@@ -163,6 +163,14 @@ const char *kScripts[][2] = {
                            "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | SubAbility$ DBImm\n"
                            "SVar:DBImm:DB$ ImmediateTrigger | RememberObjects$ TargetedPlayer | Execute$ TrigDraw\n"
                            "SVar:TrigDraw:DB$ Draw | Defined$ Remembered | NumCards$ 1\n"},
+    // CR 608.2c: the middle link has no target of its own, so the player is read from the parent link's target.
+    {"parent_player_reader", "Name:Test Parent Player Reader\n"
+                             "ManaCost:U\n"
+                             "Types:Sorcery\n"
+                             "A:SP$ GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ DBMid\n"
+                             "SVar:DBMid:DB$ GainLife | Defined$ You | LifeAmount$ 1 | SubAbility$ DBImm\n"
+                             "SVar:DBImm:DB$ ImmediateTrigger | RememberObjects$ TargetedPlayer | Execute$ TrigDraw\n"
+                             "SVar:TrigDraw:DB$ Draw | Defined$ Remembered | NumCards$ 1\n"},
     {"chosen_player", "Name:Test Chosen Player\n"
                       "ManaCost:U\n"
                       "Types:Sorcery\n"
@@ -257,7 +265,7 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Recycler", "Test Returner", "Test Powerer", "Test Cheap Bolt", "Test Target Returner", "Test Lki Biter",
-          "Test Player Returner", "Test Card Player Reader", "Test Chosen Player", "Test Chosen Carder", "Test Sac Imm",
+          "Test Player Returner", "Test Card Player Reader", "Test Parent Player Reader", "Test Chosen Player", "Test Chosen Carder", "Test Sac Imm",
           "Test Discard Imm", "Test Selector Discard", "Test Amount Mover", "Test Half Mover", "Test Amount Gapper",
           "Test Unrelated Remembered", "Test Carried Remembered", "Test Delay Remembered"}) {
         deck.addCard(name, "main");
@@ -777,6 +785,23 @@ TEST_F(ImmediateTriggerRememberTest, ReflexiveTriggerCarriesTheTargetedPlayer)
     GameEventStorage ges2;
     ASSERT_EQ(resolveCard(p0, reflex, ges2), Response::RespOk);
     EXPECT_EQ(handSize(p1), before + 1);
+}
+
+// CR 608.2c: the reflexive link reads the parent link's player target even when its own link has none.
+TEST_F(ImmediateTriggerRememberTest, TargetedPlayerIsReadFromTheParentLinkWhenTheOwnLinkHasNoTarget)
+{
+    Server_Player *p0 = players[0];
+    Server_Player *p1 = players[1];
+    Server_Card *reader = moveFromDeck(p0, QStringLiteral("Test Parent Player Reader"), ZoneNames::HAND);
+    ASSERT_NE(reader, nullptr);
+    Server_Card *spell = castFromHand(p0, reader);
+    ASSERT_NE(spell, nullptr);
+    drawPlayerArrow(p0, spell, p1);
+    GameEventStorage ges;
+    ASSERT_EQ(resolveCard(p0, spell, ges), Response::RespOk);
+    Server_Card *reflex = reflexiveOnStack(p0);
+    ASSERT_NE(reflex, nullptr);
+    EXPECT_TRUE(reflex->getRememberedPlayers().contains(p1->getPlayerId()));
 }
 
 TEST_F(ImmediateTriggerRememberTest, ReflexiveTriggerCarriesTheChosenPlayer)

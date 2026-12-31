@@ -331,9 +331,16 @@ QList<Server_Card *> cardsFromRefs(Server_Game *game, const QStringList &refs)
     return cards;
 }
 
-QString targetedPlayerRefusal(const EffectPlanContext &ctx, const QString &form)
+QString targetedPlayerRefusal(const QList<EffectTarget> &targets, const QString &form)
 {
-    if (!ctx.targetPlayer && (ctx.targetCard || !ctx.targets.isEmpty())) {
+    bool hasCard = false;
+    for (const EffectTarget &each : targets) {
+        if (each.player) {
+            return {};
+        }
+        hasCard = hasCard || each.card;
+    }
+    if (hasCard) {
         return QStringLiteral("Defined$ %1 names a player, but the earlier target is a card").arg(form);
     }
     return {};
