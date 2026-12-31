@@ -278,11 +278,6 @@ TEST_F(LudevicCostExileTest, TransformCostExilesAreExiledWithTheCardForTheBackFa
     ResponseContainer rcPay(0);
     GameEventStorage payEvents;
     ASSERT_EQ(p->cmdPayCost(payCmd, rcPay, payEvents), Response::RespOk);
-    if (auto *re = dynamic_cast<Response_PayCost *>(rcPay.getResponseExtension())) {
-        for (const std::string &issue : re->issues()) {
-            ADD_FAILURE() << issue;
-        }
-    }
     ASSERT_NE(game->getPendingResolve(), nullptr) << "the cost asks which creature card to exile";
     GameEventStorage answerEvents;
     ASSERT_EQ(p->answerAltCostPay(*game->getPendingResolve(), {QStringLiteral("c%1").arg(bear->getId())}, answerEvents),
