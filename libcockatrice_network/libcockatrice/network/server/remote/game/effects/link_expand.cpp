@@ -624,6 +624,20 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         followSubAbility(link);
         return;
     }
+    // #4241: a Repeat gated on the number an earlier ChooseNumber link picks (Squee's Revenge): the number is only
+    // known when the plan reaches the Repeat, so it stays whole in the chain, recorded as late, and is expanded then.
+    if (link.api == QLatin1String("Repeat") && link.has(QStringLiteral("ConditionCheckSVar")) &&
+        state.lateUnlessAllowed &&
+        expandedSvars.value(link.param(QStringLiteral("ConditionCheckSVar")).trimmed())
+            .contains(QLatin1String("Count$ChosenNumber")) &&
+        std::any_of(chain.cbegin(), chain.cend(),
+                    [](const rules::ScriptAbility &each) { return each.api == QLatin1String("ChooseNumber"); })) {
+        resolvesegment::setLateLink(state.lateLinks, int(chain.size()),
+                                    resolvesegment::LateLink::Why::RepeatGateReadsPick);
+        chain.append(link);
+        followSubAbility(link);
+        return;
+    }
     // H4a: a RepeatEach or GenericChoice splices other links in (and a GenericChoice asks first), so its own
     // ConditionCheckSVar$ is measured here, before either happens; a condition that fails runs nothing of it.
     if ((link.api == QLatin1String("RepeatEach") || link.api == QLatin1String("GenericChoice") ||
@@ -638,6 +652,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         gateContext.sourcePermanent = sourcePermanent;
         gateContext.players = players;
         gateContext.plannedAscend = spellAscends;
+        gateContext.remembered = &expansionRemembered; // the number an earlier ChooseNumber picked
         int left = 0;
         if (!effectsupport::amountOf(link, QStringLiteral("ConditionCheckSVar"), gateContext, &left)) {
             halted = true;

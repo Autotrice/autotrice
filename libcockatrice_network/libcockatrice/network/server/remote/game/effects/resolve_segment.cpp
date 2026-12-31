@@ -1215,6 +1215,33 @@ QString runResolveSegment(SegmentContext &seg,
             --linkIndex;
             continue;
         }
+        if (resolvesegment::lateLinkIs(seg.lateLinks, linkIndex, resolvesegment::LateLink::Why::RepeatGateReadsPick)) {
+            // #4241: a Repeat whose gate reads the number an earlier ChooseNumber link picked. That link is planned by
+            // now, so the number is known: the Repeat is expanded again with it. A gate that fails drops it (its
+            // SubAbility$ links already follow it in the chain); one that holds is replaced by its passes.
+            const rules::ScriptAbility lateLink = supportedLinks.at(linkIndex);
+            linkexpand::ExpansionState lateState = linkexpand::resumeLate(
+                seg, prompts, ges, remembered, handlerContext.plannedPlayerCounters(caster, QStringLiteral("energy")));
+            lateState.lateUnlessAllowed = false;
+            lateState.noFollowSubs = true;
+            linkexpand::expandLink(lateState, lateLink, 0);
+            linkexpand::commitLate(seg, lateState);
+            if (lateState.halted) {
+                return prompts.refusal;
+            }
+            if (!lateState.branchTags.isEmpty() || !lateState.unlessSubRanges.isEmpty() ||
+                !lateState.repeatPass.isEmpty()) {
+                gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, QStringLiteral("Repeat"),
+                                       QStringLiteral("repeat:gate-late:tables"), QStringLiteral("resolve"));
+                return QStringLiteral("this repeated effect can't be planned after the number is chosen; resolve it by "
+                                      "hand");
+            }
+            choiceResolvedToNoOp = choiceResolvedToNoOp || lateState.choiceResolvedToNoOp;
+            spliceAt(linkIndex, lateState.chain, nullptr, 0, qMax(0, int(lateState.chain.size()) - 1));
+            resolvesegment::addLateLinks(seg.lateLinks, lateState.lateLinks, linkIndex);
+            --linkIndex;
+            continue;
+        }
         if (resolvesegment::isLateUnless(resolvesegment::lateLinkAt(seg.lateLinks, linkIndex))) {
             // t8-796a: an UnlessCost$ that reads the number an earlier ChooseNumber link picked. That link is planned
             // by now, so the number is known: the one link is expanded again with it, and what that makes (the
