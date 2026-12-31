@@ -144,3 +144,14 @@ cockatrice_add_test(
 )
 
 
+
+# A file that the filters above leave out and that has no block of its own would never be built or run.
+foreach(movecard_test_source IN LISTS movecard_test_sources)
+  get_filename_component(movecard_test ${movecard_test_source} NAME_WE)
+  if(NOT TARGET ${movecard_test})
+    message(FATAL_ERROR "${movecard_test_source} is in no test program. A timed test (*_perf_test, "
+                        "*_performance_test, *benchmark*) needs its own cockatrice_add_test block in "
+                        "tests/movecard_tests/CMakeLists.txt, or a name that doesn't match."
+    )
+  endif()
+endforeach()

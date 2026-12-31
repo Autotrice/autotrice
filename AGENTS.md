@@ -18,7 +18,9 @@ Fork of Cockatrice. Work here = Forge-script rules automation for Servatrice; th
 - `libcockatrice_network/libcockatrice/network/server/remote/game/` resolves effects, triggers and prompts.
   `server_game.cpp` is huge: grep, then read ranges. Tests: `tests/movecard_tests/<name>_test.cpp`; each file is a
   test target named after the file, built into a grouped program `movecard_suite_N` (just add the file; don't define
-  `rng` or `main`, and the configure step says so if you do).
+  `rng` or `main`, and the configure step says so if you do). Grouped files share one program: put a file's own
+  helpers and classes in an unnamed namespace or make them `static`
+  (CI runs `python scripts/movecard_group_codemod.py --check`).
 
 ## Don't edit, don't read
 - `docs/forge-coverage.md` is generated: see "Regenerating coverage".
