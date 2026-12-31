@@ -850,10 +850,10 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
     for (const Damaged &m : merged) {
         int toughness = 0;
         const bool known = ::toughnessOf(library, m.card, toughness);
-        const LethalVerdict verdict = known ? lethalVerdict(library, m.card, m.card->getDamage(), toughness,
-                                                            largestSingle.value(m.card), m.deathtouch,
-                                                            qMax(0, m.card->getDamage() - m.dealt))
-                                            : (m.deathtouch ? LethalVerdict::Lethal : LethalVerdict::Survives);
+        const LethalVerdict verdict =
+            known ? lethalVerdict(library, m.card, m.card->getDamage(), toughness, largestSingle.value(m.card),
+                                  m.deathtouch, qMax(0, m.card->getDamage() - m.dealt))
+                  : (m.deathtouch ? LethalVerdict::Lethal : LethalVerdict::Survives);
         if (verdict == LethalVerdict::SourceUnknown) {
             // Ogre Enforcer: only one source's damage counts, and damage marked before this action reached the
             // toughness with no recorded source, so that case is left to the players with a notice.

@@ -15,9 +15,9 @@
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
+#include <functional>
 #include <libcockatrice/protocol/pb/color.pb.h>
 #include <libcockatrice/rules/turn_history.h>
-#include <functional>
 #include <memory>
 #include <vector>
 
@@ -833,7 +833,7 @@ enum class LethalVerdict
     Survives,          ///< the damage is not lethal
     Lethal,            ///< the creature is destroyed by it
     SingleSourceShort, ///< a creature that needs one source's lethal damage got less than lethal from any one source
-    SourceUnknown      ///< as SingleSourceShort, but damage marked earlier (source unknown) already reached the toughness
+    SourceUnknown ///< as SingleSourceShort, but damage marked earlier (source unknown) already reached the toughness
 };
 
 /// Toughness changes a resolve has planned but not yet run, which the lethal check counts (the steps have run by the

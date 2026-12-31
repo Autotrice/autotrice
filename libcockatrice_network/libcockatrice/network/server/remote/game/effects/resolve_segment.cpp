@@ -3268,12 +3268,12 @@ QString runResolveSegment(SegmentContext &seg,
             // still bring its toughness to 0; plannedPtDelta has already counted those counters.
             int effectiveToughness = toughness;
             const creaturedamage::PlannedToughness plannedToughness{handlerContext.plannedPtDelta,
-                                                                     plannedCounterLoss.value(creature)};
+                                                                    plannedCounterLoss.value(creature)};
             const creaturedamage::LethalVerdict verdict =
                 toughnessKnown && (total > 0 || deathtouch || damageCounterCards.contains(creature))
                     ? creaturedamage::lethalVerdict(library, creature, total, toughness,
-                                                    plannedMaxSingle.value(creature), deathtouch,
-                                                    creature->getDamage(), &plannedToughness, &effectiveToughness)
+                                                    plannedMaxSingle.value(creature), deathtouch, creature->getDamage(),
+                                                    &plannedToughness, &effectiveToughness)
                     : creaturedamage::LethalVerdict::Survives;
             if (!toughnessKnown) {
                 flags.append({creature, QStringLiteral("its toughness is not known")});

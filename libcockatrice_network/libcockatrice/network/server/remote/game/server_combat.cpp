@@ -2763,8 +2763,8 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
         const bool toughnessKnown = creaturedamage::toughnessOf(library, target, toughness);
         a->set_lethal(amount > 0 && (toughnessKnown || deathtouch) &&
                       creaturedamage::lethalVerdict(library, target, target->getDamage() + amount, toughness, amount,
-                                                    deathtouch, target->getDamage()) ==
-                          creaturedamage::LethalVerdict::Lethal);
+                                                    deathtouch,
+                                                    target->getDamage()) == creaturedamage::LethalVerdict::Lethal);
         return a;
     };
     // Whether the server can apply @p source's damage to the creature @p target; refuses and names the card if not.
