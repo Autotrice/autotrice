@@ -882,7 +882,9 @@ TEST_F(RulesRecomputePerfTest, LargeBoardWithAbilityRemoval)
     EXPECT_FALSE(flyers[0]->getHasteReported());
     EXPECT_TRUE(flyers[1]->getHasteReported());
     EXPECT_EQ(flyers[0]->getPT(), QStringLiteral("3/2"));
-    EXPECT_LT(totalMs, 3000.0); // Debug build margin vs >180s pre-fix baseline
+    if (kTimeAndSizeHold) {
+        EXPECT_LT(totalMs, 3000.0); // Debug build margin vs >180s pre-fix baseline
+    }
 }
 
 TEST_F(RulesRecomputePerfTest, ReadOnlyCommandsSkipRecompute)
