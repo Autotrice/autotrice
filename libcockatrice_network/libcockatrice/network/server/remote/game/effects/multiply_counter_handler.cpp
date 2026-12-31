@@ -19,6 +19,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/link_specs/multiply_counter_link_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -128,14 +129,14 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         int multiplier = 2;
-        if (link.has(QStringLiteral("Multiplier"))) {
+        if (rules::MultiplyCounterLinkSpec(link).hasMultiplier()) {
             bool ok = false;
-            multiplier = link.param(QStringLiteral("Multiplier")).trimmed().toInt(&ok);
+            multiplier = rules::MultiplyCounterLinkSpec(link).multiplier().trimmed().toInt(&ok);
             if (!ok || multiplier < 1) {
                 return QStringLiteral("this effect has no multiplier the server can read");
             }
         }
-        const QString type = link.param(QStringLiteral("CounterType")).trimmed();
+        const QString type = rules::MultiplyCounterLinkSpec(link).counterType().trimmed();
 
         QList<Subject> subjects;
         if (ctx.targeted) {
@@ -153,8 +154,9 @@ public:
                 subjects.append({each.card, each.controller});
             }
         } else {
-            const QString defined =
-                link.has(QStringLiteral("Defined")) ? link.param(QStringLiteral("Defined")) : QStringLiteral("Self");
+            const QString defined = rules::MultiplyCounterLinkSpec(link).hasDefined()
+                                        ? rules::MultiplyCounterLinkSpec(link).defined()
+                                        : QStringLiteral("Self");
             QList<EffectTarget> named;
             if (const QString reason =
                     definedresolver::resolveCards(rules::DefinedSpec::parse(defined), ctx, ZoneNames::TABLE, named);

@@ -8,6 +8,7 @@
 #include <QString>
 #include <functional>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/link_specs/effect_support_board_eval_link_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <optional>
 
@@ -127,15 +128,16 @@ struct Amount
 
 /// Reads @p key of @p link (@p fallback when absent): a plain integer, or an X / SVar / `Count$...` amount worked out
 /// through @p ctx. Empty when it can't be worked out; unknown is never a silent 0. The one reader a handler uses
-/// instead of `link.param(...).toInt()`.
+/// instead of converting a spec value with toInt().
 inline std::optional<Amount> readAmount(const rules::ScriptAbility &link,
                                         const QString &key,
                                         const EffectPlanContext &ctx,
                                         const QString &fallback = {})
 {
+    const rules::EffectSupportBoardEvalLinkSpec linkSpec{link};
     bool plain = false;
     Amount amount;
-    amount.value = link.param(key, fallback).trimmed().toInt(&plain);
+    amount.value = linkSpec.named(key, fallback).trimmed().toInt(&plain);
     if (plain) {
         return amount;
     }
@@ -168,12 +170,13 @@ inline std::optional<int> readCount(const rules::ScriptAbility &link,
 /// is there but can't be worked out (the caller refuses and the effect stays manual).
 inline bool totalCmcLimit(const rules::ScriptAbility &link, const EffectPlanContext &ctx, bool *present, int *limit)
 {
-    *present = link.has(QStringLiteral("WithTotalCMC"));
+    const rules::EffectSupportBoardEvalLinkSpec linkSpec{link};
+    *present = linkSpec.hasWithTotalCMC();
     *limit = 0;
     if (!*present) {
         return true;
     }
-    return evalAmount(link.param(QStringLiteral("WithTotalCMC")), ctx, limit) && *limit >= 0;
+    return evalAmount(linkSpec.withTotalCMC(), ctx, limit) && *limit >= 0;
 }
 
 /// `Count$Devotion.Chosen` (Amount$ an SVar of that form): the amount depends on a colour a ChooseColor link ahead of

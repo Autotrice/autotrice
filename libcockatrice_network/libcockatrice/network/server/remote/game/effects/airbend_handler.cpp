@@ -17,6 +17,7 @@
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/link_specs/airbend_link_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using serverrules::playPermissionFromKey;
@@ -31,12 +32,13 @@ const QString kFamily = QStringLiteral("Airbend");
 /// The ChangeZone link an Airbend link stands for: the same subject, exiled and remembered for the later links.
 rules::ScriptAbility exileLink(const rules::ScriptAbility &link)
 {
+    const rules::AirbendLinkSpec linkSpec{link};
     rules::ScriptAbility move = link;
     move.api = QStringLiteral("ChangeZone");
     QString origin = QStringLiteral("Battlefield");
-    if (link.has(QStringLiteral("TgtZone"))) {
+    if (linkSpec.hasTgtZone()) {
         QStringList zones;
-        for (const QString &raw : link.param(QStringLiteral("TgtZone")).split(QLatin1Char(','))) {
+        for (const QString &raw : linkSpec.tgtZone().split(QLatin1Char(','))) {
             const QString zone = raw.trimmed();
             if (zone == QLatin1String("Stack")) {
                 zones.append(QStringLiteral("Stack"));
@@ -158,7 +160,7 @@ public:
                 subjects.append(card);
             }
         };
-        if (link.has(QStringLiteral("ValidTgts"))) {
+        if (rules::AirbendLinkSpec(link).hasValidTgts()) {
             for (const EffectTarget &target : ctx.targets) {
                 keep(target.card);
             }
@@ -166,7 +168,7 @@ public:
                 keep(ctx.targetCard);
             }
         } else {
-            const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+            const QString defined = rules::AirbendLinkSpec(link).defined().trimmed();
             QList<EffectTarget> named;
             const QString reason = definedresolver::resolveCards(
                 rules::DefinedSpec::parse(defined.isEmpty() ? QStringLiteral("Self") : defined), ctx, ZoneNames::TABLE,

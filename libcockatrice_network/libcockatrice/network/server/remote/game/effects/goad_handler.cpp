@@ -16,6 +16,7 @@
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/link_specs/goad_link_spec.h>
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -154,10 +155,10 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         QList<EffectTarget> subjects;
-        const bool permanent = link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("Permanent");
-        const bool noLonger = link.param(QStringLiteral("NoLonger")).trimmed() == QLatin1String("True");
-        if (!link.has(QStringLiteral("ValidTgts")) &&
-            link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted") && (ctx.caster || noLonger) &&
+        const bool permanent = rules::GoadLinkSpec(link).duration().trimmed() == QLatin1String("Permanent");
+        const bool noLonger = rules::GoadLinkSpec(link).noLonger().trimmed() == QLatin1String("True");
+        if (!rules::GoadLinkSpec(link).hasValidTgts() &&
+            rules::GoadLinkSpec(link).defined().trimmed() == QLatin1String("Targeted") && (ctx.caster || noLonger) &&
             ctx.targetCard && (ctx.targetZone == ZoneNames::GRAVE || ctx.targetZone == ZoneNames::EXILE)) {
             if (noLonger) {
                 return {}; // a card only now arriving carries no goad effect to end, and must not be goaded
@@ -177,12 +178,12 @@ public:
             }
             return {};
         }
-        if (link.has(QStringLiteral("ValidTgts"))) {
+        if (rules::GoadLinkSpec(link).hasValidTgts()) {
             // A player-only target beside Defined$ names the cards through that player ("goad each creature target
             // player controls"): the player is the TargetedPlayer of the Defined$ selector.
-            const rules::TargetSpec spec = rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts")));
-            const rules::DefinedSpec defined = link.has(QStringLiteral("Defined"))
-                                                   ? rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")))
+            const rules::TargetSpec spec = rules::TargetSpec::parse(rules::GoadLinkSpec(link).validTgts());
+            const rules::DefinedSpec defined = rules::GoadLinkSpec(link).hasDefined()
+                                                   ? rules::DefinedSpec::parse(rules::GoadLinkSpec(link).defined())
                                                    : rules::DefinedSpec();
             const bool playerNamesCards =
                 spec.players != rules::TargetSpec::None && !spec.hasCards && ctx.targetPlayer && !ctx.targetCard;
@@ -216,9 +217,8 @@ public:
                     subjects.append({nullptr, ctx.targetCard, ctx.targetController});
                 }
             }
-        } else if (const QString reason =
-                       definedresolver::resolveCards(rules::DefinedSpec::parse(link.param(QStringLiteral("Defined"))),
-                                                     ctx, ZoneNames::TABLE, subjects);
+        } else if (const QString reason = definedresolver::resolveCards(
+                       rules::DefinedSpec::parse(rules::GoadLinkSpec(link).defined()), ctx, ZoneNames::TABLE, subjects);
                    !reason.isEmpty()) {
             return reason;
         }
@@ -226,7 +226,7 @@ public:
             return QStringLiteral("there is no player to goad for; do it by hand");
         }
         const QString source = ctx.sourceLabel();
-        const bool rememberGoaded = link.param(QStringLiteral("RememberGoaded")).trimmed() == QLatin1String("True");
+        const bool rememberGoaded = rules::GoadLinkSpec(link).rememberGoaded().trimmed() == QLatin1String("True");
         QList<Server_Card *> goaded; // collected first: a refusal partway leaves the shared memory untouched
         for (const EffectTarget &each : subjects) {
             if (!each.card || !each.controller) {

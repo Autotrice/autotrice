@@ -38,6 +38,7 @@
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/goad_static.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/link_specs/rules_support_link_spec.h>
 #include <libcockatrice/rules/lose_abilities.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/memory_spec.h>
@@ -1219,7 +1220,8 @@ bool isPermanentFace(const rules::CardFace &face)
 
 bool cantRegenerate(const rules::ScriptAbility &link)
 {
-    return link.param(QStringLiteral("NoRegen")).trimmed() == QLatin1String("True");
+    const rules::RulesSupportLinkSpec linkSpec{link};
+    return linkSpec.noRegen().trimmed() == QLatin1String("True");
 }
 
 bool isIndestructible(const rules::CardScriptLibrary &library, const Server_Card *card)

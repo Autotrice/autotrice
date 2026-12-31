@@ -2,6 +2,8 @@
 #include "../effect_support_move_verdict.h"
 #include "resolve_internal.h"
 
+#include <libcockatrice/rules/link_specs/creature_damage_link_spec.h>
+
 using namespace resolveinternal;
 
 namespace
@@ -374,7 +376,7 @@ void runRegenFollowUps(Server_Game *game,
             for (const auto &effect : plan.effects) {
                 effect->execute(ges, record.steps);
             }
-            next = link.param(QStringLiteral("SubAbility")).trimmed();
+            next = rules::CreatureDamageLinkSpec(link).subAbility().trimmed();
         }
     }
 }

@@ -42,6 +42,7 @@
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/copy_spec.h>
 #include <libcockatrice/rules/cost.h>
+#include <libcockatrice/rules/link_specs/copy_permanent_link_spec.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/target_spec.h>
@@ -2458,8 +2459,10 @@ public:
         if (reason.isEmpty()) {
             reason = tieSourceCopies(ctx, out, before);
         }
-        const bool rememberTokens = link.param(QStringLiteral("RememberTokens")).trimmed() == QLatin1String("True");
-        const bool imprintTokens = link.param(QStringLiteral("ImprintTokens")).trimmed() == QLatin1String("True");
+        const bool rememberTokens =
+            rules::CopyPermanentLinkSpec(link).rememberTokens().trimmed() == QLatin1String("True");
+        const bool imprintTokens =
+            rules::CopyPermanentLinkSpec(link).imprintTokens().trimmed() == QLatin1String("True");
         if (!reason.isEmpty() || (!rememberTokens && !imprintTokens) || !ctx.remembered || !ctx.nextTokenGroup) {
             return reason;
         }

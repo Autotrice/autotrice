@@ -26,6 +26,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/link_specs/fight_link_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -503,12 +504,13 @@ public:
     /// Late-bound fight: the pass's imprinted creature against the one token its Token link makes.
     static QString planTokenFight(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
+        const rules::FightLinkSpec linkSpec{link};
         const auto refuse = [&](const QString &reason) {
             gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
                                    QStringLiteral("resolve"));
             return reason;
         };
-        if (ctx.targeted || link.has(QStringLiteral("ValidTgts")) || ctx.remembered->pendingTokenGroups.size() != 1 ||
+        if (ctx.targeted || linkSpec.hasValidTgts() || ctx.remembered->pendingTokenGroups.size() != 1 ||
             !ctx.remembered->cards.isEmpty() || !ctx.plannedTokenFacts || ctx.plannedTokenFacts->isEmpty()) {
             return refuse(QStringLiteral("this fights tokens made earlier in this resolve; resolve it by hand"));
         }
@@ -551,7 +553,7 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         if (ctx.remembered && !ctx.remembered->pendingTokenGroups.isEmpty() &&
-            namesImprintedAndRemembered(link.param(QStringLiteral("Defined")))) {
+            namesImprintedAndRemembered(rules::FightLinkSpec(link).defined())) {
             return planTokenFight(link, ctx, out);
         }
         // The fighters: the Defined$ cards (TARGETS-NONE-2), then the link's own targets.
@@ -559,7 +561,7 @@ public:
         // FIGHT-DIVIDED: Defined$ ParentTarget plus this link's own target: the earlier link's card fights it. With
         // TargetMin$ 0 ("up to one") and nothing chosen there is no fight.
         const bool parentFights =
-            ctx.targeted && link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ParentTarget");
+            ctx.targeted && rules::FightLinkSpec(link).defined().trimmed() == QLatin1String("ParentTarget");
         if (parentFights) {
             if (ctx.targets.isEmpty()) {
                 return {};
@@ -569,10 +571,11 @@ public:
                     "the earlier target is not one creature on the battlefield; resolve the fight by hand");
             }
             fighterTargets.append({nullptr, ctx.parentTargetCard, ctx.parentTargetController});
-        } else if (link.has(QStringLiteral("Defined")) || !ctx.targeted) {
+        } else if (rules::FightLinkSpec(link).hasDefined() || !ctx.targeted) {
             // A1: with neither Defined$ nor a target the fighter is Defined$ Self, as the support side reads it.
-            const rules::DefinedSpec defined = rules::DefinedSpec::parse(
-                link.has(QStringLiteral("Defined")) ? link.param(QStringLiteral("Defined")) : QStringLiteral("Self"));
+            const rules::DefinedSpec defined =
+                rules::DefinedSpec::parse(rules::FightLinkSpec(link).hasDefined() ? rules::FightLinkSpec(link).defined()
+                                                                                  : QStringLiteral("Self"));
             if (ctx.targeted && defined.needsTarget()) {
                 return QStringLiteral("a fight can't name its own targets twice; resolve it by hand");
             }
@@ -583,7 +586,7 @@ public:
         }
         // "Up to one target" with none chosen: there is no fight (the earlier cases return the same way).
         if (ctx.targeted && ctx.targets.isEmpty() &&
-            link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
+            rules::FightLinkSpec(link).targetMin().trimmed() == QLatin1String("0")) {
             return {};
         }
         if (ctx.targeted) {
@@ -713,8 +716,8 @@ public:
                 return {}; // the question is open; the resolver reports it
             }
         }
-        const QString excessSVar = link.param(QStringLiteral("ExcessSVar")).trimmed();
-        const QString excessCondition = link.param(QStringLiteral("ExcessSVarCondition")).trimmed();
+        const QString excessSVar = rules::FightLinkSpec(link).excessSVar().trimmed();
+        const QString excessCondition = rules::FightLinkSpec(link).excessSVarCondition().trimmed();
         int excessTotal = 0;
         for (int i = 0; i < 2; ++i) {
             FightEffect::Fighter &victim = fighters[i];
@@ -804,7 +807,7 @@ public:
         // "If that creature would die this turn, exile it instead": the link's own targets (the creature fought
         // besides the Defined$ one), marked like DealDamage's ReplaceDyingDefined$.
         QList<EndOfTurnBuff> exileBuffs;
-        const QString dying = link.param(QStringLiteral("ReplaceDyingDefined")).trimmed();
+        const QString dying = rules::FightLinkSpec(link).replaceDyingDefined().trimmed();
         if (!dying.isEmpty()) {
             if (dying != QLatin1String("Targeted") && dying != QLatin1String("ThisTargetedCard")) {
                 const QString reason =

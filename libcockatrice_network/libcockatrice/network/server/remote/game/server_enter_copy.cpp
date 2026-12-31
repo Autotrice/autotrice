@@ -45,6 +45,7 @@
 #include <libcockatrice/rules/copy_spec.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/etb_counter.h>
+#include <libcockatrice/rules/link_specs/enter_copy_link_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -1128,7 +1129,7 @@ std::optional<QList<Server_Card *>> enterExileCandidates(const rules::CardScript
                                                          Server_Player *controller)
 {
     const rules::ValidSelector selector =
-        rules::ValidSelector::parse(spec.link.param(QStringLiteral("ChangeType")).trimmed());
+        rules::ValidSelector::parse(rules::EnterCopyLinkSpec(spec.link).changeType().trimmed());
     QList<Server_Card *> candidates;
     const Server_CardZone *grave = controller->getZones().value(ZoneNames::GRAVE);
     for (Server_Card *card : grave ? grave->getCards() : QList<Server_Card *>()) {
@@ -1488,8 +1489,8 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
         pending.spec.kind = PromptSpec::PickPlayer;
         pending.spec.min = 1;
         pending.spec.max = 1;
-        pending.spec.text = spec.link.param(QStringLiteral("ChoiceTitle"),
-                                            QStringLiteral("Choose a player for %1").arg(card->getName()));
+        pending.spec.text = rules::EnterCopyLinkSpec(spec.link).choiceTitle(
+            QStringLiteral("Choose a player for %1").arg(card->getName()));
         for (int id : options) {
             if (auto *p = qobject_cast<Server_Player *>(game->getPlayers().value(id))) {
                 pending.spec.options.append(

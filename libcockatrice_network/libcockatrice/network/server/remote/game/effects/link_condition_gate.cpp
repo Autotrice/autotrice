@@ -18,6 +18,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/link_condition.h>
+#include <libcockatrice/rules/link_specs/link_condition_gate_link_spec.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/script_support.h>
@@ -394,7 +395,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
               (rules::readsChosenCard(link) && lookOrChoice) ||
               // A gate on the remembered cards reads the same after a look: the card stays in its zone (CR 701.20).
               (lookOrChoice &&
-               link.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Remembered")))) {
+               rules::LinkConditionGateLinkSpec(link).conditionDefined().trimmed() == QLatin1String("Remembered")))) {
             writes.add(links.at(i));
         }
     }
@@ -405,7 +406,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
     // t8-1060: a look earlier in the chain that imprints what it reveals fixes the imprinted set of a spell's resolve,
     // also when its own gate skipped it (nothing imprinted): the later gate on `Imprinted` reads that set.
     if (ctx.remembered && !ctx.sourcePermanent &&
-        link.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Imprinted")) {
+        rules::LinkConditionGateLinkSpec(link).conditionDefined().trimmed() == QLatin1String("Imprinted")) {
         for (int i = 0; i < earlier && i < links.size(); ++i) {
             if (links.at(i).api == QLatin1String("PeekAndReveal") &&
                 links.at(i).param(QStringLiteral("ImprintRevealed")).trimmed() == QLatin1String("True")) {
@@ -421,7 +422,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
     // (script_support.cpp). Only when it is the one link that chooses targets, and the target holds no regeneration
     // shield (a regenerated permanent stays, tapped, out of combat and without damage).
     if (earlier > 0 && !gate.onBattlefield && gate.defined.kind == rules::DefinedSpec::Kind::Targeted &&
-        !gate.parentTarget && !link.has(QStringLiteral("ValidTgts"))) {
+        !gate.parentTarget && !rules::LinkConditionGateLinkSpec(link).hasValidTgts()) {
         int destroys = 0;
         int targeting = 0;
         rules::linkfacts::Writes beside;
@@ -1004,17 +1005,19 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         }
         return {};
     };
-    const QString presence = link.has(QStringLiteral("IsPresent")) ? link.param(QStringLiteral("IsPresent"))
-                             : link.has(QStringLiteral("ConditionPresent"))
-                                 ? link.param(QStringLiteral("ConditionPresent"))
-                                 : link.param(QStringLiteral("ConditionNotPresent"));
+    const QString presence = rules::LinkConditionGateLinkSpec(link).hasIsPresent()
+                                 ? rules::LinkConditionGateLinkSpec(link).isPresent()
+                             : rules::LinkConditionGateLinkSpec(link).hasConditionPresent()
+                                 ? rules::LinkConditionGateLinkSpec(link).conditionPresent()
+                                 : rules::LinkConditionGateLinkSpec(link).conditionNotPresent();
     if (const QString reason = countWith(gate.selector, presence, count); !reason.isEmpty()) {
         return reason;
     }
     if (gate.hasSecondPresence) {
         // `ConditionPresent2$`: a second count over the same zone set, ANDed with the first (Forge's isPresent2).
         int second = 0;
-        if (const QString reason = countWith(gate.selector2, link.param(QStringLiteral("ConditionPresent2")), second);
+        if (const QString reason =
+                countWith(gate.selector2, rules::LinkConditionGateLinkSpec(link).conditionPresent2(), second);
             !reason.isEmpty()) {
             return reason;
         }

@@ -23,6 +23,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/fixed_tokens.h>
 #include <libcockatrice/rules/link_builder.h>
+#include <libcockatrice/rules/link_specs/fixed_tokens_link_spec.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -104,7 +105,7 @@ public:
         if (!maker) {
             return QStringLiteral("%1 is not resolved by the server yet").arg(link.api);
         }
-        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+        const QString defined = rules::FixedTokensLinkSpec(link).defined().trimmed();
         // DR2c: Defined$ Targeted / ParentTarget / TargetedController names the player who makes the tokens.
         // ValidTgts$ names that player directly ("target player investigates").
         QList<Server_Player *> makers{ctx.caster};
@@ -139,7 +140,7 @@ public:
         }
         const int amount = *read;
         if (amount == 0) {
-            if (link.param(QStringLiteral("RememberInvestigatingPlayers")).trimmed() == QLatin1String("True") &&
+            if (rules::FixedTokensLinkSpec(link).rememberInvestigatingPlayers().trimmed() == QLatin1String("True") &&
                 ctx.remembered) {
                 ctx.remembered->playersProduced = true; // nobody investigated
             }
@@ -149,7 +150,7 @@ public:
             // RememberInvestigatingPlayers$ True: the investigating player joins this resolve's remembered players,
             // so a later link reads them as `Defined$ Remembered` (the same set a RememberDiscardingPlayers$ Discard
             // fills).
-            if (link.param(QStringLiteral("RememberInvestigatingPlayers")).trimmed() == QLatin1String("True") &&
+            if (rules::FixedTokensLinkSpec(link).rememberInvestigatingPlayers().trimmed() == QLatin1String("True") &&
                 ctx.remembered && tokenMaker) {
                 if (!ctx.remembered->players.contains(tokenMaker)) {
                     ctx.remembered->players.append(tokenMaker);

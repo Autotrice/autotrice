@@ -34,6 +34,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/gap_report.h>
+#include <libcockatrice/rules/link_specs/discover_link_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -161,7 +162,7 @@ public:
         // Defined$ names who discovers (You by default). The player who exiles, may cast and is asked is that
         // player, not the caster: one the resolver reads (definedresolver) must come back alone.
         Server_Player *player = ctx.caster;
-        const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+        const QString defined = rules::DiscoverLinkSpec(link).defined(QStringLiteral("You")).trimmed();
         if (defined != QLatin1String("You")) {
             const QList<Server_Player *> named =
                 ctx.definedPlayers ? ctx.definedPlayers(defined) : QList<Server_Player *>();
@@ -220,7 +221,7 @@ public:
             result.revealed.append(card->getId());
             result.revealedNames.append(card->getName());
         }
-        if (ctx.remembered && link.param(QStringLiteral("RememberDiscovered")).trimmed() == QLatin1String("True")) {
+        if (ctx.remembered && rules::DiscoverLinkSpec(link).rememberDiscovered().trimmed() == QLatin1String("True")) {
             // The found card keeps its object across the move, so the later links read it wherever it ends up.
             ctx.remembered->produced = true;
             if (found) {

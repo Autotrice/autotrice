@@ -41,6 +41,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/gap_report.h>
+#include <libcockatrice/rules/link_specs/dig_until_link_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/rules/zone_move_spec.h>
@@ -253,13 +254,13 @@ public:
     {
         // DIG-VALIDTGTS: a targeting link digs the targeted player's library; with no target left it must not fall
         // back to the caster's.
-        if (link.has(QStringLiteral("ValidTgts")) && effecthandlers::targetedPlayers(ctx).isEmpty()) {
+        if (rules::DigUntilLinkSpec(link).hasValidTgts() && effecthandlers::targetedPlayers(ctx).isEmpty()) {
             const QString reason = QStringLiteral("there is no targeted player; resolve it by hand");
             gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
                                    QStringLiteral("resolve"));
             return reason;
         }
-        if (link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TargetedController") &&
+        if (rules::DigUntilLinkSpec(link).defined().trimmed() == QLatin1String("TargetedController") &&
             !ctx.targetedController) {
             const QString reason =
                 QStringLiteral("there is no single targeted permanent's controller; resolve it by hand");
@@ -269,11 +270,11 @@ public:
         }
         // The revealing players are read like a DefinedPlayer$ (defined_choosers.h): live players, in seat order.
         rules::ScriptAbility who = link;
-        if (link.has(QStringLiteral("Defined"))) {
-            who.params.prepend({QStringLiteral("DefinedPlayer"), link.param(QStringLiteral("Defined"))});
+        if (rules::DigUntilLinkSpec(link).hasDefined()) {
+            who.params.prepend({QStringLiteral("DefinedPlayer"), rules::DigUntilLinkSpec(link).defined()});
         }
         QList<Server_Player *> choosers;
-        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+        const QString defined = rules::DigUntilLinkSpec(link).defined().trimmed();
         if ((defined == QLatin1String("RememberedOwner") || defined == QLatin1String("RememberedController")) &&
             ctx.remembered) {
             // T8-512: RememberedOwner / RememberedController names EVERY owner (controller) of the remembered cards,
@@ -314,7 +315,8 @@ public:
             return reason;
         }
         // ForgetOtherRemembered$: what earlier links remembered is forgotten once, before any player's dig adds to it.
-        if (ctx.remembered && link.param(QStringLiteral("ForgetOtherRemembered")).trimmed() == QLatin1String("True")) {
+        if (ctx.remembered &&
+            rules::DigUntilLinkSpec(link).forgetOtherRemembered().trimmed() == QLatin1String("True")) {
             ctx.remembered->cards.clear();
         }
         bool stopped = false;
@@ -342,7 +344,7 @@ public:
             }
         }
         if (ctx.remembered &&
-            (link.has(QStringLiteral("RememberFound")) || link.has(QStringLiteral("RememberRevealed")))) {
+            (rules::DigUntilLinkSpec(link).hasRememberFound() || rules::DigUntilLinkSpec(link).hasRememberRevealed())) {
             ctx.remembered->produced = true;
         }
         return {};
@@ -352,12 +354,13 @@ public:
     static QString
     planOne(const rules::ScriptAbility &link, Server_Player *player, const EffectPlanContext &ctx, EffectPlan &out)
     {
+        const rules::DigUntilLinkSpec linkSpec{link};
         const QString manual = QStringLiteral("this reveal is not resolved by the server yet");
         Server_CardZone *deck = player ? player->getZones().value(ZoneNames::DECK) : nullptr;
         if (!deck) {
             return QStringLiteral("the library is unavailable");
         }
-        const QString valid = link.param(QStringLiteral("Valid"), QStringLiteral("Card")).trimmed();
+        const QString valid = linkSpec.valid(QStringLiteral("Card")).trimmed();
         rules::ValidSelector selector =
             rules::ValidSelector::parse(valid, {.allowX = true, .allowY = true, .allowNamedVar = true});
         if (!selector.isSupported()) {
@@ -367,17 +370,15 @@ public:
         if (!effectsupport::bindSelectorX(selector, valid, ctx).isEmpty()) {
             return manual;
         }
-        const QString foundForge = link.param(QStringLiteral("FoundDestination"), QStringLiteral("Hand")).trimmed();
-        const QString restForge =
-            link.param(QStringLiteral("RevealedDestination"), QStringLiteral("Library")).trimmed();
+        const QString foundForge = linkSpec.foundDestination(QStringLiteral("Hand")).trimmed();
+        const QString restForge = linkSpec.revealedDestination(QStringLiteral("Library")).trimmed();
         DigResult result;
         result.player = player;
         if (!digZoneOf(foundForge, result.foundZone) || !digZoneOf(restForge, result.restZone)) {
             return manual;
         }
         // DIG-POSITION: the rest goes to the bottom (-1, the default) or the top (0) of the library.
-        const QString restPosition =
-            link.param(QStringLiteral("RevealedLibraryPosition"), QStringLiteral("-1")).trimmed();
+        const QString restPosition = linkSpec.revealedLibraryPosition(QStringLiteral("-1")).trimmed();
         result.restTop = result.restZone == QLatin1String(ZoneNames::DECK) && restPosition == QLatin1String("0");
         if (result.restZone == QLatin1String(ZoneNames::DECK) && !result.restTop &&
             restPosition != QLatin1String("-1")) {
@@ -388,24 +389,23 @@ public:
                                    QStringLiteral("resolve"));
             return reason;
         }
-        result.random = link.param(QStringLiteral("RevealRandomOrder")).trimmed() == QLatin1String("True");
-        result.tapped = link.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True");
+        result.random = linkSpec.revealRandomOrder().trimmed() == QLatin1String("True");
+        result.tapped = linkSpec.tapped().trimmed() == QLatin1String("True");
         result.taker = player;
-        if (link.has(QStringLiteral("GainControl"))) {
-            if (link.param(QStringLiteral("GainControl")).trimmed() != QLatin1String("True") || !ctx.caster ||
+        if (linkSpec.hasGainControl()) {
+            if (linkSpec.gainControl().trimmed() != QLatin1String("True") || !ctx.caster ||
                 result.foundZone != QLatin1String(ZoneNames::TABLE)) {
                 return manual;
             }
             result.taker = ctx.caster;
         }
-        result.shuffle = link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True");
-        const bool shuffleOnlyWhenNoneFound =
-            link.param(QStringLiteral("ShuffleCondition")).trimmed() == QLatin1String("NoneFound");
+        result.shuffle = linkSpec.shuffle().trimmed() == QLatin1String("True");
+        const bool shuffleOnlyWhenNoneFound = linkSpec.shuffleCondition().trimmed() == QLatin1String("NoneFound");
         const auto isTrue = [&link](const char *key) { return link.flag(QString::fromLatin1(key)); };
         result.keepRest = isTrue("NoMoveRevealed");
         // Without a FoundDestination$ a NoMoveRevealed$ dig moves nothing at all: the found card stays in the library.
         // NoMoveFound$ keeps the found card in the library while the rest still moves.
-        result.foundStays = (result.keepRest && !link.has(QStringLiteral("FoundDestination"))) || isTrue("NoMoveFound");
+        result.foundStays = (result.keepRest && !linkSpec.hasFoundDestination()) || isTrue("NoMoveFound");
         if (result.foundStays) {
             result.foundZone = ZoneNames::DECK;
         }
@@ -419,8 +419,8 @@ public:
                                    QStringLiteral("resolve"));
             return reason;
         }
-        const bool hasAttacking = link.has(QStringLiteral("Attacking"));
-        const bool attacking = link.param(QStringLiteral("Attacking")).trimmed() == QLatin1String("True");
+        const bool hasAttacking = linkSpec.hasAttacking();
+        const bool attacking = linkSpec.attacking().trimmed() == QLatin1String("True");
         if (hasAttacking && (!attacking || result.foundZone != QLatin1String(ZoneNames::TABLE))) {
             const QString reason =
                 QStringLiteral("DigUntil Attacking$ is only supported for Battlefield; resolve it by hand");
@@ -438,8 +438,7 @@ public:
         const bool mine = player == ctx.caster; // "you" in Valid$ is the caster, whoever's library this is
 
         int amount = 1;
-        if (link.has(QStringLiteral("Amount")) &&
-            !effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount)) {
+        if (linkSpec.hasAmount() && !effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount)) {
             return QStringLiteral("DigUntil needs a number of cards the server can read; resolve it by hand");
         }
         if (amount < 1) {
@@ -448,12 +447,12 @@ public:
         // MinTotalCMC$: reveal until the revealed cards' total mana value reaches N (the card that crosses it is the
         // found one). MaxRevealed$: stop after that many cards, found or not (Thought Dissector).
         int minTotalCmc = 0;
-        if (link.has(QStringLiteral("MinTotalCMC")) &&
+        if (linkSpec.hasMinTotalCMC() &&
             !effectsupport::amountOf(link, QStringLiteral("MinTotalCMC"), ctx, &minTotalCmc)) {
             return QStringLiteral("DigUntil needs a total mana value the server can read; resolve it by hand");
         }
         int maxRevealed = kMaxRevealed;
-        if (link.has(QStringLiteral("MaxRevealed")) &&
+        if (linkSpec.hasMaxRevealed() &&
             !effectsupport::amountOf(link, QStringLiteral("MaxRevealed"), ctx, &maxRevealed)) {
             return QStringLiteral("DigUntil needs a reveal cap the server can read; resolve it by hand");
         }
@@ -529,12 +528,11 @@ public:
         }
         // NoneFoundDestination$ / NoneFoundLibraryPosition$: where the revealed cards go when no card matched
         // (Tunnel Vision puts them back on top instead of into the graveyard).
-        if (foundCards.isEmpty() && link.has(QStringLiteral("NoneFoundDestination"))) {
-            if (!digZoneOf(link.param(QStringLiteral("NoneFoundDestination")).trimmed(), result.restZone)) {
+        if (foundCards.isEmpty() && linkSpec.hasNoneFoundDestination()) {
+            if (!digZoneOf(linkSpec.noneFoundDestination().trimmed(), result.restZone)) {
                 return manual;
             }
-            const QString nonePosition =
-                link.param(QStringLiteral("NoneFoundLibraryPosition"), QStringLiteral("-1")).trimmed();
+            const QString nonePosition = linkSpec.noneFoundLibraryPosition(QStringLiteral("-1")).trimmed();
             result.restTop = result.restZone == QLatin1String(ZoneNames::DECK) && nonePosition == QLatin1String("0");
             if (result.restZone == QLatin1String(ZoneNames::DECK) && !result.restTop &&
                 nonePosition != QLatin1String("-1")) {
@@ -563,9 +561,9 @@ public:
                 return {}; // the resolver reports the question, or why the stored answer no longer fits
             }
             if (answer.value(0) != QLatin1String("yes")) {
-                if (link.has(QStringLiteral("OptionalNoDestination"))) {
+                if (linkSpec.hasOptionalNoDestination()) {
                     // OptionalNoDestination$: a declined found card goes there (the hand) rather than with the rest.
-                    if (!digZoneOf(link.param(QStringLiteral("OptionalNoDestination")).trimmed(), result.foundZone)) {
+                    if (!digZoneOf(linkSpec.optionalNoDestination().trimmed(), result.foundZone)) {
                         return manual;
                     }
                     result.tapped = false;

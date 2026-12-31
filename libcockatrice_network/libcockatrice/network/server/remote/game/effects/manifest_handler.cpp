@@ -41,6 +41,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/link_builder.h>
+#include <libcockatrice/rules/link_specs/manifest_link_spec.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/token_effect.h>
@@ -326,28 +327,29 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        const bool targetsPlayers = link.has(QStringLiteral("ValidTgts"));
+        const bool targetsPlayers = rules::ManifestLinkSpec(link).hasValidTgts();
         if ((ctx.targeted && !targetsPlayers) || !ctx.caster) {
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }
         // MANIFEST-FROM-HAND: the cards to manifest are chosen from a hand (`Choices$ ... | ChoiceZone$ Hand`).
         // Only a plain Manifest of the caster's own hand is read (CHOICE-ZONE below); any other form is refused,
         // since taking the top of the library instead would manifest a different card.
-        const bool fromHand = link.has(QStringLiteral("Choices")) || link.has(QStringLiteral("ChoiceZone"));
+        const bool fromHand =
+            rules::ManifestLinkSpec(link).hasChoices() || rules::ManifestLinkSpec(link).hasChoiceZone();
         const bool cloakApi = link.api == QLatin1String("Cloak");
-        const QString zoneParam = link.param(QStringLiteral("ChoiceZone")).trimmed();
+        const QString zoneParam = rules::ManifestLinkSpec(link).choiceZone().trimmed();
         // TARGETED-HAND: each target player picks from their own hand (`Choices$ Card.TargetedPlayerOwn`).
         const bool targetedHand =
             fromHand && targetsPlayers && link.api == QLatin1String("Manifest") &&
-            link.param(QStringLiteral("Choices")).trimmed() == QLatin1String("Card.TargetedPlayerOwn") &&
+            rules::ManifestLinkSpec(link).choices().trimmed() == QLatin1String("Card.TargetedPlayerOwn") &&
             zoneParam == QLatin1String("Hand") &&
-            link.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("Targeted") &&
-            !link.has(QStringLiteral("Defined"));
+            rules::ManifestLinkSpec(link).definedPlayer().trimmed() == QLatin1String("Targeted") &&
+            !rules::ManifestLinkSpec(link).hasDefined();
         if (fromHand && !targetedHand &&
             ((link.api != QLatin1String("Manifest") && !cloakApi) || targetsPlayers ||
-             !link.has(QStringLiteral("Choices")) ||
+             !rules::ManifestLinkSpec(link).hasChoices() ||
              (zoneParam != QLatin1String("Hand") && !(cloakApi && zoneParam.isEmpty())) ||
-             link.has(QStringLiteral("DefinedPlayer")) || link.has(QStringLiteral("Defined")))) {
+             rules::ManifestLinkSpec(link).hasDefinedPlayer() || rules::ManifestLinkSpec(link).hasDefined())) {
             return QStringLiteral("%1 choosing the cards from a hand is not resolved by the server yet").arg(link.api);
         }
         // MANIFEST-TARGETS: each target player (one or several) manifests from their own library.
@@ -371,7 +373,7 @@ public:
                 manifesters.append(each.player);
             }
         }
-        const QString who = link.param(QStringLiteral("DefinedPlayer")).trimmed();
+        const QString who = rules::ManifestLinkSpec(link).definedPlayer().trimmed();
         if (who == QLatin1String("Targeted")) {
             // MANIFEST-TARGETS: the link's own player targets are the manifesters, set above.
             if (!targetsPlayers) {
@@ -438,9 +440,9 @@ public:
         }
         const bool cloak = link.api == QLatin1String("Cloak");
         // CLOAK-TAPPED: the cloaked cards enter the battlefield tapped.
-        const bool tapped = cloak && link.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True");
-        const bool remember = link.param(QStringLiteral("RememberManifested")).trimmed() == QLatin1String("True") ||
-                              link.param(QStringLiteral("RememberCloaked")).trimmed() == QLatin1String("True");
+        const bool tapped = cloak && rules::ManifestLinkSpec(link).tapped().trimmed() == QLatin1String("True");
+        const bool remember = rules::ManifestLinkSpec(link).rememberManifested().trimmed() == QLatin1String("True") ||
+                              rules::ManifestLinkSpec(link).rememberCloaked().trimmed() == QLatin1String("True");
         if (remember && !ctx.remembered) {
             return QStringLiteral("%1 can't remember its cards here yet").arg(link.api);
         }
@@ -479,10 +481,10 @@ public:
         // ACTING-PLAYER: `Defined$ ValidLibrary Card.TopLibrary+ControlledBy P` (or OwnedBy) names the card, not the
         // manifester: the caster manifests the top card of P's library (CR 701.40a: under the manifesting player's
         // control, whoever owns it).
-        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+        const QString defined = rules::ManifestLinkSpec(link).defined().trimmed();
         if (const QString topPlayer = rules::PlayerSpec::topOfLibraryPlayer(defined); !topPlayer.isEmpty()) {
             if (dread || targetsPlayers || (!who.isEmpty() && who != QLatin1String("You")) ||
-                link.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed() != QLatin1String("1")) {
+                rules::ManifestLinkSpec(link).amount(QStringLiteral("1")).trimmed() != QLatin1String("1")) {
                 return QStringLiteral("%1 from another player's library is not resolved by the server in this form yet")
                     .arg(link.api);
             }
@@ -522,12 +524,12 @@ public:
                 return QStringLiteral("Manifest of a Remembered set needs one player");
             }
             int limit = -1; // no Amount$: every remembered card
-            if (link.has(QStringLiteral("Amount")) &&
+            if (rules::ManifestLinkSpec(link).hasAmount() &&
                 (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &limit, QStringLiteral("1")) ||
                  limit < 0)) {
                 return QStringLiteral("Manifest with a computed amount is not resolved by the server yet");
             }
-            const bool shuffled = link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True");
+            const bool shuffled = rules::ManifestLinkSpec(link).shuffle().trimmed() == QLatin1String("True");
             return planRemembered(ctx, out, manifesters.first(), limit, remember, cloak, tapped, shuffled);
         }
         int amount = 1;
@@ -639,6 +641,7 @@ public:
                             bool cloak,
                             bool tapped) const
     {
+        const rules::ManifestLinkSpec linkSpec{link};
         if (!ctx.library) {
             return QStringLiteral("Manifest can't read its Choices here");
         }
@@ -646,7 +649,7 @@ public:
         if (!hand) {
             return QStringLiteral("no hand to manifest from");
         }
-        const QString choices = link.param(QStringLiteral("Choices")).trimmed();
+        const QString choices = linkSpec.choices().trimmed();
         // `Card.TargetedPlayerOwn`: the pool is the target player's whole hand, which is already this player's own.
         const rules::ValidSelector selector = rules::ValidSelector::parse(
             choices == QLatin1String("Card.TargetedPlayerOwn") ? QStringLiteral("Card") : choices);
@@ -932,7 +935,7 @@ public:
         // ACTING-PLAYER: `Defined$` names the player who incubates (Excise the Imperfect: the exiled permanent's
         // controller). You or no Defined$ is the caster.
         Server_Player *actor = ctx.caster;
-        const QString who = link.param(QStringLiteral("Defined")).trimmed();
+        const QString who = rules::ManifestLinkSpec(link).defined().trimmed();
         if (!who.isEmpty() && ctx.definedPlayers) {
             const QList<Server_Player *> named = ctx.definedPlayers(who);
             if (named.size() != 1) {

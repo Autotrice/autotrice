@@ -29,6 +29,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/seek_make_card.h>
+#include <libcockatrice/rules/link_specs/make_card_link_spec.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <random>
@@ -157,11 +158,11 @@ public:
         }
         const QString manual = QStringLiteral("this MakeCard is not resolved by the server yet");
         if (ctx.targeted || !ctx.caster ||
-            link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
+            rules::MakeCardLinkSpec(link).defined(QStringLiteral("You")).trimmed() != QLatin1String("You")) {
             return manual;
         }
-        const QString zoneName = rules::makeCardZone(link.param(QStringLiteral("Zone")).trimmed());
-        QString name = link.param(QStringLiteral("Name")).trimmed();
+        const QString zoneName = rules::makeCardZone(rules::MakeCardLinkSpec(link).zone().trimmed());
+        QString name = rules::MakeCardLinkSpec(link).name().trimmed();
         bool noNameLeft = false;
         if (name == QLatin1String("ChosenName")) {
             // Q3c: the name a NameCard link earlier in this resolve chose (kept for the resolve, not read from the
@@ -175,7 +176,7 @@ public:
             name = *ctx.remembered->plannedChosenName;
             noNameLeft = name.isEmpty();
         }
-        if (link.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("TriggeredCard")) {
+        if (rules::MakeCardLinkSpec(link).definedName().trimmed() == QLatin1String("TriggeredCard")) {
             // A duplicate of the card whose event set this trigger off: its name, read while it is still that card.
             // An entry hands over the card itself; a zone change or death names it in the zone it moved to.
             const Server_Card *event = nullptr;
@@ -193,7 +194,7 @@ public:
             }
             name = event->getName();
         }
-        if (link.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("Self")) {
+        if (rules::MakeCardLinkSpec(link).definedName().trimmed() == QLatin1String("Self")) {
             // A duplicate of the permanent running this effect (Double team): its name.
             if (!ctx.sourcePermanent) {
                 const QString reason = QStringLiteral("the source card is gone; make the duplicate by hand");
@@ -207,7 +208,7 @@ public:
         }
         QStringList chosenNames;
         bool rememberedNames = false;
-        if (link.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("ChosenCard")) {
+        if (rules::MakeCardLinkSpec(link).definedName().trimmed() == QLatin1String("ChosenCard")) {
             // A duplicate of each card a ChooseCard link of this resolve picked (its name, read where it sits now).
             QList<EffectTarget> picked;
             const QString why = definedresolver::resolveCardsAnywhere(
@@ -230,7 +231,7 @@ public:
             }
             name = chosenNames.first();
         }
-        if (link.param(QStringLiteral("DefinedName")).trimmed() == QLatin1String("Remembered")) {
+        if (rules::MakeCardLinkSpec(link).definedName().trimmed() == QLatin1String("Remembered")) {
             // A duplicate of each card an earlier link of this resolve remembered (read where it sits now).
             // Only the names are read, so a card an earlier link sacrifices or moves (marked leaving) still counts.
             EffectPlanContext nameCtx = ctx;
@@ -255,7 +256,7 @@ public:
             rememberedNames = true;
         }
         if (zoneName.isEmpty() || (name.isEmpty() && !noNameLeft) ||
-            link.param(QStringLiteral("Conjure")).trimmed() != QLatin1String("True")) {
+            rules::MakeCardLinkSpec(link).conjure().trimmed() != QLatin1String("True")) {
             return manual;
         }
         const auto read = effectsupport::readCount(link, QStringLiteral("Amount"), ctx, QStringLiteral("1"));
@@ -269,8 +270,9 @@ public:
         if (chosenNames.size() > 1 && !rememberedNames) {
             return manual; // one effect per name is not planned yet
         }
-        const bool onTop = link.param(QStringLiteral("LibraryPosition")).trimmed() == QLatin1String("0");
-        if (link.has(QStringLiteral("LibraryPosition")) && !(onTop && zoneName == QLatin1String(ZoneNames::DECK))) {
+        const bool onTop = rules::MakeCardLinkSpec(link).libraryPosition().trimmed() == QLatin1String("0");
+        if (rules::MakeCardLinkSpec(link).hasLibraryPosition() &&
+            !(onTop && zoneName == QLatin1String(ZoneNames::DECK))) {
             gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
                                    QStringLiteral("param:MakeCard.LibraryPosition"), QStringLiteral("resolve"));
             return manual;
@@ -278,7 +280,7 @@ public:
         // MADE-CARD-ATTACKING: the made card does not exist while the chain is planned, so only the chain that
         // reads it as a whole is run: the ChangeCombatants right after sends the card into combat (it finds this
         // effect in pendingConjure and acts on the card once it exists). Any other reader of the card stays manual.
-        const bool remembersMade = link.param(QStringLiteral("RememberMade")).trimmed() == QLatin1String("True");
+        const bool remembersMade = rules::MakeCardLinkSpec(link).rememberMade().trimmed() == QLatin1String("True");
         if (remembersMade) {
             const rules::CardFace *spellFace =
                 ctx.spell && ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
@@ -313,7 +315,7 @@ public:
                                     ? 0
                                     : rules::tableGridRow(rules::parseTypeLine(found.script->faces[faceIndex].types));
             auto made = std::make_shared<MakeCardEffect>(ctx.caster, each, zoneName, amount, gridRow, onTop,
-                                                         link.param(QStringLiteral("Tapped")).trimmed() ==
+                                                         rules::MakeCardLinkSpec(link).tapped().trimmed() ==
                                                              QLatin1String("True"));
             if (remembersMade) {
                 ctx.remembered->pendingConjure = made.get();
@@ -328,9 +330,10 @@ public:
     /// resolve (not from the shared rng, which would offer different cards each pass and turn the answer stale).
     QString planDraft(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
+        const rules::MakeCardLinkSpec linkSpec{link};
         const QString manual = QStringLiteral("this Draft is not resolved by the server yet");
         if (ctx.targeted || !ctx.caster || !ctx.library ||
-            link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
+            linkSpec.defined(QStringLiteral("You")).trimmed() != QLatin1String("You")) {
             return manual;
         }
         Server_CardZone *hand = ctx.caster->getZones().value(ZoneNames::HAND);
@@ -338,7 +341,7 @@ public:
             return QStringLiteral("the zone is unavailable");
         }
         QStringList pool;
-        for (const QString &name : rules::draftSpellbook(link.param(QStringLiteral("Spellbook")))) {
+        for (const QString &name : rules::draftSpellbook(linkSpec.spellbook())) {
             if (ctx.library->find(name)) {
                 pool.append(name);
             }
@@ -388,7 +391,7 @@ public:
                                 : rules::tableGridRow(rules::parseTypeLine(found.script->faces[faceIndex].types));
         auto effect =
             std::make_shared<MakeCardEffect>(ctx.caster, name, QString(ZoneNames::HAND), 1, gridRow, false, false);
-        if (link.param(QStringLiteral("RememberDrafted")).trimmed() == QLatin1String("True")) {
+        if (linkSpec.rememberDrafted().trimmed() == QLatin1String("True")) {
             if (!ctx.remembered) {
                 return QStringLiteral("Draft can't remember its card here yet");
             }

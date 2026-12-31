@@ -23,6 +23,7 @@
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/link_specs/defined_resolver_link_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/zone_move_spec.h>
@@ -1157,7 +1158,8 @@ QString resolvePartsBesideTargets(const rules::ScriptAbility &link,
                                   const QString &zoneName,
                                   QList<EffectTarget> &out)
 {
-    const rules::DefinedSpec spec = rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")).trimmed());
+    const rules::DefinedResolverLinkSpec linkSpec{link};
+    const rules::DefinedSpec spec = rules::DefinedSpec::parse(linkSpec.defined().trimmed());
     if (spec.kind != rules::DefinedSpec::Combined) {
         return {};
     }
@@ -2155,8 +2157,9 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
 
 QString resolvePlacer(const rules::ScriptAbility &link, const EffectPlanContext &ctx, Server_Player *&placer)
 {
+    const rules::DefinedResolverLinkSpec linkSpec{link};
     placer = nullptr;
-    const QString word = link.param(QStringLiteral("Placer")).trimmed();
+    const QString word = linkSpec.placer().trimmed();
     if (word.isEmpty() || word == QLatin1String("You") || word == QLatin1String("Controller")) {
         return {};
     }

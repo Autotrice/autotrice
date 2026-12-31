@@ -27,6 +27,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/link_builder.h>
+#include <libcockatrice/rules/link_specs/amass_link_spec.h>
 #include <libcockatrice/rules/repeat_each.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/token_effect.h>
@@ -212,7 +213,8 @@ public:
 
     QString planBlight(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
-        const QString who = link.param(QStringLiteral("Defined")).trimmed();
+        const rules::AmassLinkSpec linkSpec{link};
+        const QString who = linkSpec.defined().trimmed();
         // ValidTgts$ names one player ("target opponent blights 2"): that player picks the creature.
         const bool playerTarget = ctx.targeted;
         if (!ctx.library || !ctx.caster || !ctx.definedPlayers ||
@@ -305,7 +307,7 @@ public:
         // ACTING-PLAYER: `Defined$` names the player who amasses (Azog, Moria's Ruin: the destroyed creature's
         // controller). You or no Defined$ is the caster.
         Server_Player *actor = ctx.caster;
-        const QString who = link.param(QStringLiteral("Defined")).trimmed();
+        const QString who = rules::AmassLinkSpec(link).defined().trimmed();
         if (!who.isEmpty() && ctx.definedPlayers) {
             const QList<Server_Player *> named = ctx.definedPlayers(who);
             if (named.size() != 1) {
@@ -316,11 +318,11 @@ public:
         if ((ctx.targeted && who.isEmpty()) || !ctx.library || !actor) {
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }
-        const QString type = link.param(QStringLiteral("Type")).trimmed();
+        const QString type = rules::AmassLinkSpec(link).type().trimmed();
         if (type.isEmpty()) {
             return QStringLiteral("this Amass names no creature type; amass by hand");
         }
-        const bool rememberAmass = link.param(QStringLiteral("RememberAmass")).trimmed() == QLatin1String("True");
+        const bool rememberAmass = rules::AmassLinkSpec(link).rememberAmass().trimmed() == QLatin1String("True");
         int amount = 1;
         if (!effectsupport::amountOf(link, QStringLiteral("Num"), ctx, &amount, QStringLiteral("1")) || amount < 0) {
             return QStringLiteral("Amass with a computed amount is not resolved by the server yet");

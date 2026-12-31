@@ -23,6 +23,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/gap_report.h>
+#include <libcockatrice/rules/link_specs/protection_all_link_spec.h>
 #include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -126,7 +127,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        const QString gains = link.param(QStringLiteral("Gains")).trimmed();
+        const QString gains = rules::ProtectionAllLinkSpec(link).gains().trimmed();
         const bool colorsOfTarget = gains == QLatin1String("TargetedCardColor");
         if ((ctx.targeted && !colorsOfTarget) || !ctx.library || !ctx.caster) {
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
@@ -188,11 +189,11 @@ public:
         if (!everything && !chooser && (colors.isEmpty() || colors.first().isEmpty())) {
             return QStringLiteral("no color was chosen; give protection by hand");
         }
-        const QString valid = link.param(QStringLiteral("ValidCards"));
+        const QString valid = rules::ProtectionAllLinkSpec(link).validCards();
         const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
         QList<ProtectionAllEffect::Entry> entries;
-        if (link.has(QStringLiteral("ValidPlayers"))) {
-            const QString who = link.param(QStringLiteral("ValidPlayers")).trimmed();
+        if (rules::ProtectionAllLinkSpec(link).hasValidPlayers()) {
+            const QString who = rules::ProtectionAllLinkSpec(link).validPlayers().trimmed();
             for (Server_Player *p : ctx.players) {
                 if (who == QLatin1String("Player") || (who == QLatin1String("You")) == (p == ctx.caster)) {
                     entries.append({p, kPlayerBuff});

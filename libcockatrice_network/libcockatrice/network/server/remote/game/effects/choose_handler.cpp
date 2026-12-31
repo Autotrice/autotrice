@@ -36,6 +36,7 @@
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/link_specs/choose_link_spec.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/set_constraint.h>
@@ -489,8 +490,8 @@ public:
             }
             // The link's place in the expanded chain is part of the key: a RepeatEach pass plans this link again,
             // and each planned invocation draws its own name while a replan of one invocation reads the kept one.
-            const QString shape = link.param(QStringLiteral("ChooseFromList")) + QLatin1Char('|') +
-                                  link.param(QStringLiteral("ValidCards")) + QLatin1Char('#') +
+            const QString shape = rules::ChooseLinkSpec(link).chooseFromList() + QLatin1Char('|') +
+                                  rules::ChooseLinkSpec(link).validCards() + QLatin1Char('#') +
                                   QString::number(ctx.plannedLinkIndex);
             const int key = -(7000000 + int(qHash(shape) % 900000)); // negative: dice rolls count from 0
             value = pool.at(effectsupport::keptRandomPick(ctx.spell, key, int(pool.size())));
@@ -633,15 +634,16 @@ public:
     /// the board changes, so there is nothing to undo.
     QString planNumber(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
+        const rules::ChooseLinkSpec linkSpec{link};
         const rules::EffectCheck *check = rules::EffectRegistry::instance().find(QStringLiteral("ChooseNumber"));
         const rules::CardFace *spellFace =
             ctx.spell && ctx.library ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
         const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
-        if (link.has(secretnumberexpand::markerParam())) {
+        if (linkSpec.hasNamed(secretnumberexpand::markerParam())) {
             // SECRET-NUMBERS: everyone chose while the chain was expanded; this link only reveals the numbers.
             out.counts = false;
             QStringList revealed;
-            for (const QString &each : link.param(secretnumberexpand::markerParam()).split(QLatin1Char(','))) {
+            for (const QString &each : linkSpec.named(secretnumberexpand::markerParam()).split(QLatin1Char(','))) {
                 const Server_Player *player = findLivePlayer(ctx.game, each.section(QLatin1Char(':'), 0, 0).toInt());
                 if (player) {
                     revealed.append(
@@ -704,9 +706,8 @@ public:
             }
             // The script's own bounds rather than the evaluated range (a computed bound can change between
             // plans), plus the link's place in the expanded chain so two identical random links draw separately.
-            const QString shape = link.api + QLatin1Char('|') + link.param(QStringLiteral("Min")) + QLatin1Char('-') +
-                                  link.param(QStringLiteral("Max")) + QLatin1Char('#') +
-                                  QString::number(ctx.plannedLinkIndex);
+            const QString shape = link.api + QLatin1Char('|') + linkSpec.min() + QLatin1Char('-') + linkSpec.max() +
+                                  QLatin1Char('#') + QString::number(ctx.plannedLinkIndex);
             const int key = -(9000000 + int(qHash(shape) % 900000)); // negative: dice rolls count from 0
             std::optional<int> drawn = ctx.spell->getRolledResult(key);
             if (!drawn) {
@@ -717,8 +718,8 @@ public:
             ctx.remembered->chosenNumber = value;
             // RememberChosen$ / RememberHighest$: the chosen number is also a remembered number
             // (`Count$RememberedNumber`); with one chooser the highest is the chosen one.
-            if (link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True") ||
-                link.param(QStringLiteral("RememberHighest")).trimmed() == QLatin1String("True")) {
+            if (linkSpec.rememberChosen().trimmed() == QLatin1String("True") ||
+                linkSpec.rememberHighest().trimmed() == QLatin1String("True")) {
                 ctx.remembered->amount = value;
                 ctx.remembered->produced = true;
             }
@@ -753,7 +754,7 @@ public:
             prompt.min = qMax(0, spec.min);
             prompt.max = rules::ChooseNumberSpec::kMaxFree;
             prompt.responderId = spec.chooserId; // CHOOSE-DEFINED: the RepeatEach pass player answers
-            const QString title = link.param(QStringLiteral("ListTitle")).trimmed();
+            const QString title = linkSpec.listTitle().trimmed();
             prompt.text = !title.isEmpty() ? title : QStringLiteral("Choose a number for %1").arg(nameOf(ctx.spell));
             PromptOption o;
             o.key = QStringLiteral("number");
@@ -776,7 +777,7 @@ public:
             prompt.min = 1;
             prompt.max = 1;
             prompt.responderId = spec.chooserId; // CHOOSE-DEFINED: the RepeatEach pass player answers
-            const QString title = link.param(QStringLiteral("ListTitle")).trimmed();
+            const QString title = linkSpec.listTitle().trimmed();
             prompt.text = !title.isEmpty() ? title : QStringLiteral("Choose a number for %1").arg(nameOf(ctx.spell));
             for (int n = spec.min; n <= spec.max; ++n) {
                 PromptOption o;
@@ -797,8 +798,8 @@ public:
         ctx.remembered->chosenNumber = value;
         // RememberChosen$ / RememberHighest$: the chosen number is also a remembered number
         // (`Count$RememberedNumber`); with one chooser the highest is the chosen one.
-        if (link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True") ||
-            link.param(QStringLiteral("RememberHighest")).trimmed() == QLatin1String("True")) {
+        if (linkSpec.rememberChosen().trimmed() == QLatin1String("True") ||
+            linkSpec.rememberHighest().trimmed() == QLatin1String("True")) {
             ctx.remembered->amount = value;
             ctx.remembered->produced = true;
         }
@@ -888,7 +889,7 @@ public:
             !ctx.remembered) {
             return QStringLiteral("choose a direction by hand");
         }
-        if (link.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
+        if (rules::ChooseLinkSpec(link).subAbility().trimmed().isEmpty()) {
             const Server_Card *source = ctx.sourcePermanent;
             if (!source || !source->getZone() || source->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
                 (ctx.isLeaving && ctx.isLeaving(source))) {
@@ -912,7 +913,7 @@ public:
             return {};
         }
         ctx.remembered->chosenRight = keys.value(0) == right.key;
-        if (link.param(QStringLiteral("SubAbility")).trimmed().isEmpty()) {
+        if (rules::ChooseLinkSpec(link).subAbility().trimmed().isEmpty()) {
             // The check only lets a closing link through when the source keeps the choice for its statics. The link
             // changes state (the stored direction), so it counts as a change and out.counts stays true.
             out.effects.append(
@@ -1217,8 +1218,8 @@ public:
         // Q3b2: the cards a link targeted: its own arrows, or the parent link's.
         const QList<EffectTarget> &definedFrom = spec.ownTargets ? ctx.targets : ctx.parentTargets;
         if (fromDefined && definedFrom.isEmpty() && !triggerPool) {
-            if (!link.has(QStringLiteral("TargetMin")) ||
-                link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
+            if (!rules::ChooseLinkSpec(link).hasTargetMin() ||
+                rules::ChooseLinkSpec(link).targetMin().trimmed() == QLatin1String("0")) {
                 return {}; // nothing was targeted and none was required: choose nothing
             }
             const QString reason = QStringLiteral("no cards were targeted to choose from; choose by hand");
@@ -1708,7 +1709,7 @@ public:
                 prompt.responderId = chooserId;
                 prompt.min = least;
                 prompt.max = most;
-                const QString title = link.param(QStringLiteral("ChoiceTitle")).trimmed();
+                const QString title = rules::ChooseLinkSpec(link).choiceTitle().trimmed();
                 prompt.text = !title.isEmpty() ? title : fallback;
                 for (const Server_Card *card : from) {
                     auto *holder = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
@@ -1911,7 +1912,7 @@ public:
             ctx.remembered->imprinted.append(chosen);
             out.effects.append(std::make_shared<CardStateEffect>(source, CardStateEffect::Imprinted, chosen));
         }
-        if (link.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("True")) {
+        if (rules::ChooseLinkSpec(link).reveal().trimmed() == QLatin1String("True")) {
             // CHOOSE-REVEAL: the pick is shown to everyone, before a later link moves it.
             out.effects.append(std::make_shared<RevealChosenEffect>(chosen));
         }
@@ -1983,7 +1984,7 @@ public:
         const rules::ChooseSourceSpec choices = rules::ChooseSourceSpec::parse(link);
         const rules::ValidSelector selector = rules::ValidSelector::parse(choices.selector);
         if (!choices.reasons.isEmpty() || !selector.isSupported() || !ctx.library || !ctx.caster || !ctx.remembered ||
-            link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You")) {
+            rules::ChooseLinkSpec(link).defined(QStringLiteral("You")).trimmed() != QLatin1String("You")) {
             return QStringLiteral("this ChooseSource can't be done by the server; choose by hand");
         }
         const Server_Card *host = ctx.sourcePermanent;
@@ -2020,7 +2021,7 @@ public:
             prompt.kind = PromptSpec::PickCards;
             prompt.min = 1;
             prompt.max = 1;
-            const QString title = link.param(QStringLiteral("ChoiceTitle")).trimmed();
+            const QString title = rules::ChooseLinkSpec(link).choiceTitle().trimmed();
             prompt.text = !title.isEmpty() ? title : QStringLiteral("Choose a source of damage");
             const auto keyOf = [](const Server_Card *card) {
                 return QStringLiteral("%1:%2").arg(card->getZone()->getPlayer()->getPlayerId()).arg(card->getId());
@@ -2050,7 +2051,7 @@ public:
         ctx.remembered->chosen = chosen;
         ctx.remembered->chosenProduced = true;
         // RememberChosen$: the chosen source is also the resolve's remembered card for the later links.
-        if (link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True")) {
+        if (rules::ChooseLinkSpec(link).rememberChosen().trimmed() == QLatin1String("True")) {
             for (Server_Card *card : chosen) {
                 if (!ctx.remembered->cards.contains(card)) {
                     ctx.remembered->cards.append(card);
@@ -2264,7 +2265,7 @@ PromptSpec effecthandlers::enterModePrompt(const rules::EtbChooseSpec &spec,
     prompt.kind = PromptSpec::PickMode;
     prompt.min = 1;
     prompt.max = 1;
-    prompt.text = spec.link.param(QStringLiteral("ChoicePrompt")).trimmed();
+    prompt.text = rules::ChooseLinkSpec(spec.link).choicePrompt().trimmed();
     if (prompt.text.isEmpty()) {
         prompt.text = QStringLiteral("Choose a mode for %1").arg(cardName);
     }
@@ -2305,7 +2306,7 @@ PromptSpec effecthandlers::enterNumberPrompt(const rules::EtbChooseSpec &spec, i
 {
     PromptSpec prompt;
     prompt.responderId = responderId;
-    const QString title = spec.link.param(QStringLiteral("ListTitle")).trimmed();
+    const QString title = rules::ChooseLinkSpec(spec.link).listTitle().trimmed();
     prompt.text = !title.isEmpty() ? title : QStringLiteral("Choose a number for %1").arg(cardName);
     if (spec.number.unbounded) {
         prompt.kind = PromptSpec::PickAmounts;

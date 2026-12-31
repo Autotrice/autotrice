@@ -13,6 +13,7 @@
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/link_builder.h>
+#include <libcockatrice/rules/link_specs/charm_memory_link_spec.h>
 #include <libcockatrice/rules/turn_history.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -160,20 +161,20 @@ public:
         Server_Card *source = ctx.sourcePermanent;
         if (link.api == kModeFamily) {
             out.counts = false;
-            const QString mode = link.param(QStringLiteral("Mode")).trimmed();
+            const QString mode = rules::CharmMemoryLinkSpec(link).mode().trimmed();
             if (rememberer(source) && !mode.isEmpty()) {
                 out.effects.append(std::make_shared<ChosenModeEffect>(source, mode));
             }
             return {}; // a source that left the battlefield has nothing to record on
         }
-        const QStringList modes = link.param(QStringLiteral("Modes")).split(',', Qt::SkipEmptyParts);
+        const QStringList modes = rules::CharmMemoryLinkSpec(link).modes().split(',', Qt::SkipEmptyParts);
         if (!ctx.game || !ctx.caster || !rememberer(source) || modes.isEmpty() ||
-            !knownRestriction(link.param(QStringLiteral("Restriction")).trimmed())) {
+            !knownRestriction(rules::CharmMemoryLinkSpec(link).restriction().trimmed())) {
             out.counts = false;
             return {}; // nothing to remember: the source is gone, or the Charm carries no restriction
         }
         CardRulesState::CharmPick pick;
-        pick.ability = link.param(QStringLiteral("Ability"));
+        pick.ability = rules::CharmMemoryLinkSpec(link).ability();
         pick.epoch = ctx.game->getTurnEpoch();
         pick.combat = currentCombat(ctx.game, ctx.caster->getPlayerId()).second;
         pick.playerId = ctx.caster->getPlayerId();

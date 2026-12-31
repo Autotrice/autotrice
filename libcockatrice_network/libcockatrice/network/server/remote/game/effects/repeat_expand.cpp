@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/link_builder.h>
+#include <libcockatrice/rules/link_specs/repeat_link_spec.h>
 #include <libcockatrice/rules/paused_pick.h>
 #include <libcockatrice/rules/planned_set_zones.h>
 #include <libcockatrice/rules/repeat_each.h>
@@ -31,6 +32,7 @@ void repeatPasses(const rules::ScriptAbility &link,
                   const std::function<void(const rules::ScriptAbility &pass)> &pass,
                   bool *lazy)
 {
+    const rules::RepeatLinkSpec linkSpec{link};
     ctx.players = players;
     // #2900: an optional Repeat ("you may repeat this process") plans its first pass only, like a stop form. The
     // resolver runs it and asks at the marker, once the players have seen what the pass did.
@@ -40,16 +42,16 @@ void repeatPasses(const rules::ScriptAbility &link,
     if (lazy) {
         *lazy = stops;
     }
-    const QString head = link.param(QStringLiteral("RepeatSubAbility")).trimmed();
+    const QString head = linkSpec.repeatSubAbility().trimmed();
     const rules::ScriptAbility first =
         ctx.svars ? rules::ScriptAbility::parse(ctx.svars->value(head)) : rules::ScriptAbility();
     int times = 0;
-    if (stops && first.isValid() && !link.has(QStringLiteral("MaxRepeat"))) {
+    if (stops && first.isValid() && !linkSpec.hasMaxRepeat()) {
         times = 1; // RP1: do-while, the first pass always runs; the marker measures whether another follows
     } else if (!first.isValid() || !amountOf(link, QStringLiteral("MaxRepeat"), ctx, &times)) {
         *halted = true;
         *refusal = QStringLiteral("can't work out how many times to repeat (MaxRepeat$ %1); resolve it by hand")
-                       .arg(link.param(QStringLiteral("MaxRepeat")).trimmed());
+                       .arg(linkSpec.maxRepeat().trimmed());
         return;
     }
     int passLinks = 0;
@@ -61,12 +63,12 @@ void repeatPasses(const rules::ScriptAbility &link,
         *refusal = QStringLiteral("this repeats too many effects to plan; resolve it by hand");
         return;
     }
-    if (link.has(QStringLiteral("ValidTgts"))) {
+    if (linkSpec.hasValidTgts()) {
         // the Repeat's own targets are picked once, ahead of every pass
         rules::LinkBuilder carrier = rules::LinkBuilder::db("TargetOnly");
         for (const char *key : {"ValidTgts", "TargetMin", "TargetMax", "TgtPrompt"}) {
-            if (link.has(QString::fromLatin1(key))) {
-                carrier.param(QString::fromLatin1(key), link.param(QString::fromLatin1(key)));
+            if (linkSpec.hasNamed(QString::fromLatin1(key))) {
+                carrier.param(QString::fromLatin1(key), linkSpec.named(QString::fromLatin1(key)));
             }
         }
         if (times > 0) {
@@ -83,8 +85,8 @@ void repeatPasses(const rules::ScriptAbility &link,
 
 bool hasRepeatStop(const rules::ScriptAbility &link)
 {
-    return link.has(QStringLiteral("RepeatCheckSVar")) || link.has(QStringLiteral("RepeatDefined")) ||
-           link.has(QStringLiteral("RepeatPresent"));
+    const rules::RepeatLinkSpec linkSpec{link};
+    return linkSpec.hasRepeatCheckSVar() || linkSpec.hasRepeatDefined() || linkSpec.hasRepeatPresent();
 }
 
 namespace

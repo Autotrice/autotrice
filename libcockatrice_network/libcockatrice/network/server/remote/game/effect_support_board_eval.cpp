@@ -55,6 +55,7 @@
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/link_specs/effect_support_board_eval_link_spec.h>
 #include <libcockatrice/rules/mana_provenance.h>
 #include <libcockatrice/rules/optional_attack_cost.h>
 #include <libcockatrice/rules/parsed_specs.h>
@@ -410,11 +411,12 @@ void applyEffectTargetFacts(rules::CardFacts &facts, const EffectPlanContext &ct
 
 void applyRememberTargets(const rules::ScriptAbility &link, const EffectPlanContext &ctx)
 {
+    const rules::EffectSupportBoardEvalLinkSpec linkSpec{link};
     if (!ctx.remembered) {
         return;
     }
-    const bool forget = link.param(QStringLiteral("ForgetOtherTargets")).trimmed() == QLatin1String("True");
-    const bool remember = link.param(QStringLiteral("RememberTargets")).trimmed() == QLatin1String("True");
+    const bool forget = linkSpec.forgetOtherTargets().trimmed() == QLatin1String("True");
+    const bool remember = linkSpec.rememberTargets().trimmed() == QLatin1String("True");
     if (!forget && !remember) {
         return;
     }
@@ -2107,15 +2109,16 @@ bool amountOf(const rules::ScriptAbility &link,
               int *out,
               const QString &fallback)
 {
+    const rules::EffectSupportBoardEvalLinkSpec linkSpec{link};
     // T8-599 SELF-COUNT-CAP: `ChangeZone | ChangeNum$ All` takes every card the pick offers. The zone handlers cap
     // the pick at this number, so a count larger than any pool means "no cap".
     if (link.api == QLatin1String("ChangeZone") && key == QLatin1String("ChangeNum") &&
-        link.param(key).trimmed() == QLatin1String("All")) {
+        linkSpec.named(key).trimmed() == QLatin1String("All")) {
         if (out) {
             *out = std::numeric_limits<int>::max();
         }
         return true;
     }
-    return evalAmount(link.param(key, fallback), ctx, out);
+    return evalAmount(linkSpec.named(key, fallback), ctx, out);
 }
 } // namespace effectsupport

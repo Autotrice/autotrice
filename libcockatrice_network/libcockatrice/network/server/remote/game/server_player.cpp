@@ -123,6 +123,7 @@
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/link_builder.h>
+#include <libcockatrice/rules/link_specs/player_link_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -4008,23 +4009,23 @@ resolveManaPersistence(const rules::CardScriptLibrary &library, const Server_Car
             continue;
         }
         if (link.api == QLatin1String("Mana")) {
-            if (link.param(QStringLiteral("PersistentMana")).trimmed() == QLatin1String("True")) {
+            if (rules::PlayerLinkSpec(link).persistentMana().trimmed() == QLatin1String("True")) {
                 anyPersistent = true;
-            } else if (link.param(QStringLiteral("CombatMana")).trimmed() == QLatin1String("True")) {
+            } else if (rules::PlayerLinkSpec(link).combatMana().trimmed() == QLatin1String("True")) {
                 anyCombat = true;
             } else {
                 anyPlain = true;
             }
         }
         for (const char *key : {"SubAbility", "TrueSubAbility", "FalseSubAbility", "Execute"}) {
-            const QString svar = link.param(QLatin1String(key)).trimmed();
+            const QString svar = rules::PlayerLinkSpec(link).named(QLatin1String(key)).trimmed();
             if (!svar.isEmpty() && !visited.contains(svar) && face.svars.contains(svar)) {
                 visited.insert(svar);
                 queue.append(rules::ScriptAbility::parse(face.svars.value(svar)));
             }
         }
         for (const QString &choiceSvar :
-             link.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+             rules::PlayerLinkSpec(link).choices().split(QLatin1Char(','), Qt::SkipEmptyParts)) {
             const QString trimmed = choiceSvar.trimmed();
             if (!trimmed.isEmpty() && !visited.contains(trimmed) && face.svars.contains(trimmed)) {
                 visited.insert(trimmed);

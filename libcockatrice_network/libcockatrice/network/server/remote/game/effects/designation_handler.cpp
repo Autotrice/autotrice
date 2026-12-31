@@ -36,6 +36,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/flow_spec.h>
+#include <libcockatrice/rules/link_specs/designation_link_spec.h>
 #include <libcockatrice/rules/panharmonicon_static.h>
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -520,7 +521,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+        const QString defined = rules::DesignationLinkSpec(link).defined().trimmed();
         if (!ctx.caster) {
             return QStringLiteral("the caster is unavailable");
         }
@@ -538,7 +539,8 @@ public:
         }
         if (link.api == QLatin1String("TakeInitiative")) {
             QList<Server_Player *> holders;
-            if (defined == QLatin1String("Targeted") || (link.has(QStringLiteral("ValidTgts")) && defined.isEmpty())) {
+            if (defined == QLatin1String("Targeted") ||
+                (rules::DesignationLinkSpec(link).hasValidTgts() && defined.isEmpty())) {
                 if (!ctx.targetPlayer) {
                     return QStringLiteral("TakeInitiative must target a player; resolve it by hand");
                 }
@@ -594,7 +596,7 @@ public:
             }
             venturer = named.first();
         }
-        const bool undercity = link.param(QStringLiteral("Undercity")).trimmed() == QLatin1String("True");
+        const bool undercity = rules::DesignationLinkSpec(link).undercity().trimmed() == QLatin1String("True");
         return planVentureFor(venturer, ctx, undercity, out);
     }
 

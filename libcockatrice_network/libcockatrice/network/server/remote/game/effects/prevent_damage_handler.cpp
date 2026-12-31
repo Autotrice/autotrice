@@ -20,6 +20,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/link_specs/prevent_damage_link_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -104,16 +105,16 @@ public:
     /// target takes it all without asking. Each target gets its own shield of its share.
     static QString planDivided(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
+        const rules::PreventDamageLinkSpec linkSpec{link};
         const auto refuse = [&](const QString &reason) {
             gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
                                    QStringLiteral("resolve"));
             return reason;
         };
-        if (link.has(QStringLiteral("PreventionSubAbility")) || link.has(QStringLiteral("ShieldEffectTarget"))) {
+        if (linkSpec.hasPreventionSubAbility() || linkSpec.hasShieldEffectTarget()) {
             return refuse(QStringLiteral("a divided shield can't run a follow-up; prevent the damage by hand"));
         }
-        if (!link.has(QStringLiteral("ValidTgts")) || !ctx.targeted ||
-            (ctx.targetCard && ctx.targetZone != ZoneNames::TABLE)) {
+        if (!linkSpec.hasValidTgts() || !ctx.targeted || (ctx.targetCard && ctx.targetZone != ZoneNames::TABLE)) {
             return refuse(QStringLiteral("a divided shield needs its targets; prevent the damage by hand"));
         }
         QList<EffectTarget> hit = effectsupport::linkTargets(ctx);
@@ -198,13 +199,14 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        if (link.has(QStringLiteral("DividedAsYouChoose"))) {
+        if (rules::PreventDamageLinkSpec(link).hasDividedAsYouChoose()) {
             return planDivided(link, ctx, out);
         }
         // One shield per subject: a permanent (with the player whose zone it is in) or a player (card id -1).
         QList<EffectTarget> shields;
-        if (link.param(QStringLiteral("Random")).trimmed() == QLatin1String("True") &&
-            link.has(QStringLiteral("CardChoices")) && link.has(QStringLiteral("PlayerChoices"))) {
+        if (rules::PreventDamageLinkSpec(link).random().trimmed() == QLatin1String("True") &&
+            rules::PreventDamageLinkSpec(link).hasCardChoices() &&
+            rules::PreventDamageLinkSpec(link).hasPlayerChoices()) {
             // Random$ True: one recipient at random among the battlefield permanents CardChoices$ names and every
             // player (PlayerChoices$ Player).
             if (!rng) {
@@ -212,7 +214,7 @@ public:
             }
             QList<EffectTarget> candidates;
             const rules::DefinedSpec cards = rules::DefinedSpec::parse(
-                QStringLiteral("Valid ") + link.param(QStringLiteral("CardChoices")).trimmed());
+                QStringLiteral("Valid ") + rules::PreventDamageLinkSpec(link).cardChoices().trimmed());
             if (const QString why =
                     definedresolver::resolveCards(cards, ctx, QString::fromLatin1(ZoneNames::TABLE), candidates);
                 !why.isEmpty()) {
@@ -225,7 +227,7 @@ public:
                 return {};
             }
             shields.append(candidates.at(randompick::index(static_cast<int>(candidates.size()))));
-        } else if (link.has(QStringLiteral("ValidTgts"))) {
+        } else if (rules::PreventDamageLinkSpec(link).hasValidTgts()) {
             if (ctx.targeted && ctx.targets.size() > 1) {
                 // Several targets (a Radiance$ spread, or TargetMax$ above 1): each gets its own shield.
                 for (const EffectTarget &each : ctx.targets) {
@@ -244,7 +246,7 @@ public:
                 shields.append({nullptr, ctx.targetCard, ctx.targetController});
             }
         } else {
-            const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+            const QString defined = rules::PreventDamageLinkSpec(link).defined().trimmed();
             const rules::DefinedSpec spec = rules::DefinedSpec::parse(defined);
             if (defined == QLatin1String("You")) {
                 // Defined$ You: a shield on the caster, keyed to the player with card id -1.
@@ -316,7 +318,7 @@ public:
         if (shields.isEmpty()) {
             return {}; // the selector matched nothing
         }
-        const QString text = link.param(QStringLiteral("Amount"), QStringLiteral("1")).trimmed();
+        const QString text = rules::PreventDamageLinkSpec(link).amount(QStringLiteral("1")).trimmed();
         int amount = EndOfTurnBuff::kPreventAll;
         if (text != QLatin1String("All")) {
             bool literal = false;
@@ -335,7 +337,8 @@ public:
         // damage. Its subject is worked out now: the shield is on one target.
         rules::ReplacementSpec::ShieldFollowUp followUp;
         int followUpPlayerId = -1;
-        if (link.has(QStringLiteral("PreventionSubAbility")) || link.has(QStringLiteral("ShieldEffectTarget"))) {
+        if (rules::PreventDamageLinkSpec(link).hasPreventionSubAbility() ||
+            rules::PreventDamageLinkSpec(link).hasShieldEffectTarget()) {
             if (shields.size() != 1) {
                 return QStringLiteral("a follow-up shield has to sit on one subject; prevent the damage by hand");
             }
@@ -357,7 +360,7 @@ public:
                     "the shield's follow-up has no target the server can find; prevent the damage by hand");
             }
         }
-        const bool combatOnly = link.param(QStringLiteral("CombatDamage")).trimmed() == QLatin1String("True");
+        const bool combatOnly = rules::PreventDamageLinkSpec(link).combatDamage().trimmed() == QLatin1String("True");
         const QString source = ctx.sourceLabel();
         for (const EffectTarget &each : shields) {
             out.effects.append(std::make_shared<GrantPreventionEffect>(ctx.game, each.card, each.controller,

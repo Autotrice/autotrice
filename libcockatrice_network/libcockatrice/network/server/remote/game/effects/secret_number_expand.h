@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/choose_spec.h>
+#include <libcockatrice/rules/link_specs/secret_number_link_spec.h>
 
 namespace secretnumberexpand
 {
@@ -76,6 +77,7 @@ bool expand(const rules::ScriptAbility &link,
             bool &halted,
             QString &refusal)
 {
+    const rules::SecretNumberLinkSpec linkSpec{link};
     if (link.api != QLatin1String("ChooseNumber")) {
         return false;
     }
@@ -99,7 +101,7 @@ bool expand(const rules::ScriptAbility &link,
     if (choosers.isEmpty() || !spec.reasons.isEmpty()) {
         return refuse(QStringLiteral("nobody can choose a number here; resolve it by hand"));
     }
-    const QString title = link.param(QStringLiteral("ListTitle")).trimmed();
+    const QString title = linkSpec.listTitle().trimmed();
     QList<int> numbers;
     for (Server_Player *chooser : choosers) {
         PromptSpec prompt;
@@ -147,7 +149,7 @@ bool expand(const rules::ScriptAbility &link,
 
     const int lowest = *std::min_element(numbers.cbegin(), numbers.cend());
     const int highest = *std::max_element(numbers.cbegin(), numbers.cend());
-    if (link.param(QStringLiteral("RememberHighest")).trimmed() == QLatin1String("True")) {
+    if (linkSpec.rememberHighest().trimmed() == QLatin1String("True")) {
         QList<Server_Player *> top;
         for (int i = 0; i < choosers.size(); ++i) {
             if (numbers.at(i) == highest) {
@@ -157,7 +159,8 @@ bool expand(const rules::ScriptAbility &link,
         remember(top);
     }
     const QString matched =
-        link.param(lowest == highest ? QStringLiteral("MatchedAbility") : QStringLiteral("UnmatchedAbility")).trimmed();
+        linkSpec.named(lowest == highest ? QStringLiteral("MatchedAbility") : QStringLiteral("UnmatchedAbility"))
+            .trimmed();
     if (!matched.isEmpty()) {
         const rules::ScriptAbility sub = rules::ScriptAbility::parse(face.svars.value(matched));
         if (!sub.isValid()) {
@@ -170,7 +173,7 @@ bool expand(const rules::ScriptAbility &link,
     }
     QList<Pass> passes;
     const auto add = [&](const QString &param, auto &&qualifies) {
-        const QString key = link.param(param).trimmed();
+        const QString key = rules::SecretNumberLinkSpec(link).named(param).trimmed();
         for (int i = 0; !key.isEmpty() && i < choosers.size(); ++i) {
             if (qualifies(numbers.at(i))) {
                 passes.append({choosers.at(i), key, numbers.at(i)});

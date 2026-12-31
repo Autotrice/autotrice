@@ -40,6 +40,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/line_filters.h>
+#include <libcockatrice/rules/link_specs/effect_support_replacement_gates_link_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -780,12 +781,12 @@ QString stunRemovalRefusal(Server_Game *game,
                            const rules::ScriptAbility &link,
                            const QString &gapSource)
 {
+    const rules::EffectSupportReplacementGatesLinkSpec linkSpec{link};
     // REPL-STUN: a link whose counter kind is certainly not stun can't remove one.
-    const QString type = link.param(QStringLiteral("CounterType")).trimmed();
+    const QString type = linkSpec.counterType().trimmed();
     const bool anyKind = type.isEmpty() || type.contains(QLatin1Char(',')) || type.startsWith(QLatin1String("Any")) ||
                          type.startsWith(QLatin1String("All")) || type.startsWith(QLatin1String("EACH")) ||
-                         link.param(QStringLiteral("AllCounterTypes")).trimmed() == QLatin1String("True") ||
-                         link.has(QStringLiteral("Choices"));
+                         linkSpec.allCounterTypes().trimmed() == QLatin1String("True") || linkSpec.hasChoices();
     if (!anyKind && Server_Card::normalizeCounterType(type) != QLatin1String("stun")) {
         return {};
     }

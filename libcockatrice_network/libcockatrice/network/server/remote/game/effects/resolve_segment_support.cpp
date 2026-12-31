@@ -4,6 +4,8 @@
 #include "../effect_support_offer_lifecycle.h"
 #include "resolve_internal.h"
 
+#include <libcockatrice/rules/link_specs/resolve_segment_support_link_spec.h>
+
 using namespace resolveinternal;
 
 namespace
@@ -108,7 +110,8 @@ bool linkTouchesLibrary(const rules::ScriptAbility &other)
 /// Whether another card, named by this resolve's memory, deals @p link's damage.
 bool readsCardDamageSource(const rules::ScriptAbility &link)
 {
-    const QString source = link.param(QStringLiteral("DamageSource")).trimmed();
+    const rules::ResolveSegmentSupportLinkSpec linkSpec{link};
+    const QString source = linkSpec.damageSource().trimmed();
     return (link.api == QLatin1String("DealDamage") || link.api == QLatin1String("DamageAll")) &&
            (source == QLatin1String("Remembered") || source == QLatin1String("ChosenCard") ||
             source == QLatin1String("Imprinted"));
@@ -118,10 +121,10 @@ bool readsCardDamageSource(const rules::ScriptAbility &link)
 /// may put the spell into a library, but it reads no card there.
 bool linkMovesOwnSpell(const rules::ScriptAbility &link)
 {
-    const QString defined = link.param(QStringLiteral("Defined")).trimmed();
-    return link.api == QLatin1String("ChangeZone") && !link.has(QStringLiteral("ValidTgts")) &&
-           !link.has(QStringLiteral("ChangeType")) &&
-           link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Stack") &&
+    const rules::ResolveSegmentSupportLinkSpec linkSpec{link};
+    const QString defined = linkSpec.defined().trimmed();
+    return link.api == QLatin1String("ChangeZone") && !linkSpec.hasValidTgts() && !linkSpec.hasChangeType() &&
+           linkSpec.origin().trimmed() == QLatin1String("Stack") &&
            (defined.isEmpty() || defined == QLatin1String("Parent"));
 }
 
@@ -129,42 +132,43 @@ bool linkMovesOwnSpell(const rules::ScriptAbility &link)
 /// remembered cards is left out: the handler already adds a milled card it names.
 bool linkSweepsGraveyard(const rules::ScriptAbility &link)
 {
-    return link.api == QLatin1String("ChangeZoneAll") &&
-           link.param(QStringLiteral("Origin")).contains(QLatin1String("Graveyard")) &&
-           !link.param(QStringLiteral("ChangeType")).contains(QLatin1String("IsRemembered"));
+    const rules::ResolveSegmentSupportLinkSpec linkSpec{link};
+    return link.api == QLatin1String("ChangeZoneAll") && linkSpec.origin().contains(QLatin1String("Graveyard")) &&
+           !linkSpec.changeType().contains(QLatin1String("IsRemembered"));
 }
 
 /// Whether @p link sweeps whole hands, picked by what is in them when it runs.
 bool linkSweepsHand(const rules::ScriptAbility &link)
 {
-    return link.api == QLatin1String("ChangeZoneAll") &&
-           link.param(QStringLiteral("Origin")).contains(QLatin1String("Hand"));
+    const rules::ResolveSegmentSupportLinkSpec linkSpec{link};
+    return link.api == QLatin1String("ChangeZoneAll") && linkSpec.origin().contains(QLatin1String("Hand"));
 }
 
 /// Whether @p link puts cards into a hand when it runs (a bounce).
 bool linkFillsHand(const rules::ScriptAbility &link)
 {
+    const rules::ResolveSegmentSupportLinkSpec linkSpec{link};
     return (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) &&
-           link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Hand");
+           linkSpec.destination().trimmed() == QLatin1String("Hand");
 }
 
 /// T8-480: whether @p link shuffles a library when it runs: an explicit Shuffle, a move into or out of a library
 /// that shuffles, or a plain library search (it shuffles unless it says not to).
 bool linkShufflesLibrary(const rules::ScriptAbility &link)
 {
+    const rules::ResolveSegmentSupportLinkSpec linkSpec{link};
     if (link.api == QLatin1String("Shuffle")) {
         return true;
     }
-    const QString origin = link.param(QStringLiteral("Origin")).trimmed();
-    const QString destination = link.param(QStringLiteral("Destination")).trimmed();
-    if (link.api == QLatin1String("ChangeZone") && origin == QLatin1String("Library") &&
-        !link.has(QStringLiteral("Defined")) && !link.has(QStringLiteral("Reorder")) &&
-        link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False") &&
-        link.param(QStringLiteral("NoShuffle")).trimmed() != QLatin1String("True")) {
+    const QString origin = linkSpec.origin().trimmed();
+    const QString destination = linkSpec.destination().trimmed();
+    if (link.api == QLatin1String("ChangeZone") && origin == QLatin1String("Library") && !linkSpec.hasDefined() &&
+        !linkSpec.hasReorder() && linkSpec.shuffle().trimmed() != QLatin1String("False") &&
+        linkSpec.noShuffle().trimmed() != QLatin1String("True")) {
         return true;
     }
     return (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) &&
-           link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True") &&
+           linkSpec.shuffle().trimmed() == QLatin1String("True") &&
            (destination == QLatin1String("Library") || origin == QLatin1String("Library"));
 }
 
@@ -216,8 +220,8 @@ int tokenCopyPassLinks(const rules::CardFace &face,
     while (length > 0 && at + taken + length <= links.size()) {
         for (int i = 0; i < length; ++i) {
             const rules::ScriptAbility &link = links.at(at + taken + i);
-            if (link.api != QLatin1String("CopyPermanent") ||
-                !link.has(QString::fromLatin1(rules::kTokensReadAfterLoop))) {
+            if (link.api != QLatin1String("CopyPermanent") || !rules::ResolveSegmentSupportLinkSpec(link).hasNamed(
+                                                                  QString::fromLatin1(rules::kTokensReadAfterLoop))) {
                 return taken;
             }
         }
@@ -297,7 +301,8 @@ bool branchPausableAt(const rules::CardFace &face,
 /// REPEAT-TYPES: the marker of a `RepeatTypesFrom$` loop over this resolve's imprinted cards.
 bool isTypesMarker(const rules::ScriptAbility &link)
 {
-    return link.api == QLatin1String("RepeatEach") && link.has(QStringLiteral("RepeatTypesFrom"));
+    const rules::ResolveSegmentSupportLinkSpec linkSpec{link};
+    return link.api == QLatin1String("RepeatEach") && linkSpec.hasRepeatTypesFrom();
 }
 
 } // namespace
@@ -1201,7 +1206,7 @@ int serverrules::opponentWhoMayResolve(Server_Game *game,
     constexpr int maxLinks = 32; // a script whose links form a loop
     rules::ScriptAbility link = first;
     for (int i = 0; link.isValid(); ++i) {
-        if (i == maxLinks || link.has(QStringLiteral("ValidTgts"))) {
+        if (i == maxLinks || rules::ResolveSegmentSupportLinkSpec(link).hasValidTgts()) {
             return -1;
         }
         link = linkAt(link, QStringLiteral("SubAbility"));
