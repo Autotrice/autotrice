@@ -7949,8 +7949,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     std::optional<rules::AltCostPick> graveyardPick; ///< Cast from the graveyard with Escape / Retrace / Jump-start:
                                                      ///< the cards the payer exiles or discards with it
     bool altPickIsOwn = true; ///< EXILED-WITH: the pick belongs to the host's own cost, not one another source grants
-    int harmonizeTapId = -1;     ///< KW-HARMONIZE: the creature tapped to reduce the cost (its power is in the plan)
-    bool emergeAsked = false;    ///< KW-EMERGE: the cast is paid with an emerge cost, whose sacrifice sets the price
+    int harmonizeTapId = -1;  ///< KW-HARMONIZE: the creature tapped to reduce the cost (its power is in the plan)
+    bool emergeAsked = false; ///< KW-EMERGE: the cast is paid with an emerge cost, whose sacrifice sets the price
     bool harmonizeAsked = false; ///< KW-HARMONIZE: the tap-a-creature question was set up for the cost prompt
     bool sneakChosen = false;    ///< KW-SNEAK: the alternative cost paid is Sneak's (its pick returns an attacker)
     const rules::CardFace *spellFace = nullptr;
@@ -11388,7 +11388,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         // the ability), so `Defined$ ExiledWith` finds it. The record follows the spell onto the battlefield.
         const bool offered = spell->isOfferedTrigger() || spell->isOfferedAbility();
         Server_Card *host = offered ? spell->getOfferedTriggerSource() : spell;
-        if (host && effecthandlers::hostReadsExiledWith(*library, host)) {
+        if (host && effecthandlers::hostReadsExiledWith(*library, spell, host)) {
             for (const RememberedObject &object : ownCostExiled) {
                 if (Server_Card *exiled = serverrules::sameObject(game, object)) {
                     record.exiledWithIds.append(effecthandlers::addExiledWithRecord(
