@@ -9,6 +9,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
+#include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "movecard_test_fixture.h"
@@ -653,8 +654,9 @@ TEST_F(DelayedRefsTest, HeartShapedHerbReturnsTheCreatureFromExileWithThreeCount
     EXPECT_TRUE(zone(players[0], ZoneNames::EXILE)->getCards().isEmpty());
 }
 
-// t8-926: the Herb returns the creature under its owner's control, but GainControl$ True would hand a stolen creature to
-// the Herb's controller: the server leaves it to the players (the sacrifice is not undone silently, nothing returns).
+// t8-926: the Herb returns the creature under its owner's control, but GainControl$ True would hand a stolen creature
+// to the Herb's controller: the server leaves it to the players (the sacrifice is not undone silently, nothing
+// returns).
 TEST_F(DelayedRefsTest, HeartShapedHerbLeavesAStolenCreatureToThePlayers)
 {
     startGame();

@@ -9,6 +9,7 @@
 #include "game/server_card.h"
 #include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_game.h"
 #include "game/server_keyword_statics.h"
 #include "game/server_player.h"
@@ -37,7 +38,6 @@
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -77,9 +77,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Bear", "Test Bear", "Test Eagle", "Test Anthem", "Test Anthem", "Test Favor", "Test Gale",
-          "Test Calm", "Test Loop A", "Test Loop B", "Test Warding", "Test Plummet", "Test Plummet", "Test Gust",
-          "Test Watcher"}) {
+         {"Test Bear", "Test Bear", "Test Eagle", "Test Anthem", "Test Anthem", "Test Favor", "Test Gale", "Test Calm",
+          "Test Loop A", "Test Loop B", "Test Warding", "Test Plummet", "Test Plummet", "Test Gust", "Test Watcher"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();

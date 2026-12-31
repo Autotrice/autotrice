@@ -1,15 +1,18 @@
 {
     "cards": [
+        "Divination",
+        "Spiral into Solitude",
+        "Island",
+        "Grizzly Bears",
+        "Lightning Bolt",
+        "Ornithopter",
         "Plains",
         "Mountain",
-        "Island",
-        "Spiral into Solitude",
-        "Grizzly Bears",
-        "Forest",
-        "Swamp"
+        "Swamp",
+        "Forest"
     ],
     "name": "spiral-into-solitude-undo-mismatch-7539772b",
-    "origin": "found by sim_runner --probe-card \"Spiral into Solitude\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Spiral into Solitude did not restore the state:\n  + (extra) A.rfg#8 goo.gle/debugonly    id: 8 name: \"Grizzly Bears\" x: 0 y: 0 tap)",
+    "origin": "found by sim_runner --probe-card \"Spiral into Solitude\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Spiral into Solitude did not restore the state:\n  + (extra) A.rfg#8 goo.gle/debugonly    id: 8 name: \"Grizzly Bears\" x: 0 y: 0 tap); re-recorded unshrunk for #4657, cut after the last undo the runner can replay",
     "setup": {
         "A": {
             "battlefield": [
@@ -33,55 +36,70 @@
                 "Forest",
                 "Forest",
                 "Forest",
-                "Grizzly Bears"
+                "Grizzly Bears",
+                "Ornithopter",
+                {
+                    "name": "Spiral into Solitude",
+                    "ready": true
+                }
+            ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
                 "Spiral into Solitude"
             ],
             "library_top": [
-                "Forest",
-                "Island",
                 "Plains",
-                "Island",
-                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
                 "Swamp",
-                "Island",
-                "Plains",
+                "Forest",
                 "Mountain",
                 "Plains",
                 "Mountain",
+                "Swamp",
                 "Forest"
             ]
         },
         "B": {
             "battlefield": [
+                "Ornithopter",
                 "Grizzly Bears",
                 "Grizzly Bears"
             ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
+            ],
             "hand": [
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Swamp"
             ],
             "library_top": [
-                "Island",
                 "Plains",
-                "Mountain",
+                "Island",
                 "Forest",
-                "Forest",
+                "Swamp",
+                "Island",
                 "Island",
                 "Swamp",
+                "Forest",
+                "Plains",
                 "Mountain",
-                "Swamp",
-                "Plains",
-                "Plains",
-                "Mountain"
+                "Mountain",
+                "Swamp"
             ]
         },
         "active": "A",
         "phase": "main1"
-    },
-    "shrunk_from": {
-        "cards": 7,
-        "setup": 56,
-        "steps": 26
     },
     "steps": [
         {
@@ -141,31 +159,25 @@
             }
         },
         {
+            "do": "snapshot",
+            "name": "before-3"
+        },
+        {
             "card": "Spiral into Solitude",
             "do": "resolve"
         },
         {
             "do": "answer_prompt",
             "options": [
-                2
+                0
             ]
         },
         {
-            "card": "Plains#3",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Plains#4",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Spiral into Solitude",
-            "do": "activate",
-            "index": 0,
-            "pay_cost": true
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-3"
+            },
+            "what": "resolve"
         }
-    ],
-    "xfail": "7539772b undo_mismatch (Spiral into Solitude): undo probe: undo-resolve of Spiral into Solitude did not restore the state: + (extra) A.rfg id: name: \"Spiral into Solitude\" x: y: tapped: false ..."
+    ]
 }

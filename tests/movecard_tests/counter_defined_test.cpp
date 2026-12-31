@@ -812,7 +812,7 @@ TEST_F(CounterDefinedTest, EnergyGoesOnTheCasterCreatedOnFirstUseAndUndoes)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(playerCounter(players[0], "energy"), 2);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_EQ(playerCounter(players[0], "energy"), 0);
+    EXPECT_EQ(playerCounter(players[0], "energy"), -1); // created by the first resolve (#4657)
 }
 
 TEST_F(CounterDefinedTest, PoisonGoesOnEachOpponentAndUndoes)

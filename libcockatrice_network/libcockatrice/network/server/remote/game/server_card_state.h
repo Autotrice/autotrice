@@ -3,6 +3,8 @@
 
 #include "server_card.h"
 
+#include <optional>
+
 /// Aliases so the field list below has no commas inside a type (it is a macro argument).
 using CardCounterMap = QMap<int, int>;
 using CardCounterTypeMap = QMap<int, QString>;
@@ -57,20 +59,7 @@ using ArrowTargetPtr = QPointer<Server_ArrowTarget>;
     X(CardPtrList, mergedCards)                                                                                        \
     X(int, mergedTop)                                                                                                  \
     X(Server_Card::DepartedMerge, departedMerge)                                                                       \
-    X(int, offeredTrigger)                                                                                             \
-    X(QString, offeredTriggerSvar)                                                                                     \
-    X(ArrowTargetPtr, offeredTriggerSource)                                                                            \
-    X(TriggerEventRecord, offeredEvent)                                                                                \
-    X(TriggerEventRecord, spawnerEvent)                                                                                \
-    X(bool, spawnerEventSet)                                                                                           \
-    X(QList<OfferedMember>, offeredQueue)                                                                              \
-    X(int, offeredOriginId)                                                                                            \
-    X(int, offeredChosenPlayerId)                                                                                      \
-    X(int, offeredAbility)                                                                                             \
-    X(int, riderActivationIndex)                                                                                       \
-    X(QStringList, offeredActivationKinds)                                                                             \
-    X(bool, offeredCantCopy)                                                                                           \
-    X(ArrowTargetPtr, originalHost)                                                                                    \
+    X(std::optional<CardOfferState>, offer_)                                                                           \
     X(CardRulesState, rules)
 // clang-format on
 

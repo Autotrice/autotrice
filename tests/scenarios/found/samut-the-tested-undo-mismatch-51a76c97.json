@@ -1,14 +1,18 @@
 {
     "cards": [
-        "Island",
-        "Forest",
-        "Plains",
-        "Swamp",
+        "Mountain",
         "Samut, the Tested",
-        "Mountain"
+        "Swamp",
+        "Plains",
+        "Island",
+        "Divination",
+        "Grizzly Bears",
+        "Lightning Bolt",
+        "Forest",
+        "Ornithopter"
     ],
     "name": "samut-the-tested-undo-mismatch-51a76c97",
-    "origin": "found by sim_runner --probe-card \"Samut, the Tested\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Samut, the Tested did not restore the state:\n  - (lost) game resolve_history active_player_id: 0\n  - (lost) game resolve_history c)",
+    "origin": "found by sim_runner --probe-card \"Samut, the Tested\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Samut, the Tested did not restore the state:\n  - (lost) game resolve_history active_player_id: 0\n  - (lost) game resolve_history c); re-recorded unshrunk for #4657",
     "setup": {
         "A": {
             "battlefield": [
@@ -31,53 +35,71 @@
                 "Forest",
                 "Forest",
                 "Forest",
-                "Forest"
+                "Forest",
+                "Grizzly Bears",
+                "Ornithopter",
+                {
+                    "name": "Samut, the Tested",
+                    "ready": true
+                }
+            ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
                 "Samut, the Tested"
             ],
             "library_top": [
-                "Forest",
-                "Island",
                 "Plains",
-                "Island",
-                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
                 "Swamp",
-                "Island",
-                "Plains",
+                "Forest",
                 "Mountain",
                 "Plains",
                 "Mountain",
+                "Swamp",
                 "Forest"
             ]
         },
         "B": {
             "battlefield": [
+                "Ornithopter",
+                "Grizzly Bears",
+                "Grizzly Bears"
+            ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Swamp"
             ],
             "library_top": [
-                "Island",
                 "Plains",
-                "Mountain",
+                "Island",
                 "Forest",
-                "Forest",
+                "Swamp",
+                "Island",
                 "Island",
                 "Swamp",
+                "Forest",
+                "Plains",
                 "Mountain",
-                "Swamp",
-                "Plains",
-                "Plains",
-                "Mountain"
+                "Mountain",
+                "Swamp"
             ]
         },
         "active": "A",
         "phase": "main1"
-    },
-    "shrunk_from": {
-        "cards": 7,
-        "setup": 56,
-        "steps": 53
     },
     "steps": [
         {
@@ -182,7 +204,91 @@
         },
         {
             "do": "snapshot",
+            "name": "before-5"
+        },
+        {
+            "card": "Samut, the Tested",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-5"
+            },
+            "what": "resolve"
+        },
+        {
+            "card": "Samut, the Tested",
+            "do": "resolve"
+        },
+        {
+            "card": "Samut, the Tested",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true
+        },
+        {
+            "do": "snapshot",
+            "name": "before-6"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Samut, the Tested"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                0
+            ]
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-6"
+            },
+            "what": "resolve"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Samut, the Tested"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                0
+            ]
+        },
+        {
+            "card": "Samut, the Tested",
+            "do": "move",
+            "from": "battlefield",
+            "to": "hand"
+        },
+        {
+            "card": "Samut, the Tested",
+            "do": "move",
+            "from": "hand",
+            "to": "battlefield"
+        },
+        {
+            "card": "Samut, the Tested#2",
+            "do": "activate",
+            "index": 1,
+            "pay_cost": true
+        },
+        {
+            "do": "snapshot",
             "name": "before-7"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Samut, the Tested"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                0
+            ]
         },
         {
             "do": "undo",
@@ -192,11 +298,64 @@
             "what": "resolve"
         },
         {
+            "do": "resolve_offer",
+            "source": "Samut, the Tested"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                0
+            ]
+        },
+        {
+            "card": "Samut, the Tested#2",
+            "do": "move",
+            "from": "battlefield",
+            "to": "hand"
+        },
+        {
             "card": "Samut, the Tested",
+            "do": "move",
+            "from": "hand",
+            "to": "battlefield"
+        },
+        {
+            "card": "Samut, the Tested#2",
             "counter": "loyalty",
             "do": "set_counter",
             "value": 7
+        },
+        {
+            "card": "Samut, the Tested#2",
+            "do": "activate",
+            "index": 2,
+            "pay_cost": true
+        },
+        {
+            "do": "snapshot",
+            "name": "before-8"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Samut, the Tested"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-8"
+            },
+            "what": "resolve"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Samut, the Tested"
+        },
+        {
+            "do": "set_phase",
+            "phase": "end"
+        },
+        {
+            "do": "next_turn"
         }
-    ],
-    "xfail": "51a76c97 undo_mismatch (Samut, the Tested): undo probe: undo-resolve of Samut, the Tested did not restore the state: - (lost) game resolve_history active_player_id: - (lost) game ..."
+    ]
 }

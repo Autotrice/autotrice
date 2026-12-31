@@ -22,6 +22,7 @@
 #include "../server_player.h"
 #include "../server_prompt.h"
 #include "../server_rules_support.h"
+#include "../server_trigger_offers.h"
 #include "server_response_containers.h"
 
 #include <QHash>

@@ -9,6 +9,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_effect_statics.h"
 #include "game/server_game.h"
+#include "game/server_play_permissions.h"
 #include "game/server_player.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"

@@ -18,6 +18,7 @@
 #include "game/server_pt_statics.h"
 #include "game/server_rules_support.h"
 #include "game/server_sba.h"
+#include "game/server_trigger_offers.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"

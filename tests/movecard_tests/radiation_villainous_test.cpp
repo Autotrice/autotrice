@@ -164,7 +164,7 @@ TEST_F(RadiationVillainousTest, RadiationGoesOnTheCasterCreatedOnFirstUseAndUndo
     EXPECT_EQ(radiation(players[0]), 3);
     GameEventStorage back;
     ASSERT_EQ(undoResolve(players[0], back), Response::RespOk);
-    EXPECT_EQ(radiation(players[0]), 0);
+    EXPECT_EQ(radiation(players[0]), -1); // the undone resolve made the counter, so it goes
 }
 
 TEST_F(RadiationVillainousTest, RadiationGoesOnEachOpponent)
@@ -178,8 +178,8 @@ TEST_F(RadiationVillainousTest, RadiationGoesOnEachOpponent)
     EXPECT_EQ(radiation(players[2]), 2);
     GameEventStorage back;
     ASSERT_EQ(undoResolve(players[0], back), Response::RespOk);
-    EXPECT_EQ(radiation(players[1]), 0);
-    EXPECT_EQ(radiation(players[2]), 0);
+    EXPECT_EQ(radiation(players[1]), -1);
+    EXPECT_EQ(radiation(players[2]), -1);
 }
 
 TEST_F(RadiationVillainousTest, RadiationOpponentFormGoesOnEachOpponent)
@@ -224,7 +224,7 @@ TEST_F(RadiationVillainousTest, CardsCountTheRadCountersPlayersGotAndUndo)
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk); // the count of mine
     EXPECT_EQ(life(players[0]), before);
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk); // the opponents' rad counters
-    EXPECT_EQ(radiation(players[1]), 0);
+    EXPECT_EQ(radiation(players[1]), -1);
 
     GameEventStorage again;
     ASSERT_EQ(resolve(players[0], put(players[0], "Test Radcensus", ZoneNames::STACK), again), Response::RespOk);

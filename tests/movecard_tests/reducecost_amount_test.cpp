@@ -8,6 +8,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
+#include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "movecard_test_fixture.h"
@@ -159,11 +160,11 @@ std::string makeDeck(bool withBanner, const QString &commander = QStringLiteral(
         deck.addCard(commander, "main");
     }
     for (const char *name :
-         {"Test Charm",       "Test Bear",        "Test Font",         "Test Unbound",      "Test Husk",
-          "Test Dismissal",   "Test Rock",        "Test Oiled",        "Test Fast Forward", "Test Boon",
-          "Test Tax",         "Test Sloth",       "Test Counter Font", "Test Rad Font",     "Test Dispute",
-          "Test Opener",      "Test Veteran",     "Test Nocturne",     "Test Zenith",       "Test Sphere",
-          "Test Self Sphere", "Test Bear Sphere", "Test Chisel",       "Test Morphling",    "Test Liesa",
+         {"Test Charm",         "Test Bear",        "Test Font",         "Test Unbound",      "Test Husk",
+          "Test Dismissal",     "Test Rock",        "Test Oiled",        "Test Fast Forward", "Test Boon",
+          "Test Tax",           "Test Sloth",       "Test Counter Font", "Test Rad Font",     "Test Dispute",
+          "Test Opener",        "Test Veteran",     "Test Nocturne",     "Test Zenith",       "Test Sphere",
+          "Test Self Sphere",   "Test Bear Sphere", "Test Chisel",       "Test Morphling",    "Test Liesa",
           "Test Tectonic Split"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");

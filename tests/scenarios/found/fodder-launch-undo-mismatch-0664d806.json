@@ -1,15 +1,18 @@
 {
     "cards": [
-        "Grizzly Bears",
-        "Swamp",
-        "Mountain",
         "Fodder Launch",
-        "Plains",
         "Island",
+        "Grizzly Bears",
+        "Plains",
+        "Swamp",
+        "Divination",
+        "Ornithopter",
+        "Mountain",
+        "Lightning Bolt",
         "Forest"
     ],
     "name": "fodder-launch-undo-mismatch-0664d806",
-    "origin": "found by sim_runner --probe-card \"Fodder Launch\" --policy alt --seed 1: undo_mismatch (5 undo probe: undo-resolve of Fodder Launch did not restore the state:\n  + (extra) A.grave#0 goo.gle/debugonly  id: 0 name: \"Fodder Launch\" x: 0 y: 0 tapped: fa)",
+    "origin": "found by sim_runner --probe-card \"Fodder Launch\" --policy alt --seed 1: undo_mismatch (5 undo probe: undo-resolve of Fodder Launch did not restore the state:\n  + (extra) A.grave#0 goo.gle/debugonly  id: 0 name: \"Fodder Launch\" x: 0 y: 0 tapped: fa); re-recorded unshrunk for #4657",
     "setup": {
         "A": {
             "battlefield": [
@@ -32,55 +35,71 @@
                 "Forest",
                 "Forest",
                 "Forest",
-                "Forest"
+                "Forest",
+                "Grizzly Bears",
+                "Ornithopter",
+                {
+                    "name": "Fodder Launch",
+                    "ready": true
+                }
+            ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
                 "Fodder Launch"
             ],
             "library_top": [
-                "Forest",
-                "Island",
-                "Island",
-                "Forest",
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Mountain",
+                "Plains",
+                "Mountain",
                 "Swamp",
                 "Forest",
-                "Island",
-                "Plains",
-                "Plains",
-                "Island",
-                "Mountain",
-                "Plains"
+                "Island"
             ]
         },
         "B": {
             "battlefield": [
+                "Ornithopter",
                 "Grizzly Bears",
                 "Grizzly Bears"
             ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
+            ],
             "hand": [
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Swamp"
             ],
             "library_top": [
-                "Island",
                 "Plains",
-                "Mountain",
+                "Island",
                 "Forest",
-                "Forest",
+                "Swamp",
+                "Island",
                 "Island",
                 "Swamp",
+                "Forest",
+                "Plains",
                 "Mountain",
-                "Swamp",
-                "Plains",
-                "Plains",
-                "Mountain"
+                "Mountain",
+                "Swamp"
             ]
         },
         "active": "A",
         "phase": "main1"
-    },
-    "shrunk_from": {
-        "cards": 7,
-        "setup": 56,
-        "steps": 22
     },
     "steps": [
         {
@@ -94,8 +113,8 @@
             "do": "create_arrow",
             "from": "stack",
             "target": {
-                "card": "Grizzly Bears#2",
-                "player": "B",
+                "card": "Grizzly Bears",
+                "player": "A",
                 "zone": "battlefield"
             }
         },
@@ -193,6 +212,12 @@
             }
         },
         {
+            "do": "answer_prompt",
+            "options": [
+                0
+            ]
+        },
+        {
             "do": "snapshot",
             "name": "before-5"
         },
@@ -202,11 +227,25 @@
         },
         {
             "do": "undo",
+            "what": "resolve"
+        },
+        {
+            "do": "undo",
             "expect": {
                 "matches_snapshot": "before-5"
             },
             "what": "resolve"
+        },
+        {
+            "card": "Fodder Launch",
+            "do": "resolve"
+        },
+        {
+            "do": "set_phase",
+            "phase": "end"
+        },
+        {
+            "do": "next_turn"
         }
-    ],
-    "xfail": "0664d806 undo_mismatch (Fodder Launch): undo probe: undo-resolve of Fodder Launch did not restore the state: + (extra) A.grave id: name: \"Fodder Launch\" x: y: tapped: false provider_id: \"\" ..."
+    ]
 }
