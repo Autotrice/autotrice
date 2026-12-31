@@ -4,7 +4,7 @@
  *  @ingroup Tests
  */
 
-#include "game/effect_support.h"
+#include "game/effect_support_move_verdict.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -134,7 +134,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Angler", "Test Robot", "Test Static Disturb", "Test Spirit Lamp", "Test Echo Disturb"}) {
+    for (const char *name :
+         {"Test Angler", "Test Robot", "Test Static Disturb", "Test Spirit Lamp", "Test Echo Disturb"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {

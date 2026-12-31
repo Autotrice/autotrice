@@ -7,7 +7,8 @@
 // It reads no card name. The "outside a resolve" draw (the monarch's and cycling's) is classified by planDrawOutside().
 #pragma once
 
-#include "../effect_support.h"
+#include "../effect_support_draw.h"
+#include "../effect_support_move_verdict.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_player.h"

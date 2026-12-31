@@ -2,6 +2,12 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "damage_planner.h"
 
+#include "../effect_support_card_snapshot.h"
+#include "../effect_support_counter_mill.h"
+#include "../effect_support_damage.h"
+#include "../effect_support_identity.h"
+#include "../effect_support_offer_lifecycle.h"
+#include "../effect_support_replacement_gates.h"
 #include "../server_card.h"
 #include "../server_card_effects.h"
 #include "../server_cardzone.h"

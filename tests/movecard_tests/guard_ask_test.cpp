@@ -1,5 +1,5 @@
 #include "game/effect_handler.h"
-#include "game/effect_support.h"
+#include "game/effect_support_utils.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -79,7 +79,8 @@ int partialNotices(const GameEventStorage &ges)
     for (const auto *item : ges.getGameEventList()) {
         const GameEvent &event = item->getGameEvent();
         if (event.HasExtension(Event_GameLogNotice::ext) &&
-            event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED) {
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() ==
+                Event_GameLogNotice::CARD_PARTIALLY_RESOLVED) {
             ++n;
         }
     }

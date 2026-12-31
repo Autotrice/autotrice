@@ -5,7 +5,8 @@
 // library position it was taken from, so the library is put back exactly.
 
 #include "../effect_handler.h"
-#include "../effect_support.h"
+#include "../effect_support_board_eval.h"
+#include "../effect_support_replacement_gates.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"

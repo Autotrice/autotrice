@@ -5,8 +5,11 @@
  *  @ingroup Tests
  */
 
+#include "../support/sanitizer.h"
 #include "game/effect_handler.h"
-#include "game/effect_support.h"
+#include "game/effect_support_counter_mill.h"
+#include "game/effect_support_draw.h"
+#include "game/effect_support_replacement_gates.h"
 #include "game/game_config.h"
 #include "game/game_state_snapshot.h"
 #include "game/server_card.h"
@@ -774,8 +777,10 @@ protected:
                   << " ms\n";
         // All four are under the goal of 500 ms (#3911): cycle 81 to 86 and turn 440 to 462 ms, or 120 to 125 and 476
         // to 494 ms with unsure types. The limits are more than twice that, so a machine half as fast still passes.
-        EXPECT_LT(cycled, unsureTypes ? 350.0 : 250.0);
-        EXPECT_LT(turn, unsureTypes ? 1250.0 : 1150.0);
+        if (kTimeAndSizeHold) {
+            EXPECT_LT(cycled, unsureTypes ? 350.0 : 250.0);
+            EXPECT_LT(turn, unsureTypes ? 1250.0 : 1150.0);
+        }
     }
 };
 
@@ -833,7 +838,9 @@ TEST_F(RulesRecomputePerfTest, LargeBoardCommandLatency)
 
     EXPECT_EQ(flyers.first()->getPT(), QStringLiteral("3/2"));
     EXPECT_TRUE(flyers.first()->getHasteReported());
-    EXPECT_LT(totalMs, 5000.0); // Debug build margin vs ~103s pre-fix baseline
+    if (kTimeAndSizeHold) {
+        EXPECT_LT(totalMs, 5000.0); // Debug build margin vs ~103s pre-fix baseline
+    }
 }
 
 TEST_F(RulesRecomputePerfTest, LargeBoardWithAbilityRemoval)
@@ -1004,7 +1011,9 @@ TEST_F(RulesRecomputePerfTest, LargeBoardWithTypeChangersAndPayPreview)
     EXPECT_EQ(flyers.first()->getPT(), QStringLiteral("7/7"));
     EXPECT_TRUE(serverrules::grantedTypesOf(server.library, lands.first()).contains(QStringLiteral("Swamp")));
     EXPECT_TRUE(serverrules::grantedTypesOf(server.library, flyers.first()).contains(QStringLiteral("Ooze")));
-    EXPECT_LT(totalMs, 4000.0); // Generous debug margin vs ~16s+ pre-fix
+    if (kTimeAndSizeHold) {
+        EXPECT_LT(totalMs, 4000.0); // Generous debug margin vs ~16s+ pre-fix
+    }
 }
 
 TEST_F(RulesRecomputePerfTest, EvalCacheDifferentialEquivalence)
@@ -1357,9 +1366,11 @@ TEST_F(RulesRecomputePerfTest, MassTokenCreationLatency)
     // standing for every token that entered.
     EXPECT_EQ(totalTriggers, 4);
     EXPECT_GE(totalMembers, 25) << totalMembers;
-    EXPECT_LT(floodMs, 2000.0);
-    EXPECT_LT(tapMs, 200.0);
-    EXPECT_LT(targetsMs, 200.0);
+    if (kTimeAndSizeHold) {
+        EXPECT_LT(floodMs, 2000.0);
+        EXPECT_LT(tapMs, 200.0);
+        EXPECT_LT(targetsMs, 200.0);
+    }
 }
 
 // Event_CardEffectsChanged: with many tokens, four devotion gods and keyword lords, a recompute that changes nothing
@@ -1427,9 +1438,11 @@ TEST_F(RulesRecomputePerfTest, CardEffectsEventOnALargeBoard)
     std::cerr << "[PERF] CardEffectsEventOnALargeBoard (" << table.size()
               << " permanents of one player): quiet=" << quietMs << " ms, pumped=" << pumpedMs
               << " ms, still pumped=" << stillMs << " ms\n";
-    EXPECT_LT(quietMs, 200.0); // the limit of one tap on the board of MassTokenCreationLatency
-    EXPECT_LT(pumpedMs, 200.0);
-    EXPECT_LT(stillMs, 200.0);
+    if (kTimeAndSizeHold) {
+        EXPECT_LT(quietMs, 200.0); // the limit of one tap on the board of MassTokenCreationLatency
+        EXPECT_LT(pumpedMs, 200.0);
+        EXPECT_LT(stillMs, 200.0);
+    }
 }
 
 TEST_F(RulesRecomputePerfTest, ConditionalTypeGrantAndBoardViewCacheParity)
@@ -1695,11 +1708,13 @@ TEST_F(RulesRecomputePerfTest, ShocklandPromptSnapshotAndTurnLatency)
               << " ms, shockAnswer=" << shockAnswerMs << " ms, tapMana=" << tapManaMs << " ms, snapshot=" << snapshotMs
               << " ms, nextTurn=" << nextTurnMs << " ms\n";
 
-    EXPECT_LT(shockPlayMs, 500.0);
-    EXPECT_LT(shockAnswerMs, 500.0);
-    EXPECT_LT(tapManaMs, 500.0);
-    EXPECT_LT(snapshotMs, 500.0);
-    EXPECT_LT(nextTurnMs, 500.0);
+    if (kTimeAndSizeHold) {
+        EXPECT_LT(shockPlayMs, 500.0);
+        EXPECT_LT(shockAnswerMs, 500.0);
+        EXPECT_LT(tapManaMs, 500.0);
+        EXPECT_LT(snapshotMs, 500.0);
+        EXPECT_LT(nextTurnMs, 500.0);
+    }
 }
 
 /// #3911: with Humility out, every read of a creature's abilities has to look for the removal first.
@@ -1902,7 +1917,9 @@ TEST_F(RulesRecomputePerfTest, MultiPlayerTokenAndDamageLatency)
     // GitHub's machines vary: this resolve has taken up to 1,095 ms on a slow one. That must not fail a PR, so the
     // higher limit there only catches the resolve getting much slower.
     const double limitMs = qEnvironmentVariableIsSet("GITHUB_ACTIONS") ? 1500.0 : 500.0;
-    EXPECT_LT(ms, limitMs);
+    if (kTimeAndSizeHold) {
+        EXPECT_LT(ms, limitMs);
+    }
 }
 
 namespace
@@ -2299,8 +2316,10 @@ TEST_F(RulesRecomputePerfTest, BulkTokenRemovalAndUndoLatency)
 
     // Dies watcher still triggered from pre-move LKI facts.
     EXPECT_GT(int(zone(players[0], ZoneNames::STACK)->getCards().size()), stackBefore);
-    EXPECT_LT(undoMs, 1000.0);
-    EXPECT_LT(wipeMs, 1000.0);
+    if (kTimeAndSizeHold) {
+        EXPECT_LT(undoMs, 1000.0);
+        EXPECT_LT(wipeMs, 1000.0);
+    }
 }
 
 TEST_F(RulesRecomputePerfTest, CrescendoPumpAllRecastAndCapMessages)

@@ -4,7 +4,6 @@
  *  @ingroup Tests
  */
 
-#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -23,36 +22,35 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
-#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
-#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
-#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/response_card_support.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -78,15 +76,19 @@ const char *kScripts[][2] = {
     {"plainimp", "Name:Test Plain Imp\nManaCost:3 B\nTypes:Creature Imp\nPT:2/2\n"},
     {"madman2", "Name:Test Madman Two\nManaCost:3 R\nTypes:Creature Imp\nPT:2/2\nK:Madness:R\n"},
     {"cyclemad", "Name:Test Cycle Madman\nManaCost:3 B\nTypes:Creature Imp\nPT:2/2\nK:Madness:B\nK:Cycling:0\n"},
-    {"rummage2", "Name:Test Rummage Two\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ You | NumCards$ 2 | Mode$ Random\n"},
-    {"everyone", "Name:Test Everyone\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ Player | NumCards$ 1 | Mode$ Random\n"},
+    {"rummage2",
+     "Name:Test Rummage Two\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ You | NumCards$ 2 | Mode$ Random\n"},
+    {"everyone",
+     "Name:Test Everyone\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ Player | NumCards$ 1 | Mode$ Random\n"},
     {"anydisc", "Name:Test Any Discard\nManaCost:2\nTypes:Artifact\n"
                 "T:Mode$ Discarded | ValidCard$ Card | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                 "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    {"voidstone", "Name:Test Voidstone\nManaCost:2\nTypes:Enchantment\n"
-                  "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card | Destination$ Graveyard | "
-                  "ReplaceWith$ Exiled\nSVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
-    {"rummage", "Name:Test Rummage\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ You | NumCards$ 1 | Mode$ Random\n"},
+    {"voidstone",
+     "Name:Test Voidstone\nManaCost:2\nTypes:Enchantment\n"
+     "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card | Destination$ Graveyard | "
+     "ReplaceWith$ Exiled\nSVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
+    {"rummage",
+     "Name:Test Rummage\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ You | NumCards$ 1 | Mode$ Random\n"},
 };
 
 std::string makeDeck()
@@ -279,9 +281,6 @@ protected:
     }
 };
 
-
-
-
 class MadnessMoreTest : public ActivateAbilityTest
 {
 protected:
@@ -316,8 +315,9 @@ protected:
             CardToMove move;
             move.set_card_id(zone(player, ZoneNames::HAND)->getCards().first()->getId());
             GameEventStorage ges;
-            ASSERT_EQ(player->moveCard(ges, zone(player, ZoneNames::HAND), {&move}, zone(player, ZoneNames::DECK), 0, 0),
-                      Response::RespOk);
+            ASSERT_EQ(
+                player->moveCard(ges, zone(player, ZoneNames::HAND), {&move}, zone(player, ZoneNames::DECK), 0, 0),
+                Response::RespOk);
         }
     }
 
@@ -349,7 +349,8 @@ protected:
         startGame();
         for (int i = 0; i < 3; ++i) {
             emptyHand(players[i]);
-            give(players[i], i == 1 ? QStringLiteral("Test Madman Two") : QStringLiteral("Test Madman"), ZoneNames::HAND);
+            give(players[i], i == 1 ? QStringLiteral("Test Madman Two") : QStringLiteral("Test Madman"),
+                 ZoneNames::HAND);
         }
         Server_Card *spell = give(players[0], QStringLiteral("Test Everyone"), ZoneNames::STACK);
         resolveSpell(spell);

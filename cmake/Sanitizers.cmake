@@ -91,6 +91,16 @@ if(ENABLE_SANITIZERS)
   add_compile_options(${SANITIZER_SUPPORTED_FLAGS})
   add_link_options(-fsanitize=address,undefined)
 
+  # Instrumented programs built at -O0, the Debug default, are very large. This comes after the build type's flags on
+  # the command line, so it wins over their -O0.
+  set(COCKATRICE_SANITIZER_OPTIMIZATION
+      ""
+      CACHE STRING "Optimization flag of a sanitized build, e.g. -O1 (empty: the build type's)"
+  )
+  if(COCKATRICE_SANITIZER_OPTIMIZATION)
+    add_compile_options(${COCKATRICE_SANITIZER_OPTIMIZATION})
+  endif()
+
   # Recorded so the test tree can label its entries and a plain `make` at the same time
   # cannot quietly disagree with what CI ran.
   set(COCKATRICE_SANITIZERS

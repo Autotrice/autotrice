@@ -1,14 +1,11 @@
 // Counter, mill and event-count replacements, split out of effect_support.cpp (#4657).
 
+#include "effect_support_counter_mill.h"
+
 #include "../server.h"
 #include "../server_room.h"
-#include "defined_resolver.h"
-#include "effect_support.h"
 #include "effect_support_internal.h"
-#include "effects/exiled_with.h"
-#include "effects/link_condition_gate.h"
-#include "effects/replacement_order.h"
-#include "left_effects.h"
+#include "effect_support_replacement_gates.h"
 #include "server_arrow.h"
 #include "server_cant_actions.h"
 #include "server_cant_target.h"
@@ -34,39 +31,14 @@
 #include <QRegularExpression>
 #include <QScopeGuard>
 #include <QSet>
-#include <algorithm>
 #include <array>
-#include <libcockatrice/protocol/pb/card_attributes.pb.h>
-#include <libcockatrice/protocol/pb/command_create_token.pb.h>
-#include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
-#include <libcockatrice/protocol/pb/event_destroy_card.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
-#include <libcockatrice/rng/rng_abstract.h>
-#include <libcockatrice/rules/ability_grant.h>
-#include <libcockatrice/rules/alt_cast_spec.h>
-#include <libcockatrice/rules/cant_prevent_static.h>
 #include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/rules/cost_payment.h>
-#include <libcockatrice/rules/count_expr.h>
-#include <libcockatrice/rules/defined_spec.h>
-#include <libcockatrice/rules/dice_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
-#include <libcockatrice/rules/flow_spec.h>
-#include <libcockatrice/rules/gap_report.h>
-#include <libcockatrice/rules/keyword_grant.h>
-#include <libcockatrice/rules/optional_attack_cost.h>
+#include <libcockatrice/rules/line_filters.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
-#include <libcockatrice/rules/script_support.h>
-#include <libcockatrice/rules/token_effect.h>
-#include <libcockatrice/rules/triggers/chapter.h>
-#include <libcockatrice/rules/zone_words.h>
-#include <libcockatrice/utility/string_limits.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <limits>
 #include <optional>
 #include <set>
 

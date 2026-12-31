@@ -9,7 +9,7 @@
 // The batch entry point takes (source, target, amount) hits so combat can use the planner too.
 
 #include "../effect_handler.h"
-#include "../effect_support.h"
+#include "../effect_support_damage.h"
 #include "../server_prompt.h"
 #include "resolve_arms.h"
 

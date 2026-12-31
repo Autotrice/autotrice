@@ -4,7 +4,7 @@
  */
 
 #include "game/effect_handler.h"
-#include "game/effect_support.h"
+#include "game/effect_support_utils.h"
 
 #include <QList>
 #include <gtest/gtest.h>

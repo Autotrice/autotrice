@@ -10,7 +10,8 @@
 // mirrored from AddTurn/SkipTurn).
 
 #include "../effect_handler.h"
-#include "../effect_support.h"
+#include "../effect_support_board_eval.h"
+#include "../effect_support_replacement_gates.h"
 #include "../server_effect_statics.h"
 #include "../server_game.h"
 #include "../server_player.h"

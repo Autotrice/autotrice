@@ -11,7 +11,8 @@
 // At most 200 permanents are changed; the rest stay manual. Undo removes the buffs.
 
 #include "../effect_handler.h"
-#include "../effect_support.h"
+#include "../effect_support_board_eval.h"
+#include "../effect_support_utils.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"

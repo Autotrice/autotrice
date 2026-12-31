@@ -1,6 +1,9 @@
 #include "defined_resolver.h"
 
-#include "effect_support.h"
+#include "effect_support_board_eval.h"
+#include "effect_support_card_snapshot.h"
+#include "effect_support_identity.h"
+#include "effect_support_utils.h"
 #include "effects/exiled_with.h"
 #include "server_arrow.h"
 #include "server_card.h"
@@ -182,8 +185,8 @@ rules::Match filterMatch(const rules::DefinedSpec &spec, const EffectPlanContext
                                                   ctx.sourcePermanent && ctx.sourcePermanent->getParentCard() == card);
     // A card that is not on the battlefield now (an OriginalHost that left, or a phased-out permanent, which does not
     // exist) fails `inZoneBattlefield`.
-    facts.offBattlefield = !cardZone || cardZone->getName() != QLatin1String(ZoneNames::TABLE) ||
-                           !serverrules::exists(card);
+    facts.offBattlefield =
+        !cardZone || cardZone->getName() != QLatin1String(ZoneNames::TABLE) || !serverrules::exists(card);
     effectsupport::applySpellChosenType(facts, ctx.remembered);
     effectsupport::applyEffectTargetFacts(facts, ctx, card);
     if (ctx.remembered && (ctx.remembered->produced || ctx.remembered->cleared)) {
@@ -709,8 +712,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             // The union of the parts, in order, each card once. A part that can't be read refuses the whole value.
             for (const rules::DefinedSpec &part : spec.parts) {
                 QList<EffectTarget> found;
-                if (const QString reason =
-                        resolveCardsIn(part, ctx, zoneName, anywhere, found, includePhasedOut);
+                if (const QString reason = resolveCardsIn(part, ctx, zoneName, anywhere, found, includePhasedOut);
                     !reason.isEmpty()) {
                     return reason;
                 }
@@ -1114,9 +1116,8 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                     const bool battlefield = zone->getName() == QLatin1String(ZoneNames::TABLE);
                     // PHASING: battlefield scans walk permanentsOf, which leaves out phased-out permanents, except
                     // phasing itself, which asks for them explicitly (resolveCards includePhasedOut).
-                    const QList<Server_Card *> cards = battlefield && !includePhasedOut
-                                                           ? serverrules::permanentsOf(player)
-                                                           : zone->getCards();
+                    const QList<Server_Card *> cards =
+                        battlefield && !includePhasedOut ? serverrules::permanentsOf(player) : zone->getCards();
                     for (Server_Card *card : cards) {
                         if (const auto reason = scanCard(player, card, battlefield)) {
                             return *reason;
