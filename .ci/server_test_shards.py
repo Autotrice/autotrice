@@ -193,6 +193,19 @@ def list_tests(build_dir, *options):
     return json.loads(output.decode(errors="replace"))["tests"]
 
 
+def forget_build_dependencies(build_dir):
+    """Takes the program each test waits for out of the lists CMake wrote.
+
+    CMake gives it by test name, so the tests of one name in several programs of a directory all get the same one, and
+    CTest does not run a test whose program it takes to be missing. Each test's own command stays as it is.
+    """
+    for path in Path(build_dir).rglob("*_tests.cmake"):
+        text = path.read_bytes()
+        cut = re.sub(rb"_CMAKE_TEST_BUILD_DEPENDS \[(=*)\[.*?\]\1\]", b"", text)
+        if cut != text:
+            path.write_bytes(cut)
+
+
 def run_shard(args):
     """Builds and tests the shard's programs, with --batch-size a batch at a time.
 
@@ -234,6 +247,7 @@ def run_shard(args):
             print(f"::error::Batch {number} did not build completely; testing what did.", flush=True)
         if args.batch_size:
             disk_usage(args.build_dir, f"batch {number}/{len(batches)}, built")
+            forget_build_dependencies(args.build_dir)  # without batches, every program is there to be found
         # CTest numbers its tests in the order it lists them. They shift when a program gets built, so are read now.
         found = [(n, t) for n, t in enumerate(list_tests(args.build_dir), 1) if program_of(t, plan) in names]
         owned_all.update(t["name"] for _, t in found)

@@ -13,7 +13,7 @@ name: Server Sanitizers
 #
 # Compiler cache: one entry for all shards, at most CACHE_LIMIT. The repository's caches share 10 GB, and the 1.2 GB
 # entry of a full sanitized build was why sanitizers left pull requests. PR runs save nothing, and the daily run
-# deletes the entry it replaces.
+# deletes the entry it replaces. Measured: the six shards' caches merge to 1.5G, so the limit cuts off a third.
 
 permissions:
   contents: read
@@ -208,7 +208,11 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -qq -y --no-install-recommends ccache
           echo "::notice::Sanitizer compiler cache, merged: $(du -sh .ccache | cut -f1)"
-          CCACHE_DIR="$PWD/.ccache" CCACHE_MAXSIZE="$CACHE_LIMIT" ccache --cleanup
+          # The first pass only recounts: every shard's archive overwrote the counters of the one before.
+          # The second one then removes what is over the limit.
+          export CCACHE_DIR="$PWD/.ccache" CCACHE_MAXSIZE="$CACHE_LIMIT"
+          ccache --cleanup
+          ccache --cleanup
           echo "::notice::Sanitizer compiler cache, limit $CACHE_LIMIT: $(du -sh .ccache | cut -f1)"
           echo "complete=true" >> "$GITHUB_OUTPUT"
 
