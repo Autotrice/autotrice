@@ -1267,7 +1267,10 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 costAnswerOwnedByPermanentPath = true;
                 const QString refusal =
                     resolvePermanentSpellImpl(game, library, caster, card, stack, ges, recordOut, cursor);
-                if (!refusal.isEmpty()) {
+                // #4646: a pause is planning too. The spell stays on the stack, still bestowed, so a cancel leaves it
+                // as cast and the resumed resolve finds the lost target again.
+                const bool paused = cursor && cursor->needed.valid;
+                if (!refusal.isEmpty() || paused) {
                     card->setBestowed(true);
                     serverrules::invalidateActiveEvalCache(game);
                 } else if (recordOut) {
