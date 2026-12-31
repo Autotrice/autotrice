@@ -1228,7 +1228,8 @@ std::optional<serverrules::Duration> sameTimeDuration(const rules::CopySpec &spe
     if (spec.duration == rules::CopySpec::Duration::EndOfTurn) {
         return serverrules::Duration{};
     }
-    const auto *controller = card && card->getZone() ? qobject_cast<Server_Player *>(card->getZone()->getPlayer()) : nullptr;
+    const auto *controller =
+        card && card->getZone() ? qobject_cast<Server_Player *>(card->getZone()->getPlayer()) : nullptr;
     if (spec.duration == rules::CopySpec::Duration::UntilYourNextTurn && controller) {
         return serverrules::Duration::untilTurnOf(controller->getPlayerId());
     }

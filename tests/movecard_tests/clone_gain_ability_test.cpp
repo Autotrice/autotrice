@@ -365,9 +365,9 @@ TEST_F(CloneGainAbilityTest, RealVolrathActivatedTwiceInTheWindowRevertsToVolrat
     EffectPlan other;
     EXPECT_FALSE(planClone(*this, QString(line).replace("UntilYourNextTurn", "UntilEndOfTurn"), volrath, forest, other)
                      .isEmpty());
-    EXPECT_FALSE(planClone(*this, QString(line).remove(QStringLiteral("Duration$ UntilYourNextTurn | ")), volrath,
-                           forest, other)
-                     .isEmpty());
+    EXPECT_FALSE(
+        planClone(*this, QString(line).remove(QStringLiteral("Duration$ UntilYourNextTurn | ")), volrath, forest, other)
+            .isEmpty());
     const int mine = players[0]->getPlayerId();
     game->setActivePlayer(players[1]->getPlayerId());
     EXPECT_EQ(volrath->getCopyOf(), QString("Test Plains"));
