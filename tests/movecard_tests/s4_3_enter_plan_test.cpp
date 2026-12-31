@@ -149,9 +149,9 @@ const char *kScripts[][2] = {
     {"raisecounters", "Name:Test Raise With Counters\nManaCost:2 B\nTypes:Sorcery\n"
                       "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | TargetMin$ 1 | TargetMax$ 1 "
                       "| ValidTgts$ Creature,Planeswalker | WithCountersType$ P1P1 | WithCountersAmount$ 2\n"},
-    {"raiseall", "Name:Test Raise All\nManaCost:2 B\nTypes:Sorcery\n"
-                 "A:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Graveyard | Destination$ Battlefield | "
-                 "GainControl$ True\n"},
+    {"raisetwo", "Name:Test Raise Two\nManaCost:2 B\nTypes:Sorcery\n"
+                 "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | TargetMin$ 2 | TargetMax$ 2 | "
+                 "ValidTgts$ Creature\n"},
     {"raisecharge", "Name:Test Raise With Charge\nManaCost:2 G\nTypes:Sorcery\n"
                     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | TargetMin$ 1 | TargetMax$ 1 | "
                     "ValidTgts$ Land | WithCountersType$ CHARGE | WithCountersAmount$ 2\n"},
@@ -513,9 +513,9 @@ TEST_F(S43EnterPlanTest, CopyToAnotherCopyAppliesEachCopyLineOnce)
 TEST_F(S43EnterPlanTest, GraveyardCopyMayChooseACardThatEntersWithIt)
 {
     startGame();
-    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
     Server_Card *graveClone = put(players[0], "Test Grave Clone", ZoneNames::GRAVE);
-    resolve(put(players[0], "Test Raise All", ZoneNames::STACK));
+    resolve(aim("Test Raise Two", {bear, graveClone}));
     ASSERT_NE(game->getPendingResolve(), nullptr);
     EXPECT_EQ(game->getPendingResolve()->spec.options.size(), 1) << "not itself";
     answer({"Test Bear"});
