@@ -1,6 +1,6 @@
 #include "server_abilities.h"
 
-#include "effect_support.h"
+#include "effect_support_offer_lifecycle.h"
 #include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_card_effects.h"

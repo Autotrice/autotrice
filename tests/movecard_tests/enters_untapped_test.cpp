@@ -4,7 +4,6 @@
  *  @ingroup Tests
  */
 
-#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_card_effects.h"
@@ -107,7 +106,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Bear", "Test Bear", "Test Tapland", "Test Tapland", "Test Vivid",
-                             "Test Shock", "Test Untapper", "Test Opp Untapper", "Test Creature Untapper", "Test Kismet", "Test Archelos", "Test Opaque"}) {
+                             "Test Shock", "Test Untapper", "Test Opp Untapper", "Test Creature Untapper",
+                             "Test Kismet", "Test Archelos", "Test Opaque"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -318,7 +318,8 @@ TEST_F(EntersUntappedTest, PayLifeLandStillAsksWithoutTheUntappedLine)
 TEST_F(EntersUntappedTest, AnUnreadableConditionStaysManual)
 {
     startGame();
-    // The untapped line depends on `IsPresent$ Card.Self+flipped`: parseEntersTappedLine only reads +tapped / +untapped.
+    // The untapped line depends on `IsPresent$ Card.Self+flipped`: parseEntersTappedLine only reads +tapped /
+    // +untapped.
     const auto lookup = server.library.find(QStringLiteral("Test Opaque"));
     ASSERT_TRUE(lookup);
     const rules::CardFace &face = lookup.script->faces.at(0);
@@ -334,7 +335,7 @@ TEST_F(EntersUntappedTest, AnotherPermanentsTapIsLeftAloneAndRecordedOnce)
 {
     startGame();
     put(players[0], "Test Opaque"); // unreadable untapped line
-    put(players[1], "Test Kismet");   // would tap player 0's lands and creatures
+    put(players[1], "Test Kismet"); // would tap player 0's lands and creatures
     Server_Card *land = put(players[0], "Forest");
     EXPECT_FALSE(land->getTapped());
     int hits = 0;

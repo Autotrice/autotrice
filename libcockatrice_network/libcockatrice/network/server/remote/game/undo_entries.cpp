@@ -1,6 +1,6 @@
 #include "undo_entries.h"
 
-#include "effect_support.h"
+#include "effect_support_token_planner.h"
 #include "resolve_pause.h"
 #include "server_card.h"
 #include "server_card_effects.h"
@@ -809,8 +809,7 @@ void forgetHistory(Server_Game *game)
     std::shared_ptr<const gamestate::GameStateSnapshot> fresh;
     const auto ensureFresh = [&]() -> std::shared_ptr<const gamestate::GameStateSnapshot> {
         if (!fresh) {
-            fresh =
-                std::make_shared<const gamestate::GameStateSnapshot>(gamestate::GameStateSnapshot::capture(game));
+            fresh = std::make_shared<const gamestate::GameStateSnapshot>(gamestate::GameStateSnapshot::capture(game));
             game->snapshotRegistry().hold(fresh.get(), fresh->referencedCards());
         }
         return fresh;
@@ -856,12 +855,12 @@ void forgetHistory(Server_Game *game)
                 open->paused->pausedDelta = hold;
             }
             if (open->paused->committedDelta) {
-                open->paused->committedDelta = std::make_shared<const gamestate::GameStateDelta>(
-                    open->paused->committedDelta->withoutGone(game));
+                open->paused->committedDelta =
+                    std::make_shared<const gamestate::GameStateDelta>(open->paused->committedDelta->withoutGone(game));
             }
             if (open->paused->record.delta) {
-                open->paused->record.delta = std::make_shared<const gamestate::GameStateDelta>(
-                    open->paused->record.delta->withoutGone(game));
+                open->paused->record.delta =
+                    std::make_shared<const gamestate::GameStateDelta>(open->paused->record.delta->withoutGone(game));
             }
         }
         state.promptBefore = question;

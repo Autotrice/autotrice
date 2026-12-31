@@ -1,3 +1,13 @@
+#include "../effect_support_board_eval.h"
+#include "../effect_support_card_snapshot.h"
+#include "../effect_support_counter_mill.h"
+#include "../effect_support_damage.h"
+#include "../effect_support_draw.h"
+#include "../effect_support_identity.h"
+#include "../effect_support_move_verdict.h"
+#include "../effect_support_offer_lifecycle.h"
+#include "../effect_support_repeat.h"
+#include "../effect_support_replacement_gates.h"
 #include "resolve_internal.h"
 
 using namespace resolveinternal;

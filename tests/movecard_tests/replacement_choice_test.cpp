@@ -5,7 +5,6 @@
  */
 
 #include "game/effect_handler.h"
-#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -34,10 +33,10 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -75,7 +74,8 @@ const char *kScripts[][2] = {
     {"madman", "Name:Test Madman\nManaCost:3 B\nTypes:Creature Imp\nPT:2/2\nK:Madness:B\n"},
     {"doom", "Name:Test Doom\nManaCost:1 B\nTypes:Sorcery\nA:SP$ Destroy | ValidTgts$ Permanent\n"},
     {"wrath", "Name:Test Wrath\nManaCost:2 W W\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Creature\n"},
-    {"discarder", "Name:Test Discarder\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose\n"},
+    {"discarder",
+     "Name:Test Discarder\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose\n"},
     {"ripa", "Name:Test Rip A\nManaCost:1 W\nTypes:Enchantment\n"
              "R:Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | ValidCard$ Card | "
              "ReplaceWith$ Exile | Description$ exile\n"
@@ -87,10 +87,11 @@ const char *kScripts[][2] = {
     {"watcher", "Name:Test Watcher\nManaCost:2\nTypes:Artifact\n"
                 "T:Mode$ Discarded | ValidCard$ Creature | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                 "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    {"hander2", "Name:Test Hander Two\nManaCost:2 U\nTypes:Enchantment\n"
-                "R:Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
-                "ReplaceWith$ ToHand | Description$ hand\n"
-                "SVar:ToHand:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Hand | Defined$ ReplacedCard\n"},
+    {"hander2",
+     "Name:Test Hander Two\nManaCost:2 U\nTypes:Enchantment\n"
+     "R:Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
+     "ReplaceWith$ ToHand | Description$ hand\n"
+     "SVar:ToHand:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Hand | Defined$ ReplacedCard\n"},
 };
 
 std::string makeDeck()
@@ -282,7 +283,6 @@ protected:
     }
 };
 
-
 } // namespace
 
 namespace
@@ -316,7 +316,8 @@ Event_PromptRequest requestOf(const GameEventStorage &ges, bool toOthers = false
 unsigned optionWith(const Event_PromptRequest &req, const char *part)
 {
     for (int i = 0; i < req.prompt().options_size(); ++i) {
-        if (QString::fromStdString(req.prompt().options(i).label()).contains(QLatin1String(part), Qt::CaseInsensitive)) {
+        if (QString::fromStdString(req.prompt().options(i).label())
+                .contains(QLatin1String(part), Qt::CaseInsensitive)) {
             return unsigned(i);
         }
     }

@@ -12,7 +12,8 @@
  */
 
 #include "../server.h"
-#include "effect_support.h"
+#include "effect_support_counter_mill.h"
+#include "effect_support_untap_face_up.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_game.h"

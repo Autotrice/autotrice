@@ -1,7 +1,8 @@
 #include "server_combat_restrictions.h"
 
 #include "effect_handler.h"
-#include "effect_support.h"
+#include "effect_support_board_eval.h"
+#include "effect_support_card_snapshot.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_counter.h"
@@ -1623,8 +1624,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                         continue;
                     }
                     for (const Server_Card *candidate : serverrules::permanentsOf(candidatePlayer)) {
-                        if (candidate->getFaceDown() ||
-                            declared.contains({activePlayer, candidate->getId()}) ||
+                        if (candidate->getFaceDown() || declared.contains({activePlayer, candidate->getId()}) ||
                             (ctx.attackersConfirmed &&
                              !ctx.unmetAtConfirm.contains({activePlayer, candidate->getId()})) ||
                             !matches(ctx, requirement.mustAttack, candidate, source, activePlayer, controllerId,
@@ -1688,10 +1688,10 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                         bool hitsRequired = restriction.defenderMask == rules::CombatRestriction::AnyDefender;
                         if (!hitsRequired && attack.defenderPlayerId == controllerId) {
                             // The controller or a planeswalker they control, not a battle.
-                            const Server_Card *target = attack.defenderCardId >= 0
-                                                            ? tableCard(game, attack.defenderPlayerId,
-                                                                        attack.defenderCardId)
-                                                            : nullptr;
+                            const Server_Card *target =
+                                attack.defenderCardId >= 0
+                                    ? tableCard(game, attack.defenderPlayerId, attack.defenderCardId)
+                                    : nullptr;
                             hitsRequired = attack.defenderCardId < 0 ||
                                            (target && serverrules::factsOf(library, target, true, true)
                                                           .types.contains(QStringLiteral("Planeswalker")));

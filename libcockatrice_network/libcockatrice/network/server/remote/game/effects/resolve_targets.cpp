@@ -1,3 +1,6 @@
+#include "../effect_support_board_eval.h"
+#include "../effect_support_card_snapshot.h"
+#include "../effect_support_offer_lifecycle.h"
 #include "resolve_internal.h"
 
 using namespace resolveinternal;

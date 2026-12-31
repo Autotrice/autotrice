@@ -8,7 +8,8 @@
 
 #include "../../server_response_containers.h"
 #include "../effect_handler.h"
-#include "../effect_support.h"
+#include "../effect_support_counter_mill.h"
+#include "../effect_support_replacement_gates.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_gap_recorder.h"
