@@ -10,8 +10,11 @@
 #include "game/effects/resolve_arms.h"
 
 #include <gtest/gtest.h>
+#include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 namespace
 {
@@ -44,8 +47,8 @@ TEST(CounterPutAllPlanTest, OnlyPutCounterAllIsOnTheHandlerPath)
 TEST(CounterPutAllPlanTest, AGuardMayWrapAPutCounterAll)
 {
     QList<QPair<QString, QString>> guarded = kPutAll;
-    guarded.append({"ConditionCheckSVar", "X"});
-    guarded.append({"ConditionSVarCompare", "GE1"});
+    guarded.push_back(qMakePair(QStringLiteral("ConditionCheckSVar"), QStringLiteral("X")));
+    guarded.push_back(qMakePair(QStringLiteral("ConditionSVarCompare"), QStringLiteral("GE1")));
     const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.YouCtrl"}};
     const rules::ScriptAbility link = linkOf("PutCounterAll", guarded);
     EXPECT_TRUE(guardedeffect::canGuard(link, &svars));
