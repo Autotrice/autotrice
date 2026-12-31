@@ -1445,7 +1445,11 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
             // COUNTERS-REMAIN: a card whose own line says so keeps its counters to any zone but a hand or library.
             const QMap<int, int> keptCounters = card->getCounters();
             const QMap<int, QString> keptTypes = card->getCounterTypes();
+            const int zoneChangesBefore = card->getZoneChanges();
             card->resetOnZoneChange(startzone->getName(), targetzone->getName(), !targetzone->hasCoords());
+            if (startzone->getName() == ZoneNames::STACK && targetzone->getName() == ZoneNames::TABLE) {
+                game->restampExiledWithRecords(card, zoneChangesBefore, card->getZoneChanges());
+            }
             if (keepsCounters && !keptCounters.isEmpty() && targetzone->getName() != QLatin1String(ZoneNames::HAND) &&
                 targetzone->getName() != QLatin1String(ZoneNames::DECK)) {
                 for (auto it = keptCounters.constBegin(); it != keptCounters.constEnd(); ++it) {

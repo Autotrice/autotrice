@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "movecard_test_fixture.h"
 #include "server_test_helpers.h"
 
 #include <QString>
@@ -21,15 +22,7 @@ using namespace rules;
 namespace
 {
 
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-};
+using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},

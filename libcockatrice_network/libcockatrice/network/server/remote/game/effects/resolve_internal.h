@@ -167,7 +167,7 @@ struct DestructionSave
         Shield,    ///< a shield counter comes off instead (CR 122.1c)
         Ambiguous, ///< two replacements would save it: the controller chooses (CR 616.1), so it is kept by hand
         Survives,  ///< destroyOutcome only: indestructible, the destroy does nothing to it (CR 702.12b)
-        Unknown    ///< destroyOutcome only: its keywords can't be told, so whether it is indestructible is unknown
+        Unknown    ///< destroyOutcome only: whether it is indestructible can't be told
     } kind = None;
     Server_Card *umbra = nullptr; ///< the Aura Umbra armor destroys, when kind is Umbra
     bool sacrifice = false;       ///< Umbra: the Aura is sacrificed instead and the card gains indestructible
@@ -268,7 +268,7 @@ DestructionSave destructionSave(Server_Game *game,
                                 bool byEffect = true);
 
 /// Whether a destroy leaves @p card alone: Indestructible (printed, granted or from a counter; CR 702.12b), or Unknown
-/// when the server can't tell its current keywords.
+/// when the server can't tell whether it has Indestructible now. A doubt about any other keyword doesn't count.
 enum class DestroyKeywords
 {
     Destructible,
@@ -279,9 +279,9 @@ DestroyKeywords destroyKeywordsOf(const rules::CardScriptLibrary &library, const
 
 /// THE answer to "what happens if @p card is destroyed": kind None means it is destroyed; Survives (indestructible);
 /// Regenerate, Umbra or Shield (a replacement saves it, CR 701.19, 702.89a, 122.1c); Ambiguous (two would, the
-/// controller chooses, CR 616.1) or Unknown (keywords not known: kept by hand). @p allowRegenerate is false for a
-/// destroy that says it can't be regenerated. The leaves-the-battlefield replacements (CR 614) of a card that is
-/// destroyed are the leave planner's, as for any move.
+/// controller chooses, CR 616.1) or Unknown (can't tell whether it is indestructible: kept by hand). @p allowRegenerate
+/// is false for a destroy that says it can't be regenerated. The leaves-the-battlefield replacements (CR 614) of a card
+/// that is destroyed are the leave planner's, as for any move.
 DestructionSave destroyOutcome(Server_Game *game,
                                const rules::CardScriptLibrary &library,
                                const Server_Player *controller,

@@ -448,13 +448,14 @@ DestructionSave destructionSave(Server_Game *game,
 
 DestroyKeywords destroyKeywordsOf(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
-    bool unknown = false;
-    const QStringList keywords = combatKeywordsOf(library, card, &unknown);
-    if (unknown) {
+    // Only a doubt about Indestructible itself matters: one about flying doesn't change what a destroy does.
+    const QString indestructible = QStringLiteral("Indestructible");
+    QStringList uncertain;
+    const QStringList keywords = combatKeywordsOf(library, card, nullptr, &uncertain);
+    if (uncertain.contains(indestructible)) {
         return DestroyKeywords::Unknown;
     }
-    return keywords.contains(QStringLiteral("Indestructible")) ? DestroyKeywords::Indestructible
-                                                               : DestroyKeywords::Destructible;
+    return keywords.contains(indestructible) ? DestroyKeywords::Indestructible : DestroyKeywords::Destructible;
 }
 
 DestructionSave destroyOutcome(Server_Game *game,

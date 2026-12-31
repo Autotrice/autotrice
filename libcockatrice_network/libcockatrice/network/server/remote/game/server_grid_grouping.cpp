@@ -140,18 +140,15 @@ int autoGridColumn(Server_Game *game,
             card->setActiveFace(activeFaceOverride);
         }
         bound = true;
-        if (activeEvalCache(game)) {
-            invalidateActiveEvalCache(game);
-        }
+        // #4651: also with the cache off, which still keeps the open scope's boards.
+        invalidateActiveEvalCache(game);
     }
     const auto restoreCard = qScopeGuard([&] {
         if (bound) {
             card->setZone(oldZone);
             card->setFaceDown(oldFaceDown);
             card->setActiveFace(oldActiveFace);
-            if (activeEvalCache(game)) {
-                invalidateActiveEvalCache(game);
-            }
+            invalidateActiveEvalCache(game);
         }
     });
     std::optional<BoardEvalScope> evalScope;

@@ -711,6 +711,24 @@ void offerSpentManaTriggers(Server_Game *game,
 }
 } // namespace
 
+bool readCreatedTokenFacts(const rules::CardScriptLibrary &library, TriggerEvent &event)
+{
+    if (event.kind != rules::TriggerSpec::Event::ChangesZoneAll || !event.originZone.isEmpty()) {
+        return false;
+    }
+    if (event.factsFrozen) {
+        return true;
+    }
+    for (ZoneBatchCard &entry : event.batch) {
+        const auto *token = qobject_cast<const Server_Card *>(entry.card.data());
+        if (token && token->getZone() && token->getZone()->getName() == ZoneNames::TABLE &&
+            token->getZoneChanges() == entry.zoneChanges) {
+            entry.facts = serverrules::factsOf(library, token, true);
+        }
+    }
+    return true;
+}
+
 void offerTriggers(Server_Game *game,
                    const QList<TriggerEvent> &allEvents,
                    GameEventStorage &ges,
@@ -735,18 +753,7 @@ void offerTriggers(Server_Game *game,
             continue;
         }
         judgedEvents.append(event);
-        if (event.kind != rules::TriggerSpec::Event::ChangesZoneAll || !event.originZone.isEmpty()) {
-            continue;
-        }
-        // Created tokens: they were noted before their enters replacements ran and before the statics covered them. One
-        // that is gone already stays as it was when it entered.
-        for (ZoneBatchCard &entry : judgedEvents.last().batch) {
-            const auto *token = qobject_cast<const Server_Card *>(entry.card.data());
-            if (token && token->getZone() && token->getZone()->getName() == ZoneNames::TABLE &&
-                token->getZoneChanges() == entry.zoneChanges) {
-                entry.facts = serverrules::factsOf(*library, token, true);
-            }
-        }
+        readCreatedTokenFacts(*library, judgedEvents.last());
     }
     const QList<TriggerEvent> &rawEvents = judgedEvents;
     if (rawEvents.isEmpty()) {
@@ -832,7 +839,7 @@ void offerTriggers(Server_Game *game,
                     created.ownerId = created.controllerId;
                 }
                 if (const auto *card = qobject_cast<const Server_Card *>(created.subject.data());
-                    card && card->getZone() && card->getZone()->getName() == ZoneNames::TABLE &&
+                    !created.factsFrozen && card && card->getZone() && card->getZone()->getName() == ZoneNames::TABLE &&
                     card->getZoneChanges() == created.subjectZoneChanges) {
                     created.facts = serverrules::factsOf(*library, card, true);
                 }
