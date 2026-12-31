@@ -104,10 +104,9 @@ const char *kScripts[][2] = {
     {"spark",
      "Name:Test Spark\nManaCost:1 R\nTypes:Sorcery\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 7 "
      "| ExcessSVar$ Excess | SubAbility$ DBGain\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ Excess\n"},
-    {"sparkany",
-     "Name:Test Spark Any\nManaCost:1 R\nTypes:Sorcery\n"
-     "A:SP$ DealDamage | ValidTgts$ Creature,Planeswalker,Battle | NumDmg$ 7 | ExcessSVar$ Excess "
-     "| SubAbility$ DBGain\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ Excess\n"},
+    {"sparkany", "Name:Test Spark Any\nManaCost:1 R\nTypes:Sorcery\n"
+                 "A:SP$ DealDamage | ValidTgts$ Creature,Planeswalker,Battle | NumDmg$ 7 | ExcessSVar$ Excess "
+                 "| SubAbility$ DBGain\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ Excess\n"},
     {"basilisk", "Name:Test Basilisk\nManaCost:2 G\nTypes:Creature Basilisk\nPT:3/6\nK:Deathtouch\n"},
     {"sourcedspark",
      "Name:Test Sourced Spark\nManaCost:1 R\nTypes:Sorcery\n"
@@ -189,12 +188,13 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Duel",       "Test Bear",     "Test Golem",     "Test Leech",     "Test Snake",     "Test Blight",
-          "Test Phyrex",     "Test Banner",   "Test Spark",     "Test Spill",     "Test Clash",     "Test Phantom",
-          "Test Barrage",    "Test Trample",  "Test Stomp",     "Test Rampage",   "Test Magnet",    "Test Brancher",
-          "Test Torture",    "Test Boarding", "Test Headcount", "Test Lifecount", "Test Killcount", "Test Ward",
-          "Test Battleward", "Test Fury",     "Test Hydra",     "Test Spark Any", "Test Basilisk",  "Test Sourced Spark",
-          "Test Walker",     "Test Siege",     "Test Ogre"}) {
+         {"Test Duel",      "Test Bear",      "Test Golem",     "Test Leech",    "Test Snake",
+          "Test Blight",    "Test Phyrex",    "Test Banner",    "Test Spark",    "Test Spill",
+          "Test Clash",     "Test Phantom",   "Test Barrage",   "Test Trample",  "Test Stomp",
+          "Test Rampage",   "Test Magnet",    "Test Brancher",  "Test Torture",  "Test Boarding",
+          "Test Headcount", "Test Lifecount", "Test Killcount", "Test Ward",     "Test Battleward",
+          "Test Fury",      "Test Hydra",     "Test Spark Any", "Test Basilisk", "Test Sourced Spark",
+          "Test Walker",    "Test Siege",     "Test Ogre"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
