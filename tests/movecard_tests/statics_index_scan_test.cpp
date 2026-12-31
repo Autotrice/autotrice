@@ -1,16 +1,17 @@
 /** @file statics_index_scan_test.cpp
- *  @brief The static index (#4654): cant-action and life-lock scans see a permanent that entered after the index was built.
+ *  @brief The static index (#4654): cant-action and life-lock scans see a permanent that entered after the index was
+ * built.
  *  @ingroup Tests
  */
 
 #include "game/effect_handler.h"
 #include "game/game_config.h"
+#include "game/server_cant_actions.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
-#include "game/server_game.h"
-#include "game/server_cant_actions.h"
 #include "game/server_eval_cache.h"
+#include "game/server_game.h"
 #include "game/server_life_statics.h"
 #include "game/server_phasing.h"
 #include "game/server_player.h"

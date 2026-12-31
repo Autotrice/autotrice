@@ -40,9 +40,10 @@ bool locked(const Server_Player *player, LifeLock lock, rules::LifePayment payme
     }
     BoardEvalScope evalScope(game, *library);
     const auto covers = [player, lock, payment](const rules::ScriptAbility &ability, const rules::CardFace *face,
-                                                const Server_Player *controller,
-                                                const Server_Card *source, const EffectStaticSource *effect) {
-        const rules::LifeStatic spec = face ? rules::cachedLifeStatic(*face, ability) : rules::LifeStatic::parse(ability);
+                                                const Server_Player *controller, const Server_Card *source,
+                                                const EffectStaticSource *effect) {
+        const rules::LifeStatic spec =
+            face ? rules::cachedLifeStatic(*face, ability) : rules::LifeStatic::parse(ability);
         const bool stops = lock == LifeLock::Gain   ? spec.stopsGain
                            : lock == LifeLock::Loss ? spec.stopsLoss
                                                     : spec.stopsPay;
