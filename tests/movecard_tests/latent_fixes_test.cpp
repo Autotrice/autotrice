@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/server_counter.h"
 #include "game/game_config.h"
 #include "game/server_cant_actions.h"
 #include "game/server_card.h"
@@ -186,6 +187,7 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
+        game->setActivePhase(3); // first main phase, so a sorcery-speed cast is allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -254,6 +256,11 @@ static bool payWithConvoke(Server_Player *player, Server_Card *spell, const QLis
 /// Returns the text of the prompt that came back, empty when none did.
 static QString harmonizePrompt(Server_Game *game, Server_Player *player, Server_Card *spell)
 {
+    for (Server_Counter *c : player->getCounters()) {
+        if (c->getName() == QLatin1String("g")) {
+            c->setCount(2);
+        }
+    }
     Command_PayCost cmd;
     cmd.set_card_id(spell->getId());
     cmd.set_alt_cost(true);
