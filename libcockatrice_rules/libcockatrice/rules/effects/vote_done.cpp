@@ -6,6 +6,7 @@
 // the votes, and `VoteDone | VoteResults$ ...` after them notes who voted for what, for the cards that watch it
 // (Mode$ Vote). Nothing in a card script names it.
 
+#include "../check_context.h"
 #include "../effect_registry.h"
 
 namespace rules
@@ -25,7 +26,7 @@ QStringList checkVoteDone(const ScriptAbility &ability, bool playerChosen)
 void registerVoteDoneChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkVoteDone;
+    check.check = listCheck(checkVoteDone);
     check.changesBoard = false;
     registry.add(QStringLiteral("VoteDone"), check);
 }

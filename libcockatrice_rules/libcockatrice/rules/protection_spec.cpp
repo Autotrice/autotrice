@@ -4,6 +4,7 @@
 
 #include "gap_report.h"
 #include "player_spec.h"
+#include "rules_primitives.h"
 
 #include <algorithm>
 
@@ -135,8 +136,7 @@ ProtectionSpec ProtectionSpec::parse(const QString &keyword)
             spec.quality = quality;
             return spec;
         }
-        static const QStringList colors = {QStringLiteral("white"), QStringLiteral("blue"), QStringLiteral("black"),
-                                           QStringLiteral("red"), QStringLiteral("green")};
+        const QStringList &colors = wubrgLowerNames();
         if (colors.contains(lower)) {
             spec.selector = ValidSelector::parse(QStringLiteral("Card.%1").arg(lower.at(0).toUpper() + lower.mid(1)));
         } else if (lower == QLatin1String("chosenname")) {
@@ -186,7 +186,8 @@ ProtectionSpec ProtectionSpec::parse(const QString &keyword)
         }
         // X/Y and named SVar tests (Card.cmcNEChosenNumber) and the Spell base (Protection:Spell) are read; a stat
         // test against a value the board doesn't supply still answers Unknown when matched.
-        spec.selector = ValidSelector::parse(qualitySelectorText(quality), true, true, false, true, true);
+        spec.selector =
+            ValidSelector::parse(qualitySelectorText(quality), {.allowX = true, .allowY = true, .allowNamedVar = true});
         readExceptions(parts, spec);
     } else {
         return spec;

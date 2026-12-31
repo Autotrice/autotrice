@@ -12,6 +12,7 @@
 // Everything else stays manual: a fixed first word, `Defined$` subjects other than the targeted parent link, other
 // durations.
 
+#include "../check_context.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 
@@ -93,10 +94,7 @@ QStringList checkChangeText(const ScriptAbility &ability, bool playerChosen, con
 void registerChangeTextChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkChangeText(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkChangeText;
+    check.check = listCheck(checkChangeText);
     check.changesBoard = true;
     registry.add(QStringLiteral("ChangeText"), check);
 }

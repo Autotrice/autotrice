@@ -92,14 +92,14 @@ TEST(CardScriptParse, LivingWeaponBecomesItsEntersTrigger)
     EXPECT_EQ(trigger.kind, QStringLiteral("Mode"));
     EXPECT_EQ(trigger.api, QStringLiteral("ChangesZone"));
     EXPECT_EQ(trigger.param(QStringLiteral("ValidCard")), QStringLiteral("Card.Self"));
-    EXPECT_EQ(trigger.param(QStringLiteral("Execute")), QStringLiteral("LivingWeaponToken"));
-    const ScriptAbility token = ScriptAbility::parse(face.svars.value(QStringLiteral("LivingWeaponToken")));
+    EXPECT_EQ(trigger.param(QStringLiteral("Execute")), rules::keywordSVar(u"LivingWeaponToken"));
+    const ScriptAbility token = ScriptAbility::parse(face.svars.value(rules::keywordSVar(u"LivingWeaponToken")));
     EXPECT_EQ(token.api, QStringLiteral("Token"));
     EXPECT_EQ(token.param(QStringLiteral("TokenScript")), QStringLiteral("b_0_0_phyrexian_germ"));
     EXPECT_EQ(token.param(QStringLiteral("TokenOwner")), QStringLiteral("You"));
     EXPECT_EQ(token.param(QStringLiteral("RememberTokens")), QStringLiteral("True"));
-    EXPECT_EQ(token.param(QStringLiteral("SubAbility")), QStringLiteral("LivingWeaponAttach"));
-    const ScriptAbility attach = ScriptAbility::parse(face.svars.value(QStringLiteral("LivingWeaponAttach")));
+    EXPECT_EQ(token.param(QStringLiteral("SubAbility")), rules::keywordSVar(u"LivingWeaponAttach"));
+    const ScriptAbility attach = ScriptAbility::parse(face.svars.value(rules::keywordSVar(u"LivingWeaponAttach")));
     EXPECT_EQ(attach.api, QStringLiteral("Attach"));
     EXPECT_EQ(attach.param(QStringLiteral("Defined")), QStringLiteral("Remembered"));
 }

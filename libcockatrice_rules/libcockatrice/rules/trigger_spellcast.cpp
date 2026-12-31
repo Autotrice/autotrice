@@ -274,8 +274,9 @@ SpellFilter SpellFilter::parse(const QString &text, bool allowX)
         }
         const QString base = dot < 0 ? part : part.left(dot);
         // X and Y stat tests keep their SVar name in the selector (xVar); the caller binds the value.
-        alt.selector = ValidSelector::parse(
-            rest.isEmpty() ? base : base + QLatin1Char('.') + rest.join(QLatin1Char('+')), allowX, allowX);
+        alt.selector =
+            ValidSelector::parse(rest.isEmpty() ? base : base + QLatin1Char('.') + rest.join(QLatin1Char('+')),
+                                 {.allowX = allowX, .allowY = allowX});
         filter.unsupported.append(alt.selector.unsupported);
         filter.alternatives.append(alt);
     }

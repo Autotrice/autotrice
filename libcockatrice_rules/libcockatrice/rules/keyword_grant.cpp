@@ -12,6 +12,7 @@
 #include "mana_ability.h"
 #include "player_spec.h"
 #include "protection_spec.h"
+#include "refusal_reason.h"
 #include "script_support.h"
 
 #include <QRegularExpression>
@@ -552,7 +553,7 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
     // reads it. The keyword beside it is the permanent's own too.
     if (ability.param(QStringLiteral("CharacteristicDefining")).trimmed() == QLatin1String("True") &&
         !ability.has(QStringLiteral("Affected")) && !ability.has(QStringLiteral("AffectedDefined"))) {
-        result.unsupported.removeAll(QStringLiteral("affected:missing"));
+        settle(result.unsupported, RefusalReason::fromLegacy(QStringLiteral("affected:missing")));
         selector = QStringLiteral("Card.Self");
     }
     // PLAYER-KEYWORD-MIXED: in `Affected$ You,Creature.YouCtrl | AddKeyword$ Hexproof` the `You` part is the
@@ -567,7 +568,7 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
     if (!selector.isEmpty()) {
         // COMBAT-REFS: the keyword walk matches a battlefield grant against facts that carry the source's
         // combat relations (ContinuousWalk::affects), so blockingSource / blockedBySource are readable there.
-        result.affected = ValidSelector::parse(selector, false, false, battlefieldStatic);
+        result.affected = ValidSelector::parse(selector, {.allowCombatRefs = battlefieldStatic});
         for (const QString &part : result.affected.unsupported) {
             result.unsupported.append(QStringLiteral("valid:") + part);
         }
@@ -589,7 +590,7 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
             battlefieldStatic &&
                 (isGrantableParamKeyword(keyword, svars) || isChosenPlayerProtection(keyword) ||
                  isYourChosenNameProtection(ability, keyword) || isOwnChosenValueProtection(ability, keyword, svars) ||
-                 isVariableWard(keyword, svars) || grantedCostKeywordReadable(keyword, svars) ||
+                 isVariableWard(keyword, svars) || detail::grantedCostKeywordReadable(keyword, svars) ||
                  isDefinedManaValueProtection(ability, keyword));
         const bool shapeRefused =
             !readable &&

@@ -8,6 +8,7 @@
 #include <functional>
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/check_context.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/memory_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
@@ -33,7 +34,7 @@ CardFace faceOf(const QString &body)
 EffectCheck plainCheck()
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &, bool) { return QStringList{}; };
+    check.check = listCheck([](const ScriptAbility &, bool) { return QStringList{}; });
     return check;
 }
 

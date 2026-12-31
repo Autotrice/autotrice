@@ -6,6 +6,7 @@
 // they control enters (the entering creature is the partner). Both creatures must be unpaired creatures under the
 // same player's control when the trigger resolves. Only the two forms above are known.
 
+#include "../check_context.h"
 #include "../effect_registry.h"
 
 #include <QSet>
@@ -32,7 +33,7 @@ QStringList checkSoulbond(const ScriptAbility &ability, bool playerChosen)
 void registerSoulbondChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkSoulbond;
+    check.check = listCheck(checkSoulbond);
     check.changesBoard = true;
     registry.add(QStringLiteral("Soulbond"), check);
 }

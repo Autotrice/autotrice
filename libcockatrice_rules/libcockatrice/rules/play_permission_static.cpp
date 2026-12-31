@@ -3,6 +3,7 @@
 #include "play_permission_static.h"
 
 #include "cost.h"
+#include "rules_primitives.h"
 #include "script_support.h"
 #include "spell_ability_selector.h"
 
@@ -155,9 +156,7 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
                 result.reasons.append(QStringLiteral("mayplay:param.MayPlayPlayer")); // Exiler and the rest stay manual
             }
         } else if (key == QLatin1String("ActivationZone")) {
-            for (const QString &raw : ability.param(key).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                activationZones.append(raw.trimmed());
-            }
+            activationZones += splitTrimmed(ability.param(key), QLatin1Char(','));
         } else if (key == QLatin1String("Duration")) {
             // A Continuous static has no duration of its own: the effect hosting it ends it. `Permanent` and
             // `UntilHostLeavesPlay` are the two spellings that say exactly that.
@@ -430,7 +429,7 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
             alternatives = spells;
         }
     }
-    result.affected = ValidSelector::parse(alternatives.join(QLatin1Char(',')), /*allowX=*/true);
+    result.affected = ValidSelector::parse(alternatives.join(QLatin1Char(',')), {.allowX = true});
     for (const QString &part : result.affected.unsupported) {
         result.reasons.append(QStringLiteral("valid:") + part);
     }
@@ -683,14 +682,13 @@ LibraryPlotGrant LibraryPlotGrant::parse(const ScriptAbility &ability)
     for (const auto &param : ability.params) {
         const QString &key = param.first;
         if (key == QLatin1String("Mode") || key == QLatin1String("Affected") || key == QLatin1String("AffectedZone") ||
-            key == QLatin1String("AddKeyword") || key == QLatin1String("Secondary") || key.startsWith(QLatin1String("AI")) ||
-            key.endsWith(QLatin1String("Description"))) {
+            key == QLatin1String("AddKeyword") || key == QLatin1String("Secondary") ||
+            key.startsWith(QLatin1String("AI")) || key.endsWith(QLatin1String("Description"))) {
             continue;
         }
         result.reasons.append(QStringLiteral("param:") + key);
     }
     return result;
 }
-
 
 } // namespace rules

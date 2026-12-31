@@ -295,7 +295,7 @@ TEST_F(TributeTest, TributeParsesIntoAnOpponentChoiceAndAnEntersTrigger)
     const rules::EtbChooseSpec spec = rules::EtbChooseSpec::parse(face);
     EXPECT_TRUE(spec.isReadable());
     EXPECT_TRUE(spec.opponentChooses());
-    EXPECT_EQ(spec.branchSvars, (QStringList{"TributeCounter", "TributeNone"}));
+    EXPECT_EQ(spec.branchSvars, (QStringList{"__kw_TributeCounter", "__kw_TributeNone"}));
     ASSERT_EQ(face.triggers.size(), 1);
     EXPECT_EQ(face.triggers[0].param(QStringLiteral("Execute")), QString("TrigNotTribute"));
     const rules::FaceSupport support = rules::checkSupport(face);

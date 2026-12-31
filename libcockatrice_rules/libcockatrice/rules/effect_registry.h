@@ -15,11 +15,14 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <optional>
 
 namespace rules
 {
 
 struct TriggerScope;
+struct CheckContext;
+struct CheckResult;
 
 /**
  * The support side of one effect API (docs/forge-rules.md, "Effect handlers"). The resolve side lives in
@@ -28,38 +31,25 @@ struct TriggerScope;
  */
 struct EffectCheck
 {
-    /// When set and false for a link, the family doesn't cover that link and the built-in check (and resolver) handles
-    /// it instead. Lets a family take over only part of an API (RemoveCounter with a kind pick).
-    std::function<bool(const ScriptAbility &ability)> applies;
-    /// The reasons one link with this API can't be automated, or an empty list when it can. Replaces the
-    /// built-in parameter and target checks for the API; checkLinkParams() covers the common parameters.
-    std::function<QStringList(const ScriptAbility &ability, bool playerChosen)> check;
-    /// Like `check`, for a family whose link names SVars of its face (`StaticAbilities$ Name`). When set, it is used
-    /// instead of `check` wherever the face's SVars are at hand.
-    std::function<QStringList(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)>
-        checkWithSvars;
-    /// Like `checkWithSvars`, for a family whose check runs sub-chains of the link (Repeat) and must judge them in
-    /// the offered trigger's context. Used instead of `checkWithSvars` where that context is known.
-    std::function<QStringList(const ScriptAbility &ability,
-                              bool playerChosen,
-                              const QMap<QString, QString> *svars,
-                              const TriggerScope &triggerScope)>
-        checkWithScope;
-    /// Like `checkWithSvars`, for a family whose check runs sub-chains of the link (RepeatEach) and must judge
-    /// them with the target the chain already took, which the resolver keeps as the parent target.
-    std::function<QStringList(const ScriptAbility &ability,
-                              bool playerChosen,
-                              const QMap<QString, QString> *svars,
-                              bool hasTarget,
-                              bool loneParentTarget)>
-        checkWithTargets;
+    /// When set and false for a link, check doesn't cover it: linkParams judges the link and the resolver's own arm
+    /// handles it. Lets a family take over only part of an API (RemoveCounter with a kind pick).
+    std::function<bool(const ScriptAbility &ability)> coversLink;
+    /// The parameters the generic readers understand for a link check doesn't cover (every link, when check is
+    /// unset). checkAbilityLink() refuses any other parameter.
+    std::optional<QSet<QString>> linkParams;
+    /// Adds to @p out the reasons one link with this API can't be automated; adds nothing when it can. Replaces
+    /// the built-in parameter and target checks for the API; checkLinkParams() covers the common parameters.
+    std::function<void(const CheckContext &context, CheckResult &out)> check;
+    /// The check judges the link with the offered trigger itself (context.scope), so checkAbilityLink() doesn't
+    /// re-judge its reasons with that context.
+    bool judgesScope = false;
     /// Running the link may change a player's hand or the battlefield, so a later Discard or Sacrifice pick
     /// in the same chain can't be asked up front (reported as `prompt:after-<api>`).
     bool changesHand = false;
     bool changesBoard = false;
     /// The `Defined$` forms the family's handler reads once the offered trigger or an earlier link supplies them.
     /// The family checks a link without that context, and checkAbilityLink re-judges its `defined:<Api>.<form>`
-    /// reasons with it (settleRegisteredReasons); a form this refuses keeps its reason. Unset reads every form the
+    /// reasons with it as they are collected; a form this refuses keeps its reason. Unset reads every form the
     /// shared resolver answers. A family that judges `Defined$` against its own handler's forms refuses the rest here.
     std::function<bool(const ScriptAbility &ability, const QString &form)> readsDefined;
     /// The family's `Defined$` names players only, so a card the trigger's record supplies (`TriggeredTarget` as the
@@ -68,9 +58,9 @@ struct EffectCheck
 };
 
 /**
- * Effect checks by API name. checkAbilityLink() asks here first and falls back to the built-in table
- * in script_support.cpp. The built-in families are registered when the registry is first used (see
- * effect_registry.cpp); tests may add and remove their own.
+ * Effect checks by API name, the one owner of each: an API with no entry is unsupported. The built-in entries are
+ * registered when the registry is first used (see effect_registry.cpp), and a second built-in entry for an API is a
+ * startup failure. Tests may add, replace and remove entries afterwards.
  *
  * Safe from several game threads: every call takes the registry's lock, and the pointer find() returns stays valid
  * for the life of the process, even after the API is removed or registered again (the old check is kept, not freed;
@@ -81,11 +71,20 @@ class EffectRegistry
 public:
     static EffectRegistry &instance();
 
-    /// Registers @p check for @p api, replacing any earlier registration.
+    /// Registers @p check for @p api, replacing any earlier registration. While the built-in entries are being
+    /// registered a replacement is a startup failure (see addOwner).
     void add(const QString &api, EffectCheck check);
+    /// Registers @p check as the only owner of @p api; an existing entry is fatal.
+    void addOwner(const QString &api, EffectCheck check);
     void remove(const QString &api);
+    /// The entry for @p api when a family of its own checks it (check is set), else null.
     [[nodiscard]] const EffectCheck *find(const QString &api) const;
+    /// The entry for @p api, family or parameters only; null for an unsupported API.
+    [[nodiscard]] const EffectCheck *entry(const QString &api) const;
+    /// The APIs find() answers.
     [[nodiscard]] QStringList apis() const;
+    /// Every API with an entry.
+    [[nodiscard]] QStringList allApis() const;
     /// Bumped by every add() and remove(), so a cached support verdict can tell the checks it used have changed.
     [[nodiscard]] quint64 generation() const
     {
@@ -102,6 +101,7 @@ private:
     /// Checks removed or replaced, kept so a pointer find() handed out earlier never dangles.
     QList<std::shared_ptr<const EffectCheck>> retired;
     std::atomic<quint64> generationCount{0};
+    bool registeringBuiltIns = false;
 };
 
 /// The parameter checks every built-in API gets: unknown parameters (`param:<api>.<key>`), non-numeric

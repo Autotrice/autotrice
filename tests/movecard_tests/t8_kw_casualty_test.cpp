@@ -423,15 +423,15 @@ TEST(T8KwCasualtyChoice, ParsesTheOptionalSacrificeAndTheCopyTrigger)
     ASSERT_EQ(choice.options.size(), 2);
     EXPECT_NE(choice.options[0].part(QStringLiteral("Sac")), nullptr);
     EXPECT_TRUE(choice.options[1].parts.isEmpty());
-    EXPECT_TRUE(script.faces[0].svars.contains(QStringLiteral("CasualtyCopy")));
+    EXPECT_TRUE(script.faces[0].svars.contains(rules::keywordSVar(u"CasualtyCopy")));
     EXPECT_FALSE(script.faces[0].triggers.isEmpty());
     const rules::CardScript bad =
         rules::CardScript::parse(QStringLiteral("Name:Test\nManaCost:B\nTypes:Sorcery\nK:Casualty:two\n"));
     EXPECT_FALSE(rules::ExtraCostChoice::forFace(bad.faces[0]).isSupported());
-    EXPECT_FALSE(bad.faces[0].svars.contains(QStringLiteral("CasualtyCopy"))) << "no copy trigger for a bad shape";
+    EXPECT_FALSE(bad.faces[0].svars.contains(rules::keywordSVar(u"CasualtyCopy"))) << "no copy trigger for a bad shape";
     const rules::CardScript variable = rules::CardScript::parse(
         QStringLiteral("Name:Test\nManaCost:B\nTypes:Creature\nK:Casualty:X:Sac<1/Creature>\n"));
-    EXPECT_FALSE(variable.faces[0].svars.contains(QStringLiteral("CasualtyCopy")));
+    EXPECT_FALSE(variable.faces[0].svars.contains(rules::keywordSVar(u"CasualtyCopy")));
     EXPECT_TRUE(variable.faces[0].triggers.isEmpty());
 }
 

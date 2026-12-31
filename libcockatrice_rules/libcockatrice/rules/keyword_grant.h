@@ -168,14 +168,14 @@ struct ZoneKeywordGrant
 };
 
 /// STACK-CASCADE: the SVars CardScript::parse adds to a face that grants Cascade to spells on the stack.
-inline constexpr const char *kStackCascadeTrigger = "StackCascadeTrig";
-inline constexpr const char *kStackCascadeRun = "StackCascadeRun";
+inline constexpr const char *kStackCascadeTrigger = "__kw_StackCascadeTrig";
+inline constexpr const char *kStackCascadeRun = "__kw_StackCascadeRun";
 
 /// STACK-STORM: the SVars CardScript::parse adds to a face that grants Storm to spells on the stack
 /// (`AffectedZone$ Stack | AddKeyword$ Storm`). The server offers this trigger for the spell when it is cast.
-inline constexpr const char *kStackStormTrigger = "StackStormTrig";
-inline constexpr const char *kStackStormRun = "StackStormRun";
-inline constexpr const char *kStackStormCount = "StackStormCount";
+inline constexpr const char *kStackStormTrigger = "__kw_StackStormTrig";
+inline constexpr const char *kStackStormRun = "__kw_StackStormRun";
+inline constexpr const char *kStackStormCount = "__kw_StackStormCount";
 
 /// The selector a Continuous static's `Affected$` / `AffectedDefined$` (Self, Enchanted, Equipped) names; empty
 /// with a reason appended to @p unsupported when the form is not readable.

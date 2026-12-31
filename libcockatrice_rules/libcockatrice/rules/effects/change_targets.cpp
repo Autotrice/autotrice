@@ -15,6 +15,7 @@
 
 #include "../change_targets.h"
 
+#include "../check_context.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../script_support.h"
@@ -249,10 +250,7 @@ bool ChangeTargetsSpec::allowsKind(const QString &kind, bool youControl) const
 void registerChangeTargetsChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkChangeTargets(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkChangeTargets;
+    check.check = listCheck(checkChangeTargets);
     check.changesBoard = true;
     registry.add(QStringLiteral("ChangeTargets"), check);
 }

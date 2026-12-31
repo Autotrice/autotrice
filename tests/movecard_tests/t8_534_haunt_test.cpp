@@ -286,12 +286,12 @@ TEST(T8HauntScript, ExpandsIntoEntryExileAndHauntTriggers)
     EXPECT_EQ(face.triggers[0].param(QStringLiteral("ValidCard")), QStringLiteral("Card.Self"));
     EXPECT_EQ(face.triggers[0].param(QStringLiteral("Execute")), QStringLiteral("TrigPing"));
     EXPECT_EQ(face.triggers[1].param(QStringLiteral("Destination")), QStringLiteral("Graveyard"));
-    EXPECT_EQ(face.triggers[1].param(QStringLiteral("Execute")), QStringLiteral("HauntExile"));
+    EXPECT_EQ(face.triggers[1].param(QStringLiteral("Execute")), rules::keywordSVar(u"HauntExile"));
     EXPECT_EQ(face.triggers[2].param(QStringLiteral("ValidCard")), QStringLiteral("Creature.HauntedBy"));
     EXPECT_EQ(face.triggers[2].param(QStringLiteral("TriggerZones")), QStringLiteral("Exile"));
     EXPECT_EQ(face.triggers[2].param(QStringLiteral("Execute")), QStringLiteral("TrigPing"));
 
-    const rules::ScriptAbility exile = rules::ScriptAbility::parse(face.svars.value(QStringLiteral("HauntExile")));
+    const rules::ScriptAbility exile = rules::ScriptAbility::parse(face.svars.value(rules::keywordSVar(u"HauntExile")));
     EXPECT_EQ(exile.api, QStringLiteral("ChangeZone"));
     EXPECT_EQ(exile.param(QStringLiteral("Defined")), QStringLiteral("TriggeredNewCardLKICopy"));
     EXPECT_EQ(exile.param(QStringLiteral("Origin")), QStringLiteral("Graveyard"));

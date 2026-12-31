@@ -276,7 +276,7 @@ TEST_F(RiotTest, RiotParsesIntoAReadableChoiceOfCounterOrHaste)
     const rules::CardFace &face = lookup.script->faces[lookup.face];
     const rules::EtbChooseSpec spec = rules::EtbChooseSpec::parse(face);
     EXPECT_TRUE(spec.isReadable());
-    EXPECT_EQ(spec.branchSvars, (QStringList{"RiotCounter", "RiotHaste"}));
+    EXPECT_EQ(spec.branchSvars, (QStringList{rules::keywordSVar(u"RiotCounter"), rules::keywordSVar(u"RiotHaste")}));
     const rules::FaceSupport support = rules::checkSupport(face);
     bool seen = false;
     for (const rules::KeywordSupport &kw : support.keywordLines) {
@@ -289,13 +289,13 @@ TEST_F(RiotTest, RiotParsesIntoAReadableChoiceOfCounterOrHaste)
     EXPECT_TRUE(seen);
 }
 
-TEST_F(RiotTest, ASecondRiotOrAClashingSvarStaysManual)
+TEST_F(RiotTest, ASecondRiotStaysManualAndAScriptSvarCannotClash)
 {
     const auto twice = server.library.find(QStringLiteral("Test Riot Twice"));
     ASSERT_NE(twice.script, nullptr);
     const rules::CardFace &twiceFace = twice.script->faces[twice.face];
     EXPECT_FALSE(rules::EtbChooseSpec::parse(twiceFace).present);
-    EXPECT_FALSE(twiceFace.svars.contains(QStringLiteral("RiotChoice")));
+    EXPECT_FALSE(twiceFace.svars.contains(rules::keywordSVar(u"RiotChoice")));
     for (const rules::KeywordSupport &kw : rules::checkSupport(twiceFace).keywordLines) {
         if (kw.family == QLatin1String("Riot")) {
             EXPECT_TRUE(kw.reasons.contains(QStringLiteral("keyword:Riot.shape")));
@@ -303,7 +303,8 @@ TEST_F(RiotTest, ASecondRiotOrAClashingSvarStaysManual)
     }
     const auto clash = server.library.find(QStringLiteral("Test Riot Clash"));
     ASSERT_NE(clash.script, nullptr);
-    EXPECT_FALSE(rules::EtbChooseSpec::parse(clash.script->faces[clash.face]).present);
+    // The card's own SVar cannot take a keyword's name (they carry the __kw_ prefix), so Riot still reads.
+    EXPECT_TRUE(rules::EtbChooseSpec::parse(clash.script->faces[clash.face]).isReadable());
 }
 
 TEST_F(RiotTest, ChoosingTheCounterMakesItAThreeByThree)

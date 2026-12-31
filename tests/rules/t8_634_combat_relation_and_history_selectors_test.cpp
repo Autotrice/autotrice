@@ -61,7 +61,7 @@ TEST(T8_634Selectors, GoadedAttackerTriggersAreReadable)
 
 TEST(T8_634Selectors, GoadedMatcherReadsTheFact)
 {
-    const ValidSelector selector = ValidSelector::parse("Creature.IsGoaded", false, false, true);
+    const ValidSelector selector = ValidSelector::parse("Creature.IsGoaded", {.allowCombatRefs = true});
     CardFacts f = creature();
     EXPECT_EQ(selector.matches(f), Match::Unknown);
     f.combat.goadedKnown = true;

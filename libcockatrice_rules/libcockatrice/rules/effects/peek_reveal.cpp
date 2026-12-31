@@ -8,6 +8,7 @@
 // `ImprintRevealed$ True` keeps the revealed cards on the source permanent (or in the resolve's memory when the
 // source is a spell).
 
+#include "../check_context.h"
 #include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
@@ -97,10 +98,7 @@ QStringList checkPeekAndReveal(const ScriptAbility &ability, bool playerChosen, 
 void registerPeekAndRevealChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkPeekAndReveal(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkPeekAndReveal;
+    check.check = listCheck(checkPeekAndReveal);
     check.definedNamesPlayers = true; // #2283: Defined$ names players; a damaged permanent is no player
     registry.add(QStringLiteral("PeekAndReveal"), check);
 }

@@ -36,7 +36,7 @@ CardFacts attacker(bool attacking,
 /// combat entry (parse's last flag).
 ValidSelector attackingOnly(const QString &text)
 {
-    return ValidSelector::parse(text, false, false, false, false, false, false, true);
+    return ValidSelector::parse(text, {.allowAttackingRefs = true});
 }
 
 QStringList linkReasons(const QString &ability)
@@ -56,13 +56,13 @@ bool has(const QStringList &reasons, const char *reason)
 // back to the attack's recorded defender against the source's controller.
 TEST(T8_192AttackingANamedPlayer, OpponentFallsBackToTheRecordedDefender)
 {
-    const ValidSelector opponent = ValidSelector::parse("Creature.attacking Opponent", false, false, true);
+    const ValidSelector opponent = ValidSelector::parse("Creature.attacking Opponent", {.allowCombatRefs = true});
     EXPECT_TRUE(opponent.isSupported());
     EXPECT_EQ(opponent.matches(attacker(true, true, 2, 1)), Match::Yes);
     EXPECT_EQ(opponent.matches(attacker(true, true, 1, 1)), Match::No);
     EXPECT_EQ(opponent.matches(attacker(true, false, -1, 1)), Match::Unknown);
     EXPECT_EQ(opponent.matches(attacker(false, true, 2, 1)), Match::No);
-    const ValidSelector you = ValidSelector::parse("Creature.attacking You", false, false, true);
+    const ValidSelector you = ValidSelector::parse("Creature.attacking You", {.allowCombatRefs = true});
     EXPECT_EQ(you.matches(attacker(true, true, 1, 1)), Match::Yes);
     EXPECT_EQ(you.matches(attacker(true, true, 2, 1)), Match::No);
     EXPECT_EQ(you.matches(attacker(true, false, -1, 1)), Match::Unknown);
@@ -71,7 +71,7 @@ TEST(T8_192AttackingANamedPlayer, OpponentFallsBackToTheRecordedDefender)
 // The recorded defender is only a fallback: a filled attackingYou stays the answer.
 TEST(T8_192AttackingANamedPlayer, FilledAttackingYouWinsOverTheDefender)
 {
-    const ValidSelector opponent = ValidSelector::parse("Creature.attacking Opponent", false, false, true);
+    const ValidSelector opponent = ValidSelector::parse("Creature.attacking Opponent", {.allowCombatRefs = true});
     EXPECT_EQ(opponent.matches(attacker(true, true, 2, 1, true, false)), Match::Yes);
     EXPECT_EQ(opponent.matches(attacker(true, true, 1, 1, true, true)), Match::No);
 }
@@ -81,10 +81,10 @@ TEST(T8_192AttackingANamedPlayer, IdleCreatureIsNotAttackingAnyPlayer)
 {
     const CardFacts idle = attacker(false, false, -1, 1, true, false);
     for (const char *form : {"Creature.attacking Opponent", "Creature.attacking You"}) {
-        EXPECT_EQ(ValidSelector::parse(form, false, false, true).matches(idle), Match::No) << form;
+        EXPECT_EQ(ValidSelector::parse(form, {.allowCombatRefs = true}).matches(idle), Match::No) << form;
     }
     for (const char *form : {"Creature.!attacking Opponent", "Creature.!attacking You"}) {
-        EXPECT_EQ(ValidSelector::parse(form, false, false, true).matches(idle), Match::Yes) << form;
+        EXPECT_EQ(ValidSelector::parse(form, {.allowCombatRefs = true}).matches(idle), Match::Yes) << form;
     }
 }
 

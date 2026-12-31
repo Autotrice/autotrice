@@ -5,6 +5,7 @@
 // actions. The gate is required, and it is not an intervening "if": it is not judged again as the ability resolves.
 // LifeTotal$ / LifeAmount$ and ResolvingCheck$ are not read, so those triggers stay manual.
 
+#include "../refusal_reason.h"
 #include "../trigger_mode.h"
 #include "event_params.h"
 
@@ -33,7 +34,7 @@ void parseAlways(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.designation = TriggerSpec::DesignationCondition::RememberedPlayerCounters;
         spec.designationCompare = compare;
         spec.designationType = counted.captured(2);
-        spec.unsupported.removeAll(QStringLiteral("trigger-param:Always.CheckDefinedPlayer"));
+        settle(spec.unsupported, RefusalReason::fromLegacy(QStringLiteral("trigger-param:Always.CheckDefinedPlayer")));
     }
     // Without a condition the server could never tell when the state holds.
     if (spec.designation == TriggerSpec::DesignationCondition::None && !trigger.has(QStringLiteral("IsPresent")) &&

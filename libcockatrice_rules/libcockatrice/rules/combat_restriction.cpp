@@ -5,6 +5,8 @@
 #include "count_expr.h"
 #include "goad_static.h"
 #include "keyword_grant.h"
+#include "refusal_reason.h"
+#include "rules_primitives.h"
 #include "script_support.h"
 
 #include <QRegularExpression>
@@ -19,8 +21,9 @@ namespace
 /// Parses the selector in @p key (or Card when absent) and records why it can't be used.
 ValidSelector selectorParam(const ScriptAbility &ability, const QString &key, QStringList &reasons, bool allowX = false)
 {
-    const ValidSelector selector = ValidSelector::parse(
-        ability.has(key) ? ability.param(key).trimmed() : QStringLiteral("Card"), allowX, allowX, false, allowX);
+    const ValidSelector selector =
+        ValidSelector::parse(ability.has(key) ? ability.param(key).trimmed() : QStringLiteral("Card"),
+                             {.allowX = allowX, .allowY = allowX, .allowNamedVar = allowX});
     for (const QString &part : selector.unsupported) {
         reasons.append(QStringLiteral("selector:") + part);
     }
@@ -200,7 +203,7 @@ static bool parseCompanionSentence(const QString &text, CombatRestriction &resul
         } else if (tail == QLatin1String("a creature with greater power also ") + doneS) {
             out.greaterPower = true;
         } else if (tail.startsWith(QLatin1String("a ")) && tail.endsWith(QLatin1String(" creature also ") + doneS)) {
-            static const QSet<QString> colors = {"white", "blue", "black", "red", "green"};
+            const QStringList &colors = wubrgLowerNames();
             const QString names = tail.mid(2, tail.size() - 2 - 15 - doneS.size());
             QStringList parts;
             for (const QString &color : names.split(QLatin1String(" or "))) {
@@ -587,10 +590,7 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         if (ability.has(QStringLiteral("MustAttack"))) {
             // "attack you or a planeswalker you control": the creature must go at the controller or their walkers.
             const QString target = ability.param(QStringLiteral("MustAttack")).trimmed();
-            QStringList parts;
-            for (const QString &part : target.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                parts.append(part.trimmed());
-            }
+            QStringList parts = splitTrimmed(target, QLatin1Char(','));
             parts.sort();
             if (parts == QStringList{QStringLiteral("Planeswalker.YouCtrl"), QStringLiteral("You")}) {
                 result.defenderMask = ControllerPlayer;
@@ -878,7 +878,8 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability, const Q
     if (result.defenderNotNearestChosen) {
         // A face's own static (not an Effect's) can read the direction its permanent chose as it entered; the caller
         // checks the face has that choice.
-        result.reasons.removeAll(QStringLiteral("param:CantAttack.DefenderNotNearestToYouInChosenDirection"));
+        settle(result.reasons, RefusalReason::param(QStringLiteral("CantAttack"),
+                                                    QStringLiteral("DefenderNotNearestToYouInChosenDirection")));
     }
     const QString var = ability.param(QStringLiteral("Cost")).trimmed();
     // COST-VAR: `Cost$ X/Y/Z` (War Cadence) and any named SVar the card defines as a count (Whipgrass Entangler's
@@ -897,7 +898,7 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability, const Q
         (attackerCounters || CountExpr::parseAmount(var, svars).isSupported())) {
         result.costVar = var;
         result.costFromAttacker = attackerCounters;
-        result.reasons.removeAll(QStringLiteral("cost:unknown"));
+        settle(result.reasons, RefusalReason::fromLegacy(QStringLiteral("cost:unknown")));
     }
     return result;
 }

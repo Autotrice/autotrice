@@ -4,6 +4,7 @@
 //
 // "Prevent all combat damage that would be dealt this turn." Takes no other parameter.
 
+#include "../check_context.h"
 #include "../effect_registry.h"
 
 namespace rules
@@ -23,7 +24,7 @@ QStringList checkFog(const ScriptAbility &ability, bool playerChosen)
 void registerFogChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkFog;
+    check.check = listCheck(checkFog);
     check.changesBoard = true;
     registry.add(QStringLiteral("Fog"), check);
 }

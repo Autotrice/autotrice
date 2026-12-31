@@ -5,17 +5,20 @@
 //
 // RemoveCounter | UpTo$ True with a fixed CounterNum$ N (any kind or one fixed kind) is ours too: zero to N counters.
 // RemoveCounter takes the family over for `CounterType$ Any` and for `CounterNum$ All` or `Any` (a fixed kind with an
-// amount stays with the built-in table, see EffectCheck::applies). `All` takes every counter of the kind (kind `All`:
-// every counter); `Any` lets the player say how many. MoveCounter is new: a fixed kind or Any, a fixed or computed
-// amount, from the effect's own permanent onto a target permanent, from a target permanent onto it, or between two
-// targets (`TargetMin$ 2 | TargetMax$ 2`, the first gives and the second gets, optionally with
+// amount stays with the entry's linkParams, see EffectCheck::coversLink). `All` takes every counter of the kind (kind
+// `All`: every counter); `Any` lets the player say how many. MoveCounter is new: a fixed kind or Any, a fixed or
+// computed amount, from the effect's own permanent onto a target permanent, from a target permanent onto it, or between
+// two targets (`TargetMin$ 2 | TargetMax$ 2`, the first gives and the second gets, optionally with
 // `TargetsWithSameController$ True`), or from the earlier link's target onto this link's target (`Source$
 // ParentTarget`). `CounterNum$ All` moves every counter of the fixed kind, or of every kind with `CounterType$ All`.
 // Anything else says why it stays manual.
 
+#include "../chain_reads.h"
+#include "../check_context.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
+#include "../refusal_reason.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
 
@@ -133,7 +136,7 @@ checkRemoveCounterFromPlayer(const ScriptAbility &ability, bool playerChosen, co
     }
     if (allOfKind) {
         // The generic amount check doesn't know `All`; the resolve reads it as "every counter of the kind".
-        reasons.removeAll(QStringLiteral("expr:RemoveCounter.CounterNum"));
+        settle(reasons, RefusalReason::expr(QStringLiteral("RemoveCounter"), QStringLiteral("CounterNum")));
     }
     return reasons;
 }
@@ -209,7 +212,7 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
     const bool anyNum = num == QLatin1String("Any");
     const bool allNum = num == QLatin1String("All");
     if (anyNum || allNum) {
-        reasons.removeAll(QStringLiteral("expr:%1.CounterNum").arg(ability.api));
+        settle(reasons, RefusalReason::expr(ability.api, QStringLiteral("CounterNum")));
     }
     // CHOICES-PICK: a Choices$ pool of permanents to take counters off (the resolve side picks them and takes
     // CounterNum$ of one fixed kind off each). The pool is the battlefield, where the counters are.
@@ -265,7 +268,7 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
         bool ok = false;
         const int fixed = num.toInt(&ok);
         if (!ok || fixed <= 0 || anyNum || allNum || rememberRemovedTrue(ability)) {
-            reasons.removeAll(QStringLiteral("expr:%1.CounterNum").arg(ability.api));
+            settle(reasons, RefusalReason::expr(ability.api, QStringLiteral("CounterNum")));
             reasons.append(QStringLiteral("param:RemoveCounter.UpTo"));
         }
     }
@@ -404,18 +407,32 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
 
 } // namespace
 
+namespace
+{
+/// The trigger form AddOrRemoveCounter reads.
+void counterPickInContext(const CheckContext &context, CheckResult &out)
+{
+    const ScriptAbility &ability = context.ability;
+    // T8-632: `DefinedPlayer$ TriggeredPlayer` on an AddOrRemoveCounter is read from the offered trigger's record,
+    // so it is refused where this trigger's event does not name a player (a spell or activated ability).
+    if (ability.api == QLatin1String("AddOrRemoveCounter") &&
+        ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TriggeredPlayer") &&
+        !detail::definedPlayerSupported(QStringLiteral("TriggeredPlayer"), context.trigger())) {
+        out.raise(QStringLiteral("param:AddOrRemoveCounter.DefinedPlayer"));
+    }
+}
+} // namespace
+
 void registerCounterPickChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkCounterPick(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkCounterPick;
-    check.applies = [](const ScriptAbility &ability) {
+    check.check = inContext(listCheck(checkCounterPick), counterPickInContext);
+    check.coversLink = [](const ScriptAbility &ability) {
         return ability.api == QLatin1String("MoveCounter") || ability.api == QLatin1String("AddOrRemoveCounter") ||
                removesPlayerCounters(ability) || isAnyKind(ability) || isWordNum(ability) || upToTrue(ability) ||
                (ability.api == QLatin1String("RemoveCounter") && ability.has(QStringLiteral("Choices"))) ||
-               // True is ours; `False` stays with the built-in table; any other value is refused here with a reason.
+               // True is ours; `False` stays with the entry's linkParams; any other value is refused here with a
+               // reason.
                (ability.has(QStringLiteral("RememberRemoved")) &&
                 ability.param(QStringLiteral("RememberRemoved")).trimmed() != QLatin1String("False")) ||
                (ability.api == QLatin1String("RemoveCounter") && ability.has(QStringLiteral("RememberAmount")) &&
@@ -426,9 +443,12 @@ void registerCounterPickChecks(EffectRegistry &registry)
     check.readsDefined = [](const ScriptAbility &, const QString &form) {
         return DefinedSpec::parse(form).isSupported();
     };
+    EffectCheck whole = check;
+    whole.coversLink = nullptr; // every link of these two is the family's
+    registry.add(QStringLiteral("MoveCounter"), whole);
+    registry.add(QStringLiteral("AddOrRemoveCounter"), whole);
+    check.linkParams = QSet<QString>{"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"};
     registry.add(QStringLiteral("RemoveCounter"), check);
-    registry.add(QStringLiteral("MoveCounter"), check);
-    registry.add(QStringLiteral("AddOrRemoveCounter"), check);
 }
 
 } // namespace rules

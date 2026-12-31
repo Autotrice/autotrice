@@ -172,6 +172,7 @@ bool changeController(Server_Game *game,
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/set_state_spec.h>
 #include <libcockatrice/rules/untap_other_static.h>
@@ -5573,10 +5574,6 @@ unspentManaFor(Server_Game *game, const rules::CardScriptLibrary &library, const
         if (ability.api != QLatin1String("UnspentMana")) {
             return;
         }
-        static const QHash<QString, int> kColorIndices = {
-            {QStringLiteral("White"), 0}, {QStringLiteral("Blue"), 1},  {QStringLiteral("Black"), 2},
-            {QStringLiteral("Red"), 3},   {QStringLiteral("Green"), 4}, {QStringLiteral("Colorless"), 5},
-        };
         enum class Scope
         {
             Everyone,
@@ -5599,9 +5596,9 @@ unspentManaFor(Server_Game *game, const rules::CardScriptLibrary &library, const
                     unsupportedReasons << QStringLiteral("ValidPlayer$ ") + value;
                 }
             } else if (key == QLatin1String("ManaType")) {
-                const auto it = kColorIndices.constFind(value);
-                if (it != kColorIndices.constEnd()) {
-                    typeMask = (1 << it.value());
+                const auto index = rules::wubrgColorlessNames().indexOf(value);
+                if (index >= 0) {
+                    typeMask = (1 << index);
                 } else {
                     supported = false;
                     unsupportedReasons << QStringLiteral("ManaType$ ") + value;

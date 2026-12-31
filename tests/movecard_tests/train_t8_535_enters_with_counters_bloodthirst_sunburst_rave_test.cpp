@@ -566,13 +566,13 @@ TEST_F(EnterCountersKeywordsTest, SunburstManualCastPutsNoCountersAndExpansionIs
     const rules::CardFace *face = &myrScript.faces[0];
     ASSERT_NE(face, nullptr);
     EXPECT_TRUE(face->keywords.contains(
-        QStringLiteral("etbCounter:P1P1:SunburstCount:Sunburst - enters with a counter for each color spent")));
-    EXPECT_EQ(face->svars.value(QStringLiteral("SunburstCount")), QStringLiteral("Count$Converge"));
+        QStringLiteral("etbCounter:P1P1:__kw_SunburstCount:Sunburst - enters with a counter for each color spent")));
+    EXPECT_EQ(face->svars.value(rules::keywordSVar(u"SunburstCount")), QStringLiteral("Count$Converge"));
     const rules::CardScript gobletScript = rules::CardScript::parse(QString::fromUtf8(kScripts[2][1]));
     const rules::CardFace *goblet = &gobletScript.faces[0];
     ASSERT_NE(goblet, nullptr);
     EXPECT_TRUE(goblet->keywords.contains(
-        QStringLiteral("etbCounter:CHARGE:SunburstCount:Sunburst - enters with a counter for each color spent")));
+        QStringLiteral("etbCounter:CHARGE:__kw_SunburstCount:Sunburst - enters with a counter for each color spent")));
 }
 
 TEST_F(EnterCountersKeywordsTest, BloodthirstNeedsDamageToAnOpponentThisTurn)
@@ -611,15 +611,14 @@ TEST_F(EnterCountersKeywordsTest, RavenousFourXPutsFourCountersAndDrawsNothing)
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore - 1);
 }
 
-TEST_F(EnterCountersKeywordsTest, ClashingSvarKeepsKeywordManual)
+TEST_F(EnterCountersKeywordsTest, AScriptSvarCannotClashWithTheKeyword)
 {
     const rules::CardScript clashScript = rules::CardScript::parse(QString::fromUtf8(kScripts[6][1]));
     const rules::CardFace *face = &clashScript.faces[0];
     ASSERT_NE(face, nullptr);
     EXPECT_EQ(face->svars.value(QStringLiteral("SunburstCount")), QStringLiteral("Count$Valid Creature"));
-    for (const QString &keyword : face->keywords) {
-        EXPECT_FALSE(keyword.startsWith(QLatin1String("etbCounter")));
-    }
+    // The card keeps its own SVar; the keyword's lives under the __kw_ prefix, so both expand side by side.
+    EXPECT_EQ(face->svars.value(rules::keywordSVar(u"SunburstCount")), QStringLiteral("Count$Converge"));
 }
 
 TEST_F(EnterCountersKeywordsTest, CheckKeywordsOnlyReportsExpandedLinesAsAutomated)
@@ -638,7 +637,7 @@ TEST_F(EnterCountersKeywordsTest, CheckKeywordsOnlyReportsExpandedLinesAsAutomat
     EXPECT_TRUE(reasonsOf(kScripts[1][1]).isEmpty());
     EXPECT_TRUE(reasonsOf(kScripts[3][1]).isEmpty());
     EXPECT_TRUE(reasonsOf(kScripts[5][1]).isEmpty());
-    EXPECT_TRUE(reasonsOf(kScripts[6][1]).contains(QStringLiteral("keyword:Sunburst.shape")));
+    EXPECT_TRUE(reasonsOf(kScripts[6][1]).isEmpty());
     EXPECT_TRUE(reasonsOf("Name:Dup\nManaCost:2\nTypes:Creature Elf\nPT:1/1\nK:Bloodthirst:1\nK:Bloodthirst:2\n")
                     .contains(QStringLiteral("keyword:Bloodthirst.shape")));
 }

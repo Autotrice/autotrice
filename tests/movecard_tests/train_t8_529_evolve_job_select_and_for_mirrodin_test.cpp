@@ -269,8 +269,8 @@ TEST(T8_529KeywordExpansion, EvolveBecomesItsConditionedEntersTrigger)
     EXPECT_EQ(trigger.param(QStringLiteral("ValidCard")), QStringLiteral("Creature.YouCtrl+Other"));
     EXPECT_EQ(trigger.param(QStringLiteral("Condition")), QStringLiteral("Evolve"));
     EXPECT_EQ(trigger.param(QStringLiteral("TriggerZones")), QStringLiteral("Battlefield"));
-    EXPECT_EQ(trigger.param(QStringLiteral("Execute")), QStringLiteral("EvolvePut"));
-    const ScriptAbility put = ScriptAbility::parse(face.svars.value(QStringLiteral("EvolvePut")));
+    EXPECT_EQ(trigger.param(QStringLiteral("Execute")), rules::keywordSVar(u"EvolvePut"));
+    const ScriptAbility put = ScriptAbility::parse(face.svars.value(rules::keywordSVar(u"EvolvePut")));
     EXPECT_EQ(put.api, QStringLiteral("PutCounter"));
     EXPECT_EQ(put.param(QStringLiteral("Defined")), QStringLiteral("Self"));
     EXPECT_EQ(put.param(QStringLiteral("CounterType")), QStringLiteral("P1P1"));
@@ -291,26 +291,28 @@ TEST(T8_529KeywordExpansion, JobSelectAndForMirrodinMakeTheirOwnTokenChain)
     const CardFace job = faceOf(QStringLiteral("Name:Test Job Select\nManaCost:2\nTypes:Artifact Equipment\n"
                                                "K:Job select\nK:Equip:1\n"));
     ASSERT_EQ(job.triggers.size(), 1);
-    EXPECT_EQ(job.triggers.first().param(QStringLiteral("Execute")), QStringLiteral("JobSelectToken"));
-    const ScriptAbility jobToken = ScriptAbility::parse(job.svars.value(QStringLiteral("JobSelectToken")));
+    EXPECT_EQ(job.triggers.first().param(QStringLiteral("Execute")), rules::keywordSVar(u"JobSelectToken"));
+    const ScriptAbility jobToken = ScriptAbility::parse(job.svars.value(rules::keywordSVar(u"JobSelectToken")));
     EXPECT_EQ(jobToken.api, QStringLiteral("Token"));
     EXPECT_EQ(jobToken.param(QStringLiteral("TokenScript")), QStringLiteral("c_1_1_hero"));
     EXPECT_EQ(jobToken.param(QStringLiteral("RememberTokens")), QStringLiteral("True"));
-    EXPECT_EQ(jobToken.param(QStringLiteral("SubAbility")), QStringLiteral("JobSelectAttach"));
-    EXPECT_EQ(ScriptAbility::parse(job.svars.value(QStringLiteral("JobSelectAttach"))).param(QStringLiteral("Defined")),
-              QStringLiteral("Remembered"));
-    EXPECT_EQ(ScriptAbility::parse(job.svars.value(QStringLiteral("JobSelectCleanup")))
+    EXPECT_EQ(jobToken.param(QStringLiteral("SubAbility")), rules::keywordSVar(u"JobSelectAttach"));
+    EXPECT_EQ(
+        ScriptAbility::parse(job.svars.value(rules::keywordSVar(u"JobSelectAttach"))).param(QStringLiteral("Defined")),
+        QStringLiteral("Remembered"));
+    EXPECT_EQ(ScriptAbility::parse(job.svars.value(rules::keywordSVar(u"JobSelectCleanup")))
                   .param(QStringLiteral("ClearRemembered")),
               QStringLiteral("True"));
 
     const CardFace mirrodin = faceOf(QStringLiteral("Name:Test For Mirrodin\nManaCost:2\nTypes:Artifact Equipment\n"
                                                     "K:For Mirrodin\nK:Equip:1\n"));
     ASSERT_EQ(mirrodin.triggers.size(), 1);
-    EXPECT_EQ(mirrodin.triggers.first().param(QStringLiteral("Execute")), QStringLiteral("ForMirrodinToken"));
-    const ScriptAbility mirrodinToken = ScriptAbility::parse(mirrodin.svars.value(QStringLiteral("ForMirrodinToken")));
+    EXPECT_EQ(mirrodin.triggers.first().param(QStringLiteral("Execute")), rules::keywordSVar(u"ForMirrodinToken"));
+    const ScriptAbility mirrodinToken =
+        ScriptAbility::parse(mirrodin.svars.value(rules::keywordSVar(u"ForMirrodinToken")));
     EXPECT_EQ(mirrodinToken.param(QStringLiteral("TokenScript")), QStringLiteral("r_2_2_rebel"));
-    EXPECT_EQ(mirrodinToken.param(QStringLiteral("SubAbility")), QStringLiteral("ForMirrodinAttach"));
-    EXPECT_TRUE(mirrodin.svars.contains(QStringLiteral("ForMirrodinCleanup")));
+    EXPECT_EQ(mirrodinToken.param(QStringLiteral("SubAbility")), rules::keywordSVar(u"ForMirrodinAttach"));
+    EXPECT_TRUE(mirrodin.svars.contains(rules::keywordSVar(u"ForMirrodinCleanup")));
 
     for (const CardFace &face : {job, mirrodin}) {
         const FaceSupport support = checkSupport(face);
@@ -326,19 +328,18 @@ TEST(T8_529KeywordExpansion, JobSelectAndForMirrodinMakeTheirOwnTokenChain)
 
 TEST(T8_529KeywordExpansion, AttachTokenKeywordsUseOurOwnReminderText)
 {
-    const QString livingWeapon =
-        faceOf(QStringLiteral("Name:Test Living Weapon\nManaCost:2\nTypes:Artifact Equipment\n"
-                              "K:Living Weapon\nK:Equip:1\n"))
-            .triggers.first()
-            .param(QStringLiteral("TriggerDescription"));
+    const QString livingWeapon = faceOf(QStringLiteral("Name:Test Living Weapon\nManaCost:2\nTypes:Artifact Equipment\n"
+                                                       "K:Living Weapon\nK:Equip:1\n"))
+                                     .triggers.first()
+                                     .param(QStringLiteral("TriggerDescription"));
     const QString jobSelect = faceOf(QStringLiteral("Name:Test Job Select\nManaCost:2\nTypes:Artifact Equipment\n"
                                                     "K:Job select\nK:Equip:1\n"))
                                   .triggers.first()
                                   .param(QStringLiteral("TriggerDescription"));
     const QString forMirrodin = faceOf(QStringLiteral("Name:Test For Mirrodin\nManaCost:2\nTypes:Artifact Equipment\n"
                                                       "K:For Mirrodin\nK:Equip:1\n"))
-                                     .triggers.first()
-                                     .param(QStringLiteral("TriggerDescription"));
+                                    .triggers.first()
+                                    .param(QStringLiteral("TriggerDescription"));
 
     EXPECT_EQ(livingWeapon, QStringLiteral("Living weapon: on entering, make a 0/0 black Phyrexian Germ token and "
                                            "attach this Equipment to it."));
@@ -353,10 +354,10 @@ TEST(T8_529KeywordExpansion, TwoAttachTokenKeywordsKeepSeparateSvars)
     // TRAP: two Living-Weapon-style keywords on one card must not share Remembered or a cleanup.
     const CardFace face = faceOf(QStringLiteral("Name:Test Both\nManaCost:3\nTypes:Artifact Equipment\n"
                                                 "K:Job select\nK:For Mirrodin\nK:Equip:2\n"));
-    EXPECT_TRUE(face.svars.contains(QStringLiteral("JobSelectToken")));
-    EXPECT_TRUE(face.svars.contains(QStringLiteral("ForMirrodinToken")));
-    EXPECT_TRUE(face.svars.contains(QStringLiteral("JobSelectCleanup")));
-    EXPECT_TRUE(face.svars.contains(QStringLiteral("ForMirrodinCleanup")));
+    EXPECT_TRUE(face.svars.contains(rules::keywordSVar(u"JobSelectToken")));
+    EXPECT_TRUE(face.svars.contains(rules::keywordSVar(u"ForMirrodinToken")));
+    EXPECT_TRUE(face.svars.contains(rules::keywordSVar(u"JobSelectCleanup")));
+    EXPECT_TRUE(face.svars.contains(rules::keywordSVar(u"ForMirrodinCleanup")));
     EXPECT_EQ(face.triggers.size(), 2);
 }
 

@@ -1,5 +1,6 @@
 // Balance: the support side. The resolve side is game/effects/balance_handler.cpp in the network library.
 
+#include "../check_context.h"
 #include "../effect_registry.h"
 #include "../valid_selector.h"
 
@@ -38,10 +39,7 @@ QStringList checkBalance(const ScriptAbility &ability, bool playerChosen, const 
 void registerBalanceChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkBalance(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkBalance;
+    check.check = listCheck(checkBalance);
     check.changesHand = true;
     check.changesBoard = true;
     registry.add(QStringLiteral("Balance"), check);

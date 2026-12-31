@@ -48,12 +48,12 @@ TEST(AwakenkwSpecTest, ExpandsIntoKickerAndKickedLinks)
     ASSERT_NE(awakenCost, face.statics.end());
     EXPECT_EQ(awakenCost->param("Cost"), QStringLiteral("5 U"));
     EXPECT_EQ(awakenCost->param("Awaken"), QStringLiteral("True"));
-    EXPECT_EQ(face.abilities[0].param("SubAbility"), QStringLiteral("AwakenCounters"));
-    const ScriptAbility counters = ScriptAbility::parse(face.svars.value("AwakenCounters"));
+    EXPECT_EQ(face.abilities[0].param("SubAbility"), rules::keywordSVar(u"AwakenCounters"));
+    const ScriptAbility counters = ScriptAbility::parse(face.svars.value("__kw_AwakenCounters"));
     EXPECT_EQ(counters.api, QStringLiteral("PutCounter"));
     EXPECT_EQ(counters.param("CounterNum"), QStringLiteral("3"));
     EXPECT_EQ(counters.param("ValidTgts"), QStringLiteral("Land.YouCtrl"));
-    const ScriptAbility animate = ScriptAbility::parse(face.svars.value("AwakenAnimate"));
+    const ScriptAbility animate = ScriptAbility::parse(face.svars.value("__kw_AwakenAnimate"));
     EXPECT_EQ(animate.api, QStringLiteral("Animate"));
     EXPECT_EQ(animate.param("Duration"), QStringLiteral("Permanent"));
 }

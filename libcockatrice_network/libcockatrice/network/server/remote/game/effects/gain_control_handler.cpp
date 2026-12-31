@@ -63,6 +63,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/check_context.h>
 #include <libcockatrice/rules/control_spec.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
@@ -507,7 +508,7 @@ public:
     QString planExchange(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
         const rules::EffectCheck *check = rules::EffectRegistry::instance().find(QStringLiteral("ExchangeControl"));
-        if (!check || !check->check || !check->check(link, false).isEmpty()) {
+        if (!check || !rules::runCheck(*check, link, false).isEmpty()) {
             return QStringLiteral("this exchange of control is done by hand");
         }
         const rules::ControlSpec spec = rules::ControlSpec::parse(link);
@@ -990,9 +991,7 @@ public:
             return planExchange(link, ctx, out);
         }
         const rules::EffectCheck *check = rules::EffectRegistry::instance().find(QStringLiteral("GainControl"));
-        if (!check || !check->check ||
-            !(check->checkWithSvars ? check->checkWithSvars(link, false, ctx.svars) : check->check(link, false))
-                 .isEmpty()) {
+        if (!check || !rules::runCheck(*check, link, false, ctx.svars).isEmpty()) {
             return QStringLiteral("this change of control is done by hand");
         }
         const rules::ControlSpec spec = rules::ControlSpec::parse(link, false, ctx.svars);

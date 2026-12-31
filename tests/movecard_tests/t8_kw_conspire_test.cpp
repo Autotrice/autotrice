@@ -424,7 +424,7 @@ TEST(T8KwConspireChoice, ParsesTheOptionalTapAndTheCopyTrigger)
     ASSERT_EQ(choice.options.size(), 2);
     EXPECT_NE(choice.options[0].part(QStringLiteral("tapXType")), nullptr);
     EXPECT_TRUE(choice.options[1].parts.isEmpty());
-    EXPECT_TRUE(script.faces[0].svars.contains(QStringLiteral("ConspireCopy")));
+    EXPECT_TRUE(script.faces[0].svars.contains(rules::keywordSVar(u"ConspireCopy")));
     EXPECT_FALSE(script.faces[0].triggers.isEmpty());
 }
 

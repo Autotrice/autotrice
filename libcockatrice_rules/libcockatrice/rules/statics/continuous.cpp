@@ -13,6 +13,7 @@
 #include "../mana_ability.h"
 #include "../play_permission_static.h"
 #include "../pt_static.h"
+#include "../refusal_reason.h"
 #include "../rules_primitives.h"
 #include "../script_support.h"
 #include "../static_condition.h"
@@ -55,7 +56,7 @@ bool isGrantableKeyword(const QString &keyword, const QMap<QString, QString> &sv
         "Banding", "Phasing"};
     if (grantable.contains(keyword) || isFixedWard(keyword) || isGrantableParamKeyword(keyword, svars) ||
         isChosenPlayerProtection(keyword) || isVariableWard(keyword, svars) ||
-        grantedCostKeywordReadable(keyword, svars)) {
+        detail::grantedCostKeywordReadable(keyword, svars)) {
         return true;
     }
     return false;
@@ -310,7 +311,7 @@ void checkContinuous(const CardFace &face,
     // refuse the type grant: each reader applies its own layer in order.
     if (abilityGrantRuns) {
         for (const char *key : {"AddAbility", "AddTrigger", "AddSVar", "AddStaticAbility"}) {
-            typeGrant.unsupported.removeAll(QStringLiteral("param:Continuous.") + QLatin1String(key));
+            settle(typeGrant.unsupported, RefusalReason::param(QStringLiteral("Continuous"), QLatin1String(key)));
         }
     }
     // A type change whose AffectedZone$ names other zones is applied there by the server's cross-zone reader.
@@ -350,7 +351,8 @@ void checkContinuous(const CardFace &face,
     const bool removesLandTypes = typeGrant.present && TypeGrant::removesLandTypesOf(ability) &&
                                   typeGrant.unsupported.contains(QStringLiteral("param:Continuous.RemoveLandTypes"));
     if (removesLandTypes) {
-        typeGrant.unsupported.removeAll(QStringLiteral("param:Continuous.RemoveLandTypes"));
+        settle(typeGrant.unsupported,
+               RefusalReason::param(QStringLiteral("Continuous"), QStringLiteral("RemoveLandTypes")));
     }
     static const QSet<QString> cdaKeys = {"CharacteristicDefining", "EffectZone", "SetPower", "SetToughness"};
     // PLAYER-HEXPROOF: `Affected$ You | AddKeyword$ Hexproof|Shroud|Protection:...` gives the controller the keyword;
@@ -456,9 +458,9 @@ void checkContinuous(const CardFace &face,
             // Goad$ and RemoveAllAbilities$ skip valid: reasons in their own readers, so a line carrying either (or an
             // unsupported P/T line) keeps the refusal here.
             const bool attackingAffected = ptOnOthers && !goad.present && !loseAbilities.present;
-            for (const QString &part :
-                 ValidSelector::parse(selector, false, false, combatAffected, false, false, false, attackingAffected)
-                     .unsupported) {
+            for (const QString &part : ValidSelector::parse(selector, {.allowCombatRefs = combatAffected,
+                                                                       .allowAttackingRefs = attackingAffected})
+                                           .unsupported) {
                 reasons.append(QStringLiteral("valid:") + part);
             }
         } else if (key == QLatin1String("RemoveKeyword")) {

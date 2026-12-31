@@ -133,8 +133,10 @@ def cancel_runs(sha, number, why):
 
 
 def newest_run(number, branch):
+    """The PR's newest run that isn't one of a draft. Those are skipped, also when they run again."""
     found = api(RUNS, "--method", "GET", "-f", "event=pull_request", "-f", f"branch={branch}", "-f", "per_page=100")
-    return max((r for r in found["workflow_runs"] if run_pr(r) == number), key=lambda r: r["id"], default=None)
+    runs = [r for r in found["workflow_runs"] if run_pr(r) == number and r.get("conclusion") != "skipped"]
+    return max(runs, key=lambda r: r["id"], default=None)
 
 
 def rerun(run):

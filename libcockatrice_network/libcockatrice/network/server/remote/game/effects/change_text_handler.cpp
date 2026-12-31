@@ -17,6 +17,7 @@
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -31,7 +32,7 @@ const QString kAfterNote = QStringLiteral("afterNote");
 const QString kZone = QStringLiteral("zone");
 const QString kPrefix = QStringLiteral("Text change: ");
 
-const QStringList kColors = {"white", "blue", "black", "red", "green"};
+const QStringList &kColors = rules::wubrgLowerNames();
 const QStringList kLandTypes = {"Plains", "Island", "Swamp", "Mountain", "Forest"};
 
 QString withChange(const QString &note, const QString &from, const QString &to)

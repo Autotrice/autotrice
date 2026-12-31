@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "branch_spec.h"
 
+#include "check_context.h"
 #include "count_expr.h"
 #include "defined_spec.h"
 #include "effect_registry.h"
@@ -119,11 +120,6 @@ void addSide(const QString &name,
         sub.params = params;
         plan.links.append(sub);
     }
-}
-
-QStringList checkBranch(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
-{
-    return BranchPlan::check(ability, playerChosen, svars, {}, false);
 }
 
 } // namespace
@@ -270,8 +266,11 @@ BranchPlan BranchPlan::parse(const ScriptAbility &branch,
 void registerBranchChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &, bool) { return QStringList{QStringLiteral("param:Branch.svars")}; };
-    check.checkWithSvars = checkBranch;
+    // The sides read the trigger and the earlier target.
+    check.check = [](const CheckContext &c, CheckResult &out) {
+        out.refuse(BranchPlan::check(c.ability, c.playerChosen, c.svars, c.trigger(), c.hasTarget));
+    };
+    check.judgesScope = true;
     registry.add(QStringLiteral("Branch"), check);
 }
 

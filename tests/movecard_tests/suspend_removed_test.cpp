@@ -510,7 +510,7 @@ TEST(SuspendRemovedParse, TheFreeCastRidesItsOwnCounterRemovedTrigger)
     const rules::CardFace &face = script.faces[0];
     ASSERT_EQ(face.triggers.size(), 2);
     EXPECT_EQ(face.triggers[0].param(QStringLiteral("Phase")), QStringLiteral("Upkeep"));
-    EXPECT_FALSE(face.svars.value(QStringLiteral("SuspendRemove")).contains(QStringLiteral("SubAbility")))
+    EXPECT_FALSE(face.svars.value(rules::keywordSVar(u"SuspendRemove")).contains(QStringLiteral("SubAbility")))
         << "the upkeep only removes a counter";
     EXPECT_EQ(face.triggers[1].param(QStringLiteral("CounterType")), QStringLiteral("TIME"));
     EXPECT_EQ(face.triggers[1].param(QStringLiteral("NewCounterAmount")), QStringLiteral("0"));

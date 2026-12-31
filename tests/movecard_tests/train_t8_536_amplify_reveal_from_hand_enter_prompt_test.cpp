@@ -510,7 +510,7 @@ TEST_F(AmplifyTest, TwoAmplifyKeywordsAreNotAutomated)
 {
     const rules::CardScript script = rules::CardScript::parse(QString::fromLatin1(kScripts[6][1]));
     const rules::FaceSupport support = rules::checkSupport(script.faces[0]);
-    EXPECT_FALSE(script.faces[0].svars.contains(QStringLiteral("AmplifyReveal")));
+    EXPECT_FALSE(script.faces[0].svars.contains(rules::keywordSVar(u"AmplifyReveal")));
     bool refused = false;
     for (const rules::KeywordSupport &line : support.keywordLines) {
         refused = refused || !line.reasons.isEmpty();
@@ -521,7 +521,7 @@ TEST_F(AmplifyTest, TwoAmplifyKeywordsAreNotAutomated)
 TEST(AmplifyExpansion, OneAmplifyIsSupported)
 {
     const rules::CardScript script = rules::CardScript::parse(QString::fromLatin1(kScripts[3][1]));
-    EXPECT_TRUE(script.faces[0].svars.contains(QStringLiteral("AmplifyReveal")));
+    EXPECT_TRUE(script.faces[0].svars.contains(rules::keywordSVar(u"AmplifyReveal")));
     for (const rules::KeywordSupport &line : rules::checkSupport(script.faces[0]).keywordLines) {
         EXPECT_TRUE(line.reasons.isEmpty());
     }

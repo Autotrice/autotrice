@@ -22,8 +22,10 @@ QString planRecordingExile(const rules::ScriptAbility &link,
 /// return, tap, behold or reveal it can read). The one count the payment and the exiled-with check share.
 int costPickParts(const rules::Cost &cost);
 
-/// EXILED-WITH: whether @p host's script reads `Defined$ ExiledWith` (only such hosts keep a record).
-bool hostReadsExiledWith(const rules::CardScriptLibrary &library, const Server_Card *host);
+/// EXILED-WITH: whether what the ability @p spell (or, for a spell, the card itself) exiles is read back as exiled with
+/// @p host, so it is recorded. An ability is linked to the others printed on the same card (CR 607.2a), so the face
+/// it came from decides, not the one the host shows now: the host may have become a copy since, or stopped being one.
+bool hostReadsExiledWith(const rules::CardScriptLibrary &library, const Server_Card *spell, const Server_Card *host);
 
 /// EXILED-WITH: the writer for a card exiled with a host by a cost or a zone-change plan (other effect handlers add
 /// their own records where they exile): @p card (null: a token that ceased to exist, CR 111.7) was

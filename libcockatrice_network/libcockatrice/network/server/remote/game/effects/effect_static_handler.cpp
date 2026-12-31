@@ -1263,7 +1263,7 @@ public:
                                        "by hand"));
                 }
                 const rules::ValidSelector selector =
-                    rules::ValidSelector::parse(spec.rememberValid, false, false, true);
+                    rules::ValidSelector::parse(spec.rememberValid, {.allowCombatRefs = true});
                 for (Server_Player *p : ctx.players) {
                     for (Server_Card *permanent : effectsupport::livePermanentsOf(ctx, p)) {
                         if (permanent->getFaceDown()) {
