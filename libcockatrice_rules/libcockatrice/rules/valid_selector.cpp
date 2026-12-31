@@ -8,6 +8,7 @@
 #include "count_expr.h"
 #include "gap_report.h"
 #include "player_spec.h"
+#include "rules_primitives.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -968,9 +969,6 @@ bool manaCostIsExactly(const QString &manaCost, int generic)
 /// including a zone word Forge does not use.
 bool parseEnteredProp(const QString &prop, QString &from, bool &negated)
 {
-    static const QHash<QString, QString> zones = {{"Battlefield", "table"}, {"Graveyard", "grave"}, {"Hand", "hand"},
-                                                  {"Library", "deck"},      {"Exile", "rfg"},       {"Stack", "stack"},
-                                                  {"Command", "command"}};
     negated = prop.startsWith(QLatin1Char('!'));
     const QString body = negated ? prop.mid(1) : prop;
     from.clear();
@@ -981,10 +979,10 @@ bool parseEnteredProp(const QString &prop, QString &from, bool &negated)
         return false;
     }
     const QString zone = body.mid(20);
-    if (!zones.contains(zone)) {
+    from = forgeZoneToServerZone(zone);
+    if (from.isEmpty()) {
         return false;
     }
-    from = zones.value(zone);
     return true;
 }
 
@@ -1087,8 +1085,7 @@ bool parseCanProduceManaColorProp(const QString &prop, QString &color)
         return false;
     }
     const QString word = prop.mid(prefix.size()).trimmed();
-    static const QSet<QString> colors = {"White", "Blue", "Black", "Red", "Green", "Colorless"};
-    if (!colors.contains(word)) {
+    if (!isWubrgOrColorlessName(word)) {
         return false;
     }
     color = word;
@@ -1847,12 +1844,7 @@ QStringList colorsOfManaLetters(const QString &letters)
 {
     QStringList out;
     for (const QChar letter : letters) {
-        const QString color = letter == QLatin1Char('W')   ? QStringLiteral("White")
-                              : letter == QLatin1Char('U') ? QStringLiteral("Blue")
-                              : letter == QLatin1Char('B') ? QStringLiteral("Black")
-                              : letter == QLatin1Char('R') ? QStringLiteral("Red")
-                              : letter == QLatin1Char('G') ? QStringLiteral("Green")
-                                                           : QString();
+        const QString color = wubrgNameForLetter(letter);
         if (!color.isEmpty() && !out.contains(color)) {
             out.append(color);
         }
@@ -1967,18 +1959,16 @@ QString colorSourceWord(const QString &prop)
         return QString();
     }
     const QString word = prop.left(prop.size() - suffix.size());
-    static const QSet<QString> names = {"White", "Blue", "Black", "Red", "Green", "Colorless"};
-    return names.contains(word) ? word : QString();
+    return isWubrgOrColorlessName(word) ? word : QString();
 }
 
 /// Colour properties: a colour (`White`), its exclusion (`nonBlack`), `Colorless`, `MultiColor`, `MonoColor`, and a
 /// `<colour>Source` ("a red source").
 bool isColorProp(const QString &prop)
 {
-    static const QSet<QString> names = {"White", "Blue", "Black", "Red", "Green"};
     static const QSet<QString> words = {"MultiColor", "Colorless", "MonoColor"};
-    return words.contains(prop) || names.contains(prop) || prop == QLatin1String("nonColorless") ||
-           !colorSourceWord(prop).isEmpty() || (prop.startsWith(QLatin1String("non")) && names.contains(prop.mid(3)));
+    return words.contains(prop) || isWubrgName(prop) || prop == QLatin1String("nonColorless") ||
+           !colorSourceWord(prop).isEmpty() || (prop.startsWith(QLatin1String("non")) && isWubrgName(prop.mid(3)));
 }
 
 Match colorPropMatch(const QString &prop, const CardFacts &card)
@@ -2108,10 +2098,9 @@ const QStringList &permanentTypeWords()
 ValidSelector keywordQualitySelector(const QString &quality)
 {
     const QString q = quality.trimmed();
-    static const QSet<QString> colors = {"White", "Blue", "Black", "Red", "Green"};
-    const bool colorWord = colors.contains(q) || q == QLatin1String("Colorless") || q == QLatin1String("MonoColor") ||
+    const bool colorWord = isWubrgName(q) || q == QLatin1String("Colorless") || q == QLatin1String("MonoColor") ||
                            q == QLatin1String("MultiColor") ||
-                           (q.startsWith(QLatin1String("non")) && colors.contains(q.mid(3)));
+                           (q.startsWith(QLatin1String("non")) && isWubrgName(q.mid(3)));
     // A bare colour is a card property; without the `Card` base it would be read as a (nonexistent) card type.
     return ValidSelector::parse(colorWord ? QStringLiteral("Card.") + q : q);
 }
@@ -3494,9 +3483,8 @@ bool parseMostProminentColorProp(const QString &prop, QString &color)
     if (!prop.startsWith(prefix)) {
         return false;
     }
-    static const QSet<QString> colors = {"White", "Blue", "Black", "Red", "Green"};
     const QString word = prop.mid(prefix.size()).trimmed();
-    for (const QString &c : colors) {
+    for (const QString &c : wubrgNames()) {
         if (c.compare(word, Qt::CaseInsensitive) == 0) {
             color = word;
             return true;
@@ -3987,13 +3975,12 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             m = mostProminentColorMatch(prominentColor, card);
         } else if (prop == QLatin1String("AllColors")) {
             // Every one of the five colours: a colourless or partly coloured card is not.
-            static const char *allColors[] = {"White", "Blue", "Black", "Red", "Green"};
             if (!card.colorsKnown) {
                 m = Match::Unknown;
             } else {
                 bool every = true;
-                for (const char *color : allColors) {
-                    every = every && card.colors.contains(QLatin1String(color));
+                for (const QString &color : wubrgNames()) {
+                    every = every && card.colors.contains(color);
                 }
                 m = every ? Match::Yes : Match::No;
             }

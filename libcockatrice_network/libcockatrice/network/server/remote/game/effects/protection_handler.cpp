@@ -215,7 +215,7 @@ public:
         if (link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("Permanent")) {
             buff.duration = serverrules::Duration::permanent();
         }
-        buff.sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+        buff.sourceName = ctx.sourceLabel();
         buff.addKeywords = keywords;
         QList<EndOfTurnBuff> buffs;
         for (const auto &[controller, card] : subjects) {

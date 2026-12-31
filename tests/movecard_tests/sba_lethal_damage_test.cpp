@@ -882,7 +882,7 @@ TEST(LethalLeftSourceTest, ExcessDamageComesFromTheOneLethalLeftHelper)
     const QDir root(QString::fromUtf8(COCKATRICE_SOURCE_DIR));
     const QString gameDir = QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game/");
     const QStringList sites = {
-        QStringLiteral("effect_support.cpp"),
+        QStringLiteral("effect_support_offer_lifecycle.cpp"),
         QStringLiteral("effects/damage_planner.cpp"),
         QStringLiteral("effects/fight_handler.cpp"),
         QStringLiteral("server_game.cpp"),
