@@ -1,6 +1,7 @@
 /** @file server_test_players_test.cpp
  *  @brief Admin-only test players (#2325): gating, adding and removing, acting as a test player, routing its private
- *  events to the controlling admin, and a 3-player game with two test players reaching turn 2.
+ *  events to the controlling admin, and a 3-player game with two test players reaching turn 2. Also the #4662 checks on
+ *  what a client sends: who may pass the turn, commands sent with a leave, and the size of a container.
  *  @ingroup Tests
  */
 
@@ -23,6 +24,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/get_pb_extension.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
@@ -43,6 +45,7 @@
 #include <libcockatrice/protocol/pb/commands.pb.h>
 #include <libcockatrice/protocol/pb/event_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_game_say.pb.h>
 #include <libcockatrice/protocol/pb/event_join.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event.pb.h>
@@ -669,6 +672,214 @@ TEST_F(TestPlayersTest, AdminLeavingOnTheTestPlayersTurnPassesTheTurnOn)
     EXPECT_EQ(game->getPlayer(adminSeat), nullptr);
     EXPECT_TRUE(game->getGameStarted());
     EXPECT_TRUE(game->getActivePlayer() == plainSeat || game->getActivePlayer() == otherSeat);
+}
+
+// #4662: server checks on what a client sends, on a started three-seat game. The game goes on after one seat leaves.
+class ServerInputValidationTest : public TestPlayersTest
+{
+protected:
+    Server_Game *startThreeSeatGame()
+    {
+        login(admin, "admin");
+        login(plain, "plain");
+        login(otherAdmin, "other-admin");
+        Server_Game *game = createGame(admin, 3);
+        if (!game || joinGame(plain, game) != Response::RespOk || joinGame(otherAdmin, game) != Response::RespOk) {
+            return nullptr;
+        }
+        GameCommand select;
+        select.MutableExtension(Command_DeckSelect::ext)->set_deck(deckText().toStdString());
+        GameCommand ready;
+        ready.MutableExtension(Command_ReadyStart::ext)->set_ready(true);
+        for (TestHandler *h : {&admin, &plain, &otherAdmin}) {
+            if (gameCommand(*h, game, select) != Response::RespOk || gameCommand(*h, game, ready) != Response::RespOk) {
+                return nullptr;
+            }
+        }
+        startGame(game);
+        for (TestHandler *h : {&admin, &plain, &otherAdmin}) {
+            keep(*h, game);
+        }
+        return game->getGameStarted() ? game : nullptr;
+    }
+
+    TestHandler &handlerFor(Server_Game *game, int seat)
+    {
+        if (seat == ownPlayerId(game, "plain")) {
+            return plain;
+        }
+        return seat == ownPlayerId(game, "other-admin") ? otherAdmin : admin;
+    }
+
+    static int countEvents(const TestHandler &h, int playerId, int extensionNumber)
+    {
+        int seen = 0;
+        for (const GameEventContainer &cont : h.gameEvents) {
+            for (const GameEvent &event : cont.event_list()) {
+                if (event.player_id() == playerId && getPbExtension(event) == extensionNumber) {
+                    ++seen;
+                }
+            }
+        }
+        return seen;
+    }
+};
+
+// CR 102.1, CR 500.2: the turn belongs to the active player; another seat cannot end it for them.
+TEST_F(ServerInputValidationTest, OnlyTheActivePlayerPassesTheTurn)
+{
+    Server_Game *game = startThreeSeatGame();
+    ASSERT_NE(game, nullptr);
+    const int active = game->getActivePlayer();
+    const int turn = game->getTurnNumber();
+    GameCommand next;
+    next.MutableExtension(Command_NextTurn::ext);
+    for (const char *name : {"admin", "plain", "other-admin"}) {
+        const int seat = ownPlayerId(game, name);
+        if (seat == active) {
+            continue;
+        }
+        EXPECT_EQ(gameCommand(handlerFor(game, seat), game, next), Response::RespContextError) << name;
+        EXPECT_EQ(game->getActivePlayer(), active) << name;
+        EXPECT_EQ(game->getTurnNumber(), turn) << name;
+    }
+
+    // A judge still passes it for the active player.
+    login(judge, "judge");
+    ASSERT_EQ(joinGame(judge, game, true, true), Response::RespOk);
+    GameCommand wrapped;
+    auto *judgeCmd = wrapped.MutableExtension(Command_Judge::ext);
+    judgeCmd->set_target_id(active == ownPlayerId(game, "plain") ? ownPlayerId(game, "admin")
+                                                                 : ownPlayerId(game, "plain"));
+    judgeCmd->add_game_command()->MutableExtension(Command_NextTurn::ext);
+    EXPECT_EQ(gameCommand(judge, game, wrapped), Response::RespOk);
+    EXPECT_NE(game->getActivePlayer(), active);
+
+    // The active player passes their own.
+    const int nowActive = game->getActivePlayer();
+    EXPECT_EQ(gameCommand(handlerFor(game, nowActive), game, next), Response::RespOk);
+    EXPECT_NE(game->getActivePlayer(), nowActive);
+}
+
+// A player who drops keeps their seat with no client; the others can still pass that turn and play on.
+TEST_F(ServerInputValidationTest, AnotherSeatPassesTheTurnOfAPlayerWhoDropped)
+{
+    Server_Game *game = startThreeSeatGame();
+    ASSERT_NE(game, nullptr);
+    const int active = game->getActivePlayer();
+    const int turn = game->getTurnNumber();
+    int other = -1;
+    for (const char *name : {"admin", "plain", "other-admin"}) {
+        if (ownPlayerId(game, name) != active) {
+            other = ownPlayerId(game, name);
+            break;
+        }
+    }
+    ASSERT_NE(other, -1);
+    GameCommand next;
+    next.MutableExtension(Command_NextTurn::ext);
+    ASSERT_EQ(gameCommand(handlerFor(game, other), game, next), Response::RespContextError);
+
+    Server_AbstractParticipant *dropped = game->getParticipants().value(active);
+    ASSERT_NE(dropped, nullptr);
+    dropped->disconnectClient();
+    ASSERT_EQ(game->getParticipants().value(active), dropped); // still seated
+
+    EXPECT_EQ(gameCommand(handlerFor(game, other), game, next), Response::RespOk);
+    EXPECT_NE(game->getActivePlayer(), active);
+    EXPECT_GT(game->getTurnNumber(), turn);
+
+    // The new active player is connected: the third seat still can't pass for them.
+    const int nowActive = game->getActivePlayer();
+    for (const char *name : {"admin", "plain", "other-admin"}) {
+        const int seat = ownPlayerId(game, name);
+        if (seat == active || seat == nowActive) {
+            continue;
+        }
+        EXPECT_EQ(gameCommand(handlerFor(game, seat), game, next), Response::RespContextError) << name;
+        EXPECT_EQ(game->getActivePlayer(), nowActive) << name;
+    }
+}
+
+// A container runs its commands last to first: the leave runs, then the draw would run on a seat with no zones.
+TEST_F(ServerInputValidationTest, CommandsSentWithALeaveDoNotRunForTheSeatThatLeft)
+{
+    Server_Game *game = startThreeSeatGame();
+    ASSERT_NE(game, nullptr);
+    const int plainSeat = ownPlayerId(game, "plain");
+    CommandContainer cont;
+    cont.set_cmd_id(nextCmdId++);
+    cont.set_game_id(game->getGameId());
+    cont.add_game_command()->MutableExtension(Command_DrawCards::ext)->set_number(1);
+    cont.add_game_command()->MutableExtension(Command_GameSay::ext)->set_message("after leaving");
+    cont.add_game_command()->MutableExtension(Command_LeaveGame::ext);
+    admin.gameEvents.clear();
+    send(plain, cont);
+
+    EXPECT_EQ(game->getPlayer(plainSeat), nullptr);
+    EXPECT_TRUE(game->getGameStarted());
+    EXPECT_EQ(countEvents(admin, plainSeat, Event_GameSay::ext.number()), 0);
+    EXPECT_EQ(countEvents(admin, plainSeat, Event_DrawCards::ext.number()), 0);
+}
+
+TEST_F(ServerInputValidationTest, CommandsAJudgeSendsForASeatTheyRemovedDoNotRun)
+{
+    Server_Game *game = startThreeSeatGame();
+    ASSERT_NE(game, nullptr);
+    const int plainSeat = ownPlayerId(game, "plain");
+    login(judge, "judge");
+    ASSERT_EQ(joinGame(judge, game, true, true), Response::RespOk);
+    GameCommand wrapped;
+    auto *judgeCmd = wrapped.MutableExtension(Command_Judge::ext);
+    judgeCmd->set_target_id(plainSeat);
+    judgeCmd->add_game_command()->MutableExtension(Command_LeaveGame::ext);
+    judgeCmd->add_game_command()->MutableExtension(Command_DrawCards::ext)->set_number(1);
+    admin.gameEvents.clear();
+    gameCommand(judge, game, wrapped);
+
+    EXPECT_EQ(game->getPlayer(plainSeat), nullptr);
+    EXPECT_TRUE(game->getGameStarted());
+    EXPECT_EQ(countEvents(admin, plainSeat, Event_DrawCards::ext.number()), 0);
+}
+
+TEST_F(ServerInputValidationTest, AContainerWithTooManyCommandsRunsNone)
+{
+    Server_Game *game = startThreeSeatGame();
+    ASSERT_NE(game, nullptr);
+    const int plainSeat = ownPlayerId(game, "plain");
+    CommandContainer cont;
+    cont.set_cmd_id(nextCmdId++);
+    cont.set_game_id(game->getGameId());
+    for (int i = 0; i <= Server_AbstractParticipant::MaxGameCommandsPerContainer; ++i) {
+        cont.add_game_command()->MutableExtension(Command_GameSay::ext)->set_message("x");
+    }
+    admin.gameEvents.clear();
+    EXPECT_EQ(send(plain, cont), Response::RespInvalidCommand);
+    EXPECT_EQ(countEvents(admin, plainSeat, Event_GameSay::ext.number()), 0);
+
+    // At the limit it runs.
+    cont.mutable_game_command()->RemoveLast();
+    EXPECT_EQ(send(plain, cont), Response::RespOk);
+    EXPECT_EQ(countEvents(admin, plainSeat, Event_GameSay::ext.number()),
+              Server_AbstractParticipant::MaxGameCommandsPerContainer);
+}
+
+TEST_F(ServerInputValidationTest, AJudgeCommandWithTooManyCommandsRunsNone)
+{
+    Server_Game *game = startThreeSeatGame();
+    ASSERT_NE(game, nullptr);
+    const int plainSeat = ownPlayerId(game, "plain");
+    login(judge, "judge");
+    ASSERT_EQ(joinGame(judge, game, true, true), Response::RespOk);
+    GameCommand wrapped;
+    auto *judgeCmd = wrapped.MutableExtension(Command_Judge::ext);
+    judgeCmd->set_target_id(plainSeat);
+    for (int i = 0; i <= Server_AbstractParticipant::MaxGameCommandsPerContainer; ++i) {
+        judgeCmd->add_game_command()->MutableExtension(Command_GameSay::ext)->set_message("x");
+    }
+    admin.gameEvents.clear();
+    EXPECT_EQ(gameCommand(judge, game, wrapped), Response::RespInvalidCommand);
+    EXPECT_EQ(countEvents(admin, plainSeat, Event_GameSay::ext.number()), 0);
 }
 
 } // namespace

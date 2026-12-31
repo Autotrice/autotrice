@@ -6,6 +6,7 @@
 #include "keyword_grant.h"
 #include "lose_abilities.h"
 #include "mana_ability.h"
+#include "rules_primitives.h"
 #include "script_support.h"
 
 #include <QRegularExpression>
@@ -402,7 +403,6 @@ ColorStatic ColorStatic::parse(const ScriptAbility &ability, const QMap<QString,
         result.unsupported.append(QStringLiteral("zone:Continuous.AffectedZone.") + result.zones.text());
         return result;
     }
-    static const QSet<QString> known = {"White", "Blue", "Black", "Red", "Green"};
     const QString text = ability.param(QStringLiteral("SetColor")).trimmed();
     if (text == QLatin1String("All")) {
         result.all = true;
@@ -411,7 +411,7 @@ ColorStatic ColorStatic::parse(const ScriptAbility &ability, const QMap<QString,
     } else if (text != QLatin1String("Colorless")) {
         for (const QString &part : text.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
             const QString name = part.trimmed();
-            if (!known.contains(name)) {
+            if (!isWubrgName(name)) {
                 result.unsupported.append(QStringLiteral("color:") + name);
             } else if (!result.colors.contains(name)) {
                 result.colors.append(name);
@@ -445,10 +445,9 @@ ColorStatic ColorStatic::parse(const ScriptAbility &ability, const QMap<QString,
             // T8-761: `EffectZone$ All` on a line that changes only its own card (CR 113.6b: it works in all zones,
             // Fallaji Wayfarer). The server reads it on the battlefield through the colour walk and from every other
             // zone, and the stack, as the card's own colour (selfAllZones), like a defining one.
-            const bool selfAllZones =
-                hostZone == QLatin1String("All") && result.zones.battlefieldOnly() &&
-                !ability.has(QStringLiteral("AffectedDefined")) &&
-                ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("Card.Self");
+            const bool selfAllZones = hostZone == QLatin1String("All") && result.zones.battlefieldOnly() &&
+                                      !ability.has(QStringLiteral("AffectedDefined")) &&
+                                      ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("Card.Self");
             result.selfAllZones = selfAllZones;
             if (selfAllZones) {
                 // hosted by the server from every zone
