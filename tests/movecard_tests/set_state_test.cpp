@@ -793,7 +793,9 @@ TEST_F(MeldPairTest, TheOtherHalfFollowsAMeldedPermanentWhoseAddressHintIsStale)
     ASSERT_NE(bystander, nullptr);
     for (const EffectStatic &entry : game->getEffectStatics()) {
         if (entry.melded) {
-            const_cast<EffectStatic &>(entry).sourceCard = bystander;
+            auto &mutableEntry = const_cast<EffectStatic &>(entry);
+            mutableEntry.sourceCard = bystander;
+            mutableEntry.remembered.first().card = bystander; // the other half's record: stale too
         }
     }
     moveFromTable(gisela, ZoneNames::GRAVE);

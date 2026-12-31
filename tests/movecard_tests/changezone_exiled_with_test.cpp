@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_effect_statics.h"
+#include "game/server_exile_by.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "server_abstractuserinterface.h"
@@ -312,6 +313,21 @@ protected:
         EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
     }
 
+    /// Points every exiled-with record's address hints (the source and the first remembered card) at @p other, as when
+    /// a freed object's address is taken by a later card. The serials still name the right cards.
+    void staleHints(const Server_Card *other)
+    {
+        for (const EffectStatic &entry : game->getEffectStatics()) {
+            if (entry.exiledWith) {
+                auto &mutableEntry = const_cast<EffectStatic &>(entry);
+                mutableEntry.sourceCard = other;
+                if (!mutableEntry.remembered.isEmpty()) {
+                    mutableEntry.remembered.first().card = other;
+                }
+            }
+        }
+    }
+
     /// Taps @p card's reflected ability (the second mana ability of Test Pit).
     static Response::ResponseCode tapReflected(Server_Player *player, const Server_Card *card)
     {
@@ -432,13 +448,46 @@ TEST_F(ChangeZoneExiledWithTest, ReflectedManaIgnoresARecordWhoseAddressHintNowH
     Server_Card *other = enter(players[1], "Test Pit");
     ASSERT_EQ(other->getZoneChanges(), pit->getZoneChanges());
     other->setId(pit->getId());
-    for (const EffectStatic &entry : game->getEffectStatics()) {
-        if (entry.exiledWith) {
-            (void)other; // DBGSTALE
-        }
-    }
+    staleHints(other);
     EXPECT_NE(tapReflected(players[1], other), Response::RespOk);
     EXPECT_EQ(pool(players[1], "g"), 0);
+}
+
+// #4660: casting an exiled card saves its record for an undo even when the record's address hint is stale.
+TEST_F(ChangeZoneExiledWithTest, CastingACardWhoseRecordHintIsStaleStillSavesTheRecordForUndo)
+{
+    startGame();
+    Server_Card *pit = pitExiling(put(players[0], "Test Bear", ZoneNames::GRAVE));
+    Server_Card *other = enter(players[0], "Test Pit");
+    const quintptr serial = pit->getSerial();
+    staleHints(other);
+    Server_Card *freePlay = put(players[0], "Test Free Play", ZoneNames::STACK);
+    ASSERT_EQ(resolve(players[0], freePlay), Response::RespOk);
+    GameEventStorage pruneGes;
+    game->recomputeStatics(pruneGes);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    int records = 0;
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        if (entry.exiledWith) {
+            ++records;
+            EXPECT_EQ(entry.sourceSerial, serial);
+        }
+    }
+    EXPECT_EQ(records, 1);
+}
+
+// #4660: the exile link of a card is found by its serial when the record's address hint is stale.
+TEST_F(ChangeZoneExiledWithTest, TheLinkOfAnExiledCardIsFoundWhenTheRecordsAddressHintIsStale)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *pit = pitExiling(bear);
+    Server_Card *other = enter(players[0], "Test Pit");
+    staleHints(other);
+    ASSERT_EQ(bear->getZone()->getName(), ZoneNames::EXILE);
+    const std::optional<exileby::Link> link = exileby::linkOf(game, bear);
+    ASSERT_TRUE(link.has_value());
+    EXPECT_EQ(link->cardId, pit->getId());
 }
 
 // #4660: undoing the cast of an exiled card puts its exiled-with record back with the source's serial, even though the
