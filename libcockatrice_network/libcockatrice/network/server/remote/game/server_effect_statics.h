@@ -379,6 +379,14 @@ Server_Card *findCardByObject(Server_Game *game, const Server_Card *card);
 /// The live card in any player's zone whose stable serial is @p serial, or null.
 Server_Card *findCardBySerial(Server_Game *game, quintptr serial);
 
+/// #4660: the live card @p entry names as its source: by sourceSerial once known, else (not yet recorded) by the
+/// sourceCard address while it is still in a zone. Null once the source is gone, even if a new card took its address.
+Server_Card *findEffectSource(Server_Game *game, const EffectStatic &entry);
+/// Whether @p card is @p entry's source: by serial when known, else by the sourceCard address.
+bool isEffectSource(const EffectStatic &entry, const Server_Card *card);
+/// Whether @p card is the card @p object remembers: by serial when recorded, else by the address.
+bool isRememberedCard(const RememberedObject &object, const Server_Card *card);
+
 /// The effects with triggers whose controller and source card are still there and whose script still has every
 /// trigger SVar. Offered by offerTriggers() while they last.
 QList<EffectTriggerSource> effectTriggerSources(Server_Game *game, const rules::CardScriptLibrary &library);

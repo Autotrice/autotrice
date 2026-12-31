@@ -1238,7 +1238,7 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
         EndStepDuty duty;
         duty.playerId = controllerId;
         duty.cardId = card->getId();
-        duty.card = card;
+        duty.setCard(card);
         duty.action = data.value(QStringLiteral("action")).toInt();
         duty.condition = data.value(QStringLiteral("condition")).toInt();
         duty.conditionSourcePlayerId = data.value(QStringLiteral("conditionPlayer"), -1).toInt();
@@ -1247,8 +1247,6 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
         duty.source = data.value(QStringLiteral("source")).toString();
         duty.creatorId = data.value(QStringLiteral("creator")).toInt();
         duty.madeInEndStep = data.value(QStringLiteral("made")).toBool();
-        duty.zoneChanges = card->getZoneChanges();
-        duty.object = card;
         game->reinstateEndStepDuty(duty);
     }
     return restoredIds;
