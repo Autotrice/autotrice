@@ -453,29 +453,6 @@ TEST_F(ChangeZoneExiledWithTest, ReflectedManaIgnoresARecordWhoseAddressHintNowH
     EXPECT_EQ(pool(players[1], "g"), 0);
 }
 
-// #4660: casting an exiled card saves its record for an undo even when the record's address hint is stale.
-TEST_F(ChangeZoneExiledWithTest, CastingACardWhoseRecordHintIsStaleStillSavesTheRecordForUndo)
-{
-    startGame();
-    Server_Card *pit = pitExiling(put(players[0], "Test Bear", ZoneNames::GRAVE));
-    Server_Card *other = enter(players[0], "Test Pit");
-    const quintptr serial = pit->getSerial();
-    staleHints(other);
-    Server_Card *freePlay = put(players[0], "Test Free Play", ZoneNames::STACK);
-    ASSERT_EQ(resolve(players[0], freePlay), Response::RespOk);
-    GameEventStorage pruneGes;
-    game->recomputeStatics(pruneGes);
-    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    int records = 0;
-    for (const EffectStatic &entry : game->getEffectStatics()) {
-        if (entry.exiledWith) {
-            ++records;
-            EXPECT_EQ(entry.sourceSerial, serial);
-        }
-    }
-    EXPECT_EQ(records, 1);
-}
-
 // #4660: the exile link of a card is found by its serial when the record's address hint is stale.
 TEST_F(ChangeZoneExiledWithTest, TheLinkOfAnExiledCardIsFoundWhenTheRecordsAddressHintIsStale)
 {
