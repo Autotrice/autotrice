@@ -321,7 +321,7 @@ TEST_F(PendingRepeatTest, BatwingBrumeCostsEachPlayerOneLifePerAttackerWhenBlack
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
 }
 
-TEST_F(PendingRepeatTest, GoldwardensGambitMakesFiveRebelsAndAttachesNothingWhenDeclined)
+TEST_F(PendingRepeatTest, GoldwardensGambitMakesFiveRebelsAndLeavesAnUnchosenEquipmentUnattached)
 {
     startGame();
     Server_Card *sword = put(players[0], "Test Sword");
