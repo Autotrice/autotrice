@@ -18,30 +18,30 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
+#include <QProcessEnvironment>
 #include <algorithm>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
-#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
-#include <QFile>
-#include <QProcessEnvironment>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -248,10 +248,8 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player,
-                                         unsigned promptId,
-                                         std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -276,7 +274,6 @@ protected:
     }
 };
 
-
 } // namespace
 
 TEST_F(DiscoverTest, SupportCheck)
@@ -285,7 +282,8 @@ TEST_F(DiscoverTest, SupportCheck)
     using rules::ScriptAbility;
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Discover | Num$ 5")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Discover | Num$ 0")), QStringList{});
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ Discover | Num$ X")).contains(QStringLiteral("expr:Discover.Num")));
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("DB$ Discover | Num$ X")).contains(QStringLiteral("expr:Discover.Num")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ Discover | Num$ 3 | Defined$ Opponent"))
                     .contains(QStringLiteral("discover:player")));
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ Discover | Num$ 3 | Mystery$ True")).isEmpty());

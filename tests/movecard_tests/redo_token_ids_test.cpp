@@ -42,7 +42,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -110,9 +110,9 @@ protected:
             server.library.addScript(path, text);
         }
         server.library.addTokenScript("w_1_1_soldier", "Name:Soldier Token\nManaCost:no cost\nColors:white\n"
-                                                        "Types:Creature Soldier\nPT:1/1\nOracle:\n");
+                                                       "Types:Creature Soldier\nPT:1/1\nOracle:\n");
         server.library.addTokenScript("w_1_1_cat", "Name:Cat Token\nManaCost:no cost\nColors:white\n"
-                                                    "Types:Creature Cat\nPT:1/1\nOracle:\n");
+                                                   "Types:Creature Cat\nPT:1/1\nOracle:\n");
         MoveCardTestBase::SetUp();
     }
 
@@ -163,8 +163,7 @@ protected:
                 CardToMove move;
                 move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
                 GameEventStorage ges;
-                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
-                          Response::RespOk);
+                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0), Response::RespOk);
                 for (Server_Card *moved : zone(player, to)->getCards()) {
                     if (!before.contains(moved)) {
                         return moved;
@@ -376,8 +375,7 @@ TEST_F(RedoTokenIdsTest, TokenBlockingAttackRecordsKeepIdsOnRedo)
     redoGes.sendToGame(game);
     const QList<int> secondTokenIds = createdTokenIds();
     ASSERT_EQ(secondTokenIds.size(), 1);
-    const CombatAttack *found =
-        game->getCombat().findBlockedAttack(players[1]->getPlayerId(), secondTokenIds.first());
+    const CombatAttack *found = game->getCombat().findBlockedAttack(players[1]->getPlayerId(), secondTokenIds.first());
     ASSERT_NE(found, nullptr);
     const CombatAttack secondBlock = *found;
     EXPECT_EQ(secondTokenIds, firstTokenIds) << "the blocking token gets its old id back";
@@ -590,8 +588,7 @@ TEST_F(RedoTokenIdsTest, ForgeBrimazBlockTokenKeepsIdsAndBlockOnRedo)
     ges.sendToGame(game);
     const QList<int> firstTokenIds = createdTokenIds();
     ASSERT_EQ(firstTokenIds.size(), 1);
-    const CombatAttack *found =
-        game->getCombat().findBlockedAttack(players[1]->getPlayerId(), firstTokenIds.first());
+    const CombatAttack *found = game->getCombat().findBlockedAttack(players[1]->getPlayerId(), firstTokenIds.first());
     ASSERT_NE(found, nullptr);
     const CombatAttack firstBlock = *found;
 

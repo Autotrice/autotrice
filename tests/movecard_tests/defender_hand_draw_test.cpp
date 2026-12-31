@@ -58,7 +58,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -240,12 +239,12 @@ protected:
     }
 };
 
-} // namespace
-
 int handSize(Server_Player *p)
 {
     return int(p->getZones().value(ZoneNames::HAND)->getCards().size());
 }
+
+} // namespace
 
 TEST_F(DefenderHandDrawTest, FullySupported)
 {

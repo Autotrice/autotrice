@@ -11,7 +11,7 @@
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/script_support.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -43,8 +43,8 @@ TEST(ManaProductionVariants, RandomColorOnEnteringStaysManual)
     const rules::CardScript script = rules::CardScript::parse(
         QStringLiteral("Name:Test\nManaCost:no cost\nTypes:Land\nK:ETBReplacement:Other:ChooseColor\n"
                        "SVar:ChooseColor:DB$ ChooseColor | Defined$ You | Random$ True\n"));
-    const rules::EtbChooseSpec spec = rules::EtbChooseSpec::parseLine(
-        QStringLiteral("ETBReplacement:Other:ChooseColor"), script.faces[0]);
+    const rules::EtbChooseSpec spec =
+        rules::EtbChooseSpec::parseLine(QStringLiteral("ETBReplacement:Other:ChooseColor"), script.faces[0]);
     EXPECT_TRUE(spec.present);
     EXPECT_FALSE(spec.unsupported.isEmpty());
 }

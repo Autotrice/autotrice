@@ -100,7 +100,7 @@ TEST(T8741SelCardfactsTest, APickedNameAfterAGuardedRememberingSacrificeStaysMan
     EXPECT_FALSE(reasonsOf(TEST_MOON_SCRIPT("Test Bear,Test Copy")).isEmpty());
 }
 
-// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 namespace
 {
 

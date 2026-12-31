@@ -40,7 +40,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -110,12 +110,29 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Sac X", "Test Discard X", "Test Exile Grave X", "Test Exile Battle X",
-                             "Test Waxmane Baku", "Test Apothecary White", "Test Brion Stoutarm",
-                             "Test Pay Life X", "Test Discard LKI", "Test Exile LKI", "Test X Discard Spell",
-                             "Test Sac Spell", "Test Mana Sac Power", "Test Quest", "Test Defined Discard X",
-                             "Test Defined Exile Grave X", "Test No SVar Sac X", "Test Plumb", "Test Waterbend X",
-                             "Test Brute", "Test Bear", "Test Gem", "Test Food"}) {
+    for (const char *name : {"Test Sac X",
+                             "Test Discard X",
+                             "Test Exile Grave X",
+                             "Test Exile Battle X",
+                             "Test Waxmane Baku",
+                             "Test Apothecary White",
+                             "Test Brion Stoutarm",
+                             "Test Pay Life X",
+                             "Test Discard LKI",
+                             "Test Exile LKI",
+                             "Test X Discard Spell",
+                             "Test Sac Spell",
+                             "Test Mana Sac Power",
+                             "Test Quest",
+                             "Test Defined Discard X",
+                             "Test Defined Exile Grave X",
+                             "Test No SVar Sac X",
+                             "Test Plumb",
+                             "Test Waterbend X",
+                             "Test Brute",
+                             "Test Bear",
+                             "Test Gem",
+                             "Test Food"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -171,8 +188,8 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        server.library.addTokenScript("w_1_1_human",
-                                      "Name:Human Token\nManaCost:no cost\nColors:white\nTypes:Creature Human\nPT:1/1\n");
+        server.library.addTokenScript(
+            "w_1_1_human", "Name:Human Token\nManaCost:no cost\nColors:white\nTypes:Creature Human\nPT:1/1\n");
         MoveCardTestBase::SetUp();
     }
 
@@ -273,8 +290,8 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    static Server_Card *activate(Server_Player *player, const Server_Card *source, int x, bool payCost,
-                                 GameEventStorage &ges)
+    static Server_Card *
+    activate(Server_Player *player, const Server_Card *source, int x, bool payCost, GameEventStorage &ges)
     {
         Command_ActivateAbility cmd;
         cmd.set_card_id(source->getId());
@@ -325,9 +342,14 @@ protected:
         return player->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
     }
 
-    Server_Card *activateAndPay(Server_Player *p, Server_Card *source, int x, const QList<Server_Card *> &picks,
-                                GameEventStorage &activateEvents, GameEventStorage &payEvents,
-                                GameEventStorage &answerEvents, bool payCostAtActivation = false)
+    Server_Card *activateAndPay(Server_Player *p,
+                                Server_Card *source,
+                                int x,
+                                const QList<Server_Card *> &picks,
+                                GameEventStorage &activateEvents,
+                                GameEventStorage &payEvents,
+                                GameEventStorage &answerEvents,
+                                bool payCostAtActivation = false)
     {
         Server_Card *token = activate(p, source, x, payCostAtActivation, activateEvents);
         if (!token) {
@@ -546,9 +568,9 @@ TEST_F(CostPaidXTest, BrionStoutarmSacrificingAFivePowerCreatureDealsFive)
     ASSERT_EQ(pay(p, token, payEvents).code, Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr);
     GameEventStorage answerEvents;
-    ASSERT_EQ(p->answerAltCostPay(*game->getPendingResolve(), {QStringLiteral("c%1").arg(brute->getId())},
-                                  answerEvents),
-              Response::RespOk);
+    ASSERT_EQ(
+        p->answerAltCostPay(*game->getPendingResolve(), {QStringLiteral("c%1").arg(brute->getId())}, answerEvents),
+        Response::RespOk);
     ASSERT_TRUE(token->getPaidSacrificed().has_value());
     EXPECT_EQ(token->getPaidSacrificed()->first().power, 5);
     ASSERT_EQ(arrowToPlayer(p, token, players[1]), Response::RespOk);
@@ -571,8 +593,7 @@ TEST_F(CostPaidXTest, DiscardedAndExiledAmountsReadThePaidCardAsItLastWas)
     ASSERT_EQ(pay(p, token, payEvents).code, Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr);
     GameEventStorage answerEvents;
-    ASSERT_EQ(p->answerAltCostPay(*game->getPendingResolve(), {QStringLiteral("c%1").arg(gem->getId())},
-                                  answerEvents),
+    ASSERT_EQ(p->answerAltCostPay(*game->getPendingResolve(), {QStringLiteral("c%1").arg(gem->getId())}, answerEvents),
               Response::RespOk);
     const int before = handSize(p);
     GameEventStorage resolveEvents;
@@ -652,9 +673,9 @@ TEST_F(CostPaidXTest, UnGatedSacrificeXSpellStillCountsTheCardsSacrificed)
     ASSERT_EQ(pay(p, spell, payEvents).code, Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr);
     GameEventStorage answerEvents;
-    ASSERT_EQ(p->answerAltCostPay(*game->getPendingResolve(), {QStringLiteral("c%1").arg(brute->getId())},
-                                  answerEvents),
-              Response::RespOk);
+    ASSERT_EQ(
+        p->answerAltCostPay(*game->getPendingResolve(), {QStringLiteral("c%1").arg(brute->getId())}, answerEvents),
+        Response::RespOk);
     EXPECT_EQ(spell->getXPaid(), 1);
     ASSERT_TRUE(spell->getPaidSacrificed().has_value());
     EXPECT_EQ(spell->getPaidSacrificed()->first().power, 5);
@@ -792,8 +813,7 @@ TEST_F(CostPaidXTest, XWithoutAnSVarIsStillAnnouncedByThePayer)
     ASSERT_EQ(pay(p, token, payEvents, Pay{.x = 1}).code, Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr);
     GameEventStorage answerEvents;
-    ASSERT_EQ(p->answerAltCostPay(*game->getPendingResolve(), {QStringLiteral("c%1").arg(bear->getId())},
-                                  answerEvents),
+    ASSERT_EQ(p->answerAltCostPay(*game->getPendingResolve(), {QStringLiteral("c%1").arg(bear->getId())}, answerEvents),
               Response::RespOk);
     EXPECT_EQ(token->getXPaid(), 1);
     EXPECT_FALSE(zone(p, ZoneNames::TABLE)->getCards().contains(bear));

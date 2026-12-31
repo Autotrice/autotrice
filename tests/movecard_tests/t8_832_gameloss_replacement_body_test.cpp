@@ -48,7 +48,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -393,10 +393,6 @@ TEST_F(GameLossBodyTest, APhasedOutAngelNoLongerShieldsTheLoss)
     EXPECT_NE(promptOf(lose).prompt().prompt_id(), 0u) << "a phased-out Angel can't shield the loss";
 }
 
-} // namespace
-
-namespace
-{
 QStringList problemsOf(const QString &text)
 {
     const rules::FaceSupport support = rules::checkSupport(rules::CardScript::parse(text).faces[0]);
@@ -445,11 +441,16 @@ TEST(T832GameLossBody, ALineWithNoSelfExileTailStaysManual)
     EXPECT_FALSE(problemsOf(text).isEmpty());
 }
 
+namespace
+{
+
 QStringList realCardProblems(const char *name)
 {
     const QString text = forgeScript(QString::fromLatin1(name));
     return text.isEmpty() ? QStringList{QStringLiteral("no script")} : problemsOf(text);
 }
+
+} // namespace
 
 TEST(T832GameLossBody, StunningReversalIsRead)
 {

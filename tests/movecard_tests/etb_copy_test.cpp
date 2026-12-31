@@ -757,8 +757,6 @@ rules::ReplacementSpec readEffectLine(const QString &text, bool *retires = nullp
     return rules::ReplacementSpec::parse(face, read.line);
 }
 
-} // namespace
-
 class EffectEnterCopyServerTest : public EtbCopyTest
 {
 protected:
@@ -889,6 +887,8 @@ protected:
         return cards;
     }
 };
+
+} // namespace
 
 TEST_F(EffectEnterCopyServerTest, EveryMatchingCardOfOneEventCopiesAndTheEffectIsRetired)
 {

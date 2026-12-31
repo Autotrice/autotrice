@@ -32,7 +32,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -208,8 +208,7 @@ TEST_F(FlowConditionAfterTest, AGateOnWhatADestroyLosesReadsTheTargetAsItWas)
 {
     // T8-643: "was dealt damage this turn" is gone once the card leaves, so the gate is measured at plan time, before
     // the Destroy runs (CR 608.2h), instead of by a guard that would read the graveyard card.
-    EXPECT_TRUE(reasonsOf("Test Breaker").isEmpty())
-        << reasonsOf("Test Breaker").join(' ').toStdString();
+    EXPECT_TRUE(reasonsOf("Test Breaker").isEmpty()) << reasonsOf("Test Breaker").join(' ').toStdString();
 }
 
 TEST_F(FlowConditionAfterTest, DamageThenGateRunsAtApplyTimeAndUndoes)

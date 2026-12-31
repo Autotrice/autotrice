@@ -39,8 +39,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// RNG_Abstract *rng is referenced by the server_remote library; each movecard test provides one definition.
-RNG_Abstract *rng = nullptr;
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {

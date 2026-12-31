@@ -7,8 +7,8 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
-#include "game/server_game.h"
 #include "game/server_effect_statics.h"
+#include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_sba.h"
 #include "movecard_test_fixture.h"
@@ -39,7 +39,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {

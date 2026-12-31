@@ -18,7 +18,7 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <string>
 
-RNG_Abstract *rng = nullptr; // this needs to be defined due to other functions in server
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 TEST(ReverseCardMoveTest, MoveCardFromBottomTest)
 {
@@ -102,10 +102,4 @@ TEST(ReverseCardMoveTest, MoveCardFromBottomTest)
     EXPECT_EQ(positionB, 2);
     EXPECT_EQ(positionC, 1);
     EXPECT_EQ(positionD, 0);
-}
-
-int main(int argc, char **argv)
-{
-    ::testing::InitGoogleTest(&argc, argv);
-    return RUN_ALL_TESTS();
 }

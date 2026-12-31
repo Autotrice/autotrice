@@ -10,7 +10,7 @@
 
 using namespace rules;
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -29,9 +29,10 @@ const QMap<QString, QString> kSvars = {{QStringLiteral("Src"), QStringLiteral("C
 TEST(T8CantPhaseInEffectSourceGate, EffectSourceGateIsReadForPhasing)
 {
     for (const char *mode : {"CantPhaseIn", "CantPhaseOut"}) {
-        const EffectStaticSpec spec = parseOne(
-            QStringLiteral("Mode$ %1 | ValidCard$ Card.IsRemembered | CheckSVar$ Src | SVarCompare$ GE1").arg(QLatin1String(mode)),
-            kSvars);
+        const EffectStaticSpec spec =
+            parseOne(QStringLiteral("Mode$ %1 | ValidCard$ Card.IsRemembered | CheckSVar$ Src | SVarCompare$ GE1")
+                         .arg(QLatin1String(mode)),
+                     kSvars);
         EXPECT_TRUE(spec.supported()) << mode << ": " << spec.reasons.join(QLatin1Char(',')).toStdString();
     }
 }
@@ -39,7 +40,8 @@ TEST(T8CantPhaseInEffectSourceGate, EffectSourceGateIsReadForPhasing)
 TEST(T8CantPhaseInEffectSourceGate, EffectSourceGateStaysRefusedForOtherModes)
 {
     const EffectStaticSpec spec = parseOne(
-        QStringLiteral("Mode$ CantSacrifice | ValidCard$ Card.IsRemembered | CheckSVar$ Src | SVarCompare$ GE1"), kSvars);
+        QStringLiteral("Mode$ CantSacrifice | ValidCard$ Card.IsRemembered | CheckSVar$ Src | SVarCompare$ GE1"),
+        kSvars);
     EXPECT_FALSE(spec.supported());
 }
 

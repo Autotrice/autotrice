@@ -17,30 +17,30 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
+#include <QProcessEnvironment>
 #include <algorithm>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
-#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
-#include <QFile>
-#include <QProcessEnvironment>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -183,10 +183,8 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player,
-                                         unsigned promptId,
-                                         std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -211,7 +209,6 @@ protected:
     }
 };
 
-
 } // namespace
 
 TEST_F(DiscoverTest, SupportCheckComputedNum)
@@ -219,8 +216,10 @@ TEST_F(DiscoverTest, SupportCheckComputedNum)
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
     using rules::TriggerScope;
-    const QMap<QString, QString> svars = {{"X", "TriggeredCard$CardToughness"}, {"Y", "Count$YourLifeTotal/Minus.37"},
-                                          {"T", "Targeted$CardPower"}, {"Bad", "Count$Devotion.Chartreuse"}};
+    const QMap<QString, QString> svars = {{"X", "TriggeredCard$CardToughness"},
+                                          {"Y", "Count$YourLifeTotal/Minus.37"},
+                                          {"T", "Targeted$CardPower"},
+                                          {"Bad", "Count$Devotion.Chartreuse"}};
     const QString reason = QStringLiteral("expr:Discover.Num");
     const auto check = [&](const QString &num, const TriggerScope &scope) {
         return checkAbilityLink(ScriptAbility::parse("DB$ Discover | Num$ " + num), false, &svars, scope, false);
@@ -265,7 +264,10 @@ TEST_F(DiscoverTest, ComputedNumFollowsTheBoard)
 {
     startGame();
     Server_Card *spell = cast(players[0], "Test Discover X");
-    players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->setCount(43); // X = 6: Test Big is now within reach
+    players[0]
+        ->getCounters()
+        .value(Server_Player::LIFE_COUNTER_ID)
+        ->setCount(43); // X = 6: Test Big is now within reach
     arrange(players[0], {"Test Big", "Test Cheap"});
     const QList<int> before = library(players[0]);
     GameEventStorage ges;

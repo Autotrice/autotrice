@@ -1,6 +1,6 @@
 /** @file t8_1056_plotzone_library_top_test.cpp
- *  @brief t8-1056: Mode$ PlotZone static and Plot granted to the library top (Fblthp, Lost on the Range): t8-1056: Mode$ PlotZone static and Plot granted to the library top (Fblthp, Lost on the Range)
- *         Uses made-up scripts only.
+ *  @brief t8-1056: Mode$ PlotZone static and Plot granted to the library top (Fblthp, Lost on the Range): t8-1056:
+ * Mode$ PlotZone static and Plot granted to the library top (Fblthp, Lost on the Range) Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -20,25 +20,25 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
-#include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
-#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
-#include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -56,7 +56,8 @@ const char *kScripts[][2] = {
                "S:Mode$ Continuous | Affected$ Card.TopLibrary+YouCtrl | AffectedZone$ Library | "
                "AddKeyword$ Plot:CardManaCost\n"
                "S:Mode$ PlotZone | ValidCard$ Card.TopLibrary+YouCtrl+nonLand\n"},
-    {"sorcery", "Name:Test Sorcery\nManaCost:2 R\nTypes:Sorcery\nA:SP$ GainLife | Cost$ 2 R | Defined$ You | LifeAmount$ 2\n"},
+    {"sorcery",
+     "Name:Test Sorcery\nManaCost:2 R\nTypes:Sorcery\nA:SP$ GainLife | Cost$ 2 R | Defined$ You | LifeAmount$ 2\n"},
     {"mountain", "Name:Test Mountain\nTypes:Basic Land Mountain\n"},
 };
 
@@ -168,8 +169,7 @@ Server_Card *toTop(Server_Player *player, const QString &name)
     CardToMove move;
     move.set_card_id(card->getId());
     GameEventStorage ges;
-    EXPECT_EQ(player->moveCard(ges, zoneOf(player, ZoneNames::HAND), {&move},
-                               zoneOf(player, ZoneNames::DECK), 0, 0),
+    EXPECT_EQ(player->moveCard(ges, zoneOf(player, ZoneNames::HAND), {&move}, zoneOf(player, ZoneNames::DECK), 0, 0),
               Response::RespOk);
     return zoneOf(player, ZoneNames::DECK)->getCards().first();
 }
@@ -308,9 +308,9 @@ TEST_F(PlotZoneTest, OnlyTheTopCardCanBePlotted)
     CardToMove move;
     move.set_card_id(1); // the second card of the library
     GameEventStorage ges;
-    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::DECK), {&move},
-                                   zone(players[0], ZoneNames::EXILE), 0, 0),
-              Response::RespOk);
+    ASSERT_EQ(
+        players[0]->moveCard(ges, zone(players[0], ZoneNames::DECK), {&move}, zone(players[0], ZoneNames::EXILE), 0, 0),
+        Response::RespOk);
     EXPECT_FALSE(zone(players[0], ZoneNames::EXILE)->getCards().last()->isPlotted());
     EXPECT_EQ(totalPool(players[0]), 3);
 }

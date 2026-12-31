@@ -18,23 +18,23 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
+#include <QProcessEnvironment>
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <QFile>
-#include <QProcessEnvironment>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/command_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
-#include <libcockatrice/protocol/pb/command_delete_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -46,7 +46,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -1373,6 +1373,9 @@ TEST_F(CostChangeTest, AUnionTaxPricesSpellsAndLeavesAbilitiesToThePayer)
     EXPECT_TRUE(ability.hasIssueContaining("Test Tither"));
 }
 
+namespace
+{
+
 Response::ResponseCode aimAtPlayer(Server_Player *player, Server_Card *spell, Server_Player *target)
 {
     Command_CreateArrow cmd;
@@ -1384,6 +1387,8 @@ Response::ResponseCode aimAtPlayer(Server_Player *player, Server_Card *spell, Se
     GameEventStorage ges;
     return player->cmdCreateArrow(cmd, rc, ges);
 }
+
+} // namespace
 
 /// `Activator$ Player.EnchantedBy`: only the enchanted player pays more, whoever controls the Aura.
 TEST_F(CostChangeTest, ACurseRaisesOnlyTheEnchantedPlayersSpells)

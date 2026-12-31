@@ -25,7 +25,7 @@
 #include <thread>
 #include <vector>
 
-RNG_Abstract *rng; // the server library's; nothing here draws from it
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it); nothing here draws from it.
 
 namespace
 {
