@@ -63,11 +63,10 @@ QString planCounterSpellArm(PlanArmContext &arm,
     // objects are the chain's remembered set. Mark it produced even when nothing on the stack is countered:
     // the set is then a known empty one, so a later `Remembered$Amount` reads 0 instead of refusing (Swift
     // Silence with no other spell on the stack).
-    const bool remembersCounter =
-        link.param(QStringLiteral("RememberTargets")).trimmed() == QLatin1String("True") ||
-        link.param(QStringLiteral("RememberCountered")).trimmed() == QLatin1String("True") ||
-        link.param(QStringLiteral("RememberForCounter")).trimmed() == QLatin1String("True") ||
-        link.param(QStringLiteral("RememberCounteredSA")).trimmed() == QLatin1String("True");
+    const bool remembersCounter = link.param(QStringLiteral("RememberTargets")).trimmed() == QLatin1String("True") ||
+                                  link.param(QStringLiteral("RememberCountered")).trimmed() == QLatin1String("True") ||
+                                  link.param(QStringLiteral("RememberForCounter")).trimmed() == QLatin1String("True") ||
+                                  link.param(QStringLiteral("RememberCounteredSA")).trimmed() == QLatin1String("True");
     if (remembersCounter) {
         remembered.produced = true;
     }
@@ -342,7 +341,11 @@ QString planCounterSpellArm(PlanArmContext &arm,
             step.x = destinationX;
             // CAST-OTHERS: a spell cast from another player's zone goes to its owner's zone.
             Server_Player *owner = nullptr;
-            const QString reason = findOwner(game, ctr.card, ctr.controller, owner);
+            // ctr.controller is the taker of an earlier steal in this plan; the card still sits on, and is owned
+            // through, the stack it is on now (CR 108.3, 400.3).
+            Server_CardZone *sitsIn = ctr.card->getZone();
+            Server_Player *holderNow = sitsIn && sitsIn->getPlayer() ? sitsIn->getPlayer() : ctr.controller;
+            const QString reason = findOwner(game, ctr.card, holderNow, owner);
             if (!reason.isEmpty()) {
                 return reason;
             }
