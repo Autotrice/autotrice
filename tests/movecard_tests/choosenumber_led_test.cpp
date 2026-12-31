@@ -63,34 +63,31 @@ using movecard_test::ScriptedServer;
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"bigbear", "Name:Test Big Bear\nManaCost:4 G\nTypes:Creature Bear\nPT:5/5\n"},
-    {"rites",
-     "Name:Rites of Initiation\nManaCost:R\nTypes:Sorcery\n"
-     "A:SP$ ChooseNumber | Defined$ You | Min$ 0 | Max$ MaxChoice | ListTitle$ Discard how many cards? | "
-     "SubAbility$ DBDiscard | SpellDescription$ x\n"
-     "SVar:DBDiscard:DB$ Discard | Defined$ You | NumCards$ ChosenInitiation | Mode$ Random | RememberDiscarded$ True | "
-     "SubAbility$ DBPumpAll\n"
-     "SVar:DBPumpAll:DB$ PumpAll | ValidCards$ Creature.YouCtrl | NumAtt$ +Y | SubAbility$ DBCleanup\n"
-     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
-     "SVar:MaxChoice:Count$ValidHand Card.YouOwn\nSVar:ChosenInitiation:Count$ChosenNumber\n"
-     "SVar:Y:Remembered$Amount\n"},
-    {"void",
-     "Name:Void\nManaCost:3 R\nTypes:Sorcery\n"
-     "A:SP$ ChooseNumber | SubAbility$ DBVoidDestroyAll | SpellDescription$ x\n"
-     "SVar:DBVoidDestroyAll:DB$ DestroyAll | ValidCards$ Artifact.cmcEQX,Creature.cmcEQX | SubAbility$ "
-     "DBVoidRevealDiscard\n"
-     "SVar:DBVoidRevealDiscard:DB$ Discard | ValidTgts$ Player | Mode$ RevealDiscardAll | DiscardValid$ "
-     "Card.nonLand+cmcEQX\n"
-     "SVar:X:Count$ChosenNumber\n"},
-    {"expel",
-     "Name:Expel the Interlopers\nManaCost:2 W W\nTypes:Sorcery\n"
-     "A:SP$ ChooseNumber | Defined$ You | Min$ 0 | Max$ 10 | SubAbility$ DBDestroyAll | SpellDescription$ x\n"
-     "SVar:DBDestroyAll:DB$ DestroyAll | ValidCards$ Creature.powerGEX\n"
-     "SVar:X:Count$ChosenNumber\n"},
-    {"invite",
-     "Name:By Invitation Only\nManaCost:3 W W\nTypes:Sorcery\n"
-     "A:SP$ ChooseNumber | Defined$ You | Min$ 0 | Max$ 13 | SubAbility$ DBSac | SpellDescription$ x\n"
-     "SVar:DBSac:DB$ Sacrifice | Defined$ Player | SacValid$ Creature | Amount$ X | StackDescription$ None\n"
-     "SVar:X:Count$ChosenNumber\n"},
+    {"rites", "Name:Rites of Initiation\nManaCost:R\nTypes:Sorcery\n"
+              "A:SP$ ChooseNumber | Defined$ You | Min$ 0 | Max$ MaxChoice | ListTitle$ Discard how many cards? | "
+              "SubAbility$ DBDiscard | SpellDescription$ x\n"
+              "SVar:DBDiscard:DB$ Discard | Defined$ You | NumCards$ ChosenInitiation | Mode$ Random | "
+              "RememberDiscarded$ True | "
+              "SubAbility$ DBPumpAll\n"
+              "SVar:DBPumpAll:DB$ PumpAll | ValidCards$ Creature.YouCtrl | NumAtt$ +Y | SubAbility$ DBCleanup\n"
+              "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+              "SVar:MaxChoice:Count$ValidHand Card.YouOwn\nSVar:ChosenInitiation:Count$ChosenNumber\n"
+              "SVar:Y:Remembered$Amount\n"},
+    {"void", "Name:Void\nManaCost:3 R\nTypes:Sorcery\n"
+             "A:SP$ ChooseNumber | SubAbility$ DBVoidDestroyAll | SpellDescription$ x\n"
+             "SVar:DBVoidDestroyAll:DB$ DestroyAll | ValidCards$ Artifact.cmcEQX,Creature.cmcEQX | SubAbility$ "
+             "DBVoidRevealDiscard\n"
+             "SVar:DBVoidRevealDiscard:DB$ Discard | ValidTgts$ Player | Mode$ RevealDiscardAll | DiscardValid$ "
+             "Card.nonLand+cmcEQX\n"
+             "SVar:X:Count$ChosenNumber\n"},
+    {"expel", "Name:Expel the Interlopers\nManaCost:2 W W\nTypes:Sorcery\n"
+              "A:SP$ ChooseNumber | Defined$ You | Min$ 0 | Max$ 10 | SubAbility$ DBDestroyAll | SpellDescription$ x\n"
+              "SVar:DBDestroyAll:DB$ DestroyAll | ValidCards$ Creature.powerGEX\n"
+              "SVar:X:Count$ChosenNumber\n"},
+    {"invite", "Name:By Invitation Only\nManaCost:3 W W\nTypes:Sorcery\n"
+               "A:SP$ ChooseNumber | Defined$ You | Min$ 0 | Max$ 13 | SubAbility$ DBSac | SpellDescription$ x\n"
+               "SVar:DBSac:DB$ Sacrifice | Defined$ Player | SacValid$ Creature | Amount$ X | StackDescription$ None\n"
+               "SVar:X:Count$ChosenNumber\n"},
     {"saji",
      "Name:Saji's Torrent\nManaCost:3 U\nTypes:Sorcery\n"
      "A:SP$ ChooseNumber | Min$ 0 | Max$ 5 | Defined$ You | Random$ True | SubAbility$ DBChoose | "
