@@ -1488,9 +1488,19 @@ Match matchTriggerObject(const CardFacts &card, TriggerObject object)
     return !ref.known ? Match::Unknown : ref.isObject ? Match::Yes : Match::No;
 }
 
+/// The card is the selector's source itself.
+bool isSourceProp(const QString &prop)
+{
+    return prop == QLatin1String("Self") || prop == QLatin1String("StrictlySelf") ||
+           prop == QLatin1String("EffectSource");
+}
+
 /// E3: `ChosenMode<Name>`: the source's chosen mode (a GenericChoice with `SetChosenMode$ True`) is `<Name>`.
 bool parseChosenModeProp(const QString &prop, QString &mode)
 {
+    if (!prop.startsWith(QLatin1String("ChosenMode"))) {
+        return false; // cheap test first
+    }
     static const QRegularExpression shape(QStringLiteral("^ChosenMode([A-Za-z0-9_]+)$"));
     const QRegularExpressionMatch m = shape.match(prop);
     if (!m.hasMatch()) {
@@ -4084,8 +4094,7 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             m = card.isSource ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("inZoneStack")) {
             m = card.onStackZone ? Match::Yes : Match::No; // I-009
-        } else if (prop == QLatin1String("Self") || prop == QLatin1String("StrictlySelf") ||
-                   prop == QLatin1String("EffectSource")) {
+        } else if (isSourceProp(prop)) {
             // EffectSource is Forge's name for the card whose effect is resolving, the same card Self reads.
             m = card.isSource ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("EquippedBy") || prop == QLatin1String("EnchantedBy") ||
@@ -5050,6 +5059,23 @@ QStringList ValidSelector::shareValidRefs() const
         }
     }
     return refs;
+}
+
+bool ValidSelector::namesOnlySource() const
+{
+    return !alternatives.isEmpty() && std::all_of(alternatives.cbegin(), alternatives.cend(), [](const Term &term) {
+        return std::any_of(term.props.cbegin(), term.props.cend(), isSourceProp);
+    });
+}
+
+bool ValidSelector::ruledOutByChosenMode(const QString &mode) const
+{
+    return !alternatives.isEmpty() && std::all_of(alternatives.cbegin(), alternatives.cend(), [&](const Term &term) {
+        return std::any_of(term.props.cbegin(), term.props.cend(), [&](const QString &prop) {
+            QString asked;
+            return parseChosenModeProp(prop, asked) && asked != mode;
+        });
+    });
 }
 
 QStringList ValidSelector::requiredWords() const

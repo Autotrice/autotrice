@@ -351,6 +351,18 @@ struct EffectPlanContext
     std::function<void(const Server_Player *, effectsupport::DrawCheckContext &)> bodyDrawCheck;
     /// #3109: the cards earlier Discard links of this plan take from a hand (still there now, or drawn by the plan).
     const QSet<const Server_Card *> *plannedDiscarded = nullptr;
+    /// #2906: the player who will control a stack object once the earlier links of this plan have run (a ControlSpell
+    /// hands the spell over). A later link that judges the spell's new targets "for its controller" reads it through
+    /// spellControllerAfterPlan(), not the stack the spell still sits on while planning.
+    QHash<const Server_Card *, Server_Player *> *plannedSpellController = nullptr;
+    /// Who controls @p spell once the earlier links of this plan ran: the player a planned ControlSpell hands it to,
+    /// else @p holder (the stack it sits on now). The one place that reads the ledger. Its arrows stay with the
+    /// holder until the effect runs.
+    [[nodiscard]] Server_Player *spellControllerAfterPlan(const Server_Card *spell, Server_Player *holder) const
+    {
+        return plannedSpellController && plannedSpellController->contains(spell) ? plannedSpellController->value(spell)
+                                                                                 : holder;
+    }
     /// ask() for a question whose options include one of those cards, so its draw can no longer be taken back.
     std::function<bool(const PromptSpec &spec, QStringList &keys)> askRevealingDraw;
     /// One-shot Effect enter-as-a-copy lines an earlier enter batch of this resolve already used up (the Effect
@@ -520,25 +532,28 @@ public:
 };
 
 /**
- * Effect handlers by API and by family. Built-in families register in the constructor (effect_handler.cpp),
- * one line each; tests may add and remove their own.
+ * Effect handlers by API and by family. Every family registers in the constructor (effect_handler.cpp), one line
+ * each, and nothing changes the registry afterwards: games on several threads read it without a lock. A handler is
+ * shared by all those games too, so it keeps nothing of its own. Only tests add and remove handlers, through
+ * EffectHandlerTestAccess.
  */
 class EffectHandlerRegistry
 {
 public:
-    static EffectHandlerRegistry &instance();
+    static const EffectHandlerRegistry &instance();
 
-    /// Registers @p handler for each of its APIs and its family, replacing earlier registrations.
-    void add(const std::shared_ptr<const EffectHandler> &handler);
-    /// Drops the handler of @p family and its APIs.
-    void remove(const QString &family);
     [[nodiscard]] const EffectHandler *find(const QString &api) const;
     [[nodiscard]] const EffectHandler *findFamily(const QString &family) const;
     /// Every API a handler is registered for (what a guard test must cover).
     [[nodiscard]] QStringList apis() const;
 
 private:
+    friend struct EffectHandlerTestAccess; // tests/movecard_tests/effect_handler_test_access.h
     EffectHandlerRegistry();
+    /// Registers @p handler for each of its APIs and its family, replacing earlier registrations.
+    void add(const std::shared_ptr<const EffectHandler> &handler);
+    /// Drops the handler of @p family and its APIs.
+    void remove(const QString &family);
     QHash<QString, std::shared_ptr<const EffectHandler>> byApi;
     QHash<QString, std::shared_ptr<const EffectHandler>> byFamily;
 };

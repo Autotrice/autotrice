@@ -1,3 +1,4 @@
+#include "effect_handler_test_access.h"
 #include "game/effect_handler.h"
 #include "game/effects/guarded_effect.h"
 #include "game/game_config.h"
@@ -229,7 +230,7 @@ protected:
         check.check = [](const rules::ScriptAbility &, bool) { return QStringList{}; };
         check.changesBoard = true;
         rules::EffectRegistry::instance().add(QStringLiteral("TestStep"), check);
-        EffectHandlerRegistry::instance().add(std::make_shared<StepHandler>());
+        EffectHandlerTestAccess::add(std::make_shared<StepHandler>());
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
@@ -246,7 +247,7 @@ protected:
     void TearDown() override
     {
         rules::EffectRegistry::instance().remove(QStringLiteral("TestStep"));
-        EffectHandlerRegistry::instance().remove(QStringLiteral("TestStepFamily"));
+        EffectHandlerTestAccess::remove(QStringLiteral("TestStepFamily"));
         delete game;
         for (auto *ui : uis) {
             delete ui;

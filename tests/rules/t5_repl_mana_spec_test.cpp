@@ -38,6 +38,7 @@ TEST(T5ReplMana, TypeBodiesAreRead)
     EXPECT_EQ(b.manaProduce.type, 2); // WUBRGC
     EXPECT_FALSE(b.manaProduce.unreadable);
     EXPECT_TRUE(b.manaProduce.replacesMana());
+    EXPECT_TRUE(b.manaProduce.singleMana) << "a type and an amount: one mana";
 
     // Ritual of Subdual: ReplaceType$ C.
     const ReplacementSpec c = parseLine("Event$ ProduceMana | ActiveZones$ Battlefield | ValidCard$ Land | "
@@ -45,6 +46,7 @@ TEST(T5ReplMana, TypeBodiesAreRead)
                                         {{"ProduceC", "DB$ ReplaceMana | ReplaceType$ C"}});
     EXPECT_EQ(c.kind, ReplacementSpec::ManaProduceLine);
     EXPECT_EQ(c.manaProduce.type, 5);
+    EXPECT_FALSE(c.manaProduce.singleMana) << "only a type: the amount stays";
 
     // A colour name is read like its letter.
     EXPECT_EQ(parseLine("Event$ ProduceMana | ReplaceWith$ ProduceW",

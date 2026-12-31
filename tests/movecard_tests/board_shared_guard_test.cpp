@@ -23,7 +23,7 @@ TEST(BoardSharedGuard, ByValueBuildBoardCallsOnlyShrink)
 {
     // Callers that mutate their copy (or need a fresh board mid-command) keep the by-value form; lower this
     // number when one moves to buildBoardShared(), never raise it.
-    constexpr int maxByValueCalls = 40;
+    constexpr int maxByValueCalls = 36;
     const QString root = QStringLiteral(COCKATRICE_SOURCE_DIR) +
                          QStringLiteral("/libcockatrice_network/libcockatrice/network/server/remote/game");
     const QRegularExpression call(QStringLiteral("(?<![\\w])buildBoard\\("));

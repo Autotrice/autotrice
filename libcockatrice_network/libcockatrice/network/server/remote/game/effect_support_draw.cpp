@@ -578,11 +578,10 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                         // T6: the line's board gate ("as long as CARDNAME has six or more quest counters") is measured
                         // against the holder's board before the line applies. An unmeasurable gate refuses the draw.
                         const QList<Server_Player *> live = serverrules::livePlayers(game);
-                        rules::BoardView board = serverrules::buildBoard(
-                            live, library, holder, permanent, serverrules::anyTypeChangingStatic(live, library));
-                        board.yourTurn = game->getActivePlayer() == holder->getPlayerId();
+                        const std::shared_ptr<const rules::BoardView> board = serverrules::buildBoardSharedForGame(
+                            game, live, library, holder, permanent, serverrules::anyTypeChangingStatic(live, library));
                         const rules::Match m =
-                            spec.runChain->condition.evaluate(spec.runChain->condition.measure(board, face->svars));
+                            spec.runChain->condition.evaluate(spec.runChain->condition.measure(*board, face->svars));
                         conditionHolds = m == rules::Match::Yes ? 1 : (m == rules::Match::No ? 0 : -1);
                     }
                     const bool bodyOk = bodies == DrawBodies::Allow && spec.runChain &&
