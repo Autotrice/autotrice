@@ -1694,12 +1694,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                       QString::number(randomCharmsPlanned++);
             const auto draw = [&](const QString &what, int span) {
                 const int key = -(10000000 + int(qHash(drawShape + QLatin1Char('.') + what) % 900000));
-                std::optional<int> rank = card->getRolledResult(key);
-                if (!rank) {
-                    rank = int(rng->rand(0, 1000000));
-                    card->setRolledResult(key, *rank);
-                }
-                return *rank % span;
+                return effectsupport::keptRandomPick(card, key, span);
             };
             // CHARM-NUM: MinCharmNum$ below CharmNum$ draws how many modes to take between the two (Forge's
             // CharmEffect does the same for Random), instead of always taking the most.
@@ -1992,9 +1987,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     }
                     QList<PromptOption> pool = spec.options;
                     for (int i = 0; i < n; ++i) {
-                        const int pick = int(rng->rand(0, int(pool.size()) - 1));
-                        picked.append(pool.at(pick).key);
-                        pool.removeAt(pick);
+                        picked.append(randompick::takeOne(pool).key);
                     }
                     card->setRandomChoiceOffer(offerNumber, picked);
                 }
@@ -2019,7 +2012,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     prompts.refusal = why;
                     return;
                 }
-                keys = {spec.options[int(rng->rand(0, int(spec.options.size()) - 1))].key};
+                keys = {spec.options[randompick::index(int(spec.options.size()))].key};
             } else if (!ask(spec, keys)) {
                 return;
             }
@@ -2995,7 +2988,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 prompts.refusal = why;
                 return;
             }
-            chosenPlayer = choosable[int(rng->rand(0, int(choosable.size()) - 1))];
+            chosenPlayer = choosable[randompick::index(int(choosable.size()))];
         } else if (rememberedCardGate(link) && choosable.size() == 1) {
             // DEMONSTRATE: "choose an opponent" with one opponent left is no choice; nobody is asked.
             chosenPlayer = choosable.first();
