@@ -86,6 +86,14 @@ const char *kScripts[][2] = {
     {"umbra", "Name:Test Umbra\nManaCost:W\nTypes:Enchantment Aura\nK:Enchant:Creature\nK:Umbra armor\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:3/3\n"},
     {"hardbear", "Name:Test Hard Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:3/3\nK:Indestructible\n"},
+    {"surge", "Name:Test Doomed Surge\nManaCost:1 R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature | NumAtt$ +1 | "
+              "AtEOT$ Destroy\n"},
+    {"shield", "Name:Test Shield\nManaCost:G\nTypes:Instant\nA:SP$ Regenerate | ValidTgts$ Creature\n"},
+    {"doom", "Name:Test Doom\nManaCost:1 B\nTypes:Instant\nA:SP$ Destroy | ValidTgts$ Creature\n"},
+    {"fog",
+     "Name:Test Fog\nManaCost:2 R\nTypes:Enchantment\nS:Mode$ CantRegenerate | ValidCard$ Creature | Description$ x\n"},
+    {"wipe", "Name:Test Wipe\nManaCost:2 U\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Permanent | "
+             "RemoveAllAbilities$ True | Description$ x\n"},
     {"edict", "Name:Test Edict\nManaCost:1 B\nTypes:Sorcery\n"
               "A:SP$ Sacrifice | ValidTgts$ Opponent | SacValid$ Creature | Destroy$ True\n"},
 };
@@ -308,6 +316,51 @@ TEST_F(DestroyOutcomeTest, SacrificeDestroyDestroysAPlainCreature)
     GameEventStorage ges;
     EXPECT_EQ(castAt(players[0], "Test Edict", players[1], ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+}
+
+TEST_F(DestroyOutcomeTest, EndStepDestroyDutyLeavesAPermanentWithUmbraArmorAlone)
+{
+    // CR 702.89a: the duty moves the permanent directly, so it must not destroy what Umbra armor would save.
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    ASSERT_NE(attach(players[0], "Test Umbra", bear), nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(castAt(players[0], "Test Doomed Surge", bear, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(game->getEndStepDuties().size(), 1);
+    game->setActivePhase(10);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 0);
+}
+
+TEST_F(DestroyOutcomeTest, SacrificeDestroyIgnoresARegenerationShieldWhenCreaturesCantBeRegenerated)
+{
+    // CR 701.19c: a CantRegenerate static stops the shield, so the Destroy$ True sacrifice destroys the creature.
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    put(players[1], "Test Fog", ZoneNames::TABLE);
+    GameEventStorage shieldEvents;
+    ASSERT_EQ(castAt(players[1], "Test Shield", bear, shieldEvents), Response::RespOk);
+    ASSERT_EQ(game->regenShieldsOf(players[1]->getPlayerId(), bear->getId()), 1);
+    GameEventStorage ges;
+    EXPECT_EQ(castAt(players[0], "Test Edict", players[1], ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+}
+
+TEST_F(DestroyOutcomeTest, DestroyRefusesWhenItCantBeToldWhetherThePermanentIsIndestructible)
+{
+    // Two enchantments that each remove all abilities from every permanent, the other included: which abilities
+    // remain can't be worked out, so a destroy is left to the players instead of assuming "not indestructible".
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(bear, nullptr);
+    put(players[1], "Test Wipe", ZoneNames::TABLE);
+    put(players[1], "Test Wipe", ZoneNames::TABLE);
+    GameEventStorage ges;
+    castAt(players[0], "Test Doom", bear, ges);
+    EXPECT_TRUE(refusalOf(ges).contains(QStringLiteral("indestructible"))) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
 }
 
 } // namespace
