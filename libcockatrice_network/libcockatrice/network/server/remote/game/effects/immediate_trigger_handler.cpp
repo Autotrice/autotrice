@@ -674,12 +674,12 @@ public:
                         playerIds.append(ctx.spell->getOfferedEvent().player);
                     }
                 } else {
-                    for (const EffectTarget &target : effectsupport::parentLinkTargets(ctx)) {
-                        if (target.player) {
-                            playerIds.append(target.player->getPlayerId());
-                        }
+                    // The resolver's own read (defined_resolver.cpp Kind::TargetedPlayer): this link's player target,
+                    // refused when the earlier target is a card.
+                    if (const QString why = effectsupport::targetedPlayerRefusal(ctx, form); !why.isEmpty()) {
+                        return refuse(why + QStringLiteral("; resolve it by hand"));
                     }
-                    if (playerIds.isEmpty() && ctx.targetPlayer) {
+                    if (ctx.targetPlayer) {
                         playerIds.append(ctx.targetPlayer->getPlayerId());
                     }
                 }
