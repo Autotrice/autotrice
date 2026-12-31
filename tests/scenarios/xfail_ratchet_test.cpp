@@ -100,7 +100,7 @@ TEST(XfailRatchet, InvariantAndUndoMismatchBaselinesNeverGoUp)
 {
     const Counts baseline = readBaseline();
     EXPECT_LE(baseline.value("invariant"), 15);
-    EXPECT_LE(baseline.value("undo-mismatch"), 31);
+    EXPECT_LE(baseline.value("undo-mismatch"), 0);
 }
 
 TEST(XfailRatchet, OneMoreInvariantXfailFails)

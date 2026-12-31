@@ -385,10 +385,8 @@ cockatrice_add_test(NAME train_t8_344_card_valued_references_smaller_keys_part_3
 cockatrice_add_test(NAME t8_346_card_valued_references_smaller_keys_part_3_p5_test SOURCES t8_346_card_valued_references_smaller_keys_part_3_p5_test.cpp LIBS libcockatrice_rules)
 # These read docs/ or the source tree; give them the tree root so they find it from any working directory.
 set_source_files_properties(
-  deck_audit_driver.cpp card_shape_driver.cpp doc_citations_test.cpp face_cache_contents_test.cpp
-  primitives_guard_test.cpp refusal_guard_test.cpp PROPERTIES COMPILE_DEFINITIONS
-  doc_citations_test.cpp face_cache_contents_test.cpp PROPERTIES COMPILE_DEFINITIONS
-                                                                              "COCKATRICE_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
+  doc_citations_test.cpp face_cache_contents_test.cpp primitives_guard_test.cpp refusal_guard_test.cpp
+  PROPERTIES COMPILE_DEFINITIONS "COCKATRICE_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
 )
 cockatrice_add_test(NAME face_cache_contents_test SOURCES face_cache_contents_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME primitives_guard_test SOURCES primitives_guard_test.cpp LIBS libcockatrice_rules)
