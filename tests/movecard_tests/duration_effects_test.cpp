@@ -220,7 +220,7 @@ protected:
         cmd.set_card_id(card->getId());
         ResponseContainer rc(0);
         GameEventStorage ges;
-        resolveFromUnder(player, cmd.card_id(), ges);
+        asJudgeIfBuried(player, cmd.card_id(), ges);
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
@@ -720,7 +720,7 @@ TEST_F(DurationEffectsTest, ClientsAreToldWhenAnEmblemArrivesAndLeaves)
     auto run = [this](GameCommand command, QList<QStringList> &sent) {
         ResponseContainer rc(0);
         GameEventStorage ges;
-        resolveFromUnder(players[0], command, ges);
+        asJudgeIfBuried(players[0], command, ges);
         const Response::ResponseCode code = players[0]->processGameCommand(command, rc, ges);
         for (const auto *item : ges.getGameEventList()) {
             const GameEvent &event = item->getGameEvent();

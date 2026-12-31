@@ -263,7 +263,7 @@ protected:
         Command_ResolveCard cmd;
         cmd.set_card_id(card ? card->getId() : 12345);
         ResponseContainer rc(0);
-        resolveFromUnder(player, cmd.card_id(), ges);
+        asJudgeIfBuried(player, cmd.card_id(), ges);
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
@@ -368,7 +368,7 @@ TEST_F(StackOrderTest, CommandProcessingFlushesAfterTheCommandsOwnEvents)
     cmd->mutable_cards_to_move()->add_card()->set_card_id(a->getId());
     ResponseContainer rc(0);
     GameEventStorage ges;
-    resolveFromUnder(players[0], gc, ges);
+    asJudgeIfBuried(players[0], gc, ges);
     ASSERT_EQ(players[0]->processGameCommand(gc, rc, ges), Response::RespOk);
     const Event_StackChanged *event = stackChangedIn(ges);
     ASSERT_NE(event, nullptr);

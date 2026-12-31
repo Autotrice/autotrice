@@ -189,7 +189,7 @@ protected:
         Command_ResolveCard cmd;
         cmd.set_card_id(card ? card->getId() : 12345);
         ResponseContainer rc(0);
-        resolveFromUnder(player, cmd.card_id(), ges);
+        asJudgeIfBuried(player, cmd.card_id(), ges);
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
@@ -204,7 +204,7 @@ protected:
     {
         ResponseContainer rc(0);
         GameEventStorage ges;
-        resolveFromUnder(player, command, ges);
+        asJudgeIfBuried(player, command, ges);
         const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
         ges.sendToGame(game);
         return response;

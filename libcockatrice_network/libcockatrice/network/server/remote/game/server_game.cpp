@@ -10137,10 +10137,11 @@ int Server_Game::rollForFirstPlayer(const QList<int> &seatedIds, GameEventStorag
 
 void Server_Game::stackCardAdded(int playerId, int cardId)
 {
-    const StackRef ref{playerId, cardId};
+    StackRef ref{playerId, cardId, rules->commandSerial};
     rules->stackOrder.removeAll(ref);
     if (rules->hasLastRemovedStack && rules->lastRemovedStack == ref) {
         // Same card re-entering a stack in this command (an owner reordering): keep its slot.
+        ref.batch = rules->lastRemovedStack.batch;
         rules->stackOrder.insert(qBound(0, rules->lastRemovedStackIndex, int(rules->stackOrder.size())), ref);
     } else {
         rules->stackOrder.append(ref);
@@ -10156,9 +10157,8 @@ void Server_Game::stackCardRemoved(int playerId, int cardId)
     if (index < 0) {
         return;
     }
-    rules->stackOrder.removeAt(index);
     rules->hasLastRemovedStack = true;
-    rules->lastRemovedStack = ref;
+    rules->lastRemovedStack = rules->stackOrder.takeAt(index);
     rules->lastRemovedStackIndex = index;
     rules->stackDirty = true;
 }
@@ -10179,8 +10179,8 @@ void Server_Game::setStackSlot(int playerId, int cardId, int index)
     if (index < 0 || !rules->stackOrder.contains(ref)) {
         return;
     }
-    rules->stackOrder.removeAll(ref);
-    rules->stackOrder.insert(qBound(0, index, int(rules->stackOrder.size())), ref);
+    const StackRef entry = rules->stackOrder.takeAt(rules->stackOrder.indexOf(ref)); // keeps its batch
+    rules->stackOrder.insert(qBound(0, index, int(rules->stackOrder.size())), entry);
     rules->stackDirty = true;
 }
 
@@ -10194,7 +10194,7 @@ void Server_Game::renameStackCard(int playerId, int oldCardId, int newCardId)
     if (index < 0) {
         return;
     }
-    const StackRef newRef{playerId, newCardId};
+    const StackRef newRef{playerId, newCardId, rules->stackOrder[index].batch};
     rules->stackOrder[index] = newRef;
     if (rules->hasLastRemovedStack && rules->lastRemovedStack == oldRef) {
         rules->lastRemovedStack = newRef;
@@ -11811,6 +11811,7 @@ void Server_Game::markCommandStart()
 {
     rules->historyAtCommandStart = rules->turnHistory;
     rules->commandResolveDepth = rules->resolveDepth;
+    ++rules->commandSerial;
 }
 
 QList<rules::SpellFacts> Server_Game::recordSpellCast(int playerId, const rules::SpellFacts &spell)

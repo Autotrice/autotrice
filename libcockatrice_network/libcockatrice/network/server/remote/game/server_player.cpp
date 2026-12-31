@@ -867,6 +867,11 @@ void Server_Player::emptyManaPool(int retainedMask, GameEventStorage &ges, bool 
     }
 }
 
+bool Server_Player::isLossTally(int counterId) const
+{
+    return counterId == poisonCounterId || isCommanderDamageCounter(counterId);
+}
+
 void Server_Player::onCounterChanged(int counterId, int oldValue, int newValue, GameEventStorage &ges, bool mirrorLife)
 {
     // F4-S3: a hand edit of a pool counter. Raising adds free mana; lowering takes free mana first (the lots that no
@@ -891,7 +896,7 @@ void Server_Player::onCounterChanged(int counterId, int oldValue, int newValue, 
     }
 
     // Commander damage is also ordinary damage: mirror the change onto life so players track it once.
-    // Lowering the tally (fixing a misclick) gives the life back.
+    // Lowering the tally (a judge fixing a misclick) gives the life back.
     QList<Server_Game::GameLossReason> lossReasons;
     if (Server_Counter *life = mirrorLife ? counters.value(LIFE_COUNTER_ID, nullptr) : nullptr) {
         const int oldLife = life->getCount();
@@ -2737,6 +2742,10 @@ Server_Player::cmdIncCounter(const Command_IncCounter &cmd, ResponseContainer & 
         return Response::RespNameNotFound;
     }
 
+    if (cmd.delta() < 0 && isLossTally(counterId) && !isJudge() && ges.getForcedByJudge() == -1) {
+        return Response::RespContextError; // #4683: a seat cannot take its own loss back
+    }
+
     const int oldValue = c->getCount();
     bool didChange = c->incrementCount(cmd.delta());
     if (didChange && c->getId() == LIFE_COUNTER_ID) {
@@ -2804,6 +2813,10 @@ Server_Player::cmdSetCounter(const Command_SetCounter &cmd, ResponseContainer & 
         return Response::RespNameNotFound;
     }
 
+    if (cmd.value() < c->getCount() && isLossTally(counterId) && !isJudge() && ges.getForcedByJudge() == -1) {
+        return Response::RespContextError; // #4683, as cmdIncCounter
+    }
+
     const int oldValue = c->getCount();
     bool didChange = c->setCount(cmd.value());
     if (didChange && c->getId() == LIFE_COUNTER_ID) {
@@ -2842,6 +2855,9 @@ Server_Player::cmdDelCounter(const Command_DelCounter &cmd, ResponseContainer & 
     }
     if (counterId == LIFE_COUNTER_ID) {
         return Response::RespContextError; // CR 704.5a: without it the player never loses for life
+    }
+    if (isLossTally(counterId) && !isJudge() && ges.getForcedByJudge() == -1) {
+        return Response::RespContextError; // CR 704.5c, 704.6c: nor for poison or commander damage
     }
     counters.remove(counterId);
     delete counter;
@@ -3352,21 +3368,22 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
     const QList<StackRef> &order = game->getStackOrder(); // bottom to top; a grouped offer is one entry
     const int position = order.indexOf(StackRef{playerId, card->getId()});
     const PendingResolve *asking = game->getPendingResolve();
-    // CR 603.3b: a player orders their own triggers, and nothing here reorders the stack, so one of them may resolve
-    // from under the others.
-    const auto onlyOwnTriggersAbove = [&](int from) {
+    // CR 603.3b: a player orders their own triggers that are put on the stack together, and nothing here reorders the
+    // stack, so one of them may resolve from under the others of its batch. A later one resolves first (CR 405.5).
+    const auto onlyOwnBatchTriggersAbove = [&](int from) {
         for (int i = from; i < order.size(); ++i) {
             Server_AbstractPlayer *owner = game->getPlayers().value(order[i].playerId);
             Server_CardZone *theirStack = owner ? owner->getZones().value(ZoneNames::STACK) : nullptr;
             const Server_Card *entry = theirStack ? theirStack->getCard(order[i].cardId) : nullptr;
-            if (order[i].playerId != playerId || !entry || !entry->isOfferedTrigger() || entry->isOfferedAbility()) {
+            if (order[i].playerId != playerId || order[i].batch != order[from].batch || !entry ||
+                !entry->isOfferedTrigger() || entry->isOfferedAbility()) {
                 return false;
             }
         }
         return true;
     };
     if (!isJudge() && ges.getForcedByJudge() == -1 && position >= 0 && position != order.size() - 1 &&
-        !(asking && asking->cardId == card->getId()) && !onlyOwnTriggersAbove(position)) {
+        !(asking && asking->cardId == card->getId()) && !onlyOwnBatchTriggersAbove(position)) {
         const Event_GameLogNotice event =
             gaplog::resolveRefusedNotice(-1, serverrules::publicIdentityOf(card).name, {},
                                          QStringLiteral("what is above it on the stack resolves first"), true);

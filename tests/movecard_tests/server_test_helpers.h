@@ -28,9 +28,9 @@ inline void passAsJudge(const GameCommand &command, GameEventStorage &ges)
     }
 }
 
-/// #4680: a seat resolves the top of the stack. A test about what a resolution does, not about the order, resolves from
-/// under as a judge's.
-template <typename Player> inline void resolveFromUnder(Player *player, int cardId, GameEventStorage &ges)
+/// #4680: a seat resolves the top of the stack. A test about what a resolution does, not about the order, calls this to
+/// resolve a buried card: @p ges is then forced by a judge. A test of the order refusal must not call it.
+template <typename Player> inline void asJudgeIfBuried(Player *player, int cardId, GameEventStorage &ges)
 {
     const auto &order = player->getGame()->getStackOrder(); // bottom to top
     for (int i = 0; i + 1 < order.size(); ++i) {
@@ -41,10 +41,10 @@ template <typename Player> inline void resolveFromUnder(Player *player, int card
 }
 
 template <typename Player>
-inline void resolveFromUnder(Player *player, const GameCommand &command, GameEventStorage &ges)
+inline void asJudgeIfBuried(Player *player, const GameCommand &command, GameEventStorage &ges)
 {
     if (command.HasExtension(Command_ResolveCard::ext)) {
-        resolveFromUnder(player, command.GetExtension(Command_ResolveCard::ext).card_id(), ges);
+        asJudgeIfBuried(player, command.GetExtension(Command_ResolveCard::ext).card_id(), ges);
     }
 }
 

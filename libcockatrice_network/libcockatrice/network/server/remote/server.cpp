@@ -512,7 +512,7 @@ void Server::externalRoomSay(int roomId, const QString &userName, const QString 
         qDebug() << "externalRoomSay: unknown channel" << channelId << "for room id=" << roomId << "dropping";
         return;
     }
-    const QString capped = message.left(MAX_TEXT_LENGTH); // #4682: another server's cap is not ours to trust
+    const QString capped = textFromStdString(message.toStdString()); // #4682: another server's cap is not ours to trust
     room->say(userName, capped, channelId, false);
 
     if (channelId.isEmpty()) {

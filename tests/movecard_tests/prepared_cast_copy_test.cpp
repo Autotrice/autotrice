@@ -220,7 +220,7 @@ public:
     static Response::ResponseCode send(Server_Player *player, const GameCommand &command, GameEventStorage &ges)
     {
         ResponseContainer rc(0);
-        resolveFromUnder(player, command, ges);
+        asJudgeIfBuried(player, command, ges);
         return player->processGameCommand(command, rc, ges);
     }
 

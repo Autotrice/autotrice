@@ -217,7 +217,7 @@ protected:
         Command_ResolveCard cmd;
         cmd.set_card_id(card->getId());
         ResponseContainer rc(0);
-        resolveFromUnder(player, cmd.card_id(), ges);
+        asJudgeIfBuried(player, cmd.card_id(), ges);
         return player->cmdResolveCard(cmd, rc, ges);
     }
 

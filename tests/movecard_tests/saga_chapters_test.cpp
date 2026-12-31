@@ -1104,10 +1104,12 @@ TEST_F(SagaChaptersTest, AFinalChapterTriggerWithALimitIsOfferedThatOftenATurn)
         }
         return result;
     };
+    // CR 405.5: the later chapter is above the earlier one, so take the topmost.
     const auto chapterOffer = [&]() -> Server_Card * {
-        for (Server_Card *token : offers(players[0])) {
-            if (token->getOfferedTriggerSource() != watcher) {
-                return token;
+        const QList<Server_Card *> tokens = offers(players[0]);
+        for (auto it = tokens.crbegin(); it != tokens.crend(); ++it) {
+            if ((*it)->getOfferedTriggerSource() != watcher) {
+                return *it;
             }
         }
         return nullptr;

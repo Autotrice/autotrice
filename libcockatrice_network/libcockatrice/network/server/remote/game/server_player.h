@@ -115,6 +115,8 @@ private:
     Server_Counter *createCounter(const QString &name, const color &counterColor, int value, GameEventStorage *ges);
     void setCounterValue(Server_Counter *counter, int value, GameEventStorage &ges);
     bool isCommanderDamageCounter(int counterId) const;
+    /// The poison or a commander-damage counter: only a judge lowers or deletes one by hand.
+    bool isLossTally(int counterId) const;
     void onCounterChanged(int counterId, int oldValue, int newValue, GameEventStorage &ges, bool mirrorLife = true);
     void checkLossThresholds(int counterId, int oldValue, int newValue, GameEventStorage &ges);
     void notifyCommanderZoneChange(const Server_Card *card, Server_CardZone *targetzone, GameEventStorage &ges) const;

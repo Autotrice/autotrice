@@ -122,11 +122,12 @@ class Message;
 } // namespace protobuf
 } // namespace google
 
-/// A card on some player's stack zone. Card ids are per player, so the pair is the identity.
+/// A card on some player's stack zone. Card ids are per player, so the pair is the identity; `batch` is not part of it.
 struct StackRef
 {
     int playerId = -1;
     int cardId = -1;
+    quint64 batch = 0; ///< the command that put it on the stack: what one command put there is simultaneous (CR 603.3b)
     bool operator==(const StackRef &other) const
     {
         return playerId == other.playerId && cardId == other.cardId;

@@ -183,7 +183,7 @@ protected:
     Response::ResponseCode send(Server_Player *player, const GameCommand &command)
     {
         GameEventStorage ges;
-        resolveFromUnder(player, command, ges);
+        asJudgeIfBuried(player, command, ges);
         const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
         ges.sendToGame(game);
         return response;
@@ -223,7 +223,7 @@ protected:
         auto *cmd = command.MutableExtension(Command_ResolveCard::ext);
         cmd->set_card_id(card->getId());
         GameEventStorage ges;
-        resolveFromUnder(player, command, ges);
+        asJudgeIfBuried(player, command, ges);
         const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
         lastNotice.clear();
         for (const auto *item : ges.getGameEventList()) {

@@ -221,7 +221,7 @@ protected:
         cmd.set_card_id(card->getId());
         ResponseContainer rc(0);
         GameEventStorage ges;
-        resolveFromUnder(player, cmd.card_id(), ges);
+        asJudgeIfBuried(player, cmd.card_id(), ges);
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
@@ -240,7 +240,7 @@ protected:
         resolveCmd.set_card_id(onStack->getId());
         ResponseContainer resolveRc(0);
         GameEventStorage resolved;
-        resolveFromUnder(caster, resolveCmd.card_id(), resolved);
+        asJudgeIfBuried(caster, resolveCmd.card_id(), resolved);
         const Response::ResponseCode code = caster->cmdResolveCard(resolveCmd, resolveRc, resolved);
         const PendingResolve *pending = game->getPendingResolve();
         if (code != Response::RespOk) {

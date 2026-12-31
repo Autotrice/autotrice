@@ -178,7 +178,7 @@ protected:
     Response::ResponseCode send(Server_Player *player, const GameCommand &command)
     {
         last = std::make_unique<GameEventStorage>();
-        resolveFromUnder(player, command, *last);
+        asJudgeIfBuried(player, command, *last);
         return player->processGameCommand(command, rc, *last);
     }
 

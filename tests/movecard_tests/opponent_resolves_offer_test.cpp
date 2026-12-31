@@ -726,8 +726,21 @@ TEST_F(OpponentResolvesTest, OfTwoTriggersOnlyTheTopOneIsTheirsUntilItResolved)
     EXPECT_EQ(toldResolver(1, below), players[1]->getPlayerId());
 }
 
-// CR 603.3b: a player orders their own triggers, so the lower of two resolves first if they say so (#4680).
+// CR 603.3b: a player orders their own triggers that go on the stack together (#4680). A guard: any order worked
+// before the check existed.
 TEST_F(OpponentResolvesTest, AControllerResolvesTheirOwnTriggersInEitherOrder)
+{
+    startGame();
+    ASSERT_NE(upkeepOffer("Test Study", 1, "Test Choice"), nullptr);
+    ASSERT_EQ(game->getStackOrder().size(), 2);
+    Server_CardZone *stack = players[0]->getZones().value(ZoneNames::STACK);
+    Server_Card *below = stack->getCard(game->getStackOrder().at(0).cardId);
+    ASSERT_NE(below, nullptr);
+    EXPECT_EQ(run(players[0], resolveCommand(players[0], below)), Response::RespOk);
+}
+
+// CR 405.5, #4680: a trigger that came later resolves first, also when both are the same player's.
+TEST_F(OpponentResolvesTest, AnEarlierOwnTriggerIsNotResolvedFromUnderALaterOne)
 {
     startGame();
     put(players[1], "Test Bear", ZoneNames::TABLE);
@@ -739,8 +752,8 @@ TEST_F(OpponentResolvesTest, AControllerResolvesTheirOwnTriggersInEitherOrder)
     Server_CardZone *stack = players[0]->getZones().value(ZoneNames::STACK);
     Server_Card *below = stack->getCard(game->getStackOrder().at(0).cardId);
     ASSERT_NE(below, nullptr);
-    EXPECT_EQ(run(players[0], resolveCommand(players[0], below)), Response::RespOk);
-    EXPECT_EQ(game->getStackOrder().size(), 1);
+    EXPECT_EQ(run(players[0], resolveCommand(players[0], below)), Response::RespContextError);
+    EXPECT_EQ(game->getStackOrder().size(), 2);
 }
 
 } // namespace

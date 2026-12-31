@@ -51,6 +51,7 @@
 #include <libcockatrice/protocol/pb/command_reveal_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_reverse_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_test_player.pb.h>
 #include <libcockatrice/protocol/pb/commands.pb.h>
@@ -174,6 +175,7 @@ public:
     {
         setDatabaseInterface(db);
     }
+    using Server::externalRoomSay;
     void insertRoom(Server_Room *newRoom)
     {
         addRoom(newRoom);
@@ -973,6 +975,15 @@ TEST_F(ServerInputValidationTest, APrivateMessageIsLoggedCapped)
     EXPECT_EQ(db.loggedMessages.first().size(), MAX_TEXT_LENGTH);
 }
 
+// #4682: a message relayed from another server is capped in bytes too.
+TEST_F(ServerInputValidationTest, ARelayedRoomMessageIsCappedInBytes)
+{
+    server.externalRoomSay(1, "remote", QString(MAX_TEXT_LENGTH, QChar(0x00e9)), QString());
+    ASSERT_EQ(db.loggedMessages.size(), 1);
+    EXPECT_LE(db.loggedMessages.first().toUtf8().size(), MAX_TEXT_LENGTH);
+    EXPECT_EQ(db.loggedMessages.first(), QString(MAX_TEXT_LENGTH / 2, QChar(0x00e9)));
+}
+
 // #4682: the byte caps end on a character, not in the middle of one.
 TEST(ServerStringLimits, ByteCapsDoNotSplitACharacter)
 {
@@ -1225,6 +1236,44 @@ TEST_F(ServerInputValidationTest, TheLifeCounterCannotBeDeleted)
     del.MutableExtension(Command_DelCounter::ext)->set_counter_id(life);
     EXPECT_EQ(gameCommand(plain, game, del), Response::RespContextError);
     EXPECT_TRUE(player->getCounters().contains(life));
+}
+
+// CR 704.5c, #4683: a seat raises its own poison, but only a judge takes it back.
+TEST_F(ServerInputValidationTest, ASeatCannotTakeItsOwnPoisonBack)
+{
+    Server_Game *game = startThreeSeatGame();
+    ASSERT_NE(game, nullptr);
+    auto *player = qobject_cast<Server_Player *>(game->getPlayer(ownPlayerId(game, "plain")));
+    ASSERT_NE(player, nullptr);
+    const int poison = player->getPoisonCounterId();
+    GameCommand raise;
+    raise.MutableExtension(Command_IncCounter::ext)->set_counter_id(poison);
+    raise.MutableExtension(Command_IncCounter::ext)->set_delta(3);
+    ASSERT_EQ(gameCommand(plain, game, raise), Response::RespOk);
+
+    GameCommand lower;
+    lower.MutableExtension(Command_IncCounter::ext)->set_counter_id(poison);
+    lower.MutableExtension(Command_IncCounter::ext)->set_delta(-1);
+    EXPECT_EQ(gameCommand(plain, game, lower), Response::RespContextError);
+    GameCommand zero;
+    zero.MutableExtension(Command_SetCounter::ext)->set_counter_id(poison);
+    zero.MutableExtension(Command_SetCounter::ext)->set_value(0);
+    EXPECT_EQ(gameCommand(plain, game, zero), Response::RespContextError);
+    GameCommand del;
+    del.MutableExtension(Command_DelCounter::ext)->set_counter_id(poison);
+    EXPECT_EQ(gameCommand(plain, game, del), Response::RespContextError);
+    ASSERT_TRUE(player->getCounters().contains(poison));
+    EXPECT_EQ(player->getCounters().value(poison)->getCount(), 3);
+
+    // A judge still takes it back.
+    login(judge, "judge");
+    ASSERT_EQ(joinGame(judge, game, true, true), Response::RespOk);
+    GameCommand wrapped;
+    auto *judgeCmd = wrapped.MutableExtension(Command_Judge::ext);
+    judgeCmd->set_target_id(player->getPlayerId());
+    *judgeCmd->add_game_command() = zero;
+    EXPECT_EQ(gameCommand(judge, game, wrapped), Response::RespOk);
+    EXPECT_EQ(player->getCounters().value(poison)->getCount(), 0);
 }
 
 // #4683: showing a spectator cards never lets them move those cards.

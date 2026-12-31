@@ -183,7 +183,7 @@ protected:
         cmd.set_card_id(card->getId());
         ResponseContainer rc(0);
         GameEventStorage ges;
-        resolveFromUnder(player, cmd.card_id(), ges);
+        asJudgeIfBuried(player, cmd.card_id(), ges);
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
@@ -245,7 +245,7 @@ protected:
         cmd->set_y(0);
         ResponseContainer rc(0);
         GameEventStorage ges;
-        resolveFromUnder(player, command, ges);
+        asJudgeIfBuried(player, command, ges);
         EXPECT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
         return player->getZones().value(ZoneNames::TABLE)->getCard(card->getId());
     }

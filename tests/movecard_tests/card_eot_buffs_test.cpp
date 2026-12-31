@@ -293,7 +293,7 @@ protected:
         }
         GameCommand command;
         command.MutableExtension(Command_ResolveCard::ext)->set_card_id(onStack->getId());
-        resolveFromUnder(caster, command, ges);
+        asJudgeIfBuried(caster, command, ges);
         return send(caster, command, ges);
     }
 
