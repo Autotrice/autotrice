@@ -16,6 +16,7 @@
 #include "game/server_mana.h"
 #include "game/server_player.h"
 #include "game/server_prompt.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -81,14 +82,7 @@ namespace
 
 // RNG_Abstract *rng is provided by movecard_rng.cpp; the fixture only assigns it.
 
-class LowestRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int min, int) override
-    {
-        return static_cast<unsigned int>(min);
-    }
-};
+using movecard_test::LowestRng;
 
 class QuietUserInterface : public Server_AbstractUserInterface
 {

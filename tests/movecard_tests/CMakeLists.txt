@@ -25,6 +25,15 @@ list(REMOVE_ITEM MOVECARD_STANDARD_TESTS gap_queue_test rules_recompute_perf_tes
 )
 include(${CMAKE_CURRENT_LIST_DIR}/grouped-tests.cmake)
 
+# The test doubles most tests share (movecard_test_fixture.h), compiled once. Tests that don't use them pull nothing.
+add_library(movecard_test_fixture STATIC ${CMAKE_CURRENT_SOURCE_DIR}/movecard_test_fixture.cpp)
+target_link_libraries(
+  movecard_test_fixture PUBLIC libcockatrice_network_server_remote libcockatrice_rng libcockatrice_server_dev
+                               ${TEST_QT_MODULES}
+)
+target_compile_options(movecard_test_fixture PRIVATE ${COCKATRICE_TEST_OPTIMIZATION})
+set_target_properties(movecard_test_fixture PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+
 # These tests read the sources; give them the tree root so they work from any working directory (a relative __FILE__
 # would resolve against ctest's cwd, build/tests/movecard_tests).
 set_source_files_properties(
@@ -53,6 +62,7 @@ foreach(movecard_test IN LISTS MOVECARD_STANDARD_TESTS)
     libcockatrice_network_server_remote
     libcockatrice_rng
     libcockatrice_server_dev
+    movecard_test_fixture
     LABELS
     server
   )
@@ -122,6 +132,7 @@ cockatrice_add_grouped_tests(
   libcockatrice_network_server_remote
   libcockatrice_rng
   libcockatrice_server_dev
+  movecard_test_fixture
 )
 
 cockatrice_add_test(
