@@ -16,6 +16,7 @@
 #include "../server_rules_support.h"
 #include "../server_trigger_offers.h"
 #include "resolve_arms.h"
+#include "resolve_internal.h"
 
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
@@ -609,9 +610,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
             } else if (candidates.size() > amount && randomPick) {
                 // Partial Fisher-Yates on the server's RNG: the first `amount` of the shuffled candidates.
                 picked = candidates;
-                for (int i = 0; i < amount; ++i) {
-                    picked.swapItemsAt(i, int(rng->rand(i, picked.size() - 1)));
-                }
+                randompick::partialShuffle(picked, amount);
                 picked = picked.mid(0, amount);
             } else if (anyNumber || candidates.size() > amount ||
                        (optionalPick && !strictAmount && !candidates.isEmpty())) {
@@ -795,24 +794,24 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
             }
             for (Server_Card *c : chosen) {
                 if (destroy) {
-                    // DESTROY-SAC: an indestructible permanent survives (the link still resolves), and a
-                    // regeneration shield or the card's own self-regeneration replacement would replace the
-                    // destruction; whether a CantRegenerate static covers that shield is only worked out by the
-                    // Destroy arm, so it stays manual.
-                    const rules::CardFacts destroyFacts =
-                        factsOf(library, c, yours, sourcePermanent && c == sourcePermanent);
-                    if (!destroyFacts.keywordsKnown || destroyFacts.keywordsIncomplete) {
-                        return QStringLiteral("can't tell whether %1 is indestructible; resolve it by hand")
-                            .arg(nameOf(c));
-                    }
-                    if (destroyFacts.keywords.contains(QStringLiteral("Indestructible"))) {
+                    // DESTROY-SAC: the Destroy arm's own answer (destroyOutcome): an indestructible permanent
+                    // survives (the link still resolves). What would replace the destruction (regeneration, a
+                    // shield counter, Umbra armor) needs the Destroy arm's steps, so it stays manual.
+                    const resolveinternal::DestructionSave outcome = resolveinternal::destroyOutcome(
+                        handlerContext.game, library, p, c, !serverrules::cantRegenerate(link));
+                    if (outcome.kind == resolveinternal::DestructionSave::Survives) {
                         continue;
                     }
-                    const rules::CardFace *destroyFace = c->getFaceDown() ? nullptr : serverrules::faceOf(library, c);
-                    if (handlerContext.game->regenShieldsOf(p->getPlayerId(), c->getId()) > 0 ||
-                        (destroyFace && rules::ReplacementSpec::hasSelfRegeneration(*destroyFace))) {
+                    if (outcome.kind == resolveinternal::DestructionSave::Unknown ||
+                        outcome.kind == resolveinternal::DestructionSave::Ambiguous) {
+                        return outcome.reason;
+                    }
+                    if (outcome.kind != resolveinternal::DestructionSave::None) {
                         const QString why =
-                            QStringLiteral("%1 would regenerate; resolve its destroy by hand").arg(nameOf(c));
+                            (outcome.kind == resolveinternal::DestructionSave::Regenerate
+                                 ? QStringLiteral("%1 would regenerate; resolve its destroy by hand")
+                                 : QStringLiteral("%1 would be saved from destruction; resolve its destroy by hand"))
+                                .arg(nameOf(c));
                         gaplog::noteResolveGap(handlerContext.game, QStringLiteral("refused:resolve"),
                                                nameOf(handlerContext.spell), {}, api, why, QStringLiteral("resolve"));
                         return why;

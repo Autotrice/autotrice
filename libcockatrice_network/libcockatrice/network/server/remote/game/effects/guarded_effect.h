@@ -65,9 +65,21 @@ enum class Verdict
     Unreadable, ///< the condition could not be read now: the step is left to the players
 };
 
-/// True when a registered handler family resolves @p link: only those plan effects a guard can wrap.
+/// APIs the server resolves through a handler but the parser's guard check does not offer guarded (script_support.cpp
+/// builtInGuardable and its effect registry lack them), so no guard may wrap them here either: the one place that says
+/// so.
+inline bool guardNotOffered(const QString &api)
+{
+    return api == QLatin1String("PutCounterAll");
+}
+
+/// True when a registered handler family resolves @p link and a guard may wrap it: only those plan effects a guard can
+/// wrap.
 inline bool hasHandler(const rules::ScriptAbility &link)
 {
+    if (guardNotOffered(link.api)) {
+        return false;
+    }
     const EffectHandler *handler = EffectHandlerRegistry::instance().find(link.api);
     return handler && handler->handles(link);
 }

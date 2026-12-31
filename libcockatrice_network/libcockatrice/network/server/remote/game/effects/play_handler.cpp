@@ -18,7 +18,6 @@
 #include "../server_rules_support.h"
 
 #include <QPointer>
-#include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QVariantMap>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -253,7 +252,8 @@ public:
         QVariantMap exiledRecord;
         if (Server_Game *game = caster->getGame()) {
             for (const EffectStatic &entry : game->getEffectStatics()) {
-                if (entry.exiledWith && !entry.remembered.isEmpty() && entry.remembered.first().card == card) {
+                if (entry.exiledWith && !entry.remembered.isEmpty() &&
+                    serverrules::isRememberedCard(entry.remembered.first(), card)) {
                     exiledRecord.insert(QStringLiteral("controllerId"), entry.controllerId);
                     exiledRecord.insert(QStringLiteral("sourcePlayerId"), entry.sourcePlayerId);
                     exiledRecord.insert(QStringLiteral("sourceCardId"), entry.sourceCardId);
@@ -1148,7 +1148,7 @@ public:
             link.param(QStringLiteral("WithoutManaCost")).trimmed() != QLatin1String("True")) {
             return QStringLiteral("this random cast isn't automated; resolve it by hand");
         }
-        const QString name = names.at(int(QRandomGenerator::global()->bounded(quint32(names.size()))));
+        const QString name = names.at(randompick::index(int(names.size())));
         if (!ctx.library->find(name)) {
             return QStringLiteral("can't tell whether %1 can be cast; resolve it by hand").arg(name);
         }
@@ -1296,7 +1296,8 @@ public:
         if (!record.isEmpty() && origin == QLatin1String(ZoneNames::EXILE) && origZone->getCards().contains(card)) {
             // Put back the exiled-with record the cast made pruneEffectStatics drop (unless it survived).
             for (const EffectStatic &entry : game->getEffectStatics()) {
-                if (entry.exiledWith && !entry.remembered.isEmpty() && entry.remembered.first().card == card) {
+                if (entry.exiledWith && !entry.remembered.isEmpty() &&
+                    serverrules::isRememberedCard(entry.remembered.first(), card)) {
                     return;
                 }
             }
@@ -1304,8 +1305,9 @@ public:
             entry.controllerId = record.value(QStringLiteral("controllerId")).toInt();
             entry.sourcePlayerId = record.value(QStringLiteral("sourcePlayerId")).toInt();
             entry.sourceCardId = record.value(QStringLiteral("sourceCardId")).toInt();
-            entry.sourceCard =
-                serverrules::findCardBySerial(game, quintptr(record.value(QStringLiteral("sourceCard")).toULongLong()));
+            // The serial is kept even when the source is gone: addEffectStatic could not read it off a missing card.
+            entry.sourceSerial = quintptr(record.value(QStringLiteral("sourceCard")).toULongLong());
+            entry.sourceCard = serverrules::findCardBySerial(game, entry.sourceSerial);
             entry.exiledWith = true;
             entry.sourceZoneChanges = record.value(QStringLiteral("sourceZoneChanges"), -1).toInt();
             // A record written before durations were recorded has only the flag.

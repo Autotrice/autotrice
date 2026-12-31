@@ -547,7 +547,8 @@ public:
                     ++targetCount;
                 }
             }
-            if (!targetTypeAllows(spec.targetTypeSpec, ctx.targetCard, ctx.targetController, ctx.caster, ctx.library,
+            if (!targetTypeAllows(spec.targetTypeSpec, ctx.targetCard,
+                                  ctx.spellControllerAfterPlan(ctx.targetCard, targetOwner), ctx.caster, ctx.library,
                                   targetCount)) {
                 return QStringLiteral("%1 is not a legal target (%2)")
                     .arg(nameOf(ctx.targetCard), spec.targetType.isEmpty() ? QStringLiteral("Spell") : spec.targetType);
@@ -631,7 +632,8 @@ public:
                 Server_CardZone *stack = stackOwner->getZones().value(ZoneNames::STACK);
                 for (Server_Card *object : stack ? stack->getCards() : QList<Server_Card *>()) {
                     rules::CardFacts facts =
-                        serverrules::factsOf(*ctx.library, object, stackOwner == ctx.caster, object == ctx.spell);
+                        serverrules::factsOf(*ctx.library, object, ctx.spellControllerAfterPlan(object, stackOwner) == ctx.caster,
+                                             object == ctx.spell);
                     if (defined.form.contains(QLatin1String("IsRemembered"))) {
                         facts.rememberedKnown = rememberedForSelector.has_value();
                         facts.isRemembered = rememberedForSelector && rememberedForSelector->contains(object);

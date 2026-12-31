@@ -158,7 +158,8 @@ QString planCounterSpellArm(PlanArmContext &arm,
                         continue;
                     }
                     rules::CardFacts facts =
-                        serverrules::factsOf(library, object, stackOwner == caster, object == card, false);
+                        serverrules::factsOf(library, object, handlerContext.spellControllerAfterPlan(object, stackOwner) == caster,
+                                             object == card, false);
                     if (definedSpec.form.contains(QLatin1String("IsRemembered"))) {
                         facts.rememberedKnown = rememberedForSelector.has_value();
                         facts.isRemembered = rememberedForSelector && rememberedForSelector->contains(object);
@@ -194,7 +195,8 @@ QString planCounterSpellArm(PlanArmContext &arm,
                     if (legality == Legality::Legal) {
                         Target matched;
                         matched.card = object;
-                        matched.controller = objectController;
+                        // An earlier link's steal has moved the spell by the time this one runs.
+                        matched.controller = handlerContext.spellControllerAfterPlan(object, objectController);
                         matched.zone = QString::fromLatin1(ZoneNames::STACK);
                         counterSet.append(matched);
                     }

@@ -4135,7 +4135,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
     if (!library) {
         return Response::RespFunctionNotAllowed;
     }
-    const QString cardName = card->getFaceDown() ? QString() : card->getName();
+    const QString cardName = effecthandlers::sourceLabelOf(card);
     const ChainManaPersistence persistence = resolveManaPersistence(*library, card, faceName);
     ResolveRecord record;
     const auto beforeCapture = undoentries::recordBeforeForCapture(game);
@@ -4656,7 +4656,7 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
     if (!card) {
         return Response::RespNameNotFound;
     }
-    const QString cardName = card->getFaceDown() ? QString() : card->getName();
+    const QString cardName = effecthandlers::sourceLabelOf(card);
     Event_GameLogNotice event;
     event.set_card_name(cardName.toStdString());
     event.set_card_id(card->getId());
@@ -4847,7 +4847,7 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
     if (!card) {
         return Response::RespNameNotFound;
     }
-    const QString cardName = card->getFaceDown() ? QString() : card->getName();
+    const QString cardName = effecthandlers::sourceLabelOf(card);
     Event_GameLogNotice event;
     event.set_card_name(cardName.toStdString());
     event.set_card_id(card->getId());
@@ -5018,7 +5018,7 @@ Response::ResponseCode Server_Player::castPreparedFromTable(const Command_Activa
     if (!card) {
         return Response::RespNameNotFound;
     }
-    const QString cardName = card->getFaceDown() ? QString() : card->getName();
+    const QString cardName = effecthandlers::sourceLabelOf(card);
     Event_GameLogNotice event;
     event.set_card_name(cardName.toStdString());
     event.set_card_id(card->getId());
@@ -5472,7 +5472,7 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
     for (const std::string &pick : cmd.choice()) {
         choice << QString::fromStdString(pick);
     }
-    const QString cardName = card->getFaceDown() ? QString() : card->getName();
+    const QString cardName = effecthandlers::sourceLabelOf(card);
     ManaTapper tapper(game, this, *library);
     tapper.setSacrificeChoice(cmd.sacrifice_card_id()); // MANA-SAC
     if (cmd.has_spend()) {                              // cockatrice-commander#1164
@@ -5521,6 +5521,9 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
         }
         if (!opt.sacrificeCost.isEmpty()) {
             pb->set_sacrifice_cost(opt.sacrificeCost.toStdString());
+        }
+        if (!opt.manaCost.isEmpty()) {
+            pb->set_mana_cost(opt.manaCost.toStdString());
         }
         if (opt.sacrificesSelf) {
             pb->set_sacrifices_self(true);

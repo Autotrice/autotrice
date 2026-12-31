@@ -492,8 +492,7 @@ public:
                                   link.param(QStringLiteral("ValidCards")) + QLatin1Char('#') +
                                   QString::number(ctx.plannedLinkIndex);
             const int key = -(7000000 + int(qHash(shape) % 900000)); // negative: dice rolls count from 0
-            const int rank = effectsupport::keptRandomRank(ctx.spell, key, 1000000);
-            value = pool.at(rank % int(pool.size()));
+            value = pool.at(effectsupport::keptRandomPick(ctx.spell, key, int(pool.size())));
         } else if (spec.random) {
             // The game picks, nobody is asked: one of the options, with the game's own RNG. The draw is kept on the
             // spell like the name draw, so a replan or an undo plans the same pick again instead of drawing anew.
@@ -509,8 +508,7 @@ public:
             const QString shape = link.api + QLatin1Char('|') + spec.options.join(QLatin1Char(',')) + QLatin1Char('#') +
                                   QString::number(ctx.plannedLinkIndex);
             const int key = -(8000000 + int(qHash(shape) % 900000)); // negative: dice rolls count from 0
-            const int rank = effectsupport::keptRandomRank(ctx.spell, key, 1000000);
-            value = spec.options.value(rank % int(spec.options.size()));
+            value = spec.options.value(effectsupport::keptRandomPick(ctx.spell, key, int(spec.options.size())));
         } else if (spec.open) {
             // N1: the player types the name; the server checked it against the library and the filter when it
             // took the answer (Server_Player::cmdPromptResponse) and kept the card's own name.

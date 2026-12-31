@@ -791,7 +791,7 @@ public:
                 }
                 Server_Player *taker = massTake ? massTaker
                                        : spec.randomPlayer
-                                           ? randomSeats.at(int(rng->rand(0, int(randomSeats.size()) - 1)))
+                                           ? randomSeats.at(randompick::index(int(randomSeats.size())))
                                            : seats[(i + towardTaker) % seats.size()];
                 if (massTake) {
                     if (taker == holder) {

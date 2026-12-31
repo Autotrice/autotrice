@@ -37,6 +37,9 @@ message Response_TapForMana {
         // MANA-SAC: the option's cost also sacrifices another permanent (the cost's words, e.g. "Creature");
         // choosing it is answered with sacrifice_candidates.
         optional string sacrifice_cost = 9;
+        // The mana the ability itself costs, as the script writes it (`1`, `U B`); absent when it costs none. Two options
+        // may add the same mana: they then differ in a cost, an effect or a restriction, and the player picks.
+        optional string mana_cost = 10;
     }
     repeated Option detailed_options = 7;
     // MANA-SAC: with needs_choice, the ids of the permanents on the sender's battlefield the ability may sacrifice.

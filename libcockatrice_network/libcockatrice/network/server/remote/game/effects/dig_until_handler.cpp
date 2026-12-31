@@ -168,9 +168,7 @@ public:
             order.clear(); // NoMoveRevealed$: nothing but the found cards moves
         }
         if (result.random) {
-            for (int i = 0; i < order.size() - 1; ++i) {
-                order.swapItemsAt(i, int(rng->rand(i, order.size() - 1)));
-            }
+            randompick::shuffle(order);
         }
         QList<int> placed;
         int topIndex = 0; // the rest cards already on top: the next one goes right below them

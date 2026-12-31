@@ -1222,7 +1222,7 @@ QList<Target> pickRandomTargets(QList<Target> pool, int count)
 {
     QList<Target> picked;
     for (int i = 0; i < count && !pool.isEmpty(); ++i) {
-        picked.append(pool.takeAt(int(rng->rand(0, int(pool.size()) - 1))));
+        picked.append(randompick::takeOne(pool));
     }
     return picked;
 }
@@ -1393,9 +1393,6 @@ bool vanishedCoversShortfall(const Server_Card *spell, int min, qsizetype arrowC
 namespace
 {
 
-/// CR 608.2b: which of @p spell's vanished targets (indexes into getVanishedFacts) @p link could have taken. A target
-/// whose facts were not read, or that the selector can't judge, fits no link: it excuses nothing (refusal stays
-/// refusal). A multi-link spell excuses a link's shortfall only with these, never with another link's targets.
 QString namedTargetController(Server_Player *caster,
                               const Server_Card *spell,
                               const Server_Card *source,
@@ -1409,92 +1406,221 @@ QString namedTargetController(Server_Player *caster,
 namespace resolveinternal
 {
 
-QList<int> vanishedFittingLink(Server_Player *caster,
-                               const Server_Card *spell,
-                               const Server_Card *source,
-                               const rules::ScriptAbility &link,
-                               const QStringList &otherZones,
-                               bool allowX,
-                               Server_Player *parentTargetController)
+/// Whether @p link accepts what the vanished @p target was. A target whose facts were not read, or that the selector
+/// can't judge, fits no link: it excuses nothing (refusal stays refusal).
+bool vanishedFitsLink(const VanishedTarget &target,
+                      const rules::ScriptAbility &link,
+                      const QStringList &otherZones,
+                      bool allowX)
 {
+    if (!target.known) {
+        return false;
+    }
     const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
     const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX, true, allowX, allowX);
+    if (target.player) {
+        return spec.players != rules::TargetSpec::None;
+    }
     const bool battlefieldAllowed = otherZones.isEmpty() || otherZones.contains(QLatin1String(ZoneNames::TABLE));
-    // TargetsWithDefinedController$: readLinkTargets refuses a target outside the named players, so a vanished target
-    // fits only if it was controlled by one of them (none nameable: it fits nothing).
+    const bool onBattlefield = target.zone == QLatin1String(ZoneNames::TABLE);
+    if (!spec.hasCards || (onBattlefield ? !battlefieldAllowed : !otherZones.contains(target.zone))) {
+        return false;
+    }
+    return spec.cards.matches(target.facts) == rules::Match::Yes;
+}
+
+/// TargetsWithDefinedController$: readLinkTargets refuses a target outside the named players, so a vanished target
+/// counts for @p link only if one of them controlled it (none nameable: it doesn't count).
+bool vanishedControllerFits(const VanishedTarget &target,
+                            Server_Player *caster,
+                            const Server_Card *spell,
+                            const Server_Card *source,
+                            const rules::ScriptAbility &link,
+                            Server_Player *parentTargetController)
+{
     QList<Server_Player *> named;
     bool constrained = false;
     const bool controllerKnown =
         namedTargetController(caster, spell, source, link, parentTargetController, named, constrained).isEmpty();
-    QList<int> fits;
-    const QList<VanishedTarget> &gone = spell->getVanishedFacts();
-    for (int i = 0; i < gone.size(); ++i) {
-        const VanishedTarget &target = gone.at(i);
-        if (!target.known) {
-            continue;
-        }
-        if (target.player) {
-            if (!constrained && spec.players != rules::TargetSpec::None) {
-                fits.append(i);
-            }
-            continue;
-        }
-        if (constrained) {
-            bool named_ok = false;
-            for (const Server_Player *each : named) {
-                named_ok = named_ok || (controllerKnown && each && each->getPlayerId() == target.controllerId);
-            }
-            if (!named_ok) {
-                continue;
-            }
-        }
-        const bool onBattlefield = target.zone == QLatin1String(ZoneNames::TABLE);
-        if (!spec.hasCards || (onBattlefield ? !battlefieldAllowed : !otherZones.contains(target.zone))) {
-            continue;
-        }
-        if (spec.cards.matches(target.facts) == rules::Match::Yes) {
-            fits.append(i);
-        }
+    if (!constrained) {
+        return true;
     }
-    return fits;
+    return controllerKnown && !target.player &&
+           std::any_of(named.cbegin(), named.cend(), [&target](const Server_Player *each) {
+               return each && each->getPlayerId() == target.controllerId;
+           });
 }
 
-/// One vanished target excuses one missing arrow of one link: whether every link's @p shortfalls entry can be given
-/// distinct targets from its own @p fits list (vanishedFittingLink), the matching vanishedCoversShortfall's arithmetic
-/// is the pooled form of.
-bool vanishedCoversLinkShortfalls(const QList<int> &shortfalls, const QList<QList<int>> &fits)
+/// Which link each of @p chosen (in the order chosen) belongs to, -1 for one no link has room for.
+///
+/// The split is made over every target the spell was given, the lost ones included: a lost target keeps its place on
+/// its own link, which then does nothing with it, and the other links keep the targets chosen for them (CR 608.2b).
+///
+/// TGT-ORDER: the caster may draw the arrows in any order, so a target goes to a link that takes it, as many of them as
+/// possible (an augmenting-path matching, a link's capacity being its TargetMax$). A greedy split would spend a target
+/// chosen for a later link on an earlier one (#2121). #2455: a fitting link with room comes first, in link order, so
+/// links that accept the same objects take them in drawn order; an earlier target is re-routed only when no fitting
+/// link has room.
+///
+/// With @p fillMinimums a link holding more than its own minimum then yields a target to a link still short of its own
+/// (an optional link ahead of a mandatory one).
+QList<int> splitTargets(const QList<ChosenTarget> &chosen, const QList<LinkCount> &counts, bool fillMinimums)
 {
-    int targets = 0;
-    for (const QList<int> &each : fits) {
-        for (const int index : each) {
-            targets = qMax(targets, index + 1);
-        }
+    QList<quint64> links;
+    for (const ChosenTarget &each : chosen) {
+        links.append(each.links);
     }
-    QList<int> takenBy(targets, -1); // vanished target -> the slot (one per missing arrow) that holds it
-    QList<int> slotLink;
-    for (int i = 0; i < shortfalls.size(); ++i) {
-        for (int n = 0; n < shortfalls.at(i); ++n) {
-            slotLink.append(i);
+    const auto fits = [&links](int target, int link) {
+        return link < 64 && (links.at(target) & (quint64{1} << link)) != 0;
+    };
+    QList<QList<int>> held(counts.size()); // link -> targets
+    QList<bool> seen;
+    const auto place = [&](const auto &self, int target) -> bool {
+        for (int r = 0; r < counts.size(); ++r) {
+            if (!seen.at(r) && held.at(r).size() < counts.at(r).max && fits(target, r)) {
+                held[r].append(target);
+                return true;
+            }
         }
-    }
-    const auto place = [&](const auto &self, int slot, QList<bool> &seen) -> bool {
-        for (const int target : fits.at(slotLink.at(slot))) {
-            if (seen.at(target)) {
+        for (int r = 0; r < counts.size(); ++r) {
+            if (seen.at(r) || !fits(target, r)) {
                 continue;
             }
-            seen[target] = true;
-            if (takenBy.at(target) < 0 || self(self, takenBy.at(target), seen)) {
-                takenBy[target] = slot;
-                return true;
+            seen[r] = true;
+            for (int k = 0; k < held.at(r).size(); ++k) {
+                if (self(self, held.at(r).at(k))) {
+                    held[r].removeAt(k);
+                    held[r].append(target);
+                    return true;
+                }
             }
         }
         return false;
     };
-    for (int slot = 0; slot < slotLink.size(); ++slot) {
-        QList<bool> seen(targets, false);
-        if (!place(place, slot, seen)) {
-            return false;
+    QList<int> homeless;
+    for (int t = 0; t < chosen.size(); ++t) {
+        seen = QList<bool>(counts.size(), false);
+        if (!place(place, t)) {
+            homeless.append(t);
         }
+    }
+    for (const int t : std::as_const(homeless)) {
+        links[t] |= chosen.at(t).otherLinks;
+        seen = QList<bool>(counts.size(), false);
+        place(place, t);
+    }
+    for (int needy = 0; fillMinimums && needy < counts.size(); ++needy) {
+        bool moved = true;
+        while (moved && held.at(needy).size() < counts.at(needy).min) {
+            moved = false;
+            for (int donor = 0; donor < counts.size() && !moved; ++donor) {
+                if (donor == needy || held.at(donor).size() <= counts.at(donor).min) {
+                    continue;
+                }
+                for (int k = 0; k < held.at(donor).size() && !moved; ++k) {
+                    if (fits(held.at(donor).at(k), needy)) {
+                        held[needy].append(held[donor].takeAt(k));
+                        moved = true;
+                    }
+                }
+            }
+        }
+    }
+    QList<int> linkOf(chosen.size(), -1);
+    for (int r = 0; r < held.size(); ++r) {
+        for (const int target : held.at(r)) {
+            linkOf[target] = r;
+        }
+    }
+    return linkOf;
+}
+
+/// More of @p chosen (in the order chosen) than the links take: the later ones were drawn for targets that left. Each
+/// takes the place of the lost target it replaces, and what is left over of the lost ones is dropped.
+///
+/// An arrow doesn't say which target it replaces. When as many were drawn as targets they fit were lost, they replace
+/// them in order, as far as each fits. Otherwise every new target must have one link it can go to, or this returns
+/// false, as the place decides which effect the new target gets.
+bool placeRedrawnTargets(QList<ChosenTarget> &chosen, const QList<LinkCount> &counts)
+{
+    int room = 0;
+    for (const LinkCount &each : counts) {
+        room += each.max;
+    }
+    if (chosen.size() <= room) {
+        return true;
+    }
+    QList<ChosenTarget> placed = chosen.mid(0, room);
+    const QList<ChosenTarget> later = chosen.mid(room);
+    const QList<int> linkOf = splitTargets(placed, counts, true);
+    QList<int> places; // the lost targets a later one could replace
+    for (int p = 0; p < placed.size(); ++p) {
+        if (placed.at(p).vanished >= 0 && std::any_of(later.cbegin(), later.cend(), [&](const ChosenTarget &each) {
+                return (each.links & placed.at(p).links) != 0;
+            })) {
+            places.append(p);
+        }
+    }
+    // A later target that left as well may have been drawn again too, so the count says nothing if one follows it.
+    bool inOrder = later.size() == places.size();
+    bool leftBefore = false;
+    for (const ChosenTarget &each : later) {
+        inOrder = inOrder && !(leftBefore && each.arrow >= 0);
+        leftBefore = leftBefore || each.vanished >= 0;
+    }
+    QList<ChosenTarget> redrawn;
+    QList<ChosenTarget> fits; // the same targets, their links being the places they fit
+    for (const ChosenTarget &each : later) {
+        if (!inOrder && each.vanished >= 0) {
+            continue;
+        }
+        ChosenTarget fit;
+        for (int q = 0; q < places.size() && q < 64; ++q) {
+            if ((each.links & placed.at(places.at(q)).links) != 0) {
+                fit.links |= quint64{1} << q;
+            }
+        }
+        redrawn.append(each);
+        fits.append(fit);
+    }
+    const QList<LinkCount> spots(places.size(), LinkCount{0, 1});
+    const QList<int> spotOf = splitTargets(fits, spots, false);
+    for (int r = 0; !inOrder && r < fits.size(); ++r) {
+        int onlyLink = -1;
+        for (int q = 0; q < places.size() && q < 64; ++q) {
+            if ((fits.at(r).links & (quint64{1} << q)) == 0) {
+                continue;
+            }
+            QList<ChosenTarget> other = fits;
+            other[r].links = quint64{1} << q;
+            const QList<int> otherSpotOf = splitTargets(other, spots, false);
+            if (otherSpotOf.at(r) < 0 || otherSpotOf.count(-1) > spotOf.count(-1)) {
+                continue; // it would leave another new target without a place
+            }
+            const int place = places.at(q);
+            const int link = linkOf.at(place) >= 0 ? linkOf.at(place) : int(counts.size()) + place;
+            if (onlyLink >= 0 && link != onlyLink) {
+                return false;
+            }
+            onlyLink = link;
+        }
+    }
+    QList<ChosenTarget> unplaced;
+    for (int r = 0; r < redrawn.size(); ++r) {
+        if (spotOf.at(r) >= 0) {
+            placed[places.at(spotOf.at(r))] = redrawn.at(r);
+        } else if (redrawn.at(r).arrow >= 0) {
+            unplaced.append(redrawn.at(r));
+        }
+    }
+    chosen = placed + unplaced;
+    while (chosen.size() > room) {
+        const auto left =
+            std::find_if(chosen.begin(), chosen.end(), [](const ChosenTarget &each) { return each.vanished >= 0; });
+        if (left == chosen.end()) {
+            break; // too many arrows
+        }
+        chosen.erase(left);
     }
     return true;
 }

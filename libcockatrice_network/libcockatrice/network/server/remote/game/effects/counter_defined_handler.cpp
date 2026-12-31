@@ -418,11 +418,14 @@ public:
 
     QStringList apis() const override
     {
-        return {QStringLiteral("PutCounter"), QStringLiteral("RemoveCounterAll")};
+        return {QStringLiteral("PutCounter"), QStringLiteral("PutCounterAll"), QStringLiteral("RemoveCounterAll")};
     }
 
     bool handles(const rules::ScriptAbility &link) const override
     {
+        if (link.api == QLatin1String("PutCounterAll")) {
+            return true; // the counter set on every matching permanent
+        }
         // CounterTypePerDefined$ picks a kind for each token an earlier link makes: the token-group arm reads it.
         if (link.has(QStringLiteral("CounterTypePerDefined")) || link.has(QStringLiteral("SpecifyCounter"))) {
             return false;
@@ -810,7 +813,8 @@ public:
                 const QList<RememberedObject> &objects = ctx.spell->getPaidSacrificedObjects();
                 const QList<rules::CardFacts> &facts = *ctx.spell->getPaidSacrificed();
                 for (int i = 0; i < objects.size() && i < facts.size(); ++i) {
-                    if ((source && objects.at(i).card == source) || (offered && objects.at(i).card == offered)) {
+                    if (serverrules::isRememberedCard(objects.at(i), source) ||
+                        serverrules::isRememberedCard(objects.at(i), offered)) {
                         if (takeFacts(facts.at(i))) {
                             return {};
                         }
@@ -917,6 +921,14 @@ public:
     {
         if (link.api == QLatin1String("RemoveCounterAll")) {
             return planRemoveAll(link, ctx, out);
+        }
+        if (link.api == QLatin1String("PutCounterAll")) {
+            if (!ctx.plannedSteps || !ctx.remembered) {
+                // Only the resolver's own plan has the steps so far; a replacement body can't run this.
+                return QStringLiteral("PutCounterAll can't run here; resolve it by hand");
+            }
+            const std::optional<QString> refused = resolvearms::planCounterArm(link, link.api, ctx, out.steps);
+            return refused ? *refused : QString(); // empty with a question pending: the resolver holds it
         }
         if (putsOnPlayers(link)) {
             return planPlayers(link, ctx, out);
@@ -1370,7 +1382,7 @@ public:
                         markProduced();
                         return {}; // it holds every kind already
                     }
-                    type = left.at(static_cast<int>(rng->rand(0, static_cast<int>(left.size()) - 1)));
+                    type = left.at(randompick::index(static_cast<int>(left.size())));
                 } else if (subjects.isEmpty()) {
                     markProduced();
                     return {}; // nothing to put them on, so nothing to ask
@@ -1492,7 +1504,7 @@ namespace resolvearms
 std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
                                       const QString &api,
                                       const EffectPlanContext &handlerContext,
-                                      CounterPlanService &service)
+                                      QList<Step> &steps)
 {
     using serverrules::faceOf;
     using serverrules::factsOf;
@@ -1504,13 +1516,11 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
     const QList<Server_Player *> &players = handlerContext.players;
     RememberedCards &remembered = *handlerContext.remembered;
     const bool targeted = handlerContext.targeted;
-    QList<Step> &steps = service.steps;
-    const Target &target = service.target;
-    const QList<Target> &allTargets = service.allTargets;
-    PromptCursor &prompts = service.prompts;
-    const auto &ask = service.ask;
-    const auto &divideAmong = service.divideAmong;
-    const auto &leaving = service.leaving;
+    const QList<EffectTarget> &allTargets = handlerContext.targets;
+    const auto &ask = handlerContext.ask;
+    const auto &divideAmong = handlerContext.divideAmong;
+    const QList<Step> &plannedSteps = *handlerContext.plannedSteps; // before this link: its own steps are in @p steps
+    const auto leaving = [&](const Server_Card *c) { return handlerContext.leaving(c); };
     Q_UNUSED(game)
     QString type = link.param(QStringLiteral("CounterType")).trimmed();
     int count = 0;
@@ -1549,7 +1559,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
     // subject: Defined$ names the permanents the counters go on.
     const bool auxiliaryPlayerTarget = targeted && rules::definedBesidePlayerTarget(link) && !allTargets.isEmpty() &&
                                        std::all_of(allTargets.cbegin(), allTargets.cend(),
-                                                   [](const Target &each) { return each.player && !each.card; });
+                                                   [](const EffectTarget &each) { return each.player && !each.card; });
     // PLACER: `Placer$` names the player the counters are put by; the counters still land where the link
     // says, but the placement is attributed to that one player.
     Server_Player *placer = nullptr;
@@ -1563,7 +1573,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
     QList<Server_Card *> counteredCards; // permanents that really got counters, for RememberPut
     auto addCounters = [&](Server_Card *permanent, Server_Player *battlefield, int share = 0) {
         const int shareSigned = share > 0 ? share : signedCount; // a divided share replaces the whole amount
-        if (leaving.contains(permanent)) {
+        if (leaving(permanent)) {
             return QStringLiteral("%1 would get counters after leaving the battlefield; resolve it by hand")
                 .arg(nameOf(permanent));
         }
@@ -1625,7 +1635,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
             return QStringLiteral("this selector can't be read; resolve it by hand");
         }
         // The kinds are read now, so an earlier link of this resolve that plans counters would be missed.
-        for (const Step &earlier : steps) {
+        for (const Step &earlier : plannedSteps) {
             if (earlier.kind == Step::NamedCounter) {
                 return QStringLiteral("an earlier link puts counters on; resolve this by hand");
             }
@@ -1644,7 +1654,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
                     return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
                         .arg(nameOf(permanent), eachText);
                 }
-                if (m != rules::Match::Yes || leaving.contains(permanent)) {
+                if (m != rules::Match::Yes || leaving(permanent)) {
                     continue;
                 }
                 for (auto it = permanent->getCounters().cbegin(); it != permanent->getCounters().cend(); ++it) {
@@ -1669,7 +1679,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
         for (Server_Card *candidate : std::as_const(remembered.cards)) {
             Server_CardZone *zone = candidate->getZone();
             auto *holder = zone ? qobject_cast<Server_Player *>(zone->getPlayer()) : nullptr;
-            if (!holder || zone->getName() != QLatin1String(ZoneNames::TABLE) || leaving.contains(candidate)) {
+            if (!holder || zone->getName() != QLatin1String(ZoneNames::TABLE) || leaving(candidate)) {
                 continue;
             }
             const rules::Match m = creature.matches(
@@ -1705,7 +1715,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
                 }
                 QStringList keys;
                 if (!ask(pick, keys)) {
-                    return prompts.refusal; // empty when cursor->needed holds the question to ask
+                    return QString(); // the resolver reports the question it holds, or the stale answer
                 }
                 for (int i = 0; i < choices.size(); ++i) {
                     if (pick.options[i].key == keys.value(0)) {
@@ -1738,13 +1748,13 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
             if (const QString why = effectsupport::bindSelectorX(selector, valid, handlerContext); !why.isEmpty()) {
                 return why;
             }
-            if (targeted && (!target.player || target.card || allTargets.size() != 1)) {
+            if (targeted && (!handlerContext.targetPlayer || handlerContext.targetCard || allTargets.size() != 1)) {
                 return QStringLiteral("this spell targets a card, not a player");
             }
             type = kind;
             signedCount = amount;
             for (Server_Player *p : players) {
-                if (targeted && p != target.player) {
+                if (targeted && p != handlerContext.targetPlayer) {
                     continue; // "each creature target player controls"
                 }
                 // ZONE-FILTER: `ValidZone$ Exile` counts the cards in exile (suspended cards) instead of the
@@ -1756,7 +1766,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
                     if (!serverrules::exists(permanent)) {
                         continue; // PHASING
                     }
-                    if (leaving.contains(permanent)) {
+                    if (leaving(permanent)) {
                         continue; // an earlier link sends it away: it is not there to get counters (608.2c)
                     }
                     rules::CardFacts facts =
@@ -1810,7 +1820,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
             }
         }
     } else if (targeted && !auxiliaryPlayerTarget) {
-        if (!target.card && !allTargets.isEmpty()) { // empty: only the parts beside the targets (below)
+        if (!handlerContext.targetCard && !allTargets.isEmpty()) { // empty: only the parts beside the targets (below)
             return QStringLiteral("this spell targets a card, not a player");
         }
         // FIGHT-DIVIDED: DividedAsYouChoose$ splits the counters among the targets through the same DIVIDE
@@ -1826,7 +1836,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
                 total < 0) {
                 return QStringLiteral("this spell has no divided amount the server can read");
             }
-            for (const Target &each : allTargets) {
+            for (const EffectTarget &each : allTargets) {
                 if (!each.card) {
                     return QStringLiteral("this spell targets a card, not a player");
                 }
@@ -1858,7 +1868,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
                 }
                 QStringList amounts;
                 if (!ask(spec, amounts)) {
-                    return prompts.refusal; // empty when cursor->needed holds the question to ask
+                    return QString(); // the resolver reports the question it holds, or the stale answer
                 }
                 for (const QString &each : amounts) {
                     split.append(each.toInt());
@@ -1880,7 +1890,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
                     .arg(allTargets.size())
                     .arg(total);
             }
-            for (const Target &each : allTargets) {
+            for (const EffectTarget &each : allTargets) {
                 if (!each.card) {
                     return QStringLiteral("this spell targets a card, not a player");
                 }
@@ -1888,11 +1898,11 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
             if (total == 0) {
                 split.fill(0, allTargets.size()); // nothing to divide: no target gets a counter
             } else if (!divideAmong(allTargets, total, QStringLiteral("%1 counters").arg(type), split)) {
-                return prompts.refusal; // empty when cursor->needed holds the question to ask
+                return QString(); // the resolver reports the question it holds, or the stale answer
             }
         }
         for (int i = 0; i < allTargets.size(); ++i) {
-            const Target &each = allTargets[i];
+            const EffectTarget &each = allTargets[i];
             if (!each.card) {
                 return QStringLiteral("this spell targets a card, not a player");
             }
@@ -1917,7 +1927,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
             // A card named twice is acted on once (Forge's defined list is a set): the source of
             // `Self & Targeted` that is also a target already got its counters above.
             if (std::any_of(allTargets.cbegin(), allTargets.cend(),
-                            [&](const Target &each) { return each.card == besides[i].card; })) {
+                            [&](const EffectTarget &each) { return each.card == besides[i].card; })) {
                 continue;
             }
             reason = addCounters(besides[i].card, besides[i].controller);
@@ -1976,7 +1986,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
                 }
                 for (int group : remembered.pendingTokenGroups) {
                     int made = -1;
-                    for (const Step &earlier : steps) {
+                    for (const Step &earlier : plannedSteps) {
                         if (earlier.kind == Step::CreateTokens && earlier.tokenGroup == group) {
                             made = 0;
                             for (const auto &each : earlier.tokens) {
@@ -2002,7 +2012,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
                         }
                         QStringList keys;
                         if (!ask(pick, keys)) {
-                            return prompts.refusal; // empty when cursor->needed holds the question to ask
+                            return QString(); // the resolver reports the question it holds, or the stale answer
                         }
                         Step step{Step::NamedCounter, {}, signedCount};
                         step.tokenGroup = group;

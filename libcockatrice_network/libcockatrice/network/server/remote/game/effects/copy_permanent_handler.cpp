@@ -19,6 +19,7 @@
 #include "../effect_support_card_snapshot.h"
 #include "../effect_support_counter_mill.h"
 #include "../effect_support_token_planner.h"
+#include "../effect_support_utils.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_combat.h"
@@ -2758,12 +2759,7 @@ public:
             const QString shape = QStringLiteral("pool|") + spec.validSupportedCopy + QLatin1Char('#') +
                                   QString::number(ctx.plannedLinkIndex);
             const int key = -(9000000 + int(qHash(shape) % 900000)); // negative: dice rolls count from 0
-            std::optional<int> rank = ctx.spell->getRolledResult(key);
-            if (!rank) {
-                rank = static_cast<int>(rng->rand(0, 1000000));
-                ctx.spell->setRolledResult(key, *rank);
-            }
-            spec.definedName = pool.at(*rank % int(pool.size()));
+            spec.definedName = pool.at(effectsupport::keptRandomPick(ctx.spell, key, int(pool.size())));
             return planNamedCopy(spec, ctx, out);
         }
         if (spec.api == rules::CopySpec::Api::CopyPermanent && !spec.definedName.isEmpty()) {

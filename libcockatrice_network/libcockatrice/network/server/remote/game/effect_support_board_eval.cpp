@@ -1090,7 +1090,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
         const QList<RememberedObject> &objects = ctx.spell->getPaidSacrificedObjects();
         const QList<rules::CardFacts> &facts = *ctx.spell->getPaidSacrificed();
         for (int i = 0; i < objects.size() && i < facts.size(); ++i) {
-            if (objects.at(i).card == source && facts.at(i).countersKnown) {
+            if (serverrules::isRememberedCard(objects.at(i), source) && facts.at(i).countersKnown) {
                 board.sourceCounters = facts.at(i).counters;
                 break;
             }

@@ -1026,22 +1026,11 @@ QString planSearchBy(const rules::ScriptAbility &link,
             if (!unchecked.isEmpty()) {
                 return QStringLiteral("a card in the library can't be checked; search by hand");
             }
-            QList<QPair<int, Server_Card *>> ranked;
-            for (Server_Card *card : candidates) {
-                // The keys are negative (dice rolls count from 0) and tell this pick apart from the zone pick's.
-                const int rollKey = -(7000000 + searcher->getPlayerId() * 100000 + card->getId() + 1);
-                std::optional<int> rank = ctx.spell->getRolledResult(rollKey);
-                if (!rank) {
-                    rank = int(rng->rand(0, 1000000));
-                    ctx.spell->setRolledResult(rollKey, *rank);
-                }
-                ranked.append({*rank, card});
-            }
-            std::stable_sort(ranked.begin(), ranked.end(),
-                             [](const auto &a, const auto &b) { return a.first < b.first; });
-            for (const auto &entry : ranked.mid(0, qMin(wanted, int(candidates.size())))) {
-                chosenCards.append(entry.second);
-            }
+            // The keys are negative (dice rolls count from 0) and tell this pick apart from the zone pick's.
+            chosenCards.append(effectsupport::randomSubset(
+                ctx.spell, candidates, qMin(wanted, int(candidates.size())), 1000000, [searcher](const Server_Card *c) {
+                    return -(7000000 + searcher->getPlayerId() * 100000 + c->getId() + 1);
+                }));
             continue; // no prompt: the option limit below does not apply
         }
         if (candidates.size() > kMaxSearchOptions) {
@@ -1486,9 +1475,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
     }
     if (link.param(QStringLiteral("ShuffleChangedPile")).trimmed() == QLatin1String("True")) {
         // T8-778: the exiled pile's order says nothing about the order the cards were picked in.
-        for (int i = 0; i < chosenIds.size() - 1; ++i) {
-            chosenIds.swapItemsAt(i, int(rng->rand(i, chosenIds.size() - 1)));
-        }
+        randompick::shuffle(chosenIds);
     }
     auto effect = std::make_shared<LibrarySearchEffect>(
         ctx.game, searcher, chosenIds, destination, spec.tapped, reveal, nameOf(ctx.spell), mode, shuffle,
@@ -1718,9 +1705,7 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
     // "Then shuffle" happens even when no card is left to move: the search looked through the library all the same.
     if (!ids.isEmpty() || paramTrue(link, QStringLiteral("Shuffle"))) {
         if (randomBottom) {
-            for (int i = 0; i < ids.size() - 1; ++i) {
-                ids.swapItemsAt(i, int(rng->rand(i, ids.size() - 1)));
-            }
+            randompick::shuffle(ids);
         }
         out.effects.append(std::make_shared<LibrarySearchEffect>(
             ctx.game, searcher, ids, destination, spec.tapped, ctx.remembered && ctx.remembered->revealed,

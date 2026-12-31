@@ -234,9 +234,7 @@ private:
             before.insert(card, Before{card->getId(), card->getFaceDown()});
             ids[from].append(card->getId());
         }
-        for (int i = 0; i + 1 < cards.size(); ++i) {
-            cards.swapItemsAt(i, int(rng->rand(i, int(cards.size()) - 1)));
-        }
+        randompick::shuffle(cards);
         for (Server_Card *card : std::as_const(cards)) {
             if (before.contains(card)) {
                 card->setId(ids[card->getZone()].takeFirst());
