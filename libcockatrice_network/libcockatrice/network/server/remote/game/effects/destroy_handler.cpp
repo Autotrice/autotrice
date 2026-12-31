@@ -189,8 +189,11 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
                     noRegen = nr == rules::Match::Yes;
                 }
                 const DestroySave save = deps.save(p, permanent, !noRegen);
-                if (save.kind == DestroySave::Ambiguous) {
+                if (save.kind == DestroySave::Ambiguous || save.kind == DestroySave::Unknown) {
                     return save.reason;
+                }
+                if (save.kind == DestroySave::Survives) {
+                    continue;
                 }
                 if (save.kind == DestroySave::Regenerate || save.kind == DestroySave::Umbra ||
                     save.kind == DestroySave::Shield) {
@@ -340,8 +343,11 @@ QString planDestroyArm(PlanArmContext &arm,
         }
         if (api == QLatin1String("Destroy")) {
             const DestroySave save = deps.save(each.controller, each.card, !cantRegenerate(link));
-            if (save.kind == DestroySave::Ambiguous) {
+            if (save.kind == DestroySave::Ambiguous || save.kind == DestroySave::Unknown) {
                 return save.reason;
+            }
+            if (save.kind == DestroySave::Survives) {
+                continue;
             }
             if (save.kind != DestroySave::None) {
                 if (const QString twice = deps.leavePlanner.claimSave(each.card, true); !twice.isEmpty()) {

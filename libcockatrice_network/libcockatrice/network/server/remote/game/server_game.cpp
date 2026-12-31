@@ -1791,8 +1791,7 @@ void Server_Game::shufflePlayerSeats()
     // Fisher-Yates shuffle of the players.
     QList<Server_AbstractParticipant *> shuffledPlayers;
     while (!players.isEmpty()) {
-        const int index = rng->rand(0, players.size() - 1);
-        shuffledPlayers.append(players.takeAt(index));
+        shuffledPlayers.append(randompick::takeOne(players));
     }
 
     reseatPlayers(shuffledPlayers + spectators, true);
@@ -5440,7 +5439,7 @@ void Server_Game::removeArrowsRelatedToPlayer(GameEventStorage &ges, Server_Abst
                     Server_Card *start = arrow->getStartCard();
                     if (start && start != targetCard && arrow->countsWhenTargetLeaves() && start->getZone() &&
                         start->getZone()->getName() == ZoneNames::STACK) {
-                        serverrules::noteTargetVanished(this, start, arrow->getTargetItem());
+                        serverrules::noteTargetVanished(this, arrow);
                     }
                 }
             } else if (arrow->getTargetItem() == player) {
@@ -5449,7 +5448,7 @@ void Server_Game::removeArrowsRelatedToPlayer(GameEventStorage &ges, Server_Abst
                 Server_Card *start = arrow->getStartCard();
                 if (start && arrow->countsWhenTargetLeaves() && start->getZone() &&
                     start->getZone()->getName() == ZoneNames::STACK) {
-                    serverrules::noteTargetVanished(this, start, arrow->getTargetItem());
+                    serverrules::noteTargetVanished(this, arrow);
                 }
             }
 
@@ -5790,8 +5789,7 @@ void Server_Game::runDuties(DutyMoment moment, bool begins, bool again)
         Server_Player *controller = nullptr;
         Server_Card *card = duty.source == QLatin1String(UNEARTH_DUTY) ? endStepDutyCard(duty, &controller) : nullptr;
         if (card) {
-            unearthed.append(
-                {card, controller->getPlayerId(), card->getId(), card->getFaceDown() ? QString() : card->getName()});
+            unearthed.append({card, controller->getPlayerId(), card->getId(), effecthandlers::sourceLabelOf(card)});
         }
     }
     GameEventStorage ges;
@@ -10626,7 +10624,7 @@ void removeCardFromGameZone(Server_Game *game,
                 if (arrow->getTargetItem() == card && arrow->getStartCard() != card && arrow->getStartCard() &&
                     arrow->countsWhenTargetLeaves() && arrow->getStartCard()->getZone() &&
                     arrow->getStartCard()->getZone()->getName() == ZoneNames::STACK) {
-                    serverrules::noteTargetVanished(game, arrow->getStartCard(), arrow->getTargetItem(), zone);
+                    serverrules::noteTargetVanished(game, arrow, zone);
                 }
             }
         }

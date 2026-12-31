@@ -117,6 +117,12 @@ const char *kScripts[][2] = {
                     "A:SP$ ControlSpell | ValidTgts$ Card | TargetType$ Spell | Mode$ Gain | SubAbility$ DBPass\n"
                     "SVar:DBPass:DB$ ControlSpell | Defined$ Targeted | Mode$ Gain | "
                     "NewController$ NextPlayerToYourRight\n"},
+    {"snatchcounter", "Name:Test Snatch Counter\nManaCost:2 U U\nTypes:Instant\n"
+                      "A:SP$ ControlSpell | ValidTgts$ Card | TargetType$ Spell | Mode$ Gain | SubAbility$ DBCounter\n"
+                      "SVar:DBCounter:DB$ Counter | Defined$ ValidStack Spell.YouCtrl+Other\n"},
+    {"snatchcopy", "Name:Test Snatch Copy\nManaCost:2 U U\nTypes:Instant\n"
+                   "A:SP$ ControlSpell | ValidTgts$ Card | TargetType$ Spell | Mode$ Gain | SubAbility$ DBCopy\n"
+                   "SVar:DBCopy:DB$ CopySpellAbility | Defined$ ValidStack Spell.YouCtrl+Other\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"snatchturn", "Name:Test Snatch Turn\nManaCost:4 U U\nTypes:Instant\n"
                    "A:SP$ ControlSpell | ValidTgts$ Card | TargetType$ Spell | Mode$ Gain | SubAbility$ DBChoose\n"
@@ -138,7 +144,8 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Bolt", "Test Snatch", "Test Snatch Link", "Test Bear", "Test Exchanger",
                              "Test Twin Bolt", "Test Ward Counter", "Test Bear", "Test Snatch Turn",
-                             "Test Snatch Player", "Test Own Bolt", "Test Thief", "Test Snatch Twice"}) {
+                             "Test Snatch Player", "Test Own Bolt", "Test Thief", "Test Snatch Twice", "Test Snatch Counter",
+                             "Test Snatch Copy"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -835,10 +842,11 @@ TEST_F(ControlSpellTest, ANewTargetOfAStolenSpellIsJudgedForTheNewController)
 {
     startGame();
     Server_Card *theirs = place(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *theirsToo = place(players[1], "Test Bear", ZoneNames::TABLE); // not the current target
     Server_Card *mine = place(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *bolt = place(players[1], "Test Own Bolt", ZoneNames::HAND);
     Server_Card *snatch = place(players[0], "Test Snatch Turn", ZoneNames::HAND);
-    ASSERT_TRUE(theirs && mine && bolt && snatch);
+    ASSERT_TRUE(theirs && theirsToo && mine && bolt && snatch);
     ASSERT_EQ(moveCmd(players[1], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
     ASSERT_EQ(arrowTo(players[1], bolt, players[1], theirs), Response::RespOk);
     ASSERT_EQ(moveCmd(players[0], {snatch}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
@@ -849,8 +857,8 @@ TEST_F(ControlSpellTest, ANewTargetOfAStolenSpellIsJudgedForTheNewController)
         unsigned choice = 0;
         bool found = false;
         for (int i = 0; i < options.size(); ++i) {
-            EXPECT_FALSE(options[i].cardId == theirs->getId() && options[i].playerId == players[1]->getPlayerId())
-                << "the old controller's creature is not a legal pick for the taker";
+            EXPECT_FALSE(options[i].cardId == theirsToo->getId() && options[i].playerId == players[1]->getPlayerId())
+                << "the old controller's other creature is not a legal pick for the taker";
             if (options[i].cardId == mine->getId() && options[i].playerId == players[0]->getPlayerId()) {
                 choice = unsigned(i);
                 found = true;
@@ -926,4 +934,37 @@ TEST_F(ControlSpellTest, ASecondStealInTheSamePlanStartsFromTheFirst)
     EXPECT_EQ(arrowsFrom(players[2], bolt).size(), 1) << "its target arrow went with it";
     EXPECT_TRUE(arrowsFrom(players[0], bolt).isEmpty());
     EXPECT_TRUE(arrowsFrom(players[1], bolt).isEmpty());
+}
+
+// #2906, CR 115.1: a later link's "spell you control" is read after the steal, so the stolen spell is the taker's.
+TEST_F(ControlSpellTest, ACounterOfSpellsYouControlSeesTheSpellJustStolen)
+{
+    startGame();
+    Server_Card *bolt = place(players[1], "Test Bolt", ZoneNames::HAND);
+    Server_Card *snatch = place(players[0], "Test Snatch Counter", ZoneNames::HAND);
+    ASSERT_TRUE(bolt && snatch);
+    ASSERT_EQ(moveCmd(players[1], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[1], bolt, players[2], nullptr), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {snatch}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], snatch, players[0], bolt), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], snatch), Response::RespOk);
+    EXPECT_NE(bolt->getZone()->getName(), QString(ZoneNames::STACK)) << "the stolen spell now counts as the taker's";
+}
+
+TEST_F(ControlSpellTest, ACopyOfSpellsYouControlSeesTheSpellJustStolen)
+{
+    startGame();
+    Server_Card *bolt = place(players[1], "Test Bolt", ZoneNames::HAND);
+    Server_Card *snatch = place(players[0], "Test Snatch Copy", ZoneNames::HAND);
+    ASSERT_TRUE(bolt && snatch);
+    ASSERT_EQ(moveCmd(players[1], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[1], bolt, players[2], nullptr), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {snatch}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(arrowTo(players[0], snatch, players[0], bolt), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], snatch), Response::RespOk);
+    int boltsOnStack = 0;
+    for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
+        boltsOnStack += card->getName() == QLatin1String("Test Bolt") ? 1 : 0;
+    }
+    EXPECT_EQ(boltsOnStack, 2) << "the stolen spell and its copy";
 }

@@ -20,6 +20,7 @@
 #include "damage_planner.h"
 #include "library_ledger.h"
 #include "resolve_arms.h"
+#include "resolve_internal.h"
 #include "token_replace.h"
 
 #include <QRegularExpression>
@@ -1491,6 +1492,7 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
     ctx.markDamaged = outer.markDamaged;
     ctx.plannedDrawn = outer.plannedDrawn;
     ctx.plannedDiscarded = outer.plannedDiscarded;
+    ctx.plannedSpellController = outer.plannedSpellController;
     ctx.readLibraryCards = outer.readLibraryCards;
     ctx.caster = request.controller;
     ctx.spell = request.source;
@@ -1821,7 +1823,7 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
             // the move handler; an indestructible victim is refused (the move would ignore it), so is a regenerating
             // one.
             const QString defined = link.param(QStringLiteral("Defined")).trimmed();
-            if (!request.outer.library ||
+            if (!request.outer.library || !request.outer.game ||
                 (defined != QLatin1String("Remembered") && defined != QLatin1String("Self"))) {
                 return refuse(request, link.api,
                               QStringLiteral("this destroy can't run inside a replacement body; resolve it by hand"));
@@ -1831,21 +1833,28 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                     ? QList<Server_Card *>{request.source}
                     : (request.hasRemembered ? request.rememberedCards : request.source->getRememberedCards());
             for (const Server_Card *victim : victims) {
-                if (victim &&
-                    combatKeywordsOf(*request.outer.library, victim).contains(QStringLiteral("Indestructible"))) {
+                if (!victim) {
+                    continue;
+                }
+                // The Destroy arm's own answer: a victim the move would not really destroy (indestructible,
+                // regenerating, saved by Umbra armor or a shield counter, or not known) is kept manual.
+                const auto *holder =
+                    victim->getZone() ? qobject_cast<const Server_Player *>(victim->getZone()->getPlayer()) : nullptr;
+                const resolveinternal::DestructionSave outcome = resolveinternal::destroyOutcome(
+                    request.outer.game, *request.outer.library, holder, victim, !serverrules::cantRegenerate(link));
+                if (outcome.kind == resolveinternal::DestructionSave::Unknown) {
+                    return refuse(request, link.api, outcome.reason);
+                }
+                if (outcome.kind == resolveinternal::DestructionSave::Survives) {
                     return refuse(request, link.api,
                                   QStringLiteral("the destroyed permanent is indestructible; resolve it by hand"));
                 }
-                // A regeneration shield, or the card's own self-regeneration, would replace the destruction (the
-                // keyword has no NoRegen here); the move below would destroy it anyway, so it stays manual.
-                const rules::CardFace *victimFace =
-                    victim && !victim->getFaceDown() ? serverrules::faceOf(*request.outer.library, victim) : nullptr;
-                if (victim && victim->getZone() && request.outer.game &&
-                    (request.outer.game->regenShieldsOf(victim->getZone()->getPlayer()->getPlayerId(),
-                                                        victim->getId()) > 0 ||
-                     (victimFace && rules::ReplacementSpec::hasSelfRegeneration(*victimFace)))) {
+                if (outcome.kind != resolveinternal::DestructionSave::None) {
                     return refuse(request, link.api,
-                                  QStringLiteral("the destroyed permanent would regenerate; resolve it by hand"));
+                                  outcome.kind == resolveinternal::DestructionSave::Regenerate
+                                      ? QStringLiteral("the destroyed permanent would regenerate; resolve it by hand")
+                                      : QStringLiteral("the destroyed permanent would be saved from destruction; "
+                                                       "resolve it by hand"));
                 }
             }
             const rules::ScriptAbility move = rules::ScriptAbility::parse(
