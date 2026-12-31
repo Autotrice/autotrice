@@ -344,6 +344,7 @@ set(MOVECARD_GROUPED_TESTS
     restricted_mana_ledger_test
     restricted_mana_refusal_test
     restricted_source_test
+    random_pick_test
     reveal_look_test
     reveal_random_test
     ring_tempts_test

@@ -14,7 +14,6 @@
 #include "../server_rules_support.h"
 
 #include <QPointer>
-#include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QVariantMap>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -1144,7 +1143,7 @@ public:
             link.param(QStringLiteral("WithoutManaCost")).trimmed() != QLatin1String("True")) {
             return QStringLiteral("this random cast isn't automated; resolve it by hand");
         }
-        const QString name = names.at(int(QRandomGenerator::global()->bounded(quint32(names.size()))));
+        const QString name = names.at(randompick::index(int(names.size())));
         if (!ctx.library->find(name)) {
             return QStringLiteral("can't tell whether %1 can be cast; resolve it by hand").arg(name);
         }

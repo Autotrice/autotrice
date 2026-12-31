@@ -21,7 +21,6 @@
 
 #include <QMap>
 #include <QPointer>
-#include <QRandomGenerator>
 #include <QRegularExpression>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -1264,7 +1263,7 @@ public:
             }
         }
         if (bottomRandom) {
-            effectsupport::shuffleInPlace(moves, *QRandomGenerator::global());
+            randompick::shuffle(moves);
         } else if (orderedLibrary) {
             QList<Server_Player *> orderOwners;
             QHash<Server_Player *, QList<int>> byOwner;
