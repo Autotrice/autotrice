@@ -226,7 +226,8 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
     // Every comma-separated alternative must be YouCtrl-constrained, or an opponent's card could match another one.
     bool youCtrlOnly = !valid.isEmpty();
     for (const QString &alt : valid.split(QLatin1Char(','))) {
-        const QStringList tokens = alt.trimmed().split(QRegularExpression(QStringLiteral("[.+]")));
+        static const QRegularExpression selectorSep(QStringLiteral("[.+]"));
+        const QStringList tokens = alt.trimmed().split(selectorSep);
         youCtrlOnly = youCtrlOnly && tokens.contains(QStringLiteral("YouCtrl"));
     }
     // OptionalDecider$ / TriggerController$: the shared readers take You and TriggeredCardController (the controller

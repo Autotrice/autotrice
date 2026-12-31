@@ -226,7 +226,7 @@ Server_Card *Server_CardZone::getCard(int id, int *position, bool remove)
 
 bool Server_CardZone::isCardAtPosLookedAt(int pos) const
 {
-    return type == ServerInfo_Zone::HiddenZone && (cardsBeingLookedAt == -1 || cardsBeingLookedAt > pos);
+    return type == ServerInfo_Zone::HiddenZone && cardsBeingLookedAt > pos;
 }
 
 int Server_CardZone::getFreeGridColumn(int x, int y, const QString &cardName, bool dontStackSameName) const

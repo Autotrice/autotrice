@@ -2,6 +2,7 @@
 
 #include "../../server_response_containers.h"
 #include "../defined_resolver.h"
+#include "../effect_handler.h"
 #include "../effect_support_board_eval.h"
 #include "../effect_support_counter_mill.h"
 #include "../effect_support_damage.h"
@@ -296,10 +297,7 @@ public:
                 shuffleCmd.set_zone_name(ZoneNames::DECK);
                 ResponseContainer shuffleRc(0);
                 p->cmdShuffle(shuffleCmd, shuffleRc, ges);
-                ResolveUndoStep shuffleStep;
-                shuffleStep.kind = ResolveUndoStep::Handler;
-                shuffleStep.handler = QStringLiteral("Shuffle");
-                shuffleStep.playerId = p->getPlayerId();
+                ResolveUndoStep shuffleStep = effecthandlers::handlerStep(QStringLiteral("Shuffle"), p->getPlayerId(), -1);
                 shuffleStep.data.insert(QStringLiteral("order"), order);
                 undoSteps.append(shuffleStep);
             }
@@ -2195,6 +2193,7 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                 }
                 chainUse.dug.unite(libraries);
             }
+            ctx.linkFollows = !link.param(QStringLiteral("SubAbility")).trimmed().isEmpty();
             EffectPlan plan;
             const QString reason = handler->plan(link, ctx, plan);
             if (!reason.isEmpty()) {

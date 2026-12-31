@@ -297,6 +297,24 @@ Response::ResponseCode Server_ProtocolHandler::processSessionCommandContainer(co
     return finalResponseCode;
 }
 
+bool Server_ProtocolHandler::countCommands(int weight, QList<int> &countOverTime)
+{
+    if (server->getCommandCountingInterval() <= 0) {
+        return true;
+    }
+    if (countOverTime.isEmpty()) {
+        countOverTime.prepend(0);
+    }
+    countOverTime[0] += weight;
+
+    int totalCount = 0;
+    for (int count : countOverTime) {
+        totalCount += count;
+    }
+    const int maxCount = server->getMaxCommandCountPerInterval();
+    return maxCount <= 0 || totalCount <= maxCount;
+}
+
 Response::ResponseCode Server_ProtocolHandler::processRoomCommandContainer(const CommandContainer &cont,
                                                                            ResponseContainer &rc)
 {
@@ -319,6 +337,15 @@ Response::ResponseCode Server_ProtocolHandler::processRoomCommandContainer(const
         const int num = getPbExtension(sc);
         if (logsDebugMessages()) {
             logDebugMessage(getSafeDebugString(sc));
+        }
+        // #4682: nothing runs for a room an earlier command left, and room commands are flood-counted. Their budget is
+        // their own, so chatting or joining in a room never gets a player's game actions refused.
+        if (!rooms.contains(cont.room_id())) {
+            break;
+        }
+        if (!countCommands(1, roomCommandCountOverTime)) {
+            finalResponseCode = Response::RespChatFlood;
+            break;
         }
         switch ((RoomCommand::RoomCommandType)num) {
             case RoomCommand::LEAVE_ROOM:
@@ -573,15 +600,8 @@ Response::ResponseCode Server_ProtocolHandler::processGameCommandContainer(const
             return Response::RespFunctionNotAllowed;
         }
         for (int i = 0; i < cont.game_command_size(); ++i) {
-            switch (static_cast<GameCommand::GameCommandType>(getPbExtension(cont.game_command(i)))) {
-                case GameCommand::LEAVE_GAME:
-                case GameCommand::KICK_FROM_GAME:
-                case GameCommand::JUDGE:
-                case GameCommand::ADD_TEST_PLAYER:
-                case GameCommand::REMOVE_TEST_PLAYER:
-                    return Response::RespFunctionNotAllowed;
-                default:
-                    break;
+            if (Server_AbstractParticipant::changesSeating(cont.game_command(i))) {
+                return Response::RespFunctionNotAllowed;
             }
         }
         participant = testPlayer;
@@ -599,7 +619,6 @@ Response::ResponseCode Server_ProtocolHandler::processGameCommandContainer(const
     resetIdleTimer();
 
     int commandCountingInterval = server->getCommandCountingInterval();
-    int maxCommandCountPerInterval = server->getMaxCommandCountPerInterval();
     GameEventStorage ges;
     Response::ResponseCode finalResponseCode = Response::RespOk;
     for (int i = cont.game_command_size() - 1; i >= 0; --i) {
@@ -613,20 +632,17 @@ Response::ResponseCode Server_ProtocolHandler::processGameCommandContainer(const
         }
 
         if (commandCountingInterval > 0) {
-            int totalCount = 0;
-            if (commandCountOverTime.isEmpty()) {
-                commandCountOverTime.prepend(0);
+            const auto counted = [](const GameCommand &command) {
+                return !antifloodCommandsWhiteList.contains((GameCommand::GameCommandType)getPbExtension(command));
+            };
+            int weight = counted(sc) ? 1 : 0;
+            if (sc.HasExtension(Command_Judge::ext)) {
+                // #4681: what a judge command carries is counted like the same commands sent on their own.
+                const auto &nested = sc.GetExtension(Command_Judge::ext).game_command();
+                weight = qMax(1, int(std::count_if(nested.begin(), nested.end(), counted)));
             }
 
-            if (!antifloodCommandsWhiteList.contains((GameCommand::GameCommandType)getPbExtension(sc))) {
-                ++commandCountOverTime[0];
-            }
-
-            for (int count : commandCountOverTime) {
-                totalCount += count;
-            }
-
-            if (maxCommandCountPerInterval > 0 && totalCount > maxCommandCountPerInterval) {
+            if (!countCommands(weight, commandCountOverTime)) {
                 // Stop here but still send what the commands already run produced: dropping
                 // them would leave the clients out of sync with the server.
                 finalResponseCode = Response::RespChatFlood;
@@ -805,6 +821,7 @@ void Server_ProtocolHandler::pingClockTimeout()
         const int commandCountingInterval = server->getCommandCountingInterval();
         if (commandCountingInterval > 0) {
             advanceCountingWindow(commandCountOverTime, commandCountingInterval / keepAliveInterval);
+            advanceCountingWindow(roomCommandCountOverTime, commandCountingInterval / keepAliveInterval);
         }
     }
 
@@ -1067,7 +1084,7 @@ Response::ResponseCode Server_ProtocolHandler::cmdMessage(const Command_Message 
     Event_UserMessage event;
     event.set_sender_name(userInfo->name());
     event.set_receiver_name(receiver.toStdString());
-    event.set_message(cmd.message());
+    event.set_message(textFromStdString(cmd.message()).toStdString()); // #4682
 
     SessionEvent *se = prepareSessionEvent(event);
     userInterface->sendProtocolItem(*se);
@@ -1075,7 +1092,7 @@ Response::ResponseCode Server_ProtocolHandler::cmdMessage(const Command_Message 
 
     databaseInterface->logMessage(
         userInfo->id(), QString::fromStdString(userInfo->name()), QString::fromStdString(userInfo->address()),
-        QString::fromStdString(cmd.message()), Server_DatabaseInterface::MessageTargetChat,
+        textFromStdString(cmd.message()), Server_DatabaseInterface::MessageTargetChat,
         // A federated user's id belongs to the remote server's
         // database, not ours. Logging it would collide with a
         // local id and corrupt local history lookups.
@@ -1313,7 +1330,7 @@ Server_ProtocolHandler::cmdRoomSay(const Command_RoomSay &cmd, Server_Room *room
     if (!addSaidMessageSize(static_cast<int>(cmd.message().size()))) {
         return Response::RespChatFlood;
     }
-    QString msg = QString::fromStdString(cmd.message());
+    QString msg = textFromStdString(cmd.message()); // #4682: capped even with message counting off
 
     msg.replace(QChar('\n'), QChar(' '));
 
@@ -1343,7 +1360,7 @@ Response::ResponseCode Server_ProtocolHandler::cmdRoomChannelSay(const Command_R
     if (!addSaidMessageSize(static_cast<int>(cmd.message().size()))) {
         return Response::RespChatFlood;
     }
-    QString msg = QString::fromStdString(cmd.message());
+    QString msg = textFromStdString(cmd.message()); // #4682: capped even with message counting off
 
     msg.replace(QChar('\n'), QChar(' '));
 
@@ -1482,6 +1499,8 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
     } else if (prereleaseEvent) {
         // A regular draft event runs pods of up to eight in the event lobby.
         maxPlayers = Server_PrereleaseEvent::kMaxPlayers;
+    } else if (maxPlayers < 1 || maxPlayers > Server_Game::kMaxPlayers) {
+        return Response::RespContextError; // #4682
     }
 
     bool shareDecklistsOnLoad = cmd.has_share_decklists_on_load() ? cmd.share_decklists_on_load() : false;
@@ -1759,6 +1778,27 @@ fillPoolStatus(Response_PrereleasePool *re, Server_PrereleasePools::Status statu
     }
     return Response::RespInternalError;
 }
+/// #4682: whether @p userName holds a player's seat in the lobby game of event @p eventId. An event with no lobby game
+/// here has no seats to check.
+bool mayOwnPool(Server *server, int eventId, const QString &userName)
+{
+    QReadLocker roomsLocker(&server->roomsLock);
+    for (Server_Room *room : server->getRooms()) {
+        QReadLocker gamesLocker(&room->gamesLock);
+        Server_Game *lobby = room->getGames().value(eventId);
+        if (!lobby) {
+            continue;
+        }
+        QMutexLocker gameLocker(&lobby->gameMutex);
+        for (Server_AbstractParticipant *participant : lobby->getParticipants()) {
+            if (!participant->isSpectator() && QString::fromStdString(participant->getUserInfo()->name()) == userName) {
+                return true;
+            }
+        }
+        return false;
+    }
+    return true;
+}
 } // namespace
 
 Response::ResponseCode Server_ProtocolHandler::cmdPrereleasePoolSubmit(const Command_PrereleasePoolSubmit &cmd,
@@ -1767,7 +1807,12 @@ Response::ResponseCode Server_ProtocolHandler::cmdPrereleasePoolSubmit(const Com
     const QString me = QString::fromStdString(userInfo->name());
     const QList<PrereleasePoolCard> cards(cmd.card().begin(), cmd.card().end());
     QString why;
-    const auto status = server->getPrereleasePools().submit(cmd.event_id(), me, cards, &why);
+    auto status = Server_PrereleasePools::Status::Invalid;
+    if (mayOwnPool(server, cmd.event_id(), me)) {
+        status = server->getPrereleasePools().submit(cmd.event_id(), me, cards, &why);
+    } else {
+        why = QStringLiteral("you are not a player in this event");
+    }
     auto *re = new Response_PrereleasePool;
     re->set_event_id(cmd.event_id());
     re->set_user_name(me.toStdString());

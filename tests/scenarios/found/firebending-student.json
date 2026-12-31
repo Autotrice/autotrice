@@ -85,6 +85,13 @@
       },
       {
         "by": "A",
+        "do": "move",
+        "card": "Firebending Student",
+        "from": "stack",
+        "to": "graveyard"
+      },
+      {
+        "by": "A",
         "do": "resolve",
         "card": "Lightning Bolt",
         "expect": {
@@ -97,13 +104,6 @@
             }
           }
         }
-      },
-      {
-        "by": "A",
-        "do": "move",
-        "card": "Firebending Student",
-        "from": "stack",
-        "to": "graveyard"
       },
       {
         "by": "A",

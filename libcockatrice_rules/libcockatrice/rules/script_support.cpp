@@ -1938,8 +1938,8 @@ bool announceIsReadable(const ScriptAbility &ability,
     if (!svars) {
         return false;
     }
-    const QStringList names =
-        ability.param(QStringLiteral("Announce")).split(QRegularExpression(QStringLiteral("[,;]")), Qt::SkipEmptyParts);
+    static const QRegularExpression announceSep(QStringLiteral("[,;]"));
+    const QStringList names = ability.param(QStringLiteral("Announce")).split(announceSep, Qt::SkipEmptyParts);
     if (names.isEmpty()) {
         return false;
     }

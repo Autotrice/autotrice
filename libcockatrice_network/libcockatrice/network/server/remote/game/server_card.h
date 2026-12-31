@@ -2355,6 +2355,8 @@ public:
      * @return true if the value changed, false otherwise.
      */
     [[nodiscard]] bool setCounter(int _id, int value, Event_SetCardCounter *event = nullptr);
+    /// #4682: the most kinds of counters one card holds; a further kind is not put on it.
+    static constexpr int MaxCounterKinds = 100;
     /// Counter ids at or above this are allocated per card for custom named counters.
     static constexpr int FIRST_DYNAMIC_COUNTER_ID = 200;
     /// Lowercases and trims @p type and maps Forge names (P1P1, M1M1, LOYALTY...) to the canonical ones.

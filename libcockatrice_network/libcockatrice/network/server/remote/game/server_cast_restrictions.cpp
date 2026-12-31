@@ -872,7 +872,7 @@ QString castTimingRefusal(Server_Game *game,
         }
         // A gate whose count the rules can't measure at all is already a manual reason on the card (script_support),
         // so the players judge it; only a measurable gate the board can't answer now refuses.
-        if (verdict == rules::Match::Unknown && gate.unmeasurable(face->svars).isEmpty()) {
+        if (verdict == rules::Match::Unknown && gate.measurable(face->svars)) {
             return QStringLiteral("Can't tell whether %1's cast condition is met; cast it by hand")
                 .arg(spell->getName());
         }
