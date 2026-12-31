@@ -424,6 +424,24 @@ TEST_F(ChangeZoneExiledWithTest, ReflectedManaIsNotSharedWithAnotherSourceOfTheS
     EXPECT_EQ(pool(players[1], "g"), 0);
 }
 
+// #4660: a record whose address hint points at another Pit (a freed token's address taken by a later card) is still the
+// first Pit's: the second Pit, with the same id and zone-change count, gets nothing from it.
+TEST_F(ChangeZoneExiledWithTest, ReflectedManaIgnoresARecordWhoseAddressHintNowHoldsAnotherCard)
+{
+    startGame();
+    Server_Card *pit = pitExiling(put(players[1], "Test Bear", ZoneNames::GRAVE));
+    Server_Card *other = enter(players[1], "Test Pit");
+    ASSERT_EQ(other->getZoneChanges(), pit->getZoneChanges());
+    other->setId(pit->getId());
+    for (const EffectStatic &entry : game->getEffectStatics()) {
+        if (entry.exiledWith) {
+            const_cast<EffectStatic &>(entry).sourceCard = other;
+        }
+    }
+    EXPECT_NE(tapReflected(players[1], other), Response::RespOk);
+    EXPECT_EQ(pool(players[1], "g"), 0);
+}
+
 TEST_F(ChangeZoneExiledWithTest, ReflectedManaIsNotKeptByASourceThatLeftAndReturned)
 {
     startGame();

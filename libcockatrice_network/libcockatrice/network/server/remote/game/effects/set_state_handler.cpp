@@ -1576,7 +1576,7 @@ void exilelinks::followMelded(Server_Game *game, GameEventStorage &ges)
         for (Server_AbstractPlayer *each : game->getPlayers()) {
             const Server_CardZone *exile = each->getZones().value(ZoneNames::EXILE);
             for (Server_Card *candidate : exile ? exile->getCards() : QList<Server_Card *>()) {
-                if (candidate == entry.remembered.first().card &&
+                if (serverrules::isRememberedCard(entry.remembered.first(), candidate) &&
                     candidate->getId() == entry.remembered.first().cardId) {
                     card = candidate;
                     owner = qobject_cast<Server_Player *>(each);

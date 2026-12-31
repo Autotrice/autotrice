@@ -459,6 +459,33 @@ TEST_F(ZoneAllExileTest, AnAmountCountsTheCardsExiledWithTheSource)
     EXPECT_EQ(life->getCount(), before + 2);
 }
 
+// #4660: the cards exiled with the source are found by the source's serial: a stale address hint on the record (another
+// card now sits at that address) neither hides them nor counts a stranger's.
+TEST_F(ZoneAllExileTest, AnAmountFindsTheExiledCardsWhenTheRecordsAddressHintIsStale)
+{
+    startGame();
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *binder = enter(players[0], "Test Binder");
+    Server_Card *stranger = enter(players[0], "Test Bear");
+    Server_Card *entry = offerOn(players[0]);
+    ASSERT_NE(entry, nullptr);
+    ASSERT_EQ(resolve(players[0], entry), Response::RespOk);
+    ASSERT_EQ(count(1, ZoneNames::EXILE), 1);
+    for (const EffectStatic &each : game->getEffectStatics()) {
+        if (each.exiledWith) {
+            const_cast<EffectStatic &>(each).sourceCard = stranger;
+        }
+    }
+    const Server_Counter *life = players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID);
+    ASSERT_NE(life, nullptr);
+    const int before = life->getCount();
+    die(players[0], binder);
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
+    EXPECT_EQ(life->getCount(), before + 2);
+}
+
 TEST_F(ZoneAllExileTest, PickWithGainControlTakesTheCardExiledWithTheSourceFromAnotherPlayersExile)
 {
     startGame();
