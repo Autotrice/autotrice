@@ -4,6 +4,9 @@
 #include <QFile>
 #include <QRegularExpression>
 #include <gtest/gtest.h>
+#include <libcockatrice/rng/rng_abstract.h>
+
+RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
 #ifndef COCKATRICE_SOURCE_DIR
 #define COCKATRICE_SOURCE_DIR "."
