@@ -2193,6 +2193,7 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                 }
                 chainUse.dug.unite(libraries);
             }
+            ctx.linkFollows = !link.param(QStringLiteral("SubAbility")).trimmed().isEmpty();
             EffectPlan plan;
             const QString reason = handler->plan(link, ctx, plan);
             if (!reason.isEmpty()) {

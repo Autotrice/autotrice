@@ -39,6 +39,7 @@
 #include "defined_choosers.h"
 #include "exiled_with.h"
 #include "library_moves.h"
+#include "notice_only_effect.h"
 #include "server_response_containers.h"
 
 #include <QPointer>
@@ -1712,37 +1713,6 @@ private:
     Server_Player *caster;
     QString name;
     const char *reason;
-};
-
-/// Tells the caster when a ChangeZone target outside the named player's zone was skipped (CR 608.2b), naming the
-/// skipped card so a misdrawn arrow is visible instead of the spell silently doing less.
-class DroppedTargetNoticeEffect : public PlannedEffect
-{
-public:
-    DroppedTargetNoticeEffect(Server_Game *_game, Server_Player *_caster, QString _name, QString _reason)
-        : game(_game), caster(_caster), name(std::move(_name)), reason(std::move(_reason))
-    {
-    }
-
-    void execute(GameEventStorage &ges, QList<ResolveUndoStep> & /*undoSteps*/) override
-    {
-        if (!caster || reason.isEmpty()) {
-            return;
-        }
-        gaplog::noteResolveGap(game, QStringLiteral("partial:step-skipped"), name, {}, QStringLiteral("ChangeZone"),
-                               reason, QStringLiteral("resolve"));
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-        notice.set_card_name(name.toStdString());
-        notice.set_reason(reason.toStdString());
-        ges.enqueueGameEvent(notice, caster->getPlayerId());
-    }
-
-private:
-    Server_Game *game;
-    Server_Player *caster;
-    QString name;
-    QString reason;
 };
 
 PreMoveEnterItem makePreMoveEnterItem(Server_Card *card,
@@ -3583,8 +3553,11 @@ public:
                         : QStringLiteral("%1 were outside the zone of the player this effect names and were skipped; "
                                          "change the arrows")
                               .arg(skipped.join(QStringLiteral(", ")));
-                out.effects.append(
-                    std::make_shared<DroppedTargetNoticeEffect>(ctx.game, ctx.caster, ctx.sourceLabel(), reason));
+                if (ctx.caster) {
+                    out.effects.append(std::make_shared<effecthandlers::NoticeOnlyEffect>(
+                        ctx.game, ctx.caster->getPlayerId(), ctx.sourceLabel(), QStringLiteral("ChangeZone"), reason,
+                        reason));
+                }
             }
             targets = kept;
         }

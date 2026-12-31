@@ -93,6 +93,16 @@ const char *kScripts[][2] = {
      "you "
      "cast cost {1} less to cast for each card type they share with cards exiled with CARDNAME.\n"
      "SVar:AffectedX:Count$TypesSharedWith ValidExile Card.ExiledWithSource\n"},
+    // A creature card the server can't copy: it enters under an opponent's control of its owner's choice.
+    {"xantcha",
+     "Name:Test Xantcha\nManaCost:1 B R\nTypes:Legendary Creature Phyrexian Minion\nPT:5/5\n"
+     "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBChooseOpp | Layer$ Control | "
+     "Description$ CARDNAME enters under the control of an opponent of your choice.\n"
+     "SVar:DBChooseOpp:DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | ChoiceTitle$ Choose an opponent "
+     "to give control to | AILogic$ Curse | SubAbility$ MoveToPlay\n"
+     "SVar:MoveToPlay:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Battlefield | Defined$ ReplacedCard | "
+     "GainControl$ ChosenPlayer | SubAbility$ DBCleanup\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearChosenPlayer$ True\n"},
     {"lazav_wearer_of_faces",
      "Name:Lazav, Wearer of Faces\n"
      "ManaCost:U B\n"
@@ -118,7 +128,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Bear", "Test Giant", "Lazav, Wearer of Faces", "Test Digger", "Test Graver",
-                             "Test Twin", "Test Beast"}) {
+                             "Test Twin", "Test Beast", "Test Xantcha"}) {
         for (int i = 0; i < 10; ++i) {
             deck.addCard(name, "main");
         }
@@ -312,6 +322,7 @@ struct PlanFixture
     Server_Card *spell = nullptr; ///< the ability on the stack; null: the source stands for it
     QString answer = QStringLiteral("yes");
     Server_Card *triggered = nullptr;
+    bool linkFollows = false; ///< another link of the chain comes after the Clone
 };
 
 QString planClone(CloneExileChoiceTest &t, const QString &line, Server_Card *source, PlanFixture &f, EffectPlan &plan)
@@ -329,6 +340,7 @@ QString planClone(CloneExileChoiceTest &t, const QString &line, Server_Card *sou
     ctx.remembered = &f.remembered;
     ctx.svars = &f.svars;
     ctx.triggeredCard = f.triggered;
+    ctx.linkFollows = f.linkFollows;
     ctx.ask = [&f](const PromptSpec &spec, QStringList &keys) {
         f.asked.append(spec.text);
         f.options.clear();
@@ -381,6 +393,35 @@ TEST_F(CloneExileChoiceTest, SourceBecomesACopyOfACreatureCardItExiled)
     GameEventStorage ges;
     EffectHandlerRegistry::instance().find("Clone")->undo(game, steps.first(), ges);
     EXPECT_TRUE(lazav->getCopyOf().isEmpty());
+}
+
+/// A card exiled with the source that the server can't copy (Xantcha): with a link after the Clone (Olag's counters)
+/// the plan goes on with a "copy by hand" notice (CR 608.2c); with nothing after it the Clone is refused as before
+/// (Valki, Lazav), whether it is optional or not.
+TEST_F(CloneExileChoiceTest, ABlockedExileCopyIsOnlyANoticeWhenALinkFollows)
+{
+    startGame();
+    Server_Card *lazav = put(players[0], "Lazav, Wearer of Faces");
+    Server_Card *xantcha = put(players[1], "Test Xantcha", ZoneNames::EXILE);
+    ASSERT_NE(lazav, nullptr);
+    ASSERT_NE(xantcha, nullptr);
+    effecthandlers::addExiledWithRecord(game, lazav, lazav->getZoneChanges(), kLazav, players[0], xantcha);
+    const QString mandatory = QStringLiteral("DB$ Clone | Choices$ Creature.ExiledWithSource | ChoiceZone$ Exile");
+
+    for (const QString &line : {QString::fromLatin1(kLazavClone), mandatory}) {
+        PlanFixture alone;
+        EffectPlan refused;
+        EXPECT_FALSE(planClone(*this, line, lazav, alone, refused).isEmpty())
+            << "no link follows: the copy is refused, not left as a notice: " << line.toStdString();
+        EXPECT_TRUE(refused.effects.isEmpty());
+    }
+
+    PlanFixture chained;
+    chained.linkFollows = true;
+    EffectPlan plan;
+    EXPECT_EQ(planClone(*this, mandatory, lazav, chained, plan).toStdString(), std::string())
+        << "a link follows: the chain goes on";
+    EXPECT_EQ(plan.effects.size(), 1) << "the copy-by-hand notice";
 }
 
 /// The real route: Lazav's own graveyard exile (a ChangeZone planned the way its attack trigger plans it) records the

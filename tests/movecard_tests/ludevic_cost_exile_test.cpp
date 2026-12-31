@@ -62,6 +62,16 @@ using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    // A creature card the server can't copy: it enters under an opponent's control of its owner's choice.
+    {"xantcha",
+     "Name:Test Xantcha\nManaCost:1 B R\nTypes:Legendary Creature Phyrexian Minion\nPT:5/5\n"
+     "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ DBChooseOpp | Layer$ Control | "
+     "Description$ CARDNAME enters under the control of an opponent of your choice.\n"
+     "SVar:DBChooseOpp:DB$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | ChoiceTitle$ Choose an opponent "
+     "to give control to | AILogic$ Curse | SubAbility$ MoveToPlay\n"
+     "SVar:MoveToPlay:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Battlefield | Defined$ ReplacedCard | "
+     "GainControl$ ChosenPlayer | SubAbility$ DBCleanup\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearChosenPlayer$ True\n"},
     // Ludevic, Necrogenius // Olag, Ludevic's Hubris, as the cardsfolder has it.
     {"ludevic_necrogenius_olag_ludevics_hubris",
      "Name:Ludevic, Necrogenius\n"
@@ -180,8 +190,11 @@ std::string makeDeck()
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
-    for (int i = 0; i < 30; ++i) {
+    for (int i = 0; i < 28; ++i) {
         deck.addCard("Test Bear", "main");
+    }
+    for (int i = 0; i < 2; ++i) {
+        deck.addCard("Test Xantcha", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -238,6 +251,7 @@ protected:
         cmd.set_card_id(card->getId());
         ResponseContainer rc(0);
         GameEventStorage ges;
+        asJudgeIfBuried(players[0], cmd.card_id(), ges);
         const Response::ResponseCode code = players[0]->cmdResolveCard(cmd, rc, ges);
         keepNotices(ges);
         return code;
@@ -535,6 +549,81 @@ TEST_F(LudevicCostExileTest, TransformWithNoExiledCreatureCardStaysAPlainOlag)
     EXPECT_EQ(ludevic->getActiveFace(), QStringLiteral("Olag, Ludevic's Hubris")) << "the card transformed";
     EXPECT_TRUE(ludevic->getCopyOf().isEmpty()) << "no copy was made";
     EXPECT_EQ(ludevic->getCounter(ludevic->counterIdForType("+1/+1")), 0) << "no creature card was exiled with it";
+}
+
+/// CR 608.2c: every creature card exiled with Olag is one the server can't copy, so the copy is left to the players
+/// (with the "copy by hand" notice) but the +1/+1 counters, a later link, still go on; undoing the resolve takes
+/// them off again.
+TEST_F(LudevicCostExileTest, UncopyableExiledCardsStillGiveTheCountersAndTheNotice)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *ludevic = put(p, "Ludevic, Necrogenius");
+    Server_Card *xantcha = put(p, "Test Xantcha", ZoneNames::GRAVE);
+    ASSERT_NE(ludevic, nullptr);
+    ASSERT_NE(xantcha, nullptr);
+    for (const auto &[name, amount] : {std::pair<QString, int>{"u", 2}, {"b", 2}, {"w", 1}}) {
+        for (Server_Counter *c : p->getCounters()) {
+            if (c->getName() == name) {
+                c->setCount(amount);
+            }
+        }
+    }
+
+    Command_ActivateAbility activateCmd;
+    activateCmd.set_card_id(ludevic->getId());
+    activateCmd.set_ability_index(0);
+    activateCmd.set_x(1);
+    ResponseContainer rcActivate(0);
+    GameEventStorage activateEvents;
+    ASSERT_EQ(p->cmdActivateAbility(activateCmd, rcActivate, activateEvents), Response::RespOk);
+    Server_Card *token = nullptr;
+    for (Server_Card *card : zone(p, ZoneNames::STACK)->getCards()) {
+        token = card;
+    }
+    ASSERT_NE(token, nullptr);
+
+    Command_PayCost payCmd;
+    payCmd.set_card_id(token->getId());
+    payCmd.set_x(1);
+    ResponseContainer rcPay(0);
+    GameEventStorage payEvents;
+    ASSERT_EQ(p->cmdPayCost(payCmd, rcPay, payEvents), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    GameEventStorage answerEvents;
+    ASSERT_EQ(
+        p->answerAltCostPay(*game->getPendingResolve(), {QStringLiteral("c%1").arg(xantcha->getId())}, answerEvents),
+        Response::RespOk);
+    Server_CardZone *exile = zone(p, ZoneNames::EXILE);
+    ASSERT_EQ(exile->getCards().size(), 1);
+
+    Command_ResolveCard resolveCmd;
+    resolveCmd.set_card_id(token->getId());
+    ResponseContainer rcResolve(0);
+    GameEventStorage resolveEvents;
+    asJudgeIfBuried(p, resolveCmd.card_id(), resolveEvents);
+    EXPECT_EQ(p->cmdResolveCard(resolveCmd, rcResolve, resolveEvents), Response::RespOk);
+    bool toldToCopyByHand = false;
+    for (const auto *item : resolveEvents.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason())
+                .contains(QLatin1String("copy by hand"))) {
+            toldToCopyByHand = true;
+        }
+    }
+    EXPECT_TRUE(toldToCopyByHand) << "the copy alone is left to the players";
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(ludevic->getActiveFace(), QStringLiteral("Olag, Ludevic's Hubris")) << "the card transformed";
+    EXPECT_TRUE(ludevic->getCopyOf().isEmpty()) << "no copy was made";
+    EXPECT_EQ(ludevic->getCounter(ludevic->counterIdForType("+1/+1")), 1) << "the counter link still happens";
+
+    Command_UndoResolve undoCmd;
+    ResponseContainer rcUndo(0);
+    GameEventStorage undoEvents;
+    ASSERT_EQ(p->cmdUndoResolve(undoCmd, rcUndo, undoEvents), Response::RespOk);
+    EXPECT_EQ(ludevic->getCounter(ludevic->counterIdForType("+1/+1")), 0) << "undo takes the counter off again";
+    EXPECT_NE(ludevic->getActiveFace(), QStringLiteral("Olag, Ludevic's Hubris")) << "undo turns it back";
 }
 
 TEST_F(LudevicCostExileTest, XMin1RefusesAnXOfZero)
