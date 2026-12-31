@@ -3,8 +3,8 @@
 // Mode$ AbilityResolves / AbilityTriggered for a Saga's final chapter (SAGA-S3). "Whenever the final chapter ability of
 // a Saga you control resolves" (AbilityResolves, ValidSpellAbility$ Ability.LastChapter or Triggered.LastChapter) and
 // "whenever the final chapter of a Saga you control triggers" (AbilityTriggered, ValidMode$ CounterAdded). The Saga is
-// the subject; ValidSource$ is judged against it. Any other spell ability keeps the trigger manual. An
-// ActivationLimit$ is not enforced: the offer is a token the controller can decline, and its text names the limit.
+// the subject; ValidSource$ is judged against it. Any other spell ability keeps the trigger manual.
+// ActivationLimit$ is judged centrally (TriggerSpec::activationLimit), like every other mode's.
 
 #include "../trigger_mode.h"
 #include "event_params.h"
@@ -60,8 +60,7 @@ void parseFinalChapter(const ScriptAbility &trigger, TriggerSpec &spec)
         return;
     }
     spec.event = resolves ? TriggerSpec::Event::ChapterResolved : TriggerSpec::Event::ChapterTriggered;
-    QSet<QString> known = {"ValidSource", "ValidSpellAbility", "Execute", "TriggerZones", "OptionalDecider",
-                           "ActivationLimit"};
+    QSet<QString> known = {"ValidSource", "ValidSpellAbility", "Execute", "TriggerZones", "OptionalDecider"};
     if (!resolves) {
         known.insert(QStringLiteral("ValidMode"));
     }

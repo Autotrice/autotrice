@@ -1095,6 +1095,53 @@ TEST_F(SagaChaptersTest, AFinalChapterThatResolvesOffersTheTriggersWaitingForIt)
     EXPECT_EQ(players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(), lifeBefore + 5);
 }
 
+TEST_F(SagaChaptersTest, AFinalChapterTriggerWithALimitIsOfferedThatOftenATurn)
+{
+    startGame();
+    Server_Card *watcher = enter(players[0], "Test Chapter Watcher"); // ActivationLimit$ 1
+    ASSERT_TRUE(watcher);
+    // Both final chapters wait on the stack before the first one resolves.
+    ASSERT_TRUE(enter(players[0], "Test Short Saga"));
+    ASSERT_TRUE(enter(players[0], "Test Three Drop Saga"));
+    ASSERT_EQ(offers(players[0]).size(), 2);
+
+    const auto watcherOffers = [&] {
+        QList<Server_Card *> result;
+        for (Server_Card *token : offers(players[0])) {
+            if (token->getOfferedTriggerSource() == watcher) {
+                result.append(token);
+            }
+        }
+        return result;
+    };
+    const auto chapterOffer = [&]() -> Server_Card * {
+        for (Server_Card *token : offers(players[0])) {
+            if (token->getOfferedTriggerSource() != watcher) {
+                return token;
+            }
+        }
+        return nullptr;
+    };
+    ASSERT_NE(chapterOffer(), nullptr);
+    ASSERT_EQ(resolve(players[0], chapterOffer()), Response::RespOk);
+    ASSERT_EQ(watcherOffers().size(), 1);
+
+    // Undoing the chapter withdraws the offer and gives its use back.
+    Command_UndoResolve undo;
+    GameEventStorage undoGes;
+    ResponseContainer undoRc(0);
+    ASSERT_EQ(players[0]->cmdUndoResolve(undo, undoRc, undoGes), Response::RespOk);
+    EXPECT_TRUE(watcherOffers().isEmpty());
+    ASSERT_NE(chapterOffer(), nullptr);
+    ASSERT_EQ(resolve(players[0], chapterOffer()), Response::RespOk);
+    ASSERT_EQ(watcherOffers().size(), 1);
+
+    ASSERT_EQ(resolve(players[0], watcherOffers().first()), Response::RespOk);
+    ASSERT_NE(chapterOffer(), nullptr);
+    ASSERT_EQ(resolve(players[0], chapterOffer()), Response::RespOk);
+    EXPECT_TRUE(watcherOffers().isEmpty()) << "the second final chapter of the turn";
+}
+
 TEST_F(SagaChaptersTest, AFinalChapterTriggerReadsTheManaValueOfItsSaga)
 {
     startGame();
