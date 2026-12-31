@@ -392,6 +392,10 @@ struct Writes
             // T8-446: the bidding is asked while the chain is expanded and the marker link changes nothing itself:
             // the winning bid's chain (BidSubAbility$) is spliced after it and adds its own writes.
             written.bits = 0;
+        } else if (api == QLatin1String("Fog")) {
+            // Batwing Brume: a combat-damage prevention shield changes no permanent, zone, counter or life total a
+            // later count reads (it only matters once combat damage would be dealt).
+            written.bits = 0;
         } else if (api == QLatin1String("NameCard")) {
             // A name is chosen: it changes no permanent, only what `NamedCard` / `ChosenName` read later.
             written.bits = Other;
