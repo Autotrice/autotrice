@@ -201,10 +201,11 @@ bool madeOwnRecord(Server_Game *game, const State &state)
     return game->getResolvesRecorded() != state.chainResolves || state.joinedRecord;
 }
 
-/// The work so far is owed to a resolve record: one the command made or joined, an open prompt that makes a record, or
-/// the paused resolve the command runs (its caster's command, or the answer): that record's delta covers it from the
-/// command's start, so no Snapshot entry takes it as well. Another player's command during the pause is not owed to it;
-/// processGameCommand moves the pause's baseline past that command's own entries.
+/// The work so far is owed to a resolve record: one the command made or joined, or the paused resolve the command runs
+/// (its caster's command, or the answer): that record's delta covers it from the command's start, so no Snapshot entry
+/// takes it as well. Another player's command during the pause is not owed to it; processGameCommand moves the pause's
+/// baseline past that command's own entries. Work before any other open question is not owed: the record of its answer
+/// starts after that work (finishRecordCapture), as for a turn draw that asks about miracle.
 bool recordOwesWork(Server_Game *game, const State &state)
 {
     if (madeOwnRecord(game, state)) {
@@ -214,7 +215,7 @@ bool recordOwesWork(Server_Game *game, const State &state)
     if (open && open->paused) {
         return state.promptAnswerCmd || state.outerActor == open->casterId;
     }
-    return promptMakesRecord(game);
+    return false;
 }
 
 /// The entry of the open command's own work: with the payment it takes back, when keepEntry named one.
@@ -266,8 +267,9 @@ void closeChainSegment(Server_Game *game,
 /// The command's own work, before the server's steps start, is an entry of the command's label.
 void flushCommandWork(Server_Game *game, State &state)
 {
-    // While such a prompt is open the command's finish() pushes no entry either (see processGameCommand).
-    if (recordOwesWork(game, state)) {
+    // While a question that makes a record is open the command's finish() pushes no entry either (see
+    // processGameCommand): one that only opened the question would be an undo step that does nothing.
+    if (recordOwesWork(game, state) || (!promptPaused(game) && promptMakesRecord(game))) {
         return;
     }
     if (state.forgetting) {
@@ -809,8 +811,7 @@ void forgetHistory(Server_Game *game)
     std::shared_ptr<const gamestate::GameStateSnapshot> fresh;
     const auto ensureFresh = [&]() -> std::shared_ptr<const gamestate::GameStateSnapshot> {
         if (!fresh) {
-            fresh =
-                std::make_shared<const gamestate::GameStateSnapshot>(gamestate::GameStateSnapshot::capture(game));
+            fresh = std::make_shared<const gamestate::GameStateSnapshot>(gamestate::GameStateSnapshot::capture(game));
             game->snapshotRegistry().hold(fresh.get(), fresh->referencedCards());
         }
         return fresh;
@@ -856,12 +857,12 @@ void forgetHistory(Server_Game *game)
                 open->paused->pausedDelta = hold;
             }
             if (open->paused->committedDelta) {
-                open->paused->committedDelta = std::make_shared<const gamestate::GameStateDelta>(
-                    open->paused->committedDelta->withoutGone(game));
+                open->paused->committedDelta =
+                    std::make_shared<const gamestate::GameStateDelta>(open->paused->committedDelta->withoutGone(game));
             }
             if (open->paused->record.delta) {
-                open->paused->record.delta = std::make_shared<const gamestate::GameStateDelta>(
-                    open->paused->record.delta->withoutGone(game));
+                open->paused->record.delta =
+                    std::make_shared<const gamestate::GameStateDelta>(open->paused->record.delta->withoutGone(game));
             }
         }
         state.promptBefore = question;

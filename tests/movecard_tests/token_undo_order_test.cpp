@@ -111,14 +111,17 @@ const char *kScripts[][2] = {
      "SubAbility$ DBClone\nSVar:DBClone:DB$ Clone | Choices$ Card.token+YouCtrl | ChoiceTitle$ You may choose a token "
      "you control | ChoiceOptional$ True | ExcludeChosen$ True | CloneTarget$ Valid Card.token+YouCtrl\n"},
     {"mint", "Name:Test Mint\nManaCost:1\nTypes:Sorcery\nA:SP$ Token | TokenScript$ c_a_treasure_sac\n"},
+    {"tutor", "Name:Test Tutor\nManaCost:1 B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | "
+              "Destination$ Hand | ChangeType$ Card | ChangeNum$ 1 | Mandatory$ True\n"},
     {"blade", "Name:Test Blade\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Beast", "Test Soldier", "Test Engineer", "Test Engineer", "Test Brudiclad",
-                             "Test Brudiclad", "Test Brudiclad", "Test Mint", "Test Mint", "Test Blade"}) {
+    for (const char *name :
+         {"Test Beast", "Test Soldier", "Test Engineer", "Test Engineer", "Test Brudiclad", "Test Brudiclad",
+          "Test Brudiclad", "Test Mint", "Test Mint", "Test Blade", "Test Tutor"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 10; ++i) {
@@ -374,6 +377,30 @@ TEST_F(TokenUndoOrderTest, ByCommandAResolveThenOneThatCopiesItsNonCopyToken)
     ASSERT_EQ(undoByCommand(players[0]), Response::RespOk);
     EXPECT_EQ(tokensOnTable(players[0]), 0);
     EXPECT_EQ(stack->getCards().size(), 2);
+}
+
+// Demonic Tutor: the search is asked before anything happened. Opening that question is no undo entry of its own.
+TEST_F(TokenUndoOrderTest, ByCommandAResolveThatStartsWithAQuestionIsOneEntry)
+{
+    startGame();
+    Server_CardZone *hand = players[0]->getZones().value(ZoneNames::HAND);
+    Server_CardZone *stack = players[0]->getZones().value(ZoneNames::STACK);
+    Server_Card *tutor = put(players[0], "Test Tutor", ZoneNames::STACK);
+    const int cardsInHand = int(hand->getCards().size());
+    const int entries = game->nextUndoEntryId();
+    ASSERT_EQ(resolveByCommand(players[0], tutor), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->paused, nullptr);
+    EXPECT_EQ(game->nextUndoEntryId(), entries);
+    ASSERT_TRUE(answerOpen(game, players[0], 0));
+    ASSERT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(hand->getCards().size(), cardsInHand + 1);
+    EXPECT_EQ(game->nextUndoEntryId(), entries + 1);
+
+    ASSERT_EQ(undoByCommand(players[0]), Response::RespOk);
+    EXPECT_EQ(hand->getCards().size(), cardsInHand);
+    ASSERT_EQ(stack->getCards().size(), 1);
+    EXPECT_EQ(stack->getCards().first()->getName(), QStringLiteral("Test Tutor"));
 }
 
 // Pacing that runs inside a command, with no paused resolve open, still records its untap for undo.

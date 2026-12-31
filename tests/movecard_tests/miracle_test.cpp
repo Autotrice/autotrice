@@ -720,6 +720,31 @@ TEST_F(MiracleTest, TheTurnDrawOffersASplitCardAndUndoBringsTheQuestionBack)
     EXPECT_EQ(spell->getActiveFace(), QStringLiteral("Test Ice"));
 }
 
+// The draw has an undo entry of its own, also when it asked about miracle: undoing past a declined question puts the
+// card back on top of the library.
+TEST_F(MiracleTest, UndoingPastADeclinedTurnDrawPutsTheCardBack)
+{
+    startGame();
+    Server_Card *card = onTop(QStringLiteral("Test Miracle"));
+    passToPlayerZero();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_TRUE(game->getPendingResolve()->miracle);
+    ASSERT_NE(find(players[0], ZoneNames::HAND, "Test Miracle"), nullptr);
+    const int bearsInHand = int(zone(players[0], ZoneNames::HAND)->getCards().size()) - 1;
+    ASSERT_EQ(run(0, answerCommand(1)), Response::RespOk); // decline
+    ASSERT_EQ(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(find(players[0], ZoneNames::HAND, "Test Miracle"), card);
+
+    for (int i = 0; i < 4 && find(players[0], ZoneNames::HAND, "Test Miracle"); ++i) {
+        GameCommand undo;
+        undo.MutableExtension(Command_UndoResolve::ext);
+        ASSERT_EQ(run(0, undo), Response::RespOk) << "undo " << i;
+    }
+    EXPECT_EQ(find(players[0], ZoneNames::HAND, "Test Miracle"), nullptr);
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().first()->getName(), QStringLiteral("Test Miracle"));
+    EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), bearsInHand);
+}
+
 // Aminatou, Veil Piercer: the cost is the card's own reduced by {4}, which the server can't read.
 TEST_F(MiracleTest, AGrantedCostTheServerCantReadIsToldToTheDrawerOnly)
 {
