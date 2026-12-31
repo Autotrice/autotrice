@@ -1849,7 +1849,9 @@ void offerTriggers(Server_Game *game,
                 continue;
             }
             subjectController = owner->getPlayerId();
-            subjectFacts = serverrules::factsOf(*library, subject, true);
+            if (!event.factsFrozen) {
+                subjectFacts = serverrules::factsOf(*library, subject, true);
+            }
             if (rule->subjectIsAttacker) {
                 subjectFacts.attacking = true; // declared and confirmed: combat state is not visible to factsOf
             }

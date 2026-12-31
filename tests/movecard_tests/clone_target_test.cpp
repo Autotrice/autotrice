@@ -186,13 +186,14 @@ QString planLine(CloneTargetTest &t,
                  Server_Card *target,
                  const QList<Server_Card *> &parents,
                  EffectPlan &plan,
-                 QString *pickedLabel = nullptr)
+                 QString *pickedLabel = nullptr,
+                 Server_Player *caster = nullptr)
 {
     const EffectHandler *handler = EffectHandlerRegistry::instance().find("Clone");
     EXPECT_NE(handler, nullptr);
     EffectPlanContext ctx;
     ctx.game = t.game;
-    ctx.caster = t.players[0];
+    ctx.caster = caster ? caster : t.players[0];
     ctx.library = &t.server.library;
     ctx.sourcePermanent = own;
     ctx.players = {t.players[0], t.players[1], t.players[2]};
@@ -450,6 +451,168 @@ TEST_F(CloneTargetTest, OtherCloneTargetValuesStayManual)
         EXPECT_FALSE(planLine(*this, QString::fromLatin1(line), nullptr, giant, {bear}, plan).isEmpty()) << line;
         EXPECT_TRUE(plan.effects.isEmpty()) << line;
     }
+}
+
+TEST_F(CloneTargetTest, UndoOfACopyOfACopyRestoresTheEarlierCopyAndItsModsExactly)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[1], "Test Giant");
+    const EffectHandler *handler = EffectHandlerRegistry::instance().find("Clone");
+    GameEventStorage ges;
+    EffectPlan first;
+    ASSERT_EQ(planLine(*this,
+                       "AB$ Clone | Cost$ 2 | CloneTarget$ Targeted | Choices$ Creature.Other | "
+                       "ValidTgts$ Creature.YouCtrl | AddTypes$ Artifact",
+                       nullptr, bear, {}, first, nullptr)
+                  .toStdString(),
+              std::string());
+    QList<ResolveUndoStep> firstSteps;
+    first.effects.first()->execute(ges, firstSteps);
+    const QString copiedFirst = bear->getCopyOf();
+    ASSERT_FALSE(copiedFirst.isEmpty());
+    const CardRulesState::CopyMods modsFirst = bear->getCopyMods();
+    ASSERT_EQ(modsFirst.addTypes, QStringList{"Artifact"});
+    // A copy may become a copy again (CR 707.2): the later one applies over it.
+    put(players[1], "Test Bear");
+    EffectPlan second;
+    ASSERT_EQ(planLine(*this,
+                       "AB$ Clone | Cost$ 2 | CloneTarget$ Targeted | Choices$ Creature.Other | "
+                       "ValidTgts$ Creature.YouCtrl",
+                       nullptr, bear, {}, second, nullptr)
+                  .toStdString(),
+              std::string());
+    QList<ResolveUndoStep> secondSteps;
+    second.effects.first()->execute(ges, secondSteps);
+    EXPECT_TRUE(bear->getCopyMods().addTypes.isEmpty());
+    handler->undo(game, secondSteps.first(), ges);
+    EXPECT_EQ(bear->getCopyOf(), copiedFirst);
+    EXPECT_EQ(bear->getCopyMods().addTypes, modsFirst.addTypes);
+    EXPECT_FALSE(bear->isTempCopy());
+    handler->undo(game, firstSteps.first(), ges);
+    EXPECT_TRUE(bear->getCopyOf().isEmpty());
+    EXPECT_TRUE(bear->getCopyMods().isEmpty());
+}
+
+TEST_F(CloneTargetTest, ACopyOverARunningCopyThatEndsAtTheSameTimeIsAllowedAndEndsWithBoth)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[1], "Test Giant");
+    const QString line = "AB$ Clone | Cost$ 2 | CloneTarget$ Targeted | Choices$ Creature.Other | "
+                         "ValidTgts$ Creature.YouCtrl | Duration$ UntilEndOfTurn";
+    GameEventStorage ges;
+    for (int i = 0; i < 2; ++i) {
+        EffectPlan plan;
+        ASSERT_EQ(planLine(*this, line, nullptr, bear, {}, plan, nullptr).toStdString(), std::string());
+        QList<ResolveUndoStep> steps;
+        plan.effects.first()->execute(ges, steps);
+        ASSERT_TRUE(bear->isTempCopy());
+    }
+    EXPECT_FALSE(bear->getCopyOf().isEmpty());
+    game->nextTurn();
+    EXPECT_FALSE(bear->isTempCopy());
+    EXPECT_TRUE(bear->getCopyOf().isEmpty()); // back to what it was before the first copy
+}
+
+TEST_F(CloneTargetTest, UntilYourNextTurnIsTheTurnOfThePlayerWhoseAbilityMadeTheCopy)
+{
+    startGame();
+    Server_Card *theirs = put(players[1], "Test Bear");
+    put(players[2], "Test Giant");
+    const QString line = "AB$ Clone | Cost$ 2 | CloneTarget$ Targeted | Choices$ Creature.Other | "
+                         "ValidTgts$ Creature | Duration$ UntilYourNextTurn";
+    GameEventStorage ges;
+    EffectPlan first;
+    ASSERT_EQ(planLine(*this, line, nullptr, theirs, {}, first, nullptr, players[0]).toStdString(), std::string());
+    QList<ResolveUndoStep> steps;
+    first.effects.first()->execute(ges, steps);
+    ASSERT_TRUE(theirs->isTempCopy());
+    // It ends at the turn of the player whose ability made it, not of the creature's controller.
+    EXPECT_EQ(theirs->getTempCopyDuration().playerId, players[0]->getPlayerId());
+    // Another player's copy of the same wording ends at a different turn: it is not the same ending time.
+    EffectPlan second;
+    const QString why = planLine(*this, line, nullptr, theirs, {}, second, nullptr, players[1]);
+    EXPECT_TRUE(why.contains("copy by hand")) << why.toStdString();
+    EXPECT_TRUE(second.effects.isEmpty());
+    // The same player's second copy is the same ending time.
+    EffectPlan again;
+    EXPECT_EQ(planLine(*this, line, nullptr, theirs, {}, again, nullptr, players[0]).toStdString(), std::string());
+    game->setActivePlayer(players[1]->getPlayerId());
+    EXPECT_TRUE(theirs->isTempCopy());
+    game->setActivePlayer(players[0]->getPlayerId());
+    EXPECT_FALSE(theirs->isTempCopy());
+}
+
+TEST_F(CloneTargetTest, UndoOfASecondSameTimeCopyBringsTheFirstBackWithItsCopyModsAndNote)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[1], "Test Giant");
+    const EffectHandler *handler = EffectHandlerRegistry::instance().find("Clone");
+    GameEventStorage ges;
+    EffectPlan first;
+    ASSERT_EQ(planLine(*this,
+                       "AB$ Clone | Cost$ 2 | CloneTarget$ Targeted | Choices$ Creature.Other | "
+                       "ValidTgts$ Creature.YouCtrl | Duration$ UntilEndOfTurn | AddTypes$ Artifact",
+                       nullptr, bear, {}, first, nullptr)
+                  .toStdString(),
+              std::string());
+    QList<ResolveUndoStep> steps1;
+    first.effects.first()->execute(ges, steps1);
+    const QString copiedFirst = bear->getCopyOf();
+    const QString noteFirst = bear->getAnnotation();
+    const CardRulesState::CopyMods modsFirst = bear->getCopyMods();
+    ASSERT_TRUE(bear->isTempCopy());
+    ASSERT_EQ(modsFirst.addTypes, QStringList{"Artifact"});
+    put(players[1], "Test Bear");
+    EffectPlan second;
+    ASSERT_EQ(planLine(*this,
+                       "AB$ Clone | Cost$ 2 | CloneTarget$ Targeted | Choices$ Creature.Other | "
+                       "ValidTgts$ Creature.YouCtrl | Duration$ UntilEndOfTurn",
+                       nullptr, bear, {}, second, nullptr)
+                  .toStdString(),
+              std::string());
+    QList<ResolveUndoStep> steps2;
+    second.effects.first()->execute(ges, steps2);
+    ASSERT_TRUE(bear->isTempCopy());
+    handler->undo(game, steps2.first(), ges);
+    EXPECT_EQ(bear->getCopyOf(), copiedFirst);
+    EXPECT_EQ(bear->getCopyMods().addTypes, modsFirst.addTypes);
+    EXPECT_EQ(bear->getAnnotation(), noteFirst);
+    EXPECT_TRUE(bear->isTempCopy()); // copy 1 is still running and still ends at end of turn
+    game->nextTurn();
+    EXPECT_FALSE(bear->isTempCopy());
+    EXPECT_TRUE(bear->getCopyOf().isEmpty());
+}
+
+TEST_F(CloneTargetTest, ACopyOverARunningTemporaryCopyIsRefusedAndTheTemporaryCopyStillEnds)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[1], "Test Giant");
+    EffectPlan temp;
+    ASSERT_EQ(planLine(*this,
+                       "AB$ Clone | Cost$ 2 | CloneTarget$ Targeted | Choices$ Creature.Other | "
+                       "ValidTgts$ Creature.YouCtrl | Duration$ UntilEndOfTurn",
+                       nullptr, bear, {}, temp, nullptr)
+                  .toStdString(),
+              std::string());
+    GameEventStorage ges;
+    QList<ResolveUndoStep> steps;
+    temp.effects.first()->execute(ges, steps);
+    ASSERT_TRUE(bear->isTempCopy());
+    const QString copied = bear->getCopyOf();
+    for (const char *line : {"AB$ Clone | Cost$ 2 | CloneTarget$ Targeted | Choices$ Creature.Other | "
+                             "ValidTgts$ Creature.YouCtrl",
+                             "AB$ Clone | Cost$ 2 | CloneTarget$ Targeted | Choices$ Creature.Other | "
+                             "ValidTgts$ Creature.YouCtrl | Duration$ UntilYourNextTurn"}) {
+        EffectPlan later;
+        EXPECT_FALSE(planLine(*this, line, nullptr, bear, {}, later, nullptr).isEmpty()) << line;
+        EXPECT_TRUE(later.effects.isEmpty()) << line;
+    }
+    EXPECT_EQ(bear->getCopyOf(), copied);
+    EXPECT_TRUE(bear->isTempCopy());
 }
 
 } // namespace

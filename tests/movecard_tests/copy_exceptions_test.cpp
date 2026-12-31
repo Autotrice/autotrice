@@ -390,10 +390,10 @@ TEST_F(CopyExceptionsTest, ACopyWithAStatedNameKeepsItWhenCopiedAgain)
     int offered = 0;
     ASSERT_EQ(planClone("DB$ Clone | Choices$ Creature.Other", other, again, &offered).toStdString(), std::string());
     EXPECT_EQ(offered, 3); // the bear, the shell that copied it and the token copy of it
-    // A Clone that is itself a copy can't become another by the server either.
+    // A Clone that is itself a copy may become another copy (CR 707.2, 613.2a).
     EffectPlan third;
-    EXPECT_FALSE(planClone("DB$ Clone | Choices$ Creature.Other", shell, third).isEmpty());
-    EXPECT_TRUE(third.effects.isEmpty());
+    EXPECT_EQ(planClone("DB$ Clone | Choices$ Creature.Other", shell, third).toStdString(), std::string());
+    EXPECT_EQ(third.effects.size(), 1);
 }
 
 TEST_F(CopyExceptionsTest, NearMissesStayManual)

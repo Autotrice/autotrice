@@ -256,6 +256,10 @@ QString runResolveSegment(SegmentContext &seg,
     handlerContext.caster = caster;
     handlerContext.library = &library;
     handlerContext.spell = card;
+    if (!seg.isResume) {
+        seg.resolutionNumber = effectsupport::resolutionNumberOf(handlerContext);
+    }
+    handlerContext.resolutionNumber = seg.resolutionNumber;
     handlerContext.svars = &face.svars;
     handlerContext.readLibraryCards = &prompts.readLibraryCards;
     handlerContext.sourcePermanent = sourcePermanent;
@@ -1577,6 +1581,14 @@ QString runResolveSegment(SegmentContext &seg,
                     shouldPause =
                         shouldPause || (before != QLatin1String("ChooseCard") && before != QLatin1String("Cleanup"));
                 }
+            }
+            if (!shouldPause && !seg.repeatPass.contains(linkIndex) && api == QLatin1String("RingTemptsYou") &&
+                caster->getZones().contains(ZoneNames::COMMAND)) {
+                // #4733: the Ring-bearer is chosen among the creatures the player has once the earlier links have run:
+                // a creature they make counts, one they take off the battlefield doesn't (CR 608.2c, 701.54a). Without
+                // a command zone the link is refused, and planned here that refuses the whole resolve before anything
+                // ran.
+                shouldPause = true;
             }
             if (shouldPause && !seg.isResume && !targetedLink) {
                 const rules::LinkGate pauseGate = rules::LinkGate::parse(linkGates.at(linkIndex));
@@ -4376,8 +4388,10 @@ QString runResolveSegment(SegmentContext &seg,
         }
         seg.paused->discard = (pauseApiName == QLatin1String("Discard"));
         seg.paused->pauseApi = pauseApiName;
-        seg.paused->pauseNoun =
-            pauseApiName == QLatin1String("Repeat") ? QStringLiteral("repeat choice") : pauseApiName.toLower();
+        seg.paused->pauseNoun = pauseApiName == QLatin1String("Repeat") ? QStringLiteral("repeat choice")
+                                : pauseApiName == QLatin1String("RingTemptsYou")
+                                    ? QStringLiteral("choice of a Ring-bearer")
+                                    : pauseApiName.toLower();
         seg.paused->source = sourcePermanent;
         seg.paused->damageEvents.append(damageEvents);
         seg.paused->dealt.clear();
@@ -4448,6 +4462,7 @@ QString runResolveSegment(SegmentContext &seg,
         resume->spellAscends = spellAscends;
         resume->readAheadChapter = readAheadChapter;
         resume->chapterResolvedNoted = seg.chapterResolvedNoted;
+        resume->resolutionNumber = seg.resolutionNumber;
         resume->resolvedLimitPlayerId = resolvedLimitPlayerId;
         resume->resolvedLimitZone = resolvedLimitZone;
         resume->resolvedLimitCardId = resolvedLimitCardId;

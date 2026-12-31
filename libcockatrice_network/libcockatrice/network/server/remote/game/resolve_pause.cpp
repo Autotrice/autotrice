@@ -7,14 +7,20 @@
 #include "effect_support.h"
 #include "game_state_snapshot.h"
 #include "server_abstract_player.h"
+#include "server_card.h"
+#include "server_cardzone.h"
 #include "server_combat.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_player.h"
+#include "server_rules_support.h"
 #include "undo_entries.h"
 
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
+#include <libcockatrice/rules/card_script_library.h>
+#include <optional>
 
 using effecthandlers::findLivePlayer;
 
@@ -70,8 +76,22 @@ void holdTriggers(Server_Game *game)
     }
     const PendingResolve *pending = game->getPendingResolve();
     pending->paused->held = true;
-    for (const TriggerEvent &event : game->takeTriggerEvents()) {
+    Server_Room *room = game->getRoom();
+    const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
+    std::optional<serverrules::BoardEvalScope> evalScope;
+    if (library) {
+        evalScope.emplace(game, *library);
+    }
+    for (TriggerEvent event : game->takeTriggerEvents()) {
         if (offeredByAutomation(event)) {
+            // The rest of the resolve may change what entered (a token that becomes a copy): an enters trigger is
+            // judged on the permanent as it entered (CR 603.6a, 603.10), so read it now.
+            const auto *subject = qobject_cast<const Server_Card *>(event.subject.data());
+            if (library && subject && event.kind == rules::TriggerSpec::Event::Entered && !event.playerSubject &&
+                subject->getZone() && subject->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+                event.facts = serverrules::factsOf(*library, subject, true);
+                event.factsFrozen = true;
+            }
             pending->paused->heldTriggers.append(event);
         }
     }
@@ -292,8 +312,12 @@ void finishPausedResolve(Server_Game *game,
             }
             notice.set_card_id(pending.cardId);
             notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-            notice.set_reason(QStringLiteral("finish by hand: the %1 was not made (%2); the spell %3")
-                                  .arg(noun, reasonText,
+            // A Ring-bearer can't be set by hand: the way back is to undo and resolve again.
+            const QString how = paused.pauseApi == QLatin1String("RingTemptsYou")
+                                    ? QStringLiteral("undo and resolve again to choose")
+                                    : QStringLiteral("finish by hand");
+            notice.set_reason(QStringLiteral("%1: the %2 was not made (%3); the spell %4")
+                                  .arg(how, noun, reasonText,
                                        findLivePlayer(game, pending.casterId) ? QStringLiteral("stays on the stack")
                                                                               : QStringLiteral("left with its caster"))
                                   .toStdString());

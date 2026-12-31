@@ -634,6 +634,34 @@ TEST_F(CopyShapesTest, RealCytoshapeCopiesTheChosenCreatureUntilEndOfTurn)
     EXPECT_TRUE(bear->getCopyOf().isEmpty());
 }
 
+TEST_F(CopyShapesTest, RealCytoshapeOverARunningCytoshapeCopyEndsTogetherWithTheFirst)
+{
+    if (realScript("c/cytoshape.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test Giant", ZoneNames::TABLE);
+    Server_Card *first = put(players[0], "Cytoshape", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], first, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], first, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    answerPrompt(QStringLiteral("Test Giant"));
+    ASSERT_TRUE(bear->isTempCopy());
+    // A second copy ending at the same time is allowed: both end together and the card goes back to what it was.
+    Server_Card *second = put(players[0], "Cytoshape", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], second, bear), Response::RespOk);
+    GameEventStorage ges2;
+    ASSERT_EQ(resolve(players[0], second, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    answerPrompt(QStringLiteral("Test Giant"));
+    EXPECT_EQ(bear->getCopyOf(), QString("Test Giant"));
+    EXPECT_TRUE(bear->isTempCopy());
+    game->nextTurn(); // the end of the turn: the first copy ends and the card is what it was
+    EXPECT_FALSE(bear->isTempCopy());
+    EXPECT_TRUE(bear->getCopyOf().isEmpty());
+}
+
 TEST_F(CopyShapesTest, RealDoppelgangCopiesEachTargetXTimesAndUndoes)
 {
     if (realScript("d/doppelgang.txt").isEmpty()) {
