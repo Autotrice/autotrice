@@ -71,6 +71,18 @@ bool keywordWalkActive();
 GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
 
 /**
+ * Adds to @p uncertain what depends on it: a static whose selector or condition reads a keyword in doubt ("other
+ * creatures you control with flying have indestructible") may or may not give @p card its keywords, so those are in
+ * doubt too, and so on. @p keywords are the ones @p card has otherwise. Walks the board only when @p uncertain names
+ * something.
+ */
+void addDependentKeywords(Server_Game *game,
+                          const rules::CardScriptLibrary &library,
+                          const Server_Card *card,
+                          const QStringList &keywords,
+                          QStringList &uncertain);
+
+/**
  * ZONE-KEYWORDS: the `Cycling:<cost>` keywords the battlefield's `AffectedZone$ Hand` statics give @p card while it is
  * in its owner's hand (empty for a card anywhere else or face down). Computed from the live board on every call and
  * never stored, so the grant ends the moment its source leaves. A grant or selector the server can't decide sets
