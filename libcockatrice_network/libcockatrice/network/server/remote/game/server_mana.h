@@ -786,6 +786,14 @@ private:
     Server_Game *game;
     Server_Player *player;
     const rules::CardScriptLibrary *library;
+
+    // The stages of pay(), in order. A returned result ends the payment there; only commit() pays.
+    struct PayWork;
+    std::optional<CostPayResult> resolveMode(PayWork &work) const;     ///< the cast mode and alternative cost
+    std::optional<CostPayResult> totalCost(PayWork &work) const;       ///< the cost, its picks, X and extra costs
+    std::optional<CostPayResult> applyReductions(PayWork &work) const; ///< taps, convoke/delve, cost-change statics
+    std::optional<CostPayResult> choosePayment(PayWork &work) const;   ///< the mana plan; a preview ends here
+    CostPayResult commit(PayWork &work) const;
 };
 
 /// Canonical tap-for-mana color signature for intelligent land grid grouping: evaluates the card's own printed/copied

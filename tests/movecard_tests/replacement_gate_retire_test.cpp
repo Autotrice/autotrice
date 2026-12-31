@@ -1012,7 +1012,7 @@ TEST_F(ReplacementGateRetireTest, ADirectCounterWriteNeedsAReason)
         {"resolve_undo.cpp|CardEffectResolver::undo", {3, undo}},
         {"server_combat.cpp|CombatResolver::undo", {1, undo}},
         {"server_game.cpp|Server_Game::answerOpeningHand", {1, "before the first turn no counter line is in play"}},
-        {"server_mana.cpp|CostPayer::pay", {1, cost}},
+        {"server_mana.cpp|CostPayer::commit", {1, cost}},
         {"server_mana.cpp|ManaTapper::apply", {1, cost}},
         {"server_mana.cpp|ManaTapper::undo", {4, undo}},
         {"server_mutators.cpp|setCardCounter", {2, "the write every mutator call ends in"}},
