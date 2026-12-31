@@ -3040,3 +3040,29 @@ TEST_F(RulesRecomputePerfTest, AResolveNamingRememberedReadsAGateBoardOnce)
         }
     }
 }
+
+/// #4651: a RepeatEach pass sets the Remembered list to that pass's card, inside the same RefCardsScope, so every pass
+/// has one Remembered card. A board kept for the scope must not be served to the next pass with the first card's
+/// `rememberedRef` (CR 608.2c: each pass reads the objects it was given).
+TEST_F(RulesRecomputePerfTest, ABoardKeptForARefCardsScopeFollowsItsRememberedCards)
+{
+    Server_Card *banner = makeCard(players[0], QStringLiteral("Test Gated Banner"));
+    Server_Card *bear = makeCard(players[0], QStringLiteral("Test Bear"));
+    ASSERT_NE(banner, nullptr);
+    ASSERT_NE(bear, nullptr);
+    const QList<Server_Player *> live = serverrules::livePlayers(game);
+    const bool typesMutable = serverrules::anyTypeChangingStatic(live, server.library);
+    auto rememberedNames = [&]() {
+        const auto board = serverrules::buildBoardShared(live, server.library, nullptr, nullptr, typesMutable, false);
+        EXPECT_FALSE(board->battlefield.isEmpty());
+        return board->battlefield.isEmpty() ? QStringList{} : board->battlefield.first().rememberedRef.names.names;
+    };
+    const serverrules::BoardEvalScope scope(game, server.library);
+    QList<Server_Card *> remembered{banner};
+    const serverrules::RefCardsScope refs(nullptr, false, nullptr, false, &remembered);
+    const QStringList firstPass = rememberedNames();
+    remembered = {bear}; // the next pass, as RepeatEach binds it
+    const QStringList secondPass = rememberedNames();
+    EXPECT_EQ(firstPass, QStringList{QStringLiteral("Test Gated Banner")}) << firstPass.join(',').toStdString();
+    EXPECT_EQ(secondPass, QStringList{QStringLiteral("Test Bear")}) << secondPass.join(',').toStdString();
+}

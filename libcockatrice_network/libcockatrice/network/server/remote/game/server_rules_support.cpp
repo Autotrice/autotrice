@@ -5179,13 +5179,19 @@ namespace
 /// While a board is being read for greatestPower, the facts built for its cards must not read one again.
 thread_local bool fillingPowerExtremes = false;
 
-/// #4651: the RefCardsScope a read is taken in, and how many objects it lends: a read kept for it is served again only
-/// while both are the same.
+/// #4651: the RefCardsScope a read is taken in, and the objects it lends: a read kept for it is served again only while
+/// both are the same.
 RefScopeKey refScopeKey(const RefCardsScope &refs)
 {
     auto sizeOf = [](const auto *list) { return list ? static_cast<qint64>(list->size()) : qint64(-1); };
-    return {static_cast<qint64>(refs.serial), sizeOf(refs.rememberedCards), sizeOf(refs.sacrificedFacts),
-            sizeOf(refs.discardedFacts), sizeOf(refs.exiledCards)};
+    auto cardsOf = [](const QList<Server_Card *> *list) -> std::optional<QList<const Server_Card *>> {
+        if (!list) {
+            return std::nullopt;
+        }
+        return QList<const Server_Card *>(list->cbegin(), list->cend());
+    };
+    return {static_cast<qint64>(refs.serial), cardsOf(refs.rememberedCards), cardsOf(refs.exiledCards),
+            sizeOf(refs.sacrificedFacts), sizeOf(refs.discardedFacts)};
 }
 
 /// greatestPower: attaches the creature powers of the board, read once through the active BoardEvalCache. Without a

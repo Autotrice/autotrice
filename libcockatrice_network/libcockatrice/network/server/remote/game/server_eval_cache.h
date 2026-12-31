@@ -11,7 +11,6 @@
 #include <QPair>
 #include <QSet>
 #include <QStringList>
-#include <array>
 #include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -52,6 +51,19 @@ inline size_t qHash(const FactsKey &key, size_t seed = 0) noexcept
 int factsCacheWalk();
 /// The key of @p card's answer read now. Every per-card facts cache reads and writes through it.
 FactsKey factsKey(const Server_Card *card);
+
+/// #4651: which RefCardsScope a read was taken in, and the objects it lent then (refScopeKey()). The Remembered and
+/// Exiled cards are kept themselves: a RepeatEach pass swaps one Remembered card for another of the same count. The
+/// sacrificed and discarded facts are only appended to during a resolve, so their counts tell them apart.
+struct RefScopeKey
+{
+    qint64 serial = -1;
+    std::optional<QList<const Server_Card *>> remembered;
+    std::optional<QList<const Server_Card *>> exiled;
+    qint64 sacrificed = -1;
+    qint64 discarded = -1;
+    bool operator==(const RefScopeKey &other) const = default;
+};
 
 /**
  * Per-thread, strictly read-only evaluation cache valid only inside a BoardEvalScope.
@@ -178,7 +190,7 @@ struct BoardEvalCache
     /// there.
     struct RefScopedBoard
     {
-        std::array<qint64, 5> refKey{};
+        RefScopeKey refKey{};
         std::shared_ptr<const rules::BoardView> board;
     };
     QHash<BoardViewKey, RefScopedBoard> refBoards;
@@ -217,9 +229,6 @@ inline size_t qHash(const BoardEvalCache::BoardViewKey &key, size_t seed = 0) no
 /// #4651: what greatestPower takes from its board (the power extremes and the board summary), read under one
 /// RefCardsScope. @c refKey names that scope (its serial) and the sizes of its memory lists when it was read: a list
 /// that grew since is a different read.
-/// #4651: which RefCardsScope a read was taken in, and how many objects it lent then (refScopeKey()).
-using RefScopeKey = std::array<qint64, 5>;
-
 struct RefScopedExtremes
 {
     RefScopeKey refKey{};
