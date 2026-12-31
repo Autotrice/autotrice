@@ -639,6 +639,9 @@ TEST_F(DeletedTokenSourceTest, AMutatedUnderCommanderIsStillACommander)
     EXPECT_TRUE(commanders.contains(under));
     EXPECT_NE(players[1]->getCommanderDamageCounterId(under), -1);
     EXPECT_TRUE(players[0]->ownsCommander(under));
+    EXPECT_EQ(serverrules::findCardBySerial(game, under->getSerial()), nullptr)
+        << "a merged component is in no zone, so the zone lookup must not return it";
+    EXPECT_EQ(serverrules::findCommanderBySerial(game, under->getSerial()), under);
 }
 
 // exilelinks::hostStays: a link whose host token is deleted does not hold, even with another card at its address.

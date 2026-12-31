@@ -567,7 +567,7 @@ void Server_Player::registerCommander(Server_Card *card, GameEventStorage *ges, 
     Server_Counter *tax = createCounter(QString("Tax: %1").arg(card->getName()), makeColor(200, 170, 255), 0, ges);
     commanderTaxCounters.insert(card->getSerial(), tax->getId());
     if (ges && commanders.size() == 2) {
-        if (const Server_Card *first = serverrules::findCardBySerial(game, commanders.first(), true)) {
+        if (const Server_Card *first = serverrules::findCommanderBySerial(game, commanders.first())) {
             noticeCommanderPairing(first, card, *ges);
         }
     }
@@ -658,7 +658,7 @@ QList<const Server_Card *> Server_Player::getCommanders() const
     QList<const Server_Card *> cards;
     for (const quintptr serial : commanders) {
         // A player who conceded still owns commanders until clearZones() runs, so they are searched too.
-        if (const Server_Card *card = serverrules::findCardBySerial(game, serial, true)) {
+        if (const Server_Card *card = serverrules::findCommanderBySerial(game, serial)) {
             cards.append(card);
         }
     }

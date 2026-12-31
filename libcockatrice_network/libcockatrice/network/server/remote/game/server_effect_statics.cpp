@@ -554,6 +554,27 @@ Server_Card *findCardBySerial(Server_Game *game, quintptr serial, bool includeCo
         }
         for (Server_CardZone *zone : player->getZones()) {
             for (Server_Card *candidate : zone->getCards()) {
+                if (candidate->getSerial() == serial) {
+                    return candidate;
+                }
+            }
+        }
+    }
+    return nullptr;
+}
+
+Server_Card *findCommanderBySerial(Server_Game *game, quintptr serial)
+{
+    if (!game || serial == 0) {
+        return nullptr;
+    }
+    for (Server_AbstractPlayer *abstractPlayer : game->getPlayers()) {
+        auto *player = qobject_cast<Server_Player *>(abstractPlayer);
+        if (!player) {
+            continue;
+        }
+        for (Server_CardZone *zone : player->getZones()) {
+            for (Server_Card *candidate : zone->getCards()) {
                 if (Server_Card *found = serialInCardOrParts(candidate, serial)) {
                     return found;
                 }

@@ -382,6 +382,10 @@ Server_Card *findCardByObject(Server_Game *game, const Server_Card *card);
 /// The live card in any player's zone whose stable serial is @p serial, or null. A conceded player's zones are
 /// searched only when @p includeConceded is set.
 Server_Card *findCardBySerial(Server_Game *game, quintptr serial, bool includeConceded = false);
+/// For the commander lookups only: like findCardBySerial (conceded players included), but also finds a card merged
+/// under another or stashed on one, which is out of every zone yet still the commander (CR 903.3). Never use it for a
+/// card that must be in a zone.
+Server_Card *findCommanderBySerial(Server_Game *game, quintptr serial);
 
 /// #4660: the live card @p entry names as its source: by sourceSerial once known, else (not yet recorded) by the
 /// sourceCard address while it is still in a zone. Null once the source is gone, even if a new card took its address.
