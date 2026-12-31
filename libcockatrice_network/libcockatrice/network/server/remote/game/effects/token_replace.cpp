@@ -634,14 +634,9 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
             }
             copyTarget = nullptr;
         }
-        PromptSpec prompt;
-        prompt.responderId = owner->getPlayerId();
-        prompt.text = QStringLiteral("%1: replace the tokens being created?").arg(name);
-        if (choices.isEmpty()) {
-            prompt.kind = PromptSpec::Confirm;
-            prompt.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                              {QStringLiteral("no"), QStringLiteral("No")}};
-        } else {
+        const QString question = QStringLiteral("%1: replace the tokens being created?").arg(name);
+        PromptSpec prompt = confirmPrompt(owner->getPlayerId(), question);
+        if (!choices.isEmpty()) {
             prompt.kind = PromptSpec::PickMode;
             prompt.options = {{QStringLiteral("no"), QStringLiteral("Don't replace them")}};
             for (int n = 0; n < choices.size(); ++n) {

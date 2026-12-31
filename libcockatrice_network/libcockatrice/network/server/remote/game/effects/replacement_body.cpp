@@ -2272,12 +2272,9 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
         const effectsupport::DrawOutcome &outcome = plan.outcomes.at(index);
         if (outcome.skipInstead) {
             // t8-339: `Prevent$ True | Optional$ True` (Obstinate Familiar): ask before skipping; "no" draws.
-            PromptSpec may;
-            may.kind = PromptSpec::Confirm;
-            may.responderId = outcome.bodyController ? outcome.bodyController->getPlayerId() : drawer->getPlayerId();
-            may.text = QStringLiteral("Skip this draw instead (%1)?").arg(nameOf(outcome.body));
-            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                           {QStringLiteral("no"), QStringLiteral("No")}};
+            const PromptSpec may =
+                confirmPrompt(outcome.bodyController ? outcome.bodyController->getPlayerId() : drawer->getPlayerId(),
+                              QStringLiteral("Skip this draw instead (%1)?").arg(nameOf(outcome.body)));
             QStringList mayKeys;
             if (!ctx.ask || !ctx.ask(may, mayKeys)) {
                 out.append(planned);
@@ -2318,12 +2315,9 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
                               QStringLiteral("%1 is held by an effect; draw by hand").arg(nameOf(bodyCard)));
         }
         if (outcome.optional) {
-            PromptSpec may;
-            may.kind = PromptSpec::Confirm;
-            may.responderId = bodyController->getPlayerId();
-            may.text = QStringLiteral("Apply %1 to this draw instead of drawing normally?").arg(nameOf(bodyCard));
-            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                           {QStringLiteral("no"), QStringLiteral("No")}};
+            const PromptSpec may =
+                confirmPrompt(bodyController->getPlayerId(),
+                              QStringLiteral("Apply %1 to this draw instead of drawing normally?").arg(nameOf(bodyCard)));
             QStringList mayKeys;
             if (!ctx.ask || !ctx.ask(may, mayKeys)) {
                 out.append(planned);
