@@ -668,6 +668,66 @@ TEST_F(CombatDamageTest, BlockedAttackersDamageTheirBlockersInsteadOfThePlayer)
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
 }
 
+TEST_F(CombatDamageTest, PreviewDoesNotFlagEarlierPlusNewDamageOnASingleSourceCreatureAsLethal)
+{
+    // Ogre Enforcer text: lethal damage must come from one source (CR 120.6, 704.5g). The 1 marked earlier survived
+    // the last state-based check, so no single source in it was lethal; 1 + 2 from the bear is not lethal either.
+    server.library.addScript("ogre", "Name:Test Ogre\nManaCost:3 R\nTypes:Creature Ogre\nPT:3/3\n"
+                                     "K:CARDNAME can't be destroyed by lethal damage unless lethal damage dealt by a "
+                                     "single source is marked on it.\n");
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *ogre = put(players[1], "Test Ogre");
+    ogre->setDamage(1);
+    attackAndAdvance({bear});
+    GameEventStorage b;
+    ASSERT_EQ(block(players[1], ogre, 0, bear->getId(), b), Response::RespOk);
+    ASSERT_EQ(confirmBlocks(players[1], b), Response::RespOk);
+
+    GameEventStorage ges;
+    ResponseContainer rc(0);
+    ASSERT_EQ(dealRaw(players[0], ges, rc, true), Response::RespOk);
+    const auto *plan = static_cast<const Response_CombatDamagePlan *>(rc.getResponseExtension());
+    bool seen = false;
+    for (const auto &a : plan->assignment()) {
+        if (a.source_card_id() == bear->getId() && a.target_card_id() == ogre->getId()) {
+            seen = true;
+            EXPECT_EQ(a.amount(), 2);
+            EXPECT_FALSE(a.lethal());
+        }
+    }
+    EXPECT_TRUE(seen);
+}
+
+TEST_F(CombatDamageTest, PreviewDoesNotFlagDamageOfUnknownSourceAlreadyAtToughnessAsLethal)
+{
+    // 3 marked before (source unknown) on a 3/3 single-source creature that is still standing: the 2 from the bear
+    // is not lethal by itself, and the earlier damage is left to the players, so the preview says not lethal.
+    server.library.addScript("ogre", "Name:Test Ogre\nManaCost:3 R\nTypes:Creature Ogre\nPT:3/3\n"
+                                     "K:CARDNAME can't be destroyed by lethal damage unless lethal damage dealt by a "
+                                     "single source is marked on it.\n");
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *ogre = put(players[1], "Test Ogre");
+    ogre->setDamage(3);
+    attackAndAdvance({bear});
+    GameEventStorage b;
+    ASSERT_EQ(block(players[1], ogre, 0, bear->getId(), b), Response::RespOk);
+    ASSERT_EQ(confirmBlocks(players[1], b), Response::RespOk);
+    GameEventStorage ges;
+    ResponseContainer rc(0);
+    ASSERT_EQ(dealRaw(players[0], ges, rc, true), Response::RespOk);
+    const auto *plan = static_cast<const Response_CombatDamagePlan *>(rc.getResponseExtension());
+    bool seen = false;
+    for (const auto &a : plan->assignment()) {
+        if (a.source_card_id() == bear->getId() && a.target_card_id() == ogre->getId()) {
+            seen = true;
+            EXPECT_FALSE(a.lethal());
+        }
+    }
+    EXPECT_TRUE(seen);
+}
+
 TEST_F(CombatDamageTest, CreaturesWithLethalDamageDieInsideTheUnitAndComeBackOnUndo)
 {
     startGame();

@@ -1025,6 +1025,11 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                     left.status != creaturedamage::LethalLeftStatus::Known || left.left > 0) {
                     continue;
                 }
+                // Ogre Enforcer: damage already marked has no recorded source, so whether one source made it lethal
+                // is left to the players (CR 120.6, 704.5g).
+                if (creaturedamage::needsSingleSourceLethal(library, d.card)) {
+                    continue;
+                }
                 // Already lethal last pass: the damage step handled it, unless indestructible left it standing
                 // (recorded as kProtectedToughness). It is re-checked once that protection is gone (CR 704.5g).
                 if (seen->second == kProtectedToughness ? serverrules::isIndestructible(library, d.card)

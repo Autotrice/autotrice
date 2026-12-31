@@ -3280,36 +3280,29 @@ QString runResolveSegment(SegmentContext &seg,
             int toughness = 0;
             const int total = creature->getDamage() + plannedDamage.value(creature);
             const bool toughnessKnown = toughnessOf(library, creature, toughness);
-            if (toughnessKnown && handlerContext.plannedPtDelta) {
-                // A +1/+1 counter or a pump an earlier link of this resolve planned counts (their steps have run by
-                // the time the damage is checked). The counters a link takes off are already in plannedCounterLoss.
-                int power = 0;
-                int planned = 0;
-                handlerContext.plannedPtDelta(creature, power, planned, true);
-                toughness += planned;
-            }
-            const int effectiveToughness = toughness - plannedCounterLoss.value(creature);
             const bool deathtouch = damage.deathtouchDamaged.contains(creature);
             // A damage replacement that put -1/-1 counters on the creature leaves it with no marked damage but can
             // still bring its toughness to 0; plannedPtDelta has already counted those counters.
+            int effectiveToughness = toughness;
+            const creaturedamage::PlannedToughness plannedToughness{handlerContext.plannedPtDelta,
+                                                                    plannedCounterLoss.value(creature)};
             const creaturedamage::LethalVerdict verdict =
                 toughnessKnown && (total > 0 || deathtouch || damageCounterCards.contains(creature))
-                    ? creaturedamage::lethalVerdict(library, creature, total, effectiveToughness,
-                                                    plannedMaxSingle.value(creature), deathtouch)
+                    ? creaturedamage::lethalVerdict(library, creature, total, toughness,
+                                                    plannedMaxSingle.value(creature), deathtouch, creature->getDamage(),
+                                                    &plannedToughness, &effectiveToughness)
                     : creaturedamage::LethalVerdict::Survives;
             if (!toughnessKnown) {
                 flags.append({creature, QStringLiteral("its toughness is not known")});
-            } else if (verdict == creaturedamage::LethalVerdict::SingleSourceShort) {
-                // Ogre Enforcer: only one source's damage counts. Damage marked before this plan has no recorded
-                // source, so that case is left to the players with a notice.
-                if (creature->getDamage() > 0) {
-                    flags.append({creature, QStringLiteral("the source of the damage already on it is not known")});
-                }
+            } else if (verdict == creaturedamage::LethalVerdict::SourceUnknown) {
+                // Ogre Enforcer: only one source's damage counts, and damage marked before this plan reached the
+                // toughness with no recorded source, so that case is left to the players with a notice.
+                flags.append({creature, QStringLiteral("the source of the damage already on it is not known")});
             } else if (verdict == creaturedamage::LethalVerdict::Lethal) {
                 // F2-7: the toughness shown still counts the +1/+1 counters this plan takes off.
                 // For Deathtouch lethal damage any damage dealt is enough; keep the threshold at the damage this
                 // plan added so an unexecuted guarded step still leaves the creature alive.
-                lethalAt.insert(creature, deathtouch ? qMax(1, total) : toughness - plannedCounterLoss.value(creature));
+                lethalAt.insert(creature, deathtouch ? qMax(1, total) : effectiveToughness);
                 if (isIndestructible(library, creature)) {
                     flags.append({creature, QStringLiteral("it is indestructible")});
                 } else if (const DestructionSave save =
