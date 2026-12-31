@@ -7118,7 +7118,7 @@ void exilelinks::returnOrphaned(Server_Game *game, GameEventStorage &ges)
                 continue;
             }
             for (Server_Card *candidate : exile->getCards()) {
-                if (candidate == entry.remembered.first().card &&
+                if (serverrules::isRememberedCard(entry.remembered.first(), candidate) &&
                     candidate->getId() == entry.remembered.first().cardId) {
                     card = candidate;
                     owner = qobject_cast<Server_Player *>(each);

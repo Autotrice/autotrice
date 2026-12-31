@@ -808,7 +808,8 @@ public:
                 const QList<RememberedObject> &objects = ctx.spell->getPaidSacrificedObjects();
                 const QList<rules::CardFacts> &facts = *ctx.spell->getPaidSacrificed();
                 for (int i = 0; i < objects.size() && i < facts.size(); ++i) {
-                    if ((source && objects.at(i).card == source) || (offered && objects.at(i).card == offered)) {
+                    if (serverrules::isRememberedCard(objects.at(i), source) ||
+                        serverrules::isRememberedCard(objects.at(i), offered)) {
                         if (takeFacts(facts.at(i))) {
                             return {};
                         }
