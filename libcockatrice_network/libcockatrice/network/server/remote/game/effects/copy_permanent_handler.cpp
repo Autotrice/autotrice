@@ -1948,6 +1948,30 @@ QString planFramedBecomer(const rules::CopySpec &spec, const EffectPlanContext &
     return makeCloneEffect(*ctx.library, becomer, copied, lastKnown, spec, ctx.caster, out);
 }
 
+/// Tells the players the copy half of a Clone link was left to them while the rest of the chain ran (CR 608.2c: the
+/// links after it still happen). It changes nothing and writes no undo entry.
+class CopyByHandNoticeEffect : public PlannedEffect
+{
+public:
+    CopyByHandNoticeEffect(Server_Game *_game, int _playerId, QString _cardName, QString _reason)
+        : game(_game), playerId(_playerId), cardName(std::move(_cardName)), reason(std::move(_reason))
+    {
+    }
+
+    void execute(GameEventStorage &ges, QList<ResolveUndoStep> &) override
+    {
+        gaplog::noteResolveGap(game, QStringLiteral("partial:step-skipped"), cardName, {}, QStringLiteral("Clone"),
+                               reason, QStringLiteral("resolve"));
+        effecthandlers::notice(ges, playerId, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, cardName, reason);
+    }
+
+private:
+    Server_Game *game;
+    int playerId;
+    QString cardName;
+    QString reason;
+};
+
 /// `Choices$` (Clone) with nothing the server can copy for @p becomer. "You may have it become a copy": with no legal
 /// choice the copy doesn't happen and the rest of the chain goes on. @p blocked: a permanent matches (or may), but the
 /// server can't copy it; then the player is asked, and only a yes is refused. Without `Optional$` it is refused.
@@ -2978,7 +3002,15 @@ public:
                 }
             }
             if (candidates.isEmpty()) {
-                return planNothingToCopy(spec, ctx, source, blocked);
+                const QString reason = planNothingToCopy(spec, ctx, source, blocked);
+                if (fromExile && blocked && !reason.isEmpty() && ctx.game && ctx.caster) {
+                    // Cards are exiled with it but the server can't copy any: the copy is left to the players, and the
+                    // links after it (Olag's counters) still happen (CR 608.2c).
+                    out.effects.append(std::make_shared<CopyByHandNoticeEffect>(ctx.game, ctx.caster->getPlayerId(),
+                                                                                nameOf(source), reason));
+                    return {};
+                }
+                return reason;
             }
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickCards;
