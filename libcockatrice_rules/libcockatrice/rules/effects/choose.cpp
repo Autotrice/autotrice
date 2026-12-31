@@ -41,15 +41,6 @@ const QStringList kCardTypes = {"Artifact", "Battle", "Creature",     "Enchantme
                                 "Kindred",  "Land",   "Planeswalker", "Sorcery"};
 const QStringList kBasicLandTypes = {"Plains", "Island", "Swamp", "Mountain", "Forest"};
 
-QStringList splitList(const QString &text)
-{
-    QStringList list;
-    for (const QString &part : text.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        list.append(part.trimmed());
-    }
-    return list;
-}
-
 QString capitalised(QString word)
 {
     word = word.trimmed();
@@ -78,7 +69,7 @@ bool animateOrCleanupOnly(const ScriptAbility &step, bool &reads)
     }
     if (step.api == QLatin1String("Animate") || step.api == QLatin1String("AnimateAll")) {
         for (const auto &[key, value] : step.params) {
-            if (key == QLatin1String("Colors") && splitList(value).contains(chosen)) {
+            if (key == QLatin1String("Colors") && splitTrimmed(value, QLatin1Char(',')).contains(chosen)) {
                 reads = true;
                 return true;
             }
@@ -156,7 +147,7 @@ ChooseSpec ChooseSpec::parse(const ScriptAbility &link,
         // pick, a pick from remembered cards, excluding earlier names and a chain that reads the name (the next slice)
         // stay manual.
         spec.kind = Name;
-        spec.options = splitList(link.param(QStringLiteral("ChooseFromList")));
+        spec.options = splitTrimmed(link.param(QStringLiteral("ChooseFromList")), QLatin1Char(','));
         // A card name with a comma is written with a semicolon in the script (`Emrakul; the Promised End`), since the
         // list is comma separated.
         for (QString &option : spec.options) {
@@ -271,7 +262,7 @@ ChooseSpec ChooseSpec::parse(const ScriptAbility &link,
             link.has(QStringLiteral("Choices")) || link.has(QStringLiteral("UpTo"))) {
             spec.reasons.append(QStringLiteral("choose:color-shape"));
         }
-        for (const QString &excluded : splitList(link.param(QStringLiteral("Exclude")))) {
+        for (const QString &excluded : splitTrimmed(link.param(QStringLiteral("Exclude")), QLatin1Char(','))) {
             spec.options.removeAll(capitalised(excluded));
         }
     } else {
@@ -339,9 +330,9 @@ ChooseSpec ChooseSpec::parse(const ScriptAbility &link,
                 QStringLiteral("choose:type-%1").arg(type.isEmpty() ? QStringLiteral("missing") : type));
         }
         if (link.has(QStringLiteral("ValidTypes"))) {
-            spec.options = splitList(link.param(QStringLiteral("ValidTypes")));
+            spec.options = splitTrimmed(link.param(QStringLiteral("ValidTypes")), QLatin1Char(','));
         }
-        for (const QString &invalid : splitList(link.param(QStringLiteral("InvalidTypes")))) {
+        for (const QString &invalid : splitTrimmed(link.param(QStringLiteral("InvalidTypes")), QLatin1Char(','))) {
             spec.options.removeAll(invalid);
         }
     }
@@ -1340,7 +1331,7 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
     }
     static const QSet<QString> knownZones = {"Battlefield", "Graveyard", "Hand",     "Library",
                                              "Exile",       "Command",   "Sideboard"};
-    for (const QString &zone : splitList(zoneText)) {
+    for (const QString &zone : splitTrimmed(zoneText, QLatin1Char(','))) {
         if (!knownZones.contains(zone)) {
             spec.reasons.append(QStringLiteral("choosecard:zone.") + zone);
         } else if (!spec.zones.contains(zone)) {

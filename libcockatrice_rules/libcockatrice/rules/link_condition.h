@@ -8,6 +8,7 @@
 #include "effects/add_phase.h"
 #include "link_facts.h"
 #include "player_spec.h"
+#include "rules_primitives.h"
 #include "static_condition.h"
 #include "valid_selector.h"
 
@@ -361,7 +362,7 @@ struct LinkGate
     /// The colours `ConditionManaSpent$` names, as counts in WUBRG order; an empty list when a word isn't a colour.
     static QList<int> parseManaSpent(const QString &value)
     {
-        static const QString letters = QStringLiteral("WUBRG");
+        const QString &letters = wubrgLetters();
         QList<int> out(5, 0);
         const QStringList words = value.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts);
         if (words.isEmpty()) {
@@ -637,7 +638,7 @@ struct LinkGate
                 }
             }
             if (link.has(QStringLiteral("ConditionChosenColor"))) {
-                static const QStringList colors = {"white", "blue", "black", "red", "green"};
+                const QStringList &colors = wubrgLowerNames();
                 QStringList chosen;
                 bool readable = true;
                 for (const QString &raw : link.param(QStringLiteral("ConditionChosenColor")).split(QLatin1Char(','))) {

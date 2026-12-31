@@ -61,3 +61,42 @@ TEST(RulesPrimitivesTest, ForgeZonesToServerZones)
     EXPECT_TRUE(forgeZoneToServerZone("battlefield").isEmpty());
     EXPECT_TRUE(forgeZoneToServerZone(" Hand").isEmpty());
 }
+
+TEST(RulesPrimitivesTest, ColorTablesForEachSpelling)
+{
+    EXPECT_EQ(wubrgLowerNames(), (QStringList{"white", "blue", "black", "red", "green"}));
+    EXPECT_EQ(wubrgColorlessNames(), wubrgAndColorlessNames());
+    // `Adamant$ Any`: any one colour.
+    EXPECT_EQ(wubrgAnyNames(), (QStringList{"White", "Blue", "Black", "Red", "Green", "Any"}));
+    EXPECT_EQ(wubrgLetters(), QStringLiteral("WUBRG"));
+}
+
+TEST(RulesPrimitivesTest, ColorIndexIgnoringCase)
+{
+    for (const char *word : {"Red", "red", "RED", "R", "r"}) {
+        EXPECT_EQ(wubrgIndexCi(QString::fromLatin1(word)), 3) << word;
+    }
+    for (const char *word : {"", "C", "Colorless", "Any", " Red", "Re"}) {
+        EXPECT_EQ(wubrgIndexCi(QString::fromLatin1(word)), -1) << word;
+    }
+}
+
+TEST(RulesPrimitivesTest, SplitTrimmed)
+{
+    EXPECT_EQ(splitTrimmed("Blue & Black", QLatin1Char('&')), (QStringList{"Blue", "Black"}));
+    EXPECT_TRUE(splitTrimmed("", QLatin1Char(',')).isEmpty());
+    EXPECT_EQ(splitTrimmed("a,,b", QLatin1Char(',')), (QStringList{"a", "b"}));
+    EXPECT_EQ(splitTrimmed("a,,b,", QLatin1Char(','), Qt::KeepEmptyParts), (QStringList{"a", "", "b", ""}));
+    // Parts are dropped before they are trimmed, so a part of only spaces stays.
+    EXPECT_EQ(splitTrimmed("a, ,b", QLatin1Char(',')), (QStringList{"a", "", "b"}));
+    EXPECT_EQ(splitTrimmed("Flying & Haste", QStringLiteral(" & ")), (QStringList{"Flying", "Haste"}));
+}
+
+TEST(RulesPrimitivesTest, ForgeZoneSubsets)
+{
+    EXPECT_EQ(forgeZoneToServerZoneIn("Exile", {"Hand", "Exile"}), "rfg");
+    EXPECT_TRUE(forgeZoneToServerZoneIn("Stack", {"Hand", "Exile"}).isEmpty());
+    EXPECT_TRUE(forgeZoneToServerZoneIn("exile", {"Exile"}).isEmpty());
+    // A listed word that is no play zone still has no server zone.
+    EXPECT_TRUE(forgeZoneToServerZoneIn("Sideboard", {"Sideboard"}).isEmpty());
+}

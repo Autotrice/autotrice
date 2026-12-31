@@ -15,6 +15,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/protection_choices.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::nameOf;
@@ -32,20 +33,8 @@ QString keywordFor(const QString &color)
 /// The colour a card's colour letter names (`w` -> `red`-style lower case), empty for colourless or unknown.
 QString protectionColor(QChar letter)
 {
-    switch (letter.toUpper().toLatin1()) {
-        case 'W':
-            return QStringLiteral("white");
-        case 'U':
-            return QStringLiteral("blue");
-        case 'B':
-            return QStringLiteral("black");
-        case 'R':
-            return QStringLiteral("red");
-        case 'G':
-            return QStringLiteral("green");
-        default:
-            return {};
-    }
+    const auto index = rules::wubrgLetters().indexOf(letter.toUpper());
+    return index < 0 ? QString() : rules::wubrgLowerNames().at(index);
 }
 
 class GrantProtectionEffect : public PlannedEffect

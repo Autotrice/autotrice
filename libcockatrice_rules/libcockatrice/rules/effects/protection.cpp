@@ -8,6 +8,7 @@
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../protection_choices.h"
+#include "../rules_primitives.h"
 #include "../target_spec.h"
 
 namespace rules
@@ -16,7 +17,7 @@ namespace rules
 namespace
 {
 
-const QStringList kColors = {"white", "blue", "black", "red", "green"};
+const QStringList &kColors = wubrgLowerNames();
 // Forge's CardType choice: every card type a card can have.
 const QStringList kCardTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
                                 "Kindred",  "Land",   "Planeswalker", "Sorcery"};

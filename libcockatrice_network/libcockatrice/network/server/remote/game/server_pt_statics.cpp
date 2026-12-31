@@ -25,6 +25,7 @@
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/pt_static.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
@@ -148,12 +149,8 @@ void populateSourceBoard(rules::BoardView &board,
     if (card && !card->getFaceDown()) {
         if (!card->getChosenColor().trimmed().isEmpty()) {
             const QString c = card->getChosenColor().trimmed().toLower();
-            board.chosenColor = c == QLatin1String("white")   ? QStringLiteral("W")
-                                : c == QLatin1String("blue")  ? QStringLiteral("U")
-                                : c == QLatin1String("black") ? QStringLiteral("B")
-                                : c == QLatin1String("red")   ? QStringLiteral("R")
-                                : c == QLatin1String("green") ? QStringLiteral("G")
-                                                              : QString();
+            const auto index = rules::wubrgLowerNames().indexOf(c);
+            board.chosenColor = index < 0 ? QString() : QString(rules::wubrgLetters().at(index));
         }
         bool countersKnown = true;
         QMap<QString, int> counters;

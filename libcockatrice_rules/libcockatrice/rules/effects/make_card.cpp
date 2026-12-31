@@ -11,6 +11,7 @@
 #include "../check_context.h"
 #include "../effect_registry.h"
 #include "../link_condition.h"
+#include "../rules_primitives.h"
 #include "../script_support.h"
 #include "../zone_move_spec.h"
 #include "seek_make_card.h"
@@ -30,11 +31,7 @@ QString makeCardZone(const QString &forgeZone)
 
 QStringList seekTypesList(const QString &types)
 {
-    QStringList out;
-    for (const QString &part : types.split(QLatin1Char(','))) {
-        out.append(part.trimmed());
-    }
-    return out;
+    return splitTrimmed(types, QLatin1Char(','), Qt::KeepEmptyParts);
 }
 
 QStringList draftSpellbook(const QString &spellbook);

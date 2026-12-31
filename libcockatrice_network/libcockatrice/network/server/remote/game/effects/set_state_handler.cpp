@@ -40,6 +40,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/refusal_reason.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/set_state_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -1057,19 +1058,16 @@ private:
             return QStringLiteral("the discarded card for %1 isn't known; specialize by hand").arg(nameOf(card));
         }
         const rules::CardFacts &discarded = paid->first();
-        static const QList<std::array<const char *, 3>> kColors = {{"WHITE", "White", "Plains"},
-                                                                   {"BLUE", "Blue", "Island"},
-                                                                   {"BLACK", "Black", "Swamp"},
-                                                                   {"RED", "Red", "Mountain"},
-                                                                   {"GREEN", "Green", "Forest"}};
+        // The basic land type of each colour, in WUBRG order.
+        static const QStringList kColorLands = {"Plains", "Island", "Swamp", "Mountain", "Forest"};
         QStringList faceNames;
         QList<int> candidates;
         for (int i = 0; i < script.faces.size(); ++i) {
             faceNames.append(script.faces[i].name);
-            for (const auto &entry : kColors) {
-                if (i > 0 && script.faces[i].specializeColor == QLatin1String(entry[0]) &&
-                    (discarded.colors.contains(QLatin1String(entry[1])) ||
-                     discarded.types.contains(QLatin1String(entry[2])))) {
+            for (int colour = 0; colour < rules::wubrgNames().size(); ++colour) {
+                const QString &word = rules::wubrgNames().at(colour);
+                if (i > 0 && script.faces[i].specializeColor == word.toUpper() &&
+                    (discarded.colors.contains(word) || discarded.types.contains(kColorLands.at(colour)))) {
                     candidates.append(i);
                 }
             }

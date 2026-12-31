@@ -17,6 +17,7 @@
 #include "../player_spec.h"
 #include "../refusal_reason.h"
 #include "../repeat_each.h"
+#include "../rules_primitives.h"
 #include "../script_support.h"
 #include "../static_condition.h"
 #include "../target_spec.h"
@@ -1756,10 +1757,7 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
                                ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield");
     // T8-918: `Origin$ Exile,Command` on a delayed trigger's remembered card (Norin the Wary, Obzedat): Forge lists the
     // command zone as a fallback, the exiled card is in exile, so it reads as the plain exile origin.
-    QStringList listedOrigin;
-    for (const QString &part : ability.param(QStringLiteral("Origin")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        listedOrigin.append(part.trimmed());
-    }
+    QStringList listedOrigin = splitTrimmed(ability.param(QStringLiteral("Origin")), QLatin1Char(','));
     listedOrigin.sort();
     const bool exileOrCommand = listedOrigin == QStringList{QStringLiteral("Command"), QStringLiteral("Exile")};
     // t8-926: a remembered card listed over the graveyard and exile is found in whichever holds it (planCards).
@@ -2097,10 +2095,7 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     // (Ashnod's Intervention: Graveyard,Exile; Malfegor Avatar: Exile; Dreams of Steel and Oil: Graveyard,Hand). The
     // server finds the named card in those zones and moves it from the one that holds it, like the origin-less form
     // above.
-    QStringList originParts;
-    for (const QString &part : ability.param(QStringLiteral("Origin")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        originParts.append(part.trimmed());
-    }
+    QStringList originParts = splitTrimmed(ability.param(QStringLiteral("Origin")), QLatin1Char(','));
     // T8-910: the source card itself, listed over the graveyard and exile (Quagnoth, Mister Immortal).
     const bool selfInGraveOrExile = kind == DefinedSpec::Self && originParts.size() == 2 &&
                                     originParts.contains(QStringLiteral("Graveyard")) &&
@@ -3011,10 +3006,7 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
     // Stack,Battlefield` / `Origin$ Battlefield,Stack`) takes a spell off the stack; the two lists must name the same
     // set.
     auto zoneSet = [](const QString &text) {
-        QStringList parts;
-        for (const QString &part : text.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            parts.append(part.trimmed());
-        }
+        QStringList parts = splitTrimmed(text, QLatin1Char(','));
         parts.sort();
         return parts;
     };

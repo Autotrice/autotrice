@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "saga_spec.h"
 
+#include "rules_primitives.h"
+
 namespace rules
 {
 
@@ -43,10 +45,7 @@ SagaSpec SagaSpec::parse(const CardFace &face, const QStringList &grantedKeyword
     }
     spec.chapterCount = count;
 
-    QStringList names;
-    for (const QString &name : chapterValue.mid(colon + 1).split(QLatin1Char(','))) {
-        names.append(name.trimmed());
-    }
+    QStringList names = splitTrimmed(chapterValue.mid(colon + 1), QLatin1Char(','), Qt::KeepEmptyParts);
     if (names.size() != count || names.contains(QString())) {
         spec.unsupported.append(QStringLiteral("keyword:Chapter.svars"));
         return spec;

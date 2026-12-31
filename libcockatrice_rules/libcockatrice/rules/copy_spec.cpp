@@ -75,22 +75,11 @@ bool namesTriggeredPermanent(const QString &value)
     }
 }
 
-QStringList splitList(const QString &text)
+/// `Blue & Black` and `Black,Green`: copy's colour and creature type lists take either separator.
+const QRegularExpression &listSeparators()
 {
-    QStringList out;
-    for (const QString &part : text.split(QRegularExpression(QStringLiteral("[&,]")), Qt::SkipEmptyParts)) {
-        out.append(part.trimmed());
-    }
-    return out;
-}
-
-QStringList splitAmp(const QString &text)
-{
-    QStringList out;
-    for (const QString &part : text.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
-        out.append(part.trimmed());
-    }
-    return out;
+    static const QRegularExpression separators(QStringLiteral("[&,]"));
+    return separators;
 }
 
 struct Parser
@@ -447,13 +436,7 @@ struct Parser
             return; // a copied spell has no face to grant lines to
         }
         static const QRegularExpression name(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
-        const auto list = [](const QString &value) {
-            QStringList out;
-            for (const QString &part : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                out.append(part.trimmed());
-            }
-            return out;
-        };
+        const auto list = [](const QString &value) { return splitTrimmed(value, QLatin1Char(',')); };
         const QStringList triggers = list(line.param(QStringLiteral("AddTriggers")));
         const QStringList abilities = list(line.param(QStringLiteral("AddAbilities")));
         const QStringList addSvars = list(line.param(QStringLiteral("AddSVars")));
@@ -932,7 +915,7 @@ struct Parser
             }
         } else if (key == QLatin1String("AddTypes")) {
             static const QRegularExpression word(QStringLiteral("^[A-Za-z]+( [A-Za-z]+)?$"));
-            spec.addTypes = splitAmp(value);
+            spec.addTypes = splitTrimmed(value, QLatin1Char('&'));
             for (const QString &t : spec.addTypes) {
                 if (!word.match(t).hasMatch()) {
                     refuse(QStringLiteral("value:%1.AddTypes").arg(api));
@@ -943,7 +926,7 @@ struct Parser
             // A plain keyword word or two ("Haste", "First Strike"), or one with a parameter the keyword machinery
             // grants ("Toxic:1", "Ward:PayLife<2>"); anything else (a quote, a chosen parameter) is left alone.
             static const QRegularExpression word(QStringLiteral("^[A-Za-z]+( [A-Za-z]+)?$"));
-            spec.addKeywords = splitAmp(value);
+            spec.addKeywords = splitTrimmed(value, QLatin1Char('&'));
             for (const QString &k : spec.addKeywords) {
                 if (!word.match(k).hasMatch() && !isGrantableParamKeyword(k)) {
                     refuse(QStringLiteral("value:%1.AddKeywords").arg(api));
@@ -953,7 +936,7 @@ struct Parser
         } else if (key == QLatin1String("RemoveKeywords")) {
             // The same keyword forms AddKeywords$ reads, taken away from the copy instead.
             static const QRegularExpression word(QStringLiteral("^[A-Za-z]+( [A-Za-z]+)?$"));
-            spec.removeKeywords = splitAmp(value);
+            spec.removeKeywords = splitTrimmed(value, QLatin1Char('&'));
             for (const QString &k : spec.removeKeywords) {
                 if (!word.match(k).hasMatch() && !isGrantableParamKeyword(k)) {
                     refuse(QStringLiteral("value:%1.RemoveKeywords").arg(api));
@@ -963,7 +946,7 @@ struct Parser
         } else if (key == QLatin1String("SetColor")) {
             // Literal colour names only; a chosen or computed colour (`ChosenColor`, `Count$...`) is left manual.
             spec.setsColor = true;
-            for (const QString &name : splitList(value)) { // `Blue & Black` and `Black,Green`
+            for (const QString &name : splitTrimmed(value, listSeparators())) { // `Blue & Black` and `Black,Green`
                 if (!isWubrgOrColorlessName(name)) {
                     refuse(QStringLiteral("value:%1.SetColor").arg(api));
                     break;
@@ -972,7 +955,7 @@ struct Parser
                     spec.setColors.append(name);
                 }
             }
-            if (splitList(value).isEmpty()) {
+            if (splitTrimmed(value, listSeparators()).isEmpty()) {
                 refuse(QStringLiteral("value:%1.SetColor").arg(api));
             }
         } else if (key == QLatin1String("SetManaCost")) {
@@ -984,7 +967,7 @@ struct Parser
             }
         } else if (key == QLatin1String("AddColors")) {
             // "in addition to its other colors": literal colour names only, like SetColor$.
-            for (const QString &name : splitList(value)) { // `Black & Red` and `Black,Red`
+            for (const QString &name : splitTrimmed(value, listSeparators())) { // `Black & Red` and `Black,Red`
                 if (!isWubrgName(name)) {
                     refuse(QStringLiteral("value:%1.AddColors").arg(api));
                     break;
@@ -993,7 +976,7 @@ struct Parser
                     spec.addColors.append(name);
                 }
             }
-            if (splitList(value).isEmpty()) {
+            if (splitTrimmed(value, listSeparators()).isEmpty()) {
                 refuse(QStringLiteral("value:%1.AddColors").arg(api));
             }
         } else if (key == QLatin1String("SetCreatureTypes")) {
@@ -1002,7 +985,7 @@ struct Parser
             static const QRegularExpression computed(
                 QStringLiteral("^(Chosen|Imprinted|Remembered|Targeted|Triggered|Count|Defined)"));
             spec.setsCreatureTypes = true;
-            spec.setCreatureTypes = splitList(value);
+            spec.setCreatureTypes = splitTrimmed(value, listSeparators());
             for (const QString &t : spec.setCreatureTypes) {
                 if (!word.match(t).hasMatch() || computed.match(t).hasMatch()) {
                     refuse(QStringLiteral("value:%1.SetCreatureTypes").arg(api));

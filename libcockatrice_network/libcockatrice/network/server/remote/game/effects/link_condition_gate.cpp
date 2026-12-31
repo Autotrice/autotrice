@@ -19,6 +19,7 @@
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/link_condition.h>
 #include <libcockatrice/rules/player_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -678,12 +679,8 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             QStringList out;
             for (const QString &raw : text.split(QLatin1Char(','))) {
                 const QString word = raw.trimmed().toLower();
-                const QString name = word == QLatin1String("w")   ? QStringLiteral("white")
-                                     : word == QLatin1String("u") ? QStringLiteral("blue")
-                                     : word == QLatin1String("b") ? QStringLiteral("black")
-                                     : word == QLatin1String("r") ? QStringLiteral("red")
-                                     : word == QLatin1String("g") ? QStringLiteral("green")
-                                                                  : word;
+                const auto index = word.size() == 1 ? rules::wubrgLetters().indexOf(word.at(0).toUpper()) : -1;
+                const QString name = index < 0 ? word : rules::wubrgLowerNames().at(index);
                 if (!name.isEmpty() && !out.contains(name)) {
                     out.append(name);
                 }

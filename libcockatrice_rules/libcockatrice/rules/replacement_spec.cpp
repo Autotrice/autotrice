@@ -9,6 +9,7 @@
 #include "paused_pick.h"
 #include "player_spec.h"
 #include "refusal_reason.h"
+#include "rules_primitives.h"
 #include "script_support.h"
 #include "set_state_spec.h"
 #include "target_spec.h"
@@ -1560,10 +1561,7 @@ bool parseEntersTappedLine(const CardFace &face,
         return false;
     }
     untaps = tap.api == QLatin1String("Untap");
-    causes.clear();
-    for (const QString &raw : r.param(QStringLiteral("ValidCause")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        causes.append(raw.trimmed());
-    }
+    causes = splitTrimmed(r.param(QStringLiteral("ValidCause")), QLatin1Char(','));
     if (untaps && (r.has(QStringLiteral("Origin")) || !causes.isEmpty())) {
         return false; // the untap path never checks where the card came from or how
     }
@@ -5018,13 +5016,10 @@ namespace
 int manaTypeIndex(const QString &text)
 {
     const QString value = text.trimmed().toLower();
-    static const QHash<QString, int> indices = {
-        {QStringLiteral("w"), 0},     {QStringLiteral("white"), 0}, {QStringLiteral("u"), 1},
-        {QStringLiteral("blue"), 1},  {QStringLiteral("b"), 2},     {QStringLiteral("black"), 2},
-        {QStringLiteral("r"), 3},     {QStringLiteral("red"), 3},   {QStringLiteral("g"), 4},
-        {QStringLiteral("green"), 4}, {QStringLiteral("c"), 5},     {QStringLiteral("colorless"), 5},
-    };
-    return indices.value(value, -1);
+    if (value == QLatin1String("c") || value == QLatin1String("colorless")) {
+        return static_cast<int>(wubrgLetters().size()); // colourless follows the five colours
+    }
+    return wubrgIndexCi(value);
 }
 
 /// MANA-PRODUCE-REPLACE: reads the `ReplaceWith$` body of a `ProduceMana` line (`DB$ ReplaceMana | ReplaceType$ W |
@@ -5727,13 +5722,7 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
     // `Card.Self+kicked` and the like still only concern the card carrying the line.
     spec.selfOnly = subject == QLatin1String("Card.Self") || subject.startsWith(QLatin1String("Card.Self+"));
     if (line.api == QLatin1String("Moved")) {
-        auto zones = [&](const QString &key) {
-            QStringList list;
-            for (const QString &z : line.param(key).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                list.append(z.trimmed());
-            }
-            return list;
-        };
+        auto zones = [&](const QString &key) { return splitTrimmed(line.param(key), QLatin1Char(',')); };
         spec.origins = zones(QStringLiteral("Origin"));
         spec.destinations = zones(QStringLiteral("Destination"));
         spec.activeZones = zones(QStringLiteral("ActiveZones"));

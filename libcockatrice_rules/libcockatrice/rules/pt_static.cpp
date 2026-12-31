@@ -124,10 +124,8 @@ AffectedZones AffectedZones::parse(const ScriptAbility &ability)
             }
             // `ExcludeZone$ Battlefield`: every zone but the ones named (Grist, the Hunger Tide). An unknown word is
             // kept as a zone so the line stays unsupported.
-            QStringList excluded;
-            for (const QString &raw : ability.param(QStringLiteral("ExcludeZone")).split(QLatin1Char(','))) {
-                excluded.append(raw.trimmed());
-            }
+            QStringList excluded =
+                splitTrimmed(ability.param(QStringLiteral("ExcludeZone")), QLatin1Char(','), Qt::KeepEmptyParts);
             for (const QString &known : knownZoneWords()) {
                 const bool skip = std::any_of(excluded.cbegin(), excluded.cend(), [&](const QString &word) {
                     return word.compare(known, Qt::CaseInsensitive) == 0;

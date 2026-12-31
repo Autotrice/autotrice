@@ -14,6 +14,7 @@
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../protection_spec.h"
+#include "../rules_primitives.h"
 #include "../target_spec.h"
 
 #include <algorithm>
@@ -26,11 +27,7 @@ namespace
 
 QStringList debuffKeywords(const QString &text)
 {
-    QStringList keywords;
-    for (const QString &part : text.split(QStringLiteral(" & "), Qt::SkipEmptyParts)) {
-        keywords.append(part.trimmed());
-    }
-    return keywords;
+    return splitTrimmed(text, QStringLiteral(" & "));
 }
 
 /// Whether the server applies the loss of @p keyword. A keyword with a reader of its own is removable; a family is

@@ -355,8 +355,7 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
     // `Adamant$` condition reads (`Count$Adamant.<colour>.<if>.<if not>`).
     if (spec.event == TriggerSpec::Event::Entered && trigger.has(QStringLiteral("Adamant")) &&
         !copy.has(QStringLiteral("CheckSVar")) && !copy.has(QStringLiteral("SVarCompare"))) {
-        static const QSet<QString> colors = {QStringLiteral("White"), QStringLiteral("Blue"),  QStringLiteral("Black"),
-                                             QStringLiteral("Red"),   QStringLiteral("Green"), QStringLiteral("Any")};
+        const QStringList &colors = wubrgAnyNames();
         const QString word = trigger.param(QStringLiteral("Adamant")).trimmed();
         if (colors.contains(word)) {
             copy.params.append({QStringLiteral("CheckSVar"), QStringLiteral("Count$Adamant.%1.1.0").arg(word)});
@@ -488,11 +487,7 @@ bool namedGatePart(const StaticCondition &gate, const QString &key, StaticCondit
 
 QStringList triggerZoneNames(const ScriptAbility &trigger)
 {
-    QStringList names;
-    for (const QString &raw :
-         trigger.param(QStringLiteral("TriggerZones")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        names.append(raw.trimmed());
-    }
+    QStringList names = splitTrimmed(trigger.param(QStringLiteral("TriggerZones")), QLatin1Char(','));
     if (names.isEmpty() && trigger.has(QStringLiteral("EffectZone"))) {
         names.append(trigger.param(QStringLiteral("EffectZone")).trimmed());
     }

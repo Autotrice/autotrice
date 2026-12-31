@@ -7,6 +7,7 @@
 #include <QHash>
 #include <QString>
 #include <QStringList>
+#include <initializer_list>
 
 /**
  * Small tables that many readers of Forge scripts share: the five colours and the zone names. Each was spelled
@@ -24,11 +25,66 @@ inline const QStringList &wubrgNames()
     return names;
 }
 
+/// wubrgNames() in lower case, for the script words and stored choices that are compared that way.
+inline const QStringList &wubrgLowerNames()
+{
+    static const QStringList names = {QStringLiteral("white"), QStringLiteral("blue"), QStringLiteral("black"),
+                                      QStringLiteral("red"), QStringLiteral("green")};
+    return names;
+}
+
+/// The five mana letters in the same order as wubrgNames().
+inline const QString &wubrgLetters()
+{
+    static const QString letters = QStringLiteral("WUBRG");
+    return letters;
+}
+
 /// wubrgNames() followed by `Colorless` (CR 105.2c).
-inline const QStringList &wubrgAndColorlessNames()
+inline const QStringList &wubrgColorlessNames()
 {
     static const QStringList names = wubrgNames() + QStringList{QStringLiteral("Colorless")};
     return names;
+}
+
+/// wubrgColorlessNames() under its older name.
+inline const QStringList &wubrgAndColorlessNames()
+{
+    return wubrgColorlessNames();
+}
+
+/// wubrgNames() followed by `Any`, the words an `Adamant$` value may be.
+inline const QStringList &wubrgAnyNames()
+{
+    static const QStringList names = wubrgNames() + QStringList{QStringLiteral("Any")};
+    return names;
+}
+
+/// The WUBRG place of a colour word or mana letter in any case (`white`, `W`, `w`), or -1.
+inline int wubrgIndexCi(QStringView nameOrLetter)
+{
+    if (nameOrLetter.size() == 1) {
+        return static_cast<int>(wubrgLetters().indexOf(nameOrLetter.at(0).toUpper()));
+    }
+    for (int i = 0; i < wubrgLowerNames().size(); ++i) {
+        if (nameOrLetter.compare(wubrgLowerNames().at(i), Qt::CaseInsensitive) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/// @p text split at @p separator (a character, string or pattern) with each part trimmed. Parts are dropped by
+/// @p behavior before they are trimmed, so a part of only spaces stays, as an empty string.
+template <typename Separator>
+QStringList
+splitTrimmed(const QString &text, const Separator &separator, Qt::SplitBehavior behavior = Qt::SkipEmptyParts)
+{
+    QStringList out;
+    for (const QString &part : text.split(separator, behavior)) {
+        out.append(part.trimmed());
+    }
+    return out;
 }
 
 /// True for one of the five colour words.
@@ -52,9 +108,8 @@ inline int wubrgIndex(const QString &word)
 /// The colour's mana letter (`W`, `U`, `B`, `R`, `G`), or a null QChar.
 inline QChar wubrgLetter(const QString &word)
 {
-    static const QString letters = QStringLiteral("WUBRG");
     const int index = wubrgIndex(word);
-    return index < 0 ? QChar() : letters.at(index);
+    return index < 0 ? QChar() : wubrgLetters().at(index);
 }
 
 /// wubrgLetter() as a one-letter string, or an empty string.
@@ -67,8 +122,7 @@ inline QString wubrgLetterText(const QString &word)
 /// The colour word for an upper-case mana letter (`W` to `White`), or an empty string.
 inline QString wubrgNameForLetter(QChar letter)
 {
-    static const QString letters = QStringLiteral("WUBRG");
-    const auto index = letters.indexOf(letter);
+    const auto index = wubrgLetters().indexOf(letter);
     return index < 0 ? QString() : wubrgNames().at(index);
 }
 
@@ -85,6 +139,17 @@ inline QString forgeZoneToServerZone(const QString &forgeZone)
                                                   {QStringLiteral("Stack"), QStringLiteral("stack")},
                                                   {QStringLiteral("Command"), QStringLiteral("command")}};
     return zones.value(forgeZone);
+}
+
+/// forgeZoneToServerZone() for a reader that takes only the Forge zones in @p allowed; empty for any other.
+inline QString forgeZoneToServerZoneIn(const QString &forgeZone, std::initializer_list<const char *> allowed)
+{
+    for (const char *zone : allowed) {
+        if (forgeZone == QLatin1String(zone)) {
+            return forgeZoneToServerZone(forgeZone);
+        }
+    }
+    return {};
 }
 
 /// The SVar name a keyword expansion or grant writes. The prefix keeps it apart from the card script's own `SVar:`

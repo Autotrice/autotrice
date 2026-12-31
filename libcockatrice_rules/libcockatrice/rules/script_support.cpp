@@ -2909,10 +2909,7 @@ void checkParams(const ScriptAbility &ability,
             if (ability.api == QLatin1String("Pump")) {
                 QStringList pumped;
                 if (ability.has(QStringLiteral("PumpZone"))) {
-                    for (const QString &zone :
-                         ability.param(QStringLiteral("PumpZone")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                        pumped.append(zone.trimmed());
-                    }
+                    pumped = splitTrimmed(ability.param(QStringLiteral("PumpZone")), QLatin1Char(','));
                 } else {
                     pumped.append(QStringLiteral("Battlefield"));
                 }

@@ -6,6 +6,7 @@
 #include "goad_static.h"
 #include "keyword_grant.h"
 #include "refusal_reason.h"
+#include "rules_primitives.h"
 #include "script_support.h"
 
 #include <QRegularExpression>
@@ -202,7 +203,7 @@ static bool parseCompanionSentence(const QString &text, CombatRestriction &resul
         } else if (tail == QLatin1String("a creature with greater power also ") + doneS) {
             out.greaterPower = true;
         } else if (tail.startsWith(QLatin1String("a ")) && tail.endsWith(QLatin1String(" creature also ") + doneS)) {
-            static const QSet<QString> colors = {"white", "blue", "black", "red", "green"};
+            const QStringList &colors = wubrgLowerNames();
             const QString names = tail.mid(2, tail.size() - 2 - 15 - doneS.size());
             QStringList parts;
             for (const QString &color : names.split(QLatin1String(" or "))) {
@@ -589,10 +590,7 @@ CombatRestriction CombatRestriction::parse(const ScriptAbility &ability)
         if (ability.has(QStringLiteral("MustAttack"))) {
             // "attack you or a planeswalker you control": the creature must go at the controller or their walkers.
             const QString target = ability.param(QStringLiteral("MustAttack")).trimmed();
-            QStringList parts;
-            for (const QString &part : target.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                parts.append(part.trimmed());
-            }
+            QStringList parts = splitTrimmed(target, QLatin1Char(','));
             parts.sort();
             if (parts == QStringList{QStringLiteral("Planeswalker.YouCtrl"), QStringLiteral("You")}) {
                 result.defenderMask = ControllerPlayer;

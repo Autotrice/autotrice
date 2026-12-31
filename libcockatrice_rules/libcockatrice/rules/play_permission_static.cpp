@@ -3,6 +3,7 @@
 #include "play_permission_static.h"
 
 #include "cost.h"
+#include "rules_primitives.h"
 #include "script_support.h"
 #include "spell_ability_selector.h"
 
@@ -155,9 +156,7 @@ PlayPermissionStatic PlayPermissionStatic::parse(const ScriptAbility &ability)
                 result.reasons.append(QStringLiteral("mayplay:param.MayPlayPlayer")); // Exiler and the rest stay manual
             }
         } else if (key == QLatin1String("ActivationZone")) {
-            for (const QString &raw : ability.param(key).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                activationZones.append(raw.trimmed());
-            }
+            activationZones += splitTrimmed(ability.param(key), QLatin1Char(','));
         } else if (key == QLatin1String("Duration")) {
             // A Continuous static has no duration of its own: the effect hosting it ends it. `Permanent` and
             // `UntilHostLeavesPlay` are the two spellings that say exactly that.

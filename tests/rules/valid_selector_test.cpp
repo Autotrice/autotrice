@@ -968,3 +968,36 @@ TEST(ValidSelectorSourceOnly, AnotherChosenModeRulesEveryCardOut)
         EXPECT_FALSE(ValidSelector::parse(text).ruledOutByChosenMode(QString())) << text;
     }
 }
+
+// Each ValidSelectorParseOptions field opens one form and nothing opens it by default, so a caller that names the
+// wrong field, or none, leaves the card manual.
+TEST(ValidSelector, ParseOptionsMatchesBools)
+{
+    struct Case
+    {
+        const char *selector;
+        ValidSelector::ParseOptions without;
+        ValidSelector::ParseOptions with;
+    };
+    const Case cases[] = {
+        {"Creature.powerGEX", {}, {.allowX = true}},
+        {"Creature.powerLTY", {.allowX = true}, {.allowX = true, .allowY = true}},
+        {"Creature.blockingSource", {}, {.allowCombatRefs = true}},
+        {"Creature.cmcLEFoo",
+         {.allowX = true, .allowY = true},
+         {.allowX = true, .allowY = true, .allowNamedVar = true}},
+        {"Creature.attacking Opponent", {}, {.allowAttackingRefs = true}},
+    };
+    for (const Case &c : cases) {
+        EXPECT_FALSE(ValidSelector::parse(QString::fromLatin1(c.selector), c.without).isSupported()) << c.selector;
+        EXPECT_TRUE(ValidSelector::parse(QString::fromLatin1(c.selector), c.with).isSupported()) << c.selector;
+    }
+    // `Activated` parses either way; only with the field does it mean the ability on the stack.
+    CardFacts ability;
+    ability.onStackZone = true;
+    ability.abilityOnStack = true;
+    ability.activatedAbilityOnStack = true;
+    EXPECT_EQ(ValidSelector::parse(QStringLiteral("Activated")).matches(ability), Match::Unknown);
+    EXPECT_EQ(ValidSelector::parse(QStringLiteral("Activated"), {.allowStackAbilityBase = true}).matches(ability),
+              Match::Yes);
+}

@@ -3853,22 +3853,8 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
 /// colourless).
 QChar manaLetter(const QString &color)
 {
-    if (color == QLatin1String("White")) {
-        return QLatin1Char('W');
-    }
-    if (color == QLatin1String("Blue")) {
-        return QLatin1Char('U');
-    }
-    if (color == QLatin1String("Black")) {
-        return QLatin1Char('B');
-    }
-    if (color == QLatin1String("Red")) {
-        return QLatin1Char('R');
-    }
-    if (color == QLatin1String("Green")) {
-        return QLatin1Char('G');
-    }
-    return QLatin1Char('C');
+    const QChar letter = wubrgLetter(color);
+    return letter.isNull() ? QChar(QLatin1Char('C')) : letter;
 }
 
 /// ACTIVATED-ABILITY-PROPS: `hasAbility Activated[.hasTapCost]` from the card's facts. A found ability is

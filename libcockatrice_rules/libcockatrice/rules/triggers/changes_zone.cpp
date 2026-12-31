@@ -3,6 +3,7 @@
 // Mode$ ChangesZone: a card entering the battlefield (Entered), leaving the battlefield (Dies: to a zone in
 // spec.destinationZones, or to any zone when empty), or moving between any other zones the server tracks (ZoneChanged).
 
+#include "../rules_primitives.h"
 #include "../script_support.h"
 #include "../trigger_mode.h"
 #include "event_params.h"
@@ -20,9 +21,7 @@ namespace
 /// Forge zone name to the server's zone name; empty for one a leaving card can't be judged against.
 QString leaveZone(const QString &forge)
 {
-    static const QHash<QString, QString> zones = {
-        {"Graveyard", "grave"}, {"Hand", "hand"}, {"Library", "deck"}, {"Exile", "rfg"}, {"Command", "command"}};
-    return zones.value(forge);
+    return forgeZoneToServerZoneIn(forge, {"Graveyard", "Hand", "Library", "Exile", "Command"});
 }
 
 /// Removes `DamagedBy` from a one-alternative selector (`Creature.DamagedBy`, `Creature.DamagedBy+Other`); any other
@@ -94,7 +93,7 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
         spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.Phase"));
     }
     if (trigger.has(QStringLiteral("ManaSpent"))) {
-        const int color = QStringLiteral("WUBRG").indexOf(trigger.param(QStringLiteral("ManaSpent")).trimmed());
+        const int color = wubrgLetters().indexOf(trigger.param(QStringLiteral("ManaSpent")).trimmed());
         if (color < 0 || trigger.param(QStringLiteral("ManaSpent")).trimmed().size() != 1) {
             spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.ManaSpent"));
         } else {
@@ -105,7 +104,7 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
     // the card was cast with is read off the permanent as it enters, like ManaSpent$.
     if (trigger.has(QStringLiteral("ManaNotSpent"))) {
         const QString text = trigger.param(QStringLiteral("ManaNotSpent")).trimmed();
-        const int color = QStringLiteral("WUBRG").indexOf(text);
+        const int color = wubrgLetters().indexOf(text);
         if (color < 0 || text.size() != 1) {
             spec.unsupported.append(QStringLiteral("trigger-param:ChangesZone.ManaNotSpent"));
         } else {

@@ -4,6 +4,7 @@
 
 #include "gap_report.h"
 #include "player_spec.h"
+#include "rules_primitives.h"
 
 #include <algorithm>
 
@@ -135,8 +136,7 @@ ProtectionSpec ProtectionSpec::parse(const QString &keyword)
             spec.quality = quality;
             return spec;
         }
-        static const QStringList colors = {QStringLiteral("white"), QStringLiteral("blue"), QStringLiteral("black"),
-                                           QStringLiteral("red"), QStringLiteral("green")};
+        const QStringList &colors = wubrgLowerNames();
         if (colors.contains(lower)) {
             spec.selector = ValidSelector::parse(QStringLiteral("Card.%1").arg(lower.at(0).toUpper() + lower.mid(1)));
         } else if (lower == QLatin1String("chosenname")) {

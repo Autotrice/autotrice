@@ -10,6 +10,7 @@
 
 #include "../check_context.h"
 #include "../effect_registry.h"
+#include "../rules_primitives.h"
 #include "../target_spec.h"
 
 namespace rules
@@ -21,7 +22,7 @@ namespace
 QStringList checkProtectionAll(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"ValidCards", "ValidPlayers", "ValidTgts", "Gains", "Choices"};
-    static const QSet<QString> colors = {"white", "blue", "black", "red", "green"};
+    const QStringList &colors = wubrgLowerNames();
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     static const QSet<QString> playerSet = {"You", "Player", "Opponent"};
     const QString gains = ability.param(QStringLiteral("Gains")).trimmed();

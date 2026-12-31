@@ -56,6 +56,7 @@
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/pt_static.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/set_state_spec.h>
 #include <libcockatrice/rules/static_condition.h>
@@ -1914,8 +1915,7 @@ bool resolveLookaheadColors(bool all,
                             QStringList &out)
 {
     if (all) {
-        out = {QStringLiteral("White"), QStringLiteral("Blue"), QStringLiteral("Black"), QStringLiteral("Red"),
-               QStringLiteral("Green")};
+        out = rules::wubrgNames();
         return true;
     }
     if (chosen) {
@@ -2405,9 +2405,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             isSet = true;
         } else if (ability.has(QStringLiteral("AddColor"))) {
             const QString text = ability.param(QStringLiteral("AddColor")).trimmed();
-            static const QSet<QString> knownColors = {QStringLiteral("White"), QStringLiteral("Blue"),
-                                                      QStringLiteral("Black"), QStringLiteral("Red"),
-                                                      QStringLiteral("Green")};
+            const QStringList &knownColors = rules::wubrgNames();
             if (text == QLatin1String("All")) {
                 addAll = true;
             } else if (text == QLatin1String("ChosenColor")) {

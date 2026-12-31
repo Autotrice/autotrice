@@ -971,7 +971,7 @@ std::optional<int> countDevotion(const Node &node, const BoardView &board)
     QString colors = node.devotionColors;
     if (node.devotionChosen) {
         colors = board.chosenColor; // one colour letter; unknown until a ChooseColor link has stored it
-        if (colors.size() != 1 || !QStringLiteral("WUBRG").contains(colors)) {
+        if (colors.size() != 1 || !wubrgLetters().contains(colors)) {
             return std::nullopt;
         }
     }
@@ -3946,7 +3946,7 @@ bool parseCardProp(const QString &prop,
         // The coloured symbols of each card's mana cost, of the named colour or every colour.
         const QString color = prop.section(QLatin1Char('.'), 1, 1).trimmed();
         if (color.isEmpty()) {
-            node.devotionColors = QStringLiteral("WUBRG");
+            node.devotionColors = wubrgLetters();
         } else if (isWubrgName(color)) {
             node.devotionColors = wubrgLetterText(color);
         } else {
@@ -4521,7 +4521,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::ListProp;
         node->listName = QStringLiteral("TriggeredCard");
         node->listProp = QStringLiteral("ChromaSource");
-        node->devotionColors = QStringLiteral("WUBRG").mid(color, 1);
+        node->devotionColors = wubrgLetters().mid(color, 1);
         return node;
     }
     if (head == QLatin1String("TriggerObjectsAttackers$Amount")) {
@@ -5931,12 +5931,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         const QString type = keyword.mid(9).trimmed();
         int index = -1;
         if (type.compare(QLatin1String("All"), Qt::CaseInsensitive) != 0) {
-            static const QStringList names = {QStringLiteral("white"), QStringLiteral("blue"),
-                                              QStringLiteral("black"), QStringLiteral("red"),
-                                              QStringLiteral("green"), QStringLiteral("colorless")};
-            index = names.indexOf(type.toLower());
-            if (index < 0 && type.size() == 1) {
-                index = QStringLiteral("WUBRGC").indexOf(type.toUpper());
+            index = wubrgIndexCi(type);
+            if (index < 0 && (type.compare(QLatin1String("colorless"), Qt::CaseInsensitive) == 0 ||
+                              type.compare(QLatin1String("C"), Qt::CaseInsensitive) == 0)) {
+                index = static_cast<int>(wubrgLetters().size()); // colourless follows the five colours
             }
             if (index < 0) {
                 reasons.append(QStringLiteral("count:ManaPool:") + type);

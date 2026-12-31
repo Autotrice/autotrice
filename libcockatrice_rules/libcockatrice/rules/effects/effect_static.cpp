@@ -156,9 +156,7 @@ QString effectLinesText(const ScriptAbility &link, const QMap<QString, QString> 
     QStringList texts;
     QStringList queue;
     for (const char *key : {"StaticAbilities", "Triggers", "ReplacementEffects"}) {
-        for (const QString &name : link.param(QString::fromLatin1(key)).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            queue.append(name.trimmed());
-        }
+        queue += splitTrimmed(link.param(QString::fromLatin1(key)), QLatin1Char(','));
     }
     QSet<QString> seen;
     while (!queue.isEmpty()) {
@@ -171,10 +169,7 @@ QString effectLinesText(const ScriptAbility &link, const QMap<QString, QString> 
         texts.append(text);
         const ScriptAbility line = ScriptAbility::parse(text);
         for (const char *key : {"Execute", "ReplaceWith", "SubAbility"}) {
-            for (const QString &next :
-                 line.param(QString::fromLatin1(key)).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                queue.append(next.trimmed());
-            }
+            queue += splitTrimmed(line.param(QString::fromLatin1(key)), QLatin1Char(','));
         }
     }
     return texts.join(QLatin1Char('\n'));
@@ -403,9 +398,7 @@ bool chainReadsRememberedPlayer(const ScriptAbility &trigger, const QMap<QString
             return true;
         }
         for (const auto &pair : ScriptAbility::parse(value).params) {
-            for (const QString &next : pair.second.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                pending.append(next.trimmed());
-            }
+            pending += splitTrimmed(pair.second, QLatin1Char(','));
         }
     }
     return false;
@@ -454,9 +447,7 @@ bool chainMentionsRemembered(const ScriptAbility &trigger,
             return true;
         }
         for (const auto &pair : ScriptAbility::parse(value).params) {
-            for (const QString &next : pair.second.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                pending.append(next.trimmed()); // SubAbility$, Choices$ and amount SVars alike
-            }
+            pending += splitTrimmed(pair.second, QLatin1Char(',')); // SubAbility$, Choices$ and amount SVars alike
         }
     }
     return false;

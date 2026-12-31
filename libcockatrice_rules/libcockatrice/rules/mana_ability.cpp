@@ -9,6 +9,7 @@
 #include "effect_registry.h"
 #include "keyword_grant.h"
 #include "pt_static.h"
+#include "rules_primitives.h"
 #include "script_support.h"
 #include "triggers/event_params.h"
 
@@ -19,7 +20,7 @@ namespace rules
 {
 namespace
 {
-const QString kColors = QStringLiteral("WUBRG");
+const QString &kColors = wubrgLetters();
 const QString kSymbols = QStringLiteral("WUBRGC");
 
 /// True when every comma alternative of @p valid carries the plain `YouCtrl` property (not `!YouCtrl`, not absent).
@@ -700,17 +701,6 @@ QStringList stackPathReasons(const CardFace &face, const ScriptAbility &ability)
     return support.abilities.size() == 1 ? support.abilities.first().reasons : QStringList{};
 }
 
-/// True when @p sub has no params but @p allowed (and the ignored descriptive ones).
-bool onlyParams(const ScriptAbility &sub, const QStringList &allowed)
-{
-    for (const auto &param : sub.params) {
-        if (!isIgnoredParam(param.first) && !allowed.contains(param.first)) {
-            return false;
-        }
-    }
-    return true;
-}
-
 /// `SubAbility$` sacrificing the source once the cost's @p counterType has run out (depletion lands).
 bool isSacrificeWhenEmpty(const ScriptAbility &ability, const QMap<QString, QString> &svars, const QString &counterType)
 {
@@ -719,7 +709,7 @@ bool isSacrificeWhenEmpty(const ScriptAbility &ability, const QMap<QString, QStr
     }
     const ScriptAbility sub = ScriptAbility::parse(svars.value(ability.param(QStringLiteral("SubAbility")).trimmed()));
     return sub.isValid() && sub.kind == QLatin1String("DB") && sub.api == QLatin1String("Sacrifice") &&
-           onlyParams(sub, {QStringLiteral("SacValid"), QStringLiteral("ConditionPresent")}) &&
+           detail::onlyKeys(sub, {QStringLiteral("SacValid"), QStringLiteral("ConditionPresent")}) &&
            sub.param(QStringLiteral("SacValid")).trimmed() == QLatin1String("Self") &&
            sub.param(QStringLiteral("ConditionPresent")).trimmed() ==
                QStringLiteral("Card.Self+counters_EQ0_%1").arg(counterType);
@@ -731,8 +721,8 @@ bool isDontUntapEffect(const ScriptAbility &ability, const QMap<QString, QString
 {
     const ScriptAbility sub = ScriptAbility::parse(svars.value(ability.param(QStringLiteral("SubAbility")).trimmed()));
     if (!sub.isValid() || sub.kind != QLatin1String("DB") || sub.api != QLatin1String("Effect") ||
-        !onlyParams(sub, {QStringLiteral("ReplacementEffects"), QStringLiteral("RememberObjects"),
-                          QStringLiteral("ExileOnMoved"), QStringLiteral("Duration")}) ||
+        !detail::onlyKeys(sub, {QStringLiteral("ReplacementEffects"), QStringLiteral("RememberObjects"),
+                                QStringLiteral("ExileOnMoved"), QStringLiteral("Duration")}) ||
         sub.param(QStringLiteral("RememberObjects")).trimmed() != QLatin1String("Self") ||
         (sub.has(QStringLiteral("ExileOnMoved")) &&
          sub.param(QStringLiteral("ExileOnMoved")).trimmed() != QLatin1String("Battlefield")) ||
@@ -746,8 +736,8 @@ bool isDontUntapEffect(const ScriptAbility &ability, const QMap<QString, QString
     const ScriptAbility repl = ScriptAbility::parse(svars.value(replName));
     const QString turnCtrl = repl.param(QStringLiteral("ValidStepTurnToController")).trimmed();
     return repl.isValid() && repl.kind == QLatin1String("Event") && repl.api == QLatin1String("Untap") &&
-           onlyParams(repl, {QStringLiteral("ValidCard"), QStringLiteral("ValidStepTurnToController"),
-                             QStringLiteral("Layer")}) &&
+           detail::onlyKeys(repl, {QStringLiteral("ValidCard"), QStringLiteral("ValidStepTurnToController"),
+                                   QStringLiteral("Layer")}) &&
            repl.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.IsRemembered") &&
            (turnCtrl == QLatin1String("Player.Activator") || turnCtrl == QLatin1String("You")) &&
            repl.param(QStringLiteral("Layer")).trimmed() == QLatin1String("CantHappen");
@@ -760,7 +750,7 @@ bool isReturnAtUntapPump(const ScriptAbility &ability, const QMap<QString, QStri
 {
     const ScriptAbility sub = ScriptAbility::parse(svars.value(ability.param(QStringLiteral("SubAbility")).trimmed()));
     if (!sub.isValid() || sub.kind != QLatin1String("DB") || sub.api != QLatin1String("Pump") ||
-        !onlyParams(sub, {QStringLiteral("Defined"), QStringLiteral("KW"), QStringLiteral("Duration")}) ||
+        !detail::onlyKeys(sub, {QStringLiteral("Defined"), QStringLiteral("KW"), QStringLiteral("Duration")}) ||
         sub.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
         return false;
     }
@@ -782,7 +772,7 @@ bool parseBatterySubAbility(const ScriptAbility &ability, const QMap<QString, QS
     }
     const ScriptAbility sub = ScriptAbility::parse(svars.value(ability.param(QStringLiteral("SubAbility")).trimmed()));
     if (!sub.isValid() || sub.kind != QLatin1String("DB") || sub.api != QLatin1String("Mana") ||
-        !onlyParams(sub, {QStringLiteral("Produced"), QStringLiteral("Amount")})) {
+        !detail::onlyKeys(sub, {QStringLiteral("Produced"), QStringLiteral("Amount")})) {
         return false;
     }
     if (sub.param(QStringLiteral("Amount")).trimmed() != QLatin1String("X") ||
@@ -813,7 +803,7 @@ bool parseExclusiveHalves(const ScriptAbility &ability, const QMap<QString, QStr
     const QString check = QStringLiteral("ConditionCheckSVar");
     const QString compare = QStringLiteral("ConditionSVarCompare");
     if (!sub.isValid() || sub.kind != QLatin1String("DB") || sub.api != QLatin1String("Mana") ||
-        !onlyParams(sub, {QStringLiteral("Produced"), check, compare}) || !ability.has(check) ||
+        !detail::onlyKeys(sub, {QStringLiteral("Produced"), check, compare}) || !ability.has(check) ||
         ability.param(check).trimmed() != sub.param(check).trimmed() ||
         ability.param(compare).trimmed() != QLatin1String("EQ0") ||
         sub.param(compare).trimmed() != QLatin1String("GE1")) {
@@ -1520,10 +1510,7 @@ void parseTypeRemoval(const ScriptAbility &ability,
     // CR 613.6: the line keeps affecting the cards it started with in the later layers (keywords, P/T), but those are
     // matched again on the changed types.
     // The Creature type survives unless a removal takes it and the line does not add it back.
-    QStringList added;
-    for (const QString &raw : ability.param(QStringLiteral("AddType")).split(QLatin1Char('&'))) {
-        added.append(raw.trimmed());
-    }
+    QStringList added = splitTrimmed(ability.param(QStringLiteral("AddType")), QLatin1Char('&'), Qt::KeepEmptyParts);
     const bool keepsCreature = !(grant.removal.words.contains(QStringLiteral("Creature")) || grant.removal.cardTypes) ||
                                added.contains(QStringLiteral("Creature"));
     if ((keywords.present || pt.kind != PtStatic::None) && !selectorTestsNoType(selector, keepsCreature)) {
@@ -1951,14 +1938,9 @@ QString colorIdentity(const CardScript &script)
     for (const CardFace &face : script.faces) {
         addLetters(face.manaCost, letters);
         const QString colors = face.colors.toLower();
-        const QList<QPair<QString, QChar>> names = {{QStringLiteral("white"), QLatin1Char('W')},
-                                                    {QStringLiteral("blue"), QLatin1Char('U')},
-                                                    {QStringLiteral("black"), QLatin1Char('B')},
-                                                    {QStringLiteral("red"), QLatin1Char('R')},
-                                                    {QStringLiteral("green"), QLatin1Char('G')}};
-        for (const auto &[name, letter] : names) {
-            if (colors.contains(name) && !letters.contains(letter)) {
-                letters.append(letter);
+        for (int i = 0; i < wubrgLowerNames().size(); ++i) {
+            if (colors.contains(wubrgLowerNames().at(i)) && !letters.contains(wubrgLetters().at(i))) {
+                letters.append(wubrgLetters().at(i));
             }
         }
         auto it = symbol.globalMatch(face.oracle);

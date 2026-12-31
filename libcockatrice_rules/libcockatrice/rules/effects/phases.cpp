@@ -19,6 +19,7 @@
 #include "../effect_registry.h"
 #include "../link_condition.h"
 #include "../refusal_reason.h"
+#include "../rules_primitives.h"
 #include "../target_spec.h"
 #include "../token_effect.h"
 #include "../valid_selector.h"
@@ -64,10 +65,7 @@ bool isRememberedToggle(const ScriptAbility &ability)
 /// `AllValid$ Creature.hasKeywordPhasing,Card.phasedOutCreature | PhaseInOrOut$ True` (Time and Tide).
 bool isPhasingSwap(const ScriptAbility &ability)
 {
-    QStringList parts;
-    for (const QString &part : ability.param(QStringLiteral("AllValid")).split(QLatin1Char(','))) {
-        parts.append(part.trimmed());
-    }
+    QStringList parts = splitTrimmed(ability.param(QStringLiteral("AllValid")), QLatin1Char(','), Qt::KeepEmptyParts);
     parts.sort();
     return parts == QStringList{"Card.phasedOutCreature", "Creature.hasKeywordPhasing"} &&
            ability.param(QStringLiteral("PhaseInOrOut")).trimmed() == QLatin1String("True") &&
