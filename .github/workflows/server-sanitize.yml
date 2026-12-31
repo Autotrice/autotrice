@@ -3,8 +3,15 @@ name: Server Sanitizers
 # The headless server tests again, built with AddressSanitizer and UndefinedBehaviorSanitizer. A use-after-free or
 # undefined behaviour often passes a normal build; here it aborts the test that runs into it, and the check fails.
 #
-# It runs on PRs that change what the headless build compiles, and once a day on develop. The daily run tests the
-# newest develop and writes the compiler cache that the PRs start from.
+# It runs once a day on develop, and by hand on any branch. Not on every push to a PR: one run takes about 9 machine
+# hours, and a few at once held most of the runners, so Server Tests had to wait (#4786). The daily run writes the
+# compiler cache that the runs on other branches start from.
+#
+# For a PR that changes pointers, lifetimes or threads, start it on the PR's branch:
+#
+#   gh workflow run server-sanitize.yml --ref <branch>
+#
+# It tests the branch as it is, not merged with develop, and its result shows up on the PR's newest commit.
 #
 #   shards   each builds its share of the test programs, a batch at a time, and runs the tests in them
 #            (.ci/server_test_shards.py)
@@ -12,30 +19,13 @@ name: Server Sanitizers
 #   cache    merges the shards' compiler caches and prints the size; on develop it also saves the entry
 #
 # Compiler cache: one entry for all shards, at most CACHE_LIMIT. The repository's caches share 10 GB, and the 1.2 GB
-# entry of a full sanitized build was why sanitizers left pull requests. PR runs save nothing, and the daily run
+# entry of a full sanitized build once filled too much of it. Runs on other branches save nothing, and a run on develop
 # deletes the entry it replaces. Measured: the six shards' caches merge to 1.5G, so the limit cuts off a third.
 
 permissions:
   contents: read
 
 on:
-  # Unlike Server Tests, drafts run it too.
-  # The path filter means this check cannot be made required: a PR it does not run on would wait for it for ever.
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    branches:
-      - develop
-      - main
-    paths:
-      - 'servatrice/**'
-      - 'libcockatrice_*/**'
-      - 'tests/**'
-      - 'cmake/**'
-      - 'CMakeLists.txt'
-      - '.ci/server_test_shards.py'
-      - '.ci/link_fast.sh'
-      - '.github/actions/server-tests-setup/**'
-      - '.github/workflows/server-sanitize.yml'
   schedule:
     - cron: '41 8 * * *'
   workflow_dispatch:
@@ -61,7 +51,7 @@ jobs:
   shards:
     name: Sanitized shard ${{ matrix.shard }}
     runs-on: ubuntu-latest
-    # A PR that changes a widely used header misses the cache and compiles nearly everything.
+    # A branch that changes a widely used header misses the cache and compiles nearly everything.
     timeout-minutes: 180
     strategy:
       fail-fast: false
