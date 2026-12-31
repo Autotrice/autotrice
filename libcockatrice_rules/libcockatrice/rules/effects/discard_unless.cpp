@@ -48,11 +48,18 @@ QStringList checkDiscardUnless(const ScriptAbility &ability, bool playerChosen, 
 void registerDiscardUnlessChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.applies = [](const ScriptAbility &ability) {
+    check.coversLink = [](const ScriptAbility &ability) {
         return ability.has(QStringLiteral("UnlessType")) || ability.has(QStringLiteral("AnyNumber"));
     };
     check.check = listCheck(checkDiscardUnless);
     check.definedNamesPlayers = true; // #2283: Defined$ names players; a damaged permanent is no player
+    // Prompts, slice S2: the affected player picks the cards to discard from their hand (Mode$ TgtChoose
+    // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
+    // DISCARD-DEFINED: Mode$ Defined discards exactly the cards Defined / DefinedCards names, nobody picks.
+    check.linkParams =
+        QSet<QString>{"Mode",         "NumCards",  "Defined",      "DefinedCards",      "ValidTgts",
+                      "TargetMin",    "TargetMax", "DiscardValid", "RememberDiscarded", "RememberDiscardingPlayers",
+                      "RevealNumber", "PayerIsYou"};
     registry.add(QStringLiteral("Discard"), check);
 }
 

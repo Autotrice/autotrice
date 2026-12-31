@@ -280,12 +280,15 @@ void registerRemoveFromCombatChecks(EffectRegistry &registry);
 void registerRepeatChecks(EffectRegistry &registry);   // ALTER-REPEAT
 void registerAddPhaseChecks(EffectRegistry &registry); // API-ADD-PHASE
 void registerStoreSvarChecks(EffectRegistry &registry);
+void registerBuiltinSimpleChecks(EffectRegistry &registry);
 void registerPutStickerChecks(EffectRegistry &registry);  // STICKERSHEET
 void registerCombatBlockChecks(EffectRegistry &registry); // t5b-api-combat-small
 
 EffectRegistry::EffectRegistry()
 {
     // One line per built-in family; each family's checks live in its own file under effects/.
+    registeringBuiltIns = true;
+    registerBuiltinSimpleChecks(*this);
     registerTapUntapChecks(*this);
     registerTapUntapAllChecks(*this);
     registerPhasesChecks(*this);
@@ -370,6 +373,7 @@ EffectRegistry::EffectRegistry()
     registerVoteDoneChecks(*this);
     registerRestartGameChecks(*this);
     registerCombatBlockChecks(*this); // t5b-api-combat-small
+    registeringBuiltIns = false;
 }
 
 EffectRegistry &EffectRegistry::instance()
@@ -378,8 +382,22 @@ EffectRegistry &EffectRegistry::instance()
     return registry;
 }
 
+void EffectRegistry::addOwner(const QString &api, EffectCheck check)
+{
+    if (entry(api)) {
+        qFatal("EffectRegistry: a second entry for %s", qUtf8Printable(api));
+    }
+    const bool registering = std::exchange(registeringBuiltIns, false);
+    add(api, std::move(check));
+    registeringBuiltIns = registering;
+}
+
 void EffectRegistry::add(const QString &api, EffectCheck check)
 {
+    if (registeringBuiltIns) {
+        addOwner(api, std::move(check));
+        return;
+    }
     auto entry = std::make_shared<const EffectCheck>(std::move(check));
     QWriteLocker locker(&lock);
     if (const auto it = checks.find(api); it != checks.end()) {
@@ -405,10 +423,29 @@ const EffectCheck *EffectRegistry::find(const QString &api) const
 {
     QReadLocker locker(&lock);
     const auto it = checks.constFind(api);
+    return it == checks.constEnd() || !it.value()->check ? nullptr : it.value().get();
+}
+
+const EffectCheck *EffectRegistry::entry(const QString &api) const
+{
+    QReadLocker locker(&lock);
+    const auto it = checks.constFind(api);
     return it == checks.constEnd() ? nullptr : it.value().get();
 }
 
 QStringList EffectRegistry::apis() const
+{
+    QReadLocker locker(&lock);
+    QStringList families;
+    for (auto it = checks.constBegin(); it != checks.constEnd(); ++it) {
+        if (it.value()->check) {
+            families.append(it.key());
+        }
+    }
+    return families;
+}
+
+QStringList EffectRegistry::allApis() const
 {
     QReadLocker locker(&lock);
     return checks.keys();

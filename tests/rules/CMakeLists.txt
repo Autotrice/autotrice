@@ -397,3 +397,5 @@ cockatrice_add_test(NAME doc_citations_test SOURCES doc_citations_test.cpp LIBS 
 cockatrice_add_test(NAME asks_at_resolve_test SOURCES asks_at_resolve_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME asks_pick_test SOURCES asks_pick_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME fold_generic_test SOURCES fold_generic_test.cpp LIBS libcockatrice_rules)
+
+cockatrice_add_test(NAME effect_registry_owner_test SOURCES effect_registry_owner_test.cpp LIBS libcockatrice_rules)

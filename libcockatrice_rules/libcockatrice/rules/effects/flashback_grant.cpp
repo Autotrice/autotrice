@@ -5,7 +5,7 @@
 // game/effects/effect_static_handler.cpp: the cards become castable from their graveyard, like the play permissions of
 // an Effect, and the spell is exiled.
 //
-// The family covers only that form (see EffectCheck::applies); the built-in table has every other pump. A
+// The family covers only that form (see EffectCheck::coversLink); the entry's linkParams judge every other pump. A
 // `Flashback:<cost>` stays there too, with its old reasons: its price is not the card's mana cost.
 
 #include "../check_context.h"
@@ -64,11 +64,21 @@ QStringList checkFlashbackPump(const ScriptAbility &ability, bool playerChosen, 
 void registerFlashbackGrantChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.applies = isFlashbackPump;
+    check.coversLink = isFlashbackPump;
     check.check = listCheck(checkFlashbackPump);
     // #2283: checkFlashbackPump judges Defined$ against the card forms the handler reads; a player stays manual.
     check.readsDefined = [](const ScriptAbility &, const QString &) { return false; };
+    // Until-end-of-turn buffs with fixed amounts and plain keywords; the server keeps them in EndOfTurnBuff.
+    check.linkParams = QSet<QString>{
+        "ValidTgts", "ValidCard", "Defined", "NumAtt", "NumDef", "KW", "TargetMin", "TargetMax", "Duration", "KWChoice",
+        "AtEOT", "PumpZone", "ReplaceDyingDefined", "LeaveBattlefield", "RememberPumped", "ThisDefinedAndTgts",
+        // CounterNum$ is a vestigial Forge AI hint here (Pump puts no counters; a PutCounter sub-link does): ignored.
+        "CounterNum",
+        // COMBAT-REQS: "can block any number of creatures this turn" (blockCapacity reads the buff).
+        "CanBlockAny", "CanBlockAmount"};
     registry.add(QStringLiteral("Pump"), check);
+    check.linkParams = QSet<QString>{"ValidCards", "ValidTgts", "NumAtt",   "NumDef",   "KW",
+                                     "Duration",   "AtEOT",     "PumpZone", "KWChoice", "RememberPumped"};
     registry.add(QStringLiteral("PumpAll"), check);
 }
 

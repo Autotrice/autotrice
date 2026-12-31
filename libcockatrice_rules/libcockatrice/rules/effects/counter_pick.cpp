@@ -5,10 +5,10 @@
 //
 // RemoveCounter | UpTo$ True with a fixed CounterNum$ N (any kind or one fixed kind) is ours too: zero to N counters.
 // RemoveCounter takes the family over for `CounterType$ Any` and for `CounterNum$ All` or `Any` (a fixed kind with an
-// amount stays with the built-in table, see EffectCheck::applies). `All` takes every counter of the kind (kind `All`:
-// every counter); `Any` lets the player say how many. MoveCounter is new: a fixed kind or Any, a fixed or computed
-// amount, from the effect's own permanent onto a target permanent, from a target permanent onto it, or between two
-// targets (`TargetMin$ 2 | TargetMax$ 2`, the first gives and the second gets, optionally with
+// amount stays with the entry's linkParams, see EffectCheck::coversLink). `All` takes every counter of the kind (kind
+// `All`: every counter); `Any` lets the player say how many. MoveCounter is new: a fixed kind or Any, a fixed or
+// computed amount, from the effect's own permanent onto a target permanent, from a target permanent onto it, or between
+// two targets (`TargetMin$ 2 | TargetMax$ 2`, the first gives and the second gets, optionally with
 // `TargetsWithSameController$ True`), or from the earlier link's target onto this link's target (`Source$
 // ParentTarget`). `CounterNum$ All` moves every counter of the fixed kind, or of every kind with `CounterType$ All`.
 // Anything else says why it stays manual.
@@ -427,11 +427,12 @@ void registerCounterPickChecks(EffectRegistry &registry)
 {
     EffectCheck check;
     check.check = inContext(listCheck(checkCounterPick), counterPickInContext);
-    check.applies = [](const ScriptAbility &ability) {
+    check.coversLink = [](const ScriptAbility &ability) {
         return ability.api == QLatin1String("MoveCounter") || ability.api == QLatin1String("AddOrRemoveCounter") ||
                removesPlayerCounters(ability) || isAnyKind(ability) || isWordNum(ability) || upToTrue(ability) ||
                (ability.api == QLatin1String("RemoveCounter") && ability.has(QStringLiteral("Choices"))) ||
-               // True is ours; `False` stays with the built-in table; any other value is refused here with a reason.
+               // True is ours; `False` stays with the entry's linkParams; any other value is refused here with a
+               // reason.
                (ability.has(QStringLiteral("RememberRemoved")) &&
                 ability.param(QStringLiteral("RememberRemoved")).trimmed() != QLatin1String("False")) ||
                (ability.api == QLatin1String("RemoveCounter") && ability.has(QStringLiteral("RememberAmount")) &&
@@ -442,9 +443,12 @@ void registerCounterPickChecks(EffectRegistry &registry)
     check.readsDefined = [](const ScriptAbility &, const QString &form) {
         return DefinedSpec::parse(form).isSupported();
     };
+    EffectCheck whole = check;
+    whole.coversLink = nullptr; // every link of these two is the family's
+    registry.add(QStringLiteral("MoveCounter"), whole);
+    registry.add(QStringLiteral("AddOrRemoveCounter"), whole);
+    check.linkParams = QSet<QString>{"CounterType", "CounterNum", "Defined", "ValidTgts", "TargetMin", "TargetMax"};
     registry.add(QStringLiteral("RemoveCounter"), check);
-    registry.add(QStringLiteral("MoveCounter"), check);
-    registry.add(QStringLiteral("AddOrRemoveCounter"), check);
 }
 
 } // namespace rules
