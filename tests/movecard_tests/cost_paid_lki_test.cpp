@@ -104,6 +104,9 @@ const char *kScripts[][2] = {
     {"pit", "Name:Test Pit\nManaCost:2\nTypes:Artifact\nA:AB$ Draw | Cost$ Discard<1/Card> | NumCards$ "
             "X\nSVar:X:Discarded$CardManaCost\n"},
     {"brute", "Name:Test Brute\nManaCost:3 G\nTypes:Creature Brute\nPT:4/4\n"},
+    {"sharer", "Name:Test Sharer\nManaCost:2 G\nTypes:Creature Elf\nPT:1/1\n"
+               "A:AB$ PutCounter | Cost$ Sac<1/CARDNAME> | Choices$ Creature.Other+YouCtrl | CounterType$ "
+               "EachFromSource | EachFromSource$ Self\n"},
     {"gem", "Name:Test Gem\nManaCost:3\nTypes:Artifact\n"},
     // Granted keywords: a sacrifice cost or a state-based action moves the source off the battlefield before its
     // ability resolves, so the ability has to keep the source's last-known keywords.
@@ -119,7 +122,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Ouphe", "Test Obelisk", "Test Altar", "Test Pit", "Test Brute", "Test Gem",
-                             "Test Venom", "Test Fanatic", "Test Ballista"}) {
+                             "Test Venom", "Test Fanatic", "Test Ballista", "Test Sharer"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -432,6 +435,54 @@ TEST_F(CostPaidLkiTest, SelfSacrificeKeepsTheLastKnownCountersForCardCounters)
     GameEventStorage resolveEvents;
     ASSERT_EQ(resolve(p, token, resolveEvents), Response::RespOk);
     EXPECT_EQ(handSize(p), before + 3) << "Count$CardCounters.CHARGE read the 3 counters it had when sacrificed";
+}
+
+// #4660: the last-known facts of a card its own cost sacrificed are found by its serial: a stale address hint on the
+// recorded object (another card now sits at that address) neither hides them nor reads a stranger's.
+TEST_F(CostPaidLkiTest, SelfSacrificeFindsTheLastKnownCountersWhenTheRecordsAddressHintIsStale)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *obelisk = put(p, "Test Obelisk");
+    Server_Card *stranger = put(p, "Test Gem");
+    ASSERT_NE(obelisk, nullptr);
+    ASSERT_NE(stranger, nullptr);
+    ASSERT_TRUE(obelisk->setCounterByType(QStringLiteral("charge"), 3));
+    GameEventStorage ges;
+    Server_Card *token = activate(p, obelisk, -1, ges);
+    ASSERT_NE(token, nullptr);
+    ASSERT_EQ(token->getPaidSacrificedObjects().size(), 1);
+    ASSERT_NE(token->getPaidSacrificedObjects().first().serial, 0u);
+    const_cast<RememberedObject &>(token->getPaidSacrificedObjects().first()).card = stranger;
+    const int before = handSize(p);
+    GameEventStorage resolveEvents;
+    ASSERT_EQ(resolve(p, token, resolveEvents), Response::RespOk);
+    EXPECT_EQ(handSize(p), before + 3);
+}
+
+// Same for a counter copy (`EachFromSource$ Self`) read from the sacrificed source.
+TEST_F(CostPaidLkiTest, SelfSacrificeCopiesTheLastKnownCountersWhenTheRecordsAddressHintIsStale)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *sharer = put(p, "Test Sharer");
+    Server_Card *brute = put(p, "Test Brute");
+    Server_Card *stranger = put(p, "Test Gem");
+    ASSERT_NE(sharer, nullptr);
+    ASSERT_NE(brute, nullptr);
+    ASSERT_TRUE(sharer->setCounterByType(QStringLiteral("charge"), 2));
+    GameEventStorage ges;
+    Server_Card *token = activate(p, sharer, -1, ges);
+    ASSERT_NE(token, nullptr);
+    ASSERT_EQ(token->getPaidSacrificedObjects().size(), 1);
+    const_cast<RememberedObject &>(token->getPaidSacrificedObjects().first()).card = stranger;
+    GameEventStorage resolveEvents;
+    ASSERT_EQ(resolve(p, token, resolveEvents), Response::RespOk);
+    int total = 0;
+    for (const int count : brute->getCounters()) {
+        total += count;
+    }
+    EXPECT_EQ(total, 2);
 }
 
 TEST_F(CostPaidLkiTest, UndoRestoresTheSacrificedCardAndClearsTheFacts)

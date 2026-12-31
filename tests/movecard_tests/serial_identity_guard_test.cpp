@@ -187,7 +187,7 @@ TEST(SerialIdentityGuard, EffectStaticSourceCardIsNeverComparedByAddress)
 // that has since left, its trigger still waiting) must record the serial where it sets sourceCard.
 TEST(SerialIdentityGuard, EveryMakerThatSetsSourceCardRecordsItsSerial)
 {
-    const QRegularExpression assign(QStringLiteral("\\bentry\\.sourceCard\\s*=\\s*([A-Za-z_]+)\\s*;"));
+    const QRegularExpression assign(QStringLiteral("\\bentry\\.sourceCard\\s*=(?!=)"));
     QStringList bad;
     for (const QString &path : gameSources()) {
         const QString relative = QDir(gameDir()).relativeFilePath(path);
@@ -197,7 +197,7 @@ TEST(SerialIdentityGuard, EveryMakerThatSetsSourceCardRecordsItsSerial)
                 continue;
             }
             bool recorded = false;
-            for (qsizetype j = i; j < qMin(lines.size(), i + 6); ++j) {
+            for (qsizetype j = i; j < qMin(lines.size(), i + 8); ++j) {
                 recorded = recorded || lines.at(j).contains(QStringLiteral("sourceSerial"));
             }
             if (!recorded) {

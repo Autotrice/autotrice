@@ -172,7 +172,7 @@ QString auraHostIllegality(const rules::CardScriptLibrary &library,
                     }
                     facts.rememberedKnown = true;
                     for (const RememberedObject &object : entry.remembered) {
-                        if (object.card == h &&
+                        if (serverrules::isRememberedCard(object, h) &&
                             serverrules::rememberedObjectPresent(const_cast<Server_Game *>(game), object)) {
                             facts.isRemembered = true;
                             break;

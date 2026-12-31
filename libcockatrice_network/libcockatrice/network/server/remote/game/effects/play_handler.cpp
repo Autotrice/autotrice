@@ -248,7 +248,8 @@ public:
         QVariantMap exiledRecord;
         if (Server_Game *game = caster->getGame()) {
             for (const EffectStatic &entry : game->getEffectStatics()) {
-                if (entry.exiledWith && !entry.remembered.isEmpty() && entry.remembered.first().card == card) {
+                if (entry.exiledWith && !entry.remembered.isEmpty() &&
+                    serverrules::isRememberedCard(entry.remembered.first(), card)) {
                     exiledRecord.insert(QStringLiteral("controllerId"), entry.controllerId);
                     exiledRecord.insert(QStringLiteral("sourcePlayerId"), entry.sourcePlayerId);
                     exiledRecord.insert(QStringLiteral("sourceCardId"), entry.sourceCardId);
@@ -1291,7 +1292,8 @@ public:
         if (!record.isEmpty() && origin == QLatin1String(ZoneNames::EXILE) && origZone->getCards().contains(card)) {
             // Put back the exiled-with record the cast made pruneEffectStatics drop (unless it survived).
             for (const EffectStatic &entry : game->getEffectStatics()) {
-                if (entry.exiledWith && !entry.remembered.isEmpty() && entry.remembered.first().card == card) {
+                if (entry.exiledWith && !entry.remembered.isEmpty() &&
+                    serverrules::isRememberedCard(entry.remembered.first(), card)) {
                     return;
                 }
             }
@@ -1299,8 +1301,9 @@ public:
             entry.controllerId = record.value(QStringLiteral("controllerId")).toInt();
             entry.sourcePlayerId = record.value(QStringLiteral("sourcePlayerId")).toInt();
             entry.sourceCardId = record.value(QStringLiteral("sourceCardId")).toInt();
-            entry.sourceCard =
-                serverrules::findCardBySerial(game, quintptr(record.value(QStringLiteral("sourceCard")).toULongLong()));
+            // The serial is kept even when the source is gone: addEffectStatic could not read it off a missing card.
+            entry.sourceSerial = quintptr(record.value(QStringLiteral("sourceCard")).toULongLong());
+            entry.sourceCard = serverrules::findCardBySerial(game, entry.sourceSerial);
             entry.exiledWith = true;
             entry.sourceZoneChanges = record.value(QStringLiteral("sourceZoneChanges"), -1).toInt();
             // A record written before durations were recorded has only the flag.
