@@ -244,37 +244,17 @@ public:
             const rules::CardFace *face = library ? serverrules::faceOf(*library, original) : nullptr;
             if (face && isPermanentFace(*face) && !original->isOfferedTrigger() && !original->isOfferedAbility()) {
                 copy->setCopyOf(original->getCopyOf().isEmpty() ? original->getName() : original->getCopyOf());
-                CardRulesState::CopyMods mods = original->getCopyMods();
-                if (nonLegendary) {
-                    // NonLegendary$ True: the copy isn't legendary, so the legend rule skips it (CR 707.9b).
-                    mods.nonLegendary = true;
-                }
-                // "except the copy is a 1/1 Spirit in addition to its other types" (CR 707.9b): SetPower$,
-                // SetToughness$, AddTypes$ and SetColor$ ride the copy token's mods like CopyPermanent's.
-                for (const QString &type : exceptions.addTypes) {
-                    if (!mods.addTypes.contains(type)) {
-                        mods.addTypes.append(type);
-                    }
-                }
-                if (exceptions.setsPower) {
-                    mods.setsPower = true;
-                    mods.power = exceptions.power;
-                }
-                if (exceptions.setsToughness) {
-                    mods.setsToughness = true;
-                    mods.toughness = exceptions.toughness;
-                }
-                if (exceptions.setsColor) {
-                    mods.setsColor = true;
-                    mods.colors = exceptions.colors;
-                }
-                copy->setCopyMods(mods);
+                // "except the copy is a 1/1 Spirit in addition to its other types" (CR 707.9b) and NonLegendary$ True
+                // ride the copy token's mods like CopyPermanent's, on top of those the original has as a copy.
+                CardRulesState::CopyMods own = exceptions;
+                own.nonLegendary = own.nonLegendary || nonLegendary;
+                copy->setCopyMods(original->getCopyMods().withExceptions(own));
             } else if (exceptions.setsColor && !original->isOfferedTrigger() && !original->isOfferedAbility()) {
                 // A non-permanent spell copy (an instant) has no token mods to read; its colour is the exception.
-                CardRulesState::CopyMods mods = original->getCopyMods();
-                mods.setsColor = true;
-                mods.colors = exceptions.colors;
-                copy->setCopyMods(mods);
+                CardRulesState::CopyMods own;
+                own.setsColor = true;
+                own.colors = exceptions.colors;
+                copy->setCopyMods(original->getCopyMods().withExceptions(own));
             }
             // COPY-FOR-EACH: a copy made for one object is aimed at that object alone, in the original's arrow colour.
             // The target is the one the copy was planned for, so the arrow is drawn even when the original's own

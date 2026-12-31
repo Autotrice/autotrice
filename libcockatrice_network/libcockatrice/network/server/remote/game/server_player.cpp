@@ -5375,7 +5375,7 @@ Response::ResponseCode Server_Player::unlockRoomDoor(const Command_ActivateAbili
         if (doorsBefore.size() < 2 && card->getUnlockedDoors().size() >= 2) {
             game->noteCardEvent(rules::TriggerSpec::Event::FullyUnlock, card);
         }
-        game->noteTransformed(card, faceBefore);
+        game->noteTransformed(card, faceBefore, Server_Game::TransformBy::Rules);
         if (cmd.pay_cost()) {
             // What the unlock set off is kept with the payment: undoing the payment withdraws the offers.
             QList<QPair<int, int>> unlockOffers;

@@ -226,6 +226,13 @@ struct CopySpec
     /// Clone `ChoiceZone$ Graveyard`: the copied card is chosen from graveyards, not the battlefield (empty =
     /// battlefield)
     QString choiceZone;
+    /// Clone `ChoiceZone$ Exile` with `Choices$`, no target, no `Defined$` and no other becomer: the ability's own
+    /// permanent becomes a copy of a card in exile (the one form the server runs out of exile).
+    [[nodiscard]] bool picksCopiedCardFromExile() const
+    {
+        return api == Api::Clone && choiceZone == QLatin1String("Exile") && !choices.isEmpty() &&
+               choicesSelector.isSupported() && validTgts.isEmpty() && defined.isEmpty() && cloneTarget.isEmpty();
+    }
     /// Clone `CloneZone$ Battlefield`: only a permanent still on the battlefield becomes the copy; one that has left
     /// is skipped and nothing is left to do by hand. Other zones stay manual.
     bool cloneZoneBattlefield = false;

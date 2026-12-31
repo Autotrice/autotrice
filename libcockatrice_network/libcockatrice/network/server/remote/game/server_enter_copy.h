@@ -58,8 +58,14 @@ public:
     /// queue (it is offered once the answer is settled). False when the card asks nothing: the caller notes the event
     /// as usual.
     bool holdTurnUp(Server_Game *game, Server_Card *card, bool paid);
-    /// T8-511: true while a question asked as @p card turns face up is open or waiting. The state checks wait for the
-    /// answer (a 0/0 that is about to become a copy, an Aura about to attach).
+    /// #4783: @p card has just turned to the other face, by any way but an effect's own SetState. Holds what that face
+    /// says happens as it transforms (effecthandlers::planTransformLines); true when there is some, and the queue then
+    /// notes the Transformed event once it is settled.
+    bool holdTransform(Server_Game *game, Server_Card *card);
+    /// #4783: the answer to a question a held transform asked. False when @p promptId is not such a question.
+    bool answerTransform(int promptId, const QStringList &keys);
+    /// T8-511: true while a question asked as @p card turns face up (or transforms) is open or waiting. The state
+    /// checks wait for the answer (a 0/0 that is about to become a copy, an Aura about to attach).
     bool hasPendingTurnUp(const Server_Card *card) const;
     /// Finishes the entry of every card whose question is settled, then asks the next one if no prompt is open.
     void advance(Server_Game *game, GameEventStorage &ges);
@@ -115,6 +121,10 @@ private:
         bool paid = false; ///< turned up by the paid morph/disguise action (the trigger's cause is its controller)
         bool settled = false;
         bool answered = false;
+        /// #4783: it transformed instead: into @ref face, whose lines are planned with the answers given so far.
+        bool transform = false;
+        QString face;
+        QList<QStringList> answers;
     };
 
     static Server_Card *presentCard(const Server_Game *game, const Entry &entry);
@@ -129,6 +139,8 @@ private:
     /// T8-511: asks or finishes the waiting turn-up questions, once no enter question is open.
     void advanceTurnUps(Server_Game *game, GameEventStorage &ges);
     void askTurnUp(Server_Game *game, TurnUpEntry &entry, GameEventStorage &ges);
+    /// #4783: runs what happens as the permanent transforms, or opens the next question it asks.
+    void runTransform(Server_Game *game, TurnUpEntry &entry, GameEventStorage &ges);
     void finishTurnUp(Server_Game *game, TurnUpEntry &entry, GameEventStorage &ges);
 
     QList<Entry> entries;

@@ -100,7 +100,8 @@ bool RulesAccess::sameEnterQueue(const EnterPromptQueue &a, const EnterPromptQue
 {
     // The entries carry trigger events and enter plans nobody compares field by field: equal only while empty.
     return a.entries.isEmpty() && b.entries.isEmpty() && a.refusedPlans.isEmpty() && b.refusedPlans.isEmpty() &&
-           a.lastBatch == b.lastBatch && a.finishingBatch == b.finishingBatch && a.advancing == b.advancing;
+           a.turnUps.isEmpty() && b.turnUps.isEmpty() && a.lastBatch == b.lastBatch &&
+           a.finishingBatch == b.finishingBatch && a.advancing == b.advancing;
 }
 
 bool RulesAccess::sameBook(const serverrules::PlayPermissionBook &a, const serverrules::PlayPermissionBook &b)

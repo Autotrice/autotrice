@@ -291,8 +291,11 @@ TEST(T8094CopySupport, AddColorsIsReadAndBadColorNamesAreRefused)
     EXPECT_TRUE(reasons("DB$ CopyPermanent | Defined$ Self | AddColors$ Red").isEmpty());
     EXPECT_TRUE(reasons("DB$ CopyPermanent | Defined$ Self | AddColors$ Black & Green").isEmpty());
     EXPECT_FALSE(reasons("DB$ CopyPermanent | Defined$ Self | AddColors$ ChosenColor").isEmpty());
-    // Clone has no colour exception: AddColors$ is a CopyPermanent key.
-    EXPECT_FALSE(reasons("DB$ Clone | Defined$ Self | AddColors$ Red").isEmpty());
+    // #4784: Clone reads AddColors$ too (Olag, Ludevic's Nemesis); a colour it cannot name is still refused.
+    EXPECT_FALSE(reasons("DB$ Clone | Defined$ Self | AddColors$ Red").contains("param:Clone.AddColors"));
+    EXPECT_FALSE(reasons("DB$ Clone | Choices$ Creature | AddColors$ Blue,Black").contains("param:Clone.AddColors"));
+    EXPECT_TRUE(reasons("DB$ Clone | Choices$ Creature | AddColors$ Blue,Black").isEmpty());
+    EXPECT_FALSE(reasons("DB$ Clone | Choices$ Creature | AddColors$ ChosenColor").isEmpty());
 }
 
 TEST(T8094CopySupport, AttackingCopiesOfPopulateRememberedAndSelectorCardsArePlanned)

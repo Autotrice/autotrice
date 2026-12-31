@@ -314,8 +314,9 @@ struct PendingResolve
     /// PROMPT-S4b: with enterCopy, the question is a card's "as it enters, choose a type / color" (PICK_MODE) and the
     /// answer is stored on the card (server_enter_copy.cpp).
     bool enterChoice = false;
-    /// T8-511: with enterCopy, the question is a permanent's "as it is turned face up" choice (a morph form, an
-    /// Aura's attach, a copy). The card is face up on the battlefield; the answer applies it and the TurnFaceUp
+    /// T8-511: with enterCopy, the question is a permanent's "as it is turned face up" choice (or, #4783, "as this
+    /// transforms", asked again through effecthandlers::planTransformLines with each answer): a morph form, an
+    /// Aura's attach, a copy. The card is face up on the battlefield; the answer applies it and the TurnFaceUp
     /// event is offered after it (server_enter_copy.cpp).
     bool turnUpChoice = false;
     /// DEVOUR: with enterCopy, the question is a card's "sacrifice any number of other creatures as it enters"

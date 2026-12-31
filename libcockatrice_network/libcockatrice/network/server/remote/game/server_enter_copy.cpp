@@ -10,6 +10,7 @@
 #include "effect_support_counter_mill.h"
 #include "effect_support_move_verdict.h"
 #include "effect_support_utils.h"
+#include "effects/transform_lines.h"
 #include "resolve_pause.h"
 #include "server_cant_actions.h"
 #include "server_card.h"
@@ -1324,11 +1325,10 @@ void sacrificeAllAsEntering(Server_Game *game,
                             ResolveRecord &record,
                             GameEventStorage &ges)
 {
-    Server_Game::ReplacementScope replacementScope(game); // CR 614.1: an enter replacement is not a triggered ability
     const rules::ValidSelector selector = rules::ValidSelector::parse(spec.sacrificeAll);
     QList<Server_Card *> others;
     // The helper already drops the entering card and its batch (CR 614.13a), phased-out permanents (CR 702.26b) and any
-    // CantSacrifice static, one by a triggered ability included (it reads the resolving ability). Every other
+    // CantSacrifice static, except one that only stops triggered abilities (the callers' ReplacementScope). Every other
     // permanent that matches is sacrificed (CR 701.21a), so a permanent whose match can't be told leaves the whole
     // sacrifice to the players, as SacrificeAll does: sacrificing the rest and silently keeping it would be wrong.
     for (Server_Card *other : sacrificeCandidates(game, library, spec.sacrificeAll, controller, card)) {
@@ -1941,7 +1941,8 @@ Server_Card *EnterPromptQueue::presentTurnUpCard(const Server_Game *game, const 
     const bool here = controller && !controller->getConceded() &&
                       game->getPlayers().value(controller->getPlayerId(), nullptr) == controller &&
                       zone->getName() == QLatin1String(ZoneNames::TABLE) && zone->getCards().contains(card) &&
-                      card->getZoneChanges() == entry.zoneChanges && !card->getFaceDown();
+                      card->getZoneChanges() == entry.zoneChanges && !card->getFaceDown() &&
+                      (!entry.transform || card->getActiveFace() == entry.face);
     return here ? card : nullptr;
 }
 
@@ -2049,6 +2050,35 @@ bool EnterPromptQueue::holdTurnUp(Server_Game *game, Server_Card *card, bool pai
     return true;
 }
 
+bool EnterPromptQueue::holdTransform(Server_Game *game, Server_Card *card)
+{
+    const rules::CardScriptLibrary *library = game && game->getAutomateCardEffects() && game->getRoom()
+                                                  ? game->getRoom()->getServer()->getCardScriptLibrary()
+                                                  : nullptr;
+    const rules::CardFace *face = library && card ? serverrules::faceOf(*library, card) : nullptr;
+    if (!face || card->getFaceDown() || !effecthandlers::hasTransformLines(*face)) {
+        return false;
+    }
+    TurnUpEntry entry;
+    entry.card = card;
+    entry.zoneChanges = card->getZoneChanges();
+    entry.playerId = card->getZone()->getPlayer()->getPlayerId();
+    entry.transform = true;
+    entry.face = card->getActiveFace();
+    turnUps.append(entry);
+    return true;
+}
+
+bool EnterPromptQueue::answerTransform(int promptId, const QStringList &keys)
+{
+    const int index = indexOfTurnUp(promptId);
+    if (index < 0 || !turnUps[index].transform) {
+        return false;
+    }
+    turnUps[index].answers.append(keys);
+    return true;
+}
+
 bool EnterPromptQueue::hasPendingTurnUp(const Server_Card *card) const
 {
     for (const TurnUpEntry &entry : turnUps) {
@@ -2120,6 +2150,18 @@ void EnterPromptQueue::closed(Server_Game *game, const PendingResolve &pending, 
     if (pending.turnUpChoice) {
         const int turnUp = indexOfTurnUp(pending.promptId);
         if (turnUp < 0) {
+            return;
+        }
+        if (turnUps[turnUp].transform) {
+            TurnUpEntry &waiting = turnUps[turnUp];
+            waiting.promptId = 0;
+            waiting.settled = !answered; // answered: advance() plans it again with the answer
+            Server_Card *card = answered ? nullptr : presentTurnUpCard(game, waiting);
+            if (card) {
+                effecthandlers::emitManualEnterNotice(
+                    ges, waiting.playerId, card,
+                    QStringLiteral("the question it asks as it transforms was not answered; do it by hand"));
+            }
             return;
         }
         TurnUpEntry entry = turnUps.takeAt(turnUp);
@@ -2537,6 +2579,10 @@ void EnterPromptQueue::askTurnUp(Server_Game *game, TurnUpEntry &entry, GameEven
     if (!library || !card || !controller) {
         return;
     }
+    if (entry.transform) {
+        runTransform(game, entry, ges);
+        return;
+    }
     std::optional<PendingResolve> question = turnUpQuestionFor(game, *library, controller, card);
     if (!question) {
         return; // nothing to ask: it turns up with no choice
@@ -2548,8 +2594,67 @@ void EnterPromptQueue::askTurnUp(Server_Game *game, TurnUpEntry &entry, GameEven
     game->openPrompt(*question, ges);
 }
 
+void EnterPromptQueue::runTransform(Server_Game *game, TurnUpEntry &entry, GameEventStorage &ges)
+{
+    Server_Card *card = presentTurnUpCard(game, entry);
+    auto *controller = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
+    const rules::CardScriptLibrary &library = *game->getRoom()->getServer()->getCardScriptLibrary();
+    const rules::CardFace *face = serverrules::faceOf(library, card);
+    if (!face) {
+        return;
+    }
+    PromptCursor cursor(entry.answers);
+    QList<std::shared_ptr<PlannedEffect>> planned;
+    QString reason;
+    {
+        // Planning only reads the board; the scope ends before anything changes it.
+        const serverrules::BoardEvalScope evalScope(game, library);
+        EffectPlanContext ctx = effectsupport::makePlanContext(game, library, controller, nullptr, card, &face->svars,
+                                                               serverrules::livePlayers(game));
+        ctx.ask = [&cursor](const PromptSpec &spec, QStringList &keys) { return cursor.ask(spec, keys); };
+        reason = effecthandlers::planTransformLines(ctx, card, controller, *face, planned);
+    }
+    if (reason.isEmpty()) {
+        reason = cursor.refusal;
+    }
+    if (!reason.isEmpty()) {
+        // The permanent has already turned, so nothing can be refused: the players are told what is left to them.
+        effecthandlers::emitManualEnterNotice(ges, controller->getPlayerId(), card, reason);
+        return;
+    }
+    if (cursor.needed.valid) {
+        PendingResolve question = questionFor(controller, card);
+        question.turnUpChoice = true;
+        question.spec = cursor.needed;
+        question.responderId = cursor.needed.responderId >= 0 ? cursor.needed.responderId : controller->getPlayerId();
+        question.promptId = game->newPromptId();
+        question.deadline = game->promptDeadline();
+        entry.promptId = question.promptId;
+        entry.settled = false;
+        game->openPrompt(question, ges);
+        return;
+    }
+    QList<ResolveUndoStep> steps;
+    for (const std::shared_ptr<PlannedEffect> &effect : planned) {
+        effect->execute(ges, steps);
+    }
+    serverrules::invalidateActiveEvalCache(game);
+    if (!steps.isEmpty()) {
+        // Undone with the resolve that turned it (day becoming night by an effect). In any other command its own
+        // snapshot entry is the undo unit.
+        game->addToResolve(game->getCommandResolveDepth(), {}, steps);
+    }
+}
+
 void EnterPromptQueue::finishTurnUp(Server_Game *game, TurnUpEntry &entry, GameEventStorage &ges)
 {
+    if (entry.transform) {
+        if (Server_Card *card = presentTurnUpCard(game, entry)) {
+            game->noteCardEvent(rules::TriggerSpec::Event::Transformed, card);
+        }
+        game->offerTriggers(ges);
+        return;
+    }
     if (Server_Card *card = presentTurnUpCard(game, entry)) {
         // A paid flip (the morph or disguise special action) is its controller's own doing (ValidCause$); a plain
         // flip does not say who turned it up, so no cause is given.
@@ -2627,6 +2732,11 @@ answerTurnUpChoice(Server_Game *game, const PendingResolve &pending, const QStri
         game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the permanent is no longer on the battlefield"),
                           ges);
         return Response::RespContextError;
+    }
+    if (game->getEnterPrompts().answerTransform(pending.promptId, keys)) {
+        game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
+        game->openDeferredEnterPrompt(ges); // runs it, or asks the next question
+        return Response::RespOk;
     }
     const rules::ReplacementSpec::TurnFaceUpPrompt spec = turnUpPromptOf(*face);
     if (spec.kind == rules::ReplacementSpec::TurnFaceUpPrompt::Kind::None) {
