@@ -17,6 +17,8 @@
 class GameEventStorage;
 class CombatState;
 class Server_Card;
+class Server_Arrow;
+struct VanishedTarget;
 class Server_ArrowTarget;
 class Server_CardZone;
 struct DepartedEventCard;
@@ -590,6 +592,16 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
                                                          bool typesMutable,
                                                          bool includeKeywords = true);
 
+/// buildBoardShared() for a board read on behalf of @p game: the shared board when @p controller sits in @p game
+/// (buildBoard already reads yourTurn from the controller's own game), else a copy whose yourTurn is read from
+/// @p game's active player.
+std::shared_ptr<const rules::BoardView> buildBoardSharedForGame(Server_Game *game,
+                                                                const QList<Server_Player *> &players,
+                                                                const rules::CardScriptLibrary &library,
+                                                                Server_Player *controller,
+                                                                const Server_Card *source,
+                                                                bool typesMutable);
+
 /// The game's turn history as selectors see it: the game's own history, or while a trigger resolves a shallow copy
 /// carrying that trigger's objects (`TriggeredCard` and kin) for the stored move snapshots. Null when the game keeps
 /// no history.
@@ -709,14 +721,18 @@ std::optional<bool> playerCompareHolds(const rules::CardScriptLibrary &library,
 /// permanent.
 void checkPermanentAscend(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges);
 
-/// CR 608.2b: @p target of the stack object @p spell has left (its arrow went with it): counts it in the spell's
-/// vanished targets and remembers what it was, call before the move so the card is still in its zone. The facts decide
-/// which link of a multi-link spell it can excuse (a link's shortfall is excused only by its own vanished targets).
-/// @p leftZone is the zone @p target left when it is already out of it.
-void noteTargetVanished(Server_Game *game,
-                        Server_Card *spell,
-                        Server_ArrowTarget *target,
-                        const Server_CardZone *leftZone = nullptr);
+/// What @p target is now, as a target of the stack object @p spell. @p leftZone is the zone it left when it is already
+/// out of it.
+VanishedTarget targetFacts(Server_Game *game,
+                           const Server_Card *spell,
+                           Server_ArrowTarget *target,
+                           const Server_CardZone *leftZone = nullptr);
+
+/// CR 608.2b: the target @p arrow points to has left, and the arrow goes with it: counts it in the vanished targets of
+/// the stack object the arrow starts at and remembers what it was and which links it was chosen for. Call before the
+/// move, so the card is still in its zone, or name the zone it left in @p leftZone. A multi-link spell keeps the target
+/// on its own link, which then does nothing, so the other links keep theirs.
+void noteTargetVanished(Server_Game *game, const Server_Arrow *arrow, const Server_CardZone *leftZone = nullptr);
 
 } // namespace serverrules
 

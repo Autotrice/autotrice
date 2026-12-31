@@ -560,7 +560,7 @@ TEST_F(GameStateSnapshotTest, EndStepDutyConditionIsSeenAndRestored)
     EndStepDuty duty;
     duty.playerId = 0;
     duty.cardId = land->getId();
-    duty.card = land;
+    duty.setCard(land);
     game->addEndStepDuty(duty);
     const EndStepDuty base = game->getEndStepDuties().first();
     // two duties that differ in one condition field only are not the same duty

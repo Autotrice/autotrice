@@ -179,7 +179,7 @@ private:
             EndStepDuty duty;
             duty.playerId = controller->getPlayerId();
             duty.cardId = m.card->getId();
-            duty.card = m.card;
+            duty.setCard(m.card);
             duty.action = static_cast<int>(atEot);
             duty.source = spellName;
             game->addEndStepDuty(duty);

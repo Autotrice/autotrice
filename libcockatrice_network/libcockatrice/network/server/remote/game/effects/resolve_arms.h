@@ -177,7 +177,9 @@ struct DestroySave
         Regenerate,
         Umbra,
         Shield,
-        Ambiguous
+        Ambiguous,
+        Survives,
+        Unknown
     } kind = None;
     Server_Card *umbra = nullptr;
     bool sacrifice = false;

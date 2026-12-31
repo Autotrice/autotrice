@@ -194,6 +194,7 @@ bool effectsupport::bindDelayedTriggerSource(const EffectPlanContext &ctx,
         entry.sourcePlayerId = zone->getPlayer()->getPlayerId();
         entry.sourceCardId = source->getId();
         entry.sourceCard = source;
+        entry.sourceSerial = source->getSerial();
         entry.sourceObject = source;
         entry.sourceRecorded = true;
         if (zone->getName() == QLatin1String(ZoneNames::TABLE)) {

@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/trigger_spec.h>
 
 using namespace rules;
 
@@ -51,4 +52,18 @@ TEST(FinalChapterAmountSpecTest, TriggersWithNoSpellOrSagaStillCannotReadIt)
 {
     EXPECT_FALSE(automated(QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You"),
                            QStringLiteral("TriggeredSpellAbility$CardManaCost")));
+}
+
+TEST(FinalChapterAmountSpecTest, ALimitIsCountedLikeAnyOtherTriggers)
+{
+    const QString manaValue = QStringLiteral("TriggeredSpellAbility$CardManaCost");
+    for (const QString &trigger : {kResolves, kTriggers}) {
+        const auto limited = [&](const QString &limit) {
+            return trigger + QStringLiteral(" | ActivationLimit$ ") + limit;
+        };
+        const ScriptAbility line = ScriptAbility::parse(limited(QStringLiteral("1")));
+        EXPECT_EQ(TriggerSpec::parse(line).activationLimit, 1);
+        EXPECT_TRUE(automated(limited(QStringLiteral("1")), manaValue));
+        EXPECT_FALSE(automated(limited(QStringLiteral("X")), manaValue)) << "not a count the server can keep";
+    }
 }

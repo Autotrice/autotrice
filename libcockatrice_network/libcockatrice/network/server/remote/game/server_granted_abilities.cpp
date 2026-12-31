@@ -139,6 +139,11 @@ rules::Match ContinuousWalk::affects(const ContinuousStatic &line,
                                      const QStringList *keywords,
                                      bool keywordsIncomplete) const
 {
+    // The source and its chosen mode are known without the card's facts, which are slow to build (#4595).
+    if ((line.source != card && affected.namesOnlySource()) ||
+        affected.ruledOutByChosenMode(line.source->getChosenMode())) {
+        return rules::Match::No;
+    }
     const bool youControl = card->getZone() && card->getZone()->getPlayer() == line.player;
     // The current keywords come from walks like this one, so they are only worked out for a selector that may read
     // them: otherwise the goad, keyword and removal reads start each other again at every step (#4319).
@@ -214,9 +219,13 @@ StaticGrants::StaticGrants(Server_Game *_game,
                               : combatLines        ? grant.combatStatics
                               : costLines          ? grant.costStatics
                                                    : grant.otherStatics;
+            const bool onlyItself = grant.affected.namesOnlySource();
+            if (onlyItself && grant.affected.ruledOutByChosenMode(source->getChosenMode())) {
+                continue; // a Siege whose mode isn't the one asked for grants nothing to anyone (#4595)
+            }
             if (keep) {
                 const bool uncertain = abilityLossOf(game, library, source).kind == AbilityLossKind::Unknown;
-                grantors.append({player, source, face, &line, std::move(grant), uncertain});
+                grantors.append({player, source, face, &line, std::move(grant), uncertain, onlyItself});
             }
         }
     };
@@ -277,13 +286,18 @@ QList<GrantedStatic> StaticGrants::of(const Server_Card *receiver) const
         }
     }
     // A face-down permanent keeps what an animation gave it (above); other grants don't reach it here.
-    if (inExile || grantors.isEmpty() || receiver->getFaceDown()) {
+    if (inExile || receiver->getFaceDown() ||
+        std::none_of(grantors.cbegin(), grantors.cend(),
+                     [receiver](const Grantor &grantor) { return grantor.mayReach(receiver); })) {
         return result;
     }
     ContinuousWalk walk(game, library, receiver);
     // CR 613.1f: a receiver that lost all its abilities keeps only the grants made after the removal (Turn to Frog).
     const AbilityLoss receiverLoss = abilityLossOf(game, library, receiver);
     for (const Grantor &grantor : grantors) {
+        if (!grantor.mayReach(receiver)) {
+            continue;
+        }
         // The outer line is the grantor's: its "You" is the grantor's controller, its "Self" the grantor.
         const ContinuousStatic outer{grantor.player, grantor.source, grantor.face, grantor.line, nullptr};
         bool uncertain = grantor.uncertain;
@@ -330,7 +344,7 @@ QList<GrantedStatic> StaticGrants::ofEntering(const Server_Card *entering,
     }
     ContinuousWalk walk(game, library, entering);
     for (const Grantor &grantor : grantors) {
-        if (grantor.source == entering || enteringSet.contains(grantor.source)) {
+        if (grantor.onlyItself || grantor.source == entering || enteringSet.contains(grantor.source)) {
             continue; // a permanent grants nothing before it is on the battlefield (CR 614.12), nor does a batchmate
         }
         const ContinuousStatic outer{grantor.player, grantor.source, grantor.face, grantor.line, nullptr};

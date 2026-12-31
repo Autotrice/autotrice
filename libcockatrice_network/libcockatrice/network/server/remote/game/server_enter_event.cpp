@@ -3586,9 +3586,8 @@ static EffectEnterCopyOutcome effectEnterCopyForSource(Server_Game *game,
                     continue;
                 }
                 const RememberedObject &object = entry.remembered.first();
-                const Server_Card *left = object.recorded && object.object.isNull()
-                                              ? nullptr
-                                              : serverrules::findCardByObject(game, object.card);
+                const Server_Card *left =
+                    object.recorded && object.object.isNull() ? nullptr : serverrules::rememberedCard(game, object);
                 // sameObject() can't be used: it needs the card to still be in the recorded zone, and this one
                 // has left it. Exactly one zone change since it was chosen means it is that same object,
                 // and the move out of the battlefield is the one the history noted.
