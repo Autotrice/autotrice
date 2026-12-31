@@ -785,10 +785,11 @@ TEST(LethalLeftSourceTest, ExcessDamageComesFromTheOneLethalLeftHelper)
     // directory.
     const QDir root(QString::fromUtf8(COCKATRICE_SOURCE_DIR));
     const QString gameDir = QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game/");
+    // fight_handler.cpp is not listed: its excess-damage and deathtouch lethality moved into damage_planner.cpp
+    // (Fight is dealt as one event by the planner), and its token loop reads only toughnessOf.
     const QStringList sites = {
         QStringLiteral("effect_support_offer_lifecycle.cpp"),
         QStringLiteral("effects/damage_planner.cpp"),
-        QStringLiteral("effects/fight_handler.cpp"),
         QStringLiteral("server_game.cpp"),
         QStringLiteral("server_sba.cpp"),
     };

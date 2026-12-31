@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effects/damage_planner.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -810,4 +811,51 @@ TEST_F(FightKeywordsTest, EachDamageAsksEachLineAboutTheDamageItDeals)
             EXPECT_FALSE(onTable(players[2], golem)) << "3 doubled is 6 on a 4/4";
         }
     }
+}
+
+TEST_F(FightKeywordsTest, OneShieldCounterCoversTwoNonCombatHitsOfOneEvent)
+{
+    // CR 122.1c, 120.2: the shield counter holds for every hit of the event, combat or not: the one rule is
+    // EventShieldCounters, used by applyDamageEvent and the planner alike.
+    startGame();
+    Server_Card *first = put(players[0], "Test Bear");
+    Server_Card *second = put(players[0], "Test Bear");
+    Server_Card *golem = put(players[2], "Test Golem");
+    const auto shields = [&] { return golem->getCounter(golem->counterIdForType(QStringLiteral("shield"))); };
+    ASSERT_TRUE(golem->setCounterByType(QStringLiteral("shield"), 2));
+    ASSERT_TRUE(damageplanner::EventShieldCounters::held(game, golem));
+    GameEventStorage ges;
+    QList<ResolveUndoStep> undoSteps;
+    damageplanner::DamageEventOptions options;
+    options.ges = &ges;
+    options.undoSteps = &undoSteps;
+    options.combat = false;
+    QList<damageplanner::DamageEventHit> hits;
+    for (const Server_Card *source : {first, second}) {
+        damageplanner::DamageEventHit hit;
+        hit.source = source;
+        hit.sourceController = players[0];
+        hit.victim = players[2];
+        hit.victimCard = golem;
+        hit.amount = 3;
+        hits.append(hit);
+    }
+    const QString refusal = damageplanner::applyDamageEvent(game, server.library, hits, options);
+    ASSERT_TRUE(refusal.isEmpty()) << refusal.toStdString();
+    EXPECT_EQ(golem->getDamage(), 0) << "both hits are prevented";
+    EXPECT_EQ(shields(), 1) << "two hits, one event, one counter";
+}
+
+TEST(EventShieldCountersTest, ACounterSpentForAnEventCoversOnlyPreventableHitsOnThatCard)
+{
+    damageplanner::EventShieldCounters counters;
+    Server_Card *dummy = nullptr;
+    EXPECT_FALSE(counters.covers(dummy, false));
+    const Server_Card *card = reinterpret_cast<const Server_Card *>(0x10);
+    EXPECT_FALSE(counters.covers(card, false));
+    counters.spend(card);
+    EXPECT_TRUE(counters.covers(card, false));
+    EXPECT_FALSE(counters.covers(card, true)) << "damage that can't be prevented is dealt (CR 615.12)";
+    counters.clear();
+    EXPECT_FALSE(counters.covers(card, false));
 }

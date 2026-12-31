@@ -248,6 +248,34 @@ planCombatCountersInstead(Server_Game *game, const rules::CardScriptLibrary &lib
 /// another prevention. Empty when the step can be planned.
 QString planCombatOnceOnly(Server_Game *game, const rules::CardScriptLibrary &library, const QList<CombatHit> &hits);
 
+/// CR 122.1c: a shield counter prevents all the damage that would be dealt to its permanent in one damage event, and
+/// one counter is removed for it. The one place that rule lives: applyDamageEvent (which changes the board as it
+/// goes) and DamagePlanner (which records steps that run later) both ask it.
+class EventShieldCounters
+{
+public:
+    /// The permanent holds a shield counter that applies (counter-based shields are an automated-game rule).
+    static bool held(const Server_Game *game, const Server_Card *card);
+    /// A later hit of this event on @p card is covered by the counter already spent for it, unless it can't be
+    /// prevented.
+    bool covers(const Server_Card *card, bool unpreventable) const
+    {
+        return card && !unpreventable && spentFor.contains(card);
+    }
+    /// The event's one shield counter for @p card is used.
+    void spend(const Server_Card *card)
+    {
+        spentFor.insert(card);
+    }
+    void clear()
+    {
+        spentFor.clear();
+    }
+
+private:
+    QSet<const Server_Card *> spentFor;
+};
+
 class DamagePlanner
 {
 public:
@@ -311,6 +339,7 @@ public:
     QHash<Server_Card *, damagecounters::Outcome> eventRemoval;
     QSet<Server_Card *> eventShieldCards;
     QHash<Server_Card *, qsizetype> eventShieldStep;
+    EventShieldCounters eventShields;
     // The current DealDamage / DamageAll link says `NoPrevention$ True`: its damage is dealt in full (CR 615.12),
     // whatever shields or prevention lines would stop it.
     bool damageUnpreventable = false;
