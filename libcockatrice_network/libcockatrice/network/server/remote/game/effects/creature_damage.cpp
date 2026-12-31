@@ -833,7 +833,9 @@ creaturedamage::LethalVerdict creaturedamage::lethalVerdict(const rules::CardScr
         return LethalVerdict::Survives;
     }
     if (needsSingleSourceLethal(library, creature) && largestSingle < toughness) {
-        return priorDamage >= toughness ? LethalVerdict::SourceUnknown : LethalVerdict::SingleSourceShort;
+        // The earlier damage may be from the same source (double strike), and its source isn't recorded.
+        return qMax(0, priorDamage) + largestSingle >= toughness ? LethalVerdict::SourceUnknown
+                                                                 : LethalVerdict::SingleSourceShort;
     }
     return LethalVerdict::Lethal;
 }
@@ -897,8 +899,8 @@ QList<QPair<int, int>> creaturedamage::applyLethal(Server_Game *game,
                                   m.deathtouch, qMax(0, m.card->getDamage() - m.dealt))
                   : (m.deathtouch ? LethalVerdict::Lethal : LethalVerdict::Survives);
         if (verdict == LethalVerdict::SourceUnknown) {
-            // Ogre Enforcer: only one source's damage counts, and damage marked before this action reached the
-            // toughness with no recorded source, so that case is left to the players with a notice.
+            // Ogre Enforcer: only one source's damage counts, and damage marked before this action may be from the
+            // same source, so that case is left to the players with a notice.
             flags.append({m.card, QStringLiteral("the source of the damage already on it is not known")});
             continue;
         }
