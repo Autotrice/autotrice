@@ -2936,7 +2936,8 @@ void Server_Game::forgetEndStepDutiesOf(const Server_Card *card)
     const quintptr serial = card ? card->getSerial() : 0;
     for (int i = rules->endStepDuties.size() - 1; i >= 0; --i) {
         const EndStepDuty &held = rules->endStepDuties[i];
-        const bool ours = serial != 0 && held.cardSerial != 0 ? held.cardSerial == serial : held.card == card;
+        const bool ours =
+            serial != 0 && held.cardSerial != 0 ? held.cardSerial == serial : card && held.object.data() == card;
         if (ours) {
             const EndStepDuty duty = rules->endStepDuties.takeAt(i);
             if (duty.source == QLatin1String(UNEARTH_DUTY)) {
@@ -4351,6 +4352,13 @@ bool Server_Game::buffSourceHolds(const EndOfTurnBuff &buff) const
     return false;
 }
 
+void EndStepDuty::setCard(const Server_Card *card)
+{
+    object = const_cast<Server_Card *>(card);
+    cardSerial = card ? card->getSerial() : 0;
+    zoneChanges = card ? card->getZoneChanges() : 0;
+}
+
 EndStepDuty::What EndStepDuty::what() const
 {
     using EndStep = rules::TokenEffect::EndStep;
@@ -4400,17 +4408,17 @@ void Server_Game::addEndStepDuty(EndStepDuty duty)
     if (duty.creatorId < 0) {
         duty.creatorId = duty.playerId;
     }
-    duty.zoneChanges = duty.card ? duty.card->getZoneChanges() : 0;
-    duty.object = const_cast<Server_Card *>(duty.card);
-    duty.cardSerial = duty.card ? duty.card->getSerial() : 0;
+    if (const auto *card = qobject_cast<const Server_Card *>(duty.object.data())) {
+        duty.zoneChanges = card->getZoneChanges(); // as it is now, the duty made
+    }
     rules->endStepDuties.append(duty);
 }
 
 void Server_Game::reinstateEndStepDuty(const EndStepDuty &duty)
 {
     EndStepDuty entry = duty;
-    if (entry.cardSerial == 0 && entry.card) {
-        entry.cardSerial = entry.card->getSerial();
+    if (const auto *card = qobject_cast<const Server_Card *>(entry.object.data()); entry.cardSerial == 0 && card) {
+        entry.cardSerial = card->getSerial();
     }
     rules->endStepDuties.append(entry);
 }
@@ -4722,7 +4730,8 @@ bool nameTokenAgain(Server_Game *game, const ResolveUndoStep &step, RememberedOb
             continue;
         }
         const bool same = object.serial != 0 ? object.serial == snap.tokenSerial
-                                             : snap.tokenObject == object.card && snap.cardId == object.cardId;
+                                             : snap.tokenObject && snap.tokenObject.data() == object.card &&
+                                                   snap.cardId == object.cardId;
         if (!same) {
             continue;
         }
@@ -4829,7 +4838,7 @@ void Server_Game::noteReturned(const ResolveSnapshotCard &snap, Server_Card *car
     if (!snap.wasToken && snap.cardId == card->getId()) {
         return; // the same object under the same id
     }
-    if (snap.wasToken && snap.tokenObject == card && snap.cardId == card->getId()) {
+    if (snap.wasToken && snap.tokenObject.data() == card && snap.cardId == card->getId()) {
         return; // the same object under the same id
     }
     // What this object was before is the new one now, too.
@@ -4915,10 +4924,7 @@ void Server_Game::restoreLeftEffects(const QList<QPair<const ResolveSnapshotCard
             }
             duty.playerId = snap->playerId;
             duty.cardId = card->getId();
-            duty.card = card;
-            duty.object = card;
-            duty.cardSerial = card->getSerial();
-            duty.zoneChanges = card->getZoneChanges();
+            duty.setCard(card);
             reinstateEndStepDuty(duty);
         }
     }
@@ -5050,7 +5056,7 @@ void Server_Game::keepEndedEffects(ResolveRecord &record, const EffectsBeforeDea
         const bool kept = endedEffectNoted(record, effect.id);
         // Without its source an effect can't run. A token's is gone for good, so that one is left to the check below.
         const bool hasSource =
-            !effect.sourceCard || effect.detachedSource || serverrules::findCardByObject(this, effect.sourceCard);
+            !effect.sourceCard || effect.detachedSource || serverrules::findEffectSource(this, effect);
         if (!running && !kept && hasSource) {
             record.endedEffects.push_back({std::make_shared<const EffectStatic>(effect), before.effectsNextMoment});
         }
@@ -8022,8 +8028,8 @@ namespace
 template <class List> int ignoredEffectIndex(const List &list, int playerId, const Server_Card *source, int turnEpoch)
 {
     for (int i = 0; source && i < list.size(); ++i) {
-        if (list[i].playerId == playerId && list[i].source == source && list[i].timestamp == source->getTimestamp() &&
-            list[i].turnEpoch == turnEpoch) {
+        if (list[i].playerId == playerId && list[i].sourceSerial == source->getSerial() &&
+            list[i].timestamp == source->getTimestamp() && list[i].turnEpoch == turnEpoch) {
             return i;
         }
     }
@@ -8038,7 +8044,7 @@ bool Server_Game::ignoresEffect(int playerId, const Server_Card *source) const
 
 void Server_Game::ignoreEffect(int playerId, const Server_Card *source)
 {
-    rules->ignoredEffects.append({playerId, source, source->getTimestamp(), rules->turnHistoryEpoch, -1});
+    rules->ignoredEffects.append({playerId, source->getSerial(), source->getTimestamp(), rules->turnHistoryEpoch, -1});
 }
 
 void Server_Game::noteIgnoredEffectUsed(int playerId, const Server_Card *source)
@@ -12369,7 +12375,10 @@ int Server_Game::addEffectStatic(EffectStatic entry)
         entry.timestamp = nextTimestamp();
     }
     if (entry.sourceSerial == 0 && entry.sourceCard && (!entry.sourceRecorded || !entry.sourceObject.isNull())) {
-        entry.sourceSerial = entry.sourceCard->getSerial();
+        // The address is only a hint: read the serial off the card found in a live zone, never off the pointer.
+        if (const Server_Card *source = serverrules::findCardByObject(this, entry.sourceCard)) {
+            entry.sourceSerial = source->getSerial();
+        }
     }
     rules->effectStatics.append(entry);
     if (entry.emblemCardId >= 0 && !entry.isPermanent()) {

@@ -61,8 +61,9 @@ struct ResolveSnapshotCard
     QString destinationZone;
     int destinationX = 0; ///< library position (0 = top, -1 = bottom) when destinationZone is deck
     bool wasToken = false;
-    /// A token's object, gone once it left: only compared, to find what still names it when undo makes it again.
-    const Server_Card *tokenObject = nullptr;
+    /// A token's object, null once it is deleted (so another card made at its address is not taken for it, #4660):
+    /// only compared, to find what still names it when undo makes it again.
+    QPointer<QObject> tokenObject;
     /// The token object's stable serial, so a new object made by undo can take over its identity.
     quintptr tokenSerial = 0;
     /// An offered trigger token (see Server_Card::isOfferedTrigger): its index in the source face's triggers, the

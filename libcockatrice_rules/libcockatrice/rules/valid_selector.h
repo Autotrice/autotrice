@@ -1081,6 +1081,13 @@ public:
     /// nothing this can name, or when the alternatives require different words. A caller asking "can this only
     /// match X?" compares these lists; a missing word answers no, never a wrong yes.
     [[nodiscard]] QStringList requiredWords() const;
+    /// Every alternative asks for the source itself (`Card.Self`, `Card.ChosenModeTemur+Self`), so any other card is a
+    /// firm No whatever its facts are. False for a selector without alternatives.
+    [[nodiscard]] bool namesOnlySource() const;
+    /// Every alternative asks for another `ChosenMode<Name>` than @p mode, the mode chosen for the source (empty:
+    /// none), so with that source every card is a firm No whatever its facts are. False when any alternative has no
+    /// such test.
+    [[nodiscard]] bool ruledOutByChosenMode(const QString &mode) const;
     /// True when the selector uses an `X` numeric comparison (`cmcLEX`, `powerGEX`, ...).
     [[nodiscard]] bool usesX() const
     {

@@ -179,8 +179,9 @@ rules::Match evalRemoverOn(const Remover &r,
 
     rules::Match gate = rules::Match::Yes;
     if (r.spec.condition.conditional) {
-        const rules::BoardView board = serverrules::buildBoard(players, library, r.player, r.source, typesMutable);
-        gate = r.spec.condition.evaluate(r.spec.condition.measure(board, r.face->svars));
+        const std::shared_ptr<const rules::BoardView> board =
+            serverrules::buildBoardShared(players, library, r.player, r.source, typesMutable);
+        gate = r.spec.condition.evaluate(r.spec.condition.measure(*board, r.face->svars));
         if (gate == rules::Match::No) {
             return rules::Match::No;
         }
