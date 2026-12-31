@@ -11395,7 +11395,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         // the ability), so `Defined$ ExiledWith` finds it. The record follows the spell onto the battlefield.
         const bool offered = spell->isOfferedTrigger() || spell->isOfferedAbility();
         Server_Card *host = offered ? spell->getOfferedTriggerSource() : spell;
-        if (host && effecthandlers::hostReadsExiledWith(*library, host)) {
+        if (host && effecthandlers::hostReadsExiledWith(*library, spell, host)) {
             for (const RememberedObject &object : ownCostExiled) {
                 if (Server_Card *exiled = serverrules::sameObject(game, object)) {
                     record.exiledWithIds.append(effecthandlers::addExiledWithRecord(

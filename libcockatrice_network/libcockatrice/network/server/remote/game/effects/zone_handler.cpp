@@ -50,6 +50,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/animate_spec.h>
 #include <libcockatrice/rules/attach_spec.h>
@@ -7191,6 +7192,20 @@ int effecthandlers::costPickParts(const rules::Cost &paid)
     return count;
 }
 
+/// EXILED-WITH: the face the ability @p spell is printed on, read the way the resolver reads it. Empty for a spell, a
+/// granted ability (the grantor's face is not linked to the host) and a merged permanent: then the face @p host shows
+/// answers.
+static serverrules::FaceChoice
+linkedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *spell, const Server_Card *host)
+{
+    if (!spell || !host || host->isMerged() || !(spell->isOfferedTrigger() || spell->isOfferedAbility())) {
+        return {};
+    }
+    const bool granted = spell->isOfferedAbility() ? spell->getOfferedAbility() == rules::kGrantedAbilityOffer
+                                                   : spell->getOfferedTrigger() == rules::kGrantedTriggerOffer;
+    return granted ? serverrules::FaceChoice{} : serverrules::chooseFace(library, spell);
+}
+
 QString
 effecthandlers::exiledWithSourceCards(const EffectPlanContext &ctx, QSet<const Server_Card *> &out, bool noneIsFine)
 {
@@ -7210,7 +7225,11 @@ effecthandlers::exiledWithSourceCards(const EffectPlanContext &ctx, QSet<const S
                                  entry.sourceZoneChanges == hostZoneChanges);
         }
     }
-    if (host && exilesUnrecorded(serverrules::printedFaceOf(*ctx.library, host), costRecorded)) {
+    // The reader's own face says how its card exiles, whatever the host is a copy of by now (CR 607.2a).
+    const serverrules::FaceChoice source = linkedFaceOf(*ctx.library, ctx.spell, host);
+    if (host &&
+        exilesUnrecorded(source ? &source.script->faces[source.face] : serverrules::printedFaceOf(*ctx.library, host),
+                         costRecorded)) {
         return QStringLiteral("the server may not know every card exiled with this; resolve it by hand");
     }
     QList<EffectTarget> named;
@@ -7239,7 +7258,7 @@ QString effecthandlers::planRecordingExile(const rules::ScriptAbility &link,
         const bool offered = ctx.spell->isOfferedTrigger() || ctx.spell->isOfferedAbility();
         host = offered ? ctx.spell->getOfferedTriggerSource() : ctx.spell;
     }
-    if (!host || !hostReadsExiledWith(*ctx.library, host)) {
+    if (!host || !hostReadsExiledWith(*ctx.library, ctx.spell, host)) {
         return planMove();
     }
     const auto before = std::make_shared<QList<Server_Card *>>();
@@ -7251,21 +7270,28 @@ QString effecthandlers::planRecordingExile(const rules::ScriptAbility &link,
     return reason;
 }
 
-bool effecthandlers::hostReadsExiledWith(const rules::CardScriptLibrary &library, const Server_Card *host)
+bool effecthandlers::hostReadsExiledWith(const rules::CardScriptLibrary &library,
+                                         const Server_Card *spell,
+                                         const Server_Card *host)
 {
     if (!host) {
         return false;
     }
-    if (readsExiledWith(serverrules::printedFaceOf(library, host))) {
+    const serverrules::FaceChoice source = linkedFaceOf(library, spell, host);
+    if (readsExiledWith(source ? &source.script->faces[source.face] : serverrules::printedFaceOf(library, host))) {
         return true;
     }
     // CR 607.2a, 711.4: a double-faced card is one object, so what one face exiled is linked to the other face's
     // reader (Ludevic's transform cost and Olag). The engine does not link faces for a copy or token.
-    if (!host->getCopyOf().isEmpty() || !host->getTokenScript().isEmpty()) {
+    if (!host->getTokenScript().isEmpty() || host->getDestroyOnZoneChange() ||
+        (!source && !host->getCopyOf().isEmpty())) {
         return false;
     }
     const auto lookup = library.find(host->getName());
-    return lookup && lookup.script->alternateMode == QLatin1String("DoubleFaced") &&
+    if (!lookup || (source && source.script != lookup.script)) {
+        return false; // an ability the host had as a copy of another card
+    }
+    return lookup.script->alternateMode == QLatin1String("DoubleFaced") &&
            std::any_of(lookup.script->faces.cbegin(), lookup.script->faces.cend(),
                        [](const rules::CardFace &face) { return readsExiledWith(&face); });
 }
