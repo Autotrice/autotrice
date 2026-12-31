@@ -165,7 +165,7 @@ QString auraHostIllegality(const rules::CardScriptLibrary &library,
                 // The Aura's other ability (Animate Dead's leaves-the-battlefield delayed trigger) keeps the creature
                 // it returned remembered by object; the Enchant selector reads that set.
                 for (const EffectStatic &entry : game->getEffectStatics()) {
-                    if (!entry.remembers || entry.sourceCard != card ||
+                    if (!entry.remembers || !serverrules::isEffectSource(entry, card) ||
                         (entry.sourceZoneChanges >= 0 && entry.sourceZoneChanges != card->getZoneChanges()) ||
                         (entry.sourceSerial != 0 && entry.sourceSerial != card->getSerial())) {
                         continue;

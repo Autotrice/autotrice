@@ -816,7 +816,7 @@ public:
                 EndStepDuty duty;
                 duty.playerId = caster->getPlayerId();
                 duty.cardId = token->getId();
-                duty.card = token;
+                duty.setCard(token);
                 duty.action = static_cast<int>(endStep);
                 duty.source = endStepSource;
                 duty.condition = static_cast<int>(endStepCondition);

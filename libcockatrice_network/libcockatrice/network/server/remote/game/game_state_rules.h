@@ -405,10 +405,9 @@ inline bool rsame(const ControlEffect &a, const ControlEffect &b)
 inline bool rsame(const EndStepDuty &a, const EndStepDuty &b)
 {
     const auto fields = [](const EndStepDuty &x) {
-        const auto &[playerId, cardId, card, action, madeInEndStep, condition, conditionSourcePlayerId,
-                     conditionSourceCardId, conditionSourceZoneChanges, source, creatorId, zoneChanges, object,
-                     cardSerial] = x;
-        return std::tie(playerId, cardId, card, action, madeInEndStep, condition, conditionSourcePlayerId,
+        const auto &[playerId, cardId, action, madeInEndStep, condition, conditionSourcePlayerId, conditionSourceCardId,
+                     conditionSourceZoneChanges, source, creatorId, zoneChanges, object, cardSerial] = x;
+        return std::tie(playerId, cardId, action, madeInEndStep, condition, conditionSourcePlayerId,
                         conditionSourceCardId, conditionSourceZoneChanges, source, creatorId, zoneChanges, object,
                         cardSerial);
     };

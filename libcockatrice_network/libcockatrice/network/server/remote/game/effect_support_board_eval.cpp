@@ -525,7 +525,7 @@ static std::optional<QList<rules::CardFacts>> exiledWithFacts(const EffectPlanCo
     }
     QList<rules::CardFacts> out;
     for (const EffectStatic &entry : entries) {
-        if (!entry.exiledWith || entry.remembered.isEmpty() || entry.sourceCard != host) {
+        if (!entry.exiledWith || entry.remembered.isEmpty() || !serverrules::isEffectSource(entry, host)) {
             continue;
         }
         const bool sameObject = hostChanges >= 0 && entry.sourceZoneChanges >= 0
