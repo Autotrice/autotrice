@@ -198,6 +198,7 @@ protected:
     ServerInfo_User users[2];
     QuietUserInterface *uis[2] = {};
     Server_Game *game = nullptr;
+    bool commanderRules = false;
     Server_Player *players[2] = {};
     ResponseContainer rc{0};
 
@@ -242,7 +243,7 @@ protected:
                           .startingLifeTotal = 40,
                           .shareDecklistsOnLoad = false,
                           .shufflePlayers = false,
-                          .commanderRules = false,
+                          .commanderRules = commanderRules,
                           .automateCardEffects = true};
         game = new Server_Game(config, room);
         room->addGame(game);
@@ -454,6 +455,7 @@ TEST_F(CountResolvedAmountTest, ResolvedThisTurnCountsThisResolutionAndResetsEac
 
 TEST_F(CountResolvedAmountTest, AResolveThatPausesForTheRingBearerIsOneResolution)
 {
+    commanderRules = true; // the Ring needs a command zone
     onlyTheSecondResolutionAsks("Test Tempter");
 }
 

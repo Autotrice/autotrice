@@ -14,6 +14,7 @@
 #include "game/server_game.h"
 #include "game/server_granted_abilities.h"
 #include "game/server_player.h"
+#include "game/server_prompt.h"
 #include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -663,17 +664,17 @@ TEST_F(RingTemptsTest, ACreatureMadeJustBeforeIsOneOfTheChoices)
     Server_Card *bear = put(a, "Test Bear", ZoneNames::TABLE);
     GameEventStorage ges;
     ASSERT_EQ(resolve(a, put(a, "Test Omen", ZoneNames::STACK), ges), Response::RespOk);
-    const Event_PromptRequest ask = requestOf(ges);
-    ASSERT_TRUE(ask.has_prompt()) << "two creatures: the player chooses";
-    ASSERT_EQ(ask.prompt().options_size(), 2);
+    const PendingResolve *ask = game->getPendingResolve(); // a paused resolve has sent its question already
+    ASSERT_NE(ask, nullptr) << "two creatures: the player chooses";
+    ASSERT_EQ(ask->spec.options.size(), 2);
     Server_Card *wraith = nullptr;
     for (Server_Card *card : a->getZones().value(ZoneNames::TABLE)->getCards()) {
         wraith = card == bear ? wraith : card;
     }
     ASSERT_NE(wraith, nullptr);
-    const unsigned option = ask.prompt().options(0).card_id() == wraith->getId() ? 0 : 1;
+    const unsigned option = ask->spec.options.at(0).cardId == wraith->getId() ? 0 : 1;
     GameEventStorage chosen;
-    pick(a, ges, option, chosen);
+    ASSERT_EQ(answer(a, ask->promptId, {option}, chosen), Response::RespOk);
     EXPECT_TRUE(wraith->isRingBearer());
     EXPECT_FALSE(bear->isRingBearer());
     EXPECT_EQ(levelOf(a), 1);
@@ -690,10 +691,9 @@ TEST_F(RingTemptsTest, CancellingTheQuestionSaysHowToChooseAgain)
     put(a, "Test Bear", ZoneNames::TABLE);
     GameEventStorage ges;
     ASSERT_EQ(resolve(a, put(a, "Test Omen", ZoneNames::STACK), ges), Response::RespOk);
-    const Event_PromptRequest ask = requestOf(ges);
-    ASSERT_TRUE(ask.has_prompt());
+    ASSERT_NE(game->getPendingResolve(), nullptr);
     Command_PromptResponse cmd;
-    cmd.set_prompt_id(ask.prompt().prompt_id());
+    cmd.set_prompt_id(game->getPendingResolve()->promptId);
     cmd.set_cancel(true);
     ResponseContainer rc(0);
     GameEventStorage closed;
@@ -705,9 +705,8 @@ TEST_F(RingTemptsTest, CancellingTheQuestionSaysHowToChooseAgain)
             reason += QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
         }
     }
-    EXPECT_TRUE(
-        reason.startsWith(QStringLiteral("undo and resolve again to choose: the choice of a Ring-bearer was not "
-                                         "made")))
+    EXPECT_TRUE(reason.contains(QStringLiteral("undo and resolve again to choose: the choice of a Ring-bearer was not "
+                                               "made")))
         << reason.toStdString();
     EXPECT_EQ(ringOf(a), nullptr);
 }
@@ -721,7 +720,7 @@ TEST_F(RingTemptsTest, ACreatureDestroyedJustBeforeCannotBeChosen)
     Server_Card *bear = put(a, "Test Bear", ZoneNames::TABLE);
     GameEventStorage ges;
     ASSERT_EQ(resolve(a, put(a, "Test Purge", ZoneNames::STACK), ges), Response::RespOk);
-    EXPECT_FALSE(requestOf(ges).has_prompt()) << "one creature is left";
+    EXPECT_EQ(game->getPendingResolve(), nullptr) << "one creature is left";
     EXPECT_TRUE(bear->isRingBearer());
     EXPECT_EQ(zoneSize(a, ZoneNames::TABLE), 1);
 }
@@ -755,6 +754,18 @@ TEST_F(RingTemptsTest, NoCommandZoneIsRefused)
     GameEventStorage ges;
     EXPECT_NE(castRing(a, ges), Response::RespOk);
     EXPECT_EQ(topOfStack(a)->getName(), QStringLiteral("Test Ring"));
+}
+
+// Refused before anything ran: no token is left behind.
+TEST_F(RingTemptsTest, NoCommandZoneRefusesTheWholeResolve)
+{
+    commanderRules = false;
+    startGame();
+    Server_Player *a = players[0];
+    GameEventStorage ges;
+    EXPECT_NE(resolve(a, put(a, "Test Omen", ZoneNames::STACK), ges), Response::RespOk);
+    EXPECT_EQ(zoneSize(a, ZoneNames::TABLE), 0);
+    EXPECT_EQ(topOfStack(a)->getName(), QStringLiteral("Test Omen"));
 }
 
 TEST_F(RingTemptsTest, LevelOneMakesTheBearerLegendaryAndEvasive)

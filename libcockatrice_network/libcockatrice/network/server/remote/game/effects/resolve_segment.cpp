@@ -1573,9 +1573,12 @@ QString runResolveSegment(SegmentContext &seg,
                         shouldPause || (before != QLatin1String("ChooseCard") && before != QLatin1String("Cleanup"));
                 }
             }
-            if (!shouldPause && !seg.repeatPass.contains(linkIndex) && api == QLatin1String("RingTemptsYou")) {
+            if (!shouldPause && !seg.repeatPass.contains(linkIndex) && api == QLatin1String("RingTemptsYou") &&
+                caster->getZones().contains(ZoneNames::COMMAND)) {
                 // #4733: the Ring-bearer is chosen among the creatures the player has once the earlier links have run:
-                // a creature they make counts, one they take off the battlefield doesn't (CR 608.2c, 701.54a).
+                // a creature they make counts, one they take off the battlefield doesn't (CR 608.2c, 701.54a). Without
+                // a command zone the link is refused, and planned here that refuses the whole resolve before anything
+                // ran.
                 shouldPause = true;
             }
             if (shouldPause && !seg.isResume && !targetedLink) {
