@@ -524,6 +524,24 @@ Server_Card *findCardByObject(Server_Game *game, const Server_Card *card)
     return nullptr;
 }
 
+/// @p card, or the merged component or stashed card it carries, whose serial is @p serial (a mutated-under or stashed
+/// commander is still in the game, CR 903.3).
+static Server_Card *serialInCardOrParts(Server_Card *card, quintptr serial)
+{
+    if (!card) {
+        return nullptr;
+    }
+    if (card->getSerial() == serial) {
+        return card;
+    }
+    for (Server_Card *component : card->getMergedCards()) {
+        if (Server_Card *found = serialInCardOrParts(component, serial)) {
+            return found;
+        }
+    }
+    return serialInCardOrParts(card->getStashedCard(), serial);
+}
+
 Server_Card *findCardBySerial(Server_Game *game, quintptr serial, bool includeConceded)
 {
     if (!game || serial == 0) {
@@ -536,8 +554,8 @@ Server_Card *findCardBySerial(Server_Game *game, quintptr serial, bool includeCo
         }
         for (Server_CardZone *zone : player->getZones()) {
             for (Server_Card *candidate : zone->getCards()) {
-                if (candidate->getSerial() == serial) {
-                    return candidate;
+                if (Server_Card *found = serialInCardOrParts(candidate, serial)) {
+                    return found;
                 }
             }
         }

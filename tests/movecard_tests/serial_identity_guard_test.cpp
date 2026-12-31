@@ -602,6 +602,7 @@ TEST_F(DeletedTokenSourceTest, ACardAtADeletedCommandersAddressIsNotACommander)
     Server_Card *const oldAddress = token;
     QPointer<Server_Card> gone;
     deleteToken(token, gone);
+    EXPECT_TRUE(players[0]->getCommanders().isEmpty()) << "a deleted commander is not listed";
 
     // Make cards until one lands at the freed address (the allocator usually hands it back at once).
     QList<Server_Card *> made;
@@ -619,6 +620,31 @@ TEST_F(DeletedTokenSourceTest, ACardAtADeletedCommandersAddressIsNotACommander)
     if (!reused) {
         GTEST_LOG_(INFO) << "the freed address was not handed out again; only the serial checks ran";
     }
+}
+
+// CR 903.3: a commander merged under another creature (mutate) or stashed is out of every zone but still the
+// commander, so it stays listed and keeps its damage counter.
+TEST_F(DeletedTokenSourceTest, AMutatedUnderOrStashedCommanderIsStillACommander)
+{
+    Server_Card *host = makeToken();
+    Server_Card *under = makeToken();
+    Server_Card *stashedAway = makeToken();
+    Server_Card *holder = makeToken();
+    players[0]->registerCommander(under, nullptr, true);
+    players[0]->registerCommander(stashedAway, nullptr, true);
+    ASSERT_EQ(players[0]->getCommanders().size(), 2);
+
+    under->getZone()->removeCard(under);
+    host->appendMergedCard(under);
+    stashedAway->getZone()->removeCard(stashedAway);
+    EXPECT_EQ(holder->setStashedCard(stashedAway), nullptr);
+
+    const QList<const Server_Card *> commanders = players[0]->getCommanders();
+    EXPECT_EQ(commanders.size(), 2) << "a commander out of every zone drops out of getCommanders()";
+    EXPECT_TRUE(commanders.contains(under));
+    EXPECT_TRUE(commanders.contains(stashedAway));
+    EXPECT_NE(players[1]->getCommanderDamageCounterId(under), -1);
+    EXPECT_TRUE(players[0]->ownsCommander(under));
 }
 
 // exilelinks::hostStays: a link whose host token is deleted does not hold, even with another card at its address.
