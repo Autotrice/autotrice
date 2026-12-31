@@ -1429,6 +1429,15 @@ bool serverrules::canPayOwnTap(Server_Player *player,
            !tapBlockedBySickness(player->getGame(), library, source);
 }
 
+bool CostPayer::costsOnlyOwnTap(Server_Card *ability, const QList<ManaRecord> &history) const
+{
+    const CostPayResult preview = pay(ability, CostPayRequest(), history, nullptr);
+    const rules::Cost &cost = preview.plan.effectiveCost;
+    return preview.plan.status == rules::PaymentPlan::Forced && !preview.costMayChange && preview.plan.needsTap &&
+           preview.plan.payment.life == 0 && cost.mana.manaValue() == 0 && cost.mana.xCount() == 0 &&
+           cost.parts.isEmpty();
+}
+
 namespace manareplace
 {
 namespace
@@ -4633,6 +4642,11 @@ QString ManaTapper::undo(Server_Game *game,
             return QStringLiteral("%1 was untapped since").arg(name);
         }
         toUntap.append(card);
+    }
+    if (Server_Card *source = record.ownTapId >= 0 && table ? table->getCard(record.ownTapId) : nullptr) {
+        if (source->getName() == record.ownTapName && source->getTapped()) {
+            toUntap.append(source);
+        }
     }
     // MANA-UNTAP-PICK: the permanents the cost untapped must still be untapped, on the same battlefield.
     for (const ManaRecord::UntappedPick &pick : record.untappedPicks) {
@@ -11304,8 +11318,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     // A source the same cost sacrificed, exiled or returned has left the battlefield (and may be deleted): no tap.
     if (ownTapSource && table && table->getCard(ownTapSourceId) == ownTapSource &&
         mutators::setCardTapped(player, *ges, ownTapSource, true, true)) {
-        record.tappedIds << ownTapSourceId;
-        record.tappedNames << ownTapSource->getName();
+        record.ownTapId = ownTapSourceId;
+        record.ownTapName = ownTapSource->getName();
     }
     // COST-PAID-LKI: the one commit of what the payment took: the announced X and every card's facts. Undo clears
     // both from the same record flags.

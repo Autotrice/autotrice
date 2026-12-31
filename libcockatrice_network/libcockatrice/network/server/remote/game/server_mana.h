@@ -128,6 +128,10 @@ struct ManaRecord
     /// permanent a `tapXType<1/Valid>` cost tapped (`cardId` itself is listed only when its cost has no `T`).
     QList<int> tappedIds;
     QStringList tappedNames;
+    /// PayCost: the ability's own source, tapped for the {T} in its cost (-1: none). It is no mana source, so unlike
+    /// `tappedIds` it never stands in the way of an undo: a source that has left or was untapped since is left alone.
+    int ownTapId = -1;
+    QString ownTapName;
     /// TapForMana (MANA-UNTAP-PICK): the permanents an `untapYType<N/Valid>` cost untapped, which may be another
     /// player's; undo taps them again.
     struct UntappedPick
@@ -716,6 +720,10 @@ public:
                       const CostPayRequest &request,
                       const QList<ManaRecord> &history,
                       GameEventStorage *ges) const;
+
+    /// Whether the cost of @p ability, an activated ability on the player's stack, is its source's {T} and nothing else
+    /// after every cost change the board makes.
+    [[nodiscard]] bool costsOnlyOwnTap(Server_Card *ability, const QList<ManaRecord> &history) const;
 
     /// The ways @p payer may spend mana "as though it were" another kind on a cost that is no spell or ability (an
     /// UnlessCost$, ward): the board's and the Effects' ManaConvert statics that cover every cost.

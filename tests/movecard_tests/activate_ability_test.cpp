@@ -660,10 +660,10 @@ TEST_F(ActivateTest, ACostOfOnlyTapIsPaidByActivating)
     EXPECT_TRUE(card->getTapped());
     EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::ABILITY_ACTIVATED).isEmpty());
 
-    // The payment is one undo step, like any other.
+    // It is part of the activation, not a mana action of its own (undone with it: undo_top_rewind_test).
     GameEventStorage undoGes;
-    ASSERT_EQ(undoMana(players[0], undoGes), Response::RespOk);
-    EXPECT_FALSE(card->getTapped());
+    EXPECT_NE(undoMana(players[0], undoGes), Response::RespOk);
+    EXPECT_TRUE(card->getTapped());
 
     ASSERT_NE(stackTop(), nullptr);
     GameEventStorage resolveGes;
