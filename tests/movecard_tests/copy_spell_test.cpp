@@ -11,6 +11,7 @@
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_rules_support.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -744,6 +745,28 @@ TEST_F(CopySpellTest, CopyExceptionsSetPowerToughnessTypesAndColour)
     Server_CardZone *table = zone(players[0], ZoneNames::TABLE);
     ASSERT_EQ(table->getCards().size(), 1);
     EXPECT_EQ(table->getCards().first()->getPT(), QString("1/1"));
+}
+
+// #4690: the copy spell's own exceptions come on top of those the copied spell has as a copy (CR 707.2, 707.9b).
+TEST_F(CopySpellTest, ExceptionsOfACopyOfACopySpellReplaceTheCopiedOnes)
+{
+    startGame();
+    Server_Card *bear = place(players[0], "Test Bear", ZoneNames::HAND);
+    Server_Card *twin = place(players[0], "Test Spirit Mimic", ZoneNames::HAND);
+    ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    ASSERT_EQ(moveCmd(players[0], {twin}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+    bear->setCopyOf("Test Bear");
+    CardRulesState::CopyMods first; // "a black Zombie in addition to its other colors and types"
+    first.addTypes = QStringList{"Zombie"};
+    first.addColors = QStringList{"Black"};
+    bear->setCopyMods(first);
+    ASSERT_EQ(arrowTo(players[0], twin, players[0], bear), Response::RespOk);
+    ASSERT_EQ(resolveCmd(players[0], twin), Response::RespOk) << refusalText().toStdString();
+    const QList<Server_Card *> copies = copiesOn(players[0]);
+    ASSERT_EQ(copies.size(), 1);
+    const rules::CardFacts facts = serverrules::factsOf(server.library, copies.first(), true);
+    EXPECT_EQ(facts.colors, QStringList{"Red"});
+    EXPECT_TRUE(facts.types.contains("Zombie") && facts.types.contains("Spirit"));
 }
 
 // T8-152: Fork ("except the copy is red") copies an instant: the colour rides the copy's mods, the original's don't
