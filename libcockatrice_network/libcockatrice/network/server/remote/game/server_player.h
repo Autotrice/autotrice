@@ -71,7 +71,9 @@ private:
     /// (`Miracle:<cost>`) read when the question opened (a granted keyword is gone once the card leaves the hand).
     struct MiracleCast
     {
-        const Server_Card *spell = nullptr;
+        /// The spell's stable serial (Server_Card::getSerial), not its address, which another card can take once the
+        /// spell is deleted (#4660).
+        quintptr spellSerial = 0;
         int zoneChanges = -1;
         QString keyword;
         bool operator==(const MiracleCast &) const = default;
