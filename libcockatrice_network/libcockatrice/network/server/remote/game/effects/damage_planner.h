@@ -138,7 +138,6 @@ struct DamageEventHit
     bool deathtouch = false;
     bool lifelink = false;
     bool asCounters = false;
-    bool explicitAssignment = false; ///< a hand-sent combat assignment keeps its own poison/lifelink/deathtouch flags
     bool commander = false;
     bool redirected = false; ///< the hit was sent to a different victim by a redirect
     int retireEffectId = -1; ///< RX3: once-only Effect used up by the redirect that produced this hit

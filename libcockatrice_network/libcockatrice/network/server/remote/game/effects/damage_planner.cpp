@@ -153,10 +153,9 @@ QString prepareDamageHits(Server_Game *game,
                 it = sourceKeywords.insert(hit.source, keywords);
             }
             const effectsupport::KeywordDamage kind = effectsupport::keywordDamageOf(it.value());
-            const bool useSource = !hit.explicitAssignment;
-            out.poison = out.poison || (useSource && kind.poison);
-            out.deathtouch = out.deathtouch || (useSource && kind.deathtouch);
-            out.lifelink = out.lifelink || (useSource && kind.lifelink);
+            out.poison = out.poison || kind.poison;
+            out.deathtouch = out.deathtouch || kind.deathtouch;
+            out.lifelink = out.lifelink || kind.lifelink;
             out.asCounters = out.asCounters || kind.minusCounters;
         }
         out.active = hit.amount > 0 && hit.victim &&

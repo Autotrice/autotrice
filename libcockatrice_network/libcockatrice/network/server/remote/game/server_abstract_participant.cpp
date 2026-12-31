@@ -430,7 +430,10 @@ Response::ResponseCode Server_AbstractParticipant::cmdRewindVote(const Command_R
     if (isSpectator()) {
         return Response::RespFunctionNotAllowed;
     }
-    return rewindvote::vote(game, playerId, cmd.vote(), ges);
+    if (const auto *voter = qobject_cast<Server_AbstractPlayer *>(this); voter && voter->getConceded()) {
+        return Response::RespContextError;
+    }
+    return rewindvote::vote(game, playerId, cmd.vote(), cmd.request_id(), ges);
 }
 
 Response::ResponseCode Server_AbstractParticipant::cmdKeepHandSize(const Command_KeepHandSize & /*cmd*/,
@@ -582,6 +585,13 @@ Server_AbstractParticipant::cmdJudge(const Command_Judge &cmd, ResponseContainer
         return Response::RespContextError;
     }
 
+    // #4681: a judge changes the game through the target's seat, never who sits in it. Checked before any runs.
+    for (const GameCommand &nested : cmd.game_command()) {
+        if (changesSeating(nested)) {
+            return Response::RespFunctionNotAllowed;
+        }
+    }
+
     for (int i = 0; i < cmd.game_command_size(); ++i) {
         // #4662: a player the judge removed has no zones left for the commands after it.
         if (!player->isSeatedInGame() || !isSeatedInGame()) {
@@ -591,6 +601,20 @@ Server_AbstractParticipant::cmdJudge(const Command_Judge &cmd, ResponseContainer
     }
 
     return Response::RespOk;
+}
+
+bool Server_AbstractParticipant::changesSeating(const GameCommand &command)
+{
+    switch (static_cast<GameCommand::GameCommandType>(getPbExtension(command))) {
+        case GameCommand::LEAVE_GAME:
+        case GameCommand::KICK_FROM_GAME:
+        case GameCommand::JUDGE:
+        case GameCommand::ADD_TEST_PLAYER:
+        case GameCommand::REMOVE_TEST_PLAYER:
+            return true;
+        default:
+            return false;
+    }
 }
 
 bool Server_AbstractParticipant::isSeatedInGame() const
@@ -648,7 +672,7 @@ Server_AbstractParticipant::cmdGameSay(const Command_GameSay &cmd, ResponseConta
         return Response::RespChatFlood;
     }
     Event_GameSay event;
-    event.set_message(cmd.message());
+    event.set_message(textFromStdString(cmd.message()).toStdString()); // #4682
     ges.enqueueGameEvent(event, playerId);
 
     const ServerInfo_User *speakerInfo = speaker->getUserInfo();
@@ -824,6 +848,10 @@ Response::ResponseCode Server_AbstractParticipant::cmdSetActivePhase(const Comma
         return Response::RespFunctionNotAllowed;
     }
 
+    if (cmd.phase() > static_cast<quint32>(Server_Game::END_PHASE)) {
+        return Response::RespContextError;
+    }
+
     game->setActivePhase(cmd.phase());
 
     return Response::RespOk;
@@ -869,6 +897,12 @@ Response::ResponseCode Server_AbstractParticipant::cmdReverseTurn(const Command_
         if (!game->getGameStarted()) {
             return Response::RespGameNotStarted;
         }
+    }
+
+    // With the rules on, the turn order is the table's: the active player or a judge turns it round.
+    if (!isJudge() && ges.getForcedByJudge() == -1 && (game->getCommanderRules() || game->getAutomateCardEffects()) &&
+        game->getActivePlayer() != playerId) {
+        return Response::RespContextError;
     }
 
     bool reversedTurn = game->reverseTurnOrder();
@@ -1115,6 +1149,9 @@ Response::ResponseCode Server_AbstractParticipant::resolveForOpponent(const Comm
     }
     if (!game->getGameStarted()) {
         return Response::RespGameNotStarted;
+    }
+    if (const auto *sender = qobject_cast<Server_AbstractPlayer *>(this); sender && sender->getConceded()) {
+        return Response::RespContextError;
     }
     const rules::CardScriptLibrary *library =
         game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;

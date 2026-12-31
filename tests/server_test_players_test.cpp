@@ -25,28 +25,42 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/get_pb_extension.h>
+#include <libcockatrice/protocol/pb/command_change_zone_properties.pb.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_create_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
+#include <libcockatrice/protocol/pb/command_del_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
+#include <libcockatrice/protocol/pb/command_dump_zone.pb.h>
 #include <libcockatrice/protocol/pb/command_game_say.pb.h>
 #include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_keep_hand.pb.h>
+#include <libcockatrice/protocol/pb/command_kick_from_game.pb.h>
 #include <libcockatrice/protocol/pb/command_leave_game.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_mulligan.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_ready_start.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_reveal_cards.pb.h>
+#include <libcockatrice/protocol/pb/command_reverse_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_test_player.pb.h>
 #include <libcockatrice/protocol/pb/commands.pb.h>
 #include <libcockatrice/protocol/pb/event_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_game_say.pb.h>
 #include <libcockatrice/protocol/pb/event_join.pb.h>
+#include <libcockatrice/protocol/pb/event_room_say.pb.h>
+#include <libcockatrice/protocol/pb/event_user_message.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -57,6 +71,7 @@
 #include <libcockatrice/protocol/pb/session_commands.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <string>
 #include <utility>
@@ -104,6 +119,19 @@ public:
     QList<int> deckOwnersAsked;
     QSet<QString> storedPlayers;
     bool stored = false;
+    QStringList loggedMessages;
+
+    void logMessage(const int /*senderId*/,
+                    const QString & /*senderName*/,
+                    const QString & /*senderIp*/,
+                    const QString &message,
+                    LogMessage_TargetType /*targetType*/,
+                    const int /*targetId*/,
+                    const QString & /*targetName*/,
+                    const QString & /*channel*/) override
+    {
+        loggedMessages.append(message);
+    }
 
     bool userExists(const QString &user) override
     {
@@ -147,6 +175,7 @@ public:
     {
         setDatabaseInterface(db);
     }
+    using Server::externalRoomSay;
     void insertRoom(Server_Room *newRoom)
     {
         addRoom(newRoom);
@@ -158,6 +187,15 @@ public:
     bool allowTestPlayers = true;
     rules::CardScriptLibrary library;
     bool hasLibrary = false;
+    int commandCountLimit = 0; // 0: commands are not flood-counted
+    int getCommandCountingInterval() const override
+    {
+        return commandCountLimit > 0 ? 10 : 0;
+    }
+    int getMaxCommandCountPerInterval() const override
+    {
+        return commandCountLimit;
+    }
     const rules::CardScriptLibrary *getCardScriptLibrary() const override
     {
         return hasLibrary ? &library : nullptr;
@@ -182,12 +220,23 @@ public:
 
     Response lastResponse;
     std::vector<GameEventContainer> gameEvents;
+    std::vector<std::string> chat; // the text of every room, channel and private message received
 
 protected:
     void transmitProtocolItem(const ServerMessage &item) override
     {
         if (item.message_type() == ServerMessage::RESPONSE) {
             lastResponse = item.response();
+        } else if (item.message_type() == ServerMessage::ROOM_EVENT) {
+            const RoomEvent &event = item.room_event();
+            if (event.HasExtension(Event_RoomSay::ext)) {
+                chat.push_back(event.GetExtension(Event_RoomSay::ext).message());
+            }
+        } else if (item.message_type() == ServerMessage::SESSION_EVENT) {
+            const SessionEvent &event = item.session_event();
+            if (event.HasExtension(Event_UserMessage::ext)) {
+                chat.push_back(event.GetExtension(Event_UserMessage::ext).message());
+            }
         } else if (item.message_type() == ServerMessage::GAME_EVENT_CONTAINER) {
             gameEvents.push_back(item.game_event_container());
         }
@@ -245,7 +294,9 @@ protected:
     {
         CommandContainer cont;
         cont.set_cmd_id(nextCmdId++);
-        cont.add_session_command()->MutableExtension(Command_Login::ext)->set_user_name(name);
+        auto *loginCmd = cont.add_session_command()->MutableExtension(Command_Login::ext);
+        loginCmd->set_user_name(name);
+        loginCmd->add_clientfeatures(COMMANDER_RULES_CLIENT_FEATURE);
         ASSERT_EQ(send(h, cont), Response::RespOk);
 
         CommandContainer joinRoom;
@@ -254,7 +305,7 @@ protected:
         ASSERT_EQ(send(h, joinRoom), Response::RespOk);
     }
 
-    Server_Game *createGame(TestHandler &h, int maxPlayers, bool automated = false)
+    Server_Game *createGame(TestHandler &h, int maxPlayers, bool automated = false, bool commander = false)
     {
         CommandContainer cont;
         cont.set_cmd_id(nextCmdId++);
@@ -267,6 +318,7 @@ protected:
             cmd.set_automate_card_effects(true);
             cmd.set_starting_life_total(40);
         }
+        cmd.set_commander_rules(commander);
         cont.add_room_command()->MutableExtension(Command_CreateGame::ext)->CopyFrom(cmd);
         if (send(h, cont) != Response::RespOk) {
             return nullptr;
@@ -678,12 +730,12 @@ TEST_F(TestPlayersTest, AdminLeavingOnTheTestPlayersTurnPassesTheTurnOn)
 class ServerInputValidationTest : public TestPlayersTest
 {
 protected:
-    Server_Game *startThreeSeatGame()
+    Server_Game *startThreeSeatGame(bool automated = false, bool commander = false)
     {
         login(admin, "admin");
         login(plain, "plain");
         login(otherAdmin, "other-admin");
-        Server_Game *game = createGame(admin, 3);
+        Server_Game *game = createGame(admin, 3, automated, commander);
         if (!game || joinGame(plain, game) != Response::RespOk || joinGame(otherAdmin, game) != Response::RespOk) {
             return nullptr;
         }
@@ -822,7 +874,8 @@ TEST_F(ServerInputValidationTest, CommandsSentWithALeaveDoNotRunForTheSeatThatLe
     EXPECT_EQ(countEvents(admin, plainSeat, Event_DrawCards::ext.number()), 0);
 }
 
-TEST_F(ServerInputValidationTest, CommandsAJudgeSendsForASeatTheyRemovedDoNotRun)
+// #4681: a judge changes the game through a seat, never who sits in it. Nothing in the same judge command runs.
+TEST_F(ServerInputValidationTest, AJudgeCommandCannotChangeSeating)
 {
     Server_Game *game = startThreeSeatGame();
     ASSERT_NE(game, nullptr);
@@ -835,11 +888,567 @@ TEST_F(ServerInputValidationTest, CommandsAJudgeSendsForASeatTheyRemovedDoNotRun
     judgeCmd->add_game_command()->MutableExtension(Command_LeaveGame::ext);
     judgeCmd->add_game_command()->MutableExtension(Command_DrawCards::ext)->set_number(1);
     admin.gameEvents.clear();
-    gameCommand(judge, game, wrapped);
-
-    EXPECT_EQ(game->getPlayer(plainSeat), nullptr);
-    EXPECT_TRUE(game->getGameStarted());
+    EXPECT_EQ(gameCommand(judge, game, wrapped), Response::RespFunctionNotAllowed);
+    EXPECT_NE(game->getPlayer(plainSeat), nullptr);
     EXPECT_EQ(countEvents(admin, plainSeat, Event_DrawCards::ext.number()), 0);
+
+    const auto refused = [&](auto fill) {
+        GameCommand command;
+        auto *outer = command.MutableExtension(Command_Judge::ext);
+        outer->set_target_id(plainSeat);
+        fill(outer->add_game_command());
+        return gameCommand(judge, game, command);
+    };
+    EXPECT_EQ(refused([](GameCommand *c) { c->MutableExtension(Command_KickFromGame::ext)->set_player_id(0); }),
+              Response::RespFunctionNotAllowed);
+    EXPECT_EQ(refused([](GameCommand *c) { c->MutableExtension(Command_Judge::ext)->set_target_id(0); }),
+              Response::RespFunctionNotAllowed);
+    EXPECT_EQ(refused([](GameCommand *c) { c->MutableExtension(Command_RemoveTestPlayer::ext)->set_player_id(0); }),
+              Response::RespFunctionNotAllowed);
+    EXPECT_EQ(refused([](GameCommand *c) { c->MutableExtension(Command_AddTestPlayer::ext)->set_deck_id(7); }),
+              Response::RespFunctionNotAllowed);
+    EXPECT_EQ(game->getPlayerCount(), 3);
+}
+
+// #4681: what a judge command carries counts against the flood limit like the same commands sent on their own.
+TEST_F(ServerInputValidationTest, CommandsAJudgeSendsAreFloodCounted)
+{
+    Server_Game *game = startThreeSeatGame();
+    ASSERT_NE(game, nullptr);
+    login(judge, "judge");
+    ASSERT_EQ(joinGame(judge, game, true, true), Response::RespOk);
+    server.commandCountLimit = 3;
+    GameCommand wrapped;
+    auto *judgeCmd = wrapped.MutableExtension(Command_Judge::ext);
+    judgeCmd->set_target_id(ownPlayerId(game, "plain"));
+    for (int i = 0; i < 4; ++i) {
+        judgeCmd->add_game_command()->MutableExtension(Command_GameSay::ext)->set_message("x");
+    }
+    EXPECT_EQ(gameCommand(judge, game, wrapped), Response::RespChatFlood);
+}
+
+// #4682: room commands are flood-counted.
+TEST_F(ServerInputValidationTest, RoomCommandsAreFloodCounted)
+{
+    login(admin, "admin");
+    server.commandCountLimit = 2;
+    CommandContainer cont;
+    cont.set_cmd_id(nextCmdId++);
+    cont.set_room_id(1);
+    for (int i = 0; i < 4; ++i) {
+        cont.add_room_command()->MutableExtension(Command_CreateGame::ext)->set_max_players(2);
+    }
+    EXPECT_EQ(send(admin, cont), Response::RespChatFlood);
+    EXPECT_EQ(room->getGames().size(), 2);
+}
+
+// #4682: rooms have their own flood budget, so room use never gets a game action refused.
+TEST_F(ServerInputValidationTest, RoomCommandsDoNotSpendTheGameBudget)
+{
+    Server_Game *game = startThreeSeatGame();
+    ASSERT_NE(game, nullptr);
+    server.commandCountLimit = 2;
+    CommandContainer cont;
+    cont.set_cmd_id(nextCmdId++);
+    cont.set_room_id(1);
+    cont.add_room_command()->MutableExtension(Command_RoomSay::ext)->set_message("gg");
+    cont.add_room_command()->MutableExtension(Command_RoomSay::ext)->set_message("hf");
+    ASSERT_EQ(send(admin, cont), Response::RespOk);
+
+    GameCommand say;
+    say.MutableExtension(Command_GameSay::ext)->set_message("x");
+    EXPECT_EQ(gameCommand(admin, game, say), Response::RespOk);
+}
+
+// #4682: the log gets what is delivered, not everything that was sent.
+TEST_F(ServerInputValidationTest, APrivateMessageIsLoggedCapped)
+{
+    login(admin, "admin");
+    login(plain, "plain");
+    CommandContainer cont;
+    cont.set_cmd_id(nextCmdId++);
+    auto *message = cont.add_session_command()->MutableExtension(Command_Message::ext);
+    message->set_user_name("plain");
+    message->set_message(std::string(MAX_TEXT_LENGTH + 100, 'a'));
+    ASSERT_EQ(send(admin, cont), Response::RespOk);
+    ASSERT_EQ(db.loggedMessages.size(), 1);
+    EXPECT_EQ(db.loggedMessages.first().size(), MAX_TEXT_LENGTH);
+}
+
+// #4682: a message relayed from another server is capped in bytes too.
+TEST_F(ServerInputValidationTest, ARelayedRoomMessageIsCappedInBytes)
+{
+    server.externalRoomSay(1, "remote", QString(MAX_TEXT_LENGTH, QChar(0x00e9)), QString());
+    ASSERT_EQ(db.loggedMessages.size(), 1);
+    EXPECT_LE(db.loggedMessages.first().toUtf8().size(), MAX_TEXT_LENGTH);
+    EXPECT_EQ(db.loggedMessages.first(), QString(MAX_TEXT_LENGTH / 2, QChar(0x00e9)));
+}
+
+// #4682: the byte caps end on a character, not in the middle of one.
+TEST(ServerStringLimits, ByteCapsDoNotSplitACharacter)
+{
+    const std::string accent = "\xc3\xa9";       // two bytes
+    const std::string card = "\xf0\x9f\x83\x8f"; // four bytes
+    EXPECT_EQ(textFromStdString(std::string(MAX_TEXT_LENGTH - 1, 'a') + accent),
+              QString(MAX_TEXT_LENGTH - 1, QChar('a')));
+    EXPECT_EQ(nameFromStdString(std::string(MAX_NAME_LENGTH - 3, 'a') + card),
+              QString(MAX_NAME_LENGTH - 3, QChar('a')));
+    EXPECT_EQ(fileFromStdString(std::string(MAX_FILE_LENGTH - 1, 'a') + accent).size(), MAX_FILE_LENGTH - 1);
+    EXPECT_EQ(textFromStdString(std::string(MAX_TEXT_LENGTH - 2, 'a') + accent).size(), MAX_TEXT_LENGTH - 1);
+}
+
+// #4682 follow-up: a view of the whole zone (-1) counts every card in it as looked at.
+TEST_F(ServerInputValidationTest, AWholeZoneViewCountsAsLookedAt)
+{
+    Server_Game *game = startThreeSeatGame();
+    ASSERT_NE(game, nullptr);
+    Server_AbstractPlayer *player = game->getPlayer(ownPlayerId(game, "plain"));
+    Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+    ASSERT_FALSE(deck->getCards().isEmpty());
+    GameCommand dump;
+    auto *cmd = dump.MutableExtension(Command_DumpZone::ext);
+    cmd->set_player_id(player->getPlayerId());
+    cmd->set_zone_name(ZoneNames::DECK);
+    cmd->set_number_cards(-1);
+    ASSERT_EQ(gameCommand(handlerFor(game, player->getPlayerId()), game, dump), Response::RespOk);
+    EXPECT_EQ(deck->getCardsBeingLookedAt(), int(deck->getCards().size()));
+    EXPECT_TRUE(deck->isCardAtPosLookedAt(int(deck->getCards().size()) - 1));
+}
+
+// #4682: a container runs last to first, so the leave runs before the other command.
+TEST_F(ServerInputValidationTest, NoRoomCommandRunsAfterLeavingTheRoom)
+{
+    login(admin, "admin");
+    CommandContainer cont;
+    cont.set_cmd_id(nextCmdId++);
+    cont.set_room_id(1);
+    cont.add_room_command()->MutableExtension(Command_CreateGame::ext)->set_max_players(2);
+    cont.add_room_command()->MutableExtension(Command_LeaveRoom::ext);
+    send(admin, cont);
+    EXPECT_EQ(room->getGames().size(), 0);
+}
+
+// #4682: a game has at least one seat and at most the number the client offers.
+TEST_F(ServerInputValidationTest, TheNumberOfSeatsIsBounded)
+{
+    login(admin, "admin");
+    for (const int refused : {0, -1, 101, 1000000}) {
+        EXPECT_EQ(createGame(admin, refused), nullptr) << refused;
+        EXPECT_EQ(admin.lastResponse.response_code(), Response::RespContextError) << refused;
+    }
+    EXPECT_NE(createGame(admin, 1), nullptr);
+    EXPECT_NE(createGame(admin, 100), nullptr);
+}
+
+// #4682: chat text is capped whether or not messages are counted.
+TEST_F(ServerInputValidationTest, ChatTextIsCapped)
+{
+    Server_Game *game = startThreeSeatGame();
+    ASSERT_NE(game, nullptr);
+    const std::string longText(10000, 'x');
+    GameCommand say;
+    say.MutableExtension(Command_GameSay::ext)->set_message(longText);
+    admin.gameEvents.clear();
+    ASSERT_EQ(gameCommand(plain, game, say), Response::RespOk);
+    int gameChats = 0;
+    for (const GameEventContainer &cont : admin.gameEvents) {
+        for (const GameEvent &event : cont.event_list()) {
+            if (event.HasExtension(Event_GameSay::ext)) {
+                EXPECT_EQ(event.GetExtension(Event_GameSay::ext).message().size(), size_t(0xfff));
+                ++gameChats;
+            }
+        }
+    }
+    EXPECT_EQ(gameChats, 1);
+
+    admin.chat.clear();
+    CommandContainer roomSay;
+    roomSay.set_cmd_id(nextCmdId++);
+    roomSay.set_room_id(1);
+    roomSay.add_room_command()->MutableExtension(Command_RoomSay::ext)->set_message(longText);
+    ASSERT_EQ(send(plain, roomSay), Response::RespOk);
+    CommandContainer whisper;
+    whisper.set_cmd_id(nextCmdId++);
+    auto *message = whisper.add_session_command()->MutableExtension(Command_Message::ext);
+    message->set_user_name("admin");
+    message->set_message(longText);
+    ASSERT_EQ(send(plain, whisper), Response::RespOk);
+    ASSERT_EQ(admin.chat.size(), size_t(2));
+    for (const std::string &text : admin.chat) {
+        EXPECT_EQ(text.size(), size_t(0xfff));
+    }
+}
+
+// #4682: neither a player's counters nor the kinds of counters on a card grow without end.
+TEST_F(ServerInputValidationTest, CountersAreBounded)
+{
+    Server_Game *game = startThreeSeatGame();
+    ASSERT_NE(game, nullptr);
+    const int plainSeat = ownPlayerId(game, "plain");
+    GameCommand create;
+    create.MutableExtension(Command_CreateCounter::ext)->set_counter_name("c");
+    Response::ResponseCode last = Response::RespOk;
+    for (int i = 0; i < 150 && last == Response::RespOk; ++i) {
+        last = gameCommand(plain, game, create);
+    }
+    EXPECT_EQ(last, Response::RespContextError);
+
+    GameCommand draw;
+    draw.MutableExtension(Command_DrawCards::ext)->set_number(2);
+    ASSERT_EQ(gameCommand(plain, game, draw), Response::RespOk);
+    const auto &hand = game->getPlayer(plainSeat)->getZones().value(ZoneNames::HAND)->getCards();
+    ASSERT_GE(hand.size(), 2);
+    for (int id = 0; id < 150; ++id) {
+        (void)hand.at(0)->setCounter(id, 1);
+        (void)hand.at(1)->incrementCounter(id, 1);
+    }
+    EXPECT_EQ(hand.at(0)->getCounters().size(), 100);
+    EXPECT_EQ(hand.at(1)->getCounters().size(), 100);
+    EXPECT_TRUE(hand.at(0)->setCounter(0, 2)) << "a kind already there still changes";
+}
+
+// #4683: a change to a zone needs a started game and a player still in it.
+TEST_F(ServerInputValidationTest, ZonePropertiesNeedALivePlayerInAStartedGame)
+{
+    login(judge, "judge");
+    Server_Game *waiting = createGame(judge, 3);
+    ASSERT_NE(waiting, nullptr);
+    GameCommand reveal;
+    auto *change = reveal.MutableExtension(Command_ChangeZoneProperties::ext);
+    change->set_zone_name(ZoneNames::DECK);
+    change->set_always_reveal_top_card(true);
+    EXPECT_EQ(gameCommand(judge, waiting, reveal), Response::RespGameNotStarted);
+
+    Server_Game *game = startThreeSeatGame();
+    ASSERT_NE(game, nullptr);
+    GameCommand concede;
+    concede.MutableExtension(Command_Concede::ext);
+    ASSERT_EQ(gameCommand(plain, game, concede), Response::RespOk);
+    EXPECT_EQ(gameCommand(plain, game, reveal), Response::RespContextError);
+}
+
+// #4683: a force start from anyone but the host changes nothing.
+TEST_F(ServerInputValidationTest, AForceStartFromAGuestDoesNotReadyThem)
+{
+    login(admin, "admin");
+    login(plain, "plain");
+    Server_Game *game = createGame(admin, 3);
+    ASSERT_NE(game, nullptr);
+    ASSERT_EQ(joinGame(plain, game), Response::RespOk);
+    GameCommand select;
+    select.MutableExtension(Command_DeckSelect::ext)->set_deck(deckText().toStdString());
+    ASSERT_EQ(gameCommand(plain, game, select), Response::RespOk);
+    GameCommand force;
+    auto *ready = force.MutableExtension(Command_ReadyStart::ext);
+    ready->set_ready(true);
+    ready->set_force_start(true);
+    EXPECT_EQ(gameCommand(plain, game, force), Response::RespFunctionNotAllowed);
+    EXPECT_FALSE(game->getPlayer(ownPlayerId(game, "plain"))->getReadyStart());
+}
+
+// #4683: numbers out of range are refused.
+TEST_F(ServerInputValidationTest, OutOfRangeNumbersAreRefused)
+{
+    Server_Game *game = startThreeSeatGame();
+    ASSERT_NE(game, nullptr);
+    const int plainSeat = ownPlayerId(game, "plain");
+
+    GameCommand dump;
+    auto *dumpZone = dump.MutableExtension(Command_DumpZone::ext);
+    dumpZone->set_player_id(plainSeat);
+    dumpZone->set_zone_name(ZoneNames::DECK);
+    dumpZone->set_number_cards(-5);
+    EXPECT_EQ(gameCommand(plain, game, dump), Response::RespContextError);
+
+    GameCommand reveal;
+    auto *revealCards = reveal.MutableExtension(Command_RevealCards::ext);
+    revealCards->set_zone_name(ZoneNames::HAND);
+    revealCards->set_top_cards(-5);
+    EXPECT_EQ(gameCommand(plain, game, reveal), Response::RespContextError);
+
+    GameCommand arrow;
+    auto *createArrow = arrow.MutableExtension(Command_CreateArrow::ext);
+    createArrow->set_start_player_id(plainSeat);
+    createArrow->set_target_player_id(ownPlayerId(game, "admin"));
+    createArrow->set_start_zone(ZoneNames::HAND);
+    GameCommand drawOne;
+    drawOne.MutableExtension(Command_DrawCards::ext)->set_number(1);
+    ASSERT_EQ(gameCommand(plain, game, drawOne), Response::RespOk);
+    createArrow->set_start_card_id(
+        game->getPlayer(plainSeat)->getZones().value(ZoneNames::HAND)->getCards().first()->getId());
+    for (const int phase : {-1, 12, 1000000}) {
+        createArrow->set_delete_in_phase(phase);
+        EXPECT_EQ(gameCommand(plain, game, arrow), Response::RespContextError) << phase;
+    }
+
+    GameCommand draw;
+    draw.MutableExtension(Command_DrawCards::ext)->set_number(0x80000000u);
+    EXPECT_EQ(gameCommand(plain, game, draw), Response::RespContextError);
+
+    login(judge, "judge");
+    ASSERT_EQ(joinGame(judge, game, true, true), Response::RespOk);
+    const int phase = game->getActivePhase();
+    GameCommand wrapped;
+    auto *judgeCmd = wrapped.MutableExtension(Command_Judge::ext);
+    judgeCmd->set_target_id(plainSeat);
+    judgeCmd->add_game_command()->MutableExtension(Command_SetActivePhase::ext)->set_phase(99);
+    gameCommand(judge, game, wrapped);
+    EXPECT_EQ(game->getActivePhase(), phase);
+}
+
+TEST_F(ServerInputValidationTest, AHugeMulliganIsRefused)
+{
+    login(admin, "admin");
+    login(plain, "plain");
+    Server_Game *game = createGame(admin, 2);
+    ASSERT_NE(game, nullptr);
+    ASSERT_EQ(joinGame(plain, game), Response::RespOk);
+    GameCommand select;
+    select.MutableExtension(Command_DeckSelect::ext)->set_deck(deckText().toStdString());
+    GameCommand ready;
+    ready.MutableExtension(Command_ReadyStart::ext)->set_ready(true);
+    for (TestHandler *h : {&admin, &plain}) {
+        ASSERT_EQ(gameCommand(*h, game, select), Response::RespOk);
+        ASSERT_EQ(gameCommand(*h, game, ready), Response::RespOk);
+    }
+    startGame(game);
+    GameCommand mulligan;
+    mulligan.MutableExtension(Command_Mulligan::ext)->set_number(0x80000000u);
+    EXPECT_EQ(gameCommand(plain, game, mulligan), Response::RespContextError);
+}
+
+// CR 704.5a, #4683: the life counter cannot be deleted.
+TEST_F(ServerInputValidationTest, TheLifeCounterCannotBeDeleted)
+{
+    Server_Game *game = startThreeSeatGame();
+    ASSERT_NE(game, nullptr);
+    Server_AbstractPlayer *seat = game->getPlayer(ownPlayerId(game, "plain"));
+    auto *player = qobject_cast<Server_Player *>(seat);
+    ASSERT_NE(player, nullptr);
+    int life = -1;
+    for (const Server_Counter *counter : player->getCounters()) {
+        if (counter->getName() == "life") {
+            life = counter->getId();
+        }
+    }
+    ASSERT_NE(life, -1);
+    GameCommand del;
+    del.MutableExtension(Command_DelCounter::ext)->set_counter_id(life);
+    EXPECT_EQ(gameCommand(plain, game, del), Response::RespContextError);
+    EXPECT_TRUE(player->getCounters().contains(life));
+}
+
+// A seat corrects its own poison and life without a judge.
+TEST_F(ServerInputValidationTest, ASeatLowersItsOwnPoisonAndAdjustsItsLife)
+{
+    Server_Game *game = startThreeSeatGame();
+    ASSERT_NE(game, nullptr);
+    auto *player = qobject_cast<Server_Player *>(game->getPlayer(ownPlayerId(game, "plain")));
+    ASSERT_NE(player, nullptr);
+    const int poison = player->getPoisonCounterId();
+    int life = -1;
+    for (const Server_Counter *counter : player->getCounters()) {
+        if (counter->getName() == "life") {
+            life = counter->getId();
+        }
+    }
+    ASSERT_NE(life, -1);
+    const auto add = [&](int counterId, int delta) {
+        GameCommand command;
+        command.MutableExtension(Command_IncCounter::ext)->set_counter_id(counterId);
+        command.MutableExtension(Command_IncCounter::ext)->set_delta(delta);
+        return gameCommand(plain, game, command);
+    };
+
+    ASSERT_EQ(add(poison, 3), Response::RespOk);
+    EXPECT_EQ(add(poison, -1), Response::RespOk);
+    EXPECT_EQ(player->getCounters().value(poison)->getCount(), 2);
+    GameCommand zero;
+    zero.MutableExtension(Command_SetCounter::ext)->set_counter_id(poison);
+    zero.MutableExtension(Command_SetCounter::ext)->set_value(0);
+    EXPECT_EQ(gameCommand(plain, game, zero), Response::RespOk);
+    EXPECT_EQ(player->getCounters().value(poison)->getCount(), 0);
+
+    const int startingLife = player->getCounters().value(life)->getCount();
+    EXPECT_EQ(add(life, -5), Response::RespOk);
+    EXPECT_EQ(add(life, 2), Response::RespOk);
+    EXPECT_EQ(player->getCounters().value(life)->getCount(), startingLife - 3);
+}
+
+// #4683: showing a spectator cards never lets them move those cards.
+TEST_F(ServerInputValidationTest, ARevealGivesNoWritePermissionToASpectator)
+{
+    Server_Game *game = startThreeSeatGame();
+    ASSERT_NE(game, nullptr);
+    login(judge, "judge");
+    ASSERT_EQ(joinGame(judge, game, true), Response::RespOk);
+    const int spectator = ownPlayerId(game, "judge");
+    Server_CardZone *hand = game->getPlayer(ownPlayerId(game, "plain"))->getZones().value(ZoneNames::HAND);
+    GameCommand reveal;
+    auto *cards = reveal.MutableExtension(Command_RevealCards::ext);
+    cards->set_zone_name(ZoneNames::HAND);
+    cards->set_grant_write_access(true);
+    ASSERT_EQ(gameCommand(plain, game, reveal), Response::RespOk);
+    EXPECT_FALSE(hand->getPlayersWithWritePermission().contains(spectator));
+    EXPECT_TRUE(hand->getPlayersWithWritePermission().contains(ownPlayerId(game, "admin")));
+    cards->set_player_id(spectator); // a spectator is no recipient at all
+    EXPECT_EQ(gameCommand(plain, game, reveal), Response::RespNameNotFound);
+    EXPECT_FALSE(hand->getPlayersWithWritePermission().contains(spectator));
+}
+
+// CR 724, CR 725, CR 702.131, #4680: designations are not for any seat to hand out.
+TEST_F(ServerInputValidationTest, AnotherSeatCannotHandOutDesignations)
+{
+    Server_Game *game = startThreeSeatGame(false, true);
+    ASSERT_NE(game, nullptr);
+    const int active = game->getActivePlayer();
+    int other = -1;
+    for (const char *name : {"admin", "plain", "other-admin"}) {
+        if (ownPlayerId(game, name) != active) {
+            other = ownPlayerId(game, name);
+            break;
+        }
+    }
+    const auto set = [&](int by, Command_SetDesignation::Designation which, int target) {
+        GameCommand command;
+        auto *designation = command.MutableExtension(Command_SetDesignation::ext);
+        designation->set_designation(which);
+        designation->set_player_id(target);
+        return gameCommand(handlerFor(game, by), game, command);
+    };
+    EXPECT_EQ(set(other, Command_SetDesignation::MONARCH, other), Response::RespContextError);
+    EXPECT_EQ(set(other, Command_SetDesignation::INITIATIVE, other), Response::RespContextError);
+    EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), -1);
+
+    // The active player moves them, and the holder can then pass theirs on.
+    EXPECT_EQ(set(active, Command_SetDesignation::MONARCH, other), Response::RespOk);
+    EXPECT_EQ(set(other, Command_SetDesignation::MONARCH, active), Response::RespOk);
+}
+
+// CR 724, CR 725: with automation off a player records their own card making them the monarch, or taking the
+// initiative, while it resolves on top of the stack.
+TEST_F(ServerInputValidationTest, AResolvingCardsControllerTakesADesignation)
+{
+    Server_Game *game = startThreeSeatGame(false, true);
+    ASSERT_NE(game, nullptr);
+    const int active = game->getActivePlayer();
+    QList<int> waiting;
+    for (const char *name : {"admin", "plain", "other-admin"}) {
+        if (ownPlayerId(game, name) != active) {
+            waiting << ownPlayerId(game, name);
+        }
+    }
+    const auto putOnStack = [&](int seat) {
+        GameCommand draw;
+        draw.MutableExtension(Command_DrawCards::ext)->set_number(1);
+        ASSERT_EQ(gameCommand(handlerFor(game, seat), game, draw), Response::RespOk);
+        auto &zones = game->getPlayer(seat)->getZones();
+        GameCommand move;
+        auto *moveCard = move.MutableExtension(Command_MoveCard::ext);
+        moveCard->set_start_player_id(seat);
+        moveCard->set_start_zone(ZoneNames::HAND);
+        moveCard->mutable_cards_to_move()->add_card()->set_card_id(
+            zones.value(ZoneNames::HAND)->getCards().first()->getId());
+        moveCard->set_target_player_id(seat);
+        moveCard->set_target_zone(ZoneNames::STACK);
+        ASSERT_EQ(gameCommand(handlerFor(game, seat), game, move), Response::RespOk);
+    };
+    const auto set = [&](int by, Command_SetDesignation::Designation which, int target) {
+        GameCommand command;
+        auto *designation = command.MutableExtension(Command_SetDesignation::ext);
+        designation->set_designation(which);
+        designation->set_player_id(target);
+        return gameCommand(handlerFor(game, by), game, command);
+    };
+    putOnStack(waiting[0]);
+    EXPECT_EQ(set(waiting[0], Command_SetDesignation::MONARCH, waiting[1]), Response::RespContextError);
+    EXPECT_EQ(set(waiting[0], Command_SetDesignation::MONARCH, waiting[0]), Response::RespOk);
+    EXPECT_EQ(set(waiting[0], Command_SetDesignation::INITIATIVE, waiting[0]), Response::RespOk);
+    // Another card on top: the one below is not resolving.
+    putOnStack(waiting[1]);
+    ASSERT_EQ(set(waiting[1], Command_SetDesignation::MONARCH, waiting[1]), Response::RespOk);
+    EXPECT_EQ(set(waiting[0], Command_SetDesignation::MONARCH, waiting[0]), Response::RespContextError);
+}
+
+TEST_F(ServerInputValidationTest, TheCitysBlessingIsAPlayersOwn)
+{
+    Server_Game *game = startThreeSeatGame(false, true);
+    ASSERT_NE(game, nullptr);
+    GameCommand command;
+    auto *designation = command.MutableExtension(Command_SetDesignation::ext);
+    designation->set_designation(Command_SetDesignation::CITYS_BLESSING);
+    designation->set_player_id(ownPlayerId(game, "admin"));
+    EXPECT_EQ(gameCommand(plain, game, command), Response::RespContextError);
+    designation->set_player_id(ownPlayerId(game, "plain"));
+    EXPECT_EQ(gameCommand(plain, game, command), Response::RespOk);
+}
+
+// #4680: with the rules on, only the active player turns the turn order round.
+TEST_F(ServerInputValidationTest, AnotherSeatCannotReverseTheTurnOrder)
+{
+    Server_Game *game = startThreeSeatGame(false, true);
+    ASSERT_NE(game, nullptr);
+    const int active = game->getActivePlayer();
+    GameCommand reverse;
+    reverse.MutableExtension(Command_ReverseTurn::ext);
+    for (const char *name : {"admin", "plain", "other-admin"}) {
+        const int seat = ownPlayerId(game, name);
+        if (seat != active) {
+            EXPECT_EQ(gameCommand(handlerFor(game, seat), game, reverse), Response::RespContextError) << name;
+        }
+    }
+    EXPECT_EQ(gameCommand(handlerFor(game, active), game, reverse), Response::RespOk);
+}
+
+// CR 405.5, CR 608.1, #4680: the top of the stack resolves first.
+TEST_F(ServerInputValidationTest, OnlyTheTopOfTheStackResolves)
+{
+    server.hasLibrary = true;
+    server.library.addScript("forest", "Name:Forest\nManaCost:0\nTypes:Instant\nA:SP$ GainLife | Defined$ You | "
+                                       "LifeAmount$ 1 | SpellDescription$ gain\n");
+    Server_Game *game = startThreeSeatGame(true);
+    ASSERT_NE(game, nullptr);
+    const int plainSeat = ownPlayerId(game, "plain");
+    auto &zones = game->getPlayer(plainSeat)->getZones();
+    QList<int> ids;
+    GameCommand draw;
+    draw.MutableExtension(Command_DrawCards::ext)->set_number(2);
+    ASSERT_EQ(gameCommand(plain, game, draw), Response::RespOk);
+    for (int i = 0; i < 2; ++i) {
+        const int id = zones.value(ZoneNames::HAND)->getCards().first()->getId();
+        GameCommand move;
+        auto *moveCard = move.MutableExtension(Command_MoveCard::ext);
+        moveCard->set_start_player_id(plainSeat);
+        moveCard->set_start_zone(ZoneNames::HAND);
+        moveCard->mutable_cards_to_move()->add_card()->set_card_id(id);
+        moveCard->set_target_player_id(plainSeat);
+        moveCard->set_target_zone(ZoneNames::STACK);
+        ASSERT_EQ(gameCommand(plain, game, move), Response::RespOk);
+        ids << zones.value(ZoneNames::STACK)->getCards().last()->getId();
+    }
+    GameCommand resolve;
+    resolve.MutableExtension(Command_ResolveCard::ext)->set_card_id(ids.first());
+    EXPECT_EQ(gameCommand(plain, game, resolve), Response::RespContextError);
+    EXPECT_EQ(zones.value(ZoneNames::STACK)->getCards().size(), 2);
+    resolve.MutableExtension(Command_ResolveCard::ext)->set_card_id(ids.last());
+    EXPECT_EQ(gameCommand(plain, game, resolve), Response::RespOk);
+    EXPECT_EQ(zones.value(ZoneNames::STACK)->getCards().size(), 1);
+}
+
+// #4683: a player who conceded resolves nothing, not even for somebody else.
+TEST_F(ServerInputValidationTest, AConcededPlayerResolvesNothingForAnother)
+{
+    server.hasLibrary = true;
+    Server_Game *game = startThreeSeatGame(true);
+    ASSERT_NE(game, nullptr);
+    GameCommand concede;
+    concede.MutableExtension(Command_Concede::ext);
+    ASSERT_EQ(gameCommand(plain, game, concede), Response::RespOk);
+    GameCommand resolve;
+    auto *card = resolve.MutableExtension(Command_ResolveCard::ext);
+    card->set_card_id(0);
+    card->set_player_id(ownPlayerId(game, "admin"));
+    EXPECT_EQ(gameCommand(plain, game, resolve), Response::RespContextError);
 }
 
 TEST_F(ServerInputValidationTest, AContainerWithTooManyCommandsRunsNone)

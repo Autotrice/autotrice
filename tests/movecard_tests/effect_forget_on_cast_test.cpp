@@ -119,6 +119,7 @@ protected:
         Command_ResolveCard cmd;
         cmd.set_card_id(card ? card->getId() : 12345);
         ResponseContainer rc(0);
+        asJudgeIfBuried(player, cmd.card_id(), ges);
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
@@ -154,6 +155,7 @@ void runPrep(Server_Player *player, Server_Card *prep)
     Command_ResolveCard cmd;
     cmd.set_card_id(prep->getId());
     ResponseContainer rc(0);
+    asJudgeIfBuried(player, cmd.card_id(), ges);
     ASSERT_EQ(player->cmdResolveCard(cmd, rc, ges), Response::RespOk);
 }
 

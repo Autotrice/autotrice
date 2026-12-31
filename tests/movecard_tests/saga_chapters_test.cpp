@@ -243,6 +243,11 @@ const char *kScripts[][2] = {
      "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl+inZoneBattlefield | "
      "EffectOnly$ True | ReplaceWith$ DoubleCounters\n"
      "SVar:DoubleCounters:DB$ ReplaceCounter | Amount$ Y\nSVar:Y:ReplaceCount$CounterNum/Twice\n"},
+    {"solemnity", "Name:Solemnity\nManaCost:2 W\nTypes:Enchantment\n"
+                  "S:Mode$ CantPutCounter | ValidPlayer$ Player | Description$ Players can't get counters.\n"
+                  "S:Mode$ CantPutCounter | AffectedZone$ Battlefield | ValidCard$ Creature.inZoneBattlefield,"
+                  "Artifact.inZoneBattlefield,Enchantment.inZoneBattlefield,Land.inZoneBattlefield | Description$ "
+                  "Counters can't be put on artifacts, creatures, enchantments or lands.\n"},
     // Lines the server can't apply: one about effects only, one about whoever puts the counters.
     {"odd_season", "Name:Test Odd Season\nManaCost:4 G\nTypes:Enchantment\n"
                    "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Permanent.YouCtrl+inZoneBattlefield | "
@@ -308,6 +313,7 @@ std::string makeDeck(bool withBinding)
                              "Test White Trinket",
                              "Test Prophecy",
                              "Doubling Season",
+                             "Solemnity",
                              "Test Odd Season",
                              "Test Odd Tide",
                              "Vorinclex, Monstrous Raider",
@@ -834,6 +840,20 @@ TEST_F(SagaChaptersTest, TheEnteringLoreCounterIsAnEffect)
     EXPECT_EQ(lore(saga), 2);
 }
 
+// CR 714.3a, 122.6: a Saga that enters puts a lore counter on itself, so Solemnity ("counters can't be put on
+// enchantments", CR 614.17) leaves it with none and no chapter is reached. The turn's lore counter (714.3c) is put the
+// same way, so it stays at none too.
+TEST_F(SagaChaptersTest, SolemnityStopsTheLoreCounterASagaEntersWith)
+{
+    startGame();
+    ASSERT_NE(enter(players[0], "Solemnity"), nullptr);
+    Server_Card *saga = enter(players[0], "Test Saga");
+    ASSERT_NE(saga, nullptr);
+    EXPECT_EQ(lore(saga), 0);
+    ASSERT_EQ(phase(players[0], 3), Response::RespOk);
+    EXPECT_EQ(lore(saga), 0);
+}
+
 TEST_F(SagaChaptersTest, YourVorinclexDoublesTheTurnsLoreCounter)
 {
     startGame();
@@ -1053,10 +1073,12 @@ TEST_F(SagaChaptersTest, AFinalChapterTriggerWithALimitIsOfferedThatOftenATurn)
         }
         return result;
     };
+    // CR 405.5: the later chapter is above the earlier one, so take the topmost.
     const auto chapterOffer = [&]() -> Server_Card * {
-        for (Server_Card *token : offers(players[0])) {
-            if (token->getOfferedTriggerSource() != watcher) {
-                return token;
+        const QList<Server_Card *> tokens = offers(players[0]);
+        for (auto it = tokens.crbegin(); it != tokens.crend(); ++it) {
+            if ((*it)->getOfferedTriggerSource() != watcher) {
+                return *it;
             }
         }
         return nullptr;
