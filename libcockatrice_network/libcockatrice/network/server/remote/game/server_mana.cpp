@@ -7943,8 +7943,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     std::optional<rules::AltCostPick> graveyardPick; ///< Cast from the graveyard with Escape / Retrace / Jump-start:
                                                      ///< the cards the payer exiles or discards with it
     bool altPickIsOwn = true; ///< EXILED-WITH: the pick belongs to the host's own cost, not one another source grants
-    int harmonizeTapId = -1;     ///< KW-HARMONIZE: the creature tapped to reduce the cost (its power is in the plan)
-    bool emergeAsked = false;    ///< KW-EMERGE: the cast is paid with an emerge cost, whose sacrifice sets the price
+    int harmonizeTapId = -1;  ///< KW-HARMONIZE: the creature tapped to reduce the cost (its power is in the plan)
+    bool emergeAsked = false; ///< KW-EMERGE: the cast is paid with an emerge cost, whose sacrifice sets the price
     bool harmonizeAsked = false; ///< KW-HARMONIZE: the tap-a-creature question was set up for the cost prompt
     bool sneakChosen = false;    ///< KW-SNEAK: the alternative cost paid is Sneak's (its pick returns an attacker)
     const rules::CardFace *spellFace = nullptr;
@@ -8993,9 +8993,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     tappedForCost.insert(harmonizeTapId); // not offered again as a mana source
                 }
             } else if (!request.preview && !request.hasPayment && !candidates.isEmpty()) {
-                altNeeded.harmonize = true; // optional: none may be picked
-                altNeeded.count = 1;
-                altNeeded.text = QStringLiteral("Tap a creature to reduce the harmonize cost of %1 by its power?")
+                CostPayResult::AltPickNeeded tapNeeded;
+                tapNeeded.harmonize = true; // optional: none may be picked
+                tapNeeded.count = 1;
+                tapNeeded.text = QStringLiteral("Tap a creature to reduce the harmonize cost of %1 by its power?")
                                      .arg(result.cardName);
                 for (const Server_Card *card : candidates) {
                     const bool tapsForMana =
@@ -9005,12 +9006,16 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         continue; // this payment already taps it for mana or to convoke
                     }
                     const int power = serverrules::factsOf(*library, card, true).power;
-                    altNeeded.options.append({card->getId(),
+                    tapNeeded.options.append({card->getId(),
                                               QStringLiteral("%1 (power %2)").arg(card->getName()).arg(power),
                                               player->getPlayerId(), QString(ZoneNames::TABLE)});
                 }
-                altNeeded.needed = !altNeeded.options.isEmpty();
-                harmonizeAsked = altNeeded.needed;
+                if (!tapNeeded.options.isEmpty()) {
+                    // Only a question that is asked is kept: a later one (Gift) fills altNeeded for itself.
+                    tapNeeded.needed = true;
+                    altNeeded = tapNeeded;
+                    harmonizeAsked = true;
+                }
             }
             if (harmonizeTapId >= 0) {
                 const Server_Card *tapped = serverrules::tableCard(game, player->getPlayerId(), harmonizeTapId);

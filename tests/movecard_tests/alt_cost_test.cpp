@@ -107,14 +107,19 @@ const char *kScripts[][2] = {
               "Description$ x\nA:SP$ GainLife | LifeAmount$ X\nSVar:X:Count$xPaid\n"},
     {"gravealt", "Name:Test Grave Alt\nManaCost:2 W\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
                  "EffectZone$ All | Cost$ 1 W ExileFromGrave<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
-    // KW-HARMONIZE: cast from the graveyard for the Harmonize cost, exiling the spell when it leaves the stack.
     // Convoke and Improvise given to spells on the stack (Fallaji Wayfarer, Inspiring Statuary).
     {"banner", "Name:Test Banner\nManaCost:1\nTypes:Enchantment\n"
                "S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ Convoke\n"},
     {"statuary", "Name:Test Statuary\nManaCost:1\nTypes:Enchantment\n"
                  "S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ Improvise\n"},
     {"elf", "Name:Test Harmony Elf\nManaCost:G\nTypes:Creature Elf\nPT:1/1\n"},
+    {"dork", "Name:Test Harmony Dork\nManaCost:G\nTypes:Creature Elf Druid\nPT:1/1\n"
+             "A:AB$ Mana | Cost$ T | Produced$ G\n"},
+    {"harmonygift", "Name:Test Harmony Gift\nManaCost:5 G\nTypes:Sorcery\nK:Harmonize:G\nK:Gift\n"
+                    "SVar:GiftAbility:DB$ Draw | Defined$ Promised | NumCards$ 1 | GiftDescription$ a card\n"
+                    "A:SP$ Draw | NumCards$ 1\n"},
     {"golem", "Name:Test Harmony Golem\nManaCost:1\nTypes:Artifact Creature Golem\nPT:1/1\n"},
+    // KW-HARMONIZE: cast from the graveyard for the Harmonize cost, exiling the spell when it leaves the stack.
     {"harmonize", "Name:Test Harmonize\nManaCost:5 G\nTypes:Sorcery\nK:Harmonize:3 G\nA:SP$ Draw | NumCards$ 1\n"},
     // KW-SNEAK: an alternative cost usable during declare blockers by returning an unblocked attacker.
     {"sneak", "Name:Test Sneak\nManaCost:3 U\nTypes:Creature Human Ninja\nPT:2/2\nK:Sneak:1 U\n"},
@@ -265,7 +270,9 @@ std::string makeDeck()
                              "Test Banner",
                              "Test Statuary",
                              "Test Harmony Elf",
-                             "Test Harmony Golem"}) {
+                             "Test Harmony Golem",
+                             "Test Harmony Dork",
+                             "Test Harmony Gift"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 4; ++i) {
@@ -1645,6 +1652,42 @@ TEST_F(AltCostTest, ACreatureNotTappedForHarmonizeMayStillConvoke)
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_TRUE(bear->getTapped());
     EXPECT_EQ(pool(p, "g"), 0) << "{3 G}: three from the pool, one from the bear";
+}
+
+// The only creature pays with its mana, or is tapped already, so Harmonize has nothing to ask. The Gift question that
+// follows is answered for itself and is not taken for the Harmonize tap.
+TEST_F(AltCostTest, AGiftQuestionIsNotReadAsAHarmonizeTapThatWasNeverAsked)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *dork = put(p, "Test Harmony Dork");
+    ASSERT_NE(dork, nullptr);
+    dork->setSummoningSick(false);
+    Server_Card *spell = castFromGrave(p, "Test Harmony Gift");
+    ASSERT_NE(spell, nullptr);
+    const int opponent = players[1]->getPlayerId();
+    for (const auto &[promised, tappedBefore] :
+         {std::pair{-1, false}, std::pair{opponent, false}, std::pair{-1, true}, std::pair{opponent, true}}) {
+        dork->setTapped(tappedBefore);
+        setPool(p, "g", tappedBefore ? 1 : 0);
+        GameEventStorage ges;
+        pay(p, spell, ges, Pay{.alt = true, .sources = tappedBefore ? QList<int>{} : QList<int>{dork->getId()}});
+        const PendingResolve *prompt = game->getPendingResolve();
+        ASSERT_NE(prompt, nullptr);
+        ASSERT_TRUE(prompt->spec.text.contains("gift")) << prompt->spec.text.toStdString();
+        EXPECT_EQ(prompt->spec.min, 1) << "no gift is an option of its own";
+        int index = -1;
+        for (int i = 0; i < prompt->spec.options.size(); ++i) {
+            index = prompt->spec.options[i].key == QStringLiteral("p%1").arg(promised) ? i : index;
+        }
+        ASSERT_GE(index, 0);
+        answer(p, index);
+        EXPECT_EQ(game->getPendingResolve(), nullptr) << "asked once";
+        EXPECT_TRUE(dork->getTapped());
+        EXPECT_EQ(spell->getGiftPromisedTo(), promised);
+        ASSERT_EQ(undoMana(p, ges), Response::RespOk);
+        EXPECT_EQ(dork->getTapped(), tappedBefore);
+    }
 }
 
 // The same for Improvise: the creature tapped for Harmonize need not be an artifact, and is no Improvise tap.
