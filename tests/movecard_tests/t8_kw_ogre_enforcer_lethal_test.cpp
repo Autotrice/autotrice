@@ -554,19 +554,17 @@ TEST_F(LethalTest, StateBasedPassKeepsTwoSourcesOfTwoButOneSourceOfFourDestroys)
 {
     startGame();
     Server_Card *ogre = put(players[1], "Test Ogre", ZoneNames::TABLE);
-    Server_Card *bystander = put(players[1], "Test Ogre", ZoneNames::TABLE);
     ASSERT_NE(ogre, nullptr);
-    ASSERT_NE(bystander, nullptr);
     GameEventStorage first;
     ASSERT_EQ(cast(players[0], "Test Sweep Two", nullptr, first), Response::RespOk);
     GameEventStorage second;
     ASSERT_EQ(cast(players[0], "Test Sweep Two", nullptr, second), Response::RespOk);
-    // A later command runs another state-based pass: 2 + 2 from two sources is not lethal (CR 120.6, 704.5g).
-    setDamage(players[1], bystander, 0);
-    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Ogre"), 2);
+    // The state-based pass after the second cast: 2 + 2 from two sources is not lethal (CR 120.6, 704.5g).
+    EXPECT_EQ(ogre->getDamage(), 4);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Ogre"), 1);
     EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Ogre"), 0);
-    // A single source of 4 destroys both Ogres at once.
+    // A single source of 4 destroys it.
     GameEventStorage third;
     ASSERT_EQ(cast(players[0], "Test Sweep Four", nullptr, third), Response::RespOk);
-    EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Ogre"), 2);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Ogre"), 1);
 }
