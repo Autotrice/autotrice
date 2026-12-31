@@ -1,6 +1,6 @@
 /** @file changezone_exiled_with_test.cpp
- *  @brief EXILED-WITH: `Defined$ ExiledWith | Origin$ Exile`: the record an exile leaves, the return once the source has
- *         left, undo, and the support check. Also `ManaReflected | Valid$ Defined.ExiledWith` reading that record (#2609).
+ *  @brief EXILED-WITH: `Defined$ ExiledWith | Origin$ Exile`: the record an exile leaves, the return once the source
+ * has left, undo, and the support check. Also `ManaReflected | Valid$ Defined.ExiledWith` reading that record (#2609).
  *  @ingroup Tests
  */
 
@@ -9,9 +9,9 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
+#include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
-#include "game/server_effect_statics.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -33,7 +33,6 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -99,16 +98,14 @@ const char *kScripts[][2] = {
      "A:SP$ ChangeZoneAll | Origin$ Battlefield | Destination$ Exile | ChangeType$ Creature | SubAbility$ DBDelay\n"
      "SVar:DBDelay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End Of Turn | Execute$ TrigReturn\n"
      "SVar:TrigReturn:DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | Destination$ Battlefield\n"},
-    {"pit",
-     "Name:Test Pit\nTypes:Land\n"
-     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigExile\n"
-     "SVar:TrigExile:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | TargetMin$ 0 | TargetMax$ 3 | "
-     "ValidTgts$ Card\n"
-     "A:AB$ Mana | Cost$ T | Produced$ C\n"
-     "A:AB$ ManaReflected | Cost$ T | ColorOrType$ Color | Valid$ Defined.ExiledWith | ReflectProperty$ Is\n"},
-    {"freeplay",
-     "Name:Test Free Play\nManaCost:U\nTypes:Sorcery\n"
-     "A:SP$ Play | Valid$ Card.YouOwn | ValidZone$ Exile | ValidSA$ Spell | WithoutManaCost$ True\n"},
+    {"pit", "Name:Test Pit\nTypes:Land\n"
+            "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigExile\n"
+            "SVar:TrigExile:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | TargetMin$ 0 | TargetMax$ 3 | "
+            "ValidTgts$ Card\n"
+            "A:AB$ Mana | Cost$ T | Produced$ C\n"
+            "A:AB$ ManaReflected | Cost$ T | ColorOrType$ Color | Valid$ Defined.ExiledWith | ReflectProperty$ Is\n"},
+    {"freeplay", "Name:Test Free Play\nManaCost:U\nTypes:Sorcery\n"
+                 "A:SP$ Play | Valid$ Card.YouOwn | ValidZone$ Exile | ValidSA$ Spell | WithoutManaCost$ True\n"},
 };
 
 std::string makeDeck()
@@ -373,8 +370,6 @@ protected:
     }
 };
 
-
-
 } // namespace
 
 TEST_F(ChangeZoneExiledWithTest, ReflectedManaHasTheExiledCardsColourAndUndoes)
@@ -439,7 +434,7 @@ TEST_F(ChangeZoneExiledWithTest, ReflectedManaIgnoresARecordWhoseAddressHintNowH
     other->setId(pit->getId());
     for (const EffectStatic &entry : game->getEffectStatics()) {
         if (entry.exiledWith) {
-            (void)other; //DBGSTALE
+            (void)other; // DBGSTALE
         }
     }
     EXPECT_NE(tapReflected(players[1], other), Response::RespOk);
@@ -493,9 +488,10 @@ TEST_F(ChangeZoneExiledWithTest, SupportCheck)
     using rules::ScriptAbility;
     const auto reasons = [](const char *line) { return checkAbilityLink(ScriptAbility::parse(line)); };
     EXPECT_EQ(reasons("DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | Destination$ Hand"), QStringList{});
-    EXPECT_EQ(reasons("DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | Destination$ Battlefield | Tapped$ True | "
-                      "GainControl$ True"),
-              QStringList{});
+    EXPECT_EQ(
+        reasons("DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | Destination$ Battlefield | Tapped$ True | "
+                "GainControl$ True"),
+        QStringList{});
     EXPECT_FALSE(reasons("DB$ ChangeZone | Defined$ ExiledWith | Origin$ Graveyard | Destination$ Hand").isEmpty());
     EXPECT_FALSE(reasons("DB$ Destroy | Defined$ ExiledWith").isEmpty());
 }
