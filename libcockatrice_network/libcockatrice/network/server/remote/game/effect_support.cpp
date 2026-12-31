@@ -331,6 +331,14 @@ QList<Server_Card *> cardsFromRefs(Server_Game *game, const QStringList &refs)
     return cards;
 }
 
+QString targetedPlayerRefusal(const EffectPlanContext &ctx, const QString &form)
+{
+    if (!ctx.targetPlayer && (ctx.targetCard || !ctx.targets.isEmpty())) {
+        return QStringLiteral("Defined$ %1 names a player, but the earlier target is a card").arg(form);
+    }
+    return {};
+}
+
 QString liveSubjects(const EffectPlanContext &ctx,
                      const QList<EffectTarget> &in,
                      LeavingPolicy policy,
