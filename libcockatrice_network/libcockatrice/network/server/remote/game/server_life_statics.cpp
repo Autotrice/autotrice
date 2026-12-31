@@ -61,25 +61,15 @@ bool locked(const Server_Player *player, LifeLock lock, rules::LifePayment payme
         return spec.players == rules::LifeStatic::Everyone ||
                (spec.players == rules::LifeStatic::You) == (controller == player);
     };
-    for (const Server_Player *controller : livePlayers(game)) {
-        const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE, nullptr);
-        if (!table) {
-            continue;
-        }
-        for (const Server_Card *card : table->getCards()) {
-            if (card->getFaceDown() || !exists(card)) {
-                continue;
-            }
-            const rules::CardFace *printed = textBoxFaceOf(*library, card);
-            if (!printed || printed->statics.isEmpty()) {
-                continue;
-            }
-            const rules::CardFace *face = faceOf(*library, card);
+    // The scope's static index lists every face-up permanent printing a static line (#4654).
+    if (const BoardEvalCache *index = scopeStaticIndex(game, *library)) {
+        for (const BoardEvalCache::StaticCardRef &ref : index->cardsWithStatics) {
+            const rules::CardFace *face = faceOf(*library, ref.card);
             if (!face) {
                 continue;
             }
             for (const rules::ScriptAbility &ability : face->statics) {
-                if (covers(ability, controller, card, nullptr)) {
+                if (covers(ability, ref.player, ref.card, nullptr)) {
                     return true;
                 }
             }
