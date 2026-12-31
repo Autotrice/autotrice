@@ -6022,7 +6022,7 @@ bool Server_Player::openCostPrompt(Server_Card *spell,
     pending.cardId = spell->getId();
     pending.cardName = result.altPick.assistStage > 0 ? QString() : result.cardName;
     pending.spec.kind = result.altPick.players ? PromptSpec::PickMode : PromptSpec::PickCards;
-    pending.spec.min = result.altPick.convoke || result.altPick.anyNumber
+    pending.spec.min = result.altPick.convoke || result.altPick.harmonize || result.altPick.anyNumber
                            ? 0
                            : (result.altPick.anyCount ? 1 : result.altPick.count); // convoke: any number, none included
     pending.spec.max = result.altPick.count;
@@ -6040,6 +6040,7 @@ bool Server_Player::openCostPrompt(Server_Card *spell,
     }
     pending.deadline = game->promptDeadline();
     request.convokePrompt = result.altPick.convoke;
+    request.harmonizePrompt = result.altPick.harmonize;
     request.assistStage = result.altPick.assistStage;
     pending.altCostRequest = std::make_shared<CostPayRequest>(request);
     game->openPrompt(pending, ges);
@@ -6471,6 +6472,11 @@ Server_Player::answerAltCostPay(const PendingResolve &pending, const QStringList
         request.assistStage = 0;
         request.assistAnswered = true;
         request.assistAmount = keys.isEmpty() ? 0 : keys.first().mid(1).toInt();
+    } else if (request.harmonizePrompt) {
+        // KW-HARMONIZE: the creature to tap for the reduction, or none. Convoke is asked for by itself afterwards.
+        request.harmonizePrompt = false;
+        request.harmonizeAnswered = true;
+        request.harmonizePick = keys.isEmpty() ? -1 : keys.first().mid(1).toInt();
     } else if (request.convokePrompt) {
         // KW-CONVOKE: the answer is the creatures to tap (none is fine); the alternative-cost picks, if any, stay.
         request.convokePrompt = false;
