@@ -170,6 +170,10 @@ struct DamageEventOptions
     QList<TriggerEvent> *damageEvents = nullptr;
     QString *summary = nullptr;
     bool combat = false;
+    /// CR 605.3: the damage is dealt where no prompt can wait (a mana ability's own damage). checkDamageEvent then
+    /// also refuses a replacement line the planner can't apply, a redirect and a replacement body (each is a fresh
+    /// event that may ask the player, CR 614.12, 616.1), so the player does it by hand.
+    bool immediate = false;
     int noticePlayerId = -1;
     bool addDamageUndo = true;
     bool retireSpentShields = true;

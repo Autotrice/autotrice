@@ -69,13 +69,17 @@ const char *kScripts[][2] = {
               "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ DmgSelf | "
               "DamageTarget$ Self\n"
               "SVar:DmgSelf:DB$ ReplaceEffect | VarName$ Affected | VarValue$ Self | VarType$ Card\n"},
+    {"sheen", "Name:Test Sheen\nManaCost:2 W\nTypes:Enchantment\n"
+              "S:Mode$ Continuous | Affected$ Land.YouCtrl | AddKeyword$ Lifelink | Description$ Lands have lifelink.\n"},
+    {"taint", "Name:Test Taint\nManaCost:2 B\nTypes:Enchantment\n"
+              "S:Mode$ Continuous | Affected$ Land.YouCtrl | AddKeyword$ Infect | Description$ Lands have infect.\n"},
     {"torment", "Name:Test Torment\nManaCost:2 R\nTypes:Artifact\nS:Mode$ CantPreventDamage | Description$ No.\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Pain", "Test Table Doubler", "Test Mantle", "Test Guard", "Test Torment"}) {
+    for (const char *name : {"Test Pain", "Test Table Doubler", "Test Mantle", "Test Guard", "Test Torment", "Test Sheen", "Test Taint"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -324,6 +328,68 @@ TEST_F(PainlandPlannerTest, ARedirectKeepsTheRiderByHand)
     GameEventStorage ok;
     EXPECT_EQ(tap(players[0], pain, ok, 0).code, Response::RespOk);
     EXPECT_EQ(pool(players[0], "x"), 1);
+}
+
+// CR 615.8 / 120.3: a once-only shield the painland's damage used up is gone when that damage event ends; undo gives
+// it back.
+TEST_F(PainlandPlannerTest, AUsedOnceOnlyShieldIsRetiredAtTheEndOfTheDamageEvent)
+{
+    startGame();
+    Server_Card *pain = put(players[0], "Test Pain");
+    EndOfTurnBuff shield;
+    shield.targetPlayerId = players[0]->getPlayerId();
+    shield.targetCardId = -1;
+    shield.preventAmount = 1;
+    shield.preventOnce = true;
+    shield.sourceName = "Test Salve";
+    game->addEotBuffs({shield});
+    const int lifeBefore = players[0]->getLifeTotal();
+
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], pain, ges, 1, {"W"}).code, Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty()) << "the spent shield is retired with the event";
+
+    GameEventStorage undone;
+    ASSERT_EQ(undoMana(players[0], undone), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
+    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->getEotBuffs().first().preventAmount, 1);
+}
+
+// CR 702.15b: a painland that has lifelink gains its controller as much as it dealt, so the net is no life lost.
+TEST_F(PainlandPlannerTest, ALandWithLifelinkGainsLifeForTheRiderDamage)
+{
+    startGame();
+    Server_Card *pain = put(players[0], "Test Pain");
+    put(players[0], "Test Sheen");
+    const int lifeBefore = players[0]->getLifeTotal();
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], pain, ges, 1, {"W"}).code, Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore) << "1 damage dealt, 1 life gained";
+    GameEventStorage undone;
+    ASSERT_EQ(undoMana(players[0], undone), Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
+}
+
+// CR 120.3b / 702.90b: a painland that has infect gives its controller poison counters instead of life loss.
+TEST_F(PainlandPlannerTest, ALandWithInfectGivesPoisonInsteadOfLifeLoss)
+{
+    startGame();
+    Server_Card *pain = put(players[0], "Test Pain");
+    put(players[0], "Test Taint");
+    const int lifeBefore = players[0]->getLifeTotal();
+    const auto poison = [&] {
+        const int id = players[0]->getPoisonCounterId();
+        return id < 0 ? 0 : players[0]->getCounters().value(id)->getCount();
+    };
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], pain, ges, 1, {"W"}).code, Response::RespOk);
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
+    EXPECT_EQ(poison(), 1);
+    GameEventStorage undone;
+    ASSERT_EQ(undoMana(players[0], undone), Response::RespOk);
+    EXPECT_EQ(poison(), 0);
 }
 
 } // namespace
