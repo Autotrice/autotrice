@@ -54,6 +54,7 @@ set(HEADERS
     game/server_mana.h
     game/server_cast_options.h
     game/server_cast_preview.h
+    game/server_cast_choice.h
     game/server_stack_service.h
     game/server_turn_service.h
     game/server_buff_store.h
