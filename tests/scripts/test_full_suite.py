@@ -7,6 +7,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -208,11 +209,13 @@ class ReleaseTest(Base):
         self.assertFalse(fs.restart(SHA, 5))
         self.assertEqual([c for c in self.hub.changes if c[0] != "status"], [("rerun", 1), ("cancel", 1), ("rerun", 9)])
 
-    def test_restarts_have_their_own_concurrency_group(self):
-        workflow = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "server-tests.yml"
-        group = workflow.read_text().split("concurrency:")[1].split("cancel-in-progress")[0]
-        self.assertIn("github.run_attempt > 1", group)
-        self.assertIn("github.run_id", group)
+    def test_restart_ignores_the_skipped_run_of_the_draft(self):
+        self.hub.pull()
+        self.hub.run(1, "completed")
+        self.hub.run(2, "completed")  # `opened` as a draft, but queued after `ready_for_review`
+        self.hub.runs[-1]["conclusion"] = "skipped"
+        self.assertTrue(fs.restart(SHA, 5))
+        self.assertEqual(self.hub.changes[0], ("rerun", 1))
 
     def test_draft_is_not_restarted(self):
         self.hub.pull(draft=True)
@@ -220,6 +223,45 @@ class ReleaseTest(Base):
         self.hub.status("pending", "local tests by me")
         fs.release(5)
         self.assertEqual(self.hub.changes, [("status", "pending", fs.WAITING)])
+
+
+class ConcurrencyTest(unittest.TestCase):
+    """Runs in the same group cancel each other. Works out the group in server-tests.yml for the events of a PR."""
+
+    WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "server-tests.yml"
+
+    def group(self, action, draft=False, run_id=1, attempt=1, base="develop"):
+        text = self.WORKFLOW.read_text().split("\nconcurrency:")[1].split("group: >-")[1].split("cancel-in-progress")[0]
+        values = {"github.workflow": "Server Tests", "github.ref": "refs/pull/5/merge", "github.base_ref": base,
+                  "github.run_attempt": attempt, "github.run_id": run_id, "github.event.action": action,
+                  "github.event.pull_request.draft": draft}  # fmt: skip
+
+        def work_out(match):
+            code = match[1].replace("&&", " and ").replace("||", " or ")
+            code = re.sub(r"github\.[\w.]+", lambda name: repr(values[name[0]]), code)
+            return str(eval(" ".join(code.split()), {"format": str.format}))
+
+        return re.sub(r"\$\{\{(.*?)\}\}", work_out, " ".join(text.split()))
+
+    def test_a_push_to_a_ready_pr_cancels_the_older_run(self):
+        ready = self.group("ready_for_review", run_id=1)
+        self.assertEqual(ready, "Server Tests @ refs/pull/5/merge")
+        self.assertEqual(ready, self.group("synchronize", run_id=2))
+
+    def test_the_skipped_run_of_a_draft_cancels_nothing(self):
+        for base in ("develop", "main"):
+            for action in ("opened", "synchronize", "reopened"):
+                with self.subTest(action=action, base=base):
+                    self.assertNotEqual(self.group(action, draft=True, run_id=2, base=base),
+                                        self.group("ready_for_review", base=base))  # fmt: skip
+
+    def test_going_back_to_draft_cancels_the_run(self):
+        self.assertEqual(self.group("converted_to_draft", draft=True, run_id=2), self.group("synchronize"))
+        types = re.search(r"types: \[(.*)\]", self.WORKFLOW.read_text())[1].split(", ")
+        self.assertIn("converted_to_draft", types)
+
+    def test_a_rerun_cancels_nothing(self):
+        self.assertNotEqual(self.group("synchronize", attempt=2), self.group("synchronize", run_id=2))
 
 
 class GateTest(Base):

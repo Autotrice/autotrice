@@ -4,6 +4,7 @@
 // library. When its optional Remembered condition holds, it puts a reflexive trigger token on the controller's stack
 // that resolves Execute$ on its own (letting the controller choose targets after the first half of the ability ran).
 
+#include "../check_context.h"
 #include "../count_expr.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
@@ -514,7 +515,8 @@ ImmediateExecuteReads immediateExecuteReads(const QString &execute,
         // A selector's stat test (`cmcLEX`, `cmcLEFoo`) names its SVar only inside the word, so follow the variable
         // the selector names (`xVar`) as well.
         const auto followSelector = [&](const QString &candidate) {
-            const ValidSelector selector = ValidSelector::parse(candidate, true, true, false, true);
+            const ValidSelector selector =
+                ValidSelector::parse(candidate, {.allowX = true, .allowY = true, .allowNamedVar = true});
             if (selector.usesX() && !selector.xVar.isEmpty()) {
                 if (strictUnknown && !svars.contains(selector.xVar)) {
                     out.unknown = true;
@@ -547,12 +549,9 @@ bool immediateExecuteReadsRemembered(const QString &execute, const QMap<QString,
 void registerImmediateTriggerChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkImmediateTriggerInContext(ability, playerChosen, nullptr, immediateTriggerDefaultContext()).reasons;
-    };
-    check.checkWithSvars = [](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars) {
+    check.check = listCheck([](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars) {
         return checkImmediateTriggerInContext(ability, playerChosen, svars, immediateTriggerDefaultContext()).reasons;
-    };
+    });
     registry.add(QStringLiteral("ImmediateTrigger"), check);
 }
 

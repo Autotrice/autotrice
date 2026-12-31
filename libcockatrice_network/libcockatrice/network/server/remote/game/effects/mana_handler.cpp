@@ -21,6 +21,7 @@
 #include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/mana_provenance.h>
 #include <libcockatrice/rules/restricted_mana.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -143,11 +144,9 @@ public:
         if (chooser) {
             // MANA-CHOSEN: `Produced$ Chosen`, read as the mana is added (a ChooseColor link ahead of this one has run
             // by now). One colour only; nothing chosen, or several, adds nothing and says so.
-            static const QHash<QString, QChar> byName = {
-                {"White", 'W'}, {"Blue", 'U'}, {"Black", 'B'}, {"Red", 'R'}, {"Green", 'G'}};
             const QString stored = chooser->getChosenColor().trimmed();
             const QString name = stored.left(1).toUpper() + stored.mid(1).toLower();
-            const QChar letter = byName.value(name, QChar());
+            const QChar letter = rules::wubrgLetter(name);
             if (letter.isNull()) {
                 if (chosenAmount > 0) {
                     rules::reportGap(QStringLiteral("manual:mana-chosen"), stored);
@@ -475,13 +474,10 @@ public:
                 if (!facts.colorsKnown) {
                     return QStringLiteral("the colours of the imprinted card can't be read; add the mana by hand");
                 }
-                for (const auto &c : {std::pair<const char *, QChar>{"White", 'W'},
-                                      {"Blue", 'U'},
-                                      {"Black", 'B'},
-                                      {"Red", 'R'},
-                                      {"Green", 'G'}}) {
-                    if (facts.colors.contains(QString::fromLatin1(c.first)) && !colours.contains(c.second)) {
-                        colours.append(c.second);
+                for (int i = 0; i < rules::wubrgNames().size(); ++i) {
+                    const QChar letter = rules::wubrgLetters().at(i);
+                    if (facts.colors.contains(rules::wubrgNames().at(i)) && !colours.contains(letter)) {
+                        colours.append(letter);
                     }
                 }
             }
@@ -489,7 +485,7 @@ public:
                 return {};
             }
             QString ordered;
-            for (const QChar c : QStringLiteral("WUBRG")) {
+            for (const QChar c : rules::wubrgLetters()) {
                 if (colours.contains(c)) {
                     ordered.append(c);
                 }
@@ -611,12 +607,10 @@ public:
                 if (receiverIsTarget && ctx.targetPlayer) {
                     prompt.responderId = ctx.targetPlayer->getPlayerId(); // the player adding the mana chooses
                 }
-                const QList<QPair<QString, QString>> colours = {
-                    {"W", "White"}, {"U", "Blue"}, {"B", "Black"}, {"R", "Red"}, {"G", "Green"}};
-                for (const auto &c : colours) {
+                for (const QString &name : rules::wubrgNames()) {
                     PromptOption o;
-                    o.key = c.first;
-                    o.label = c.second;
+                    o.key = rules::wubrgLetterText(name);
+                    o.label = name;
                     prompt.options.append(o);
                 }
                 QStringList keys;
@@ -633,10 +627,8 @@ public:
             }
         } else if (tokens.size() >= 2 && tokens.first() == QLatin1String("Combo")) {
             // `Combo Any` / `Combo B G`: the caster splits the amount among the colours (one mana: just picks one).
-            const QString colours = tokens.mid(1) == QStringList{QStringLiteral("Any")} ? QStringLiteral("WUBRG")
+            const QString colours = tokens.mid(1) == QStringList{QStringLiteral("Any")} ? rules::wubrgLetters()
                                                                                         : tokens.mid(1).join(QString());
-            static const QMap<QChar, QString> names = {{'W', "White"}, {'U', "Blue"},  {'B', "Black"},
-                                                       {'R', "Red"},   {'G', "Green"}, {'C', "Colorless"}};
             if (amount > 0 && !ctx.ask) {
                 return QStringLiteral("the colours of this mana can't be asked here; add it by hand");
             }
@@ -654,7 +646,7 @@ public:
                 for (const QChar c : colours) {
                     PromptOption o;
                     o.key = QString(c);
-                    o.label = names.value(c);
+                    o.label = c == QLatin1Char('C') ? QStringLiteral("Colorless") : rules::wubrgNameForLetter(c);
                     o.suggested = prompt.options.isEmpty() ? amount : 0;
                     prompt.options.append(o);
                 }

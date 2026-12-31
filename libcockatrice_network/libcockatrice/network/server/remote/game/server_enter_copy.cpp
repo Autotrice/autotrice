@@ -282,7 +282,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
             record.noSpell = true;
             record.spellName = QStringLiteral("Enters with a choice");
             record.casterPlayerId = controller->getPlayerId();
-            if (grantsCounter && keys.first() == QLatin1String("TributeCounter")) {
+            if (grantsCounter && keys.first() == rules::keywordSVar(u"TributeCounter")) {
                 // KW-TRIBUTE: the opponent paid, which "if tribute wasn't paid" reads.
                 card->setTributePaid(true);
                 ResolveUndoStep step;
@@ -291,7 +291,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
                 step.cardId = card->getId();
                 record.steps.append(step);
             }
-            if (grantsNothing && keys.first() == QLatin1String("TributeNone")) {
+            if (grantsNothing && keys.first() == rules::keywordSVar(u"TributeNone")) {
                 // KW-TRIBUTE: the opponent declined, which "if tribute wasn't paid" reads.
                 card->setTributeDeclined(true);
                 ResolveUndoStep step;

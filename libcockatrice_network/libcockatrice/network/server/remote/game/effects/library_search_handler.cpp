@@ -539,7 +539,8 @@ QString referencedNames(const QString &value, const EffectPlanContext &ctx, QStr
         }
         return {};
     }
-    const rules::ValidSelector selector = rules::ValidSelector::parse(value.mid(6).trimmed(), true, true, true, true);
+    const rules::ValidSelector selector = rules::ValidSelector::parse(
+        value.mid(6).trimmed(), {.allowX = true, .allowY = true, .allowCombatRefs = true, .allowNamedVar = true});
     if (!value.startsWith(QLatin1String("Valid ")) || !selector.isSupported()) {
         return unknown;
     }
@@ -913,7 +914,8 @@ QString planSearchBy(const rules::ScriptAbility &link,
     }
     QList<Server_Card *> chosenCards;
     for (const QString &want : each.isEmpty() ? QStringList{valid} : each) {
-        const rules::ValidSelector selector = rules::ValidSelector::parse(want, true, true, false, true);
+        const rules::ValidSelector selector =
+            rules::ValidSelector::parse(want, {.allowX = true, .allowY = true, .allowNamedVar = true});
         if (!selector.isSupported()) {
             return manual;
         }

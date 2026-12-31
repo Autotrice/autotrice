@@ -146,7 +146,7 @@ void readValidTgts(const ScriptAbility &line,
     // SELX: with the face's SVars, X, Y and named-value stat tests are read like the target picker reads them
     // (`Creature.powerLTZ` with `Z:Count$CardPower`); without them the plain parse keeps only X.
     s.tgts = svars ? ValidSelector::parseWithSVars(s.validTgts, svars, !sacSource)
-                   : ValidSelector::parse(s.validTgts, allowX, false, !sacSource);
+                   : ValidSelector::parse(s.validTgts, {.allowX = allowX, .allowCombatRefs = !sacSource});
     for (const QString &u : s.tgts.unsupported) {
         addReason(s, QStringLiteral("valid:") + u);
     }
@@ -333,7 +333,7 @@ ControlSpec parseGainControlMassTake(const ScriptAbility &line)
     s.allValid = line.param(QStringLiteral("AllValid")).trimmed();
     // COMBAT-REFS: the mass scan judges every permanent on the battlefield and the resolve refuses an Unknown
     // answer ("change control by hand"), so the combat-reference forms are read.
-    s.allSelector = ValidSelector::parse(s.allValid, false, false, true);
+    s.allSelector = ValidSelector::parse(s.allValid, {.allowCombatRefs = true});
     for (const QString &u : s.allSelector.unsupported) {
         addReason(s, QStringLiteral("valid:") + u);
     }

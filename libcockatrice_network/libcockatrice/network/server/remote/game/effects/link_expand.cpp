@@ -766,7 +766,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 // COMBAT-REFS: the pool may name combat words (`Creature.attacking Player`,
                 // `Creature.attackingYouOrYourPW`): parse them as a board that fills them does, fill each card's
                 // combat facts below, and refuse rather than skip an Unknown answer.
-                const rules::ValidSelector selector = rules::ValidSelector::parse(plan.cardsValid, false, false, true);
+                const rules::ValidSelector selector =
+                    rules::ValidSelector::parse(plan.cardsValid, {.allowCombatRefs = true});
                 for (Server_Player *p : players) {
                     // ZONE-MOVE-OPTIONS: Zone$ may name several zones (Scythe Specter's discarded card is
                     // looked for in every zone): scan each of them, in the script's order.

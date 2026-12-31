@@ -4,6 +4,7 @@
 
 #include "../ability_grant.h"
 #include "../animate_spec.h"
+#include "../check_context.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
@@ -162,10 +163,7 @@ QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen, con
 void registerTargetOnlyChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkTargetOnly(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkTargetOnly;
+    check.check = listCheck(checkTargetOnly);
     // #2283: checkTargetOnly judges Defined$ against the forms target_only_handler reads; the rest stay manual.
     check.readsDefined = [](const ScriptAbility &, const QString &) { return false; };
     registry.add(QStringLiteral("TargetOnly"), check);

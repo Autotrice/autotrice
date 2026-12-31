@@ -36,6 +36,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/player_spec.h>
+#include <libcockatrice/rules/refusal_reason.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -736,16 +737,18 @@ public:
             exileFaceDown = spec.exileFaceDown;
             // ZoneMoveSpec reads Shuffle$ for ChangeZone only.
             QStringList unsupported = spec.unsupported;
-            unsupported.removeAll(QStringLiteral("zone-param:Shuffle"));
+            rules::settle(unsupported, rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:Shuffle")));
             // T8-512: RememberChanged$ may be a selector; the memory write below reads it itself.
             if (link.has(QStringLiteral("RememberChanged"))) {
-                unsupported.removeAll(QStringLiteral("zone-param:RememberChanged"));
+                rules::settle(unsupported,
+                              rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:RememberChanged")));
             }
             // Beside a Defined$ naming the same player, DefinedPlayer$ only restates whose zone it is (Teferi's Puzzle
             // Box); the support check refuses any other.
             if (link.has(QStringLiteral("Defined")) && link.param(QStringLiteral("DefinedPlayer")).trimmed() ==
                                                            link.param(QStringLiteral("Defined")).trimmed()) {
-                unsupported.removeAll(QStringLiteral("zone-param:DefinedPlayer"));
+                rules::settle(unsupported,
+                              rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:DefinedPlayer")));
             }
             const bool hasShuffle = link.has(QStringLiteral("Shuffle"));
             const QString shuffleVal = link.param(QStringLiteral("Shuffle")).trimmed();
@@ -771,8 +774,9 @@ public:
             bottomRandom = !hasShuffle && destination == ZoneNames::DECK && libPosVal == QLatin1String("-1") &&
                            link.param(QStringLiteral("RandomOrder")).trimmed() == QLatin1String("True");
             if (bottomRandom) {
-                unsupported.removeAll(QStringLiteral("zone-param:LibraryPosition"));
-                unsupported.removeAll(QStringLiteral("zone-param:RandomOrder"));
+                rules::settle(unsupported,
+                              rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:LibraryPosition")));
+                rules::settle(unsupported, rules::RefusalReason::fromLegacy(QStringLiteral("zone-param:RandomOrder")));
             } else if (destination == ZoneNames::DECK && !link.has(QStringLiteral("RandomOrder")) &&
                        (!link.has(QStringLiteral("LibraryPosition")) || libPosVal == QLatin1String("0") ||
                         libPosVal == QLatin1String("-1"))) {

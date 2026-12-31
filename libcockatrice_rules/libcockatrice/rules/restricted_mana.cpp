@@ -127,7 +127,7 @@ Match factMatch(const ManaRestriction::Prop &prop, const SpendPurpose &purpose)
                                                                        : Match::No;
             break;
     }
-    return prop.negated ? negateMatch(m) : m;
+    return prop.negated ? detail::negateMatch(m) : m;
 }
 
 Match propMatch(const ManaRestriction::Prop &prop, const SpendPurpose &purpose)
@@ -182,7 +182,7 @@ Match bareMatch(ManaRestriction::Bare bare, const SpendPurpose &purpose)
         case ManaRestriction::CostContainsC:
             return !purpose.costColorlessKnown ? Match::Unknown : purpose.costHasColorless ? Match::Yes : Match::No;
         case ManaRestriction::CantCastSpellFromHand:
-            return isSpell ? negateMatch(castFrom(facts, "hand")) : Match::Yes;
+            return isSpell ? detail::negateMatch(castFrom(facts, "hand")) : Match::Yes;
         case ManaRestriction::CantCastNonArtifactSpells:
             // Everything but a nonartifact spell: an artifact spell and any ability are fine.
             return isSpell ? ValidSelector::parse(QStringLiteral("Card.Artifact")).matches(facts) : Match::Yes;

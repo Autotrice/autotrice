@@ -316,25 +316,27 @@ TEST(CombatHistorySelectors, AttackedThisCombatCount)
 {
     // A combat reference: refused without a caller that reads the combat state.
     EXPECT_FALSE(rules::ValidSelector::parse("Creature.attackedThisCombat GE3").isSupported());
-    EXPECT_TRUE(rules::ValidSelector::parse("Creature.attackedThisCombat GE3", false, false, true).isSupported());
+    EXPECT_TRUE(
+        rules::ValidSelector::parse("Creature.attackedThisCombat GE3", {.allowCombatRefs = true}).isSupported());
     for (const char *op : {"GE", "GT", "EQ", "NE", "LE", "LT"}) {
         EXPECT_TRUE(rules::ValidSelector::parse(QStringLiteral("Creature.attackedThisCombat ") + QLatin1String(op) +
                                                     QStringLiteral("3"),
-                                                false, false, true)
+                                                {.allowCombatRefs = true})
                         .isSupported())
             << op;
     }
     // An X/SVar operand is not the literal form.
-    EXPECT_FALSE(rules::ValidSelector::parse("Creature.attackedThisCombat GEX", false, false, true).isSupported());
+    EXPECT_FALSE(
+        rules::ValidSelector::parse("Creature.attackedThisCombat GEX", {.allowCombatRefs = true}).isSupported());
     // The plain property is unchanged.
-    EXPECT_TRUE(rules::ValidSelector::parse("Creature.attackedThisCombat", false, false, true).isSupported());
+    EXPECT_TRUE(rules::ValidSelector::parse("Creature.attackedThisCombat", {.allowCombatRefs = true}).isSupported());
 
     rules::CardFacts facts;
     facts.typesKnown = true;
     facts.types = {QStringLiteral("Creature")};
     facts.attacking = true;
     const rules::ValidSelector selector =
-        rules::ValidSelector::parse("Creature.attackedThisCombat GE3", false, false, true);
+        rules::ValidSelector::parse("Creature.attackedThisCombat GE3", {.allowCombatRefs = true});
     facts.combat.attackersThisCombat = 3;
     EXPECT_EQ(selector.matches(facts), rules::Match::Yes);
     facts.combat.attackersThisCombat = 2;
@@ -395,12 +397,12 @@ TEST_F(CombatHistoryTest, AttackersThisCombatCountsDeclarations)
     EXPECT_EQ(facts.combat.attackersThisCombat, 2);
     rules::CardFacts attackingFacts = facts;
     attackingFacts.attacking = true;
-    EXPECT_EQ(
-        rules::ValidSelector::parse("Creature.attackedThisCombat GE3", false, false, true).matches(attackingFacts),
-        rules::Match::No);
-    EXPECT_EQ(
-        rules::ValidSelector::parse("Creature.attackedThisCombat GE2", false, false, true).matches(attackingFacts),
-        rules::Match::Yes);
+    EXPECT_EQ(rules::ValidSelector::parse("Creature.attackedThisCombat GE3", {.allowCombatRefs = true})
+                  .matches(attackingFacts),
+              rules::Match::No);
+    EXPECT_EQ(rules::ValidSelector::parse("Creature.attackedThisCombat GE2", {.allowCombatRefs = true})
+                  .matches(attackingFacts),
+              rules::Match::Yes);
 }
 
 TEST_F(CombatHistoryTest, BlocksSinceUpkeepClearsWhenThatPlayersUpkeepEnds)

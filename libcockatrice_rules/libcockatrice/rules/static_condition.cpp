@@ -68,7 +68,7 @@ bool parseCompare(const QString &text, ConditionCompare &out)
     // The operand may be an SVar name (`GTY`) or an inline expression Forge evaluates when the condition is
     // checked (`GECount$OppGreatestLifeTotal`, `GE Count$Valid Creature.YouCtrl`). What it means is judged with the
     // face's SVars: unmeasurable() reports the ones the evaluator cannot read.
-    if (rest.isEmpty() || !rest.at(0).isLetter()) {
+    if (rest.isEmpty() || (!rest.at(0).isLetter() && !isKeywordSVar(rest))) {
         return false;
     }
     out.operandSVar = rest;
@@ -843,7 +843,7 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool 
             result.hasPresence = true;
             result.presentSelfOnly = !defined.isEmpty();
             result.presentSelector =
-                ValidSelector::parse(ability.param(QStringLiteral("ConditionPresent")), false, false, true);
+                ValidSelector::parse(ability.param(QStringLiteral("ConditionPresent")), {.allowCombatRefs = true});
             for (const QString &part : result.presentSelector.unsupported) {
                 result.reasons.append(QStringLiteral("selector:") + part);
             }
@@ -934,8 +934,8 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool 
         }
         // The X of `counters_GEX_CHARGE` reads the face's own SVar, which measure() binds from svars. A named SVar
         // (`powerGTTrainingX`) is the same value under another name (a keyword's X, e.g. Training's power check).
-        result.presentSelector = ValidSelector::parse(selector, /*allowX=*/true, /*allowY=*/false,
-                                                      /*allowCombatRefs=*/true, /*allowNamedVar=*/true);
+        result.presentSelector =
+            ValidSelector::parse(selector, {.allowX = true, .allowCombatRefs = true, .allowNamedVar = true});
         for (const QString &part : result.presentSelector.unsupported) {
             result.reasons.append(QStringLiteral("selector:") + part);
         }

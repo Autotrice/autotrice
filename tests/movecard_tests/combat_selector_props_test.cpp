@@ -159,7 +159,7 @@ protected:
 
     static rules::Match test(const char *selector, const rules::CardFacts &facts)
     {
-        return rules::ValidSelector::parse(selector, false, false, true).matches(facts);
+        return rules::ValidSelector::parse(selector, {.allowCombatRefs = true}).matches(facts);
     }
 };
 
@@ -170,7 +170,7 @@ TEST_F(CombatSelectorPropsTest, PropertiesParse)
         const bool refs = QString(s) != "Creature.blocked";
         // blocked is filled by factsOf everywhere; the three references only where the board fills them.
         EXPECT_EQ(rules::ValidSelector::parse(s).unsupported.isEmpty(), !refs) << s;
-        EXPECT_TRUE(rules::ValidSelector::parse(s, false, false, true).unsupported.isEmpty()) << s;
+        EXPECT_TRUE(rules::ValidSelector::parse(s, {.allowCombatRefs = true}).unsupported.isEmpty()) << s;
     }
     const rules::CardFacts none;
     EXPECT_EQ(test("Card.blocked", none), rules::Match::Unknown);

@@ -6,6 +6,7 @@
 #include "card_script.h"
 #include "count_expr.h"
 #include "replacement_spec.h"
+#include "rules_primitives.h"
 #include "valid_selector.h"
 
 #include <QRegularExpression>
@@ -110,9 +111,7 @@ EtbCounter EtbCounter::parse(const QString &keyword, const QMap<QString, QString
                     break;
                 }
             } else if (key == QLatin1String("Adamant") && adamant.isEmpty()) {
-                static const QMap<QString, QString> letters = {{"White", "W"}, {"Blue", "U"},  {"Black", "B"},
-                                                               {"Red", "R"},   {"Green", "G"}, {"Any", "*"}};
-                adamant = letters.value(arg);
+                adamant = arg == QLatin1String("Any") ? QStringLiteral("*") : wubrgLetterText(arg);
                 if (adamant.isEmpty()) {
                     understood = false;
                     break;

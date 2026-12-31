@@ -194,7 +194,7 @@ TEST_F(T8634Test, UnreadableEffectStaticGoadsNothing)
     startGame();
     Server_Card *bear = put(players[1], "Test Bear");
     ASSERT_TRUE(bear);
-    const auto sel = rules::ValidSelector::parse("Creature.IsGoaded", false, false, true);
+    const auto sel = rules::ValidSelector::parse("Creature.IsGoaded", {.allowCombatRefs = true});
     EXPECT_EQ(sel.matches(serverrules::factsOf(server.library, bear, false)), rules::Match::No);
     // A resolved `DB$ Effect` whose static can't be read goads nothing (as the combat restrictions treat it), and
     // the answer stays firm so an Attacks trigger on other creatures is not silently suppressed.
@@ -213,7 +213,7 @@ TEST_F(T8634Test, IsGoadedReadsALiveGoadStatic)
     Server_Card *theirs = put(players[1], "Test Bear");
     Server_Card *mine = put(players[0], "Test Bear");
     ASSERT_TRUE(goader && theirs && mine);
-    const auto sel = rules::ValidSelector::parse("Creature.IsGoaded", false, false, true);
+    const auto sel = rules::ValidSelector::parse("Creature.IsGoaded", {.allowCombatRefs = true});
     EXPECT_EQ(sel.matches(serverrules::factsOf(server.library, theirs, false)), rules::Match::Yes);
     EXPECT_EQ(sel.matches(serverrules::factsOf(server.library, mine, false)), rules::Match::No);
 }
@@ -224,8 +224,8 @@ TEST_F(T8634Test, IsGoadedIsUnknownWhenAGoadStaticCannotBeRead)
     Server_Card *odd = put(players[0], "Test Odd Goader");
     Server_Card *theirs = put(players[1], "Test Bear");
     ASSERT_TRUE(odd && theirs);
-    const auto sel = rules::ValidSelector::parse("Creature.IsGoaded", false, false, true);
-    const auto notSel = rules::ValidSelector::parse("Creature.!IsGoaded", false, false, true);
+    const auto sel = rules::ValidSelector::parse("Creature.IsGoaded", {.allowCombatRefs = true});
+    const auto notSel = rules::ValidSelector::parse("Creature.!IsGoaded", {.allowCombatRefs = true});
     EXPECT_EQ(sel.matches(serverrules::factsOf(server.library, theirs, false)), rules::Match::Unknown);
     EXPECT_EQ(notSel.matches(serverrules::factsOf(server.library, theirs, false)), rules::Match::Unknown);
 }
@@ -235,7 +235,7 @@ TEST_F(T8634Test, IsGoadedStaysFirmAcrossCachedReadsAndWithoutAGoadStatic)
     startGame();
     Server_Card *theirs = put(players[1], "Test Bear");
     ASSERT_TRUE(theirs);
-    const auto sel = rules::ValidSelector::parse("Creature.IsGoaded", false, false, true);
+    const auto sel = rules::ValidSelector::parse("Creature.IsGoaded", {.allowCombatRefs = true});
     // No goad anywhere: a firm No, with and without the evaluation cache.
     EXPECT_EQ(sel.matches(serverrules::factsOf(server.library, theirs, false)), rules::Match::No);
     {
@@ -301,7 +301,7 @@ TEST_F(T8634Test, CombatDamageToYouIsKnownThroughFillCombatRelations)
     auto history = std::make_shared<rules::TurnHistory>(*game->getTurnHistory());
     history->damageEvents.append(event);
     game->restoreTurnHistory(history, game->getTurnHistoryEpoch());
-    const auto sel = rules::ValidSelector::parse("Creature.dealtCombatDamageThisTurn You", false, true);
+    const auto sel = rules::ValidSelector::parse("Creature.dealtCombatDamageThisTurn You", {.allowY = true});
     ASSERT_TRUE(sel.isSupported());
     QList<Server_Card *> remembered;
     auto matchOf = [&](Server_Card *card) {

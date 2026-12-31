@@ -83,12 +83,12 @@ TEST(T8523CastAndDamageTriggers, IncrementCountersWhenTheSpellCostMoreThanItsPow
     EXPECT_EQ(trigger.api, QStringLiteral("SpellCast"));
     EXPECT_EQ(trigger.param(QStringLiteral("ValidActivatingPlayer")), QStringLiteral("You"));
     EXPECT_EQ(trigger.param(QStringLiteral("TriggerZones")), QStringLiteral("Battlefield"));
-    EXPECT_EQ(trigger.param(QStringLiteral("CheckSVar")), QStringLiteral("IncMana"));
-    EXPECT_EQ(trigger.param(QStringLiteral("SVarCompare")), QStringLiteral("GTIncMin"));
+    EXPECT_EQ(trigger.param(QStringLiteral("CheckSVar")), rules::keywordSVar(u"IncMana"));
+    EXPECT_EQ(trigger.param(QStringLiteral("SVarCompare")), QStringLiteral("GT") + rules::keywordSVar(u"IncMin"));
     const QMap<QString, QString> &svars = script.faces[0].svars;
-    EXPECT_EQ(svars.value(QStringLiteral("IncMana")), QStringLiteral("TriggeredCard$CastTotalManaSpent"));
-    EXPECT_EQ(svars.value(QStringLiteral("IncMin")), QStringLiteral("Count$CardPower/LimitMax.IncTough"));
-    EXPECT_EQ(svars.value(QStringLiteral("IncTough")), QStringLiteral("Count$CardToughness"));
+    EXPECT_EQ(svars.value(rules::keywordSVar(u"IncMana")), QStringLiteral("TriggeredCard$CastTotalManaSpent"));
+    EXPECT_EQ(svars.value(rules::keywordSVar(u"IncMin")), QStringLiteral("Count$CardPower/LimitMax.__kw_IncTough"));
+    EXPECT_EQ(svars.value(rules::keywordSVar(u"IncTough")), QStringLiteral("Count$CardToughness"));
     const ScriptAbility counter = effectOf(script, trigger);
     EXPECT_EQ(counter.api, QStringLiteral("PutCounter"));
     EXPECT_EQ(counter.param(QStringLiteral("Defined")), QStringLiteral("Self"));
@@ -109,9 +109,11 @@ TEST(T8523CastAndDamageTriggers, ExtortDrainsOnSpellCastAndGainsTheLifeLost)
     const ScriptAbility drain = effectOf(script, trigger);
     EXPECT_EQ(drain.api, QStringLiteral("LoseLife"));
     EXPECT_EQ(drain.param(QStringLiteral("UnlessCost")), QStringLiteral("W/B"));
-    const ScriptAbility gain = ScriptAbility::parse(script.faces[0].svars.value(drain.param(QStringLiteral("SubAbility"))));
+    const ScriptAbility gain =
+        ScriptAbility::parse(script.faces[0].svars.value(drain.param(QStringLiteral("SubAbility"))));
     EXPECT_EQ(gain.api, QStringLiteral("GainLife"));
-    EXPECT_EQ(script.faces[0].svars.value(gain.param(QStringLiteral("LifeAmount"))), QStringLiteral("Count$AFLifeLost"));
+    EXPECT_EQ(script.faces[0].svars.value(gain.param(QStringLiteral("LifeAmount"))),
+              QStringLiteral("Count$AFLifeLost"));
     expectSupported(script);
 }
 
@@ -119,8 +121,8 @@ TEST(T8523CastAndDamageTriggers, SeveralInstancesAreSeparateTriggers)
 {
     const CardScript script = parse("K:Ingest\nK:Ingest");
     ASSERT_EQ(script.faces[0].triggers.size(), 2);
-    EXPECT_EQ(script.faces[0].triggers[0].param(QStringLiteral("Execute")), QStringLiteral("IngestTrig"));
-    EXPECT_EQ(script.faces[0].triggers[1].param(QStringLiteral("Execute")), QStringLiteral("IngestTrig1"));
+    EXPECT_EQ(script.faces[0].triggers[0].param(QStringLiteral("Execute")), rules::keywordSVar(u"IngestTrig"));
+    EXPECT_EQ(script.faces[0].triggers[1].param(QStringLiteral("Execute")), rules::keywordSVar(u"IngestTrig1"));
 }
 
 TEST(T8523CastAndDamageTriggers, ShapesWithParametersStayManual)

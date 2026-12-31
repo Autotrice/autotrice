@@ -318,8 +318,8 @@ TEST(T8HideawayScript, ExpandsIntoAnEntersTriggerAndADig)
     EXPECT_EQ(face.triggers[0].api, QStringLiteral("ChangesZone"));
     EXPECT_EQ(face.triggers[0].param(QStringLiteral("Origin")), QStringLiteral("Any"));
     EXPECT_EQ(face.triggers[0].param(QStringLiteral("Destination")), QStringLiteral("Battlefield"));
-    EXPECT_EQ(face.triggers[0].param(QStringLiteral("Execute")), QStringLiteral("HideawayDig"));
-    const rules::ScriptAbility dig = rules::ScriptAbility::parse(face.svars.value(QStringLiteral("HideawayDig")));
+    EXPECT_EQ(face.triggers[0].param(QStringLiteral("Execute")), rules::keywordSVar(u"HideawayDig"));
+    const rules::ScriptAbility dig = rules::ScriptAbility::parse(face.svars.value(rules::keywordSVar(u"HideawayDig")));
     EXPECT_EQ(dig.api, QStringLiteral("Dig"));
     EXPECT_EQ(dig.param(QStringLiteral("DigNum")), QStringLiteral("4"));
     EXPECT_EQ(dig.param(QStringLiteral("ChangeNum")), QStringLiteral("1"));
@@ -338,14 +338,14 @@ TEST(T8HideawayScript, TwoHideawayLinesGetTheirOwnTriggersAndDigs)
         QStringLiteral("Name:Test\nManaCost:2\nTypes:Creature Bear\nPT:2/2\nK:Hideaway:3\nK:Hideaway:3\n"));
     const rules::CardFace &face = script.faces[0];
     ASSERT_EQ(face.triggers.size(), 2);
-    EXPECT_EQ(face.triggers[0].param(QStringLiteral("Execute")), QStringLiteral("HideawayDig"));
-    EXPECT_EQ(face.triggers[1].param(QStringLiteral("Execute")), QStringLiteral("HideawayDig1"));
-    EXPECT_EQ(
-        rules::ScriptAbility::parse(face.svars.value(QStringLiteral("HideawayDig"))).param(QStringLiteral("DigNum")),
-        QStringLiteral("3"));
-    EXPECT_EQ(
-        rules::ScriptAbility::parse(face.svars.value(QStringLiteral("HideawayDig1"))).param(QStringLiteral("DigNum")),
-        QStringLiteral("3"));
+    EXPECT_EQ(face.triggers[0].param(QStringLiteral("Execute")), rules::keywordSVar(u"HideawayDig"));
+    EXPECT_EQ(face.triggers[1].param(QStringLiteral("Execute")), rules::keywordSVar(u"HideawayDig1"));
+    EXPECT_EQ(rules::ScriptAbility::parse(face.svars.value(rules::keywordSVar(u"HideawayDig")))
+                  .param(QStringLiteral("DigNum")),
+              QStringLiteral("3"));
+    EXPECT_EQ(rules::ScriptAbility::parse(face.svars.value(rules::keywordSVar(u"HideawayDig1")))
+                  .param(QStringLiteral("DigNum")),
+              QStringLiteral("3"));
 }
 
 TEST(T8HideawayScript, HideawayNIsAutomatedAndXIsNotExpanded)

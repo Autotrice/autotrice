@@ -219,7 +219,7 @@ protected:
         int count = 0;
         for (const EffectStatic &entry : game->getEffectStatics()) {
             if (entry.controllerId == player->getPlayerId() && entry.sourceName == QLatin1String("Test Paradigm") &&
-                entry.triggers == QStringList{QStringLiteral("ParadigmTrigger")}) {
+                entry.triggers == QStringList{rules::keywordSVar(u"ParadigmTrigger")}) {
                 ++count;
             }
         }

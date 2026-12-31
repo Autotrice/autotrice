@@ -6,6 +6,7 @@
 #include "count_expr.h"
 #include "defined_spec.h"
 #include "repeat_each.h"
+#include "rules_primitives.h"
 #include "script_support.h"
 #include "static_condition.h"
 #include "target_spec.h"
@@ -632,8 +633,6 @@ TokenAppearance tokenAppearance(const CardFace &face)
     look.name = face.name;
     look.pt = face.pt;
 
-    static const QHash<QString, QString> letters = {
-        {"white", "w"}, {"blue", "u"}, {"black", "b"}, {"red", "r"}, {"green", "g"}};
     QStringList colors;
     for (const QString &part : face.colors.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         const QString name = part.trimmed().toLower();
@@ -641,8 +640,13 @@ TokenAppearance tokenAppearance(const CardFace &face)
             colors = {"w", "u", "b", "r", "g"};
             break;
         }
-        if (letters.contains(name) && !colors.contains(letters.value(name))) {
-            colors.append(letters.value(name));
+        const int index = static_cast<int>(wubrgLowerNames().indexOf(name));
+        if (index < 0) {
+            continue;
+        }
+        const QString letter(wubrgLetters().at(index).toLower());
+        if (!colors.contains(letter)) {
+            colors.append(letter);
         }
     }
     look.color = colors.size() == 1 ? colors.first() : (colors.isEmpty() ? QString() : QStringLiteral("m"));

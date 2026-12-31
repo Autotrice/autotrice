@@ -4,6 +4,7 @@
 #include "card_script.h"
 #include "defined_spec.h"
 #include "effects/add_phase.h"
+#include "rules_primitives.h"
 
 #include <QRegularExpression>
 #include <algorithm>
@@ -37,11 +38,7 @@ Match opposite(Match m)
 
 QStringList wordsOf(const QString &text)
 {
-    QStringList words;
-    for (const QString &word : text.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        words.append(word.trimmed());
-    }
-    return words;
+    return splitTrimmed(text, QLatin1Char(','));
 }
 
 bool isPlayerWord(const QString &word)
@@ -274,8 +271,8 @@ bool LineFilters::staticWorksIn(const ScriptAbility &line, const QString &holder
 QString LineFilters::keywordOfTrigger(const ScriptAbility &trigger)
 {
     // The body the Modular keyword expands to (see CardScript's keyword triggers).
-    return trigger.param(QStringLiteral("Execute")).trimmed() == QLatin1String("ModularPut") ? QStringLiteral("Modular")
-                                                                                             : QString();
+    return trigger.param(QStringLiteral("Execute")).trimmed() == keywordSVar(u"ModularPut") ? QStringLiteral("Modular")
+                                                                                            : QString();
 }
 
 QString LineFilters::readColorSources(QString words)

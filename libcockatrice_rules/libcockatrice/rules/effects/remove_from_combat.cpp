@@ -17,6 +17,7 @@
 // `MakeCard | RememberMade$ True` just before it conjures its card onto the battlefield, which enters combat attacking
 // the player the controller picks. Reassigning blockers (`Blockers$`) and every other value stay manual.
 
+#include "../check_context.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
@@ -123,16 +124,13 @@ checkChangeCombatants(const ScriptAbility &ability, bool playerChosen, const QMa
 void registerRemoveFromCombatChecks(EffectRegistry &registry)
 {
     EffectCheck change;
-    change.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkChangeCombatants(ability, playerChosen);
-    };
-    change.checkWithSvars = checkChangeCombatants;
+    change.check = listCheck(checkChangeCombatants);
     // #2283: the handler reads only the source or the link's target (planChange), never another Defined$ form.
     change.readsDefined = [](const ScriptAbility &, const QString &) { return false; };
     change.changesBoard = true;
     registry.add(QStringLiteral("ChangeCombatants"), change);
     EffectCheck check;
-    check.check = checkRemoveFromCombat;
+    check.check = listCheck(checkRemoveFromCombat);
     // #2283: the handler reads card-valued Defined$ forms only (definedresolver::resolveCards); a player keeps its
     // reason.
     check.readsDefined = [](const ScriptAbility &, const QString &form) {

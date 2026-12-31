@@ -5,6 +5,7 @@
 
 // Parameter handling the event trigger modes (Drawn, Taps, LifeGained, BecomesTarget) share.
 
+#include "../refusal_reason.h"
 #include "../rules_primitives.h"
 #include "../script_support.h"
 #include "../trigger_spec.h"
@@ -281,7 +282,7 @@ inline void readDesignation(const ScriptAbility &trigger, TriggerSpec &spec)
     if (designationCondition(trigger.param(QStringLiteral("CheckDefinedPlayer")), designation, &type, spec.mode)) {
         spec.designation = designation;
         spec.designationType = type;
-        spec.unsupported.removeAll(reason);
+        settle(spec.unsupported, RefusalReason::fromLegacy(reason));
     } else if (!spec.unsupported.contains(reason)) {
         spec.unsupported.append(reason);
     }
@@ -334,7 +335,8 @@ inline bool readOptionalDecider(const ScriptAbility &trigger, TriggerSpec &spec)
     }
     spec.optionalDecider = decider;
     spec.optional = true;
-    spec.unsupported.removeAll(QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".OptionalDecider"));
+    settle(spec.unsupported, RefusalReason::fromLegacy(QStringLiteral("trigger-param:") + spec.mode +
+                                                       QStringLiteral(".OptionalDecider")));
     return true;
 }
 
@@ -362,7 +364,8 @@ inline bool readTriggerController(const ScriptAbility &trigger,
         return false;
     }
     spec.triggerController = controller;
-    spec.unsupported.removeAll(QStringLiteral("trigger-param:") + spec.mode + QStringLiteral(".TriggerController"));
+    settle(spec.unsupported, RefusalReason::fromLegacy(QStringLiteral("trigger-param:") + spec.mode +
+                                                       QStringLiteral(".TriggerController")));
     return true;
 }
 
@@ -522,7 +525,7 @@ inline ValidSelector cardSelector(const QString &text, TriggerSpec &spec, const 
     // COMBAT-REFS: a trigger's card selector reads the combat-reference forms the facts can answer
     // (gotBlockedThisTurn, blockingSource, ...). A form no server fact fills yet (IsGoaded, enlisted,
     // hadToAttackThisCombat) keeps its reason through appendSelectorReasons, so the trigger is reported manual.
-    const ValidSelector selector = ValidSelector::parse(text.trimmed(), false, false, true);
+    const ValidSelector selector = ValidSelector::parse(text.trimmed(), {.allowCombatRefs = true});
     appendSelectorReasons(selector, spec.unsupported);
     return selector;
 }

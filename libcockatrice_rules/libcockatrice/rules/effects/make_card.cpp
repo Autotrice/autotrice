@@ -8,8 +8,10 @@
 // the card onto the caster's battlefield; `Zone$ Library` puts it into their library at a random place
 // (`LibraryPosition$ 0`: on top). `Tapped$ True` makes those battlefield cards enter tapped.
 
+#include "../check_context.h"
 #include "../effect_registry.h"
 #include "../link_condition.h"
+#include "../rules_primitives.h"
 #include "../script_support.h"
 #include "../zone_move_spec.h"
 #include "seek_make_card.h"
@@ -29,11 +31,7 @@ QString makeCardZone(const QString &forgeZone)
 
 QStringList seekTypesList(const QString &types)
 {
-    QStringList out;
-    for (const QString &part : types.split(QLatin1Char(','))) {
-        out.append(part.trimmed());
-    }
-    return out;
+    return splitTrimmed(types, QLatin1Char(','), Qt::KeepEmptyParts);
 }
 
 QStringList draftSpellbook(const QString &spellbook);
@@ -258,7 +256,7 @@ bool makeCardEntersAttacking(const ScriptAbility &make, const QMap<QString, QStr
     }
     const ScriptAbility set = linkAfter(make, svars);
     static const QSet<QString> setKeys = {"Defined", "Attacking", "ConditionDefined", "ConditionPresent", "SubAbility"};
-    if (!set.isValid() || set.api != QLatin1String("ChangeCombatants") || !onlyKeys(set, setKeys) ||
+    if (!set.isValid() || set.api != QLatin1String("ChangeCombatants") || !detail::onlyKeys(set, setKeys) ||
         set.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Remembered") ||
         set.param(QStringLiteral("Attacking")).trimmed() != QLatin1String("True")) {
         return false;
@@ -276,7 +274,7 @@ bool makeCardEntersAttacking(const ScriptAbility &make, const QMap<QString, QStr
     if (tail.isValid()) {
         static const QSet<QString> cleanKeys = {"ClearRemembered"};
         if (tail.api != QLatin1String("Cleanup") || tail.has(QStringLiteral("SubAbility")) ||
-            !onlyKeys(tail, cleanKeys) ||
+            !detail::onlyKeys(tail, cleanKeys) ||
             tail.param(QStringLiteral("ClearRemembered")).trimmed() != QLatin1String("True")) {
             return false;
         }
@@ -299,20 +297,20 @@ bool makeCardDuplicatesSelf(const ScriptAbility &make, const QMap<QString, QStri
     // Self is remembered, both cards lose the keyword, then the memory is cleared: nothing else reads the made card.
     const ScriptAbility note = linkAfter(make, svars);
     if (!note.isValid() || note.api != QLatin1String("Bookkeeping") ||
-        !onlyKeys(note, {"RememberObjects", "SubAbility"}) ||
+        !detail::onlyKeys(note, {"RememberObjects", "SubAbility"}) ||
         note.param(QStringLiteral("RememberObjects")).trimmed() != QLatin1String("Self")) {
         return false;
     }
     const ScriptAbility lose = linkAfter(note, svars);
     if (!lose.isValid() || lose.api != QLatin1String("Animate") ||
-        !onlyKeys(lose, {"Duration", "Defined", "RemoveKeywords", "SubAbility"}) ||
+        !detail::onlyKeys(lose, {"Duration", "Defined", "RemoveKeywords", "SubAbility"}) ||
         lose.param(QStringLiteral("Duration")).trimmed() != QLatin1String("Perpetual") ||
         lose.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Remembered")) {
         return false;
     }
     const ScriptAbility tail = linkAfter(lose, svars);
     return tail.isValid() && tail.api == QLatin1String("Cleanup") && !tail.has(QStringLiteral("SubAbility")) &&
-           onlyKeys(tail, {"ClearRemembered"}) &&
+           detail::onlyKeys(tail, {"ClearRemembered"}) &&
            tail.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True");
 }
 
@@ -339,23 +337,16 @@ bool changeCombatantsAfterMadeCard(const ScriptAbility &ability, const QMap<QStr
 void registerMakeCardChecks(EffectRegistry &registry)
 {
     EffectCheck makeCard;
-    makeCard.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkMakeCard(ability, playerChosen);
-    };
-    makeCard.checkWithSvars = [](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars) {
-        return checkMakeCard(ability, playerChosen, svars);
-    };
-    makeCard.checkWithScope = [](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars,
-                                 const TriggerScope &triggerScope) {
-        return checkMakeCard(ability, playerChosen, svars, triggerScope);
-    };
+    makeCard.check = listCheck(
+        [](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars,
+           const TriggerScope &triggerScope) { return checkMakeCard(ability, playerChosen, svars, triggerScope); });
+    makeCard.judgesScope = true;
     makeCard.changesHand = true;
     makeCard.changesBoard = true;
     registry.add(QStringLiteral("MakeCard"), makeCard);
 
     EffectCheck draft;
-    draft.check = [](const ScriptAbility &ability, bool playerChosen) { return checkDraft(ability, playerChosen); };
-    draft.checkWithSvars = checkDraft;
+    draft.check = listCheck(checkDraft);
     draft.changesHand = true;
     registry.add(QStringLiteral("Draft"), draft);
 }

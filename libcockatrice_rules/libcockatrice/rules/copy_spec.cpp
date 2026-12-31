@@ -7,6 +7,7 @@
 #include "defined_spec.h"
 #include "effect_registry.h"
 #include "keyword_grant.h"
+#include "refusal_reason.h"
 #include "replacement_spec.h"
 #include "rules_primitives.h"
 #include "script_support.h"
@@ -74,22 +75,11 @@ bool namesTriggeredPermanent(const QString &value)
     }
 }
 
-QStringList splitList(const QString &text)
+/// `Blue & Black` and `Black,Green`: copy's colour and creature type lists take either separator.
+const QRegularExpression &listSeparators()
 {
-    QStringList out;
-    for (const QString &part : text.split(QRegularExpression(QStringLiteral("[&,]")), Qt::SkipEmptyParts)) {
-        out.append(part.trimmed());
-    }
-    return out;
-}
-
-QStringList splitAmp(const QString &text)
-{
-    QStringList out;
-    for (const QString &part : text.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
-        out.append(part.trimmed());
-    }
-    return out;
+    static const QRegularExpression separators(QStringLiteral("[&,]"));
+    return separators;
 }
 
 struct Parser
@@ -313,7 +303,7 @@ struct Parser
         // COMBAT-REFS: a CopyPermanent targets a battlefield permanent, whose combat entry the target picker fills
         // (`Creature.attacking TriggeredAttackedTarget`), so its target may read them.
         out = allowX ? ValidSelector::parseWithSVars(text, &svars, allowCombatRefs)
-                     : ValidSelector::parse(text, false, false, allowCombatRefs);
+                     : ValidSelector::parse(text, {.allowCombatRefs = allowCombatRefs});
         for (const QString &part : out.unsupported) {
             refuse(QStringLiteral("valid:") + part);
         }
@@ -447,13 +437,7 @@ struct Parser
             return; // a copied spell has no face to grant lines to
         }
         static const QRegularExpression name(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
-        const auto list = [](const QString &value) {
-            QStringList out;
-            for (const QString &part : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                out.append(part.trimmed());
-            }
-            return out;
-        };
+        const auto list = [](const QString &value) { return splitTrimmed(value, QLatin1Char(',')); };
         const QStringList triggers = list(line.param(QStringLiteral("AddTriggers")));
         const QStringList abilities = list(line.param(QStringLiteral("AddAbilities")));
         const QStringList addSvars = list(line.param(QStringLiteral("AddSVars")));
@@ -932,7 +916,7 @@ struct Parser
             }
         } else if (key == QLatin1String("AddTypes")) {
             static const QRegularExpression word(QStringLiteral("^[A-Za-z]+( [A-Za-z]+)?$"));
-            spec.addTypes = splitAmp(value);
+            spec.addTypes = splitTrimmed(value, QLatin1Char('&'));
             for (const QString &t : spec.addTypes) {
                 if (!word.match(t).hasMatch()) {
                     refuse(QStringLiteral("value:%1.AddTypes").arg(api));
@@ -943,7 +927,7 @@ struct Parser
             // A plain keyword word or two ("Haste", "First Strike"), or one with a parameter the keyword machinery
             // grants ("Toxic:1", "Ward:PayLife<2>"); anything else (a quote, a chosen parameter) is left alone.
             static const QRegularExpression word(QStringLiteral("^[A-Za-z]+( [A-Za-z]+)?$"));
-            spec.addKeywords = splitAmp(value);
+            spec.addKeywords = splitTrimmed(value, QLatin1Char('&'));
             for (const QString &k : spec.addKeywords) {
                 if (!word.match(k).hasMatch() && !isGrantableParamKeyword(k)) {
                     refuse(QStringLiteral("value:%1.AddKeywords").arg(api));
@@ -953,7 +937,7 @@ struct Parser
         } else if (key == QLatin1String("RemoveKeywords")) {
             // The same keyword forms AddKeywords$ reads, taken away from the copy instead.
             static const QRegularExpression word(QStringLiteral("^[A-Za-z]+( [A-Za-z]+)?$"));
-            spec.removeKeywords = splitAmp(value);
+            spec.removeKeywords = splitTrimmed(value, QLatin1Char('&'));
             for (const QString &k : spec.removeKeywords) {
                 if (!word.match(k).hasMatch() && !isGrantableParamKeyword(k)) {
                     refuse(QStringLiteral("value:%1.RemoveKeywords").arg(api));
@@ -963,7 +947,7 @@ struct Parser
         } else if (key == QLatin1String("SetColor")) {
             // Literal colour names only; a chosen or computed colour (`ChosenColor`, `Count$...`) is left manual.
             spec.setsColor = true;
-            for (const QString &name : splitList(value)) { // `Blue & Black` and `Black,Green`
+            for (const QString &name : splitTrimmed(value, listSeparators())) { // `Blue & Black` and `Black,Green`
                 if (!isWubrgOrColorlessName(name)) {
                     refuse(QStringLiteral("value:%1.SetColor").arg(api));
                     break;
@@ -972,7 +956,7 @@ struct Parser
                     spec.setColors.append(name);
                 }
             }
-            if (splitList(value).isEmpty()) {
+            if (splitTrimmed(value, listSeparators()).isEmpty()) {
                 refuse(QStringLiteral("value:%1.SetColor").arg(api));
             }
         } else if (key == QLatin1String("SetManaCost")) {
@@ -984,7 +968,7 @@ struct Parser
             }
         } else if (key == QLatin1String("AddColors")) {
             // "in addition to its other colors": literal colour names only, like SetColor$.
-            for (const QString &name : splitList(value)) { // `Black & Red` and `Black,Red`
+            for (const QString &name : splitTrimmed(value, listSeparators())) { // `Black & Red` and `Black,Red`
                 if (!isWubrgName(name)) {
                     refuse(QStringLiteral("value:%1.AddColors").arg(api));
                     break;
@@ -993,7 +977,7 @@ struct Parser
                     spec.addColors.append(name);
                 }
             }
-            if (splitList(value).isEmpty()) {
+            if (splitTrimmed(value, listSeparators()).isEmpty()) {
                 refuse(QStringLiteral("value:%1.AddColors").arg(api));
             }
         } else if (key == QLatin1String("SetCreatureTypes")) {
@@ -1002,7 +986,7 @@ struct Parser
             static const QRegularExpression computed(
                 QStringLiteral("^(Chosen|Imprinted|Remembered|Targeted|Triggered|Count|Defined)"));
             spec.setsCreatureTypes = true;
-            spec.setCreatureTypes = splitList(value);
+            spec.setCreatureTypes = splitTrimmed(value, listSeparators());
             for (const QString &t : spec.setCreatureTypes) {
                 if (!word.match(t).hasMatch() || computed.match(t).hasMatch()) {
                     refuse(QStringLiteral("value:%1.SetCreatureTypes").arg(api));
@@ -1095,7 +1079,7 @@ CopyEndStepTrigger CopyEndStepTrigger::of(const QString &value)
         return {};
     }
     CopyEndStepTrigger trigger;
-    trigger.execute = exile ? QStringLiteral("AutotriceEndStepExile") : QStringLiteral("AutotriceEndStepSacrifice");
+    trigger.execute = exile ? keywordSVar(u"AutotriceEndStepExile") : keywordSVar(u"AutotriceEndStepSacrifice");
     trigger.svar = trigger.execute + QStringLiteral("Trigger");
     trigger.line = QStringLiteral("Mode$ Phase | Phase$ End of Turn | TriggerZones$ Battlefield | Execute$ %1 | "
                                   "TriggerDescription$ At the beginning of the end step, %2 CARDNAME.")
@@ -1442,7 +1426,7 @@ EtbCopySpec EtbCopySpec::parse(const CardFace &face)
     }
     // AddSVars$: a bare list of SVar names defined on this face. The generic Clone refuses the key (nothing there keeps
     // the SVars); the ETB form reads it, so that one reason is dropped and the names are checked here instead.
-    out.clone.unsupported.removeAll(QStringLiteral("param:Clone.AddSVars"));
+    settle(out.clone.unsupported, RefusalReason::param(QStringLiteral("Clone"), QStringLiteral("AddSVars")));
     if (out.clone.gainThisAbility) {
         out.unsupported.append(QStringLiteral("etbcopy:param:Clone.GainThisAbility"));
     }

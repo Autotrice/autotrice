@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/check_context.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
 
@@ -53,11 +54,11 @@ EffectCheck amountFamily(const char *api, const char *key)
     EffectCheck check;
     const QString apiName = QString::fromLatin1(api);
     const QString keyName = QString::fromLatin1(key);
-    check.check = [apiName, keyName](const ScriptAbility &ability, bool) {
+    check.check = listCheck([apiName, keyName](const ScriptAbility &ability, bool) {
         bool integer = false;
         ability.param(keyName).trimmed().toInt(&integer);
         return integer ? QStringList() : QStringList{QStringLiteral("expr:%1.%2").arg(apiName, keyName)};
-    };
+    });
     return check;
 }
 
@@ -109,11 +110,11 @@ TEST_F(EffectCheckContextTest, RegisteredTokenCountReadsSvars)
 TEST_F(EffectCheckContextTest, DefinedTriggeredPlayerNeedsTheTrigger)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool) {
+    check.check = listCheck([](const ScriptAbility &ability, bool) {
         return ability.param(QStringLiteral("Defined")) == QLatin1String("TriggeredPlayer")
                    ? QStringList{QStringLiteral("defined:TestWhisper.TriggeredPlayer")}
                    : QStringList();
-    };
+    });
     registerFamily("TestWhisper", check);
     TriggerScope scope;
     const QStringList refused = checkAbilityLink(link("DB$ TestWhisper | Defined$ TriggeredPlayer"), false, {}, scope);
@@ -139,11 +140,11 @@ TEST_F(EffectCheckContextTest, DefinedChainTargetSettlesForEveryRegisteredFamily
     // The server's playerDefinedApis table says which handlers rewrite ParentTarget, not which
     // family may read a chain target: resolvePlayers answers the target forms for any family.
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool) {
+    check.check = listCheck([](const ScriptAbility &ability, bool) {
         return ability.param(QStringLiteral("Defined")) == QLatin1String("Targeted")
                    ? QStringList{QStringLiteral("defined:TestWhisper.Targeted")}
                    : QStringList();
-    };
+    });
     registerFamily("TestWhisper", check);
     const QStringList reasons = checkAbilityLink(link("DB$ TestWhisper | Defined$ Targeted"), false, nullptr, {}, true);
     EXPECT_TRUE(reasons.isEmpty()) << joined(reasons).toStdString();
@@ -152,11 +153,11 @@ TEST_F(EffectCheckContextTest, DefinedChainTargetSettlesForEveryRegisteredFamily
 TEST_F(EffectCheckContextTest, GateRunsForEveryRegisteredFamily)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool) {
+    check.check = listCheck([](const ScriptAbility &ability, bool) {
         return ability.has(QStringLiteral("ConditionCheckSVar"))
                    ? QStringList{QStringLiteral("param:TestGate.ConditionCheckSVar")}
                    : QStringList();
-    };
+    });
     registerFamily("TestGate", check);
     const QMap<QString, QString> readable = {{"X", "Count$Valid Creature.YouCtrl"}};
     const QStringList ok = checkAbilityLink(link("DB$ TestGate | ConditionCheckSVar$ X"), false, &readable);
@@ -182,11 +183,11 @@ TEST_F(EffectCheckContextTest, GateOnARealFamilyOutsideTheOldList)
 TEST_F(EffectCheckContextTest, TargetsWithDefinedControllerReadsTheTrigger)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool) {
+    check.check = listCheck([](const ScriptAbility &ability, bool) {
         return ability.has(QStringLiteral("TargetsWithDefinedController"))
                    ? QStringList{QStringLiteral("param:TestGoad.TargetsWithDefinedController")}
                    : QStringList();
-    };
+    });
     registerFamily("TestGoad", check);
     const ScriptAbility goad =
         link("DB$ TestGoad | ValidTgts$ Creature | TargetsWithDefinedController$ TriggeredDefendingPlayer");

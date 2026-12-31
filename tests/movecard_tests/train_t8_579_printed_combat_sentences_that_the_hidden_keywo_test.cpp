@@ -350,12 +350,12 @@ TEST_F(RestrictionTest, DecayedExpandsIntoAnAttackTriggerWithADelayedSacrificePe
     ASSERT_TRUE(single.svars.contains(trig));
     EXPECT_TRUE(single.svars.value(trig).contains("DB$ DelayedTrigger"));
     EXPECT_TRUE(single.svars.value(trig).contains("Phase$ EndCombat"));
-    EXPECT_TRUE(single.svars.contains("DecayedSac0"));
+    EXPECT_TRUE(single.svars.contains("__kw_DecayedSac0"));
     EXPECT_EQ(single.statics.size(), 1);
 
     const rules::CardFace twice = faceNamed(server.library, "Test Double Zombie");
     EXPECT_EQ(twice.triggers.size(), 2);
-    EXPECT_TRUE(twice.svars.contains("DecayedSac1"));
+    EXPECT_TRUE(twice.svars.contains("__kw_DecayedSac1"));
     EXPECT_NE(twice.triggers[0].param("Execute"), twice.triggers[1].param("Execute"));
 }
 

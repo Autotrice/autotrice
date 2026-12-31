@@ -4,6 +4,7 @@
 
 #include "ability_grant.h"
 #include "cost.h"
+#include "rules_primitives.h"
 
 #include <QSet>
 #include <algorithm>
@@ -22,11 +23,7 @@ const QStringList &basicLandTypes()
 
 QStringList namesIn(const ScriptAbility &line, const QString &key)
 {
-    QStringList names;
-    for (const QString &name : line.param(key).split(QStringLiteral(" & "), Qt::SkipEmptyParts)) {
-        names.append(name.trimmed());
-    }
-    return names;
+    return splitTrimmed(line.param(key), QStringLiteral(" & "));
 }
 
 /// What an ability's whole effect does, as far as CR 605.1 asks.
@@ -420,7 +417,7 @@ void AbilityFacts::addLandTypes(const QStringList &types)
     if (!types.contains(QLatin1String("Land"))) {
         return;
     }
-    static const QString letters = QStringLiteral("WUBRG"); // in basicLandTypes() order
+    const QString &letters = wubrgLetters(); // in basicLandTypes() order
     for (int i = 0; i < basicLandTypes().size(); ++i) {
         if (!types.contains(basicLandTypes()[i])) {
             continue;

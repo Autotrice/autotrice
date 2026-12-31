@@ -73,7 +73,7 @@ struct EffectLeaveEnd
 /// The trigger line of such a trigger without `Static$` and with its Execute replaced by a harmless no-op SVar, so the
 /// mode's own checks read it as an ordinary watcher.
 [[nodiscard]] ScriptAbility effectEndsTriggerLine(const QString &svarValue);
-inline constexpr const char *kEndsEffectNoopSvar = "EndsEffectNoop";
+inline constexpr const char *kEndsEffectNoopSvar = "__kw_EndsEffectNoop";
 
 /// DELAY-S1: the SVar a trigger offer reads may be a `DB$ DelayedTrigger` line instead of a `Mode$` trigger line.
 /// effectTriggerLine() then returns the trigger the delayed ability creates (its Mode, Phase, ValidPlayer, Execute...),

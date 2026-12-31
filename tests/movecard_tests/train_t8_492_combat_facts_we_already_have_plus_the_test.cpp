@@ -5,17 +5,6 @@
  *  @ingroup Tests
  */
 
-#include <gtest/gtest.h>
-#include <libcockatrice/rules/card_script.h>
-#include <libcockatrice/rules/combat_restriction.h>
-#include <libcockatrice/rules/count_expr.h>
-#include <libcockatrice/rules/script_support.h>
-#include <libcockatrice/rules/turn_history.h>
-#include <libcockatrice/rules/trigger_mode.h>
-#include <libcockatrice/rules/trigger_spec.h>
-#include <libcockatrice/rules/valid_selector.h>
-#include <libcockatrice/rng/rng_abstract.h>
-
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -32,6 +21,7 @@
 
 #include <QList>
 #include <QString>
+#include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
@@ -39,10 +29,18 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
+#include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/combat_restriction.h>
+#include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/trigger_mode.h>
+#include <libcockatrice/rules/trigger_spec.h>
+#include <libcockatrice/rules/turn_history.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 #include <memory>
 
 using namespace rules;
@@ -91,9 +89,9 @@ TEST(T8_492CombatFacts, FirstTurnControlledMeansCameUnderControlThisTurn)
 TEST(T8_492CombatFacts, AttackingYouOrYourPWLKIReadsTheSameFact)
 {
     const ValidSelector plain =
-        ValidSelector::parse(QStringLiteral("Creature.attackingYouOrYourPW"), false, false, true);
+        ValidSelector::parse(QStringLiteral("Creature.attackingYouOrYourPW"), {.allowCombatRefs = true});
     const ValidSelector lki =
-        ValidSelector::parse(QStringLiteral("Creature.attackingYouOrYourPWLKI"), false, false, true);
+        ValidSelector::parse(QStringLiteral("Creature.attackingYouOrYourPWLKI"), {.allowCombatRefs = true});
     ASSERT_TRUE(plain.isSupported());
     ASSERT_TRUE(lki.isSupported());
 

@@ -253,7 +253,7 @@ TEST(CopiesRemoveKeywordsSpec, AttackingTriggeredTargetIsRead)
     EXPECT_EQ(rules::PlayerSpec::parse(QStringLiteral("TriggeredAttackedTarget")).kind,
               rules::PlayerSpec::Kind::TriggeredDefendingPlayer);
     const rules::ValidSelector sel = rules::ValidSelector::parse(
-        QStringLiteral("Creature.!token+attacking TriggeredAttackedTarget"), false, false, true);
+        QStringLiteral("Creature.!token+attacking TriggeredAttackedTarget"), {.allowCombatRefs = true});
     EXPECT_TRUE(sel.isSupported()) << sel.unsupported.join(QLatin1Char(',')).toStdString();
 }
 

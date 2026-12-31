@@ -6,6 +6,7 @@
 // Supported: the targets (ValidTgts$, one or several, up to N with TargetMin$/TargetMax$) or a Defined$ subject
 // (Self, Targeted, Valid <selector>...). Player targets and every other parameter are refused with their own reason.
 
+#include "../check_context.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
 
@@ -31,7 +32,7 @@ QStringList checkDetain(const ScriptAbility &ability, bool playerChosen)
 void registerDetainChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkDetain;
+    check.check = listCheck(checkDetain);
     check.changesBoard = false;
     registry.add(QStringLiteral("Detain"), check);
 }

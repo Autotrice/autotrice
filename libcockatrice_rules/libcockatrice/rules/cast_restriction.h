@@ -4,6 +4,7 @@
 #define COCKATRICE_RULES_CAST_RESTRICTION_H
 
 #include "card_script.h"
+#include "refusal_reason.h"
 #include "spell_ability_selector.h"
 #include "static_condition.h"
 #include "valid_selector.h"
@@ -15,12 +16,13 @@ namespace rules
 
 /**
  * CAST-RESTRICT: the statics that limit when spells are cast and abilities activated:
- *   `Mode$ CantBeCast | ValidCard$ <sel> | Caster$ You|Player|Opponent | NumLimitEachTurn$ N | Origin$ <zones> | <condition>`
- *   `Mode$ CantBeActivated | ValidCard$ <sel> | ValidSA$ Activated[.!ManaAbility] | Activator$ <who> | AffectedZone$ <zone>`
- *   `Mode$ CastWithFlash | ValidCard$ <sel> | ValidSA$ Activated.Equip|Activated.Loyalty | Caster$ <who>`
- * and a combined `Mode$ CantAttack,CantBlock,CantBeActivated` (its CantBeActivated part). Pure parse; the server reads
- * the board each time, so nothing is stored. Anything it can't read (a named card, any other Phases$, a spell-timing flash line,
- * `You.attackedWithCreaturesThisTurn`, `Player.EnchantedBy`) is a reason and the static stays manual.
+ *   `Mode$ CantBeCast | ValidCard$ <sel> | Caster$ You|Player|Opponent | NumLimitEachTurn$ N | Origin$ <zones> |
+ * <condition>` `Mode$ CantBeActivated | ValidCard$ <sel> | ValidSA$ Activated[.!ManaAbility] | Activator$ <who> |
+ * AffectedZone$ <zone>` `Mode$ CastWithFlash | ValidCard$ <sel> | ValidSA$ Activated.Equip|Activated.Loyalty | Caster$
+ * <who>` and a combined `Mode$ CantAttack,CantBlock,CantBeActivated` (its CantBeActivated part). Pure parse; the server
+ * reads the board each time, so nothing is stored. Anything it can't read (a named card, any other Phases$, a
+ * spell-timing flash line, `You.attackedWithCreaturesThisTurn`, `Player.EnchantedBy`) is a reason and the static stays
+ * manual.
  */
 struct CastRestrictionStatic
 {
@@ -38,7 +40,7 @@ struct CastRestrictionStatic
     };
     enum class SaKind
     {
-        Any,             ///< no ValidSA$
+        Any, ///< no ValidSA$
         Spell,
         Activated,       ///< every activated ability, mana abilities included
         ActivatedNoMana, ///< `Activated.!ManaAbility`
@@ -55,7 +57,8 @@ struct CastRestrictionStatic
     /// (`Spell.IsTargeting ...`, `Spell.XCostLE3`, ...). Empty when the line has none, or when the form is not read.
     SpellAbilitySelector saSelector;
     ValidSelector::PlayerWord who = ValidSelector::PlayerWord::Player; ///< Caster$ or Activator$
-    /// A `.Active` / `.!Active` suffix on Caster$ (`Player.Active`, `You.!Active`): the caster must (not) be the active player.
+    /// A `.Active` / `.!Active` suffix on Caster$ (`Player.Active`, `You.!Active`): the caster must (not) be the active
+    /// player.
     enum class ActiveFilter
     {
         Any,
@@ -109,8 +112,9 @@ struct CastRestrictionStatic
     };
     CmcGreater cmcGreater = CmcGreater::None;
     int cmcFixed = 0;
-    int numLimit = 0;       ///< NumLimitEachTurn$: the most spells a player may cast each turn (matching card, when ValidCard$ is a selector); 0 for none
-    QStringList origins;    ///< Origin$ zone words, lower case (`hand`, `graveyard`, `library`, `exile`, `command`)
+    int numLimit = 0;          ///< NumLimitEachTurn$: the most spells a player may cast each turn (matching card, when
+                               ///< ValidCard$ is a selector); 0 for none
+    QStringList origins;       ///< Origin$ zone words, lower case (`hand`, `graveyard`, `library`, `exile`, `command`)
     QStringList affectedZones; ///< AffectedZone$ zone words, lower case; battlefield when absent
     /// `Phases$ End of Turn` (CastWithFlash on a spell): the one phase the permission holds in (Cockatrice phase
     /// number, 10 is the end step); -1 for any phase.
@@ -124,8 +128,10 @@ struct CastRestrictionStatic
         Opponent
     };
     TurnOwner turnOwner = TurnOwner::Any;
-    bool combatOnly = false;    ///< Phases$ BeginCombat->EndCombat (CantBeCast, CantBeActivated): the restriction holds only during combat
-    bool sorcerySpeedOnly = false; ///< OnlySorcerySpeed$ True (CantBeCast): spells only at sorcery timing for the caster
+    bool combatOnly = false; ///< Phases$ BeginCombat->EndCombat (CantBeCast, CantBeActivated): the restriction holds
+                             ///< only during combat
+    bool sorcerySpeedOnly =
+        false; ///< OnlySorcerySpeed$ True (CantBeCast): spells only at sorcery timing for the caster
     /// `ValidCard$ Card.!wasCastFromTheirHand` (CantBeCast): only a spell cast from somewhere other than the caster's
     /// hand is refused.
     bool notFromCasterHand = false;
@@ -173,7 +179,7 @@ struct CastRestrictionStatic
     [[nodiscard]] static CastRestrictionStatic forEffect(const ScriptAbility &ability)
     {
         CastRestrictionStatic out = parse(ability);
-        out.reasons.removeAll(QStringLiteral("param:Caster.IsRemembered"));
+        settle(out.reasons, RefusalReason::param(QStringLiteral("Caster"), QStringLiteral("IsRemembered")));
         return out;
     }
 

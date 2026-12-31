@@ -18,6 +18,7 @@
 
 #include "add_phase.h"
 
+#include "../check_context.h"
 #include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../script_support.h"
@@ -226,10 +227,7 @@ int extraPhaseExit(const QString &name, int startPhase)
 void registerAddPhaseChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkAddPhase(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkAddPhase;
+    check.check = listCheck(checkAddPhase);
     check.changesBoard = false;
     registry.add(QStringLiteral("AddPhase"), check);
 }

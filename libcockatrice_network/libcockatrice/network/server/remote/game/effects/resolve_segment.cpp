@@ -1909,7 +1909,8 @@ QString runResolveSegment(SegmentContext &seg,
                 spec.form = QStringLiteral("RememberAll$ ") + rememberAll;
                 spec.kind = battlefield ? rules::DefinedSpec::ValidCards : rules::DefinedSpec::ValidZone;
                 spec.zone = zoneWord;
-                spec.selector = rules::ValidSelector::parse(rememberAll, true, true, false, true);
+                spec.selector =
+                    rules::ValidSelector::parse(rememberAll, {.allowX = true, .allowY = true, .allowNamedVar = true});
                 spec.selectorErrors = spec.selector.unsupported;
                 if (zoneName.isEmpty() || !spec.selector.isSupported()) {
                     return QStringLiteral("this remember-all selector can't be read; resolve it by hand");

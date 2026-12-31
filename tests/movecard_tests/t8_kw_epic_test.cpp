@@ -294,11 +294,12 @@ TEST(T8EpicScript, ExpandsIntoTheCastLockAndTheUpkeepCopy)
     const rules::CardScript script = rules::CardScript::parse(QString::fromUtf8(kScripts[0][1]));
     ASSERT_EQ(script.faces.size(), 1);
     const rules::CardFace &face = script.faces[0];
-    EXPECT_TRUE(face.svars.value(QStringLiteral("EpicEffect")).contains(QStringLiteral("StaticAbilities$ EpicLock")));
-    EXPECT_TRUE(face.svars.value(QStringLiteral("EpicLock")).contains(QStringLiteral("Mode$ CantBeCast")));
-    EXPECT_TRUE(face.svars.value(QStringLiteral("EpicUpkeep")).contains(QStringLiteral("Phase$ Upkeep")));
-    EXPECT_TRUE(face.svars.value(QStringLiteral("EpicCopy")).contains(QStringLiteral("CopySpellAbility")));
-    EXPECT_EQ(face.abilities[0].param(QStringLiteral("SubAbility")), QStringLiteral("EpicEffect"));
+    EXPECT_TRUE(
+        face.svars.value(rules::keywordSVar(u"EpicEffect")).contains(QStringLiteral("StaticAbilities$ __kw_EpicLock")));
+    EXPECT_TRUE(face.svars.value(rules::keywordSVar(u"EpicLock")).contains(QStringLiteral("Mode$ CantBeCast")));
+    EXPECT_TRUE(face.svars.value(rules::keywordSVar(u"EpicUpkeep")).contains(QStringLiteral("Phase$ Upkeep")));
+    EXPECT_TRUE(face.svars.value(rules::keywordSVar(u"EpicCopy")).contains(QStringLiteral("CopySpellAbility")));
+    EXPECT_EQ(face.abilities[0].param(QStringLiteral("SubAbility")), rules::keywordSVar(u"EpicEffect"));
 }
 
 TEST(T8EpicScript, ASpellEpicIsSupportedAndACreatureEpicStaysManual)

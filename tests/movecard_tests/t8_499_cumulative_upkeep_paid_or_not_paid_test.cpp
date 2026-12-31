@@ -324,7 +324,7 @@ TEST(PayCumulativeUpkeepSupport, ReadsPaidAndRefusesWhatItCannotJudge)
     {
         const rules::CardScript script = rules::CardScript::parse(QString::fromLatin1(kScripts[0][1]));
         const rules::ScriptAbility put =
-            rules::ScriptAbility::parse(script.faces[0].svars.value(QStringLiteral("CumUpkeepTrig")));
+            rules::ScriptAbility::parse(script.faces[0].svars.value(rules::keywordSVar(u"CumUpkeepTrig")));
         const rules::ScriptAbility pay =
             rules::ScriptAbility::parse(script.faces[0].svars.value(put.param(QStringLiteral("SubAbility"))));
         EXPECT_EQ(pay.api, QStringLiteral("Sacrifice"));

@@ -11,6 +11,7 @@
 // creatures has each deal its damage to the other. A planeswalker or battle recipient takes loyalty or defense
 // counter loss instead of marked damage (CR 120.3c, 120.3h). The other forms stay manual.
 
+#include "../check_context.h"
 #include "../count_expr.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
@@ -123,10 +124,7 @@ QStringList checkEachDamage(const ScriptAbility &ability, bool playerChosen, con
 void registerEachDamageChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.checkWithSvars = checkEachDamage;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkEachDamage(ability, playerChosen, nullptr);
-    };
+    check.check = listCheck(checkEachDamage);
     check.changesBoard = true;
     registry.add(QStringLiteral("EachDamage"), check);
 }

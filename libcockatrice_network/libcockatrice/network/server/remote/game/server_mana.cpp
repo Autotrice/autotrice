@@ -63,6 +63,7 @@
 #include <libcockatrice/rules/mana_convert_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/rules/triggers/event_params.h>
@@ -317,10 +318,8 @@ int activationIndexOf(const rules::ManaAbility &ability)
 /// The mana letter of a source's chosen colour ("Green" -> "G"); empty when it is not exactly one colour.
 QString chosenColorLetters(const QString &stored)
 {
-    static const QHash<QString, QChar> byName = {
-        {"White", 'W'}, {"Blue", 'U'}, {"Black", 'B'}, {"Red", 'R'}, {"Green", 'G'}};
     const QString text = stored.trimmed();
-    const QChar letter = byName.value(text.left(1).toUpper() + text.mid(1).toLower(), QChar());
+    const QChar letter = rules::wubrgLetter(text.left(1).toUpper() + text.mid(1).toLower());
     return letter.isNull() ? QString() : QString(letter);
 }
 
@@ -737,15 +736,13 @@ QString optionsOf(const rules::ManaAbility &ability,
     if (ability.chosenColor) {
         // CHARM-CHOICE-TAIL: `Produced$ Chosen` adds the colour this permanent chose; none chosen adds only the fixed
         // options.
-        static const QHash<QString, QChar> letters = {
-            {"White", 'W'}, {"Blue", 'U'}, {"Black", 'B'}, {"Red", 'R'}, {"Green", 'G'}};
         QString options = ability.options;
-        const QChar chosen = letters.value(card ? card->getChosenColor() : QString(), QChar());
+        const QChar chosen = rules::wubrgLetter(card ? card->getChosenColor() : QString());
         if (!chosen.isNull() && !options.contains(chosen)) {
             options.append(chosen);
         }
         QString ordered;
-        for (const QChar c : QStringLiteral("WUBRG")) {
+        for (const QChar c : rules::wubrgLetters()) {
             if (options.contains(c)) {
                 ordered.append(c);
             }
@@ -762,7 +759,7 @@ QString optionsOf(const rules::ManaAbility &ability,
         }
     }
     QString ordered;
-    for (const QChar c : QStringLiteral("WUBRG")) {
+    for (const QChar c : rules::wubrgLetters()) {
         if (options.contains(c)) {
             ordered.append(c);
         }
@@ -842,16 +839,14 @@ QString reflectedOptions(const rules::ManaAbility &ability,
 {
     known = true;
     QString letters;
-    const QList<QPair<QString, QChar>> names = {
-        {"White", 'W'}, {"Blue", 'U'}, {"Black", 'B'}, {"Red", 'R'}, {"Green", 'G'}};
     const auto addColors = [&](const rules::CardFacts &facts) {
         if (!facts.colorsKnown) {
             known = false;
             return;
         }
-        for (const auto &c : names) {
-            if (facts.colors.contains(c.first)) {
-                letters.append(c.second);
+        for (const QString &name : rules::wubrgNames()) {
+            if (facts.colors.contains(name)) {
+                letters.append(rules::wubrgLetter(name));
             }
         }
     };
@@ -889,7 +884,7 @@ QString reflectedOptions(const rules::ManaAbility &ability,
             }
         }
         QString ordered;
-        for (const QChar c : QStringLiteral("WUBRG")) {
+        for (const QChar c : rules::wubrgLetters()) {
             if (letters.contains(c)) {
                 ordered.append(c);
             }
@@ -923,7 +918,7 @@ QString reflectedOptions(const rules::ManaAbility &ability,
             }
         }
         QString ordered;
-        for (const QChar c : QStringLiteral("WUBRG")) {
+        for (const QChar c : rules::wubrgLetters()) {
             if (letters.contains(c)) {
                 ordered.append(c);
             }
@@ -1034,11 +1029,9 @@ QString eachColorLetters(const rules::ManaAbility &ability,
         names += facts.colors;
     }
     QString letters;
-    const QList<QPair<QString, QChar>> order = {
-        {"White", 'W'}, {"Blue", 'U'}, {"Black", 'B'}, {"Red", 'R'}, {"Green", 'G'}};
-    for (const auto &c : order) {
-        if (names.contains(c.first)) {
-            letters.append(c.second);
+    for (const QString &name : rules::wubrgNames()) {
+        if (names.contains(name)) {
+            letters.append(rules::wubrgLetter(name));
         }
     }
     return letters;
@@ -1080,9 +1073,7 @@ constexpr int kAnyColor = 2;
 /// The letter of a colour name the server stores on a permanent (`ChosenColor`), or a null QChar.
 QChar colorLetter(const QString &name)
 {
-    static const QHash<QString, QChar> letters = {
-        {"White", 'W'}, {"Blue", 'U'}, {"Black", 'B'}, {"Red", 'R'}, {"Green", 'G'}};
-    return letters.value(name, QChar());
+    return rules::wubrgLetter(name);
 }
 
 /// What one TapsForMana trigger adds to a tap: its letters, or one mana of a kind that is settled later.
@@ -1819,7 +1810,7 @@ TapManaOutcome resolveTapMana(Server_Game *game,
     // choose; with two or more the player picks (BONUS-PICK).
     auto kindsFor = [&](int kind) -> QString {
         if (kind == kAnyColor) {
-            return QStringLiteral("WUBRG");
+            return rules::wubrgLetters();
         }
         QString k;
         for (const QChar c : produced) {
@@ -3392,7 +3383,7 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     if (resolved.status == TapManaOutcome::NeedsReplacementColor) {
         ManaTapResult r;
         r.status = ManaTapResult::NeedsChoice;
-        for (const QChar c : QStringLiteral("WUBRG")) {
+        for (const QChar c : rules::wubrgLetters()) {
             const QString optStr = plainPick ? QString(c) : QStringLiteral("bonus:") + c;
             r.options << optStr;
             r.detailedOptions.append(optionOf(optStr, 1));
@@ -3733,11 +3724,9 @@ ManaTapResult ManaTapper::checkConvoke(Server_Card *card, QChar letter, const QS
     }
     // A creature pays {1} (any mana of its colour covers that) or one mana of its colour; a colourless one pays {1}
     // only.
-    static const QHash<QString, QChar> letters = {
-        {"White", 'W'}, {"Blue", 'U'}, {"Black", 'B'}, {"Red", 'R'}, {"Green", 'G'}};
     QString allowed;
     for (const QString &name : facts.colors) {
-        allowed.append(letters.value(name, QChar()));
+        allowed.append(rules::wubrgLetter(name));
     }
     if (allowed.isEmpty()) {
         allowed = QStringLiteral("C");
@@ -4242,8 +4231,8 @@ ManaTapper::autoTapSources(const rules::SpendPurpose *purpose, const QSet<int> &
             if (!ability.addsKeywords.isEmpty()) {
                 if (purpose && purpose->kind == rules::SpendPurpose::Spell &&
                     (ability.addsKeywordsValidText.isEmpty() ||
-                     rules::ValidSelector::parse(ability.addsKeywordsValidText, false, false, false, false, true)
-                             .matches(purpose->facts) == rules::Match::Yes)) {
+                     rules::ValidSelector::parse(ability.addsKeywordsValidText).matches(purpose->facts) ==
+                         rules::Match::Yes)) {
                     grantsUseful = true;
                 } else {
                     grantsUnused = true;
@@ -5245,8 +5234,7 @@ void grantSpentManaKeywords(Server_Game *game,
             continue;
         }
         if (!lot.keywordValid.isEmpty() &&
-            rules::ValidSelector::parse(lot.keywordValid, false, false, false, false, true).matches(facts) !=
-                rules::Match::Yes) {
+            rules::ValidSelector::parse(lot.keywordValid).matches(facts) != rules::Match::Yes) {
             continue;
         }
         for (const QString &keyword : lot.keywords) {
@@ -9460,7 +9448,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     }
                     int offeredPower = 0;
                     if (pick.anyCount  ? (!totalPowerOf(*library, candidates, candidateIds, offeredPower) ||
-                                          offeredPower < pick.minTotalPower)
+                                         offeredPower < pick.minTotalPower)
                         : pick.countsX ? false
                                        : candidates.size() < pick.count) {
                         result.optionalCostGone = result.optionalCostCharged && !neededForMana;
@@ -9496,8 +9484,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         altNeeded.anyNumber = pick.countsX;
                         altNeeded.text =
                             QStringLiteral("Choose %1 card(s) to %2 for %3")
-                                .arg(pick.anyCount  ? QStringLiteral("creatures with total power %1 or more")
-                                                          .arg(pick.minTotalPower)
+                                .arg(pick.anyCount ? QStringLiteral("creatures with total power %1 or more")
+                                                         .arg(pick.minTotalPower)
                                      : pick.countsX ? QStringLiteral("any number of")
                                                     : QString::number(pick.count))
                                 .arg(pick.kind == rules::AltCostPick::Discard  ? QStringLiteral("discard")
@@ -11395,7 +11383,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         // the ability), so `Defined$ ExiledWith` finds it. The record follows the spell onto the battlefield.
         const bool offered = spell->isOfferedTrigger() || spell->isOfferedAbility();
         Server_Card *host = offered ? spell->getOfferedTriggerSource() : spell;
-        if (host && effecthandlers::hostReadsExiledWith(*library, host)) {
+        if (host && effecthandlers::hostReadsExiledWith(*library, spell, host)) {
             for (const RememberedObject &object : ownCostExiled) {
                 if (Server_Card *exiled = serverrules::sameObject(game, object)) {
                     record.exiledWithIds.append(effecthandlers::addExiledWithRecord(
@@ -11613,12 +11601,12 @@ QString landTapManaSignature(Server_Game *game,
     }
 
     QString colored;
-    for (const QChar c : QStringLiteral("WUBRG")) {
+    for (const QChar c : rules::wubrgLetters()) {
         if (raw.contains(c)) {
             colored.append(c);
         }
     }
-    if (colored == QLatin1String("WUBRG")) {
+    if (colored == rules::wubrgLetters()) {
         QString idRaw;
         for (const Server_Card *commander : player->getCommanders()) {
             if (const auto found = library.find(commander->getName())) {
@@ -11626,7 +11614,7 @@ QString landTapManaSignature(Server_Game *game,
             }
         }
         QString identity;
-        for (const QChar c : QStringLiteral("WUBRG")) {
+        for (const QChar c : rules::wubrgLetters()) {
             if (idRaw.contains(c)) {
                 identity.append(c);
             }

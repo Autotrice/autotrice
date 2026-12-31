@@ -327,9 +327,10 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
         // The scan reads a board, so combat references (`attacking You`) are answerable. A bare property word
         // (`powerGE4`) has no base of its own: the creature base is what it tests.
         const QString text = prop.mid(17);
-        spec.selector = ValidSelector::parse(text, false, false, true);
+        spec.selector = ValidSelector::parse(text, {.allowCombatRefs = true});
         if (!spec.selector.isSupported()) {
-            const ValidSelector withBase = ValidSelector::parse(QStringLiteral("Creature.") + text, false, false, true);
+            const ValidSelector withBase =
+                ValidSelector::parse(QStringLiteral("Creature.") + text, {.allowCombatRefs = true});
             if (withBase.isSupported()) {
                 spec.selector = withBase;
             }

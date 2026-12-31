@@ -8,6 +8,8 @@
 // against the trigger's event). Defined$ names the player who discovers (the caster by default): a form naming
 // exactly one player the server resolves is read, any other stays manual.
 
+#include "../chain_reads.h"
+#include "../check_context.h"
 #include "../control_spec.h"
 #include "../count_expr.h"
 #include "../effect_registry.h"
@@ -49,13 +51,30 @@ QStringList checkDiscover(const ScriptAbility &ability, bool playerChosen, const
 
 } // namespace
 
+namespace
+{
+/// A Discover amount that reads the trigger's event.
+void discoverInContext(const CheckContext &context, CheckResult &out)
+{
+    const ScriptAbility &ability = context.ability;
+    const QMap<QString, QString> *svars = context.svars;
+    // A Discover's Num read from the trigger's event: the family can't see the trigger, so it stands only when
+    // this trigger's event fills every value the amount reads.
+    if (svars && !out.contains(RefusalReason::expr(ability.api, QStringLiteral("Num")))) {
+        bool integer = false;
+        const QString num = ability.param(QStringLiteral("Num"), QStringLiteral("1")).trimmed();
+        num.toInt(&integer);
+        if (!integer && !detail::triggerValuesAvailable(CountExpr::parseAmount(num, *svars), context.trigger())) {
+            out.raise(QStringLiteral("expr:Discover.Num"));
+        }
+    }
+}
+} // namespace
+
 void registerDiscoverChecks(EffectRegistry &registry)
 {
     EffectCheck discover;
-    discover.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkDiscover(ability, playerChosen, nullptr);
-    };
-    discover.checkWithSvars = checkDiscover;
+    discover.check = inContext(listCheck(checkDiscover), discoverInContext);
     discover.changesHand = true;
     discover.changesBoard = true;
     registry.add(QStringLiteral("Discover"), discover);

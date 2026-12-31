@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "cost_payment.h"
 
+#include "rules_primitives.h"
+
 #include <QMap>
 #include <QSet>
 #include <algorithm>
@@ -322,9 +324,10 @@ std::optional<ManaPool> onlySpend(const Alt &alt, const ManaPool &pool, const Ma
 /// The type a `ManaConversion$` word names, or -1.
 int typeNamed(const QString &word)
 {
-    static const QStringList names = {QStringLiteral("White"), QStringLiteral("Blue"),  QStringLiteral("Black"),
-                                      QStringLiteral("Red"),   QStringLiteral("Green"), QStringLiteral("C")};
-    return word == QLatin1String("Colorless") ? ManaPool::TypeCount - 1 : static_cast<int>(names.indexOf(word));
+    if (word == QLatin1String("Colorless") || word == QLatin1String("C")) {
+        return ManaPool::TypeCount - 1;
+    }
+    return wubrgIndex(word);
 }
 
 ManaPool nonNegative(const ManaPool &pool)
@@ -915,10 +918,7 @@ Cost addModeCosts(const Cost &baseCost,
         }
         return out;
     }
-    QStringList validModes;
-    for (const QString &m : charm.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        validModes.append(m.trimmed());
-    }
+    QStringList validModes = splitTrimmed(charm.param(QStringLiteral("Choices")), QLatin1Char(','));
     const bool repeatable =
         charm.param(QStringLiteral("CanRepeatModes")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) ==
         0;

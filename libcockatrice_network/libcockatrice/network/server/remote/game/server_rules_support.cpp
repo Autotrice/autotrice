@@ -43,6 +43,8 @@
 #include <libcockatrice/rules/memory_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/pt_static.h>
+#include <libcockatrice/rules/refusal_reason.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/scoped_value.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/trigger_mode.h>
@@ -1074,12 +1076,9 @@ void applyTokenChosenFacts(const QString &tokenTypes, const QString &color, rule
         facts.typesKnown = true;
         facts.types = types;
     }
-    static const QMap<QString, QString> names = {{QStringLiteral("w"), QStringLiteral("White")},
-                                                 {QStringLiteral("u"), QStringLiteral("Blue")},
-                                                 {QStringLiteral("b"), QStringLiteral("Black")},
-                                                 {QStringLiteral("r"), QStringLiteral("Red")},
-                                                 {QStringLiteral("g"), QStringLiteral("Green")}};
-    if (const QString name = names.value(color.trimmed().toLower()); !name.isEmpty()) {
+    const QString letter = color.trimmed().toLower();
+    const QString name = letter.size() == 1 ? rules::wubrgNameForLetter(letter.at(0).toUpper()) : QString();
+    if (!name.isEmpty()) {
         facts.colorsKnown = true;
         facts.colors = {name};
     }
@@ -1540,7 +1539,8 @@ typeGrantOf(const rules::ScriptAbility &ability, const QMap<QString, QString> &s
     bool remove = false;
     if (grant.present && rules::TypeGrant::removesLandTypesOf(ability) &&
         grant.unsupported.contains(QStringLiteral("param:Continuous.RemoveLandTypes"))) {
-        grant.unsupported.removeAll(QStringLiteral("param:Continuous.RemoveLandTypes"));
+        rules::settle(grant.unsupported,
+                      rules::RefusalReason::param(QStringLiteral("Continuous"), QStringLiteral("RemoveLandTypes")));
         remove = true;
     }
     if (removesLandTypes) {
@@ -1555,7 +1555,8 @@ rules::TypeGrant typeGrantOf(const rules::CardFace &face, const rules::ScriptAbi
     bool remove = false;
     if (grant.present && rules::TypeGrant::removesLandTypesOf(ability) &&
         grant.unsupported.contains(QStringLiteral("param:Continuous.RemoveLandTypes"))) {
-        grant.unsupported.removeAll(QStringLiteral("param:Continuous.RemoveLandTypes"));
+        rules::settle(grant.unsupported,
+                      rules::RefusalReason::param(QStringLiteral("Continuous"), QStringLiteral("RemoveLandTypes")));
         remove = true;
     }
     if (removesLandTypes) {
@@ -1864,8 +1865,7 @@ namespace
 bool resolveColorSpec(bool all, bool chosen, const QStringList &colors, const Server_Card *source, QStringList &out)
 {
     if (all) {
-        out = {QStringLiteral("White"), QStringLiteral("Blue"), QStringLiteral("Black"), QStringLiteral("Red"),
-               QStringLiteral("Green")};
+        out = rules::wubrgNames();
         return true;
     }
     if (chosen) {
@@ -1935,8 +1935,7 @@ AddColorStatic parseAddColorStatic(const rules::ScriptAbility &ability, const QM
     if (!rules::effectZoneNames(ability, QStringLiteral("Battlefield"))) {
         return result;
     }
-    static const QSet<QString> known = {QStringLiteral("White"), QStringLiteral("Blue"), QStringLiteral("Black"),
-                                        QStringLiteral("Red"), QStringLiteral("Green")};
+    const QStringList &known = rules::wubrgNames();
     const QString text = ability.param(QStringLiteral("AddColor")).trimmed();
     if (text == QLatin1String("All")) {
         result.all = true;
@@ -5748,20 +5747,7 @@ namespace
 
 QString colorName(QChar letter)
 {
-    switch (letter.toLatin1()) {
-        case 'W':
-            return QStringLiteral("White");
-        case 'U':
-            return QStringLiteral("Blue");
-        case 'B':
-            return QStringLiteral("Black");
-        case 'R':
-            return QStringLiteral("Red");
-        case 'G':
-            return QStringLiteral("Green");
-        default:
-            return QString(); // C is colourless, not a colour
-    }
+    return rules::wubrgNameForLetter(letter); // C is colourless, not a colour
 }
 
 } // namespace
@@ -5835,14 +5821,13 @@ rules::SpellFacts spellFactsOf(const rules::CardScriptLibrary &library, const Se
     spell.xKnown = printedCost.valid;
     spell.hasXInCost = printedCost.valid && printedCost.xCount() > 0;
     spell.colorsKnown = true;
-    static const QString order = QStringLiteral("WUBRG");
+    const QString &order = rules::wubrgLetters();
     QSet<QString> found;
     if (!face->colors.trimmed().isEmpty()) {
-        static const QHash<QString, QString> words = {
-            {"white", "White"}, {"blue", "Blue"}, {"black", "Black"}, {"red", "Red"}, {"green", "Green"}};
         for (const QString &word : face->colors.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            if (const QString name = words.value(word.trimmed().toLower()); !name.isEmpty()) {
-                found.insert(name);
+            const auto index = rules::wubrgLowerNames().indexOf(word.trimmed().toLower());
+            if (index >= 0) {
+                found.insert(rules::wubrgNames().at(index));
             }
         }
     } else {
@@ -6132,8 +6117,7 @@ void fillBoardPowerExtremes(rules::BoardView &board)
     std::optional<int> allMinToughness;
     std::optional<int> allMinCMC;
     std::optional<int> greatestCreatureCMC;
-    static const QStringList colorOrder = {QStringLiteral("White"), QStringLiteral("Blue"), QStringLiteral("Black"),
-                                           QStringLiteral("Red"), QStringLiteral("Green")};
+    const QStringList &colorOrder = rules::wubrgNames();
     QHash<QString, int> colorCounts;
     bool colorsKnown = true;
     QHash<QString, int> creatureTypeCounts;

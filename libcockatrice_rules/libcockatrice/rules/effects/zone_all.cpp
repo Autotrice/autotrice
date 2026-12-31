@@ -3,10 +3,12 @@
 // ChangeZoneAll and SacrificeAll: the support side. The resolve side is game/effects/zone_all_handler.cpp in the
 // network library.
 
+#include "../check_context.h"
 #include "../count_expr.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
+#include "../refusal_reason.h"
 #include "../repeat_each.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
@@ -256,9 +258,9 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
             reasons.append(QStringLiteral("param:ChangeZoneAll.Defined"));
         } else if (namedPlayer) {
             // #2456: a target or trigger player form keeps its `defined:` reason here; the chain check
-            // (settleRegisteredReasons) clears it only where an earlier target or the trigger's event supplies the
+            // (contextAnswers) clears it only where an earlier target or the trigger's event supplies the
             // player, so a lone `Defined$ TargetedPlayer` is not counted as automated and then refused at resolve.
-            reasons.removeAll(QStringLiteral("defined:ChangeZoneAll.") + who);
+            settle(reasons, RefusalReason::defined(QStringLiteral("ChangeZoneAll"), who));
         }
     }
     if (!ability.has(QStringLiteral("ValidTgts")) &&
@@ -610,7 +612,7 @@ QStringList checkSacrificeAll(const ScriptAbility &ability, bool playerChosen)
                                    !defined.usesParentTarget() && target.players == TargetSpec::None &&
                                    target.isSupported();
         if (ownCardTarget) {
-            reasons.removeAll(QStringLiteral("param:SacrificeAll.ValidTgts"));
+            settle(reasons, RefusalReason::param(QStringLiteral("SacrificeAll"), QStringLiteral("ValidTgts")));
         } else {
             reasons.append(QStringLiteral("targets:SacrificeAll"));
         }
@@ -623,16 +625,13 @@ QStringList checkSacrificeAll(const ScriptAbility &ability, bool playerChosen)
 void registerZoneAllChecks(EffectRegistry &registry)
 {
     EffectCheck change;
-    change.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkChangeZoneAll(ability, playerChosen, nullptr);
-    };
-    change.checkWithSvars = checkChangeZoneAll;
+    change.check = listCheck(checkChangeZoneAll);
     change.changesHand = true;
     change.changesBoard = true;
     registry.add(QStringLiteral("ChangeZoneAll"), change);
 
     EffectCheck sacrifice;
-    sacrifice.check = checkSacrificeAll;
+    sacrifice.check = listCheck(checkSacrificeAll);
     sacrifice.changesBoard = true;
     registry.add(QStringLiteral("SacrificeAll"), sacrifice);
 }

@@ -971,7 +971,7 @@ std::optional<int> countDevotion(const Node &node, const BoardView &board)
     QString colors = node.devotionColors;
     if (node.devotionChosen) {
         colors = board.chosenColor; // one colour letter; unknown until a ChooseColor link has stored it
-        if (colors.size() != 1 || !QStringLiteral("WUBRG").contains(colors)) {
+        if (colors.size() != 1 || !wubrgLetters().contains(colors)) {
             return std::nullopt;
         }
     }
@@ -3826,7 +3826,7 @@ bool parseCountSelector(const QString &arg,
     node.readsZone = arg.contains(QLatin1String("inZone"));
     // Count$Valid reads a board the server fills the combat references of and refuses an Unknown answer.
     node.selector =
-        svars ? ValidSelector::parseWithSVars(arg, svars, true) : ValidSelector::parse(arg, false, false, true);
+        svars ? ValidSelector::parseWithSVars(arg, svars, true) : ValidSelector::parse(arg, {.allowCombatRefs = true});
     if (svars && node.selector.usesX() && !node.selector.xVar.isEmpty() && svars->contains(node.selector.xVar)) {
         // The stat test names an SVar (`powerLEY` names Y): keep the count that fills it, and bind it when this
         // node is evaluated. Binding here would freeze a value the board decides. A built-in count value
@@ -3946,7 +3946,7 @@ bool parseCardProp(const QString &prop,
         // The coloured symbols of each card's mana cost, of the named colour or every colour.
         const QString color = prop.section(QLatin1Char('.'), 1, 1).trimmed();
         if (color.isEmpty()) {
-            node.devotionColors = QStringLiteral("WUBRG");
+            node.devotionColors = wubrgLetters();
         } else if (isWubrgName(color)) {
             node.devotionColors = wubrgLetterText(color);
         } else {
@@ -4420,7 +4420,8 @@ bool parseDamageRecipient(const QString &text, Node &node, QStringList &reasons)
         cards.append(part);
     }
     if (!cards.isEmpty()) {
-        node.listFilter = ValidSelector::parse(withNamedSpaces(cards.join(QLatin1Char(','))), false, false, true);
+        node.listFilter =
+            ValidSelector::parse(withNamedSpaces(cards.join(QLatin1Char(','))), {.allowCombatRefs = true});
         node.hasListFilter = true;
         for (const QString &unsupported : node.listFilter.unsupported) {
             reasons.append(QStringLiteral("valid:") + unsupported);
@@ -4520,7 +4521,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::ListProp;
         node->listName = QStringLiteral("TriggeredCard");
         node->listProp = QStringLiteral("ChromaSource");
-        node->devotionColors = QStringLiteral("WUBRG").mid(color, 1);
+        node->devotionColors = wubrgLetters().mid(color, 1);
         return node;
     }
     if (head == QLatin1String("TriggerObjectsAttackers$Amount")) {
@@ -5930,12 +5931,10 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         const QString type = keyword.mid(9).trimmed();
         int index = -1;
         if (type.compare(QLatin1String("All"), Qt::CaseInsensitive) != 0) {
-            static const QStringList names = {QStringLiteral("white"), QStringLiteral("blue"),
-                                              QStringLiteral("black"), QStringLiteral("red"),
-                                              QStringLiteral("green"), QStringLiteral("colorless")};
-            index = names.indexOf(type.toLower());
-            if (index < 0 && type.size() == 1) {
-                index = QStringLiteral("WUBRGC").indexOf(type.toUpper());
+            index = wubrgIndexCi(type);
+            if (index < 0 && (type.compare(QLatin1String("colorless"), Qt::CaseInsensitive) == 0 ||
+                              type.compare(QLatin1String("C"), Qt::CaseInsensitive) == 0)) {
+                index = static_cast<int>(wubrgLetters().size()); // colourless follows the five colours
             }
             if (index < 0) {
                 reasons.append(QStringLiteral("count:ManaPool:") + type);

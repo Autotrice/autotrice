@@ -61,6 +61,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/check_context.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -118,10 +119,9 @@ public:
         }
         original = *registered;
         rules::EffectCheck switchedOn = original;
-        switchedOn.check = [check = original.check](const rules::ScriptAbility &ability, bool playerChosen) {
-            QStringList reasons = check(ability, playerChosen);
-            reasons.removeAll(QStringLiteral("controlPlayer:no-client"));
-            return reasons;
+        switchedOn.check = [check = original.check](const rules::CheckContext &context, rules::CheckResult &out) {
+            check(context, out);
+            out.settle(rules::RefusalReason::fromLegacy(QStringLiteral("controlPlayer:no-client")));
         };
         rules::EffectRegistry::instance().add(QStringLiteral("ControlPlayer"), switchedOn);
     }

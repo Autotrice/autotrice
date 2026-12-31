@@ -551,8 +551,8 @@ TEST_F(ModularGraftTest, ExpansionsAreWrittenAndRecognised)
     EXPECT_TRUE(reasonsOf(kScripts[5][1], "Graft").isEmpty());
     EXPECT_FALSE(reasonsOf("Name:Odd\nManaCost:2\nTypes:Creature Elf\nPT:0/0\nK:Graft:X\n", "Graft").isEmpty());
     const rules::CardScript wander = rules::CardScript::parse(QString::fromUtf8(kScripts[3][1]));
-    EXPECT_EQ(wander.faces[0].svars.value(QStringLiteral("SunburstCount")), QStringLiteral("Count$Converge"));
-    EXPECT_EQ(wander.faces[0].svars.value(QStringLiteral("ModularCount")),
+    EXPECT_EQ(wander.faces[0].svars.value(rules::keywordSVar(u"SunburstCount")), QStringLiteral("Count$Converge"));
+    EXPECT_EQ(wander.faces[0].svars.value(rules::keywordSVar(u"ModularCount")),
               QStringLiteral("TriggeredCard$CardCounters.P1P1"));
     for (const char *text : {kScripts[2][1], kScripts[3][1], kScripts[4][1], kScripts[5][1]}) {
         const rules::CardScript script = rules::CardScript::parse(QString::fromUtf8(text));

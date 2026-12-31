@@ -19,6 +19,7 @@
 // and ActivationLimit$ are advisory and never enforced.
 
 #include "../attach_spec.h"
+#include "../check_context.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
@@ -301,12 +302,12 @@ QStringList checkUnattach(const ScriptAbility &ability, bool playerChosen)
 void registerAttachChecks(EffectRegistry &registry)
 {
     EffectCheck unattach;
-    unattach.check = checkUnattach;
+    unattach.check = listCheck(checkUnattach);
     unattach.changesBoard = true;
     registry.add(QStringLiteral("Unattach"), unattach);
 
     EffectCheck check;
-    check.check = checkAttach;
+    check.check = listCheck(checkAttach);
     check.changesBoard = true;
     registry.add(QStringLiteral("Attach"), check);
 }
