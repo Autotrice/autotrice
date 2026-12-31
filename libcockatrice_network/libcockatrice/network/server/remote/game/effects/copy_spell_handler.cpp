@@ -25,6 +25,7 @@
 #include "../server_keyword_statics.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "resolve_internal.h"
 
 #include <QSet>
 #include <QVariantList>
@@ -39,6 +40,7 @@
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
+using resolveinternal::arrowsFrom;
 using effecthandlers::nameOf;
 using effectsupport::stackKindOf;
 using serverrules::isPermanentFace;
@@ -144,12 +146,7 @@ public:
         if (!originalController) {
             originalController = caster;
         }
-        QList<Server_Arrow *> originalArrows;
-        for (Server_Arrow *arrow : originalController->getArrows()) {
-            if (arrow->getStartCard() == original) {
-                originalArrows.append(arrow);
-            }
-        }
+        const QList<Server_Arrow *> originalArrows = arrowsFrom(originalController, original);
         QVariantList ids;
         for (int i = 0; i < amount; ++i) {
             AbilityTokenMark mark;
@@ -431,10 +428,8 @@ QString forEachTargets(const rules::CopySpec &spec,
     // CR 707.10, 115.1: the copy's new targets are chosen for the spell's controller once earlier links ran.
     Server_Player *spellController = ctx.spellControllerAfterPlan(spell, holder);
     QList<const Server_Card *> already;
-    for (const Server_Arrow *arrow : holder->getArrows()) {
-        if (arrow->getStartCard() == spell) {
-            already.append(qobject_cast<const Server_Card *>(arrow->getTargetItem()));
-        }
+    for (const Server_Arrow *arrow : arrowsFrom(holder, spell)) {
+        already.append(qobject_cast<const Server_Card *>(arrow->getTargetItem()));
     }
     for (Server_Player *owner : ctx.players) {
         // permanentsOf leaves out a phased-out permanent, which can't be targeted (CR 702.26b). A face-down
@@ -535,13 +530,8 @@ public:
                 return QStringLiteral(
                     "draw an arrow from this to the spell or ability on the stack to copy, then resolve");
             }
-            int targetCount = 0;
             Server_Player *targetOwner = ctx.targetController ? ctx.targetController : ctx.caster;
-            for (const Server_Arrow *arrow : targetOwner->getArrows()) {
-                if (arrow->getStartCard() == ctx.targetCard) {
-                    ++targetCount;
-                }
-            }
+            const int targetCount = int(arrowsFrom(targetOwner, ctx.targetCard).size());
             if (!targetTypeAllows(spec.targetTypeSpec, ctx.targetCard,
                                   ctx.spellControllerAfterPlan(ctx.targetCard, targetOwner), ctx.caster, ctx.library,
                                   targetCount)) {
