@@ -20,6 +20,7 @@
 #include "../player_spec.h"
 #include "../repeat_each.h"
 #include "../replacement_spec.h"
+#include "../rules_primitives.h"
 #include "../script_support.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
@@ -38,7 +39,6 @@ namespace
 const QStringList kCardTypes = {"Artifact", "Battle", "Creature",     "Enchantment", "Instant",
                                 "Kindred",  "Land",   "Planeswalker", "Sorcery"};
 const QStringList kBasicLandTypes = {"Plains", "Island", "Swamp", "Mountain", "Forest"};
-const QStringList kColors = {"White", "Blue", "Black", "Red", "Green"};
 
 QStringList splitList(const QString &text)
 {
@@ -236,7 +236,7 @@ ChooseSpec ChooseSpec::parse(const ScriptAbility &link,
     }
     if (link.api == QLatin1String("ChooseColor")) {
         spec.kind = Color;
-        spec.options = kColors;
+        spec.options = wubrgNames();
         const auto flag = [&](const QString &key, bool &on) {
             const QString value = link.param(key).trimmed();
             if (value == QLatin1String("True")) {

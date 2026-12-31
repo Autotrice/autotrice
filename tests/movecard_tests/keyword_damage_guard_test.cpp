@@ -69,8 +69,8 @@ TEST(KeywordDamageGuardTest, DamagePathsReadKeywordTextOnlyThroughHelper)
     // #4404: a damage path asks effectsupport::keywordDamageOf what a source's keywords do. Only the helper itself and
     // the keyword-name mapping table may spell the keyword text out in the server game sources.
     const QMap<QString, int> allowed = {
-        {QStringLiteral("effect_support.cpp"), 2},         // effectsupport::keywordDamageOf itself
-        {QStringLiteral("server_keyword_statics.cpp"), 2}, // mapping table, not a damage check
+        {QStringLiteral("effect_support_counter_mill.cpp"), 2}, // effectsupport::keywordDamageOf itself
+        {QStringLiteral("server_keyword_statics.cpp"), 2},      // mapping table, not a damage check
     };
     const QString game =
         QDir(repoRoot()).filePath(QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game"));

@@ -718,7 +718,7 @@ private:
         if (stat == player->getLifeTotal()) {
             return {}; // #4493: an exchange of equal numbers is done and changes nothing
         }
-        const QString sourceName = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+        const QString sourceName = ctx.sourceLabel();
         out.effects.append(std::make_shared<ExchangeLifeVariantEffect>(ctx.game, player, source, ctx.library, power,
                                                                        stat, sourceName, ctx.caster));
         return {};

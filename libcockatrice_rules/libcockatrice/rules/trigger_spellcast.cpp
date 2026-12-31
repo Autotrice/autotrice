@@ -4,6 +4,7 @@
 
 #include "count_expr.h"
 #include "gap_report.h"
+#include "rules_primitives.h"
 #include "script_support.h"
 #include "static_condition.h"
 #include "trigger_spec.h"
@@ -21,8 +22,7 @@ namespace
 
 bool isColorWord(const QString &word)
 {
-    static const QSet<QString> words = {"White", "Blue", "Black", "Red", "Green"};
-    return words.contains(word);
+    return isWubrgName(word);
 }
 
 /// `ManaSpent <op><N>` (a literal) or `ManaSpent <op><SVar>` (`LTX`, `GTX`, ...) and `Kicked`: props of a cast
@@ -213,18 +213,13 @@ Match snowOfSpellColors(const SpellFacts &spell)
         reportGap(QStringLiteral("trigger:spell-colors-unknown"), QStringLiteral("SnowSpentForCardsColor"));
         return Match::Unknown;
     }
-    static const QHash<QString, int> types = {{QStringLiteral("White"), 0},
-                                              {QStringLiteral("Blue"), 1},
-                                              {QStringLiteral("Black"), 2},
-                                              {QStringLiteral("Red"), 3},
-                                              {QStringLiteral("Green"), 4}};
     Match result = Match::No;
     for (const QString &color : spell.colors) {
-        const auto type = types.constFind(color);
-        if (type == types.constEnd()) {
+        const int type = wubrgIndex(color);
+        if (type < 0) {
             continue;
         }
-        const Match m = spell.spentFrom.atLeastSnowOf(*type, 1);
+        const Match m = spell.spentFrom.atLeastSnowOf(type, 1);
         if (m == Match::Yes) {
             return Match::Yes;
         }
