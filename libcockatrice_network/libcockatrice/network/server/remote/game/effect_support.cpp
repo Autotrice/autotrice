@@ -5632,9 +5632,10 @@ bool effectPreventsDamage(Server_Game *game,
                 // side, after the cheap filters. An undecidable gate does not prevent (the damage is dealt).
                 if (spec.prevention.condition.conditional) {
                     const QList<Server_Player *> live = serverrules::livePlayers(game);
-                    const std::shared_ptr<const rules::BoardView> board = serverrules::buildBoardSharedForGame(
-                        game, live, library, holderPlayer, holder, serverrules::anyTypeChangingStatic(live, library));
-                    if (spec.prevention.condition.evaluate(spec.prevention.condition.measure(*board, face->svars)) !=
+                    rules::BoardView board = serverrules::buildBoard(live, library, holderPlayer, holder,
+                                                                     serverrules::anyTypeChangingStatic(live, library));
+                    board.yourTurn = game->getActivePlayer() == holderPlayer->getPlayerId();
+                    if (spec.prevention.condition.evaluate(spec.prevention.condition.measure(board, face->svars)) !=
                         rules::Match::Yes) {
                         continue;
                     }
@@ -7989,10 +7990,11 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                         // T6: the line's board gate ("as long as CARDNAME has six or more quest counters") is measured
                         // against the holder's board before the line applies. An unmeasurable gate refuses the draw.
                         const QList<Server_Player *> live = serverrules::livePlayers(game);
-                        const std::shared_ptr<const rules::BoardView> board = serverrules::buildBoardSharedForGame(
-                            game, live, library, holder, permanent, serverrules::anyTypeChangingStatic(live, library));
+                        rules::BoardView board = serverrules::buildBoard(
+                            live, library, holder, permanent, serverrules::anyTypeChangingStatic(live, library));
+                        board.yourTurn = game->getActivePlayer() == holder->getPlayerId();
                         const rules::Match m =
-                            spec.runChain->condition.evaluate(spec.runChain->condition.measure(*board, face->svars));
+                            spec.runChain->condition.evaluate(spec.runChain->condition.measure(board, face->svars));
                         conditionHolds = m == rules::Match::Yes ? 1 : (m == rules::Match::No ? 0 : -1);
                     }
                     const bool bodyOk = bodies == DrawBodies::Allow && spec.runChain &&
