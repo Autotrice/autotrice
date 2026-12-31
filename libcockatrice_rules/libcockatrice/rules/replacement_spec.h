@@ -1188,8 +1188,8 @@ struct ReplacementSpec
         /// ReplaceType$/ReplaceMana$ Any ("mana of a color of your choice", Mirri, Pulse of Llanowar, Harvest Mage):
         /// the tap asks the activator for the colour and every produced mana becomes it.
         bool chooseAny = false;
-        /// `ReplaceMana$ Any` (Harvest Mage: "one mana of a color of your choice instead of any other type and
-        /// amount"): the mana the tap makes collapses to a single one. `ReplaceType$ Any` keeps the amount.
+        /// `ReplaceMana$` (Damping Sphere: "{C} instead of any other type and amount"; Harvest Mage's `Any`: "one mana
+        /// of a color of your choice"): the mana the tap makes becomes a single one. `ReplaceType$` keeps the amount.
         bool singleMana = false;
         /// The line is one an `AB$ Effect | ReplacementEffects$` names (Harvest Mage): the server reads it from the
         /// active Effect in the Command zone, unlike a Vanguard card's own `ActiveZones$ Command` line (Mirri).

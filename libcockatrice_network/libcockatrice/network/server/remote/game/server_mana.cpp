@@ -1442,7 +1442,6 @@ Verdict lineVerdict(const rules::ReplacementSpec &spec,
                     const Server_Card *effectCard,
                     const Server_Card *source,
                     Server_Player *activator,
-                    std::optional<int> amount,
                     MadeBy madeBy)
 {
     const rules::ReplacementSpec::ManaProduce &line = spec.manaProduce;
@@ -1481,17 +1480,6 @@ Verdict lineVerdict(const rules::ReplacementSpec &spec,
     if (line.activator == Who::Other) {
         return Verdict::Unknown;
     }
-    if (line.hasAmount) {
-        if (line.unreadable || !line.amount.operandSVar.isEmpty()) {
-            return Verdict::Unknown;
-        }
-        if (!amount) {
-            return Verdict::Unknown;
-        }
-        if (!line.amount.test(*amount, line.amount.value)) {
-            return Verdict::No;
-        }
-    }
     return Verdict::Yes;
 }
 
@@ -1506,15 +1494,28 @@ struct MayApply
 {
     QString holderName;
     rules::ReplacementSpec::ManaProduce line;
-    Verdict verdict = Verdict::No;
+    Verdict verdict = Verdict::No; ///< of every filter but ManaAmount$, which @ref verdictFor adds
 };
 
-/// Every ProduceMana line on the battlefield or in an active Effect that is not certainly ruled out.
+/// Whether @p may applies to @p amount mana (ManaAmount$ GE2, Damping Sphere).
+Verdict verdictFor(const MayApply &may, std::optional<int> amount)
+{
+    const rules::ReplacementSpec::ManaProduce &line = may.line;
+    if (!line.hasAmount || may.verdict != Verdict::Yes) {
+        return may.verdict;
+    }
+    if (line.unreadable || !line.amount.operandSVar.isEmpty() || !amount) {
+        return Verdict::Unknown;
+    }
+    return line.amount.test(*amount, line.amount.value) ? Verdict::Yes : Verdict::No;
+}
+
+/// Every ProduceMana line on the battlefield or in an active Effect that is not certainly ruled out, whatever the
+/// amount of mana.
 QList<MayApply> gather(Server_Game *game,
                        const rules::CardScriptLibrary &library,
                        const Server_Card *source,
                        Server_Player *activator,
-                       std::optional<int> amount,
                        MadeBy madeBy)
 {
     QList<MayApply> out;
@@ -1526,8 +1527,7 @@ QList<MayApply> gather(Server_Game *game,
             if (!spec.manaProduce.present || !activeIn(spec, QStringLiteral("Battlefield"))) {
                 continue;
             }
-            const Verdict verdict =
-                lineVerdict(spec, library, holder, card, nullptr, source, activator, amount, madeBy);
+            const Verdict verdict = lineVerdict(spec, library, holder, card, nullptr, source, activator, madeBy);
             if (verdict != Verdict::No) {
                 out.append({card->getName(), spec.manaProduce, verdict});
             }
@@ -1540,7 +1540,7 @@ QList<MayApply> gather(Server_Game *game,
                 continue;
             }
             const Verdict verdict =
-                lineVerdict(spec, library, effect.controller, nullptr, effect.card, source, activator, amount, madeBy);
+                lineVerdict(spec, library, effect.controller, nullptr, effect.card, source, activator, madeBy);
             if (verdict != Verdict::No) {
                 out.append(
                     {effect.card ? effect.card->getName() : QStringLiteral("an effect"), spec.manaProduce, verdict});
@@ -1548,6 +1548,61 @@ QList<MayApply> gather(Server_Game *game,
         }
     }
     return out;
+}
+
+/// Lines that do the same to the mana (two Mana Reflections): which of them comes first makes no difference.
+struct SameLines
+{
+    MayApply may;
+    int count = 1;
+};
+
+bool doTheSame(const MayApply &a, const MayApply &b)
+{
+    const rules::ReplacementSpec::ManaProduce &x = a.line;
+    const rules::ReplacementSpec::ManaProduce &y = b.line;
+    return a.verdict == b.verdict && x.replacesMana() == y.replacesMana() && x.type == y.type && x.color == y.color &&
+           x.only == y.only && x.amountMultiplier == y.amountMultiplier && x.chooseAny == y.chooseAny &&
+           x.singleMana == y.singleMana && x.unreadable == y.unreadable && x.hasAmount == y.hasAmount &&
+           x.amount.op == y.amount.op && x.amount.value == y.amount.value && x.amount.modulus == y.amount.modulus &&
+           x.amount.operandSVar == y.amount.operandSVar;
+}
+
+/// The mana after some of the lines were applied: @p letters, @p times over.
+struct ManaSoFar
+{
+    QString letters;
+    int times = 1;
+    std::optional<int> amount;
+    QList<int> left; ///< how many of each SameLines have not been applied yet
+    bool operator==(const ManaSoFar &) const = default;
+};
+
+/// Applies one line: the type, then the amount.
+ManaSoFar applyLine(ManaSoFar mana, const rules::ReplacementSpec::ManaProduce &line, int chosenColor)
+{
+    const int type = line.chooseAny ? chosenColor : line.type;
+    for (QChar &letter : mana.letters) {
+        const int index = rules::ManaPool::indexOf(letter);
+        if (index < 0 || (line.only >= 0 && index != line.only)) {
+            continue;
+        }
+        if (type >= 0) {
+            letter = rules::ManaPool::letter(type);
+        } else if (line.color >= 0 && index != 5) {
+            letter = rules::ManaPool::letter(line.color); // ReplaceColor changes coloured mana only
+        }
+    }
+    if (line.singleMana) {
+        mana.letters = mana.letters.left(1);
+        mana.times = 1;
+        mana.amount = 1;
+    }
+    mana.times *= line.amountMultiplier;
+    if (mana.amount) {
+        *mana.amount *= line.amountMultiplier;
+    }
+    return mana;
 }
 } // namespace
 
@@ -1557,8 +1612,10 @@ QString producingReplacer(Server_Game *game,
                           Server_Player *activator,
                           std::optional<int> amount)
 {
-    for (const MayApply &may : gather(game, library, source, activator, amount, MadeBy::Tap)) {
-        return may.holderName;
+    for (const MayApply &may : gather(game, library, source, activator, MadeBy::Tap)) {
+        if (verdictFor(may, amount) != Verdict::No) {
+            return may.holderName;
+        }
     }
     return {};
 }
@@ -1574,59 +1631,72 @@ ManaReplacement replaceProduced(Server_Game *game,
 {
     ManaReplacement out;
     out.mana = mana;
-    QList<rules::ReplacementSpec::ManaProduce> changes;
-    for (const MayApply &may : gather(game, library, source, activator, amount, madeBy)) {
-        if (may.verdict == Verdict::Unknown || !may.line.replacesMana()) {
-            out.refuse = QStringLiteral("%1 may change the mana this makes; tap it by hand").arg(may.holderName);
-            return out;
+    QList<SameLines> lines;
+    ManaSoFar start{mana, 1, amount, {}};
+    for (const MayApply &may : gather(game, library, source, activator, madeBy)) {
+        const auto same = std::find_if(lines.begin(), lines.end(),
+                                       [&may](const SameLines &each) { return doTheSame(each.may, may); });
+        if (same != lines.end()) {
+            ++same->count;
+        } else {
+            lines.append({may, 1});
         }
-        changes.append(may.line);
     }
-    int multiply = 1;
-    int type = -1;
-    int color = -1;
-    int only = -1;
-    bool single = false;
-    for (rules::ReplacementSpec::ManaProduce line : changes) {
-        if (line.chooseAny) {
-            // "mana of a color of your choice": the activator names the colour; without one the tap asks for it.
-            if (chosenColor < 0 || chosenColor > 4) {
+    for (const SameLines &each : std::as_const(lines)) {
+        start.left.append(each.count);
+    }
+    // CR 616.1: the affected player picks which line applies next, each applies once, and a line can start to apply
+    // when another changed the amount (Damping Sphere and a doubled Forest, CR 616.1f). Every order is followed. The
+    // one that makes the most is used; when the type depends on the order, the choice is the player's.
+    const auto kindsOf = [](const ManaSoFar &made) {
+        QSet<QChar> kinds;
+        for (const QChar letter : made.letters) {
+            kinds.insert(letter);
+        }
+        return kinds;
+    };
+    std::optional<ManaSoFar> best;
+    QList<ManaSoFar> reached{start};
+    for (int at = 0; at < reached.size(); ++at) {
+        const ManaSoFar now = reached[at];
+        QList<int> next;
+        for (int i = 0; i < lines.size(); ++i) {
+            const Verdict verdict = now.left[i] > 0 ? verdictFor(lines[i].may, now.amount) : Verdict::No;
+            if (verdict == Verdict::No) {
+                continue;
+            }
+            if (verdict == Verdict::Unknown || !lines[i].may.line.replacesMana()) {
+                out.refuse =
+                    QStringLiteral("%1 may change the mana this makes; tap it by hand").arg(lines[i].may.holderName);
+                return out;
+            }
+            next.append(i);
+        }
+        for (const int i : std::as_const(next)) {
+            const rules::ReplacementSpec::ManaProduce &line = lines[i].may.line;
+            if (line.chooseAny && (chosenColor < 0 || chosenColor > 4)) {
+                // "mana of a color of your choice": the activator names the colour; without one the tap asks for it.
                 out.needsColor = true;
                 return out;
             }
-            line.type = chosenColor;
-            single = single || line.singleMana;
+            ManaSoFar after = applyLine(now, line, chosenColor);
+            --after.left[i];
+            if (!reached.contains(after)) {
+                reached.append(after);
+            }
         }
-        multiply *= line.amountMultiplier;
-        if (line.type < 0 && line.color < 0) {
+        if (!next.isEmpty()) {
             continue;
         }
-        if ((type >= 0 || color >= 0) && (line.type != type || line.color != color || line.only != only)) {
-            // Several different type changes: the affected player chooses their order, which the server doesn't ask.
+        if (best && kindsOf(*best) != kindsOf(now)) {
             out.refuse = QStringLiteral("several mana replacements apply; tap it by hand");
             return out;
         }
-        type = line.type;
-        color = line.color;
-        only = line.only;
-    }
-    QString mapped;
-    for (const QChar letter : mana) {
-        int index = rules::ManaPool::indexOf(letter);
-        if (index >= 0 && (only < 0 || index == only)) {
-            if (type >= 0) {
-                index = type;
-            } else if (color >= 0 && index != 5) {
-                index = color; // ReplaceColor changes coloured mana only
-            }
+        if (!best || now.letters.size() * now.times > best->letters.size() * best->times) {
+            best = now;
         }
-        mapped.append(index >= 0 ? rules::ManaPool::letter(index) : letter);
     }
-    out.mana = mapped.repeated(multiply);
-    if (single && out.mana.size() > 1) {
-        // "one mana ... instead of any other type and amount" (Harvest Mage): the ability's mana is a single one.
-        out.mana = out.mana.left(1);
-    }
+    out.mana = best->letters.repeated(best->times);
     return out;
 }
 } // namespace manareplace
@@ -3232,7 +3302,10 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
     }
     const bool plainPick = !ability.choose && ability.xCounter.isEmpty();
     const bool prefixBonus = !plainPick;
-    const std::optional<int> replaceAmount = ability.doublePool ? std::nullopt : std::optional<int>(amount);
+    // The mana really made: `amount` stays 1 for one mana per counter removed (STORAGE-MANA) and for one of each
+    // colour.
+    const std::optional<int> replaceAmount =
+        ability.doublePool ? std::nullopt : std::optional<int>(static_cast<int>(produced.size()));
     QList<std::tuple<int, int, QString>> bonusRiders;
     const TapManaOutcome resolved = resolveTapMana(game, library, player, card, ability.taps, plainPick, baseProduced,
                                                    baseExact, produced, replaceAmount, bonusPicks, bonusRiders);
@@ -3931,7 +4004,10 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
                         resolveTapMana(game, library, player, card, /*tapsForMana=*/true, /*plainPick=*/false,
                                        QString(pick), /*bonusBaseExact=*/true, QString(out.amount, pick),
                                        std::optional<int>(out.amount), noPicks, bonusRiders);
-                    if (resolved.status != TapManaOutcome::Done || !bonusRiders.isEmpty()) {
+                    // Fewer than the ability says ("one mana ... instead of any other type and amount") would be
+                    // counted on for too much.
+                    if (resolved.status != TapManaOutcome::Done || !bonusRiders.isEmpty() ||
+                        resolved.produced.size() < out.amount) {
                         picksSettle = false;
                         break;
                     }
