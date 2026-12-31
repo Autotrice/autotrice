@@ -250,8 +250,10 @@ TEST(GapGuardTest, RefusalHelpersLiveOnlyWhereTheWrappersRecord)
                         "RedirectDamageEffect, which record it")},
         {QStringLiteral("server_rules_capabilities.cpp"),
          QStringLiteral("checkAbility reason codes, recorded by callers via recordGaps")},
-        {QStringLiteral("effect_support.cpp"),
+        {QStringLiteral("effect_support_damage.cpp"),
          QStringLiteral("damageRedirect records refused:damage-redirect before it sets the refusal")},
+        {QStringLiteral("effect_support_move_verdict.cpp"),
+         QStringLiteral("automatedMove hands CantExile / CantSacrifice and blocker refusals back to its caller")},
         {QStringLiteral("replacement_body.cpp"),
          QStringLiteral("planReplacementBody records refused:resolve before it sets the refusal")},
         {QStringLiteral("draw_handler.cpp"),
@@ -401,10 +403,10 @@ TEST(GapGuardTest, EndOfTurnBuffGrantedLinesAreReadOnlyThroughTheSharedAccessor)
                                << bad.join(QLatin1Char('\n')).toStdString();
     // The readers the guard covers must actually go through the accessor.
     const QStringList readers = {
-        QStringLiteral("effect_support.cpp"),       QStringLiteral("effects/replacement_body.cpp"),
-        QStringLiteral("server_mana.cpp"),          QStringLiteral("server_granted_abilities.cpp"),
-        QStringLiteral("server_pt_statics.cpp"),    QStringLiteral("server_play_permissions.cpp"),
-        QStringLiteral("server_rules_support.cpp"), QStringLiteral("server_trigger_offers.cpp"),
+        QStringLiteral("effect_support_damage.cpp"), QStringLiteral("effects/replacement_body.cpp"),
+        QStringLiteral("server_mana.cpp"),           QStringLiteral("server_granted_abilities.cpp"),
+        QStringLiteral("server_pt_statics.cpp"),     QStringLiteral("server_play_permissions.cpp"),
+        QStringLiteral("server_rules_support.cpp"),  QStringLiteral("server_trigger_offers.cpp"),
     };
     for (const QString &reader : readers) {
         const QString text = guard::linesOf(gameDir.filePath(reader)).join(QLatin1Char('\n'));

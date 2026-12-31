@@ -264,7 +264,7 @@ QString planDyingExile(PlanArmContext &arm, const rules::ScriptAbility &link)
         buff.targetPlayerId = controller->getPlayerId();
         buff.targetCardId = c->getId();
         buff.exileIfDies = true;
-        buff.sourceName = arm.card && !arm.card->getFaceDown() ? arm.card->getName() : QString();
+        buff.sourceName = effecthandlers::sourceLabelOf(arm.card);
         step.buffs.append(buff);
     }
     if (!step.buffs.isEmpty()) {

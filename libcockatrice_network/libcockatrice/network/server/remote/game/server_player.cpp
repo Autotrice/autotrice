@@ -2864,6 +2864,20 @@ Server_Player::cmdNextTurn(const Command_NextTurn &cmd, ResponseContainer & /*rc
         return Response::RespContextError;
     }
 
+    // CR 102.1, CR 500.2: only the active player moves their turn on; a judge may pass it for anyone (#4662).
+    // A player who drops keeps their seat with no client, so another seated player may pass a turn nobody is
+    // connected to play. A test player's turn is played by its controller's client.
+    if (!isJudge() && ges.getForcedByJudge() == -1 && game->getActivePlayer() != playerId) {
+        const auto &participants = game->getParticipants();
+        const Server_AbstractParticipant *activeSeat = participants.value(game->getActivePlayer());
+        if (activeSeat != nullptr && activeSeat->isTestPlayer()) {
+            activeSeat = participants.value(activeSeat->getTestPlayerControllerId());
+        }
+        if (activeSeat != nullptr && activeSeat->getUserInterface() != nullptr) {
+            return Response::RespContextError;
+        }
+    }
+
     if (game->refusePass(this, ges)) {
         return Response::RespContextError;
     }
