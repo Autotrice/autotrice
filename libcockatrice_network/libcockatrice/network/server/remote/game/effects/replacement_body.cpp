@@ -2695,26 +2695,23 @@ QStringList runDamageReplacementBody(Server_Game *game,
     QStringList told;
     for (Server_Player *p : targets) {
         if (hit.body.api == rules::ReplacementSpec::DamageBody::PutCounter) {
-            // The counters go on the holder; "that many plus one" / doubling lines apply (CR 614.5).
+            // The same PutCounter body as a run chain's: the counters go on the holder, "that many plus one" /
+            // doubling lines apply (CR 614.5) and the AddCounter event gate is checked (#2297). The holder's
+            // controller is the one placing them (CR 122.6, 614.5).
             Server_Card *holder = hit.holder;
-            Server_CardZone *holderTable = p->getZones().value(ZoneNames::TABLE);
             const QString kind = Server_Card::normalizeCounterType(hit.body.counterType);
-            const QList<Server_Player *> livePlayers = serverrules::livePlayers(game);
-            const int landing = effectsupport::replacedCounterCount(library, livePlayers, holder, p, kind, amount, p);
-            const int before = holder->getCounter(holder->counterIdForType(kind));
-            ResolveUndoStep counterStep;
-            counterStep.kind = ResolveUndoStep::CardCounter;
-            counterStep.playerId = p->getPlayerId();
-            if (holderTable && landing > 0 &&
-                mutators::setCardCounterByType(ges, p->getPlayerId(), holderTable, holder, kind, before + landing,
-                                               &counterStep)) {
-                steps.append(counterStep);
-                told.append(QStringLiteral("%1 gets %2 %3 counter(s)").arg(nameOf(holder)).arg(landing).arg(kind));
+            const int counterId = holder->counterIdForType(kind);
+            const int before = counterId < 0 ? 0 : holder->getCounter(counterId);
+            PutCounterBodyEffect(game, &library, hit.holderController ? hit.holderController : p, holder, kind, amount)
+                .execute(ges, steps);
+            const int after = holder->getCounter(holder->counterIdForType(kind));
+            if (after > before) {
+                told.append(QStringLiteral("%1 gets %2 %3 counter(s)").arg(nameOf(holder)).arg(after - before).arg(kind));
             }
             continue;
         }
         if (hit.body.api == rules::ReplacementSpec::DamageBody::GainLife) {
-            mutators::changeLife(p, ges, amount, &steps);
+            GainLifeBodyEffect(QList<Server_Player *>{p}, amount).execute(ges, steps);
             told.append(QStringLiteral("%1 gains %2 life").arg(p->getPlayerName()).arg(amount));
             continue;
         }
