@@ -13,7 +13,11 @@
 // cards are revealed per player; a bigger reveal is left to the players (design approach, principle 8).
 
 #include "../effect_handler.h"
-#include "../effect_support.h"
+#include "../effect_support_board_eval.h"
+#include "../effect_support_card_snapshot.h"
+#include "../effect_support_draw.h"
+#include "../effect_support_replacement_gates.h"
+#include "../effect_support_utils.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_combat.h"

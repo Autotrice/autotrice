@@ -135,7 +135,7 @@ A server in a container needs a mount for each of the three folders (see the REA
     - `effectsupport::amountOf(link, key, ctx, &out, fallback)` reads an amount (integers only).
     Optional `EffectHandler::targetZones()` lets a family accept card targets outside the battlefield (same
     `ValidTgts$` selector; the controller is the zone's player), and `legalTargets()` lets it answer the
-    valid-target query itself. `game/effect_support.h` exports the helpers the resolver also uses: `snapshotCard`,
+    valid-target query itself. The `game/effect_support_*.h` headers (umbrella `game/effect_support.h`) export the helpers the resolver also uses: `snapshotCard`,
     `restoreCardState`, `recreateToken`, `moveCards`, `findOwner`, `blockingReplacer`, `forgeZone` and the Token
     planner `planTokens`.
 

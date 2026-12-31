@@ -7,7 +7,7 @@
  */
 
 #include "game/effect_handler.h"
-#include "game/effect_support.h"
+#include "game/effect_support_token_planner.h"
 #include "game/effects/token_replace.h"
 #include "game/game_config.h"
 #include "game/server_card.h"

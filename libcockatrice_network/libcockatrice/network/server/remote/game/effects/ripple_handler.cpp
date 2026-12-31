@@ -12,7 +12,10 @@
 // Ripple trigger sits above every cast spell (CR 603.3).
 
 #include "../effect_handler.h"
-#include "../effect_support.h"
+#include "../effect_support_card_snapshot.h"
+#include "../effect_support_draw.h"
+#include "../effect_support_offer_lifecycle.h"
+#include "../effect_support_replacement_gates.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_effect_statics.h"

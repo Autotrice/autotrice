@@ -3,7 +3,9 @@
 // libcockatrice/rules.
 
 #include "../defined_resolver.h"
-#include "../effect_support.h"
+#include "../effect_support_card_snapshot.h"
+#include "../effect_support_move_verdict.h"
+#include "../effect_support_replacement_gates.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"
@@ -63,11 +65,10 @@ QString planCounterSpellArm(PlanArmContext &arm,
     // objects are the chain's remembered set. Mark it produced even when nothing on the stack is countered:
     // the set is then a known empty one, so a later `Remembered$Amount` reads 0 instead of refusing (Swift
     // Silence with no other spell on the stack).
-    const bool remembersCounter =
-        link.param(QStringLiteral("RememberTargets")).trimmed() == QLatin1String("True") ||
-        link.param(QStringLiteral("RememberCountered")).trimmed() == QLatin1String("True") ||
-        link.param(QStringLiteral("RememberForCounter")).trimmed() == QLatin1String("True") ||
-        link.param(QStringLiteral("RememberCounteredSA")).trimmed() == QLatin1String("True");
+    const bool remembersCounter = link.param(QStringLiteral("RememberTargets")).trimmed() == QLatin1String("True") ||
+                                  link.param(QStringLiteral("RememberCountered")).trimmed() == QLatin1String("True") ||
+                                  link.param(QStringLiteral("RememberForCounter")).trimmed() == QLatin1String("True") ||
+                                  link.param(QStringLiteral("RememberCounteredSA")).trimmed() == QLatin1String("True");
     if (remembersCounter) {
         remembered.produced = true;
     }

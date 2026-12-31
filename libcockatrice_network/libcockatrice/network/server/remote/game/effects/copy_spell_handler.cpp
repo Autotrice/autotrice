@@ -13,7 +13,10 @@
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
-#include "../effect_support.h"
+#include "../effect_support_board_eval.h"
+#include "../effect_support_card_snapshot.h"
+#include "../effect_support_counter_mill.h"
+#include "../effect_support_utils.h"
 #include "../server_arrow.h"
 #include "../server_cant_actions.h"
 #include "../server_cant_target.h"
@@ -154,10 +157,12 @@ public:
         for (int i = 0; i < amount; ++i) {
             AbilityTokenMark mark;
             if (original->isOfferedAbility()) { // first: isOfferedTrigger() is true for an activated ability too
-                mark = AbilityTokenMark{original->getOfferedTriggerSource(), original->getOfferedAbility(), -1, nullptr,
-                                        original->getOfferedSourceZoneChanges(), original->getOfferedSourceSerial()};
+                mark = AbilityTokenMark{
+                    original->getOfferedTriggerSource(),     original->getOfferedAbility(),     -1, nullptr,
+                    original->getOfferedSourceZoneChanges(), original->getOfferedSourceSerial()};
             } else if (original->isOfferedTrigger()) {
-                mark = AbilityTokenMark{original->getOfferedTriggerSource(), -1, original->getOfferedTrigger(), nullptr,
+                mark = AbilityTokenMark{original->getOfferedTriggerSource(),     -1,
+                                        original->getOfferedTrigger(),           nullptr,
                                         original->getOfferedSourceZoneChanges(), original->getOfferedSourceSerial()};
             }
             Server_Card *copy = caster->createTokenCard(

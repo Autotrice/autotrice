@@ -8,7 +8,8 @@
 // planned, so a card an earlier link of the same resolve draws can't be picked for the rummage.
 
 #include "../effect_handler.h"
-#include "../effect_support.h"
+#include "../effect_support_draw.h"
+#include "../effect_support_replacement_gates.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_effect_statics.h"

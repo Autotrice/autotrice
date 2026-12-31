@@ -5,7 +5,7 @@
 // the caster first. The cards can be remembered for the links after it. Planning reads the library and changes nothing.
 
 #include "../effect_handler.h"
-#include "../effect_support.h"
+#include "../effect_support_board_eval.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"

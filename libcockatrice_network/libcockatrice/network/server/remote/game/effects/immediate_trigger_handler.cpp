@@ -3,7 +3,8 @@
 // trigger token (rules::kImmediateTriggerOffer) on the controller's stack that runs Execute$ on its own.
 
 #include "../defined_resolver.h"
-#include "../effect_support.h"
+#include "../effect_support_board_eval.h"
+#include "../effect_support_offer_lifecycle.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"

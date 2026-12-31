@@ -4,7 +4,6 @@
  *  @ingroup Tests
  */
 
-#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -61,7 +60,6 @@
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {

@@ -4,7 +4,7 @@
  *  @ingroup Tests
  */
 
-#include "game/effect_support.h"
+#include "game/effect_support_move_verdict.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_card_effects.h"

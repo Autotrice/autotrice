@@ -5,7 +5,7 @@
  */
 
 #include "game/effect_handler.h"
-#include "game/effect_support.h"
+#include "game/effect_support_board_eval.h"
 #include "game/server_gap_recorder.h"
 
 #include <QDir>

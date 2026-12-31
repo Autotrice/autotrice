@@ -4,7 +4,7 @@
  *  @ingroup Tests
  */
 
-#include "game/effect_support.h"
+#include "game/effect_support_offer_lifecycle.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"

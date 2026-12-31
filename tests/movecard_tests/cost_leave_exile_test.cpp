@@ -4,7 +4,7 @@
  *  @ingroup Tests
  */
 
-#include "game/effect_support.h"
+#include "game/effect_support_move_verdict.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -44,7 +44,6 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {

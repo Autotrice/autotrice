@@ -6,12 +6,12 @@
  */
 
 #include "game/effect_handler.h"
-#include "game/effect_support.h"
+#include "game/effect_support_replacement_gates.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
-#include "game/server_combat.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -27,13 +27,13 @@
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -42,7 +42,6 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -416,9 +415,11 @@ TEST_F(DamageAmountTest, TheLineStillBlocksCallersThatDontApplyIt)
     Server_Card *furnace = put(players[1], "Furnace of Rath", ZoneNames::TABLE);
     const QList<Server_Player *> all{players[0], players[1], players[2]};
     const auto &library = server.library;
-    EXPECT_EQ(effectsupport::blockingReplacer(library, all, rules::ReplacementSpec::DamageEvent, nullptr, {}, {}, true), furnace);
-    EXPECT_EQ(effectsupport::blockingReplacer(library, all, rules::ReplacementSpec::DamageEvent, nullptr, {}, {}, true, true),
-              nullptr);
+    EXPECT_EQ(effectsupport::blockingReplacer(library, all, rules::ReplacementSpec::DamageEvent, nullptr, {}, {}, true),
+              furnace);
+    EXPECT_EQ(
+        effectsupport::blockingReplacer(library, all, rules::ReplacementSpec::DamageEvent, nullptr, {}, {}, true, true),
+        nullptr);
 }
 
 TEST_F(DamageAmountTest, HellbentAnthemDoublesOnlyWhileItsControllersHandIsEmpty)

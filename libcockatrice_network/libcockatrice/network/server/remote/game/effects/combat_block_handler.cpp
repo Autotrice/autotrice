@@ -18,7 +18,7 @@
 #include "../../server_room.h"
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
-#include "../effect_support.h"
+#include "../effect_support_utils.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_combat.h"

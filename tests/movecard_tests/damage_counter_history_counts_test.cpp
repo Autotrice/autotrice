@@ -4,7 +4,7 @@
  */
 
 #include "game/effect_handler.h"
-#include "game/effect_support.h"
+#include "game/effect_support_offer_lifecycle.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -49,7 +49,6 @@
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {

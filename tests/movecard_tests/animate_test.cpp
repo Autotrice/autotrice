@@ -6,7 +6,7 @@
 
 #include "game/effect_duration.h"
 #include "game/effect_handler.h"
-#include "game/effect_support.h"
+#include "game/effect_support_token_planner.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"

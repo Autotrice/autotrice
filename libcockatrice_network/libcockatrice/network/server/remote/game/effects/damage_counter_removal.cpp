@@ -1,7 +1,7 @@
 #include "damage_counter_removal.h"
 
 #include "../effect_handler.h"
-#include "../effect_support.h"
+#include "../effect_support_damage.h"
 #include "../server_card.h"
 #include "../server_game.h"
 #include "../server_player.h"

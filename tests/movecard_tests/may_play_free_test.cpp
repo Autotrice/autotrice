@@ -4,7 +4,6 @@
  *  @ingroup Tests
  */
 
-#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -128,10 +127,9 @@ const char *kScripts[][2] = {
                    "S:Mode$ Continuous | Affected$ Card.nonLand+YouOwn | MayPlay$ True | EffectZone$ Battlefield | "
                    "AffectedZone$ Exile\n"},
     {"island", "Name:Test Island\nTypes:Basic Land Island\nA:AB$ Mana | Cost$ T | Produced$ U\n"},
-    {"altcaster",
-     "Name:Test Alt Caster\nManaCost:2\nTypes:Creature Wizard\nPT:1/1\n"
-     "S:Mode$ Continuous | Affected$ Card.nonLand+YouOwn | MayPlay$ True | MayPlayAltManaCost$ 1 U | "
-     "EffectZone$ Battlefield | AffectedZone$ Graveyard\n"},
+    {"altcaster", "Name:Test Alt Caster\nManaCost:2\nTypes:Creature Wizard\nPT:1/1\n"
+                  "S:Mode$ Continuous | Affected$ Card.nonLand+YouOwn | MayPlay$ True | MayPlayAltManaCost$ 1 U | "
+                  "EffectZone$ Battlefield | AffectedZone$ Graveyard\n"},
     {"nonmanaaltcaster",
      "Name:Test Life Alt Caster\nManaCost:2\nTypes:Creature Wizard\nPT:1/1\n"
      "S:Mode$ Continuous | Affected$ Card.nonLand+YouOwn | MayPlay$ True | MayPlayAltManaCost$ PayLife<2> | "
@@ -149,8 +147,8 @@ std::string makeDeck()
     for (int i = 0; i < 20; ++i) {
         deck.addCard("Test Filler", "main");
     }
-    for (const char *name : {"Test Island", "Test Island", "Test Alt Caster", "Test Life Alt Caster",
-                             "Test Flash Bear"}) {
+    for (const char *name :
+         {"Test Island", "Test Island", "Test Alt Caster", "Test Life Alt Caster", "Test Flash Bear"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -559,7 +557,8 @@ TEST_F(MayPlayFreeTest, MayPlayAltManaCostSwapsManaPreservesNonManaAndUndoes)
     EXPECT_FALSE(hasIssue(flashPreview, "cast for the alternative mana cost"));
     EXPECT_EQ(flashPreview.cost(), "4 G");
 
-    // 4) Phased-out host reverts to printed cost; Free host overrides AltManaCost; non-mana AltManaCost stays un-swapped.
+    // 4) Phased-out host reverts to printed cost; Free host overrides AltManaCost; non-mana AltManaCost stays
+    // un-swapped.
     altHost->setPhasedOut(true);
     EXPECT_EQ(preview(bearSpell).cost(), "2 G");
     altHost->setPhasedOut(false);

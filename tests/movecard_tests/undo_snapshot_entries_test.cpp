@@ -4,7 +4,11 @@
  *  between) newest first. Made-up cards.
  */
 
-#include "game/effect_support.h"
+#include "game/effect_support_counter_mill.h"
+#include "game/effect_support_damage.h"
+#include "game/effect_support_move_verdict.h"
+#include "game/effect_support_replacement_gates.h"
+#include "game/effect_support_untap_face_up.h"
 #include "game/game_config.h"
 #include "game/game_state_snapshot.h"
 #include "game/server_card.h"

@@ -4,7 +4,6 @@
  *  @ingroup Tests
  */
 
-#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -22,28 +21,28 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
-#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/event_set_counter.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
-#include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/response_card_support.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/response_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -109,8 +108,10 @@ const char *kScripts[][2] = {
     {"mountain", "Name:Mountain\nTypes:Basic Land Mountain\n"},
     {"madman", "Name:Test Madman\nManaCost:3 B\nTypes:Creature Imp\nPT:2/2\nK:Madness:B\n"},
     {"plainimp", "Name:Test Plain Imp\nManaCost:3 B\nTypes:Creature Imp\nPT:2/2\n"},
-    {"rummage", "Name:Test Rummage\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ You | NumCards$ 1 | Mode$ Random\n"},
-    {"choice", "Name:Test Choice\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose\n"},
+    {"rummage",
+     "Name:Test Rummage\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ You | NumCards$ 1 | Mode$ Random\n"},
+    {"choice",
+     "Name:Test Choice\nManaCost:B\nTypes:Sorcery\nA:SP$ Discard | Defined$ You | NumCards$ 1 | Mode$ TgtChoose\n"},
 };
 
 std::string makeDeck()
@@ -302,9 +303,6 @@ protected:
     }
 };
 
-
-
-
 class MadnessTest : public ActivateAbilityTest
 {
 protected:
@@ -319,7 +317,8 @@ protected:
                     GameEventStorage ges;
                     EXPECT_EQ(players[0]->moveCard(ges, zone(players[0], from), {&move}, zone(players[0], to), 0, 0),
                               Response::RespOk);
-                    return zone(players[0], to)->getCards().isEmpty() ? nullptr : zone(players[0], to)->getCards().first();
+                    return zone(players[0], to)->getCards().isEmpty() ? nullptr
+                                                                      : zone(players[0], to)->getCards().first();
                 }
             }
         }
@@ -337,7 +336,8 @@ protected:
                 CardToMove move;
                 move.set_card_id(c->getId());
                 GameEventStorage ges;
-                EXPECT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::HAND), {&move}, zone(players[0], ZoneNames::DECK), 0, 0),
+                EXPECT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::HAND), {&move},
+                                               zone(players[0], ZoneNames::DECK), 0, 0),
                           Response::RespOk);
             }
         }
@@ -406,8 +406,8 @@ TEST_F(MadnessTest, AChosenDiscardOfAMadnessCardStillExilesIt)
         CardToMove move;
         move.set_card_id(c->getId());
         GameEventStorage g;
-        ASSERT_EQ(players[0]->moveCard(g, zone(players[0], ZoneNames::HAND), {&move},
-                                       zone(players[0], ZoneNames::DECK), 0, 0),
+        ASSERT_EQ(players[0]->moveCard(g, zone(players[0], ZoneNames::HAND), {&move}, zone(players[0], ZoneNames::DECK),
+                                       0, 0),
                   Response::RespOk);
     }
     ResponseContainer rc(0);
@@ -517,8 +517,9 @@ TEST_F(MadnessTest, WithAutomationOffNothingIsExiled)
     CardToMove move;
     move.set_card_id(imp->getId());
     GameEventStorage ges;
-    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::HAND), {&move}, zone(players[0], ZoneNames::GRAVE), 0, 0),
-              Response::RespOk);
+    ASSERT_EQ(
+        players[0]->moveCard(ges, zone(players[0], ZoneNames::HAND), {&move}, zone(players[0], ZoneNames::GRAVE), 0, 0),
+        Response::RespOk);
     EXPECT_EQ(count(ZoneNames::GRAVE, "Test Madman"), 1);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
 }

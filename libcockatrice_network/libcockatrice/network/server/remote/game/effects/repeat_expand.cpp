@@ -1,7 +1,8 @@
 // ALTER-REPEAT: the resolve side of `Repeat` (the support check is libcockatrice_rules effects/repeat.cpp). The
 // resolver's expand step plans the RepeatSubAbility$ chain MaxRepeat$ times in a row, each pass after the last.
 
-#include "../effect_support.h"
+#include "../effect_support_board_eval.h"
+#include "../effect_support_repeat.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"

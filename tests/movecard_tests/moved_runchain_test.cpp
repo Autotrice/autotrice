@@ -4,7 +4,8 @@
  *  @ingroup Tests
  */
 
-#include "game/effect_support.h"
+#include "game/effect_support_move_verdict.h"
+#include "game/effect_support_replacement_gates.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -188,10 +189,10 @@ std::string makeDeck()
     for (int i = 0; i < 30; ++i) {
         deck.addCard(i % 3 == 0 ? "Test Warden" : i % 3 == 1 ? "Test Field" : "Test Bear", "main");
     }
-    for (const char *name : {"Test Mystery", "Test Colossus", "Test Doomed", "Test Snatcher", "Test Wipe",
-                             "Test Cantrip", "Test Void", "Test Gatekeeper", "Test Will", "Test Decoy", "Test Jailer",
-                             "Test Bringer", "Test Absorb", "Test Absorb", "Test Dreamer", "Test Negate",
-                             "Test Edict"}) {
+    for (const char *name :
+         {"Test Mystery", "Test Colossus", "Test Doomed", "Test Snatcher", "Test Wipe", "Test Cantrip", "Test Void",
+          "Test Gatekeeper", "Test Will", "Test Decoy", "Test Jailer", "Test Bringer", "Test Absorb", "Test Absorb",
+          "Test Dreamer", "Test Negate", "Test Edict"}) {
         deck.addCard(name, "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -712,7 +713,8 @@ TEST(MovedRealScripts, RodRiverSongAndGoliathAreSupported)
 {
     const char *scripts[] = {
         "Name:Goliath Daydreamer\nManaCost:2 R R\nTypes:Creature Giant Wizard\nPT:4/4\n"
-        "T:Mode$ SpellCast | ValidCard$ Instant.YouCtrl+wasCastFromYourHandByYou,Sorcery.YouCtrl+wasCastFromYourHandByYou"
+        "T:Mode$ SpellCast | ValidCard$ "
+        "Instant.YouCtrl+wasCastFromYourHandByYou,Sorcery.YouCtrl+wasCastFromYourHandByYou"
         " | Execute$ DreamCounters | TriggerZones$ Battlefield | TriggerDescription$ d\n"
         "SVar:DreamCounters:DB$ Effect | ReplacementEffects$ MoveToExileReplace | RememberObjects$ TriggeredCard | "
         "ConditionDefined$ TriggeredCard | ConditionPresent$ Card.inZoneStack | ExileOnMoved$ Stack\n"
@@ -734,8 +736,8 @@ TEST(MovedRealScripts, RodRiverSongAndGoliathAreSupported)
         const rules::FaceSupport support = rules::checkSupport(script.faces[0]);
         for (const auto &ability : support.abilities) {
             if (!ability.supported) {
-                ADD_FAILURE() << "error: " << script.faces[0].name.toStdString() << " unsupported: "
-                              << ability.reasons.join(",").toStdString();
+                ADD_FAILURE() << "error: " << script.faces[0].name.toStdString()
+                              << " unsupported: " << ability.reasons.join(",").toStdString();
             }
         }
         EXPECT_FALSE(support.vetoed) << support.vetoReasons.join(",").toStdString();
@@ -1015,4 +1017,3 @@ TEST_F(MovedRunchainTest, TheExiledWithLinkKeepsTheHostsZoneChangesFromWhenTheEf
     }
     EXPECT_EQ(checked, 1);
 }
-

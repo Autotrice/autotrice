@@ -5,7 +5,7 @@
  *  @ingroup Tests
  */
 
-#include "game/effect_support.h"
+#include "game/effect_support_move_verdict.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -51,7 +51,6 @@
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 // `RNG_Abstract *rng = nullptr;` comes from the shared test helpers; defining it here would be a duplicate symbol.
 
@@ -319,9 +318,6 @@ protected:
     }
 };
 
-
-
-
 class AltCastTest : public ActivateAbilityTest
 {
 protected:
@@ -336,7 +332,8 @@ protected:
                     CardToMove move;
                     move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : id);
                     GameEventStorage ges;
-                    EXPECT_EQ(players[0]->moveCard(ges, zone(players[0], from), {&move}, zone(players[0], ZoneNames::GRAVE), 0, 0),
+                    EXPECT_EQ(players[0]->moveCard(ges, zone(players[0], from), {&move},
+                                                   zone(players[0], ZoneNames::GRAVE), 0, 0),
                               Response::RespOk);
                     return zone(players[0], ZoneNames::GRAVE)->getCards().last();
                 }
@@ -352,9 +349,12 @@ protected:
         CardToMove move;
         move.set_card_id(card->getId());
         GameEventStorage ges;
-        EXPECT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::GRAVE), {&move}, zone(players[0], ZoneNames::STACK), 0, 0),
+        EXPECT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::GRAVE), {&move},
+                                       zone(players[0], ZoneNames::STACK), 0, 0),
                   Response::RespOk);
-        return zone(players[0], ZoneNames::STACK)->getCards().isEmpty() ? nullptr : zone(players[0], ZoneNames::STACK)->getCards().last();
+        return zone(players[0], ZoneNames::STACK)->getCards().isEmpty()
+                   ? nullptr
+                   : zone(players[0], ZoneNames::STACK)->getCards().last();
     }
 
     Response_PayCost preview(Server_Card *spell)
@@ -455,13 +455,15 @@ TEST_F(AltCastTest, FlashbackSpellCastFromHandGoesToTheGraveyard)
     CardToMove move;
     move.set_card_id(inGrave->getId());
     GameEventStorage ges0;
-    ASSERT_EQ(players[0]->moveCard(ges0, zone(players[0], ZoneNames::GRAVE), {&move}, zone(players[0], ZoneNames::HAND), 0, 0),
+    ASSERT_EQ(players[0]->moveCard(ges0, zone(players[0], ZoneNames::GRAVE), {&move}, zone(players[0], ZoneNames::HAND),
+                                   0, 0),
               Response::RespOk);
     Server_Card *inHand = zone(players[0], ZoneNames::HAND)->getCards().last();
     CardToMove cast;
     cast.set_card_id(inHand->getId());
     GameEventStorage ges1;
-    ASSERT_EQ(players[0]->moveCard(ges1, zone(players[0], ZoneNames::HAND), {&cast}, zone(players[0], ZoneNames::STACK), 0, 0),
+    ASSERT_EQ(players[0]->moveCard(ges1, zone(players[0], ZoneNames::HAND), {&cast}, zone(players[0], ZoneNames::STACK),
+                                   0, 0),
               Response::RespOk);
     Server_Card *spell = zone(players[0], ZoneNames::STACK)->getCards().last();
     EXPECT_EQ(preview(spell).cost(), "R");
@@ -589,8 +591,9 @@ TEST_F(AltCastTest, UnearthedPermanentThatWouldDieIsExiledInstead)
     GameEventStorage ges;
     ASSERT_EQ(unearth(card, ges, false), Response::RespOk);
     Server_Card *back = zone(players[0], ZoneNames::TABLE)->getCards().first();
-    const auto verdict = effectsupport::moveVerdict(*server.getCardScriptLibrary(), {players[0], players[1]}, back, players[0], players[0],
-                                                    QStringLiteral("Battlefield"), QStringLiteral("Graveyard"));
+    const auto verdict =
+        effectsupport::moveVerdict(*server.getCardScriptLibrary(), {players[0], players[1]}, back, players[0],
+                                   players[0], QStringLiteral("Battlefield"), QStringLiteral("Graveyard"));
     EXPECT_EQ(verdict.zone, QString(ZoneNames::EXILE));
     EXPECT_EQ(verdict.redirector, back);
 }

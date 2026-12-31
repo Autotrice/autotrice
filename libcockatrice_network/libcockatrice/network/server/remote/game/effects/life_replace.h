@@ -6,7 +6,7 @@
 #ifndef LIFE_REPLACE_H
 #define LIFE_REPLACE_H
 
-#include "../effect_support.h"
+#include "../effect_support_replacement_gates.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_counter.h"

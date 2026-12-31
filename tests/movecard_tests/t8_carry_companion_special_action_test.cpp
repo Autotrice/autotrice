@@ -3,7 +3,6 @@
  *  @ingroup Tests
  */
 
-#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/game_state_snapshot.h"
 #include "game/server_card.h"

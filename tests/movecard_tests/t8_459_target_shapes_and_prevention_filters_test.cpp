@@ -6,7 +6,6 @@
  */
 
 #include "game/effect_handler.h"
-#include "game/effect_support.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -422,9 +421,9 @@ TEST(T8459TargetShapes, ASourceTheRememberedPlayerControlsIsASupportedFilter)
 // A next-time shield whose victim is "Card,Player" with no remembered set has no single subject.
 TEST(T8459TargetShapes, ACardOrPlayerVictimWithNoRememberedSetStaysManual)
 {
-    const auto spec = effectWith(QStringLiteral(
-        "Event$ DamageDone | ValidSource$ Card.ChosenCardStrict,Emblem.ChosenCard | "
-        "ValidTarget$ Card,Player | Prevent$ True"));
+    const auto spec =
+        effectWith(QStringLiteral("Event$ DamageDone | ValidSource$ Card.ChosenCardStrict,Emblem.ChosenCard | "
+                                  "ValidTarget$ Card,Player | Prevent$ True"));
     EXPECT_FALSE(spec.supported());
 }
 
@@ -445,7 +444,7 @@ TEST_F(T8459Test, TheTargetedOpponentsCreaturesDealNoCombatDamage)
     Server_Card *blocker = creature(1, "Test Bear", "2/2");
     ASSERT_EQ(cast("Test Fissure", players[1]), Response::RespOk);
     ASSERT_EQ(fight({golem}, blocker), Response::RespOk);
-    EXPECT_EQ(golem->getDamage(), 0);  // the targeted opponent's creature is stopped
+    EXPECT_EQ(golem->getDamage(), 0);                                    // the targeted opponent's creature is stopped
     EXPECT_NE(blocker->getZone()->getName(), QString(ZoneNames::TABLE)); // the caster's own damage lands
 }
 

@@ -2,7 +2,7 @@
 
 #include "../server.h"
 #include "../server_room.h"
-#include "effect_support.h"
+#include "effect_support_card_snapshot.h"
 #include "server_arrow.h"
 #include "server_card.h"
 #include "server_cardzone.h"

@@ -1,9 +1,10 @@
 /** @file combat_damage_test.cpp
- *  @brief Tests for combat slices S3 and S4: Command_DealCombatDamage to players and creatures (plan, deal, undo). Scripts are made-up cards in Forge syntax.
+ *  @brief Tests for combat slices S3 and S4: Command_DealCombatDamage to players and creatures (plan, deal, undo).
+ * Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
 
-#include "game/effect_support.h"
+#include "game/effect_support_damage.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -345,9 +346,13 @@ protected:
         return player->cmdConfirmCombat(cmd, rc, ges);
     }
 
-    static Response::ResponseCode
-    block(Server_Player *player, const Server_Card *card, int attackerPlayer, int attackerCard, GameEventStorage &ges,
-          bool force = false, bool remove = false)
+    static Response::ResponseCode block(Server_Player *player,
+                                        const Server_Card *card,
+                                        int attackerPlayer,
+                                        int attackerCard,
+                                        GameEventStorage &ges,
+                                        bool force = false,
+                                        bool remove = false)
     {
         Command_DeclareBlocker cmd;
         cmd.set_card_id(card->getId());
@@ -441,10 +446,11 @@ protected:
     }
 };
 
-
-static Response::ResponseCode
-dealRaw(Server_Player *player, GameEventStorage &ges, ResponseContainer &rc, bool preview = false,
-        const QList<CombatAssignment> &assignments = {})
+static Response::ResponseCode dealRaw(Server_Player *player,
+                                      GameEventStorage &ges,
+                                      ResponseContainer &rc,
+                                      bool preview = false,
+                                      const QList<CombatAssignment> &assignments = {})
 {
     Command_DealCombatDamage cmd;
     cmd.set_preview(preview);
@@ -454,8 +460,8 @@ dealRaw(Server_Player *player, GameEventStorage &ges, ResponseContainer &rc, boo
     return player->cmdDealCombatDamage(cmd, rc, ges);
 }
 
-CombatAssignment assignment(int sourcePlayer, int sourceCard, int targetPlayer, int amount, bool poison = false,
-                            bool lifelink = false)
+CombatAssignment
+assignment(int sourcePlayer, int sourceCard, int targetPlayer, int amount, bool poison = false, bool lifelink = false)
 {
     CombatAssignment a;
     a.set_source_player_id(sourcePlayer);
@@ -578,10 +584,12 @@ TEST_F(CombatDamageTest, PlayerTurnShieldPreventsOnlyOnItsControllersTurn)
 
     // On player 0's turn, player 0's own PlayerTurn$ True shield prevents damage to player 0.
     put(players[0], "Test Sanctuary");
-    EXPECT_TRUE(effectsupport::effectPreventsDamage(game, server.library, bear, 0, players[0], nullptr, 2, false, nullptr));
+    EXPECT_TRUE(
+        effectsupport::effectPreventsDamage(game, server.library, bear, 0, players[0], nullptr, 2, false, nullptr));
     // And once the active player becomes player 1, player 1's shield prevents damage to player 1.
     game->setActivePlayer(1);
-    EXPECT_TRUE(effectsupport::effectPreventsDamage(game, server.library, bear, 0, players[1], nullptr, 2, false, nullptr));
+    EXPECT_TRUE(
+        effectsupport::effectPreventsDamage(game, server.library, bear, 0, players[1], nullptr, 2, false, nullptr));
 }
 
 TEST_F(CombatDamageTest, DamageAmountAndChosenColorFiltersCheckAmountAndHoldersChoice)
@@ -590,16 +598,21 @@ TEST_F(CombatDamageTest, DamageAmountAndChosenColorFiltersCheckAmountAndHoldersC
     Server_Card *giant = put(players[1], "Test Giant");
     Server_Card *bear = put(players[0], "Test Bear");
     Server_Card *ogre = put(players[0], "Test Ogre");
-    EXPECT_TRUE(effectsupport::effectPreventsDamage(game, server.library, bear, 0, players[1], giant, 3, false, nullptr));
-    EXPECT_FALSE(effectsupport::effectPreventsDamage(game, server.library, ogre, 0, players[1], giant, 4, false, nullptr));
+    EXPECT_TRUE(
+        effectsupport::effectPreventsDamage(game, server.library, bear, 0, players[1], giant, 3, false, nullptr));
+    EXPECT_FALSE(
+        effectsupport::effectPreventsDamage(game, server.library, ogre, 0, players[1], giant, 4, false, nullptr));
 
     Server_Card *warded = put(players[1], "Test Bear");
     Server_Card *armor = put(players[1], "Test Armor");
     armor->setParentCard(warded);
-    EXPECT_FALSE(effectsupport::effectPreventsDamage(game, server.library, bear, 0, players[1], warded, 2, false, nullptr));
+    EXPECT_FALSE(
+        effectsupport::effectPreventsDamage(game, server.library, bear, 0, players[1], warded, 2, false, nullptr));
     armor->setChosenColor(QStringLiteral("Green"));
-    EXPECT_TRUE(effectsupport::effectPreventsDamage(game, server.library, bear, 0, players[1], warded, 2, false, nullptr));
-    EXPECT_FALSE(effectsupport::effectPreventsDamage(game, server.library, ogre, 0, players[1], warded, 3, false, nullptr));
+    EXPECT_TRUE(
+        effectsupport::effectPreventsDamage(game, server.library, bear, 0, players[1], warded, 2, false, nullptr));
+    EXPECT_FALSE(
+        effectsupport::effectPreventsDamage(game, server.library, ogre, 0, players[1], warded, 3, false, nullptr));
 }
 TEST_F(CombatDamageTest, ABlockersShieldStopsDamageFromTheCreatureItBlocks)
 {

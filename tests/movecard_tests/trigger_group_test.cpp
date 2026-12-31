@@ -4,7 +4,7 @@
  *  @ingroup Tests
  */
 
-#include "game/effect_support.h"
+#include "game/effect_support_offer_lifecycle.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -827,9 +827,7 @@ TEST_F(TriggerGroupFixture, ARepeatedResolveOfASingleTriggerIsRefusedAndLeavesTh
     ASSERT_NE(grower, nullptr);
     ASSERT_NE(put(p, "Test Watcher A"), nullptr);
 
-    const auto counters = [grower]() {
-        return grower->getCounter(grower->counterIdForType(QStringLiteral("P1P1")));
-    };
+    const auto counters = [grower]() { return grower->getCounter(grower->counterIdForType(QStringLiteral("P1P1"))); };
     const auto handSize = [p]() { return zone(p, ZoneNames::HAND)->getCards().size(); };
     // Sent the way a client's command arrives, so everything that runs after a command runs here too.
     const auto sendResolve = [p](int cardId) {

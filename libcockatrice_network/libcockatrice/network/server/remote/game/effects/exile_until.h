@@ -8,7 +8,9 @@
 // player cast it for free or put it elsewhere, bottom the rest in random order, and undo as one unit.
 
 #include "../effect_handler.h"
-#include "../effect_support.h"
+#include "../effect_support_card_snapshot.h"
+#include "../effect_support_offer_lifecycle.h"
+#include "../effect_support_replacement_gates.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_game.h"

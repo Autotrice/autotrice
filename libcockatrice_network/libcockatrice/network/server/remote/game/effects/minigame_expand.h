@@ -16,7 +16,7 @@
 //   TwoPiles(Split) TwoPiles(Chosen) <ChosenPile> TwoPiles(Unchosen) <UnchosenPile> TwoPiles(Restore)
 
 #include "../effect_handler.h"
-#include "../effect_support.h"
+#include "../effect_support_board_eval.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
 #include "../server_effect_statics.h"

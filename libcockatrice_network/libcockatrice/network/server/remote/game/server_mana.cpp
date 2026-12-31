@@ -1,7 +1,12 @@
 #include "server_mana.h"
 
 #include "effect_handler.h"
-#include "effect_support.h"
+#include "effect_support_card_snapshot.h"
+#include "effect_support_damage.h"
+#include "effect_support_move_verdict.h"
+#include "effect_support_offer_lifecycle.h"
+#include "effect_support_replacement_gates.h"
+#include "effect_support_untap_face_up.h"
 #include "server_abilities.h"
 #include "server_arrow.h"
 #include "server_cant_actions.h"
