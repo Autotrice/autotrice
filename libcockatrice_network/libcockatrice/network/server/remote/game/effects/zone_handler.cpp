@@ -7221,7 +7221,7 @@ effecthandlers::exiledWithSourceCards(const EffectPlanContext &ctx, QSet<const S
     if (host) {
         const int hostZoneChanges = effectsupport::zoneChangesAsSource(ctx.spell, host);
         for (const EffectStatic &entry : ctx.game->getEffectStatics()) {
-            costRecorded = costRecorded || (entry.exiledWith && entry.fromCost && isEffectSource(entry, host) &&
+            costRecorded = costRecorded || (entry.exiledWith && entry.fromCost && serverrules::isEffectSource(entry, host) &&
                                             entry.sourceZoneChanges == hostZoneChanges);
         }
     }
