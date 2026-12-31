@@ -1,6 +1,6 @@
 /** @file pending_repeat_test.cpp
- *  @brief Loops that read what an earlier link of the same resolve changes (Soul of Emancipation, Goldwardens' Gambit).
- *         Uses the real card scripts.
+ *  @brief Loops that read what an earlier link of the same resolve changes (Soul of Emancipation, Goldwardens' Gambit),
+ * and Awaken the Maelstrom. Uses the real card scripts.
  *  @ingroup Tests
  */
 
@@ -22,6 +22,7 @@
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -67,10 +68,24 @@ const char *kScripts[][2] = {
      "SVar:BatwingRepeat:DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ BatwingLoseLife\n"
      "SVar:BatwingLoseLife:DB$ LoseLife | LifeAmount$ X | Defined$ Remembered | ConditionManaSpent$ B\n"
      "SVar:X:PlayerCountRemembered$Valid Creature.YouCtrl+attacking\n"},
+    {"awaken", "Name:Awaken the Maelstrom\nManaCost:no cost\nTypes:Sorcery\n"
+               "A:SP$ Draw | NumCards$ 2 | ValidTgts$ Player | SubAbility$ DBChangeZone | SpellDescription$ Target "
+               "player draws two cards.\n"
+               "SVar:DBChangeZone:DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | SubAbility$ DBCopy | "
+               "ChangeType$ Artifact | ChangeNum$ 1\n"
+               "SVar:DBCopy:DB$ CopyPermanent | Choices$ Permanent.YouCtrl | ChoiceTitle$ Choose a permanent you "
+               "control to copy | SubAbility$ DBCounter\n"
+               "SVar:DBCounter:DB$ PutCounter | Choices$ Creature.YouCtrl | ChoiceTitle$ Choose one, two, or three "
+               "creatures you control to distribute counters to | CounterType$ P1P1 | CounterNum$ 3 | ChoiceAmount$ 3 "
+               "| MinChoiceAmount$ 1 | DividedAsYouChoose$ 3 | SubAbility$ DBDestroy\n"
+               "SVar:DBDestroy:DB$ Destroy | ValidTgts$ Permanent.OppCtrl | TgtPrompt$ Select target permanent an "
+               "opponent controls to destroy\n"},
     {"gambit",
      "Name:Goldwardens' Gambit\nManaCost:6 R R\nTypes:Sorcery\nK:Affinity:Equipment\n"
      "A:SP$ Token | TokenScript$ r_2_2_rebel | TokenOwner$ You | RememberTokens$ True | TokenAmount$ 5 | "
-     "SubAbility$ DBRepeat | PumpKeywords$ Haste | PumpDuration$ EOT\n"
+     "SubAbility$ DBRepeat | PumpKeywords$ Haste | PumpDuration$ EOT | SpellDescription$ Create five 2/2 red Rebel "
+     "creature tokens. They gain haste until end of turn. For each of those tokens, you may attach an Equipment you "
+     "control to it.\n"
      "SVar:DBRepeat:DB$ RepeatEach | UseImprinted$ True | DefinedCards$ DirectRemembered | RepeatSubAbility$ "
      "DBAttach | SubAbility$ DBCleanup\n"
      "SVar:DBAttach:DB$ Attach | Choices$ Equipment.YouCtrl+!IsRemembered | Defined$ Imprinted | RememberAttached$ "
@@ -84,6 +99,7 @@ std::string makeDeck()
     for (int i = 0; i < 10; ++i) {
         deck.addCard("Test Bear", "main");
         deck.addCard("Test Sword", "main");
+        deck.addCard("Awaken the Maelstrom", "main");
         deck.addCard("Soul of Emancipation", "main");
         deck.addCard("Batwing Brume", "main");
         deck.addCard("Goldwardens' Gambit", "main");
@@ -111,8 +127,8 @@ protected:
         server.library.addTokenScript(
             "w_3_3_angel_flying",
             "Name:Angel Token\nManaCost:no cost\nTypes:Creature Angel\nPT:3/3\nK:Flying\nOracle:\n");
-        server.library.addTokenScript("r_2_2_rebel",
-                                      "Name:Rebel Token\nManaCost:no cost\nTypes:Creature Rebel\nPT:2/2\nOracle:\n");
+        server.library.addTokenScript(
+            "r_2_2_rebel", "Name:Rebel Token\nManaCost:no cost\nColors:red\nTypes:Creature Rebel\nPT:2/2\nOracle:\n");
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
             users[i].set_user_level(ServerInfo_User::IsRegistered);
@@ -336,6 +352,83 @@ TEST_F(PendingRepeatTest, GoldwardensGambitMakesFiveRebelsAndLeavesAnUnchosenEqu
     }
     EXPECT_EQ(rebels, 5);
     EXPECT_EQ(sword->getParentCard(), nullptr);
+}
+
+TEST_F(PendingRepeatTest, GoldwardensGambitAttachesEachChosenEquipmentToADifferentToken)
+{
+    // CR 701.3b / 608.2c: each token is asked in turn; an Equipment already attached this resolve is not offered again.
+    startGame();
+    Server_Card *swordA = put(players[0], "Test Sword");
+    Server_Card *swordB = put(players[0], "Test Sword");
+    Server_Card *gambit = put(players[0], "Goldwardens' Gambit", ZoneNames::STACK);
+    ASSERT_NE(gambit, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], gambit, ges), Response::RespOk);
+    int answered = 0;
+    QStringList seen;
+    while (game->getPendingResolve() != nullptr && answered < 12) {
+        const auto *pending = game->getPendingResolve();
+        seen << QString::number(int(pending->spec.kind)) + ":" + QString::number(pending->spec.options.size());
+        GameEventStorage answerGes;
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(pending->promptId);
+        cmd.add_option(0);
+        ResponseContainer rc(0);
+        ASSERT_EQ(players[0]->cmdPromptResponse(cmd, rc, answerGes), Response::RespOk) << seen.join(' ').toStdString();
+        ++answered;
+    }
+    int rebels = 0;
+    for (const Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        rebels += card->getTokenScript() == QLatin1String("r_2_2_rebel") ? 1 : 0;
+    }
+    EXPECT_EQ(rebels, 5);
+    ASSERT_NE(swordA->getParentCard(), nullptr);
+    ASSERT_NE(swordB->getParentCard(), nullptr);
+    EXPECT_NE(swordA->getParentCard(), swordB->getParentCard());
+    EXPECT_EQ(swordA->getParentCard()->getTokenScript(), QLatin1String("r_2_2_rebel"));
+    EXPECT_EQ(swordB->getParentCard()->getTokenScript(), QLatin1String("r_2_2_rebel"));
+}
+
+TEST_F(PendingRepeatTest, AwakenTheMaelstromResolvesItsDrawCopyCountersAndDestroy)
+{
+    startGame();
+    Server_Card *mine = put(players[0], "Test Bear");
+    Server_Card *theirs = put(players[1], "Test Bear");
+    Server_Card *spell = put(players[0], "Awaken the Maelstrom", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(0);
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(0);
+        ResponseContainer rc(0);
+        GameEventStorage arrowGes;
+        ASSERT_EQ(players[0]->cmdCreateArrow(cmd, rc, arrowGes), Response::RespOk);
+    }
+    ASSERT_EQ(arrow(players[0], spell, theirs), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    int answered = 0;
+    QStringList seen;
+    while (game->getPendingResolve() != nullptr && answered < 12) {
+        const auto *pending = game->getPendingResolve();
+        seen << QString::number(int(pending->spec.kind)) + ":" + QString::number(pending->spec.options.size());
+        GameEventStorage answerGes;
+        Command_PromptResponse cmd;
+        cmd.set_prompt_id(pending->promptId);
+        cmd.add_option(0);
+        if (pending->spec.kind == PromptSpec::Divide) {
+            cmd.add_amount(3);
+        }
+        ResponseContainer rc(0);
+        ASSERT_EQ(players[0]->cmdPromptResponse(cmd, rc, answerGes), Response::RespOk) << seen.join(' ').toStdString();
+        ++answered;
+    }
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1);
+    EXPECT_EQ(mine->getCounter(mine->counterIdForType(QStringLiteral("P1P1"))), 3) << seen.join(' ').toStdString();
+    // the bear, an artifact put in from hand, and a token copy of the bear
+    EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 3);
 }
 
 } // namespace
