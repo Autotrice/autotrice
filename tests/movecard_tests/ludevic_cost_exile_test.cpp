@@ -250,6 +250,7 @@ protected:
         cmd.set_card_id(card->getId());
         ResponseContainer rc(0);
         GameEventStorage ges;
+        asJudgeIfBuried(players[0], cmd.card_id(), ges);
         const Response::ResponseCode code = players[0]->cmdResolveCard(cmd, rc, ges);
         keepNotices(ges);
         return code;
@@ -590,6 +591,7 @@ TEST_F(LudevicCostExileTest, UncopyableExiledCardsStillGiveTheCountersAndTheNoti
     resolveCmd.set_card_id(token->getId());
     ResponseContainer rcResolve(0);
     GameEventStorage resolveEvents;
+    asJudgeIfBuried(p, resolveCmd.card_id(), resolveEvents);
     EXPECT_EQ(p->cmdResolveCard(resolveCmd, rcResolve, resolveEvents), Response::RespOk);
     bool toldToCopyByHand = false;
     for (const auto *item : resolveEvents.getGameEventList()) {
