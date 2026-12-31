@@ -41,9 +41,7 @@ const QList<Group> &groups()
         {"t8-005",
          {"Fluros of Myra's Marvels", "Intruder's Inquisition"},
          {"choosenumber:unused", "param:Discard.ConditionCheckSVar"}},
-        {"t8-006",
-         {"Vesuvan Shapeshifter"},
-         {"param:Clone.AddColors", "duration:UntilFacedown"}},
+        {"t8-006", {"Vesuvan Shapeshifter"}, {"param:Clone.AddColors", "duration:UntilFacedown"}},
         {"t8-007",
          {"Bitter Feud", "Brace for Impact", "Deflecting Palm", "Gatta and Luzzu", "Jared Carthalion",
           "New Way Forward", "Phyrexian Vindicator", "Soul-Scar Mage", "Vigor"},
@@ -79,9 +77,12 @@ struct RefusedBody
 const QList<RefusedBody> &refusedBodies()
 {
     static const QList<RefusedBody> all = {
-        {"Blue, Loyal Raptor", "replacement"},     {"Firestorm Phoenix", "replacement"},
-        {"Frankenstein's Monster", "replacement"}, {"Indominus Rex, Alpha", "replacement"},
-        {"Bitter Feud", "replacement"},         {"New Way Forward", "replacement"},
+        {"Blue, Loyal Raptor", "replacement"},
+        {"Firestorm Phoenix", "replacement"},
+        {"Frankenstein's Monster", "replacement"},
+        {"Indominus Rex, Alpha", "replacement"},
+        {"Bitter Feud", "replacement"},
+        {"New Way Forward", "replacement"},
     };
     return all;
 }
@@ -184,8 +185,7 @@ TEST(T8_181, OpenedBodiesRaiseNoReason)
     for (const char *name :
          {"Phyrexian Vindicator", "Vesuvan Shapeshifter", "Bloodthirsty Adversary", "Hawkeye, Master Marksman",
           "Intrepid Adversary", "Primal Adversary", "Spectral Adversary", "Tainted Adversary", "Tranquil Frillback",
-          "Deflecting Palm", "Nephalia Academy", "River Song's Diary", "Rod of Absorption",
-          "Olag, Ludevic's Hubris"}) {
+          "Deflecting Palm", "Nephalia Academy", "River Song's Diary", "Rod of Absorption", "Olag, Ludevic's Hubris"}) {
         const rules::CardFace *face = faceByName(QString::fromLatin1(name));
         ASSERT_NE(face, nullptr) << name;
         const QStringList reasons = reasonsOf(rules::checkSupport(*face));
