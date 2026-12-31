@@ -89,6 +89,20 @@ bool parseDealtCombatDamageProp(const QString &prop, bool &toCreature, bool &toP
     return toCreature || toPlayer || toYou || prop == QLatin1String("dealtCombatDamageThisTurn");
 }
 
+/// The nested selector for @p text: the one compiled when the outer selector was parsed, or a fresh parse when none
+/// was compiled for that text.
+std::shared_ptr<const ValidSelector> nestedSelector(const QList<PrecompiledNested> *pre, const QString &text)
+{
+    if (pre) {
+        for (const PrecompiledNested &n : *pre) {
+            if (n.text == text) {
+                return n.selector;
+            }
+        }
+    }
+    return std::make_shared<const ValidSelector>(ValidSelector::parse(text));
+}
+
 /// DAMAGED-BY: `DamagedBy` and `DamagedBy <selector>` name the cards that damaged this card this turn. Forge also
 /// glues the selector on (`DamagedBySpider.YouCtrl`), and a bare `DamagedBy` means the resolving source itself.
 bool parseDamagedByProp(const QString &prop, QString &nested)
@@ -133,19 +147,19 @@ QString damagedByNested(const QString &nested)
 
 /// DAMAGED-BY: Yes when one of the damage sources the facts carry matches @p nested; Unknown when the history was
 /// not read or a source can't be judged; No when every source is a firm no (or there is no source).
-Match matchDamagedBy(const QString &nested, const CardFacts &card)
+Match matchDamagedBy(const QString &nested, const CardFacts &card, const QList<PrecompiledNested> *pre)
 {
     if (!card.damagedByKnown) {
         return Match::Unknown;
     }
-    const ValidSelector selector = ValidSelector::parse(damagedByNested(nested));
+    const std::shared_ptr<const ValidSelector> selector = nestedSelector(pre, damagedByNested(nested));
     Match result = Match::No;
     for (const std::shared_ptr<const CardFacts> &source : card.damagedBySources) {
         if (!source) {
             result = Match::Unknown;
             continue;
         }
-        const Match m = selector.matches(*source);
+        const Match m = selector->matches(*source);
         if (m == Match::Yes) {
             return Match::Yes;
         }
@@ -424,7 +438,7 @@ Match permanentPropMatch(const CardFacts &card)
 
 /// `AttachedTo <selector>`: the nested selector is judged on the host's facts (the server reads them beside this
 /// card's). A card attached to nothing is a firm No; a host the caller did not read leaves the question open.
-Match matchAttachedTo(const QString &nested, const CardFacts &card)
+Match matchAttachedTo(const QString &nested, const CardFacts &card, const QList<PrecompiledNested> *pre)
 {
     if (isPlayerHostText(nested)) {
         const bool hostPlayerKnown = card.attachedToPlayerKnown && card.attachedToPlayerId >= 0;
@@ -459,12 +473,13 @@ Match matchAttachedTo(const QString &nested, const CardFacts &card)
     if (!card.attachedToFacts) {
         return Match::Unknown;
     }
-    return ValidSelector::parse(nested).matches(*card.attachedToFacts);
+    return nestedSelector(pre, nested)->matches(*card.attachedToFacts);
 }
 
 /// `EnchantedBy <sel>` / `EquippedBy[Valid] <sel>` / `FortifiedBy <sel>` / `AttachedBy <sel>`: Yes when one card
 /// attached to this one matches, with the attachment kind the keyword implies (Aura, Equipment, Fortification, any).
-Match matchAttachedCards(const QString &keyword, const QString &nested, const CardFacts &card)
+Match matchAttachedCards(const QString &keyword, const QString &nested, const CardFacts &card,
+                         const QList<PrecompiledNested> *pre)
 {
     const QString wanted = keyword == QLatin1String("EnchantedBy")           ? QStringLiteral("Aura")
                            : keyword.startsWith(QLatin1String("EquippedBy")) ? QStringLiteral("Equipment")
@@ -480,7 +495,7 @@ Match matchAttachedCards(const QString &keyword, const QString &nested, const Ca
         }
         return Match::Unknown;
     }
-    const ValidSelector selector = ValidSelector::parse(nested);
+    const std::shared_ptr<const ValidSelector> selector = nestedSelector(pre, nested);
     Match result = Match::No;
     for (const std::shared_ptr<const CardFacts> &attached : card.attachedCardFacts) {
         if (!attached) {
@@ -499,7 +514,7 @@ Match matchAttachedCards(const QString &keyword, const QString &nested, const Ca
                 continue;
             }
         }
-        const Match m = selector.matches(*attached);
+        const Match m = selector->matches(*attached);
         if (m == Match::Yes) {
             return Match::Yes;
         }
@@ -563,7 +578,7 @@ Match matchEquippedByEnchanted(const CardFacts &card)
 
 /// `Spell.IsTargeting <selector>`: one of the stack object's targets is a card or player the nested selector
 /// matches. Unanswerable when the targets were not read (the property never guesses "targets nothing").
-Match matchIsTargeting(const QString &nested, const CardFacts &card)
+Match matchIsTargeting(const QString &nested, const CardFacts &card, const QList<PrecompiledNested> *pre)
 {
     if (!card.stackTargetsKnown) {
         return Match::Unknown;
@@ -589,12 +604,12 @@ Match matchIsTargeting(const QString &nested, const CardFacts &card)
         }
         return found;
     }
-    const ValidSelector nestedSelector = ValidSelector::parse(isTargetingNestedText(nested));
-    if (!nestedSelector.isSupported()) {
+    const std::shared_ptr<const ValidSelector> nestedSel = nestedSelector(pre, isTargetingNestedText(nested));
+    if (!nestedSel->isSupported()) {
         return Match::Unknown;
     }
     for (const std::shared_ptr<const CardFacts> &target : card.targetCardFacts) {
-        take(target ? nestedSelector.matches(*target) : Match::Unknown);
+        take(target ? nestedSel->matches(*target) : Match::Unknown);
     }
     return found;
 }
@@ -2910,6 +2925,49 @@ Match matchCountersReceived(const CardFacts &card, const QString &op, int number
 bool parseMostProminentColorProp(const QString &prop, QString &color);
 bool parseMostProminentCreatureTypeProp(const QString &prop, QString &type);
 
+namespace
+{
+/// Parse, once, every selector a property of @p props holds, under the same text matchProp would parse (so matching
+/// a card parses no selector text).
+QList<QList<PrecompiledNested>> compileNestedProps(const QStringList &props)
+{
+    QList<QList<PrecompiledNested>> out;
+    out.reserve(props.size());
+    const auto add = [](QList<PrecompiledNested> &list, const QString &text) {
+        for (const PrecompiledNested &n : std::as_const(list)) {
+            if (n.text == text) {
+                return;
+            }
+        }
+        list.append({text, std::make_shared<const ValidSelector>(ValidSelector::parse(text))});
+    };
+    for (const QString &raw : props) {
+        QList<PrecompiledNested> list;
+        const QString prop = expandPlayerRefProp(raw);
+        QString nested;
+        QString keyword;
+        QString who;
+        bool negated = false;
+        QString damagedSel;
+        int count = 0;
+        if (parseIsTargetingProp(prop, nested)) {
+            add(list, isTargetingNestedText(nested));
+        }
+        if (parseDamagedByProp(prop, nested)) {
+            add(list, damagedByNested(nested));
+        }
+        if (parseAttachmentProp(prop, keyword, nested)) {
+            add(list, nested);
+        }
+        if (parseControlledByProp(prop, who, negated) && parseDamagedController(who, damagedSel, count)) {
+            add(list, damagedSel);
+        }
+        out.append(list);
+    }
+    return out;
+}
+} // namespace
+
 ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &options)
 {
     const auto [allowX, allowY, allowCombatRefs, allowNamedVar, allowStackAbilityBase, allowAttackingRefs] = options;
@@ -3121,6 +3179,7 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
         // once, so the reason says which property was meant and not only the base.
         if (isPlayerBase(term.base)) {
             selector.unsupported.append(part);
+            term.nested = compileNestedProps(term.props);
             selector.alternatives.append(term);
             continue;
         }
@@ -3336,7 +3395,8 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
                 selector.unsupported.append(prop);
             }
         }
-        selector.alternatives.append(term);
+        term.nested = compileNestedProps(term.props);
+            selector.alternatives.append(term);
     }
     return selector;
 }
@@ -3378,7 +3438,8 @@ QStringList ValidSelector::keywordsRead() const
     return names;
 }
 
-static Match matchProp(const QString &prop, const CardFacts &card, const std::optional<int> &boundX);
+static Match matchProp(const QString &prop, const CardFacts &card, const std::optional<int> &boundX,
+                       const QList<PrecompiledNested> *pre = nullptr);
 // The rest of matchProp's chain, split off so MSVC's block-nesting limit (C1061) stays clear.
 static Match matchPropRest(const QString &prop, const CardFacts &card, const std::optional<int> &boundX);
 
@@ -3843,8 +3904,10 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
                  : term.base == QLatin1String("Permanent") ? hasPermanentType(card)
                                                            : hasType(card, term.base);
     }
-    for (const QString &prop : term.props) {
-        result = both(result, matchProp(prop, card, boundX));
+    for (qsizetype i = 0; i < term.props.size(); ++i) {
+        const QList<PrecompiledNested> *pre =
+            i < term.nested.size() && !term.nested.at(i).isEmpty() ? &term.nested.at(i) : nullptr;
+        result = both(result, matchProp(term.props.at(i), card, boundX, pre));
     }
     return result;
 }
@@ -3916,7 +3979,8 @@ std::optional<Match> matchManaAbilityProp(const QString &prop, const CardFacts &
     return std::nullopt;
 }
 
-static Match matchProp(const QString &rawProp, const CardFacts &card, const std::optional<int> &boundX)
+static Match matchProp(const QString &rawProp, const CardFacts &card, const std::optional<int> &boundX,
+                       const QList<PrecompiledNested> *pre)
 {
     // CONTROLLER-REFS: read the `XPlayerCtrl` / `XPlayerOwn` shorthands as the generic property they spell out.
     const QString prop = expandPlayerRefProp(rawProp);
@@ -3944,10 +4008,10 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
         QString isTargetingNested;
         if (parseIsTargetingProp(prop, isTargetingNested)) {
             // IsTargeting <sel>: the stack object's own targets, read from the arrows drawn from it.
-            m = matchIsTargeting(isTargetingNested, card);
+            m = matchIsTargeting(isTargetingNested, card, pre);
         } else if (parseDamagedByProp(prop, damagedNested)) {
             // DAMAGED-BY: this turn's damage history, filled on the facts by the caller.
-            m = matchDamagedBy(damagedNested, card);
+            m = matchDamagedBy(damagedNested, card, pre);
         } else if (prop.startsWith(QLatin1String("greatestPower"))) {
             m = powerExtremeProp(prop, card, true);
         } else if (prop.startsWith(QLatin1String("leastPower"))) {
@@ -4025,11 +4089,11 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
             if (parseDamagedController(controlledWho, damagedSel, damagedCount)) {
                 // Enough matching sources dealt combat damage to the controller this turn (the damage record).
                 if (card.controllerDamagersKnown) {
-                    const ValidSelector attackerSel = ValidSelector::parse(damagedSel);
+                    const std::shared_ptr<const ValidSelector> attackerSel = nestedSelector(pre, damagedSel);
                     int hits = 0;
                     bool unknown = false;
                     for (const CardFacts &attacker : card.controllerDamagers) {
-                        const Match am = attackerSel.matches(attacker);
+                        const Match am = attackerSel->matches(attacker);
                         unknown = unknown || am == Match::Unknown;
                         hits += am == Match::Yes ? 1 : 0;
                     }
@@ -4304,8 +4368,8 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
         } else if (prop == QLatin1String("EquippedByEnchanted")) {
             m = matchEquippedByEnchanted(card);
         } else if (QString attachKeyword, attachNested; parseAttachmentProp(prop, attachKeyword, attachNested)) {
-            m = attachKeyword == QLatin1String("AttachedTo") ? matchAttachedTo(attachNested, card)
-                                                             : matchAttachedCards(attachKeyword, attachNested, card);
+            m = attachKeyword == QLatin1String("AttachedTo") ? matchAttachedTo(attachNested, card, pre)
+                                                             : matchAttachedCards(attachKeyword, attachNested, card, pre);
         } else if (prop == QLatin1String("!EquippedBy") || prop == QLatin1String("!EnchantedBy") ||
                    prop == QLatin1String("!AttachedBy")) {
             m = card.sourceAttachedTo ? Match::No : Match::Yes;
