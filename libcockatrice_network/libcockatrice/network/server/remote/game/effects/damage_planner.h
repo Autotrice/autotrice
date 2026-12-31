@@ -11,8 +11,10 @@
 #include "../effect_handler.h"
 #include "../effect_support_damage.h"
 #include "../server_prompt.h"
+#include "damage_counter_removal.h"
 #include "resolve_arms.h"
 
+#include <QHash>
 #include <QList>
 #include <QMap>
 #include <QSet>
@@ -274,6 +276,13 @@ public:
     // the same once-only doublers and preventions. Empty outside a damage link.
     std::optional<QList<int>> damageLinkRetired;
     QString effectRefusal;
+    // One dealBatch is one simultaneous damage event (CR 120.2, 510.2): what a card takes from several sources of
+    // it is judged once. The "prevent that damage and remove a counter" outcome of each such card (F2-7), taken by its
+    // first hit; the cards a shield counter (CR 122.1c) covers once for the event and the Prevent step that counter's
+    // removal is merged into.
+    QHash<Server_Card *, damagecounters::Outcome> eventRemoval;
+    QSet<Server_Card *> eventShieldCards;
+    QHash<Server_Card *, qsizetype> eventShieldStep;
     // The current DealDamage / DamageAll link says `NoPrevention$ True`: its damage is dealt in full (CR 615.12),
     // whatever shields or prevention lines would stop it.
     bool damageUnpreventable = false;

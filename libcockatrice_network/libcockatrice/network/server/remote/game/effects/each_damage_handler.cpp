@@ -228,23 +228,6 @@ public:
                 hits.append({damager.card, sourceMine, nullptr, victim, amount});
             }
         }
-        // The planner plans each hit as its own damage event, but a shield counter (CR 122.1c) or a "prevent that
-        // damage and remove a counter" line applies once to all the damage several damagers deal to one permanent at
-        // once.
-        for (qsizetype i = 0; i < hits.size(); ++i) {
-            if (!hits.at(i).card) {
-                continue;
-            }
-            for (qsizetype j = i + 1; j < hits.size(); ++j) {
-                if (hits.at(j).card == hits.at(i).card &&
-                    (damagecounters::lineActive(*ctx.library, hits.at(i).card) ||
-                     hits.at(i).card->getCounter(hits.at(i).card->counterIdForType(QStringLiteral("shield"))) > 0)) {
-                    return refuse(QStringLiteral("%1 is damaged by several creatures at once and a line on it applies "
-                                                 "once to all of that damage; do it by hand")
-                                      .arg(nameOf(hits.at(i).card)));
-                }
-            }
-        }
         // CR 120.3: the shared damage planner decides what happens to each hit (CR 615 prevention, 614 replacement,
         // shields, counters for Infect, Wither, planeswalkers and battles, lifelink, deathtouch).
         bool asking = false;

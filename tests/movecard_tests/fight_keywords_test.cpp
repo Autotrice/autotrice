@@ -507,10 +507,11 @@ TEST_F(FightKeywordsTest, EachDamageIntoAFlameCounterCreatureIsOneDamageEvent)
     phantom->setCounter(phantom->counterIdForType(QStringLiteral("P1P1")), 3);
     ASSERT_EQ(plusCounters(phantom), 3);
     GameEventStorage ges;
-    cast("Test Barrage", {phantom}, ges);
-    // The damage planner plans each hit as its own event, so the one-event line of several damagers stays manual.
-    EXPECT_FALSE(refusalOf(ges).isEmpty());
+    ASSERT_EQ(cast("Test Barrage", {phantom}, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(phantom->getDamage(), 0);
+    EXPECT_EQ(plusCounters(phantom), 2); // two damagers, one event, one counter
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
     EXPECT_EQ(plusCounters(phantom), 3);
 }
 
@@ -543,11 +544,31 @@ TEST_F(FightKeywordsTest, OneShieldCounterPreventsAllOfAnEachDamageEvent)
     const auto shields = [&] { return golem->getCounter(golem->counterIdForType(QStringLiteral("shield"))); };
     ASSERT_TRUE(golem->setCounterByType(QStringLiteral("shield"), 2));
     GameEventStorage ges;
-    cast("Test Barrage", {golem}, ges);
-    // The damage planner plans each hit as its own event, so the one-event shield of several damagers stays manual.
-    EXPECT_FALSE(refusalOf(ges).isEmpty());
+    ASSERT_EQ(cast("Test Barrage", {golem}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_TRUE(onTable(players[2], golem)) << "3 damage twice to the 4/4, all prevented";
     EXPECT_EQ(golem->getDamage(), 0);
+    EXPECT_EQ(shields(), 1) << "two damagers, one event, one counter";
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
     EXPECT_EQ(shields(), 2);
+}
+
+TEST_F(FightKeywordsTest, TheLastShieldCounterStopsAllOfAnEachDamageEventAndUndoRestoresIt)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[0], "Test Bear");
+    Server_Card *golem = put(players[2], "Test Golem");
+    const auto shields = [&] { return golem->getCounter(golem->counterIdForType(QStringLiteral("shield"))); };
+    ASSERT_TRUE(golem->setCounterByType(QStringLiteral("shield"), 1));
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Barrage", {golem}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(golem->getDamage(), 0) << "both damagers' damage is one event, and one counter prevents it all";
+    EXPECT_EQ(shields(), 0);
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(golem->getDamage(), 0);
+    EXPECT_EQ(shields(), 1);
 }
 
 TEST_F(FightKeywordsTest, ExcessRedirectNeedsItsCondition)
