@@ -45,6 +45,16 @@ void applyEtbCounters(Server_Game *game,
                       const QSet<const Server_Card *> &enteringSet);
 
 /**
+ * Whether @p card, a planeswalker or battle that entered without being cast, is known to enter with no loyalty at all:
+ * its loyalty is an X that is 0 (CR 107.3m), or is 0 with "enters with" lines that all come to 0. False when the server
+ * can't work it out and leaves the counters to the players.
+ */
+[[nodiscard]] bool entersWithNoLoyalty(Server_Game *game,
+                                       const rules::CardScriptLibrary &library,
+                                       Server_Player *controller,
+                                       Server_Card *card);
+
+/**
  * Between two parts of one resolve: gives what the earlier part put onto the battlefield its enters replacements now,
  * so the next part sees the tapped state and counters it entered with (CR 608.2c, 614.1c). Those cards are then one
  * batch: what enters later sees them as already there (enteringWith). The enters triggers still wait for the end of the

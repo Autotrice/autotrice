@@ -7,6 +7,7 @@
 #include "server_cardzone.h"
 #include "server_combat.h"
 #include "server_enter_copy.h"
+#include "server_etb_counters.h"
 #include "server_eval_cache.h"
 #include "server_exile_links.h"
 #include "server_game.h"
@@ -411,8 +412,13 @@ zeroLoyaltyWalkers(Server_Game *game, const rules::CardScriptLibrary &library, c
     for (Server_Player *player : players) {
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
         for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-            if (state.loyaltySeen.contains(card->getSerial()) && !card->getFaceDown() && serverrules::exists(card) &&
-                serverrules::loyaltyCountersOn(card) <= 0) {
+            const auto seen = state.loyaltySeen.constFind(card->getSerial());
+            if (seen == state.loyaltySeen.cend() || card->getFaceDown() || !serverrules::exists(card) ||
+                serverrules::loyaltyCountersOn(card) > 0) {
+                continue;
+            }
+            // CR 400.7: one that left and came back is a new object. Its loyalty may be waiting for the players.
+            if (*seen == card->getZoneChanges() || entersWithNoLoyalty(game, library, player, card)) {
                 zeroed.append({player, card});
             }
         }
@@ -1020,18 +1026,19 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
             for (const DamagedCreature &d : damagedCreatures(game, library, state, false)) {
                 const auto seen = state.damageSeen.constFind(d.card->getSerial());
                 const creaturedamage::LethalLeft left = creaturedamage::lethalLeft(library, d.card, false, d.damage);
-                if (seen == state.damageSeen.cend() || lethalHandled.contains(d.card) ||
-                    left.status != creaturedamage::LethalLeftStatus::Known || left.left > 0) {
+                if (seen == state.damageSeen.cend() || seen->zoneChanges != d.card->getZoneChanges() ||
+                    lethalHandled.contains(d.card) || left.status != creaturedamage::LethalLeftStatus::Known ||
+                    left.left > 0) {
                     continue;
                 }
                 // Already lethal last pass: the damage step handled it, unless indestructible left it standing
                 // (recorded as kProtectedToughness). It is re-checked once that protection is gone (CR 704.5g).
-                if (seen->second == kProtectedToughness ? serverrules::isIndestructible(library, d.card)
-                                                        : d.damage >= seen->second) {
+                if (seen->toughness == kProtectedToughness ? serverrules::isIndestructible(library, d.card)
+                                                           : d.damage >= seen->toughness) {
                     continue;
                 }
                 // Same damage as before (toughness dropped), or damage the server itself marked in this command.
-                if (d.damage != seen->first && d.damage - seen->first != damageInNewRecord(game, state, d)) {
+                if (d.damage != seen->damage && d.damage - seen->damage != damageInNewRecord(game, state, d)) {
                     continue;
                 }
                 lethalHandled.insert(d.card);
@@ -1149,7 +1156,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
         for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
             if (!card->getCounters().isEmpty() && serverrules::loyaltyCountersOn(card) > 0) {
-                state.loyaltySeen.insert(card->getSerial());
+                state.loyaltySeen.insert(card->getSerial(), card->getZoneChanges());
             }
         }
     }
@@ -1162,7 +1169,8 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
             const creaturedamage::LethalLeft left = creaturedamage::lethalLeft(library, d.card, false, d.damage);
             const bool standing = left.status == creaturedamage::LethalLeftStatus::Known && left.left == 0 &&
                                   serverrules::isIndestructible(library, d.card);
-            state.damageSeen.insert(d.card->getSerial(), {d.damage, standing ? kProtectedToughness : d.toughness});
+            state.damageSeen.insert(d.card->getSerial(),
+                                    {d.card->getZoneChanges(), d.damage, standing ? kProtectedToughness : d.toughness});
         }
         state.recordSeen = recordPrint(game);
         findings = needFinalFindings ? computeAdvisorySbas(game, library) : lastPassFindings;

@@ -1238,15 +1238,15 @@ TEST_F(LoyaltyZeroTest, ASweepCountsLoyaltyLostAnyWay)
 }
 
 // #4660: SbaState outlives the command. It names the walker by Server_Card::getSerial(), so a card made later at a
-// freed address (a token that left) is never taken for a walker that had loyalty. This fixes address reuse only: a
-// serial survives zone changes.
+// freed address (a token that left) is never taken for a walker that had loyalty. A serial survives zone
+// changes, so the zone-change count is kept with it (#4779, t4779_sba_memory_test).
 TEST_F(LoyaltyZeroTest, TheLoyaltyAndDamageMemoryNamesCardsBySerial)
 {
     Server_Card *pw = put(players[0], "Test Pyre Walker");
     ASSERT_NE(pw, nullptr);
     say(players[0]);
     const SbaState &state = game->getSbaState();
-    EXPECT_TRUE(state.loyaltySeen.contains(pw->getSerial()));
+    EXPECT_EQ(state.loyaltySeen.value(pw->getSerial(), -1), pw->getZoneChanges());
     EXPECT_EQ(state.loyaltySeen.size(), 1);
     Server_Card *bear = put(players[0], "Test Bear");
     ASSERT_NE(bear, nullptr);
