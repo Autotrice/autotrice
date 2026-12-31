@@ -55,6 +55,7 @@ set_source_files_properties(
   fix_4374_move_intent_test.cpp
   fix_4646_planning_guard_test.cpp
   zero_amount_guard_test.cpp
+  undo_authority_guard_test.cpp
   PROPERTIES COMPILE_DEFINITIONS "COCKATRICE_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
 )
 

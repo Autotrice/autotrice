@@ -571,9 +571,15 @@ public:
                               const Server_Card *spell,
                               Response_ValidTargets &out) const;
     /// Undo, phase 1: the reason @p step can't be undone now, or an empty string. Changes nothing.
-    virtual QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const = 0;
+    /// Being removed: the state delta undoes a resolve (docs/undo-authority.md).
+    virtual QString checkUndo(Server_Game * /*game*/, const ResolveUndoStep & /*step*/) const
+    {
+        return {};
+    }
     /// Undo, phase 2: reverses @p step. Only called after checkUndo() passed for every step of the record.
-    virtual void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const = 0;
+    virtual void undo(Server_Game * /*game*/, const ResolveUndoStep & /*step*/, GameEventStorage & /*ges*/) const
+    {
+    }
 };
 
 /**
