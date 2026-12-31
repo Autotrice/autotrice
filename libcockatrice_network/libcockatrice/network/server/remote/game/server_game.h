@@ -140,7 +140,6 @@ struct EndStepDuty
 {
     int playerId = -1; ///< whose battlefield the permanent was on when the duty was made
     int cardId = -1;
-    const Server_Card *card = nullptr; ///< the permanent's identity; a card that left and came back is not this object
     int action = 0; ///< a rules::TokenEffect::EndStep value: what is done (Exile/Sacrifice/Destroy) and when
     bool madeInEndStep = false; ///< made during an end step: it waits for the next one
     /// AtEOTCondition$: a rules::TokenEffect::EndStepCondition value (0 for none): the action is done only while it
@@ -151,14 +150,19 @@ struct EndStepDuty
     int conditionSourceCardId = -1;
     int conditionSourceZoneChanges = 0;
     QString source; ///< the name of the card that made the token, for the game state
-    /// Set by addEndStepDuty. creatorId: the player the duty belongs to ("your"); only they can sacrifice the permanent
-    /// (CR 701.21a) and a duty of a player who left the game never runs (CR 800.4a). object / zoneChanges: the same
-    /// permanent as long as the pointer is alive and the count of its zone changes is unchanged.
+    /// creatorId (set by addEndStepDuty when unset): the player the duty belongs to ("your"); only they can sacrifice
+    /// the permanent (CR 701.21a) and a duty of a player who left the game never runs (CR 800.4a). object /
+    /// zoneChanges: the same permanent as long as the pointer is alive and the count of its zone changes is unchanged
+    /// (CR 400.7). The duty never holds the permanent's address: a token is deleted once it leaves, and another card
+    /// can be made at that address (#4660).
     int creatorId = -1;
     int zoneChanges = 0;
     QPointer<QObject> object;
     /// Stable serial of the permanent (0: not recorded); finds the same object after undo makes a token again.
     quintptr cardSerial = 0;
+
+    /// Names @p card as the permanent: its object, serial and zone-change count.
+    void setCard(const Server_Card *card);
 
     /// What the duty does.
     enum class What

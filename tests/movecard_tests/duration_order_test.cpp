@@ -309,7 +309,7 @@ TEST_F(DurationOrderTest, TurnEndThenNextTurnStart)
     EndStepDuty duty;
     duty.playerId = 0;
     duty.cardId = id;
-    duty.card = bear;
+    duty.setCard(bear);
     duty.madeInEndStep = true;
     game->addEndStepDuty(duty);
     uis[0]->notices.clear();

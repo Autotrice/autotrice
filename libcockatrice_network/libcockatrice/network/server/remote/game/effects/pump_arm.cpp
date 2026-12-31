@@ -772,7 +772,7 @@ void executePumpStep(Server_Game *game, const Step &step, QList<ResolveUndoStep>
                 EndStepDuty duty;
                 duty.playerId = buff.targetPlayerId;
                 duty.cardId = buff.targetCardId;
-                duty.card = subject;
+                duty.setCard(subject);
                 duty.action = step.amount;
                 duty.source = buff.sourceName;
                 game->addEndStepDuty(duty);

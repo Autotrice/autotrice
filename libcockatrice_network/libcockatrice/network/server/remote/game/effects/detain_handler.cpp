@@ -123,7 +123,7 @@ public:
             }
         }
         if (!kept.isEmpty()) {
-            const QString source = ctx.spell && !ctx.spell->getFaceDown() ? ctx.spell->getName() : QString();
+            const QString source = ctx.sourceLabel();
             out.effects.append(std::make_shared<DetainEffect>(ctx.game, kept, ctx.caster->getPlayerId(), source));
         }
         return {};

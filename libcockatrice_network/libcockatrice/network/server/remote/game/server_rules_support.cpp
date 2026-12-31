@@ -5570,7 +5570,7 @@ void lastExilingObject(const QList<EffectStatic> &entries, const Server_Card *ho
 {
     bool found = false;
     for (const EffectStatic &entry : entries) {
-        if (entry.exiledWith && entry.sourceCard == host && (!found || entry.sourceZoneChanges >= hostChanges)) {
+        if (entry.exiledWith && isEffectSource(entry, host) && (!found || entry.sourceZoneChanges >= hostChanges)) {
             found = true;
             hostId = entry.sourceCardId;
             hostChanges = entry.sourceZoneChanges;
@@ -5593,7 +5593,7 @@ QSet<const Server_Card *> exiledWithHost(Server_Game *game, const Server_Card *h
         lastExilingObject(entries, host, hostId, hostChanges);
     }
     for (const EffectStatic &entry : entries) {
-        if (!entry.exiledWith || entry.remembered.isEmpty() || entry.sourceCard != host) {
+        if (!entry.exiledWith || entry.remembered.isEmpty() || !isEffectSource(entry, host)) {
             continue;
         }
         const bool sameObject = hostChanges >= 0 && entry.sourceZoneChanges >= 0
@@ -5602,7 +5602,7 @@ QSet<const Server_Card *> exiledWithHost(Server_Game *game, const Server_Card *h
         if (!sameObject || !rememberedObjectPresent(game, entry.remembered.first())) {
             continue;
         }
-        if (const Server_Card *card = findCardByObject(game, entry.remembered.first().card)) {
+        if (const Server_Card *card = rememberedCard(game, entry.remembered.first())) {
             out.insert(card);
         }
     }

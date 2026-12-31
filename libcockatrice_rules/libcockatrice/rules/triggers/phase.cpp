@@ -3,6 +3,7 @@
 // Mode$ Phase: offered by the server when the turn reaches the phase (TRIG-S3b).
 
 #include "../effects/effect_static.h"
+#include "../rules_primitives.h"
 #include "../script_support.h"
 #include "../static_condition.h"
 #include "../trigger_mode.h"
@@ -199,10 +200,7 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
     // EffectZone$: where the line's effect is, which for a watcher is where it sits. A conspiracy or scheme in the
     // command zone (`EffectZone$ Command`) watches from there; TriggerZones$ wins when both are written.
     if (zones.isEmpty() && trigger.has(QStringLiteral("EffectZone"))) {
-        static const QHash<QString, QString> zoneNames = {
-            {"Battlefield", "table"}, {"Graveyard", "grave"}, {"Hand", "hand"},      {"Library", "deck"},
-            {"Exile", "rfg"},         {"Stack", "stack"},     {"Command", "command"}};
-        const QString zone = zoneNames.value(triggerZoneNames(trigger).value(0));
+        const QString zone = forgeZoneToServerZone(triggerZoneNames(trigger).value(0));
         if (zone.isEmpty()) {
             spec.unsupported.append(QStringLiteral("trigger-param:Phase.EffectZone"));
             ready = false;

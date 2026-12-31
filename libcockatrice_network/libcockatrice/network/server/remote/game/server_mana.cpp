@@ -899,7 +899,7 @@ QString reflectedOptions(const rules::ManaAbility &ability,
             return QString();
         }
         for (const EffectStatic &entry : game->getEffectStatics()) {
-            if (!entry.exiledWith || entry.sourceCard != self) {
+            if (!entry.exiledWith || !serverrules::isEffectSource(entry, self)) {
                 continue;
             }
             const bool sameObject = entry.sourceZoneChanges >= 0 ? entry.sourceZoneChanges == self->getZoneChanges()

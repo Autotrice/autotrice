@@ -454,6 +454,7 @@ public:
         entry.sourcePlayerId = playerId;
         entry.sourceCardId = source->getId();
         entry.sourceCard = source;
+        entry.sourceSerial = source->getSerial();
         entry.exiledWith = true;
         entry.melded = true;
         entry.sourceZoneChanges = source->getZoneChanges();
@@ -1551,16 +1552,10 @@ void exilelinks::followMelded(Server_Game *game, GameEventStorage &ges)
             continue;
         }
         // Where the melded permanent's card is now. The host is compared, and only read once found in a zone.
-        Server_CardZone *hostZone = nullptr;
-        for (Server_AbstractPlayer *each : game->getPlayers()) {
-            for (Server_CardZone *zone : each->getZones()) {
-                if (zone && zone->getCards().contains(const_cast<Server_Card *>(entry.sourceCard))) {
-                    hostZone = zone;
-                }
-            }
-        }
+        Server_Card *host = serverrules::findEffectSource(game, entry);
+        Server_CardZone *hostZone = host ? host->getZone() : nullptr;
         const bool onTable = hostZone && hostZone->getName() == QLatin1String(ZoneNames::TABLE);
-        if (onTable && entry.sourceCard->getZoneChanges() == entry.sourceZoneChanges) {
+        if (onTable && host->getZoneChanges() == entry.sourceZoneChanges) {
             continue; // still the melded permanent
         }
         // The link ends here for good, like returnOrphaned's: undoing the follow leaves the half in exile unlinked
@@ -1595,7 +1590,7 @@ void exilelinks::followMelded(Server_Game *game, GameEventStorage &ges)
         }
         const bool hidden = to->getType() == ServerInfo_Zone::HiddenZone;
         // In a library the other half goes just under the melded card, so the pair stays together.
-        const int x = hidden ? int(hostZone->getCards().indexOf(const_cast<Server_Card *>(entry.sourceCard))) + 1 : 0;
+        const int x = hidden ? int(hostZone->getCards().indexOf(host)) + 1 : 0;
         const int fromId = card->getId();
         effectsupport::moveCards(ges, owner, from, {card}, to, hidden ? qMin(x, int(to->getCards().size())) : 0);
         if (card->getZone() != to) {

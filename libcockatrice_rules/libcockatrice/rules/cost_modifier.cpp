@@ -4,6 +4,7 @@
 
 #include "line_filters.h"
 #include "player_spec.h"
+#include "rules_primitives.h"
 
 #include <QSet>
 
@@ -499,9 +500,7 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
             mod.hasValidTarget && ability.param(key("UnlessValidTarget")).trimmed() == QLatin1String("True");
     }
     if (ability.has(key("ForEachShard"))) {
-        static const QMap<QString, QString> letters = {
-            {"White", "W"}, {"Blue", "U"}, {"Black", "B"}, {"Red", "R"}, {"Green", "G"}};
-        mod.forEachShard = letters.value(ability.param(key("ForEachShard")).trimmed());
+        mod.forEachShard = wubrgLetterText(ability.param(key("ForEachShard")).trimmed());
     }
     // `Relative$ True` makes the amount be read against the spell being priced instead of the static's host. For a
     // static that only prices its own spell (`ValidCard$ Card.Self`) the two are the same card, so it is a no-op there.
