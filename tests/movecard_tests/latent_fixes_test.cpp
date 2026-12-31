@@ -30,6 +30,7 @@
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_create_token.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -131,6 +132,12 @@ const char *kScripts[][2] = {
     {"selfwatcher", "Name:Test Self Watcher\nManaCost:2\nTypes:Artifact\n"
                     "T:Mode$ LosesGame | ValidPlayer$ You | Execute$ TrigLife | TriggerZones$ Battlefield\n"
                     "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"lander", "Name:Test Lander\nManaCost:2\nTypes:Artifact\n"
+               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Land.YouCtrl | "
+               "Execute$ TrigLife | TriggerZones$ Battlefield\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"ogre", "Name:Test Ogre\nManaCost:3\nTypes:Creature Ogre\nPT:3/3\n"},
+    {"snare", "Name:Test Snare\nManaCost:2\nTypes:Enchantment\nR:Event$ Untap | ActiveZones$ Battlefield | "
+              "ValidCard$ Creature.Bear | Layer$ CantHappen | IsPresent$ Ogre.YouCtrl\n"},
     {"mire", "Name:Test Mire\nManaCost:2\nTypes:Enchantment\nR:Event$ Untap | ActiveZones$ Battlefield | "
              "ValidCard$ Creature.Bear | Layer$ CantHappen\n"},
     {"mist", "Name:Test Mist\nManaCost:2\nTypes:Enchantment\nR:Event$ TurnFaceUp | ValidCard$ Creature | "
@@ -147,9 +154,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Spell", "Test Banner", "Test Harmonize", "Test Lock", "Test Land Lock", "Test Valley",
-          "Test Hurt Beholder", "Test Watcher", "Test Self Watcher", "Test Mire", "Test Mist", "Test Sweeper"}) {
+    for (const char *name : {"Test Bear", "Test Spell", "Test Banner", "Test Harmonize", "Test Lock", "Test Land Lock",
+                             "Test Valley", "Test Hurt Beholder", "Test Watcher", "Test Self Watcher", "Test Mire",
+                             "Test Mist", "Test Sweeper", "Test Lander", "Test Ogre", "Test Snare"}) {
         for (int i = 0; i < 6; ++i) {
             deck.addCard(name, "main");
         }
@@ -293,6 +300,11 @@ protected:
         ASSERT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
     }
 
+    static int life(Server_Player *player)
+    {
+        return player->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
+    }
+
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
     {
         Command_ResolveCard cmd;
@@ -432,42 +444,52 @@ TEST_F(LatentFixesTest, AnEnterReplacementsSacrificeAllInsideATriggerIsNotRefuse
 
 // replacementDepth is game-wide, so a triggered ability that resolved inside a replacement body would lose its
 // "triggered" status. It can't: the body is only planned (and sacrificeAllAsEntering only moves cards), neither
-// resolves a stack object, and an effect that raises a trigger only offers it. Pin that: the trigger the Valley's
-// sacrifice raises is offered, not resolved, and still counts as triggered when it later resolves.
+// resolves a stack object, and an effect that raises a trigger only offers it. Pin that: entering the second Valley
+// (its replacement sacrifices the first) raises landfall offers, which sit unresolved on the stack.
 TEST_F(LatentFixesTest, AReplacementScopeEndsBeforeAnOfferedTriggerResolves)
 {
     startGame();
-    put(players[0], "Test Land Lock");
-    put(players[0], "Test Valley");
-    put(players[0], "Test Valley");
-    for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
-        EXPECT_TRUE(card->isOfferedTrigger()) << "only offers are on the stack, none was resolved inline";
+    put(players[0], "Test Lander");
+    Server_Card *first = enter(players[0], "Test Valley");
+    ASSERT_NE(first, nullptr);
+    const int before = life(players[0]);
+    Server_Card *second = enter(players[0], "Test Valley");
+    ASSERT_NE(second, nullptr);
+    EXPECT_FALSE(zone(players[0], ZoneNames::TABLE)->getCards().contains(first)) << "the replacement sacrificed it";
+    const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
+    ASSERT_EQ(stack.size(), 2) << "one landfall offer per Valley";
+    for (Server_Card *card : stack) {
+        EXPECT_TRUE(card->isOfferedTrigger()) << "offered, not resolved inline";
     }
+    EXPECT_EQ(life(players[0]), before) << "nothing resolved";
     EXPECT_FALSE(game->isResolvingTriggered());
 }
 
-// CR 800.4a: a player who concedes leaves the game with everything they own. The LosesGame offers are made with the
-// conceder already gone: an opponent's watcher is offered, the conceder's own is not (its permanent left with them).
+// CR 800.4a: a player who concedes leaves the game with everything they own. The LosesGame offer is made in the
+// teardown window (after the conceder is marked, before their zones are cleared): the opponent's watcher is offered,
+// the conceder's own permanent, still physically on the battlefield then, is not. Read from the events the concede
+// itself produced, since the conceder's zones are gone afterwards.
 TEST_F(LatentFixesTest, ConcedeTeardownWindowSeesNoPermanentOfTheConceder)
 {
     startGame();
-    Server_Card *watcher = put(players[0], "Test Watcher");
-    Server_Card *own = put(players[1], "Test Self Watcher");
-    ASSERT_NE(watcher, nullptr);
-    ASSERT_NE(own, nullptr);
+    put(players[0], "Test Watcher");
+    put(players[1], "Test Self Watcher");
     ASSERT_EQ(serverrules::permanentsInPlay(game).size(), 2);
-    concede(players[1]);
-    const auto offers = [&](Server_Player *player) {
-        int n = 0;
-        const Server_CardZone *stack = zone(player, ZoneNames::STACK);
-        for (Server_Card *card : stack ? stack->getCards() : QList<Server_Card *>()) {
-            n += card->isOfferedTrigger() ? 1 : 0;
+    GameCommand command;
+    command.MutableExtension(Command_Concede::ext);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[1]->processGameCommand(command, rc, ges), Response::RespOk);
+    int offeredToOpponent = 0;
+    int offeredToConceder = 0;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_CreateToken::ext)) {
+            (event.player_id() == players[0]->getPlayerId() ? offeredToOpponent : offeredToConceder) += 1;
         }
-        return n;
-    };
-    EXPECT_EQ(offers(players[0]), 1) << "the opponent's watcher sees the loss";
-    EXPECT_EQ(offers(players[1]), 0) << "the conceder's own permanent left with them";
-    EXPECT_TRUE(!zone(players[1], ZoneNames::TABLE) || zone(players[1], ZoneNames::TABLE)->getCards().isEmpty());
+    }
+    EXPECT_EQ(offeredToOpponent, 1) << "the opponent's watcher sees the loss";
+    EXPECT_EQ(offeredToConceder, 0) << "the conceder's own permanent is already gone to the scan";
     for (const auto &[holder, card] : serverrules::permanentsInPlay(game)) {
         EXPECT_NE(holder, players[1]);
     }
@@ -501,6 +523,34 @@ TEST_F(LatentFixesTest, APhasedOutHoldersTurnFaceUpLockDoesNothing)
     ASSERT_NE(bear, nullptr);
     EXPECT_TRUE(effectsupport::turnFaceUpBlocked(game, server.library, bear, players[1]));
     mist->setPhasedOut(true);
+    EXPECT_FALSE(effectsupport::turnFaceUpBlocked(game, server.library, bear, players[1]));
+}
+
+// The IsPresent count of an untap lock skips a phased-out permanent (CR 702.26b): with the Ogre phased out the
+// condition no longer holds.
+TEST_F(LatentFixesTest, APhasedOutPermanentIsNotCountedByAnUntapLocksPresentCheck)
+{
+    startGame();
+    put(players[0], "Test Snare");
+    Server_Card *ogre = put(players[0], "Test Ogre");
+    Server_Card *bear = put(players[1], "Test Bear");
+    ASSERT_NE(ogre, nullptr);
+    ASSERT_NE(bear, nullptr);
+    bear->setTapped(true);
+    EXPECT_TRUE(effectsupport::untapEffectBlocked(game, server.library, bear, players[1]));
+    ogre->setPhasedOut(true);
+    EXPECT_FALSE(effectsupport::untapEffectBlocked(game, server.library, bear, players[1]));
+}
+
+// A conceded holder's turn-face-up lock does nothing.
+TEST_F(LatentFixesTest, AConcededHoldersTurnFaceUpLockDoesNothing)
+{
+    startGame();
+    put(players[0], "Test Mist");
+    Server_Card *bear = put(players[1], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_TRUE(effectsupport::turnFaceUpBlocked(game, server.library, bear, players[1]));
+    players[0]->setConceded(true);
     EXPECT_FALSE(effectsupport::turnFaceUpBlocked(game, server.library, bear, players[1]));
 }
 
