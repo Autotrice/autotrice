@@ -47,9 +47,9 @@
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
-using resolveinternal::arrowsFrom;
 using effecthandlers::nameOf;
 using effectsupport::stackKindOf;
+using resolveinternal::arrowsFrom;
 
 namespace
 {

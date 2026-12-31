@@ -377,8 +377,10 @@ protected:
 
     /// An arrow from @p source on @p from's stack to a card (on whatever zone it is in) or, with no card, to @p to.
 
-    /// An arrow drawn by @p drawer from @p spell on @p holder's stack to a card: a pointer when @p drawer is not the holder.
-    Response::ResponseCode pointFrom(Server_Player *drawer, Server_Player *holder, Server_Card *spell, Server_Card *target)
+    /// An arrow drawn by @p drawer from @p spell on @p holder's stack to a card: a pointer when @p drawer is not the
+    /// holder.
+    Response::ResponseCode
+    pointFrom(Server_Player *drawer, Server_Player *holder, Server_Card *spell, Server_Card *target)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_CreateArrow::ext);
