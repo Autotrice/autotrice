@@ -172,6 +172,10 @@ struct DamageEventOptions
     QList<TriggerEvent> *damageEvents = nullptr;
     QString *summary = nullptr;
     bool combat = false;
+    /// CR 605.3: the damage is dealt where no prompt can wait (a mana ability's own damage). checkDamageEvent then
+    /// also refuses a replacement line the planner can't apply, a redirect and a replacement body (each is a fresh
+    /// event that may ask the player, CR 614.12, 616.1), so the player does it by hand.
+    bool immediate = false;
     int noticePlayerId = -1;
     bool addDamageUndo = true;
     bool retireSpentShields = true;
@@ -198,6 +202,31 @@ QString applyDamageEvent(Server_Game *game,
                          const QList<DamageEventHit> &hits,
                          const DamageEventOptions &options,
                          QList<DamageEventResult> *results = nullptr);
+
+/// What dealImmediateDamage did. @p steps are every undo step the damage recorded, life changes included (the caller
+/// keeps the ones its own undo does not already cover); @p events are the DamageDone events for the caller to offer.
+struct ImmediateDamageOutcome
+{
+    int dealt = 0;
+    QList<ResolveUndoStep> steps;
+    QList<TriggerEvent> events;
+};
+
+/// Damage dealt where no prompt can wait: a mana ability's own damage (a painland's "deals 1 damage to you") resolves
+/// as it is activated, with no stack and no player choice (CR 605.3). Why @p hit can't be dealt that way, or empty.
+/// Reads the board only. Prevention shields and effects, "can't be prevented" (CR 615.12) and amount lines such as
+/// doubling are the planner's own, applied by dealImmediateDamage. A redirect or a replacement body would be a fresh
+/// event that may ask the player something (CR 614.12, 616.1), and a replacement line the planner can't apply is
+/// unreadable: each of those is refused so the player does it by hand.
+QString immediateDamageRefusal(Server_Game *game, const rules::CardScriptLibrary &library, const DamageEventHit &hit);
+
+/// Deals @p hit as one damage event right now (applyDamageEvent), after immediateDamageRefusal said it can. Returns the
+/// refusal, or empty.
+QString dealImmediateDamage(Server_Game *game,
+                            const rules::CardScriptLibrary &library,
+                            GameEventStorage &ges,
+                            const DamageEventHit &hit,
+                            ImmediateDamageOutcome &outcome);
 
 /// The redirects of a combat damage step, found before anything changes. All the damage of the step is one event, so a
 /// once-only Effect line that two hits would both redirect is refused. @p hasRemoval says whether a counter-removal
