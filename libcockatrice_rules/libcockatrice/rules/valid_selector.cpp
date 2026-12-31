@@ -703,8 +703,8 @@ bool parseCounterProp(const QString &prop,
                       bool allowNamed = false,
                       QString *var = nullptr)
 {
-    static const QRegularExpression shape(
-        QStringLiteral("^counters_(GE|LE|EQ|LT|GT|NE)([0-9]+|(?:Count\\$)?[A-Z][A-Za-z0-9_]*|)_([A-Za-z0-9]+)$"));
+    static const QRegularExpression shape(QStringLiteral(
+        "^counters_(GE|LE|EQ|LT|GT|NE)([0-9]+|(?:Count\\$)?(?:__kw_)?[A-Z][A-Za-z0-9_]*|)_([A-Za-z0-9]+)$"));
     const QRegularExpressionMatch m = shape.match(prop);
     if (!m.hasMatch()) {
         return false;
@@ -852,8 +852,8 @@ bool parseNumeric(const QString &prop,
         // optional `_` after the stat group covers both.
         "^(basePower|baseToughness|baseLoyalty|totalPT|numColors|toughness|power|cmc|numTypes)_?"
         "(GE|LE|EQ|LT|GT|NE|NOT)"
-        "([0-9]+|Count\\$[A-Z][A-Za-z0-9_]*|"
-        "(?:basePower|baseToughness|totalPT|numColors|toughness|power|cmc|numTypes)|[A-Z][A-Za-z0-9_]*)$"));
+        "([0-9]+|Count\\$(?:__kw_)?[A-Z][A-Za-z0-9_]*|"
+        "(?:basePower|baseToughness|totalPT|numColors|toughness|power|cmc|numTypes)|(?:__kw_)?[A-Z][A-Za-z0-9_]*)$"));
     const QRegularExpressionMatch m = shape.match(prop);
     if (!m.hasMatch()) {
         return false;

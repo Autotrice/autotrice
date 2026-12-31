@@ -1094,7 +1094,7 @@ CopyEndStepTrigger CopyEndStepTrigger::of(const QString &value)
         return {};
     }
     CopyEndStepTrigger trigger;
-    trigger.execute = exile ? QStringLiteral("AutotriceEndStepExile") : QStringLiteral("AutotriceEndStepSacrifice");
+    trigger.execute = exile ? keywordSVar(u"AutotriceEndStepExile") : keywordSVar(u"AutotriceEndStepSacrifice");
     trigger.svar = trigger.execute + QStringLiteral("Trigger");
     trigger.line = QStringLiteral("Mode$ Phase | Phase$ End of Turn | TriggerZones$ Battlefield | Execute$ %1 | "
                                   "TriggerDescription$ At the beginning of the end step, %2 CARDNAME.")

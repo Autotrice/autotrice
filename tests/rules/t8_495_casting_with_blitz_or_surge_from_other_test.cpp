@@ -164,12 +164,12 @@ TEST(T8_495CastingWithBlitzOrSurgeFromOther, BlitzKeywordExpandsIntoCostAndRider
     EXPECT_FALSE(alts[0].evoke);
     EXPECT_TRUE(alts[0].isSupported()) << alts[0].reasons.join(' ').toStdString();
 
-    EXPECT_TRUE(face.svars.contains(QStringLiteral("BlitzEnter")));
-    EXPECT_TRUE(face.svars.contains(QStringLiteral("BlitzSchedule")));
-    EXPECT_TRUE(face.svars.contains(QStringLiteral("BlitzSac")));
-    EXPECT_TRUE(face.svars.contains(QStringLiteral("BlitzDraw")));
+    EXPECT_TRUE(face.svars.contains(rules::keywordSVar(u"BlitzEnter")));
+    EXPECT_TRUE(face.svars.contains(rules::keywordSVar(u"BlitzSchedule")));
+    EXPECT_TRUE(face.svars.contains(rules::keywordSVar(u"BlitzSac")));
+    EXPECT_TRUE(face.svars.contains(rules::keywordSVar(u"BlitzDraw")));
     // The card has left by the time the draw resolves, so the link has no gate of its own (#2982).
-    EXPECT_FALSE(face.svars.value(QStringLiteral("BlitzDraw")).contains(QStringLiteral("Condition$")));
+    EXPECT_FALSE(face.svars.value(rules::keywordSVar(u"BlitzDraw")).contains(QStringLiteral("Condition$")));
     // The enters trigger and the dies trigger, both only for a permanent that was blitzed.
     ASSERT_EQ(face.triggers.size(), 2);
     for (const ScriptAbility &trigger : face.triggers) {

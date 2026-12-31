@@ -104,13 +104,14 @@ TEST(T8522AttackTriggers, MentorCountersASmallerAttacker)
     const ScriptAbility &trigger = triggerAt(script);
     EXPECT_EQ(trigger.api, QStringLiteral("Attacks"));
     EXPECT_EQ(trigger.param(QStringLiteral("ValidCard")), QStringLiteral("Card.Self"));
-    EXPECT_EQ(trigger.param(QStringLiteral("IsPresent")), QStringLiteral("Creature.attacking+Other+powerLTMentorX"));
+    EXPECT_EQ(trigger.param(QStringLiteral("IsPresent")),
+              QStringLiteral("Creature.attacking+Other+powerLT__kw_MentorX"));
     const ScriptAbility counter = effectOf(script, trigger);
     EXPECT_EQ(counter.api, QStringLiteral("PutCounter"));
-    EXPECT_EQ(counter.param(QStringLiteral("ValidTgts")), QStringLiteral("Creature.attacking+powerLTMentorX"));
+    EXPECT_EQ(counter.param(QStringLiteral("ValidTgts")), QStringLiteral("Creature.attacking+powerLT__kw_MentorX"));
     EXPECT_EQ(counter.param(QStringLiteral("CounterType")), QStringLiteral("P1P1"));
     EXPECT_EQ(counter.param(QStringLiteral("CounterNum")), QStringLiteral("1"));
-    EXPECT_EQ(script.faces[0].svars.value(QStringLiteral("MentorX")), QStringLiteral("Count$CardPower"));
+    EXPECT_EQ(script.faces[0].svars.value(rules::keywordSVar(u"MentorX")), QStringLiteral("Count$CardPower"));
     expectSupported(script);
 }
 
@@ -120,13 +121,14 @@ TEST(T8522AttackTriggers, TrainingCountersItselfWithABiggerAttacker)
     const ScriptAbility &trigger = triggerAt(script);
     EXPECT_EQ(trigger.api, QStringLiteral("Attacks"));
     EXPECT_EQ(trigger.param(QStringLiteral("ValidCard")), QStringLiteral("Card.Self"));
-    EXPECT_EQ(trigger.param(QStringLiteral("IsPresent")), QStringLiteral("Creature.attacking+Other+powerGTTrainingX"));
+    EXPECT_EQ(trigger.param(QStringLiteral("IsPresent")),
+              QStringLiteral("Creature.attacking+Other+powerGT__kw_TrainingX"));
     const ScriptAbility counter = effectOf(script, trigger);
     EXPECT_EQ(counter.api, QStringLiteral("PutCounter"));
     EXPECT_EQ(counter.param(QStringLiteral("Defined")), QStringLiteral("Self"));
     EXPECT_EQ(counter.param(QStringLiteral("CounterType")), QStringLiteral("P1P1"));
     EXPECT_EQ(counter.param(QStringLiteral("CounterNum")), QStringLiteral("1"));
-    EXPECT_EQ(script.faces[0].svars.value(QStringLiteral("TrainingX")), QStringLiteral("Count$CardPower"));
+    EXPECT_EQ(script.faces[0].svars.value(rules::keywordSVar(u"TrainingX")), QStringLiteral("Count$CardPower"));
     expectSupported(script);
 }
 

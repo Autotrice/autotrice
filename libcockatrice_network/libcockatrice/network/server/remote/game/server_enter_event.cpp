@@ -5980,7 +5980,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
         if (!plan.chosenBranch.isEmpty()) {
             if (const rules::CardFace *face = serverrules::faceOf(library, card)) {
                 const rules::ScriptAbility branch = rules::ScriptAbility::parse(face->svars.value(plan.chosenBranch));
-                if (branch.api == QLatin1String("Pump") && plan.chosenBranch == QLatin1String("TributeNone")) {
+                if (branch.api == QLatin1String("Pump") && plan.chosenBranch == rules::keywordSVar(u"TributeNone")) {
                     // KW-TRIBUTE: the opponent declined, which "if tribute wasn't paid" reads.
                     card->setTributeDeclined(true);
                     ResolveUndoStep step;
@@ -5996,7 +5996,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
                     step.cardId = card->getId();
                     undoSteps.append(step);
                 } else if (branch.api == QLatin1String("PutCounter")) {
-                    if (plan.chosenBranch == QLatin1String("TributeCounter")) {
+                    if (plan.chosenBranch == rules::keywordSVar(u"TributeCounter")) {
                         // KW-TRIBUTE: the opponent paid, which "if tribute wasn't paid" reads.
                         card->setTributePaid(true);
                         ResolveUndoStep step;

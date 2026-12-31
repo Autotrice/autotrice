@@ -87,6 +87,19 @@ inline QString forgeZoneToServerZone(const QString &forgeZone)
     return zones.value(forgeZone);
 }
 
+/// The SVar name a keyword expansion or grant writes. The prefix keeps it apart from the card script's own `SVar:`
+/// lines, which Forge is free to name anything (`ScavengeX`).
+inline QString keywordSVar(QStringView name)
+{
+    return QLatin1String("__kw_") + name;
+}
+
+/// True for a name keywordSVar() made.
+inline bool isKeywordSVar(QStringView name)
+{
+    return name.startsWith(QLatin1String("__kw_"));
+}
+
 } // namespace rules
 
 #endif

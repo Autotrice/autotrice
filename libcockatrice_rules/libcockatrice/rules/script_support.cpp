@@ -10149,7 +10149,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // `Condition$ Kicked` links (judged by the `S:` and `A:` checks); a line it could not expand has no such
             // links.
             entry.recognised = true;
-            if (!face.svars.contains(QStringLiteral("AwakenCounters"))) {
+            if (!face.svars.contains(keywordSVar(u"AwakenCounters"))) {
                 entry.reasons.append(QStringLiteral("keyword:Awaken.shape"));
             }
         } else if (entry.family == QLatin1String("Exploit")) {
@@ -10171,7 +10171,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // of the type or sacrifice this) and a leaves trigger returning it, judged by the `T:` checks. A type that
             // is not a plain word is not expanded and stays manual.
             entry.recognised = true;
-            if (!face.svars.contains(QStringLiteral("ChampionExile"))) {
+            if (!face.svars.contains(keywordSVar(u"ChampionExile"))) {
                 entry.reasons.append(QStringLiteral("keyword:Champion.shape"));
             }
         } else if (entry.family == QLatin1String("Cumulative upkeep")) {
@@ -10183,7 +10183,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // cameUnderControlSinceLastUpkeep, judged by the `T:` checks. A line it could not expand has no such
             // trigger, and a cost UnlessSpec can't read (Echo:X without a readable X) is not charged: both stay manual.
             entry.recognised = true;
-            const ScriptAbility pay = ScriptAbility::parse(face.svars.value(QStringLiteral("EchoPay")));
+            const ScriptAbility pay = ScriptAbility::parse(face.svars.value(keywordSVar(u"EchoPay")));
             if (!pay.isValid() || !UnlessSpec::parse(pay, &face.svars).isSupported()) {
                 entry.reasons.append(QStringLiteral("keyword:Echo.shape"));
             }
@@ -10193,8 +10193,8 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // has no such trigger.
             entry.recognised = true;
             const bool expanded = entry.family == QLatin1String("Vanishing")
-                                      ? face.svars.contains(QStringLiteral("VanishingRemove"))
-                                      : face.svars.contains(QStringLiteral("FadingRemove"));
+                                      ? face.svars.contains(keywordSVar(u"VanishingRemove"))
+                                      : face.svars.contains(keywordSVar(u"FadingRemove"));
             if (!expanded) {
                 entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
             }
@@ -10481,8 +10481,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             entry.recognised = true;
             const bool spell =
                 face.types.contains(QLatin1String("Instant")) || face.types.contains(QLatin1String("Sorcery"));
-            if (line.trimmed() != QLatin1String("Epic") || !spell ||
-                !face.svars.contains(QStringLiteral("EpicEffect"))) {
+            if (line.trimmed() != QLatin1String("Epic") || !spell || !face.svars.contains(keywordSVar(u"EpicEffect"))) {
                 entry.reasons.append(QStringLiteral("keyword:Epic.shape"));
             }
         } else if (entry.family == QLatin1String("Cipher")) {
@@ -10506,7 +10505,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             const int n = line.section(QLatin1Char(':'), 1).trimmed().toInt(&countOk);
             if (!countOk || n <= 0 || n > 99) {
                 entry.reasons.append(QStringLiteral("keyword:Amplify.count"));
-            } else if (!face.svars.contains(QStringLiteral("AmplifyReveal"))) {
+            } else if (!face.svars.contains(keywordSVar(u"AmplifyReveal"))) {
                 entry.reasons.append(QStringLiteral("keyword:Amplify.several"));
             }
         } else if (entry.family == QLatin1String("Backup")) {
@@ -10548,7 +10547,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
                 bool isInt = false;
                 const int number = parts[1].trimmed().toInt(&isInt);
                 shape = parts[1].trimmed() == QLatin1String("X")
-                            ? !face.svars.value(QStringLiteral("ReinforceX")).isEmpty()
+                            ? !face.svars.value(keywordSVar(u"ReinforceX")).isEmpty()
                             : (isInt && number >= 1);
             }
             if (shape && (entry.family == QLatin1String("Transmute") || entry.family == QLatin1String("Transfigure") ||
@@ -10566,10 +10565,10 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
                 shape = sameKind == 1;
             }
             if (shape && entry.family == QLatin1String("Transmute")) {
-                shape = face.svars.value(QStringLiteral("TransmuteX")) == QLatin1String("Discarded$CardManaCost");
+                shape = face.svars.value(keywordSVar(u"TransmuteX")) == QLatin1String("Discarded$CardManaCost");
             }
             if (shape && entry.family == QLatin1String("Transfigure")) {
-                shape = face.svars.value(QStringLiteral("TransfigureX")) == QLatin1String("Sacrificed$CardManaCost");
+                shape = face.svars.value(keywordSVar(u"TransfigureX")) == QLatin1String("Sacrificed$CardManaCost");
             }
             if (!shape) {
                 entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
@@ -10589,7 +10588,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
                     sameKind += other.split(QLatin1Char(':'))[0].trimmed() == entry.family ? 1 : 0;
                 }
                 shape =
-                    sameKind == 1 && face.svars.value(QStringLiteral("ScavengeX")) == QLatin1String("Exiled$CardPower");
+                    sameKind == 1 && face.svars.value(keywordSVar(u"ScavengeX")) == QLatin1String("Exiled$CardPower");
             }
             if (!shape) {
                 entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
@@ -10713,7 +10712,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
                 const ReplacementSpec spec = ReplacementSpec::parse(face, r);
                 expanded = expanded ||
                            (spec.enterPrompt.kind == ReplacementSpec::EnterPrompt::Kind::Choice &&
-                            spec.enterPrompt.svar == QLatin1String("RiotChoice") && spec.enterPrompt.reasons.isEmpty());
+                            spec.enterPrompt.svar == keywordSVar(u"RiotChoice") && spec.enterPrompt.reasons.isEmpty());
             }
             int riotLines = 0;
             for (const QString &k : face.keywords) {
@@ -10731,7 +10730,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             for (const ScriptAbility &r : face.replacements) {
                 const ReplacementSpec spec = ReplacementSpec::parse(face, r);
                 expanded = expanded || (spec.enterPrompt.kind == ReplacementSpec::EnterPrompt::Kind::Choice &&
-                                        spec.enterPrompt.svar == QLatin1String("TributeChoice") &&
+                                        spec.enterPrompt.svar == keywordSVar(u"TributeChoice") &&
                                         spec.enterPrompt.opponentChooses && spec.enterPrompt.reasons.isEmpty());
             }
             int tributeLines = 0;
@@ -10750,7 +10749,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             for (const ScriptAbility &r : face.replacements) {
                 const ReplacementSpec spec = ReplacementSpec::parse(face, r);
                 expanded = expanded || (spec.enterPrompt.kind == ReplacementSpec::EnterPrompt::Kind::Choice &&
-                                        spec.enterPrompt.svar == QLatin1String("UnleashChoice") &&
+                                        spec.enterPrompt.svar == keywordSVar(u"UnleashChoice") &&
                                         spec.enterPrompt.reasons.isEmpty());
             }
             int unleashLines = 0;
@@ -10810,9 +10809,9 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // line (and for Ravenous a draw trigger) with its own SVar, judged by the checks of those lines. A shape it
             // did not expand has no such SVar and stays manual.
             entry.recognised = true;
-            const char *marker = entry.family == QLatin1String("Bloodthirst") ? "BloodthirstDmg"
-                                 : entry.family == QLatin1String("Sunburst")  ? "SunburstCount"
-                                                                              : "RavenousDraw";
+            const QString marker = entry.family == QLatin1String("Bloodthirst") ? keywordSVar(u"BloodthirstDmg")
+                                   : entry.family == QLatin1String("Sunburst")  ? keywordSVar(u"SunburstCount")
+                                                                                : keywordSVar(u"RavenousDraw");
             // Expanded only when parse wrote the marker SVar itself (not a clashing one of the face's own), the
             // `etbCounter` line naming it is there, and this line is the first of its family with a valid shape (a
             // second line of the keyword is not expanded).
@@ -10829,7 +10828,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
                 }
                 // Ravenous's counter count is the face's X, so its line is told by its description.
                 return entry.family == QLatin1String("Ravenous") ? f.value(3).startsWith(QLatin1String("Ravenous"))
-                                                                 : k.contains(QLatin1String(marker));
+                                                                 : k.contains(marker);
             });
             auto validShape = [&entry](const QString &k) {
                 const QStringList parts = k.trimmed().split(QLatin1Char(':'));
@@ -10851,8 +10850,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
                     break;
                 }
             }
-            if (face.svars.value(QLatin1String(marker)) != expectedSvar || !etbWritten || !validShape(line) ||
-                !firstValid) {
+            if (face.svars.value(marker) != expectedSvar || !etbWritten || !validShape(line) || !firstValid) {
                 entry.reasons.append(QStringLiteral("keyword:%1.shape").arg(entry.family));
             }
         } else if (entry.family == QLatin1String("Modular") || entry.family == QLatin1String("Graft")) {
@@ -10861,7 +10859,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             // stays manual.
             entry.recognised = true;
             const bool modularFamily = entry.family == QLatin1String("Modular");
-            const QString marker = modularFamily ? QStringLiteral("ModularPut") : QStringLiteral("GraftMove");
+            const QString marker = modularFamily ? keywordSVar(u"ModularPut") : keywordSVar(u"GraftMove");
             const QStringList mine = line.trimmed().split(QLatin1Char(':'));
             const QString amount = mine.value(1).trimmed();
             bool isInt = false;
@@ -10896,7 +10894,7 @@ static void checkKeywords(const CardFace &face, QList<KeywordSupport> &out)
             entry.recognised = true;
             const QString cost = line.section(QLatin1Char(':'), 1).trimmed();
             if (cost.isEmpty() || cost.contains(QLatin1Char(':')) || cost.contains(QLatin1Char('<')) ||
-                !face.svars.contains(QStringLiteral("DBEncoreCopy"))) {
+                !face.svars.contains(keywordSVar(u"DBEncoreCopy"))) {
                 entry.reasons.append(QStringLiteral("keyword:Encore.shape"));
             }
         } else if (entry.family == QLatin1String("AlternateAdditionalCost")) {

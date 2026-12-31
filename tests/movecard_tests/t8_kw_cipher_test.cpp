@@ -348,9 +348,9 @@ TEST(T8CipherScript, ExpandsIntoEncodeAndCombatDamageTriggers)
     EXPECT_EQ(face.triggers[0].param(QStringLiteral("SpellResolved")), QStringLiteral("True"));
     EXPECT_EQ(face.triggers[1].param(QStringLiteral("ValidSource")), QStringLiteral("Creature.HauntedBy"));
     EXPECT_EQ(face.triggers[1].param(QStringLiteral("TriggerZones")), QStringLiteral("Exile"));
-    EXPECT_TRUE(face.svars.value(QStringLiteral("CipherExile")).contains(QStringLiteral("Haunting$ True")));
-    EXPECT_TRUE(face.svars.value(QStringLiteral("CipherCast")).contains(QStringLiteral("CopyCard$ True")));
-    EXPECT_TRUE(face.svars.value(QStringLiteral("CipherCast"))
+    EXPECT_TRUE(face.svars.value(rules::keywordSVar(u"CipherExile")).contains(QStringLiteral("Haunting$ True")));
+    EXPECT_TRUE(face.svars.value(rules::keywordSVar(u"CipherCast")).contains(QStringLiteral("CopyCard$ True")));
+    EXPECT_TRUE(face.svars.value(rules::keywordSVar(u"CipherCast"))
                     .contains(QStringLiteral("Controller$ TriggeredSourceController")));
 }
 
@@ -358,7 +358,7 @@ TEST(T8CipherScript, EncodingIsUntargetedAndOptionalAndTheCastGoesToTheCreatures
 {
     const rules::CardScript script = rules::CardScript::parse(QString::fromUtf8(kScripts[0][1]));
     const rules::CardFace &face = script.faces[0];
-    const QString encode = face.svars.value(QStringLiteral("CipherExile"));
+    const QString encode = face.svars.value(rules::keywordSVar(u"CipherExile"));
     EXPECT_FALSE(encode.contains(QStringLiteral("ValidTgts")));
     EXPECT_TRUE(encode.contains(QStringLiteral("Optional$ True")));
     const rules::TriggerSpec cast = rules::TriggerSpec::parse(face.triggers[1]);

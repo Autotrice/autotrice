@@ -601,7 +601,7 @@ TEST(WarpSelectorTest, TheLaterTurnPermissionBelongsToTheCardOwner)
     const rules::CardScript script = rules::CardScript::parse(
         QStringLiteral("Name:Test Culler\nManaCost:2 B\nTypes:Creature Drix\nPT:2/2\nK:Warp:1 B\n"));
     ASSERT_FALSE(script.faces.isEmpty());
-    const QString line = script.faces.first().svars.value(QStringLiteral("WarpPlay"));
+    const QString line = script.faces.first().svars.value(rules::keywordSVar(u"WarpPlay"));
     EXPECT_TRUE(line.contains(QStringLiteral("MayPlayPlayer$ CardOwner"))) << "CR 702.185a: its owner may cast it";
 }
 

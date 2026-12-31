@@ -68,7 +68,7 @@ bool parseCompare(const QString &text, ConditionCompare &out)
     // The operand may be an SVar name (`GTY`) or an inline expression Forge evaluates when the condition is
     // checked (`GECount$OppGreatestLifeTotal`, `GE Count$Valid Creature.YouCtrl`). What it means is judged with the
     // face's SVars: unmeasurable() reports the ones the evaluator cannot read.
-    if (rest.isEmpty() || !rest.at(0).isLetter()) {
+    if (rest.isEmpty() || (!rest.at(0).isLetter() && !isKeywordSVar(rest))) {
         return false;
     }
     out.operandSVar = rest;
