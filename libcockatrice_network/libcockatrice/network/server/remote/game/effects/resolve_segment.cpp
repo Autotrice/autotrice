@@ -2968,8 +2968,7 @@ QString runResolveSegment(SegmentContext &seg,
         } else if (api == QLatin1String("PutCounter") || api == QLatin1String("RemoveCounter") ||
                    api == QLatin1String("PutCounterAll")) {
             QList<Step> counterSteps;
-            const std::optional<QString> refused =
-                resolvearms::planCounterArm(link, api, handlerContext, counterSteps);
+            const std::optional<QString> refused = resolvearms::planCounterArm(link, api, handlerContext, counterSteps);
             if (refused) {
                 return refused->isEmpty() ? prompts.refusal : *refused; // empty when cursor->needed holds the question
             }

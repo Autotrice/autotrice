@@ -27,7 +27,9 @@ rules::ScriptAbility linkOf(const QString &api, const QList<QPair<QString, QStri
     return link;
 }
 
-const QList<QPair<QString, QString>> kPutAll = {{"ValidCards", "Creature"}, {"CounterType", "P1P1"}, {"CounterNum", "1"}};
+const QList<QPair<QString, QString>> kPutAll = {{"ValidCards", "Creature"},
+                                                {"CounterType", "P1P1"},
+                                                {"CounterNum", "1"}};
 
 TEST(CounterPutAllPlanTest, OnlyPutCounterAllIsOnTheHandlerPath)
 {
@@ -80,11 +82,10 @@ TEST(CounterPutAllPlanTest, ATargetedSetNamesOnePlayer)
     // Two targets: "each creature target player controls" reads one player, so the link is left to the players.
     ctx.targets = {EffectTarget{}, EffectTarget{}};
     EffectPlan out;
-    const QString refusal =
-        handler->plan(linkOf("PutCounterAll", {{"ValidCards", "Creature.TargetedPlayerCtrl"},
-                                                {"CounterType", "P1P1"},
-                                                {"CounterNum", "1"}}),
-                      ctx, out);
+    const QString refusal = handler->plan(
+        linkOf("PutCounterAll",
+               {{"ValidCards", "Creature.TargetedPlayerCtrl"}, {"CounterType", "P1P1"}, {"CounterNum", "1"}}),
+        ctx, out);
     EXPECT_FALSE(refusal.isEmpty());
     EXPECT_TRUE(out.steps.isEmpty());
 }
