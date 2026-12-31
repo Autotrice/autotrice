@@ -23,6 +23,16 @@ public:
     {
         return link.param(QStringLiteral("RememberMilled"), fallback);
     }
+
+    [[nodiscard]] QString destination(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("Destination"), fallback);
+    }
+
+    [[nodiscard]] QString origin(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("Origin"), fallback);
+    }
 };
 
 } // namespace rules

@@ -74,6 +74,81 @@ public:
     {
         return link.has(QStringLiteral("ValidTgts"));
     }
+
+    [[nodiscard]] QString affected(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("Affected"), fallback);
+    }
+
+    [[nodiscard]] QString characteristicDefining(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("CharacteristicDefining"), fallback);
+    }
+
+    [[nodiscard]] QString choices(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("Choices"), fallback);
+    }
+
+    [[nodiscard]] bool hasConniveStage() const
+    {
+        return link.has(QStringLiteral("ConniveStage"));
+    }
+
+    [[nodiscard]] bool hasDefinedPlayer() const
+    {
+        return link.has(QStringLiteral("DefinedPlayer"));
+    }
+
+    [[nodiscard]] QString execute(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("Execute"), fallback);
+    }
+
+    [[nodiscard]] bool hasOptionalDecider() const
+    {
+        return link.has(QStringLiteral("OptionalDecider"));
+    }
+
+    [[nodiscard]] bool hasRepeatPlayers() const
+    {
+        return link.has(QStringLiteral("RepeatPlayers"));
+    }
+
+    [[nodiscard]] QString repeatSubAbility(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("RepeatSubAbility"), fallback);
+    }
+
+    [[nodiscard]] bool hasSetPower() const
+    {
+        return link.has(QStringLiteral("SetPower"));
+    }
+
+    [[nodiscard]] bool hasSetToughness() const
+    {
+        return link.has(QStringLiteral("SetToughness"));
+    }
+
+    [[nodiscard]] QString subAbility(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("SubAbility"), fallback);
+    }
+
+    [[nodiscard]] QString tokenRemembered(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("TokenRemembered"), fallback);
+    }
+
+    [[nodiscard]] bool hasUnlessCost() const
+    {
+        return link.has(QStringLiteral("UnlessCost"));
+    }
+
+    [[nodiscard]] QString unlessPayer(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("UnlessPayer"), fallback);
+    }
 };
 
 } // namespace rules

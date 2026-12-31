@@ -34,6 +34,11 @@ public:
     {
         return link.param(QStringLiteral("WithTotalCMC"), fallback);
     }
+
+    [[nodiscard]] QString validCard(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("ValidCard"), fallback);
+    }
 };
 
 } // namespace rules

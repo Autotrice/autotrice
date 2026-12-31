@@ -148,6 +148,36 @@ public:
     {
         return link.param(QStringLiteral("ValidTgts"), fallback);
     }
+
+    [[nodiscard]] QString canRepeatModes(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("CanRepeatModes"), fallback);
+    }
+
+    [[nodiscard]] QString choices(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("Choices"), fallback);
+    }
+
+    [[nodiscard]] QString execute(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("Execute"), fallback);
+    }
+
+    [[nodiscard]] QString subAbility(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("SubAbility"), fallback);
+    }
+
+    [[nodiscard]] QString validCard(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("ValidCard"), fallback);
+    }
+
+    [[nodiscard]] bool hasValidTgts() const
+    {
+        return link.has(QStringLiteral("ValidTgts"));
+    }
 };
 
 } // namespace rules

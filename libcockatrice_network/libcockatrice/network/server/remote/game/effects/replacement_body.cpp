@@ -1643,7 +1643,7 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                     return refuse(request, link.api,
                                   QStringLiteral("this replacement's choices can't be read; resolve it by hand"));
                 }
-                prompt.options.append({key, branch.param(QStringLiteral("SpellDescription"), key)});
+                prompt.options.append({key, rules::ReplacementBodyLinkSpec(branch).spellDescription(key)});
             }
             if (prompt.options.size() < 2 || !ctx.ask) {
                 return refuse(request, link.api,
@@ -2229,9 +2229,9 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
         if (request.spec.runChain->retiresEffect && request.effectRetiredByCaller) {
             const rules::ScriptAbility tail = rules::ScriptAbility::parse(request.face.svars.value(next));
             if (tail.isValid() && tail.api == QLatin1String("ChangeZone") && tail.params.size() == 3 &&
-                tail.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Self") &&
-                tail.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Command") &&
-                tail.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile")) {
+                rules::ReplacementBodyLinkSpec(tail).defined().trimmed() == QLatin1String("Self") &&
+                rules::ReplacementBodyLinkSpec(tail).origin().trimmed() == QLatin1String("Command") &&
+                rules::ReplacementBodyLinkSpec(tail).destination().trimmed() == QLatin1String("Exile")) {
                 break;
             }
         }

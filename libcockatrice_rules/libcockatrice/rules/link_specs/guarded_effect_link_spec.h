@@ -163,6 +163,11 @@ public:
     {
         return link.has(QStringLiteral("ValidTgts"));
     }
+
+    [[nodiscard]] QString clearRemembered(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("ClearRemembered"), fallback);
+    }
 };
 
 } // namespace rules

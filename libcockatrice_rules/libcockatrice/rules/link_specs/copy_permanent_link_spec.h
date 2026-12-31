@@ -23,6 +23,16 @@ public:
     {
         return link.param(QStringLiteral("RememberTokens"), fallback);
     }
+
+    [[nodiscard]] QString execute(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("Execute"), fallback);
+    }
+
+    [[nodiscard]] QString subAbility(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("SubAbility"), fallback);
+    }
 };
 
 } // namespace rules

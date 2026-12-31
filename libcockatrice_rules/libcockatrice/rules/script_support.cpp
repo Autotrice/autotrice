@@ -6921,15 +6921,14 @@ void checkStatic(const CardFace &face,
         // one less of that colour"). The server can't know whether the payer pays the life, so it keeps auto-pay off
         // for a spell the static covers (considerCostStatic) and the payer prices it by hand. Any other additional
         // cost shape stays manual under the plain `static:OptionalCost` reason.
-        static const QStringList kColors = {QStringLiteral("W"), QStringLiteral("U"), QStringLiteral("B"),
-                                            QStringLiteral("R"), QStringLiteral("G")};
         static const QStringList kAllowed = {
             QStringLiteral("Mode"),       QStringLiteral("ValidCard"), QStringLiteral("ValidSA"),
             QStringLiteral("Activator"),  QStringLiteral("Cost"),      QStringLiteral("ReduceColor"),
             QStringLiteral("EffectZone"), QStringLiteral("Secondary"), QStringLiteral("Description")};
         static const QRegularExpression payLife(QStringLiteral("^PayLife<[1-9][0-9]*>$"));
-        bool shaped = ability.param(QStringLiteral("Cost")).trimmed().contains(payLife) &&
-                      kColors.contains(ability.param(QStringLiteral("ReduceColor")).trimmed()) &&
+        const QString reduced = ability.param(QStringLiteral("ReduceColor")).trimmed();
+        bool shaped = ability.param(QStringLiteral("Cost")).trimmed().contains(payLife) && reduced.size() == 1 &&
+                      wubrgLetters().contains(reduced) &&
                       ability.param(QStringLiteral("ValidSA")).trimmed() == QLatin1String("Spell") &&
                       ability.param(QStringLiteral("Activator")).trimmed() == QLatin1String("You") &&
                       ValidSelector::parse(ability.param(QStringLiteral("ValidCard")).trimmed()).isSupported();

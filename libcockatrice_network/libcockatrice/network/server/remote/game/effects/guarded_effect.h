@@ -391,7 +391,8 @@ inline bool rememberedTailOf(const QList<rules::ScriptAbility> &links,
 {
     // Damage dealt by this resolve is tallied only after its steps, so a guard would read a stale count.
     const QString count =
-        svars ? svars->value(links.at(guarded).param(QStringLiteral("ConditionCheckSVar")).trimmed()) : QString();
+        svars ? svars->value(rules::GuardedEffectLinkSpec(links.at(guarded)).conditionCheckSVar().trimmed())
+              : QString();
     // (The guard adds the damage this resolve has dealt to a plain `Count$TotalDamageDoneByThisTurn`: ownDamageTally.)
     if (count.contains(QLatin1String("DamageDone"))) {
         const bool ownCount = rules::linkfacts::ownDamageCount(count);
@@ -426,7 +427,8 @@ inline bool rememberedReadersBound(const QList<rules::ScriptAbility> &links,
     for (int later = index + 1; later < links.size(); ++later) {
         const rules::ScriptAbility &next = links.at(later);
         if (next.api == QLatin1String("Cleanup")) {
-            cleared = cleared || next.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True");
+            cleared =
+                cleared || rules::GuardedEffectLinkSpec(next).clearRemembered().trimmed() == QLatin1String("True");
             continue;
         }
         if (remembersCards(next)) {
@@ -516,7 +518,7 @@ inline bool laterLinksAgree(const QList<rules::ScriptAbility> &links,
     // A `ConditionCheckSVar$` step keeps the plain loop below unless such a trigger follows: for it a "no" here means
     // the condition is read before the earlier links ran (Claim Jumper), not a refusal.
     if (remembersCards(links.at(index)) &&
-        (!links.at(index).has(QStringLiteral("ConditionCheckSVar")) ||
+        (!rules::GuardedEffectLinkSpec(links.at(index)).hasConditionCheckSVar() ||
          std::any_of(links.cbegin() + index + 1, links.cend(), [svars](const rules::ScriptAbility &next) {
              return reflexiveRememberedGate(next, svars) || boundRememberedStep(next);
          }))) {

@@ -388,6 +388,96 @@ public:
     {
         return link.param(QStringLiteral("Zone"), fallback);
     }
+
+    [[nodiscard]] bool hasConditionDefined() const
+    {
+        return link.has(QStringLiteral("ConditionDefined"));
+    }
+
+    [[nodiscard]] QString conditionPresent(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("ConditionPresent"), fallback);
+    }
+
+    [[nodiscard]] QString conditionSVarCompare(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("ConditionSVarCompare"), fallback);
+    }
+
+    [[nodiscard]] bool hasExcessSVar() const
+    {
+        return link.has(QStringLiteral("ExcessSVar"));
+    }
+
+    [[nodiscard]] QString excessSVar(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("ExcessSVar"), fallback);
+    }
+
+    [[nodiscard]] QString lifeAmount(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("LifeAmount"), fallback);
+    }
+
+    [[nodiscard]] bool hasModeCost() const
+    {
+        return link.has(QStringLiteral("ModeCost"));
+    }
+
+    [[nodiscard]] QString modeCost(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("ModeCost"), fallback);
+    }
+
+    [[nodiscard]] QString noReveal(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("NoReveal"), fallback);
+    }
+
+    [[nodiscard]] bool hasNoteCardsFor() const
+    {
+        return link.has(QStringLiteral("NoteCardsFor"));
+    }
+
+    [[nodiscard]] QString cardsNotedFor(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("NoteCardsFor"), fallback);
+    }
+
+    [[nodiscard]] bool hasOptional() const
+    {
+        return link.has(QStringLiteral("Optional"));
+    }
+
+    [[nodiscard]] QString precostDesc(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("PrecostDesc"), fallback);
+    }
+
+    [[nodiscard]] QString rememberCopies(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("RememberCopies"), fallback);
+    }
+
+    [[nodiscard]] QString rememberTokens(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("RememberTokens"), fallback);
+    }
+
+    [[nodiscard]] QString resultSubAbilities(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("ResultSubAbilities"), fallback);
+    }
+
+    [[nodiscard]] QString subtract(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("Subtract"), fallback);
+    }
+
+    [[nodiscard]] QString targetMin(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("TargetMin"), fallback);
+    }
 };
 
 } // namespace rules

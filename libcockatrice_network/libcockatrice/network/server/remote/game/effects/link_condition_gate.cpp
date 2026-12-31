@@ -364,12 +364,12 @@ bool optionalTargetOnly(const QList<rules::ScriptAbility> &links, int index)
     int targeting = 0;
     bool optional = false;
     for (int i = 0; i < index && i < links.size(); ++i) {
-        if (links.at(i).has(QStringLiteral("ValidTgts"))) {
+        if (rules::LinkConditionGateLinkSpec(links.at(i)).hasValidTgts()) {
             ++targeting;
-            optional = links.at(i).param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0");
+            optional = rules::LinkConditionGateLinkSpec(links.at(i)).targetMin().trimmed() == QLatin1String("0");
         }
     }
-    return targeting == 1 && optional && !links.at(index).has(QStringLiteral("ValidTgts"));
+    return targeting == 1 && optional && !rules::LinkConditionGateLinkSpec(links.at(index)).hasValidTgts();
 }
 
 QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier, const EffectPlanContext &ctx)
@@ -409,7 +409,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         rules::LinkConditionGateLinkSpec(link).conditionDefined().trimmed() == QLatin1String("Imprinted")) {
         for (int i = 0; i < earlier && i < links.size(); ++i) {
             if (links.at(i).api == QLatin1String("PeekAndReveal") &&
-                links.at(i).param(QStringLiteral("ImprintRevealed")).trimmed() == QLatin1String("True")) {
+                rules::LinkConditionGateLinkSpec(links.at(i)).imprintRevealed().trimmed() == QLatin1String("True")) {
                 ctx.remembered->imprintedProduced = true;
             }
         }
@@ -428,11 +428,12 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
         rules::linkfacts::Writes beside;
         for (int i = 0; i < earlier && i < links.size(); ++i) {
             // Neutral links (TargetOnly) don't count, as in Writes::add (link_facts.h).
-            targeting +=
-                (!rules::linkfacts::Writes::isNeutral(links.at(i).api) && links.at(i).has(QStringLiteral("ValidTgts")))
-                    ? 1
-                    : 0;
-            if (links.at(i).api == QLatin1String("Destroy") && links.at(i).has(QStringLiteral("ValidTgts"))) {
+            targeting += (!rules::linkfacts::Writes::isNeutral(links.at(i).api) &&
+                          rules::LinkConditionGateLinkSpec(links.at(i)).hasValidTgts())
+                             ? 1
+                             : 0;
+            if (links.at(i).api == QLatin1String("Destroy") &&
+                rules::LinkConditionGateLinkSpec(links.at(i)).hasValidTgts()) {
                 ++destroys;
             } else {
                 beside.add(links.at(i));
@@ -1103,16 +1104,16 @@ QString measureNow(const QList<rules::ScriptAbility> &links, int index, const Ef
         // mana value) gives the same answer after a move. More than one targeting link makes "the target"
         // ambiguous. A link that takes its own target is read live instead: the target is chosen when it runs, so
         // no earlier link can have moved it.
-        const bool ownTarget = !gate.parentTarget && links.at(index).has(QStringLiteral("ValidTgts"));
+        const bool ownTarget = !gate.parentTarget && rules::LinkConditionGateLinkSpec(links.at(index)).hasValidTgts();
         if (!ownTarget) {
-            const bool moveStable =
-                rules::linkfacts::selectorSurvivesMove(links.at(index).param(QStringLiteral("ConditionPresent")));
-            int targeting = links.at(index).has(QStringLiteral("ValidTgts")) ? 1 : 0;
+            const bool moveStable = rules::linkfacts::selectorSurvivesMove(
+                rules::LinkConditionGateLinkSpec(links.at(index)).conditionPresent());
+            int targeting = rules::LinkConditionGateLinkSpec(links.at(index)).hasValidTgts() ? 1 : 0;
             rules::linkfacts::Writes writes;
             for (int i = 0; i < index; ++i) {
                 // Neutral links (TargetOnly) don't count, as in Writes::add (link_facts.h).
                 targeting += (!rules::linkfacts::Writes::isNeutral(links.at(i).api) &&
-                              links.at(i).has(QStringLiteral("ValidTgts")))
+                              rules::LinkConditionGateLinkSpec(links.at(i)).hasValidTgts())
                                  ? 1
                                  : 0;
                 writes.add(links.at(i));
@@ -1131,7 +1132,7 @@ QString measureNow(const QList<rules::ScriptAbility> &links, int index, const Ef
         }
     }
     // F1-5: the guard reads types at step time, which is only right when the statics that give them can be read.
-    if (links.at(index).has(QStringLiteral("ConditionPresent")) && !typeGrantsReadable(ctx)) {
+    if (rules::LinkConditionGateLinkSpec(links.at(index)).hasConditionPresent() && !typeGrantsReadable(ctx)) {
         return manual;
     }
     return measure(links, index, 0, ctx);

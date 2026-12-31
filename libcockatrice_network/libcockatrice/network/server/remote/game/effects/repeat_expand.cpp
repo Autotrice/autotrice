@@ -56,7 +56,7 @@ void repeatPasses(const rules::ScriptAbility &link,
     }
     int passLinks = 0;
     for (QString key = head; !key.isEmpty() && passLinks <= 8; ++passLinks) {
-        key = rules::ScriptAbility::parse(ctx.svars->value(key)).param(QStringLiteral("SubAbility")).trimmed();
+        key = rules::RepeatLinkSpec(rules::ScriptAbility::parse(ctx.svars->value(key))).subAbility().trimmed();
     }
     if ((optional ? qMin(times, 1) : times) * passLinks > 64) { // an optional Repeat plans one pass at a time
         *halted = true;
@@ -180,7 +180,7 @@ bool imprintedMatching(const QString &present, const EffectPlanContext &ctx, int
 RepeatVerdict
 repeatVerdict(const rules::ScriptAbility &marker, EffectPlanContext ctx, int passes, QString *why, bool live)
 {
-    const QString head = marker.param(QStringLiteral("RepeatSubAbility")).trimmed();
+    const QString head = rules::RepeatLinkSpec(marker).repeatSubAbility().trimmed();
     if (!ctx.svars || !rules::ScriptAbility::parse(ctx.svars->value(head)).isValid()) {
         *why = QStringLiteral("repeat:Repeat.unspliced");
         return RepeatVerdict::Refuse;
@@ -192,9 +192,9 @@ repeatVerdict(const rules::ScriptAbility &marker, EffectPlanContext ctx, int pas
             break;
         }
         passLinks.append(one);
-        key = one.param(QStringLiteral("SubAbility")).trimmed();
+        key = rules::RepeatLinkSpec(one).subAbility().trimmed();
     }
-    if (marker.has(QStringLiteral("MaxRepeat"))) {
+    if (rules::RepeatLinkSpec(marker).hasMaxRepeat()) {
         int max = 0;
         if (!amountOf(marker, QStringLiteral("MaxRepeat"), ctx, &max)) {
             *why = QStringLiteral("repeat:Repeat.MaxRepeat");
@@ -207,9 +207,9 @@ repeatVerdict(const rules::ScriptAbility &marker, EffectPlanContext ctx, int pas
     if (!hasRepeatStop(marker)) {
         return RepeatVerdict::Again; // an optional Repeat with no stop condition: only the players' answer ends it
     }
-    const QString svarKey = marker.param(QStringLiteral("RepeatCheckSVar")).trimmed();
-    const QString defined = marker.param(QStringLiteral("RepeatDefined")).trimmed();
-    const QString present = marker.param(QStringLiteral("RepeatPresent")).trimmed();
+    const QString svarKey = rules::RepeatLinkSpec(marker).repeatCheckSVar().trimmed();
+    const QString defined = rules::RepeatLinkSpec(marker).repeatDefined().trimmed();
+    const QString present = rules::RepeatLinkSpec(marker).repeatPresent().trimmed();
     // Forge reads only RepeatCompare$ for RepeatDefined/RepeatPresent, and RepeatSVarCompare$ for RepeatCheckSVar.
     // With both given, each check is tested on its own and the loop goes on only while every one holds.
     auto test = [&](const QString &compareKey, bool svarCheck, bool *again) {

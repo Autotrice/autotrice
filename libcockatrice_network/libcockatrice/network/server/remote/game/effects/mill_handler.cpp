@@ -67,9 +67,9 @@ QString planMillArm(PlanArmContext &arm,
     bool fetchesFromGraveyardLater = false; // a later link takes cards out of a graveyard to somewhere not exile
     for (auto later = linkIndex + 1; later < supportedLinks.size(); ++later) {
         const rules::ScriptAbility &next = supportedLinks.at(later);
-        fetchesFromGraveyardLater = fetchesFromGraveyardLater ||
-                                    (next.param(QStringLiteral("Origin")).contains(QLatin1String("Graveyard")) &&
-                                     next.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile"));
+        fetchesFromGraveyardLater =
+            fetchesFromGraveyardLater || (rules::MillLinkSpec(next).origin().contains(QLatin1String("Graveyard")) &&
+                                          rules::MillLinkSpec(next).destination().trimmed() != QLatin1String("Exile"));
     }
     QList<Server_Card *> imprintCards; // CHOSEN-STATE: the milled cards Imprint$ True keeps on the source
     for (Server_Player *p : milling) {

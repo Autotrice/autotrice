@@ -861,14 +861,15 @@ bool expand(const rules::ScriptAbility &link,
         }
         bool fixed = earlier.api == QLatin1String("Draw");
         if (fixed) {
-            const QString who = earlier.param(QStringLiteral("Defined")).trimmed();
-            fixed = (who.isEmpty() || who == QLatin1String("You")) && !earlier.has(QStringLiteral("ValidTgts")) &&
-                    !earlier.has(QStringLiteral("Optional")) && !earlier.has(QStringLiteral("Unless")) &&
-                    !earlier.has(QStringLiteral("UnlessCost"));
+            const QString who = rules::MinigameLinkSpec(earlier).defined().trimmed();
+            fixed = (who.isEmpty() || who == QLatin1String("You")) &&
+                    !rules::MinigameLinkSpec(earlier).hasValidTgts() &&
+                    !rules::MinigameLinkSpec(earlier).hasOptional() && !rules::MinigameLinkSpec(earlier).hasUnless() &&
+                    !rules::MinigameLinkSpec(earlier).hasUnlessCost();
         }
         int n = 1;
-        if (fixed && earlier.has(QStringLiteral("NumCards"))) {
-            const QString num = earlier.param(QStringLiteral("NumCards")).trimmed();
+        if (fixed && rules::MinigameLinkSpec(earlier).hasNumCards()) {
+            const QString num = rules::MinigameLinkSpec(earlier).numCards().trimmed();
             n = num.toInt(&fixed);
             fixed = fixed && n >= 0;
         }

@@ -473,40 +473,40 @@ bool readsExiledWith(const rules::CardFace *face)
     const auto reads = [](const rules::ScriptAbility &line) {
         // T8-815: a Manifest/Cloak whose players are named by what the source exiled (`DefinedPlayer$ Player.
         // HasCardsInExile_Card.ExiledWithSource_GE1`).
-        return line.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ExiledWith") ||
-               line.param(QStringLiteral("DefinedPlayer")).contains(QLatin1String("ExiledWithSource")) ||
-               line.param(QStringLiteral("DefinedCards")).trimmed() == QLatin1String("ExiledWith") ||
+        return rules::ZoneLinkSpec(line).defined().trimmed() == QLatin1String("ExiledWith") ||
+               rules::ZoneLinkSpec(line).definedPlayer().contains(QLatin1String("ExiledWithSource")) ||
+               rules::ZoneLinkSpec(line).definedCards().trimmed() == QLatin1String("ExiledWith") ||
                // MANA-REFLECT-EXILED-WITH: the colours of the cards the host exiled (server_mana.cpp).
                (line.api == QLatin1String("ManaReflected") &&
-                line.param(QStringLiteral("Valid")).trimmed() == QLatin1String("Defined.ExiledWith")) ||
+                rules::ZoneLinkSpec(line).valid().trimmed() == QLatin1String("Defined.ExiledWith")) ||
                // A granted-ability static hands the exiled cards' abilities to its source (Dark Impostor).
-               line.param(QStringLiteral("GainsAbilitiesOf")).contains(QLatin1String("ExiledWithSource")) ||
-               line.param(QStringLiteral("GainsTriggerAbsOf")).contains(QLatin1String("ExiledWithSource")) ||
+               rules::ZoneLinkSpec(line).gainsAbilitiesOf().contains(QLatin1String("ExiledWithSource")) ||
+               rules::ZoneLinkSpec(line).gainsTriggerAbsOf().contains(QLatin1String("ExiledWithSource")) ||
                (line.api == QLatin1String("Play") &&
-                line.param(QStringLiteral("Valid")).contains(QLatin1String("ExiledWithSource"))) ||
+                rules::ZoneLinkSpec(line).valid().contains(QLatin1String("ExiledWithSource"))) ||
                // t8-590: a ChooseCard that picks among the cards the host exiled (`Choices$ Card.ExiledWithSource`).
                (line.api == QLatin1String("ChooseCard") &&
-                line.param(QStringLiteral("Choices")).contains(QLatin1String("ExiledWithSource"))) ||
+                rules::ZoneLinkSpec(line).choices().contains(QLatin1String("ExiledWithSource"))) ||
                // A Clone that becomes a copy of a card the host exiled (`Choices$ Creature.ExiledWithSource`).
                (line.api == QLatin1String("Clone") &&
-                line.param(QStringLiteral("Choices")).contains(QLatin1String("ExiledWithSource"))) ||
+                rules::ZoneLinkSpec(line).choices().contains(QLatin1String("ExiledWithSource"))) ||
                // `Mode$ CantBeCast | ValidCard$ Card.sharesNameWith ExiledWith` (and the `Remembered.ExiledWithSource`
                // / `ValidExile Card.ExiledWithSource` spellings): the static reads the cards the host exiled.
                (line.api == QLatin1String("CantBeCast") &&
-                (line.param(QStringLiteral("ValidCard")).contains(QLatin1String("sharesNameWith ExiledWith")) ||
-                 line.param(QStringLiteral("ValidCard"))
-                     .contains(QLatin1String("sharesNameWith Remembered.ExiledWithSource")) ||
-                 line.param(QStringLiteral("ValidCard"))
-                     .contains(QLatin1String("sharesNameWith ValidExile Card.ExiledWithSource")))) ||
+                (rules::ZoneLinkSpec(line).validCard().contains(QLatin1String("sharesNameWith ExiledWith")) ||
+                 rules::ZoneLinkSpec(line).validCard().contains(
+                     QLatin1String("sharesNameWith Remembered.ExiledWithSource")) ||
+                 rules::ZoneLinkSpec(line).validCard().contains(
+                     QLatin1String("sharesNameWith ValidExile Card.ExiledWithSource")))) ||
                // A copy of the cards a selector names in exile (`ValidExile Card.ExiledWithSource`).
                (line.api == QLatin1String("CopyPermanent") &&
-                line.param(QStringLiteral("Defined")).contains(QLatin1String("ExiledWithSource"))) ||
+                rules::ZoneLinkSpec(line).defined().contains(QLatin1String("ExiledWithSource"))) ||
                // t8-764: a cost that puts the host's exiled cards into their graveyards (`ExiledMoveToGrave<1/Card.
                // ExiledWithSource/...>`).
-               (line.param(QStringLiteral("Cost")).contains(QLatin1String("ExiledMoveToGrave<")) &&
-                line.param(QStringLiteral("Cost")).contains(QLatin1String("ExiledWithSource"))) ||
+               (rules::ZoneLinkSpec(line).cost().contains(QLatin1String("ExiledMoveToGrave<")) &&
+                rules::ZoneLinkSpec(line).cost().contains(QLatin1String("ExiledWithSource"))) ||
                ((line.api == QLatin1String("ChangeZoneAll") || line.api == QLatin1String("ChangeZone")) &&
-                line.param(QStringLiteral("ChangeType")).contains(QLatin1String("ExiledWithSource")));
+                rules::ZoneLinkSpec(line).changeType().contains(QLatin1String("ExiledWithSource")));
     };
     return std::any_of(face->abilities.cbegin(), face->abilities.cend(), reads) ||
            std::any_of(face->statics.cbegin(), face->statics.cend(), reads) ||
@@ -4138,7 +4138,7 @@ public:
                         const QString body = ctx.svars ? ctx.svars->value(spec.returnAbility) : QString();
                         link->setReturnTrigger(
                             spec.returnAbility, spec.returnValid,
-                            rules::ScriptAbility::parse(body).param(QStringLiteral("SpellDescription")),
+                            rules::ZoneLinkSpec(rules::ScriptAbility::parse(body)).spellDescription(),
                             ctx.caster->getPlayerId());
                     }
                     out.effects.append(link);
@@ -4666,7 +4666,7 @@ private:
             if (readsSource(line, *ctx.svars, seen)) {
                 return true;
             }
-            next = rules::ScriptAbility::parse(line).param(QStringLiteral("SubAbility")).trimmed();
+            next = rules::ZoneLinkSpec(rules::ScriptAbility::parse(line)).subAbility().trimmed();
         }
         return false;
     }
@@ -7169,7 +7169,7 @@ static bool exilesUnrecorded(const rules::CardFace *face, bool costExilesRecorde
     }
     const auto unrecorded = [costExilesRecorded](const rules::ScriptAbility &line) {
         // `ExiledMoveToGrave<...>` moves a card out of exile; it is not an exile.
-        QString cost = line.param(QStringLiteral("Cost"));
+        QString cost = rules::ZoneLinkSpec(line).cost();
         cost.remove(QRegularExpression(QStringLiteral("ExiledMoveToGrave<[^>]*>")));
         // A cost exile CostPayer recorded with the host is known (CR 607.2a); one paid by hand (an alternative cost,
         // a second pick part, a cost it could not read) is not.
@@ -7182,8 +7182,8 @@ static bool exilesUnrecorded(const rules::CardFace *face, bool costExilesRecorde
         if (line.api == QLatin1String("ChangeZone") || line.api == QLatin1String("ChangeZoneAll")) {
             return false;
         }
-        return line.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile") ||
-               line.param(QStringLiteral("DestinationZone")).trimmed() == QLatin1String("Exile");
+        return rules::ZoneLinkSpec(line).destination().trimmed() == QLatin1String("Exile") ||
+               rules::ZoneLinkSpec(line).destinationZone().trimmed() == QLatin1String("Exile");
     };
     return std::any_of(face->abilities.cbegin(), face->abilities.cend(), unrecorded) ||
            std::any_of(face->svars.cbegin(), face->svars.cend(),

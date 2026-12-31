@@ -123,6 +123,21 @@ public:
     {
         return link.has(QStringLiteral("ValidTgts"));
     }
+
+    [[nodiscard]] QString repeatCheckSVar(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("RepeatCheckSVar"), fallback);
+    }
+
+    [[nodiscard]] QString repeatDefined(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("RepeatDefined"), fallback);
+    }
+
+    [[nodiscard]] QString repeatPresent(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("RepeatPresent"), fallback);
+    }
 };
 
 } // namespace rules

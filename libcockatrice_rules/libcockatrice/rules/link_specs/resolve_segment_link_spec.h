@@ -168,6 +168,66 @@ public:
     {
         return link.param(QStringLiteral("__DropNotedFor"), fallback);
     }
+
+    [[nodiscard]] QString choicePrompt(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("ChoicePrompt"), fallback);
+    }
+
+    [[nodiscard]] QString choices(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("Choices"), fallback);
+    }
+
+    [[nodiscard]] QString clearImprinted(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("ClearImprinted"), fallback);
+    }
+
+    [[nodiscard]] QString clearNamedCard(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("ClearNamedCard"), fallback);
+    }
+
+    [[nodiscard]] QString clearRemembered(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("ClearRemembered"), fallback);
+    }
+
+    [[nodiscard]] bool hasConditionDefined() const
+    {
+        return link.has(QStringLiteral("ConditionDefined"));
+    }
+
+    [[nodiscard]] QString conditionDefined(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("ConditionDefined"), fallback);
+    }
+
+    [[nodiscard]] QString emptyRemembered(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("EmptyRemembered"), fallback);
+    }
+
+    [[nodiscard]] QString origin(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("Origin"), fallback);
+    }
+
+    [[nodiscard]] QString rememberTokens(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("RememberTokens"), fallback);
+    }
+
+    [[nodiscard]] QString subAbility(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("SubAbility"), fallback);
+    }
+
+    [[nodiscard]] bool hasTempRemember() const
+    {
+        return link.has(QStringLiteral("TempRemember"));
+    }
 };
 
 } // namespace rules

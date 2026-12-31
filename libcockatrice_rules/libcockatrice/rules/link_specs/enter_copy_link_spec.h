@@ -23,6 +23,21 @@ public:
     {
         return link.param(QStringLiteral("ChoiceTitle"), fallback);
     }
+
+    [[nodiscard]] QString counterNum(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("CounterNum"), fallback);
+    }
+
+    [[nodiscard]] QString counterType(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("CounterType"), fallback);
+    }
+
+    [[nodiscard]] QString spellDescription(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("SpellDescription"), fallback);
+    }
 };
 
 } // namespace rules

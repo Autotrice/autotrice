@@ -54,6 +54,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/link_builder.h>
+#include <libcockatrice/rules/link_specs/combat_link_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/scoped_value.h>
 #include <libcockatrice/rules/script_support.h>
@@ -134,7 +135,7 @@ QList<RemovedKeyword> removedKeywordsOf(Server_Game *game,
     ContinuousWalk walk(game, library, card);
     walk.forEach(
         [&](const ContinuousStatic &line) {
-            if (!line.ability->has(QStringLiteral("RemoveKeyword"))) {
+            if (!rules::CombatLinkSpec(*line.ability).hasRemoveKeyword()) {
                 return;
             }
             const rules::KeywordRemoval removal = rules::KeywordRemoval::parse(*line.ability);
@@ -766,7 +767,7 @@ bool attackDoesntTap(Server_Game *game, const rules::CardScriptLibrary &library,
             return;
         }
         const rules::ValidSelector affected =
-            rules::ValidSelector::parse(line.ability->param(QStringLiteral("ValidCard")));
+            rules::ValidSelector::parse(rules::CombatLinkSpec(*line.ability).validCard());
         if (walk.affects(line, affected) != rules::Match::Yes) {
             return;
         }

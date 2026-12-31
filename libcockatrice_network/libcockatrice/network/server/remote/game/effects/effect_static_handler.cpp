@@ -1096,7 +1096,7 @@ public:
             for (const QString &svar : entry.statics + entry.triggers + entry.replacements + spec.effectAbilities) {
                 const rules::ScriptAbility line = rules::ScriptAbility::parse(svars->value(svar));
                 for (const char *key : {"Description", "TriggerDescription"}) {
-                    QString text = line.param(QLatin1String(key)).trimmed();
+                    QString text = rules::EffectStaticLinkSpec(line).named(QLatin1String(key)).trimmed();
                     text.replace(QLatin1String("CARDNAME"), sourceDisplayName);
                     if (!text.isEmpty()) {
                         lines.append(text);

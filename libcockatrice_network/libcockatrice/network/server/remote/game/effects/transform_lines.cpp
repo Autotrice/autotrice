@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/link_specs/transform_lines_link_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 
 namespace
@@ -59,7 +60,7 @@ QString effecthandlers::planTransformLines(const EffectPlanContext &ctx,
         }
         const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(toFace, line);
         if (!(spec.events & rules::ReplacementSpec::TransformEvent) || !spec.runChain || !spec.bodySupported(toFace)) {
-            QString text = line.param(QStringLiteral("Description")).trimmed();
+            QString text = rules::TransformLinesLinkSpec(line).description().trimmed();
             text.replace(QLatin1String("CARDNAME"), toFace.name);
             planned.append(std::make_shared<TransformLineNoticeEffect>(
                 controller, card,

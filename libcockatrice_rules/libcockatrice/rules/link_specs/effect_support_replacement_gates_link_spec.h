@@ -29,6 +29,21 @@ public:
     {
         return link.param(QStringLiteral("CounterType"), fallback);
     }
+
+    [[nodiscard]] QString alwaysReplace(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("AlwaysReplace"), fallback);
+    }
+
+    [[nodiscard]] QString prevent(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("Prevent"), fallback);
+    }
+
+    [[nodiscard]] QString preventionEffect(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("PreventionEffect"), fallback);
+    }
 };
 
 } // namespace rules

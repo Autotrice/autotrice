@@ -54,6 +54,16 @@ public:
     {
         return link.has(QStringLiteral("ValidTgts"));
     }
+
+    [[nodiscard]] QString imprintRevealed(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("ImprintRevealed"), fallback);
+    }
+
+    [[nodiscard]] QString targetMin(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("TargetMin"), fallback);
+    }
 };
 
 } // namespace rules

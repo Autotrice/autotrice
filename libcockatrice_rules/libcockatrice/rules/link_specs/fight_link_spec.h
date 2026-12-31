@@ -48,6 +48,21 @@ public:
     {
         return link.has(QStringLiteral("ValidTgts"));
     }
+
+    [[nodiscard]] bool hasAddKeyword() const
+    {
+        return link.has(QStringLiteral("AddKeyword"));
+    }
+
+    [[nodiscard]] QString addKeyword(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("AddKeyword"), fallback);
+    }
+
+    [[nodiscard]] QString affected(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("Affected"), fallback);
+    }
 };
 
 } // namespace rules

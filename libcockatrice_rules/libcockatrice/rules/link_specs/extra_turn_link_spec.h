@@ -68,6 +68,11 @@ public:
     {
         return link.has(QStringLiteral("ValidTgts"));
     }
+
+    [[nodiscard]] QString execute(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("Execute"), fallback);
+    }
 };
 
 } // namespace rules

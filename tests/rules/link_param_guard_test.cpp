@@ -17,6 +17,14 @@ TEST(LinkParamGuard, ServerReadsKeysThroughASpec)
     EXPECT_EQ(sourceMatches(kEffects, read), QStringList());
 }
 
+TEST(LinkParamGuard, ServerSpellsNoKeyOnAnyScriptLine)
+{
+    // A trigger, static or replacement line is read through a spec too, whatever the variable is called. LinkBuilder
+    // writes take plain literals, so they do not match.
+    const QRegularExpression read(QStringLiteral("(\\.|->)(param|has)\\(\\s*(QStringLiteral|QLatin1String)\\b"));
+    EXPECT_EQ(sourceMatches(kServer, read), QStringList());
+}
+
 TEST(LinkParamGuard, NamedIsForComputedKeysOnly)
 {
     const QRegularExpression literal(

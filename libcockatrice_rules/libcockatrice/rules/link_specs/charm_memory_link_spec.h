@@ -33,6 +33,16 @@ public:
     {
         return link.param(QStringLiteral("Restriction"), fallback);
     }
+
+    [[nodiscard]] QString choiceRestriction(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("ChoiceRestriction"), fallback);
+    }
+
+    [[nodiscard]] QString choices(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("Choices"), fallback);
+    }
 };
 
 } // namespace rules

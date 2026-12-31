@@ -375,7 +375,7 @@ QString validateTokenFight(const EffectPlanContext &ctx,
         for (const Server_Card *card : serverrules::permanentsOf(player)) {
             const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::faceOf(*ctx.library, card);
             for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
-                const QString affectedText = line.param(QStringLiteral("Affected"));
+                const QString affectedText = rules::FightLinkSpec(line).affected();
                 if (!changesPt) {
                     for (const char *key : {"AddPower", "AddToughness", "SetPower", "SetToughness"}) {
                         if (!line.has(QString::fromLatin1(key))) {
@@ -389,11 +389,11 @@ QString validateTokenFight(const EffectPlanContext &ctx,
                         break;
                     }
                 }
-                if (line.has(QStringLiteral("AddKeyword"))) {
+                if (rules::FightLinkSpec(line).hasAddKeyword()) {
                     // Evasion and similar keywords do not change what a fight does; anything else may.
                     static const QStringList harmless{"Flying",  "Reach",    "Vigilance",    "Haste",        "Menace",
                                                       "Trample", "Defender", "First Strike", "Double Strike"};
-                    for (const QString &word : rules::splitTrimmed(line.param(QStringLiteral("AddKeyword")),
+                    for (const QString &word : rules::splitTrimmed(rules::FightLinkSpec(line).addKeyword(),
                                                                    QStringLiteral(" & "), Qt::KeepEmptyParts)) {
                         if (!harmless.contains(word)) {
                             keywordStatics.append({&line, player});
@@ -423,7 +423,7 @@ QString validateTokenFight(const EffectPlanContext &ctx,
     // touch either leaves the fight alone. An answer the selector cannot give counts as reaching.
     for (const auto &entry : keywordStatics) {
         const rules::ValidSelector affected =
-            rules::ValidSelector::parse(entry.first->param(QStringLiteral("Affected")));
+            rules::ValidSelector::parse(rules::FightLinkSpec(*entry.first).affected());
         rules::CardFacts fighterFacts =
             serverrules::factsOf(*ctx.library, targetCard, targetController == entry.second);
         rules::CardFacts tokenFacts = token;

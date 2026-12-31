@@ -107,11 +107,11 @@ bool parseDungeon(const rules::CardScriptLibrary &library,
         }
         const rules::ScriptAbility ability = rules::ScriptAbility::parse(face.svars.value(room));
         spec.rooms.append(room);
-        const QString roomName = ability.param(QStringLiteral("RoomName")).trimmed();
+        const QString roomName = rules::DesignationLinkSpec(ability).roomName().trimmed();
         spec.roomNames.insert(room, roomName.isEmpty() ? room : roomName);
-        spec.roomDescriptions.insert(room, ability.param(QStringLiteral("SpellDescription")).trimmed());
+        spec.roomDescriptions.insert(room, rules::DesignationLinkSpec(ability).spellDescription().trimmed());
         QStringList next;
-        next.append(rules::splitTrimmed(ability.param(QStringLiteral("NextRoom")), ','));
+        next.append(rules::splitTrimmed(rules::DesignationLinkSpec(ability).nextRoom(), ','));
         spec.nextRooms.insert(room, next);
     }
     if (spec.rooms.isEmpty()) {

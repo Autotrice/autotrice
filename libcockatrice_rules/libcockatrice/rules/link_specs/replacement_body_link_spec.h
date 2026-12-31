@@ -103,6 +103,11 @@ public:
     {
         return link.has(QStringLiteral("ValidTgts"));
     }
+
+    [[nodiscard]] QString spellDescription(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("SpellDescription"), fallback);
+    }
 };
 
 } // namespace rules

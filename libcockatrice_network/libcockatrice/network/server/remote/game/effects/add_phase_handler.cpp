@@ -218,7 +218,7 @@ public:
             }
             const rules::ScriptAbility trigger = rules::ScriptAbility::parse(
                 svars->value(rules::AddPhaseLinkSpec(link).extraPhaseDelayedTrigger().trimmed()));
-            const bool ownCombatOnly = trigger.param(QStringLiteral("ValidPlayer")).trimmed() == QLatin1String("You");
+            const bool ownCombatOnly = rules::AddPhaseLinkSpec(trigger).validPlayer().trimmed() == QLatin1String("You");
             onStart = [game = ctx.game, library = ctx.library, controllerId = ctx.caster->getPlayerId(), source,
                        vars = *svars, next = rules::AddPhaseLinkSpec(link).extraPhaseDelayedTriggerExecute().trimmed(),
                        ownCombatOnly] {

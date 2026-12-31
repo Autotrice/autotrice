@@ -212,11 +212,11 @@ bool effecthandlers::charmModeBarred(const Server_Card *source,
                                      const rules::ScriptAbility &charm,
                                      const QString &mode)
 {
-    const QString restriction = charm.param(QStringLiteral("ChoiceRestriction")).trimmed();
+    const QString restriction = rules::CharmMemoryLinkSpec(charm).choiceRestriction().trimmed();
     if (!knownRestriction(restriction) || !rememberer(source) || !game) {
         return false;
     }
-    const QString ability = charm.param(QStringLiteral("Choices"));
+    const QString ability = rules::CharmMemoryLinkSpec(charm).choices();
     const QList<CardRulesState::CharmPick> &picks = source->getCharmPicks();
     // YourLastCombat: "choose one that wasn't chosen during your last combat". The last combat is the one before the
     // current combat in this player's record of combats (picks made in the current combat don't count, and a pick made
@@ -240,8 +240,8 @@ bool effecthandlers::charmModeBarred(const Server_Card *source,
 rules::ScriptAbility effecthandlers::charmMemoryLink(const rules::ScriptAbility &charm, const QStringList &picked)
 {
     return rules::LinkBuilder::db("CharmMemory")
-        .param("Ability", charm.param(QStringLiteral("Choices")))
-        .param("Restriction", charm.param(QStringLiteral("ChoiceRestriction")).trimmed())
+        .param("Ability", rules::CharmMemoryLinkSpec(charm).choices())
+        .param("Restriction", rules::CharmMemoryLinkSpec(charm).choiceRestriction().trimmed())
         .param("Modes", picked.join(QLatin1Char(',')))
         .build();
 }

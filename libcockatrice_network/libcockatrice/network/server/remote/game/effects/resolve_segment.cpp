@@ -729,8 +729,8 @@ QString runResolveSegment(SegmentContext &seg,
             if (candidate.api != QLatin1String("Fight")) {
                 return false;
             }
-            QStringList pieces = rules::splitTrimmed(candidate.param(QStringLiteral("Defined")), QStringLiteral(" & "),
-                                                     Qt::KeepEmptyParts);
+            QStringList pieces = rules::splitTrimmed(rules::ResolveSegmentLinkSpec(candidate).defined(),
+                                                     QStringLiteral(" & "), Qt::KeepEmptyParts);
             pieces.sort();
             return pieces == QStringList{QStringLiteral("Imprinted"), QStringLiteral("Remembered")};
         };
@@ -748,12 +748,13 @@ QString runResolveSegment(SegmentContext &seg,
                     if (one.api == QLatin1String("Cleanup")) {
                         continue;
                     }
-                    if (one.has(QStringLiteral("ConditionCheckSVar")) || one.has(QStringLiteral("ConditionDefined"))) {
+                    if (rules::ResolveSegmentLinkSpec(one).hasConditionCheckSVar() ||
+                        rules::ResolveSegmentLinkSpec(one).hasConditionDefined()) {
                         tokenFight = false;
                         break;
                     }
                     if (one.api == QLatin1String("Token") &&
-                        one.param(QStringLiteral("RememberTokens")).trimmed() == QLatin1String("True")) {
+                        rules::ResolveSegmentLinkSpec(one).rememberTokens().trimmed() == QLatin1String("True")) {
                         ++tokens;
                     } else if (isImprintedRememberedFight(one)) {
                         ++fights;
@@ -1032,11 +1033,11 @@ QString runResolveSegment(SegmentContext &seg,
     QList<rules::ScriptAbility> armCleanups;
     const auto applyCleanup = [&](const rules::ScriptAbility &cleanup) {
         // T8-675: a spell has no stored memory, so what nothing remembered is known to be empty (Whirlpool Whelm).
-        if (cleanup.param(QStringLiteral("EmptyRemembered")) == QLatin1String("True") && !sourcePermanent &&
+        if (rules::ResolveSegmentLinkSpec(cleanup).emptyRemembered() == QLatin1String("True") && !sourcePermanent &&
             !remembered.produced) {
             remembered.cleared = true;
         }
-        if (cleanup.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True")) {
+        if (rules::ResolveSegmentLinkSpec(cleanup).clearRemembered().trimmed() == QLatin1String("True")) {
             remembered.cleared = true;
             remembered.cards.clear();
             remembered.lkiFacts.clear();
@@ -1051,15 +1052,16 @@ QString runResolveSegment(SegmentContext &seg,
             remembered.playersProduced = false;
             remembered.damageSkipped = false;
         }
-        if (cleanup.param(QStringLiteral("ClearNamedCard")).trimmed() == QLatin1String("True") && sourcePermanent &&
-            sourcePermanent->getZone() && sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+        if (rules::ResolveSegmentLinkSpec(cleanup).clearNamedCard().trimmed() == QLatin1String("True") &&
+            sourcePermanent && sourcePermanent->getZone() &&
+            sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
             // The name a permanent chose ends with the resolve: forget it (and its annotation line) for the next one.
             Step step{Step::Handler, {}, 0};
             step.effect = effecthandlers::makeClearNameEffect(sourcePermanent);
             steps.append(step);
             ++supportedEffects;
         }
-        if (cleanup.param(QStringLiteral("ClearImprinted")).trimmed() == QLatin1String("True")) {
+        if (rules::ResolveSegmentLinkSpec(cleanup).clearImprinted().trimmed() == QLatin1String("True")) {
             // The source permanent keeps what earlier activations imprinted (and this resolve's dig adds more
             // when the plan runs), so a clear drops those too: a later activation must not offer them again.
             QList<Server_Card *> forgetImprint = remembered.imprinted;
@@ -1152,7 +1154,7 @@ QString runResolveSegment(SegmentContext &seg,
         // seeks into the hand isn't there yet and would stay behind.
         if (const rules::ScriptAbility &sweep = supportedLinks.at(linkIndex);
             sweep.api == QLatin1String("ChangeZoneAll") &&
-            sweep.param(QStringLiteral("Origin")).contains(QLatin1String("Hand"))) {
+            rules::ResolveSegmentLinkSpec(sweep).origin().contains(QLatin1String("Hand"))) {
             for (int earlier = seg.startLinkIndex; earlier < linkIndex; ++earlier) {
                 const QString &added = supportedLinks.at(earlier).api;
                 if (added == QLatin1String("Seek") || added == QLatin1String("MakeCard")) {
@@ -1232,7 +1234,7 @@ QString runResolveSegment(SegmentContext &seg,
             if (rules::UnlessSpec::parse(lateLink, &lateState.expandedSvars).payer ==
                 rules::UnlessSpec::Payer::Targeted) {
                 QList<Target> found = linkTargets.value(linkIndex);
-                if (found.isEmpty() && !lateLink.has(QStringLiteral("ValidTgts"))) {
+                if (found.isEmpty() && !rules::ResolveSegmentLinkSpec(lateLink).hasValidTgts()) {
                     found = latestTargets;
                 }
                 if (found.size() == 1) {
@@ -1639,7 +1641,9 @@ QString runResolveSegment(SegmentContext &seg,
                 rules::ResolveSegmentLinkSpec(link).defined().trimmed() == QLatin1String("Targeted");
             if (copiesEarlierTarget && parentTargets.isEmpty() && chainTargets.isEmpty() &&
                 std::any_of(supportedLinks.cbegin(), supportedLinks.cbegin() + linkIndex,
-                            [](const rules::ScriptAbility &each) { return each.has(QStringLiteral("ValidTgts")); })) {
+                            [](const rules::ScriptAbility &each) {
+                                return rules::ResolveSegmentLinkSpec(each).hasValidTgts();
+                            })) {
                 choiceResolvedToNoOp = true;
                 continue;
             }
@@ -1654,7 +1658,9 @@ QString runResolveSegment(SegmentContext &seg,
                  rules::ResolveSegmentLinkSpec(link).validPlayer().contains(QLatin1String("IsTriggerRemembered")));
             if (delayedNeedsTarget && parentTargets.isEmpty() && chainTargets.isEmpty() &&
                 std::any_of(supportedLinks.cbegin(), supportedLinks.cbegin() + linkIndex,
-                            [](const rules::ScriptAbility &each) { return each.has(QStringLiteral("ValidTgts")); })) {
+                            [](const rules::ScriptAbility &each) {
+                                return rules::ResolveSegmentLinkSpec(each).hasValidTgts();
+                            })) {
                 choiceResolvedToNoOp = true;
                 continue;
             }
@@ -1759,7 +1765,7 @@ QString runResolveSegment(SegmentContext &seg,
             if (remembered == QLatin1String("Targeted") || remembered == QLatin1String("ParentTarget") ||
                 rules::ResolveSegmentLinkSpec(link).imprintCards().trimmed() == QLatin1String("Targeted")) {
                 for (int later = linkIndex + 1; later < int(supportedLinks.size()); ++later) {
-                    if (supportedLinks.at(later).has(QStringLiteral("ValidTgts"))) {
+                    if (rules::ResolveSegmentLinkSpec(supportedLinks.at(later)).hasValidTgts()) {
                         effectParentTargets = linkTargets.value(later);
                         break;
                     }
@@ -2284,29 +2290,31 @@ QString runResolveSegment(SegmentContext &seg,
                 return QStringLiteral("this choice follows a reveal the server can't stop at; resolve it by hand");
             }
             const rules::ScriptAbility choice = link;
-            const QString whoChooses = choice.param(QStringLiteral("Defined")).trimmed();
+            const QString whoChooses = rules::ResolveSegmentLinkSpec(choice).defined().trimmed();
             const QList<Server_Player *> choosers =
                 whoChooses.isEmpty() ? QList<Server_Player *>{caster} : definedPlayers(whoChooses);
             if (!definedRefusal.isEmpty()) {
                 return definedRefusal;
             }
-            const bool tempRemember = choice.has(QStringLiteral("TempRemember"));
-            const QStringList choiceNames = choice.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
+            const bool tempRemember = rules::ResolveSegmentLinkSpec(choice).hasTempRemember();
+            const QStringList choiceNames =
+                rules::ResolveSegmentLinkSpec(choice).choices().split(',', Qt::SkipEmptyParts);
             // A card the choice is gated on (ConditionDefined$ Imprinted) is spent once a picked branch clears or moves
             // it; the choosers after that one have nothing left to decide.
-            const bool gatedOnImprinted = linkGates.at(linkIndex).param(QStringLiteral("ConditionDefined")).trimmed() ==
-                                          QLatin1String("Imprinted");
+            const bool gatedOnImprinted =
+                rules::ResolveSegmentLinkSpec(linkGates.at(linkIndex)).conditionDefined().trimmed() ==
+                QLatin1String("Imprinted");
             QList<rules::ScriptAbility> spliced;
             for (Server_Player *chooser : choosers) {
                 PromptSpec spec;
                 spec.kind = PromptSpec::PickMode;
                 spec.responderId = chooser->getPlayerId();
-                spec.text =
-                    choice.param(QStringLiteral("ChoicePrompt"), QStringLiteral("Choose one for %1").arg(nameOf(card)));
+                spec.text = rules::ResolveSegmentLinkSpec(choice).choicePrompt(
+                    QStringLiteral("Choose one for %1").arg(nameOf(card)));
                 for (const QString &name : choiceNames) {
                     const QString key = name.trimmed();
                     const rules::ScriptAbility option = rules::ScriptAbility::parse(face.svars.value(key));
-                    spec.options.append({key, option.param(QStringLiteral("SpellDescription"), key)});
+                    spec.options.append({key, rules::ResolveSegmentLinkSpec(option).spellDescription(key)});
                 }
                 spec.min = 1;
                 spec.max = 1;
@@ -2328,21 +2336,22 @@ QString runResolveSegment(SegmentContext &seg,
                         return QStringLiteral("this effect's choices can't be read; resolve it by hand");
                     }
                     spent = spent ||
-                            parsed.param(QStringLiteral("ClearImprinted")).trimmed() == QLatin1String("True") ||
+                            rules::ResolveSegmentLinkSpec(parsed).clearImprinted().trimmed() == QLatin1String("True") ||
                             (parsed.api == QLatin1String("ChangeZone") &&
-                             parsed.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Imprinted"));
+                             rules::ResolveSegmentLinkSpec(parsed).defined().trimmed() == QLatin1String("Imprinted"));
                     rules::ScriptAbility bound =
                         rules::bindTempRememberedChooser(parsed, chooser->getPlayerId(), tempRemember);
-                    if (tempRemember && links == 0 && bound.has(QStringLiteral("NoteCardsFor"))) {
+                    if (tempRemember && links == 0 && rules::ResolveSegmentLinkSpec(bound).hasCardsNotedFor()) {
                         // Stale notes: the chooser's pick replaces what they chose before, so a note an earlier cast
                         // left under another branch's name does not count again (Seize the Spotlight never clears).
                         QStringList others;
                         for (const QString &other : choiceNames) {
                             const rules::ScriptAbility sibling =
                                 rules::ScriptAbility::parse(face.svars.value(other.trimmed()));
-                            const QString siblingName = sibling.param(QStringLiteral("NoteCardsFor")).trimmed();
+                            const QString siblingName =
+                                rules::ResolveSegmentLinkSpec(sibling).cardsNotedFor().trimmed();
                             if (!siblingName.isEmpty() &&
-                                siblingName != bound.param(QStringLiteral("NoteCardsFor")).trimmed()) {
+                                siblingName != rules::ResolveSegmentLinkSpec(bound).cardsNotedFor().trimmed()) {
                                 others << siblingName;
                             }
                         }
@@ -2351,7 +2360,7 @@ QString runResolveSegment(SegmentContext &seg,
                         }
                     }
                     spliced.append(bound);
-                    key = parsed.param(QStringLiteral("SubAbility")).trimmed();
+                    key = rules::ResolveSegmentLinkSpec(parsed).subAbility().trimmed();
                 }
                 if (gatedOnImprinted && spent) {
                     break;
@@ -3048,7 +3057,7 @@ QString runResolveSegment(SegmentContext &seg,
             // is read before that step has run: the players do it.
             for (int before = seg.startLinkIndex; before < linkIndex; ++before) {
                 const rules::ScriptAbility &gives = supportedLinks.at(before);
-                const QString kind = gives.param(QStringLiteral("CounterType")).trimmed();
+                const QString kind = rules::ResolveSegmentLinkSpec(gives).counterType().trimmed();
                 if (gives.api != QLatin1String("PutCounter") || kind.isEmpty()) {
                     continue;
                 }

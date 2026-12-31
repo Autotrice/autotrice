@@ -23,7 +23,10 @@ QRegularExpression removal()
 
 TEST(RefusalGuard, RulesNeverRemoveAReason)
 {
-    EXPECT_EQ(sourceMatches(QStringLiteral("libcockatrice_rules/libcockatrice/rules"), removal()), QStringList());
+    // CheckResult::settle() is the one declared way a reason is answered.
+    EXPECT_EQ(sourceMatches(QStringLiteral("libcockatrice_rules/libcockatrice/rules"), removal(),
+                            {QStringLiteral("refusal_reason.cpp")}),
+              QStringList());
 }
 
 TEST(RefusalGuard, ServerNeverRemovesAReason)

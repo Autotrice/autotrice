@@ -93,8 +93,8 @@ inline int voteResponderId(const Server_Player *caster, const Server_Player *vot
         const auto sources = serverrules::effectStaticSources(game, *library);
         for (const serverrules::EffectStaticSource &source : sources) {
             if (source.controller &&
-                source.ability.param(QStringLiteral("ControlVote")).trimmed() == QLatin1String("True") &&
-                source.ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("You") &&
+                rules::VoteLinkSpec(source.ability).controlVote().trimmed() == QLatin1String("True") &&
+                rules::VoteLinkSpec(source.ability).affected().trimmed() == QLatin1String("You") &&
                 (!best || source.timestamp >= best->timestamp)) {
                 best = &source;
             }
@@ -307,7 +307,7 @@ bool splice(const rules::ScriptAbility &link,
         }
         PromptOption option;
         option.key = key;
-        option.label = choice.param(QStringLiteral("SpellDescription"), key);
+        option.label = rules::VoteLinkSpec(choice).spellDescription(key);
         options.append(option);
     }
     QList<Server_Player *> voters;

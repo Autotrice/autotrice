@@ -292,7 +292,7 @@ public:
             }
             const rules::ScriptAbility triggerLine =
                 rules::extraTurnDelayedTriggerLine(svars->value(triggerSvar), explicitExec);
-            const QString execSvar = triggerLine.param(QStringLiteral("Execute")).trimmed();
+            const QString execSvar = rules::ExtraTurnLinkSpec(triggerLine).execute().trimmed();
             if (!triggerLine.isValid() || execSvar.isEmpty() || !svars->contains(execSvar)) {
                 return QStringLiteral("this extra turn's delayed trigger is done by hand");
             }

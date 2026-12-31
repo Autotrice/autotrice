@@ -128,6 +128,31 @@ public:
     {
         return link.param(QStringLiteral("Zone"), fallback);
     }
+
+    [[nodiscard]] bool hasNumCards() const
+    {
+        return link.has(QStringLiteral("NumCards"));
+    }
+
+    [[nodiscard]] QString numCards(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("NumCards"), fallback);
+    }
+
+    [[nodiscard]] bool hasOptional() const
+    {
+        return link.has(QStringLiteral("Optional"));
+    }
+
+    [[nodiscard]] bool hasUnless() const
+    {
+        return link.has(QStringLiteral("Unless"));
+    }
+
+    [[nodiscard]] bool hasUnlessCost() const
+    {
+        return link.has(QStringLiteral("UnlessCost"));
+    }
 };
 
 } // namespace rules

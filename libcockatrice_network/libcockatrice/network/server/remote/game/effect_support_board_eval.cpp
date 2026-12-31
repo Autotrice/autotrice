@@ -1153,7 +1153,8 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
             if (face && offered >= 0 && offered < face->triggers.size() &&
                 rules::cachedTriggerSpec(*face, face->triggers[offered]).event ==
                     rules::TriggerSpec::Event::SpellCast &&
-                face->triggers[offered].param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self")) {
+                rules::EffectSupportBoardEvalLinkSpec(face->triggers[offered]).validCard().trimmed() ==
+                    QLatin1String("Card.Self")) {
                 castRecord = ctx.spell->getOfferedEventSpell();
             }
         }

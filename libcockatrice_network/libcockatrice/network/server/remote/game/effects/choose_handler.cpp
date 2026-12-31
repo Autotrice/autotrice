@@ -2271,7 +2271,7 @@ PromptSpec effecthandlers::enterModePrompt(const rules::EtbChooseSpec &spec,
     }
     for (const QString &name : spec.modeSvars) {
         const rules::ScriptAbility branch = rules::ScriptAbility::parse(face.svars.value(name));
-        prompt.options.append({name, branch.param(QStringLiteral("SpellDescription"), name)});
+        prompt.options.append({name, rules::ChooseLinkSpec(branch).spellDescription(name)});
     }
     return prompt;
 }

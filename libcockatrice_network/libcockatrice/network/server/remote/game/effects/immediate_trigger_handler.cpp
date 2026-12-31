@@ -837,7 +837,7 @@ public:
         }
 
         const rules::ScriptAbility execLink = rules::ScriptAbility::parse(ctx.svars->value(execute));
-        const QString desc = execLink.param(QStringLiteral("SpellDescription")).trimmed();
+        const QString desc = rules::ImmediateTriggerLinkSpec(execLink).spellDescription().trimmed();
         const QString sourceName = ctx.spell->getName(); // the stack object's own name, not a label
         const QString annotation = effecthandlers::triggerAnnotation(ctx, desc);
 

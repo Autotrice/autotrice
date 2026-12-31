@@ -394,7 +394,7 @@ bool cantBeCountered(const rules::CardScriptLibrary &library, const Server_Card 
         // A conditional line ("if X is 5 or more") is judged when the counter resolves, not when the target is
         // picked (CR 101.2): counterShieldMatch reads it there.
         if (r.api == QLatin1String("Counter") &&
-            r.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self") &&
+            rules::ResolveTargetsLinkSpec(r).validCard().trimmed() == QLatin1String("Card.Self") &&
             !rules::cachedReplacementSpec(*face, r).counterGrant.condition.conditional) {
             return true;
         }
@@ -773,10 +773,10 @@ std::optional<int> castCorruptedTargetCount(const Server_Card *spell,
     bool snapshotted = false;
     for (const QString &line : svars) {
         const rules::ScriptAbility each = rules::ScriptAbility::parse(line);
-        snapshotted =
-            snapshotted || (each.api == QLatin1String("Bookkeeping") &&
-                            rules::PlayerSpec::parse(each.param(QStringLiteral("RememberObjects")).trimmed()).kind ==
-                                rules::PlayerSpec::Kind::IsCorrupted);
+        snapshotted = snapshotted ||
+                      (each.api == QLatin1String("Bookkeeping") &&
+                       rules::PlayerSpec::parse(rules::ResolveTargetsLinkSpec(each).rememberObjects().trimmed()).kind ==
+                           rules::PlayerSpec::Kind::IsCorrupted);
     }
     return snapshotted ? std::optional<int>(spell->getRememberedPlayers().size()) : std::nullopt;
 }
@@ -1936,7 +1936,7 @@ QString mustTargetRefusal(const rules::CardScriptLibrary &library,
         }
         for (const MustTargetLink &each : links) {
             if (!each.link || each.max <= 0 || each.link->api == QLatin1String("Counter") ||
-                !each.link->has(QStringLiteral("ValidTgts")) ||
+                !rules::ResolveTargetsLinkSpec(*each.link).hasValidTgts() ||
                 (!each.otherZones.isEmpty() && !each.otherZones.contains(QLatin1String(ZoneNames::TABLE)))) {
                 continue;
             }
@@ -2043,7 +2043,7 @@ QString describeSkippedLink(const QList<rules::ScriptAbility> &chain,
     }
     const QString api = link.api.isEmpty() ? QStringLiteral("effect") : link.api;
     for (qsizetype before = at - 1; before >= 0; --before) {
-        const QString whole = chain.at(before).param(QStringLiteral("SpellDescription")).trimmed();
+        const QString whole = rules::ResolveTargetsLinkSpec(chain.at(before)).spellDescription().trimmed();
         if (!whole.isEmpty()) {
             return QStringLiteral("%1, the rest of \"%2\"").arg(api, named(whole));
         }
@@ -2069,10 +2069,9 @@ static void collectTargetedLinksFromStep(const rules::CardFace &face,
     for (rules::ScriptAbility step = start; step.isValid() && length < 16; ++length) {
         if (step.api == QLatin1String("Charm") && spell && spell->getCastModesChosen() && !spell->isOfferedAbility() &&
             !spell->isOfferedTrigger()) {
-            const QStringList modes = step.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
-            const bool canRepeat = step.param(QStringLiteral("CanRepeatModes"))
-                                       .trimmed()
-                                       .compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+            const QStringList modes = rules::ResolveTargetsLinkSpec(step).choices().split(',', Qt::SkipEmptyParts);
+            const bool canRepeat = rules::ResolveTargetsLinkSpec(step).canRepeatModes().trimmed().compare(
+                                       QLatin1String("True"), Qt::CaseInsensitive) == 0;
             QStringList chosen;
             if (canRepeat) {
                 for (const QString &mode : spell->getCastModes()) {
@@ -2094,10 +2093,10 @@ static void collectTargetedLinksFromStep(const rules::CardFace &face,
                                              step.kind == QLatin1String("SP") ? rules::stripModeCost(parsed) : parsed,
                                              spell, links, depth + 1);
             }
-        } else if (step.has(QStringLiteral("ValidTgts"))) {
+        } else if (rules::ResolveTargetsLinkSpec(step).hasValidTgts()) {
             links.append(step);
         }
-        const QString sub = step.param(QStringLiteral("SubAbility"));
+        const QString sub = rules::ResolveTargetsLinkSpec(step).subAbility();
         if (sub.isEmpty()) {
             break;
         }
@@ -2564,7 +2563,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
                 refuse(Response_ValidTargets::NO_TARGETS, QStringLiteral("this trigger has no effect"));
                 return;
             }
-            if (!checkExecute(triggerLine.param(QStringLiteral("Execute")).trimmed())) {
+            if (!checkExecute(rules::ResolveTargetsLinkSpec(triggerLine).execute().trimmed())) {
                 return;
             }
         } else if (rules::isEffectTriggerOffer(index)) {
@@ -2583,7 +2582,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
                 entry->extraTurnDelayed
                     ? rules::extraTurnDelayedTriggerLine(face.svars.value(triggerSvar), entry->delayedExecute)
                     : rules::effectTriggerLine(face.svars.value(triggerSvar));
-            if (!checkExecute(triggerLine.param(QStringLiteral("Execute")).trimmed())) {
+            if (!checkExecute(rules::ResolveTargetsLinkSpec(triggerLine).execute().trimmed())) {
                 return;
             }
         } else if (rules::isSagaOffer(index)) {
@@ -2595,7 +2594,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
             }
             hasTargetLink = targetedLinksInChain(face, sagaLink, spell, links, status, reason);
         } else if (index >= 0 && index < face.triggers.size()) {
-            if (!checkExecute(face.triggers[index].param(QStringLiteral("Execute")).trimmed())) {
+            if (!checkExecute(rules::ResolveTargetsLinkSpec(face.triggers[index]).execute().trimmed())) {
                 return;
             }
         } else {

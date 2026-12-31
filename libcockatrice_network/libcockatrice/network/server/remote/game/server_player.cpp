@@ -186,11 +186,12 @@ void Server_Player::setupZones()
     }
 
     addCounter(new Server_Counter(0, "life", makeColor(255, 255, 255), 25, game->getStartingLifeTotal()));
-    addCounter(new Server_Counter(1, "w", makeColor(255, 255, 150), 20, 0));
-    addCounter(new Server_Counter(2, "u", makeColor(150, 150, 255), 20, 0));
-    addCounter(new Server_Counter(3, "b", makeColor(150, 150, 150), 20, 0));
-    addCounter(new Server_Counter(4, "r", makeColor(250, 150, 150), 20, 0));
-    addCounter(new Server_Counter(5, "g", makeColor(150, 255, 150), 20, 0));
+    // The five mana counters, ids 1 to 5, in wubrgLowerLetters() order.
+    const color manaColors[] = {makeColor(255, 255, 150), makeColor(150, 150, 255), makeColor(150, 150, 150),
+                                makeColor(250, 150, 150), makeColor(150, 255, 150)};
+    for (int i = 0; i < rules::wubrgLowerLetters().size(); ++i) {
+        addCounter(new Server_Counter(i + 1, QString(rules::wubrgLowerLetters().at(i)), manaColors[i], 20, 0));
+    }
     addCounter(new Server_Counter(6, "x", makeColor(255, 255, 255), 20, 0));
     addCounter(new Server_Counter(7, "storm", makeColor(255, 150, 30), 20, 0));
     poisonCounterId = -1;
@@ -1199,7 +1200,7 @@ PlotStatics specialActionStaticsFor(Server_Game *game,
                 continue;
             }
             for (const rules::ScriptAbility &st : face->statics) {
-                if (!st.param(QStringLiteral("ValidSpell")).contains(QLatin1String(word))) {
+                if (!rules::PlayerLinkSpec(st).validSpell().contains(QLatin1String(word))) {
                     continue;
                 }
                 if (!rules::effectZoneNames(st, QStringLiteral("Battlefield"))) {
@@ -1306,7 +1307,7 @@ ForetellStatics foretellStaticsFor(Server_Game *game, const rules::CardScriptLib
                     continue;
                 }
                 if (st.api == QLatin1String("ForetellAnyTurn")) {
-                    const QString who = st.param(QStringLiteral("ValidPlayer")).trimmed();
+                    const QString who = rules::PlayerLinkSpec(st).validPlayer().trimmed();
                     if (who.isEmpty() || who == QLatin1String("Player")) {
                         out.anyTurn = true;
                     } else if (who == QLatin1String("You")) {
@@ -1317,7 +1318,7 @@ ForetellStatics foretellStaticsFor(Server_Game *game, const rules::CardScriptLib
                 if (st.api != QLatin1String("ReduceCost") && st.api != QLatin1String("RaiseCost")) {
                     continue;
                 }
-                const bool typeForetell = st.param(QStringLiteral("Type")).trimmed() == QLatin1String("Foretell");
+                const bool typeForetell = rules::PlayerLinkSpec(st).type().trimmed() == QLatin1String("Foretell");
                 const rules::CostModifier mod = rules::CostModifier::parse(st, face->svars);
                 // `ValidSpell$ Static.Foretelling`: the shared spell/ability selector says whether this static prices
                 // foretelling. Only a static that names that special action does: a plain "spells cost less" (Helm of
@@ -1342,7 +1343,7 @@ ForetellStatics foretellStaticsFor(Server_Game *game, const rules::CardScriptLib
                 if (!activatorApplies) {
                     continue;
                 }
-                if (st.param(QStringLiteral("FirstForetell")).trimmed() == QLatin1String("True")) {
+                if (rules::PlayerLinkSpec(st).firstForetell().trimmed() == QLatin1String("True")) {
                     // `FirstForetell$ True`: only the first card foretold each turn. A card already foretold this
                     // turn (its foretell epoch is this turn's) means this is a later one.
                     int already = 0;
@@ -3678,7 +3679,7 @@ void Server_Player::openCastChoice(Server_Card *spell, GameEventStorage &ges)
                     for (const rules::ScriptAbility &ability : face.abilities) {
                         if (ability.kind == QLatin1String("SP") && ability.api == QLatin1String("Charm")) {
                             allModes =
-                                ability.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+                                rules::PlayerLinkSpec(ability).choices().split(QLatin1Char(','), Qt::SkipEmptyParts);
                             break;
                         }
                     }
@@ -3981,7 +3982,7 @@ resolveManaPersistence(const rules::CardScriptLibrary &library, const Server_Car
                 queue.append(rules::ScriptAbility::parse(face.svars.value(svar)));
             }
         } else if (idx >= 0 && idx < face.triggers.size()) {
-            const QString exec = face.triggers[idx].param(QStringLiteral("Execute")).trimmed();
+            const QString exec = rules::PlayerLinkSpec(face.triggers[idx]).execute().trimmed();
             if (face.svars.contains(exec)) {
                 queue.append(rules::ScriptAbility::parse(face.svars.value(exec)));
             }

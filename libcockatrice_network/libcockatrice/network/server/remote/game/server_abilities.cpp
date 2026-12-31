@@ -25,6 +25,7 @@
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/link_specs/abilities_link_spec.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/script_support.h>
@@ -38,7 +39,7 @@ namespace
 {
 QString annotationFor(const rules::ScriptAbility &ability, const QString &name)
 {
-    QString text = ability.param(QStringLiteral("SpellDescription")).trimmed();
+    QString text = rules::AbilitiesLinkSpec(ability).spellDescription().trimmed();
     text.replace(QLatin1String("CARDNAME"), name);
     text.replace(QLatin1String("NICKNAME"), name);
     if (text.isEmpty()) {
@@ -59,10 +60,10 @@ QString forgeZoneName(const QString &zoneName)
 /// script does not allow it; the names are compared without case, as Forge writes them loosely.
 bool activationZoneAllows(const rules::ScriptAbility &ability, const QString &zoneName)
 {
-    const QString declared = ability.param(QStringLiteral("ActivationZone")).trimmed();
+    const QString declared = rules::AbilitiesLinkSpec(ability).activationZone().trimmed();
     // t8-779: AdditionalActivationZone$ names more zones the ability may also be activated from; without
     // ActivationZone$ the base zone is the battlefield.
-    const QString extra = ability.param(QStringLiteral("AdditionalActivationZone")).trimmed();
+    const QString extra = rules::AbilitiesLinkSpec(ability).additionalActivationZone().trimmed();
     if (declared.isEmpty() && (zoneName == QLatin1String(ZoneNames::TABLE))) {
         return true;
     }
@@ -85,8 +86,8 @@ bool activationZoneAllows(const rules::ScriptAbility &ability, const QString &zo
 /// The zones an ability may be activated from, for the refusal notice.
 QString activationZoneText(const rules::ScriptAbility &ability)
 {
-    QString text = ability.param(QStringLiteral("ActivationZone")).trimmed().toLower();
-    const QString extra = ability.param(QStringLiteral("AdditionalActivationZone")).trimmed().toLower();
+    QString text = rules::AbilitiesLinkSpec(ability).activationZone().trimmed().toLower();
+    const QString extra = rules::AbilitiesLinkSpec(ability).additionalActivationZone().trimmed().toLower();
     if (text.isEmpty()) {
         text = QStringLiteral("the battlefield");
     }
@@ -351,12 +352,12 @@ void noteActivation(Server_Player *player,
     if (rules::isManaAbility(face, ability)) {
         return;
     }
-    QStringList kinds = activationKindsOfCost(rules::Cost::parse(ability.param(QStringLiteral("Cost"))));
+    QStringList kinds = activationKindsOfCost(rules::Cost::parse(rules::AbilitiesLinkSpec(ability).cost()));
     if (rules::isLoyaltyAbility(ability)) {
         kinds.append(QStringLiteral("Loyalty"));
     }
     static const QRegularExpression xInCost(QStringLiteral("(^|[ <])X([ >/]|$)"));
-    if (xInCost.match(ability.param(QStringLiteral("Cost"))).hasMatch()) {
+    if (xInCost.match(rules::AbilitiesLinkSpec(ability).cost()).hasMatch()) {
         kinds.append(QStringLiteral("XCost")); // HasXManaCost$ True
     }
     if (rules::isNinjutsuAbility(ability)) {
@@ -720,7 +721,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     rules::ScriptAbility ability;
     rules::AttachSpec::activatedAbility(face, abilityIndex, ability);
     const rules::ActivationRestriction restriction = rules::ActivationRestriction::parse(ability, &face.svars);
-    if (ability.has(QStringLiteral("ActivationGameTypes")) && !player->getGame()->getCommanderRules()) {
+    if (rules::AbilitiesLinkSpec(ability).hasActivationGameTypes() && !player->getGame()->getCommanderRules()) {
         // FORMAT-ACTIVATION: the line is legal only in Commander (the one format the server models).
         return refused(result, QStringLiteral("%1 can only be activated in a Commander game").arg(source->getName()),
                        false);
@@ -752,7 +753,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
             false);
     }
     if (restriction.sorcerySpeed && sourceZone == QLatin1String(ZoneNames::GRAVE) &&
-        ability.param(QStringLiteral("ActivationZone")).contains(QLatin1String("Graveyard"))) {
+        rules::AbilitiesLinkSpec(ability).activationZone().contains(QLatin1String("Graveyard"))) {
         // CR 702.97a (Scavenge), 702.184a (Renew) and the like: "Activate only as a sorcery" from the graveyard. The
         // cost exiles the card, so unlike the battlefield's advisory timing it is refused before anything is paid.
         const Server_Game *game = player->getGame();
@@ -814,7 +815,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     }
     {
         // t8-1042: `Mill<N>` in the cost (CR 118.3, 602.2b): the library must hold N cards to pay it.
-        const int millCost = serverrules::millCostOf(rules::Cost::parse(ability.param(QStringLiteral("Cost"))));
+        const int millCost = serverrules::millCostOf(rules::Cost::parse(rules::AbilitiesLinkSpec(ability).cost()));
         if (millCost > 0 && serverrules::millableCards(player) < millCost) {
             return refused(result,
                            QStringLiteral("%1 can't be activated: your library has fewer than %2 cards to mill")
@@ -887,7 +888,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     rules::Cost loyaltyCost;
     bool loyaltyOnly = false;
     if (loyaltyAbility) {
-        loyaltyCost = rules::Cost::parse(ability.param(QStringLiteral("Cost")));
+        loyaltyCost = rules::Cost::parse(rules::AbilitiesLinkSpec(ability).cost());
         loyaltyOnly = (loyaltyCost.loyaltyDelta().has_value() || loyaltyCost.hasLoyaltyX()) &&
                       loyaltyCost.mana.isEmpty() && !loyaltyCost.tap && !loyaltyCost.untap &&
                       loyaltyCost.parts.size() == 1 && loyaltyCost.unknownTokens.isEmpty();
@@ -906,7 +907,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         // KW-CREW-COST (CR 702.122, 602.2b): tapping the crew is the cost, so it is chosen as the ability is activated
         // and an activation that cannot be paid never reaches the stack. Manual play (tapping by hand) is untouched.
         bool numeric = false;
-        const int needed = ability.param(QStringLiteral("CrewPower")).trimmed().toInt(&numeric);
+        const int needed = rules::AbilitiesLinkSpec(ability).crewPower().trimmed().toInt(&numeric);
         if (!numeric || needed < 0 || sourceZone != QLatin1String(ZoneNames::TABLE)) {
             return refused(result, QStringLiteral("this Crew is not one the server reads; crew by hand"), true);
         }
@@ -940,12 +941,12 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     }
     // COMBAT-SAC-SOURCE: a cost that may sacrifice the source still lets the target check read its block relations:
     // copy them onto the ability now, before the payment (fillCombatRelations reads them once it is gone).
-    if (costSacrifices(rules::Cost::parse(ability.param(QStringLiteral("Cost"))))) {
+    if (costSacrifices(rules::Cost::parse(rules::AbilitiesLinkSpec(ability).cost()))) {
         serverrules::snapshotCombatRelations(token, source, player->getGame());
     }
     result.token = token;
     result.loyaltyOnlyCost = loyaltyOnly;
-    result.tapOnlyCost = isTapOnly(rules::Cost::parse(ability.param(QStringLiteral("Cost"))));
+    result.tapOnlyCost = isTapOnly(rules::Cost::parse(rules::AbilitiesLinkSpec(ability).cost()));
     if (restriction.limit > 0 || !restriction.limitText.isEmpty() || restriction.boast ||
         rules::chainReadsActivationCount(ability, face.svars)) {
         source->addActivation(abilityIndex, epoch);
@@ -1008,7 +1009,7 @@ QString grantedAbilityRefusal(Server_Game *game,
         return forbidden;
     }
     const rules::ActivationRestriction restriction = rules::ActivationRestriction::parse(granted.line);
-    if (granted.line.has(QStringLiteral("ActivationGameTypes")) && !game->getCommanderRules()) {
+    if (rules::AbilitiesLinkSpec(granted.line).hasActivationGameTypes() && !game->getCommanderRules()) {
         return QStringLiteral("%1 can only be activated in a Commander game").arg(source->getName());
     }
     if (restriction.exhaust && source->isExhausted(granted.key)) {
@@ -1037,14 +1038,15 @@ QString grantedAbilityRefusal(Server_Game *game,
         if (source->getLoyaltyActCount(epoch) >= serverrules::loyaltyActivationLimit(game, library, source)) {
             return QStringLiteral("%1 already used a loyalty ability this turn").arg(source->getName());
         }
-        const std::optional<int> delta = rules::Cost::parse(granted.line.param(QStringLiteral("Cost"))).loyaltyDelta();
+        const std::optional<int> delta =
+            rules::Cost::parse(rules::AbilitiesLinkSpec(granted.line).cost()).loyaltyDelta();
         if (delta && *delta < 0 &&
             source->getCounters().value(source->counterIdForType(QStringLiteral("loyalty")), 0) + *delta < 0) {
             return QStringLiteral("%1 does not have enough loyalty counters").arg(source->getName());
         }
     }
     // GRANTED-COST: the untap symbol and counter removal can't be paid: nothing to activate (CR 602.1a).
-    const rules::Cost cost = rules::Cost::parse(granted.line.param(QStringLiteral("Cost")));
+    const rules::Cost cost = rules::Cost::parse(rules::AbilitiesLinkSpec(granted.line).cost());
     if (const auto *activator = qobject_cast<Server_Player *>(game->getPlayer(activatorId))) {
         return grantedSelfCostRefusal(game, library, activator, source, cost);
     }
@@ -1088,13 +1090,13 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     // the command zone, an Animate's grant on a card kept in exile, t8-507); without one it is the battlefield.
     const QString sourceZone = source->getZone() ? source->getZone()->getName() : QString();
     if (sourceZone.isEmpty() || !activationZoneAllows(granted.line, sourceZone)) {
-        return refused(
-            result,
-            QStringLiteral("%1 can only be activated from %2")
-                .arg(source->getName(), granted.line.param(QStringLiteral("ActivationZone")).trimmed().isEmpty()
-                                            ? QStringLiteral("the battlefield")
-                                            : granted.line.param(QStringLiteral("ActivationZone")).trimmed().toLower()),
-            false);
+        return refused(result,
+                       QStringLiteral("%1 can only be activated from %2")
+                           .arg(source->getName(),
+                                rules::AbilitiesLinkSpec(granted.line).activationZone().trimmed().isEmpty()
+                                    ? QStringLiteral("the battlefield")
+                                    : rules::AbilitiesLinkSpec(granted.line).activationZone().trimmed().toLower()),
+                       false);
     }
     if (const QString refusal = grantedAbilityRefusal(game, library, player->getPlayerId(), source, granted);
         !refusal.isEmpty()) {
@@ -1108,7 +1110,7 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     const int limit = rules::grantedActivationLimit(restriction.limit, granted.limitPerTurn);
     // R2c1: a planeswalker's loyalty cost has nothing to choose, so the server pays it (CR 606.4).
     const bool loyaltyAbility = rules::isLoyaltyAbility(granted.line);
-    const rules::Cost loyaltyCost = rules::Cost::parse(granted.line.param(QStringLiteral("Cost")));
+    const rules::Cost loyaltyCost = rules::Cost::parse(rules::AbilitiesLinkSpec(granted.line).cost());
     // LOYALTY-X: a `SubCounter<X/LOYALTY>` cost is paid here too, with the X sent with the activation.
     const bool loyaltyOnly = loyaltyAbility && (loyaltyCost.loyaltyDelta().has_value() ||
                                                 (loyaltyCost.hasLoyaltyX() && loyaltyCost.mana.xCount() == 0));
@@ -1126,12 +1128,12 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
         token->setOfferedSourceFacts(serverrules::factsOf(library, source, source->getZone()->getPlayer() == player));
     }
     // COMBAT-SAC-SOURCE: the same copy as a printed ability, before a cost that may sacrifice the source is paid.
-    if (costSacrifices(rules::Cost::parse(granted.line.param(QStringLiteral("Cost"))))) {
+    if (costSacrifices(rules::Cost::parse(rules::AbilitiesLinkSpec(granted.line).cost()))) {
         serverrules::snapshotCombatRelations(token, source, player->getGame());
     }
     result.token = token;
     // GRANTED-COST: a cost that is only `Q` / counter removal has nothing to choose either, so it is paid here too.
-    const rules::Cost selfCost = rules::Cost::parse(granted.line.param(QStringLiteral("Cost")));
+    const rules::Cost selfCost = rules::Cost::parse(rules::AbilitiesLinkSpec(granted.line).cost());
     const rules::Cost selfRest = selfCost.withoutGrantPaid();
     result.loyaltyOnlyCost = loyaltyOnly || (selfRest.parts.isEmpty() && !selfRest.tap && selfRest.mana.isEmpty() &&
                                              (selfCost.untap || !selfCost.parts.isEmpty()));

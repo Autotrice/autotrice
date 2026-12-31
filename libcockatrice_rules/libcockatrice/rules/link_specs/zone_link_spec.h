@@ -203,6 +203,46 @@ public:
     {
         return link.has(QStringLiteral("WithTotalPower"));
     }
+
+    [[nodiscard]] QString choices(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("Choices"), fallback);
+    }
+
+    [[nodiscard]] QString cost(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("Cost"), fallback);
+    }
+
+    [[nodiscard]] QString definedCards(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("DefinedCards"), fallback);
+    }
+
+    [[nodiscard]] QString gainsAbilitiesOf(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("GainsAbilitiesOf"), fallback);
+    }
+
+    [[nodiscard]] QString gainsTriggerAbsOf(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("GainsTriggerAbsOf"), fallback);
+    }
+
+    [[nodiscard]] QString spellDescription(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("SpellDescription"), fallback);
+    }
+
+    [[nodiscard]] QString valid(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("Valid"), fallback);
+    }
+
+    [[nodiscard]] QString validCard(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("ValidCard"), fallback);
+    }
 };
 
 } // namespace rules

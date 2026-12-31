@@ -22,6 +22,7 @@
 #include <libcockatrice/rules/cast_restriction.h>
 #include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/cost_modifier.h>
+#include <libcockatrice/rules/link_specs/cast_restrictions_link_spec.h>
 #include <libcockatrice/rules/spell_ability_selector.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/turn_history.h>
@@ -457,12 +458,12 @@ QString activationRefusal(Server_Game *game,
     static const rules::CardFace noFace;
     const bool isMana = !ability || rules::isManaAbility(face ? *face : noFace, *ability);
     const bool isLoyalty = ability && rules::isLoyaltyAbility(*ability);
-    const bool isPowerUp =
-        ability &&
-        ability->param(QStringLiteral("PowerUp")).trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+    const bool isPowerUp = ability && rules::CastRestrictionsLinkSpec(*ability).powerUp().trimmed().compare(
+                                          QLatin1String("True"), Qt::CaseInsensitive) == 0;
     // `Activated.hasTapCost`: the cost has the {T} symbol; an activation whose ability is unknown can't be told apart.
     // A mana ability reached through Command_TapForMana has no ScriptAbility; the caller says whether it taps.
-    const bool hasTapCost = ability ? rules::Cost::parse(ability->param(QStringLiteral("Cost"))).tap : manaAbilityTaps;
+    const bool hasTapCost =
+        ability ? rules::Cost::parse(rules::CastRestrictionsLinkSpec(*ability).cost()).tap : manaAbilityTaps;
     const QString zone = zoneWord(source->getZone()->getName());
     const int sourceControllerId = source->getZone()->getPlayer()->getPlayerId();
     QString reason;

@@ -73,6 +73,21 @@ public:
     {
         return link.param(QStringLiteral("VoteTiedAbility"), fallback);
     }
+
+    [[nodiscard]] QString affected(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("Affected"), fallback);
+    }
+
+    [[nodiscard]] QString controlVote(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("ControlVote"), fallback);
+    }
+
+    [[nodiscard]] QString spellDescription(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("SpellDescription"), fallback);
+    }
 };
 
 } // namespace rules

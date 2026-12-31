@@ -2603,13 +2603,13 @@ public:
                     return line.kind + QStringLiteral("$ ") + line.api + text;
                 };
                 for (const rules::ScriptAbility &trigger : host->triggers) {
-                    if (trigger.param(QStringLiteral("Execute")).trimmed() == spec.grantedSelfSvar) {
+                    if (rules::CopyPermanentLinkSpec(trigger).execute().trimmed() == spec.grantedSelfSvar) {
                         triggers.append(QStringLiteral("T:") + textOf(trigger));
                     }
                 }
                 // Q5a: the line is the sub-ability of one of the host's activated abilities (Dimir Doppelganger).
                 for (const rules::ScriptAbility &ability : host->abilities) {
-                    if (ability.param(QStringLiteral("SubAbility")).trimmed() == spec.grantedSelfSvar) {
+                    if (rules::CopyPermanentLinkSpec(ability).subAbility().trimmed() == spec.grantedSelfSvar) {
                         triggers.append(textOf(ability));
                     }
                 }

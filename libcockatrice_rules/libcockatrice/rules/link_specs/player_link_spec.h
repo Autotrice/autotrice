@@ -28,6 +28,31 @@ public:
     {
         return link.param(QStringLiteral("PersistentMana"), fallback);
     }
+
+    [[nodiscard]] QString execute(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("Execute"), fallback);
+    }
+
+    [[nodiscard]] QString firstForetell(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("FirstForetell"), fallback);
+    }
+
+    [[nodiscard]] QString type(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("Type"), fallback);
+    }
+
+    [[nodiscard]] QString validPlayer(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("ValidPlayer"), fallback);
+    }
+
+    [[nodiscard]] QString validSpell(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("ValidSpell"), fallback);
+    }
 };
 
 } // namespace rules

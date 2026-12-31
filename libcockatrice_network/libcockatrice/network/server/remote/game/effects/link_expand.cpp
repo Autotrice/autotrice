@@ -247,15 +247,15 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     bool &choiceResolvedToNoOp = state.choiceResolvedToNoOp;
     // DEMONSTRATE: a link gated on "a card is remembered" (the copy the optional link before it makes).
     const auto rememberedCardGate = [](const rules::ScriptAbility &gated) {
-        return gated.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Remembered") &&
-               gated.param(QStringLiteral("ConditionPresent")).trimmed() == QLatin1String("Card");
+        return rules::ExpandLinkSpec(gated).conditionDefined().trimmed() == QLatin1String("Remembered") &&
+               rules::ExpandLinkSpec(gated).conditionPresent().trimmed() == QLatin1String("Card");
     };
     // True when that gate can no longer be met: a "may" was declined and no remembering copy link is left in the chain.
     const auto pickGatedOnCopy = [&](const rules::ScriptAbility &gated) {
         return rememberedCardGate(gated) && choiceResolvedToNoOp &&
                !std::any_of(state.chain.cbegin(), state.chain.cend(), [](const rules::ScriptAbility &earlier) {
                    return earlier.api == QLatin1String("CopySpellAbility") &&
-                          earlier.param(QStringLiteral("RememberCopies")).trimmed() == QLatin1String("True");
+                          rules::ExpandLinkSpec(earlier).rememberCopies().trimmed() == QLatin1String("True");
                });
     };
     int &noOpPlayerTargets = state.noOpPlayerTargets;
@@ -403,7 +403,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     const auto choiceWaitsForReveal = [&](const rules::ScriptAbility &choice) {
         if (tempChooser.active || !std::any_of(chain.cbegin(), chain.cend(), [](const rules::ScriptAbility &earlier) {
                 return earlier.api == QLatin1String("PeekAndReveal") &&
-                       earlier.param(QStringLiteral("NoReveal")).trimmed() != QLatin1String("True");
+                       rules::ExpandLinkSpec(earlier).noReveal().trimmed() != QLatin1String("True");
             })) {
             return false;
         }
@@ -413,21 +413,21 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 return false;
             }
         }
-        const QStringList names = rules::splitTrimmed(choice.param(QStringLiteral("Choices")), ',');
-        if (names.isEmpty() || choice.param(QStringLiteral("Defined")).trimmed().isEmpty()) {
+        const QStringList names = rules::splitTrimmed(rules::ExpandLinkSpec(choice).choices(), ',');
+        if (names.isEmpty() || rules::ExpandLinkSpec(choice).defined().trimmed().isEmpty()) {
             return false;
         }
         for (const QString &name : names) {
             QString key = name;
             for (int depthLeft = 8; !key.isEmpty(); --depthLeft) {
                 const rules::ScriptAbility branch = rules::ScriptAbility::parse(expandFace->svars.value(key));
-                if (depthLeft == 0 || !branch.isValid() || branch.has(QStringLiteral("ValidTgts")) ||
+                if (depthLeft == 0 || !branch.isValid() || rules::ExpandLinkSpec(branch).hasValidTgts() ||
                     !rules::plainBeforePause(branch.api) ||
                     !rules::checkAbilityLink(branch, playerWasChosen, &expandedSvars, triggerScope, expandedHasTarget)
                          .isEmpty()) {
                     return false;
                 }
-                key = branch.param(QStringLiteral("SubAbility")).trimmed();
+                key = rules::ExpandLinkSpec(branch).subAbility().trimmed();
             }
         }
         return true;
@@ -438,7 +438,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         rules::ScriptAbility parsed = rules::ScriptAbility::parse(expandFace->svars.value(key));
         if (rawLink.api == QLatin1String("Charm") && parsed.api == QLatin1String("RepeatEach")) {
             bool siblingRemembers = false;
-            for (const QString &other : rules::splitTrimmed(rawLink.param(QStringLiteral("Choices")), ',')) {
+            for (const QString &other : rules::splitTrimmed(rules::ExpandLinkSpec(rawLink).choices(), ',')) {
                 siblingRemembers = siblingRemembers ||
                                    (other != key.trimmed() && rules::chainProducesRemembered(other, expandFace->svars));
             }
@@ -463,7 +463,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     std::function<void(const rules::ScriptAbility &)> followSubAbility = [&](const rules::ScriptAbility &fromLink) {
         // A RepeatEach whose SubAbility$ is its own RepeatSubAbility$ ran it in the passes; nothing follows the loop.
         const QString sub =
-            rules::trailingSubAbilityIsLoopBody(fromLink) ? QString() : fromLink.param(QStringLiteral("SubAbility"));
+            rules::trailingSubAbilityIsLoopBody(fromLink) ? QString() : rules::ExpandLinkSpec(fromLink).subAbility();
         if (!sub.isEmpty() && !halted && !state.noFollowSubs) {
             // SPLICE: a link of a spliced card reads that card's SVars too.
             const QString subText =
@@ -532,7 +532,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         if ((paidSource->getOptionalCostPaid() > 0) != (paidGate == rules::OptionalPaidGate::IfPaid)) {
             // The skipped link's target was still chosen as the spell was cast (CR 601.2c): a TargetOnly link keeps it
             // for the later links that read Defined$ Targeted.
-            const QString ownValid = rawLink.param(QStringLiteral("ValidTgts")).trimmed();
+            const QString ownValid = rules::ExpandLinkSpec(rawLink).validTgts().trimmed();
             if (!ownValid.isEmpty()) {
                 rules::LinkBuilder carrier = rules::LinkBuilder::db("TargetOnly").param("ValidTgts", ownValid);
                 for (const QString &key : {QStringLiteral("TargetMin"), QStringLiteral("TargetMax")}) {
@@ -826,7 +826,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             // again with its exact state.
             const auto tokenFightPreflight = [&]() -> QString {
                 const auto isImprintedRememberedFight = [](const rules::ScriptAbility &candidate) {
-                    QStringList pieces = rules::splitTrimmed(candidate.param(QStringLiteral("Defined")),
+                    QStringList pieces = rules::splitTrimmed(rules::ExpandLinkSpec(candidate).defined(),
                                                              QStringLiteral(" & "), Qt::KeepEmptyParts);
                     pieces.sort();
                     return candidate.api == QLatin1String("Fight") &&
@@ -843,12 +843,12 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         if (candidate.api == QLatin1String("Cleanup")) {
                             continue;
                         }
-                        if (candidate.has(QStringLiteral("ConditionCheckSVar")) ||
-                            candidate.has(QStringLiteral("ConditionDefined"))) {
+                        if (rules::ExpandLinkSpec(candidate).hasConditionCheckSVar() ||
+                            rules::ExpandLinkSpec(candidate).hasConditionDefined()) {
                             return false;
                         }
                         if (candidate.api == QLatin1String("Token") &&
-                            candidate.param(QStringLiteral("RememberTokens")).trimmed() == QLatin1String("True")) {
+                            rules::ExpandLinkSpec(candidate).rememberTokens().trimmed() == QLatin1String("True")) {
                             *tokenLink = &candidate;
                             ++tokens;
                         } else if (isImprintedRememberedFight(candidate)) {
@@ -1143,7 +1143,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             // X). Measure each gated link as the resolve reads it and leave out the ones that don't run.
             QList<rules::ScriptAbility> disturbing;
             for (const rules::ScriptAbility &each : std::as_const(chain)) {
-                if (each.has(QStringLiteral("ConditionCheckSVar"))) {
+                if (rules::ExpandLinkSpec(each).hasConditionCheckSVar()) {
                     EffectPlanContext gateContext;
                     gateContext.game = game;
                     gateContext.caster = caster;
@@ -1252,7 +1252,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             for (QString key = rules::ExpandLinkSpec(link).repeatSubAbility().trimmed(); !key.isEmpty();) {
                 const rules::ScriptAbility one = rules::ScriptAbility::parse(expandedSvars.value(key));
                 raw.append(one);
-                key = one.param(QStringLiteral("SubAbility")).trimmed();
+                key = rules::ExpandLinkSpec(one).subAbility().trimmed();
             }
         }
         // t8-818c: an Optional$ / UnlessCost$ link may sit inside a coin or die branch rather than on the SubAbility$
@@ -1268,9 +1268,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                          "TailsSubAbility", "FallbackAbility"}) {
                     keys << one.param(QString::fromLatin1(name));
                 }
-                keys << one.param(QStringLiteral("Choices")).split(QLatin1Char(','));
+                keys << rules::ExpandLinkSpec(one).choices().split(QLatin1Char(','));
                 // ResultSubAbilities$ 1-9:Name,10-20:Name,Else:Name
-                for (const QString &entry : one.param(QStringLiteral("ResultSubAbilities")).split(QLatin1Char(','))) {
+                for (const QString &entry : rules::ExpandLinkSpec(one).resultSubAbilities().split(QLatin1Char(','))) {
                     keys << entry.mid(entry.indexOf(QLatin1Char(':')) + 1);
                 }
                 return keys;
@@ -1285,7 +1285,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 }
                 seen.insert(key);
                 const rules::ScriptAbility one = rules::ScriptAbility::parse(expandedSvars.value(key));
-                branchAsks = one.has(QStringLiteral("Optional")) || one.has(QStringLiteral("UnlessCost"));
+                branchAsks = rules::ExpandLinkSpec(one).hasOptional() || rules::ExpandLinkSpec(one).hasUnlessCost();
                 todo << branchKeys(one);
             }
         }
@@ -1293,7 +1293,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         // must still stand so the later passes are asked.
         const bool askingPass =
             branchAsks || std::any_of(raw.cbegin(), raw.cend(), [](const rules::ScriptAbility &one) {
-                return one.has(QStringLiteral("Optional")) || one.has(QStringLiteral("UnlessCost"));
+                return rules::ExpandLinkSpec(one).hasOptional() || rules::ExpandLinkSpec(one).hasUnlessCost();
             });
         if (lazy && !halted && (chain.size() > passStart || askingPass)) {
             // RP1: later passes are spliced raw from the SVars, so the first must have expanded as written (no
@@ -1317,16 +1317,16 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                        return one.api == QLatin1String("RollDice") ||
                                               one.api == QLatin1String("FlipCoin") ||
                                               one.api == QLatin1String("GenericChoice") ||
-                                              one.has(QStringLiteral("Optional")) ||
-                                              one.has(QStringLiteral("UnlessCost")) ||
+                                              rules::ExpandLinkSpec(one).hasOptional() ||
+                                              rules::ExpandLinkSpec(one).hasUnlessCost() ||
                                               one.api == QLatin1String("RepeatEach");
                                    }) &&
                        std::none_of(raw.cbegin(), raw.cend(),
                                     [&expandedSvars, optionalLoop](const rules::ScriptAbility &one) {
                                         QSet<QString> seenBranches;
                                         return rules::linkOrBranchTargets(one, expandedSvars, seenBranches) ||
-                                               (optionalLoop && (one.has(QStringLiteral("Optional")) ||
-                                                                 one.has(QStringLiteral("UnlessCost")))) ||
+                                               (optionalLoop && (rules::ExpandLinkSpec(one).hasOptional() ||
+                                                                 rules::ExpandLinkSpec(one).hasUnlessCost())) ||
                                                one.api == QLatin1String("Repeat") || one.api == QLatin1String("Clash");
                                     });
             }
@@ -1419,7 +1419,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             const rules::ScriptAbility later = rules::ScriptAbility::parse(expandFace->svars.value(nextName));
             guardedBranch = later.isValid() && (rules::linkfacts::Writes::isNeutral(later.api) ||
                                                 rules::linkfacts::Writes::isImprintedRest(later));
-            nextName = later.param(QStringLiteral("SubAbility")).trimmed();
+            nextName = rules::ExpandLinkSpec(later).subAbility().trimmed();
         }
         if (!earlierApi.isEmpty()) {
             // t8-1007: or the plan pauses before the first arm link and measures each arm's own gate on the live
@@ -1433,7 +1433,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                         break;
                     }
                     after.append(later);
-                    afterName = later.param(QStringLiteral("SubAbility")).trimmed();
+                    afterName = rules::ExpandLinkSpec(later).subAbility().trimmed();
                 }
                 QList<rules::ScriptAbility> before;
                 for (const rules::ScriptAbility &earlier : chain) {
@@ -1484,7 +1484,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 }
             }
             if (gate) {
-                const bool trueArm = sideLink.param(QStringLiteral("ConditionSVarCompare")).trimmed() == trueCompare;
+                const bool trueArm = rules::ExpandLinkSpec(sideLink).conditionSVarCompare().trimmed() == trueCompare;
                 for (int i = before; i < int(chain.size()); ++i) {
                     branchTags.insert(i, {int(branchGates.size()) - 1, trueArm});
                 }
@@ -1594,7 +1594,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             if (!readable) {
                 break;
             }
-            if (modeLink.has(QStringLiteral("ModeCost")) &&
+            if (rules::ExpandLinkSpec(modeLink).hasModeCost() &&
                 (link.kind != QLatin1String("SP") || !rules::ModeCostSpec::parse(modeLink).valid)) {
                 readable = false;
                 break;
@@ -1603,8 +1603,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             bool legal = !effecthandlers::charmModeBarred(sourcePermanent, game, caster->getPlayerId(), link, key);
             rules::ScriptAbility step = modeLink;
             for (int hops = 0; hops < 8 && legal && step.isValid(); ++hops) {
-                if (step.has(QStringLiteral("ValidTgts")) &&
-                    step.param(QStringLiteral("TargetMin")).trimmed() != QLatin1String("0")) {
+                if (rules::ExpandLinkSpec(step).hasValidTgts() &&
+                    rules::ExpandLinkSpec(step).targetMin().trimmed() != QLatin1String("0")) {
                     QStringList otherZones = targetZonesOf(step);
                     QList<Target> candidates;
                     bool unknownSeen = false;
@@ -1612,20 +1612,20 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                         hasComputableX(expandFace->svars), std::nullopt, candidates, unknownSeen);
                     legal = !candidates.isEmpty() || unknownSeen;
                 }
-                const QString next = step.param(QStringLiteral("SubAbility")).trimmed();
+                const QString next = rules::ExpandLinkSpec(step).subAbility().trimmed();
                 if (next.isEmpty() || !expandFace->svars.contains(next)) {
                     break;
                 }
                 step = rules::ScriptAbility::parse(expandFace->svars.value(next));
             }
             if (legal) {
-                QString label = modeLink.param(QStringLiteral("SpellDescription"), key);
+                QString label = rules::ExpandLinkSpec(modeLink).spellDescription(key);
                 if (pawprintBudget > 0) {
-                    weight = modeLink.param(QStringLiteral("Pawprint")).trimmed().toInt();
+                    weight = rules::ExpandLinkSpec(modeLink).pawprint().trimmed().toInt();
                     label = QStringLiteral("(%1 pawprint) %2").arg(weight).arg(label);
                 }
-                const QString modeCost = modeLink.param(QStringLiteral("ModeCost")).trimmed();
-                const QString precost = modeLink.param(QStringLiteral("PrecostDesc")).trimmed();
+                const QString modeCost = rules::ExpandLinkSpec(modeLink).modeCost().trimmed();
+                const QString precost = rules::ExpandLinkSpec(modeLink).precostDesc().trimmed();
                 if (!modeCost.isEmpty()) {
                     label = precost.isEmpty() ? QStringLiteral("+%1 — %2").arg(modeCost, label)
                                               : QStringLiteral("%1 (+%2) — %3").arg(precost, modeCost, label);
@@ -1848,7 +1848,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             if (!readable) {
                 break;
             }
-            choiceOptions.append({key, choiceLink.param(QStringLiteral("SpellDescription"), key)});
+            choiceOptions.append({key, rules::ExpandLinkSpec(choiceLink).spellDescription(key)});
         }
         if (!readable) {
             halted = true;
@@ -1878,16 +1878,17 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         const auto boundBranch = [&](const QString &svarName, const Server_Player *chooser) {
             const rules::ScriptAbility parsed = rules::ScriptAbility::parse(expandFace->svars.value(svarName));
             rules::ScriptAbility bound = rules::bindTempRememberedChooser(parsed, chooser->getPlayerId(), tempRemember);
-            if (tempRemember && bound.has(QStringLiteral("NoteCardsFor"))) {
+            if (tempRemember && rules::ExpandLinkSpec(bound).hasNoteCardsFor()) {
                 // Stale notes: the chooser's pick replaces what they chose before, so a note an earlier cast left
                 // under another branch's name does not count again (Seize the Spotlight never clears its notes).
                 QStringList others;
                 for (const QString &other : choiceNames) {
-                    const QString siblingName = rules::ScriptAbility::parse(expandFace->svars.value(other.trimmed()))
-                                                    .param(QStringLiteral("NoteCardsFor"))
-                                                    .trimmed();
+                    const QString siblingName =
+                        rules::ExpandLinkSpec(rules::ScriptAbility::parse(expandFace->svars.value(other.trimmed())))
+                            .cardsNotedFor()
+                            .trimmed();
                     if (!siblingName.isEmpty() &&
-                        siblingName != bound.param(QStringLiteral("NoteCardsFor")).trimmed()) {
+                        siblingName != rules::ExpandLinkSpec(bound).cardsNotedFor().trimmed()) {
                         others << siblingName;
                     }
                 }
@@ -2573,7 +2574,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     prompts.refusal = reason;
                     return;
                 }
-                if (branchLink.has(QStringLiteral("ValidTgts"))) {
+                if (rules::ExpandLinkSpec(branchLink).hasValidTgts()) {
                     expandedHasTarget = true;
                 }
                 expandLink(state, branchLink, depth + 1);
@@ -2821,7 +2822,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                            for (const rules::ScriptAbility &earlier : chain) {
                                QList<Target> found;
                                QStringList dropped;
-                               if (!earlier.has(QStringLiteral("ValidTgts")) || arrows.isEmpty() ||
+                               if (!rules::ExpandLinkSpec(earlier).hasValidTgts() || arrows.isEmpty() ||
                                    !readLinkTargets(library, caster, card, sourcePermanent, earlier, arrows, found,
                                                     dropped, targetZonesOf(earlier), true)
                                         .isEmpty()) {
@@ -2883,7 +2884,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                    return;
                                }
                                if (filled.api == QLatin1String("LoseLife") &&
-                                   filled.param(QStringLiteral("LifeAmount")).startsWith(QLatin1String("Number$"))) {
+                                   rules::ExpandLinkSpec(filled).lifeAmount().startsWith(QLatin1String("Number$"))) {
                                    lifeLost[each.player] += each.number;
                                } else {
                                    others.append(filled);
@@ -3171,7 +3172,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 const QList<rules::ScriptAbility> targetLinks =
                     (targetSearchDecides || ownTargetController) ? QList<rules::ScriptAbility>{link} : chain;
                 for (const rules::ScriptAbility &prev : targetLinks) {
-                    if (!prev.has(QStringLiteral("ValidTgts"))) {
+                    if (!rules::ExpandLinkSpec(prev).hasValidTgts()) {
                         continue;
                     }
                     const QStringList otherZones = targetZonesOf(prev);
@@ -3518,9 +3519,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     }
                     for (const rules::ScriptAbility &earlier : std::as_const(chain)) {
                         if (earlier.api == QLatin1String("PutCounter") &&
-                            earlier.param(QStringLiteral("Defined"), QStringLiteral("Self")).trimmed() ==
+                            rules::ExpandLinkSpec(earlier).defined(QStringLiteral("Self")).trimmed() ==
                                 QLatin1String("Self") &&
-                            Server_Card::normalizeCounterType(earlier.param(QStringLiteral("CounterType"))) ==
+                            Server_Card::normalizeCounterType(rules::ExpandLinkSpec(earlier).counterType()) ==
                                 Server_Card::normalizeCounterType(unless.perCounter)) {
                             if (counterId < 0) {
                                 halted = true;
@@ -3536,7 +3537,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                     game, library, players,
                                     effectsupport::CounterPlacement::onCard(
                                         sourcePermanent, sourceController,
-                                        earlier.param(QStringLiteral("CounterType")).trimmed(), caster, card),
+                                        rules::ExpandLinkSpec(earlier).counterType().trimmed(), caster, card),
                                     nameOf(card), earlier.api);
                                 !gate.allowed()) {
                                 halted = true;
@@ -3556,7 +3557,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                             }
                             const int landing = effectsupport::replacedCounterCount(
                                 library, players, sourcePermanent, sourceController,
-                                earlier.param(QStringLiteral("CounterType")).trimmed(), *rawAdded, caster);
+                                rules::ExpandLinkSpec(earlier).counterType().trimmed(), *rawAdded, caster);
                             perCounterTimes += qMax(0, landing);
                         }
                     }
@@ -3575,10 +3576,10 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 if (payer == caster) {
                     for (const rules::ScriptAbility &earlier : std::as_const(chain)) {
                         if (earlier.api != QLatin1String("PutCounter") ||
-                            rules::playerCounterName(earlier.param(QStringLiteral("CounterType"))) !=
+                            rules::playerCounterName(rules::ExpandLinkSpec(earlier).counterType()) !=
                                 QLatin1String("energy") ||
-                            earlier.has(QStringLiteral("ValidTgts")) ||
-                            earlier.param(QStringLiteral("Defined")).trimmed() != QLatin1String("You") ||
+                            rules::ExpandLinkSpec(earlier).hasValidTgts() ||
+                            rules::ExpandLinkSpec(earlier).defined().trimmed() != QLatin1String("You") ||
                             std::any_of(earlier.params.cbegin(), earlier.params.cend(), [](const auto &pair) {
                                 return pair.first.startsWith(QLatin1String("Condition"));
                             })) {
@@ -3589,7 +3590,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                                      QStringLiteral("1"))) {
                             continue;
                         }
-                        if (earlier.param(QStringLiteral("Subtract")).trimmed() == QLatin1String("True")) {
+                        if (rules::ExpandLinkSpec(earlier).subtract().trimmed() == QLatin1String("True")) {
                             plannedEnergy -= amount;
                         } else {
                             plannedEnergy += effectsupport::replacedPlayerCounterCount(
@@ -4065,7 +4066,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     if (link.api == QLatin1String("Token") &&
                         rules::ExpandLinkSpec(link).tokenRemembered().trimmed() == QLatin1String("ExiledCards") &&
                         payment.api == QLatin1String("ChangeZone") &&
-                        payment.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TriggeredNewCard")) {
+                        rules::ExpandLinkSpec(payment).defined().trimmed() == QLatin1String("TriggeredNewCard")) {
                         // The Token link reads the cards this payment exiles (`TokenRemembered$ ExiledCards`).
                         paidLink.params.append({QStringLiteral("RememberChanged"), QStringLiteral("True")});
                     }
@@ -4104,10 +4105,10 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             }
             chain.append(mayTurnTrue ? guardedeffect::neverHappening(toRun) : toRun);
             // EXCESS-DAMAGE: the links after this one read the SVar it stores its excess damage in.
-            if (toRun.has(QStringLiteral("ExcessSVar"))) {
-                producedSvars.insert(toRun.param(QStringLiteral("ExcessSVar")).trimmed(), QStringLiteral("Number$0"));
+            if (rules::ExpandLinkSpec(toRun).hasExcessSVar()) {
+                producedSvars.insert(rules::ExpandLinkSpec(toRun).excessSVar().trimmed(), QStringLiteral("Number$0"));
             }
-            if (toRun.has(QStringLiteral("ValidTgts"))) {
+            if (rules::ExpandLinkSpec(toRun).hasValidTgts()) {
                 expandedHasTarget = true;
             }
         }

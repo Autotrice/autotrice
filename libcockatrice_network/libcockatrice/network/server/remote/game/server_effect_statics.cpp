@@ -15,6 +15,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/link_specs/effect_statics_link_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -308,7 +309,7 @@ QList<EffectStaticSource> buildEffectSources(Server_Game *game, const rules::Car
                 ability.api != QLatin1String("CantBeActivated")) {
                 continue;
             }
-            QString what = ability.param(QStringLiteral("Description")).trimmed();
+            QString what = rules::EffectStaticsLinkSpec(ability).description().trimmed();
             if (what.isEmpty()) {
                 what = ability.api;
             }
@@ -459,8 +460,8 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
             for (const Server_Card *card : serverrules::permanentsOf(player)) {
                 const rules::CardFace *face = card->getFaceDown() ? nullptr : printedFaceOf(library, card);
                 for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
-                    if (line.has(QStringLiteral("AddReplacementEffect")) ||
-                        line.has(QStringLiteral("AddReplacementEffects"))) {
+                    if (rules::EffectStaticsLinkSpec(line).hasAddReplacementEffect() ||
+                        rules::EffectStaticsLinkSpec(line).hasAddReplacementEffects()) {
                         return true;
                     }
                 }
@@ -783,7 +784,7 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
     }
     for (const EffectReplacementSource &source : effectReplacementSources(game, library)) {
         for (const rules::ScriptAbility &line : source.lines) {
-            QString what = line.param(QStringLiteral("Description")).trimmed();
+            QString what = rules::EffectStaticsLinkSpec(line).description().trimmed();
             what.replace(QLatin1String("CARDNAME"), source.card->getName());
             lines.append(QStringLiteral("%1: %2").arg(source.card->getName(),
                                                       what.isEmpty() ? QStringLiteral("replacement effect") : what));
@@ -795,7 +796,7 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
                                                 ? rules::extraTurnDelayedTriggerLine(firstSvar, source.delayedExecute)
                                                 : rules::ScriptAbility::parse(firstSvar);
         const QString displayName = source.card ? source.card->getName() : source.sourceName;
-        QString what = parsed.param(QStringLiteral("TriggerDescription")).trimmed();
+        QString what = rules::EffectStaticsLinkSpec(parsed).triggerDescription().trimmed();
         what.replace(QLatin1String("CARDNAME"), displayName);
         if (what.isEmpty()) {
             what = source.delayed     ? QStringLiteral("delayed trigger")
