@@ -20,6 +20,7 @@
 #include "game/server_player.h"
 #include "game/server_prompt.h"
 #include "game/server_rules_support.h"
+#include "game/server_text_box_swap.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -643,6 +644,40 @@ TEST_F(CloneExileChoiceTest, ACardExiledAsACopyIsReadByTheCopyAndNotByTheCardIts
     EXPECT_TRUE(f.asked.isEmpty()) << "Prowler's trigger exiled it, not one of Lazav's abilities";
     EXPECT_TRUE(plan.effects.isEmpty());
     EXPECT_EQ(recordedWith(lazav), QStringList{"Test Giant"}) << "the record itself is still there";
+}
+
+/// Exchange of Words: the permanent that has Prowler's text box exiles with Prowler's trigger, and Prowler's cost
+/// static on that same permanent counts it. The permanent keeps its own name throughout.
+TEST_F(CloneExileChoiceTest, APermanentWithASwappedTextBoxReadsWhatThatTextExiled)
+{
+    startGame();
+    Server_Card *lazav = put(players[0], kLazav);
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *giant = put(players[0], "Test Giant", ZoneNames::GRAVE);
+    Server_Card *beast = put(players[0], "Test Beast", ZoneNames::STACK);
+    const std::string full = costOf(beast);
+    const auto prowler = server.library.find(kProwler);
+    const auto bearScript = server.library.find("Test Bear");
+    ASSERT_TRUE(prowler && bearScript);
+    TextBoxSwap swap;
+    swap.id = 1;
+    swap.serialA = bear->getSerial();
+    swap.zoneChangesA = bear->getZoneChanges();
+    swap.serialB = lazav->getSerial();
+    swap.zoneChangesB = lazav->getZoneChanges();
+    swap.facesForA = &prowler.script->faces.first();
+    swap.facesForB = &bearScript.script->faces.first();
+    game->textBoxSwaps().append(swap);
+
+    ASSERT_NO_FATAL_FAILURE(resolveFully(offer(bear, kProwler, 1)));
+    ASSERT_EQ(giant->getZone()->getName(), QString(ZoneNames::EXILE));
+    EXPECT_EQ(exiledByCards(bear), QStringList{kProwler});
+    EXPECT_EQ(readBy(bear), QStringList{"Test Giant"});
+    EXPECT_NE(costOf(beast), full) << "the trigger and the static are the same card's linked abilities";
+
+    game->textBoxSwaps().clear();
+    EXPECT_EQ(readBy(bear), QStringList()) << "its own text exiled nothing";
+    EXPECT_EQ(costOf(beast), full);
 }
 
 /// Both faces of a double-faced card are one card, also around a copy.

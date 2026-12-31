@@ -151,7 +151,7 @@ TEST(SerialIdentityGuard, ExiledWithRecordsAreReadThroughTheSharedMatcher)
         {QStringLiteral("effects/play_handler.cpp"), 2}, // keeps a cast card's record and puts it back on undo
     };
     // `board.exiledWith` is a count's list of cards, filled from the matcher; `= true` is a writer.
-    const auto sites = sitesOf(QRegularExpression(QStringLiteral("(?<!board)\\.exiledWith\\b(?!\\s*=[^=])")));
+    const auto sites = sitesOf(QRegularExpression(QStringLiteral("(?:(?<!board)\\.|->)exiledWith\\b(?!\\s*=[^=])")));
     for (auto it = sites.constBegin(); it != sites.constEnd(); ++it) {
         EXPECT_LE(it.value().size(), allowed.value(it.key(), 0))
             << "use serverrules::exiledWithCards / exiledWithHost:\n"

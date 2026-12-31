@@ -1,6 +1,7 @@
 #include "server_exiled_with.h"
 
 #include "effects/exiled_with.h"
+#include "server_abstract_player.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_effect_statics.h"
@@ -55,6 +56,25 @@ std::optional<QString> linkedCardOfMerged(const rules::CardScriptLibrary &librar
     return only;
 }
 
+/// The face whose text box @p host has through a live exchange (Exchange of Words), or nullptr.
+const rules::CardFace *swappedTextOf(const Server_Card *host)
+{
+    const Server_CardZone *zone = host ? host->getZone() : nullptr;
+    if (!zone || !zone->getPlayer() || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
+        return nullptr;
+    }
+    return swappedTextBoxFaceOf(zone->getPlayer()->getGame(), host);
+}
+
+/// @p card, or the card @p host's exchanged text box is printed on when @p card is @p host's own: the exchanged face
+/// has the partner's text but keeps the host's name.
+QString throughSwappedText(const rules::CardScriptLibrary &library, const Server_Card *host, const QString &card)
+{
+    const rules::CardFace *swapped = swappedTextOf(host);
+    return swapped && card == linkedCardOf(library, printedFaceOf(library, host)) ? linkedCardOf(library, swapped)
+                                                                                  : card;
+}
+
 } // namespace
 
 QString linkedCardOf(const rules::CardScriptLibrary &library, const rules::CardFace *face)
@@ -67,6 +87,9 @@ std::optional<QString> linkedCardOf(const rules::CardScriptLibrary &library, con
 {
     if (!host) {
         return QString();
+    }
+    if (const rules::CardFace *swapped = swappedTextOf(host)) {
+        return linkedCardOf(library, swapped);
     }
     if (host->isMerged() && host->getCopyOf().isEmpty()) {
         return linkedCardOfMerged(library, host);
@@ -87,7 +110,8 @@ linkedCardOfAbility(const rules::CardScriptLibrary &library, const Server_Card *
     if (const FaceChoice choice = chooseFace(library, spell)) {
         const QString card = linkedCardOf(library, &choice.script->faces[choice.face]);
         if (!card.isEmpty()) {
-            return card;
+            // A trigger is already named after the card its text is printed on.
+            return spell->isOfferedAbility() ? throughSwappedText(library, host, card) : card;
         }
     }
     // The ability of a token is named after the token, which no card script is.
@@ -147,7 +171,7 @@ ExiledWithReader exiledWithReaderOfText(Server_Game *game,
         lastExilingObject(game->getEffectStatics(), host, reader.hostId, reader.hostChanges);
     }
     const bool merged = host->isMerged() && host->getCopyOf().isEmpty();
-    const QString printedOn = merged ? QString() : linkedCardOf(library, face);
+    const QString printedOn = merged ? QString() : throughSwappedText(library, host, linkedCardOf(library, face));
     reader.card = printedOn.isEmpty() ? linkedCardOf(library, host) : printedOn;
     return reader;
 }
