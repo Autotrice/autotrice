@@ -33,6 +33,7 @@
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "exiled_with.h"
+#include "notice_only_effect.h"
 #include "resolve_arms.h"
 #include "token_replace.h"
 
@@ -1934,7 +1935,8 @@ QString planFramedBecomer(const rules::CopySpec &spec, const EffectPlanContext &
 
 /// `Choices$` (Clone) with nothing the server can copy for @p becomer. "You may have it become a copy": with no legal
 /// choice the copy doesn't happen and the rest of the chain goes on. @p blocked: a permanent matches (or may), but the
-/// server can't copy it; then the player is asked, and only a yes is refused. Without `Optional$` it is refused.
+/// server can't copy it; then the player is asked, and only a yes is refused. Without `Optional$` it is refused too.
+/// The caller turns a refusal for a blocked exile pick into a notice when a link follows, so that link still runs.
 QString
 planNothingToCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, const Server_Card *becomer, bool blocked)
 {
@@ -2945,7 +2947,15 @@ public:
                 }
             }
             if (candidates.isEmpty()) {
-                return planNothingToCopy(spec, ctx, source, blocked);
+                const QString reason = planNothingToCopy(spec, ctx, source, blocked);
+                if (fromExile && blocked && ctx.linkFollows && !reason.isEmpty() && ctx.game && ctx.caster) {
+                    // Cards are exiled with it but the server can't copy any: the copy is left to the players, and the
+                    // links after it (Olag's counters) still happen (CR 608.2c).
+                    out.effects.append(std::make_shared<effecthandlers::NoticeOnlyEffect>(
+                        ctx.game, ctx.caster->getPlayerId(), nameOf(source), QStringLiteral("Clone"), reason, reason));
+                    return {};
+                }
+                return reason;
             }
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickCards;

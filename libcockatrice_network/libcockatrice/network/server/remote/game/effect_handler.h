@@ -395,6 +395,8 @@ struct EffectPlanContext
     /// top of the library is refused when another link would make those cards stale.
     bool libraryChangedBefore = false;
     bool libraryTouchedLater = false;
+    /// Another link of the resolve's chain comes after this one (set by the resolver while it plans each link).
+    bool linkFollows = false;
     /// P1b: the resolver may pause right after this link's effects and plan the next link against the board they
     /// leave (the chain is a plain list and this link runs unconditionally). A handler whose second half reads what
     /// its first half changed (a connive's discard reads the drawn card) returns that half as a continuation then.
