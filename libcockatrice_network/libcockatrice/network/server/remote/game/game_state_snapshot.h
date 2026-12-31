@@ -135,9 +135,9 @@ struct AbstractPlayerScalars
 struct PlayerScalars
 {
     QList<int> lastDrawList;
-    QList<const Server_Card *> commanders;
-    QMap<const Server_Card *, int> commanderTaxCounters;
-    QMap<const Server_Card *, int> commanderDamageCounters;
+    QList<quintptr> commanders; // by Server_Card::getSerial() (#4660)
+    QMap<quintptr, int> commanderTaxCounters;
+    QMap<quintptr, int> commanderDamageCounters;
     QMap<QPair<int, QString>, int> detachedCommanderDamage;
     int poisonCounterId = -1;
     QStringList completedDungeons;

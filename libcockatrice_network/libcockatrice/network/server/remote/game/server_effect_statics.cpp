@@ -524,14 +524,14 @@ Server_Card *findCardByObject(Server_Game *game, const Server_Card *card)
     return nullptr;
 }
 
-Server_Card *findCardBySerial(Server_Game *game, quintptr serial)
+Server_Card *findCardBySerial(Server_Game *game, quintptr serial, bool includeConceded)
 {
     if (!game || serial == 0) {
         return nullptr;
     }
     for (Server_AbstractPlayer *abstractPlayer : game->getPlayers()) {
         auto *player = qobject_cast<Server_Player *>(abstractPlayer);
-        if (!player || player->getConceded()) {
+        if (!player || (player->getConceded() && !includeConceded)) {
             continue;
         }
         for (Server_CardZone *zone : player->getZones()) {

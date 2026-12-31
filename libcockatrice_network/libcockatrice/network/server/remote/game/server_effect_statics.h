@@ -379,8 +379,9 @@ struct EffectTriggerSource
 
 /// The card with identity @p card (an object, not an id) in any zone of a live player, or nullptr.
 Server_Card *findCardByObject(Server_Game *game, const Server_Card *card);
-/// The live card in any player's zone whose stable serial is @p serial, or null.
-Server_Card *findCardBySerial(Server_Game *game, quintptr serial);
+/// The live card in any player's zone whose stable serial is @p serial, or null. A conceded player's zones are
+/// searched only when @p includeConceded is set.
+Server_Card *findCardBySerial(Server_Game *game, quintptr serial, bool includeConceded = false);
 
 /// #4660: the live card @p entry names as its source: by sourceSerial once known, else (not yet recorded) by the
 /// sourceCard address while it is still in a zone. Null once the source is gone, even if a new card took its address.

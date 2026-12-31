@@ -300,6 +300,28 @@ TEST(SerialIdentityGuard, SbaStateKeysItsCardMemoryBySerial)
                                << bad.join(QLatin1Char('\n')).toStdString();
 }
 
+// #4660: Server_Player's commander records name the card by Server_Card::getSerial() (CR 903.3: a commander keeps its
+// identity across zone changes), never by address.
+TEST(SerialIdentityGuard, ServerPlayerKeysItsCommandersBySerial)
+{
+    const QStringList lines = codeLines(readFile(QDir(gameDir()).filePath(QStringLiteral("server_player.h"))));
+    const QRegularExpression member(QStringLiteral("^\\s*(QList|QMap|QSet|QHash)<[^;]*>\\s+(commanders|commanderTaxCounters|"
+                                                   "commanderDamageCounters)\\s*;"));
+    int found = 0;
+    QStringList bad;
+    for (const QString &line : lines) {
+        if (member.match(line).hasMatch()) {
+            ++found;
+            if (line.contains(QStringLiteral("Server_Card"))) {
+                bad.append(line.trimmed());
+            }
+        }
+    }
+    EXPECT_EQ(found, 3) << "commanders, commanderTaxCounters and commanderDamageCounters are declared in server_player.h";
+    EXPECT_TRUE(bad.isEmpty()) << "commander records keyed by address (use Server_Card::getSerial()):\n"
+                               << bad.join(QLatin1Char('\n')).toStdString();
+}
+
 namespace
 {
 /// One function of a source: its first line number and its code lines, split at lines that open at column 0.
@@ -561,6 +583,39 @@ TEST_F(DeletedTokenSourceTest, EffectStaticSourceIsNotFoundOnceItsTokenIsDeleted
     EXPECT_EQ(serverrules::findEffectSource(game, entry), nullptr) << "the card at the stale address is not the source";
     EXPECT_FALSE(serverrules::isEffectSource(entry, other));
     EXPECT_EQ(serverrules::effectSourceCard(game, entry), nullptr);
+}
+
+// Server_Player commander records: a commander that is deleted leaves nothing for a card made at its address to pick up.
+TEST_F(DeletedTokenSourceTest, ACardAtADeletedCommandersAddressIsNotACommander)
+{
+    Server_Card *token = makeToken();
+    ASSERT_NE(token, nullptr);
+    players[0]->registerCommander(token, nullptr, true);
+    ASSERT_TRUE(players[0]->ownsCommander(token));
+    ASSERT_NE(players[0]->getCommanderTaxCounterId(token), -1);
+    ASSERT_NE(players[1]->getCommanderDamageCounterId(token), -1);
+    ASSERT_EQ(players[0]->getCommanders().size(), 1);
+
+    Server_Card *const oldAddress = token;
+    QPointer<Server_Card> gone;
+    deleteToken(token, gone);
+
+    // Make cards until one lands at the freed address (the allocator usually hands it back at once).
+    QList<Server_Card *> made;
+    Server_Card *reused = nullptr;
+    for (int i = 0; i < 64 && !reused; ++i) {
+        made.append(makeToken());
+        reused = made.last() == oldAddress ? made.last() : nullptr;
+    }
+    for (const Server_Card *card : std::as_const(made)) {
+        EXPECT_FALSE(players[0]->ownsCommander(card));
+        EXPECT_EQ(players[0]->getCommanderTaxCounterId(card), -1);
+        EXPECT_EQ(players[1]->getCommanderDamageCounterId(card), -1);
+        EXPECT_FALSE(players[0]->getCommanders().contains(card));
+    }
+    if (!reused) {
+        GTEST_LOG_(INFO) << "the freed address was not handed out again; only the serial checks ran";
+    }
 }
 
 // exilelinks::hostStays: a link whose host token is deleted does not hold, even with another card at its address.
