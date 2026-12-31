@@ -13,6 +13,7 @@
 #include <libcockatrice/rules/memory_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/script_support.h>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -86,13 +87,18 @@ TEST(RulesCacheConcurrencyTest, EffectRegistryFindSurvivesGrowth)
     EXPECT_TRUE(found->changesBoard) << "a removed check stays readable through a pointer handed out earlier";
 }
 
-// memoryUseOf kept every face it was asked about, for the life of the process.
-TEST(RulesCacheConcurrencyTest, MemoryUseCacheStaysBounded)
+// memoryUseOf kept every face it was asked about, for the life of the process. Its answer now lives on the face
+// (#4676), so it goes when the face does.
+TEST(RulesCacheConcurrencyTest, MemoryUseLivesOnTheFace)
 {
-    for (qsizetype i = 0; i < kMemoryUseCacheLimit + 100; ++i) {
-        memoryUseOf(faceOf(kTriggerFace, QStringLiteral("Probe %1").arg(i)));
+    std::weak_ptr<const CachedMemoryUse> kept;
+    {
+        const CardFace face = faceOf(kTriggerFace, QStringLiteral("Probe 4676"));
+        memoryUseOf(face);
+        kept = face.specCache.memory;
+        ASSERT_FALSE(kept.expired());
     }
-    EXPECT_LE(memoryUseCacheSize(), kMemoryUseCacheLimit);
+    EXPECT_TRUE(kept.expired()) << "nothing outside the face keeps the answer";
 }
 
 // memoryUseOf ignored EffectRegistry::generation(): once a writer was judged manual, registering its API later left
@@ -134,7 +140,7 @@ TEST(RulesCacheConcurrencyTest, CachesHoldUpUnderSeveralThreads)
                     memoryUseOf(face);
                     cachedTriggerSpec(face, face.triggers.first());
                 }
-                // A face of this thread only, so the memory cache keeps taking new entries (and emptying).
+                // A face of this thread only, so the caches keep taking new entries.
                 const CardFace own = faceOf(kTriggerFace, QStringLiteral("Own %1 %2").arg(t).arg(round));
                 if (parsedSpecs(own)->triggers.size() != 1) {
                     ++wrong;
