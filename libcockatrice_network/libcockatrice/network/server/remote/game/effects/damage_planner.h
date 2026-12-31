@@ -299,6 +299,9 @@ public:
     int excessStored = 0;
     int excessRedirected = 0;
     std::function<QString(Server_Player *, int)> dealExcessToPlayer;
+    /// The P/T change earlier links of this resolve plan (EffectPlanContext::plannedPtDelta), read by the excess damage
+    /// of a handler's batch so a creature pumped earlier is measured at its planned toughness. Empty: none planned.
+    std::function<void(const Server_Card *, int &power, int &toughness, bool gainsOnly)> plannedPt;
 
     // --- planning ---
     QString damageRefusal(const Server_Card *source = nullptr,

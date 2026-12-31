@@ -1235,8 +1235,14 @@ QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *b
     // EXCESS-DAMAGE: damage past what would be lethal (CR 120.4a: the toughness left, or the one loyalty/defense
     // counter) is stored for later links, or dealt to the permanent's controller instead.
     if (amount > 0 && (!excessSVar.isEmpty() || !excessDamageTo.isEmpty())) {
-        const creaturedamage::LethalLeft lethal = creaturedamage::lethalLeft(
-            library, permanent, keywordDamage.deathtouch, permanent->getDamage() + plannedDamage.value(permanent));
+        int plannedPower = 0;
+        int plannedToughness = 0;
+        if (plannedPt) {
+            plannedPt(permanent, plannedPower, plannedToughness, false);
+        }
+        const creaturedamage::LethalLeft lethal =
+            creaturedamage::lethalLeft(library, permanent, keywordDamage.deathtouch,
+                                       permanent->getDamage() + plannedDamage.value(permanent), plannedToughness);
         if (lethal.status == creaturedamage::LethalLeftStatus::Unknown) {
             return lethal.reason;
         }
