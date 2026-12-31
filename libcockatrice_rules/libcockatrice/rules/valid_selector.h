@@ -970,14 +970,28 @@ inline Match both(Match a, Match b)
     return (a == Match::Unknown || b == Match::Unknown) ? Match::Unknown : Match::Yes;
 }
 
+namespace detail
+{
 /// Three-valued NOT.
 inline Match negateMatch(Match m)
 {
     return m == Match::Yes ? Match::No : m == Match::No ? Match::Yes : Match::Unknown;
 }
+} // namespace detail
 
 /// Whether @p term appears as a positive property of @p valid (`Card.IsRemembered`, but not `Card.!IsRemembered`).
 bool namesTerm(const QString &valid, const QString &term);
+
+/// The words ValidSelector::parse() reads beyond the plain ones; each is off unless the caller can answer it.
+struct ValidSelectorParseOptions
+{
+    bool allowX = false;
+    bool allowY = false;
+    bool allowCombatRefs = false;
+    bool allowNamedVar = false;
+    bool allowStackAbilityBase = false;
+    bool allowAttackingRefs = false;
+};
 
 /**
  * Forge's `Valid...` card expressions, the subset the server understands: comma-separated
@@ -997,23 +1011,14 @@ public:
     /// it; everywhere else they stay unsupported, so the ability is reported manual.
     /// @p allowNamedVar also accepts a stat test against any SVar name (`cmcLEFoo`); xVar then names that SVar. Only a
     /// caller that evaluates xVar (not a hardcoded `X`) may pass it.
-    /// @p allowSpellBase is kept for callers that name their intent, but no longer gates the `Spell` base: every
-    /// caller reads it (T6-SEL-SPELL-BASE). A stack card spell is judged exactly; away from the stack `Spell` is an
-    /// instant or sorcery card, the meaning Forge gives it there (`ChangeValid$ Land,Spell.!Aura`).
     /// @p allowStackAbilityBase accepts the `Ability`, `Activated` and `Triggered` bases (an ability token on a
     /// stack): only a caller that scans stack objects may pass it.
     /// @p allowAttackingRefs accepts only the attacking forms (`attackingYouOrYourPW`, `attacking <player spec>`)
     /// when @p allowCombatRefs is false: they read the attacker's recorded defender and the player it is judged
     /// for, which needs no combat entry of the source itself (a cost that sacrificed the source). The
     /// source-relative forms (`blockingSource`, `blockedBySource`, ...) still need @p allowCombatRefs.
-    static ValidSelector parse(const QString &text,
-                               bool allowX = false,
-                               bool allowY = false,
-                               bool allowCombatRefs = false,
-                               bool allowNamedVar = false,
-                               bool allowSpellBase = false,
-                               bool allowStackAbilityBase = false,
-                               bool allowAttackingRefs = false);
+    using ParseOptions = ValidSelectorParseOptions;
+    static ValidSelector parse(const QString &text, const ParseOptions &options = {});
 
     /// parse() with X, Y and named SVar tests enabled, for a caller that evaluates xVar as an SVar of @p svars (X or
     /// any named SVar the count parser reads). A stat test against an SVar that is missing or unreadable lands in

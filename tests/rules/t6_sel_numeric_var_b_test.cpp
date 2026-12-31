@@ -40,8 +40,8 @@ TEST(T6SelNumericVarB, ChosenNumberComparisonsNeedNoCallerX)
 {
     // The chosen number is a built-in Count$ value read from the board or the event, so a caller does not have to
     // bind X for it.
-    for (const char *form : {"Card.cmcEQChosen", "Card.powerEQChosen", "Card.toughnessEQChosen",
-                             "Card.cmcEQCount$ChosenNumber"}) {
+    for (const char *form :
+         {"Card.cmcEQChosen", "Card.powerEQChosen", "Card.toughnessEQChosen", "Card.cmcEQCount$ChosenNumber"}) {
         const ValidSelector s = ValidSelector::parse(form);
         EXPECT_TRUE(s.isSupported()) << form << " unsupported: " << s.unsupported.join(',').toStdString();
         EXPECT_EQ(s.xVar, QStringLiteral("ChosenNumber")) << form;
@@ -49,7 +49,7 @@ TEST(T6SelNumericVarB, ChosenNumberComparisonsNeedNoCallerX)
     // A named SVar still needs a caller that evaluates it, and X still needs allowX.
     EXPECT_FALSE(supported("Card.cmcEQFoo"));
     EXPECT_FALSE(supported("Card.cmcLEX"));
-    EXPECT_TRUE(ValidSelector::parse("Card.cmcLEX", true).isSupported());
+    EXPECT_TRUE(ValidSelector::parse("Card.cmcLEX", {.allowX = true}).isSupported());
 }
 
 TEST(T6SelNumericVarB, ChosenNumberComparisonsMatch)
@@ -85,8 +85,9 @@ TEST(T6SelNumericVarB, ChosenEvenOddMatchesCmcParity)
 TEST(T6SelNumericVarB, TriggerCardSelectorsReadTheSameShapes)
 {
     for (const char *valid : {"Card.cmcEQChosen", "Card.cmcEQCount$ChosenNumber", "Card.cmcChosenEvenOdd"}) {
-        const TriggerSpec s = TriggerSpec::parse(ScriptAbility::parse(
-            QStringLiteral("Mode$ SpellCast | ValidCard$ ") + QString::fromLatin1(valid) + QStringLiteral(" | Execute$ X")));
+        const TriggerSpec s =
+            TriggerSpec::parse(ScriptAbility::parse(QStringLiteral("Mode$ SpellCast | ValidCard$ ") +
+                                                    QString::fromLatin1(valid) + QStringLiteral(" | Execute$ X")));
         EXPECT_FALSE(s.unsupported.contains(QStringLiteral("trigger-valid:") + QString::fromLatin1(valid)))
             << valid << " unsupported: " << s.unsupported.join(',').toStdString();
     }

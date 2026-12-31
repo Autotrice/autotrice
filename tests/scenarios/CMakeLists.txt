@@ -25,3 +25,9 @@ cockatrice_add_test(
 
 # CTest gets its list of scenarios when the runner is linked, so a new or changed file has to link it again.
 set_target_properties(scenario_runner PROPERTIES LINK_DEPENDS "${scenario_files}")
+
+# Fails when found/ holds more xfails of a category than xfail_baseline.txt allows. Needs no card scripts.
+set_source_files_properties(
+  xfail_ratchet_test.cpp PROPERTIES COMPILE_DEFINITIONS "COCKATRICE_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
+)
+cockatrice_add_test(NAME xfail_ratchet_test SOURCES xfail_ratchet_test.cpp)

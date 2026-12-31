@@ -129,12 +129,12 @@ void parseBecomesTarget(const ScriptAbility &trigger, TriggerSpec &spec, bool on
         // An ability, judged by who controls it. validSource / anyAttachedSource are the spec's source-card filter
         // (Attached reads them too; one spec is one mode, so the two never share one).
         spec.anyAttachedSource = false;
-        spec.validSource = ValidSelector::parse(source, false, false, false, false, false, true);
+        spec.validSource = ValidSelector::parse(source, {.allowStackAbilityBase = true});
     } else if (stackAbilitySource(source)) {
         // `Activated`, `Triggered`, `Ability.Land+namedX+YouCtrl`, `Activated.Creature+Other+namedX`: an ability
         // on the stack whose host card the selector judges (the offer carries the host's facts).
         spec.anyAttachedSource = false;
-        spec.validSource = ValidSelector::parse(source, false, false, false, false, false, true);
+        spec.validSource = ValidSelector::parse(source, {.allowStackAbilityBase = true});
         if (!spec.validSource.isSupported()) {
             spec.unsupported.append(QStringLiteral("trigger-valid:ValidSource.") + source);
         }
@@ -143,7 +143,7 @@ void parseBecomesTarget(const ScriptAbility &trigger, TriggerSpec &spec, bool on
         // (TriggerContext::sourceCard, set by the server for a spell source).
         spec.sourceSpellOnly = true;
         spec.anyAttachedSource = false;
-        spec.validSource = ValidSelector::parse(source, false, false, false, false, true, true);
+        spec.validSource = ValidSelector::parse(source, {.allowStackAbilityBase = true});
         if (!spec.validSource.isSupported()) {
             spec.unsupported.append(QStringLiteral("trigger-valid:ValidSource.") + source);
         }

@@ -1,14 +1,18 @@
 {
     "cards": [
+        "Plains",
+        "Lightning Bolt",
         "Mountain",
-        "Swamp",
-        "Forest",
+        "Divination",
+        "Grizzly Bears",
         "The Eternal Wanderer",
+        "Ornithopter",
+        "Swamp",
         "Island",
-        "Plains"
+        "Forest"
     ],
     "name": "the-eternal-wanderer-undo-mismatch-36172e51",
-    "origin": "found by sim_runner --probe-card \"The Eternal Wanderer\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of The Eternal Wanderer did not restore the state:\n  - (lost) game resolve_history active_player_id: 0\n  - (lost) game resolve_histor)",
+    "origin": "found by sim_runner --probe-card \"The Eternal Wanderer\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of The Eternal Wanderer did not restore the state:\n  - (lost) game resolve_history active_player_id: 0\n  - (lost) game resolve_histor); re-recorded unshrunk for #4657, cut after the last undo the runner can replay",
     "setup": {
         "A": {
             "battlefield": [
@@ -31,9 +35,18 @@
                 "Forest",
                 "Forest",
                 "Forest",
-                "Forest"
+                "Forest",
+                "Grizzly Bears",
+                "Ornithopter",
+                {
+                    "name": "The Eternal Wanderer",
+                    "ready": true
+                }
             ],
             "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
                 "The Eternal Wanderer"
@@ -55,10 +68,20 @@
         },
         "B": {
             "battlefield": [
+                "Ornithopter",
+                "Grizzly Bears",
+                "Grizzly Bears"
             ],
             "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Swamp"
             ],
             "library_top": [
                 "Plains",
@@ -77,11 +100,6 @@
         },
         "active": "A",
         "phase": "main1"
-    },
-    "shrunk_from": {
-        "cards": 10,
-        "setup": 61,
-        "steps": 47
     },
     "steps": [
         {
@@ -230,15 +248,141 @@
             "name": "before-7"
         },
         {
+            "card": "The Eternal Wanderer",
+            "do": "resolve"
+        },
+        {
             "do": "undo",
             "expect": {
                 "matches_snapshot": "before-7"
+            },
+            "what": "resolve"
+        },
+        {
+            "card": "The Eternal Wanderer",
+            "do": "resolve"
+        },
+        {
+            "card": "The Eternal Wanderer",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true
+        },
+        {
+            "do": "snapshot",
+            "name": "before-8"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "The Eternal Wanderer"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                0
+            ]
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-8"
+            },
+            "what": "resolve"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "The Eternal Wanderer"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                0
+            ]
+        },
+        {
+            "card": "The Eternal Wanderer",
+            "do": "move",
+            "from": "battlefield",
+            "to": "hand"
+        },
+        {
+            "card": "The Eternal Wanderer",
+            "do": "move",
+            "from": "hand",
+            "to": "battlefield"
+        },
+        {
+            "card": "The Eternal Wanderer#2",
+            "do": "activate",
+            "index": 1,
+            "pay_cost": true
+        },
+        {
+            "do": "snapshot",
+            "name": "before-9"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "The Eternal Wanderer"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-9"
+            },
+            "what": "resolve"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "The Eternal Wanderer"
+        },
+        {
+            "card": "The Eternal Wanderer#2",
+            "do": "move",
+            "from": "battlefield",
+            "to": "hand"
+        },
+        {
+            "card": "The Eternal Wanderer",
+            "do": "move",
+            "from": "hand",
+            "to": "battlefield"
+        },
+        {
+            "card": "The Eternal Wanderer#2",
+            "do": "activate",
+            "index": 2,
+            "pay_cost": true
+        },
+        {
+            "do": "snapshot",
+            "name": "before-10"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "The Eternal Wanderer"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                0
+            ]
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                1
+            ]
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-10"
             },
             "what": "resolve"
         }
     ],
     "tokens": [
         "w_2_2_samurai_double_strike"
-    ],
-    "xfail": "36172e51 undo_mismatch (Nicol Bolas, the Ravager): undo probe: undo-resolve of Nicol Bolas, the Ravager did not restore the state: - (lost) game resolve_history active_player_id: - (lost) game ..."
+    ]
 }

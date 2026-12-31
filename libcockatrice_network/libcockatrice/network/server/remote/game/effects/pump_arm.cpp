@@ -5,6 +5,7 @@
 #include "../effect_support_token_planner.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_combat.h"
 #include "../server_game.h"
 #include "../server_keyword_statics.h"
 #include "../server_player.h"

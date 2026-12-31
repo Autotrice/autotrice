@@ -81,76 +81,22 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-class EpicTest : public ::testing::Test
+class EpicTest : public movecard_test::MoveCardTestBase<3, QuietRng, QuietUserInterface, ScriptedServer>
 {
 protected:
-    QuietRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[3];
-    QuietUserInterface *uis[3] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[3] = {};
     ResponseContainer rc{0};
 
     void SetUp() override
     {
-        rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        for (int i = 0; i < 3; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
+        MoveCardTestBase::SetUp();
     }
 
     void startGame()
     {
-        GameConfig config{.creatorInfo = users[0],
-                          .gameId = 1,
-                          .description = QString(),
-                          .password = QString(),
-                          .maxPlayers = 3,
-                          .gameTypes = QList<int>(),
-                          .onlyBuddies = false,
-                          .onlyRegistered = false,
-                          .spectatorsAllowed = false,
-                          .spectatorsNeedPassword = false,
-                          .spectatorsCanTalk = false,
-                          .spectatorsSeeEverything = false,
-                          .startingLifeTotal = 40,
-                          .shareDecklistsOnLoad = false,
-                          .shufflePlayers = false,
-                          .commanderRules = false,
-                          .automateCardEffects = true};
-        game = new Server_Game(config, &room);
-        for (auto *ui : uis) {
-            game->addPlayer(ui, rc, GameRoleInfo{}, false);
-        }
-        const auto all = game->getPlayers();
-        for (int i = 0; i < 3; ++i) {
-            players[i] = qobject_cast<Server_Player *>(all.value(i));
-            ASSERT_NE(players[i], nullptr);
-            Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
-            GameEventStorage ges;
-            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
-            players[i]->setReadyStart(true);
-        }
-        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
-        ASSERT_TRUE(game->getGameStarted());
-        keepAllOpeningHands(game);
+        startSeatedGame({.deck = makeDeck()}, rc);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -294,11 +240,12 @@ TEST(T8EpicScript, ExpandsIntoTheCastLockAndTheUpkeepCopy)
     const rules::CardScript script = rules::CardScript::parse(QString::fromUtf8(kScripts[0][1]));
     ASSERT_EQ(script.faces.size(), 1);
     const rules::CardFace &face = script.faces[0];
-    EXPECT_TRUE(face.svars.value(QStringLiteral("EpicEffect")).contains(QStringLiteral("StaticAbilities$ EpicLock")));
-    EXPECT_TRUE(face.svars.value(QStringLiteral("EpicLock")).contains(QStringLiteral("Mode$ CantBeCast")));
-    EXPECT_TRUE(face.svars.value(QStringLiteral("EpicUpkeep")).contains(QStringLiteral("Phase$ Upkeep")));
-    EXPECT_TRUE(face.svars.value(QStringLiteral("EpicCopy")).contains(QStringLiteral("CopySpellAbility")));
-    EXPECT_EQ(face.abilities[0].param(QStringLiteral("SubAbility")), QStringLiteral("EpicEffect"));
+    EXPECT_TRUE(
+        face.svars.value(rules::keywordSVar(u"EpicEffect")).contains(QStringLiteral("StaticAbilities$ __kw_EpicLock")));
+    EXPECT_TRUE(face.svars.value(rules::keywordSVar(u"EpicLock")).contains(QStringLiteral("Mode$ CantBeCast")));
+    EXPECT_TRUE(face.svars.value(rules::keywordSVar(u"EpicUpkeep")).contains(QStringLiteral("Phase$ Upkeep")));
+    EXPECT_TRUE(face.svars.value(rules::keywordSVar(u"EpicCopy")).contains(QStringLiteral("CopySpellAbility")));
+    EXPECT_EQ(face.abilities[0].param(QStringLiteral("SubAbility")), rules::keywordSVar(u"EpicEffect"));
 }
 
 TEST(T8EpicScript, ASpellEpicIsSupportedAndACreatureEpicStaysManual)

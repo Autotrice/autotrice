@@ -14,17 +14,37 @@
 
 // ---- Server_Card: whole-card capture and restore ---------------------------------------------------------------
 
+namespace
+{
+template <typename T> void captureField(T &to, const T &from)
+{
+    to = from;
+}
+void captureField(std::optional<CardOfferState> &to, const std::unique_ptr<CardOfferState> &from)
+{
+    to = from ? std::optional(*from) : std::nullopt;
+}
+template <typename T> void restoreField(T &to, const T &from)
+{
+    to = from;
+}
+void restoreField(std::unique_ptr<CardOfferState> &to, const std::optional<CardOfferState> &from)
+{
+    to = from ? std::make_unique<CardOfferState>(*from) : nullptr;
+}
+} // namespace
+
 Server_CardState Server_Card::captureAll() const
 {
     Server_CardState state;
-#define SERVER_CARD_STATE_CAPTURE(type, name) state.name = name;
+#define SERVER_CARD_STATE_CAPTURE(type, name) captureField(state.name, name);
     SERVER_CARD_STATE_FIELDS(SERVER_CARD_STATE_CAPTURE)
 #undef SERVER_CARD_STATE_CAPTURE
     return state;
 }
 
 void Server_Card::restoreAll(const Server_CardState &state){
-#define SERVER_CARD_STATE_RESTORE(type, name) name = state.name;
+#define SERVER_CARD_STATE_RESTORE(type, name) restoreField(name, state.name);
     SERVER_CARD_STATE_FIELDS(SERVER_CARD_STATE_RESTORE)
 #undef SERVER_CARD_STATE_RESTORE
 }
@@ -1538,13 +1558,6 @@ GameStateSnapshot GameStateSnapshot::withoutGone(const Server_Game *game) const
             arrows.append(arrow);
         }
         player.arrows = arrows;
-        player.ps.commanders.removeIf([&goneCards](const Server_Card *card) { return goneCards.contains(card); });
-        for (auto it2 = player.ps.commanderTaxCounters.begin(); it2 != player.ps.commanderTaxCounters.end();) {
-            it2 = goneCards.contains(it2.key()) ? player.ps.commanderTaxCounters.erase(it2) : std::next(it2);
-        }
-        for (auto it2 = player.ps.commanderDamageCounters.begin(); it2 != player.ps.commanderDamageCounters.end();) {
-            it2 = goneCards.contains(it2.key()) ? player.ps.commanderDamageCounters.erase(it2) : std::next(it2);
-        }
     }
     const auto goneTarget = [&goneCards](const Server_ArrowTarget *target) {
         for (const Server_Card *gone : goneCards) {
@@ -1564,11 +1577,14 @@ GameStateSnapshot GameStateSnapshot::withoutGone(const Server_Game *game) const
             state.stashedCard = nullptr;
         }
         state.mergedCards.removeIf([&goneCards](const Server_Card *card) { return goneCards.contains(card); });
-        if (state.offeredTriggerSource && goneTarget(state.offeredTriggerSource.data())) {
-            state.offeredTriggerSource = nullptr;
-        }
-        if (state.originalHost && goneTarget(state.originalHost.data())) {
-            state.originalHost = nullptr;
+        if (state.offer_) {
+            CardOfferState &offer = *state.offer_;
+            if (offer.offeredTriggerSource && goneTarget(offer.offeredTriggerSource.data())) {
+                offer.offeredTriggerSource = nullptr;
+            }
+            if (offer.originalHost && goneTarget(offer.originalHost.data())) {
+                offer.originalHost = nullptr;
+            }
         }
     }
     return out;
@@ -1986,19 +2002,6 @@ GameStateDelta GameStateDelta::withoutGone(const Server_Game *game) const
             }
             player.arrows = arrows;
         }
-        if (player.ps) {
-            player.ps->commanders.removeIf(goneCard);
-            for (auto counters = player.ps->commanderTaxCounters.begin();
-                 counters != player.ps->commanderTaxCounters.end();) {
-                counters =
-                    goneCard(counters.key()) ? player.ps->commanderTaxCounters.erase(counters) : std::next(counters);
-            }
-            for (auto counters = player.ps->commanderDamageCounters.begin();
-                 counters != player.ps->commanderDamageCounters.end();) {
-                counters =
-                    goneCard(counters.key()) ? player.ps->commanderDamageCounters.erase(counters) : std::next(counters);
-            }
-        }
         ++it;
     }
     for (auto it = out.places.begin(); it != out.places.end();) {
@@ -2024,11 +2027,14 @@ GameStateDelta GameStateDelta::withoutGone(const Server_Game *game) const
             state.stashedCard = nullptr;
         }
         state.mergedCards.removeIf(goneCard);
-        if (state.offeredTriggerSource && goneTarget(state.offeredTriggerSource.data())) {
-            state.offeredTriggerSource = nullptr;
-        }
-        if (state.originalHost && goneTarget(state.originalHost.data())) {
-            state.originalHost = nullptr;
+        if (state.offer_) {
+            CardOfferState &offer = *state.offer_;
+            if (offer.offeredTriggerSource && goneTarget(offer.offeredTriggerSource.data())) {
+                offer.offeredTriggerSource = nullptr;
+            }
+            if (offer.originalHost && goneTarget(offer.originalHost.data())) {
+                offer.originalHost = nullptr;
+            }
         }
     };
     for (auto it = out.cards.begin(); it != out.cards.end(); ++it) {
@@ -2340,6 +2346,14 @@ bool GameStateDelta::reconcile(Server_Game *game,
         // A step that moved the card back has already restored it as its move left it (the move resets transient
         // per-zone fields such as attacking or hostLeftBattlefield); that restored card is authoritative.
         if (!same(cur.value().zone, baseCard.value().zone)) {
+            // Back where the record found it, it is the object it was then (CR 400.7 is about moves in the game, not
+            // undone ones): what the delta puts back (an "exiled with" record) names it by that zone change count.
+            if (same(cur.value().zone, it.value().zone) &&
+                !same(cur.value().rules.zoneChanges, it.value().rules.zoneChanges)) {
+                Server_CardState back = cur.value();
+                back.rules.zoneChanges = it.value().rules.zoneChanges;
+                remaining.cards.insert(it.key(), back);
+            }
             continue;
         }
         Server_CardState target = cur.value();
@@ -2637,10 +2651,10 @@ bool GameStateDelta::reconcile(Server_Game *game,
                                                      [id](const CounterValue &value) { return value.id == id; });
                     const int afterCount = before.countersAfter ? before.countersAfter->value(id, 0)
                                                                 : before.countersAfterAll->value(id, 0);
-                    // A counter the record added goes only while it still stands as the record left it: a hand-written
-                    // step that already took it to 0 (or a later change) keeps what it left.
+                    // A counter the record added goes while it still stands as the record left it, or a hand-written
+                    // step emptied it (the player had no such counter before). A later change keeps what it left.
                     if (baseIt != basePlayer->counters.cend() && baseIt->count == afterCount &&
-                        nowValue->count == afterCount) {
+                        (nowValue->count == afterCount || nowValue->count == 0)) {
                         desired.remove(id);
                     } else {
                         desired.insert(id, *nowValue);

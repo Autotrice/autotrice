@@ -74,47 +74,15 @@ namespace
 
 using movecard_test::LowestRng;
 
-class QuietUserInterface : public Server_AbstractUserInterface
-{
-public:
-    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
-    {
-        setUserInfo(_userInfo);
-    }
-    int getLastCommandTime() const override
-    {
-        return 0;
-    }
-    bool addSaidMessageSize(int) override
-    {
-        return true;
-    }
-    void sendProtocolItem(const Response &) override
-    {
-    }
-    void sendProtocolItem(const SessionEvent &) override
-    {
-    }
-    void sendProtocolItem(const GameEventContainer &container) override
-    {
-        for (const GameEvent &event : container.event_list()) {
-            if (event.HasExtension(Event_GameLogNotice::ext)) {
-                notices.append(event.GetExtension(Event_GameLogNotice::ext).notice_type());
-            }
-        }
-    }
-    QList<int> notices;
-    void sendProtocolItem(const RoomEvent &) override
-    {
-    }
-};
+using QuietUserInterface = movecard_test::NoticeRecordingUserInterface;
 
 /// A server with a card script library, as Servatrice has when game/forge_cardsfolder is set.
 using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"goad", "Name:Test Goad\nManaCost:1 R\nTypes:Instant\nA:SP$ Goad | ValidTgts$ Creature\n"},
-    {"odd", "Name:Test Odd Aura\nManaCost:1 R\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Creature | Goad$ True\n"},
+    {"odd",
+     "Name:Test Odd Aura\nManaCost:1 R\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Creature | Goad$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -133,76 +101,25 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-class TriggerSourceFilterTest : public ::testing::Test
+class TriggerSourceFilterTest : public movecard_test::MoveCardTestBase<3, LowestRng, QuietUserInterface, ScriptedServer>
 {
 protected:
-    LowestRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[3];
-    QuietUserInterface *uis[3] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[3] = {};
     ResponseContainer rc{0};
 
     void SetUp() override
     {
-        rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        for (int i = 0; i < 3; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
+        MoveCardTestBase::SetUp();
     }
 
     void startGame(bool automate = true)
     {
-        GameConfig config{.creatorInfo = users[0],
-                          .gameId = 1,
-                          .description = QString(),
-                          .password = QString(),
-                          .maxPlayers = 3,
-                          .gameTypes = QList<int>(),
-                          .onlyBuddies = false,
-                          .onlyRegistered = false,
-                          .spectatorsAllowed = false,
-                          .spectatorsNeedPassword = false,
-                          .spectatorsCanTalk = false,
-                          .spectatorsSeeEverything = false,
-                          .startingLifeTotal = 40,
-                          .shareDecklistsOnLoad = false,
-                          .shufflePlayers = false,
-                          .commanderRules = false,
-                          .automateCardEffects = automate};
-        game = new Server_Game(config, &room);
-        for (auto *ui : uis) {
-            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        startSeatedGame({.deck = makeDeck(), .automate = automate}, rc);
+        if (HasFatalFailure()) {
+            return;
         }
-        const auto all = game->getPlayers();
-        for (int i = 0; i < 3; ++i) {
-            players[i] = qobject_cast<Server_Player *>(all.value(i));
-            ASSERT_NE(players[i], nullptr);
-            Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
-            GameEventStorage ges;
-            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
-            players[i]->setReadyStart(true);
-        }
-        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
-        ASSERT_TRUE(game->getGameStarted());
-        keepAllOpeningHands(game);
         ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
     }
 
@@ -398,7 +315,7 @@ TEST_F(TriggerSourceFilterTest, GoadedFactIsFilledFromTheGoadBuff)
     rules::CardFacts before = serverrules::factsOf(server.library, bear, false, false);
     EXPECT_TRUE(before.combat.goadedKnown);
     EXPECT_FALSE(before.combat.goaded);
-    const rules::ValidSelector selector = rules::ValidSelector::parse("Creature.IsGoaded", false, false, true);
+    const rules::ValidSelector selector = rules::ValidSelector::parse("Creature.IsGoaded", {.allowCombatRefs = true});
     EXPECT_EQ(selector.matches(before), rules::Match::No);
 
     Server_Card *spell = place(players[0], "Test Goad", ZoneNames::STACK);
@@ -420,7 +337,7 @@ TEST_F(TriggerSourceFilterTest, GoadStaticJudgingDoesNotPoisonSiblingFactsInside
     Server_Card *bear = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *other = place(players[1], "Test Bear", ZoneNames::TABLE);
     place(players[0], "Test Odd Aura", ZoneNames::TABLE);
-    const rules::ValidSelector selector = rules::ValidSelector::parse("Creature.IsGoaded", false, false, true);
+    const rules::ValidSelector selector = rules::ValidSelector::parse("Creature.IsGoaded", {.allowCombatRefs = true});
     const serverrules::BoardEvalScope scope(game, server.library);
     // Judging the first read walks the goad static over every sibling permanent; each sibling must still be judged.
     const rules::CardFacts first = serverrules::factsOf(server.library, bear, false, false);

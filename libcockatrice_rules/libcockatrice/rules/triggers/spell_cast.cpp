@@ -3,6 +3,7 @@
 // Mode$ SpellCast: a card put on a stack from a hand or command zone (parsed by trigger_spellcast.h).
 
 #include "../gap_report.h"
+#include "../refusal_reason.h"
 #include "../trigger_mode.h"
 #include "../trigger_spellcast.h"
 #include "event_params.h"
@@ -199,7 +200,8 @@ void parseSpellCastActive(const ScriptAbility &trigger, TriggerSpec &spec)
     if (!any && !opponent && !opponentActive) {
         return;
     }
-    spec.unsupported.removeAll(QStringLiteral("trigger-param:SpellCast.ValidActivatingPlayer"));
+    settle(spec.unsupported,
+           RefusalReason::fromLegacy(QStringLiteral("trigger-param:SpellCast.ValidActivatingPlayer")));
     spec.activator = opponent || opponentActive ? TriggerSpec::PlayerFilter::Opponent : TriggerSpec::PlayerFilter::Any;
     spec.activatorNotActive = any || opponent;
     spec.activatorActive = opponentActive;

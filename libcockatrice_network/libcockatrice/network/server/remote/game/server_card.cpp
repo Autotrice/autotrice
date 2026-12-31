@@ -148,8 +148,8 @@ void Server_Card::resetState(bool keepAnnotations)
 
 void Server_Card::setOfferedAbility(int index, Server_Card *source, bool keepZoneChanges)
 {
-    offeredAbility = index;
-    offeredTriggerSource = source;
+    offerMut().offeredAbility = index;
+    offerMut().offeredTriggerSource = source;
     if (!keepZoneChanges) {
         rules.offeredSourceZoneChanges = source ? source->getZoneChanges() : -1;
         rules.offeredSourceSerial = source ? source->getSerial() : 0;
@@ -157,13 +157,13 @@ void Server_Card::setOfferedAbility(int index, Server_Card *source, bool keepZon
             source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
         rules.offeredChosenNumber = source ? source->getChosenNumber() : std::nullopt;
     }
-    offeredChosenPlayerId = source ? source->getChosenPlayerId() : -1;
+    offerMut().offeredChosenPlayerId = source ? source->getChosenPlayerId() : -1;
 }
 
 void Server_Card::setOfferedTrigger(int index, Server_Card *source, bool keepZoneChanges)
 {
-    offeredTrigger = index;
-    offeredTriggerSource = source;
+    offerMut().offeredTrigger = index;
+    offerMut().offeredTriggerSource = source;
     if (!keepZoneChanges) {
         rules.offeredSourceZoneChanges = source ? source->getZoneChanges() : -1;
         rules.offeredSourceSerial = source ? source->getSerial() : 0;
@@ -171,7 +171,7 @@ void Server_Card::setOfferedTrigger(int index, Server_Card *source, bool keepZon
             source && source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
         rules.offeredChosenNumber = source ? source->getChosenNumber() : std::nullopt;
     }
-    offeredChosenPlayerId = source ? source->getChosenPlayerId() : -1;
+    offerMut().offeredChosenPlayerId = source ? source->getChosenPlayerId() : -1;
 }
 
 QStringList CardRulesState::CopyTypeChange::addedWords() const
@@ -1293,10 +1293,10 @@ void Server_Card::getInfo(ServerInfo_Card *info, bool revealFaceDown, bool knows
             source && (knowsAbilitySource || isOfferedSourcePublic())) {
             info->set_ability_source_id(source->getId());
         }
-        if (offeredAbility >= 0) {
-            info->set_ability_index(offeredAbility);
+        if (offer().offeredAbility >= 0) {
+            info->set_ability_index(offer().offeredAbility);
         }
-        if (!offeredQueue.isEmpty()) {
+        if (!offer().offeredQueue.isEmpty()) {
             info->set_offer_count(getOfferCount());
         }
     }

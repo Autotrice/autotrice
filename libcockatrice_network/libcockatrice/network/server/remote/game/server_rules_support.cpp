@@ -17,6 +17,7 @@
 #include "server_lost_abilities.h"
 #include "server_player.h"
 #include "server_text_box_swap.h"
+#include "server_trigger_offers.h"
 
 #include <QHash>
 #include <QRegularExpression>
@@ -42,6 +43,8 @@
 #include <libcockatrice/rules/memory_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/pt_static.h>
+#include <libcockatrice/rules/refusal_reason.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/scoped_value.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/trigger_mode.h>
@@ -416,11 +419,19 @@ int ringLevelOf(const Server_Player *player)
 namespace
 {
 
-/// A face built from another (prototype, granted ability, stripped, exchanged text box), with the face it was built
-/// from, which tells a stale entry at a reused address apart.
+/// A face built from another (prototype, granted ability, text box stripped), with a copy of the face it was built
+/// from, which tells an edited face or another one at a reused address apart.
 struct DerivedFace
 {
     rules::CardFace source;
+    rules::CardFace out;
+};
+
+/// The face with exchanged text boxes, with copies of both faces it was built from.
+struct ExchangedFace
+{
+    rules::CardFace own;
+    rules::CardFace received;
     rules::CardFace out;
 };
 
@@ -432,8 +443,8 @@ struct DerivedFaceStore
     std::map<std::pair<const rules::CardFace *, QString>, DerivedFace> granted;
     /// Several per address: a face whose contents differ is another entry, not a replacement.
     std::unordered_multimap<const rules::CardFace *, DerivedFace> prototype;
-    std::unordered_map<const rules::CardFace *, rules::CardFace> stripped;
-    std::map<std::pair<const rules::CardFace *, const rules::CardFace *>, rules::CardFace> exchanged;
+    std::unordered_map<const rules::CardFace *, DerivedFace> stripped;
+    std::map<std::pair<const rules::CardFace *, const rules::CardFace *>, ExchangedFace> exchanged;
 
     [[nodiscard]] std::size_t size() const
     {
@@ -881,18 +892,11 @@ int ownerIdOfCard(const Server_Card *card)
 }
 
 /// Whether @p kept, a copy of a face, is still what @p now says. A cache keyed by a face's address asks this on a hit,
-/// as another face may be at that address by now. The copy shares its lists with the face and keeps them alive, so a
-/// list with the same data pointer is the same list.
+/// as another face may be at that address by now, or the face may have been edited. Every field counts
+/// (rules::sameFaceContent), `SPECIALIZE:` included.
 bool sameFace(const rules::CardFace &kept, const rules::CardFace &now)
 {
-    return kept.abilities.constData() == now.abilities.constData() &&
-           kept.triggers.constData() == now.triggers.constData() &&
-           kept.statics.constData() == now.statics.constData() &&
-           kept.replacements.constData() == now.replacements.constData() && kept.name == now.name &&
-           kept.manaCost == now.manaCost && kept.types == now.types && kept.pt == now.pt &&
-           kept.loyalty == now.loyalty && kept.colors == now.colors && kept.oracle == now.oracle &&
-           kept.copyFaceFrom == now.copyFaceFrom && kept.keywords == now.keywords && kept.svars == now.svars &&
-           kept.unknownKeys == now.unknownKeys && kept.prepareSpell == now.prepareSpell;
+    return rules::sameFaceContent(kept, now);
 }
 
 /// GainThisAbility$: @p copied with the host's activated ability line added ("except it has this ability"). One face
@@ -1044,12 +1048,9 @@ void applyTokenChosenFacts(const QString &tokenTypes, const QString &color, rule
         facts.typesKnown = true;
         facts.types = types;
     }
-    static const QMap<QString, QString> names = {{QStringLiteral("w"), QStringLiteral("White")},
-                                                 {QStringLiteral("u"), QStringLiteral("Blue")},
-                                                 {QStringLiteral("b"), QStringLiteral("Black")},
-                                                 {QStringLiteral("r"), QStringLiteral("Red")},
-                                                 {QStringLiteral("g"), QStringLiteral("Green")}};
-    if (const QString name = names.value(color.trimmed().toLower()); !name.isEmpty()) {
+    const QString letter = color.trimmed().toLower();
+    const QString name = letter.size() == 1 ? rules::wubrgNameForLetter(letter.at(0).toUpper()) : QString();
+    if (!name.isEmpty()) {
         facts.colorsKnown = true;
         facts.colors = {name};
     }
@@ -1254,31 +1255,20 @@ const rules::CardFace *strippedFaceFor(const rules::CardScriptLibrary &library, 
     auto &cache = derivedFacesOf(library).stripped;
     auto it = cache.find(printed);
     if (it == cache.end()) {
-        rules::CardFace stripped = *printed;
-        stripped.keywords.clear();
-        stripped.abilities.clear();
-        stripped.triggers.clear();
-        stripped.statics.clear();
-        stripped.replacements.clear();
-        it = cache.emplace(printed, std::move(stripped)).first;
-    } else {
-        rules::CardFace &cached = it->second;
-        if (cached.name != printed->name || cached.manaCost != printed->manaCost || cached.types != printed->types ||
-            cached.pt != printed->pt || cached.loyalty != printed->loyalty || cached.colors != printed->colors ||
-            cached.oracle != printed->oracle || cached.copyFaceFrom != printed->copyFaceFrom ||
-            cached.svars != printed->svars || cached.unknownKeys != printed->unknownKeys ||
-            cached.prepareSpell != printed->prepareSpell) {
-            cached = *printed;
-            cached.keywords.clear();
-            cached.abilities.clear();
-            cached.triggers.clear();
-            cached.statics.clear();
-            cached.replacements.clear();
-            cached.specCache.parsed.reset();
-            cached.specCache.support.reset();
-        }
+        it = cache.emplace(printed, DerivedFace{}).first;
+    } else if (sameFace(it->second.source, *printed)) {
+        return &it->second.out;
     }
-    return &it->second;
+    // Rebuilt in place, so a pointer handed out earlier stays valid and reads the fresh face.
+    DerivedFace &entry = it->second;
+    entry.source = *printed;
+    entry.out = *printed;
+    entry.out.keywords.clear();
+    entry.out.abilities.clear();
+    entry.out.triggers.clear();
+    entry.out.statics.clear();
+    entry.out.replacements.clear();
+    return &entry.out;
 }
 
 bool hasReadableStrippedCda(const rules::CardFace &printed)
@@ -1296,6 +1286,11 @@ bool hasReadableStrippedCda(const rules::CardFace &printed)
 }
 
 } // namespace
+
+const rules::CardFace *strippedFaceForTest(const rules::CardScriptLibrary &library, const rules::CardFace *printed)
+{
+    return strippedFaceFor(library, printed);
+}
 
 namespace
 {
@@ -1352,22 +1347,16 @@ exchangedFaceFor(const rules::CardScriptLibrary &library, const rules::CardFace 
     auto &cache = derivedFacesOf(library).exchanged;
     auto it = cache.find({own, received});
     if (it == cache.end()) {
-        it = cache.emplace(std::make_pair(own, received), *own).first;
-    } else {
-        const rules::CardFace &cached = it->second;
-        // The text box is the same one only while the lists share their data: the entry keeps that data alive, so its
-        // address can't be another face's, even when the face itself is new at an old address.
-        if (cached.name == own->name && cached.types == own->types && cached.pt == own->pt &&
-            cached.keywords == received->keywords && cached.svars.size() >= received->svars.size() &&
-            cached.abilities.constData() == received->abilities.constData() &&
-            cached.triggers.constData() == received->triggers.constData() &&
-            cached.statics.constData() == received->statics.constData() &&
-            cached.replacements.constData() == received->replacements.constData()) {
-            return &cached;
-        }
-        it->second = *own;
+        it = cache.emplace(std::make_pair(own, received), ExchangedFace{}).first;
+    } else if (sameFace(it->second.own, *own) && sameFace(it->second.received, *received)) {
+        return &it->second.out;
     }
-    rules::CardFace &face = it->second;
+    // Rebuilt in place, so a pointer handed out earlier stays valid and reads the fresh face.
+    ExchangedFace &entry = it->second;
+    entry.own = *own;
+    entry.received = *received;
+    rules::CardFace &face = entry.out;
+    face = *own;
     face.keywords = received->keywords;
     face.abilities = received->abilities;
     face.triggers = received->triggers;
@@ -1376,12 +1365,17 @@ exchangedFaceFor(const rules::CardScriptLibrary &library, const rules::CardFace 
     for (auto sv = received->svars.constBegin(); sv != received->svars.constEnd(); ++sv) {
         face.svars.insert(sv.key(), sv.value());
     }
-    face.specCache.parsed.reset();
-    face.specCache.support.reset();
     return &face;
 }
 
 } // namespace
+
+const rules::CardFace *exchangedFaceForTest(const rules::CardScriptLibrary &library,
+                                            const rules::CardFace *own,
+                                            const rules::CardFace *received)
+{
+    return exchangedFaceFor(library, own, received);
+}
 
 const rules::CardFace *swappedTextBoxFaceOf(Server_Game *game, const Server_Card *card)
 {
@@ -1535,7 +1529,8 @@ typeGrantOf(const rules::ScriptAbility &ability, const QMap<QString, QString> &s
     bool remove = false;
     if (grant.present && rules::TypeGrant::removesLandTypesOf(ability) &&
         grant.unsupported.contains(QStringLiteral("param:Continuous.RemoveLandTypes"))) {
-        grant.unsupported.removeAll(QStringLiteral("param:Continuous.RemoveLandTypes"));
+        rules::settle(grant.unsupported,
+                      rules::RefusalReason::param(QStringLiteral("Continuous"), QStringLiteral("RemoveLandTypes")));
         remove = true;
     }
     if (removesLandTypes) {
@@ -1550,7 +1545,8 @@ rules::TypeGrant typeGrantOf(const rules::CardFace &face, const rules::ScriptAbi
     bool remove = false;
     if (grant.present && rules::TypeGrant::removesLandTypesOf(ability) &&
         grant.unsupported.contains(QStringLiteral("param:Continuous.RemoveLandTypes"))) {
-        grant.unsupported.removeAll(QStringLiteral("param:Continuous.RemoveLandTypes"));
+        rules::settle(grant.unsupported,
+                      rules::RefusalReason::param(QStringLiteral("Continuous"), QStringLiteral("RemoveLandTypes")));
         remove = true;
     }
     if (removesLandTypes) {
@@ -1859,8 +1855,7 @@ namespace
 bool resolveColorSpec(bool all, bool chosen, const QStringList &colors, const Server_Card *source, QStringList &out)
 {
     if (all) {
-        out = {QStringLiteral("White"), QStringLiteral("Blue"), QStringLiteral("Black"), QStringLiteral("Red"),
-               QStringLiteral("Green")};
+        out = rules::wubrgNames();
         return true;
     }
     if (chosen) {
@@ -1930,8 +1925,7 @@ AddColorStatic parseAddColorStatic(const rules::ScriptAbility &ability, const QM
     if (!rules::effectZoneNames(ability, QStringLiteral("Battlefield"))) {
         return result;
     }
-    static const QSet<QString> known = {QStringLiteral("White"), QStringLiteral("Blue"), QStringLiteral("Black"),
-                                        QStringLiteral("Red"), QStringLiteral("Green")};
+    const QStringList &known = rules::wubrgNames();
     const QString text = ability.param(QStringLiteral("AddColor")).trimmed();
     if (text == QLatin1String("All")) {
         result.all = true;
@@ -5743,20 +5737,7 @@ namespace
 
 QString colorName(QChar letter)
 {
-    switch (letter.toLatin1()) {
-        case 'W':
-            return QStringLiteral("White");
-        case 'U':
-            return QStringLiteral("Blue");
-        case 'B':
-            return QStringLiteral("Black");
-        case 'R':
-            return QStringLiteral("Red");
-        case 'G':
-            return QStringLiteral("Green");
-        default:
-            return QString(); // C is colourless, not a colour
-    }
+    return rules::wubrgNameForLetter(letter); // C is colourless, not a colour
 }
 
 } // namespace
@@ -5830,14 +5811,13 @@ rules::SpellFacts spellFactsOf(const rules::CardScriptLibrary &library, const Se
     spell.xKnown = printedCost.valid;
     spell.hasXInCost = printedCost.valid && printedCost.xCount() > 0;
     spell.colorsKnown = true;
-    static const QString order = QStringLiteral("WUBRG");
+    const QString &order = rules::wubrgLetters();
     QSet<QString> found;
     if (!face->colors.trimmed().isEmpty()) {
-        static const QHash<QString, QString> words = {
-            {"white", "White"}, {"blue", "Blue"}, {"black", "Black"}, {"red", "Red"}, {"green", "Green"}};
         for (const QString &word : face->colors.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            if (const QString name = words.value(word.trimmed().toLower()); !name.isEmpty()) {
-                found.insert(name);
+            const auto index = rules::wubrgLowerNames().indexOf(word.trimmed().toLower());
+            if (index >= 0) {
+                found.insert(rules::wubrgNames().at(index));
             }
         }
     } else {
@@ -6127,8 +6107,7 @@ void fillBoardPowerExtremes(rules::BoardView &board)
     std::optional<int> allMinToughness;
     std::optional<int> allMinCMC;
     std::optional<int> greatestCreatureCMC;
-    static const QStringList colorOrder = {QStringLiteral("White"), QStringLiteral("Blue"), QStringLiteral("Black"),
-                                           QStringLiteral("Red"), QStringLiteral("Green")};
+    const QStringList &colorOrder = rules::wubrgNames();
     QHash<QString, int> colorCounts;
     bool colorsKnown = true;
     QHash<QString, int> creatureTypeCounts;

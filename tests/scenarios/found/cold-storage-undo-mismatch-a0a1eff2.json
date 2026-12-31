@@ -1,14 +1,18 @@
 {
     "cards": [
+        "Divination",
+        "Ornithopter",
+        "Mountain",
+        "Grizzly Bears",
         "Plains",
         "Swamp",
-        "Island",
-        "Mountain",
         "Cold Storage",
+        "Lightning Bolt",
+        "Island",
         "Forest"
     ],
     "name": "cold-storage-undo-mismatch-a0a1eff2",
-    "origin": "found by sim_runner --probe-card \"Cold Storage\" --policy first --seed 1: undo_mismatch (5 undo probe: redo-resolve of Cold Storage did not restore the state:\n  + (extra) A.rfg#10 goo.gle/debugstr   id: 10 name: \"Grizzly Bears\" x: 0 y: 0 tapped: fal)",
+    "origin": "found by sim_runner --probe-card \"Cold Storage\" --policy first --seed 1: undo_mismatch (5 undo probe: redo-resolve of Cold Storage did not restore the state:\n  + (extra) A.rfg#10 goo.gle/debugstr   id: 10 name: \"Grizzly Bears\" x: 0 y: 0 tapped: fal); re-recorded unshrunk for #4657",
     "setup": {
         "A": {
             "battlefield": [
@@ -31,53 +35,71 @@
                 "Forest",
                 "Forest",
                 "Forest",
-                "Forest"
+                "Forest",
+                "Grizzly Bears",
+                "Ornithopter",
+                {
+                    "name": "Cold Storage",
+                    "ready": true
+                }
+            ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
                 "Cold Storage"
             ],
             "library_top": [
-                "Forest",
-                "Island",
-                "Island",
-                "Forest",
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Mountain",
+                "Plains",
+                "Mountain",
                 "Swamp",
                 "Forest",
-                "Island",
-                "Plains",
-                "Plains",
-                "Island",
-                "Mountain",
-                "Plains"
+                "Island"
             ]
         },
         "B": {
             "battlefield": [
+                "Ornithopter",
+                "Grizzly Bears",
+                "Grizzly Bears"
+            ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Swamp"
             ],
             "library_top": [
-                "Island",
                 "Plains",
-                "Mountain",
+                "Island",
                 "Forest",
-                "Forest",
+                "Swamp",
+                "Island",
                 "Island",
                 "Swamp",
+                "Forest",
+                "Plains",
                 "Mountain",
-                "Swamp",
-                "Plains",
-                "Plains",
-                "Mountain"
+                "Mountain",
+                "Swamp"
             ]
         },
         "active": "A",
         "phase": "main1"
-    },
-    "shrunk_from": {
-        "cards": 7,
-        "setup": 56,
-        "steps": 41
     },
     "steps": [
         {
@@ -183,11 +205,19 @@
             "name": "before-5"
         },
         {
+            "card": "Cold Storage",
+            "do": "resolve"
+        },
+        {
             "do": "undo",
             "expect": {
                 "matches_snapshot": "before-5"
             },
             "what": "resolve"
+        },
+        {
+            "card": "Cold Storage",
+            "do": "resolve"
         },
         {
             "card": "Island",
@@ -203,7 +233,75 @@
             "card": "Island#3",
             "do": "tap_for_mana",
             "index": 0
+        },
+        {
+            "card": "Cold Storage",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true
+        },
+        {
+            "do": "snapshot",
+            "name": "before-6"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Cold Storage"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                0
+            ]
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-6"
+            },
+            "what": "resolve"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Cold Storage"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                0
+            ]
+        },
+        {
+            "card": "Cold Storage",
+            "do": "activate",
+            "index": 1,
+            "pay_cost": true
+        },
+        {
+            "do": "snapshot",
+            "name": "before-7"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Cold Storage"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-7"
+            },
+            "what": "resolve"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Cold Storage"
+        },
+        {
+            "do": "set_phase",
+            "phase": "end"
+        },
+        {
+            "do": "next_turn"
         }
-    ],
-    "xfail": "a0a1eff2 undo_mismatch (Cold Storage): undo probe: redo-resolve of Cold Storage did not restore the state: + (extra) A.rfg id: name: \"Cold Storage\" x: y: tapped: false provider_id: \"\" + ..."
+    ]
 }

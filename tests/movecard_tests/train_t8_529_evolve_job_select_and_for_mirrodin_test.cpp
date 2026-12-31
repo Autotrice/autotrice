@@ -73,79 +73,24 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-class T8_529EvolveJobSelectTest : public ::testing::Test
+class T8_529EvolveJobSelectTest
+    : public movecard_test::MoveCardTestBase<3, LowestRng, QuietUserInterface, ScriptedServer>
 {
 protected:
-    LowestRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[3];
-    QuietUserInterface *uis[3] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[3] = {};
-
     void SetUp() override
     {
-        rng = &testRng;
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
         server.library.addTokenScript("c_1_1_hero", "Name:Hero\nManaCost:no cost\nTypes:Creature Hero\nPT:1/1\n");
         server.library.addTokenScript("r_2_2_rebel",
                                       "Name:Rebel\nManaCost:no cost\nColors:red\nTypes:Creature Rebel\nPT:2/2\n");
-        for (int i = 0; i < 3; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
+        MoveCardTestBase::SetUp();
     }
 
     void startGame()
     {
-        GameConfig config{.creatorInfo = users[0],
-                          .gameId = 1,
-                          .description = QString(),
-                          .password = QString(),
-                          .maxPlayers = 3,
-                          .gameTypes = QList<int>(),
-                          .onlyBuddies = false,
-                          .onlyRegistered = false,
-                          .spectatorsAllowed = false,
-                          .spectatorsNeedPassword = false,
-                          .spectatorsCanTalk = false,
-                          .spectatorsSeeEverything = false,
-                          .startingLifeTotal = 40,
-                          .shareDecklistsOnLoad = false,
-                          .shufflePlayers = false,
-                          .commanderRules = false,
-                          .automateCardEffects = true};
-        game = new Server_Game(config, &room);
-        ResponseContainer rc(0);
-        for (auto *ui : uis) {
-            game->addPlayer(ui, rc, GameRoleInfo{}, false);
-        }
-        const auto all = game->getPlayers();
-        for (int i = 0; i < 3; ++i) {
-            players[i] = qobject_cast<Server_Player *>(all.value(i));
-            ASSERT_NE(players[i], nullptr);
-            Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
-            GameEventStorage ges;
-            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
-            players[i]->setReadyStart(true);
-        }
-        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
-        ASSERT_TRUE(game->getGameStarted());
-        keepAllOpeningHands(game);
+        startSeatedGame({.deck = makeDeck()});
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -271,8 +216,8 @@ TEST(T8_529KeywordExpansion, EvolveBecomesItsConditionedEntersTrigger)
     EXPECT_EQ(trigger.param(QStringLiteral("ValidCard")), QStringLiteral("Creature.YouCtrl+Other"));
     EXPECT_EQ(trigger.param(QStringLiteral("Condition")), QStringLiteral("Evolve"));
     EXPECT_EQ(trigger.param(QStringLiteral("TriggerZones")), QStringLiteral("Battlefield"));
-    EXPECT_EQ(trigger.param(QStringLiteral("Execute")), QStringLiteral("EvolvePut"));
-    const ScriptAbility put = ScriptAbility::parse(face.svars.value(QStringLiteral("EvolvePut")));
+    EXPECT_EQ(trigger.param(QStringLiteral("Execute")), rules::keywordSVar(u"EvolvePut"));
+    const ScriptAbility put = ScriptAbility::parse(face.svars.value(rules::keywordSVar(u"EvolvePut")));
     EXPECT_EQ(put.api, QStringLiteral("PutCounter"));
     EXPECT_EQ(put.param(QStringLiteral("Defined")), QStringLiteral("Self"));
     EXPECT_EQ(put.param(QStringLiteral("CounterType")), QStringLiteral("P1P1"));
@@ -293,26 +238,28 @@ TEST(T8_529KeywordExpansion, JobSelectAndForMirrodinMakeTheirOwnTokenChain)
     const CardFace job = faceOf(QStringLiteral("Name:Test Job Select\nManaCost:2\nTypes:Artifact Equipment\n"
                                                "K:Job select\nK:Equip:1\n"));
     ASSERT_EQ(job.triggers.size(), 1);
-    EXPECT_EQ(job.triggers.first().param(QStringLiteral("Execute")), QStringLiteral("JobSelectToken"));
-    const ScriptAbility jobToken = ScriptAbility::parse(job.svars.value(QStringLiteral("JobSelectToken")));
+    EXPECT_EQ(job.triggers.first().param(QStringLiteral("Execute")), rules::keywordSVar(u"JobSelectToken"));
+    const ScriptAbility jobToken = ScriptAbility::parse(job.svars.value(rules::keywordSVar(u"JobSelectToken")));
     EXPECT_EQ(jobToken.api, QStringLiteral("Token"));
     EXPECT_EQ(jobToken.param(QStringLiteral("TokenScript")), QStringLiteral("c_1_1_hero"));
     EXPECT_EQ(jobToken.param(QStringLiteral("RememberTokens")), QStringLiteral("True"));
-    EXPECT_EQ(jobToken.param(QStringLiteral("SubAbility")), QStringLiteral("JobSelectAttach"));
-    EXPECT_EQ(ScriptAbility::parse(job.svars.value(QStringLiteral("JobSelectAttach"))).param(QStringLiteral("Defined")),
-              QStringLiteral("Remembered"));
-    EXPECT_EQ(ScriptAbility::parse(job.svars.value(QStringLiteral("JobSelectCleanup")))
+    EXPECT_EQ(jobToken.param(QStringLiteral("SubAbility")), rules::keywordSVar(u"JobSelectAttach"));
+    EXPECT_EQ(
+        ScriptAbility::parse(job.svars.value(rules::keywordSVar(u"JobSelectAttach"))).param(QStringLiteral("Defined")),
+        QStringLiteral("Remembered"));
+    EXPECT_EQ(ScriptAbility::parse(job.svars.value(rules::keywordSVar(u"JobSelectCleanup")))
                   .param(QStringLiteral("ClearRemembered")),
               QStringLiteral("True"));
 
     const CardFace mirrodin = faceOf(QStringLiteral("Name:Test For Mirrodin\nManaCost:2\nTypes:Artifact Equipment\n"
                                                     "K:For Mirrodin\nK:Equip:1\n"));
     ASSERT_EQ(mirrodin.triggers.size(), 1);
-    EXPECT_EQ(mirrodin.triggers.first().param(QStringLiteral("Execute")), QStringLiteral("ForMirrodinToken"));
-    const ScriptAbility mirrodinToken = ScriptAbility::parse(mirrodin.svars.value(QStringLiteral("ForMirrodinToken")));
+    EXPECT_EQ(mirrodin.triggers.first().param(QStringLiteral("Execute")), rules::keywordSVar(u"ForMirrodinToken"));
+    const ScriptAbility mirrodinToken =
+        ScriptAbility::parse(mirrodin.svars.value(rules::keywordSVar(u"ForMirrodinToken")));
     EXPECT_EQ(mirrodinToken.param(QStringLiteral("TokenScript")), QStringLiteral("r_2_2_rebel"));
-    EXPECT_EQ(mirrodinToken.param(QStringLiteral("SubAbility")), QStringLiteral("ForMirrodinAttach"));
-    EXPECT_TRUE(mirrodin.svars.contains(QStringLiteral("ForMirrodinCleanup")));
+    EXPECT_EQ(mirrodinToken.param(QStringLiteral("SubAbility")), rules::keywordSVar(u"ForMirrodinAttach"));
+    EXPECT_TRUE(mirrodin.svars.contains(rules::keywordSVar(u"ForMirrodinCleanup")));
 
     for (const CardFace &face : {job, mirrodin}) {
         const FaceSupport support = checkSupport(face);
@@ -354,10 +301,10 @@ TEST(T8_529KeywordExpansion, TwoAttachTokenKeywordsKeepSeparateSvars)
     // TRAP: two Living-Weapon-style keywords on one card must not share Remembered or a cleanup.
     const CardFace face = faceOf(QStringLiteral("Name:Test Both\nManaCost:3\nTypes:Artifact Equipment\n"
                                                 "K:Job select\nK:For Mirrodin\nK:Equip:2\n"));
-    EXPECT_TRUE(face.svars.contains(QStringLiteral("JobSelectToken")));
-    EXPECT_TRUE(face.svars.contains(QStringLiteral("ForMirrodinToken")));
-    EXPECT_TRUE(face.svars.contains(QStringLiteral("JobSelectCleanup")));
-    EXPECT_TRUE(face.svars.contains(QStringLiteral("ForMirrodinCleanup")));
+    EXPECT_TRUE(face.svars.contains(rules::keywordSVar(u"JobSelectToken")));
+    EXPECT_TRUE(face.svars.contains(rules::keywordSVar(u"ForMirrodinToken")));
+    EXPECT_TRUE(face.svars.contains(rules::keywordSVar(u"JobSelectCleanup")));
+    EXPECT_TRUE(face.svars.contains(rules::keywordSVar(u"ForMirrodinCleanup")));
     EXPECT_EQ(face.triggers.size(), 2);
 }
 

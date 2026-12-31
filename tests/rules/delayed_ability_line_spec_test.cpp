@@ -71,7 +71,7 @@ TEST(DelayedAbilityLineSpec, OtherLinesAddNoSvar)
                                "SVar:D:DB$ DelayedTrigger | Mode$ SpellCast | Execute$ TrigCopy\n");
     // #2346: a DelayedTrigger in an SVar chain link gets the synthetic trigger SVar too (D, TrigCopy and it).
     EXPECT_EQ(db.svars.size(), 3);
-    EXPECT_TRUE(db.svars.contains(QStringLiteral("DelayedAbilityLine")));
+    EXPECT_TRUE(db.svars.contains(rules::keywordSVar(u"DelayedAbilityLine")));
 }
 
 TEST(DelayedAbilityLineSpec, TwoIdenticalLinesShareOneSvarAndDifferentOnesDoNot)

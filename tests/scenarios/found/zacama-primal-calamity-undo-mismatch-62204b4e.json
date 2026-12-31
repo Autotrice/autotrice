@@ -1,14 +1,18 @@
 {
     "cards": [
-        "Mountain",
-        "Zacama, Primal Calamity",
-        "Plains",
-        "Forest",
+        "Grizzly Bears",
+        "Divination",
+        "Swamp",
+        "Lightning Bolt",
         "Island",
-        "Swamp"
+        "Forest",
+        "Plains",
+        "Mountain",
+        "Ornithopter",
+        "Zacama, Primal Calamity"
     ],
     "name": "zacama-primal-calamity-undo-mismatch-62204b4e",
-    "origin": "found by sim_runner --probe-card \"Zacama, Primal Calamity\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Zacama, Primal Calamity did not restore the state:\n  - (lost) game resolve_history active_player_id: 0\n  - (lost) game resolve_his)",
+    "origin": "found by sim_runner --probe-card \"Zacama, Primal Calamity\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Zacama, Primal Calamity did not restore the state:\n  - (lost) game resolve_history active_player_id: 0\n  - (lost) game resolve_his); re-recorded unshrunk for #4657",
     "setup": {
         "A": {
             "battlefield": [
@@ -31,9 +35,18 @@
                 "Forest",
                 "Forest",
                 "Forest",
-                "Forest"
+                "Forest",
+                "Grizzly Bears",
+                "Ornithopter",
+                {
+                    "name": "Zacama, Primal Calamity",
+                    "ready": true
+                }
             ],
             "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
                 "Zacama, Primal Calamity"
@@ -55,10 +68,20 @@
         },
         "B": {
             "battlefield": [
+                "Ornithopter",
+                "Grizzly Bears",
+                "Grizzly Bears"
             ],
             "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Swamp"
             ],
             "library_top": [
                 "Plains",
@@ -77,11 +100,6 @@
         },
         "active": "A",
         "phase": "main1"
-    },
-    "shrunk_from": {
-        "cards": 10,
-        "setup": 61,
-        "steps": 87
     },
     "steps": [
         {
@@ -292,7 +310,30 @@
         },
         {
             "do": "snapshot",
+            "name": "before-10"
+        },
+        {
+            "card": "Zacama, Primal Calamity",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-10"
+            },
+            "what": "resolve"
+        },
+        {
+            "card": "Zacama, Primal Calamity",
+            "do": "resolve"
+        },
+        {
+            "do": "snapshot",
             "name": "before-11"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Zacama, Primal Calamity"
         },
         {
             "do": "undo",
@@ -300,6 +341,10 @@
                 "matches_snapshot": "before-11"
             },
             "what": "resolve"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Zacama, Primal Calamity"
         },
         {
             "card": "Mountain",
@@ -317,6 +362,43 @@
             "index": 0
         },
         {
+            "card": "Zacama, Primal Calamity",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true
+        },
+        {
+            "do": "snapshot",
+            "name": "before-12"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Zacama, Primal Calamity"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                0
+            ]
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-12"
+            },
+            "what": "resolve"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Zacama, Primal Calamity"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                0
+            ]
+        },
+        {
             "card": "Forest",
             "do": "tap_for_mana",
             "index": 0
@@ -332,6 +414,79 @@
             "index": 0
         },
         {
+            "card": "Zacama, Primal Calamity",
+            "do": "activate",
+            "index": 1,
+            "pay_cost": true
+        },
+        {
+            "do": "snapshot",
+            "name": "before-13"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Zacama, Primal Calamity"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                0
+            ]
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-13"
+            },
+            "what": "resolve"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Zacama, Primal Calamity"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                0
+            ]
+        },
+        {
+            "attr": "tapped",
+            "card": "Plains",
+            "do": "set_attr",
+            "value": "0"
+        },
+        {
+            "attr": "tapped",
+            "card": "Plains#2",
+            "do": "set_attr",
+            "value": "0"
+        },
+        {
+            "attr": "tapped",
+            "card": "Plains#3",
+            "do": "set_attr",
+            "value": "0"
+        },
+        {
+            "attr": "tapped",
+            "card": "Plains#4",
+            "do": "set_attr",
+            "value": "0"
+        },
+        {
+            "attr": "tapped",
+            "card": "Mountain",
+            "do": "set_attr",
+            "value": "0"
+        },
+        {
+            "attr": "tapped",
+            "card": "Forest",
+            "do": "set_attr",
+            "value": "0"
+        },
+        {
             "card": "Plains",
             "do": "tap_for_mana",
             "index": 0
@@ -345,7 +500,38 @@
             "card": "Plains#3",
             "do": "tap_for_mana",
             "index": 0
+        },
+        {
+            "card": "Zacama, Primal Calamity",
+            "do": "activate",
+            "index": 2,
+            "pay_cost": true
+        },
+        {
+            "do": "snapshot",
+            "name": "before-14"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Zacama, Primal Calamity"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-14"
+            },
+            "what": "resolve"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Zacama, Primal Calamity"
+        },
+        {
+            "do": "set_phase",
+            "phase": "end"
+        },
+        {
+            "do": "next_turn"
         }
-    ],
-    "xfail": "62204b4e undo_mismatch (Zacama, Primal Calamity): undo probe: undo-resolve of Zacama, Primal Calamity did not restore the state: - (lost) game resolve_history active_player_id: - (lost) game ..."
+    ]
 }

@@ -76,76 +76,20 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-class RadiationVillainousTest : public ::testing::Test
+class RadiationVillainousTest : public movecard_test::MoveCardTestBase<3, QuietRng, QuietUserInterface, ScriptedServer>
 {
 protected:
-    QuietRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[3];
-    QuietUserInterface *uis[3] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[3] = {};
-
     void SetUp() override
     {
-        rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        for (int i = 0; i < 3; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
+        MoveCardTestBase::SetUp();
     }
 
     void startGame(bool commander = false, bool automate = true)
     {
-        GameConfig config{.creatorInfo = users[0],
-                          .gameId = 1,
-                          .description = QString(),
-                          .password = QString(),
-                          .maxPlayers = 3,
-                          .gameTypes = QList<int>(),
-                          .onlyBuddies = false,
-                          .onlyRegistered = false,
-                          .spectatorsAllowed = false,
-                          .spectatorsNeedPassword = false,
-                          .spectatorsCanTalk = false,
-                          .spectatorsSeeEverything = false,
-                          .startingLifeTotal = 40,
-                          .shareDecklistsOnLoad = false,
-                          .shufflePlayers = false,
-                          .commanderRules = commander,
-                          .automateCardEffects = automate};
-        game = new Server_Game(config, &room);
-        ResponseContainer rc(0);
-        for (auto *ui : uis) {
-            game->addPlayer(ui, rc, GameRoleInfo{}, false);
-        }
-        const auto all = game->getPlayers();
-        for (int i = 0; i < 3; ++i) {
-            players[i] = qobject_cast<Server_Player *>(all.value(i));
-            ASSERT_NE(players[i], nullptr);
-            Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
-            GameEventStorage ges;
-            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
-            players[i]->setReadyStart(true);
-        }
-        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
-        ASSERT_TRUE(game->getGameStarted());
-        keepAllOpeningHands(game);
+        startSeatedGame({.deck = makeDeck(), .commander = commander, .automate = automate});
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -220,7 +164,7 @@ TEST_F(RadiationVillainousTest, RadiationGoesOnTheCasterCreatedOnFirstUseAndUndo
     EXPECT_EQ(radiation(players[0]), 3);
     GameEventStorage back;
     ASSERT_EQ(undoResolve(players[0], back), Response::RespOk);
-    EXPECT_EQ(radiation(players[0]), 0);
+    EXPECT_EQ(radiation(players[0]), -1); // the undone resolve made the counter, so it goes
 }
 
 TEST_F(RadiationVillainousTest, RadiationGoesOnEachOpponent)
@@ -234,8 +178,8 @@ TEST_F(RadiationVillainousTest, RadiationGoesOnEachOpponent)
     EXPECT_EQ(radiation(players[2]), 2);
     GameEventStorage back;
     ASSERT_EQ(undoResolve(players[0], back), Response::RespOk);
-    EXPECT_EQ(radiation(players[1]), 0);
-    EXPECT_EQ(radiation(players[2]), 0);
+    EXPECT_EQ(radiation(players[1]), -1);
+    EXPECT_EQ(radiation(players[2]), -1);
 }
 
 TEST_F(RadiationVillainousTest, RadiationOpponentFormGoesOnEachOpponent)
@@ -280,7 +224,7 @@ TEST_F(RadiationVillainousTest, CardsCountTheRadCountersPlayersGotAndUndo)
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk); // the count of mine
     EXPECT_EQ(life(players[0]), before);
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk); // the opponents' rad counters
-    EXPECT_EQ(radiation(players[1]), 0);
+    EXPECT_EQ(radiation(players[1]), -1);
 
     GameEventStorage again;
     ASSERT_EQ(resolve(players[0], put(players[0], "Test Radcensus", ZoneNames::STACK), again), Response::RespOk);

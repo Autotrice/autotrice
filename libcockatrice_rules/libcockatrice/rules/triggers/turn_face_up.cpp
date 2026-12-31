@@ -10,6 +10,7 @@
 // it and stays the players' business. TriggerZones$ Graveyard / Command watch like a battlefield watcher.
 // Turning a permanent up is not it entering the battlefield (CR 708.8): no enter trigger sees it.
 
+#include "../refusal_reason.h"
 #include "../trigger_mode.h"
 #include "event_params.h"
 
@@ -26,7 +27,7 @@ void parseTurnFaceUp(const ScriptAbility &trigger, TriggerSpec &spec)
                              {"ValidCard", "ValidCause", "Execute", "TriggerZones", "OptionalDecider"});
     using Filter = TriggerSpec::PlayerFilter;
     if (eventparams::watchZonesSupported(trigger.param(QStringLiteral("TriggerZones")))) {
-        spec.unsupported.removeAll(QStringLiteral("trigger-param:TurnFaceUp.TriggerZones"));
+        settle(spec.unsupported, RefusalReason::fromLegacy(QStringLiteral("trigger-param:TurnFaceUp.TriggerZones")));
     }
     const QString cause = trigger.param(QStringLiteral("ValidCause")).trimmed();
     if (cause.isEmpty()) {
@@ -40,8 +41,8 @@ void parseTurnFaceUp(const ScriptAbility &trigger, TriggerSpec &spec)
     }
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.selfOnly = valid == QLatin1String("Card.Self");
-    spec.validCard = eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec,
-                                               QStringLiteral("ValidCard"));
+    spec.validCard =
+        eventparams::cardSelector(valid.isEmpty() ? QStringLiteral("Card") : valid, spec, QStringLiteral("ValidCard"));
 }
 
 bool turnFaceUpMatches(const TriggerSpec &spec, const TriggerContext &context)

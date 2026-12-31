@@ -5,6 +5,7 @@
 // `DB$ Ripple | Amount$ N`: the caster may reveal the top N cards of their library, may cast each card with the same
 // name as the spell without paying its mana cost, and puts the rest on the bottom of the library.
 
+#include "../check_context.h"
 #include "../effect_registry.h"
 
 #include <QSet>
@@ -32,7 +33,7 @@ QStringList checkRipple(const ScriptAbility &ability, bool playerChosen)
 void registerRippleChecks(EffectRegistry &registry)
 {
     EffectCheck ripple;
-    ripple.check = checkRipple;
+    ripple.check = listCheck(checkRipple);
     ripple.changesHand = false;
     ripple.changesBoard = true;
     registry.add(QStringLiteral("Ripple"), ripple);

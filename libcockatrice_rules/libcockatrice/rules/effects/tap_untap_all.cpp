@@ -3,6 +3,7 @@
 // TapAll, UntapAll and TapOrUntapAll: the support side. The resolve side is
 // game/effects/tap_untap_all_handler.cpp in the network library.
 
+#include "../check_context.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
 
@@ -77,11 +78,8 @@ checkTapUntapAll(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
 void registerTapUntapAllChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkTapUntapAll(ability, playerChosen, nullptr);
-    };
     // SELX: the face's SVars reach the check, so a stat test against X, Y or a named value is judged when readable.
-    check.checkWithSvars = checkTapUntapAll;
+    check.check = listCheck(checkTapUntapAll);
     check.changesBoard = true;
     registry.add(QStringLiteral("TapAll"), check);
     registry.add(QStringLiteral("UntapAll"), check);

@@ -15,6 +15,7 @@
 // both are removed from combat (`RemoveFromCombat$ True`). The DefinedAttacker / DefinedBlocker values name the
 // attacked creatures and the blockers; General Jarkeld's attacker-targeting shape stays manual.
 
+#include "../check_context.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
@@ -113,7 +114,7 @@ void registerCombatBlockChecks(EffectRegistry &registry)
                                      std::pair{QStringLiteral("Block"), &checkBlock},
                                      std::pair{QStringLiteral("SwitchBlock"), &checkSwitchBlock}}) {
         EffectCheck entry;
-        entry.check = check;
+        entry.check = listCheck(check);
         entry.changesBoard = true;
         registry.add(api, entry);
     }

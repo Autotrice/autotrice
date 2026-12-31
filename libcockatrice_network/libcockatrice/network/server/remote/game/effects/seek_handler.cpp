@@ -156,7 +156,8 @@ public:
         QList<Server_Card *> picked;
         QSet<const Server_Card *> taken;
         for (const QString &text : selectorTexts) {
-            const rules::ValidSelector selector = rules::ValidSelector::parse(text, true, true, false, true);
+            const rules::ValidSelector selector =
+                rules::ValidSelector::parse(text, {.allowX = true, .allowY = true, .allowNamedVar = true});
             if (!selector.isSupported()) {
                 return manual;
             }

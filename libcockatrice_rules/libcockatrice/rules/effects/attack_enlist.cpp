@@ -4,6 +4,7 @@
 // A synthetic link the server builds for an OptionalAttackCost offer (see optional_attack_cost.h): tap a nonattacking
 // creature you control without summoning sickness and add its power to the offering attacker until end of turn.
 
+#include "../check_context.h"
 #include "../effect_registry.h"
 
 namespace rules
@@ -24,7 +25,7 @@ QStringList checkAttackEnlist(const ScriptAbility &ability, bool playerChosen)
 void registerAttackEnlistChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkAttackEnlist;
+    check.check = listCheck(checkAttackEnlist);
     registry.add(QStringLiteral("AttackEnlist"), check);
 }
 

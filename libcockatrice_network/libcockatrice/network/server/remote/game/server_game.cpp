@@ -172,6 +172,7 @@ bool changeController(Server_Game *game,
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/set_state_spec.h>
 #include <libcockatrice/rules/untap_other_static.h>
@@ -183,9 +184,9 @@ bool changeController(Server_Game *game,
 #include <string>
 
 Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
-    : QObject(), rules(std::make_unique<RulesState>()), room(_room), nextPlayerId(0), hostId(0),
-      creatorInfo(new ServerInfo_User(config.creatorInfo)), gameStarted(false), gameClosed(false),
-      gameId(config.gameId), description(config.description.simplified()), password(config.password),
+    : QObject(), rules(std::make_unique<RulesState>()), held(std::make_unique<HeldMembers>()), journal(held->journal),
+      room(_room), nextPlayerId(0), hostId(0), creatorInfo(new ServerInfo_User(config.creatorInfo)), gameStarted(false),
+      gameClosed(false), gameId(config.gameId), description(config.description.simplified()), password(config.password),
       maxPlayers(config.maxPlayers), gameTypes(config.gameTypes), activePlayer(-1), activePhase(-1),
       onlyBuddies(config.onlyBuddies), onlyRegistered(config.onlyRegistered),
       spectatorsAllowed(config.spectatorsAllowed), spectatorsNeedPassword(config.spectatorsNeedPassword),
@@ -194,9 +195,10 @@ Server_Game::Server_Game(const GameConfig &config, Server_Room *_room)
       shufflePlayers(config.shufflePlayers), commanderRules(config.commanderRules),
       automateCardEffects(config.automateCardEffects), prereleaseEvent(config.prereleaseEvent),
       draftEvent(config.draftEvent), sealedCommander(config.sealedCommander), prereleaseCode(config.prereleaseCode),
-      commanderPartyRuleset(config.commanderPartyRuleset), inactivityCounter(0), startTimeOfThisGame(0),
-      secondsElapsed(0), firstGameStarted(false), turnOrderReversed(false), startTime(QDateTime::currentDateTime()),
-      pingClock(nullptr), deckValidationStrategy(new Server_DefaultDeckValidationStrategy),
+      commanderPartyRuleset(config.commanderPartyRuleset), commanderParty(held->commanderParty),
+      pendingTriggerEvents(held->pendingTriggerEvents), inactivityCounter(0), startTimeOfThisGame(0), secondsElapsed(0),
+      firstGameStarted(false), turnOrderReversed(false), startTime(QDateTime::currentDateTime()), pingClock(nullptr),
+      deckValidationStrategy(new Server_DefaultDeckValidationStrategy),
       lifecycleStrategy(new Server_DefaultLifecycleStrategy), matchResultStrategy(new Server_NullMatchResultStrategy),
       gameMutex()
 {
@@ -1721,7 +1723,7 @@ void Server_Game::resetRulesForNewGame()
     rules->pendingRestart.reset();
     rules->spliceOffers.clear();
     rules->stackOrder.clear();
-    leftStackBatches.clear();
+    rules->leftStackBatches.clear();
     rules->publishedStackResolvers.clear();
     rules->pendingCastChoices.clear();
     rules->spellsCastThisTurn.clear();
@@ -3555,6 +3557,30 @@ void Server_Game::offerTriggers(GameEventStorage &ges, QList<QPair<int, int>> *c
         }
     }
     rules->departedTriggerBuffs.clear();
+}
+
+bool Server_Game::hasPendingTriggerEvents() const
+{
+    return !pendingTriggerEvents.isEmpty();
+}
+
+bool controlSubjectIs(const ControlEffect &entry, const Server_Card *card)
+{
+    return card && (entry.subjectSerial != 0 ? entry.subjectSerial == card->getSerial() : entry.subject == card);
+}
+
+void Server_Game::markLandPlayBatch(QObject *card, const QString &originZone)
+{
+    for (TriggerEvent &event : pendingTriggerEvents) {
+        if (event.kind != rules::TriggerSpec::Event::ChangesZoneAll || event.originZone != originZone) {
+            continue;
+        }
+        for (ZoneBatchCard &entry : event.batch) {
+            if (entry.card == card) {
+                entry.facts.landPlayCause = true;
+            }
+        }
+    }
 }
 
 void Server_Game::noteZoneBatch(const TriggerEvent &batch)
@@ -5549,10 +5575,6 @@ unspentManaFor(Server_Game *game, const rules::CardScriptLibrary &library, const
         if (ability.api != QLatin1String("UnspentMana")) {
             return;
         }
-        static const QHash<QString, int> kColorIndices = {
-            {QStringLiteral("White"), 0}, {QStringLiteral("Blue"), 1},  {QStringLiteral("Black"), 2},
-            {QStringLiteral("Red"), 3},   {QStringLiteral("Green"), 4}, {QStringLiteral("Colorless"), 5},
-        };
         enum class Scope
         {
             Everyone,
@@ -5575,9 +5597,9 @@ unspentManaFor(Server_Game *game, const rules::CardScriptLibrary &library, const
                     unsupportedReasons << QStringLiteral("ValidPlayer$ ") + value;
                 }
             } else if (key == QLatin1String("ManaType")) {
-                const auto it = kColorIndices.constFind(value);
-                if (it != kColorIndices.constEnd()) {
-                    typeMask = (1 << it.value());
+                const auto index = rules::wubrgColorlessNames().indexOf(value);
+                if (index >= 0) {
+                    typeMask = (1 << index);
                 } else {
                     supported = false;
                     unsupportedReasons << QStringLiteral("ManaType$ ") + value;
@@ -10171,7 +10193,7 @@ void Server_Game::stackCardRemoved(int playerId, int cardId)
     rules->lastRemovedStack = rules->stackOrder.takeAt(index);
     rules->lastRemovedStackIndex = index;
     rules->stackDirty = true;
-    leftStackBatches.insert({playerId, cardId}, rules->lastRemovedStack.batch);
+    rules->leftStackBatches.insert({playerId, cardId}, rules->lastRemovedStack.batch);
 }
 
 void Server_Game::stackPurgePlayer(int playerId)
@@ -10192,7 +10214,7 @@ void Server_Game::setStackSlot(int playerId, int cardId, int index)
     }
     StackRef entry = rules->stackOrder.takeAt(rules->stackOrder.indexOf(ref));
     // An undo puts an object back: it is still simultaneous with what it was put on the stack with (CR 603.3b).
-    entry.batch = leftStackBatches.value({playerId, cardId}, entry.batch);
+    entry.batch = rules->leftStackBatches.value({playerId, cardId}, entry.batch);
     rules->stackOrder.insert(qBound(0, index, int(rules->stackOrder.size())), entry);
     rules->stackDirty = true;
 }

@@ -10,17 +10,6 @@ using namespace rules;
 
 namespace
 {
-bool supported(const char *ability, const char *extra = "")
-{
-    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") + QString::fromLatin1(ability) +
-                         QLatin1Char('\n') + QString::fromLatin1(extra);
-    const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
-    return s.abilities.size() == 1 && s.abilities[0].supported;
-}
-} // namespace
-
-namespace
-{
 CardFacts bear(bool known, bool chosen)
 {
     CardFacts f;

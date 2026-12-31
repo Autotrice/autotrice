@@ -1,0 +1,214 @@
+// Server_Card per-card rules members kept out of server_card.h (#4657).
+
+#include "server_card.h"
+
+void Server_Card::undoLoyaltyAct(int prevEpoch)
+{
+    if (rules.loyaltyPaidCount > 1) {
+        --rules.loyaltyPaidCount;
+    } else {
+        rules.loyaltyPaidEpoch = prevEpoch;
+        rules.loyaltyPaidCount = 0;
+    }
+}
+
+int Server_Card::getActivationCount(int abilityIndex, int epoch) const
+{
+    if (epoch == CardRulesState::kGameEpoch) {
+        return rules.gameActivationCounts.value(abilityIndex, 0);
+    }
+    return rules.activationEpoch == epoch ? rules.activationCounts.value(abilityIndex, 0) : 0;
+}
+
+void Server_Card::addActivation(int abilityIndex, int epoch, int delta)
+{
+    if (epoch == CardRulesState::kGameEpoch) {
+        const int now = qMax(0, rules.gameActivationCounts.value(abilityIndex, 0) + delta);
+        if (now == 0) {
+            rules.gameActivationCounts.remove(abilityIndex);
+        } else {
+            rules.gameActivationCounts.insert(abilityIndex, now);
+        }
+        return;
+    }
+    if (rules.activationEpoch != epoch) {
+        rules.activationEpoch = epoch;
+        rules.activationCounts.clear();
+    }
+    const int now = qMax(0, rules.activationCounts.value(abilityIndex, 0) + delta);
+    if (now == 0) {
+        rules.activationCounts.remove(abilityIndex);
+    } else {
+        rules.activationCounts.insert(abilityIndex, now);
+    }
+}
+
+void Server_Card::setRandomChoiceOffer(int offerNumber, const QStringList &keys)
+{
+    while (rules.randomChoiceOffers.size() <= offerNumber) {
+        rules.randomChoiceOffers.append(QStringList());
+    }
+    rules.randomChoiceOffers[offerNumber] = keys;
+}
+
+void Server_Card::reopenExtraCostChoice()
+{
+    rules.extraCostChoice = -1;
+    rules.bargained = -1;
+    rules.teamwork = -1;
+    rules.castModes.clear();
+    rules.castModesChosen = false;
+}
+
+void Server_Card::setEnchantedGraveHost(int cardId, int ownerId, int zoneChanges, quintptr hostObject)
+{
+    enchantedGraveCardId = cardId;
+    enchantedGraveOwnerId = ownerId;
+    enchantedGraveZoneChanges = cardId >= 0 ? zoneChanges : -1;
+    enchantedGraveHostObject = cardId >= 0 ? hostObject : 0;
+}
+
+Server_Card *Server_Card::departedAttachedToAt(int zoneChangesThen) const
+{
+    auto *host = static_cast<Server_Card *>(rules.departedAttachedTo.data());
+    if (!host || zoneChangesThen < 0 || rules.departedAttachedToZoneChanges != zoneChangesThen ||
+        host->getZoneChanges() != rules.departedAttachedToHostZoneChanges) {
+        return nullptr;
+    }
+    return host;
+}
+
+void Server_Card::setTempCopy(const QString &beforeCopyOf,
+                              const CardRulesState::CopyMods &beforeMods,
+                              const QString &beforeNote,
+                              const serverrules::Duration &duration)
+{
+    rules.tempCopy = true;
+    rules.tempCopyDuration = duration;
+    rules.tempBeforeCopyOf = beforeCopyOf;
+    rules.tempBeforeMods = beforeMods;
+    rules.tempBeforeNote = beforeNote;
+}
+
+void Server_Card::clearTempCopy()
+{
+    rules.tempCopy = false;
+    rules.tempCopyDuration = {};
+    rules.tempBeforeCopyOf.clear();
+    rules.tempBeforeMods = {};
+    rules.tempBeforeNote.clear();
+}
+
+OfferedMember Server_Card::currentOfferedMember() const
+{
+    return {offer().offeredEvent,           offer().offeredTriggerSource,     rules.xPaid,
+            offer().offeredOriginId,        offer().offeredChosenPlayerId,    rules.offeredChosenNumber,
+            rules.offeredSourceZoneChanges, rules.offeredSourceOnBattlefield, rules.offeredSourceSerial};
+}
+
+bool Server_Card::advanceOfferedMember()
+{
+    if (offer().offeredQueue.isEmpty()) {
+        return false;
+    }
+    const OfferedMember next = offerMut().offeredQueue.takeFirst();
+    offerMut().offeredEvent = next.event;
+    offerMut().offeredTriggerSource = next.source;
+    rules.offeredSourceZoneChanges = next.sourceZoneChanges;
+    rules.offeredSourceOnBattlefield = next.sourceOnBattlefield;
+    rules.offeredSourceSerial = next.sourceSerial;
+    rules.offeredChosenNumber = next.chosenNumber;
+    rules.xPaid = next.xPaid;
+    offerMut().offeredOriginId = next.originId;
+    offerMut().offeredChosenPlayerId = next.chosenPlayerId;
+    return true;
+}
+
+void Server_Card::restoreOfferedMember(const OfferedMember &member)
+{
+    offerMut().offeredQueue.prepend(currentOfferedMember());
+    offerMut().offeredEvent = member.event;
+    offerMut().offeredTriggerSource = member.source;
+    rules.offeredSourceZoneChanges = member.sourceZoneChanges;
+    rules.offeredSourceOnBattlefield = member.sourceOnBattlefield;
+    rules.offeredSourceSerial = member.sourceSerial;
+    rules.offeredChosenNumber = member.chosenNumber;
+    rules.xPaid = member.xPaid;
+    offerMut().offeredOriginId = member.originId;
+    offerMut().offeredChosenPlayerId = member.chosenPlayerId;
+}
+
+void Server_Card::absorbOfferedMembers(const Server_Card &other)
+{
+    OfferedMember current = other.currentOfferedMember();
+    if (current.originId < 0) {
+        current.originId = other.id;
+    }
+    offerMut().offeredQueue.append(current);
+    for (OfferedMember member : other.offer().offeredQueue) {
+        if (member.originId < 0) {
+            member.originId = other.id;
+        }
+        offerMut().offeredQueue.append(member);
+    }
+}
+
+bool Server_Card::hasMergedOfferMembers() const
+{
+    if (offer().offeredOriginId >= 0) {
+        return true;
+    }
+    for (const OfferedMember &member : offer().offeredQueue) {
+        if (member.originId >= 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Server_Card::dropOfferedMembersOf(int originId, QList<OfferedMember> &removed)
+{
+    const auto originOf = [this](int origin) { return origin < 0 ? id : origin; };
+    QList<OfferedMember> kept;
+    for (const OfferedMember &member : offerMut().offeredQueue) {
+        (originOf(member.originId) == originId ? removed : kept).append(member);
+    }
+    offerMut().offeredQueue = kept;
+    if (originOf(offer().offeredOriginId) == originId) {
+        removed.prepend(currentOfferedMember());
+        return advanceOfferedMember();
+    }
+    return true;
+}
+
+bool Server_Card::noteEffectsReported(const QString &eotBuffs,
+                                      const QStringList &grantedKeywords,
+                                      const QStringList &goadedBy,
+                                      bool mustAttack)
+{
+    if (rules.eotBuffsReported == eotBuffs && rules.grantedKeywordsReported == grantedKeywords &&
+        rules.attackGoadedByReported == goadedBy && rules.attackMustAttackReported == mustAttack) {
+        return false;
+    }
+    rules.eotBuffsReported = eotBuffs;
+    rules.grantedKeywordsReported = grantedKeywords;
+    rules.attackGoadedByReported = goadedBy;
+    rules.attackMustAttackReported = mustAttack;
+    return true;
+}
+
+Server_Card *Server_Card::setStashedCard(Server_Card *card)
+{
+    // setStashedCard should only be called on creation of a new card, so
+    // there should never be an already existing stashed card.
+    Q_ASSERT(!stashedCard);
+
+    // Stashed cards can't themselves have stashed cards, and tokens can't
+    // be stashed.
+    if (card->stashedCard || card->getDestroyOnZoneChange()) {
+        stashedCard = card->takeStashedCard();
+        return card;
+    }
+    stashedCard = card;
+    return nullptr;
+}

@@ -24,6 +24,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/check_context.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
@@ -186,7 +187,7 @@ protected:
     {
         rng = &testRng;
         rules::EffectCheck check;
-        check.check = [](const rules::ScriptAbility &, bool) { return QStringList{}; };
+        check.check = rules::listCheck([](const rules::ScriptAbility &, bool) { return QStringList{}; });
         check.changesBoard = true;
         rules::EffectRegistry::instance().add(QStringLiteral("TestStep"), check);
         EffectHandlerTestAccess::add(std::make_shared<StepHandler>());

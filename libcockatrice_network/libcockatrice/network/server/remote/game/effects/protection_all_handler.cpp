@@ -23,6 +23,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/gap_report.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -145,8 +146,7 @@ public:
             prompt.min = 1;
             prompt.max = 1;
             prompt.text = QStringLiteral("Choose a color for protection");
-            for (const QString &color : {QStringLiteral("white"), QStringLiteral("blue"), QStringLiteral("black"),
-                                         QStringLiteral("red"), QStringLiteral("green")}) {
+            for (const QString &color : rules::wubrgLowerNames()) {
                 PromptOption o;
                 o.key = color;
                 o.label = capitalized(color);

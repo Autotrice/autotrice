@@ -24,12 +24,12 @@ CardFacts creature()
 
 Match match(const char *form, const CardFacts &facts, bool allowX = false)
 {
-    return ValidSelector::parse(form, allowX, true, false, true).matches(facts);
+    return ValidSelector::parse(form, {.allowX = allowX, .allowY = true, .allowNamedVar = true}).matches(facts);
 }
 
 bool supported(const char *form, bool allowX = false)
 {
-    return ValidSelector::parse(form, allowX, true, false, true).isSupported();
+    return ValidSelector::parse(form, {.allowX = allowX, .allowY = true, .allowNamedVar = true}).isSupported();
 }
 } // namespace
 
@@ -46,7 +46,7 @@ TEST(T5SelNumericVarB, SupportedForms)
                              "Creature.powerGTtoughness", "Creature.numTypesGE2",
                              "Card.numTypesEQ1",          "Creature.counters_GE1_P1P1",
                              "Creature.counters_GE_M1M1", "Card.ManaSpent EQ0"}) {
-        const ValidSelector s = ValidSelector::parse(form, false, true, false, true);
+        const ValidSelector s = ValidSelector::parse(form, {.allowY = true, .allowNamedVar = true});
         EXPECT_TRUE(s.isSupported()) << form << " unsupported: " << s.unsupported.join(',').toStdString();
     }
     for (const char *form : {"Creature.counters_GEX_CHARGE", "Creature.counters_LTX_P1P1", "Creature.totalPT_EQX"}) {

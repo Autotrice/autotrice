@@ -9,10 +9,12 @@
 // graveyard and exile. Searching another player's library (`Defined$`, `DefinedPlayer$`), other destinations and
 // `Shuffle$ False` (a later link shuffles) stay manual and report `zone:` / `param:` reasons.
 
+#include "../check_context.h"
 #include "../count_expr.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../link_condition.h"
+#include "../refusal_reason.h"
 #include "../static_condition.h"
 #include "../valid_selector.h"
 #include "../zone_move_spec.h"
@@ -389,7 +391,7 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
     // value would name a decider the search doesn't ask.
     if (ability.has(QStringLiteral("Optional"))) {
         const QString optional = ability.param(QStringLiteral("Optional")).trimmed();
-        reasons.removeAll(QStringLiteral("param:ChangeZone.Optional"));
+        settle(reasons, RefusalReason::param(QStringLiteral("ChangeZone"), QStringLiteral("Optional")));
         if (optional != QLatin1String("True") && optional != QLatin1String("You")) {
             reasons.append(QStringLiteral("param:ChangeZone.Optional"));
         }
@@ -494,9 +496,12 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
     if (ability.has(QStringLiteral("SameNameAsEach"))) {
         // The count is one per referenced permanent, so a ChangeNum$ beside it would mean something else.
         const QString value = ability.param(QStringLiteral("SameNameAsEach")).trimmed();
-        const bool readable = value == QLatin1String("ChosenCard") ||
-                              (value.startsWith(QLatin1String("Valid ")) &&
-                               ValidSelector::parse(value.mid(6).trimmed(), true, true, true, true).isSupported());
+        const bool readable =
+            value == QLatin1String("ChosenCard") ||
+            (value.startsWith(QLatin1String("Valid ")) &&
+             ValidSelector::parse(value.mid(6).trimmed(),
+                                  {.allowX = true, .allowY = true, .allowCombatRefs = true, .allowNamedVar = true})
+                 .isSupported());
         if (!readable || eachSearch || ability.has(QStringLiteral("ChangeNum"))) {
             reasons.append(QStringLiteral("param:ChangeZone.SameNameAsEach"));
         }
@@ -635,7 +640,7 @@ QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, b
         ((primary == QLatin1String("Hand") && alternative == QLatin1String("Battlefield")) ||
          (primary == QLatin1String("Battlefield") && alternative == QLatin1String("Hand")))) {
         for (const char *key : {"DestinationAlternative", "DestAltSVar", "DestAltSVarCompare"}) {
-            reasons.removeAll(QStringLiteral("param:ChangeZone.") + QLatin1String(key));
+            settle(reasons, RefusalReason::param(QStringLiteral("ChangeZone"), QLatin1String(key)));
         }
     }
     // Z6: `Mandatory$ True` is the default for a move of known cards (nothing is asked); False would ask.
@@ -643,7 +648,7 @@ QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, b
         ability.param(QStringLiteral("Mandatory")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZone.Mandatory"));
     }
-    reasons.removeAll(QStringLiteral("defined:ChangeZone.Remembered")); // read here
+    settle(reasons, RefusalReason::defined(QStringLiteral("ChangeZone"), QStringLiteral("Remembered"))); // read here
     reasons.append(LinkCondition::parse(ability).reasons);
     for (const char *key : {"ForgetChanged", "Imprint", "RememberChanged"}) {
         const QString name = QLatin1String(key);
@@ -666,8 +671,8 @@ QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, b
     }
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
     if (isRandomLibraryBottom(ability)) {
-        reasons.removeAll(QStringLiteral("param:ChangeZone.LibraryPosition"));
-        reasons.removeAll(QStringLiteral("param:ChangeZone.RandomOrder"));
+        settle(reasons, RefusalReason::param(QStringLiteral("ChangeZone"), QStringLiteral("LibraryPosition")));
+        settle(reasons, RefusalReason::param(QStringLiteral("ChangeZone"), QStringLiteral("RandomOrder")));
     } else if (destination != QLatin1String("Battlefield") && destination != QLatin1String("Hand") &&
                destination != QLatin1String("Graveyard") && destination != QLatin1String("Exile")) {
         reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
@@ -684,7 +689,7 @@ QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, b
 void registerShuffleChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
+    check.check = listCheck([](const ScriptAbility &ability, bool playerChosen) {
         // T6-VALIDTGTS: `ValidTgts$ Player` names the player who shuffles (the handler shuffles that target's
         // library); one player only, and `Defined$` may not name someone else.
         QSet<QString> allowed = {"Defined"};
@@ -699,7 +704,7 @@ void registerShuffleChecks(EffectRegistry &registry)
             reasons.append(QStringLiteral("param:Shuffle.Defined"));
         }
         return reasons;
-    };
+    });
     check.definedNamesPlayers = true; // #2283: Defined$ names players; a damaged permanent is no player
     registry.add(QStringLiteral("Shuffle"), check);
 }

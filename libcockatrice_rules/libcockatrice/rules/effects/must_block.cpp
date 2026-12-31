@@ -9,6 +9,7 @@
 // the blocker at resolution is read for `Choices$` with `Chooser$ TriggeredDefendingPlayer`; other choosers stay
 // manual.
 
+#include "../check_context.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
@@ -71,7 +72,7 @@ QStringList checkMustBlock(const ScriptAbility &ability, bool playerChosen)
 void registerMustBlockChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkMustBlock;
+    check.check = listCheck(checkMustBlock);
     check.changesBoard = true;
     registry.add(QStringLiteral("MustBlock"), check);
 }

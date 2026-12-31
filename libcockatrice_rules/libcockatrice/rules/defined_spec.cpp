@@ -259,7 +259,7 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         if (!rest.isEmpty()) {
             spec.kind = StackObject;
             spec.stackRef = StackRef::ValidStack;
-            spec.selector = ValidSelector::parse(rest, false, false, false, false, true, true);
+            spec.selector = ValidSelector::parse(rest, {.allowStackAbilityBase = true});
             spec.selectorErrors = spec.selector.unsupported;
         }
     } else if (v == QLatin1String("ChosenCard")) {
@@ -305,7 +305,7 @@ DefinedSpec DefinedSpec::parse(const QString &value)
         if (!rest.isEmpty() && !rest.contains(QLatin1Char('&'))) {
             spec.kind = ValidCards;
             // The cards judged are battlefield permanents, where combat references (`blockedBySource`) apply.
-            spec.selector = ValidSelector::parse(rest, false, false, true);
+            spec.selector = ValidSelector::parse(rest, {.allowCombatRefs = true});
             spec.selectorErrors = spec.selector.unsupported;
         }
     } else if (v.startsWith(QLatin1String("ValidAll "))) {

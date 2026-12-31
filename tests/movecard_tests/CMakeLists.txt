@@ -29,10 +29,13 @@ include(${CMAKE_CURRENT_LIST_DIR}/grouped-tests.cmake)
 add_library(movecard_test_fixture STATIC ${CMAKE_CURRENT_SOURCE_DIR}/movecard_test_fixture.cpp)
 target_link_libraries(
   movecard_test_fixture PUBLIC libcockatrice_network_server_remote libcockatrice_rng libcockatrice_server_dev
-                               ${TEST_QT_MODULES}
+                               ${TEST_QT_MODULES} ${GTEST_BOTH_LIBRARIES}
 )
 target_compile_options(movecard_test_fixture PRIVATE ${COCKATRICE_TEST_OPTIMIZATION})
 set_target_properties(movecard_test_fixture PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+if(NOT GTEST_FOUND)
+  add_dependencies(movecard_test_fixture gtest)
+endif()
 
 # These tests read the sources; give them the tree root so they work from any working directory (a relative __FILE__
 # would resolve against ctest's cwd, build/tests/movecard_tests).
@@ -41,6 +44,7 @@ set_source_files_properties(
   keyword_damage_guard_test.cpp loss_point_test.cpp object_gone_resolution_test.cpp one_draw_path_test.cpp
   phasing_gate_test.cpp board_shared_guard_test.cpp eval_cache_key_guard_test.cpp
   serial_identity_guard_test.cpp
+  server_game_fanout_test.cpp
   replacement_gate_retire_test.cpp sba_lethal_damage_test.cpp
   t8_951_manifest_targeted_players_choose_from_hand_test.cpp
   fix_4374_move_intent_test.cpp

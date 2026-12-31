@@ -59,16 +59,10 @@ using movecard_test::ScriptedServer;
 constexpr int kDeclareAttackers = 5;
 constexpr int kDeclareBlockers = 6;
 
-class GrantedKeywordManualReasonsTest : public ::testing::Test
+class GrantedKeywordManualReasonsTest
+    : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>
 {
 protected:
-    LowestRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[2];
-    QuietUserInterface *uis[2] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[2] = {};
     ResponseContainer rc{0};
     bool loaded[4] = {};
 
@@ -85,27 +79,13 @@ protected:
 
     void SetUp() override
     {
-        rng = &testRng;
         server.library.addScript("test_bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:1/1\n");
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
         loaded[0] = addReal("e/eldrazi_conscription.txt");
         loaded[1] = addReal("a/afterlife_insurance.txt");
         loaded[2] = addReal("c/captain_rex_nebula.txt");
         loaded[3] = addReal("s/sensei_golden_tail.txt");
-        for (int i = 0; i < 2; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
+        MoveCardTestBase::SetUp();
     }
 
     static std::string makeDeck()

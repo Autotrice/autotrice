@@ -1500,7 +1500,7 @@ std::optional<CardFace> fusedFaceOf(const CardScript &script, QString *reason)
         }
         face.svars.insert(it.key(), it.value());
     }
-    const QString rightName = QStringLiteral("FuseRightHalf");
+    const QString rightName = keywordSVar(u"FuseRightHalf");
     if (face.svars.contains(rightName)) {
         return fail(QStringLiteral("SVar name taken"));
     }

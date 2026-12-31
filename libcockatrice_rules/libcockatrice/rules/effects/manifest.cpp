@@ -3,6 +3,8 @@
 // Manifest, ManifestDread and Incubate: the support side. The resolve side is game/effects/manifest_handler.cpp in
 // the network library.
 
+#include "../chain_reads.h"
+#include "../check_context.h"
 #include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
@@ -174,7 +176,7 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
     if (!targetsOk) {
         reasons.append(QStringLiteral("targets:%1").arg(ability.api));
     }
-    if (ability.has(QStringLiteral("Amount")) && !isComputedAmount(ability, QStringLiteral("Amount"), svars)) {
+    if (ability.has(QStringLiteral("Amount")) && !detail::isComputedAmount(ability, QStringLiteral("Amount"), svars)) {
         bool ok = false;
         const int amount = ability.param(QStringLiteral("Amount")).trimmed().toInt(&ok);
         const QString reason = QStringLiteral("expr:%1.Amount").arg(ability.api);
@@ -186,7 +188,7 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
         // A repeat count is a number of at least zero or an amount worked out at resolve.
         bool ok = false;
         const int times = ability.param(QStringLiteral("Times")).trimmed().toInt(&ok);
-        if ((ok && times < 0) || (!ok && !isComputedAmount(ability, QStringLiteral("Times"), svars))) {
+        if ((ok && times < 0) || (!ok && !detail::isComputedAmount(ability, QStringLiteral("Times"), svars))) {
             reasons.append(QStringLiteral("param:Incubate.Times"));
         }
     }
@@ -195,15 +197,26 @@ QStringList checkAmountOnly(const ScriptAbility &ability, bool playerChosen, con
 
 } // namespace
 
+namespace
+{
+/// Manifest for an earlier target's controller.
+void manifestInContext(const CheckContext &context, CheckResult &out)
+{
+    const ScriptAbility &ability = context.ability;
+    if ((ability.api == QLatin1String("Manifest") || ability.api == QLatin1String("ManifestDread")) &&
+        context.hasTarget && !ability.has(QStringLiteral("ValidTgts")) &&
+        ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController")) {
+        out.settle(RefusalReason::param(ability.api, QStringLiteral("DefinedPlayer")));
+    }
+}
+} // namespace
+
 void registerManifestChecks(EffectRegistry &registry)
 {
     for (const QString &api : {QStringLiteral("Manifest"), QStringLiteral("ManifestDread"), QStringLiteral("Incubate"),
                                QStringLiteral("Cloak")}) {
         EffectCheck check;
-        check.check = [](const ScriptAbility &ability, bool playerChosen) {
-            return checkAmountOnly(ability, playerChosen, nullptr);
-        };
-        check.checkWithSvars = checkAmountOnly;
+        check.check = inContext(listCheck(checkAmountOnly), manifestInContext);
         check.changesBoard = true;
         registry.add(api, check);
     }

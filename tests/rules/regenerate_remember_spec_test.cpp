@@ -2,6 +2,8 @@
 // automated (the shield runs it when it is used); RememberObjects$ only feeds it and stays refused. Scripts are
 // made-up cards.
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
@@ -17,11 +19,7 @@ FaceSupport check(const char *ability, const char *extra = "")
     return checkSupport(CardScript::parse(text).faces[0]);
 }
 
-bool supported(const char *ability, const char *extra = "")
-{
-    const FaceSupport s = check(ability, extra);
-    return s.abilities.size() == 1 && s.abilities[0].supported;
-}
+using rules_test::supported;
 
 bool refusedMentioning(const char *ability, const QString &needle, const char *extra = "")
 {

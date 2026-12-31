@@ -1,15 +1,18 @@
 {
     "cards": [
-        "Forest",
-        "Mountain",
         "Grizzly Bears",
-        "Ghostly Wings",
-        "Plains",
+        "Divination",
+        "Ornithopter",
+        "Island",
+        "Mountain",
+        "Lightning Bolt",
         "Swamp",
-        "Island"
+        "Ghostly Wings",
+        "Forest",
+        "Plains"
     ],
     "name": "ghostly-wings-undo-mismatch-65b72893",
-    "origin": "found by sim_runner --probe-card \"Ghostly Wings\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Ghostly Wings did not restore the state:\n  + (extra) A.hand#10 goo.gle/debugstr    id: 10 name: \"Grizzly Bears\" x: 0 y: 0 tapped: )",
+    "origin": "found by sim_runner --probe-card \"Ghostly Wings\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Ghostly Wings did not restore the state:\n  + (extra) A.hand#10 goo.gle/debugstr    id: 10 name: \"Grizzly Bears\" x: 0 y: 0 tapped: ); re-recorded unshrunk for #4657, cut after the last undo the runner can replay",
     "setup": {
         "A": {
             "battlefield": [
@@ -33,55 +36,70 @@
                 "Forest",
                 "Forest",
                 "Forest",
-                "Grizzly Bears"
+                "Grizzly Bears",
+                "Ornithopter",
+                {
+                    "name": "Ghostly Wings",
+                    "ready": true
+                }
+            ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
                 "Ghostly Wings"
             ],
             "library_top": [
-                "Forest",
-                "Island",
-                "Island",
-                "Forest",
-                "Swamp",
-                "Island",
                 "Plains",
                 "Plains",
-                "Island",
+                "Mountain",
                 "Mountain",
                 "Plains",
-                "Mountain"
+                "Swamp",
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp",
+                "Forest"
             ]
         },
         "B": {
             "battlefield": [
+                "Ornithopter",
                 "Grizzly Bears",
                 "Grizzly Bears"
             ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
+            ],
             "hand": [
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Swamp"
             ],
             "library_top": [
-                "Island",
                 "Plains",
-                "Mountain",
+                "Island",
                 "Forest",
-                "Forest",
+                "Swamp",
+                "Island",
                 "Island",
                 "Swamp",
+                "Forest",
+                "Plains",
                 "Mountain",
-                "Swamp",
-                "Plains",
-                "Plains",
-                "Mountain"
+                "Mountain",
+                "Swamp"
             ]
         },
         "active": "A",
         "phase": "main1"
-    },
-    "shrunk_from": {
-        "cards": 7,
-        "setup": 56,
-        "steps": 24
     },
     "steps": [
         {
@@ -142,21 +160,25 @@
             }
         },
         {
+            "do": "snapshot",
+            "name": "before-3"
+        },
+        {
             "card": "Ghostly Wings",
             "do": "resolve"
         },
         {
             "do": "answer_prompt",
             "options": [
-                2
+                0
             ]
         },
         {
-            "card": "Ghostly Wings",
-            "do": "activate",
-            "index": 0,
-            "pay_cost": true
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-3"
+            },
+            "what": "resolve"
         }
-    ],
-    "xfail": "65b72893 undo_mismatch (Ghostly Wings): undo probe: undo-resolve of Ghostly Wings did not restore the state: + (extra) A.hand id: name: \"Ghostly Wings\" x: y: tapped: false provider_id: \"\" - ..."
+    ]
 }

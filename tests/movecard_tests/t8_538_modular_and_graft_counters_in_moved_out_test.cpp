@@ -103,77 +103,23 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-class ModularGraftTest : public ::testing::Test
+class ModularGraftTest : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>
 {
 protected:
-    LowestRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[2];
-    QuietUserInterface *uis[2] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[2] = {};
     ResponseContainer rc{0};
 
     void SetUp() override
     {
-        rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        for (int i = 0; i < 2; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
+        MoveCardTestBase::SetUp();
         startGame();
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
     }
 
     void startGame(bool automate = true)
     {
-        GameConfig config{.creatorInfo = users[0],
-                          .gameId = 1,
-                          .description = QString(),
-                          .password = QString(),
-                          .maxPlayers = 2,
-                          .gameTypes = QList<int>(),
-                          .onlyBuddies = false,
-                          .onlyRegistered = false,
-                          .spectatorsAllowed = false,
-                          .spectatorsNeedPassword = false,
-                          .spectatorsCanTalk = false,
-                          .spectatorsSeeEverything = false,
-                          .startingLifeTotal = 40,
-                          .shareDecklistsOnLoad = false,
-                          .shufflePlayers = false,
-                          .commanderRules = false,
-                          .automateCardEffects = automate};
-        game = new Server_Game(config, &room);
-        for (auto *ui : uis) {
-            game->addPlayer(ui, rc, GameRoleInfo{}, false);
-        }
-        const auto all = game->getPlayers();
-        for (int i = 0; i < 2; ++i) {
-            players[i] = qobject_cast<Server_Player *>(all.value(i));
-            ASSERT_NE(players[i], nullptr);
-            Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
-            GameEventStorage ges;
-            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
-            players[i]->setReadyStart(true);
-        }
-        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
-        ASSERT_TRUE(game->getGameStarted());
-        keepAllOpeningHands(game);
+        startSeatedGame({.deck = makeDeck(), .automate = automate}, rc);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -551,8 +497,8 @@ TEST_F(ModularGraftTest, ExpansionsAreWrittenAndRecognised)
     EXPECT_TRUE(reasonsOf(kScripts[5][1], "Graft").isEmpty());
     EXPECT_FALSE(reasonsOf("Name:Odd\nManaCost:2\nTypes:Creature Elf\nPT:0/0\nK:Graft:X\n", "Graft").isEmpty());
     const rules::CardScript wander = rules::CardScript::parse(QString::fromUtf8(kScripts[3][1]));
-    EXPECT_EQ(wander.faces[0].svars.value(QStringLiteral("SunburstCount")), QStringLiteral("Count$Converge"));
-    EXPECT_EQ(wander.faces[0].svars.value(QStringLiteral("ModularCount")),
+    EXPECT_EQ(wander.faces[0].svars.value(rules::keywordSVar(u"SunburstCount")), QStringLiteral("Count$Converge"));
+    EXPECT_EQ(wander.faces[0].svars.value(rules::keywordSVar(u"ModularCount")),
               QStringLiteral("TriggeredCard$CardCounters.P1P1"));
     for (const char *text : {kScripts[2][1], kScripts[3][1], kScripts[4][1], kScripts[5][1]}) {
         const rules::CardScript script = rules::CardScript::parse(QString::fromUtf8(text));

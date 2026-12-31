@@ -1,14 +1,18 @@
 {
     "cards": [
-        "Forest",
-        "Mountain",
-        "Plains",
         "Swamp",
+        "Forest",
+        "Grizzly Bears",
+        "Lightning Bolt",
+        "Mountain",
+        "Ornithopter",
         "Qarsi High Priest",
-        "Island"
+        "Plains",
+        "Island",
+        "Divination"
     ],
     "name": "qarsi-high-priest-undo-mismatch-2d335315",
-    "origin": "found by sim_runner --probe-card \"Qarsi High Priest\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Qarsi High Priest did not restore the state:\n  - (lost) A.deck#4 goo.gle/debugonly    id: 4 name: \"Forest\" tapped: false provider_)",
+    "origin": "found by sim_runner --probe-card \"Qarsi High Priest\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Qarsi High Priest did not restore the state:\n  - (lost) A.deck#4 goo.gle/debugonly    id: 4 name: \"Forest\" tapped: false provider_); re-recorded unshrunk for #4657, cut after the last undo the runner can replay",
     "setup": {
         "A": {
             "battlefield": [
@@ -31,53 +35,71 @@
                 "Forest",
                 "Forest",
                 "Forest",
-                "Forest"
+                "Forest",
+                "Grizzly Bears",
+                "Ornithopter",
+                {
+                    "name": "Qarsi High Priest",
+                    "ready": true
+                }
+            ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
                 "Qarsi High Priest"
             ],
             "library_top": [
-                "Forest",
-                "Island",
                 "Plains",
-                "Island",
-                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
                 "Swamp",
-                "Island",
-                "Plains",
+                "Forest",
                 "Mountain",
                 "Plains",
                 "Mountain",
+                "Swamp",
                 "Forest"
             ]
         },
         "B": {
             "battlefield": [
+                "Ornithopter",
+                "Grizzly Bears",
+                "Grizzly Bears"
+            ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Swamp"
             ],
             "library_top": [
-                "Island",
                 "Plains",
-                "Mountain",
+                "Island",
                 "Forest",
-                "Forest",
+                "Swamp",
+                "Island",
                 "Island",
                 "Swamp",
+                "Forest",
+                "Plains",
                 "Mountain",
-                "Swamp",
-                "Plains",
-                "Plains",
-                "Mountain"
+                "Mountain",
+                "Swamp"
             ]
         },
         "active": "A",
         "phase": "main1"
-    },
-    "shrunk_from": {
-        "cards": 7,
-        "setup": 56,
-        "steps": 17
     },
     "steps": [
         {
@@ -129,27 +151,6 @@
                 "matches_snapshot": "before-2"
             },
             "what": "resolve"
-        },
-        {
-            "card": "Qarsi High Priest",
-            "do": "resolve"
-        },
-        {
-            "card": "Swamp#2",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Plains",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Qarsi High Priest",
-            "do": "activate",
-            "index": 0,
-            "pay_cost": true
         }
-    ],
-    "xfail": "2d335315 undo_mismatch (Fierce Invocation): undo probe: undo-resolve of Fierce Invocation did not restore the state: - (lost) A.deck id: name: \"Forest\" tapped: false provider_id: \"\" + (extra) ..."
+    ]
 }

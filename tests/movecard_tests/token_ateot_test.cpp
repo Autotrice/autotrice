@@ -9,6 +9,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
+#include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "movecard_test_fixture.h"
@@ -17,6 +18,8 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
+#include <QProcessEnvironment>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
@@ -30,11 +33,8 @@
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
-#include <QFile>
-#include <QProcessEnvironment>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -44,7 +44,6 @@ namespace
 using movecard_test::LowestRng;
 
 using movecard_test::QuietUserInterface;
-
 
 using movecard_test::ScriptedServer;
 const char *kScripts[][2] = {
@@ -81,80 +80,29 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-class TokenAteotTest : public ::testing::Test
+class TokenAteotTest : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>
 {
 protected:
-    LowestRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[2];
-    QuietUserInterface *uis[2] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[2] = {};
-
     void SetUp() override
     {
-        rng = &testRng;
-        server.library.addTokenScript("r_3_1_elemental_haste", "Name:Elemental Token\nManaCost:no cost\nTypes:Creature Elemental\nPT:3/1\nColors:red\nK:Haste\n");
-        server.library.addTokenScript("w_4_4_angel_flying", "Name:Angel Token\nManaCost:no cost\nTypes:Creature Angel\nPT:4/4\nColors:white\nK:Flying\n");
-        server.library.addTokenScript("gu_0_0_fractal", "Name:Fractal Token\nManaCost:no cost\nTypes:Creature Fractal\nPT:0/0\n");
+        server.library.addTokenScript(
+            "r_3_1_elemental_haste",
+            "Name:Elemental Token\nManaCost:no cost\nTypes:Creature Elemental\nPT:3/1\nColors:red\nK:Haste\n");
+        server.library.addTokenScript(
+            "w_4_4_angel_flying",
+            "Name:Angel Token\nManaCost:no cost\nTypes:Creature Angel\nPT:4/4\nColors:white\nK:Flying\n");
+        server.library.addTokenScript("gu_0_0_fractal",
+                                      "Name:Fractal Token\nManaCost:no cost\nTypes:Creature Fractal\nPT:0/0\n");
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
-        for (int i = 0; i < 2; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
+        MoveCardTestBase::SetUp();
     }
 
     bool automate = true;
     void startGame()
     {
-        GameConfig config{.creatorInfo = users[0],
-                          .gameId = 1,
-                          .description = QString(),
-                          .password = QString(),
-                          .maxPlayers = 2,
-                          .gameTypes = QList<int>(),
-                          .onlyBuddies = false,
-                          .onlyRegistered = false,
-                          .spectatorsAllowed = false,
-                          .spectatorsNeedPassword = false,
-                          .spectatorsCanTalk = false,
-                          .spectatorsSeeEverything = false,
-                          .startingLifeTotal = 40,
-                          .shareDecklistsOnLoad = false,
-                          .shufflePlayers = false,
-                          .commanderRules = false,
-                          .automateCardEffects = automate};
-        game = new Server_Game(config, &room);
-        ResponseContainer rc(0);
-        for (auto *ui : uis) {
-            game->addPlayer(ui, rc, GameRoleInfo{}, false);
-        }
-        const auto all = game->getPlayers();
-        for (int i = 0; i < 2; ++i) {
-            players[i] = qobject_cast<Server_Player *>(all.value(i));
-            ASSERT_NE(players[i], nullptr);
-            Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
-            GameEventStorage ges;
-            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
-            players[i]->setReadyStart(true);
-        }
-        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
-        ASSERT_TRUE(game->getGameStarted());
-        keepAllOpeningHands(game);
+        startSeatedGame({.deck = makeDeck(), .automate = automate});
     }
 
     /// Moves the first card called @p name from the library to @p zone.

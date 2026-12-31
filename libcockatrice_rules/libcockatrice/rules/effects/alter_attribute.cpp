@@ -20,6 +20,7 @@
 #include "alter_attribute.h"
 
 #include "../card_script.h"
+#include "../check_context.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
@@ -113,7 +114,7 @@ EtbPrepared EtbPrepared::parse(const QString &keyword, const QMap<QString, QStri
 void registerAlterAttributeChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkAlterAttribute;
+    check.check = listCheck(checkAlterAttribute);
     check.changesBoard = true;
     registry.add(QStringLiteral("AlterAttribute"), check);
 }

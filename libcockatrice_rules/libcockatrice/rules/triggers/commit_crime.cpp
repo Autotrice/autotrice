@@ -5,6 +5,7 @@
 // (Server_AbstractPlayer::cmdCreateArrow). ValidPlayer$ You / Opponent (or none: any player) is who committed it;
 // PlayerTurn$ / OpponentTurn$ check whose turn it is. Any other parameter keeps the trigger manual.
 
+#include "../refusal_reason.h"
 #include "../trigger_mode.h"
 #include "event_params.h"
 
@@ -17,15 +18,15 @@ namespace
 void parseCommitCrime(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     spec.event = TriggerSpec::Event::CommitCrime;
-    eventparams::checkParams(trigger, spec, QStringLiteral("CommitCrime"),
-                             {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider", "PlayerTurn",
-                              "OpponentTurn"});
+    eventparams::checkParams(
+        trigger, spec, QStringLiteral("CommitCrime"),
+        {"ValidPlayer", "Execute", "TriggerZones", "OptionalDecider", "PlayerTurn", "OpponentTurn"});
     if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidPlayer")), spec.player)) {
         spec.unsupported.append(QStringLiteral("trigger-param:CommitCrime.ValidPlayer"));
     }
     if (eventparams::watchZonesSupported(trigger.param(QStringLiteral("TriggerZones")))) {
         // A graveyard or command zone watcher judges the event like a battlefield one (TriggerSpec::watchZones).
-        spec.unsupported.removeAll(QStringLiteral("trigger-param:CommitCrime.TriggerZones"));
+        settle(spec.unsupported, RefusalReason::fromLegacy(QStringLiteral("trigger-param:CommitCrime.TriggerZones")));
     } else {
         spec.unsupported.append(QStringLiteral("trigger-param:CommitCrime.TriggerZones"));
     }

@@ -13,6 +13,7 @@
 //    raises the event for them from the tap (kind "ManaAbility"), in the same undo unit.
 // A ValidSA$ the server can't read keeps the trigger manual.
 
+#include "../refusal_reason.h"
 #include "../trigger_mode.h"
 #include "../trigger_spellcast.h"
 #include "event_params.h"
@@ -81,7 +82,7 @@ void parseAbilityCast(const ScriptAbility &trigger, TriggerSpec &spec)
     eventparams::checkParams(trigger, spec, QStringLiteral("AbilityCast"), known);
     if (eventparams::watchZonesSupported(trigger.param(QStringLiteral("TriggerZones")))) {
         // The event is about a player, so a graveyard or command zone watcher judges it like a permanent.
-        spec.unsupported.removeAll(QStringLiteral("trigger-param:AbilityCast.TriggerZones"));
+        settle(spec.unsupported, RefusalReason::fromLegacy(QStringLiteral("trigger-param:AbilityCast.TriggerZones")));
     }
     if (!eventparams::playerFilter(trigger.param(QStringLiteral("ValidActivatingPlayer")), spec.player)) {
         spec.unsupported.append(QStringLiteral("trigger-param:AbilityCast.ValidActivatingPlayer"));

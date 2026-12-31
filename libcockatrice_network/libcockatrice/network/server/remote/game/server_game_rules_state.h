@@ -7,10 +7,12 @@
 #include "server_abilities.h"
 #include "server_card_effects.h"
 #include "server_combat.h"
+#include "server_commander_party.h"
 #include "server_effect_statics.h"
 #include "server_enter_copy.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
+#include "server_journal.h"
 #include "server_play_permissions.h"
 #include "server_prompt.h"
 #include "server_restart.h"
@@ -28,6 +30,15 @@
 #include <functional>
 #include <memory>
 #include <optional>
+
+/// Members Server_Game names by reference, so server_game.h does not need their headers. Not rules state: the
+/// snapshot code handles each on its own.
+struct Server_Game::HeldMembers
+{
+    ServerJournal journal;
+    Server_CommanderParty commanderParty;
+    QList<TriggerEvent> pendingTriggerEvents;
+};
 
 struct Server_Game::RulesState
 {
@@ -120,6 +131,8 @@ struct Server_Game::RulesState
     bool hasLastRemovedStack = false;
     StackRef lastRemovedStack;
     int lastRemovedStackIndex = 0;
+    /// (player, card) -> the StackRef batch the card last left a stack with, for an undo that puts it back.
+    QHash<QPair<int, int>, quint64> leftStackBatches;
     QList<QPair<int, int>> pendingCastChoices;
     EnterPromptQueue enterPrompts;
     QSet<QPair<const QObject *, int>> manualTappedOnMove;

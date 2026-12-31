@@ -202,7 +202,7 @@ concept HasAllRulesStateFields = requires(const T &s) {
                      resolvesRecorded, pendingResolve, pendingRestart, nextPromptId, spliceOffers, sentSpliceOffers,
                      spliceOfferSent, spliceOfferHidden, nextSpliceOfferId, combatState, combatSerial, lastCombatSerial,
                      stackOrder, stackDirty, commandSerial, publishedStackResolvers, hasLastRemovedStack,
-                     lastRemovedStack, lastRemovedStackIndex, pendingCastChoices, enterPrompts, manualTappedOnMove,
+                     lastRemovedStack, lastRemovedStackIndex, leftStackBatches, pendingCastChoices, enterPrompts, manualTappedOnMove,
                      resolveDepth, commandResolveDepth, resolveEntered, spellsCastThisTurn, spellsCastThisGame,
                      castOffers, turnHistory, lastTurnHistory, effectOffers, historyAtCommandStart, turnHistoryEpoch,
                      counterActor, playBook, sagaReadAhead, sagaLoreWatchOpen, eotBuffs, departedTriggerBuffs,

@@ -3,6 +3,8 @@
 // ForgetOtherTargets / RememberRevealed / RememberMovedToZone / Imprint / ImprintRevealed / ImprintFound /
 // ImprintSacrificed are read on the shapes the server keeps the moved cards for. Scripts are made-up cards.
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
@@ -11,15 +13,7 @@ using namespace rules;
 
 namespace
 {
-QStringList reasonsOf(const char *text)
-{
-    const FaceSupport s = checkSupport(CardScript::parse(QString::fromLatin1(text)).faces[0]);
-    QStringList all;
-    for (const auto &a : s.abilities) {
-        all.append(a.reasons);
-    }
-    return all;
-}
+using rules_test::whole_script::reasonsOf;
 
 ::testing::AssertionResult noReason(const char *text, const char *reason)
 {

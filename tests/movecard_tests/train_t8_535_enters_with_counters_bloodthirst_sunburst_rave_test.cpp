@@ -104,77 +104,24 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-class EnterCountersKeywordsTest : public ::testing::Test
+class EnterCountersKeywordsTest
+    : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>
 {
 protected:
-    LowestRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[2];
-    QuietUserInterface *uis[2] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[2] = {};
     ResponseContainer rc{0};
 
     void SetUp() override
     {
-        rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        for (int i = 0; i < 2; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
+        MoveCardTestBase::SetUp();
         startGame();
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
     }
 
     void startGame(bool automate = true)
     {
-        GameConfig config{.creatorInfo = users[0],
-                          .gameId = 1,
-                          .description = QString(),
-                          .password = QString(),
-                          .maxPlayers = 2,
-                          .gameTypes = QList<int>(),
-                          .onlyBuddies = false,
-                          .onlyRegistered = false,
-                          .spectatorsAllowed = false,
-                          .spectatorsNeedPassword = false,
-                          .spectatorsCanTalk = false,
-                          .spectatorsSeeEverything = false,
-                          .startingLifeTotal = 40,
-                          .shareDecklistsOnLoad = false,
-                          .shufflePlayers = false,
-                          .commanderRules = false,
-                          .automateCardEffects = automate};
-        game = new Server_Game(config, &room);
-        for (auto *ui : uis) {
-            game->addPlayer(ui, rc, GameRoleInfo{}, false);
-        }
-        const auto all = game->getPlayers();
-        for (int i = 0; i < 2; ++i) {
-            players[i] = qobject_cast<Server_Player *>(all.value(i));
-            ASSERT_NE(players[i], nullptr);
-            Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
-            GameEventStorage ges;
-            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
-            players[i]->setReadyStart(true);
-        }
-        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
-        ASSERT_TRUE(game->getGameStarted());
-        keepAllOpeningHands(game);
+        startSeatedGame({.deck = makeDeck(), .automate = automate}, rc);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -566,13 +513,13 @@ TEST_F(EnterCountersKeywordsTest, SunburstManualCastPutsNoCountersAndExpansionIs
     const rules::CardFace *face = &myrScript.faces[0];
     ASSERT_NE(face, nullptr);
     EXPECT_TRUE(face->keywords.contains(
-        QStringLiteral("etbCounter:P1P1:SunburstCount:Sunburst - enters with a counter for each color spent")));
-    EXPECT_EQ(face->svars.value(QStringLiteral("SunburstCount")), QStringLiteral("Count$Converge"));
+        QStringLiteral("etbCounter:P1P1:__kw_SunburstCount:Sunburst - enters with a counter for each color spent")));
+    EXPECT_EQ(face->svars.value(rules::keywordSVar(u"SunburstCount")), QStringLiteral("Count$Converge"));
     const rules::CardScript gobletScript = rules::CardScript::parse(QString::fromUtf8(kScripts[2][1]));
     const rules::CardFace *goblet = &gobletScript.faces[0];
     ASSERT_NE(goblet, nullptr);
     EXPECT_TRUE(goblet->keywords.contains(
-        QStringLiteral("etbCounter:CHARGE:SunburstCount:Sunburst - enters with a counter for each color spent")));
+        QStringLiteral("etbCounter:CHARGE:__kw_SunburstCount:Sunburst - enters with a counter for each color spent")));
 }
 
 TEST_F(EnterCountersKeywordsTest, BloodthirstNeedsDamageToAnOpponentThisTurn)
@@ -611,15 +558,14 @@ TEST_F(EnterCountersKeywordsTest, RavenousFourXPutsFourCountersAndDrawsNothing)
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore - 1);
 }
 
-TEST_F(EnterCountersKeywordsTest, ClashingSvarKeepsKeywordManual)
+TEST_F(EnterCountersKeywordsTest, AScriptSvarCannotClashWithTheKeyword)
 {
     const rules::CardScript clashScript = rules::CardScript::parse(QString::fromUtf8(kScripts[6][1]));
     const rules::CardFace *face = &clashScript.faces[0];
     ASSERT_NE(face, nullptr);
     EXPECT_EQ(face->svars.value(QStringLiteral("SunburstCount")), QStringLiteral("Count$Valid Creature"));
-    for (const QString &keyword : face->keywords) {
-        EXPECT_FALSE(keyword.startsWith(QLatin1String("etbCounter")));
-    }
+    // The card keeps its own SVar; the keyword's lives under the __kw_ prefix, so both expand side by side.
+    EXPECT_EQ(face->svars.value(rules::keywordSVar(u"SunburstCount")), QStringLiteral("Count$Converge"));
 }
 
 TEST_F(EnterCountersKeywordsTest, CheckKeywordsOnlyReportsExpandedLinesAsAutomated)
@@ -638,7 +584,7 @@ TEST_F(EnterCountersKeywordsTest, CheckKeywordsOnlyReportsExpandedLinesAsAutomat
     EXPECT_TRUE(reasonsOf(kScripts[1][1]).isEmpty());
     EXPECT_TRUE(reasonsOf(kScripts[3][1]).isEmpty());
     EXPECT_TRUE(reasonsOf(kScripts[5][1]).isEmpty());
-    EXPECT_TRUE(reasonsOf(kScripts[6][1]).contains(QStringLiteral("keyword:Sunburst.shape")));
+    EXPECT_TRUE(reasonsOf(kScripts[6][1]).isEmpty());
     EXPECT_TRUE(reasonsOf("Name:Dup\nManaCost:2\nTypes:Creature Elf\nPT:1/1\nK:Bloodthirst:1\nK:Bloodthirst:2\n")
                     .contains(QStringLiteral("keyword:Bloodthirst.shape")));
 }

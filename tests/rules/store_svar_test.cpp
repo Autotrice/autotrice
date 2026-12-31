@@ -1,5 +1,7 @@
 // StoreSVar: literal numbers and `Name/Plus.N` style updates are supported; other shapes stay manual.
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
@@ -8,10 +10,7 @@ using namespace rules;
 
 namespace
 {
-QStringList reasonsOf(const char *line, const QMap<QString, QString> *svars = nullptr)
-{
-    return checkAbilityLink(ScriptAbility::parse(QString::fromLatin1(line)), false, svars);
-}
+using rules_test::ability_link::reasonsOf;
 } // namespace
 
 TEST(StoreSvar, NumberLiteralSupported)

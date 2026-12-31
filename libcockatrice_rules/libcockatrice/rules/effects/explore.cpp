@@ -5,6 +5,7 @@
 // The creature explores Num$ times (1 when absent; an integer or a CountExpr amount), named by Defined$ (Self when
 // absent). A creature chosen by a target (ValidTgts$, one target) explores too.
 
+#include "../check_context.h"
 #include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
@@ -42,10 +43,7 @@ QStringList checkExplore(const ScriptAbility &ability, bool playerChosen, const 
 void registerExploreChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkExplore(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkExplore;
+    check.check = listCheck(checkExplore);
     check.changesBoard = true;
     check.changesHand = true;
     registry.add(QStringLiteral("Explore"), check);

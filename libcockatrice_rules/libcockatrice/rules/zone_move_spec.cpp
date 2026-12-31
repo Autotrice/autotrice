@@ -220,7 +220,7 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         QStringLiteral("ChangeTypeDesc"),
         QStringLiteral(
             "AbilityCount"), // t8-757: names the ChangeType$ test's SVar; the ChangeZoneAll support check judges it
-        QStringLiteral("Announce"), // the announced cost count is read from the paid X (dropCostAnnounceReasons)
+        QStringLiteral("Announce"), // the announced cost count is read from the paid X (settleCostAnnounce)
         QStringLiteral("IsCurse"),
         QStringLiteral("ActivationZone"),           // checked where the ability is activated
         QStringLiteral("AdditionalActivationZone"), // t8-779: read beside ActivationZone by the activation command

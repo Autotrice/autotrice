@@ -12,6 +12,7 @@
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
+#include "game/server_trigger_offers.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -62,44 +63,10 @@ namespace
 // RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
 using movecard_test::LowestRng;
 
-class QuietUserInterface : public Server_AbstractUserInterface
-{
-public:
-    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
-    {
-        setUserInfo(_userInfo);
-    }
-    int getLastCommandTime() const override
-    {
-        return 0;
-    }
-    bool addSaidMessageSize(int) override
-    {
-        return true;
-    }
-    void sendProtocolItem(const Response &) override
-    {
-    }
-    void sendProtocolItem(const SessionEvent &) override
-    {
-    }
-    void sendProtocolItem(const GameEventContainer &container) override
-    {
-        for (const GameEvent &event : container.event_list()) {
-            if (event.HasExtension(Event_GameLogNotice::ext)) {
-                notices.append(event.GetExtension(Event_GameLogNotice::ext).notice_type());
-            }
-        }
-    }
-    QList<int> notices;
-    void sendProtocolItem(const RoomEvent &) override
-    {
-    }
-};
+using QuietUserInterface = movecard_test::NoticeRecordingUserInterface;
 
 /// A server with a card script library, as Servatrice has when game/forge_cardsfolder is set.
 using movecard_test::ScriptedServer;
-
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"},
@@ -122,76 +89,22 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-class TurnHistoryTest : public ::testing::Test
+class TurnHistoryTest : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>
 {
 protected:
-    LowestRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[2];
-    QuietUserInterface *uis[2] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[2] = {};
     ResponseContainer rc{0};
 
     void SetUp() override
     {
-        rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        for (int i = 0; i < 2; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
+        MoveCardTestBase::SetUp();
     }
 
     void startGame(bool automate = true)
     {
-        GameConfig config{.creatorInfo = users[0],
-                          .gameId = 1,
-                          .description = QString(),
-                          .password = QString(),
-                          .maxPlayers = 2,
-                          .gameTypes = QList<int>(),
-                          .onlyBuddies = false,
-                          .onlyRegistered = false,
-                          .spectatorsAllowed = false,
-                          .spectatorsNeedPassword = false,
-                          .spectatorsCanTalk = false,
-                          .spectatorsSeeEverything = false,
-                          .startingLifeTotal = 40,
-                          .shareDecklistsOnLoad = false,
-                          .shufflePlayers = false,
-                          .commanderRules = false,
-                          .automateCardEffects = automate};
-        game = new Server_Game(config, &room);
-        for (auto *ui : uis) {
-            game->addPlayer(ui, rc, GameRoleInfo{}, false);
-        }
-        const auto all = game->getPlayers();
-        for (int i = 0; i < 2; ++i) {
-            players[i] = qobject_cast<Server_Player *>(all.value(i));
-            ASSERT_NE(players[i], nullptr);
-            Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
-            GameEventStorage ges;
-            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
-            players[i]->setReadyStart(true);
-        }
-        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
-        ASSERT_TRUE(game->getGameStarted());
-        keepAllOpeningHands(game);
+        startSeatedGame({.deck = makeDeck(), .automate = automate}, rc);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -208,7 +121,8 @@ protected:
             if (card->getName() == name) {
                 const QList<Server_Card *> before = zone(player, toZone)->getCards();
                 CardToMove cm;
-                cm.set_card_id(QString(fromZone) == ZoneNames::DECK ? index : card->getId()); // a library is addressed by position
+                cm.set_card_id(
+                    QString(fromZone) == ZoneNames::DECK ? index : card->getId()); // a library is addressed by position
                 GameEventStorage ges;
                 EXPECT_EQ(player->moveCard(ges, zone(player, fromZone), {&cm}, zone(player, toZone), 0, 0),
                           Response::RespOk);
@@ -345,8 +259,9 @@ TEST_F(TurnHistoryTest, MorbidAndEnteredCountMovesByTypeZoneAndController)
     CardToMove cm;
     cm.set_card_id(bear->getId());
     GameEventStorage ges;
-    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&cm}, zone(players[0], ZoneNames::GRAVE), 0, 0),
-              Response::RespOk);
+    ASSERT_EQ(
+        players[0]->moveCard(ges, zone(players[0], ZoneNames::TABLE), {&cm}, zone(players[0], ZoneNames::GRAVE), 0, 0),
+        Response::RespOk);
     EXPECT_EQ(eval(players[0], "Count$Morbid.1.0"), 1);
     EXPECT_EQ(eval(players[1], "Count$Morbid.1.0"), 1); // any creature, whoever's
     EXPECT_EQ(eval(players[0], "Count$ThisTurnEntered_Graveyard_from_Battlefield_Creature"), 1);
@@ -357,9 +272,7 @@ TEST_F(TurnHistoryTest, MorbidAndEnteredCountMovesByTypeZoneAndController)
 TEST_F(TurnHistoryTest, SpellsCastAreCountedByFilter)
 {
     startGame();
-    const auto cast = [&](Server_Player *p, const QString &name) {
-        move(p, name, ZoneNames::HAND, ZoneNames::STACK);
-    };
+    const auto cast = [&](Server_Player *p, const QString &name) { move(p, name, ZoneNames::HAND, ZoneNames::STACK); };
     move(players[0], "Test Gain", ZoneNames::DECK, ZoneNames::HAND);
     move(players[0], "Test Bear", ZoneNames::DECK, ZoneNames::HAND);
     cast(players[0], "Test Gain");

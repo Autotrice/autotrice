@@ -1,5 +1,7 @@
 // Fixtures are made-up cards written in Forge syntax; real scripts are only read at runtime (FlowSpecCorpus).
 
+#include "test_helpers.h"
+
 #include <QHash>
 #include <algorithm>
 #include <gtest/gtest.h>
@@ -13,10 +15,7 @@ using namespace rules;
 
 namespace
 {
-CardFace faceOf(const QString &text)
-{
-    return CardScript::parse(text).faces.value(0);
-}
+using rules_test::parseFace;
 
 // Parses the face's A: line number `index` (0 based) as a flow spec.
 FlowSpec specOf(const CardFace &face, int index = 0)
@@ -29,12 +28,12 @@ FlowSpec specOf(const CardFace &face, int index = 0)
 
 TEST(FlowSpecDelayed, PhaseTriggerResolvesExecute)
 {
-    const CardFace face = faceOf("Name:Test Delay\n"
-                                 "ManaCost:2 U\n"
-                                 "Types:Sorcery\n"
-                                 "A:SP$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ TrigDraw | "
-                                 "TriggerDescription$ Draw a card.\n"
-                                 "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n");
+    const CardFace face = parseFace("Name:Test Delay\n"
+                                    "ManaCost:2 U\n"
+                                    "Types:Sorcery\n"
+                                    "A:SP$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ TrigDraw | "
+                                    "TriggerDescription$ Draw a card.\n"
+                                    "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n");
     const FlowSpec spec = specOf(face);
     EXPECT_EQ(spec.kind, FlowSpec::Kind::DelayedTrigger);
     EXPECT_EQ(spec.triggerMode, "Phase");
@@ -48,11 +47,12 @@ TEST(FlowSpecDelayed, PhaseTriggerResolvesExecute)
 
 TEST(FlowSpecDelayed, ThisTurnChangesZoneAndRemember)
 {
-    const CardFace face = faceOf("Name:Test Watch\n"
-                                 "Types:Instant\n"
-                                 "A:SP$ DelayedTrigger | Cost$ 1 | Mode$ ChangesZone | ValidCard$ Creature.YouCtrl | "
-                                 "Origin$ Battlefield | Destination$ Graveyard | ThisTurn$ True | Execute$ TrigGain\n"
-                                 "SVar:TrigGain:DB$ GainLife | LifeAmount$ 1\n");
+    const CardFace face =
+        parseFace("Name:Test Watch\n"
+                  "Types:Instant\n"
+                  "A:SP$ DelayedTrigger | Cost$ 1 | Mode$ ChangesZone | ValidCard$ Creature.YouCtrl | "
+                  "Origin$ Battlefield | Destination$ Graveyard | ThisTurn$ True | Execute$ TrigGain\n"
+                  "SVar:TrigGain:DB$ GainLife | LifeAmount$ 1\n");
     const FlowSpec spec = specOf(face);
     EXPECT_EQ(spec.cost, "1");
     EXPECT_EQ(spec.triggerMode, "ChangesZone");
@@ -64,9 +64,9 @@ TEST(FlowSpecDelayed, ThisTurnChangesZoneAndRemember)
 
 TEST(FlowSpecDelayed, MissingExecuteSVarGivesReason)
 {
-    const CardFace face = faceOf("Name:Test Gone\n"
-                                 "Types:Sorcery\n"
-                                 "A:SP$ DelayedTrigger | Mode$ Phase | Phase$ Upkeep | Execute$ Nowhere\n");
+    const CardFace face = parseFace("Name:Test Gone\n"
+                                    "Types:Sorcery\n"
+                                    "A:SP$ DelayedTrigger | Mode$ Phase | Phase$ Upkeep | Execute$ Nowhere\n");
     const FlowSpec spec = specOf(face);
     EXPECT_FALSE(spec.isSupported());
     EXPECT_FALSE(spec.execute.resolved);
@@ -75,7 +75,7 @@ TEST(FlowSpecDelayed, MissingExecuteSVarGivesReason)
 
 TEST(FlowSpecDelayed, NoModeOrExecute)
 {
-    const CardFace face = faceOf("Name:Test Bare\nTypes:Sorcery\nA:SP$ DelayedTrigger | Phase$ Upkeep\n");
+    const CardFace face = parseFace("Name:Test Bare\nTypes:Sorcery\nA:SP$ DelayedTrigger | Phase$ Upkeep\n");
     const FlowSpec spec = specOf(face);
     EXPECT_FALSE(spec.isSupported());
     EXPECT_TRUE(spec.reasons.contains("param:DelayedTrigger.Mode:missing"));
@@ -84,11 +84,11 @@ TEST(FlowSpecDelayed, NoModeOrExecute)
 
 TEST(FlowSpecImmediate, WhenYouDo)
 {
-    const CardFace face = faceOf("Name:Test Imm\n"
-                                 "Types:Creature Bear\n"
-                                 "A:AB$ ImmediateTrigger | Cost$ Sac<1/Artifact> | Execute$ TrigCounter | "
-                                 "TriggerDescription$ When you do, counter.\n"
-                                 "SVar:TrigCounter:DB$ PutCounter | CounterType$ P1P1 | CounterNum$ 1\n");
+    const CardFace face = parseFace("Name:Test Imm\n"
+                                    "Types:Creature Bear\n"
+                                    "A:AB$ ImmediateTrigger | Cost$ Sac<1/Artifact> | Execute$ TrigCounter | "
+                                    "TriggerDescription$ When you do, counter.\n"
+                                    "SVar:TrigCounter:DB$ PutCounter | CounterType$ P1P1 | CounterNum$ 1\n");
     const FlowSpec spec = specOf(face);
     EXPECT_EQ(spec.kind, FlowSpec::Kind::ImmediateTrigger);
     EXPECT_EQ(spec.line, "AB");
@@ -99,9 +99,9 @@ TEST(FlowSpecImmediate, WhenYouDo)
 
 TEST(FlowSpecImmediate, UnlessCostIsUnsupported)
 {
-    const CardFace face = faceOf("Name:Test Unless\nTypes:Sorcery\n"
-                                 "A:SP$ ImmediateTrigger | Execute$ Go | UnlessCost$ 2 | UnlessPayer$ You\n"
-                                 "SVar:Go:DB$ Draw\n");
+    const CardFace face = parseFace("Name:Test Unless\nTypes:Sorcery\n"
+                                    "A:SP$ ImmediateTrigger | Execute$ Go | UnlessCost$ 2 | UnlessPayer$ You\n"
+                                    "SVar:Go:DB$ Draw\n");
     const FlowSpec spec = specOf(face);
     EXPECT_FALSE(spec.isSupported());
     EXPECT_TRUE(spec.reasons.contains("param:ImmediateTrigger.UnlessCost"));
@@ -109,12 +109,12 @@ TEST(FlowSpecImmediate, UnlessCostIsUnsupported)
 
 TEST(FlowSpecRepeat, PlayersCardsAndDefined)
 {
-    const CardFace face = faceOf("Name:Test Each\nTypes:Sorcery\n"
-                                 "A:SP$ RepeatEach | RepeatPlayers$ Opponent | RepeatSubAbility$ DBLose\n"
-                                 "A:SP$ RepeatEach | RepeatCards$ Creature.YouCtrl | Zone$ Battlefield | "
-                                 "RepeatSubAbility$ DBLose\n"
-                                 "A:SP$ RepeatEach | DefinedCards$ Remembered | RepeatSubAbility$ DBLose\n"
-                                 "SVar:DBLose:DB$ LoseLife | LifeAmount$ 1\n");
+    const CardFace face = parseFace("Name:Test Each\nTypes:Sorcery\n"
+                                    "A:SP$ RepeatEach | RepeatPlayers$ Opponent | RepeatSubAbility$ DBLose\n"
+                                    "A:SP$ RepeatEach | RepeatCards$ Creature.YouCtrl | Zone$ Battlefield | "
+                                    "RepeatSubAbility$ DBLose\n"
+                                    "A:SP$ RepeatEach | DefinedCards$ Remembered | RepeatSubAbility$ DBLose\n"
+                                    "SVar:DBLose:DB$ LoseLife | LifeAmount$ 1\n");
     const FlowSpec players = specOf(face, 0);
     EXPECT_EQ(players.repeatPlayers, "Opponent");
     EXPECT_TRUE(players.repeatSub.resolved);
@@ -129,12 +129,13 @@ TEST(FlowSpecRepeat, PlayersCardsAndDefined)
 
 TEST(FlowSpecRepeat, ProblemShapes)
 {
-    const CardFace face = faceOf("Name:Test Bad Each\nTypes:Sorcery\n"
-                                 "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ Missing\n"
-                                 "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatCards$ Card | RepeatSubAbility$ DBX\n"
-                                 "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBX | ChooseOrder$ You\n"
-                                 "A:SP$ RepeatEach | RepeatSubAbility$ DBX\n"
-                                 "SVar:DBX:DB$ Draw\n");
+    const CardFace face =
+        parseFace("Name:Test Bad Each\nTypes:Sorcery\n"
+                  "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ Missing\n"
+                  "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatCards$ Card | RepeatSubAbility$ DBX\n"
+                  "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBX | ChooseOrder$ You\n"
+                  "A:SP$ RepeatEach | RepeatSubAbility$ DBX\n"
+                  "SVar:DBX:DB$ Draw\n");
     EXPECT_EQ(specOf(face, 0).reasons, QStringList{"svar:missing:Missing"});
     EXPECT_TRUE(specOf(face, 1).reasons.contains("param:RepeatEach.what:ambiguous"));
     EXPECT_TRUE(specOf(face, 2).reasons.contains("param:RepeatEach.ChooseOrder"));
@@ -143,13 +144,13 @@ TEST(FlowSpecRepeat, ProblemShapes)
 
 TEST(FlowSpecBranch, TrueAndFalse)
 {
-    const CardFace face = faceOf("Name:Test Branch\nTypes:Sorcery\n"
-                                 "A:SP$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ GE3 | "
-                                 "TrueSubAbility$ Big | FalseSubAbility$ Small\n"
-                                 "A:SP$ Branch | BranchConditionSVar$ X | TrueSubAbility$ Big\n"
-                                 "SVar:X:Count$Valid Creature.YouCtrl\n"
-                                 "SVar:Big:DB$ Draw | NumCards$ 2\n"
-                                 "SVar:Small:DB$ Draw\n");
+    const CardFace face = parseFace("Name:Test Branch\nTypes:Sorcery\n"
+                                    "A:SP$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ GE3 | "
+                                    "TrueSubAbility$ Big | FalseSubAbility$ Small\n"
+                                    "A:SP$ Branch | BranchConditionSVar$ X | TrueSubAbility$ Big\n"
+                                    "SVar:X:Count$Valid Creature.YouCtrl\n"
+                                    "SVar:Big:DB$ Draw | NumCards$ 2\n"
+                                    "SVar:Small:DB$ Draw\n");
     const FlowSpec both = specOf(face, 0);
     EXPECT_EQ(both.branchSVar, "X");
     EXPECT_TRUE(both.branchSVarText.resolved);
@@ -167,15 +168,15 @@ TEST(FlowSpecBranch, TrueAndFalse)
 
 TEST(FlowSpecBranch, ConditionReadsTargetAndTriggerValues)
 {
-    const CardFace face = faceOf("Name:Test Branch Reads\nTypes:Sorcery\n"
-                                 "A:SP$ Branch | BranchConditionSVar$ T | BranchConditionSVarCompare$ EQ1 | "
-                                 "TrueSubAbility$ Big | FalseSubAbility$ Small\n"
-                                 "A:SP$ Branch | BranchConditionSVar$ P | BranchConditionSVarCompare$ GE2 | "
-                                 "TrueSubAbility$ Big\n"
-                                 "SVar:T:Targeted$Valid Creature.Legendary\n"
-                                 "SVar:P:TriggeredCard$CardPower\n"
-                                 "SVar:Big:DB$ Draw | NumCards$ 2\n"
-                                 "SVar:Small:DB$ Draw\n");
+    const CardFace face = parseFace("Name:Test Branch Reads\nTypes:Sorcery\n"
+                                    "A:SP$ Branch | BranchConditionSVar$ T | BranchConditionSVarCompare$ EQ1 | "
+                                    "TrueSubAbility$ Big | FalseSubAbility$ Small\n"
+                                    "A:SP$ Branch | BranchConditionSVar$ P | BranchConditionSVarCompare$ GE2 | "
+                                    "TrueSubAbility$ Big\n"
+                                    "SVar:T:Targeted$Valid Creature.Legendary\n"
+                                    "SVar:P:TriggeredCard$CardPower\n"
+                                    "SVar:Big:DB$ Draw | NumCards$ 2\n"
+                                    "SVar:Small:DB$ Draw\n");
     const ScriptAbility viaTarget = face.abilities.value(0);
     const ScriptAbility viaTrigger = face.abilities.value(1);
     TriggerScope none;
@@ -194,12 +195,12 @@ TEST(FlowSpecBranch, ConditionReadsTargetAndTriggerValues)
 
 TEST(FlowSpecBranch, MissingPieces)
 {
-    const CardFace face = faceOf("Name:Test Bad Branch\nTypes:Sorcery\n"
-                                 "A:SP$ Branch | BranchConditionSVar$ X | TrueSubAbility$ Gone\n"
-                                 "A:SP$ Branch | BranchConditionSVar$ Y | BranchConditionSVarCompare$ Maybe | "
-                                 "TrueSubAbility$ Yes\n"
-                                 "A:SP$ Branch | TrueSubAbility$ Yes\n"
-                                 "SVar:Yes:DB$ Draw\n");
+    const CardFace face = parseFace("Name:Test Bad Branch\nTypes:Sorcery\n"
+                                    "A:SP$ Branch | BranchConditionSVar$ X | TrueSubAbility$ Gone\n"
+                                    "A:SP$ Branch | BranchConditionSVar$ Y | BranchConditionSVarCompare$ Maybe | "
+                                    "TrueSubAbility$ Yes\n"
+                                    "A:SP$ Branch | TrueSubAbility$ Yes\n"
+                                    "SVar:Yes:DB$ Draw\n");
     const FlowSpec first = specOf(face, 0);
     EXPECT_TRUE(first.reasons.contains("svar:missing:X"));
     EXPECT_TRUE(first.reasons.contains("svar:missing:Gone"));
@@ -209,11 +210,11 @@ TEST(FlowSpecBranch, MissingPieces)
 
 TEST(FlowSpecChoice, ChoicesInOrder)
 {
-    const CardFace face = faceOf("Name:Test Choose\nTypes:Sorcery\n"
-                                 "A:SP$ GenericChoice | Choices$ DBDraw,DBGain,DBNone | Defined$ You\n"
-                                 "SVar:DBDraw:DB$ Draw\n"
-                                 "SVar:DBGain:DB$ GainLife | LifeAmount$ 3\n"
-                                 "SVar:DBNone:DB$ Pump | NumAtt$ 1\n");
+    const CardFace face = parseFace("Name:Test Choose\nTypes:Sorcery\n"
+                                    "A:SP$ GenericChoice | Choices$ DBDraw,DBGain,DBNone | Defined$ You\n"
+                                    "SVar:DBDraw:DB$ Draw\n"
+                                    "SVar:DBGain:DB$ GainLife | LifeAmount$ 3\n"
+                                    "SVar:DBNone:DB$ Pump | NumAtt$ 1\n");
     const FlowSpec spec = specOf(face);
     ASSERT_EQ(spec.choices.size(), 3);
     EXPECT_EQ(spec.choices.at(1).name, "DBGain");
@@ -224,12 +225,12 @@ TEST(FlowSpecChoice, ChoicesInOrder)
 
 TEST(FlowSpecChoice, MissingAndRandom)
 {
-    const CardFace face = faceOf("Name:Test Bad Choose\nTypes:Sorcery\n"
-                                 "A:SP$ GenericChoice | Choices$ A,B\n"
-                                 // RANDOM-PICKS: AtRandom$ True is read by the server; a named logic is not.
-                                 "A:SP$ GenericChoice | Choices$ A | AtRandom$ Urza\n"
-                                 "A:SP$ GenericChoice\n"
-                                 "SVar:A:DB$ Draw\n");
+    const CardFace face = parseFace("Name:Test Bad Choose\nTypes:Sorcery\n"
+                                    "A:SP$ GenericChoice | Choices$ A,B\n"
+                                    // RANDOM-PICKS: AtRandom$ True is read by the server; a named logic is not.
+                                    "A:SP$ GenericChoice | Choices$ A | AtRandom$ Urza\n"
+                                    "A:SP$ GenericChoice\n"
+                                    "SVar:A:DB$ Draw\n");
     EXPECT_EQ(specOf(face, 0).reasons, QStringList{"svar:missing:B"});
     EXPECT_TRUE(specOf(face, 1).reasons.contains("param:GenericChoice.AtRandom"));
     EXPECT_TRUE(specOf(face, 2).reasons.contains("param:GenericChoice.Choices:missing"));
@@ -237,12 +238,12 @@ TEST(FlowSpecChoice, MissingAndRandom)
 
 TEST(FlowSpecFlip, WinLoseHeadsTails)
 {
-    const CardFace face = faceOf("Name:Test Flip\nTypes:Sorcery\n"
-                                 "A:AB$ FlipCoin | Cost$ T | WinSubAbility$ W | LoseSubAbility$ L\n"
-                                 "A:AB$ FlipCoin | Cost$ T | WinSubAbility$ W\n"
-                                 "A:AB$ FlipCoin | NoCall$ True | HeadsSubAbility$ W | TailsSubAbility$ L\n"
-                                 "SVar:W:DB$ Draw\n"
-                                 "SVar:L:DB$ LoseLife | LifeAmount$ 1\n");
+    const CardFace face = parseFace("Name:Test Flip\nTypes:Sorcery\n"
+                                    "A:AB$ FlipCoin | Cost$ T | WinSubAbility$ W | LoseSubAbility$ L\n"
+                                    "A:AB$ FlipCoin | Cost$ T | WinSubAbility$ W\n"
+                                    "A:AB$ FlipCoin | NoCall$ True | HeadsSubAbility$ W | TailsSubAbility$ L\n"
+                                    "SVar:W:DB$ Draw\n"
+                                    "SVar:L:DB$ LoseLife | LifeAmount$ 1\n");
     const FlowSpec both = specOf(face, 0);
     EXPECT_EQ(both.winSub.ability.api, "Draw");
     EXPECT_EQ(both.loseSub.ability.api, "LoseLife");
@@ -258,12 +259,12 @@ TEST(FlowSpecFlip, WinLoseHeadsTails)
 
 TEST(FlowSpecFlip, ProblemShapes)
 {
-    const CardFace face = faceOf("Name:Test Bad Flip\nTypes:Sorcery\n"
-                                 "A:AB$ FlipCoin | WinSubAbility$ Gone\n"
-                                 "A:AB$ FlipCoin | WinSubAbility$ W | FlipUntilYouLose$ True\n"
-                                 "A:AB$ FlipCoin | SubAbility$ W\n"
-                                 "A:AB$ FlipCoin | WinSubAbility$ W | HeadsSubAbility$ W\n"
-                                 "SVar:W:DB$ Draw\n");
+    const CardFace face = parseFace("Name:Test Bad Flip\nTypes:Sorcery\n"
+                                    "A:AB$ FlipCoin | WinSubAbility$ Gone\n"
+                                    "A:AB$ FlipCoin | WinSubAbility$ W | FlipUntilYouLose$ True\n"
+                                    "A:AB$ FlipCoin | SubAbility$ W\n"
+                                    "A:AB$ FlipCoin | WinSubAbility$ W | HeadsSubAbility$ W\n"
+                                    "SVar:W:DB$ Draw\n");
     EXPECT_EQ(specOf(face, 0).reasons, QStringList{"svar:missing:Gone"});
     EXPECT_TRUE(specOf(face, 1).reasons.contains("param:FlipCoin.FlipUntilYouLose"));
     EXPECT_TRUE(specOf(face, 2).reasons.contains("param:FlipCoin.result:missing"));
@@ -272,11 +273,12 @@ TEST(FlowSpecFlip, ProblemShapes)
 
 TEST(FlowSpecRoll, ResultBuckets)
 {
-    const CardFace face = faceOf("Name:Test Roll\nTypes:Sorcery\n"
-                                 "A:SP$ RollDice | Sides$ 20 | ResultSubAbilities$ 1-9:Low,10-19:High,20:Crit,Else:Rest\n"
-                                 "A:SP$ RollDice | ResultSVar$ Result | SubAbility$ After\n"
-                                 "SVar:Low:DB$ Draw\nSVar:High:DB$ Draw\nSVar:Crit:DB$ Draw\nSVar:Rest:DB$ Draw\n"
-                                 "SVar:After:DB$ GainLife | LifeAmount$ Result\n");
+    const CardFace face =
+        parseFace("Name:Test Roll\nTypes:Sorcery\n"
+                  "A:SP$ RollDice | Sides$ 20 | ResultSubAbilities$ 1-9:Low,10-19:High,20:Crit,Else:Rest\n"
+                  "A:SP$ RollDice | ResultSVar$ Result | SubAbility$ After\n"
+                  "SVar:Low:DB$ Draw\nSVar:High:DB$ Draw\nSVar:Crit:DB$ Draw\nSVar:Rest:DB$ Draw\n"
+                  "SVar:After:DB$ GainLife | LifeAmount$ Result\n");
     const FlowSpec buckets = specOf(face, 0);
     EXPECT_EQ(buckets.sides, "20");
     ASSERT_EQ(buckets.results.size(), 4);
@@ -295,12 +297,12 @@ TEST(FlowSpecRoll, ResultBuckets)
 
 TEST(FlowSpecRoll, ProblemShapes)
 {
-    const CardFace face = faceOf("Name:Test Bad Roll\nTypes:Sorcery\n"
-                                 "A:SP$ RollDice | Sides$ 20 | ResultSubAbilities$ 1-9:Gone\n"
-                                 "A:SP$ RollDice | Sides$ X\n"
-                                 "A:SP$ RollDice | Amount$ 2 | UseHighestRoll$ True\n"
-                                 "A:SP$ RollDice | ResultSubAbilities$ 9-1:W,oops\n"
-                                 "SVar:W:DB$ Draw\n");
+    const CardFace face = parseFace("Name:Test Bad Roll\nTypes:Sorcery\n"
+                                    "A:SP$ RollDice | Sides$ 20 | ResultSubAbilities$ 1-9:Gone\n"
+                                    "A:SP$ RollDice | Sides$ X\n"
+                                    "A:SP$ RollDice | Amount$ 2 | UseHighestRoll$ True\n"
+                                    "A:SP$ RollDice | ResultSubAbilities$ 9-1:W,oops\n"
+                                    "SVar:W:DB$ Draw\n");
     EXPECT_EQ(specOf(face, 0).reasons, QStringList{"svar:missing:Gone"});
     EXPECT_TRUE(specOf(face, 1).reasons.contains("param:RollDice.Sides:X"));
     EXPECT_TRUE(specOf(face, 2).reasons.contains("param:RollDice.UseHighestRoll"));
@@ -310,12 +312,12 @@ TEST(FlowSpecRoll, ProblemShapes)
 
 TEST(FlowSpecFace, ParsesSVarAbilitiesAndIgnoresOthers)
 {
-    const CardFace face = faceOf("Name:Test Face\nTypes:Sorcery\n"
-                                 "A:SP$ Draw | NumCards$ 1\n"
-                                 "A:SP$ Branch | BranchConditionSVar$ X | TrueSubAbility$ Chain\n"
-                                 "SVar:X:Count$Valid Creature\n"
-                                 "SVar:Chain:DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ Leaf\n"
-                                 "SVar:Leaf:DB$ Draw\n");
+    const CardFace face = parseFace("Name:Test Face\nTypes:Sorcery\n"
+                                    "A:SP$ Draw | NumCards$ 1\n"
+                                    "A:SP$ Branch | BranchConditionSVar$ X | TrueSubAbility$ Chain\n"
+                                    "SVar:X:Count$Valid Creature\n"
+                                    "SVar:Chain:DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ Leaf\n"
+                                    "SVar:Leaf:DB$ Draw\n");
     const QList<FlowSpec> specs = FlowSpec::parseFace(face);
     ASSERT_EQ(specs.size(), 2);
     EXPECT_EQ(specs.at(0).kind, FlowSpec::Kind::Branch);

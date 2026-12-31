@@ -15,6 +15,7 @@
 #include "game/server_mana.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
+#include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"
@@ -47,53 +48,11 @@
 namespace
 {
 
-class QuietRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int min, int) override
-    {
-        return static_cast<unsigned int>(min);
-    }
-};
+using movecard_test::QuietRng;
 
-class QuietUserInterface : public Server_AbstractUserInterface
-{
-public:
-    QuietUserInterface(Server *_server, const ServerInfo_User &_userInfo) : Server_AbstractUserInterface(_server)
-    {
-        setUserInfo(_userInfo);
-    }
-    int getLastCommandTime() const override
-    {
-        return 0;
-    }
-    bool addSaidMessageSize(int) override
-    {
-        return true;
-    }
-    void sendProtocolItem(const Response &) override
-    {
-    }
-    void sendProtocolItem(const SessionEvent &) override
-    {
-    }
-    void sendProtocolItem(const GameEventContainer &) override
-    {
-    }
-    void sendProtocolItem(const RoomEvent &) override
-    {
-    }
-};
+using movecard_test::QuietUserInterface;
 
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-};
+using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -167,76 +126,23 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-class LatentFixesTest : public ::testing::Test
+class LatentFixesTest : public movecard_test::MoveCardTestBase<3, QuietRng, QuietUserInterface, ScriptedServer>
 {
 protected:
-    QuietRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[3];
-    QuietUserInterface *uis[3] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[3] = {};
-
     void SetUp() override
     {
-        rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        for (int i = 0; i < 3; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
+        MoveCardTestBase::SetUp();
     }
 
     void startGame(bool commander = false, bool automate = true)
     {
-        GameConfig config{.creatorInfo = users[0],
-                          .gameId = 1,
-                          .description = QString(),
-                          .password = QString(),
-                          .maxPlayers = 3,
-                          .gameTypes = QList<int>(),
-                          .onlyBuddies = false,
-                          .onlyRegistered = false,
-                          .spectatorsAllowed = false,
-                          .spectatorsNeedPassword = false,
-                          .spectatorsCanTalk = false,
-                          .spectatorsSeeEverything = false,
-                          .startingLifeTotal = 40,
-                          .shareDecklistsOnLoad = false,
-                          .shufflePlayers = false,
-                          .commanderRules = commander,
-                          .automateCardEffects = automate};
-        game = new Server_Game(config, &room);
-        ResponseContainer rc(0);
-        for (auto *ui : uis) {
-            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        startSeatedGame({.deck = makeDeck(), .commander = commander, .automate = automate});
+        if (HasFatalFailure()) {
+            return;
         }
-        const auto all = game->getPlayers();
-        for (int i = 0; i < 3; ++i) {
-            players[i] = qobject_cast<Server_Player *>(all.value(i));
-            ASSERT_NE(players[i], nullptr);
-            Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
-            GameEventStorage ges;
-            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
-            players[i]->setReadyStart(true);
-        }
-        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
-        ASSERT_TRUE(game->getGameStarted());
-        keepAllOpeningHands(game);
         game->setActivePhase(3); // first main phase, so a sorcery-speed cast is allowed
     }
 
@@ -357,8 +263,8 @@ static QString harmonizePrompt(Server_Game *game, Server_Player *player, Server_
     return prompt ? prompt->spec.text : QString();
 }
 
-// CR 702.180 / 702.51: Harmonize leaves the tap-a-creature pick to Convoke, whether the Convoke is printed or granted
-// on the stack (STACK-CONVOKE), so the two picks are never asked as separate prompts.
+// CR 702.51b: Harmonize reduces the cost and Convoke pays what is left, so the Harmonize pick is asked first whether or
+// not the spell has Convoke too (alt_cost_test pays with both).
 TEST_F(LatentFixesTest, HarmonizeAsksItsOwnTapPickWithoutConvoke)
 {
     startGame();
@@ -375,7 +281,7 @@ TEST_F(LatentFixesTest, HarmonizeAsksItsOwnTapPickWithoutConvoke)
     EXPECT_TRUE(harmonizePrompt(game, players[0], spell).contains(QStringLiteral("harmonize"), Qt::CaseInsensitive));
 }
 
-TEST_F(LatentFixesTest, HarmonizeLeavesThePickToConvokeGrantedOnTheStack)
+TEST_F(LatentFixesTest, HarmonizeStillAsksItsTapPickWithConvokeGrantedOnTheStack)
 {
     startGame();
     put(players[0], "Test Banner");
@@ -389,7 +295,7 @@ TEST_F(LatentFixesTest, HarmonizeLeavesThePickToConvokeGrantedOnTheStack)
                                    0, 0),
               Response::RespOk);
     spell = zone(players[0], ZoneNames::STACK)->getCard(spell->getId());
-    EXPECT_FALSE(harmonizePrompt(game, players[0], spell).contains(QStringLiteral("harmonize"), Qt::CaseInsensitive));
+    EXPECT_TRUE(harmonizePrompt(game, players[0], spell).contains(QStringLiteral("harmonize"), Qt::CaseInsensitive));
 }
 
 // CR 614.1: a replacement effect is not a triggered ability. A CantSacrifice `ValidCause$ Triggered` still refuses a

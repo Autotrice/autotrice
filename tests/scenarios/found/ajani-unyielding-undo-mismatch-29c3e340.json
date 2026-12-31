@@ -1,14 +1,18 @@
 {
     "cards": [
-        "Forest",
+        "Mountain",
+        "Divination",
+        "Swamp",
+        "Grizzly Bears",
+        "Lightning Bolt",
+        "Plains",
+        "Ornithopter",
         "Island",
         "Ajani Unyielding",
-        "Mountain",
-        "Plains",
-        "Swamp"
+        "Forest"
     ],
     "name": "ajani-unyielding-undo-mismatch-29c3e340",
-    "origin": "found by sim_runner --probe-card \"Ajani Unyielding\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Ajani Unyielding did not restore the state:\n  - (lost) game resolve_history active_player_id: 0\n  - (lost) game resolve_history co)",
+    "origin": "found by sim_runner --probe-card \"Ajani Unyielding\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Ajani Unyielding did not restore the state:\n  - (lost) game resolve_history active_player_id: 0\n  - (lost) game resolve_history co); re-recorded unshrunk for #4657",
     "setup": {
         "A": {
             "battlefield": [
@@ -31,53 +35,71 @@
                 "Forest",
                 "Forest",
                 "Forest",
-                "Forest"
+                "Forest",
+                "Grizzly Bears",
+                "Ornithopter",
+                {
+                    "name": "Ajani Unyielding",
+                    "ready": true
+                }
+            ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
                 "Ajani Unyielding"
             ],
             "library_top": [
-                "Forest",
-                "Island",
-                "Island",
-                "Forest",
+                "Plains",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
+                "Swamp",
+                "Mountain",
+                "Plains",
+                "Mountain",
                 "Swamp",
                 "Forest",
-                "Island",
-                "Plains",
-                "Plains",
-                "Island",
-                "Mountain",
-                "Plains"
+                "Island"
             ]
         },
         "B": {
             "battlefield": [
+                "Ornithopter",
+                "Grizzly Bears",
+                "Grizzly Bears"
+            ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Swamp"
             ],
             "library_top": [
-                "Island",
                 "Plains",
-                "Mountain",
+                "Island",
                 "Forest",
-                "Forest",
+                "Swamp",
+                "Island",
                 "Island",
                 "Swamp",
+                "Forest",
+                "Plains",
                 "Mountain",
-                "Swamp",
-                "Plains",
-                "Plains",
-                "Mountain"
+                "Mountain",
+                "Swamp"
             ]
         },
         "active": "A",
         "phase": "main1"
-    },
-    "shrunk_from": {
-        "cards": 7,
-        "setup": 56,
-        "steps": 61
     },
     "steps": [
         {
@@ -224,7 +246,95 @@
         },
         {
             "do": "snapshot",
+            "name": "before-7"
+        },
+        {
+            "card": "Ajani Unyielding",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-7"
+            },
+            "what": "resolve"
+        },
+        {
+            "card": "Ajani Unyielding",
+            "do": "resolve"
+        },
+        {
+            "card": "Ajani Unyielding",
+            "do": "activate",
+            "index": 0,
+            "pay_cost": true
+        },
+        {
+            "do": "snapshot",
+            "name": "before-8"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Ajani Unyielding"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                0,
+                1,
+                2
+            ]
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-8"
+            },
+            "what": "resolve"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Ajani Unyielding"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                0,
+                1,
+                2
+            ]
+        },
+        {
+            "card": "Ajani Unyielding",
+            "do": "move",
+            "from": "battlefield",
+            "to": "hand"
+        },
+        {
+            "card": "Ajani Unyielding",
+            "do": "move",
+            "from": "hand",
+            "to": "battlefield"
+        },
+        {
+            "card": "Ajani Unyielding#2",
+            "do": "activate",
+            "index": 1,
+            "pay_cost": true
+        },
+        {
+            "do": "snapshot",
             "name": "before-9"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Ajani Unyielding"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                0
+            ]
         },
         {
             "do": "undo",
@@ -234,11 +344,64 @@
             "what": "resolve"
         },
         {
+            "do": "resolve_offer",
+            "source": "Ajani Unyielding"
+        },
+        {
+            "do": "answer_prompt",
+            "options": [
+                0
+            ]
+        },
+        {
+            "card": "Ajani Unyielding#2",
+            "do": "move",
+            "from": "battlefield",
+            "to": "hand"
+        },
+        {
+            "card": "Ajani Unyielding",
+            "do": "move",
+            "from": "hand",
+            "to": "battlefield"
+        },
+        {
             "card": "Ajani Unyielding#2",
             "counter": "loyalty",
             "do": "set_counter",
             "value": 9
+        },
+        {
+            "card": "Ajani Unyielding#2",
+            "do": "activate",
+            "index": 2,
+            "pay_cost": true
+        },
+        {
+            "do": "snapshot",
+            "name": "before-10"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Ajani Unyielding"
+        },
+        {
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-10"
+            },
+            "what": "resolve"
+        },
+        {
+            "do": "resolve_offer",
+            "source": "Ajani Unyielding"
+        },
+        {
+            "do": "set_phase",
+            "phase": "end"
+        },
+        {
+            "do": "next_turn"
         }
-    ],
-    "xfail": "29c3e340 undo_mismatch (Ajani Unyielding): undo probe: undo-resolve of Ajani Unyielding did not restore the state: - (lost) game resolve_history active_player_id: - (lost) game resolve_history ..."
+    ]
 }

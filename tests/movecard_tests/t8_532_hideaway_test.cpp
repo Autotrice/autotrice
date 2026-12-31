@@ -74,76 +74,20 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-class T8HideawayTest : public ::testing::Test
+class T8HideawayTest : public movecard_test::MoveCardTestBase<3, LowestRng, QuietUserInterface, ScriptedServer>
 {
 protected:
-    LowestRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[3];
-    QuietUserInterface *uis[3] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[3] = {};
-
     void SetUp() override
     {
-        rng = &testRng;
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
-        for (int i = 0; i < 3; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
+        MoveCardTestBase::SetUp();
     }
 
     void startGame()
     {
-        GameConfig config{.creatorInfo = users[0],
-                          .gameId = 1,
-                          .description = QString(),
-                          .password = QString(),
-                          .maxPlayers = 3,
-                          .gameTypes = QList<int>(),
-                          .onlyBuddies = false,
-                          .onlyRegistered = false,
-                          .spectatorsAllowed = false,
-                          .spectatorsNeedPassword = false,
-                          .spectatorsCanTalk = false,
-                          .spectatorsSeeEverything = false,
-                          .startingLifeTotal = 40,
-                          .shareDecklistsOnLoad = false,
-                          .shufflePlayers = false,
-                          .commanderRules = false,
-                          .automateCardEffects = true};
-        game = new Server_Game(config, &room);
-        ResponseContainer rc(0);
-        for (auto *ui : uis) {
-            game->addPlayer(ui, rc, GameRoleInfo{}, false);
-        }
-        const auto all = game->getPlayers();
-        for (int i = 0; i < 3; ++i) {
-            players[i] = qobject_cast<Server_Player *>(all.value(i));
-            ASSERT_NE(players[i], nullptr);
-            Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
-            GameEventStorage ges;
-            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
-            players[i]->setReadyStart(true);
-        }
-        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
-        ASSERT_TRUE(game->getGameStarted());
-        keepAllOpeningHands(game);
+        startSeatedGame({.deck = makeDeck()});
     }
 
     /// Moves the first card called @p name from the library to @p zone.
@@ -318,8 +262,8 @@ TEST(T8HideawayScript, ExpandsIntoAnEntersTriggerAndADig)
     EXPECT_EQ(face.triggers[0].api, QStringLiteral("ChangesZone"));
     EXPECT_EQ(face.triggers[0].param(QStringLiteral("Origin")), QStringLiteral("Any"));
     EXPECT_EQ(face.triggers[0].param(QStringLiteral("Destination")), QStringLiteral("Battlefield"));
-    EXPECT_EQ(face.triggers[0].param(QStringLiteral("Execute")), QStringLiteral("HideawayDig"));
-    const rules::ScriptAbility dig = rules::ScriptAbility::parse(face.svars.value(QStringLiteral("HideawayDig")));
+    EXPECT_EQ(face.triggers[0].param(QStringLiteral("Execute")), rules::keywordSVar(u"HideawayDig"));
+    const rules::ScriptAbility dig = rules::ScriptAbility::parse(face.svars.value(rules::keywordSVar(u"HideawayDig")));
     EXPECT_EQ(dig.api, QStringLiteral("Dig"));
     EXPECT_EQ(dig.param(QStringLiteral("DigNum")), QStringLiteral("4"));
     EXPECT_EQ(dig.param(QStringLiteral("ChangeNum")), QStringLiteral("1"));
@@ -338,14 +282,14 @@ TEST(T8HideawayScript, TwoHideawayLinesGetTheirOwnTriggersAndDigs)
         QStringLiteral("Name:Test\nManaCost:2\nTypes:Creature Bear\nPT:2/2\nK:Hideaway:3\nK:Hideaway:3\n"));
     const rules::CardFace &face = script.faces[0];
     ASSERT_EQ(face.triggers.size(), 2);
-    EXPECT_EQ(face.triggers[0].param(QStringLiteral("Execute")), QStringLiteral("HideawayDig"));
-    EXPECT_EQ(face.triggers[1].param(QStringLiteral("Execute")), QStringLiteral("HideawayDig1"));
-    EXPECT_EQ(
-        rules::ScriptAbility::parse(face.svars.value(QStringLiteral("HideawayDig"))).param(QStringLiteral("DigNum")),
-        QStringLiteral("3"));
-    EXPECT_EQ(
-        rules::ScriptAbility::parse(face.svars.value(QStringLiteral("HideawayDig1"))).param(QStringLiteral("DigNum")),
-        QStringLiteral("3"));
+    EXPECT_EQ(face.triggers[0].param(QStringLiteral("Execute")), rules::keywordSVar(u"HideawayDig"));
+    EXPECT_EQ(face.triggers[1].param(QStringLiteral("Execute")), rules::keywordSVar(u"HideawayDig1"));
+    EXPECT_EQ(rules::ScriptAbility::parse(face.svars.value(rules::keywordSVar(u"HideawayDig")))
+                  .param(QStringLiteral("DigNum")),
+              QStringLiteral("3"));
+    EXPECT_EQ(rules::ScriptAbility::parse(face.svars.value(rules::keywordSVar(u"HideawayDig1")))
+                  .param(QStringLiteral("DigNum")),
+              QStringLiteral("3"));
 }
 
 TEST(T8HideawayScript, HideawayNIsAutomatedAndXIsNotExpanded)

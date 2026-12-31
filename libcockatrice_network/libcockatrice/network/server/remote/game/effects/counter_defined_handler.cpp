@@ -16,6 +16,7 @@
 #include "../server_card.h"
 #include "../server_card_effects.h"
 #include "../server_cardzone.h"
+#include "../server_combat.h"
 #include "../server_counter.h"
 #include "../server_game.h"
 #include "../server_mutators.h"
@@ -36,6 +37,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -992,10 +994,7 @@ public:
             // FOR-COLOR: `ForColor$ True` makes one pass per colour, with ChosenColor read as that colour (Forge
             // resolves the link once per colour); a plain pick is the one pass with no colour.
             const bool forColor = link.param(QStringLiteral("ForColor")).trimmed() == QLatin1String("True");
-            const QStringList passes =
-                forColor ? QStringList{QStringLiteral("White"), QStringLiteral("Blue"), QStringLiteral("Black"),
-                                       QStringLiteral("Red"), QStringLiteral("Green")}
-                         : QStringList{QString()};
+            const QStringList passes = forColor ? rules::wubrgNames() : QStringList{QString()};
             for (const QString &colorWord : passes) {
                 QString valid = link.param(QStringLiteral("Choices"));
                 if (!colorWord.isEmpty()) {

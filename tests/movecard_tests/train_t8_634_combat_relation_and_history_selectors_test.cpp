@@ -72,76 +72,20 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-class T8634Test : public ::testing::Test
+class T8634Test : public movecard_test::MoveCardTestBase<3, QuietRng, QuietUserInterface, ScriptedServer>
 {
 protected:
-    QuietRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[3];
-    QuietUserInterface *uis[3] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[3] = {};
-
     void SetUp() override
     {
-        rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        for (int i = 0; i < 3; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
+        MoveCardTestBase::SetUp();
     }
 
     void startGame(bool commander = false, bool automate = true)
     {
-        GameConfig config{.creatorInfo = users[0],
-                          .gameId = 1,
-                          .description = QString(),
-                          .password = QString(),
-                          .maxPlayers = 3,
-                          .gameTypes = QList<int>(),
-                          .onlyBuddies = false,
-                          .onlyRegistered = false,
-                          .spectatorsAllowed = false,
-                          .spectatorsNeedPassword = false,
-                          .spectatorsCanTalk = false,
-                          .spectatorsSeeEverything = false,
-                          .startingLifeTotal = 40,
-                          .shareDecklistsOnLoad = false,
-                          .shufflePlayers = false,
-                          .commanderRules = commander,
-                          .automateCardEffects = automate};
-        game = new Server_Game(config, &room);
-        ResponseContainer rc(0);
-        for (auto *ui : uis) {
-            game->addPlayer(ui, rc, GameRoleInfo{}, false);
-        }
-        const auto all = game->getPlayers();
-        for (int i = 0; i < 3; ++i) {
-            players[i] = qobject_cast<Server_Player *>(all.value(i));
-            ASSERT_NE(players[i], nullptr);
-            Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
-            GameEventStorage ges;
-            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
-            players[i]->setReadyStart(true);
-        }
-        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
-        ASSERT_TRUE(game->getGameStarted());
-        keepAllOpeningHands(game);
+        startSeatedGame({.deck = makeDeck(), .commander = commander, .automate = automate});
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -194,7 +138,7 @@ TEST_F(T8634Test, UnreadableEffectStaticGoadsNothing)
     startGame();
     Server_Card *bear = put(players[1], "Test Bear");
     ASSERT_TRUE(bear);
-    const auto sel = rules::ValidSelector::parse("Creature.IsGoaded", false, false, true);
+    const auto sel = rules::ValidSelector::parse("Creature.IsGoaded", {.allowCombatRefs = true});
     EXPECT_EQ(sel.matches(serverrules::factsOf(server.library, bear, false)), rules::Match::No);
     // A resolved `DB$ Effect` whose static can't be read goads nothing (as the combat restrictions treat it), and
     // the answer stays firm so an Attacks trigger on other creatures is not silently suppressed.
@@ -213,7 +157,7 @@ TEST_F(T8634Test, IsGoadedReadsALiveGoadStatic)
     Server_Card *theirs = put(players[1], "Test Bear");
     Server_Card *mine = put(players[0], "Test Bear");
     ASSERT_TRUE(goader && theirs && mine);
-    const auto sel = rules::ValidSelector::parse("Creature.IsGoaded", false, false, true);
+    const auto sel = rules::ValidSelector::parse("Creature.IsGoaded", {.allowCombatRefs = true});
     EXPECT_EQ(sel.matches(serverrules::factsOf(server.library, theirs, false)), rules::Match::Yes);
     EXPECT_EQ(sel.matches(serverrules::factsOf(server.library, mine, false)), rules::Match::No);
 }
@@ -224,8 +168,8 @@ TEST_F(T8634Test, IsGoadedIsUnknownWhenAGoadStaticCannotBeRead)
     Server_Card *odd = put(players[0], "Test Odd Goader");
     Server_Card *theirs = put(players[1], "Test Bear");
     ASSERT_TRUE(odd && theirs);
-    const auto sel = rules::ValidSelector::parse("Creature.IsGoaded", false, false, true);
-    const auto notSel = rules::ValidSelector::parse("Creature.!IsGoaded", false, false, true);
+    const auto sel = rules::ValidSelector::parse("Creature.IsGoaded", {.allowCombatRefs = true});
+    const auto notSel = rules::ValidSelector::parse("Creature.!IsGoaded", {.allowCombatRefs = true});
     EXPECT_EQ(sel.matches(serverrules::factsOf(server.library, theirs, false)), rules::Match::Unknown);
     EXPECT_EQ(notSel.matches(serverrules::factsOf(server.library, theirs, false)), rules::Match::Unknown);
 }
@@ -235,7 +179,7 @@ TEST_F(T8634Test, IsGoadedStaysFirmAcrossCachedReadsAndWithoutAGoadStatic)
     startGame();
     Server_Card *theirs = put(players[1], "Test Bear");
     ASSERT_TRUE(theirs);
-    const auto sel = rules::ValidSelector::parse("Creature.IsGoaded", false, false, true);
+    const auto sel = rules::ValidSelector::parse("Creature.IsGoaded", {.allowCombatRefs = true});
     // No goad anywhere: a firm No, with and without the evaluation cache.
     EXPECT_EQ(sel.matches(serverrules::factsOf(server.library, theirs, false)), rules::Match::No);
     {
@@ -301,7 +245,7 @@ TEST_F(T8634Test, CombatDamageToYouIsKnownThroughFillCombatRelations)
     auto history = std::make_shared<rules::TurnHistory>(*game->getTurnHistory());
     history->damageEvents.append(event);
     game->restoreTurnHistory(history, game->getTurnHistoryEpoch());
-    const auto sel = rules::ValidSelector::parse("Creature.dealtCombatDamageThisTurn You", false, true);
+    const auto sel = rules::ValidSelector::parse("Creature.dealtCombatDamageThisTurn You", {.allowY = true});
     ASSERT_TRUE(sel.isSupported());
     QList<Server_Card *> remembered;
     auto matchOf = [&](Server_Card *card) {

@@ -1,6 +1,8 @@
 // E2: stat comparisons and negated properties: E2: stat comparisons and negated properties
 // Scripts are made-up cards.
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
@@ -10,29 +12,23 @@ using namespace rules;
 
 namespace
 {
-bool supported(const char *ability, const char *extra = "")
-{
-    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") + QString::fromLatin1(ability) +
-                         QLatin1Char('\n') + QString::fromLatin1(extra);
-    const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
-    return s.abilities.size() == 1 && s.abilities[0].supported;
-}
+using rules_test::supported;
 } // namespace
 
 TEST(ValidCompareNegatedSpecTest, NegatedXNeedsXAllowed)
 {
     EXPECT_FALSE(ValidSelector::parse("Creature.!cmcLEX").isSupported());
-    const ValidSelector s = ValidSelector::parse("Creature.!cmcLEX", true);
+    const ValidSelector s = ValidSelector::parse("Creature.!cmcLEX", {.allowX = true});
     EXPECT_TRUE(s.isSupported());
     EXPECT_TRUE(s.usesX());
     EXPECT_EQ(s.xVar, QStringLiteral("X"));
-    EXPECT_FALSE(ValidSelector::parse("Creature.!powerLTY", true).isSupported());
-    EXPECT_TRUE(ValidSelector::parse("Creature.!powerLTY", true, true).isSupported());
+    EXPECT_FALSE(ValidSelector::parse("Creature.!powerLTY", {.allowX = true}).isSupported());
+    EXPECT_TRUE(ValidSelector::parse("Creature.!powerLTY", {.allowX = true, .allowY = true}).isSupported());
 }
 
 TEST(ValidCompareNegatedSpecTest, NegatedXMatches)
 {
-    const ValidSelector s = ValidSelector::parse("Creature.!cmcLEX", true);
+    const ValidSelector s = ValidSelector::parse("Creature.!cmcLEX", {.allowX = true});
     CardFacts c;
     c.typesKnown = true;
     c.types = {"Creature"};
@@ -49,8 +45,8 @@ TEST(ValidCompareNegatedSpecTest, NegatedXMatches)
 
 TEST(ValidCompareNegatedSpecTest, UnknownPropertyStaysUnsupportedWhenNegated)
 {
-    EXPECT_FALSE(ValidSelector::parse("Creature.!bogusProp", true).isSupported());
-    EXPECT_FALSE(ValidSelector::parse("Creature.!cmcLEZ", true).isSupported());
+    EXPECT_FALSE(ValidSelector::parse("Creature.!bogusProp", {.allowX = true}).isSupported());
+    EXPECT_FALSE(ValidSelector::parse("Creature.!cmcLEZ", {.allowX = true}).isSupported());
 }
 
 TEST(ValidCompareNegatedSpecTest, DestroyAllWithNegatedX)
@@ -61,21 +57,24 @@ TEST(ValidCompareNegatedSpecTest, DestroyAllWithNegatedX)
 
 TEST(ValidCompareNegatedSpecTest, NamedSVarNeedsOptIn)
 {
-    EXPECT_FALSE(ValidSelector::parse("Creature.cmcLEFoo", true, true).isSupported());
-    EXPECT_FALSE(ValidSelector::parse("Creature.!cmcLEFoo", true, true).isSupported());
-    EXPECT_FALSE(ValidSelector::parse("Creature.cmcLEFoo", false, false, false, true).isSupported());
-    const ValidSelector plain = ValidSelector::parse("Creature.cmcLEFoo", true, true, false, true);
+    EXPECT_FALSE(ValidSelector::parse("Creature.cmcLEFoo", {.allowX = true, .allowY = true}).isSupported());
+    EXPECT_FALSE(ValidSelector::parse("Creature.!cmcLEFoo", {.allowX = true, .allowY = true}).isSupported());
+    EXPECT_FALSE(ValidSelector::parse("Creature.cmcLEFoo", {.allowNamedVar = true}).isSupported());
+    const ValidSelector plain =
+        ValidSelector::parse("Creature.cmcLEFoo", {.allowX = true, .allowY = true, .allowNamedVar = true});
     EXPECT_TRUE(plain.isSupported());
     EXPECT_TRUE(plain.usesX());
     EXPECT_EQ(plain.xVar, QStringLiteral("Foo"));
-    const ValidSelector negated = ValidSelector::parse("Creature.!powerGTBar2", true, true, false, true);
+    const ValidSelector negated =
+        ValidSelector::parse("Creature.!powerGTBar2", {.allowX = true, .allowY = true, .allowNamedVar = true});
     EXPECT_TRUE(negated.isSupported());
     EXPECT_EQ(negated.xVar, QStringLiteral("Bar2"));
 }
 
 TEST(ValidCompareNegatedSpecTest, NamedSVarBindsAndMatches)
 {
-    ValidSelector s = ValidSelector::parse("Creature.!cmcLEFoo", true, true, false, true);
+    ValidSelector s =
+        ValidSelector::parse("Creature.!cmcLEFoo", {.allowX = true, .allowY = true, .allowNamedVar = true});
     CardFacts c;
     c.typesKnown = true;
     c.types = {"Creature"};
@@ -90,9 +89,13 @@ TEST(ValidCompareNegatedSpecTest, NamedSVarBindsAndMatches)
 
 TEST(ValidCompareNegatedSpecTest, MixedVarsAndUnknownStayUnsupported)
 {
-    EXPECT_FALSE(ValidSelector::parse("Creature.cmcLEFoo+powerGEX", true, true, false, true).isSupported());
-    EXPECT_FALSE(ValidSelector::parse("Creature.!bogusProp", true, true, false, true).isSupported());
-    EXPECT_FALSE(ValidSelector::parse("Creature.cmcLEfoo", true, true, false, true).isSupported());
+    EXPECT_FALSE(
+        ValidSelector::parse("Creature.cmcLEFoo+powerGEX", {.allowX = true, .allowY = true, .allowNamedVar = true})
+            .isSupported());
+    EXPECT_FALSE(ValidSelector::parse("Creature.!bogusProp", {.allowX = true, .allowY = true, .allowNamedVar = true})
+                     .isSupported());
+    EXPECT_FALSE(ValidSelector::parse("Creature.cmcLEfoo", {.allowX = true, .allowY = true, .allowNamedVar = true})
+                     .isSupported());
 }
 
 TEST(ValidCompareNegatedSpecTest, UnsupportedWithSVarsReadsNamedSVar)

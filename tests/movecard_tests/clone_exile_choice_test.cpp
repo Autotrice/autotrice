@@ -6,10 +6,12 @@
 
 #include "game/effect_handler.h"
 #include "game/effect_support_card_snapshot.h"
+#include "game/effect_support_offer_lifecycle.h"
 #include "game/effects/exiled_with.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
@@ -23,6 +25,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
@@ -52,6 +55,17 @@ using movecard_test::ScriptedServer;
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"giant", "Name:Test Giant\nManaCost:4 R\nTypes:Creature Giant\nPT:5/5\n"},
+    {"digger", "Name:Test Digger\nManaCost:2 B\nTypes:Creature Human\nPT:1/1\n"
+               "A:AB$ Dig | Cost$ 2 | Defined$ You | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Exile\n"},
+    {"graver", "Name:Test Graver\nManaCost:2 B\nTypes:Creature Human\nPT:1/1\n"
+               "T:Mode$ Attacks | ValidCard$ Card.Self | Execute$ TrigExile\n"
+               "SVar:TrigExile:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Card\n"},
+    {"twin", "Name:Test Twin\nManaCost:2 B\nTypes:Creature Human\nPT:1/1\n"
+             "T:Mode$ Attacks | ValidCard$ Card.Self | Execute$ TrigExile\n"
+             "SVar:TrigExile:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Card\n"
+             "AlternateMode:DoubleFaced\n\nALTERNATE\n\n"
+             "Name:Test Twin Back\nManaCost:no cost\nTypes:Creature Horror\nPT:3/3\n"
+             "A:AB$ Clone | Cost$ 2 | Choices$ Creature.ExiledWithSource | ChoiceZone$ Exile\n"},
     {"lazav_wearer_of_faces",
      "Name:Lazav, Wearer of Faces\n"
      "ManaCost:U B\n"
@@ -73,7 +87,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Giant", "Lazav, Wearer of Faces"}) {
+    for (const char *name :
+         {"Test Bear", "Test Giant", "Lazav, Wearer of Faces", "Test Digger", "Test Graver", "Test Twin"}) {
         for (int i = 0; i < 10; ++i) {
             deck.addCard(name, "main");
         }
@@ -81,76 +96,22 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-class CloneExileChoiceTest : public ::testing::Test
+class CloneExileChoiceTest : public movecard_test::MoveCardTestBase<3, QuietRng, QuietUserInterface, ScriptedServer>
 {
 public:
-    QuietRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[3];
-    QuietUserInterface *uis[3] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[3] = {};
-
     void SetUp() override
     {
-        rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        for (int i = 0; i < 3; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
+        server.library.addTokenScript("c_a_clue_draw", "Name:Clue Token\nTypes:Artifact Clue\n"
+                                                       "A:AB$ Draw | Cost$ 2 Sac<1/CARDNAME> | NumCards$ 1\n");
+        MoveCardTestBase::SetUp();
     }
 
     void startGame(bool commander = false, bool automate = true)
     {
-        GameConfig config{.creatorInfo = users[0],
-                          .gameId = 1,
-                          .description = QString(),
-                          .password = QString(),
-                          .maxPlayers = 3,
-                          .gameTypes = QList<int>(),
-                          .onlyBuddies = false,
-                          .onlyRegistered = false,
-                          .spectatorsAllowed = false,
-                          .spectatorsNeedPassword = false,
-                          .spectatorsCanTalk = false,
-                          .spectatorsSeeEverything = false,
-                          .startingLifeTotal = 40,
-                          .shareDecklistsOnLoad = false,
-                          .shufflePlayers = false,
-                          .commanderRules = commander,
-                          .automateCardEffects = automate};
-        game = new Server_Game(config, &room);
-        ResponseContainer rc(0);
-        for (auto *ui : uis) {
-            game->addPlayer(ui, rc, GameRoleInfo{}, false);
-        }
-        const auto all = game->getPlayers();
-        for (int i = 0; i < 3; ++i) {
-            players[i] = qobject_cast<Server_Player *>(all.value(i));
-            ASSERT_NE(players[i], nullptr);
-            Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
-            GameEventStorage ges;
-            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
-            players[i]->setReadyStart(true);
-        }
-        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
-        ASSERT_TRUE(game->getGameStarted());
-        keepAllOpeningHands(game);
+        startSeatedGame({.deck = makeDeck(), .commander = commander, .automate = automate});
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -190,6 +151,47 @@ public:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
+    /// The trigger @p index of the card @p face, put on the stack with @p source as its source, as the offers do.
+    Server_Card *offer(Server_Card *source, const QString &face, int index)
+    {
+        GameEventStorage ges;
+        return effectsupport::createAbilityOffer(players[0], zone(players[0], ZoneNames::STACK), {face}, QString(),
+                                                 AbilityTokenMark{source, -1, index}, ges);
+    }
+
+    static Response::ResponseCode target(Server_Player *player, const Server_Card *spell, const Server_Card *card)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(player->getPlayerId());
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(card->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(card->getZone()->getName().toStdString());
+        cmd.set_target_card_id(card->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    /// The names of the cards recorded as exiled with @p host.
+    QStringList recordedWith(const Server_Card *host) const
+    {
+        QStringList names;
+        for (const Server_Card *card : serverrules::exiledWithHost(game, host)) {
+            names.append(card->getName());
+        }
+        names.sort();
+        return names;
+    }
+
+    void becomeCopy(Server_Card *card, const QString &name)
+    {
+        GameEventStorage ges;
+        QList<ResolveUndoStep> steps;
+        effecthandlers::applyCloneCopy(card, players[0], name, ges, steps);
+        ASSERT_EQ(card->getCopyOf(), name);
+    }
+
     static Response::ResponseCode undoResolve(Server_Player *player, GameEventStorage &ges)
     {
         Command_UndoResolve cmd;
@@ -204,6 +206,8 @@ struct PlanFixture
     RememberedCards remembered;
     QMap<QString, QString> svars;
     QStringList asked;
+    QStringList options;          ///< the names the last question offered
+    Server_Card *spell = nullptr; ///< the ability on the stack; null: the source stands for it
     QString answer = QStringLiteral("yes");
     Server_Card *triggered = nullptr;
 };
@@ -217,13 +221,19 @@ QString planClone(CloneExileChoiceTest &t, const QString &line, Server_Card *sou
     ctx.caster = t.players[0];
     ctx.library = &t.server.library;
     ctx.sourcePermanent = source;
-    ctx.spell = source; // as for a spell on the stack: the exiled-with host is the source itself
+    // As for a spell on the stack: the exiled-with host is the source itself.
+    ctx.spell = f.spell ? f.spell : source;
     ctx.players = {t.players[0], t.players[1], t.players[2]};
     ctx.remembered = &f.remembered;
     ctx.svars = &f.svars;
     ctx.triggeredCard = f.triggered;
     ctx.ask = [&f](const PromptSpec &spec, QStringList &keys) {
         f.asked.append(spec.text);
+        f.options.clear();
+        for (const PromptOption &option : spec.options) {
+            f.options.append(option.label);
+        }
+        f.options.sort();
         keys = {f.answer};
         return true;
     };
@@ -327,6 +337,101 @@ TEST_F(CloneExileChoiceTest, ACardLazavExiledItselfIsTheOneItCanCopyAndUndoResto
     EffectHandlerRegistry::instance().find("Clone")->undo(game, steps.first(), ges);
     EXPECT_TRUE(lazav->getCopyOf().isEmpty());
     EXPECT_TRUE(lazav->getCopyMods().addColors.isEmpty());
+}
+
+/// CR 607.2a: the exile belongs to Lazav's attack trigger, also when he is a copy of another card by the time it
+/// resolves. Once the copy ends, both cards he exiled are offered; one undo of the exile takes its record back.
+TEST_F(CloneExileChoiceTest, ACardExiledWhileTheSourceIsATemporaryCopyIsRecordedToo)
+{
+    startGame();
+    Server_Card *lazav = put(players[0], "Lazav, Wearer of Faces");
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::EXILE);
+    Server_Card *giant = put(players[1], "Test Giant", ZoneNames::GRAVE);
+    effecthandlers::addExiledWithRecord(game, lazav, lazav->getZoneChanges(), players[0], bear);
+
+    Server_Card *attack = offer(lazav, "Lazav, Wearer of Faces", 0);
+    ASSERT_NE(attack, nullptr);
+    ASSERT_EQ(target(players[0], attack, giant), Response::RespOk);
+    // In response he becomes a copy of the bear until end of turn.
+    PlanFixture first;
+    first.answer = effectsupport::cardOptionKey(bear);
+    EffectPlan copyPlan;
+    ASSERT_EQ(planClone(*this, kLazavClone, lazav, first, copyPlan).toStdString(), std::string());
+    QList<ResolveUndoStep> steps;
+    run(*this, copyPlan, steps);
+    ASSERT_EQ(lazav->getCopyOf(), QString("Test Bear"));
+
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], attack, ges), Response::RespOk);
+    ASSERT_EQ(giant->getZone()->getName(), QString(ZoneNames::EXILE));
+    EXPECT_EQ(recordedWith(lazav), (QStringList{"Test Bear", "Test Giant"}));
+
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(recordedWith(lazav), QStringList{"Test Bear"});
+    Server_Card *again = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        again = card->isOfferedTrigger() ? card : again;
+    }
+    ASSERT_NE(again, nullptr) << "undo puts the trigger back";
+    GameEventStorage redone;
+    ASSERT_EQ(resolve(players[0], again, redone), Response::RespOk);
+
+    game->nextTurn();
+    ASSERT_TRUE(lazav->getCopyOf().isEmpty()) << "the copy has ended";
+    PlanFixture later;
+    later.answer = effectsupport::cardOptionKey(giant);
+    EffectPlan plan;
+    ASSERT_EQ(planClone(*this, kLazavClone, lazav, later, plan).toStdString(), std::string());
+    EXPECT_EQ(later.options, (QStringList{"Test Bear", "Test Giant"}));
+}
+
+/// The other way round: an ability the source had as a copy of another card is not linked to its own reader, also when
+/// it resolves after the copy ended.
+TEST_F(CloneExileChoiceTest, ACardExiledByAnAbilityOfTheCopiedCardIsNotRecorded)
+{
+    startGame();
+    Server_Card *lazav = put(players[0], "Lazav, Wearer of Faces");
+    Server_Card *giant = put(players[1], "Test Giant", ZoneNames::GRAVE);
+    Server_Card *attack = offer(lazav, "Test Graver", 0); // a copy's trigger is offered under the copied name
+    ASSERT_NE(attack, nullptr);
+    ASSERT_EQ(target(players[0], attack, giant), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], attack, ges), Response::RespOk);
+    ASSERT_EQ(giant->getZone()->getName(), QString(ZoneNames::EXILE));
+    EXPECT_EQ(recordedWith(lazav), QStringList());
+}
+
+/// A second Clue: Lazav's reader resolves while he is a copy of a card that exiles in a way the server doesn't record.
+/// That card's exiles are not his, so they are no reason to refuse.
+TEST_F(CloneExileChoiceTest, TheReaderIsJudgedByItsOwnFaceWhileTheSourceIsACopy)
+{
+    startGame();
+    Server_Card *lazav = put(players[0], "Lazav, Wearer of Faces");
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::EXILE);
+    effecthandlers::addExiledWithRecord(game, lazav, lazav->getZoneChanges(), players[0], bear);
+    PlanFixture f;
+    f.spell = offer(lazav, "Lazav, Wearer of Faces", 1);
+    f.answer = effectsupport::cardOptionKey(bear);
+    becomeCopy(lazav, "Test Digger");
+    EffectPlan plan;
+    EXPECT_EQ(planClone(*this, kLazavClone, lazav, f, plan).toStdString(), std::string());
+    EXPECT_EQ(f.options, QStringList{"Test Bear"});
+}
+
+/// A double-faced card whose back face reads what its front face exiled, turned into a copy before the exile resolves.
+TEST_F(CloneExileChoiceTest, ADoubleFacedCardKeepsItsLinkWhileItIsACopy)
+{
+    startGame();
+    Server_Card *twin = put(players[0], "Test Twin");
+    Server_Card *giant = put(players[1], "Test Giant", ZoneNames::GRAVE);
+    Server_Card *attack = offer(twin, "Test Twin", 0);
+    ASSERT_NE(attack, nullptr);
+    ASSERT_EQ(target(players[0], attack, giant), Response::RespOk);
+    becomeCopy(twin, "Test Bear");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], attack, ges), Response::RespOk);
+    EXPECT_EQ(recordedWith(twin), QStringList{"Test Giant"});
 }
 
 TEST_F(CloneExileChoiceTest, NothingExiledWithTheSourceChangesNothing)

@@ -7,7 +7,9 @@
 // Name|Art|Ability|PT` (only stickers of that kind are offered) and `Optional$ True`. A `Choices$` form (the player
 // picks the permanent) is refused with its own reason.
 
+#include "../check_context.h"
 #include "../effect_registry.h"
+#include "../refusal_reason.h"
 #include "../script_support.h"
 
 namespace rules
@@ -21,7 +23,7 @@ QStringList checkPutSticker(const ScriptAbility &ability, bool playerChosen)
     static const QSet<QString> allowed = {"Defined", "Kind", "Optional"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     // checkLinkParams reads Defined$ as a player word; here it names the permanent, and only Self is resolved.
-    reasons.removeAll(QStringLiteral("defined:PutSticker.Self"));
+    settle(reasons, RefusalReason::defined(QStringLiteral("PutSticker"), QStringLiteral("Self")));
     if (ability.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
         reasons.append(QStringLiteral("param:PutSticker.Defined"));
     }
@@ -43,7 +45,7 @@ QStringList checkPutSticker(const ScriptAbility &ability, bool playerChosen)
 void registerPutStickerChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkPutSticker;
+    check.check = listCheck(checkPutSticker);
     check.changesBoard = false;
     registry.add(QStringLiteral("PutSticker"), check);
 }

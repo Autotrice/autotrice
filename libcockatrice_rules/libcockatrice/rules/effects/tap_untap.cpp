@@ -2,8 +2,10 @@
 // Copyright (C) 2026 Autotrice contributors
 // Tap and Untap: the support side. The resolve side is game/effects/tap_untap_handler.cpp in the network library.
 
+#include "../check_context.h"
 #include "../effect_registry.h"
 #include "../link_condition.h"
+#include "../refusal_reason.h"
 #include "../repeat_each.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
@@ -21,7 +23,7 @@ QStringList checkUntapRemembered(const ScriptAbility &ability, bool playerChosen
     static const QSet<QString> allowed = {"Defined", "ConditionPresent", "ConditionCompare", "ConditionDefined",
                                           "ConditionZone"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-    reasons.removeAll(QStringLiteral("defined:Untap.Remembered")); // read here
+    settle(reasons, RefusalReason::defined(QStringLiteral("Untap"), QStringLiteral("Remembered"))); // read here
     reasons.append(LinkCondition::parse(ability).reasons);
     return reasons;
 }
@@ -205,31 +207,32 @@ QStringList checkSaddle(const ScriptAbility &ability, bool)
 void registerTapUntapChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) { return checkTapUntap(ability, playerChosen); };
+    check.check =
+        listCheck([](const ScriptAbility &ability, bool playerChosen) { return checkTapUntap(ability, playerChosen); });
     EffectCheck tap = check;
-    tap.checkWithSvars = [](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars) {
+    tap.check = listCheck([](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars) {
         return checkTapUntap(ability, playerChosen, svars);
-    };
+    });
     registry.add(QStringLiteral("Tap"), tap);
     EffectCheck untap = check;
-    untap.checkWithSvars = [](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars) {
+    untap.check = listCheck([](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars) {
         if (!ability.has(QStringLiteral("ValidTgts")) && ability.has(QStringLiteral("UntapType"))) {
             return checkUntapChosen(ability, playerChosen, svars);
         }
         return checkTapUntap(ability, playerChosen, svars);
-    };
+    });
     registry.add(QStringLiteral("Untap"), untap);
     registry.add(QStringLiteral("TapOrUntap"), check); // TAP-OR-UNTAP: the caster picks the direction when it resolves
     EffectCheck crew;
-    crew.check = checkCrew;
+    crew.check = listCheck(checkCrew);
     crew.changesBoard = true;
     registry.add(QStringLiteral("Crew"), crew);
     EffectCheck station;
-    station.check = checkStation;
+    station.check = listCheck(checkStation);
     station.changesBoard = true;
     registry.add(QStringLiteral("Station"), station);
     EffectCheck saddle;
-    saddle.check = checkSaddle;
+    saddle.check = listCheck(checkSaddle);
     saddle.changesBoard = true;
     registry.add(QStringLiteral("Saddle"), saddle);
 }

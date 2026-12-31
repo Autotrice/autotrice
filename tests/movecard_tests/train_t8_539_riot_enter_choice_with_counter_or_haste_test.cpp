@@ -81,77 +81,23 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-class RiotTest : public ::testing::Test
+class RiotTest : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>
 {
 protected:
-    LowestRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[2];
-    QuietUserInterface *uis[2] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[2] = {};
     ResponseContainer rc{0};
 
     void SetUp() override
     {
-        rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        for (int i = 0; i < 2; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
+        MoveCardTestBase::SetUp();
         startGame();
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
     }
 
     void startGame(bool automate = true)
     {
-        GameConfig config{.creatorInfo = users[0],
-                          .gameId = 1,
-                          .description = QString(),
-                          .password = QString(),
-                          .maxPlayers = 2,
-                          .gameTypes = QList<int>(),
-                          .onlyBuddies = false,
-                          .onlyRegistered = false,
-                          .spectatorsAllowed = false,
-                          .spectatorsNeedPassword = false,
-                          .spectatorsCanTalk = false,
-                          .spectatorsSeeEverything = false,
-                          .startingLifeTotal = 40,
-                          .shareDecklistsOnLoad = false,
-                          .shufflePlayers = false,
-                          .commanderRules = false,
-                          .automateCardEffects = automate};
-        game = new Server_Game(config, &room);
-        for (auto *ui : uis) {
-            game->addPlayer(ui, rc, GameRoleInfo{}, false);
-        }
-        const auto all = game->getPlayers();
-        for (int i = 0; i < 2; ++i) {
-            players[i] = qobject_cast<Server_Player *>(all.value(i));
-            ASSERT_NE(players[i], nullptr);
-            Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
-            GameEventStorage ges;
-            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
-            players[i]->setReadyStart(true);
-        }
-        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
-        ASSERT_TRUE(game->getGameStarted());
-        keepAllOpeningHands(game);
+        startSeatedGame({.deck = makeDeck(), .automate = automate}, rc);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -276,7 +222,7 @@ TEST_F(RiotTest, RiotParsesIntoAReadableChoiceOfCounterOrHaste)
     const rules::CardFace &face = lookup.script->faces[lookup.face];
     const rules::EtbChooseSpec spec = rules::EtbChooseSpec::parse(face);
     EXPECT_TRUE(spec.isReadable());
-    EXPECT_EQ(spec.branchSvars, (QStringList{"RiotCounter", "RiotHaste"}));
+    EXPECT_EQ(spec.branchSvars, (QStringList{rules::keywordSVar(u"RiotCounter"), rules::keywordSVar(u"RiotHaste")}));
     const rules::FaceSupport support = rules::checkSupport(face);
     bool seen = false;
     for (const rules::KeywordSupport &kw : support.keywordLines) {
@@ -289,13 +235,13 @@ TEST_F(RiotTest, RiotParsesIntoAReadableChoiceOfCounterOrHaste)
     EXPECT_TRUE(seen);
 }
 
-TEST_F(RiotTest, ASecondRiotOrAClashingSvarStaysManual)
+TEST_F(RiotTest, ASecondRiotStaysManualAndAScriptSvarCannotClash)
 {
     const auto twice = server.library.find(QStringLiteral("Test Riot Twice"));
     ASSERT_NE(twice.script, nullptr);
     const rules::CardFace &twiceFace = twice.script->faces[twice.face];
     EXPECT_FALSE(rules::EtbChooseSpec::parse(twiceFace).present);
-    EXPECT_FALSE(twiceFace.svars.contains(QStringLiteral("RiotChoice")));
+    EXPECT_FALSE(twiceFace.svars.contains(rules::keywordSVar(u"RiotChoice")));
     for (const rules::KeywordSupport &kw : rules::checkSupport(twiceFace).keywordLines) {
         if (kw.family == QLatin1String("Riot")) {
             EXPECT_TRUE(kw.reasons.contains(QStringLiteral("keyword:Riot.shape")));
@@ -303,7 +249,8 @@ TEST_F(RiotTest, ASecondRiotOrAClashingSvarStaysManual)
     }
     const auto clash = server.library.find(QStringLiteral("Test Riot Clash"));
     ASSERT_NE(clash.script, nullptr);
-    EXPECT_FALSE(rules::EtbChooseSpec::parse(clash.script->faces[clash.face]).present);
+    // The card's own SVar cannot take a keyword's name (they carry the __kw_ prefix), so Riot still reads.
+    EXPECT_TRUE(rules::EtbChooseSpec::parse(clash.script->faces[clash.face]).isReadable());
 }
 
 TEST_F(RiotTest, ChoosingTheCounterMakesItAThreeByThree)

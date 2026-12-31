@@ -1,14 +1,18 @@
 {
     "cards": [
-        "Island",
-        "Forest",
-        "Swamp",
         "Terisiare's Devastation",
         "Plains",
-        "Mountain"
+        "Mountain",
+        "Swamp",
+        "Forest",
+        "Divination",
+        "Ornithopter",
+        "Island",
+        "Lightning Bolt",
+        "Grizzly Bears"
     ],
     "name": "terisiare-s-devastation-undo-mismatch-41b856e3",
-    "origin": "found by sim_runner --probe-card \"Terisiare's Devastation\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Terisiare's Devastation did not restore the state:\n  + (extra) A.counter#0 = 38\n  - (lost) A.counter#0 = 40\n  + (extra) A.grave#41)",
+    "origin": "found by sim_runner --probe-card \"Terisiare's Devastation\" --policy first --seed 1: undo_mismatch (5 undo probe: undo-resolve of Terisiare's Devastation did not restore the state:\n  + (extra) A.counter#0 = 38\n  - (lost) A.counter#0 = 40\n  + (extra) A.grave#41); re-recorded unshrunk for #4657",
     "setup": {
         "A": {
             "battlefield": [
@@ -31,53 +35,67 @@
                 "Forest",
                 "Forest",
                 "Forest",
-                "Forest"
+                "Forest",
+                "Grizzly Bears",
+                "Ornithopter"
+            ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
                 "Terisiare's Devastation"
             ],
             "library_top": [
-                "Forest",
-                "Island",
-                "Plains",
-                "Island",
-                "Forest",
                 "Terisiare's Devastation",
-                "Island",
                 "Plains",
-                "Swamp",
+                "Plains",
+                "Mountain",
                 "Mountain",
                 "Plains",
-                "Mountain"
+                "Swamp",
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Mountain",
+                "Swamp"
             ]
         },
         "B": {
             "battlefield": [
+                "Ornithopter",
+                "Grizzly Bears",
+                "Grizzly Bears"
+            ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Swamp"
             ],
             "library_top": [
-                "Island",
                 "Plains",
-                "Mountain",
+                "Island",
                 "Forest",
-                "Forest",
+                "Swamp",
+                "Island",
                 "Island",
                 "Swamp",
+                "Forest",
+                "Plains",
                 "Mountain",
-                "Swamp",
-                "Plains",
-                "Plains",
-                "Mountain"
+                "Mountain",
+                "Swamp"
             ]
         },
         "active": "A",
         "phase": "main1"
-    },
-    "shrunk_from": {
-        "cards": 7,
-        "setup": 55,
-        "steps": 29
     },
     "steps": [
         {
@@ -227,15 +245,33 @@
             "name": "before-7"
         },
         {
+            "card": "Terisiare's Devastation",
+            "do": "resolve"
+        },
+        {
+            "do": "undo",
+            "what": "resolve"
+        },
+        {
             "do": "undo",
             "expect": {
                 "matches_snapshot": "before-7"
             },
             "what": "resolve"
+        },
+        {
+            "card": "Terisiare's Devastation",
+            "do": "resolve"
+        },
+        {
+            "do": "set_phase",
+            "phase": "end"
+        },
+        {
+            "do": "next_turn"
         }
     ],
     "tokens": [
         "c_a_powerstone"
-    ],
-    "xfail": "41b856e3 undo_mismatch (Terisiare's Devastation): undo probe: undo-resolve of Terisiare's Devastation did not restore the state: + (extra) A.counter = - (lost) A.counter = + (extra) A.grave id: name: ..."
+    ]
 }

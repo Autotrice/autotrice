@@ -8,12 +8,16 @@
 // caster from the cards matching `ChangeType$`.
 // T6-LIBPOS-SHUFFLE: a search's `Shuffle$ False` / `NoShuffle$ True` is honoured (the handler does not shuffle).
 
+#include "../chain_reads.h"
+#include "../check_context.h"
 #include "../count_expr.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../link_condition.h"
 #include "../player_spec.h"
+#include "../refusal_reason.h"
 #include "../repeat_each.h"
+#include "../rules_primitives.h"
 #include "../script_support.h"
 #include "../static_condition.h"
 #include "../target_spec.h"
@@ -177,8 +181,8 @@ void checkReturnParams(const ScriptAbility &ability, const QMap<QString, QString
     if (!hasAbility && !hasValid) {
         return;
     }
-    reasons.removeAll(abilityReason);
-    reasons.removeAll(validReason);
+    settle(reasons, RefusalReason::fromLegacy(abilityReason));
+    settle(reasons, RefusalReason::fromLegacy(validReason));
     const bool linked = ability.param(QStringLiteral("Duration")).trimmed() == QLatin1String("UntilHostLeavesPlay") &&
                         ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Battlefield") &&
                         ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Exile") &&
@@ -253,8 +257,8 @@ void settleDeferredShuffle(const ScriptAbility &ability, QStringList &reasons)
     const bool noShuffleTrue = ability.has(QStringLiteral("NoShuffle")) &&
                                ability.param(QStringLiteral("NoShuffle")).trimmed() == QLatin1String("True");
     if (shuffleFalse || noShuffleTrue) {
-        reasons.removeAll(QStringLiteral("zone:ChangeZone.Shuffle"));
-        reasons.removeAll(QStringLiteral("zone:ChangeZone.NoShuffle"));
+        settle(reasons, RefusalReason::fromLegacy(QStringLiteral("zone:ChangeZone.Shuffle")));
+        settle(reasons, RefusalReason::fromLegacy(QStringLiteral("zone:ChangeZone.NoShuffle")));
     }
 }
 
@@ -976,7 +980,7 @@ QStringList checkChangeZoneFromHand(const ScriptAbility &ability,
     if (ability.has(QStringLiteral("Optional"))) {
         const QString optional = ability.param(QStringLiteral("Optional")).trimmed();
         const bool targetedChooser = ability.param(QStringLiteral("Chooser")).trimmed() == QLatin1String("Targeted");
-        reasons.removeAll(QStringLiteral("param:ChangeZone.Optional"));
+        settle(reasons, RefusalReason::param(QStringLiteral("ChangeZone"), QStringLiteral("Optional")));
         if (optional != QLatin1String("True") && optional != QLatin1String("You") &&
             !(optional == QLatin1String("Targeted") && targetedChooser)) {
             reasons.append(QStringLiteral("param:ChangeZone.Optional"));
@@ -1233,7 +1237,7 @@ checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, co
     if (ability.has(QStringLiteral("Optional"))) {
         const QString optional = ability.param(QStringLiteral("Optional")).trimmed();
         const bool targetedChooser = ability.param(QStringLiteral("Chooser")).trimmed() == QLatin1String("Targeted");
-        reasons.removeAll(QStringLiteral("param:ChangeZone.Optional"));
+        settle(reasons, RefusalReason::param(QStringLiteral("ChangeZone"), QStringLiteral("Optional")));
         if (optional != QLatin1String("True") && optional != QLatin1String("You") &&
             !(optional == QLatin1String("Targeted") && targetedChooser)) {
             reasons.append(QStringLiteral("param:ChangeZone.Optional"));
@@ -1410,7 +1414,7 @@ checkChangeZoneOwnTwoZonePick(const ScriptAbility &ability, bool playerChosen, c
     if (ability.has(QStringLiteral("Optional"))) {
         const QString optional = ability.param(QStringLiteral("Optional")).trimmed();
         if (optional == QLatin1String("True") || optional == QLatin1String("You")) {
-            reasons.removeAll(QStringLiteral("param:ChangeZone.Optional"));
+            settle(reasons, RefusalReason::param(QStringLiteral("ChangeZone"), QStringLiteral("Optional")));
         } else {
             reasons.append(QStringLiteral("param:ChangeZone.Optional"));
         }
@@ -1668,7 +1672,7 @@ checkChangeZoneFromBattlefieldPick(const ScriptAbility &ability, bool playerChos
     // Z6: the caster may decline the pick; the server asks with a zero minimum (planChosen).
     if (ability.has(QStringLiteral("Optional"))) {
         const QString optional = ability.param(QStringLiteral("Optional")).trimmed();
-        reasons.removeAll(QStringLiteral("param:ChangeZone.Optional"));
+        settle(reasons, RefusalReason::param(QStringLiteral("ChangeZone"), QStringLiteral("Optional")));
         if (optional != QLatin1String("True") && optional != QLatin1String("You")) {
             reasons.append(QStringLiteral("param:ChangeZone.Optional"));
         }
@@ -1735,8 +1739,8 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
         ability.param(QStringLiteral("ForgetChanged")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZone.ForgetChanged"));
     }
-    reasons.append(imprintReasons(ability));                            // the moved cards are imprinted on the source
-    reasons.removeAll(QStringLiteral("defined:ChangeZone.Remembered")); // read here
+    reasons.append(imprintReasons(ability)); // the moved cards are imprinted on the source
+    settle(reasons, RefusalReason::defined(QStringLiteral("ChangeZone"), QStringLiteral("Remembered"))); // read here
     // CHANGEZONE-V2/W13-COUNTERS: "return it with a +1/+1 counter on it" on a remembered move from a graveyard or
     // exile to the battlefield (a blink, a Saga return, a suspend-like exile return...).
     // J4d: a flicker's return link says `Origin$ All` ("exile it, then return it with a +1/+1 counter"): the card is
@@ -1753,10 +1757,7 @@ QStringList checkChangeZoneRemembered(const ScriptAbility &ability,
                                ability.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield");
     // T8-918: `Origin$ Exile,Command` on a delayed trigger's remembered card (Norin the Wary, Obzedat): Forge lists the
     // command zone as a fallback, the exiled card is in exile, so it reads as the plain exile origin.
-    QStringList listedOrigin;
-    for (const QString &part : ability.param(QStringLiteral("Origin")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        listedOrigin.append(part.trimmed());
-    }
+    QStringList listedOrigin = splitTrimmed(ability.param(QStringLiteral("Origin")), QLatin1Char(','));
     listedOrigin.sort();
     const bool exileOrCommand = listedOrigin == QStringList{QStringLiteral("Command"), QStringLiteral("Exile")};
     // t8-926: a remembered card listed over the graveyard and exile is found in whichever holds it (planCards).
@@ -1994,9 +1995,9 @@ QStringList checkChangeZoneTopOfLibrary(const ScriptAbility &ability, bool playe
                                           "ExileFaceDown",    "Optional",       "ConditionDefined", "ConditionPresent",
                                           "ConditionCompare", "RememberChanged"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-    reasons.removeAll(QStringLiteral("defined:ChangeZone.TopOfLibrary")); // read here
-    reasons.removeAll(QStringLiteral("defined:ChangeZone.BottomOfLibrary"));
-    reasons.removeAll(QStringLiteral("param:ChangeZone.Optional"));
+    settle(reasons, RefusalReason::defined(QStringLiteral("ChangeZone"), QStringLiteral("TopOfLibrary"))); // read here
+    settle(reasons, RefusalReason::defined(QStringLiteral("ChangeZone"), QStringLiteral("BottomOfLibrary")));
+    settle(reasons, RefusalReason::param(QStringLiteral("ChangeZone"), QStringLiteral("Optional")));
     // Q6b: the exiled top card is remembered for a later link ("you may play that card this turn").
     if (ability.has(QStringLiteral("RememberChanged")) &&
         ability.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True")) {
@@ -2094,10 +2095,7 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
     // (Ashnod's Intervention: Graveyard,Exile; Malfegor Avatar: Exile; Dreams of Steel and Oil: Graveyard,Hand). The
     // server finds the named card in those zones and moves it from the one that holds it, like the origin-less form
     // above.
-    QStringList originParts;
-    for (const QString &part : ability.param(QStringLiteral("Origin")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        originParts.append(part.trimmed());
-    }
+    QStringList originParts = splitTrimmed(ability.param(QStringLiteral("Origin")), QLatin1Char(','));
     // T8-910: the source card itself, listed over the graveyard and exile (Quagnoth, Mister Immortal).
     const bool selfInGraveOrExile = kind == DefinedSpec::Self && originParts.size() == 2 &&
                                     originParts.contains(QStringLiteral("Graveyard")) &&
@@ -2216,13 +2214,13 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         if (defined != QLatin1String("ChosenCard") && defined != QLatin1String("Imprinted") && !zoneScopedLibrary) {
             reasons.append(QStringLiteral("zone:ChangeZone.Origin.Library"));
         }
-        reasons.removeAll(QStringLiteral("defined:ChangeZone.ChosenCard"));
-        reasons.removeAll(QStringLiteral("defined:ChangeZone.Imprinted"));
+        settle(reasons, RefusalReason::defined(QStringLiteral("ChangeZone"), QStringLiteral("ChosenCard")));
+        settle(reasons, RefusalReason::defined(QStringLiteral("ChangeZone"), QStringLiteral("Imprinted")));
         static const QSet<QString> fromLibrary = {"Hand", "Graveyard", "Exile", "Battlefield"};
         if (defined == QLatin1String("Imprinted") && isRandomLibraryBottom(ability)) {
             // T8-778: the rest of the looked cards go to the bottom (see planLibraryRemembered).
-            reasons.removeAll(QStringLiteral("param:ChangeZone.LibraryPosition"));
-            reasons.removeAll(QStringLiteral("param:ChangeZone.RandomOrder"));
+            settle(reasons, RefusalReason::param(QStringLiteral("ChangeZone"), QStringLiteral("LibraryPosition")));
+            settle(reasons, RefusalReason::param(QStringLiteral("ChangeZone"), QStringLiteral("RandomOrder")));
         } else if (!fromLibrary.contains(destination)) {
             reasons.append(QStringLiteral("zone:ChangeZone.Destination.") + destination);
         }
@@ -2231,14 +2229,14 @@ QStringList checkChangeZoneDefined(const ScriptAbility &ability, bool playerChos
         if (condition.reasons.isEmpty()) {
             for (const char *key : {"ConditionDefined", "ConditionPresent", "ConditionCompare", "ConditionCheckSVar",
                                     "ConditionSVarCompare"}) {
-                reasons.removeAll(QStringLiteral("param:ChangeZone.") + QLatin1String(key));
+                settle(reasons, RefusalReason::param(QStringLiteral("ChangeZone"), QLatin1String(key)));
             }
         }
         // A parameter the branch reads: its "not allowed" reason goes when the value is one it reads.
         auto read = [&](const char *key, bool ok) {
             const QString reason = QStringLiteral("param:ChangeZone.") + QLatin1String(key);
             if (ok) {
-                reasons.removeAll(reason);
+                settle(reasons, RefusalReason::fromLegacy(reason));
             } else {
                 reasons.append(reason);
             }
@@ -2428,7 +2426,7 @@ QStringList checkSelfExile(const ScriptAbility &ability, bool playerChosen)
     static const QSet<QString> allowed = {"ForgetOtherRemembered", "Origin",           "Destination",
                                           "RememberChanged",       "WithCountersType", "WithCountersAmount"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-    reasons.removeAll(QStringLiteral("defined:ChangeZone.Self"));
+    settle(reasons, RefusalReason::defined(QStringLiteral("ChangeZone"), QStringLiteral("Self")));
     // RememberChanged$ is optional: a bare "exile CARDNAME" (Midnight Clock's last link) remembers nothing.
     if (ability.has(QStringLiteral("RememberChanged")) &&
         ability.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True")) {
@@ -2450,7 +2448,7 @@ checkChangeZoneWithSvars(const ScriptAbility &ability, bool playerChosen, const 
     for (const char *key : {"Secondary", "LockInText"}) {
         const QString name = QLatin1String(key);
         if (ability.param(name).trimmed() == QLatin1String("True")) {
-            reasons.removeAll(QStringLiteral("param:ChangeZone.") + name);
+            settle(reasons, RefusalReason::param(QStringLiteral("ChangeZone"), name));
         }
     }
     // CHANGEZONE-CHECKSVAR: an activated move's `CheckSVar$` / `SVarCompare$` pair is an activation gate the server
@@ -2459,8 +2457,8 @@ checkChangeZoneWithSvars(const ScriptAbility &ability, bool playerChosen, const 
         (ability.has(QStringLiteral("CheckSVar")) || ability.has(QStringLiteral("SVarCompare")))) {
         const StaticCondition gate = StaticCondition::parseParams(ability);
         if (svars && gate.conditional && gate.measurable(*svars)) {
-            reasons.removeAll(QStringLiteral("param:ChangeZone.CheckSVar"));
-            reasons.removeAll(QStringLiteral("param:ChangeZone.SVarCompare"));
+            settle(reasons, RefusalReason::param(QStringLiteral("ChangeZone"), QStringLiteral("CheckSVar")));
+            settle(reasons, RefusalReason::param(QStringLiteral("ChangeZone"), QStringLiteral("SVarCompare")));
         }
     }
     return reasons;
@@ -2483,7 +2481,7 @@ QStringList checkChangeZoneFromStack(const ScriptAbility &ability, bool playerCh
         "RememberChanged", "Imprint",     "WithCountersType", "WithCountersAmount", "Mandatory", "Hidden"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
-    reasons.removeAll(QStringLiteral("defined:ChangeZone.") + defined); // read here
+    settle(reasons, RefusalReason::defined(QStringLiteral("ChangeZone"), defined)); // read here
     const QString destination = ability.param(QStringLiteral("Destination")).trimmed();
     if (destination != QLatin1String("Hand") && destination != QLatin1String("Library") &&
         destination != QLatin1String("Exile") && destination != QLatin1String("Command")) {
@@ -2556,7 +2554,7 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
         static const QSet<QString> allowed = {"Origin",  "Destination",    "WithCountersType", "WithCountersAmount",
                                               "Defined", "RememberChanged"};
         QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-        reasons.removeAll(QStringLiteral("defined:ChangeZone.Self"));
+        settle(reasons, RefusalReason::defined(QStringLiteral("ChangeZone"), QStringLiteral("Self")));
         if (ability.has(QStringLiteral("RememberChanged")) &&
             ability.param(QStringLiteral("RememberChanged")).trimmed() != QLatin1String("True")) {
             reasons.append(QStringLiteral("param:ChangeZone.RememberChanged"));
@@ -2572,8 +2570,9 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
             "Origin",           "Destination",        "Defined",        "LibraryPosition", "Shuffle",
             "WithCountersType", "WithCountersAmount", "RememberChanged"};
         QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-        reasons.removeAll(QStringLiteral("defined:ChangeZone.Parent"));
-        reasons.removeAll(QStringLiteral("defined:ChangeZone.Self")); // the spell itself (Serene Remembrance)
+        settle(reasons, RefusalReason::defined(QStringLiteral("ChangeZone"), QStringLiteral("Parent")));
+        settle(reasons, RefusalReason::defined(QStringLiteral("ChangeZone"),
+                                               QStringLiteral("Self"))); // the spell itself (Serene Remembrance)
         const QString destination = ability.param(QStringLiteral("Destination")).trimmed();
         const QString shuffle = ability.param(QStringLiteral("Shuffle")).trimmed();
         // Q2d: a spell exiled with counters on it (Arc Blade).
@@ -2836,7 +2835,8 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
             }
         }
         if (chooserReasons(ability, true).isEmpty() || opponentPicksRemembered) {
-            reasons.removeAll(QStringLiteral("param:ChangeZone.Chooser")); // the searcher: nothing to change
+            settle(reasons, RefusalReason::param(QStringLiteral("ChangeZone"),
+                                                 QStringLiteral("Chooser"))); // the searcher: nothing to change
         } else {
             reasons.append(chooserReasons(ability, true));
         }
@@ -2908,7 +2908,7 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
     // Another value names a decider the resolver doesn't ask.
     if (ability.has(QStringLiteral("Optional"))) {
         const QString optional = ability.param(QStringLiteral("Optional")).trimmed();
-        reasons.removeAll(QStringLiteral("param:ChangeZone.Optional"));
+        settle(reasons, RefusalReason::param(QStringLiteral("ChangeZone"), QStringLiteral("Optional")));
         if (optional != QLatin1String("True") && optional != QLatin1String("You")) {
             reasons.append(QStringLiteral("param:ChangeZone.Optional"));
         }
@@ -3006,10 +3006,7 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
     // Stack,Battlefield` / `Origin$ Battlefield,Stack`) takes a spell off the stack; the two lists must name the same
     // set.
     auto zoneSet = [](const QString &text) {
-        QStringList parts;
-        for (const QString &part : text.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            parts.append(part.trimmed());
-        }
+        QStringList parts = splitTrimmed(text, QLatin1Char(','));
         parts.sort();
         return parts;
     };
@@ -3143,7 +3140,7 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
     for (const char *key : {"Reveal", "NoReveal", "AlreadyRevealed", "NoLooking"}) {
         const QString reason = QStringLiteral("param:%1.%2").arg(ability.api, QLatin1String(key));
         if (!visibility.contains(reason)) {
-            reasons.removeAll(reason);
+            settle(reasons, RefusalReason::fromLegacy(reason));
         }
     }
     for (const QString &reason : visibility) {
@@ -3160,7 +3157,7 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
         const QStringList alt = alternativeReasons(ability);
         if (alt.isEmpty()) {
             for (const char *key : {"AlternativeDecider", "DestinationAlternative", "LibraryPositionAlternative"}) {
-                reasons.removeAll(QStringLiteral("param:ChangeZone.") + QLatin1String(key));
+                settle(reasons, RefusalReason::param(QStringLiteral("ChangeZone"), QLatin1String(key)));
             }
         } else {
             reasons.append(alt);
@@ -3173,7 +3170,7 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
         const bool shuffles = ability.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") ||
                               ability.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True");
         if ((value == QLatin1String("True") || value == QLatin1String("False")) && shuffles) {
-            reasons.removeAll(QStringLiteral("param:ChangeZone.ShuffleNonMandatory"));
+            settle(reasons, RefusalReason::param(QStringLiteral("ChangeZone"), QStringLiteral("ShuffleNonMandatory")));
         } else {
             reasons.append(QStringLiteral("param:ChangeZone.ShuffleNonMandatory"));
         }
@@ -3181,7 +3178,7 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
     // CHANGEZONE-ATEOT: `AtEOT$` leaves an end-step duty on each moved permanent. Only a move onto the battlefield
     // leaves one, and only for an action the shared duty runner knows (the same names Token/Animate/Pump read).
     if (ability.has(QStringLiteral("AtEOT"))) {
-        reasons.removeAll(QStringLiteral("param:ChangeZone.AtEOT"));
+        settle(reasons, RefusalReason::param(QStringLiteral("ChangeZone"), QStringLiteral("AtEOT")));
         if (ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield") ||
             TokenEffect::endStepFromName(ability.param(QStringLiteral("AtEOT"))) == TokenEffect::EndStep::None) {
             reasons.append(QStringLiteral("param:ChangeZone.AtEOT"));
@@ -3189,7 +3186,7 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
     }
     // CHANGEZONE-LEAVE: "if it would leave the battlefield, exile it instead" rides the card this move puts there.
     if (ability.has(QStringLiteral("LeaveBattlefield"))) {
-        reasons.removeAll(QStringLiteral("param:ChangeZone.LeaveBattlefield"));
+        settle(reasons, RefusalReason::param(QStringLiteral("ChangeZone"), QStringLiteral("LeaveBattlefield")));
         if (ability.param(QStringLiteral("LeaveBattlefield")).trimmed() != QLatin1String("Exile") ||
             ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Battlefield")) {
             reasons.append(QStringLiteral("param:ChangeZone.LeaveBattlefield"));
@@ -3201,7 +3198,7 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
     } // R1b: `Duration$ UntilHostLeavesPlay` rides on every shape the server links to the host (a targeted, Defined$ or
     // picked battlefield card, or a card picked from a hand) when it is exiled; any other duration or move stays
     // manual. The same reader as the shape check above decides.
-    reasons.removeAll(QStringLiteral("param:ChangeZone.Duration"));
+    settle(reasons, RefusalReason::param(QStringLiteral("ChangeZone"), QStringLiteral("Duration")));
     if (ability.param(QStringLiteral("Duration")).trimmed() != QLatin1String("UntilHostLeavesPlay") ||
         !untilHostShapeRead(ability)) {
         reasons.append(QStringLiteral("param:ChangeZone.Duration"));
@@ -3211,13 +3208,36 @@ QStringList checkChangeZone(const ScriptAbility &ability, bool playerChosen, con
 
 } // namespace
 
+namespace
+{
+/// The combat forms ChangeZone reads from the trigger's event.
+void changeZoneInContext(const CheckContext &context, CheckResult &out)
+{
+    const ScriptAbility &ability = context.ability;
+    const TriggerScope triggerScope = context.trigger();
+    const QString attacking = ability.param(QStringLiteral("Attacking")).trimmed();
+    // ATTACKING-TRIGGERED-DEFENDER: `Attacking$ TriggeredDefender` (Kaalia of the Vast) reads the defending
+    // player of the trigger's event, so it stands only in an attack trigger's chain.
+    if (attacking == QLatin1String("TriggeredDefender") && !triggerScope.hasTriggeredDefendingPlayer) {
+        out.raise(QStringLiteral("param:ChangeZone.Attacking"));
+    }
+    // CHANGEZONE-ATTACKING-DEFENDER: the same form as Dig's (Zara, Renegade Recruiter).
+    if (attacking == attackingDefenderOrPlaneswalkerForm() && !triggerScope.hasTriggeredDefendingPlayer) {
+        out.raise(QStringLiteral("param:ChangeZone.Attacking"));
+    }
+    // BLOCKING-TRIGGERED-ATTACKER: `Blocking$ TriggeredAttacker` (Aetherplasm) reads the attacking creature of
+    // the trigger's event, so it stands only in a trigger chain whose event names one.
+    if (ability.param(QStringLiteral("Blocking")).trimmed() == QLatin1String("TriggeredAttacker") &&
+        !triggerScope.hasTriggeredAttacker) {
+        out.raise(QStringLiteral("param:ChangeZone.Blocking"));
+    }
+}
+} // namespace
+
 void registerZoneChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkChangeZone(ability, playerChosen);
-    };
-    check.checkWithSvars = checkChangeZoneWithSvars;
+    check.check = inContext(listCheck(checkChangeZoneWithSvars), changeZoneInContext);
     check.changesHand = true;
     check.changesBoard = true;
     registry.add(QStringLiteral("ChangeZone"), check);

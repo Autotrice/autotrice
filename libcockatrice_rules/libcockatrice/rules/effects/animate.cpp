@@ -3,6 +3,7 @@
 // Animate: the support side. The resolve side is game/effects/animate_handler.cpp in the network library.
 
 #include "../animate_spec.h"
+#include "../check_context.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
 
@@ -24,7 +25,7 @@ QStringList checkAnimate(const ScriptAbility &ability, bool, const QMap<QString,
     QStringList reasons = spec.unsupported;
     if (spec.targetPtUnavailable()) {
         // The count may read a target an earlier link of the chain chose: name the side so the chain check
-        // re-judges it with the chain's target (settleRegisteredReasons).
+        // re-judges it with the chain's target (contextAnswers).
         if (spec.powerIsExpr && spec.powerExpr.usesTarget() && !spec.defineTargeted) {
             reasons.append(QStringLiteral("expr:Animate.Power"));
         }
@@ -63,16 +64,13 @@ QStringList checkPermanentSpell(const ScriptAbility &ability, bool)
 void registerAnimateChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkAnimate(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkAnimate;
+    check.check = listCheck(checkAnimate);
     check.changesBoard = true;
     registry.add(QStringLiteral("Animate"), check);
     registry.add(QStringLiteral("AnimateAll"), check);
 
     EffectCheck permanent;
-    permanent.check = checkPermanentSpell;
+    permanent.check = listCheck(checkPermanentSpell);
     permanent.changesBoard = true;
     registry.add(QStringLiteral("PermanentCreature"), permanent);
     registry.add(QStringLiteral("PermanentNoncreature"), permanent);

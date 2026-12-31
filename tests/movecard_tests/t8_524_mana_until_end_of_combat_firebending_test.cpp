@@ -95,20 +95,12 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-class CombatManaFirebendingTest : public ::testing::Test
+class CombatManaFirebendingTest
+    : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>
 {
 protected:
-    LowestRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[2];
-    QuietUserInterface *uis[2] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[2] = {};
-
     void SetUp() override
     {
-        rng = &testRng;
         server.library.addScript("firebender", kFirebender);
         server.library.addScript("firesage", kFireSage);
         server.library.addScript("firenox", kFireNoX);
@@ -123,59 +115,15 @@ protected:
         server.library.addScript("ember", kEmber);
         server.library.addScript("bear", kBear);
         server.library.addScript("forest", "Name:Forest\nTypes:Basic Land Forest\n");
-        for (int i = 0; i < 2; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
+        MoveCardTestBase::SetUp();
     }
 
     void startGame()
     {
-        GameConfig config{.creatorInfo = users[0],
-                          .gameId = 1,
-                          .description = QString(),
-                          .password = QString(),
-                          .maxPlayers = 2,
-                          .gameTypes = QList<int>(),
-                          .onlyBuddies = false,
-                          .onlyRegistered = false,
-                          .spectatorsAllowed = false,
-                          .spectatorsNeedPassword = false,
-                          .spectatorsCanTalk = false,
-                          .spectatorsSeeEverything = false,
-                          .startingLifeTotal = 40,
-                          .shareDecklistsOnLoad = false,
-                          .shufflePlayers = false,
-                          .commanderRules = false,
-                          .automateCardEffects = true};
-        game = new Server_Game(config, &room);
-        ResponseContainer rc(0);
-        for (auto *ui : uis) {
-            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        startSeatedGame({.deck = makeDeck()});
+        if (HasFatalFailure()) {
+            return;
         }
-        const auto all = game->getPlayers();
-        for (int i = 0; i < 2; ++i) {
-            players[i] = qobject_cast<Server_Player *>(all.value(i));
-            ASSERT_NE(players[i], nullptr);
-            Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
-            GameEventStorage ges;
-            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
-            players[i]->setReadyStart(true);
-        }
-        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
-        ASSERT_TRUE(game->getGameStarted());
-        keepAllOpeningHands(game);
         ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
     }
 
@@ -352,13 +300,13 @@ TEST_F(CombatManaFirebendingTest, FirebendingExpandsToTheAttacksTriggerThatMakes
     bool found = false;
     for (const rules::ScriptAbility &trigger : script.faces[0].triggers) {
         if (trigger.kind == QLatin1String("Mode") && trigger.api == QLatin1String("Attacks") &&
-            trigger.param(QStringLiteral("Execute")) == QLatin1String("FirebendTrig")) {
+            trigger.param(QStringLiteral("Execute")) == rules::keywordSVar(u"FirebendTrig")) {
             found = true;
             EXPECT_EQ(trigger.param(QStringLiteral("ValidCard")), QLatin1String("Card.Self"));
         }
     }
     EXPECT_TRUE(found) << "Firebending:1 must expand to an Attacks trigger";
-    EXPECT_EQ(script.faces[0].svars.value(QStringLiteral("FirebendTrig")),
+    EXPECT_EQ(script.faces[0].svars.value(rules::keywordSVar(u"FirebendTrig")),
               QLatin1String("DB$ Mana | Produced$ R | Amount$ 1 | CombatMana$ True"));
 
     const rules::FaceSupport support = rules::checkSupport(script.faces[0]);
@@ -381,7 +329,7 @@ TEST_F(CombatManaFirebendingTest, FirebendingXReadsTheFacesXSvarAndStaysManualWi
 {
     const rules::CardScript sage = rules::CardScript::parse(QString::fromLatin1(kFireSage));
     ASSERT_EQ(sage.faces.size(), 1);
-    EXPECT_EQ(sage.faces[0].svars.value(QStringLiteral("FirebendTrig")),
+    EXPECT_EQ(sage.faces[0].svars.value(rules::keywordSVar(u"FirebendTrig")),
               QLatin1String("DB$ Mana | Produced$ R | Amount$ X | CombatMana$ True"));
     const rules::FaceSupport sageSupport = rules::checkSupport(sage.faces[0]);
     for (const rules::AbilitySupport &ability : sageSupport.abilities) {
@@ -403,7 +351,7 @@ TEST_F(CombatManaFirebendingTest, FirebendingXWithItsTextIsReadLikeTheBareForm)
         // The creature's own power is read from the attacker, so it is unknown once the creature has left.
         const bool power =
             script.faces[0].svars.value(QStringLiteral("X")).trimmed() == QLatin1String("Count$CardPower");
-        EXPECT_EQ(script.faces[0].svars.value(QStringLiteral("FirebendTrig")),
+        EXPECT_EQ(script.faces[0].svars.value(rules::keywordSVar(u"FirebendTrig")),
                   QStringLiteral("DB$ Mana | Produced$ R | Amount$ %1 | CombatMana$ True")
                       .arg(power ? QStringLiteral("TriggeredAttacker$CardPower") : QStringLiteral("X")))
             << text;

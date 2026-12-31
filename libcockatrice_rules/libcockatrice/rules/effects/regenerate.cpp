@@ -2,9 +2,10 @@
 // Copyright (C) 2026 Autotrice contributors
 // Regenerate: the support side. The resolve side is game/effects/regenerate_handler.cpp in the network library.
 
+#include "../check_context.h"
 #include "../defined_spec.h"
-#include "../replacement_spec.h"
 #include "../effect_registry.h"
+#include "../replacement_spec.h"
 #include "../script_support.h"
 #include "../target_spec.h"
 
@@ -66,10 +67,7 @@ QStringList checkRegenerate(const ScriptAbility &ability, bool playerChosen, con
 void registerRegenerateChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkRegenerate(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkRegenerate;
+    check.check = listCheck(checkRegenerate);
     check.changesBoard = true;
     registry.add(QStringLiteral("Regenerate"), check);
 }

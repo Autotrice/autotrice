@@ -12,6 +12,7 @@
 #include "../effect_support_utils.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_combat.h"
 #include "../server_effect_statics.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
@@ -1262,7 +1263,7 @@ public:
                                        "by hand"));
                 }
                 const rules::ValidSelector selector =
-                    rules::ValidSelector::parse(spec.rememberValid, false, false, true);
+                    rules::ValidSelector::parse(spec.rememberValid, {.allowCombatRefs = true});
                 for (Server_Player *p : ctx.players) {
                     for (Server_Card *permanent : effectsupport::livePermanentsOf(ctx, p)) {
                         if (permanent->getFaceDown()) {

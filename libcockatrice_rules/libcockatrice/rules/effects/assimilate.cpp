@@ -11,6 +11,7 @@
 // battlefield target, a chosen or remembered card, both a target and Defined$, and `TargetsForEachPlayer$` stay
 // manual.
 
+#include "../check_context.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 
@@ -93,8 +94,7 @@ QStringList checkAssimilate(const ScriptAbility &ability, bool playerChosen, con
     }
     const ScriptAbility rewritten = assimilateAsChangeZone(ability);
     const QMap<QString, QString> extended = assimilateSvars(svars);
-    reasons = zone->checkWithSvars ? zone->checkWithSvars(rewritten, playerChosen, &extended)
-                                   : zone->check(rewritten, playerChosen);
+    reasons = runCheck(*zone, rewritten, playerChosen, &extended);
     for (QString &reason : reasons) {
         reason.replace(QStringLiteral("ChangeZone"), QStringLiteral("Assimilate"));
     }
@@ -106,10 +106,7 @@ QStringList checkAssimilate(const ScriptAbility &ability, bool playerChosen, con
 void registerAssimilateChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkAssimilate(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkAssimilate;
+    check.check = listCheck(checkAssimilate);
     check.changesBoard = true;
     registry.add(QStringLiteral("Assimilate"), check);
 }

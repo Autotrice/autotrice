@@ -10,6 +10,7 @@
 #include "../effect_support_repeat.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_combat.h"
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
@@ -69,7 +70,8 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
     QString selectorText = valid;
     selectorText.replace(QLatin1String("TargetedCard.Self"), QLatin1String("Targeted"));
     selectorText.replace(QLatin1String("Targeted.Self"), QLatin1String("Targeted"));
-    rules::ValidSelector selector = rules::ValidSelector::parse(selectorText, true, true, true, true);
+    rules::ValidSelector selector = rules::ValidSelector::parse(
+        selectorText, {.allowX = true, .allowY = true, .allowCombatRefs = true, .allowNamedVar = true});
     if (const QString why = effectsupport::bindSelectorX(selector, valid, handlerContext); !why.isEmpty()) {
         return why;
     }

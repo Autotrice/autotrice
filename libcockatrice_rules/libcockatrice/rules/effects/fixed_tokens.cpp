@@ -5,6 +5,7 @@
 
 #include "fixed_tokens.h"
 
+#include "../check_context.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
 #include "../target_spec.h"
@@ -94,7 +95,7 @@ void registerFixedTokensChecks(EffectRegistry &registry)
 {
     for (const FixedTokenMaker &maker : kMakers) {
         EffectCheck check;
-        check.check = checkFixedTokens;
+        check.check = listCheck(checkFixedTokens);
         // #2283: the forms fixed_tokens_handler reads; any other names no single token maker it can find.
         check.readsDefined = [](const ScriptAbility &, const QString &form) {
             return namesPlayersWithMost(form) || form == QLatin1String("You") || form == QLatin1String("Targeted") ||

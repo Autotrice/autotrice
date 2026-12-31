@@ -137,76 +137,23 @@ QString refusalOf(const GameEventStorage &ges)
     return {};
 }
 
-class T8KwCasualtyTest : public ::testing::Test
+class T8KwCasualtyTest : public movecard_test::MoveCardTestBase<2, QuietRng, QuietUserInterface, ScriptedServer>
 {
 protected:
-    QuietRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[2];
-    QuietUserInterface *uis[2] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[2] = {};
-
     void SetUp() override
     {
-        rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        for (int i = 0; i < 2; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
+        MoveCardTestBase::SetUp();
     }
 
     void startGame()
     {
-        GameConfig config{.creatorInfo = users[0],
-                          .gameId = 1,
-                          .description = QString(),
-                          .password = QString(),
-                          .maxPlayers = 2,
-                          .gameTypes = QList<int>(),
-                          .onlyBuddies = false,
-                          .onlyRegistered = false,
-                          .spectatorsAllowed = false,
-                          .spectatorsNeedPassword = false,
-                          .spectatorsCanTalk = false,
-                          .spectatorsSeeEverything = false,
-                          .startingLifeTotal = 40,
-                          .shareDecklistsOnLoad = false,
-                          .shufflePlayers = false,
-                          .commanderRules = false,
-                          .automateCardEffects = true};
-        game = new Server_Game(config, &room);
-        ResponseContainer rc(0);
-        for (auto *ui : uis) {
-            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        startSeatedGame({.deck = makeDeck()});
+        if (HasFatalFailure()) {
+            return;
         }
-        const auto all = game->getPlayers();
-        for (int i = 0; i < 2; ++i) {
-            players[i] = qobject_cast<Server_Player *>(all.value(i));
-            ASSERT_NE(players[i], nullptr);
-            Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
-            GameEventStorage ges;
-            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
-            players[i]->setReadyStart(true);
-        }
-        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
-        ASSERT_TRUE(game->getGameStarted());
-        keepAllOpeningHands(game);
         game->setActivePhase(3); // first main phase: a sorcery-speed cast is allowed
     }
 
@@ -423,15 +370,15 @@ TEST(T8KwCasualtyChoice, ParsesTheOptionalSacrificeAndTheCopyTrigger)
     ASSERT_EQ(choice.options.size(), 2);
     EXPECT_NE(choice.options[0].part(QStringLiteral("Sac")), nullptr);
     EXPECT_TRUE(choice.options[1].parts.isEmpty());
-    EXPECT_TRUE(script.faces[0].svars.contains(QStringLiteral("CasualtyCopy")));
+    EXPECT_TRUE(script.faces[0].svars.contains(rules::keywordSVar(u"CasualtyCopy")));
     EXPECT_FALSE(script.faces[0].triggers.isEmpty());
     const rules::CardScript bad =
         rules::CardScript::parse(QStringLiteral("Name:Test\nManaCost:B\nTypes:Sorcery\nK:Casualty:two\n"));
     EXPECT_FALSE(rules::ExtraCostChoice::forFace(bad.faces[0]).isSupported());
-    EXPECT_FALSE(bad.faces[0].svars.contains(QStringLiteral("CasualtyCopy"))) << "no copy trigger for a bad shape";
+    EXPECT_FALSE(bad.faces[0].svars.contains(rules::keywordSVar(u"CasualtyCopy"))) << "no copy trigger for a bad shape";
     const rules::CardScript variable = rules::CardScript::parse(
         QStringLiteral("Name:Test\nManaCost:B\nTypes:Creature\nK:Casualty:X:Sac<1/Creature>\n"));
-    EXPECT_FALSE(variable.faces[0].svars.contains(QStringLiteral("CasualtyCopy")));
+    EXPECT_FALSE(variable.faces[0].svars.contains(rules::keywordSVar(u"CasualtyCopy")));
     EXPECT_TRUE(variable.faces[0].triggers.isEmpty());
 }
 

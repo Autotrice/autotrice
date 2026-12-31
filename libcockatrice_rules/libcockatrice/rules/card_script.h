@@ -3,6 +3,8 @@
 #ifndef COCKATRICE_RULES_CARD_SCRIPT_H
 #define COCKATRICE_RULES_CARD_SCRIPT_H
 
+#include "rules_primitives.h"
+
 #include <QList>
 #include <QMap>
 #include <QPair>
@@ -18,28 +20,37 @@
  * reading `ALTERNATE`. Ability-like values (`A:`, `T:`, `S:`, `R:` lines and ability SVars)
  * are ` | `-separated `Key$ Value` pairs.
  */
+class QReadWriteLock;
+
 namespace rules
 {
 
 struct ParsedSpecs;
 struct CachedFaceSupport;
+struct CachedMemoryUse;
 
-/// Lazily built parse of a face's `T:` and `R:` lines (see parsed_specs.h) and checkSupport() verdict. Copying a
-/// face does not copy them, so a copy that is then edited cannot serve stale specs or support verdicts.
+/// Guards every SpecCache slot: the three lookups that fill them and the copy of a face, which reads them.
+QReadWriteLock &specCacheLock();
+
+/// Lazily built parse of a face's `T:` and `R:` lines (see parsed_specs.h), checkSupport() verdict and memoryUseOf()
+/// answer. Each entry keeps a copy of the face it was made from and is used only while sameFaceContent() says the face
+/// still matches it, so a face edited in place is read afresh. That check is also why a copy of a face can share the
+/// entries: a temporary copy is served without working the answer out again, and a copy that is then edited rebuilds
+/// its own. The face an entry keeps has empty slots (clear()), so entries never hold on to older entries.
 struct SpecCache
 {
     SpecCache() = default;
-    SpecCache(const SpecCache &) noexcept
-    {
-    }
-    SpecCache &operator=(const SpecCache &) noexcept
+    SpecCache(const SpecCache &other) noexcept;
+    SpecCache &operator=(const SpecCache &other) noexcept;
+    void clear() noexcept
     {
         parsed.reset();
         support.reset();
-        return *this;
+        memory.reset();
     }
     std::shared_ptr<const ParsedSpecs> parsed;
     std::shared_ptr<const CachedFaceSupport> support;
+    std::shared_ptr<const CachedMemoryUse> memory;
 };
 
 /// One `Key$ Value | Key$ Value` line, kept in source order.
@@ -80,10 +91,24 @@ struct ScriptAbility
     {
         return !kind.isEmpty();
     }
+
+    /// Same kind, API and parameters, in the same order.
+    friend bool operator==(const ScriptAbility &a, const ScriptAbility &b)
+    {
+        // Every member is named here, so adding one stops the build: compare it too, and give it an edit in
+        // SameFaceContentTest.EveryFieldCounts.
+        const auto &[kind, api, params] = a;
+        const auto &[kind2, api2, params2] = b;
+        return kind == kind2 && api == api2 && params == params2;
+    }
+    friend bool operator!=(const ScriptAbility &a, const ScriptAbility &b)
+    {
+        return !(a == b);
+    }
 };
 
 /// KW-OVERLOAD (CR 702.96): the SVar CardScript::parse stores the overloaded form of the spell in.
-inline const QString kOverloadSpellSVar = QStringLiteral("OverloadSpell");
+inline const QString kOverloadSpellSVar = keywordSVar(u"OverloadSpell");
 
 /// KW-OVERLOAD: @p spell (the face's one `SP$` line) with "target" changed to "each": `Destroy` becomes `DestroyAll`,
 /// `ChangeZone` from the battlefield `ChangeZoneAll` and so on, `ValidTgts$` becoming the cards it acts on. Returns an
@@ -134,6 +159,12 @@ struct CardFace
     /// Base power and toughness from `PT:`, or false when absent or not plain integers (`*/*`).
     bool basePowerToughness(int &power, int &toughness) const;
 };
+
+/// Whether @p a and @p b have the same contents: every field but specCache. The per-face caches keep a copy of the
+/// face they were made from and compare it with this. The copy shares its strings and lists with the face (Qt's
+/// implicit sharing), so while neither is edited each field compares by address; an edit detaches the face's field
+/// and it then compares by value.
+bool sameFaceContent(const CardFace &a, const CardFace &b);
 
 /// Cleave (CR 702.148): the index in `face.abilities` of the `SP$` line a cast runs: the normal spell line, or the
 /// cleave line (a second `SP$` line marked `NonBasicSpell$ True`) when @p cleave is true. Returns -1 when the face has

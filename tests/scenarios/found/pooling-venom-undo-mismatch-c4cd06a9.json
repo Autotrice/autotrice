@@ -1,14 +1,18 @@
 {
     "cards": [
-        "Pooling Venom",
-        "Swamp",
-        "Plains",
+        "Grizzly Bears",
+        "Divination",
         "Mountain",
+        "Lightning Bolt",
+        "Plains",
+        "Forest",
+        "Swamp",
         "Island",
-        "Forest"
+        "Pooling Venom",
+        "Ornithopter"
     ],
     "name": "pooling-venom-undo-mismatch-c4cd06a9",
-    "origin": "found by sim_runner --probe-card \"Pooling Venom\" --policy alt --seed 1: undo_mismatch (5 undo probe: undo-resolve of Pooling Venom did not restore the state:\n  + (extra) A.grave#42 goo.gle/debugstr  id: 42 name: \"Swamp\" x: 0 y: 0 tapped: false pro)",
+    "origin": "found by sim_runner --probe-card \"Pooling Venom\" --policy alt --seed 1: undo_mismatch (5 undo probe: undo-resolve of Pooling Venom did not restore the state:\n  + (extra) A.grave#42 goo.gle/debugstr  id: 42 name: \"Swamp\" x: 0 y: 0 tapped: false pro); re-recorded unshrunk for #4657, cut after the last undo the runner can replay",
     "setup": {
         "A": {
             "battlefield": [
@@ -32,56 +36,70 @@
                 "Forest",
                 "Forest",
                 "Forest",
+                "Grizzly Bears",
+                "Ornithopter",
                 {
                     "name": "Pooling Venom",
                     "ready": true
                 }
             ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
+            ],
             "hand": [
                 "Pooling Venom"
             ],
             "library_top": [
-                "Forest",
-                "Island",
                 "Plains",
-                "Island",
-                "Forest",
+                "Plains",
+                "Mountain",
+                "Mountain",
+                "Plains",
                 "Swamp",
-                "Island",
-                "Plains",
+                "Forest",
                 "Mountain",
                 "Plains",
                 "Mountain",
+                "Swamp",
                 "Forest"
             ]
         },
         "B": {
             "battlefield": [
+                "Ornithopter",
+                "Grizzly Bears",
+                "Grizzly Bears"
+            ],
+            "graveyard": [
+                "Grizzly Bears",
+                "Divination",
+                "Lightning Bolt"
             ],
             "hand": [
+                "Forest",
+                "Mountain",
+                "Plains",
+                "Swamp"
             ],
             "library_top": [
-                "Island",
                 "Plains",
-                "Mountain",
+                "Island",
                 "Forest",
-                "Forest",
+                "Swamp",
+                "Island",
                 "Island",
                 "Swamp",
+                "Forest",
+                "Plains",
                 "Mountain",
-                "Swamp",
-                "Plains",
-                "Plains",
-                "Mountain"
+                "Mountain",
+                "Swamp"
             ]
         },
         "active": "A",
         "phase": "main1"
-    },
-    "shrunk_from": {
-        "cards": 7,
-        "setup": 56,
-        "steps": 28
     },
     "steps": [
         {
@@ -142,45 +160,25 @@
             }
         },
         {
+            "do": "snapshot",
+            "name": "before-3"
+        },
+        {
             "card": "Pooling Venom",
             "do": "resolve"
         },
         {
             "do": "answer_prompt",
             "options": [
-                16
+                8
             ]
         },
         {
-            "card": "Swamp#2",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Plains#2",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Plains#3",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Plains#4",
-            "do": "tap_for_mana",
-            "index": 0
-        },
-        {
-            "card": "Pooling Venom",
-            "do": "activate",
-            "index": 0,
-            "pay_cost": true
-        },
-        {
-            "do": "resolve_offer",
-            "source": "Pooling Venom"
+            "do": "undo",
+            "expect": {
+                "matches_snapshot": "before-3"
+            },
+            "what": "resolve"
         }
-    ],
-    "xfail": "c4cd06a9 undo_mismatch (Pooling Venom): undo probe: undo-resolve of Pooling Venom did not restore the state: + (extra) A.grave id: name: \"Swamp\" x: y: tapped: false provider_id: \"\" - (lost) ..."
+    ]
 }

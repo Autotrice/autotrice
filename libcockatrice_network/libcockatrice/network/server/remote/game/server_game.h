@@ -23,15 +23,7 @@
 #include "../server_response_containers.h"
 #include "effect_duration.h"
 #include "libcockatrice/protocol/pb/game_event_context.pb.h"
-// Transitional exports for downstream callers in libcockatrice_network that use CombatState / PlayCheck / TriggerEvent
-// without direct includes; Server_Game itself stores these behind RulesState PIMPL / forward declarations.
-#include "server_card.h"
-#include "server_combat.h"
-#include "server_commander_party.h"
-#include "server_effect_statics.h"
-#include "server_journal.h"
-#include "server_play_permissions.h"
-#include "server_trigger_offers.h"
+#include "libcockatrice/rules/trigger_spec.h"
 
 #include <QDateTime>
 #include <QHash>
@@ -58,6 +50,16 @@
 #include <utility>
 
 class CombatState;
+class Server_CommanderParty;
+class ServerJournal;
+struct DepartedEventCard;
+struct DepartedGrant;
+struct OfferedMember;
+struct PhaseSkipState;
+struct SpellTargetRecord;
+struct TriggerEvent;
+struct TriggerEventRecord;
+struct ZoneBatchCard;
 class EnterPromptQueue;
 class QTimer;
 class GameEventContainer;
@@ -66,6 +68,7 @@ class Server_Room;
 class Command_AddTestPlayer;
 class Server_AbstractPlayer;
 class Server_Card;
+class Server_CardZone;
 class Server_Player;
 class PlannedEffect;
 struct EffectPlanContext;
@@ -219,10 +222,7 @@ struct ControlEffect
 };
 
 /// Whether @p card is the permanent @p entry is about, following its stable serial across undo.
-inline bool controlSubjectIs(const ControlEffect &entry, const Server_Card *card)
-{
-    return card && (entry.subjectSerial != 0 ? entry.subjectSerial == card->getSerial() : entry.subject == card);
-}
+bool controlSubjectIs(const ControlEffect &entry, const Server_Card *card);
 
 class SnapshotRegistry;
 namespace gamestate
@@ -335,9 +335,9 @@ private:
     std::unique_ptr<ResolveRecord> pendingEnterWork; ///< enter work a command keeps until its record or Snapshot
     struct RulesState;
     std::unique_ptr<RulesState> rules;
-    /// (player, card) -> the StackRef batch the card last left a stack with, for an undo that puts it back.
-    QHash<QPair<int, int>, quint64> leftStackBatches;
-    ServerJournal journal; ///< L1: this turn's gated commands
+    struct HeldMembers;
+    std::unique_ptr<HeldMembers> held;
+    ServerJournal &journal; ///< L1: this turn's gated commands (in HeldMembers)
     Server_Room *room;
     int nextPlayerId;
     std::atomic<qint64> nextArrowId = 1;
@@ -417,10 +417,10 @@ private:
     QSet<int> drawAcceptedBy;    ///< a Commander pod: players who accepted the pending draw offer
     /// Commander Party: the ruleset id from the create-game command (empty is off) and the table's state.
     QString commanderPartyRuleset;
-    Server_CommanderParty commanderParty;
+    Server_CommanderParty &commanderParty; ///< in HeldMembers
     /// Events of the command being processed that may trigger cards; offerTriggers() turns them into trigger
     /// offers once the command is finished. Kept on Server_Game for friend class EnterBatch.
-    QList<TriggerEvent> pendingTriggerEvents;
+    QList<TriggerEvent> &pendingTriggerEvents; ///< in HeldMembers
     /// M1-2: offers of `Static$ True` triggers (player id, stack card id) made by the command being processed; the
     /// runner resolves each at the end of it. Cleared with the trigger events at the start of a command.
     QList<QPair<int, int>> staticOfferQueue;
@@ -1105,10 +1105,7 @@ public:
     bool noSpellsCastLastTurn() const;
     bool aPlayerCastTwoSpellsLastTurn() const;
     /// G1b: events this command has recorded that will become trigger offers once it finishes.
-    bool hasPendingTriggerEvents() const
-    {
-        return !pendingTriggerEvents.isEmpty();
-    }
+    bool hasPendingTriggerEvents() const;
     void clearTriggerEvents();
     /// Hands over the events of the command being processed noted so far (for a command that offers some of them
     /// itself, such as confirming attackers) and forgets them.
@@ -1357,20 +1354,8 @@ public:
     void noteTokenBatch(const TriggerEvent &entered);
     /// Marks the pending ChangesZoneAll batch of @p card leaving @p originZone as a land play: `ValidCause$
     /// LandAbility` and its `InvertValidCause$` negation read it on the batch's facts (Server_Play_Permissions knows a
-    /// play once the move is done). Defined here because the events are private to this class.
-    void markLandPlayBatch(QObject *card, const QString &originZone)
-    {
-        for (TriggerEvent &event : pendingTriggerEvents) {
-            if (event.kind != rules::TriggerSpec::Event::ChangesZoneAll || event.originZone != originZone) {
-                continue;
-            }
-            for (ZoneBatchCard &entry : event.batch) {
-                if (entry.card == card) {
-                    entry.facts.landPlayCause = true;
-                }
-            }
-        }
-    }
+    /// play once the move is done).
+    void markLandPlayBatch(QObject *card, const QString &originZone);
     /// Offers the automated-command events (ChangesZoneAll, ZoneChanged, Discarded, Cycled, LifeLost, Untaps, a
     /// created token entering) and forgets every other event. Appends created (playerId, cardId) offers to
     /// @p createdOut when provided.

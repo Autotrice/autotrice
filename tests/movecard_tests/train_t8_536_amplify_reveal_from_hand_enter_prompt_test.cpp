@@ -115,77 +115,23 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-class AmplifyTest : public ::testing::Test
+class AmplifyTest : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>
 {
 protected:
-    LowestRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[2];
-    QuietUserInterface *uis[2] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[2] = {};
     ResponseContainer rc{0};
 
     void SetUp() override
     {
-        rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        for (int i = 0; i < 2; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
+        MoveCardTestBase::SetUp();
         startGame();
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
     }
 
     void startGame(bool automate = true)
     {
-        GameConfig config{.creatorInfo = users[0],
-                          .gameId = 1,
-                          .description = QString(),
-                          .password = QString(),
-                          .maxPlayers = 2,
-                          .gameTypes = QList<int>(),
-                          .onlyBuddies = false,
-                          .onlyRegistered = false,
-                          .spectatorsAllowed = false,
-                          .spectatorsNeedPassword = false,
-                          .spectatorsCanTalk = false,
-                          .spectatorsSeeEverything = false,
-                          .startingLifeTotal = 40,
-                          .shareDecklistsOnLoad = false,
-                          .shufflePlayers = false,
-                          .commanderRules = false,
-                          .automateCardEffects = automate};
-        game = new Server_Game(config, &room);
-        for (auto *ui : uis) {
-            game->addPlayer(ui, rc, GameRoleInfo{}, false);
-        }
-        const auto all = game->getPlayers();
-        for (int i = 0; i < 2; ++i) {
-            players[i] = qobject_cast<Server_Player *>(all.value(i));
-            ASSERT_NE(players[i], nullptr);
-            Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
-            GameEventStorage ges;
-            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
-            players[i]->setReadyStart(true);
-        }
-        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
-        ASSERT_TRUE(game->getGameStarted());
-        keepAllOpeningHands(game);
+        startSeatedGame({.deck = makeDeck(), .automate = automate}, rc);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -510,7 +456,7 @@ TEST_F(AmplifyTest, TwoAmplifyKeywordsAreNotAutomated)
 {
     const rules::CardScript script = rules::CardScript::parse(QString::fromLatin1(kScripts[6][1]));
     const rules::FaceSupport support = rules::checkSupport(script.faces[0]);
-    EXPECT_FALSE(script.faces[0].svars.contains(QStringLiteral("AmplifyReveal")));
+    EXPECT_FALSE(script.faces[0].svars.contains(rules::keywordSVar(u"AmplifyReveal")));
     bool refused = false;
     for (const rules::KeywordSupport &line : support.keywordLines) {
         refused = refused || !line.reasons.isEmpty();
@@ -521,7 +467,7 @@ TEST_F(AmplifyTest, TwoAmplifyKeywordsAreNotAutomated)
 TEST(AmplifyExpansion, OneAmplifyIsSupported)
 {
     const rules::CardScript script = rules::CardScript::parse(QString::fromLatin1(kScripts[3][1]));
-    EXPECT_TRUE(script.faces[0].svars.contains(QStringLiteral("AmplifyReveal")));
+    EXPECT_TRUE(script.faces[0].svars.contains(rules::keywordSVar(u"AmplifyReveal")));
     for (const rules::KeywordSupport &line : rules::checkSupport(script.faces[0]).keywordLines) {
         EXPECT_TRUE(line.reasons.isEmpty());
     }

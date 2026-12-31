@@ -4,6 +4,7 @@
 #define COCKATRICE_RULES_REPEAT_EACH_H
 
 #include "card_script.h"
+#include "rules_primitives.h"
 
 #include <QList>
 #include <QMap>
@@ -308,14 +309,11 @@ inline bool imprintedPoolSplicable(const QList<ScriptAbility> &links,
                 }
                 produced = true;
                 if (!zones.isEmpty()) {
-                    static const QMap<QString, QString> landing = {{"Battlefield", "table"},
-                                                                   {"Exile", "rfg"},
-                                                                   {"Hand", "hand"},
-                                                                   {"Graveyard", "grave"},
-                                                                   {"Library", "deck"}};
                     const QString dest =
                         link.param(QStringLiteral("FoundDestination"), QStringLiteral("Hand")).trimmed();
-                    if (!landing.contains(dest) || !zones.contains(landing.value(dest))) {
+                    const QString landing =
+                        forgeZoneToServerZoneIn(dest, {"Battlefield", "Exile", "Hand", "Graveyard", "Library"});
+                    if (landing.isEmpty() || !zones.contains(landing)) {
                         return false;
                     }
                 }

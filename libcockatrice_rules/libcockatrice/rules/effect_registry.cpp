@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "effect_registry.h"
 
+#include "chain_reads.h"
+#include "check_context.h"
 #include "count_expr.h"
 #include "effects/seek_make_card.h"
 #include "script_support.h"
@@ -212,13 +214,49 @@ QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QStrin
 
 } // namespace
 
+namespace
+{
+/// The store's Expression shape depends on Type$, so its reason names the type (`expr:StoreSVar.Calculate`) instead
+/// of a parameter: settles the shapes the resolve handler (game/effects/dice_handler.cpp) works out.
+void storeSvarInContext(const CheckContext &context, CheckResult &out)
+{
+    const ScriptAbility &ability = context.ability;
+    const QMap<QString, QString> *svars = context.svars;
+    if (!svars) {
+        return;
+    }
+    const QString type = ability.param(QStringLiteral("Type")).trimmed();
+    const QString stored = ability.param(QStringLiteral("Expression")).trimmed();
+    const auto amount = [&](const QString &text) {
+        if (text.isEmpty()) {
+            return false;
+        }
+        const CountExpr e = CountExpr::parseAmount(text, *svars);
+        return e.isSupported() && (!e.usesTarget() || context.hasTarget || ability.has(QStringLiteral("ValidTgts")));
+    };
+    static const QRegularExpression countSvarOp(QStringLiteral("^([A-Za-z_][A-Za-z0-9_]*)/(Plus|Minus|Times)\\.(.+)$"));
+    static const QRegularExpression calculateOp(QStringLiteral("^([^/]+)/(Plus|Minus|Times)\\.([^/]+)$"));
+    bool readable = false;
+    if (type == QLatin1String("CountSVar")) {
+        const QRegularExpressionMatch op = countSvarOp.match(stored);
+        readable = op.hasMatch() ? amount(op.captured(1)) && amount(op.captured(3)) : amount(stored);
+    } else if (type == QLatin1String("Calculate")) {
+        const QRegularExpressionMatch op = calculateOp.match(stored);
+        readable = op.hasMatch() ? amount(op.captured(1)) && amount(op.captured(3)) : amount(stored);
+    } else if (type == QLatin1String("Count")) {
+        // Forge's Type$ Count writes `Count$` in front of the expression (`Delirium.1.0`).
+        readable = amount(stored) || amount(QStringLiteral("Count$") + stored);
+    }
+    if (readable) {
+        out.settle(RefusalReason::expr(ability.api, type.isEmpty() ? QStringLiteral("Type") : type));
+    }
+}
+} // namespace
+
 void registerStoreSvarChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkStoreSvar(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkStoreSvar;
+    check.check = inContext(listCheck(checkStoreSvar), storeSvarInContext);
     check.changesBoard = false;
     registry.add(QStringLiteral("StoreSVar"), check);
 }
@@ -242,12 +280,15 @@ void registerRemoveFromCombatChecks(EffectRegistry &registry);
 void registerRepeatChecks(EffectRegistry &registry);   // ALTER-REPEAT
 void registerAddPhaseChecks(EffectRegistry &registry); // API-ADD-PHASE
 void registerStoreSvarChecks(EffectRegistry &registry);
+void registerBuiltinSimpleChecks(EffectRegistry &registry);
 void registerPutStickerChecks(EffectRegistry &registry);  // STICKERSHEET
 void registerCombatBlockChecks(EffectRegistry &registry); // t5b-api-combat-small
 
 EffectRegistry::EffectRegistry()
 {
     // One line per built-in family; each family's checks live in its own file under effects/.
+    registeringBuiltIns = true;
+    registerBuiltinSimpleChecks(*this);
     registerTapUntapChecks(*this);
     registerTapUntapAllChecks(*this);
     registerPhasesChecks(*this);
@@ -325,13 +366,14 @@ EffectRegistry::EffectRegistry()
     registerPutStickerChecks(*this); // STICKERSHEET
     {
         EffectCheck speed;
-        speed.check = checkChangeSpeed;
+        speed.check = listCheck(checkChangeSpeed);
         add(QStringLiteral("ChangeSpeed"), speed);
     }
     registerDayTimeChecks(*this);
     registerVoteDoneChecks(*this);
     registerRestartGameChecks(*this);
     registerCombatBlockChecks(*this); // t5b-api-combat-small
+    registeringBuiltIns = false;
 }
 
 EffectRegistry &EffectRegistry::instance()
@@ -340,8 +382,22 @@ EffectRegistry &EffectRegistry::instance()
     return registry;
 }
 
+void EffectRegistry::addOwner(const QString &api, EffectCheck check)
+{
+    if (entry(api)) {
+        qFatal("EffectRegistry: a second entry for %s", qUtf8Printable(api));
+    }
+    const bool registering = std::exchange(registeringBuiltIns, false);
+    add(api, std::move(check));
+    registeringBuiltIns = registering;
+}
+
 void EffectRegistry::add(const QString &api, EffectCheck check)
 {
+    if (registeringBuiltIns) {
+        addOwner(api, std::move(check));
+        return;
+    }
     auto entry = std::make_shared<const EffectCheck>(std::move(check));
     QWriteLocker locker(&lock);
     if (const auto it = checks.find(api); it != checks.end()) {
@@ -367,10 +423,29 @@ const EffectCheck *EffectRegistry::find(const QString &api) const
 {
     QReadLocker locker(&lock);
     const auto it = checks.constFind(api);
+    return it == checks.constEnd() || !it.value()->check ? nullptr : it.value().get();
+}
+
+const EffectCheck *EffectRegistry::entry(const QString &api) const
+{
+    QReadLocker locker(&lock);
+    const auto it = checks.constFind(api);
     return it == checks.constEnd() ? nullptr : it.value().get();
 }
 
 QStringList EffectRegistry::apis() const
+{
+    QReadLocker locker(&lock);
+    QStringList families;
+    for (auto it = checks.constBegin(); it != checks.constEnd(); ++it) {
+        if (it.value()->check) {
+            families.append(it.key());
+        }
+    }
+    return families;
+}
+
+QStringList EffectRegistry::allApis() const
 {
     QReadLocker locker(&lock);
     return checks.keys();

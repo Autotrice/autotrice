@@ -6,6 +6,7 @@
 #include "ability_grant.h"
 #include "keyword_grant.h"
 #include "mana_ability.h"
+#include "refusal_reason.h"
 
 #include <algorithm>
 
@@ -105,7 +106,8 @@ AbilityChangeSpec AbilityChangeSpec::parse(const CardFace &face, const ScriptAbi
         change.chosenLandType = ability.param(QStringLiteral("AddType")).contains(QLatin1String("Chosen"));
         TypeGrant grant = TypeGrant::parse(ability, svars);
         if (grant.present && TypeGrant::removesLandTypesOf(ability)) {
-            grant.unsupported.removeAll(QStringLiteral("param:Continuous.RemoveLandTypes")); // the server applies it
+            settle(grant.unsupported, RefusalReason::param(QStringLiteral("Continuous"),
+                                                           QStringLiteral("RemoveLandTypes"))); // the server applies it
         }
         // The type walk applied the line when it is supported and holds; then the final types already show it.
         change.readable = change.readable && grant.supported();

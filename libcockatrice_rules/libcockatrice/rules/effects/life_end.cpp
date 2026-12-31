@@ -9,6 +9,7 @@
 // each an integer or an amount the server works out when the effect resolves. SetLife with `Redistribute$ True` has no
 // amount: the caster picks the players and how their totals are dealt back among them.
 
+#include "../check_context.h"
 #include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
@@ -164,10 +165,7 @@ QStringList checkLifeEnd(const ScriptAbility &ability, bool playerChosen, const 
 void registerLifeEndChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkLifeEnd(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkLifeEnd;
+    check.check = listCheck(checkLifeEnd);
     check.changesBoard = false;
     check.definedNamesPlayers = true; // #2283: Defined$ is the player; a damaged permanent names nobody
     for (const char *api :

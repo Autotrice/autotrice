@@ -1,6 +1,8 @@
 // D4: named SVars in stat comparisons (`cmcLEFoo`) and `Player.lifeEQX` as the highest life total.
 // Scripts are made-up cards.
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/player_spec.h>
@@ -11,13 +13,7 @@ using namespace rules;
 
 namespace
 {
-bool supported(const char *ability, const char *extra = "")
-{
-    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Sorcery\nA:SP$ ") + QString::fromLatin1(ability) +
-                         QLatin1Char('\n') + QString::fromLatin1(extra);
-    const FaceSupport s = checkSupport(CardScript::parse(text).faces[0]);
-    return s.abilities.size() == 1 && s.abilities[0].supported;
-}
+using rules_test::supported;
 
 const char *kHandPick = "ChangeZone | Origin$ Hand | Destination$ Battlefield | Hidden$ True | ChangeNum$ 1 | "
                         "ChangeType$ Creature.cmcLEFoo";
@@ -42,11 +38,11 @@ TEST(ValuesInComparisonsSpecTest, NamedSVarInADestroyAllIsSupportedWhenTheSVarIs
 
 TEST(ValuesInComparisonsSpecTest, ParsedSelectorNamesItsSVar)
 {
-    const ValidSelector named = ValidSelector::parse("Creature.cmcLEFoo", true, false, false, true);
+    const ValidSelector named = ValidSelector::parse("Creature.cmcLEFoo", {.allowX = true, .allowNamedVar = true});
     EXPECT_TRUE(named.isSupported());
     EXPECT_EQ(named.xVar, QStringLiteral("Foo"));
     // A caller that does not evaluate named SVars keeps refusing them.
-    EXPECT_FALSE(ValidSelector::parse("Creature.cmcLEFoo", true).isSupported());
+    EXPECT_FALSE(ValidSelector::parse("Creature.cmcLEFoo", {.allowX = true}).isSupported());
     EXPECT_FALSE(ValidSelector::parse("Creature.cmcLEFoo").isSupported());
 }
 

@@ -118,7 +118,7 @@ TEST(CombatRelationValidFilters, AttackingAPlayerExcludesAPlaneswalkerAttack)
     card.combat.attackingPlayerKnown = true;
     card.combat.attackingPlayer = true;
     const rules::ValidSelector sel =
-        rules::ValidSelector::parse("Creature.attacking Player", false, false, false, false, false, false, true);
+        rules::ValidSelector::parse("Creature.attacking Player", {.allowAttackingRefs = true});
     ASSERT_TRUE(sel.isSupported());
     EXPECT_EQ(sel.matches(card), Match::Yes);
     card.combat.attackingPlayer = false; // attacking a planeswalker its controller owns

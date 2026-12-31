@@ -18,8 +18,11 @@
 // remembered cards first. Trigger-named players and the other destinations stay manual and report `param:` / `dig:`
 // reasons.
 
+#include "../chain_reads.h"
+#include "../check_context.h"
 #include "../count_expr.h"
 #include "../effect_registry.h"
+#include "../refusal_reason.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
 #include "../zone_move_spec.h"
@@ -64,7 +67,7 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen, const
                                           "ShuffleCondition"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     // The generic check doesn't know DigUntil reads a computed Amount$; the amount check below decides.
-    reasons.removeAll(QStringLiteral("expr:DigUntil.Amount"));
+    settle(reasons, RefusalReason::expr(QStringLiteral("DigUntil"), QStringLiteral("Amount")));
     // DIG-VALIDTGTS: `ValidTgts$ Player|Opponent` names the player whose library is dug (instead of Defined$); it
     // can't also name cards or sit beside a Defined$. DIG-SHUFFLE: `Shuffle$ True` shuffles that library afterwards.
     if (ability.has(QStringLiteral("ValidTgts"))) {
@@ -209,10 +212,7 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen, const
 void registerDigUntilChecks(EffectRegistry &registry)
 {
     EffectCheck dig;
-    dig.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkDigUntil(ability, playerChosen, nullptr);
-    };
-    dig.checkWithSvars = checkDigUntil;
+    dig.check = inContext(listCheck(checkDigUntil), detail::settleLibraryPlayer);
     dig.changesHand = true;
     dig.changesBoard = true;
     registry.add(QStringLiteral("DigUntil"), dig);

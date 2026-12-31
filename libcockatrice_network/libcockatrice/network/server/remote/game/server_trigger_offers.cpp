@@ -16,6 +16,7 @@
 #include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
 #include "server_lost_abilities.h"
+#include "server_play_permissions.h"
 #include "server_player.h"
 #include "server_prompt.h"
 #include "server_rules_support.h"
@@ -798,7 +799,7 @@ void offerTriggers(Server_Game *game,
                 }
                 for (Server_Card *champion : serverrules::permanentsOf(player)) {
                     const rules::CardFace *face = serverrules::printedFaceOf(*library, champion);
-                    if (champion == exiled || !face || !face->svars.contains(QStringLiteral("ChampionExile")) ||
+                    if (champion == exiled || !face || !face->svars.contains(rules::keywordSVar(u"ChampionExile")) ||
                         !resolveTookFromBattlefield(game->lastResolveRecord(), champion->getId(), exiled->getId())) {
                         continue;
                     }
@@ -2881,9 +2882,9 @@ void offerTriggers(Server_Game *game,
                     QSet<int> disabledBatch;
                     // Dash's return is written as an enters trigger (card_script.cpp), but by the rules it isn't one
                     // (CR 702.109a), so a Torpor Orb doesn't stop it and a Panharmonicon doesn't double it.
-                    const bool dashReturn =
-                        prep.face && i < prep.face->triggers.size() &&
-                        prep.face->triggers.at(i).param(QStringLiteral("Execute")) == QLatin1String("DashSchedule");
+                    const bool dashReturn = prep.face && i < prep.face->triggers.size() &&
+                                            prep.face->triggers.at(i).param(QStringLiteral("Execute")) ==
+                                                rules::keywordSVar(u"DashSchedule");
                     if (!disablers.isEmpty() && !dashReturn && watcher.effectId < 0 &&
                         (watcher.card || watcher.leaverEvent >= 0)) {
                         const rules::CardFacts watcherFacts = watcherFactsOf(watcher);

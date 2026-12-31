@@ -11,6 +11,7 @@
 ///   publishedStackResolvers (what clients were last told, not what is so),
 ///   nextMomentId, lastCombatSerial, commandSerial, nextTimestamp, nextChoiceSequence (what a rewind leaves alone, such
 ///   as a kept mana record or a control effect an undo made again, has its number, so a number must not come twice),
+///   leftStackBatches (read by the undo that puts a card back on the stack, so a rewind must not drop it),
 ///   gapRecorderPtr, gapFlushDeadline (diagnostics), sentEffectLines (what clients last got, resynced after undo),
 ///   resolveDepth, commandResolveDepth, resolveEntered, evaluatingLayer2, automatedControlChangeDepth, counterActor,
 ///   leavingPlayer (live only inside a command), turnHooks (callbacks registered once in the constructor).
