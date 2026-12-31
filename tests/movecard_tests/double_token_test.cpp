@@ -44,7 +44,6 @@ using movecard_test::LowestRng;
 
 using movecard_test::QuietUserInterface;
 
-
 using movecard_test::ScriptedServer;
 const char *kScripts[][2] = {
     {"clues2",
