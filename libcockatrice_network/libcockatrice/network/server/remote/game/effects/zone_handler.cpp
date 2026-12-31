@@ -7210,8 +7210,9 @@ effecthandlers::exiledWithSourceCards(const EffectPlanContext &ctx, QSet<const S
     if (host) {
         const int hostZoneChanges = effectsupport::zoneChangesAsSource(ctx.spell, host);
         for (const EffectStatic &entry : ctx.game->getEffectStatics()) {
-            costRecorded = costRecorded || (entry.exiledWith && entry.fromCost && serverrules::isEffectSource(entry, host) &&
-                                            entry.sourceZoneChanges == hostZoneChanges);
+            costRecorded =
+                costRecorded || (entry.exiledWith && entry.fromCost && serverrules::isEffectSource(entry, host) &&
+                                 entry.sourceZoneChanges == hostZoneChanges);
         }
     }
     if (host && exilesUnrecorded(serverrules::printedFaceOf(*ctx.library, host), costRecorded)) {
