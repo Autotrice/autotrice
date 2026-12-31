@@ -468,6 +468,8 @@ QString runResolveSegment(SegmentContext &seg,
     handlerContext.libraryTouched = &libraryTouched;
     QSet<const Server_Card *> plannedDiscarded; // #3109: what earlier Discard links of this plan take from a hand
     handlerContext.plannedDiscarded = &plannedDiscarded;
+    QHash<const Server_Card *, Server_Player *> plannedSpellController; // spells an earlier ControlSpell hands over
+    handlerContext.plannedSpellController = &plannedSpellController;
     QSet<int> plannedEffectCopyIds; // one-shot enter-as-a-copy Effects enter batches of this plan already used
     handlerContext.plannedEffectCopyIds = &plannedEffectCopyIds;
     // RESOLVER-SPLIT: what the Pump and Discard/Sacrifice plan arms (effects/*_arm.cpp) read and change.
@@ -599,6 +601,7 @@ QString runResolveSegment(SegmentContext &seg,
         QHash<const Server_Player *, int> milledSoFar;
         QHash<const Server_Player *, QList<Server_Card *>> plannedDrawn;
         QSet<const Server_Card *> plannedDiscarded;
+        QHash<const Server_Card *, Server_Player *> plannedSpellController;
         int tokensPlanned = 0;
         QList<rules::CardFacts> plannedTokenFacts;
         QList<int> pendingTokenGroups;   ///< tokens the arm makes that a later link reads
@@ -621,6 +624,7 @@ QString runResolveSegment(SegmentContext &seg,
         milledSoFar = armSnapshot->milledSoFar;
         plannedDrawn = armSnapshot->plannedDrawn;
         plannedDiscarded = armSnapshot->plannedDiscarded;
+        plannedSpellController = armSnapshot->plannedSpellController;
         tokensPlanned = armSnapshot->tokensPlanned;
         plannedTokenFacts = armSnapshot->plannedTokenFacts;
         remembered.pendingTokenGroups = armSnapshot->pendingTokenGroups;
@@ -1314,6 +1318,7 @@ QString runResolveSegment(SegmentContext &seg,
                                               milledSoFar,
                                               plannedDrawn,
                                               plannedDiscarded,
+                                              plannedSpellController,
                                               tokensPlanned,
                                               plannedTokenFacts,
                                               remembered.pendingTokenGroups,
@@ -2915,11 +2920,11 @@ QString runResolveSegment(SegmentContext &seg,
                 leaving,
                 [&]() { return halted; },
                 [&](Server_Player *ctl, Server_Card *c, bool allowRegenerate) {
-                    const DestructionSave s = destructionSave(game, library, ctl, c, allowRegenerate);
+                    const DestructionSave s = destroyOutcome(game, library, ctl, c, allowRegenerate);
                     return resolvearms::DestroySave{static_cast<resolvearms::DestroySave::Kind>(s.kind), s.umbra,
                                                     s.sacrifice, s.reason};
                 },
-                [&](const Server_Card *c) { return isIndestructible(library, c); },
+                [&](const Server_Card *c) { return destroyKeywordsOf(library, c) == DestroyKeywords::Indestructible; },
                 [&](Server_Card *c, Server_Player *ctl) { return shieldStep(c, ctl); },
                 [&](Server_Card *c, Server_Player *ctl, Step &step) { return leaveAsking(c, ctl, step); }};
             const QString armReason =
