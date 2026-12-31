@@ -328,19 +328,18 @@ TEST(T8_529KeywordExpansion, JobSelectAndForMirrodinMakeTheirOwnTokenChain)
 
 TEST(T8_529KeywordExpansion, AttachTokenKeywordsUseOurOwnReminderText)
 {
-    const QString livingWeapon =
-        faceOf(QStringLiteral("Name:Test Living Weapon\nManaCost:2\nTypes:Artifact Equipment\n"
-                              "K:Living Weapon\nK:Equip:1\n"))
-            .triggers.first()
-            .param(QStringLiteral("TriggerDescription"));
+    const QString livingWeapon = faceOf(QStringLiteral("Name:Test Living Weapon\nManaCost:2\nTypes:Artifact Equipment\n"
+                                                       "K:Living Weapon\nK:Equip:1\n"))
+                                     .triggers.first()
+                                     .param(QStringLiteral("TriggerDescription"));
     const QString jobSelect = faceOf(QStringLiteral("Name:Test Job Select\nManaCost:2\nTypes:Artifact Equipment\n"
                                                     "K:Job select\nK:Equip:1\n"))
                                   .triggers.first()
                                   .param(QStringLiteral("TriggerDescription"));
     const QString forMirrodin = faceOf(QStringLiteral("Name:Test For Mirrodin\nManaCost:2\nTypes:Artifact Equipment\n"
                                                       "K:For Mirrodin\nK:Equip:1\n"))
-                                     .triggers.first()
-                                     .param(QStringLiteral("TriggerDescription"));
+                                    .triggers.first()
+                                    .param(QStringLiteral("TriggerDescription"));
 
     EXPECT_EQ(livingWeapon, QStringLiteral("Living weapon: on entering, make a 0/0 black Phyrexian Germ token and "
                                            "attach this Equipment to it."));
