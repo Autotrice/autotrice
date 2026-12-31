@@ -1237,8 +1237,8 @@ TEST_F(LoyaltyZeroTest, ASweepCountsLoyaltyLostAnyWay)
     EXPECT_EQ(noticesOf(Event_GameLogNotice::LOYALTY_ZERO).size(), 1);
 }
 
-// #4660: SbaState outlives the command. It names the walker by Server_Card::getSerial(), so a card made later at a freed
-// address (a token that left) is never taken for a walker that had loyalty (CR 400.7).
+// #4660: SbaState outlives the command. It names the walker by Server_Card::getSerial(), so a card made later at a
+// freed address (a token that left) is never taken for a walker that had loyalty (CR 400.7).
 TEST_F(LoyaltyZeroTest, TheLoyaltyAndDamageMemoryNamesCardsBySerial)
 {
     Server_Card *pw = put(players[0], "Test Pyre Walker");
