@@ -949,6 +949,9 @@ TEST_F(ControlSpellTest, ACounterOfSpellsYouControlSeesTheSpellJustStolen)
     ASSERT_EQ(arrowTo(players[0], snatch, players[0], bolt), Response::RespOk);
     ASSERT_EQ(resolveCmd(players[0], snatch), Response::RespOk);
     EXPECT_NE(bolt->getZone()->getName(), QString(ZoneNames::STACK)) << "the stolen spell now counts as the taker's";
+    EXPECT_TRUE(zone(players[1], ZoneNames::GRAVE)->getCards().contains(bolt))
+        << "a countered spell goes to its owner's graveyard, not the taker's (CR 108.3, 400.3)";
+    EXPECT_FALSE(zone(players[0], ZoneNames::GRAVE)->getCards().contains(bolt));
 }
 
 TEST_F(ControlSpellTest, ACopyOfSpellsYouControlSeesTheSpellJustStolen)
