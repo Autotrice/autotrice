@@ -935,8 +935,13 @@ void applyCopyToCard(Server_Card *card,
 class CloneEffect : public PlannedEffect
 {
 public:
-    CloneEffect(Server_Card *_card, Server_Player *_controller, CopyOrigin _origin, rules::CopySpec _spec)
-        : card(_card), controller(_controller), origin(std::move(_origin)), spec(std::move(_spec))
+    CloneEffect(Server_Card *_card,
+                Server_Player *_controller,
+                CopyOrigin _origin,
+                rules::CopySpec _spec,
+                Server_Player *_abilityController)
+        : card(_card), controller(_controller), abilityController(_abilityController ? _abilityController : _controller),
+          origin(std::move(_origin)), spec(std::move(_spec))
     {
     }
     void tieTo(Server_Card *_source)
@@ -972,7 +977,7 @@ public:
         if (spec.duration == rules::CopySpec::Duration::EndOfTurn) {
             tempDuration = serverrules::Duration{};
         } else if (untilNextTurn) {
-            tempDuration = serverrules::Duration::untilTurnOf(controller->getPlayerId());
+            tempDuration = serverrules::Duration::untilTurnOf(abilityController->getPlayerId());
         } else if (whileSource && source) {
             // T8-506: lasts while the source stays (attached to this card, or on the battlefield); the sweep in
             // sweeps it with the same expiredAt() check as the other temporary effects.
@@ -996,6 +1001,7 @@ public:
 private:
     Server_Card *card;
     Server_Player *controller;
+    Server_Player *abilityController; ///< whose ability made the copy: "until your next turn" is that player's
     CopyOrigin origin;             ///< the copied copiable values snapshotted at plan time
     Server_Card *source = nullptr; ///< the ability's source, for the durations that last while it stays
     rules::CopySpec spec; ///< its addTypes, addKeywords and SetPower/SetToughness are the copy exceptions (CR 707.9)
@@ -1009,6 +1015,7 @@ QString makeCloneEffect(const rules::CardScriptLibrary &library,
                         const Server_Card *copied,
                         bool lastKnown,
                         const rules::CopySpec &spec,
+                        Server_Player *abilityController,
                         EffectPlan &out)
 {
     if (!becomer || !becomer->getZone() || becomer->getZone()->getName() != ZoneNames::TABLE ||
@@ -1038,7 +1045,7 @@ QString makeCloneEffect(const rules::CardScriptLibrary &library,
             return reason;
         }
     }
-    out.effects.append(std::make_shared<CloneEffect>(becomer, controller, std::move(origin), spec));
+    out.effects.append(std::make_shared<CloneEffect>(becomer, controller, std::move(origin), spec, abilityController));
     return {};
 }
 
@@ -1223,13 +1230,19 @@ bool cloneTargetIsSupported(const rules::CopySpec &spec)
 
 /// The duration of a copy that ends at a set time (end of turn, your next turn) and can run beside another that ends
 /// at the same time; none for a permanent copy or one that lasts while a source stays.
-std::optional<serverrules::Duration> sameTimeDuration(const rules::CopySpec &spec, const Server_Card *card)
+std::optional<serverrules::Duration> sameTimeDuration(const rules::CopySpec &spec,
+                                                      const Server_Card *card,
+                                                      const Server_Player *abilityController)
 {
     if (spec.duration == rules::CopySpec::Duration::EndOfTurn) {
         return serverrules::Duration{};
     }
+    // CR 611.2, 500.1: "until your next turn" is the turn of the player whose ability made the copy, not of the
+    // permanent's controller.
     const auto *controller =
-        card && card->getZone() ? qobject_cast<Server_Player *>(card->getZone()->getPlayer()) : nullptr;
+        abilityController
+            ? abilityController
+            : (card && card->getZone() ? qobject_cast<Server_Player *>(card->getZone()->getPlayer()) : nullptr);
     if (spec.duration == rules::CopySpec::Duration::UntilYourNextTurn && controller) {
         return serverrules::Duration::untilTurnOf(controller->getPlayerId());
     }
@@ -1237,7 +1250,7 @@ std::optional<serverrules::Duration> sameTimeDuration(const rules::CopySpec &spe
 }
 
 /// Why @p card can't become a copy by the server, empty when it can.
-QString becomeCopyBlock(const Server_Card *card, const rules::CopySpec &spec)
+QString becomeCopyBlock(const Server_Card *card, const rules::CopySpec &spec, const Server_Player *abilityController)
 {
     if (!card || !card->getZone() || card->getZone()->getName() != ZoneNames::TABLE || !card->getZone()->getPlayer() ||
         !qobject_cast<Server_Player *>(card->getZone()->getPlayer())) {
@@ -1253,7 +1266,7 @@ QString becomeCopyBlock(const Server_Card *card, const rules::CopySpec &spec)
     // over it would have to survive the earlier one's expiry (CR 613.2a), and the one saved "before" state can't hold
     // both, so a different ending time stays by hand.
     // The same ending time is the one case that is safe: what it was before the first copy is what it goes back to.
-    const std::optional<serverrules::Duration> same = sameTimeDuration(spec, card);
+    const std::optional<serverrules::Duration> same = sameTimeDuration(spec, card, abilityController);
     if (card->isTempCopy() && !(same && card->getTempCopyDuration() == *same)) {
         return QStringLiteral("%1 is already a temporary copy; copy by hand").arg(nameOf(card));
     }
@@ -2024,7 +2037,7 @@ QString planFramedBecomer(const rules::CopySpec &spec, const EffectPlanContext &
         return QStringLiteral("this Clone names more than one card to change; copy it by hand");
     }
     Server_Card *const becomer = found.first().card;
-    if (const QString reason = becomeCopyBlock(becomer, spec); !reason.isEmpty()) {
+    if (const QString reason = becomeCopyBlock(becomer, spec, ctx.caster); !reason.isEmpty()) {
         return reason;
     }
     Server_Card *copied = nullptr;
@@ -2043,7 +2056,7 @@ QString planFramedBecomer(const rules::CopySpec &spec, const EffectPlanContext &
     if (ctx.isLeaving && ctx.isLeaving(becomer)) {
         return QStringLiteral("%1 is leaving the battlefield; copy by hand").arg(nameOf(becomer));
     }
-    return makeCloneEffect(*ctx.library, becomer, copied, lastKnown, spec, out);
+    return makeCloneEffect(*ctx.library, becomer, copied, lastKnown, spec, ctx.caster, out);
 }
 
 /// `Choices$` (Clone) with nothing the server can copy for @p becomer. "You may have it become a copy": with no legal
@@ -2078,7 +2091,7 @@ QString planCloneTarget(const rules::CopySpec &spec, const EffectPlanContext &ct
     }
     Server_Card *const becomer = ctx.targetCard; // the permanent that becomes the copy
     Server_Card *copied = nullptr;
-    if (const QString reason = becomeCopyBlock(becomer, spec); !reason.isEmpty()) {
+    if (const QString reason = becomeCopyBlock(becomer, spec, ctx.caster); !reason.isEmpty()) {
         return reason;
     }
     if (spec.choices.isEmpty() && !spec.defined.isEmpty()) {
@@ -2096,7 +2109,7 @@ QString planCloneTarget(const rules::CopySpec &spec, const EffectPlanContext &ct
         if (ctx.isLeaving && ctx.isLeaving(becomer)) {
             return QStringLiteral("%1 is leaving the battlefield; copy by hand").arg(nameOf(becomer));
         }
-        return makeCloneEffect(*ctx.library, becomer, copied, lastKnown, spec, out);
+        return makeCloneEffect(*ctx.library, becomer, copied, lastKnown, spec, ctx.caster, out);
     }
     // The copied permanent is picked from `Choices$` (Forge offers every matching permanent, including the target
     // itself: choosing it changes nothing).
@@ -2161,7 +2174,7 @@ QString planCloneTarget(const rules::CopySpec &spec, const EffectPlanContext &ct
     if (copied == becomer) {
         return {}; // a permanent that becomes a copy of itself changes nothing
     }
-    return makeCloneEffect(*ctx.library, becomer, copied, false, spec, out);
+    return makeCloneEffect(*ctx.library, becomer, copied, false, spec, ctx.caster, out);
 }
 
 /// `CloneTarget$ ParentTarget` and `CloneTarget$ Valid <selector>` (Clone): this link's own target is what is copied;
@@ -2232,7 +2245,7 @@ QString planCloneOfTarget(const rules::CopySpec &spec, const EffectPlanContext &
         }
     }
     for (Server_Card *becomer : becomers) {
-        if (const QString reason = becomeCopyBlock(becomer, spec); !reason.isEmpty()) {
+        if (const QString reason = becomeCopyBlock(becomer, spec, ctx.caster); !reason.isEmpty()) {
             return reason;
         }
         if (ctx.isLeaving && ctx.isLeaving(becomer)) {
@@ -2255,7 +2268,7 @@ QString planCloneOfTarget(const rules::CopySpec &spec, const EffectPlanContext &
         }
     }
     for (Server_Card *becomer : becomers) {
-        if (const QString reason = makeCloneEffect(*ctx.library, becomer, copied, false, spec, out);
+        if (const QString reason = makeCloneEffect(*ctx.library, becomer, copied, false, spec, ctx.caster, out);
             !reason.isEmpty()) {
             return reason;
         }
@@ -2333,7 +2346,7 @@ QString planChosenCloneOntoAll(const rules::CopySpec &spec, const EffectPlanCont
         }
     }
     for (Server_Card *becomer : becomers) {
-        if (const QString reason = becomeCopyBlock(becomer, spec); !reason.isEmpty()) {
+        if (const QString reason = becomeCopyBlock(becomer, spec, ctx.caster); !reason.isEmpty()) {
             return reason;
         }
         if (ctx.isLeaving && ctx.isLeaving(becomer)) {
@@ -2341,7 +2354,7 @@ QString planChosenCloneOntoAll(const rules::CopySpec &spec, const EffectPlanCont
         }
     }
     for (Server_Card *becomer : becomers) {
-        if (const QString reason = makeCloneEffect(*ctx.library, becomer, copied, false, spec, out);
+        if (const QString reason = makeCloneEffect(*ctx.library, becomer, copied, false, spec, ctx.caster, out);
             !reason.isEmpty()) {
             return reason;
         }
@@ -2396,7 +2409,7 @@ QString planCloneOntoNamed(const rules::CopySpec &spec, const EffectPlanContext 
     }
     // Every permanent is checked before any changes, so a refusal changes nothing.
     for (Server_Card *becomer : std::as_const(becomers)) {
-        if (const QString reason = becomeCopyBlock(becomer, spec); !reason.isEmpty()) {
+        if (const QString reason = becomeCopyBlock(becomer, spec, ctx.caster); !reason.isEmpty()) {
             return refuse(reason);
         }
         if (ctx.isLeaving && ctx.isLeaving(becomer)) {
@@ -2404,7 +2417,7 @@ QString planCloneOntoNamed(const rules::CopySpec &spec, const EffectPlanContext 
         }
     }
     for (Server_Card *becomer : std::as_const(becomers)) {
-        if (const QString reason = makeCloneEffect(*ctx.library, becomer, copied, lastKnown, spec, out);
+        if (const QString reason = makeCloneEffect(*ctx.library, becomer, copied, lastKnown, spec, ctx.caster, out);
             !reason.isEmpty()) {
             return refuse(reason);
         }
@@ -3001,7 +3014,7 @@ public:
         }
 
         // Clone: the ability's own permanent becomes a copy.
-        if (const QString reason = becomeCopyBlock(source, spec); !reason.isEmpty()) {
+        if (const QString reason = becomeCopyBlock(source, spec, ctx.caster); !reason.isEmpty()) {
             return reason;
         }
         auto *controller = qobject_cast<Server_Player *>(source->getZone()->getPlayer());
@@ -3078,7 +3091,7 @@ public:
                 return {};
             }
         }
-        return makeCloneEffect(*ctx.library, source, copied, lastKnown, spec, out);
+        return makeCloneEffect(*ctx.library, source, copied, lastKnown, spec, ctx.caster, out);
     }
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
