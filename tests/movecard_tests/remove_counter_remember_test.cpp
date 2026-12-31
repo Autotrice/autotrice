@@ -167,6 +167,7 @@ protected:
         cmd.set_card_id(token->getId());
         ResponseContainer rc(0);
         GameEventStorage ges;
+        asJudgeIfBuried(players[0], cmd.card_id(), ges);
         ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
     }
 
@@ -176,6 +177,7 @@ protected:
     {
         ResponseContainer rc(0);
         GameEventStorage ges;
+        asJudgeIfBuried(player, command, ges);
         const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
         ges.sendToGame(game);
         return response;

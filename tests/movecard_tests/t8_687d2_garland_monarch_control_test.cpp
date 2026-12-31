@@ -133,6 +133,7 @@ protected:
         Command_ResolveCard cmd;
         cmd.set_card_id(card ? card->getId() : 12345);
         ResponseContainer rc(0);
+        asJudgeIfBuried(player, cmd.card_id(), ges);
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
@@ -147,6 +148,7 @@ protected:
     {
         ResponseContainer rc(0);
         GameEventStorage ges;
+        asJudgeIfBuried(player, command, ges);
         const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
         ges.sendToGame(game);
         return response;
@@ -249,7 +251,7 @@ TEST_F(T8_687d2GarlandTest, ControlLastsWhileTheRememberedPlayerIsTheMonarch)
     ASSERT_TRUE(garland && bear);
     stealWithGarland(bear);
     EXPECT_TRUE(onTable(players[0], bear)) << "Garland's controller took the creature";
-    setMonarch(players[2], players[2]);
+    setMonarch(players[2], players[0]);
     EXPECT_TRUE(onTable(players[1], bear)) << "the opponent lost the monarchy: control returns";
 }
 
@@ -259,9 +261,9 @@ TEST_F(T8_687d2GarlandTest, ControlIsNotRegainedWhenTheOpponentBecomesMonarchAga
     put(players[0], QStringLiteral("Garland, Royal Kidnapper"));
     Server_Card *bear = put(players[1], QStringLiteral("Test Bear"));
     stealWithGarland(bear);
-    setMonarch(players[2], players[2]);
+    setMonarch(players[2], players[0]);
     ASSERT_TRUE(onTable(players[1], bear));
-    setMonarch(players[1], players[1]);
+    setMonarch(players[1], players[0]);
     EXPECT_TRUE(onTable(players[1], bear)) << "the effect dropped when its gate failed";
 }
 

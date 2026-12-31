@@ -87,12 +87,7 @@
       }
     },
     {
-      "by": "A",
-      "do": "resolve_offer",
-      "source": "Zulaport Cutthroat"
-    },
-    {
-      "by": "B",
+      "by": "D",
       "do": "resolve_offer",
       "source": "Zulaport Cutthroat"
     },
@@ -102,7 +97,12 @@
       "source": "Zulaport Cutthroat"
     },
     {
-      "by": "D",
+      "by": "B",
+      "do": "resolve_offer",
+      "source": "Zulaport Cutthroat"
+    },
+    {
+      "by": "A",
       "do": "resolve_offer",
       "source": "Zulaport Cutthroat"
     },

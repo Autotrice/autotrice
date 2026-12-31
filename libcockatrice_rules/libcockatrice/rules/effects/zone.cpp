@@ -1332,7 +1332,8 @@ QStringList checkChangeZoneFromGraveyardOrExile(const ScriptAbility &ability,
         types = ability.param(QStringLiteral("ChangeType")).split(QLatin1Char(','));
     }
     const bool remembered = std::all_of(types.cbegin(), types.cend(), [](const QString &type) {
-        const QStringList words = type.trimmed().split(QRegularExpression(QStringLiteral("[.+]")));
+        static const QRegularExpression selectorSep(QStringLiteral("[.+]"));
+        const QStringList words = type.trimmed().split(selectorSep);
         // T8-799: `IsImprinted` names the cards a Mill link kept on the source ("a land card milled this way",
         // Blanchwood Prowler); the server reads it like the remembered cards.
         return words.contains(QLatin1String("IsRemembered")) || words.contains(QLatin1String("IsImprinted"));

@@ -29,7 +29,8 @@ bool everyAlternativeYouCtrl(const QString &valid)
     const QStringList alternatives = valid.trimmed().split(QLatin1Char(','));
     for (const QString &alternative : alternatives) {
         bool found = false;
-        for (const QString &part : alternative.split(QRegularExpression(QStringLiteral("[.+]")))) {
+        static const QRegularExpression selectorSep(QStringLiteral("[.+]"));
+        for (const QString &part : alternative.split(selectorSep)) {
             found = found || part.trimmed() == QLatin1String("YouCtrl");
         }
         if (!found) {

@@ -2,6 +2,9 @@
  *  @brief Issue 4756 (CR 607.2a, 711.4): cards exiled by a cost paid on one face of a double-faced card are exiled with
  * the card, so the other face's `ExiledWithSource` readers find them. Uses the real Ludevic, Necrogenius // Olag
  * script.
+ *  Issue 4809 (CR 614.1c, 707.2): a transform line the server can't work out never stops the turn, and a permanent that
+ *  is a copy of something else doesn't have its own card's line. Uses the real Moonmist, Village Ironsmith and Delver
+ * of Secrets scripts.
  *  @ingroup Tests
  */
 
@@ -12,6 +15,7 @@
 #include "game/server_effect_statics.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_prompt.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -23,11 +27,15 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
+#include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
+#include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -93,12 +101,81 @@ const char *kScripts[][2] = {
      "it, except its name is Olag, Ludevic's Hubris, it's 4/4, and it's a legendary blue and black Zombie in addition "
      "to its other colors and types. Put a number of +1/+1 counters on Olag equal to the number of creature cards "
      "exiled with it.\n"},
+    {"moonmist", "Name:Moonmist\n"
+                 "ManaCost:1 G\n"
+                 "Types:Instant\n"
+                 "A:SP$ SetState | Defined$ Valid Creature.Human | Mode$ Transform | SubAbility$ DBCurseNonWolves | "
+                 "StackDescription$ SpellDescription | SpellDescription$ Transform all Humans. Prevent all combat "
+                 "damage that would be dealt this turn by creatures other than Werewolves and Wolves. (Only "
+                 "double-faced cards can be transformed.)\n"
+                 "SVar:DBCurseNonWolves:DB$ Effect | ReplacementEffects$ RPrevent\n"
+                 "SVar:RPrevent:Event$ DamageDone | Prevent$ True | IsCombat$ True | ActiveZones$ Command | "
+                 "ValidSource$ Creature.nonWerewolf+nonWolf | Description$ Prevent all combat damage that would be "
+                 "dealt this turn by creatures other than Werewolves and Wolves.\n"
+                 "SVar:NeedsToPlay:Human.YouCtrl+CanTransform\n"
+                 "AI:RemoveDeck:All\n"
+                 "Oracle:Transform all Humans. Prevent all combat damage that would be dealt this turn by creatures "
+                 "other than Werewolves and Wolves. (Only double-faced cards can be transformed.)\n"},
+    {"delver_of_secrets_insectile_aberration",
+     "Name:Delver of Secrets\n"
+     "ManaCost:U\n"
+     "Types:Creature Human Wizard\n"
+     "PT:1/1\n"
+     "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ TrigPeek | "
+     "TriggerDescription$ At the beginning of your upkeep, look at the top card of your library. You may reveal that "
+     "card. If an instant or sorcery card is revealed this way, transform CARDNAME.\n"
+     "SVar:TrigPeek:DB$ PeekAndReveal | PeekAmount$ 1 | RevealOptional$ True | RememberRevealed$ True | AILogic$ "
+     "InstantOrSorcery | SubAbility$ DBTransform\n"
+     "SVar:DBTransform:DB$ SetState | Defined$ Self | Mode$ Transform | ConditionDefined$ Remembered | "
+     "ConditionPresent$ Card.Instant,Card.Sorcery | ConditionCompare$ EQ1 | SubAbility$ DBCleanup\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+     "DeckHints:Type$Instant|Sorcery\n"
+     "AlternateMode:DoubleFaced\n"
+     "Oracle:At the beginning of your upkeep, look at the top card of your library. You may reveal that card. If an "
+     "instant or sorcery card is revealed this way, transform Delver of Secrets.\n"
+     "\n"
+     "ALTERNATE\n"
+     "\n"
+     "Name:Insectile Aberration\n"
+     "ManaCost:no cost\n"
+     "Colors:blue\n"
+     "Types:Creature Human Insect\n"
+     "PT:3/2\n"
+     "K:Flying\n"
+     "Oracle:Flying\n"},
+    {"village_ironsmith_ironfang", "Name:Village Ironsmith\n"
+                                   "ManaCost:1 R\n"
+                                   "Types:Creature Human Werewolf\n"
+                                   "PT:1/1\n"
+                                   "K:First Strike\n"
+                                   "T:Mode$ Phase | Phase$ Upkeep | WerewolfTransformCondition$ True | TriggerZones$ "
+                                   "Battlefield | Execute$ TrigTransform | TriggerDescription$ At the beginning of "
+                                   "each upkeep, if no spells were cast last turn, transform CARDNAME.\n"
+                                   "SVar:TrigTransform:DB$ SetState | Defined$ Self | Mode$ Transform\n"
+                                   "AlternateMode:DoubleFaced\n"
+                                   "Oracle:First strike\\nAt the beginning of each upkeep, if no spells were cast last "
+                                   "turn, transform Village Ironsmith.\n"
+                                   "\n"
+                                   "ALTERNATE\n"
+                                   "\n"
+                                   "Name:Ironfang\n"
+                                   "ManaCost:no cost\n"
+                                   "Colors:red\n"
+                                   "Types:Creature Werewolf\n"
+                                   "PT:3/1\n"
+                                   "K:First Strike\n"
+                                   "T:Mode$ Phase | Phase$ Upkeep | WerewolfUntransformCondition$ True | TriggerZones$ "
+                                   "Battlefield | Execute$ TrigTransform | TriggerDescription$ At the beginning of "
+                                   "each upkeep, if a player cast two or more spells last turn, transform CARDNAME.\n"
+                                   "SVar:TrigTransform:DB$ SetState | Defined$ Self | Mode$ Transform\n"
+                                   "Oracle:First strike\\nAt the beginning of each upkeep, if a player cast two or "
+                                   "more spells last turn, transform Ironfang.\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Ludevic, Necrogenius"}) {
+    for (const char *name : {"Ludevic, Necrogenius", "Moonmist", "Delver of Secrets", "Village Ironsmith"}) {
         deck.addCard(name, "main");
         deck.addCard(name, "main");
     }
@@ -152,7 +229,121 @@ protected:
         ADD_FAILURE() << "no " << name.toStdString();
         return nullptr;
     }
+
+    /// Resolves @p card on player 0's stack and keeps the reasons of the log notices it sent.
+    Response::ResponseCode resolve(const Server_Card *card)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(card->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        const Response::ResponseCode code = players[0]->cmdResolveCard(cmd, rc, ges);
+        keepNotices(ges);
+        return code;
+    }
+
+    void keepNotices(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext)) {
+                notices.append(QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason()));
+            }
+        }
+    }
+
+    int noticed(const QString &text) const
+    {
+        return static_cast<int>(notices.filter(text).size());
+    }
+
+    Response::ResponseCode undo()
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return players[0]->cmdUndoResolve(Command_UndoResolve(), rc, ges);
+    }
+
+    /// Answers the open question of player 0 with its first option (with none when it only shows cards).
+    void answerFirst()
+    {
+        GameCommand command;
+        auto *answer = command.MutableExtension(Command_PromptResponse::ext);
+        answer->set_prompt_id(game->getPendingResolve()->promptId);
+        const PromptSpec &spec = game->getPendingResolve()->spec;
+        if (spec.kind != PromptSpec::PickCards || spec.max > 0) {
+            answer->add_option(0);
+        }
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+        keepNotices(ges);
+    }
+
+    /// @p attacker attacks player 1, unblocked, and deals its combat damage.
+    void attackUnblocked(const Server_Card *attacker)
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        game->setActivePhase(5); // declare attackers
+        Command_DeclareAttacker declare;
+        declare.set_card_id(attacker->getId());
+        declare.set_defender_player_id(players[1]->getPlayerId());
+        ASSERT_EQ(players[0]->cmdDeclareAttacker(declare, rc, ges), Response::RespOk);
+        Command_ConfirmCombat confirm;
+        confirm.set_step(Command_ConfirmCombat::ATTACKERS);
+        ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
+        game->setActivePhase(6); // declare blockers
+        confirm.set_step(Command_ConfirmCombat::BLOCKERS);
+        ASSERT_EQ(players[1]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
+        ASSERT_EQ(players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, ges), Response::RespOk);
+    }
+
+    /// Goes to player 0's next turn (an upkeep triggers once a turn) and resolves the one trigger it offers, revealing
+    /// the instant on top of the library.
+    void resolveDelverUpkeep()
+    {
+        Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
+        for (Server_CardZone *from : {deck, zone(players[0], ZoneNames::HAND)}) {
+            const QList<Server_Card *> cards = from->getCards();
+            for (int i = 0; i < cards.size() && deck->getCards().first()->getName() != "Moonmist"; ++i) {
+                if (cards[i]->getName() == "Moonmist") {
+                    CardToMove move;
+                    move.set_card_id(from == deck ? i : cards[i]->getId());
+                    GameEventStorage ges;
+                    ASSERT_EQ(players[0]->moveCard(ges, from, {&move}, deck, 0, 0), Response::RespOk);
+                    break;
+                }
+            }
+        }
+        ASSERT_EQ(deck->getCards().first()->getName(), "Moonmist");
+        QList<int> before; // Ludevic's mill trigger
+        for (const Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+            before.append(card->getId());
+        }
+        do {
+            game->nextTurn(true);
+        } while (game->getActivePlayer() != players[0]->getPlayerId());
+        if (game->getActivePhase() < 1) {
+            game->setActivePhase(1);
+        }
+        QList<Server_Card *> offered = zone(players[0], ZoneNames::STACK)->getCards();
+        offered.removeIf([&](Server_Card *card) { return before.contains(card->getId()); });
+        ASSERT_EQ(offered.size(), 1) << "Delver's upkeep trigger, in phase " << game->getActivePhase();
+        ASSERT_EQ(resolve(offered.first()), Response::RespOk) << notices.join('\n').toStdString();
+        while (game->getPendingResolve()) {
+            const QString question = game->getPendingResolve()->spec.text;
+            ASSERT_TRUE(question.contains(QLatin1String("top"))) // the look at the card, then whether to reveal it
+                << "only Delver's own questions are asked: " << question.toStdString();
+            ASSERT_NO_FATAL_FAILURE(answerFirst());
+        }
+    }
+
+    QStringList notices; ///< the reason of every log notice `resolve` and `answerFirst` saw
 };
+
+const char *kOlag = "Olag, Ludevic's Hubris";
+const char *kLeftToThePlayers = "As this creature transforms into Olag, Ludevic's Hubris";
 
 TEST_F(LudevicCostExileTest, TransformCostExilesAreExiledWithTheCardForTheBackFace)
 {
@@ -200,6 +391,18 @@ TEST_F(LudevicCostExileTest, TransformCostExilesAreExiledWithTheCardForTheBackFa
         recorded += entry.exiledWith && entry.sourceCardId == ludevic->getId() && entry.fromCost;
     }
     EXPECT_EQ(recorded, 1) << "Olag reads the cards exiled with it, so the front face's cost exile is recorded";
+
+    // CR 405.5: the enters trigger from put() reaches the stack above the ability, so it resolves first.
+    const QList<Server_Card *> stacked = zone(p, ZoneNames::STACK)->getCards();
+    for (Server_Card *entry : stacked) {
+        if (entry != token) {
+            Command_ResolveCard etbCmd;
+            etbCmd.set_card_id(entry->getId());
+            ResponseContainer rcEtb(0);
+            GameEventStorage etbEvents;
+            ASSERT_EQ(p->cmdResolveCard(etbCmd, rcEtb, etbEvents), Response::RespOk);
+        }
+    }
 
     Command_ResolveCard resolveCmd;
     resolveCmd.set_card_id(token->getId());
@@ -291,6 +494,18 @@ TEST_F(LudevicCostExileTest, TransformWithNoExiledCreatureCardStaysAPlainOlag)
     }
     ASSERT_TRUE(exile->getCards().isEmpty());
 
+    // CR 405.5: the enters trigger from put() reaches the stack above the ability, so it resolves first.
+    const QList<Server_Card *> stacked = zone(p, ZoneNames::STACK)->getCards();
+    for (Server_Card *entry : stacked) {
+        if (entry != token) {
+            Command_ResolveCard etbCmd;
+            etbCmd.set_card_id(entry->getId());
+            ResponseContainer rcEtb(0);
+            GameEventStorage etbEvents;
+            ASSERT_EQ(p->cmdResolveCard(etbCmd, rcEtb, etbEvents), Response::RespOk);
+        }
+    }
+
     Command_ResolveCard resolveCmd;
     resolveCmd.set_card_id(token->getId());
     ResponseContainer rcResolve(0);
@@ -352,6 +567,135 @@ TEST_F(LudevicCostExileTest, XMin1RefusesAnXOfZero)
     }
     EXPECT_TRUE(refused) << "XMin1 means X can't be zero";
     EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCards().size(), 1) << "nothing was exiled";
+}
+
+/// #4809: Ludevic's cost exiles cards and none was ever paid, so what Olag copies can't be worked out. It turns over
+/// all the same, with a notice, and so do the Human planned before it and the rest of Moonmist.
+TEST_F(LudevicCostExileTest, ALineThatCantBeWorkedOutStopsNeitherTheOthersNorTheRestOfTheEffect)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *ironsmith = put(p, "Village Ironsmith");
+    Server_Card *ludevic = put(p, "Ludevic, Necrogenius");
+    Server_Card *bear = put(p, "Test Bear");
+    ASSERT_TRUE(ironsmith && ludevic && bear);
+    const QList<Server_Card *> table = zone(p, ZoneNames::TABLE)->getCards();
+    ASSERT_LT(table.indexOf(ironsmith), table.indexOf(ludevic)) << "the Ironsmith is planned first";
+
+    ASSERT_EQ(resolve(put(p, "Moonmist", ZoneNames::STACK)), Response::RespOk) << notices.join('\n').toStdString();
+    EXPECT_EQ(ironsmith->getActiveFace(), "Ironfang");
+    EXPECT_EQ(ludevic->getActiveFace(), kOlag);
+    EXPECT_TRUE(ludevic->getCopyOf().isEmpty());
+    EXPECT_EQ(ludevic->getCounter(ludevic->counterIdForType("+1/+1")), 0);
+    EXPECT_EQ(noticed(kLeftToThePlayers), 1) << notices.join('\n').toStdString();
+    EXPECT_EQ(game->getEffectStatics().size(), 1) << "the damage prevention";
+
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_NE(ironsmith->getActiveFace(), "Ironfang");
+    EXPECT_NE(ludevic->getActiveFace(), kOlag);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+
+    ASSERT_EQ(resolve(put(p, "Moonmist", ZoneNames::STACK)), Response::RespOk);
+    ASSERT_NO_FATAL_FAILURE(attackUnblocked(bear));
+    EXPECT_EQ(players[1]->getLifeTotal(), 40) << "the Bear's combat damage is prevented";
+}
+
+/// #4809: the same with nothing else to turn over: the only subject keeps its turn too.
+TEST_F(LudevicCostExileTest, ALineThatCantBeWorkedOutDoesntStopTheOnlyPermanentThatTurns)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *ludevic = put(p, "Ludevic, Necrogenius");
+    Server_Card *bear = put(p, "Test Bear");
+    ASSERT_TRUE(ludevic && bear);
+
+    ASSERT_EQ(resolve(put(p, "Moonmist", ZoneNames::STACK)), Response::RespOk) << notices.join('\n').toStdString();
+    EXPECT_EQ(ludevic->getActiveFace(), kOlag);
+    EXPECT_EQ(noticed(kLeftToThePlayers), 1) << notices.join('\n').toStdString();
+
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_NE(ludevic->getActiveFace(), kOlag);
+    EXPECT_TRUE(game->getEffectStatics().isEmpty());
+
+    ASSERT_EQ(resolve(put(p, "Moonmist", ZoneNames::STACK)), Response::RespOk);
+    ASSERT_NO_FATAL_FAILURE(attackUnblocked(bear));
+    EXPECT_EQ(players[1]->getLifeTotal(), 40) << "the Bear's combat damage is prevented";
+}
+
+/// CR 707.2: a copy of the card itself has the text, so its line is read (and here left to the players).
+TEST_F(LudevicCostExileTest, ACopyOfItsOwnCardStillHasTheLine)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *ludevic = put(p, "Ludevic, Necrogenius");
+    ASSERT_NE(ludevic, nullptr);
+    ludevic->setCopyOf(ludevic->getName()); // as the copy of a permanent spell is marked
+
+    ASSERT_EQ(resolve(put(p, "Moonmist", ZoneNames::STACK)), Response::RespOk) << notices.join('\n').toStdString();
+    EXPECT_EQ(ludevic->getActiveFace(), kOlag);
+    EXPECT_EQ(noticed(kLeftToThePlayers), 1) << notices.join('\n').toStdString();
+}
+
+/// #4809, CR 707.2: Olag as a copy of Delver of Secrets has Delver's text, not its own. Delver's ability turns it to
+/// the other side and back; coming back asks for no new copy and adds no counters.
+TEST_F(LudevicCostExileTest, OlagAsACopyOfDelverDoesntCopyAgainWhenItTurnsBack)
+{
+    startGame();
+    game->setActivePhase(3); // main phase: this turn's upkeep is over
+    Server_Player *p = players[0];
+    Server_Card *ludevic = put(p, "Ludevic, Necrogenius");
+    Server_Card *delver = put(p, "Delver of Secrets", ZoneNames::GRAVE);
+    ASSERT_TRUE(ludevic && delver);
+    for (const auto &[name, amount] : {std::pair<QString, int>{"u", 2}, {"b", 2}, {"w", 1}}) {
+        for (Server_Counter *c : p->getCounters()) {
+            if (c->getName() == name) {
+                c->setCount(amount);
+            }
+        }
+    }
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        Command_ActivateAbility activate;
+        activate.set_card_id(ludevic->getId());
+        activate.set_ability_index(0);
+        activate.set_x(1);
+        ASSERT_EQ(p->cmdActivateAbility(activate, rc, ges), Response::RespOk);
+    }
+    // The mill triggers of putting Ludevic down by hand may wait on the stack too: the ability is the last one.
+    Server_Card *ability = zone(p, ZoneNames::STACK)->getCards().last();
+    {
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        Command_PayCost pay;
+        pay.set_card_id(ability->getId());
+        pay.set_x(1);
+        ASSERT_EQ(p->cmdPayCost(pay, rc, ges), Response::RespOk);
+        ASSERT_NE(game->getPendingResolve(), nullptr);
+        ASSERT_EQ(p->answerAltCostPay(*game->getPendingResolve(), {QStringLiteral("c%1").arg(delver->getId())}, ges),
+                  Response::RespOk);
+    }
+    ASSERT_EQ(resolve(ability), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "which exiled creature card to copy";
+    ASSERT_NO_FATAL_FAILURE(answerFirst());
+    ASSERT_EQ(ludevic->getActiveFace(), kOlag);
+    ASSERT_EQ(ludevic->getCopyOf(), "Delver of Secrets");
+    const int counterId = ludevic->counterIdForType("+1/+1");
+    ASSERT_EQ(ludevic->getCounter(counterId), 1);
+    notices.clear();
+
+    ASSERT_NO_FATAL_FAILURE(resolveDelverUpkeep());
+    ASSERT_NE(ludevic->getActiveFace(), kOlag) << "turned to the other side";
+    ASSERT_NO_FATAL_FAILURE(resolveDelverUpkeep());
+    EXPECT_EQ(ludevic->getActiveFace(), kOlag) << "and back";
+    EXPECT_EQ(ludevic->getCopyOf(), "Delver of Secrets");
+    EXPECT_EQ(ludevic->getCounter(counterId), 1) << "no new counters";
+    EXPECT_EQ(noticed(kLeftToThePlayers), 0) << "it doesn't have that text";
+
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_NE(ludevic->getActiveFace(), kOlag);
+    EXPECT_EQ(ludevic->getCopyOf(), "Delver of Secrets");
+    EXPECT_EQ(ludevic->getCounter(counterId), 1);
 }
 
 } // namespace

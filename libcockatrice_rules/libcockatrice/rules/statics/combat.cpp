@@ -317,7 +317,7 @@ bool checkCombatRestriction(const CardFace &face, const ScriptAbility &ability, 
         reasons.append(QStringLiteral("static:CantAttack.chosenDirection"));
         return true;
     }
-    if (combat.isSupported() && combat.condition.unmeasurable(face.svars).isEmpty() &&
+    if (combat.isSupported() && combat.condition.measurable(face.svars) &&
         combat.unreadableX(face.svars).isEmpty()) {
         // COMBAT-RESTRICT-2: the combat part is applied; the other modes of a combined Mode$ stay manual.
         // CAST-RESTRICT: a CantBeActivated part the server enforces is no longer manual.

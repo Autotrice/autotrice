@@ -1,3 +1,4 @@
+#include "../effect_handler.h"
 #include "../effect_support_card_snapshot.h"
 #include "../effect_support_damage.h"
 #include "../effect_support_move_verdict.h"
@@ -635,10 +636,7 @@ void resolvearms::runLeaveStep(Server_Game *game,
                 shuffle.set_zone_name(ZoneNames::DECK);
                 ResponseContainer rc(0);
                 owner->cmdShuffle(shuffle, rc, ges);
-                ResolveUndoStep shuffleStep;
-                shuffleStep.kind = ResolveUndoStep::Handler;
-                shuffleStep.handler = QStringLiteral("Shuffle");
-                shuffleStep.playerId = owner->getPlayerId();
+                ResolveUndoStep shuffleStep = effecthandlers::handlerStep(QStringLiteral("Shuffle"), owner->getPlayerId(), -1);
                 shuffleStep.data.insert(QStringLiteral("order"), order);
                 undoSteps.append(shuffleStep);
             }
@@ -992,10 +990,7 @@ void moveSpellOffStack(Server_Game *game,
                 }
                 entry.duration = serverrules::Duration::permanent();
                 entry.remembered.append({exiled, exiled->getId(), ZoneNames::EXILE});
-                ResolveUndoStep linkStep;
-                linkStep.kind = ResolveUndoStep::Handler;
-                linkStep.handler = QStringLiteral("ChangeZone");
-                linkStep.playerId = caster->getPlayerId();
+                ResolveUndoStep linkStep = effecthandlers::handlerStep(QStringLiteral("ChangeZone"), caster->getPlayerId(), -1);
                 linkStep.data.insert(QStringLiteral("exileLinkId"), game->addEffectStatic(entry));
                 record.steps.append(linkStep);
             }
@@ -1022,10 +1017,7 @@ void moveSpellOffStack(Server_Game *game,
     if (paradigmArm) {
         const int effectId = armParadigm(game, caster, armedName, armedProviderId, armedFace);
         if (effectId >= 0) {
-            ResolveUndoStep undoStep;
-            undoStep.kind = ResolveUndoStep::Handler;
-            undoStep.handler = QStringLiteral("DelayedTrigger"); // its undo removes the effect by id
-            undoStep.playerId = caster->getPlayerId();
+            ResolveUndoStep undoStep = effecthandlers::handlerStep(QStringLiteral("DelayedTrigger"), caster->getPlayerId(), -1); // its undo removes the effect by id
             undoStep.data.insert(QStringLiteral("effectId"), effectId);
             record.steps.append(undoStep);
         }
