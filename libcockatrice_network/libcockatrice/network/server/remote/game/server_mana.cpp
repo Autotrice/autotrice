@@ -8,6 +8,7 @@
 #include "effect_support_offer_lifecycle.h"
 #include "effect_support_replacement_gates.h"
 #include "effect_support_untap_face_up.h"
+#include "effects/damage_planner.h"
 #include "effects/exiled_with.h"
 #include "server_abilities.h"
 #include "server_arrow.h"
@@ -2421,41 +2422,39 @@ void ManaTapper::apply(ManaTapResult &checked, GameEventStorage &ges) const
         // True` life-loss replacements (Worship, Archon of Coronation) apply, and DamageDone watchers hear it.
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
         Server_Card *source = table ? table->getCard(checked.record.cardId) : nullptr;
-        // t8-1010 (CR 615): a prevention shield on the player stops the damage first, as in the resolver; the
-        // steps it records are held in the rider record so undo gives the shield back.
-        int dealt = checked.record.selfDamage;
+        // CR 605.3: a mana ability resolves at once, so its damage is one event dealt now by the planner that
+        // decides every other damage: shields, prevention effects, "can't be prevented" (CR 615.12) and amount lines.
+        // The life it takes is given back through lifePaid (applyKeepingLifeLost), so the Life steps are dropped; the
+        // rest (a shield used up, a once-only Effect retired) is held in the rider record so undo restores it.
+        damageplanner::DamageEventHit hit;
+        hit.source = source;
+        hit.sourceController = player;
+        hit.sourceControllerId = player->getPlayerId();
+        hit.victim = player;
+        hit.amount = checked.record.selfDamage;
+        damageplanner::ImmediateDamageOutcome outcome;
+        QString notDealt;
         {
-            ResolveRecord shieldRecord;
-            // CR 615.12: damage that can't be prevented ignores the shield, which is not spent.
-            const bool unpreventable =
-                effectsupport::damageCantBePrevented(game, library, source, player->getPlayerId(), false, nullptr);
-            const int prevented = unpreventable
-                                      ? 0
-                                      : effectsupport::usePreventShields(game, player, nullptr, dealt, shieldRecord,
-                                                                         ges, player->getPlayerId(), source, &library);
-            if (!shieldRecord.steps.isEmpty()) {
-                if (!checked.record.riderRecord) {
-                    checked.record.riderRecord = std::make_shared<ResolveRecord>();
-                    checked.record.riderRecord->noSpell = true;
-                    checked.record.riderRecord->casterPlayerId = player->getPlayerId();
-                }
-                for (const ResolveUndoStep &step : shieldRecord.steps) {
-                    checked.record.riderRecord->steps.append(step);
-                }
-            }
-            dealt = qMax(0, dealt - prevented);
-        }
-        if (dealt > 0) {
             // ValidCause$: damage has no cause (CR 119.3a), whatever effect may be running around this tap.
             const Server_Game::LifeLossCauseScope noCause(game, -1);
-            mutators::changeLife(player, ges, -dealt, nullptr, true);
+            notDealt = damageplanner::dealImmediateDamage(game, library, ges, hit, outcome);
         }
-        if (source && dealt > 0) {
-            checked.record.offeredTokens +=
-                effectsupport::offerDamage(game,
-                                           {effectsupport::damageEvent(library, source, player->getPlayerId(), player,
-                                                                       nullptr, false, false, dealt)},
-                                           ges);
+        if (!notDealt.isEmpty()) {
+            noteRiderNotRun(game, ges, player, source ? source->getName() : QString(), notDealt);
+        }
+        for (const ResolveUndoStep &step : std::as_const(outcome.steps)) {
+            if (step.kind == ResolveUndoStep::Life) {
+                continue;
+            }
+            if (!checked.record.riderRecord) {
+                checked.record.riderRecord = std::make_shared<ResolveRecord>();
+                checked.record.riderRecord->noSpell = true;
+                checked.record.riderRecord->casterPlayerId = player->getPlayerId();
+            }
+            checked.record.riderRecord->steps.append(step);
+        }
+        if (!outcome.events.isEmpty()) {
+            checked.record.offeredTokens += effectsupport::offerDamage(game, outcome.events, ges);
         }
     }
     // CS10: a mana ability is an activated ability too (CR 605.1a). Watchers that name no ValidSA$, or only hasTapCost
@@ -3110,11 +3109,16 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         if (!player->hasLifeCounter()) {
             return refused(QStringLiteral("this player has no life counter"));
         }
-        if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                library, serverrules::livePlayers(game), rules::ReplacementSpec::DamageEvent, nullptr, {}, {}, false,
-                false, nullptr, effectsupport::EventSubject::ofDamage({{card, player->getPlayerId(), player}}))) {
-            return refused(QStringLiteral("%1 changes how damage is dealt; tap it by hand").arg(replacer->getName()),
-                           true);
+        // CR 605.3: the damage is dealt as the ability resolves, so one the planner would need a prompt for is left
+        // to the player (DamagePlanner's immediateDamageRefusal).
+        damageplanner::DamageEventHit riderHit;
+        riderHit.source = card;
+        riderHit.sourceController = player;
+        riderHit.sourceControllerId = player->getPlayerId();
+        riderHit.victim = player;
+        riderHit.amount = ability.selfDamage;
+        if (const QString why = damageplanner::immediateDamageRefusal(game, library, riderHit); !why.isEmpty()) {
+            return refused(why, true);
         }
     }
     const rules::Match cond = conditionHolds(ability, checkFace, card, player, game, library);
