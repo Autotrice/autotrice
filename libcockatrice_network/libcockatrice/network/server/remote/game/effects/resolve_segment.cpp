@@ -4351,8 +4351,9 @@ QString runResolveSegment(SegmentContext &seg,
     if (!seg.isResume && readAheadChapter > 0 && sourcePermanent) {
         game->noteSagaReadAhead(sourcePermanent, readAheadChapter - 1);
     }
-    // "Whenever the final chapter ability of a Saga you control resolves": the Saga it came from, if still around.
-    if (!seg.chapterResolvedNoted && !seg.isResume && card->isOfferedTrigger() && sourcePermanent &&
+    // "Whenever the final chapter ability of a Saga you control resolves": the Saga it came from, if still around. One
+    // whose every target is illegal does not resolve (CR 608.2b).
+    if (!fizzled && !seg.chapterResolvedNoted && !seg.isResume && card->isOfferedTrigger() && sourcePermanent &&
         rules::isFinalChapterOffer(face, card->getOfferedTrigger())) {
         TriggerEvent chapterEvent;
         chapterEvent.kind = rules::TriggerSpec::Event::ChapterResolved;

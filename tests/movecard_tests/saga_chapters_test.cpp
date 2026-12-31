@@ -159,6 +159,9 @@ const char *kScripts[][2] = {
               "SVar:DBTwo:DB$ GainLife | LifeAmount$ 200\n"},
     {"short", "Name:Test Short Saga\nManaCost:W\nTypes:Enchantment Saga\n"
               "K:Chapter:1:DBOne\nSVar:DBOne:DB$ GainLife | LifeAmount$ 1\n"},
+    {"aimed", "Name:Test Aimed Saga\nManaCost:W\nTypes:Enchantment Saga\n"
+              "K:Chapter:1:DBOne\nSVar:DBOne:DB$ Destroy | ValidTgts$ Permanent.OppCtrl+nonLand | TgtPrompt$ Select "
+              "target nonland permanent an opponent controls\n"},
     {"ahead", "Name:Test Ahead Saga\nManaCost:W\nTypes:Enchantment Saga\n"
               "K:Read ahead\nK:Chapter:2:DBOne,DBTwo\nSVar:DBOne:DB$ GainLife | LifeAmount$ 1\n"
               "SVar:DBTwo:DB$ GainLife | LifeAmount$ 1\n"},
@@ -322,6 +325,7 @@ std::string makeDeck(bool withBinding)
                              "Test Odd Season",
                              "Test Odd Tide",
                              "Vorinclex, Monstrous Raider",
+                             "Test Aimed Saga",
                              "Test Named Spell",
                              "Test Named Spell",
                              "Test Other Spell"}) {
@@ -1140,6 +1144,39 @@ TEST_F(SagaChaptersTest, AFinalChapterTriggerWithALimitIsOfferedThatOftenATurn)
     ASSERT_NE(chapterOffer(), nullptr);
     ASSERT_EQ(resolve(players[0], chapterOffer()), Response::RespOk);
     EXPECT_TRUE(watcherOffers().isEmpty()) << "the second final chapter of the turn";
+}
+
+// CR 608.2b: an ability whose every target is illegal doesn't resolve, so nothing that waits for it triggers.
+TEST_F(SagaChaptersTest, AFinalChapterThatFizzlesNeitherTriggersNorUsesTheLimit)
+{
+    startGame();
+    Server_Card *watcher = enter(players[0], "Test Chapter Watcher"); // ActivationLimit$ 1
+    Server_Card *victim = put(players[1], "Test Plain", ZoneNames::TABLE);
+    ASSERT_TRUE(watcher && victim);
+    ASSERT_TRUE(enter(players[0], "Test Aimed Saga"));
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    Server_Card *chapter = offers(players[0])[0];
+    ASSERT_EQ(arrowCmd(players[0], chapter, players[1], victim), Response::RespOk);
+
+    // The only target leaves in response.
+    CardToMove move;
+    move.set_card_id(victim->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(
+        players[1]->moveCard(ges, zone(players[1], ZoneNames::TABLE), {&move}, zone(players[1], ZoneNames::HAND), 0, 0),
+        Response::RespOk);
+    ges.sendToGame(game);
+    const int notes = noticeCount(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+    ASSERT_EQ(resolveAsking(players[0], chapter), 0u);
+    ASSERT_EQ(noticeCount(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED), notes + 1) << "the chapter fizzled";
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "a chapter that didn't resolve offers nothing";
+
+    // The turn's one use is still there for a chapter that does resolve.
+    ASSERT_TRUE(enter(players[0], "Test Short Saga"));
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    ASSERT_EQ(resolve(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    EXPECT_EQ(offers(players[0])[0]->getOfferedTriggerSource(), watcher);
 }
 
 TEST_F(SagaChaptersTest, AFinalChapterTriggerReadsTheManaValueOfItsSaga)
