@@ -1,6 +1,7 @@
 #ifndef SERVER_ENTER_EVENT_H
 #define SERVER_ENTER_EVENT_H
 
+#include "copy_origin_ptr.h"
 #include "server_prompt.h"
 #include "server_trigger_offers.h"
 
@@ -85,9 +86,8 @@ struct EnterPlan
     QString tokenScript;
     QString displayName;
     bool faceDown = false;
-    QString chosenCopyName;
-    QString copySourceCard;
-    QString copySourceFace;
+    /// What it enters as a copy of, with the exceptions of the line it used on top (CR 707.9). Null: as itself.
+    CopyOriginPtr copied;
     QList<int> effectCopyRetireIds; ///< One-shot enter-as-a-copy Effects this entry used (retired once per batch)
     QList<QPair<bool, QString>> chosenValues;
     int enterControllerId = -1; ///< an "enters under the control of an opponent of your choice" line chose this player

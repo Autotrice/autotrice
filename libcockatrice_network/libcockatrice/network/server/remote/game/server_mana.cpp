@@ -6250,12 +6250,8 @@ CostChanges costChanges(Server_Game *game,
         }
         // KW-UNDAUNTED (CR 702.125): the bare keyword makes the spell cost {1} less for each opponent.
         if (keyword.trimmed() == QLatin1String("Undaunted")) {
-            int opponents = 0;
-            for (const Server_Player *other : serverrules::livePlayers(game)) {
-                if (other != caster) {
-                    ++opponents;
-                }
-            }
+            // CR 800.4a: a player who left the game is no longer an opponent.
+            const int opponents = int(serverrules::liveOpponents(game, caster).size());
             if (opponents > 0) {
                 rules::CostModifier undaunted;
                 undaunted.kind = rules::CostModifier::Kind::Reduce;
@@ -8768,10 +8764,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             altPickIsOwn = !selectedOption || selectedOption->kind != serverrules::CastOptionKind::GrantedAlternative;
             if (pick.kind == rules::AltCostPick::OpponentGainsLife) {
                 QList<Server_Player *> opponents;
-                for (Server_Player *other : serverrules::livePlayers(game)) {
-                    if (other == player) {
-                        continue;
-                    }
+                for (Server_Player *other : serverrules::liveOpponents(game, player)) {
                     // `Player.Other`: every other player gains the life, so none of them is skipped.
                     if (pick.eachOther || serverrules::canGainLife(other)) {
                         opponents.append(other);
@@ -10677,12 +10670,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     // manual.
     if (spellFace && !spell->isOfferedAbility() && rules::hasGiftKeyword(*spellFace) &&
         spell->getGiftPromisedTo() == -2 && !request.preview && !altPickSpec && !behold) {
-        QList<Server_Player *> opponents;
-        for (Server_Player *other : serverrules::livePlayers(game)) {
-            if (other != player) {
-                opponents.append(other);
-            }
-        }
+        const QList<Server_Player *> opponents = serverrules::liveOpponents(game, player);
         if (request.hasAltPicks) {
             bool ok = request.altPicks.size() == 1 && request.altPicks.first() == -1;
             for (Server_Player *other : opponents) {

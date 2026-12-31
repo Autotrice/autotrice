@@ -189,8 +189,22 @@ void sacrificeAllAsEntering(Server_Game *game,
                             ResolveRecord &record,
                             GameEventStorage &ges);
 
+/// The permanents (or cards in a graveyard, `ChoiceZone$ Graveyard`) that @p entering could enter as a copy of. The
+/// cards in @p notThereYet are not in that zone for this choice: they enter with it or are leaving (CR 614.12). @p
+/// blocked: the choice names, or may name, one that the server can't copy.
+QList<Server_Card *> enterCopyCandidates(Server_Game *game,
+                                         const rules::CardScriptLibrary &library,
+                                         const rules::EtbCopySpec &spec,
+                                         Server_Player *controller,
+                                         const Server_Card *entering,
+                                         const QSet<const Server_Card *> &notThereYet,
+                                         bool &blocked);
+/// What the enter-as-a-copy question adds when @p blocked: that the list is not complete.
+QString enterCopyLeftOutText(bool blocked);
+
 /// "As this enters, flip a coin": flips and applies the form the coin picks. False when that form can't be read.
 bool enterAsFlippedForm(Server_Game *game,
+                        const rules::CardScriptLibrary &library,
                         const rules::CardFace &face,
                         const rules::EtbChooseSpec &spec,
                         Server_Player *controller,

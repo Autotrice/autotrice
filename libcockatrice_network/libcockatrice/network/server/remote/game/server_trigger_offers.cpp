@@ -231,6 +231,7 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
         if (seen.typesKnown || seen.powerKnown || seen.cmcKnown) {
             record.cardLki = seen;
             record.cardLkiController = event.controllerId;
+            record.cardCopyOrigin = event.copyOrigin;
         }
     }
     if (scope.hasTriggeredCard) {
