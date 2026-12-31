@@ -68,6 +68,11 @@ enum class Verdict
 /// True when a registered handler family resolves @p link: only those plan effects a guard can wrap.
 inline bool hasHandler(const rules::ScriptAbility &link)
 {
+    // PutCounterAll takes the handler path to resolve, but the parser's guard check (script_support.cpp,
+    // plainFormOutsideHandler) does not offer it guarded: the server refuses it the same way, so the two agree.
+    if (link.api == QLatin1String("PutCounterAll")) {
+        return false;
+    }
     const EffectHandler *handler = EffectHandlerRegistry::instance().find(link.api);
     return handler && handler->handles(link);
 }

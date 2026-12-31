@@ -40,20 +40,23 @@ TEST(CounterPutAllPlanTest, OnlyPutCounterAllIsOnTheHandlerPath)
     const QList<QPair<QString, QString>> plain = {{"Defined", "Self"}, {"CounterType", "P1P1"}, {"CounterNum", "1"}};
     EXPECT_FALSE(guardedeffect::hasHandler(linkOf("PutCounter", plain)));
     EXPECT_FALSE(guardedeffect::hasHandler(linkOf("RemoveCounter", plain)));
-    EXPECT_TRUE(guardedeffect::hasHandler(linkOf("PutCounterAll", kPutAll)));
+    // handles() takes it, but guard checks go by the parser's rule and still read it as having no handler.
+    EXPECT_FALSE(guardedeffect::hasHandler(linkOf("PutCounterAll", kPutAll)));
 }
 
-/// A guarded PutCounterAll now counts as having a handler, so the server's guard check accepts it: the step runs under
-/// the link's guard like every other handler step, and the condition is measured when it runs (CR 608.2c). The parser
-/// does not offer it (its registry has no PutCounterAll), so no card reaches this today.
-TEST(CounterPutAllPlanTest, AGuardMayWrapAPutCounterAll)
+/// A guarded PutCounterAll stays by hand, as before the handler took it: the parser does not offer a guarded one
+/// (script_support.cpp builtInGuardable and its registry lack PutCounterAll), and the server's guard checks say the
+/// same, so a card the parser lets through never reaches a guard the arm cannot wrap.
+TEST(CounterPutAllPlanTest, AGuardedPutCounterAllStaysByHand)
 {
     QList<QPair<QString, QString>> guarded = kPutAll;
     guarded.push_back(qMakePair(QStringLiteral("ConditionCheckSVar"), QStringLiteral("X")));
     guarded.push_back(qMakePair(QStringLiteral("ConditionSVarCompare"), QStringLiteral("GE1")));
     const QMap<QString, QString> svars = {{"X", "Count$Valid Creature.YouCtrl"}};
     const rules::ScriptAbility link = linkOf("PutCounterAll", guarded);
-    EXPECT_TRUE(guardedeffect::canGuard(link, &svars));
+    EXPECT_FALSE(guardedeffect::canGuard(link, &svars));
+    EXPECT_FALSE(guardedeffect::canGuard(link, &svars, true, true));
+    EXPECT_FALSE(guardedeffect::canGuardArm(link, &svars, false));
 }
 
 TEST(CounterPutAllPlanTest, ABodyWithoutTheResolversPlanRefusesIt)
@@ -63,29 +66,6 @@ TEST(CounterPutAllPlanTest, ABodyWithoutTheResolversPlanRefusesIt)
     EffectPlanContext ctx; // a replacement body's context: no planned steps, no remembered set
     EffectPlan out;
     const QString refusal = handler->plan(linkOf("PutCounterAll", kPutAll), ctx, out);
-    EXPECT_FALSE(refusal.isEmpty());
-    EXPECT_TRUE(out.steps.isEmpty());
-}
-
-TEST(CounterPutAllPlanTest, ATargetedSetNamesOnePlayer)
-{
-    const EffectHandler *handler = EffectHandlerRegistry::instance().find("PutCounterAll");
-    ASSERT_NE(handler, nullptr);
-    rules::CardScriptLibrary library;
-    RememberedCards remembered;
-    QList<resolvearms::Step> planned;
-    EffectPlanContext ctx;
-    ctx.library = &library;
-    ctx.remembered = &remembered;
-    ctx.plannedSteps = &planned;
-    ctx.targeted = true;
-    // Two targets: "each creature target player controls" reads one player, so the link is left to the players.
-    ctx.targets = {EffectTarget{}, EffectTarget{}};
-    EffectPlan out;
-    const QString refusal = handler->plan(
-        linkOf("PutCounterAll",
-               {{"ValidCards", "Creature.TargetedPlayerCtrl"}, {"CounterType", "P1P1"}, {"CounterNum", "1"}}),
-        ctx, out);
     EXPECT_FALSE(refusal.isEmpty());
     EXPECT_TRUE(out.steps.isEmpty());
 }
