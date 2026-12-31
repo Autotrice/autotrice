@@ -129,7 +129,9 @@ public:
         return before != nullptr;
     }
     /// Ends the scope. @p keep false discards it (the command failed, or paused on a prompt, or made its own record).
-    void finish(bool keep = true);
+    /// @p onlyIfMoved: the work ended by opening a question whose record starts after it. It is an entry when it moved
+    /// or changed something, but opening the question alone is none.
+    void finish(bool keep = true, bool onlyIfMoved = false);
 
 private:
     Server_Game *game;
