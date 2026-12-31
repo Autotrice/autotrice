@@ -87,78 +87,26 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-class DirectionSeatOrderTest : public ::testing::Test
+class DirectionSeatOrderTest : public movecard_test::MoveCardTestBase<4, QuietRng, QuietUserInterface, ScriptedServer>
 {
 protected:
-    QuietRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[4];
-    QuietUserInterface *uis[4] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[4] = {};
     Server_Card *bears[4] = {};
 
     void SetUp() override
     {
-        rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        for (int i = 0; i < 4; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
+        MoveCardTestBase::SetUp();
     }
 
     /// Starts a game whose players sit in the order 0, 2, 1, 3.
     void startGame()
     {
-        GameConfig config{.creatorInfo = users[0],
-                          .gameId = 1,
-                          .description = QString(),
-                          .password = QString(),
-                          .maxPlayers = 4,
-                          .gameTypes = QList<int>(),
-                          .onlyBuddies = false,
-                          .onlyRegistered = false,
-                          .spectatorsAllowed = false,
-                          .spectatorsNeedPassword = false,
-                          .spectatorsCanTalk = false,
-                          .spectatorsSeeEverything = false,
-                          .startingLifeTotal = 40,
-                          .shareDecklistsOnLoad = false,
-                          .shufflePlayers = false,
-                          .commanderRules = false,
-                          .automateCardEffects = true};
-        game = new Server_Game(config, &room);
-        ResponseContainer rc(0);
-        for (auto *ui : uis) {
-            game->addPlayer(ui, rc, GameRoleInfo{}, false);
+        startSeatedGame({.deck = makeDeck()});
+        if (HasFatalFailure()) {
+            return;
         }
-        const auto all = game->getPlayers();
-        for (int i = 0; i < 4; ++i) {
-            players[i] = qobject_cast<Server_Player *>(all.value(i));
-            ASSERT_NE(players[i], nullptr);
-            Command_DeckSelect cmd;
-            cmd.set_deck(makeDeck());
-            GameEventStorage ges;
-            ASSERT_EQ(players[i]->cmdDeckSelect(cmd, rc, ges), Response::RespOk);
-            players[i]->setReadyStart(true);
-        }
-        QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
-        ASSERT_TRUE(game->getGameStarted());
-        keepAllOpeningHands(game);
         game->reorderPlayerSeats({QStringLiteral("A"), QStringLiteral("C"), QStringLiteral("B"), QStringLiteral("D")});
         ASSERT_EQ(game->getSeatOrder(), (QList<int>{players[0]->getPlayerId(), players[2]->getPlayerId(),
                                                     players[1]->getPlayerId(), players[3]->getPlayerId()}));

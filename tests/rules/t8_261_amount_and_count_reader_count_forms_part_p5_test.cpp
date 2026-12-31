@@ -1,6 +1,8 @@
 // Count forms (part 5): the number of targeted players, the triggering spell's cost symbols, the Auras that
 // were on a dying creature, the modes chosen for the triggering spell.
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/count_expr.h>
@@ -10,15 +12,7 @@ using namespace rules;
 
 namespace
 {
-QStringList reasonsOf(const char *script)
-{
-    const FaceSupport s = checkSupport(CardScript::parse(QString::fromLatin1(script)).faces[0]);
-    QStringList out;
-    for (const auto &a : s.abilities) {
-        out << a.reasons;
-    }
-    return out;
-}
+using rules_test::whole_script::reasonsOf;
 
 const char *kMarauder =
     "Name:Marauder\nManaCost:6 B\nTypes:Creature Specter\nPT:4/2\n"

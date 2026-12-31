@@ -1,6 +1,8 @@
 // Made-up Forge-syntax cards (no card names are special-cased); the shapes are the ones the
 // continuous-static lines of the slice use.
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/effect_registry.h>
@@ -11,10 +13,7 @@ using namespace rules;
 
 namespace
 {
-CardFace face(const char *text)
-{
-    return CardScript::parse(QString::fromUtf8(text)).faces.value(0);
-}
+using rules_test::parseFace;
 
 /// The reasons of the card's first continuous static line, with each reader's own parse state for a readable failure.
 QStringList reasonsOf(const CardFace &f)
@@ -42,10 +41,10 @@ QStringList reasonsOf(const CardFace &f)
 // loss yet, so the line stays manual until #3020; this spec test only checks that it parses cleanly with that reason.
 TEST(ContinuousStaticKeys316, RemoveNonManaAbilitiesOnLands)
 {
-    const CardFace f = face("Name:Test Sun\n"
-                            "ManaCost:2 R\n"
-                            "Types:Enchantment\n"
-                            "S:Mode$ Continuous | Affected$ Land | RemoveNonManaAbilities$ True\n");
+    const CardFace f = parseFace("Name:Test Sun\n"
+                                 "ManaCost:2 R\n"
+                                 "Types:Enchantment\n"
+                                 "S:Mode$ Continuous | Affected$ Land | RemoveNonManaAbilities$ True\n");
     const QStringList reasons = reasonsOf(f);
     // Only selectors read those facts. Activation, triggers, statics and keywords don't, so the line stays manual
     // (#3020).
@@ -59,12 +58,12 @@ TEST(ContinuousStaticKeys316, RemoveNonManaAbilitiesOnLands)
 // tests/movecard_tests/removekeyword_test.cpp, AddKeywordBesideRemoveKeywordBothApply.
 TEST(ContinuousStaticKeys316, AddKeywordBesideRemoveKeyword)
 {
-    const CardFace f = face("Name:Test Tether\n"
-                            "ManaCost:W\n"
-                            "Types:Enchantment Aura\n"
-                            "K:Enchant:Creature\n"
-                            "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | "
-                            "AddKeyword$ Defender | RemoveKeyword$ Flying\n");
+    const CardFace f = parseFace("Name:Test Tether\n"
+                                 "ManaCost:W\n"
+                                 "Types:Enchantment Aura\n"
+                                 "K:Enchant:Creature\n"
+                                 "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | "
+                                 "AddKeyword$ Defender | RemoveKeyword$ Flying\n");
     const QStringList reasons = reasonsOf(f);
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
 }
@@ -72,25 +71,25 @@ TEST(ContinuousStaticKeys316, AddKeywordBesideRemoveKeyword)
 // The add half of a grant-and-remove line is still judged: a keyword no reader runs is reported, not dropped.
 TEST(ContinuousStaticKeys316, UnsupportedAddKeywordBesideRemoveKeywordIsReported)
 {
-    const CardFace f = face("Name:Test Tether Two\n"
-                            "ManaCost:W\n"
-                            "Types:Enchantment Aura\n"
-                            "K:Enchant:Creature\n"
-                            "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | "
-                            "AddKeyword$ NobodyKnowsThis | RemoveKeyword$ Flying\n");
+    const CardFace f = parseFace("Name:Test Tether Two\n"
+                                 "ManaCost:W\n"
+                                 "Types:Enchantment Aura\n"
+                                 "K:Enchant:Creature\n"
+                                 "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | "
+                                 "AddKeyword$ NobodyKnowsThis | RemoveKeyword$ Flying\n");
     EXPECT_FALSE(checkStaticLine(f, f.statics.value(0)).isEmpty());
 }
 
 // Blade of the Oni: base P/T beside a colour, type and keyword grant (AddColor$ beside SetPower$).
 TEST(ContinuousStaticKeys316, SetPowerBesideAddColorTypeAndKeyword)
 {
-    const CardFace f = face("Name:Test Oni\n"
-                            "ManaCost:1 B\n"
-                            "Types:Artifact Creature Equipment Demon\n"
-                            "PT:3/1\n"
-                            "K:Menace\n"
-                            "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | SetPower$ 5 | "
-                            "SetToughness$ 5 | AddKeyword$ Menace | AddType$ Demon | AddColor$ Black\n");
+    const CardFace f = parseFace("Name:Test Oni\n"
+                                 "ManaCost:1 B\n"
+                                 "Types:Artifact Creature Equipment Demon\n"
+                                 "PT:3/1\n"
+                                 "K:Menace\n"
+                                 "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | SetPower$ 5 | "
+                                 "SetToughness$ 5 | AddKeyword$ Menace | AddType$ Demon | AddColor$ Black\n");
     const QStringList reasons = reasonsOf(f);
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
 }
@@ -100,13 +99,14 @@ TEST(ContinuousStaticKeys316, SetPowerBesideAddColorTypeAndKeyword)
 // (M409), not a key this slice owns. It is recorded here as the boundary of SetPower$ AffectedX beside a type removal.
 TEST(ContinuousStaticKeys316, CardTypeRemovalOnTypeTestedSelectorStaysManual)
 {
-    const CardFace f = face("Name:Test Rupture\n"
-                            "ManaCost:2 W\n"
-                            "Types:Enchantment\n"
-                            "S:Mode$ Continuous | Affected$ Planeswalker.counters_GE1_LOYALTY | AddType$ Creature | "
-                            "RemoveCardTypes$ True | RemoveAllAbilities$ True | SetPower$ AffectedX | "
-                            "SetToughness$ AffectedX\n"
-                            "SVar:AffectedX:Count$CardCounters.LOYALTY\n");
+    const CardFace f =
+        parseFace("Name:Test Rupture\n"
+                  "ManaCost:2 W\n"
+                  "Types:Enchantment\n"
+                  "S:Mode$ Continuous | Affected$ Planeswalker.counters_GE1_LOYALTY | AddType$ Creature | "
+                  "RemoveCardTypes$ True | RemoveAllAbilities$ True | SetPower$ AffectedX | "
+                  "SetToughness$ AffectedX\n"
+                  "SVar:AffectedX:Count$CardCounters.LOYALTY\n");
     const QStringList reasons = reasonsOf(f);
     EXPECT_TRUE(reasons.contains(QStringLiteral("static-param:Continuous.RemoveCardTypes")))
         << reasons.join(",").toStdString();
@@ -115,13 +115,13 @@ TEST(ContinuousStaticKeys316, CardTypeRemovalOnTypeTestedSelectorStaysManual)
 // Titania's Song: the same shape on a non-creature-artifact selector that also tests a card type the removal takes.
 TEST(ContinuousStaticKeys316, CardTypeRemovalOnArtifactSelectorStaysManual)
 {
-    const CardFace f = face("Name:Test Song\n"
-                            "ManaCost:3 G\n"
-                            "Types:Enchantment\n"
-                            "S:Mode$ Continuous | Affected$ Artifact.nonCreature | SetPower$ AffectedX | "
-                            "SetToughness$ AffectedX | AddType$ Artifact & Creature | RemoveCardTypes$ True | "
-                            "RemoveAllAbilities$ True\n"
-                            "SVar:AffectedX:Count$CardManaCost\n");
+    const CardFace f = parseFace("Name:Test Song\n"
+                                 "ManaCost:3 G\n"
+                                 "Types:Enchantment\n"
+                                 "S:Mode$ Continuous | Affected$ Artifact.nonCreature | SetPower$ AffectedX | "
+                                 "SetToughness$ AffectedX | AddType$ Artifact & Creature | RemoveCardTypes$ True | "
+                                 "RemoveAllAbilities$ True\n"
+                                 "SVar:AffectedX:Count$CardManaCost\n");
     const QStringList reasons = reasonsOf(f);
     EXPECT_TRUE(reasons.contains(QStringLiteral("static-param:Continuous.RemoveCardTypes")))
         << reasons.join(",").toStdString();
@@ -131,13 +131,14 @@ TEST(ContinuousStaticKeys316, CardTypeRemovalOnArtifactSelectorStaysManual)
 // is the single enchanted creature (pinned, so the type removal does not re-match the selector).
 TEST(ContinuousStaticKeys316, SetColorRemoveCreatureTypesWithGoadAndKeywords)
 {
-    const CardFace f = face("Name:Test Nidhogg\n"
-                            "ManaCost:2 B\n"
-                            "Types:Legendary Enchantment Aura\n"
-                            "K:Enchant:Creature\n"
-                            "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | SetColor$ Black | "
-                            "AddType$ Dragon | RemoveCreatureTypes$ True | SetPower$ 4 | SetToughness$ 2 | "
-                            "AddKeyword$ Flying & Deathtouch | Goad$ True\n");
+    const CardFace f =
+        parseFace("Name:Test Nidhogg\n"
+                  "ManaCost:2 B\n"
+                  "Types:Legendary Enchantment Aura\n"
+                  "K:Enchant:Creature\n"
+                  "S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | SetColor$ Black | "
+                  "AddType$ Dragon | RemoveCreatureTypes$ True | SetPower$ 4 | SetToughness$ 2 | "
+                  "AddKeyword$ Flying & Deathtouch | Goad$ True\n");
     const QStringList reasons = reasonsOf(f);
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(",").toStdString();
 }

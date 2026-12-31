@@ -92,19 +92,7 @@ public:
     }
 };
 
-class ScriptedServer : public FakeServer
-{
-public:
-    rules::CardScriptLibrary library;
-    const rules::CardScriptLibrary *getCardScriptLibrary() const override
-    {
-        return &library;
-    }
-    int getPromptTimeoutSeconds() const override
-    {
-        return 5;
-    }
-};
+using ScriptedServer = movecard_test::PromptTimeoutScriptedServer<5>;
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -289,40 +277,19 @@ std::string makeDeck(const char *onlyCard = nullptr)
     return deck.writeToString_Native().toStdString();
 }
 
-class EnterPremoveResolveTest : public ::testing::Test
+class EnterPremoveResolveTest
+    : public movecard_test::MoveCardTestBase<3, QuietRng, CaptureUserInterface, ScriptedServer>
 {
 protected:
-    QuietRng testRng;
-    ScriptedServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[3];
-    CaptureUserInterface *uis[3] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[3] = {};
-
     void SetUp() override
     {
-        rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
         for (const auto &[path, text] : kTokenScripts) {
             server.library.addTokenScript(path, text);
         }
-        for (int i = 0; i < 3; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new CaptureUserInterface(&server, users[i]);
-        }
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
+        MoveCardTestBase::SetUp();
     }
 
     void startGame(bool commander = false,

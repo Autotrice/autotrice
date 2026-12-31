@@ -1,6 +1,8 @@
 // Fixtures are made-up cards written in Forge's script syntax. The corpus test at the bottom reads a real
 // cardsfolder from FORGE_CARDSFOLDER (skipped when unset) and only counts; nothing is copied.
 
+#include "test_helpers.h"
+
 #include <QHash>
 #include <QSet>
 #include <algorithm>
@@ -24,10 +26,7 @@ CopySpec parseLine(const QString &abilityText, const QMap<QString, QString> &sva
     return spec;
 }
 
-CardFace faceOf(const QString &text)
-{
-    return CardScript::parse(text).faces.value(0);
-}
+using rules_test::parseFace;
 } // namespace
 
 TEST(CopySpecApi, OtherApisAreNotCopies)
@@ -449,21 +448,21 @@ TEST(CopySpellAbilitySpec, AmountExprAndReasons)
 
 TEST(CopySpecFace, FindsAbilitiesAndSvarChains)
 {
-    const CardFace face = faceOf("Name:Mirror Mage\n"
-                                 "ManaCost:2 U\n"
-                                 "Types:Creature Wizard\n"
-                                 "PT:2/2\n"
-                                 "A:AB$ CopyPermanent | Cost$ T | Defined$ Self | SubAbility$ DBClone\n"
-                                 "SVar:DBClone:DB$ Clone | Choices$ Creature.Other | Optional$ True\n"
-                                 "SVar:X:Count$Valid Creature\n"
-                                 "A:SP$ Draw | NumCards$ 1\n");
+    const CardFace face = parseFace("Name:Mirror Mage\n"
+                                    "ManaCost:2 U\n"
+                                    "Types:Creature Wizard\n"
+                                    "PT:2/2\n"
+                                    "A:AB$ CopyPermanent | Cost$ T | Defined$ Self | SubAbility$ DBClone\n"
+                                    "SVar:DBClone:DB$ Clone | Choices$ Creature.Other | Optional$ True\n"
+                                    "SVar:X:Count$Valid Creature\n"
+                                    "A:SP$ Draw | NumCards$ 1\n");
     const QList<CopySpec> specs = CopySpec::parseFace(face);
     ASSERT_EQ(specs.size(), 2);
     EXPECT_EQ(specs.at(0).api, CopySpec::Api::CopyPermanent);
     EXPECT_EQ(specs.at(1).api, CopySpec::Api::Clone);
     EXPECT_TRUE(specs.at(0).isSupported());
     EXPECT_TRUE(specs.at(1).isSupported());
-    EXPECT_TRUE(CopySpec::parseFace(faceOf("Name:Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n")).isEmpty());
+    EXPECT_TRUE(CopySpec::parseFace(parseFace("Name:Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n")).isEmpty());
 }
 
 // Counts, per API, how many real script files have copy abilities and how many of those parse with no reason.

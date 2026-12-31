@@ -38,26 +38,14 @@ using movecard_test::LowestRng;
 
 using movecard_test::QuietUserInterface;
 
-class LiveOpponentsTest : public ::testing::Test
+class LiveOpponentsTest : public movecard_test::MoveCardTestBase<3, LowestRng, QuietUserInterface, FakeServer>
 {
 protected:
-    LowestRng testRng;
-    FakeServer server;
-    Server_Room room{0, 0, "", "", "", "", false, "", {}, &server};
-    ServerInfo_User users[3];
-    QuietUserInterface *uis[3] = {};
-    Server_Game *game = nullptr;
-    Server_Player *players[3] = {};
     ResponseContainer rc{0};
 
     void SetUp() override
     {
-        rng = &testRng;
-        for (int i = 0; i < 3; ++i) {
-            users[i].set_name(std::string(1, char('A' + i)));
-            users[i].set_user_level(ServerInfo_User::IsRegistered);
-            uis[i] = new QuietUserInterface(&server, users[i]);
-        }
+        MoveCardTestBase::SetUp();
         GameConfig config{.creatorInfo = users[0],
                           .gameId = 1,
                           .description = QString(),
@@ -95,15 +83,6 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
-    }
-
-    void TearDown() override
-    {
-        delete game;
-        for (auto *ui : uis) {
-            delete ui;
-        }
-        rng = nullptr;
     }
 
     void concede(Server_Player *player)

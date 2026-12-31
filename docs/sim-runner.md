@@ -2,7 +2,9 @@
 
 `tests/sim/sim_runner.cpp` runs hands-off, multi-turn 4-player Commander games against the real server code to catch
 crashes, mana bugs, state-lifecycle leaks, reconnect drift, undo mismatches and multiplayer combat/prompt regressions.
-Its telemetry fields, flags and probe details are in [sim-telemetry.md](sim-telemetry.md).
+Its telemetry fields, flags and probe details are in [sim-telemetry.md](sim-telemetry.md). The same folder holds the
+rest of the program: `sim_env` (RNG, client, server, script loading), `sim_driver` (the bot), `sim_probes` (state
+dumps, invariant, reconnect and undo checks, known xfails) and `sim_scenario_emit` (failure ledger and scenarios).
 
 ## Core rule
 

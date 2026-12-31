@@ -1,6 +1,8 @@
 // Fight ReplaceDyingDefined$: "if that creature would die this turn, exile it instead" on a fight's target.
 // Made-up scripts shaped like Faunsbane Troll, Mawloc and Unnatural Aggression.
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
@@ -9,15 +11,7 @@ using namespace rules;
 
 namespace
 {
-QStringList reasonsOf(const char *text)
-{
-    const FaceSupport s = checkSupport(CardScript::parse(QString::fromLatin1(text)).faces[0]);
-    QStringList all;
-    for (const auto &ability : s.abilities) {
-        all.append(ability.reasons);
-    }
-    return all;
-}
+using rules_test::whole_script::reasonsOf;
 } // namespace
 
 TEST(T8137FightReplaceDyingTest, SelfFightsTargetWithTargetedExile)

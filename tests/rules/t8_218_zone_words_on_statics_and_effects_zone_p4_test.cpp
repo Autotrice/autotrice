@@ -1,6 +1,8 @@
 // t8-218 (part 4): zone words on ChangeZone destinations. A move names where its card goes; these pin the
 // destinations the shared reader accepts and the shapes that stay manual.
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
@@ -10,10 +12,7 @@ using namespace rules;
 namespace
 {
 
-QStringList reasonsOf(const char *line, const QMap<QString, QString> *svars = nullptr)
-{
-    return checkAbilityLink(ScriptAbility::parse(QString::fromLatin1(line)), false, svars);
-}
+using rules_test::ability_link::reasonsOf;
 
 bool has(const QStringList &reasons, const char *reason)
 {

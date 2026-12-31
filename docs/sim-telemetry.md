@@ -44,7 +44,7 @@ given by `--telemetry <file>`. Fields:
 
 ## Known server bugs the probe reports (XFAIL)
 
-The list is `Sim::knownXfails()` in `sim_runner.cpp`. Each entry matches only the exact shape of its bug (trigger-offer
+The list is `Sim::knownXfails()` in `sim_probes.cpp`. Each entry matches only the exact shape of its bug (trigger-offer
 ids only, or the pt field only), so any other mismatch still fails.
 
 - `refused-undo-combat-pt`: a refused undo after combat damage changes a creature's pt (3/1 becomes 1/1). Seed 5

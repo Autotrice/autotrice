@@ -5,6 +5,8 @@
 // engine does not know, or Choices next to ValidTgts$/Defined$ stays manual.
 // Scripts are made-up cards.
 
+#include "test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
@@ -25,13 +27,7 @@ bool supported(const FaceSupport &support)
     return !support.abilities.isEmpty() && support.abilities[0].supported;
 }
 
-QString reasonsOf(const FaceSupport &support)
-{
-    if (support.abilities.isEmpty()) {
-        return QStringLiteral("<no ability>");
-    }
-    return support.abilities[0].reasons.join(QLatin1Char(','));
-}
+using rules_test::first_ability::reasonsOf;
 
 bool hasReason(const FaceSupport &support, const QString &reason)
 {
