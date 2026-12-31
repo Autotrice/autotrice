@@ -148,6 +148,7 @@ set(MOVECARD_GROUPED_TESTS
     delayed_ability_line_test
     delayed_targeted_exile_test
     delayed_trigger_test
+    destroy_outcome_test
     destroy_remember_test
     devour_test
     dice_coins_test

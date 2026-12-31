@@ -444,6 +444,39 @@ DestructionSave destructionSave(Server_Game *game,
     return save;
 }
 
+DestroyKeywords destroyKeywordsOf(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    bool unknown = false;
+    const QStringList keywords = combatKeywordsOf(library, card, &unknown);
+    if (unknown) {
+        return DestroyKeywords::Unknown;
+    }
+    return keywords.contains(QStringLiteral("Indestructible")) ? DestroyKeywords::Indestructible
+                                                               : DestroyKeywords::Destructible;
+}
+
+DestructionSave destroyOutcome(Server_Game *game,
+                               const rules::CardScriptLibrary &library,
+                               const Server_Player *controller,
+                               const Server_Card *card,
+                               bool allowRegenerate)
+{
+    DestructionSave outcome;
+    switch (destroyKeywordsOf(library, card)) {
+        case DestroyKeywords::Indestructible:
+            outcome.kind = DestructionSave::Survives;
+            return outcome;
+        case DestroyKeywords::Unknown:
+            outcome.kind = DestructionSave::Unknown;
+            outcome.reason =
+                QStringLiteral("can't tell whether %1 is indestructible; resolve it by hand").arg(nameOf(card));
+            return outcome;
+        case DestroyKeywords::Destructible:
+            break;
+    }
+    return destructionSave(game, library, controller, card, allowRegenerate);
+}
+
 /// The step that takes the shield counter off @p card in place of its destruction.
 Step shieldStep(Server_Card *card, Server_Player *controller)
 {
