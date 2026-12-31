@@ -2,6 +2,7 @@
 
 #include "../server.h"
 #include "../server_room.h"
+#include "copy_origin.h"
 #include "dump_zone_range.h"
 #include "effect_handler.h"
 #include "effect_support_card_snapshot.h"
@@ -720,6 +721,7 @@ struct PreMoveLki
 {
     bool hasDiesFacts = false;
     rules::CardFacts diesFacts;
+    CopyOriginPtr copyOrigin; ///< what the permanent can be copied as (CR 608.2h)
     bool hasZoneFacts = false;
     rules::CardFacts zoneFacts;
     bool hasAbilityLoss = false;
@@ -811,6 +813,7 @@ static TriggerEvent zoneBatchBefore(Server_Game *game,
             if (!toTable) {
                 lki.hasDiesFacts = true;
                 lki.diesFacts = serverrules::factsOf(*library, card, true, true);
+                lki.copyOrigin = effecthandlers::recordCopyOrigin(*library, card);
                 if (!lki.abilitiesLost && !lki.abilitiesLossUnknown) {
                     for (const GrantedTriggerSet::Line &grant : grantedTriggersOf(game, *library, card).lines) {
                         if (!grant.gained && grant.grantor && grant.face) {
@@ -1121,6 +1124,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                 diesEv.ownerId = targetzone->getPlayer()->getPlayerId();
                 if (lki && lki->hasDiesFacts) {
                     diesEv.facts = lki->diesFacts;
+                    diesEv.copyOrigin = lki->copyOrigin;
                 }
                 if (lki && lki->hasAbilityLoss) {
                     diesEv.abilitiesLost = lki->abilitiesLost;
@@ -1151,6 +1155,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                 if (shown && !zcEv.faceDown) {
                     if (lki && lki->hasZoneFacts) {
                         zcEv.facts = lki->zoneFacts;
+                        zcEv.copyOrigin = lki->copyOrigin;
                     }
                     if (fromTable && lki && lki->hasAbilityLoss) {
                         zcEv.abilitiesLost = lki->abilitiesLost;
@@ -1163,6 +1168,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
         }
         if (lki && lki->hasDiesFacts && !card.card->getFaceDown()) {
             recordOfferedSourceFacts(game, card.card, lki->diesFacts);
+            game->noteLeftCopyOrigin(card.card, lki->copyOrigin);
         }
         const bool keepsCounters = countersRemainOnLeaving(game, startzone, card.card, lki);
         return processMoveCard(ges, startzone, targetzone, card, xCoord, cardY, xIndex, revealTopStart, revealTopTarget,

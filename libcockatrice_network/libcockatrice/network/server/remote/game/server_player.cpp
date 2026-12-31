@@ -31,6 +31,7 @@
 #include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_cast_options.h"
+#include "server_cast_preview.h"
 #include "server_cast_restrictions.h"
 #include "server_combat.h"
 #include "server_commander_party.h"
@@ -5696,48 +5697,6 @@ void fillManaPool(ServerInfo_ManaPool *out, const rules::ManaPool &pool)
     out->set_g(pool.g);
     out->set_c(pool.c);
 }
-class ScopedPreviewCastInfo
-{
-public:
-    ScopedPreviewCastInfo(Server_Card *card, const QString &previewZone, int taxOwed, const QString &previewActiveFace)
-        : card(card), active(card && !previewZone.isEmpty()), savedZone(card ? card->getCastFromZone() : QString()),
-          savedTax(card ? card->getCastTaxOwed() : 0), savedFace(card ? card->getActiveFace() : QString())
-    {
-        if (!active) {
-            return;
-        }
-        card->setCastInfo(previewZone, taxOwed);
-        if (!previewActiveFace.isEmpty()) {
-            card->setActiveFace(previewActiveFace);
-        }
-        invalidate();
-    }
-
-    ~ScopedPreviewCastInfo()
-    {
-        if (!active) {
-            return;
-        }
-        card->setCastInfo(savedZone, savedTax);
-        card->setActiveFace(savedFace);
-        invalidate();
-    }
-
-private:
-    void invalidate() const
-    {
-        if (const Server_CardZone *zone = card ? card->getZone() : nullptr) {
-            if (Server_AbstractPlayer *owner = zone->getPlayer()) {
-                serverrules::invalidateActiveEvalCache(owner->getGame());
-            }
-        }
-    }
-    Server_Card *card;
-    bool active;
-    QString savedZone;
-    int savedTax;
-    QString savedFace;
-};
 } // namespace
 
 Response::ResponseCode
@@ -5827,7 +5786,13 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
         }
     }
     const QString previewActiveFace = cmd.has_active_face() ? QString::fromStdString(cmd.active_face()) : QString();
-    ScopedPreviewCastInfo previewScope(spell, previewZone, previewTax, previewActiveFace);
+    CastPreviewOverlay previewScope(game, spell);
+    if (spell && !previewZone.isEmpty()) {
+        previewScope.previewCastInfo(previewZone, previewTax);
+        if (!previewActiveFace.isEmpty()) {
+            previewScope.previewFace(previewActiveFace);
+        }
+    }
 
     CostPayRequest request;
     request.preview = cmd.preview();
@@ -5873,8 +5838,7 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
             !spell->getFaceDown() && (castFrom == ZoneNames::HAND || castFrom == ZoneNames::COMMAND);
         // CR 712.11a: a Disturb / More Than Meets the Eye cast is the back face, so the restrictions and timing grants
         // judge the back face, not the front face the card sits as (the payer flips the face only once it pays).
-        const QString faceBeforeChecks = spell->getActiveFace();
-        bool faceSwapped = false;
+        QString why;
         bool altTiming = request.altCost;
         if (library && request.hasCastOption && !spell->getFaceDown() && !spell->isOfferedAbility() &&
             !spell->isOfferedTrigger()) {
@@ -5887,27 +5851,24 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
                 }
             }
         }
-        if (altTiming && !spell->getFaceDown()) {
-            const serverrules::FaceChoice chosenFace = serverrules::chooseFace(*library, spell);
-            if (chosenFace && chosenFace.face == 0 && chosenFace.script->faces.size() > 1 &&
-                chosenFace.script->alternateMode == QLatin1String("DoubleFaced")) {
-                const QList<rules::AlternativeCostStatic> alts =
-                    rules::AlternativeCostStatic::forSpell(chosenFace.script->faces[0]);
-                if (alts.size() == 1 && alts.first().castBack) {
-                    spell->setActiveFace(chosenFace.script->faces[1].name);
-                    serverrules::invalidateActiveEvalCache(game);
-                    faceSwapped = true;
+        {
+            CastPreviewOverlay backFaceCheck(game, spell); // the face goes back when the checks are done
+            if (altTiming && !spell->getFaceDown()) {
+                const serverrules::FaceChoice chosenFace = serverrules::chooseFace(*library, spell);
+                if (chosenFace && chosenFace.face == 0 && chosenFace.script->faces.size() > 1 &&
+                    chosenFace.script->alternateMode == QLatin1String("DoubleFaced")) {
+                    const QList<rules::AlternativeCostStatic> alts =
+                        rules::AlternativeCostStatic::forSpell(chosenFace.script->faces[0]);
+                    if (alts.size() == 1 && alts.first().castBack) {
+                        backFaceCheck.previewFace(chosenFace.script->faces[1].name);
+                    }
                 }
             }
-        }
-        QString why = serverrules::castRestriction(game, *library, getPlayerId(), spell, castFrom, alreadyCounted);
-        if (why.isEmpty()) {
-            why = serverrules::castTimingRefusal(game, *library, getPlayerId(), spell, altTiming,
-                                                 request.hasX ? request.x : -1); // FLASH-TIMING
-        }
-        if (faceSwapped) {
-            spell->setActiveFace(faceBeforeChecks);
-            serverrules::invalidateActiveEvalCache(game);
+            why = serverrules::castRestriction(game, *library, getPlayerId(), spell, castFrom, alreadyCounted);
+            if (why.isEmpty()) {
+                why = serverrules::castTimingRefusal(game, *library, getPlayerId(), spell, altTiming,
+                                                     request.hasX ? request.x : -1); // FLASH-TIMING
+            }
         }
         if (!why.isEmpty()) {
             Event_GameLogNotice refusal;

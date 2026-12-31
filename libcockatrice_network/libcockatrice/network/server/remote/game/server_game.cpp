@@ -24,6 +24,7 @@
 #include "../server_protocolhandler.h"
 #include "../server_room.h"
 #include "effect_duration.h"
+#include "game/copy_origin.h"
 #include "game/effect_handler.h"
 #include "game/effect_support.h"
 #include "game/effects/gain_control_duration.h"
@@ -2838,6 +2839,7 @@ void Server_Game::noteSacrificed(QObject *card, int controllerId)
     {
         serverrules::BoardEvalScope evalScope(this, *library);
         event.facts = serverrules::factsOf(*library, c, true, true);
+        event.copyOrigin = effecthandlers::recordCopyOrigin(*library, c);
     }
     noteTriggerEvent(event);
 }
@@ -12404,6 +12406,20 @@ void Server_Game::clearDepartedTriggerBuffs()
 const QList<EffectStatic> &Server_Game::getEffectStatics() const
 {
     return rules->effectStatics;
+}
+
+void Server_Game::noteLeftCopyOrigin(const Server_Card *card, const CopyOriginPtr &origin)
+{
+    for (EffectStatic &entry : rules->effectStatics) {
+        if (entry.replacements.isEmpty() || entry.remembered.size() != 1) {
+            continue;
+        }
+        const RememberedObject &object = entry.remembered.first();
+        if (object.zone == ZoneNames::TABLE && object.zoneChanges == card->getZoneChanges() &&
+            serverrules::isRememberedCard(object, card)) {
+            entry.leftCopyOrigin = origin;
+        }
+    }
 }
 
 QList<TextBoxSwap> &Server_Game::textBoxSwaps()

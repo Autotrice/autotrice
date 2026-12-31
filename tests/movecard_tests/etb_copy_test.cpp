@@ -4,8 +4,10 @@
  *  @ingroup Tests
  */
 
+#include "game/copy_origin.h"
 #include "game/effect_handler.h"
 #include "game/game_config.h"
+#include "game/game_state_snapshot.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_effect_statics.h"
@@ -47,7 +49,6 @@
 #include <libcockatrice/rules/copy_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/replacement_spec.h>
-#include <libcockatrice/rules/turn_history.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
@@ -135,6 +136,17 @@ const char *kScripts[][2] = {
      "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature | TgtZone$ Graveyard | "
      "SubAbility$ DBToken\n"
      "SVar:DBToken:DB$ Token | TokenScript$ w_1_1_pilot_test | TokenOwner$ You\n"},
+    {"clone_real", "Name:Clone\nManaCost:3 U\nTypes:Creature Shapeshifter\nPT:0/0\n"
+                   "K:ETBReplacement:Copy:DBCopy:Optional\n"
+                   "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other | SpellDescription$ You may have CARDNAME enter as "
+                   "a copy of any creature on the battlefield.\n"},
+    {"phyrexian_metamorph",
+     "Name:Phyrexian Metamorph\nManaCost:3 UP\nTypes:Artifact Creature Phyrexian Shapeshifter\nPT:0/0\n"
+     "K:ETBReplacement:Copy:DBCopy:Optional\n"
+     "SVar:DBCopy:DB$ Clone | Choices$ Creature.Other,Artifact.Other | AddTypes$ Artifact | SpellDescription$ You may "
+     "have CARDNAME enter as a copy of any artifact or creature on the battlefield, except it's an artifact in "
+     "addition "
+     "to its other types.\n"},
     {"tenelves", "Name:Test Ten Elves\nManaCost:1 G\nTypes:Sorcery\n"
                  "A:SP$ Token | TokenScript$ test_elf_token | TokenAmount$ 10 | TokenOwner$ You\n"},
     {"sixtyelves", "Name:Test Sixty Elves\nManaCost:1 G\nTypes:Sorcery\n"
@@ -158,6 +170,12 @@ std::string makeDeck()
                              "Test Ten Elves",   "Test Sixty Elves", "Test Static Watcher"}) {
         deck.addCard(name, "main");
     }
+    for (const char *name : {"Clone", "Phyrexian Metamorph", "Test Reflection", "Test Giant"}) {
+        deck.addCard(name, "main");
+        deck.addCard(name, "main");
+    }
+    deck.addCard("Clone", "main");
+    deck.addCard("Clone", "main");
     for (int i = 0; i < 40; ++i) {
         deck.addCard("Test Bear", "main");
     }
@@ -581,8 +599,11 @@ TEST_F(EtbCopyTest, AddedTypeAndKeywordKeepTheCopiedPT)
     EXPECT_EQ(typed->getPT(), QString("2/2"));
     EXPECT_TRUE(serverrules::factsOf(server.library, typed, true).types.contains("Dragon"));
     EXPECT_FALSE(typed->getCopyMods().setsPower);
-    // A copy of the copy is not made by the server, so the exceptions are never inherited by guesswork.
-    EXPECT_FALSE(effecthandlers::copyBlockReason(server.library, typed).isEmpty());
+    // A copy of the copy takes the exceptions along (#4793).
+    CopyOrigin origin;
+    ASSERT_EQ(effecthandlers::copyOriginOf(server.library, typed, origin), QString());
+    EXPECT_EQ(origin.copyOf, QString("Test Bear"));
+    EXPECT_EQ(origin.mods, typed->getCopyMods());
 }
 
 TEST_F(EtbCopyTest, CopyExceptionsClearOnZoneChange)
@@ -735,6 +756,7 @@ rules::ReplacementSpec readEffectLine(const QString &text, bool *retires = nullp
     }
     return rules::ReplacementSpec::parse(face, read.line);
 }
+
 } // namespace
 
 class EffectEnterCopyServerTest : public EtbCopyTest
@@ -1044,9 +1066,8 @@ TEST_F(EffectEnterCopyServerTest, TheChosenCreatureLeftWithNoLastKnownRecordStay
 {
     Server_Card *bear = put(players[0], "Test Bear");
     makeEffect(bear);
+    bear->setPrototyped(true); // its copiable values are not carried (CR 718.3b), so none are recorded
     move(players[0], bear, ZoneNames::GRAVE);
-    game->restoreTurnHistory(std::make_shared<const rules::TurnHistory>(),
-                             game->getTurnHistoryEpoch()); // no last-known facts
     const Server_Card *giant = enterTogether(players[1], {"Test Giant"}).first();
     EXPECT_TRUE(giant->getCopyOf().isEmpty());
     EXPECT_EQ(game->getEffectStatics().size(), 0) << "the refused event still used the one-shot Effect up";
@@ -1445,3 +1466,158 @@ TEST_F(EffectEnterCopyServerTest, DirectMoveEffectCopyUsesTheCopyForEveryMatchin
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(food)) << "nothing was sacrificed";
     EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "the one-shot Effect is retired once";
 }
+
+namespace
+{
+
+/// #4793 (CR 707.2, 608.2h): what is copied as a permanent enters is read as it is, a token and a copy included.
+class CopyOriginEnterTest : public EffectEnterCopyServerTest
+{
+protected:
+    /// A token on player A's battlefield; with @p mods it is a token copy of Test Legend Bear.
+    Server_Card *makeToken(const CardRulesState::CopyMods &mods = {})
+    {
+        const bool copy = !mods.isEmpty();
+        GameEventStorage ges;
+        Server_Card *token = players[0]->createTokenCard(
+            zone(players[0], ZoneNames::TABLE),
+            copy ? TokenCardRef("Test Legend Bear") : TokenCardRef("Test Elf Token", QString(), "test_elf_token"), 0, 0,
+            QString(), true, ges, false, "g", copy ? "2/2" : "1/1");
+        if (copy) {
+            token->setCopyOf("Test Legend Bear");
+            token->setCopyMods(mods);
+        }
+        return token;
+    }
+    /// Ratadrabik of Urborg's exceptions: not legendary, a 2/2 black Zombie in addition.
+    static CardRulesState::CopyMods zombie()
+    {
+        CardRulesState::CopyMods mods;
+        mods.nonLegendary = true;
+        mods.addTypes = QStringList{"Zombie"};
+        mods.addColors = QStringList{"Black"};
+        mods.setsPower = mods.setsToughness = true;
+        mods.power = mods.toughness = 2;
+        return mods;
+    }
+    std::string look(const Server_Card *card)
+    {
+        rules::CardFacts facts = serverrules::factsOf(server.library, card, true);
+        facts.types.sort();
+        facts.colors.sort();
+        return QStringLiteral("%1 | %2 | %3")
+            .arg(facts.types.join(' '), facts.colors.join(' '), card->getPT())
+            .toStdString();
+    }
+    /// @p name enters on player B's side, by resolving (@p cast: asked before the move) or moved by hand (after it),
+    /// and copies the option labelled @p choice.
+    Server_Card *enterCopying(const QString &name, const QString &choice, bool cast)
+    {
+        Server_Card *card = nullptr;
+        if (cast) {
+            card = putOnStack(players[1], name);
+            EXPECT_EQ(resolveSpell(players[1], card), Response::RespOk);
+        } else {
+            card = put(players[1], name);
+        }
+        const PendingResolve *pending = game->getPendingResolve();
+        if (!pending) {
+            ADD_FAILURE() << name.toStdString() << " asked nothing";
+            return card;
+        }
+        for (int i = 0; i < pending->spec.options.size(); ++i) {
+            if (pending->spec.options[i].label == choice) {
+                EXPECT_EQ(answer(players[1], {unsigned(i)}), Response::RespOk);
+                return card;
+            }
+        }
+        ADD_FAILURE() << choice.toStdString() << " is not offered";
+        return card;
+    }
+};
+
+TEST_F(CopyOriginEnterTest, CloneEntersAsAScriptToken)
+{
+    for (const bool cast : {true, false}) {
+        SCOPED_TRACE(cast ? "cast" : "moved");
+        Server_Card *token = makeToken();
+        Server_Card *clone = enterCopying("Clone", token->getName(), cast);
+        EXPECT_EQ(look(clone), "Creature Elf | Green | 1/1");
+        EXPECT_EQ(clone->getCopyMods().copyTokenScript, QString("test_elf_token"));
+        EXPECT_FALSE(serverrules::factsOf(server.library, clone, true).isToken) << "a copy of a token is a card";
+        ASSERT_EQ(undo(players[1]), Response::RespOk);
+        EXPECT_TRUE(clone->getCopyOf().isEmpty());
+        EXPECT_TRUE(clone->getCopyMods().copyTokenScript.isEmpty());
+        move(players[1], clone, ZoneNames::EXILE);
+    }
+}
+
+TEST_F(CopyOriginEnterTest, ExceptionsOfTheCopiedTokenComeAlongUnderTheNewOnes)
+{
+    for (const bool cast : {true, false}) {
+        SCOPED_TRACE(cast ? "cast" : "moved");
+        Server_Card *token = makeToken(zombie());
+        Server_Card *morph = enterCopying("Phyrexian Metamorph", token->getName(), cast);
+        EXPECT_EQ(look(morph), "Artifact Bear Creature Zombie | Black Green | 2/2") << "not legendary";
+        // A copy of that copy, itself a card.
+        Server_Card *clone = enterCopying("Clone", morph->getName(), cast);
+        EXPECT_EQ(look(clone), look(morph));
+        EXPECT_EQ(clone->getCopyMods(), morph->getCopyMods());
+        ASSERT_EQ(undo(players[1]), Response::RespOk);
+        EXPECT_TRUE(clone->getCopyOf().isEmpty());
+        EXPECT_TRUE(clone->getCopyMods().isEmpty());
+        for (Server_Card *card : {clone, morph}) {
+            move(players[1], card, ZoneNames::EXILE);
+        }
+        move(players[0], token, ZoneNames::EXILE);
+    }
+}
+
+TEST_F(CopyOriginEnterTest, WhatTheServerCannotCopyIsNamedAsLeftOut)
+{
+    put(players[0], "Test Bear");
+    Server_Card *hidden = put(players[0], "Test Giant");
+    for (const bool cast : {true, false}) {
+        SCOPED_TRACE(cast ? "cast" : "moved");
+        for (const bool faceDown : {true, false}) {
+            hidden->setFaceDown(faceDown);
+            Server_Card *clone = cast ? putOnStack(players[1], "Clone") : put(players[1], "Clone");
+            if (cast) {
+                ASSERT_EQ(resolveSpell(players[1], clone), Response::RespOk);
+            }
+            const PendingResolve *pending = game->getPendingResolve();
+            ASSERT_NE(pending, nullptr);
+            EXPECT_EQ(pending->spec.options.size(), faceDown ? 1 : 2);
+            EXPECT_EQ(pending->spec.text.contains("is not listed"), faceDown);
+            EXPECT_FALSE(pending->spec.text.contains("Giant")) << "what is face down stays secret";
+            ASSERT_EQ(answer(players[1], {}), Response::RespOk); // declined: a 0/0
+        }
+    }
+}
+
+TEST_F(CopyOriginEnterTest, AnEffectsCopyTakesATokensValuesAlsoOnceItIsGone)
+{
+    for (const bool gone : {false, true}) {
+        SCOPED_TRACE(gone ? "gone" : "there");
+        Server_Card *token = makeToken(zombie());
+        makeEffect(token);
+        if (gone) {
+            move(players[0], token, ZoneNames::GRAVE);
+        }
+        Server_Card *giant = enterTogether(players[1], {"Test Giant"}).first();
+        EXPECT_EQ(look(giant), "Bear Creature Zombie | Black Green | 2/2");
+        const gamestate::GameStateSnapshot after = gamestate::GameStateSnapshot::capture(game);
+        ASSERT_EQ(undo(players[1]), Response::RespOk);
+        EXPECT_TRUE(giant->getCopyMods().isEmpty());
+        ASSERT_EQ(game->getEffectStatics().size(), 1);
+        EXPECT_EQ(bool(game->getEffectStatics().first().leftCopyOrigin), gone);
+        EXPECT_FALSE(after.sameAs(gamestate::GameStateSnapshot::capture(game)));
+        // The effect is back and still knows what to copy.
+        move(players[1], giant, ZoneNames::TABLE);
+        EXPECT_EQ(look(giant), "Bear Creature Zombie | Black Green | 2/2");
+        EXPECT_TRUE(game->getEffectStatics().isEmpty());
+        move(players[1], giant, ZoneNames::EXILE);
+    }
+}
+
+} // namespace

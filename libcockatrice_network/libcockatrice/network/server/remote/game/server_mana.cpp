@@ -16,6 +16,7 @@
 #include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_cast_options.h"
+#include "server_cast_preview.h"
 #include "server_cast_restrictions.h"
 #include "server_combat.h"
 #include "server_cost_parts.h"
@@ -6249,12 +6250,8 @@ CostChanges costChanges(Server_Game *game,
         }
         // KW-UNDAUNTED (CR 702.125): the bare keyword makes the spell cost {1} less for each opponent.
         if (keyword.trimmed() == QLatin1String("Undaunted")) {
-            int opponents = 0;
-            for (const Server_Player *other : serverrules::livePlayers(game)) {
-                if (other != caster) {
-                    ++opponents;
-                }
-            }
+            // CR 800.4a: a player who left the game is no longer an opponent.
+            const int opponents = int(serverrules::liveOpponents(game, caster).size());
             if (opponents > 0) {
                 rules::CostModifier undaunted;
                 undaunted.kind = rules::CostModifier::Kind::Reduce;
@@ -7665,40 +7662,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     CostPayResult result;
     result.cardName = effecthandlers::sourceLabelOf(spell);
     bool escapeApplied = false; // priced with its Escape cost
-    // KW-PROTOTYPE: the prototyped state is set as soon as the prototype cost is chosen, so the cost changes and the
-    // spend restrictions that follow read the spell's prototyped colour, mana value and P/T (CR 601.2b, 718.3a). Any
-    // way out of the payment before it is committed puts it back.
-    struct PrototypeProbe
-    {
-        Server_Card *card;
-        Server_Game *game;
-        bool before;
-        bool keep = false;
-        ~PrototypeProbe()
-        {
-            // #4651: an outer BoardEvalScope still holds the prototyped facts (mana value 3, not 7), so drop them.
-            if (!keep && card->isPrototyped() != before) {
-                card->setPrototyped(before);
-                serverrules::invalidateActiveEvalCache(game);
-            }
-        }
-    } prototypeProbe{spell, game, spell->isPrototyped()};
-    // KW-BESTOW (CR 702.103b): likewise the spell is an Aura, not a creature spell, as soon as the bestow cost is
-    // chosen.
-    struct BestowProbe
-    {
-        Server_Card *card;
-        Server_Game *game;
-        bool before;
-        bool keep = false;
-        ~BestowProbe()
-        {
-            if (!keep && card->isBestowed() != before) {
-                card->setBestowed(before);
-                serverrules::invalidateActiveEvalCache(game);
-            }
-        }
-    } bestowProbe{spell, game, spell->isBestowed()};
+    // KW-PROTOTYPE / KW-BESTOW (CR 601.2b, 702.103b, 718.3a): the prototyped and bestowed marks, and the back face,
+    // are set as soon as that cost is chosen, so the cost changes and spend restrictions that follow read them. Any way
+    // out of the payment before it is committed puts them back.
+    CastPreviewOverlay overlay(game, spell);
+    overlay.watchMarks();
     // What a life cost paid here is for: an offered ability (or a keyword ability such as cycling) is an activated
     // ability, a special action (foretell, turning face up) is no spell or ability cost, and anything else is a spell.
     rules::LifePayment lifeCause = rules::LifePayment::Spell;
@@ -7946,21 +7914,6 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     bool onBackFace = false; ///< the spell is the back face of a transforming card (Disturb / More Than Meets the Eye)
     const rules::CardFace *backFace = nullptr; ///< the back face a CastFace$ Back cost casts (CR 712.11a pricing)
     QString backFaceName; ///< the back face of a transforming spell card: what a CastFace$ Back cost makes it
-    /// CR 712.11a: from pricing on, a Disturb / More Than Meets the Eye cast is the back face, so every later check of
-    /// the payment (kicker, convoke, gift, restricted mana, spend conversion) reads it. Any refusal puts the face back.
-    struct BackFaceHold
-    {
-        Server_Card *card = nullptr;
-        Server_Game *game = nullptr;
-        QString before;
-        ~BackFaceHold()
-        {
-            if (card) {
-                card->setActiveFace(before);
-                serverrules::invalidateActiveEvalCache(game);
-            }
-        }
-    } backFaceHold;
     rules::ScriptAbility spellAbility;
     bool cleaveAlt = selectedOption && selectedOption->cleave; ///< the cast pays a Cleave line's alternative cost
     CostChanges changes;
@@ -8429,18 +8382,13 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 // CR 712.11a: a Disturb / More Than Meets the Eye cast is the back face, so the cost modifiers judge it
                 // (its types, colors and mana value), not the front face the card sits as in the hand or graveyard.
                 const rules::CardFace *pricedFace = spellFace;
-                const QString faceBeforePricing = spell->getActiveFace();
                 if (altSelected && !onBackFace && backFace) {
                     const QList<rules::AlternativeCostStatic> backAlts =
                         forcedAlt ? QList<rules::AlternativeCostStatic>{*forcedAlt}
                                   : rules::AlternativeCostStatic::forSpell(*spellFace);
                     if (backAlts.size() == 1 && backAlts.first().castBack) {
                         pricedFace = backFace;
-                        spell->setActiveFace(backFace->name);
-                        serverrules::invalidateActiveEvalCache(game); // the printed face is cached per card
-                        backFaceHold.card = spell;
-                        backFaceHold.game = game;
-                        backFaceHold.before = faceBeforePricing;
+                        overlay.previewFace(backFace->name); // CR 712.11a: every later check reads the back face
                     }
                 }
                 if (hasSquadOrOffspring(*spellFace)) {
@@ -8816,10 +8764,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             altPickIsOwn = !selectedOption || selectedOption->kind != serverrules::CastOptionKind::GrantedAlternative;
             if (pick.kind == rules::AltCostPick::OpponentGainsLife) {
                 QList<Server_Player *> opponents;
-                for (Server_Player *other : serverrules::livePlayers(game)) {
-                    if (other == player) {
-                        continue;
-                    }
+                for (Server_Player *other : serverrules::liveOpponents(game, player)) {
                     // `Player.Other`: every other player gains the life, so none of them is skipped.
                     if (pick.eachOther || serverrules::canGainLife(other)) {
                         opponents.append(other);
@@ -10725,12 +10670,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     // manual.
     if (spellFace && !spell->isOfferedAbility() && rules::hasGiftKeyword(*spellFace) &&
         spell->getGiftPromisedTo() == -2 && !request.preview && !altPickSpec && !behold) {
-        QList<Server_Player *> opponents;
-        for (Server_Player *other : serverrules::livePlayers(game)) {
-            if (other != player) {
-                opponents.append(other);
-            }
-        }
+        const QList<Server_Player *> opponents = serverrules::liveOpponents(game, player);
         if (request.hasAltPicks) {
             bool ok = request.altPicks.size() == 1 && request.altPicks.first() == -1;
             for (Server_Player *other : opponents) {
@@ -11112,13 +11052,13 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         record.blitzRecorded = true;
     }
     if (result.bestowCharged) {
-        bestowProbe.keep = true;
+        overlay.keepBestowed();
         record.bestowRecorded = true;
         rejudgeArrows(game, player, spell);
     }
     if (result.prototypeCharged) {
         spell->setPrototyped(true);
-        prototypeProbe.keep = true;
+        overlay.keepPrototyped();
         record.prototypeRecorded = true;
     }
     if (result.dashCharged) {
@@ -11145,8 +11085,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         // Disturb / More Than Meets the Eye: the spell is the back face from now on (CR 712.11); undo puts the face
         // it was cast as back.
         record.faceRecorded = true;
-        record.faceBefore = backFaceHold.card ? backFaceHold.before : spell->getActiveFace();
-        backFaceHold.card = nullptr; // committed: the face stays
+        record.faceBefore = overlay.faceBeforePreview();
+        overlay.keepFace(); // committed: the face stays
         spell->setActiveFace(result.backFaceCharged);
         player->setCardAttrHelper(*ges, player->getPlayerId(), ZoneNames::STACK, spell->getId(), AttrActiveFace,
                                   result.backFaceCharged);
