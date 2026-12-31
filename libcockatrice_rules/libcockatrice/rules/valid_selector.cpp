@@ -478,7 +478,9 @@ Match matchAttachedTo(const QString &nested, const CardFacts &card, const QList<
 
 /// `EnchantedBy <sel>` / `EquippedBy[Valid] <sel>` / `FortifiedBy <sel>` / `AttachedBy <sel>`: Yes when one card
 /// attached to this one matches, with the attachment kind the keyword implies (Aura, Equipment, Fortification, any).
-Match matchAttachedCards(const QString &keyword, const QString &nested, const CardFacts &card,
+Match matchAttachedCards(const QString &keyword,
+                         const QString &nested,
+                         const CardFacts &card,
                          const QList<PrecompiledNested> *pre)
 {
     const QString wanted = keyword == QLatin1String("EnchantedBy")           ? QStringLiteral("Aura")
@@ -3396,7 +3398,7 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
             }
         }
         term.nested = compileNestedProps(term.props);
-            selector.alternatives.append(term);
+        selector.alternatives.append(term);
     }
     return selector;
 }
@@ -3438,7 +3440,9 @@ QStringList ValidSelector::keywordsRead() const
     return names;
 }
 
-static Match matchProp(const QString &prop, const CardFacts &card, const std::optional<int> &boundX,
+static Match matchProp(const QString &prop,
+                       const CardFacts &card,
+                       const std::optional<int> &boundX,
                        const QList<PrecompiledNested> *pre = nullptr);
 // The rest of matchProp's chain, split off so MSVC's block-nesting limit (C1061) stays clear.
 static Match matchPropRest(const QString &prop, const CardFacts &card, const std::optional<int> &boundX);
@@ -3979,7 +3983,9 @@ std::optional<Match> matchManaAbilityProp(const QString &prop, const CardFacts &
     return std::nullopt;
 }
 
-static Match matchProp(const QString &rawProp, const CardFacts &card, const std::optional<int> &boundX,
+static Match matchProp(const QString &rawProp,
+                       const CardFacts &card,
+                       const std::optional<int> &boundX,
                        const QList<PrecompiledNested> *pre)
 {
     // CONTROLLER-REFS: read the `XPlayerCtrl` / `XPlayerOwn` shorthands as the generic property they spell out.
@@ -4368,8 +4374,9 @@ static Match matchProp(const QString &rawProp, const CardFacts &card, const std:
         } else if (prop == QLatin1String("EquippedByEnchanted")) {
             m = matchEquippedByEnchanted(card);
         } else if (QString attachKeyword, attachNested; parseAttachmentProp(prop, attachKeyword, attachNested)) {
-            m = attachKeyword == QLatin1String("AttachedTo") ? matchAttachedTo(attachNested, card, pre)
-                                                             : matchAttachedCards(attachKeyword, attachNested, card, pre);
+            m = attachKeyword == QLatin1String("AttachedTo")
+                    ? matchAttachedTo(attachNested, card, pre)
+                    : matchAttachedCards(attachKeyword, attachNested, card, pre);
         } else if (prop == QLatin1String("!EquippedBy") || prop == QLatin1String("!EnchantedBy") ||
                    prop == QLatin1String("!AttachedBy")) {
             m = card.sourceAttachedTo ? Match::No : Match::Yes;

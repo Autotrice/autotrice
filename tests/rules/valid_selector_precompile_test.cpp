@@ -38,10 +38,14 @@ TEST(ValidSelectorPrecompile, PropertyMixAnswersLikeTheText)
         const char *text;
         Match expected;
     } cases[] = {
-        {"Creature.powerGE3+cmcLE4", Match::Yes}, {"Creature.powerGE4", Match::No},
-        {"Creature.cmcGE5,Creature.powerLE3", Match::Yes}, {"Creature.HasCounters", Match::Yes},
-        {"Creature.!HasCounters", Match::No},      {"Creature.nonCreature", Match::No},
-        {"Creature.!Dinosaur+powerGE1", Match::Yes}, {"Creature.RememberedPlayerCtrl", Match::Yes},
+        {"Creature.powerGE3+cmcLE4", Match::Yes},
+        {"Creature.powerGE4", Match::No},
+        {"Creature.cmcGE5,Creature.powerLE3", Match::Yes},
+        {"Creature.HasCounters", Match::Yes},
+        {"Creature.!HasCounters", Match::No},
+        {"Creature.nonCreature", Match::No},
+        {"Creature.!Dinosaur+powerGE1", Match::Yes},
+        {"Creature.RememberedPlayerCtrl", Match::Yes},
     };
     for (const auto &k : cases) {
         const ValidSelector s = ValidSelector::parse(QString::fromLatin1(k.text));
