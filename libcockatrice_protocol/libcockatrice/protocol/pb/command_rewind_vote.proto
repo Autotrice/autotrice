@@ -10,10 +10,12 @@ message Command_RewindVote {
     }
 
     enum Vote {
-        APPROVE = 0; // an asked player agrees to have their actions undone
-        DENY = 1;    // an asked player refuses: the request is cancelled
+        APPROVE = 0;  // an asked player agrees to have their actions undone
+        DENY = 1;     // an asked player refuses: the request is cancelled
         WITHDRAW = 2; // the requester takes the request back
     }
 
     optional Vote vote = 1 [default = APPROVE];
+    // Event_RewindRequested.request_id of the request being answered; a vote for another request is refused.
+    optional sint32 request_id = 2 [default = -1];
 }
