@@ -175,8 +175,8 @@ struct EffectStatic
     /// the host's id then, which tells a host that left and came back (a new object) from the one that exiled the card.
     /// Kept while the card stays in exile.
     bool exiledWith = false;
-    /// EXILED-WITH: this record was written by CostPayer for a card exiled to pay the host's own cost (so the host's cost
-    /// exiles are known, not paid by hand).
+    /// EXILED-WITH: this record was written by CostPayer for a card exiled to pay the host's own cost (so the host's
+    /// cost exiles are known, not paid by hand).
     bool fromCost = false;
     /// KW-HAUNT: sourceCard is the creature remembered[0] haunts (the exiled card stays in exile). Kept while the
     /// haunting card sits in exile and the haunted creature is the same object on a battlefield; the `HauntedBy`

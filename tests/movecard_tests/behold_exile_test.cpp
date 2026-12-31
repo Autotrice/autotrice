@@ -683,56 +683,58 @@ TEST_F(BeholdExileTest, FearOfAbductionReturnsBothExiledCreaturesWhenItLeaves)
 }
 
 /// A cost exile CostPayer did not record (paid by hand: an X amount it can't pick, or a spell that never went through
-/// payment) leaves the exiled-with set incomplete, so the leaves trigger must refuse ("resolve it by hand") instead of returning only what the ETB exiled.
+/// payment) leaves the exiled-with set incomplete, so the leaves trigger must refuse ("resolve it by hand") instead of
+/// returning only what the ETB exiled.
 #define HAND_PAID_RETURN_REFUSES(cardName)                                                                             \
     do {                                                                                                               \
-        SETUP(p); \
-        emptyHandOf(p, cardName); \
-        Server_Player *opponent = players[1]; \
-        Server_Card *theirGoblin = put(opponent, "Test Goblin"); \
-        Server_Card *spell = put(p, cardName, ZoneNames::STACK); \
-        ASSERT_TRUE(theirGoblin && spell); \
-        GameEventStorage ges; \
-        ASSERT_EQ(resolve(p, spell, ges), Response::RespOk); \
-        game->offerTriggers(ges); \
-        const auto offerOn = [&]() -> Server_Card * { \
-            for (Server_Card *card : zone(p, ZoneNames::STACK)->getCards()) { \
-                if (card->isOfferedTrigger()) { \
-                    return card; \
-                } \
-            } \
-            return nullptr; \
-        }; \
-        Server_Card *enters = offerOn(); \
-        ASSERT_NE(enters, nullptr); \
-        ASSERT_EQ(arrow(p, enters, theirGoblin), Response::RespOk); \
-        ASSERT_EQ(resolve(p, enters, ges), Response::RespOk); \
-        ASSERT_EQ(zone(opponent, ZoneNames::EXILE)->getCards().size(), 1); \
-        GameCommand command; \
-        auto *dies = command.MutableExtension(Command_MoveCard::ext); \
-        dies->set_start_player_id(p->getPlayerId()); \
-        dies->set_start_zone(ZoneNames::TABLE); \
-        dies->mutable_cards_to_move()->add_card()->set_card_id(spell->getId()); \
-        dies->set_target_player_id(p->getPlayerId()); \
-        dies->set_target_zone(ZoneNames::GRAVE); \
-        dies->set_x(0); \
-        dies->set_y(0); \
-        ResponseContainer rc(0); \
-        ASSERT_EQ(p->processGameCommand(command, rc, ges), Response::RespOk); \
-        Server_Card *leaves = offerOn(); \
-        ASSERT_NE(leaves, nullptr); \
-        GameEventStorage leaveGes; \
-        EXPECT_EQ(resolve(p, leaves, leaveGes), Response::RespContextError); \
-        QString refusal; \
-        for (const auto *item : leaveGes.getGameEventList()) { \
-            const GameEvent &event = item->getGameEvent(); \
-            if (event.HasExtension(Event_GameLogNotice::ext) && \
-                event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) { \
-                refusal = QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason()); \
-            } \
-        } \
-        EXPECT_TRUE(refusal.contains(QLatin1String("resolve it by hand"))) << refusal.toStdString(); \
-        EXPECT_EQ(zone(opponent, ZoneNames::EXILE)->getCards().size(), 1) << "nothing returned as if it were complete"; \
+        SETUP(p);                                                                                                      \
+        emptyHandOf(p, cardName);                                                                                      \
+        Server_Player *opponent = players[1];                                                                          \
+        Server_Card *theirGoblin = put(opponent, "Test Goblin");                                                       \
+        Server_Card *spell = put(p, cardName, ZoneNames::STACK);                                                       \
+        ASSERT_TRUE(theirGoblin &&spell);                                                                              \
+        GameEventStorage ges;                                                                                          \
+        ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);                                                           \
+        game->offerTriggers(ges);                                                                                      \
+        const auto offerOn = [&]() -> Server_Card * {                                                                  \
+            for (Server_Card * card : zone(p, ZoneNames::STACK)->getCards()) {                                         \
+                if (card->isOfferedTrigger()) {                                                                        \
+                    return card;                                                                                       \
+                }                                                                                                      \
+            }                                                                                                          \
+            return nullptr;                                                                                            \
+        };                                                                                                             \
+        Server_Card *enters = offerOn();                                                                               \
+        ASSERT_NE(enters, nullptr);                                                                                    \
+        ASSERT_EQ(arrow(p, enters, theirGoblin), Response::RespOk);                                                    \
+        ASSERT_EQ(resolve(p, enters, ges), Response::RespOk);                                                          \
+        ASSERT_EQ(zone(opponent, ZoneNames::EXILE)->getCards().size(), 1);                                             \
+        GameCommand command;                                                                                           \
+        auto *dies = command.MutableExtension(Command_MoveCard::ext);                                                  \
+        dies->set_start_player_id(p->getPlayerId());                                                                   \
+        dies->set_start_zone(ZoneNames::TABLE);                                                                        \
+        dies->mutable_cards_to_move()->add_card()->set_card_id(spell->getId());                                        \
+        dies->set_target_player_id(p->getPlayerId());                                                                  \
+        dies->set_target_zone(ZoneNames::GRAVE);                                                                       \
+        dies->set_x(0);                                                                                                \
+        dies->set_y(0);                                                                                                \
+        ResponseContainer rc(0);                                                                                       \
+        ASSERT_EQ(p->processGameCommand(command, rc, ges), Response::RespOk);                                          \
+        Server_Card *leaves = offerOn();                                                                               \
+        ASSERT_NE(leaves, nullptr);                                                                                    \
+        GameEventStorage leaveGes;                                                                                     \
+        EXPECT_EQ(resolve(p, leaves, leaveGes), Response::RespContextError);                                           \
+        QString refusal;                                                                                               \
+        for (const auto *item : leaveGes.getGameEventList()) {                                                         \
+            const GameEvent &event = item->getGameEvent();                                                             \
+            if (event.HasExtension(Event_GameLogNotice::ext) &&                                                        \
+                event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {  \
+                refusal = QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());               \
+            }                                                                                                          \
+        }                                                                                                              \
+        EXPECT_TRUE(refusal.contains(QLatin1String("resolve it by hand"))) << refusal.toStdString();                   \
+        EXPECT_EQ(zone(opponent, ZoneNames::EXILE)->getCards().size(), 1)                                              \
+            << "nothing returned as if it were complete";                                                              \
     } while (false)
 
 TEST_F(BeholdExileTest, AHandPaidExileCostMakesTheReturnTriggerRefuse)
