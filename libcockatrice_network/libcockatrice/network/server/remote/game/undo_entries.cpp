@@ -201,6 +201,13 @@ bool madeOwnRecord(Server_Game *game, const State &state)
     return game->getResolvesRecorded() != state.chainResolves || state.joinedRecord;
 }
 
+/// The work so far is owed to a resolve record: one the command made or joined, or the one its open prompt will make
+/// when answered. That record's delta covers it from the command's start, so no Snapshot entry takes it as well.
+bool recordOwesWork(Server_Game *game, const State &state)
+{
+    return madeOwnRecord(game, state) || promptMakesRecord(game);
+}
+
 /// The entry of the open command's own work: with the payment it takes back, when keepEntry named one.
 std::shared_ptr<const gamestate::GameStateDelta>
 commandDelta(const State &state, const gamestate::GameStateSnapshot &before, const gamestate::GameStateSnapshot &after)
@@ -251,7 +258,7 @@ void closeChainSegment(Server_Game *game,
 void flushCommandWork(Server_Game *game, State &state)
 {
     // While such a prompt is open the command's finish() pushes no entry either (see processGameCommand).
-    if (madeOwnRecord(game, state) || promptMakesRecord(game)) {
+    if (recordOwesWork(game, state)) {
         return;
     }
     if (state.forgetting) {
@@ -322,7 +329,7 @@ void Scope::finish(bool keep)
     open = false;
     State &state = game->undoState();
     if (child) {
-        if (keep && !state.forgetting && !madeOwnRecord(game, state)) {
+        if (keep && !state.forgetting && !recordOwesWork(game, state)) {
             closeChainSegment(game, state, label, actorId, false);
         }
         return;
