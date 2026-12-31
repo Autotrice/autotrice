@@ -808,7 +808,8 @@ public:
                 const QList<RememberedObject> &objects = ctx.spell->getPaidSacrificedObjects();
                 const QList<rules::CardFacts> &facts = *ctx.spell->getPaidSacrificed();
                 for (int i = 0; i < objects.size() && i < facts.size(); ++i) {
-                    if ((source && objects.at(i).card == source) || (offered && objects.at(i).card == offered)) {
+                    if (serverrules::isRememberedCard(objects.at(i), source) ||
+                        serverrules::isRememberedCard(objects.at(i), offered)) {
                         if (takeFacts(facts.at(i))) {
                             return {};
                         }
@@ -1376,7 +1377,7 @@ public:
                         markProduced();
                         return {}; // it holds every kind already
                     }
-                    type = left.at(static_cast<int>(rng->rand(0, static_cast<int>(left.size()) - 1)));
+                    type = left.at(randompick::index(static_cast<int>(left.size())));
                 } else if (subjects.isEmpty()) {
                     markProduced();
                     return {}; // nothing to put them on, so nothing to ask

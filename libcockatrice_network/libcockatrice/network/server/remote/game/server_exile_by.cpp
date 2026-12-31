@@ -23,7 +23,7 @@ std::optional<Link> linkOf(Server_Game *game, const Server_Card *card)
     }
     for (const EffectStatic &entry : game->getEffectStatics()) {
         if ((!entry.exileLink && !entry.exiledWith) || entry.remembered.isEmpty() ||
-            entry.remembered.first().card != card) {
+            !serverrules::isRememberedCard(entry.remembered.first(), card)) {
             continue;
         }
         // sourceCard is a raw pointer and may already be deleted (a host that left, or a token that ceased to exist):

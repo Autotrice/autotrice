@@ -46,7 +46,8 @@ void recordObjects(Server_Game *game, EffectStatic &entry)
     if (!entry.sourceRecorded) {
         Server_Card *source = entry.sourceCard ? findEffectSource(game, entry)
                                                : findCardInAnyZone(game, entry.sourcePlayerId, entry.sourceCardId);
-        if (source) {
+        // A restored record (an undo) keeps the serial it had: a card that only shares its id is not the source.
+        if (source && (entry.sourceSerial == 0 || entry.sourceSerial == source->getSerial())) {
             entry.sourceCard = source;
             entry.sourceObject = source;
             entry.sourceRecorded = true;
@@ -56,7 +57,7 @@ void recordObjects(Server_Game *game, EffectStatic &entry)
     for (QList<RememberedObject> *list : {&entry.remembered, &entry.imprinted}) {
         for (RememberedObject &object : *list) {
             Server_Card *card = object.recorded ? nullptr : findCardByObject(game, object.card);
-            if (!card) {
+            if (!card || (object.serial != 0 && object.serial != card->getSerial())) {
                 continue;
             }
             object.object = card;

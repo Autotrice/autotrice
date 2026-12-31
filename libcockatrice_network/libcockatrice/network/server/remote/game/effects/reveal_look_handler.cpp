@@ -24,7 +24,6 @@
 #include "library_moves.h"
 
 #include <QHash>
-#include <QRandomGenerator>
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_shuffle.pb.h>
@@ -317,7 +316,7 @@ public:
         QList<int> final = after;
         if (random) {
             final = before;
-            effectsupport::shuffleInPlace(final, *QRandomGenerator::global());
+            randompick::shuffle(final);
         }
         if (final == before) {
             return;
