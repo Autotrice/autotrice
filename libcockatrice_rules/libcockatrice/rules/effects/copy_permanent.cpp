@@ -42,6 +42,8 @@
 // handler still decides per resolve whether it can name the cards (a token, a copy or a card that already left stays
 // manual there).
 
+#include "../chain_reads.h"
+#include "../check_context.h"
 #include "../copy_spec.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
@@ -248,14 +250,40 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
 
 } // namespace
 
+namespace
+{
+/// The Defined$ forms CopyPermanent reads from the trigger's event or an earlier target.
+void copyPermanentInContext(const CheckContext &context, CheckResult &out)
+{
+    const ScriptAbility &ability = context.ability;
+    if (ability.api != QLatin1String("CopyPermanent")) {
+        return;
+    }
+    const TriggerScope triggerScope = context.trigger();
+    const QString what = ability.param(QStringLiteral("Defined")).trimmed();
+    // COPY-PARENT-TARGET: `CopyPermanent | Defined$ Targeted` with no ValidTgts$ copies the permanent an earlier
+    // targeted link chose (the handler refuses a player or a card that has left, per resolve).
+    if (context.hasTarget && !ability.has(QStringLiteral("ValidTgts")) && what == QLatin1String("Targeted")) {
+        out.settle(RefusalReason::defined(ability.api, what));
+    }
+    // COPY-LKI: the copy family can't see the trigger. Only these events supply the card and its last-known facts.
+    if (what == QLatin1String("TriggeredCards")) {
+        // Defined$ TriggeredCards: only a ChangesZoneAll batch (one copy per matching card) supplies this.
+        if (!triggerScope.hasTriggeredCards) {
+            out.raise(QStringLiteral("defined:CopyPermanent.%1").arg(what));
+        }
+    } else if (what.startsWith(QLatin1String("TriggeredCard")) &&
+               !(triggerScope.hasTriggeredNewCard && triggerScope.hasTriggeredCardFacts)) {
+        out.raise(QStringLiteral("defined:CopyPermanent.%1").arg(what));
+    }
+}
+} // namespace
+
 void registerCopyPermanentChecks(EffectRegistry &registry)
 {
     for (const char *api : {"CopyPermanent", "Clone"}) {
         EffectCheck check;
-        check.check = [](const ScriptAbility &ability, bool playerChosen) {
-            return checkCopy(ability, playerChosen, nullptr);
-        };
-        check.checkWithSvars = checkCopy;
+        check.check = inContext(listCheck(checkCopy), copyPermanentInContext);
         check.changesBoard = true;
         registry.add(QString::fromLatin1(api), check);
     }

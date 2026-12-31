@@ -3,6 +3,8 @@
 #ifndef COCKATRICE_RULES_CARD_SCRIPT_H
 #define COCKATRICE_RULES_CARD_SCRIPT_H
 
+#include "rules_primitives.h"
+
 #include <QList>
 #include <QMap>
 #include <QPair>
@@ -102,7 +104,7 @@ struct ScriptAbility
 };
 
 /// KW-OVERLOAD (CR 702.96): the SVar CardScript::parse stores the overloaded form of the spell in.
-inline const QString kOverloadSpellSVar = QStringLiteral("OverloadSpell");
+inline const QString kOverloadSpellSVar = keywordSVar(u"OverloadSpell");
 
 /// KW-OVERLOAD: @p spell (the face's one `SP$` line) with "target" changed to "each": `Destroy` becomes `DestroyAll`,
 /// `ChangeZone` from the battlefield `ChangeZoneAll` and so on, `ValidTgts$` becoming the cards it acts on. Returns an

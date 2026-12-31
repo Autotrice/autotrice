@@ -33,6 +33,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/check_context.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
@@ -260,10 +261,10 @@ protected:
     static void registerFizz(bool changesBoard = false)
     {
         rules::EffectCheck check;
-        check.check = [](const rules::ScriptAbility &ability, bool) {
+        check.check = rules::listCheck([](const rules::ScriptAbility &ability, bool) {
             ++fizzLog.checks;
             return ability.has(QStringLiteral("Bad")) ? QStringList{QStringLiteral("test:bad")} : QStringList{};
-        };
+        });
         check.changesBoard = changesBoard;
         rules::EffectRegistry::instance().add(QStringLiteral("TestFizz"), check);
         EffectHandlerTestAccess::add(std::make_shared<FizzHandler>());
@@ -280,7 +281,7 @@ protected:
     static void registerProbe()
     {
         rules::EffectCheck check;
-        check.check = [](const rules::ScriptAbility &, bool) { return QStringList{}; };
+        check.check = rules::listCheck([](const rules::ScriptAbility &, bool) { return QStringList{}; });
         rules::EffectRegistry::instance().add(QStringLiteral("TestProbe"), check);
         EffectHandlerTestAccess::add(std::make_shared<ProbeHandler>());
     }

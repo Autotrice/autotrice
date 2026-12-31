@@ -70,7 +70,7 @@ CardFacts creatureFacts()
 /// A selector as a call site that reads combat parses it.
 ValidSelector combatSelector(const char *text)
 {
-    return ValidSelector::parse(QString::fromLatin1(text), false, false, true);
+    return ValidSelector::parse(QString::fromLatin1(text), {.allowCombatRefs = true});
 }
 
 Match test(const char *selector, const CardFacts &facts)

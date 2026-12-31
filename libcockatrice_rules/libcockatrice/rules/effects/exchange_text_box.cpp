@@ -9,6 +9,7 @@
 // Everything else (a `Defined$` subject such as Deadpool's `Self & ChosenCard`, other target filters or counts, other
 // durations) stays manual.
 
+#include "../check_context.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 
@@ -45,10 +46,7 @@ QStringList checkExchangeTextBox(const ScriptAbility &ability, bool playerChosen
 void registerExchangeTextBoxChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkExchangeTextBox(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkExchangeTextBox;
+    check.check = listCheck(checkExchangeTextBox);
     check.changesBoard = true;
     registry.add(QStringLiteral("ExchangeTextBox"), check);
 }

@@ -27,6 +27,8 @@
 // The subject otherwise comes from an arrow or from Defined$ (Self when absent), as for the built-in effect.
 // Anything else says why it stays manual.
 
+#include "../chain_reads.h"
+#include "../check_context.h"
 #include "../count_expr.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
@@ -582,30 +584,57 @@ QStringList checkRemoveCounterAll(const ScriptAbility &ability, bool playerChose
 
 } // namespace
 
+namespace
+{
+/// The trigger values PutCounter reads.
+void putCounterInContext(const CheckContext &context, CheckResult &out)
+{
+    const ScriptAbility &ability = context.ability;
+    const TriggerScope triggerScope = context.trigger();
+    // PUTCOUNTER-EACH: the triggering card, and its last-known counters, exist only where the event hands them
+    // over.
+    if (ability.param(QStringLiteral("EachFromSource")).trimmed().startsWith(QLatin1String("TriggeredCard")) &&
+        !(triggerScope.hasTriggeredNewCard && triggerScope.hasTriggeredCardFacts)) {
+        out.raise(QStringLiteral("param:PutCounter.EachFromSource"));
+    }
+    // TRIGGERED-COUNTER-MAP: the counters the event put on exist only in a counter trigger's chain.
+    if (ability.has(QStringLiteral("TriggeredCounterMap")) && !triggerScope.hasCounterMap) {
+        out.raise(QStringLiteral("param:PutCounter.TriggeredCounterMap"));
+    }
+}
+} // namespace
+
 void registerCounterDefinedChecks(EffectRegistry &registry)
 {
     EffectCheck removeAll;
-    removeAll.check = checkRemoveCounterAll;
+    removeAll.check = listCheck(checkRemoveCounterAll);
     registry.add(QStringLiteral("RemoveCounterAll"), removeAll);
 
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkCounterDefined(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkCounterDefined;
-    check.applies = [](const ScriptAbility &ability) {
+    check.check = inContext(listCheck(checkCounterDefined), putCounterInContext);
+    check.coversLink = [](const ScriptAbility &ability) {
         return ability.has(QStringLiteral("Adapt")) || ability.has(QStringLiteral("Monstrosity")) ||
                ability.has(QStringLiteral("Bolster")) || ability.has(QStringLiteral("Choices")) ||
                ability.has(QStringLiteral("CounterTypes")) || ability.has(QStringLiteral("EachFromSource")) ||
                ability.has(QStringLiteral("RememberCards")) || ability.has(QStringLiteral("RememberPut")) ||
                ability.has(QStringLiteral("RememberAmount")) || ability.has(QStringLiteral("RememberCostMana")) ||
-               ability.has(QStringLiteral("UpTo")) ||
-               ability.has(QStringLiteral("MaxFromEffect")) || isListOfKinds(ability) ||
-               ability.has(QStringLiteral("EachExistingCounter")) ||
+               ability.has(QStringLiteral("UpTo")) || ability.has(QStringLiteral("MaxFromEffect")) ||
+               isListOfKinds(ability) || ability.has(QStringLiteral("EachExistingCounter")) ||
                ability.has(QStringLiteral("CounterNumPerDefined")) || ability.has(QStringLiteral("UniqueType")) ||
                ability.has(QStringLiteral("RandomType")) || ability.has(QStringLiteral("TriggeredCounterMap")) ||
                targetsPlayerForCounters(ability) || picksExistingKind(ability);
     };
+    // Named counters on cards (Server_Card::counterIdForType); the player counters (poison, energy) are not.
+    // ValidCards$ is not a subject Forge's PutCounter reads (CountersPutEffect), so the ValidCards group below
+    // only takes it when it repeats the link's default subject.
+    // Choices$ with Chooser$: the named player picks the permanent the counters go on (Choices$ alone: the caster).
+    check.linkParams = QSet<QString>{
+        "CounterType", "CounterNum", "Defined", "ValidCards", "ValidTgts", "TargetMin", "TargetMax",
+        "DividedAsYouChoose", "DividedUpTo", "Subtract", "Choices", "Chooser",
+        // RemovePhase$ End of Turn: judged in checkParams (an end-step duty takes the counters off again).
+        "RemovePhase",
+        // TriggeredCounterMap$ True: the kind and number of counters a CounterAddedOnce event saw (counter_defined).
+        "TriggeredCounterMap"};
     registry.add(QStringLiteral("PutCounter"), check);
 }
 

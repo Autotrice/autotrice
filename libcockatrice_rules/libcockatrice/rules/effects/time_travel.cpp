@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 // TimeTravel: the support side. The resolve side is game/effects/time_travel_handler.cpp in the network library.
 
+#include "../check_context.h"
 #include "../effect_registry.h"
 
 namespace rules
@@ -36,7 +37,7 @@ QStringList checkTimeTravel(const ScriptAbility &ability, bool playerChosen)
 void registerTimeTravelChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkTimeTravel;
+    check.check = listCheck(checkTimeTravel);
     check.changesBoard = true;
     registry.add(QStringLiteral("TimeTravel"), check);
 }

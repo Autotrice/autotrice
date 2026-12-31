@@ -43,10 +43,10 @@ TEST(T8KwReflect, BecomesAnOpponentPaidTokenCopyTrigger)
     const CardScript script = CardScript::parse(QString::fromLatin1(kLotus));
     ASSERT_FALSE(script.faces.isEmpty());
     const CardFace &face = script.faces.first();
-    ASSERT_TRUE(face.svars.contains(QStringLiteral("ReflectCopy")));
-    EXPECT_TRUE(
-        face.svars.value(QStringLiteral("ReflectCopy")).contains(QStringLiteral("RepeatPlayers$ Player.Opponent")));
-    const QString copy = face.svars.value(QStringLiteral("ReflectCopyOne"));
+    ASSERT_TRUE(face.svars.contains(rules::keywordSVar(u"ReflectCopy")));
+    EXPECT_TRUE(face.svars.value(rules::keywordSVar(u"ReflectCopy"))
+                    .contains(QStringLiteral("RepeatPlayers$ Player.Opponent")));
+    const QString copy = face.svars.value(rules::keywordSVar(u"ReflectCopyOne"));
     EXPECT_TRUE(copy.contains(QStringLiteral("CopyPermanent"))) << copy.toStdString();
     EXPECT_TRUE(copy.contains(QStringLiteral("UnlessCost$ 0"))) << copy.toStdString();
     EXPECT_TRUE(copy.contains(QStringLiteral("UnlessPayer$ Player.IsRemembered"))) << copy.toStdString();
@@ -55,7 +55,7 @@ TEST(T8KwReflect, BecomesAnOpponentPaidTokenCopyTrigger)
     EXPECT_TRUE(copy.contains(QStringLiteral("RemoveKeywords$ Reflect"))) << copy.toStdString();
     bool trigger = false;
     for (const ScriptAbility &t : face.triggers) {
-        trigger |= t.param(QStringLiteral("Execute")) == QLatin1String("ReflectCopy") &&
+        trigger |= t.param(QStringLiteral("Execute")) == rules::keywordSVar(u"ReflectCopy") &&
                    t.param(QStringLiteral("Destination")) == QLatin1String("Battlefield");
     }
     EXPECT_TRUE(trigger);

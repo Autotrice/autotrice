@@ -98,9 +98,10 @@ bool matchesValidSA(const QStringList &allowedSAs,
             // REMEMBERED-PLAY: `Spell.cmcLE4`, `Instant.cmcLEX`, `Spell.nonCreature+YouOwn` read as card selectors.
             // Each alternative evaluates its own numeric test (X, Y, Z, ...) from the face's SVars.
             const QString selector = rules::playSASelector(sa);
-            const rules::ValidSelector sel = selector.isEmpty()
-                                                 ? rules::ValidSelector{}
-                                                 : rules::ValidSelector::parse(selector, true, true, false, true);
+            const rules::ValidSelector sel =
+                selector.isEmpty()
+                    ? rules::ValidSelector{}
+                    : rules::ValidSelector::parse(selector, {.allowX = true, .allowY = true, .allowNamedVar = true});
             rules::CardFacts facts = baseFacts;
             if (sel.isSupported() && sel.usesX()) {
                 int x = 0;
@@ -501,7 +502,8 @@ public:
         const bool otherController = player != ctx.caster;
         const bool hasValid = link.has(QStringLiteral("Valid"));
         const rules::ValidSelector validSel =
-            hasValid ? rules::ValidSelector::parse(link.param(QStringLiteral("Valid")), true, true, false, true)
+            hasValid ? rules::ValidSelector::parse(link.param(QStringLiteral("Valid")),
+                                                   {.allowX = true, .allowY = true, .allowNamedVar = true})
                      : rules::ValidSelector{};
         if (hasValid && !validSel.isSupported()) {
             return QStringLiteral("this Play selector is not automated; resolve it by hand");

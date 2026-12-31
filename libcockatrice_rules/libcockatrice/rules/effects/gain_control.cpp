@@ -13,6 +13,8 @@
 // UntilTheEndOfYourNextTurn`. GAINCONTROL-DIRECTION adds GainControlVariant's `AllValid$ | ChangeController$
 // NextPlayerInChosenDirection` and GAINCONTROL-OWNER its `ChangeController$ CardOwner` form.
 
+#include "../chain_reads.h"
+#include "../check_context.h"
 #include "../control_spec.h"
 #include "../count_expr.h"
 #include "../defined_spec.h"
@@ -153,32 +155,57 @@ QStringList checkControlSpell(const ScriptAbility &ability, bool, const QMap<QSt
 
 } // namespace
 
+namespace
+{
+/// The trigger forms GainControl and GainControlVariant read.
+void gainControlInContext(const CheckContext &context, CheckResult &out)
+{
+    const ScriptAbility &ability = context.ability;
+    const TriggerScope triggerScope = context.trigger();
+    // GAINCONTROL-TRIGGERED-SA-TARGETS: gain control of the triggering spell's targets (Dack Fayden's emblem).
+    // ControlSpec keeps the form out of its card list (it is checked without a trigger), but the shared Defined
+    // reader names those cards, so it stands when this trigger's event put the spell's arrows in the record and
+    // the link takes no target of its own.
+    if (ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TriggeredSpellAbilityTargets") &&
+        !ability.has(QStringLiteral("ValidTgts")) && triggerScope.hasTriggeredSpellAbilityTargets) {
+        out.settle(RefusalReason::defined({}, QStringLiteral("TriggeredSpellAbilityTargets")));
+    }
+    // GAINCONTROL-TRIGGERED: `NewController$ TriggeredPlayer / TriggeredTarget / TriggeredSourceController` is read
+    // from the offered trigger's record, so it is refused where this trigger's event doesn't fill that field.
+    const QString who = ability.param(QStringLiteral("NewController")).trimmed();
+    // The resolver reads the recorded source controller (damageSourceController), which the event fills
+    // where hasTriggeredSourceController says: the source card itself is not needed.
+    const bool filled = who == QLatin1String("TriggeredSourceController")
+                            ? triggerScope.hasTriggeredSourceController
+                            : ((who == QLatin1String("TriggeredPlayer") || who == QLatin1String("TriggeredTarget")) &&
+                               detail::definedPlayerSupported(who, triggerScope));
+    if (!filled && (who == QLatin1String("TriggeredPlayer") || who == QLatin1String("TriggeredTarget") ||
+                    who == QLatin1String("TriggeredSourceController"))) {
+        out.raise(QStringLiteral("newController:") + who);
+    }
+}
+} // namespace
+
 void registerGainControlChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkGainControl(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkGainControl;
+    check.check = inContext(listCheck(checkGainControl), gainControlInContext);
     check.changesBoard = true;
     registry.add(QStringLiteral("GainControl"), check);
     // GainControlVariant (CTRL-S1a): the same shape, read and checked identically; ControlSpec::parse tells the two
     // apart only to keep the api they were written with.
     registry.add(QStringLiteral("GainControlVariant"), check);
     EffectCheck controlPlayer;
-    controlPlayer.check = checkControlPlayer;
+    controlPlayer.check = listCheck(checkControlPlayer);
     controlPlayer.changesBoard = true;
     registry.add(QStringLiteral("ControlPlayer"), controlPlayer);
     EffectCheck exchange;
-    exchange.check = checkExchangeControl;
+    exchange.check = listCheck(checkExchangeControl);
     exchange.changesBoard = true;
     registry.add(QStringLiteral("ExchangeControl"), exchange);
     // CONTROL-SPELL (T8-494): ControlSpell moves a spell between stack zones.
     EffectCheck controlSpell;
-    controlSpell.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkControlSpell(ability, playerChosen, nullptr);
-    };
-    controlSpell.checkWithSvars = checkControlSpell;
+    controlSpell.check = listCheck(checkControlSpell);
     controlSpell.changesBoard = true;
     registry.add(QStringLiteral("ControlSpell"), controlSpell);
 }

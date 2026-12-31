@@ -3,6 +3,7 @@
 // AttackExert: the support side. The resolve side is game/effects/attack_exert_handler.cpp in the network library.
 // A synthetic link the server builds for an OptionalAttackCost offer (see optional_attack_cost.h): exert Self.
 
+#include "../check_context.h"
 #include "../effect_registry.h"
 
 namespace rules
@@ -23,7 +24,7 @@ QStringList checkAttackExert(const ScriptAbility &ability, bool playerChosen)
 void registerAttackExertChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkAttackExert;
+    check.check = listCheck(checkAttackExert);
     registry.add(QStringLiteral("AttackExert"), check);
 }
 

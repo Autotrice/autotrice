@@ -26,6 +26,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace effecthandlers
@@ -159,7 +160,7 @@ public:
             for (const QString &part : stored.split(QLatin1Char(','))) {
                 const QString name = part.trimmed();
                 const QString color = name.left(1).toUpper() + name.mid(1).toLower();
-                if (!QStringList{"White", "Blue", "Black", "Red", "Green"}.contains(color)) {
+                if (!rules::isWubrgName(color)) {
                     return;
                 }
                 if (!colors.contains(color)) {
@@ -635,7 +636,7 @@ public:
                 for (const QString &part : ctx.remembered->spellChosenColor->split(QLatin1Char(','))) {
                     const QString name = part.trimmed();
                     const QString color = name.left(1).toUpper() + name.mid(1).toLower();
-                    if (!QStringList{"White", "Blue", "Black", "Red", "Green"}.contains(color)) {
+                    if (!rules::isWubrgName(color)) {
                         return QStringLiteral("the chosen color is not one the server can read; animate by hand");
                     }
                     if (!buff.colors.contains(color)) {

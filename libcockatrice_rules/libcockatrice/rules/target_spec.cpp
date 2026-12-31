@@ -249,8 +249,12 @@ TargetSpec parseTargets(const QString &text,
         // bases here, where the API's own target list says the stack is what it targets.
         const QString cardText = cardParts.join(QLatin1Char(','));
         spec.cards = svars ? ValidSelector::parseWithSVars(cardText, svars, allowCombatRefs, allowAttackingRefs)
-                           : ValidSelector::parse(cardText, allowX, allowY, allowCombatRefs, allowNamedVar, true, true,
-                                                  allowAttackingRefs);
+                           : ValidSelector::parse(cardText, {.allowX = allowX,
+                                                             .allowY = allowY,
+                                                             .allowCombatRefs = allowCombatRefs,
+                                                             .allowNamedVar = allowNamedVar,
+                                                             .allowStackAbilityBase = true,
+                                                             .allowAttackingRefs = allowAttackingRefs});
         // T6-SEL-SPELL-BASE: name the parameter that sent the selector, like the player forms above, so a bare tag
         // (`Unreadable`, `hasManaAbility`) groups with every other `ValidTgts$` row instead of hiding in `(bare)`.
         for (const QString &reason : spec.cards.unsupported) {

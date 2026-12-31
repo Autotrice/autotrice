@@ -42,11 +42,11 @@ TEST(ValuesInComparisonsSpecTest, NamedSVarInADestroyAllIsSupportedWhenTheSVarIs
 
 TEST(ValuesInComparisonsSpecTest, ParsedSelectorNamesItsSVar)
 {
-    const ValidSelector named = ValidSelector::parse("Creature.cmcLEFoo", true, false, false, true);
+    const ValidSelector named = ValidSelector::parse("Creature.cmcLEFoo", {.allowX = true, .allowNamedVar = true});
     EXPECT_TRUE(named.isSupported());
     EXPECT_EQ(named.xVar, QStringLiteral("Foo"));
     // A caller that does not evaluate named SVars keeps refusing them.
-    EXPECT_FALSE(ValidSelector::parse("Creature.cmcLEFoo", true).isSupported());
+    EXPECT_FALSE(ValidSelector::parse("Creature.cmcLEFoo", {.allowX = true}).isSupported());
     EXPECT_FALSE(ValidSelector::parse("Creature.cmcLEFoo").isSupported());
 }
 

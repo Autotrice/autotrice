@@ -8,7 +8,9 @@
 // this link or an earlier one chose). `ValidPlayers$ You|Player|Opponent` gives the same protection to those players;
 // `Gains$ Everything` (players only) gives protection from everything.
 
+#include "../check_context.h"
 #include "../effect_registry.h"
+#include "../rules_primitives.h"
 #include "../target_spec.h"
 
 namespace rules
@@ -20,7 +22,7 @@ namespace
 QStringList checkProtectionAll(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> allowed = {"ValidCards", "ValidPlayers", "ValidTgts", "Gains", "Choices"};
-    static const QSet<QString> colors = {"white", "blue", "black", "red", "green"};
+    const QStringList &colors = wubrgLowerNames();
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     static const QSet<QString> playerSet = {"You", "Player", "Opponent"};
     const QString gains = ability.param(QStringLiteral("Gains")).trimmed();
@@ -64,7 +66,7 @@ QStringList checkProtectionAll(const ScriptAbility &ability, bool playerChosen)
 void registerProtectionAllChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkProtectionAll;
+    check.check = listCheck(checkProtectionAll);
     check.changesBoard = true;
     registry.add(QStringLiteral("ProtectionAll"), check);
 }

@@ -552,7 +552,7 @@ imprintedFacts(const rules::CardScriptLibrary &library, const Server_Card *sourc
 /// and the blocks are settled. @p remembered (the cards an Effect remembered) fills `blockingRemembered`,
 /// `blockedRemembered` and `blockedByRemembered`; `blockedThisTurn` reads the current combat. @p snapshot (copied by
 /// snapshotCombatRelations before a cost sacrificed the source) answers the two source-relative forms while the
-/// source is gone. Only boards built for ValidSelector::parse(..., allowCombatRefs) call it.
+/// source is gone. Only boards built for ValidSelector::parse(..., {.allowX = allowCombatRefs}) call it.
 void fillCombatRelations(rules::CardFacts &facts,
                          const Server_Card *card,
                          const Server_Card *source,

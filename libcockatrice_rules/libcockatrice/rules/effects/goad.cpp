@@ -8,6 +8,7 @@
 // Duration$ Permanent (the goad lasts while the permanent stays on the battlefield). AsLongAsInPlay,
 // AsLongAsControl and the like stay manual.
 
+#include "../check_context.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
@@ -78,10 +79,7 @@ QStringList checkGoad(const ScriptAbility &ability, bool playerChosen, const QMa
 void registerGoadChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkGoad(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkGoad;
+    check.check = listCheck(checkGoad);
     check.changesBoard = true;
     registry.add(QStringLiteral("Goad"), check);
 }

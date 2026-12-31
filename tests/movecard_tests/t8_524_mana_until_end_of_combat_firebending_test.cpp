@@ -352,13 +352,13 @@ TEST_F(CombatManaFirebendingTest, FirebendingExpandsToTheAttacksTriggerThatMakes
     bool found = false;
     for (const rules::ScriptAbility &trigger : script.faces[0].triggers) {
         if (trigger.kind == QLatin1String("Mode") && trigger.api == QLatin1String("Attacks") &&
-            trigger.param(QStringLiteral("Execute")) == QLatin1String("FirebendTrig")) {
+            trigger.param(QStringLiteral("Execute")) == rules::keywordSVar(u"FirebendTrig")) {
             found = true;
             EXPECT_EQ(trigger.param(QStringLiteral("ValidCard")), QLatin1String("Card.Self"));
         }
     }
     EXPECT_TRUE(found) << "Firebending:1 must expand to an Attacks trigger";
-    EXPECT_EQ(script.faces[0].svars.value(QStringLiteral("FirebendTrig")),
+    EXPECT_EQ(script.faces[0].svars.value(rules::keywordSVar(u"FirebendTrig")),
               QLatin1String("DB$ Mana | Produced$ R | Amount$ 1 | CombatMana$ True"));
 
     const rules::FaceSupport support = rules::checkSupport(script.faces[0]);
@@ -381,7 +381,7 @@ TEST_F(CombatManaFirebendingTest, FirebendingXReadsTheFacesXSvarAndStaysManualWi
 {
     const rules::CardScript sage = rules::CardScript::parse(QString::fromLatin1(kFireSage));
     ASSERT_EQ(sage.faces.size(), 1);
-    EXPECT_EQ(sage.faces[0].svars.value(QStringLiteral("FirebendTrig")),
+    EXPECT_EQ(sage.faces[0].svars.value(rules::keywordSVar(u"FirebendTrig")),
               QLatin1String("DB$ Mana | Produced$ R | Amount$ X | CombatMana$ True"));
     const rules::FaceSupport sageSupport = rules::checkSupport(sage.faces[0]);
     for (const rules::AbilitySupport &ability : sageSupport.abilities) {
@@ -403,7 +403,7 @@ TEST_F(CombatManaFirebendingTest, FirebendingXWithItsTextIsReadLikeTheBareForm)
         // The creature's own power is read from the attacker, so it is unknown once the creature has left.
         const bool power =
             script.faces[0].svars.value(QStringLiteral("X")).trimmed() == QLatin1String("Count$CardPower");
-        EXPECT_EQ(script.faces[0].svars.value(QStringLiteral("FirebendTrig")),
+        EXPECT_EQ(script.faces[0].svars.value(rules::keywordSVar(u"FirebendTrig")),
                   QStringLiteral("DB$ Mana | Produced$ R | Amount$ %1 | CombatMana$ True")
                       .arg(power ? QStringLiteral("TriggeredAttacker$CardPower") : QStringLiteral("X")))
             << text;

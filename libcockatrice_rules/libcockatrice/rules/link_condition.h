@@ -8,6 +8,7 @@
 #include "effects/add_phase.h"
 #include "link_facts.h"
 #include "player_spec.h"
+#include "rules_primitives.h"
 #include "static_condition.h"
 #include "valid_selector.h"
 
@@ -361,7 +362,7 @@ struct LinkGate
     /// The colours `ConditionManaSpent$` names, as counts in WUBRG order; an empty list when a word isn't a colour.
     static QList<int> parseManaSpent(const QString &value)
     {
-        static const QString letters = QStringLiteral("WUBRG");
+        const QString &letters = wubrgLetters();
         QList<int> out(5, 0);
         const QStringList words = value.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts);
         if (words.isEmpty()) {
@@ -637,7 +638,7 @@ struct LinkGate
                 }
             }
             if (link.has(QStringLiteral("ConditionChosenColor"))) {
-                static const QStringList colors = {"white", "blue", "black", "red", "green"};
+                const QStringList &colors = wubrgLowerNames();
                 QStringList chosen;
                 bool readable = true;
                 for (const QString &raw : link.param(QStringLiteral("ConditionChosenColor")).split(QLatin1Char(','))) {
@@ -675,7 +676,7 @@ struct LinkGate
             }
             out.hasPresence = true;
             const QString present = link.param(QStringLiteral("IsPresent")).trimmed();
-            out.selector = ValidSelector::parse(present, true, false, false, false, true);
+            out.selector = ValidSelector::parse(present, {.allowX = true});
             for (const QString &part : out.selector.unsupported) {
                 out.reasons.append(QStringLiteral("valid:") + part);
             }
@@ -775,9 +776,7 @@ struct LinkGate
         }
         // SELX: the selector may read an SVar the ability carries (`Card.cmcLEX`, `Permanent.cmcLEY`); the caller
         // checks that the named value can be counted, and the resolver binds it before matching.
-        out.selector = ValidSelector::parse(present, /*allowX=*/true, /*allowY=*/true, /*allowCombatRefs=*/false,
-                                            /*allowNamedVar=*/false,
-                                            /*allowSpellBase=*/true); // J5e: `Spell.Blue` on a targeted spell
+        out.selector = ValidSelector::parse(present, {.allowX = true, .allowY = true});
         const QString definedConditionForm = link.has(QStringLiteral("ConditionDefined"))
                                                  ? link.param(QStringLiteral("ConditionDefined")).trimmed()
                                                  : QString();
@@ -875,7 +874,7 @@ struct LinkGate
             } else {
                 out.hasSecondPresence = true;
                 const QString present2 = link.param(QStringLiteral("ConditionPresent2")).trimmed();
-                out.selector2 = ValidSelector::parse(present2, true, false, false, false, true);
+                out.selector2 = ValidSelector::parse(present2, {.allowX = true});
                 for (const QString &part : out.selector2.unsupported) {
                     out.reasons.append(QStringLiteral("valid:") + part);
                 }

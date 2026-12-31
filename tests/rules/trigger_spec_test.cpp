@@ -851,7 +851,7 @@ TEST(TriggerSpec, UntapNeedsStaticTrue)
 
 TEST(TriggerSpec, EndsEffectLineReadsUntapWithoutStatic)
 {
-    const TriggerSpec spec = specOf("Mode$ Phase | Phase$ Untap | Execute$ EndsEffectNoop");
+    const TriggerSpec spec = specOf("Mode$ Phase | Phase$ Untap | Execute$ __kw_EndsEffectNoop");
     EXPECT_EQ(spec.phase, 0);
     EXPECT_TRUE(spec.unsupported.isEmpty());
     EXPECT_TRUE(spec.phaseReady);

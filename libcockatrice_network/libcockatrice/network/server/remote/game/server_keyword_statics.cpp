@@ -30,6 +30,7 @@
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/rules/protection_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/spell_ability_selector.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -270,8 +271,7 @@ QStringList grantedKeywordsFor(const rules::CardScriptLibrary &library,
         if (!ownPermanentLine) {
             return {unknownProtection};
         }
-        static const QStringList colors = {QStringLiteral("white"), QStringLiteral("blue"), QStringLiteral("black"),
-                                           QStringLiteral("red"), QStringLiteral("green")};
+        const QStringList &colors = rules::wubrgLowerNames();
         const QString chosen = line.source->getChosenColor().trimmed().toLower();
         if (!colors.contains(chosen)) {
             return {unknownProtection};

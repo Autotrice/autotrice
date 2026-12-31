@@ -7,6 +7,7 @@
 // that are not Auras stay", and a SubAbility that is the matching return from exile. Anything else is refused with
 // `param:RestartGame.<key>`.
 
+#include "../check_context.h"
 #include "../effect_registry.h"
 
 namespace rules
@@ -51,10 +52,7 @@ QStringList checkRestartGame(const ScriptAbility &ability, bool playerChosen, co
 void registerRestartGameChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.checkWithSvars = checkRestartGame;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkRestartGame(ability, playerChosen, nullptr);
-    };
+    check.check = listCheck(checkRestartGame);
     check.changesBoard = true;
     check.changesHand = true;
     registry.add(QStringLiteral("RestartGame"), check);

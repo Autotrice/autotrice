@@ -297,6 +297,8 @@ QString hiddenPumpKeyword(const QString &keyword);
 /// (protection, `Hexproof:Card.Red`, unknown words) is appended to @p unsupported when given.
 QStringList pumpKeywords(const QString &kw, QStringList *unsupported = nullptr);
 
+namespace detail
+{
 /// KW-COST-FORMS: whether a cost-bearing keyword (`Equip:0`, `Crew:2`, `Outlast:GW`, `Ward:Sac<1/Permanent>`, ...)
 /// has a shape the cost readers understand. @p svars resolves `X` and a `ReduceCost$` amount.
 bool grantedCostKeywordReadable(const QString &keyword, const QMap<QString, QString> &svars = {});
@@ -305,6 +307,7 @@ bool grantedCostKeywordReadable(const QString &keyword, const QMap<QString, QStr
 /// server does not run from the granted copy in this ability's context, or empty when the keyword is read (a combat
 /// keyword, a Pump Zone: Graveyard cast permission, a battlefield Equip, ...) or is not a cost-bearing keyword.
 QString pumpKeywordManualReason(const ScriptAbility &ability, const QString &keyword);
+} // namespace detail
 
 /// GRANTED-KW-MANUAL: the family of a keyword a battlefield static or buff grants whose trigger, permission or cost
 /// the server does not run from the granted copy (`Afterlife`, `Storm`, `Equip`, ...), or empty when the granted
@@ -312,12 +315,15 @@ QString pumpKeywordManualReason(const ScriptAbility &ability, const QString &key
 QString
 grantedKeywordManualFamily(const QString &keyword, const QMap<QString, QString> &svars = {}, bool buffGrant = false);
 
+namespace detail
+{
 /// ACTIVATION-GATES: the server phase numbers an `ActivationPhases$` list names (`Upkeep->BeginCombat`,
 /// `Declare Attackers`, comma separated); empty when any name is unknown or a range runs backwards. Forge's Cleanup
 /// follows the end step and the server has no phase of its own for it, so it shares the end-of-turn phase. The
 /// activated-ability gate (ActivationRestriction::parse) and the mana path (ManaAbility::activationPhases) both
 /// read through this one table.
 QSet<int> activationPhaseNumbers(const QString &text);
+} // namespace detail
 
 /// PLAYER-PROTECTION: the keyword a player-subject Pump gives the player.
 inline constexpr const char *kPlayerProtectionKeyword = "Protection from everything";
@@ -351,6 +357,8 @@ bool isIgnoredParam(const QString &key);
 /// `Flag$ True` on a script ability: @p key is a case-insensitive true flag.
 bool isTrue(const ScriptAbility &ability, const char *key);
 
+namespace detail
+{
 /// Whether @p ability carries only @p keys and ignored parameters.
 bool onlyKeys(const ScriptAbility &ability, const QSet<QString> &keys);
 
@@ -361,6 +369,7 @@ bool isSelfExileTail(const QString &svarValue);
 /// True when @p key is not a plain number but an amount the server works out when it resolves (`X`, `Count$...`)
 /// that reads nothing the effect context lacks (a target or a trigger's amounts).
 bool isComputedAmount(const ScriptAbility &ability, const QString &key, const QMap<QString, QString> *svars);
+} // namespace detail
 
 /// REBLAME: @p reason attributed to the API that emitted it. A bare `param:<key>` becomes `param:<api>.<key>`, and a
 /// family prefix (`token-param:<key>`, ...) keeps its prefix with the API after it (`token-param:Token.<key>`). Reasons

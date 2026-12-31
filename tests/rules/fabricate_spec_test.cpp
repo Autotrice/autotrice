@@ -23,8 +23,8 @@ TEST(FabricateSpecTest, ExpandsIntoEntersTriggerAndChoice)
     ASSERT_EQ(face.triggers.size(), 1);
     EXPECT_EQ(face.triggers[0].param(QStringLiteral("Destination")), QStringLiteral("Battlefield"));
     EXPECT_EQ(face.triggers[0].param(QStringLiteral("ValidCard")), QStringLiteral("Card.Self"));
-    EXPECT_TRUE(face.svars.value(QStringLiteral("FabricateCounters")).contains(QStringLiteral("CounterNum$ 2")));
-    EXPECT_TRUE(face.svars.value(QStringLiteral("FabricateServos")).contains(QStringLiteral("TokenAmount$ 2")));
+    EXPECT_TRUE(face.svars.value(rules::keywordSVar(u"FabricateCounters")).contains(QStringLiteral("CounterNum$ 2")));
+    EXPECT_TRUE(face.svars.value(rules::keywordSVar(u"FabricateServos")).contains(QStringLiteral("TokenAmount$ 2")));
 }
 
 TEST(FabricateSpecTest, SupportedAndRecognised)
@@ -44,7 +44,7 @@ TEST(FabricateSpecTest, TwoInstancesAreSeparateTriggers)
     const CardScript script = CardScript::parse(QStringLiteral(
         "Name:Test\nManaCost:2\nTypes:Artifact Creature Construct\nPT:2/2\nK:Fabricate:1\nK:Fabricate:2\n"));
     EXPECT_EQ(script.faces[0].triggers.size(), 2);
-    EXPECT_TRUE(script.faces[0].svars.contains(QStringLiteral("FabricateCounters1")));
+    EXPECT_TRUE(script.faces[0].svars.contains(QStringLiteral("__kw_FabricateCounters1")));
 }
 
 TEST(FabricateSpecTest, OtherShapesStayManual)

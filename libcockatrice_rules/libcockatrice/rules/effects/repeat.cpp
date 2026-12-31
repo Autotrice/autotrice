@@ -13,6 +13,7 @@
 // Targeted.
 
 #include "../card_script.h"
+#include "../check_context.h"
 #include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../link_facts.h"
@@ -562,19 +563,11 @@ QStringList checkRepeat(const ScriptAbility &ability,
 void registerRepeatChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        Q_UNUSED(ability)
-        Q_UNUSED(playerChosen)
-        return QStringList{QStringLiteral("param:Repeat.svars")};
-    };
-    check.checkWithSvars = [](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars) {
-        return checkRepeat(ability, playerChosen, svars, TriggerScope());
-    };
     // The repeated pass is a sub-chain: judged in the offered trigger's context, it reads the trigger's objects.
-    check.checkWithScope = [](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars,
-                              const TriggerScope &triggerScope) {
-        return checkRepeat(ability, playerChosen, svars, triggerScope);
-    };
+    check.check = listCheck(
+        [](const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars,
+           const TriggerScope &triggerScope) { return checkRepeat(ability, playerChosen, svars, triggerScope); });
+    check.judgesScope = true;
     check.changesBoard = true;
     check.changesHand = true;
     registry.add(QStringLiteral("Repeat"), check);

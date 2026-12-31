@@ -6,6 +6,8 @@
 // seeks Num cards for each of its comma-separated selectors, and `RememberFound$`. Another player's library and
 // `DefinedCards$` stay manual.
 
+#include "../chain_reads.h"
+#include "../check_context.h"
 #include "../count_expr.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
@@ -63,13 +65,28 @@ QStringList checkSeek(const ScriptAbility &ability, bool playerChosen, const QMa
 
 } // namespace
 
+namespace
+{
+/// Seek from an earlier target's player's library.
+void seekInContext(const CheckContext &context, CheckResult &out)
+{
+    const ScriptAbility &ability = context.ability;
+    // SEEK-DEFINED: a Seek reads the earlier target's player's library (seek_handler), so its player reason goes
+    // for the forms the handler resolves (Defined$ Targeted / ParentTarget / TargetedController).
+    if (context.hasTarget && !ability.has(QStringLiteral("ValidTgts"))) {
+        const QString who = ability.param(QStringLiteral("Defined")).trimmed();
+        if (who == QLatin1String("Targeted") || who == QLatin1String("ParentTarget") ||
+            who == QLatin1String("TargetedController")) {
+            out.settle(RefusalReason::fromLegacy(QStringLiteral("seek:player")));
+        }
+    }
+}
+} // namespace
+
 void registerSeekChecks(EffectRegistry &registry)
 {
     EffectCheck seek;
-    seek.checkWithSvars = checkSeek;
-    seek.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkSeek(ability, playerChosen, nullptr);
-    };
+    seek.check = inContext(listCheck(checkSeek), seekInContext);
     seek.changesHand = true;
     seek.definedNamesPlayers = true; // #2283: Defined$ names players; a damaged permanent is no player
     registry.add(QStringLiteral("Seek"), seek);

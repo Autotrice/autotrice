@@ -131,7 +131,7 @@ TEST(T5DefcardStackObjectsTest, ValidStackSelectorTellsSpellsAndAbilitiesApart)
     token.abilityOnStack = true;
     token.activatedAbilityOnStack = true;
     const auto base = [](const char *word) {
-        return ValidSelector::parse(QLatin1String(word), false, false, false, false, false, true);
+        return ValidSelector::parse(QLatin1String(word), {.allowStackAbilityBase = true});
     };
     EXPECT_EQ(base("Activated").matches(token), Match::Yes);
     EXPECT_EQ(base("Triggered").matches(token), Match::No);

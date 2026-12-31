@@ -2,8 +2,10 @@
 // Copyright (C) 2026 Autotrice contributors
 // Proliferate: the support side. The resolve side is game/effects/proliferate_handler.cpp in the network library.
 
+#include "../check_context.h"
 #include "../count_expr.h"
 #include "../effect_registry.h"
+#include "../refusal_reason.h"
 
 namespace rules
 {
@@ -37,7 +39,7 @@ QStringList checkProliferate(const ScriptAbility &ability, bool playerChosen, co
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (ability.has(QStringLiteral("Amount"))) {
         const QString reason = QStringLiteral("expr:%1.Amount").arg(ability.api);
-        reasons.removeAll(reason);
+        settle(reasons, RefusalReason::fromLegacy(reason));
         if (!amountIsKnown(ability.param(QStringLiteral("Amount")).trimmed(), svars)) {
             reasons.append(reason);
         }
@@ -57,10 +59,7 @@ QStringList checkProliferate(const ScriptAbility &ability, bool playerChosen, co
 void registerProliferateChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkProliferate(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkProliferate;
+    check.check = listCheck(checkProliferate);
     check.changesBoard = true;
     registry.add(QStringLiteral("Proliferate"), check);
 }

@@ -26,8 +26,8 @@ TEST(ReboundSpecTest, BareKeywordExpandsToAnExileUpkeepTrigger)
     EXPECT_EQ(trigger.param(QStringLiteral("Phase")), QStringLiteral("Upkeep"));
     EXPECT_EQ(trigger.param(QStringLiteral("ValidPlayer")), QStringLiteral("You"));
     EXPECT_EQ(trigger.param(QStringLiteral("TriggerZones")), QStringLiteral("Exile"));
-    EXPECT_TRUE(face.svars.value(QStringLiteral("ReboundCast")).contains(QStringLiteral("REBOUND")));
-    EXPECT_TRUE(face.svars.value(QStringLiteral("ReboundPlay")).contains(QStringLiteral("WithoutManaCost$ True")));
+    EXPECT_TRUE(face.svars.value(rules::keywordSVar(u"ReboundCast")).contains(QStringLiteral("REBOUND")));
+    EXPECT_TRUE(face.svars.value(rules::keywordSVar(u"ReboundPlay")).contains(QStringLiteral("WithoutManaCost$ True")));
 }
 
 TEST(ReboundSpecTest, BareKeywordIsSupportedEndToEnd)

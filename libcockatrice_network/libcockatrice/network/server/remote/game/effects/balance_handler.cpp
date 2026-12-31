@@ -25,6 +25,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/check_context.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -136,7 +137,7 @@ public:
             return refuse(QStringLiteral("Balance needs the resolve's bookkeeping; resolve it by hand"));
         }
         const rules::EffectCheck *check = rules::EffectRegistry::instance().find(kFamily);
-        if (!check || !check->checkWithSvars || !check->checkWithSvars(link, false, ctx.svars).isEmpty()) {
+        if (!check || !rules::runCheck(*check, link, false, ctx.svars).isEmpty()) {
             return refuse(QStringLiteral("this Balance is not resolved by the server yet"));
         }
         const bool fromHand = link.param(QStringLiteral("Zone")).trimmed() == QLatin1String("Hand");

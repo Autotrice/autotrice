@@ -684,7 +684,7 @@ QString ptUntrustedReason(const rules::CardScriptLibrary &library, const Server_
                 continue;
             }
             // RIOT: the haste branch (a permanent Animate granting only haste) the server applied on entering.
-            if (riotDone && it.key() == QLatin1String("RiotHaste")) {
+            if (riotDone && it.key() == rules::keywordSVar(u"RiotHaste")) {
                 continue;
             }
             // A coin-flip form the server flipped for and applied as the card entered.

@@ -458,7 +458,7 @@ TEST(DoubleTeam, TheKeywordBecomesAnAttackTrigger)
     ASSERT_EQ(face.triggers.size(), 1);
     EXPECT_EQ(face.triggers[0].api, QStringLiteral("Attacks"));
     EXPECT_TRUE(face.triggers[0].param(QStringLiteral("ValidCard")).contains(QStringLiteral("!token")));
-    const QString make = face.svars.value(QStringLiteral("DoubleTeamTrig"));
+    const QString make = face.svars.value(rules::keywordSVar(u"DoubleTeamTrig"));
     EXPECT_TRUE(make.contains(QStringLiteral("DB$ MakeCard")));
     EXPECT_TRUE(make.contains(QStringLiteral("Conjure$ True")));
 }

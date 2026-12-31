@@ -11,6 +11,7 @@
 // (TriggerSpec::BatchScope::Watcher); TriggerCount$Amount is how many counters were put.
 
 #include "../defined_spec.h"
+#include "../refusal_reason.h"
 #include "../trigger_mode.h"
 #include "event_params.h"
 
@@ -197,7 +198,8 @@ void parseCounterRemovedKind(const ScriptAbility &trigger, TriggerSpec &spec, co
         zonesRead = zonesRead && (zone == QLatin1String("Battlefield") || zone == QLatin1String("Exile"));
     }
     if (zonesRead) {
-        spec.unsupported.removeAll(QStringLiteral("trigger-param:") + mode + QStringLiteral(".TriggerZones"));
+        settle(spec.unsupported,
+               RefusalReason::fromLegacy(QStringLiteral("trigger-param:") + mode + QStringLiteral(".TriggerZones")));
     }
     const QString valid = trigger.param(QStringLiteral("ValidCard")).trimmed();
     spec.selfOnly = valid == QLatin1String("Card.Self");

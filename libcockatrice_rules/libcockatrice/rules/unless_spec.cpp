@@ -4,6 +4,7 @@
 
 #include "defined_spec.h"
 #include "player_spec.h"
+#include "refusal_reason.h"
 #include "repeat_each.h"
 #include "valid_selector.h"
 
@@ -696,7 +697,7 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
     // own cost can read it (xReadable); any other unpayable shard or part still refuses the whole cost.
     QStringList manaReasons = spec.cost.unsupportedReasons();
     if (xReadable) {
-        manaReasons.removeAll(QStringLiteral("cost:X"));
+        settle(manaReasons, RefusalReason::fromLegacy(QStringLiteral("cost:X")));
     }
     if (!spec.hasPart && !spec.variable && spec.unsupported.isEmpty() &&
         (spec.cost.empty || spec.cost.mana.isEmpty() || spec.cost.mana.noCost || spec.cost.tap || spec.cost.untap ||

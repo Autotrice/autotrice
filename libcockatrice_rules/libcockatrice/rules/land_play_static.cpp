@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "land_play_static.h"
 
+#include "refusal_reason.h"
 #include "script_support.h"
 
 #include <QSet>
@@ -137,11 +138,11 @@ LandPlayStatic LandPlayStatic::forEffect(const ScriptAbility &ability, const QMa
 {
     LandPlayStatic out = parse(ability, svars);
     if (out.rememberedPlayer) {
-        out.reasons.removeAll(QStringLiteral("static-param:CantPlayLand.Player.IsRemembered"));
+        settle(out.reasons, RefusalReason::fromLegacy(QStringLiteral("static-param:CantPlayLand.Player.IsRemembered")));
     }
     if (out.namedCardOnly) {
         // The Effect holds the name its spell chose; the server matches the played land against it.
-        out.reasons.removeAll(QStringLiteral("valid:Card.NamedCard"));
+        settle(out.reasons, RefusalReason::fromLegacy(QStringLiteral("valid:Card.NamedCard")));
     }
     return out;
 }

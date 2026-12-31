@@ -22,10 +22,12 @@
 // object. Read for a plain card selector (`Creature`, `Creature.YouCtrl`); a selector that reads a remembered set,
 // a trigger reference or a player stays manual.
 
+#include "../check_context.h"
 #include "../copy_spec.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
+#include "../refusal_reason.h"
 #include "../script_support.h"
 
 namespace rules
@@ -60,7 +62,7 @@ QStringList checkCopySpell(const ScriptAbility &ability, bool playerChosen, cons
          (who.namesOnePlayer() || who.kind == PlayerSpec::Kind::NonTriggeredCardController) &&
          (who.kind != PlayerSpec::Kind::ChosenPlayer || playerChosen));
     if (controllerReadable) {
-        reasons.removeAll(QStringLiteral("param:CopySpellAbility.Controller"));
+        settle(reasons, RefusalReason::param(QStringLiteral("CopySpellAbility"), QStringLiteral("Controller")));
     }
     const bool targeted = !spec.validTgts.isEmpty();
     if (!spec.targetValidTargeting.isEmpty()) {
@@ -118,10 +120,7 @@ QStringList checkCopySpell(const ScriptAbility &ability, bool playerChosen, cons
 void registerCopySpellChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkCopySpell(ability, playerChosen, nullptr);
-    };
-    check.checkWithSvars = checkCopySpell;
+    check.check = listCheck(checkCopySpell);
     check.changesBoard = true;
     registry.add(QStringLiteral("CopySpellAbility"), check);
 }

@@ -400,7 +400,7 @@ TEST(T8KwFuseSpec, FusedFaceAddsTheCostsAndChainsTheRightHalfAfterTheLeft)
     EXPECT_EQ(fused->manaCost, QStringLiteral("R B"));
     EXPECT_EQ(fused->name, QStringLiteral("Test Fire // Test Ice"));
     ASSERT_FALSE(fused->abilities.isEmpty());
-    EXPECT_EQ(fused->abilities[0].param(QStringLiteral("SubAbility")), QStringLiteral("FuseRightHalf"));
+    EXPECT_EQ(fused->abilities[0].param(QStringLiteral("SubAbility")), rules::keywordSVar(u"FuseRightHalf"));
 
     const auto plain = library.find(QStringLiteral("Test Plain // Test Other"));
     ASSERT_TRUE(plain);

@@ -434,11 +434,11 @@ TEST(VanishingFadingParse, FadingExpandsToEtbCountersAndOneUpkeepTriggerBranchin
     EXPECT_EQ(face.triggers[0].param(QStringLiteral("ValidPlayer")), QStringLiteral("You"));
     EXPECT_EQ(face.triggers[0].param(QStringLiteral("TriggerZones")), QStringLiteral("Battlefield"));
     EXPECT_FALSE(face.triggers[0].has(QStringLiteral("CheckSVar")));
-    EXPECT_EQ(face.svars.value(QStringLiteral("FadingLeft")), QStringLiteral("Count$CardCounters.FADE"));
+    EXPECT_EQ(face.svars.value(rules::keywordSVar(u"FadingLeft")), QStringLiteral("Count$CardCounters.FADE"));
     const rules::ScriptAbility branch =
         rules::ScriptAbility::parse(face.svars.value(face.triggers[0].param(QStringLiteral("Execute"))));
     EXPECT_EQ(branch.api, QStringLiteral("Branch"));
-    EXPECT_EQ(branch.param(QStringLiteral("BranchConditionSVar")), QStringLiteral("FadingLeft"));
+    EXPECT_EQ(branch.param(QStringLiteral("BranchConditionSVar")), rules::keywordSVar(u"FadingLeft"));
     EXPECT_EQ(branch.param(QStringLiteral("BranchConditionSVarCompare")), QStringLiteral("GE1"));
     const rules::ScriptAbility remove =
         rules::ScriptAbility::parse(face.svars.value(branch.param(QStringLiteral("TrueSubAbility"))));

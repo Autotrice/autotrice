@@ -6,6 +6,7 @@
 // a card." The server offers a Lesson in the caster's sideboard and the rummage (discard a card, then draw one), or
 // nothing. A plain `DB$ Learn` is read; conditions and other parameters stay manual.
 
+#include "../check_context.h"
 #include "../effect_registry.h"
 
 namespace rules
@@ -25,7 +26,7 @@ QStringList checkLearn(const ScriptAbility &ability, bool playerChosen)
 void registerLearnChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkLearn;
+    check.check = listCheck(checkLearn);
     check.changesBoard = false;
     check.changesHand = true;
     check.definedNamesPlayers = true; // #2283: Defined$ names players; a damaged permanent is no player

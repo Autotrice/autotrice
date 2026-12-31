@@ -358,7 +358,8 @@ public:
             return QStringLiteral("the library is unavailable");
         }
         const QString valid = link.param(QStringLiteral("Valid"), QStringLiteral("Card")).trimmed();
-        rules::ValidSelector selector = rules::ValidSelector::parse(valid, true, true, false, true);
+        rules::ValidSelector selector =
+            rules::ValidSelector::parse(valid, {.allowX = true, .allowY = true, .allowNamedVar = true});
         if (!selector.isSupported()) {
             return manual;
         }

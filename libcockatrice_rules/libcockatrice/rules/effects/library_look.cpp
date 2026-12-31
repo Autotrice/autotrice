@@ -12,6 +12,8 @@
 // `RevealedDestination`, `Reveal$` variants, random order and the other destinations stay manual and report
 // `param:Dig.<key>` or `dig:<why>`.
 
+#include "../chain_reads.h"
+#include "../check_context.h"
 #include "../count_expr.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
@@ -595,35 +597,42 @@ QStringList checkDigMultiple(const ScriptAbility &ability, bool playerChosen, co
 
 } // namespace
 
+namespace
+{
+/// What Dig reads from the trigger's event and the chain's target.
+void digInContext(const CheckContext &context, CheckResult &out)
+{
+    const ScriptAbility &ability = context.ability;
+    // W22-13 DIG-PLAYER: Dig and DigUntil resolve Defined$ player forms through definedresolver::resolvePlayers /
+    // definedChoosers when the trigger's event, the link's own player target or an earlier targeted link supplies
+    // the named player(s).
+    detail::settleLibraryPlayer(context, out);
+    // DIG-ATTACKING-DEFENDER: `Attacking$ DefendingPlayer & Valid Planeswalker.ControlledBy DefendingPlayer` on a
+    // Dig reads the defending player of the trigger's event, so it stands only in an attack trigger's chain.
+    if (ability.param(QStringLiteral("Attacking")).trimmed() == attackingDefenderOrPlaneswalkerForm() &&
+        !context.trigger().hasTriggeredDefendingPlayer) {
+        out.raise(QStringLiteral("param:Dig.Attacking"));
+    }
+}
+} // namespace
+
 void registerLibraryLookChecks(EffectRegistry &registry)
 {
     EffectCheck scry;
-    scry.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkScry(ability, playerChosen, nullptr);
-    };
-    scry.checkWithSvars = checkScry;
+    scry.check = listCheck(checkScry);
     scry.definedNamesPlayers = true;
     registry.add(QStringLiteral("Scry"), scry);
     EffectCheck surveil;
-    surveil.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkSurveil(ability, playerChosen, nullptr);
-    };
-    surveil.checkWithSvars = checkSurveil;
+    surveil.check = listCheck(checkSurveil);
     surveil.definedNamesPlayers = true;
     registry.add(QStringLiteral("Surveil"), surveil);
     EffectCheck dig;
-    dig.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkDig(ability, playerChosen, nullptr);
-    };
-    dig.checkWithSvars = checkDig;
+    dig.check = inContext(listCheck(checkDig), digInContext);
     dig.definedNamesPlayers = true; // #2283: the player whose library is looked at
     dig.changesHand = true;         // the picked cards go to the hand, so a later Discard pick can't be asked up front
     registry.add(QStringLiteral("Dig"), dig);
     EffectCheck digMultiple;
-    digMultiple.check = [](const ScriptAbility &ability, bool playerChosen) {
-        return checkDigMultiple(ability, playerChosen, nullptr);
-    };
-    digMultiple.checkWithSvars = checkDigMultiple;
+    digMultiple.check = listCheck(checkDigMultiple);
     digMultiple.definedNamesPlayers = true;
     digMultiple.changesHand = true;
     registry.add(QStringLiteral("DigMultiple"), digMultiple);

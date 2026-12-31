@@ -352,8 +352,9 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         bool asked = false;
         bool nothingToShow = false;
         for (const QString &part : validParts) {
-            rules::ValidSelector selector = rules::ValidSelector::parse(
-                part.isEmpty() || rememberedOnly ? QStringLiteral("Card") : part, true, true, false, true);
+            rules::ValidSelector selector =
+                rules::ValidSelector::parse(part.isEmpty() || rememberedOnly ? QStringLiteral("Card") : part,
+                                            {.allowX = true, .allowY = true, .allowNamedVar = true});
             // VALID-X: a `cmcEQX` style filter reads X from the ability's SVars; bind it now or every card answers
             // Unknown. The hand being picked from is listed for the count, since this link reads it itself.
             if (const QString why = effectsupport::bindSelectorX(selector, part, handlerContext, p); !why.isEmpty()) {

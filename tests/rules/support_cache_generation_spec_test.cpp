@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/check_context.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/script_support.h>
 
@@ -27,9 +28,9 @@ bool linkSupported(const CardFace &face)
 void registerProbe(bool accept)
 {
     EffectCheck check;
-    check.check = [accept](const ScriptAbility &, bool) {
+    check.check = listCheck([accept](const ScriptAbility &, bool) {
         return accept ? QStringList{} : QStringList{QStringLiteral("test:refused")};
-    };
+    });
     EffectRegistry::instance().add(kApi, check);
 }
 } // namespace

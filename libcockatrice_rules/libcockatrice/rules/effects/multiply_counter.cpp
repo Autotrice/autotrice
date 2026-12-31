@@ -5,8 +5,10 @@
 //
 //  - `Multiplier$ N` (an integer, 2 when absent): each kind ends up with N times as many counters.
 //  - `CounterType$ K`: only that kind is multiplied; absent means every kind the permanent has.
-// The subject comes from an arrow or from Defined$ (Self when absent). Counters on players (`Defined$ You`) stay manual.
+// The subject comes from an arrow or from Defined$ (Self when absent). Counters on players (`Defined$ You`) stay
+// manual.
 
+#include "../check_context.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
@@ -19,7 +21,8 @@ namespace
 
 QStringList checkMultiplyCounter(const ScriptAbility &ability, bool playerChosen)
 {
-    static const QSet<QString> allowed = {"CounterType", "Multiplier", "Defined", "ValidTgts", "TargetMin", "TargetMax"};
+    static const QSet<QString> allowed = {"CounterType", "Multiplier", "Defined",
+                                          "ValidTgts",   "TargetMin",  "TargetMax"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
     if (ability.has(QStringLiteral("Multiplier"))) {
         bool ok = false;
@@ -47,7 +50,7 @@ QStringList checkMultiplyCounter(const ScriptAbility &ability, bool playerChosen
 void registerMultiplyCounterChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkMultiplyCounter;
+    check.check = listCheck(checkMultiplyCounter);
     check.changesBoard = true;
     // #2283: the handler reads card-valued Defined$ forms only (definedresolver::resolveCards); counters on a
     // Defined$ player stay manual.

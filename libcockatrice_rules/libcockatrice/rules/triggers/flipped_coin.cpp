@@ -5,6 +5,7 @@
 // heads wins; a flip with NoCall$ True has no winner and never satisfies Win or Lose). Without ValidResult$ every flip
 // counts. Mode$ FlippedCoinOnce (a batch of flips) stays manual.
 
+#include "../refusal_reason.h"
 #include "../trigger_mode.h"
 #include "event_params.h"
 
@@ -20,7 +21,7 @@ void parseFlippedCoin(const ScriptAbility &trigger, TriggerSpec &spec)
     eventparams::checkParams(trigger, spec, QStringLiteral("FlippedCoin"),
                              {"ValidPlayer", "ValidResult", "Execute", "TriggerZones", "OptionalDecider"});
     if (eventparams::watchZonesSupported(trigger.param(QStringLiteral("TriggerZones")))) {
-        spec.unsupported.removeAll(QStringLiteral("trigger-param:FlippedCoin.TriggerZones"));
+        settle(spec.unsupported, RefusalReason::fromLegacy(QStringLiteral("trigger-param:FlippedCoin.TriggerZones")));
     } else {
         spec.unsupported.append(QStringLiteral("trigger-param:FlippedCoin.TriggerZones"));
     }

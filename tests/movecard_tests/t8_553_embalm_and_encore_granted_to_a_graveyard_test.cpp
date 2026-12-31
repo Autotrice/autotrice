@@ -424,7 +424,7 @@ TEST(GrantedKeywordSupport, TheLineComesFromOneSource)
     QMap<QString, QString> svars;
     const QString line = rules::graveyardKeywordAbility(QStringLiteral("Encore"), QStringLiteral("2 R"), &svars);
     EXPECT_TRUE(line.contains(QStringLiteral("RepeatEach")));
-    EXPECT_TRUE(svars.contains(QStringLiteral("DBEncoreCopy")));
+    EXPECT_TRUE(svars.contains(rules::keywordSVar(u"DBEncoreCopy")));
     EXPECT_EQ(rules::graveyardKeywordAbility(QStringLiteral("Embalm"), QStringLiteral("W")),
               rules::graveyardTokenCopyAbility(QStringLiteral("Embalm"), QStringLiteral("W")));
     EXPECT_TRUE(rules::graveyardKeywordAbility(QStringLiteral("Unearth"), QStringLiteral("W")).isEmpty());

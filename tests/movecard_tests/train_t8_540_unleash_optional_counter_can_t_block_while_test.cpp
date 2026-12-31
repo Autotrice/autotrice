@@ -321,7 +321,7 @@ TEST_F(UnleashTest, UnleashParsesIntoAReadableCounterOrNothingChoice)
     const rules::CardFace &face = lookup.script->faces[lookup.face];
     const rules::EtbChooseSpec spec = rules::EtbChooseSpec::parse(face);
     EXPECT_TRUE(spec.isReadable());
-    EXPECT_EQ(spec.branchSvars, (QStringList{"UnleashCounter", "UnleashNone"}));
+    EXPECT_EQ(spec.branchSvars, (QStringList{"__kw_UnleashCounter", "__kw_UnleashNone"}));
     const rules::FaceSupport support = rules::checkSupport(face);
     EXPECT_TRUE(support.vetoReasons.isEmpty()) << support.vetoReasons.join(',').toStdString();
     bool seen = false;
@@ -335,7 +335,7 @@ TEST_F(UnleashTest, UnleashParsesIntoAReadableCounterOrNothingChoice)
     EXPECT_TRUE(seen);
 }
 
-TEST_F(UnleashTest, ASecondUnleashOrAClashingSvarStaysManual)
+TEST_F(UnleashTest, ASecondUnleashStaysManualAndACardsOwnSvarDoesNotClash)
 {
     const auto twice = server.library.find(QStringLiteral("Test Unleash Twice"));
     ASSERT_NE(twice.script, nullptr);
@@ -349,8 +349,9 @@ TEST_F(UnleashTest, ASecondUnleashOrAClashingSvarStaysManual)
     }
     const auto clash = server.library.find(QStringLiteral("Test Unleash Clash"));
     ASSERT_NE(clash.script, nullptr);
-    EXPECT_FALSE(rules::EtbChooseSpec::parse(clash.script->faces[clash.face]).present);
-    EXPECT_TRUE(clash.script->faces[clash.face].statics.isEmpty());
+    const rules::CardFace &clashFace = clash.script->faces[clash.face];
+    EXPECT_TRUE(rules::EtbChooseSpec::parse(clashFace).present);
+    EXPECT_EQ(clashFace.svars.value(QStringLiteral("UnleashChoice")), QStringLiteral("DB$ Draw | NumCards$ 1"));
 }
 
 TEST_F(UnleashTest, YesPutsTheCounterOnAndTheCreatureCannotBlock)

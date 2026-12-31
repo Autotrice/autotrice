@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/check_context.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/optional_attack_cost.h>
 #include <libcockatrice/rules/script_support.h>
@@ -51,7 +52,7 @@ TEST(T8_527Enlist, TheEnlistLinkIsASupportedEffect)
     // The link the offer runs on resolve is supported on its own (no parameters: the creature to tap is picked then).
     const EffectCheck *check = EffectRegistry::instance().find(QStringLiteral("AttackEnlist"));
     ASSERT_NE(check, nullptr);
-    const QStringList reasons = check->check(ScriptAbility::parse(QStringLiteral("DB$ AttackEnlist")), false);
+    const QStringList reasons = runCheck(*check, ScriptAbility::parse(QStringLiteral("DB$ AttackEnlist")), false);
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
 }
 

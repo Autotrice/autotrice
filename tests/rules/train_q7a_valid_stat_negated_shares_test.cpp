@@ -23,7 +23,7 @@ TEST(ValidSelectorStatX, SymbolicStatComparisonsReadX)
 {
     for (const char *form : {"Card.cmcEQX", "Card.cmcLEX", "Card.cmcGEX", "Creature.powerEQX", "Creature.toughnessLEX",
                              "Card.basePowerGEX", "Card.baseToughnessLTX", "Card.numColorsEQX"}) {
-        const ValidSelector s = ValidSelector::parse(QString::fromLatin1(form), /*allowX=*/true);
+        const ValidSelector s = ValidSelector::parse(QString::fromLatin1(form), {.allowX = true});
         EXPECT_TRUE(s.isSupported()) << form << " -> " << s.unsupported.join(QLatin1Char(',')).toStdString();
         EXPECT_TRUE(s.usesX()) << form;
         EXPECT_EQ(s.xVar, QStringLiteral("X")) << form;
@@ -37,13 +37,13 @@ TEST(ValidSelectorStatX, SymbolicStatComparisonsReadX)
     bear.toughness = 3;
     bear.cmcKnown = true;
     bear.cmc = 3;
-    const ValidSelector eq = ValidSelector::parse(QStringLiteral("Creature.powerEQX"), true);
+    const ValidSelector eq = ValidSelector::parse(QStringLiteral("Creature.powerEQX"), {.allowX = true});
     EXPECT_EQ(eq.matches(bear), Match::Unknown); // X not bound
     bear.xValue = 3;
     EXPECT_EQ(eq.matches(bear), Match::Yes);
     bear.xValue = 2;
     EXPECT_EQ(eq.matches(bear), Match::No);
-    const ValidSelector le = ValidSelector::parse(QStringLiteral("Creature.toughnessLEX"), true);
+    const ValidSelector le = ValidSelector::parse(QStringLiteral("Creature.toughnessLEX"), {.allowX = true});
     bear.xValue = 3;
     EXPECT_EQ(le.matches(bear), Match::Yes);
     bear.xValue = 2;
@@ -56,7 +56,7 @@ TEST(ValidSelectorStatX, SymbolicStatComparisonsReadX)
 
 TEST(ValidSelectorStatX, YIsReadWhenTheCallerAllowsIt)
 {
-    ValidSelector y = ValidSelector::parse(QStringLiteral("Card.cmcLEY"), /*allowX=*/true, /*allowY=*/true);
+    ValidSelector y = ValidSelector::parse(QStringLiteral("Card.cmcLEY"), {.allowX = true, .allowY = true});
     ASSERT_TRUE(y.isSupported());
     EXPECT_EQ(y.xVar, QStringLiteral("Y"));
     CardFacts c = creature();

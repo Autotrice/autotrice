@@ -114,7 +114,8 @@ using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"goad", "Name:Test Goad\nManaCost:1 R\nTypes:Instant\nA:SP$ Goad | ValidTgts$ Creature\n"},
-    {"odd", "Name:Test Odd Aura\nManaCost:1 R\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Creature | Goad$ True\n"},
+    {"odd",
+     "Name:Test Odd Aura\nManaCost:1 R\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ Creature | Goad$ True\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
@@ -398,7 +399,7 @@ TEST_F(TriggerSourceFilterTest, GoadedFactIsFilledFromTheGoadBuff)
     rules::CardFacts before = serverrules::factsOf(server.library, bear, false, false);
     EXPECT_TRUE(before.combat.goadedKnown);
     EXPECT_FALSE(before.combat.goaded);
-    const rules::ValidSelector selector = rules::ValidSelector::parse("Creature.IsGoaded", false, false, true);
+    const rules::ValidSelector selector = rules::ValidSelector::parse("Creature.IsGoaded", {.allowCombatRefs = true});
     EXPECT_EQ(selector.matches(before), rules::Match::No);
 
     Server_Card *spell = place(players[0], "Test Goad", ZoneNames::STACK);
@@ -420,7 +421,7 @@ TEST_F(TriggerSourceFilterTest, GoadStaticJudgingDoesNotPoisonSiblingFactsInside
     Server_Card *bear = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *other = place(players[1], "Test Bear", ZoneNames::TABLE);
     place(players[0], "Test Odd Aura", ZoneNames::TABLE);
-    const rules::ValidSelector selector = rules::ValidSelector::parse("Creature.IsGoaded", false, false, true);
+    const rules::ValidSelector selector = rules::ValidSelector::parse("Creature.IsGoaded", {.allowCombatRefs = true});
     const serverrules::BoardEvalScope scope(game, server.library);
     // Judging the first read walks the goad static over every sibling permanent; each sibling must still be judged.
     const rules::CardFacts first = serverrules::factsOf(server.library, bear, false, false);

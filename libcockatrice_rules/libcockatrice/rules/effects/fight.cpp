@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Autotrice contributors
 // Fight: the support side. The resolve side is game/effects/fight_handler.cpp in the network library.
 
+#include "../check_context.h"
 #include "../defined_spec.h"
 #include "../effect_registry.h"
 #include "../target_spec.h"
@@ -68,7 +69,7 @@ QStringList checkFight(const ScriptAbility &ability, bool playerChosen)
 void registerFightChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = checkFight;
+    check.check = listCheck(checkFight);
     check.changesBoard = true;
     registry.add(QStringLiteral("Fight"), check);
 }

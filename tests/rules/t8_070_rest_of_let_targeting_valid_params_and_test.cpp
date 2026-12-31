@@ -90,18 +90,18 @@ TEST(T8_070CombatRefs, MatcherAnswersFromFilledFacts)
 {
     CardFacts f = creature();
     for (const char *prop : {"Creature.IsGoaded", "Creature.enlistedThisCombat", "Creature.hadToAttackThisCombat"}) {
-        EXPECT_EQ(ValidSelector::parse(QString::fromLatin1(prop), false, false, true).matches(f), Match::Unknown)
+        EXPECT_EQ(ValidSelector::parse(QString::fromLatin1(prop), {.allowCombatRefs = true}).matches(f), Match::Unknown)
             << prop;
     }
     f.combat.goadedKnown = true;
     f.combat.goaded = true;
-    EXPECT_EQ(ValidSelector::parse("Creature.IsGoaded", false, false, true).matches(f), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Creature.IsGoaded", {.allowCombatRefs = true}).matches(f), Match::Yes);
     f.combat.enlistedKnown = true;
     f.combat.enlistedThisCombat = true;
-    EXPECT_EQ(ValidSelector::parse("Creature.enlistedThisCombat", false, false, true).matches(f), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Creature.enlistedThisCombat", {.allowCombatRefs = true}).matches(f), Match::Yes);
     f.combat.hadToAttackKnown = true;
     f.combat.hadToAttackThisCombat = true;
-    EXPECT_EQ(ValidSelector::parse("Creature.hadToAttackThisCombat", false, false, true).matches(f), Match::Yes);
+    EXPECT_EQ(ValidSelector::parse("Creature.hadToAttackThisCombat", {.allowCombatRefs = true}).matches(f), Match::Yes);
 }
 
 // A caller that has not opted in still refuses them: the flag is the caller's, not the property's.

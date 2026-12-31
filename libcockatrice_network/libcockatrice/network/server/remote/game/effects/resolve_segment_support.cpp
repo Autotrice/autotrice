@@ -21,7 +21,7 @@ int armParadigm(Server_Game *game,
 {
     for (const EffectStatic &entry : game->getEffectStatics()) {
         if (entry.detachedSource && entry.controllerId == controller->getPlayerId() && entry.sourceName == name &&
-            entry.triggers == QStringList{QStringLiteral("ParadigmTrigger")}) {
+            entry.triggers == QStringList{rules::keywordSVar(u"ParadigmTrigger")}) {
             return -1;
         }
     }
@@ -29,7 +29,7 @@ int armParadigm(Server_Game *game,
     entry.controllerId = controller->getPlayerId();
     entry.sourcePlayerId = controller->getPlayerId();
     entry.sourceCardId = -1;
-    entry.triggers = {QStringLiteral("ParadigmTrigger")};
+    entry.triggers = {rules::keywordSVar(u"ParadigmTrigger")};
     entry.detachedSource = true;
     entry.sourceName = name;
     entry.sourceProviderId = providerId;

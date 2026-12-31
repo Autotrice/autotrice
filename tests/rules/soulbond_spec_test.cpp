@@ -38,8 +38,8 @@ TEST(SoulbondSpecTest, KeywordBecomesTwoTriggers)
 {
     const CardFace f = face(QStringLiteral("K:Soulbond\n"));
     ASSERT_EQ(f.triggers.size(), 2);
-    EXPECT_EQ(f.svars.value(QStringLiteral("SoulbondSelf")), QLatin1String("DB$ Soulbond | Pair$ Pick"));
-    EXPECT_EQ(f.svars.value(QStringLiteral("SoulbondOther")), QLatin1String("DB$ Soulbond | Pair$ Entering"));
+    EXPECT_EQ(f.svars.value(rules::keywordSVar(u"SoulbondSelf")), QLatin1String("DB$ Soulbond | Pair$ Pick"));
+    EXPECT_EQ(f.svars.value(rules::keywordSVar(u"SoulbondOther")), QLatin1String("DB$ Soulbond | Pair$ Entering"));
     EXPECT_NE(f.triggers[1].param(QStringLiteral("ValidCard")).indexOf(QLatin1String("Other")), -1);
 }
 

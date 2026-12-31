@@ -442,7 +442,7 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         }
         QString type = part.selector;
         type.replace(QLatin1Char(';'), QLatin1Char(','));
-        const rules::ValidSelector pick = rules::ValidSelector::parse(type, true);
+        const rules::ValidSelector pick = rules::ValidSelector::parse(type, {.allowX = true});
         int ours = 0;
         for (const Server_Card *card : own->getCards()) {
             if (!serverrules::exists(card)) {
