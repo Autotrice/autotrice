@@ -971,6 +971,16 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         if (survival == GrantedSurvival::Lost) {
             return;
         }
+        // #4724: a line about its own permanent (or what that is attached to) gives any other card nothing, whatever
+        // its condition says. The condition may count the whole board, so it isn't asked for them.
+        if (!line.effect && line.ability && line.source) {
+            const QString defined = line.ability->param(QStringLiteral("AffectedDefined")).trimmed();
+            if ((defined == QLatin1String("Self") && line.source != card) ||
+                ((defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped")) &&
+                 line.source->getParentCard() != card)) {
+                return;
+            }
+        }
         const QStringList judged =
             secondPass ? keywordsSoFar(game, library, card, result.keywords, loss) : QStringList();
         // A protection or targeting keyword whose gate can't be decided may be there: not a confident No.
