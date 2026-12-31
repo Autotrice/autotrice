@@ -22,10 +22,6 @@ QString planRecordingExile(const rules::ScriptAbility &link,
 /// return, tap, behold or reveal it can read). The one count the payment and the exiled-with check share.
 int costPickParts(const rules::Cost &cost);
 
-/// EXILED-WITH: true when every exile part of @p cost is one CostPayer picks and records with the host: it is the
-/// cost's only pick part and it can be read (not an X or "1+" amount). Anything else is left to the player.
-bool costExilesArePicked(const rules::Cost &cost);
-
 /// EXILED-WITH: whether @p host's script reads `Defined$ ExiledWith` (only such hosts keep a record).
 bool hostReadsExiledWith(const rules::CardScriptLibrary &library, const Server_Card *host);
 
@@ -37,7 +33,8 @@ int addExiledWithRecord(Server_Game *game,
                         Server_Card *host,
                         int hostZoneChanges,
                         Server_Player *controller,
-                        Server_Card *card);
+                        Server_Card *card,
+                        bool fromCost = false);
 
 /// `ExiledWithSource` in a selector: the cards the source's exiled-with records name, for the pick or sweep out of
 /// exile. A non-empty return is why the server can't tell (the source exiles by a route that isn't recorded).

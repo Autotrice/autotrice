@@ -85,7 +85,7 @@ concept HasAllEffectStaticFields = requires(const T &s) {
                      oneOffTriggers, spentTriggers, sourceCard, sourceObject, sourceRecorded, sourceSerial,
                      hostZoneChanges,
                      exileLink, returnSvar, returnValid, returnText, returnName, returnProviderId, returnFace,
-                     returnPlayerId, exiledWith, hauntLink, melded, sourceZoneChanges, lkiZoneChanges, lkiPower,
+                     returnPlayerId, exiledWith, fromCost, hauntLink, melded, sourceZoneChanges, lkiZoneChanges, lkiPower,
                      lkiToughness, lkiCounters, timestamp] = x;
     }(s);
 };

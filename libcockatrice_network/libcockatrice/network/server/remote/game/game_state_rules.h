@@ -329,7 +329,7 @@ inline bool rsame(const EffectStatic &a, const EffectStatic &b)
                      sourceCopyOf, sourceTokenScript, faceScript, faceName, spawnerEvent, spellCopy, armed, fired,
                      oneOffTriggers, spentTriggers, sourceCard, sourceObject, sourceRecorded, sourceSerial,
                      hostZoneChanges, exileLink, returnSvar, returnValid, returnText, returnName, returnProviderId,
-                     returnFace, returnPlayerId, exiledWith, hauntLink, melded, sourceZoneChanges, lkiZoneChanges,
+                     returnFace, returnPlayerId, exiledWith, fromCost, hauntLink, melded, sourceZoneChanges, lkiZoneChanges,
                      lkiPower, lkiToughness, lkiCounters, timestamp] = x;
         return std::tie(controllerId, sourcePlayerId, sourceCardId, statics, replacements, id, triggers, abilities,
                         emblemCardId, emblemName, emblemText, duration, remembered, rememberedNames, exileOnMoved,
@@ -341,7 +341,7 @@ inline bool rsame(const EffectStatic &a, const EffectStatic &b)
                         sourceActiveFace, sourceCopyOf, sourceTokenScript, faceScript, faceName, spawnerEvent,
                         spellCopy, armed, fired, oneOffTriggers, spentTriggers, sourceCard, sourceObject,
                         sourceRecorded, sourceSerial, hostZoneChanges, exileLink, returnSvar, returnValid, returnText,
-                        returnName, returnProviderId, returnFace, returnPlayerId, exiledWith, hauntLink, melded,
+                        returnName, returnProviderId, returnFace, returnPlayerId, exiledWith, fromCost, hauntLink, melded,
                         sourceZoneChanges, lkiZoneChanges, lkiPower, lkiToughness, lkiCounters, timestamp);
     };
     return rsame(fields(a), fields(b));

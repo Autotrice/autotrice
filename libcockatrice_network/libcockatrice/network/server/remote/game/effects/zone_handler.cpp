@@ -7158,25 +7158,19 @@ void exilelinks::returnOrphaned(Server_Game *game, GameEventStorage &ges)
 
 /// EXILED-WITH: only ChangeZone and ChangeZoneAll record what they exile. True when @p face has another way to exile
 /// (a Dig, a mill, an exile cost CostPayer does not pick), so the record may be missing cards.
-static bool exilesUnrecorded(const rules::CardFace *face)
+static bool exilesUnrecorded(const rules::CardFace *face, bool costExilesRecorded)
 {
     if (!face) {
         return true;
     }
-    const auto unrecorded = [](const rules::ScriptAbility &line) {
+    const auto unrecorded = [costExilesRecorded](const rules::ScriptAbility &line) {
         // `ExiledMoveToGrave<...>` moves a card out of exile; it is not an exile.
         QString cost = line.param(QStringLiteral("Cost"));
         cost.remove(QRegularExpression(QStringLiteral("ExiledMoveToGrave<[^>]*>")));
-        // The exile parts of the host's own cost that CostPayer picks are recorded with the host (CR 607.2a); any
-        // other (an X amount, a second pick part) is paid by hand and not recorded.
-        const rules::Cost parsed = rules::Cost::parse(cost);
-        if (effecthandlers::costExilesArePicked(parsed)) {
-            for (const rules::CostPart &part : parsed.parts) {
-                if (part.kind == QLatin1String("Exile") || part.kind == QLatin1String("ExileFromGrave") ||
-                    part.kind == QLatin1String("ExileFromHand")) {
-                    cost.remove(part.raw);
-                }
-            }
+        // A cost exile CostPayer recorded with the host is known (CR 607.2a); one paid by hand (an alternative cost,
+        // a second pick part, a cost it could not read) is not.
+        if (costExilesRecorded) {
+            cost.remove(QRegularExpression(QStringLiteral("\\bExile(?:FromGrave|FromHand)?<[^>]*>")));
         }
         if (cost.contains(QLatin1String("Exile"))) {
             return true;
@@ -7213,22 +7207,6 @@ int effecthandlers::costPickParts(const rules::Cost &paid)
     return count;
 }
 
-bool effecthandlers::costExilesArePicked(const rules::Cost &cost)
-{
-    if (costPickParts(cost) != 1) {
-        return false;
-    }
-    for (const rules::CostPart &part : cost.parts) {
-        if (part.kind == QLatin1String("Exile") || part.kind == QLatin1String("ExileFromGrave") ||
-            part.kind == QLatin1String("ExileFromHand")) {
-            rules::AltCostPick readable;
-            QStringList unread;
-            return rules::AltCostPick::fromAbilityCostPart(part, readable, unread);
-        }
-    }
-    return false;
-}
-
 QString
 effecthandlers::exiledWithSourceCards(const EffectPlanContext &ctx, QSet<const Server_Card *> &out, bool noneIsFine)
 {
@@ -7239,7 +7217,15 @@ effecthandlers::exiledWithSourceCards(const EffectPlanContext &ctx, QSet<const S
         // An activated ability's token may not carry its source; the permanent it came from is the host then.
         host = ctx.sourcePermanent;
     }
-    if (host && exilesUnrecorded(serverrules::printedFaceOf(*ctx.library, host))) {
+    bool costRecorded = false;
+    if (host) {
+        const int hostZoneChanges = effectsupport::zoneChangesAsSource(ctx.spell, host);
+        for (const EffectStatic &entry : ctx.game->getEffectStatics()) {
+            costRecorded = costRecorded || (entry.exiledWith && entry.fromCost && entry.sourceCard == host &&
+                                            entry.sourceZoneChanges == hostZoneChanges);
+        }
+    }
+    if (host && exilesUnrecorded(serverrules::printedFaceOf(*ctx.library, host), costRecorded)) {
         return QStringLiteral("the server may not know every card exiled with this; resolve it by hand");
     }
     QList<EffectTarget> named;
@@ -7289,7 +7275,8 @@ int effecthandlers::addExiledWithRecord(Server_Game *game,
                                         Server_Card *host,
                                         int hostZoneChanges,
                                         Server_Player *controller,
-                                        Server_Card *card)
+                                        Server_Card *card,
+                                        bool fromCost)
 {
     EffectStatic entry;
     entry.controllerId = controller->getPlayerId();
@@ -7297,6 +7284,7 @@ int effecthandlers::addExiledWithRecord(Server_Game *game,
     entry.sourceCardId = host->getId();
     entry.sourceCard = host;
     entry.exiledWith = true;
+    entry.fromCost = fromCost;
     // The object whose ability this is, not what the host is now (CR 400.7, 607.2a).
     entry.sourceZoneChanges = hostZoneChanges;
     entry.duration = serverrules::Duration::permanent();

@@ -11335,7 +11335,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             for (const RememberedObject &object : ownCostExiled) {
                 if (Server_Card *exiled = serverrules::sameObject(game, object)) {
                     record.exiledWithIds.append(effecthandlers::addExiledWithRecord(
-                        game, host, effectsupport::zoneChangesAsSource(spell, host), player, exiled));
+                        game, host, effectsupport::zoneChangesAsSource(spell, host), player, exiled, true));
                 }
             }
         }
