@@ -204,6 +204,44 @@ void settleEarlierEntries(Server_Game *game,
     settled = int(entered.size());
 }
 
+bool entersWithNoLoyalty(Server_Game *game,
+                         const rules::CardScriptLibrary &library,
+                         Server_Player *controller,
+                         Server_Card *card)
+{
+    const rules::CardFace *face = serverrules::faceOf(library, card);
+    if (!face || !card->getEnteredCastFrom().isEmpty()) {
+        return false;
+    }
+    const EffectPlanContext ctx = effectsupport::makePlanContext(game, library, controller, card, card, &face->svars,
+                                                                 serverrules::livePlayers(game));
+    const auto isZero = [&](const QString &amount) {
+        if (face->svars.value(amount, amount).trimmed() == QLatin1String("Count$xPaid")) {
+            return card->getXPaid() <= 0; // not cast: X is 0 (CR 107.3m)
+        }
+        int value = 0;
+        return effectsupport::evalAmount(amount, ctx, &value) && value == 0;
+    };
+    const QString printed = face->loyalty.trimmed();
+    bool plain = false;
+    const int number = printed.toInt(&plain);
+    if (!plain) {
+        return !printed.isEmpty() && isZero(printed);
+    }
+    bool hasLine = false;
+    for (const QString &keyword : face->keywords) {
+        if (!keyword.startsWith(QLatin1String("etbCounter:LOYALTY"))) {
+            continue;
+        }
+        const rules::EtbCounter line = rules::EtbCounter::parse(keyword, face->svars);
+        if (!line.isValid() || line.countExpr.isEmpty() || !isZero(line.countExpr)) {
+            return false;
+        }
+        hasLine = true;
+    }
+    return number == 0 && hasLine; // a bare 0 is set by text the server doesn't read
+}
+
 void applyEtbCounters(Server_Game *game,
                       const rules::CardScriptLibrary &library,
                       Server_Player *controller,
