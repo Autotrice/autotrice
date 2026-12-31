@@ -604,7 +604,12 @@ struct CostPayRequest
     /// KW-CONVOKE: the creatures the payer chose in the convoke prompt (none is a valid answer). Not a protocol field.
     bool convokeAnswered = false;
     QList<int> convokePicks;
-    bool convokePrompt = false; ///< the pending prompt asks for convoke creatures, not an alternative-cost pick
+    /// KW-HARMONIZE: the creature the payer taps to reduce the cost by its power (-1: none, a valid answer). It is not
+    /// one of convokePicks: a spell may have Harmonize and Convoke at once. Not protocol fields.
+    bool harmonizeAnswered = false;
+    int harmonizePick = -1;
+    bool harmonizePrompt = false; ///< the pending prompt asks for the harmonize creature
+    bool convokePrompt = false;   ///< the pending prompt asks for convoke creatures, not an alternative-cost pick
     /// KW-ASSIST (CR 702.132): the caster named a player (stage 1), who said how much generic mana they pay from their
     /// own pool (stage 2). Not protocol fields: the server asks with prompts and fills these from the answers.
     bool assistAnswered = false; ///< both questions are done (a payer of 0 is a valid answer)
@@ -691,6 +696,7 @@ struct CostPayResult
         bool needed = false;
         bool players = false;   ///< pick an opponent, not cards
         bool convoke = false;   ///< KW-CONVOKE: choose any number (0..count) of creatures to tap
+        bool harmonize = false; ///< KW-HARMONIZE: choose a creature to tap for the reduction, or none
         bool anyCount = false;  ///< KW-TEAMWORK: choose one to count of them (the total power is checked)
         bool anyNumber = false; ///< `Sac<X/...>`: choose 0..count of them; the number chosen is X
         int assistStage = 0;    ///< KW-ASSIST: 1 asks the caster which player helps, 2 asks that player how much
