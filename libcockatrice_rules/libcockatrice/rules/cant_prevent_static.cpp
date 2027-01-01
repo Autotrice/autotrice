@@ -82,7 +82,7 @@ CantPreventStatic CantPreventStatic::parse(const ScriptAbility &ability, const Q
     if (out.condition.conditional) {
         if (!out.condition.isSupported()) {
             out.reasons.append(out.condition.reasons);
-        } else if (svars && !out.condition.unmeasurable(*svars).isEmpty()) {
+        } else if (!out.condition.measurable(svars)) {
             out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:CheckSVar")));
         }
     }
