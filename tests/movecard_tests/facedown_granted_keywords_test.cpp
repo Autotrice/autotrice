@@ -55,7 +55,8 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-class FaceDownGrantedKeywordsTest : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>
+class FaceDownGrantedKeywordsTest
+    : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>
 {
 protected:
     void SetUp() override
