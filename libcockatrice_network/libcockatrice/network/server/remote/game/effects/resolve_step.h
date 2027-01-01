@@ -148,6 +148,10 @@ struct Step
     QList<EndOfTurnBuff> buffs = {};
     /// Pump: (player id, card id) of the permanents marked to skip their controller's next untap step (PUMP-HIDDEN-KW)
     QList<std::pair<int, int>> noUntap = {};
+    /// Pump: the permanents that `buffs` and `noUntap` name by (player id, card id), as they were on the battlefield
+    /// before the first step ran (EffectPlanContext::plannedPermanent). An earlier step may change their controller, so
+    /// followPumpedPermanents finds them again when the step runs.
+    QMap<std::pair<int, int>, RememberedObject> pumped = {};
     /// Handler: an effect planned by a registered EffectHandler
     std::shared_ptr<PlannedEffect> effect = {};
     /// LeaveBattlefield: the follow-up links of a Moved replacement, run after the move with their own undo

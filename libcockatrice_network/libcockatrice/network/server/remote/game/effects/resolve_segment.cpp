@@ -3788,9 +3788,24 @@ QString runResolveSegment(SegmentContext &seg,
                              card,        library,    players, sourcePermanent, pausing,
                              damageOrder, dealt,      notices, stepRemaps,      tokenGroupCards,
                              noteDamage,  leaveRunner};
+    const auto recordPumped = [&](Step &pump, int playerId, int cardId) {
+        Server_Player *holder = cardId >= 0 ? findLivePlayer(game, playerId) : nullptr;
+        Server_CardZone *table = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
+        const RememberedObject planned = handlerContext.plannedPermanent(table ? table->getCard(cardId) : nullptr);
+        if (planned.recorded) {
+            pump.pumped.insert({playerId, cardId}, planned);
+        }
+    };
     for (Step &plannedStep : steps) {
         if (plannedStep.op == stepkind::NamedCounter) {
             plannedStep.subject = handlerContext.plannedPermanent(plannedStep.card);
+        } else if (plannedStep.op == stepkind::Pump && plannedStep.tokenGroup < 0) {
+            for (const EndOfTurnBuff &buff : std::as_const(plannedStep.buffs)) {
+                recordPumped(plannedStep, buff.targetPlayerId, buff.targetCardId);
+            }
+            for (const auto &[playerId, cardId] : std::as_const(plannedStep.noUntap)) {
+                recordPumped(plannedStep, playerId, cardId);
+            }
         }
     }
     for (const Step &plannedStep : steps) {

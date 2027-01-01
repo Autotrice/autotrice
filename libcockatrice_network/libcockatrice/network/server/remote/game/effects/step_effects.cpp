@@ -607,6 +607,7 @@ void PumpOp::execute(Step &step, StepRun &run) const
         resolvearms::executePumpStep(game, grant, record.steps, ges);
         return;
     }
+    resolvearms::followPumpedPermanents(step);
     resolvearms::executePumpStep(game, step, record.steps, ges);
 }
 
