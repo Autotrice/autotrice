@@ -255,7 +255,6 @@ protected:
     }
 };
 
-
 TEST_F(EtbRollUndoTest, HandEnterRecordsTheRolledBuffOnce)
 {
     startGame();
