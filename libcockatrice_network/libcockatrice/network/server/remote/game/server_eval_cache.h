@@ -2,6 +2,7 @@
 #define SERVER_EVAL_CACHE_H
 
 #include "server_effect_statics.h"
+#include "server_granted_abilities.h"
 #include "server_keyword_statics.h"
 #include "server_lost_abilities.h"
 #include "server_rules_support.h"
@@ -250,6 +251,9 @@ struct BoardEvalCache
     /// #4887: what in play adds to or changes the mana of a tap, collected once: every mana source asks for it, for
     /// each colour it can make. Read and written by tapModifierLines() (server_mana.cpp), outside any walk only.
     std::shared_ptr<const TapModifierLines> tapModifiers;
+    /// #4892: the mana abilities granted to each card: its mana summary asks for them several times. Read and written
+    /// by grantedManaOf(), outside any walk only.
+    WalkCache<GrantedManaSet> grantedMana;
     bool anyStaticGrantor = false;
     /// R6a: some permanent's static has `AddReplacementEffect$`: granted replacement lines exist to read.
     bool anyReplacementGrantor = false;

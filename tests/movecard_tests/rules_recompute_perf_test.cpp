@@ -350,6 +350,10 @@ const char *kScripts[][2] = {
                      "S:Mode$ Continuous | Affected$ Land.YouCtrl | AddAbility$ AnyMana\n"
                      "SVar:AnyMana:AB$ Mana | Cost$ T | Produced$ Any | Amount$ 1\n"
                      "A:AB$ Mana | Cost$ T | Produced$ Any\n"},
+    // #4892: a second mana grant, of one colour.
+    {"test_adept", "Name:Test Adept\nManaCost:1 G\nTypes:Creature Elf\nPT:1/1\n"
+                   "S:Mode$ Continuous | Affected$ Land.YouCtrl | AddAbility$ WhiteMana\n"
+                   "SVar:WhiteMana:AB$ Mana | Cost$ T | Produced$ W | Amount$ 1\n"},
     {"test_lost_lender", "Name:Test Lost Lender\nManaCost:2 R\nTypes:Enchantment\n"
                          "S:Mode$ Continuous | Affected$ Card.Self | AddStaticAbility$ Nowhere\n"},
 };
@@ -643,6 +647,16 @@ protected:
         GameCommand cmd;
         cmd.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell->getId());
         ASSERT_EQ(send(players[0], cmd), Response::RespOk);
+    }
+
+    /// Moves @p card from @p from's battlefield to a zone of @p to.
+    void moveFromTable(const Server_Card *card, Server_Player *from, Server_Player *to, const char *zoneName)
+    {
+        CardToMove move;
+        move.set_card_id(card->getId());
+        GameEventStorage ges;
+        EXPECT_EQ(from->moveCard(ges, zone(from, ZoneNames::TABLE), {&move}, zone(to, zoneName), 0, 0),
+                  Response::RespOk);
     }
 
     /// The mana summaries of everything on the battlefield, asked in one scope, one line per card.
@@ -1595,6 +1609,7 @@ TEST_F(RulesRecomputePerfTest, CachedAndUncachedManaSummariesAgree)
         EXPECT_NE(now, last) << what;
         last = now;
     };
+    Server_Card *lantern = nullptr;
     for (const char *name : {"Test Wake", "Test Ghast", "Test Reflection", "Test Wake", "Test Lantern"}) {
         Server_Card *card = makeCard(players[0], QString::fromLatin1(name));
         ASSERT_NE(card, nullptr);
@@ -1608,7 +1623,22 @@ TEST_F(RulesRecomputePerfTest, CachedAndUncachedManaSummariesAgree)
         changedAndAgrees("phased out");
         phasing::phaseIn(ges, card);
         changedAndAgrees("phased in");
+        if (card->getName() == QLatin1String("Test Lantern")) {
+            lantern = card;
+        }
     }
+    // #4892: two different grants at once, then each of them leaves.
+    Server_Card *adept = makeCard(players[0], QStringLiteral("Test Adept"));
+    ASSERT_NE(adept, nullptr);
+    changedAndAgrees("two grants");
+    moveFromTable(lantern, players[0], players[1], ZoneNames::TABLE);
+    changedAndAgrees("one grant under another player's control");
+    moveFromTable(adept, players[0], players[0], ZoneNames::GRAVE);
+    changedAndAgrees("the other grant gone");
+    moveFromTable(lantern, players[1], players[0], ZoneNames::TABLE);
+    changedAndAgrees("the first grant back");
+    moveFromTable(lantern, players[0], players[0], ZoneNames::GRAVE);
+    changedAndAgrees("no grant");
     resolveSpell(QStringLiteral("Test Tide"));
     changedAndAgrees("one Effect");
     resolveSpell(QStringLiteral("Test Tide"));
@@ -1663,6 +1693,51 @@ TEST_F(RulesRecomputePerfTest, OneScopeSeesATapBonusComeAndGo)
     EXPECT_EQ(says(), "G1");
     resolveSpell(QStringLiteral("Test Tide"));
     EXPECT_EQ(says(), "UG1");
+}
+
+// #4892: one scope held over the changes never serves the granted mana abilities of the board as it was.
+TEST_F(RulesRecomputePerfTest, OneScopeSeesAManaGrantComeAndGo)
+{
+    Server_Card *forest = makeCard(players[0], QStringLiteral("Test Forest"));
+    ASSERT_NE(forest, nullptr);
+    const serverrules::BoardEvalScope scope(game, server.library);
+    const auto says = [&] {
+        ServerInfo_CardMana mana;
+        if (const auto summary = ManaTapper(game, players[0], server.library).summary(forest)) {
+            summary->fillProto(&mana);
+        }
+        QStringList made;
+        for (const auto &ability : mana.abilities()) {
+            made << QString::fromStdString(ability.produces());
+        }
+        made.sort();
+        return made.join(QLatin1Char(' ')).toStdString();
+    };
+    const auto comesAndGoes = [&](const char *name, const std::string &without, const std::string &with) {
+        EXPECT_EQ(says(), without) << "before " << name;
+        Server_Card *card = makeCard(players[0], QString::fromLatin1(name));
+        ASSERT_NE(card, nullptr);
+        EXPECT_EQ(says(), with) << name;
+        card->setFaceDown(true);
+        EXPECT_EQ(says(), without) << name << " face down";
+        card->setFaceDown(false);
+        EXPECT_EQ(says(), with) << name << " face up";
+        GameEventStorage ges;
+        phasing::phaseOut(ges, card);
+        EXPECT_EQ(says(), without) << name << " phased out";
+        phasing::phaseIn(ges, card);
+        EXPECT_EQ(says(), with) << name << " phased in";
+        moveFromTable(card, players[0], players[1], ZoneNames::TABLE);
+        EXPECT_EQ(says(), without) << name << " under another player's control";
+        moveFromTable(card, players[1], players[0], ZoneNames::TABLE);
+        EXPECT_EQ(says(), with) << name << " back";
+        moveFromTable(card, players[0], players[0], ZoneNames::GRAVE);
+        EXPECT_EQ(says(), without) << name << " gone";
+    };
+    comesAndGoes("Test Lantern", "G", "G WUBRG");
+    comesAndGoes("Test Adept", "G", "G W");
+    ASSERT_NE(makeCard(players[0], QStringLiteral("Test Lantern")), nullptr);
+    comesAndGoes("Test Adept", "G WUBRG", "G W WUBRG");
 }
 
 // Event_CardEffectsChanged: with many tokens, four devotion gods and keyword lords, a recompute that changes nothing
