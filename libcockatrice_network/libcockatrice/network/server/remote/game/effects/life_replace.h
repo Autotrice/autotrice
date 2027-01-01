@@ -18,6 +18,7 @@
 
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/link_specs/life_replace_link_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -73,7 +74,7 @@ inline int replacedLifeGain(const rules::CardScriptLibrary &library,
         bool lose = false; ///< "that player loses that much life instead": the gain becomes a loss
     };
     const auto couldNameGainer = [&](const rules::ScriptAbility &line, const Server_Player *holder) {
-        const QString valid = line.param(QStringLiteral("ValidPlayer")).trimmed();
+        const QString valid = rules::LifeReplaceLinkSpec(line).validPlayer().trimmed();
         if (valid == QLatin1String("You")) {
             return holder == gainer;
         }

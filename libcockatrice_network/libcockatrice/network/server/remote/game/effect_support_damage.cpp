@@ -37,8 +37,10 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/link_specs/effect_support_damage_link_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -890,7 +892,7 @@ int replacedDamageAmount(Server_Game *game,
                 chain.append({HalfStep, 0, holder->getName()});
                 break;
             case rules::ReplacementSpec::DamageAmount::HalfDown:
-                if (line.param(QStringLiteral("PreventionEffect")).trimmed() == QLatin1String("True")) {
+                if (rules::EffectSupportDamageLinkSpec(line).preventionEffect().trimmed() == QLatin1String("True")) {
                     chain.append({HalfStepUp, 0, holder->getName()});
                 } else {
                     chain.append({HalveStep, 0, {}}); // Ghosts of the Innocent: "deals half that damage, rounded down"
@@ -938,8 +940,8 @@ int replacedDamageAmount(Server_Game *game,
                 return true; // the battlefield path is unchanged
             }
             for (const QString &raw :
-                 line.param(QStringLiteral("ActiveZones")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                if (raw.trimmed() == QLatin1String("Command")) {
+                 rules::splitTrimmed(rules::EffectSupportDamageLinkSpec(line).activeZones(), QLatin1Char(','))) {
+                if (raw == QLatin1String("Command")) {
                     return true;
                 }
             }

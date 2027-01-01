@@ -12,6 +12,8 @@
 #include <QRegularExpression>
 #include <algorithm>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/link_builder.h>
+#include <libcockatrice/rules/link_specs/repeat_link_spec.h>
 #include <libcockatrice/rules/paused_pick.h>
 #include <libcockatrice/rules/planned_set_zones.h>
 #include <libcockatrice/rules/repeat_each.h>
@@ -30,6 +32,7 @@ void repeatPasses(const rules::ScriptAbility &link,
                   const std::function<void(const rules::ScriptAbility &pass)> &pass,
                   bool *lazy)
 {
+    const rules::RepeatLinkSpec linkSpec{link};
     ctx.players = players;
     // #2900: an optional Repeat ("you may repeat this process") plans its first pass only, like a stop form. The
     // resolver runs it and asks at the marker, once the players have seen what the pass did.
@@ -39,38 +42,37 @@ void repeatPasses(const rules::ScriptAbility &link,
     if (lazy) {
         *lazy = stops;
     }
-    const QString head = link.param(QStringLiteral("RepeatSubAbility")).trimmed();
+    const QString head = linkSpec.repeatSubAbility().trimmed();
     const rules::ScriptAbility first =
         ctx.svars ? rules::ScriptAbility::parse(ctx.svars->value(head)) : rules::ScriptAbility();
     int times = 0;
-    if (stops && first.isValid() && !link.has(QStringLiteral("MaxRepeat"))) {
+    if (stops && first.isValid() && !linkSpec.hasMaxRepeat()) {
         times = 1; // RP1: do-while, the first pass always runs; the marker measures whether another follows
     } else if (!first.isValid() || !amountOf(link, QStringLiteral("MaxRepeat"), ctx, &times)) {
         *halted = true;
         *refusal = QStringLiteral("can't work out how many times to repeat (MaxRepeat$ %1); resolve it by hand")
-                       .arg(link.param(QStringLiteral("MaxRepeat")).trimmed());
+                       .arg(linkSpec.maxRepeat().trimmed());
         return;
     }
     int passLinks = 0;
     for (QString key = head; !key.isEmpty() && passLinks <= 8; ++passLinks) {
-        key = rules::ScriptAbility::parse(ctx.svars->value(key)).param(QStringLiteral("SubAbility")).trimmed();
+        key = rules::RepeatLinkSpec(rules::ScriptAbility::parse(ctx.svars->value(key))).subAbility().trimmed();
     }
     if ((optional ? qMin(times, 1) : times) * passLinks > 64) { // an optional Repeat plans one pass at a time
         *halted = true;
         *refusal = QStringLiteral("this repeats too many effects to plan; resolve it by hand");
         return;
     }
-    if (link.has(QStringLiteral("ValidTgts"))) {
+    if (linkSpec.hasValidTgts()) {
         // the Repeat's own targets are picked once, ahead of every pass
-        QString line = QStringLiteral("DB$ TargetOnly");
+        rules::LinkBuilder carrier = rules::LinkBuilder::db("TargetOnly");
         for (const char *key : {"ValidTgts", "TargetMin", "TargetMax", "TgtPrompt"}) {
-            if (link.has(QString::fromLatin1(key))) {
-                line += QStringLiteral(" | ") + QString::fromLatin1(key) + QStringLiteral("$ ") +
-                        link.param(QString::fromLatin1(key));
+            if (linkSpec.hasNamed(QString::fromLatin1(key))) {
+                carrier.param(QString::fromLatin1(key), linkSpec.named(QString::fromLatin1(key)));
             }
         }
         if (times > 0) {
-            pass(rules::ScriptAbility::parse(line));
+            pass(carrier.build());
         }
     }
     if (stops && times > 1) {
@@ -83,8 +85,8 @@ void repeatPasses(const rules::ScriptAbility &link,
 
 bool hasRepeatStop(const rules::ScriptAbility &link)
 {
-    return link.has(QStringLiteral("RepeatCheckSVar")) || link.has(QStringLiteral("RepeatDefined")) ||
-           link.has(QStringLiteral("RepeatPresent"));
+    const rules::RepeatLinkSpec linkSpec{link};
+    return linkSpec.hasRepeatCheckSVar() || linkSpec.hasRepeatDefined() || linkSpec.hasRepeatPresent();
 }
 
 namespace
@@ -178,7 +180,7 @@ bool imprintedMatching(const QString &present, const EffectPlanContext &ctx, int
 RepeatVerdict
 repeatVerdict(const rules::ScriptAbility &marker, EffectPlanContext ctx, int passes, QString *why, bool live)
 {
-    const QString head = marker.param(QStringLiteral("RepeatSubAbility")).trimmed();
+    const QString head = rules::RepeatLinkSpec(marker).repeatSubAbility().trimmed();
     if (!ctx.svars || !rules::ScriptAbility::parse(ctx.svars->value(head)).isValid()) {
         *why = QStringLiteral("repeat:Repeat.unspliced");
         return RepeatVerdict::Refuse;
@@ -190,9 +192,9 @@ repeatVerdict(const rules::ScriptAbility &marker, EffectPlanContext ctx, int pas
             break;
         }
         passLinks.append(one);
-        key = one.param(QStringLiteral("SubAbility")).trimmed();
+        key = rules::RepeatLinkSpec(one).subAbility().trimmed();
     }
-    if (marker.has(QStringLiteral("MaxRepeat"))) {
+    if (rules::RepeatLinkSpec(marker).hasMaxRepeat()) {
         int max = 0;
         if (!amountOf(marker, QStringLiteral("MaxRepeat"), ctx, &max)) {
             *why = QStringLiteral("repeat:Repeat.MaxRepeat");
@@ -205,9 +207,9 @@ repeatVerdict(const rules::ScriptAbility &marker, EffectPlanContext ctx, int pas
     if (!hasRepeatStop(marker)) {
         return RepeatVerdict::Again; // an optional Repeat with no stop condition: only the players' answer ends it
     }
-    const QString svarKey = marker.param(QStringLiteral("RepeatCheckSVar")).trimmed();
-    const QString defined = marker.param(QStringLiteral("RepeatDefined")).trimmed();
-    const QString present = marker.param(QStringLiteral("RepeatPresent")).trimmed();
+    const QString svarKey = rules::RepeatLinkSpec(marker).repeatCheckSVar().trimmed();
+    const QString defined = rules::RepeatLinkSpec(marker).repeatDefined().trimmed();
+    const QString present = rules::RepeatLinkSpec(marker).repeatPresent().trimmed();
     // Forge reads only RepeatCompare$ for RepeatDefined/RepeatPresent, and RepeatSVarCompare$ for RepeatCheckSVar.
     // With both given, each check is tested on its own and the loop goes on only while every one holds.
     auto test = [&](const QString &compareKey, bool svarCheck, bool *again) {

@@ -52,6 +52,7 @@
 #include <libcockatrice/rules/etb_counter.h>
 #include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/link_specs/enter_event_link_spec.h>
 #include <libcockatrice/rules/lose_abilities.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/parsed_specs.h>
@@ -150,7 +151,8 @@ bool anyKeywordModifiersLookahead(Server_Game *game,
     }
     if (enteringFace) {
         for (const rules::ScriptAbility &line : enteringFace->statics) {
-            if (line.has(QStringLiteral("AddKeyword")) || line.has(QStringLiteral("AddStaticAbility"))) {
+            if (rules::EnterEventLinkSpec(line).hasAddKeyword() ||
+                rules::EnterEventLinkSpec(line).hasAddStaticAbility()) {
                 return true;
             }
         }
@@ -182,7 +184,8 @@ bool anyKeywordModifiersLookahead(Server_Game *game,
             if (!perm->getFaceDown()) {
                 if (const rules::CardFace *face = serverrules::printedFaceOf(library, perm)) {
                     for (const rules::ScriptAbility &line : face->statics) {
-                        if (line.has(QStringLiteral("AddKeyword")) || line.has(QStringLiteral("AddStaticAbility"))) {
+                        if (rules::EnterEventLinkSpec(line).hasAddKeyword() ||
+                            rules::EnterEventLinkSpec(line).hasAddStaticAbility()) {
                             return true;
                         }
                     }
@@ -392,7 +395,7 @@ ExistingTypesResult existingTypesOf(const QList<Server_Player *> &players,
                 }
             }
             res.typesUncertain = true;
-            if (ts.ability->has(QStringLiteral("RemoveLandTypes"))) {
+            if (rules::EnterEventLinkSpec(*ts.ability).hasRemoveLandTypes()) {
                 res.intrinsicUncertain = true;
             }
             continue;
@@ -495,7 +498,7 @@ ExistingLossResult existingCardLoss(Server_Game *game,
                 continue;
             }
             for (const rules::ScriptAbility &ability : ref.printedFace->statics) {
-                if (!ability.has(QStringLiteral("RemoveAllAbilities")) || !hasBattlefieldEffectZone(ability)) {
+                if (!rules::EnterEventLinkSpec(ability).hasRemoveAllAbilities() || !hasBattlefieldEffectZone(ability)) {
                     continue;
                 }
                 rules::LoseAbilitiesStatic spec = rules::cachedLoseAbilitiesStatic(*ref.printedFace, ability);
@@ -515,7 +518,8 @@ ExistingLossResult existingCardLoss(Server_Game *game,
                     continue;
                 }
                 for (const rules::ScriptAbility &ability : sFace->statics) {
-                    if (!ability.has(QStringLiteral("RemoveAllAbilities")) || !hasBattlefieldEffectZone(ability)) {
+                    if (!rules::EnterEventLinkSpec(ability).hasRemoveAllAbilities() ||
+                        !hasBattlefieldEffectZone(ability)) {
                         continue;
                     }
                     rules::LoseAbilitiesStatic spec = rules::cachedLoseAbilitiesStatic(*sFace, ability);
@@ -529,7 +533,7 @@ ExistingLossResult existingCardLoss(Server_Game *game,
     // Kept until the end of this function: the removers point into it.
     const QList<serverrules::EffectStaticSource> effectSources = serverrules::effectStaticSources(game, library);
     for (const serverrules::EffectStaticSource &effect : effectSources) {
-        if (!effect.ability.has(QStringLiteral("RemoveAllAbilities"))) {
+        if (!rules::EnterEventLinkSpec(effect.ability).hasRemoveAllAbilities()) {
             continue;
         }
         rules::LoseAbilitiesStatic spec = rules::LoseAbilitiesStatic::parse(effect.ability, effect.face->svars);
@@ -1872,8 +1876,7 @@ bool resolveLookaheadColors(bool all,
             return false;
         }
         QStringList parsed;
-        for (const QString &part : raw.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            const QString name = part.trimmed();
+        for (const QString &name : rules::splitTrimmed(raw, QLatin1Char(','))) {
             if (name.isEmpty()) {
                 continue;
             }
@@ -1899,12 +1902,12 @@ bool mayDisturbDevotionTypes(const rules::CardFace *face)
 {
     return face && std::any_of(face->statics.cbegin(), face->statics.cend(), [](const rules::ScriptAbility &ability) {
                if ((ability.kind == QLatin1String("Mode") && ability.api == QLatin1String("Devotion")) ||
-                   !ability.param(QStringLiteral("RemoveAllAbilities")).isEmpty()) {
+                   !rules::EnterEventLinkSpec(ability).removeAllAbilities().isEmpty()) {
                    return true;
                }
                return rules::changesTypes(ability) &&
-                      ability.param(QStringLiteral("AffectedDefined")).trimmed() != QLatin1String("Self") &&
-                      ability.param(QStringLiteral("Affected")).trimmed() != QLatin1String("Card.Self");
+                      rules::EnterEventLinkSpec(ability).affectedDefined().trimmed() != QLatin1String("Self") &&
+                      rules::EnterEventLinkSpec(ability).affected().trimmed() != QLatin1String("Card.Self");
            });
 }
 
@@ -2134,7 +2137,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                     }
                 }
                 result.typesUncertain = true;
-                if (ability.has(QStringLiteral("RemoveLandTypes"))) {
+                if (rules::EnterEventLinkSpec(ability).hasRemoveLandTypes()) {
                     result.intrinsicLossUncertain = true;
                 }
                 if (result.uncertaintyReason.isEmpty()) {
@@ -2221,7 +2224,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
             // itself, so it does not take the replacement away (its mana abilities are read by the mana code, CR
             // 305.7). A grant on another card (an Aura's AffectedDefined$ Enchanted) is not the card's own and is kept.
             const bool grantsItself =
-                ability.param(QStringLiteral("AffectedDefined")).trimmed() == QLatin1String("Self");
+                rules::EnterEventLinkSpec(ability).affectedDefined().trimmed() == QLatin1String("Self");
             if (!(ts.isSelf && grant.chosenType && grantsItself)) {
                 otherSteps.append(grantSteps.last());
             }
@@ -2265,7 +2268,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
         bool cdaConflict = false;
         QStringList firstCda;
         for (const rules::ScriptAbility &ability : face->statics) {
-            if (ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("SetColor"))) {
+            if (ability.api != QLatin1String("Continuous") || !rules::EnterEventLinkSpec(ability).hasSetColor()) {
                 continue;
             }
             const rules::ColorStatic color = rules::cachedColorStatic(*face, ability);
@@ -2335,22 +2338,21 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
         bool addChosen = false;
         rules::ValidSelector addAffected;
         rules::StaticCondition addCond;
-        if (ability.has(QStringLiteral("SetColor"))) {
+        if (rules::EnterEventLinkSpec(ability).hasSetColor()) {
             setColor = rules::cachedColorStatic(*sFace, ability);
             if (!setColor.supported() || setColor.defining) {
                 return;
             }
             isSet = true;
-        } else if (ability.has(QStringLiteral("AddColor"))) {
-            const QString text = ability.param(QStringLiteral("AddColor")).trimmed();
+        } else if (rules::EnterEventLinkSpec(ability).hasAddColor()) {
+            const QString text = rules::EnterEventLinkSpec(ability).addColor().trimmed();
             const QStringList &knownColors = rules::wubrgNames();
             if (text == QLatin1String("All")) {
                 addAll = true;
             } else if (text == QLatin1String("ChosenColor")) {
                 addChosen = true;
             } else {
-                for (const QString &part : text.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
-                    const QString cName = part.trimmed();
+                for (const QString &cName : rules::splitTrimmed(text, QLatin1Char('&'))) {
                     if (!knownColors.contains(cName)) {
                         noteColorUnknown(timestamp);
                         return;
@@ -2617,7 +2619,8 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                     continue;
                 }
                 for (const rules::ScriptAbility &ability : ref.printedFace->statics) {
-                    if (!ability.has(QStringLiteral("RemoveAllAbilities")) || !hasBattlefieldEffectZone(ability)) {
+                    if (!rules::EnterEventLinkSpec(ability).hasRemoveAllAbilities() ||
+                        !hasBattlefieldEffectZone(ability)) {
                         continue;
                     }
                     rules::LoseAbilitiesStatic spec = rules::cachedLoseAbilitiesStatic(*ref.printedFace, ability);
@@ -2639,7 +2642,8 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                     continue;
                 }
                 for (const rules::ScriptAbility &ability : sFace->statics) {
-                    if (!ability.has(QStringLiteral("RemoveAllAbilities")) || !hasBattlefieldEffectZone(ability)) {
+                    if (!rules::EnterEventLinkSpec(ability).hasRemoveAllAbilities() ||
+                        !hasBattlefieldEffectZone(ability)) {
                         continue;
                     }
                     rules::LoseAbilitiesStatic spec = rules::cachedLoseAbilitiesStatic(*sFace, ability);
@@ -2653,7 +2657,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
     // Kept until the end of this function: the removers point into it.
     const QList<serverrules::EffectStaticSource> effectSources = serverrules::effectStaticSources(game, library);
     for (const serverrules::EffectStaticSource &effect : effectSources) {
-        if (!effect.ability.has(QStringLiteral("RemoveAllAbilities"))) {
+        if (!rules::EnterEventLinkSpec(effect.ability).hasRemoveAllAbilities()) {
             continue;
         }
         rules::LoseAbilitiesStatic spec = rules::LoseAbilitiesStatic::parse(effect.ability, effect.face->svars);
@@ -2664,7 +2668,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
     }
     if (face && !faceDown) {
         for (const rules::ScriptAbility &ability : face->statics) {
-            if (!ability.has(QStringLiteral("RemoveAllAbilities")) || !hasBattlefieldEffectZone(ability)) {
+            if (!rules::EnterEventLinkSpec(ability).hasRemoveAllAbilities() || !hasBattlefieldEffectZone(ability)) {
                 continue;
             }
             rules::LoseAbilitiesStatic spec = rules::cachedLoseAbilitiesStatic(*face, ability);
@@ -4164,8 +4168,8 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                     continue;
                 }
                 for (const rules::ScriptAbility &line : holderFace->statics) {
-                    mayGrantLines = mayGrantLines || line.has(QStringLiteral("AddReplacementEffect")) ||
-                                    line.has(QStringLiteral("AddReplacementEffects"));
+                    mayGrantLines = mayGrantLines || rules::EnterEventLinkSpec(line).hasAddReplacementEffect() ||
+                                    rules::EnterEventLinkSpec(line).hasAddReplacementEffects();
                 }
                 bool holdsLine = false;
                 for (const rules::ScriptAbility &r : holderFace->replacements) {
@@ -5270,7 +5274,7 @@ bool EnterBatch::planPreMove(Server_Game *game,
                                                             : QStringLiteral("Choose what %1 enters as").arg(cardLabel);
                         for (const QString &name : spec.branchSvars) {
                             const rules::ScriptAbility branch = rules::ScriptAbility::parse(face->svars.value(name));
-                            pspec.options.append({name, branch.param(QStringLiteral("SpellDescription"), name)});
+                            pspec.options.append({name, rules::EnterEventLinkSpec(branch).spellDescription(name)});
                         }
                         QStringList keys = paidKeys;
                         if (!paidKeysRead && !ask(pspec, keys)) {
@@ -5847,10 +5851,10 @@ void EnterBatch::commitPreMove(Server_Game *game,
                         undoSteps.append(step);
                     }
                     const QString type =
-                        Server_Card::normalizeCounterType(branch.param(QStringLiteral("CounterType")).trimmed());
+                        Server_Card::normalizeCounterType(rules::EnterEventLinkSpec(branch).counterType().trimmed());
                     const int amount = effectsupport::replacedCounterCount(
                         library, serverrules::livePlayers(game), card, controller, type,
-                        branch.param(QStringLiteral("CounterNum")).trimmed().toInt(), controller, enteringSet);
+                        rules::EnterEventLinkSpec(branch).counterNum().trimmed().toInt(), controller, enteringSet);
                     effecthandlers::addCounters(ges, controller, table, card, type, amount, &undoSteps);
                 }
             }

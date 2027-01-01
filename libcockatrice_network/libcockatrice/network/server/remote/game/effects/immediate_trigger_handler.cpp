@@ -22,6 +22,8 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/flow_spec.h>
+#include <libcockatrice/rules/link_specs/immediate_trigger_link_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <utility>
@@ -247,7 +249,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        const QString execute = link.param(QStringLiteral("Execute")).trimmed();
+        const QString execute = rules::ImmediateTriggerLinkSpec(link).execute().trimmed();
         if (execute.isEmpty() || !ctx.svars || !ctx.svars->contains(execute)) {
             return QStringLiteral("this reflexive trigger's effect (%1) is missing from the card").arg(execute);
         }
@@ -483,11 +485,12 @@ public:
         // `Self` + `Card.ControlledBy ParentTarget` (nothing else on the gate): judged when the offer is made, after
         // the GainControl link ran, against the player that link targeted.
         Server_Player *deferredController = nullptr;
-        const bool deferControl = link.param(QStringLiteral("ConditionDefined")).trimmed() == QLatin1String("Self") &&
-                                  link.param(QStringLiteral("ConditionPresent")).trimmed() ==
-                                      QLatin1String("Card.ControlledBy ParentTarget") &&
-                                  !link.has(QStringLiteral("ConditionCompare")) &&
-                                  !link.has(QStringLiteral("ConditionZone"));
+        const bool deferControl =
+            rules::ImmediateTriggerLinkSpec(link).conditionDefined().trimmed() == QLatin1String("Self") &&
+            rules::ImmediateTriggerLinkSpec(link).conditionPresent().trimmed() ==
+                QLatin1String("Card.ControlledBy ParentTarget") &&
+            !rules::ImmediateTriggerLinkSpec(link).hasConditionCompare() &&
+            !rules::ImmediateTriggerLinkSpec(link).hasConditionZone();
         if (deferControl) {
             // Only a single targeted player counts: a card target's `controller` is its pre-link zone owner.
             if (ctx.parentTargets.size() == 1 && !ctx.parentTargets.first().card) {
@@ -501,19 +504,21 @@ public:
                                       "link targeted isn't known; resolve it by hand");
             }
         }
-        if (!deferControl &&
-            (link.has(QStringLiteral("ConditionPresent")) || link.has(QStringLiteral("ConditionDefined")) ||
-             link.has(QStringLiteral("ConditionCompare")) || link.has(QStringLiteral("ConditionZone")))) {
+        if (!deferControl && (rules::ImmediateTriggerLinkSpec(link).hasConditionPresent() ||
+                              rules::ImmediateTriggerLinkSpec(link).hasConditionDefined() ||
+                              rules::ImmediateTriggerLinkSpec(link).hasConditionCompare() ||
+                              rules::ImmediateTriggerLinkSpec(link).hasConditionZone())) {
             QStringList zones;
-            for (const QString &raw : link.param(QStringLiteral("ConditionZone")).split(QLatin1Char(','))) {
-                const QString zone = raw.trimmed();
+            for (const QString &zone : rules::splitTrimmed(rules::ImmediateTriggerLinkSpec(link).conditionZone(),
+                                                           QLatin1Char(','), Qt::KeepEmptyParts)) {
                 if (!zone.isEmpty() && !zones.contains(zone)) {
                     zones.append(zone);
                 }
             }
-            const int condition = evaluatePresence(link.param(QStringLiteral("ConditionPresent")).trimmed(),
-                                                   link.param(QStringLiteral("ConditionDefined")).trimmed(), zones,
-                                                   link.param(QStringLiteral("ConditionCompare")).trimmed(), &reason);
+            const int condition =
+                evaluatePresence(rules::ImmediateTriggerLinkSpec(link).conditionPresent().trimmed(),
+                                 rules::ImmediateTriggerLinkSpec(link).conditionDefined().trimmed(), zones,
+                                 rules::ImmediateTriggerLinkSpec(link).conditionCompare().trimmed(), &reason);
             if (condition < 0) {
                 return reason;
             }
@@ -521,17 +526,18 @@ public:
                 return {}; // condition not met: no reflexive trigger is put on the stack
             }
         }
-        if (link.has(QStringLiteral("IsPresent"))) {
+        if (rules::ImmediateTriggerLinkSpec(link).hasIsPresent()) {
             QStringList zones;
-            for (const QString &raw : link.param(QStringLiteral("PresentZone")).split(QLatin1Char(','))) {
-                const QString zone = raw.trimmed();
+            for (const QString &zone : rules::splitTrimmed(rules::ImmediateTriggerLinkSpec(link).presentZone(),
+                                                           QLatin1Char(','), Qt::KeepEmptyParts)) {
                 if (!zone.isEmpty() && !zones.contains(zone)) {
                     zones.append(zone);
                 }
             }
-            const int forge = evaluatePresence(link.param(QStringLiteral("IsPresent")).trimmed(),
-                                               link.param(QStringLiteral("PresentDefined")).trimmed(), zones,
-                                               link.param(QStringLiteral("PresentCompare")).trimmed(), &reason);
+            const int forge =
+                evaluatePresence(rules::ImmediateTriggerLinkSpec(link).isPresent().trimmed(),
+                                 rules::ImmediateTriggerLinkSpec(link).presentDefined().trimmed(), zones,
+                                 rules::ImmediateTriggerLinkSpec(link).presentCompare().trimmed(), &reason);
             if (forge < 0) {
                 return reason;
             }
@@ -541,7 +547,8 @@ public:
         }
 
         int eventCmc = -1;
-        if (link.param(QStringLiteral("RememberObjects")).trimmed() == QLatin1String("TriggeredCardLKICopy")) {
+        if (rules::ImmediateTriggerLinkSpec(link).rememberObjects().trimmed() ==
+            QLatin1String("TriggeredCardLKICopy")) {
             eventCmc = ctx.spell ? ctx.spell->getOfferedEventCmc() : -1;
             // A permanent that entered has no spell mana value: its card is carried below and the mana value comes
             // from its facts when the reflexive chain reads it.
@@ -556,7 +563,7 @@ public:
         // (Remembered$Amount, Count$RememberedNumber, /DivideEvenlyDown.N). Its Execute$ chain reads it as
         // `TriggerCount$Amount`.
         int eventAmount = -1;
-        const QString triggerAmount = link.param(QStringLiteral("TriggerAmount")).trimmed();
+        const QString triggerAmount = rules::ImmediateTriggerLinkSpec(link).triggerAmount().trimmed();
         if (!triggerAmount.isEmpty() &&
             !effectsupport::amountOf(link, QStringLiteral("TriggerAmount"), ctx, &eventAmount)) {
             gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
@@ -568,7 +575,7 @@ public:
         // (`Count$TriggerRememberAmount`). It is kept apart from TriggerAmount$: it never fills the event amount the
         // `TriggerCount$Amount` reads. The rules check reads the same expression.
         int rememberedAmount = -1;
-        const QString rememberSVar = link.param(QStringLiteral("RememberSVarAmount")).trimmed();
+        const QString rememberSVar = rules::ImmediateTriggerLinkSpec(link).rememberSVarAmount().trimmed();
         if (!rememberSVar.isEmpty() &&
             !effectsupport::amountOf(link, QStringLiteral("RememberSVarAmount"), ctx, &rememberedAmount)) {
             gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
@@ -578,7 +585,7 @@ public:
                 .arg(rememberSVar);
         }
 
-        const QString rememberObjects = link.param(QStringLiteral("RememberObjects")).trimmed();
+        const QString rememberObjects = rules::ImmediateTriggerLinkSpec(link).rememberObjects().trimmed();
         QList<QPointer<Server_ArrowTarget>> carried;
         QList<int> carriedPlayers;
         QList<QPointer<Server_ArrowTarget>> carriedChosen;
@@ -600,9 +607,9 @@ public:
         bool missing = false;
         QList<int> carriedGroups;
         QString missingWhy;
-        for (const QString &raw : rememberObjects.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
+        for (const QString &raw : rules::splitTrimmed(rememberObjects, QLatin1Char('&'))) {
             // `Remembered.nonLand` and kin: the filter narrows the carried objects, the base form carries them.
-            const QString form = raw.trimmed().section(QLatin1Char('.'), 0, 0);
+            const QString form = raw.section(QLatin1Char('.'), 0, 0);
             QList<Server_Card *> cards;
             QList<int> playerIds;
             if (form == QLatin1String("Remembered") || form == QLatin1String("RememberedCard") ||
@@ -612,7 +619,7 @@ public:
                     carriesPlayers = true;
                 }
                 if (ctx.remembered && ctx.remembered->hasCertainTokens()) {
-                    if (raw.trimmed() != QLatin1String("Remembered") || ctx.remembered->produced) {
+                    if (raw != QLatin1String("Remembered") || ctx.remembered->produced) {
                         return refuse(QStringLiteral("this reflexive trigger carries tokens made earlier in this "
                                                      "resolve; resolve it by hand"));
                     }
@@ -748,7 +755,7 @@ public:
                 }
             }
             // `Remembered.nonLand` and kin: keep only the cards the suffix selector matches.
-            const QString suffix = raw.trimmed().section(QLatin1Char('.'), 1);
+            const QString suffix = raw.section(QLatin1Char('.'), 1);
             if (!suffix.isEmpty() && ctx.library) {
                 const rules::ValidSelector selector = rules::ValidSelector::parse(suffix);
                 if (selector.isSupported()) {
@@ -778,7 +785,7 @@ public:
         }
         // RememberDiscarded$ True: the cards an earlier Discard link of this resolve remembered ride into the
         // reflexive trigger like `RememberObjects$ Discarded` (the same branch above reads them).
-        if (link.param(QStringLiteral("RememberDiscarded")).trimmed() == QLatin1String("True")) {
+        if (rules::ImmediateTriggerLinkSpec(link).rememberDiscarded().trimmed() == QLatin1String("True")) {
             carriesCards = true;
             if (ctx.remembered && ctx.remembered->produced) {
                 for (Server_Card *card : ctx.remembered->cards) {
@@ -830,7 +837,7 @@ public:
         }
 
         const rules::ScriptAbility execLink = rules::ScriptAbility::parse(ctx.svars->value(execute));
-        const QString desc = execLink.param(QStringLiteral("SpellDescription")).trimmed();
+        const QString desc = rules::ImmediateTriggerLinkSpec(execLink).spellDescription().trimmed();
         const QString sourceName = ctx.spell->getName(); // the stack object's own name, not a label
         const QString annotation = effecthandlers::triggerAnnotation(ctx, desc);
 
@@ -854,7 +861,7 @@ public:
             out.effects.append(effect);
         };
 
-        if (link.param(QStringLiteral("RememberEach")).trimmed() == QLatin1String("True")) {
+        if (rules::ImmediateTriggerLinkSpec(link).rememberEach().trimmed() == QLatin1String("True")) {
             // REMEMBER-EACH: one "when you do" trigger per remembered object, each carrying only that object. The
             // remembered amount is not used again to multiply them: TriggerAmount$ is a number the chain reads, not
             // a count of triggers here. Nothing remembered makes no trigger at all.

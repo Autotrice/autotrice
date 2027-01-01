@@ -21,7 +21,7 @@ namespace rules
 namespace
 {
 const QString &kColors = wubrgLetters();
-const QString kSymbols = QStringLiteral("WUBRGC");
+const QString kSymbols = rules::wubrgColorlessLetters();
 
 /// True when every comma alternative of @p valid carries the plain `YouCtrl` property (not `!YouCtrl`, not absent).
 bool everyAlternativeYouCtrl(const QString &valid)

@@ -46,6 +46,7 @@
 #include <libcockatrice/rules/copy_spec.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/etb_counter.h>
+#include <libcockatrice/rules/link_specs/enter_copy_link_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -254,7 +255,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
             next.spec.text = QStringLiteral("Pay tribute for %1?").arg(card->getName());
             for (const QString &name : spec.branchSvars) {
                 const rules::ScriptAbility branch = rules::ScriptAbility::parse(face->svars.value(name));
-                next.spec.options.append({name, branch.param(QStringLiteral("SpellDescription"), name)});
+                next.spec.options.append({name, rules::EnterCopyLinkSpec(branch).spellDescription(name)});
             }
             next.deadline = game->promptDeadline();
             game->openPrompt(next, ges); // same prompt id: the card's queue entry keeps waiting on it
@@ -309,8 +310,8 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
                 record.steps.append(step);
             } else if (grantsCounter) {
                 const QString type =
-                    Server_Card::normalizeCounterType(branch.param(QStringLiteral("CounterType")).trimmed());
-                int amount = branch.param(QStringLiteral("CounterNum")).trimmed().toInt();
+                    Server_Card::normalizeCounterType(rules::EnterCopyLinkSpec(branch).counterType().trimmed());
+                int amount = rules::EnterCopyLinkSpec(branch).counterNum().trimmed().toInt();
                 // COUNTER-REPLACE: counters already on the battlefield (Hardened Scales) change how many land.
                 amount = effectsupport::replacedCounterCount(*library, serverrules::livePlayers(game), card, controller,
                                                              type, amount, controller, enteringWith(game, card));
@@ -490,7 +491,7 @@ std::optional<PendingResolve> turnUpQuestionFor(Server_Game *game,
         pending.spec.text = QStringLiteral("Choose what %1 becomes as it turns face up").arg(card->getName());
         for (const QString &name : spec.branches) {
             const rules::ScriptAbility branch = rules::ScriptAbility::parse(face->svars.value(name));
-            pending.spec.options.append({name, branch.param(QStringLiteral("SpellDescription"), name)});
+            pending.spec.options.append({name, rules::EnterCopyLinkSpec(branch).spellDescription(name)});
         }
         return pending;
     }
@@ -1092,7 +1093,7 @@ std::optional<QList<Server_Card *>> enterExileCandidates(const rules::CardScript
                                                          Server_Player *controller)
 {
     const rules::ValidSelector selector =
-        rules::ValidSelector::parse(spec.link.param(QStringLiteral("ChangeType")).trimmed());
+        rules::ValidSelector::parse(rules::EnterCopyLinkSpec(spec.link).changeType().trimmed());
     QList<Server_Card *> candidates;
     const Server_CardZone *grave = controller->getZones().value(ZoneNames::GRAVE);
     for (Server_Card *card : grave ? grave->getCards() : QList<Server_Card *>()) {
@@ -1471,7 +1472,7 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
                                                    : QStringLiteral("Choose what %1 enters as").arg(card->getName());
         for (const QString &name : spec.branchSvars) {
             const rules::ScriptAbility branch = rules::ScriptAbility::parse(face->svars.value(name));
-            pending.spec.options.append({name, branch.param(QStringLiteral("SpellDescription"), name)});
+            pending.spec.options.append({name, rules::EnterCopyLinkSpec(branch).spellDescription(name)});
         }
         return pending;
     }
@@ -1502,8 +1503,8 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
         pending.spec.kind = PromptSpec::PickPlayer;
         pending.spec.min = 1;
         pending.spec.max = 1;
-        pending.spec.text = spec.link.param(QStringLiteral("ChoiceTitle"),
-                                            QStringLiteral("Choose a player for %1").arg(card->getName()));
+        pending.spec.text = rules::EnterCopyLinkSpec(spec.link).choiceTitle(
+            QStringLiteral("Choose a player for %1").arg(card->getName()));
         for (int id : options) {
             if (auto *p = qobject_cast<Server_Player *>(game->getPlayers().value(id))) {
                 pending.spec.options.append(

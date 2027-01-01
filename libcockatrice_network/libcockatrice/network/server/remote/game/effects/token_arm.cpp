@@ -2,6 +2,9 @@
 #include "../effect_support_token_planner.h"
 #include "resolve_internal.h"
 
+#include <libcockatrice/rules/link_specs/token_link_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
+
 using namespace resolveinternal;
 
 namespace resolvearms
@@ -16,6 +19,7 @@ QString planTokenArm(PlanArmContext &arm,
                      int linkIndex,
                      ArmOutcome &outcome)
 {
+    const rules::TokenLinkSpec linkSpec{link};
     const rules::CardScriptLibrary &library = arm.library;
     Server_Card *card = arm.card;
     Server_Player *caster = arm.caster;
@@ -83,7 +87,7 @@ QString planTokenArm(PlanArmContext &arm,
     }
     // IMPRINT-TOKENS: the made tokens go onto the source permanent, where a later link reads them as
     // `Defined$ Imprinted`. Only a permanent on the battlefield can hold them.
-    const bool imprintTokens = link.param(QStringLiteral("ImprintTokens")).trimmed() == QLatin1String("True");
+    const bool imprintTokens = linkSpec.imprintTokens().trimmed() == QLatin1String("True");
     if (imprintTokens && (!sourcePermanent || !sourcePermanent->getZone() ||
                           sourcePermanent->getZone()->getName() != QLatin1String(ZoneNames::TABLE))) {
         gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), effecthandlers::nameOf(card), {}, link.api,
@@ -176,15 +180,11 @@ QString planTokenArm(PlanArmContext &arm,
     }
     if (tokenPlan.chosenColor) {
         const QString stored = sourcePermanent ? sourcePermanent->getChosenColor().trimmed() : QString();
-        static const QMap<QString, QString> letters = {{QStringLiteral("white"), QStringLiteral("w")},
-                                                       {QStringLiteral("blue"), QStringLiteral("u")},
-                                                       {QStringLiteral("black"), QStringLiteral("b")},
-                                                       {QStringLiteral("red"), QStringLiteral("r")},
-                                                       {QStringLiteral("green"), QStringLiteral("g")}};
         QStringList found;
         bool readable = !stored.isEmpty();
-        for (const QString &part : stored.split(QLatin1Char(','))) {
-            const QString letter = letters.value(part.trimmed().toLower());
+        for (const QString &part : rules::splitTrimmed(stored, QLatin1Char(','), Qt::KeepEmptyParts)) {
+            const int color = static_cast<int>(rules::wubrgLowerNames().indexOf(part.toLower()));
+            const QString letter = color < 0 ? QString() : rules::wubrgLowerLetters().mid(color, 1);
             readable = readable && !letter.isEmpty();
             if (!letter.isEmpty() && !found.contains(letter)) {
                 found.append(letter);

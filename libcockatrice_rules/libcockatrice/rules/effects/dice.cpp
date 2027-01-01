@@ -11,6 +11,7 @@
 
 #include <QRegularExpression>
 #include <QSet>
+#include <libcockatrice/rules/link_specs/dice_link_spec.h>
 
 namespace rules
 {
@@ -504,19 +505,19 @@ void declareRollResults(CardFace &face)
         if (link.api != QLatin1String("RollDice")) {
             continue;
         }
-        QStringList names = {link.param(QStringLiteral("ResultSVar")).trimmed(),
-                             link.param(QStringLiteral("ChosenSVar")).trimmed(),
-                             link.param(QStringLiteral("OtherSVar")).trimmed()};
-        if (link.param(QStringLiteral("EvenOddResults")).trimmed() == QLatin1String("True")) {
+        QStringList names = {rules::DiceLinkSpec(link).resultSVar().trimmed(),
+                             rules::DiceLinkSpec(link).chosenSVar().trimmed(),
+                             rules::DiceLinkSpec(link).otherSVar().trimmed()};
+        if (rules::DiceLinkSpec(link).evenOddResults().trimmed() == QLatin1String("True")) {
             names << evenResultsName() << oddResultsName();
         }
-        if (link.param(QStringLiteral("DifferentResults")).trimmed() == QLatin1String("True")) {
+        if (rules::DiceLinkSpec(link).differentResults().trimmed() == QLatin1String("True")) {
             names << differentResultsName();
         }
-        if (link.param(QStringLiteral("MaxRollsResults")).trimmed() == QLatin1String("True")) {
+        if (rules::DiceLinkSpec(link).maxRollsResults().trimmed() == QLatin1String("True")) {
             names << maxRollsName();
         }
-        if (link.param(QStringLiteral("NoteDoubles")).trimmed() == QLatin1String("True")) {
+        if (rules::DiceLinkSpec(link).noteDoubles().trimmed() == QLatin1String("True")) {
             names << doublesName();
         }
         for (const QString &name : std::as_const(names)) {

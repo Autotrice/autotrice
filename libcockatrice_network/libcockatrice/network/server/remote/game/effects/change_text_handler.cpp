@@ -17,6 +17,7 @@
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/link_specs/change_text_link_spec.h>
 #include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -128,8 +129,8 @@ public:
         if (ctx.isLeaving && ctx.isLeaving(target)) {
             return refuse(QStringLiteral("%1 is leaving the battlefield; change its text by hand").arg(nameOf(target)));
         }
-        const bool isColor = link.has(QStringLiteral("ChangeColorWord"));
-        const QString typeWordsText = link.param(QStringLiteral("ChangeTypeWord")).trimmed();
+        const bool isColor = rules::ChangeTextLinkSpec(link).hasChangeColorWord();
+        const QString typeWordsText = rules::ChangeTextLinkSpec(link).changeTypeWord().trimmed();
         // The creature types come from the card scripts; the colour and basic land type words are fixed.
         const bool isCreatureType = !isColor && typeWordsText.contains(QLatin1String("ChooseCreatureType"));
         const QStringList words = isColor          ? kColors
@@ -140,7 +141,7 @@ public:
                                               : QStringLiteral("basic land type");
         // Each word of the script is a chosen one (`Choose`, `ChooseBasicLandType`, `ChooseCreatureType`) or a fixed
         // one the script names ("Vampire").
-        const QStringList scriptWords = (isColor ? link.param(QStringLiteral("ChangeColorWord")) : typeWordsText)
+        const QStringList scriptWords = (isColor ? rules::ChangeTextLinkSpec(link).changeColorWord() : typeWordsText)
                                             .split(QLatin1Char(' '), Qt::SkipEmptyParts);
         const auto chosenWord = [](const QString &word) {
             return word == QLatin1String("Choose") || word == QLatin1String("ChooseCreatureType") ||
@@ -169,8 +170,9 @@ public:
         if (chosenWord(to)) {
             QStringList others = words;
             others.removeAll(from);
-            for (const QString &forbidden : link.param(QStringLiteral("ForbiddenNewTypes")).split(QLatin1Char(','))) {
-                others.removeAll(forbidden.trimmed());
+            for (const QString &forbidden : rules::splitTrimmed(rules::ChangeTextLinkSpec(link).forbiddenNewTypes(),
+                                                                QLatin1Char(','), Qt::KeepEmptyParts)) {
+                others.removeAll(forbidden);
             }
             QStringList keys;
             if (!ctx.ask(wordPrompt(QStringLiteral("Change the text of %1: choose the %2 word that replaces %3")

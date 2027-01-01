@@ -21,6 +21,7 @@
 #include <libcockatrice/protocol/pb/event_destroy_card.pb.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -300,8 +301,10 @@ bool effecthandlers::auraSpellLink(const rules::CardFace &face, rules::ScriptAbi
     const QString valid = spec.enchants.first().valid;
     // CR 303.4a: an Aura spell targets what its enchant ability says, so a graveyard restriction picks a card there.
     const bool inGraveyard = valid.contains(QLatin1String("inZoneGraveyard"));
-    link =
-        rules::ScriptAbility::parse(QStringLiteral("SP$ Attach | ValidTgts$ %1%2")
-                                        .arg(valid, inGraveyard ? QStringLiteral(" | TgtZone$ Graveyard") : QString()));
+    rules::LinkBuilder attach = rules::LinkBuilder("SP", "Attach").param("ValidTgts", valid);
+    if (inGraveyard) {
+        attach.param("TgtZone", "Graveyard");
+    }
+    link = attach.build();
     return link.isValid();
 }

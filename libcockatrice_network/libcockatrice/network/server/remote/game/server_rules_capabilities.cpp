@@ -19,6 +19,8 @@
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/keyword_automation.h>
+#include <libcockatrice/rules/link_specs/rules_capabilities_link_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/string_limits.h>
@@ -124,12 +126,12 @@ void listAltCosts(const rules::CardFace &face, Response_CardSupport &out);
 /// The text of an ability entry: its description, else the cost and API name.
 QString abilityText(const rules::ScriptAbility &ability, const QString &name)
 {
-    QString text = ability.param(QStringLiteral("SpellDescription")).trimmed();
+    QString text = rules::RulesCapabilitiesLinkSpec(ability).spellDescription().trimmed();
     if (text.isEmpty()) {
-        text = ability.param(QStringLiteral("StackDescription")).trimmed();
+        text = rules::RulesCapabilitiesLinkSpec(ability).stackDescription().trimmed();
     }
     if (text.isEmpty()) {
-        const QString cost = ability.param(QStringLiteral("Cost")).trimmed();
+        const QString cost = rules::RulesCapabilitiesLinkSpec(ability).cost().trimmed();
         text = cost.isEmpty() ? ability.api : QStringLiteral("%1: %2").arg(cost, ability.api);
     }
     text.replace(QLatin1String("CARDNAME"), name);
@@ -146,11 +148,12 @@ void listAbilities(const rules::CardFace &face, Response_CardSupport &out)
             continue;
         }
         const AbilityRefusal refusal = checkAbility(face, i);
-        const QString cost = ability.param(QStringLiteral("Cost")).trimmed();
+        const QString cost = rules::RulesCapabilitiesLinkSpec(ability).cost().trimmed();
         Response_CardSupport::Ability *entry = out.add_abilities();
         entry->set_ability_index(static_cast<quint32>(i));
         // A mana ability paid by exiling the card from hand or graveyard is used from that zone.
-        const QString from = refusal.mana ? ability.param(QStringLiteral("ActivationZone")).trimmed() : QString();
+        const QString from =
+            refusal.mana ? rules::RulesCapabilitiesLinkSpec(ability).activationZone().trimmed() : QString();
         entry->set_zone(from == QLatin1String("Hand")        ? ZoneNames::HAND
                         : from == QLatin1String("Graveyard") ? ZoneNames::GRAVE
                                                              : ZoneNames::TABLE);
@@ -249,11 +252,11 @@ void listAltCosts(const rules::CardFace &face, Response_CardSupport &out)
     for (const rules::ScriptAbility &line : face.statics) {
         const rules::AlternativeCostStatic alt = rules::AlternativeCostStatic::parse(line, face.svars);
         if (!alt.valid || alt.forOtherSpells ||
-            line.param(QStringLiteral("ValidSA")).trimmed().startsWith(QLatin1String("Activated"))) {
+            rules::RulesCapabilitiesLinkSpec(line).validSA().trimmed().startsWith(QLatin1String("Activated"))) {
             continue;
         }
-        const QString cost = line.param(QStringLiteral("Cost")).trimmed();
-        QString text = line.param(QStringLiteral("Description")).trimmed();
+        const QString cost = rules::RulesCapabilitiesLinkSpec(line).cost().trimmed();
+        QString text = rules::RulesCapabilitiesLinkSpec(line).description().trimmed();
         if (text.isEmpty()) {
             text = QStringLiteral("Alternative cost: %1").arg(cost.isEmpty() ? QStringLiteral("0") : costLabel(cost));
         }
@@ -276,8 +279,8 @@ void listAltCosts(const rules::CardFace &face, Response_CardSupport &out)
     const int cleaveIndex = rules::spellAbilityIndexForCast(face, true);
     if (cleaveIndex >= 0) {
         const rules::ScriptAbility &cleaveLine = face.abilities[cleaveIndex];
-        const QString cost = cleaveLine.param(QStringLiteral("Cost")).trimmed();
-        const QString shown = cleaveLine.param(QStringLiteral("CostDesc")).trimmed();
+        const QString cost = rules::RulesCapabilitiesLinkSpec(cleaveLine).cost().trimmed();
+        const QString shown = rules::RulesCapabilitiesLinkSpec(cleaveLine).costDesc().trimmed();
         Response_CardSupport::AltCost *entry = out.add_alt_costs();
         const quint32 at = index++;
         entry->set_index(at);
@@ -386,11 +389,11 @@ bool describeCardSupport(const rules::CardScriptLibrary *library,
     {
         QSet<QString> seenTokens;
         const auto addScripts = [&](const rules::ScriptAbility &ability) {
-            if (!ability.isValid() || !ability.has(QStringLiteral("TokenScript"))) {
+            if (!ability.isValid() || !rules::RulesCapabilitiesLinkSpec(ability).hasTokenScript()) {
                 return;
             }
-            for (const QString &part : ability.param(QStringLiteral("TokenScript")).split(QLatin1Char(','))) {
-                const QString key = part.trimmed();
+            for (const QString &key : rules::splitTrimmed(rules::RulesCapabilitiesLinkSpec(ability).tokenScript(),
+                                                          QLatin1Char(','), Qt::KeepEmptyParts)) {
                 if (key.isEmpty() || seenTokens.contains(key)) {
                     continue;
                 }
@@ -569,7 +572,7 @@ void appendGrantedAbilities(Server_Game *game, int activatorId, const Server_Car
         entry->set_zone(card->getZone() ? card->getZone()->getName().toStdString() : ZoneNames::TABLE);
         entry->set_ability_key(key.left(MAX_TEXT_LENGTH).toStdString());
         entry->set_text(abilityText(line, card->getName()).left(MAX_TEXT_LENGTH).toStdString());
-        entry->set_cost(line.param(QStringLiteral("Cost")).trimmed().left(MAX_TEXT_LENGTH).toStdString());
+        entry->set_cost(rules::RulesCapabilitiesLinkSpec(line).cost().trimmed().left(MAX_TEXT_LENGTH).toStdString());
         entry->set_is_mana_ability(false);
         entry->set_automated(reason.isEmpty());
         if (!reason.isEmpty()) {

@@ -10,7 +10,7 @@ TEST(RulesPrimitivesTest, WubrgNamesInColorOrder)
     // CR 105.1: white, blue, black, red and green.
     EXPECT_EQ(wubrgNames(), (QStringList{"White", "Blue", "Black", "Red", "Green"}));
     // CR 105.2c: a colorless object has no color; Forge scripts spell it `Colorless`.
-    EXPECT_EQ(wubrgAndColorlessNames(), (QStringList{"White", "Blue", "Black", "Red", "Green", "Colorless"}));
+    EXPECT_EQ(wubrgColorlessNames(), (QStringList{"White", "Blue", "Black", "Red", "Green", "Colorless"}));
 }
 
 TEST(RulesPrimitivesTest, ColorWordsAreExactAndCaseSensitive)
@@ -65,7 +65,6 @@ TEST(RulesPrimitivesTest, ForgeZonesToServerZones)
 TEST(RulesPrimitivesTest, ColorTablesForEachSpelling)
 {
     EXPECT_EQ(wubrgLowerNames(), (QStringList{"white", "blue", "black", "red", "green"}));
-    EXPECT_EQ(wubrgColorlessNames(), wubrgAndColorlessNames());
     // `Adamant$ Any`: any one colour.
     EXPECT_EQ(wubrgAnyNames(), (QStringList{"White", "Blue", "Black", "Red", "Green", "Any"}));
     EXPECT_EQ(wubrgLetters(), QStringLiteral("WUBRG"));
