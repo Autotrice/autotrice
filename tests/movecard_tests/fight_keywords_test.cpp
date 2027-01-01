@@ -141,6 +141,7 @@ const char *kScripts[][2] = {
               "| ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Counters | PreventionEffect$ True "
               "| Description$ x\nSVar:Counters:DB$ PutCounter | Defined$ ReplacedTarget | CounterType$ P1P1 "
               "| CounterNum$ X\nSVar:X:ReplaceCount$DamageAmount\n"},
+    {"brute", "Name:Test Brute\nManaCost:2 R\nTypes:Creature Avatar\nPT:3/3\nS:Mode$ CantPreventDamage | ValidSource$ Card.Self\n"},
     {"torture", "Name:Test Torture\nManaCost:2 R\nTypes:Artifact\nS:Mode$ CantPreventDamage | Description$ No.\n"},
 };
 
@@ -151,7 +152,7 @@ std::string makeDeck()
          {"Test Duel",      "Test Bear",      "Test Golem",     "Test Leech",    "Test Snake",
           "Test Blight",    "Test Phyrex",    "Test Banner",    "Test Spark",    "Test Spill",
           "Test Clash",     "Test Phantom",   "Test Barrage",   "Test Trample",  "Test Stomp",
-          "Test Rampage",   "Test Magnet",    "Test Brancher",  "Test Torture",  "Test Boarding",
+          "Test Rampage",   "Test Magnet",    "Test Brancher",  "Test Torture",  "Test Brute",  "Test Boarding",
           "Test Headcount", "Test Lifecount", "Test Killcount", "Test Ward",     "Test Battleward",
           "Test Fury",      "Test Hydra",     "Test Spark Any", "Test Basilisk", "Test Sourced Spark",
           "Test Walker",    "Test Siege",     "Test Ogre"}) {
@@ -773,6 +774,25 @@ TEST_F(FightKeywordsTest, UnpreventableEachDamageOfSeveralSourcesIgnoresTheShiel
     EXPECT_EQ(phantom->getDamage(), 6);
     EXPECT_EQ(plusCounters(phantom), 8) << "the counter line was judged, one counter for the event";
     EXPECT_EQ(shields(), 1) << "unpreventable damage doesn't use the shield counter";
+}
+
+// CR 122.1c, 615.12: in one event the shield counter prevents the hits that can be prevented (once), and the counter
+// line still applies to the hits that can't be: that damage is dealt and the counter comes off.
+TEST_F(FightKeywordsTest, MixedEachDamageSpendsTheShieldOnThePreventableHitAndJudgesTheLineForTheOther)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[0], "Test Brute");
+    Server_Card *phantom = put(players[2], "Test Phantom");
+    phantom->setCounter(phantom->counterIdForType(QStringLiteral("P1P1")), 9);
+    phantom->setPT(QStringLiteral("9/9"));
+    ASSERT_TRUE(phantom->setCounterByType(QStringLiteral("shield"), 1));
+    const auto shields = [&] { return phantom->getCounter(phantom->counterIdForType(QStringLiteral("shield"))); };
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Barrage", {phantom}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(phantom->getDamage(), 3) << "the brute's damage can't be prevented";
+    EXPECT_EQ(plusCounters(phantom), 8) << "the counter line applies to it";
+    EXPECT_EQ(shields(), 0) << "the bear's damage was prevented by the shield counter";
 }
 
 } // namespace

@@ -890,6 +890,7 @@ QString DamagePlanner::dealBatch(const QList<DamageHit> &hits)
                         : nullptr;
     };
     eventRemoval.clear();
+    eventLineAfterShield.clear();
     eventShieldCards.clear();
     eventShieldStep.clear();
     eventShields.clear();
@@ -943,6 +944,28 @@ QString DamagePlanner::dealBatch(const QList<DamageHit> &hits)
             eventShieldCards.insert(each);
             damagecounters::Outcome none; // the shield counter prevents the damage; a counter line has none left
             eventRemoval.insert(each, none);
+            // The hits that can't be prevented go through the shield counter; the counter line is judged for them.
+            QList<damagecounters::Hit> through;
+            for (const damagecounters::Hit &d : damagers) {
+                if (d.unpreventable) {
+                    through.append(d);
+                }
+            }
+            if (line && !through.isEmpty()) {
+                enter(hits.at(event.first()));
+                damagecounters::Outcome after =
+                    damagecounters::decide(game, library, battlefield, each, through, false, 0,
+                                           plannedCounterLoss.value(each), ask);
+                if (!after.refusal.isEmpty()) {
+                    result = after.refusal;
+                    break;
+                }
+                if (after.asking) {
+                    result = QStringLiteral("asking");
+                    break;
+                }
+                eventLineAfterShield.insert(each, after);
+            }
             continue;
         }
         enter(hits.at(event.first()));
@@ -976,6 +999,7 @@ QString DamagePlanner::dealBatch(const QList<DamageHit> &hits)
         }
     }
     eventRemoval.clear();
+    eventLineAfterShield.clear();
     eventShieldCards.clear();
     eventShieldStep.clear();
     eventShields.clear();
@@ -1313,8 +1337,16 @@ QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *b
     // F2-7: "prevent that damage and remove a +1/+1 counter". Each link is its own damage event.
     damagecounters::Outcome removal;
     if (amount > 0) {
-        const auto event = eventRemoval.find(permanent);
-        if (event != eventRemoval.end()) {
+        auto *pending = &eventRemoval;
+        auto event = pending->find(permanent);
+        if (eventLineAfterShield.contains(permanent) &&
+            (damageUnpreventable || effectsupport::damageCantBePrevented(game, library, effectDamageSource,
+                                                                         effectDamageSourceController, false,
+                                                                         permanent))) {
+            pending = &eventLineAfterShield; // an unpreventable hit: the shield doesn't stop it, the line still applies
+            event = pending->find(permanent);
+        }
+        if (event != pending->end()) {
             // One event: judged once for all of its hits; the counters come off with this card's first hit only.
             removal = event.value();
             event.value().removed = 0;

@@ -311,6 +311,9 @@ public:
     // removal is merged into.
     QHash<Server_Card *, damagecounters::Outcome> eventRemoval;
     QSet<Server_Card *> eventShieldCards;
+    /// A shield-counter permanent's counter line, judged for the event's hits that can't be prevented (the shield does
+    /// not stop those, CR 615.12); the first such hit takes it.
+    QHash<Server_Card *, damagecounters::Outcome> eventLineAfterShield;
     QHash<Server_Card *, qsizetype> eventShieldStep;
     EventShieldCounters eventShields;
     // The current DealDamage / DamageAll link says `NoPrevention$ True`: its damage is dealt in full (CR 615.12),
