@@ -61,7 +61,8 @@ inline void settle(QStringList &list, const RefusalReason &reason)
     list.removeAll(reason.toString());
 }
 
-/// settle() for the reasons a rule names by shape rather than by one text.
+/// settle() for the reasons a rule names by shape rather than by one text. A predicate can take back anything, so
+/// RefusalGuard pins how many calls each file holds.
 template <class Predicate> void settleIf(QStringList &list, Predicate handled)
 {
     list.removeIf(handled);
