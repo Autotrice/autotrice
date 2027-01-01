@@ -178,12 +178,12 @@ public:
         }
         bool token = false;
         if (counterWhy.isEmpty() && tokenWhy.isEmpty()) {
-            const PromptSpec prompt = twoOptionPrompt(
-                PromptSpec::PickMode, controller->getPlayerId(),
-                QStringLiteral("%1 endures %2").arg(nameOf(subject)).arg(amount), QStringLiteral("counters"),
-                QStringLiteral("token"),
-                QStringLiteral("Put %1 +1/+1 counter(s) on %2").arg(amount).arg(nameOf(subject)),
-                QStringLiteral("Create a %1/%1 white Spirit creature token").arg(amount));
+            const PromptSpec prompt =
+                twoOptionPrompt(PromptSpec::PickMode, controller->getPlayerId(),
+                                QStringLiteral("%1 endures %2").arg(nameOf(subject)).arg(amount),
+                                QStringLiteral("counters"), QStringLiteral("token"),
+                                QStringLiteral("Put %1 +1/+1 counter(s) on %2").arg(amount).arg(nameOf(subject)),
+                                QStringLiteral("Create a %1/%1 white Spirit creature token").arg(amount));
             QStringList keys;
             if (!ctx.ask(prompt, keys)) {
                 return {}; // the resolver reports the question

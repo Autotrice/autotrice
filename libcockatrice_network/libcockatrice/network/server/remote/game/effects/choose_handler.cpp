@@ -896,9 +896,9 @@ public:
                 return QStringLiteral("the source is not on the battlefield to keep the direction");
             }
         }
-        const PromptSpec prompt = twoOptionPrompt(PromptSpec::PickMode, -1, QStringLiteral("Choose left or right"),
-                                                  QStringLiteral("left"), QStringLiteral("right"),
-                                                  QStringLiteral("Left"), QStringLiteral("Right"));
+        const PromptSpec prompt =
+            twoOptionPrompt(PromptSpec::PickMode, -1, QStringLiteral("Choose left or right"), QStringLiteral("left"),
+                            QStringLiteral("right"), QStringLiteral("Left"), QStringLiteral("Right"));
         QStringList keys;
         if (!ctx.ask(prompt, keys)) {
             return {};
@@ -948,9 +948,9 @@ public:
         if (!check || !rules::runCheck(*check, link, false, ctx.svars).isEmpty() || !ctx.caster || !ctx.remembered) {
             return QStringLiteral("choose odd or even by hand");
         }
-        const PromptSpec prompt = twoOptionPrompt(PromptSpec::PickMode, -1, QStringLiteral("Choose odd or even"),
-                                                  QStringLiteral("odd"), QStringLiteral("even"), QStringLiteral("Odd"),
-                                                  QStringLiteral("Even"));
+        const PromptSpec prompt =
+            twoOptionPrompt(PromptSpec::PickMode, -1, QStringLiteral("Choose odd or even"), QStringLiteral("odd"),
+                            QStringLiteral("even"), QStringLiteral("Odd"), QStringLiteral("Even"));
         QStringList keys;
         if (!ctx.ask(prompt, keys)) {
             return {};

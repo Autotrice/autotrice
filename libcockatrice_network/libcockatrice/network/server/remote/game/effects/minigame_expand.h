@@ -728,9 +728,9 @@ private:
             // state.chosen holds pile 1 until the chooser answers.
             const QString pile1Label = pileLabel(state.chosen, hidePile1);
             const QString pile2Label = pileLabel(state.unchosen, hidePile2);
-            const QString pickText = separator
-                                         ? QStringLiteral("Choose a pile (%1 separated them)").arg(playerName(separator))
-                                         : QStringLiteral("Choose a pile");
+            const QString pickText =
+                separator ? QStringLiteral("Choose a pile (%1 separated them)").arg(playerName(separator))
+                          : QStringLiteral("Choose a pile");
             // The caster choosing between two DefinedPiles$ with no FaceDown$ or Chooser$ exiled both piles and
             // looks through them (Forge shows them the cards): the prompt, theirs alone, names every card. The
             // public note keeps the labels above.

@@ -344,12 +344,12 @@ public:
             if (isLand) {
                 destination = ExploreEffect::Hand;
             } else if (top) {
-                const PromptSpec prompt = twoOptionPrompt(
-                    PromptSpec::PickMode, controller->getPlayerId(),
-                    QStringLiteral("%1 explores and reveals %2").arg(nameOf(subject), top->getName()),
-                    QStringLiteral("top"), QStringLiteral("grave"),
-                    QStringLiteral("Leave %1 on top of the library").arg(top->getName()),
-                    QStringLiteral("Put %1 into the graveyard").arg(top->getName()));
+                const PromptSpec prompt =
+                    twoOptionPrompt(PromptSpec::PickMode, controller->getPlayerId(),
+                                    QStringLiteral("%1 explores and reveals %2").arg(nameOf(subject), top->getName()),
+                                    QStringLiteral("top"), QStringLiteral("grave"),
+                                    QStringLiteral("Leave %1 on top of the library").arg(top->getName()),
+                                    QStringLiteral("Put %1 into the graveyard").arg(top->getName()));
                 QStringList keys;
                 if (!ctx.ask(prompt, keys)) {
                     return {}; // the resolver reports the question

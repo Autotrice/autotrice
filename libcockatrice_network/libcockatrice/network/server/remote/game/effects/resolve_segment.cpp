@@ -2371,8 +2371,8 @@ QString runResolveSegment(SegmentContext &seg,
             if (!caster) {
                 return QStringLiteral("no player can answer this \"you may\"; resolve it by hand");
             }
-            const PromptSpec may =
-                confirmPrompt(caster->getPlayerId(), QStringLiteral("Do you want to %1?").arg(desc.isEmpty() ? api : desc));
+            const PromptSpec may = confirmPrompt(caster->getPlayerId(),
+                                                 QStringLiteral("Do you want to %1?").arg(desc.isEmpty() ? api : desc));
             QStringList mayKeys;
             if (!ask(may, mayKeys)) {
                 return prompts.refusal; // the question is open: the resolve is planned again with the answer

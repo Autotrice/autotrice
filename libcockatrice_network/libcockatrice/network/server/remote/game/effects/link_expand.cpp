@@ -3955,10 +3955,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                             ? QStringLiteral("Pay %1 to have %2 countered (%3)?").arg(costText, what, nameOf(card))
                             : QStringLiteral("Pay %1, or %2 is countered (%3)?").arg(costText, what, nameOf(card));
                 } else {
-                    askText =
-                        unless.switched
-                            ? QStringLiteral("Pay %1 to get the effect of %2?").arg(costText, nameOf(card))
-                            : QStringLiteral("Pay %1, or the effect of %2 happens?").arg(costText, nameOf(card));
+                    askText = unless.switched
+                                  ? QStringLiteral("Pay %1 to get the effect of %2?").arg(costText, nameOf(card))
+                                  : QStringLiteral("Pay %1, or the effect of %2 happens?").arg(costText, nameOf(card));
                 }
                 PromptSpec spec = twoOptionPrompt(PromptSpec::UnlessPay, payer->getPlayerId(), askText,
                                                   QStringLiteral("pay"), QStringLiteral("decline"),
