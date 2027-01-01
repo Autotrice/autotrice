@@ -3965,8 +3965,7 @@ QString runResolveSegment(SegmentContext &seg,
                 const int before = step.card->getCounter(step.counterId);
                 if (serverrules::onBattlefield(step.card)) {
                     effecthandlers::removeCounters(ges, step.controller, step.card->getZone(), step.card,
-                                                   step.counterId, step.amount,
-                                                   &record.steps);
+                                                   step.counterId, step.amount, &record.steps);
                 }
                 const int delta = step.card->getCounter(step.counterId) - before;
                 if (delta < 0 && step.dealsDamage) {
