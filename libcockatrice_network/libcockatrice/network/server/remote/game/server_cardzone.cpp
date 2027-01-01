@@ -75,10 +75,7 @@ void Server_CardZone::shuffle(int start, int end)
         return;
     }
 
-    for (int i = end; i > start; i--) {
-        int j = rng->rand(start, i);
-        cards.swapItemsAt(j, i);
-    }
+    randompick::shuffleRange(cards, start, end, [](int bound) { return static_cast<int>(rng->rand(0, bound - 1)); });
     playersWithWritePermission.clear();
 }
 
