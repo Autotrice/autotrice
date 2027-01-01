@@ -24,6 +24,7 @@
 #include "../static_condition.h"
 
 #include <algorithm>
+#include <libcockatrice/rules/link_specs/repeat_link_spec.h>
 
 namespace rules
 {
@@ -81,6 +82,7 @@ bool plainInt(const QString &text)
 /// that needs an answer, a roll or its own loop is left to RP2.
 bool splicedPassBlocker(const ScriptAbility &link, bool lateAnswers = false)
 {
+    const rules::RepeatLinkSpec linkSpec{link};
     if (asksExiledCardMove(link)) {
         return false; // its handler asks it in every pass, spliced ones included
     }
@@ -91,8 +93,8 @@ bool splicedPassBlocker(const ScriptAbility &link, bool lateAnswers = false)
     if (lateAnswers) {
         return false; // t8-818c: an Optional / UnlessCost link is asked when its pass is expanded at the marker
     }
-    if (link.has(QStringLiteral("Optional")) || link.has(QStringLiteral("UnlessCost")) ||
-        link.has(QStringLiteral("UnlessPayer")) || link.has(QStringLiteral("UnlessSwitched"))) {
+    if (linkSpec.hasOptional() || linkSpec.hasUnlessCost() || linkSpec.hasUnlessPayer() ||
+        linkSpec.hasUnlessSwitched()) {
         return true;
     }
     return false;
@@ -109,6 +111,7 @@ bool lateExpandableApi(const ScriptAbility &link)
 /// Planned remembered producers: which Remember/Imprint keys a pass link may use, by API.
 bool producerKnown(const ScriptAbility &link, QString &badKey)
 {
+    const rules::RepeatLinkSpec linkSpec{link};
     static const QHash<QString, QStringList> producers = {
         {"Dig", {"RememberChanged", "Imprint", "ForgetOtherRemembered"}},
         {"DigMultiple", {"RememberChanged", "Imprint", "ForgetOtherRemembered"}},
@@ -122,7 +125,7 @@ bool producerKnown(const ScriptAbility &link, QString &badKey)
                                      "ImprintFound",    "Remember",       "ForgetOtherRemembered", "RememberTargets",
                                      "RememberLKI",     "RememberPlayers"};
     for (const QString &key : keys) {
-        if (link.has(key) && link.param(key).trimmed() != QLatin1String("False") &&
+        if (linkSpec.hasNamed(key) && linkSpec.named(key).trimmed() != QLatin1String("False") &&
             !producers.value(link.api).contains(key)) {
             badKey = key;
             return false;
@@ -318,8 +321,8 @@ bool checkStop(const ScriptAbility &repeat,
     }
     QSet<QString> storeNames;
     for (const ScriptAbility &link : pass) {
-        if (link.has(QStringLiteral("StoreSVar"))) {
-            storeNames.insert(link.param(QStringLiteral("StoreSVar")).trimmed());
+        if (rules::RepeatLinkSpec(link).hasStoreSVar()) {
+            storeNames.insert(rules::RepeatLinkSpec(link).storeSVar().trimmed());
         }
     }
     const linkfacts::Writes writes = passWrites(pass);
@@ -335,8 +338,8 @@ bool checkStop(const ScriptAbility &repeat,
         }
     }
     const bool lateExpanded = std::any_of(pass.cbegin(), pass.cend(), [](const ScriptAbility &link) {
-        return lateExpandableApi(link) || link.has(QStringLiteral("Optional")) ||
-               link.has(QStringLiteral("UnlessCost"));
+        const rules::RepeatLinkSpec linkSpec{link};
+        return lateExpandableApi(link) || linkSpec.hasOptional() || linkSpec.hasUnlessCost();
     });
     if (lateExpanded) {
         // t8-818a: the later passes are expanded when the marker is reached; a pass link with targets of its own is
@@ -426,13 +429,14 @@ bool checkStop(const ScriptAbility &repeat,
                 reasons << QStringLiteral("repeat:Repeat.remembered-from:%1.%2").arg(link.api, badKey);
                 continue;
             }
-            const QString to = link.has(QStringLiteral("DestinationZone"))
-                                   ? link.param(QStringLiteral("DestinationZone"))
-                                   : link.param(QStringLiteral("Destination"));
-            const bool remembers = link.has(QStringLiteral("RememberChanged")) || link.has(QStringLiteral("Imprint")) ||
-                                   link.has(QStringLiteral("RememberMilled"));
+            const QString to = rules::RepeatLinkSpec(link).hasDestinationZone()
+                                   ? rules::RepeatLinkSpec(link).destinationZone()
+                                   : rules::RepeatLinkSpec(link).destination();
+            const bool remembers = rules::RepeatLinkSpec(link).hasRememberChanged() ||
+                                   rules::RepeatLinkSpec(link).hasImprint() ||
+                                   rules::RepeatLinkSpec(link).hasRememberMilled();
             if (remembers && (to == QLatin1String("Hand") || to == QLatin1String("Library")) &&
-                link.param(QStringLiteral("Reveal")).trimmed() != QLatin1String("True")) {
+                rules::RepeatLinkSpec(link).reveal().trimmed() != QLatin1String("True")) {
                 reasons << QStringLiteral("repeat:check-hidden");
             }
         }
@@ -466,7 +470,7 @@ QStringList checkRepeat(const ScriptAbility &ability,
             break;
         }
         pass.append(link);
-        key = link.param(QStringLiteral("SubAbility")).trimmed();
+        key = rules::RepeatLinkSpec(link).subAbility().trimmed();
     }
     const QString max = ability.param(QStringLiteral("MaxRepeat")).trimmed();
     const bool stopParam = ability.has(QStringLiteral("RepeatCheckSVar")) ||
@@ -536,7 +540,7 @@ QStringList checkRepeat(const ScriptAbility &ability,
     }
     // A remembered draw may follow another in one chain, but a later pass's remember isn't vetted: stays manual.
     for (const ScriptAbility &link : pass) {
-        if (link.has(QStringLiteral("RememberDrawn"))) {
+        if (rules::RepeatLinkSpec(link).hasRememberDrawn()) {
             reasons << QStringLiteral("param:Draw.RememberDrawn");
         }
     }
@@ -546,7 +550,7 @@ QStringList checkRepeat(const ScriptAbility &ability,
     }
     for (int i = lead; i < keys.size(); ++i) {
         const ScriptAbility &link = pass[(i - lead) % pass.size()];
-        if (link.has(QStringLiteral("ValidTgts"))) {
+        if (rules::RepeatLinkSpec(link).hasValidTgts()) {
             reasons << QStringLiteral("repeat:%1.ValidTgts").arg(link.api); // one arrow set per link, not per pass
         }
         twice.svars.insert(keys[i], lineOf(link, i + 1 < keys.size() ? keys[i + 1] : QString()));

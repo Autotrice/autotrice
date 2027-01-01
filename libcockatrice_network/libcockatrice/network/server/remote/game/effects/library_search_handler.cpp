@@ -46,7 +46,9 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/link_condition.h>
+#include <libcockatrice/rules/link_specs/library_search_link_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/set_constraint.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/rules/zone_move_spec.h>
@@ -285,13 +287,12 @@ public:
                 if (entered && !counterType.isEmpty() && counterAmount > 0) {
                     // `WithCountersType$`: like Tapped$, state of this battlefield visit: undo moves the card back
                     // and that clears the counters, so the step needs no counter undo of its own.
-                    for (const QString &eachType : counterType.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                    for (const QString &eachType : rules::splitTrimmed(counterType, QLatin1Char(','))) {
                         const int landing = effecthandlers::enterCounterCount(receiver->getGame(), entered, receiver,
-                                                                              eachType.trimmed(), counterAmount);
+                                                                              eachType, counterAmount);
                         if (landing > 0) {
                             (void)mutators::setCardCounterByType(ges, receiver->getPlayerId(), to,
-                                                                 const_cast<Server_Card *>(entered), eachType.trimmed(),
-                                                                 landing);
+                                                                 const_cast<Server_Card *>(entered), eachType, landing);
                         }
                     }
                 }
@@ -511,7 +512,8 @@ private:
 /// Whether a Forge boolean parameter is True; absent is false.
 bool paramTrue(const rules::ScriptAbility &link, const QString &key)
 {
-    return link.param(key).trimmed() == QLatin1String("True");
+    const rules::LibrarySearchLinkSpec linkSpec{link};
+    return linkSpec.named(key).trimmed() == QLatin1String("True");
 }
 
 } // namespace
@@ -580,6 +582,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
                      Server_Player *chooser,
                      EffectPlan &out)
 {
+    const rules::LibrarySearchLinkSpec linkSpec{link};
     // `FoundSearchingLibrary$` lines concern a player searching their own library (not one whose library another
     // player searches): judged before the control static below swaps the chooser.
     const bool searchesOwnLibrary = !chooser || chooser == searcher;
@@ -672,7 +675,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
     // didn't happen, and ordinary tutors carry it too. A declined search never gets here (the resolver's
     // `Optional$` confirm answers first), so the library is shuffled unless the script says `Shuffle$ False` or a
     // later link does it.
-    bool shuffle = link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False") && !spec.noShuffle;
+    bool shuffle = linkSpec.shuffle().trimmed() != QLatin1String("False") && !spec.noShuffle;
     Zone destinationZone = spec.destination;
     if (!spec.destAltSVar.isEmpty() && spec.alternativeDestination) {
         // T8-131: `DestAltSVar$ [MANDATORY] <expr>` picks between the two destinations when the search is planned.
@@ -1042,7 +1045,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
         // allows. Unchecked cards are never taken on the player's behalf. #1916: an unqualified search ("search your
         // library for a card", `ChangeType$ Card`) can't fail to find either (701.19b allows that only for a search
         // naming a quality), and Forge marks exactly those Mandatory.
-        const bool mandatory = link.param(QStringLiteral("Mandatory")).trimmed() == QLatin1String("True");
+        const bool mandatory = linkSpec.mandatory().trimmed() == QLatin1String("True");
         // Not with DifferentNames (fewer names than wanted would leave no legal answer) or ChooseFromDefined (a
         // narrower pool this search doesn't read).
         const bool mustTake =
@@ -1381,8 +1384,8 @@ QString planSearchBy(const rules::ScriptAbility &link,
     // G8 (#1249): the card text says "reveal it" for a restricted search to the hand or the top of the library, though
     // most scripts carry no Reveal$; an unrestricted tutor ("Card") stays private. `Reveal$ False` opts out.
     const bool restricted = valid != QLatin1String("Card");
-    const bool revealOptOut = paramTrue(link, QStringLiteral("NoReveal")) ||
-                              link.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("False");
+    const bool revealOptOut =
+        paramTrue(link, QStringLiteral("NoReveal")) || linkSpec.reveal().trimmed() == QLatin1String("False");
     // Opposition Agent's static ability makes the searching opponent exile each card they find instead of the spell
     // or ability putting it where it says. Its effect does not say face down, so CR 406.3 keeps the found card face up
     // (the source's `ExileFaceDown$ True` is the replaced instruction). The official ruling also says the search's
@@ -1475,7 +1478,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
             return QStringLiteral("%1 changes how counters are put; resolve it by hand").arg(nameOf(replacer));
         }
     }
-    if (link.param(QStringLiteral("ShuffleChangedPile")).trimmed() == QLatin1String("True")) {
+    if (linkSpec.shuffleChangedPile().trimmed() == QLatin1String("True")) {
         // T8-778: the exiled pile's order says nothing about the order the cards were picked in.
         randompick::shuffle(chosenIds);
     }
@@ -1758,7 +1761,7 @@ public:
             }
             shuffler = ctx.targetPlayer;
         } else {
-            const QString who = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+            const QString who = rules::LibrarySearchLinkSpec(link).defined(QStringLiteral("You")).trimmed();
             QList<Server_Player *> named;
             QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(who), ctx, named);
             if (!reason.isEmpty() &&
@@ -1829,7 +1832,8 @@ QString effecthandlers::planLibrarySearch(const rules::ScriptAbility &link,
                                           const EffectPlanContext &ctx,
                                           EffectPlan &out)
 {
-    const QString definedPlayer = link.param(QStringLiteral("DefinedPlayer")).trimmed();
+    const rules::LibrarySearchLinkSpec linkSpec{link};
+    const QString definedPlayer = linkSpec.definedPlayer().trimmed();
     if (definedPlayer == QLatin1String("TargetedController")) {
         if (ctx.targets.size() > 1 || !ctx.targetController) {
             return QStringLiteral("this library search needs a targeted permanent or spell's controller");
@@ -1849,12 +1853,12 @@ QString effecthandlers::planLibrarySearch(const rules::ScriptAbility &link,
     // player searches their own library and answers their own prompt.
     // J4a: "search target player's library": the caster searches the targeted player's library, unless Chooser$ names
     // someone else (the library's owner then shuffles it).
-    const bool targetedLibrary = ctx.targeted && link.has(QStringLiteral("ValidTgts")) && definedPlayer.isEmpty() &&
+    const bool targetedLibrary = ctx.targeted && linkSpec.hasValidTgts() && definedPlayer.isEmpty() &&
                                  !effecthandlers::targetedPlayers(ctx).isEmpty();
     return effecthandlers::planForChoosers(link, ctx, [&](Server_Player *who, const EffectPlanContext &inner) {
         Server_Player *chooser = nullptr;
         bool pending = false;
-        if (targetedLibrary && !link.has(QStringLiteral("Chooser"))) {
+        if (targetedLibrary && !rules::LibrarySearchLinkSpec(link).hasChooser()) {
             return planSearchBy(link, spec, inner, who, ctx.caster, out);
         }
         if (const QString reason = effecthandlers::chooserOrAsk(link, inner, who, chooser, pending);

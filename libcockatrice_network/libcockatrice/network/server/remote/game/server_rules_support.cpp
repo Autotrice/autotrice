@@ -39,6 +39,7 @@
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/goad_static.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/link_specs/rules_support_link_spec.h>
 #include <libcockatrice/rules/lose_abilities.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/memory_spec.h>
@@ -124,8 +125,7 @@ void fillNameRefFromFacts(const rules::CardFacts &src, rules::CardFacts::NameRef
         out.names.append(src.name);
     }
     if (src.nameBothHalves && src.name.contains(QLatin1String(" // "))) {
-        for (const QString &half : src.name.split(QStringLiteral(" // "))) {
-            const QString t = half.trimmed();
+        for (const QString &t : rules::splitTrimmed(src.name, QStringLiteral(" // "), Qt::KeepEmptyParts)) {
             if (!t.isEmpty() && !out.names.contains(t)) {
                 out.names.append(t);
             }
@@ -928,7 +928,7 @@ withGrantedAbility(const rules::CardScriptLibrary &library, const rules::CardFac
         }
     }
     const auto runsRemoved = [&without](const rules::ScriptAbility &ability, const char *key) {
-        return without.contains(ability.param(QLatin1String(key)).trimmed());
+        return without.contains(rules::RulesSupportLinkSpec(ability).named(QLatin1String(key)).trimmed());
     };
     rules::CardFace merged = *copied;
     if (!without.isEmpty()) {
@@ -1230,7 +1230,8 @@ bool isPermanentFace(const rules::CardFace &face)
 
 bool cantRegenerate(const rules::ScriptAbility &link)
 {
-    return link.param(QStringLiteral("NoRegen")).trimmed() == QLatin1String("True");
+    const rules::RulesSupportLinkSpec linkSpec{link};
+    return linkSpec.noRegen().trimmed() == QLatin1String("True");
 }
 
 bool isIndestructible(const rules::CardScriptLibrary &library, const Server_Card *card)
@@ -1695,7 +1696,7 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
             }
             for (const rules::ScriptAbility &ability : face->statics) {
                 if (ability.api == QLatin1String("Continuous") && rules::TypeGrant::isOn(ability) &&
-                    ability.has(QStringLiteral("EffectZone")) &&
+                    rules::RulesSupportLinkSpec(ability).hasEffectZone() &&
                     rules::effectZoneNames(ability, QStringLiteral("Command"))) {
                     commandSources.append({player, source, face, &ability});
                 }
@@ -1712,8 +1713,8 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
     if (selfFace) {
         for (const rules::ScriptAbility &ability : selfFace->statics) {
             if (ability.api == QLatin1String("Continuous") && rules::TypeGrant::isOn(ability) &&
-                ability.has(QStringLiteral("ExcludeZone")) &&
-                ability.param(QStringLiteral("CharacteristicDefining")).trimmed() == QLatin1String("True")) {
+                rules::RulesSupportLinkSpec(ability).hasExcludeZone() &&
+                rules::RulesSupportLinkSpec(ability).characteristicDefining().trimmed() == QLatin1String("True")) {
                 selfCdaLines.append(&ability);
             }
         }
@@ -1734,7 +1735,7 @@ QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const
             if (ability.api != QLatin1String("Continuous") || !rules::TypeGrant::isOn(ability)) {
                 return;
             }
-            const QString affectedDef = ability.param(QStringLiteral("AffectedDefined")).trimmed();
+            const QString affectedDef = rules::RulesSupportLinkSpec(ability).affectedDefined().trimmed();
             if (effect && !affectedDef.isEmpty()) {
                 return; // the parser keeps these manual; defensive
             }
@@ -1875,8 +1876,7 @@ bool resolveColorSpec(bool all, bool chosen, const QStringList &colors, const Se
             return false; // no colour chosen yet: nothing to set
         }
         QStringList parsed;
-        for (const QString &part : raw.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            const QString name = part.trimmed();
+        for (const QString &name : rules::splitTrimmed(raw, QLatin1Char(','))) {
             if (name.isEmpty()) {
                 continue;
             }
@@ -1915,7 +1915,8 @@ struct AddColorStatic
 AddColorStatic parseAddColorStatic(const rules::ScriptAbility &ability, const QMap<QString, QString> &svars)
 {
     AddColorStatic result;
-    if (!ability.isValid() || ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("AddColor"))) {
+    if (!ability.isValid() || ability.api != QLatin1String("Continuous") ||
+        !rules::RulesSupportLinkSpec(ability).hasAddColor()) {
         return result;
     }
     // Layer 5 is applied on its own: the other keys of the line are read by their own readers (P/T, types, keywords,
@@ -1937,14 +1938,13 @@ AddColorStatic parseAddColorStatic(const rules::ScriptAbility &ability, const QM
         return result;
     }
     const QStringList &known = rules::wubrgNames();
-    const QString text = ability.param(QStringLiteral("AddColor")).trimmed();
+    const QString text = rules::RulesSupportLinkSpec(ability).addColor().trimmed();
     if (text == QLatin1String("All")) {
         result.all = true;
     } else if (text == QLatin1String("ChosenColor")) {
         result.chosen = true;
     } else {
-        for (const QString &part : text.split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
-            const QString name = part.trimmed();
+        for (const QString &name : rules::splitTrimmed(text, QLatin1Char('&'))) {
             if (!known.contains(name)) {
                 return result;
             }
@@ -1957,10 +1957,10 @@ AddColorStatic parseAddColorStatic(const rules::ScriptAbility &ability, const QM
         }
     }
     QStringList why;
-    if (ability.has(QStringLiteral("AffectedDefined"))) {
+    if (rules::RulesSupportLinkSpec(ability).hasAffectedDefined()) {
         result.affected = rules::ValidSelector::parse(rules::continuousAffectedSelector(ability, why));
-    } else if (ability.has(QStringLiteral("Affected"))) {
-        result.affected = rules::ValidSelector::parse(ability.param(QStringLiteral("Affected")));
+    } else if (rules::RulesSupportLinkSpec(ability).hasAffected()) {
+        result.affected = rules::ValidSelector::parse(rules::RulesSupportLinkSpec(ability).affected());
     } else {
         return result;
     }
@@ -2023,7 +2023,7 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
         bool cdaConflict = false;
         QStringList firstCda;
         for (const rules::ScriptAbility &ability : ownFace->statics) {
-            if (ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("SetColor"))) {
+            if (ability.api != QLatin1String("Continuous") || !rules::RulesSupportLinkSpec(ability).hasSetColor()) {
                 continue;
             }
             const rules::ColorStatic color = rules::cachedColorStatic(*ownFace, ability);
@@ -2098,7 +2098,7 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
         bool isAdd = false;
         rules::ColorStatic setColor;
         AddColorStatic addColor;
-        if (ability.has(QStringLiteral("SetColor"))) {
+        if (rules::RulesSupportLinkSpec(ability).hasSetColor()) {
             setColor = rules::cachedColorStatic(*face, ability);
             if (!setColor.supported() || setColor.defining || !setColor.zones.names(zoneWord)) {
                 return;
@@ -2107,7 +2107,7 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
                 return; // #2302: a printed `EffectZone$ Command` line does nothing from the battlefield
             }
             isSet = true;
-        } else if (ability.has(QStringLiteral("AddColor"))) {
+        } else if (rules::RulesSupportLinkSpec(ability).hasAddColor()) {
             addColor = parseAddColorStatic(ability, face->svars);
             if (!addColor.supported || !addColor.zones.names(zoneWord)) {
                 return;
@@ -2361,7 +2361,7 @@ void applySelfColorCdas(const rules::CardScriptLibrary &library,
     }
     const rules::ScopedValue<bool> granting(grantingTypes, true);
     for (const rules::ScriptAbility &ability : face->statics) {
-        if (ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("SetColor"))) {
+        if (ability.api != QLatin1String("Continuous") || !rules::RulesSupportLinkSpec(ability).hasSetColor()) {
             continue;
         }
         const rules::ColorStatic color = rules::cachedColorStatic(*face, ability);
@@ -2672,8 +2672,7 @@ void appendCardName(const rules::CardScriptLibrary &library,
         out.names.append(full);
     }
     if (splitAwayFromStack(library, c) && full.contains(QLatin1String(" // "))) {
-        for (const QString &half : full.split(QStringLiteral(" // "))) {
-            const QString t = half.trimmed();
+        for (const QString &t : rules::splitTrimmed(full, QStringLiteral(" // "), Qt::KeepEmptyParts)) {
             if (!t.isEmpty() && !out.names.contains(t)) {
                 out.names.append(t);
             }
@@ -2773,7 +2772,8 @@ bool anyKeywordGrantOnBoard(Server_Game *game, const rules::CardScriptLibrary &l
                     continue;
                 }
                 for (const rules::ScriptAbility &line : face->statics) {
-                    if (line.has(QStringLiteral("AddKeyword")) || line.has(QStringLiteral("AddStaticAbility"))) {
+                    if (rules::RulesSupportLinkSpec(line).hasAddKeyword() ||
+                        rules::RulesSupportLinkSpec(line).hasAddStaticAbility()) {
                         return finish(true);
                     }
                 }
@@ -2861,7 +2861,7 @@ QStringList selfHiddenKeywordsInZone(const rules::CardScriptLibrary &library,
     rules::CardFacts self = facts;
     self.isSource = true; // `Affected$ Card.Self` names the static's own source
     for (const rules::ScriptAbility &ability : face->statics) {
-        if (!ability.has(QStringLiteral("AddHiddenKeyword")) || !rules::effectZoneNames(ability, zoneName)) {
+        if (!rules::RulesSupportLinkSpec(ability).hasAddHiddenKeyword() || !rules::effectZoneNames(ability, zoneName)) {
             continue;
         }
         const rules::ZoneKeywordGrant grant = rules::ZoneKeywordGrant::parse(ability);
@@ -3149,7 +3149,7 @@ rules::AbilityFacts currentAbilityFacts(Server_Game *game,
         }
         GrantedSurvival survival = GrantedSurvival::Survives;
         if (onTable || loss.kind != AbilityLossKind::None) {
-            const bool sameLine = !change.effect && change.ability.has(QStringLiteral("RemoveAllAbilities"));
+            const bool sameLine = !change.effect && rules::RulesSupportLinkSpec(change.ability).hasRemoveAllAbilities();
             survival = grantedSurvives(loss, change.timestamp, sameLine);
         }
         if (survival == GrantedSurvival::Lost && !change.spec->landTypes) {
@@ -3268,9 +3268,9 @@ bool manaTypeMayBeReplaced(Server_Game *game, const rules::CardScriptLibrary &li
         }
         for (const rules::ScriptAbility &line : face.statics) {
             for (const char *key : {"AddReplacementEffect", "AddReplacementEffects"}) {
-                for (const QString &name :
-                     line.param(QLatin1String(key)).split(QStringLiteral(" & "), Qt::SkipEmptyParts)) {
-                    if (changesType(face, rules::ScriptAbility::parse(face.svars.value(name.trimmed())))) {
+                for (const QString &name : rules::splitTrimmed(
+                         rules::RulesSupportLinkSpec(line).named(QLatin1String(key)), QStringLiteral(" & "))) {
+                    if (changesType(face, rules::ScriptAbility::parse(face.svars.value(name)))) {
                         return true;
                     }
                 }
@@ -3542,7 +3542,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     ContinuousWalk walk(game, library, card);
                     walk.forEach(
                         [&](const ContinuousStatic &line) {
-                            if (goaded || !line.ability->has(QStringLiteral("Goad")) || !line.player) {
+                            if (goaded || !rules::RulesSupportLinkSpec(*line.ability).hasGoad() || !line.player) {
                                 return;
                             }
                             const rules::GoadStatic goad = rules::GoadStatic::parse(*line.ability, line.face->svars);
@@ -4074,21 +4074,9 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             const QString c = card->getColor().trimmed().toLower();
             if (c.isEmpty() || c == QLatin1String("c")) {
                 facts.colorsKnown = true;
-            } else if (c == QLatin1String("w")) {
+            } else if (const auto color = c.size() == 1 ? rules::wubrgLowerLetters().indexOf(c) : -1; color >= 0) {
                 facts.colorsKnown = true;
-                facts.colors = {QStringLiteral("White")};
-            } else if (c == QLatin1String("u")) {
-                facts.colorsKnown = true;
-                facts.colors = {QStringLiteral("Blue")};
-            } else if (c == QLatin1String("b")) {
-                facts.colorsKnown = true;
-                facts.colors = {QStringLiteral("Black")};
-            } else if (c == QLatin1String("r")) {
-                facts.colorsKnown = true;
-                facts.colors = {QStringLiteral("Red")};
-            } else if (c == QLatin1String("g")) {
-                facts.colorsKnown = true;
-                facts.colors = {QStringLiteral("Green")};
+                facts.colors = {rules::wubrgNames().at(color)};
             }
         } else if (const rules::CardFace *face = printedFaceOf(library, card)) {
             manaFace = face;
@@ -4214,13 +4202,13 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     for (const rules::ScriptAbility &ability : face->statics) {
                         bool okP = false;
                         bool okT = false;
-                        const int p = ability.param(QStringLiteral("SetPower")).trimmed().toInt(&okP);
-                        const int t = ability.param(QStringLiteral("SetToughness")).trimmed().toInt(&okT);
+                        const int p = rules::RulesSupportLinkSpec(ability).setPower().trimmed().toInt(&okP);
+                        const int t = rules::RulesSupportLinkSpec(ability).setToughness().trimmed().toInt(&okT);
                         if (ability.api == QLatin1String("Continuous") && okP && okT &&
-                            ability.has(QStringLiteral("ExcludeZone")) &&
-                            ability.param(QStringLiteral("CharacteristicDefining")).trimmed() ==
+                            rules::RulesSupportLinkSpec(ability).hasExcludeZone() &&
+                            rules::RulesSupportLinkSpec(ability).characteristicDefining().trimmed() ==
                                 QLatin1String("True") &&
-                            ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("Card.Self") &&
+                            rules::RulesSupportLinkSpec(ability).affected().trimmed() == QLatin1String("Card.Self") &&
                             rules::AffectedZones::parse(ability).names(ownWord)) {
                             facts.powerKnown = true;
                             facts.power = p;
@@ -5806,8 +5794,8 @@ rules::SpellFacts spellFactsOf(const rules::CardScriptLibrary &library, const Se
     const QString &order = rules::wubrgLetters();
     QSet<QString> found;
     if (!face->colors.trimmed().isEmpty()) {
-        for (const QString &word : face->colors.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            const auto index = rules::wubrgLowerNames().indexOf(word.trimmed().toLower());
+        for (const QString &word : rules::splitTrimmed(face->colors, QLatin1Char(','))) {
+            const auto index = rules::wubrgLowerNames().indexOf(word.toLower());
             if (index >= 0) {
                 found.insert(rules::wubrgNames().at(index));
             }
@@ -6998,14 +6986,14 @@ bool otherTypeChangeMayReach(const Server_Card *god,
         if (from == god) {
             return !typeGrantOf(ability, svars).decidedByDevotion(ability, svars);
         }
-        const QString defined = ability.param(QStringLiteral("AffectedDefined")).trimmed();
+        const QString defined = rules::RulesSupportLinkSpec(ability).affectedDefined().trimmed();
         if (from && defined == QLatin1String("Self")) {
             return false;
         }
         if (from && (defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped"))) {
             return from->getParentCard() == god;
         }
-        const QStringList terms = ability.param(QStringLiteral("Affected")).split(QLatin1Char(','));
+        const QStringList terms = rules::RulesSupportLinkSpec(ability).affected().split(QLatin1Char(','));
         const bool landsOnly = std::all_of(terms.cbegin(), terms.cend(), [](const QString &term) {
             return term.section(QLatin1Char('.'), 0, 0).trimmed() == QLatin1String("Land");
         });

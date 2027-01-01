@@ -27,6 +27,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/check_context.h>
 #include <libcockatrice/rules/effect_registry.h>
+#include <libcockatrice/rules/link_specs/balance_link_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -140,8 +141,8 @@ public:
         if (!check || !rules::runCheck(*check, link, false, ctx.svars).isEmpty()) {
             return refuse(QStringLiteral("this Balance is not resolved by the server yet"));
         }
-        const bool fromHand = link.param(QStringLiteral("Zone")).trimmed() == QLatin1String("Hand");
-        const QString valid = link.param(QStringLiteral("Valid")).trimmed();
+        const bool fromHand = rules::BalanceLinkSpec(link).zone().trimmed() == QLatin1String("Hand");
+        const QString valid = rules::BalanceLinkSpec(link).valid().trimmed();
         const rules::ValidSelector selector =
             fromHand ? rules::ValidSelector() : rules::ValidSelector::parseWithSVars(valid, ctx.svars);
         // APNAP: the choices go in turn order from the active player.

@@ -28,6 +28,7 @@
 #include <QString>
 #include <QStringList>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/link_specs/bid_life_link_spec.h>
 
 namespace bidlifeexpand
 {
@@ -77,6 +78,7 @@ bool expand(const rules::ScriptAbility &link,
             bool &halted,
             QString &refusal)
 {
+    const rules::BidLifeLinkSpec linkSpec{link};
     if (link.api != QLatin1String("BidLife")) {
         return false;
     }
@@ -91,12 +93,11 @@ bool expand(const rules::ScriptAbility &link,
                                QStringLiteral("resolve"));
         return true;
     };
-    const rules::ScriptAbility sub =
-        rules::ScriptAbility::parse(face.svars.value(link.param(QStringLiteral("BidSubAbility")).trimmed()));
+    const rules::ScriptAbility sub = rules::ScriptAbility::parse(face.svars.value(linkSpec.bidSubAbility().trimmed()));
     if (!sub.isValid()) {
         return refuse(QStringLiteral("this bidding's result effect can't be read; resolve it by hand"));
     }
-    if (link.has(QStringLiteral("OtherBidder"))) {
+    if (linkSpec.hasOtherBidder()) {
         return refuse(QStringLiteral("the bidders of this effect can't be read; resolve it by hand"));
     }
     const QList<Server_Player *> bidders = voteexpand::votersFrom(caster, players);
@@ -120,7 +121,7 @@ bool expand(const rules::ScriptAbility &link,
 
     // The opening bid (no StartBidding$ opens at 0, as Illicit Auction's text does).
     int highBid = 0;
-    const QString start = link.param(QStringLiteral("StartBidding")).trimmed();
+    const QString start = linkSpec.startBidding().trimmed();
     QStringList keys;
     if (start.compare(QLatin1String("Any"), Qt::CaseInsensitive) == 0) {
         const int max = kMaxBid;

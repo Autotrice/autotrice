@@ -40,6 +40,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/line_filters.h>
+#include <libcockatrice/rules/link_specs/effect_support_replacement_gates_link_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -195,8 +196,8 @@ bool preventsIntoCounters(const rules::ReplacementSpec &spec, const rules::Scrip
 {
     return spec.kind == rules::ReplacementSpec::DamageAmountLine &&
            spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::ToCounters &&
-           (line.param(QStringLiteral("PreventionEffect")).trimmed() == QLatin1String("True") ||
-            line.param(QStringLiteral("Prevent")).trimmed() == QLatin1String("True"));
+           (rules::EffectSupportReplacementGatesLinkSpec(line).preventionEffect().trimmed() == QLatin1String("True") ||
+            rules::EffectSupportReplacementGatesLinkSpec(line).prevent().trimmed() == QLatin1String("True"));
 }
 
 /// UNPREVENTABLE-EFFECTS: a "prevent that damage and put that many counters" line (`AlwaysReplace$ True`) puts them
@@ -204,7 +205,7 @@ bool preventsIntoCounters(const rules::ReplacementSpec &spec, const rules::Scrip
 /// prevented this way" form lacks it, and 0 damage was prevented then.
 bool countersEvenIfUnpreventable(const rules::ScriptAbility &line)
 {
-    return line.param(QStringLiteral("AlwaysReplace")).trimmed() == QLatin1String("True");
+    return rules::EffectSupportReplacementGatesLinkSpec(line).alwaysReplace().trimmed() == QLatin1String("True");
 }
 
 namespace
@@ -780,12 +781,12 @@ QString stunRemovalRefusal(Server_Game *game,
                            const rules::ScriptAbility &link,
                            const QString &gapSource)
 {
+    const rules::EffectSupportReplacementGatesLinkSpec linkSpec{link};
     // REPL-STUN: a link whose counter kind is certainly not stun can't remove one.
-    const QString type = link.param(QStringLiteral("CounterType")).trimmed();
+    const QString type = linkSpec.counterType().trimmed();
     const bool anyKind = type.isEmpty() || type.contains(QLatin1Char(',')) || type.startsWith(QLatin1String("Any")) ||
                          type.startsWith(QLatin1String("All")) || type.startsWith(QLatin1String("EACH")) ||
-                         link.param(QStringLiteral("AllCounterTypes")).trimmed() == QLatin1String("True") ||
-                         link.has(QStringLiteral("Choices"));
+                         linkSpec.allCounterTypes().trimmed() == QLatin1String("True") || linkSpec.hasChoices();
     if (!anyKind && Server_Card::normalizeCounterType(type) != QLatin1String("stun")) {
         return {};
     }

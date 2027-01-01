@@ -18,6 +18,7 @@
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/link_specs/must_block_link_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -63,7 +64,7 @@ public:
     {
         // The creatures to be blocked: the ability's own permanent unless DefinedAttacker$ names others.
         QList<EffectTarget> attackers;
-        const QString definedAttacker = link.param(QStringLiteral("DefinedAttacker")).trimmed();
+        const QString definedAttacker = rules::MustBlockLinkSpec(link).definedAttacker().trimmed();
         if (definedAttacker.isEmpty() || definedAttacker == QLatin1String("Self")) {
             if (!serverrules::onBattlefield(ctx.sourcePermanent)) {
                 return QStringLiteral("the creature to be blocked is not on the battlefield; do it by hand");
@@ -82,24 +83,23 @@ public:
                    !reason.isEmpty()) {
             return reason;
         }
-        if (attackers.size() > 1 && link.param(QStringLiteral("BlockAllDefined"))
-                                            .trimmed()
-                                            .compare(QLatin1String("True"), Qt::CaseInsensitive) != 0) {
+        if (attackers.size() > 1 && rules::MustBlockLinkSpec(link).blockAllDefined().trimmed().compare(
+                                        QLatin1String("True"), Qt::CaseInsensitive) != 0) {
             return QStringLiteral("the creature must block one of several attackers; choose it by hand");
         }
 
         // The creatures that must block: the target, or the cards Defined$ names.
         QList<EffectTarget> blockers;
-        if (link.has(QStringLiteral("Choices"))) {
+        if (rules::MustBlockLinkSpec(link).hasChoices()) {
             if (const QString reason = planChoice(link, ctx, attackers, blockers); !reason.isEmpty()) {
                 return reason;
             }
             if (blockers.isEmpty()) {
                 return {}; // nothing to choose from, or the answer is still to come
             }
-        } else if (link.has(QStringLiteral("ValidTgts"))) {
+        } else if (rules::MustBlockLinkSpec(link).hasValidTgts()) {
             if (!ctx.targeted || !ctx.targetCard) {
-                if (link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
+                if (rules::MustBlockLinkSpec(link).targetMin().trimmed() == QLatin1String("0")) {
                     return {}; // "up to one target creature" with none chosen
                 }
                 return QStringLiteral("this effect needs a creature as its target");
@@ -109,7 +109,7 @@ public:
             }
             blockers.append({nullptr, ctx.targetCard, ctx.targetController});
         } else if (const QString reason = definedresolver::resolveCards(
-                       rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")).trimmed()), ctx,
+                       rules::DefinedSpec::parse(rules::MustBlockLinkSpec(link).defined().trimmed()), ctx,
                        ZoneNames::TABLE, blockers);
                    !reason.isEmpty()) {
             return reason;
@@ -133,7 +133,7 @@ public:
                 buff.sourceName = source;
                 buff.mustBlockAttackerPlayerId = attacker.controller->getPlayerId();
                 buff.mustBlockAttackerCardId = attacker.card->getId();
-                if (link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("UntilEndOfCombat")) {
+                if (rules::MustBlockLinkSpec(link).duration().trimmed() == QLatin1String("UntilEndOfCombat")) {
                     buff.duration = serverrules::Duration::endOfCombat(); // lapses with this combat (CR 511.2)
                 }
                 out.effects.append(std::make_shared<GrantEffect>(ctx.game, buff));
@@ -150,10 +150,11 @@ public:
                        const QList<EffectTarget> &attackers,
                        QList<EffectTarget> &blockers) const
     {
-        const QString valid = link.param(QStringLiteral("Choices")).trimmed();
+        const rules::MustBlockLinkSpec linkSpec{link};
+        const QString valid = linkSpec.choices().trimmed();
         const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
         Server_Player *chooser = nullptr;
-        const QString chooserText = link.param(QStringLiteral("Chooser")).trimmed();
+        const QString chooserText = linkSpec.chooser().trimmed();
         if (!ctx.library || !selector.isSupported() ||
             (chooserText != QLatin1String("TriggeredDefendingPlayer") &&
              chooserText != QLatin1String("DefendingPlayer"))) {

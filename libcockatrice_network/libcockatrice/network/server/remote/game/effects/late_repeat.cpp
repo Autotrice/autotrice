@@ -5,6 +5,9 @@
 #include "../effect_support_utils.h"
 #include "resolve_internal.h"
 
+#include <libcockatrice/rules/link_builder.h>
+#include <libcockatrice/rules/link_specs/late_repeat_link_spec.h>
+
 using namespace resolveinternal;
 
 namespace laterepeat
@@ -42,8 +45,8 @@ std::optional<QString> planMarker(Context &ctx, int linkIndex, bool *paused)
     // RP1: the marker of a Repeat with a stop param. The first pass is planned ahead of it, so the planned
     // state is measured now: another pass (and the marker again) is spliced in, or the marker is dropped.
     const rules::ScriptAbility markerLink = supportedLinks.at(linkIndex);
-    const int passes = markerLink.param(QStringLiteral("__RepeatPass")).toInt();
-    const int links = markerLink.param(QStringLiteral("__RepeatLinks")).toInt();
+    const int passes = rules::LateRepeatLinkSpec(markerLink).__RepeatPass().toInt();
+    const int links = rules::LateRepeatLinkSpec(markerLink).__RepeatLinks().toInt();
     QString why;
     effectsupport::RepeatVerdict verdict = effectsupport::RepeatVerdict::Refuse;
     const bool optional = rules::isOptionalRepeat(markerLink);
@@ -51,7 +54,7 @@ std::optional<QString> planMarker(Context &ctx, int linkIndex, bool *paused)
     // but nobody is asked whether to go on
     const bool silent = !optional && rules::passAsks(markerLink, face.svars);
     optionalRepeatSeen = optionalRepeatSeen || optional || silent;
-    if (markerLink.has(QStringLiteral("__RepeatAsk"))) {
+    if (rules::LateRepeatLinkSpec(markerLink).has__RepeatAsk()) {
         verdict = effectsupport::RepeatVerdict::Again; // measured before the pause; the answer is due now
     } else if (passes > 0) {
         // t8-988: a resumed segment that opens on the marker plans on the live board: the pass has run, so
@@ -61,11 +64,11 @@ std::optional<QString> planMarker(Context &ctx, int linkIndex, bool *paused)
         // The pass pauses before an imprinted card's optional move (Tainted Pact's shape), so it is run pass
         // by pass. Primal Surge's remembered move keeps its own planned stop.
         bool pausedPass = false;
-        for (QString key = markerLink.param(QStringLiteral("RepeatSubAbility")).trimmed();
+        for (QString key = rules::LateRepeatLinkSpec(markerLink).repeatSubAbility().trimmed();
              !key.isEmpty() && !pausedPass;) {
             const rules::ScriptAbility inPass = rules::ScriptAbility::parse(face.svars.value(key));
             pausedPass = rules::asksImprintedExileMove(inPass);
-            key = inPass.isValid() ? inPass.param(QStringLiteral("SubAbility")).trimmed() : QString();
+            key = inPass.isValid() ? rules::LateRepeatLinkSpec(inPass).subAbility().trimmed() : QString();
         }
         if (verdict == effectsupport::RepeatVerdict::Refuse && pausedPass && allowPause && !steps.isEmpty()) {
             // t8-988: where the planned pass leaves its set can't be read yet (the caster's answer decides
@@ -100,7 +103,7 @@ std::optional<QString> planMarker(Context &ctx, int linkIndex, bool *paused)
     }
     if (optional && verdict == effectsupport::RepeatVerdict::Again) {
         // T8-514: the stop condition, if any, still allows a pass, so the caster decides.
-        const QString text = markerLink.param(QStringLiteral("RepeatOptionalMessage")).trimmed();
+        const QString text = rules::LateRepeatLinkSpec(markerLink).repeatOptionalMessage().trimmed();
         PromptSpec spec =
             confirmPrompt(caster->getPlayerId(), text.isEmpty() ? QStringLiteral("Repeat this effect?") : text);
         QStringList keys;
@@ -135,7 +138,7 @@ std::optional<QString> planMarker(Context &ctx, int linkIndex, bool *paused)
         lateState.expandedSvars = planned;
         lateState.producedSvars = planned;
         const rules::ScriptAbility head = rules::ScriptAbility::parse(
-            face.svars.value(markerLink.param(QStringLiteral("RepeatSubAbility")).trimmed()));
+            face.svars.value(rules::LateRepeatLinkSpec(markerLink).repeatSubAbility().trimmed()));
         linkexpand::expandLink(lateState, head, 0);
         linkexpand::commitLate(seg, lateState); // the pass's questions are answers this segment used
         if (lateState.halted) {
@@ -168,10 +171,10 @@ std::optional<QString> planMarker(Context &ctx, int linkIndex, bool *paused)
         }
         spliced.append(again);
     } else if (verdict == effectsupport::RepeatVerdict::Again) {
-        for (QString key = markerLink.param(QStringLiteral("RepeatSubAbility")).trimmed(); !key.isEmpty();) {
+        for (QString key = rules::LateRepeatLinkSpec(markerLink).repeatSubAbility().trimmed(); !key.isEmpty();) {
             const rules::ScriptAbility one = rules::ScriptAbility::parse(face.svars.value(key));
             spliced.append(one);
-            key = one.param(QStringLiteral("SubAbility")).trimmed();
+            key = rules::LateRepeatLinkSpec(one).subAbility().trimmed();
         }
         if (!optional && !silent && links + spliced.size() > 64) { // optional passes run one by one
             verdict = effectsupport::RepeatVerdict::Refuse;
@@ -720,8 +723,8 @@ std::optional<QString> planEachRemembered(Context &ctx, int linkIndex, bool *sto
                 eachLink = voteexpand::withVotes(eachLink, remembered.voteCounts.value(each));
             }
             // Deferred RepeatEach skips expandLink, so an optional Attach choice has not been asked yet.
-            if (eachLink.api == QLatin1String("Attach") && eachLink.has(QStringLiteral("Choices")) &&
-                eachLink.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True")) {
+            if (eachLink.api == QLatin1String("Attach") && rules::LateRepeatLinkSpec(eachLink).hasChoices() &&
+                rules::LateRepeatLinkSpec(eachLink).optional().trimmed() == QLatin1String("True")) {
                 eachLink.params.append({QStringLiteral("OptionalChoiceUnasked"), QStringLiteral("1")});
             }
             spliced.append(eachLink);
@@ -756,7 +759,7 @@ std::optional<QString> planEachRemembered(Context &ctx, int linkIndex, bool *sto
                 }
                 PromptSpec spec;
                 spec.kind = PromptSpec::PickPlayer;
-                spec.text = pickLink.param(QStringLiteral("ChoiceTitle"), QStringLiteral("Choose a player"));
+                spec.text = rules::LateRepeatLinkSpec(pickLink).choiceTitle(QStringLiteral("Choose a player"));
                 const Server_Player *about = each->getZone()->getPlayer() == caster ? caster : nullptr;
                 if (about) {
                     spec.text += QStringLiteral(" (for %1)").arg(nameOf(each));
@@ -905,8 +908,7 @@ std::optional<QString> planEachRemembered(Context &ctx, int linkIndex, bool *sto
             }
         }
         const bool runs = unless.switched ? paid : !paid;
-        replacement.append(runs ? rules::UnlessSpec::stripped(withUnless)
-                                : rules::ScriptAbility::parse(QStringLiteral("DB$ Nothing")));
+        replacement.append(runs ? rules::UnlessSpec::stripped(withUnless) : rules::LinkBuilder::db("Nothing").build());
         spliced.removeAt(at);
         passOf.removeAt(at);
         for (int k = 0; k < replacement.size(); ++k) {

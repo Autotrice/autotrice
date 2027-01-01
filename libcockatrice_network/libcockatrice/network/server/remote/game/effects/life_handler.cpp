@@ -27,6 +27,7 @@
 #include "resolve_arms.h"
 
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/link_specs/life_link_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -46,6 +47,7 @@ QString planLifeArm(PlanArmContext &arm,
                     int linkIndex,
                     ArmOutcome &outcome)
 {
+    const rules::LifeLinkSpec linkSpec{link};
     Server_Game *game = arm.handlerContext.game;
     Server_Card *card = arm.card;
     const EffectPlanContext &handlerContext = arm.handlerContext;
@@ -87,8 +89,8 @@ QString planLifeArm(PlanArmContext &arm,
     }
     // RememberTargets$ / ForgetOtherTargets$ (the pair Destroy reads): the targeted players stay on the
     // source, where a later resolve (a leaves trigger) reads them as `Defined$ Remembered`.
-    const bool rememberTargets = link.param(QStringLiteral("RememberTargets")).trimmed() == QLatin1String("True");
-    if (link.param(QStringLiteral("ForgetOtherTargets")).trimmed() == QLatin1String("True")) {
+    const bool rememberTargets = linkSpec.rememberTargets().trimmed() == QLatin1String("True");
+    if (linkSpec.forgetOtherTargets().trimmed() == QLatin1String("True")) {
         remembered.cards.clear();
         remembered.lkiFacts.clear();
         remembered.amount.reset();
@@ -119,7 +121,7 @@ QString planLifeArm(PlanArmContext &arm,
     // after a damage link is the damage that link has dealt by the time this step runs (zero while planning).
     bool readsOwnDamage = false;
     if (!card->isOfferedTrigger() && handlerContext.svars &&
-        handlerContext.svars->value(link.param(QStringLiteral("LifeAmount")).trimmed()).trimmed() ==
+        handlerContext.svars->value(linkSpec.lifeAmount().trimmed()).trimmed() ==
             QLatin1String("Count$TotalDamageDoneByThisTurn")) {
         for (int earlier = 0; earlier < linkIndex; ++earlier) {
             const QString &earlierApi = supportedLinks.at(earlier).api;
@@ -132,8 +134,7 @@ QString planLifeArm(PlanArmContext &arm,
     // link was planned. With no such link the amount stays manual.
     bool readsLifeLost = false;
     if (handlerContext.svars &&
-        handlerContext.svars->value(link.param(QStringLiteral("LifeAmount")).trimmed()).trimmed() ==
-            QLatin1String("Count$AFLifeLost")) {
+        handlerContext.svars->value(linkSpec.lifeAmount().trimmed()).trimmed() == QLatin1String("Count$AFLifeLost")) {
         if (!remembered.lifeLost) {
             return QStringLiteral("this gains the life an earlier link took, which wasn't planned; resolve it "
                                   "by hand");
@@ -469,7 +470,7 @@ public:
         if (link.api == QLatin1String("ExchangeLifeVariant")) {
             return planExchangeVariant(link, ctx, out);
         }
-        if (link.has(QStringLiteral("Redistribute"))) {
+        if (rules::LifeLinkSpec(link).hasRedistribute()) {
             return planRedistribute(link, ctx, out);
         }
         QList<Server_Player *> affected;
@@ -518,12 +519,13 @@ private:
     /// "Redistribute any number of players' life totals": the caster picks the players, then who gets which total.
     static QString planRedistribute(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
+        const rules::LifeLinkSpec linkSpec{link};
         auto refuse = [&](const QString &why) {
             gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
                                    QStringLiteral("resolve"));
             return why;
         };
-        if (ctx.targeted || link.has(QStringLiteral("Defined")) || !ctx.ask) {
+        if (ctx.targeted || linkSpec.hasDefined() || !ctx.ask) {
             return refuse(QStringLiteral("SetLife Redistribute$ needs no targets; resolve it by hand"));
         }
         for (const Server_Player *p : ctx.players) {
@@ -531,7 +533,7 @@ private:
                 return refuse(QStringLiteral("%1 has no life counter").arg(p->getPlayerName()));
             }
         }
-        const QString text = link.param(QStringLiteral("ChoicePrompt")).trimmed();
+        const QString text = linkSpec.choicePrompt().trimmed();
         PromptSpec pick;
         pick.kind = PromptSpec::PickPlayer;
         pick.min = 0;
@@ -593,10 +595,11 @@ private:
     /// You and one target player, or two target players (TargetMin$ 2, TargetMax$ 2).
     static QString planExchange(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
+        const rules::LifeLinkSpec linkSpec{link};
         if (!ctx.targeted) {
             return QStringLiteral("ExchangeLife has no target player; resolve it by hand");
         }
-        const bool pair = link.param(QStringLiteral("TargetMax")).trimmed() == QLatin1String("2");
+        const bool pair = linkSpec.targetMax().trimmed() == QLatin1String("2");
         if (ctx.targets.size() != (pair ? 2 : 1)) {
             return QStringLiteral("ExchangeLife needs %1 target player(s), not %2; resolve it by hand")
                 .arg(pair ? 2 : 1)
@@ -635,10 +638,10 @@ private:
         // REMEMBER-LIFE: the numbers the following links read as `Count$RememberedNumber`. The exchange is planned
         // from the totals it reads now, so both are known before it runs; a locked half leaves the resolve by hand.
         if (ctx.remembered) {
-            if (link.param(QStringLiteral("RememberDifference")).trimmed() == QLatin1String("True")) {
+            if (linkSpec.rememberDifference().trimmed() == QLatin1String("True")) {
                 ctx.remembered->amount = qAbs(a - b);
                 ctx.remembered->produced = true;
-            } else if (link.param(QStringLiteral("RememberOwnLoss")).trimmed() == QLatin1String("True")) {
+            } else if (linkSpec.rememberOwnLoss().trimmed() == QLatin1String("True")) {
                 // How much the caster loses: its life before the exchange minus the total it takes over. A caster
                 // in neither half loses nothing (Forge remembers 0), rather than the first player's loss.
                 int ownLoss = 0;
@@ -660,12 +663,13 @@ private:
     /// permanent's power (Mode$ Power) or toughness (Mode$ Toughness).
     static QString planExchangeVariant(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
+        const rules::LifeLinkSpec linkSpec{link};
         auto refuse = [&](const QString &why) {
             gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, why,
                                    QStringLiteral("resolve"));
             return why;
         };
-        const QString mode = link.param(QStringLiteral("Mode")).trimmed();
+        const QString mode = linkSpec.mode().trimmed();
         const bool power = mode == QLatin1String("Power");
         if (!power && mode != QLatin1String("Toughness")) {
             return refuse(
@@ -732,6 +736,7 @@ QString effecthandlers::singleTargetPlayers(const rules::ScriptAbility &link,
                                             const EffectPlanContext &ctx,
                                             QList<Server_Player *> &affected)
 {
+    const rules::LifeLinkSpec linkSpec{link};
     if (ctx.targets.size() > 1) {
         return QStringLiteral("%1 takes one target here, but this spell has %2 arrows; resolve it by hand")
             .arg(link.api)
@@ -743,7 +748,7 @@ QString effecthandlers::singleTargetPlayers(const rules::ScriptAbility &link,
         }
         affected.append(ctx.targetPlayer);
     } else if (ctx.definedPlayers) {
-        QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+        QString defined = linkSpec.defined(QStringLiteral("You")).trimmed();
         if (defined == QLatin1String("ParentTarget") && rules::playerDefinedApis().contains(link.api)) {
             defined = QStringLiteral("Targeted"); // H10a: the lone targeting parent is the chain's target
         }

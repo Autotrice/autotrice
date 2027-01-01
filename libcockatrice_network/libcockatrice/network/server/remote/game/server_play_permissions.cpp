@@ -31,7 +31,9 @@
 #include <libcockatrice/rules/cost_payment.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/land_play_static.h>
+#include <libcockatrice/rules/link_specs/play_permissions_link_spec.h>
 #include <libcockatrice/rules/play_permission_static.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
 
@@ -216,8 +218,7 @@ bool gateHolds(Server_Game *game, const rules::CardScriptLibrary &library, const
 /// Where a static's host may sit for the static to apply. EffectZone$ may name a list (`Exile,Graveyard`).
 bool hostZoneMatches(const QString &effectZones, const QString &zoneName)
 {
-    for (const QString &word : effectZones.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        const QString effectZone = word.trimmed();
+    for (const QString &effectZone : rules::splitTrimmed(effectZones, QLatin1Char(','))) {
         if (effectZone == QLatin1String("All")) {
             return true;
         }
@@ -273,8 +274,8 @@ void collectCandidates(Server_Game *game,
 {
     const int epoch = game->getTurnHistoryEpoch();
     // AffectedZone$ may name a list (`Graveyard,Exile`): the permission is listed from every zone it names.
-    for (const QString &zoneWord : spec.zone.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        const QString zone = zoneNameFor(zoneWord.trimmed());
+    for (const QString &zoneWord : rules::splitTrimmed(spec.zone, QLatin1Char(','))) {
+        const QString zone = zoneNameFor(zoneWord);
         for (Server_Player *owner : players) {
             const Server_CardZone *z = owner->getZones().value(zone, nullptr);
             if (!z) {
@@ -284,9 +285,8 @@ void collectCandidates(Server_Game *game,
                 continue; // an opponent's sideboard is hidden: only the host's own is "outside the game" to them
             }
             // PHASING: a phased-out permanent on the battlefield is not a card of the battlefield for rules reads.
-            QList<Server_Card *> candidates =
-                zone == ZoneNames::TABLE ? permanentsOf(owner) : z->getCards();
-            if (zoneWord.trimmed() == QLatin1String("Library")) {
+            QList<Server_Card *> candidates = zone == ZoneNames::TABLE ? permanentsOf(owner) : z->getCards();
+            if (zoneWord == QLatin1String("Library")) {
                 if (candidates.isEmpty()) {
                     continue;
                 }
@@ -397,8 +397,7 @@ void addStaticPermissions(Server_Game *game,
             }
             // PHASING: a phased-out permanent is treated as though it doesn't exist, so its static grants nothing
             // (CR 702.26b). The battlefield walk goes through permanentsOf.
-            QList<Server_Card *> hosts =
-                hostZoneName == ZoneNames::TABLE ? permanentsOf(host) : hostZone->getCards();
+            QList<Server_Card *> hosts = hostZoneName == ZoneNames::TABLE ? permanentsOf(host) : hostZone->getCards();
             if (hostZoneName == ZoneNames::DECK) {
                 // Only the top card of a library hosts anything, and only where everyone can see it.
                 if (hosts.isEmpty() || !hostZone->getAlwaysRevealTopCard()) {
@@ -432,10 +431,11 @@ void addStaticPermissions(Server_Game *game,
                 auto handleStatic = [&](const rules::CardFace &svarFace, const rules::ScriptAbility &ability, int si,
                                         const QString &grantSvar) {
                     if (ability.api != QLatin1String("Continuous") ||
-                        (!ability.has(QStringLiteral("MayPlay")) && !ability.has(QStringLiteral("AddKeyword")))) {
+                        (!rules::PlayPermissionsLinkSpec(ability).hasMayPlay() &&
+                         !rules::PlayPermissionsLinkSpec(ability).hasAddKeyword())) {
                         return;
                     }
-                    if (host != forPlayer && !ability.has(QStringLiteral("MayPlayPlayer"))) {
+                    if (host != forPlayer && !rules::PlayPermissionsLinkSpec(ability).hasMayPlayPlayer()) {
                         return; // another player's static is no business of this one's unless it names a player
                     }
                     // "You" is the zone holder (the card's owner); the static's "you" is its controller. They coincide
@@ -520,8 +520,10 @@ void addEffectPermissions(Server_Game *game,
     }
     PlayPermissionBook &book = game->getPlayBook();
     for (const EffectStaticSource &effect : effectStaticSources(game, library)) {
-        if (!effect.controller || !effect.ability.has(QStringLiteral("MayPlay")) || !effect.card || !effect.face ||
-            (effect.controller->getPlayerId() != forPlayerId && !effect.ability.has(QStringLiteral("MayPlayPlayer")))) {
+        if (!effect.controller || !rules::PlayPermissionsLinkSpec(effect.ability).hasMayPlay() || !effect.card ||
+            !effect.face ||
+            (effect.controller->getPlayerId() != forPlayerId &&
+             !rules::PlayPermissionsLinkSpec(effect.ability).hasMayPlayPlayer())) {
             continue;
         }
         rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(effect.ability);
@@ -563,8 +565,8 @@ void addEffectPermissions(Server_Game *game,
                                     .arg(effect.controller->getPlayerId())
                                     .arg(effect.card->getId())
                                     .arg(effect.timestamp)
-                                    .arg(qHash(effect.ability.param(QStringLiteral("Affected")) +
-                                               effect.ability.param(QStringLiteral("Description"))))
+                                    .arg(qHash(rules::PlayPermissionsLinkSpec(effect.ability).affected() +
+                                               rules::PlayPermissionsLinkSpec(effect.ability).description()))
                                     .arg(spec.who == rules::PlayPermissionStatic::Who::You ? -1 : forPlayerId);
             group = book.liveLimitGroup(key, spec.limit);
             if (book.liveLimitSpent(group)) {
@@ -1125,14 +1127,14 @@ bool castFlashThroughPriceOnlyStatic(Server_Game *game,
             return false;
         }
         for (const rules::ScriptAbility &ability : face->statics) {
-            if (ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("MayPlay")) ||
-                !ability.has(QStringLiteral("MayPlayWithFlash"))) {
+            if (ability.api != QLatin1String("Continuous") || !rules::PlayPermissionsLinkSpec(ability).hasMayPlay() ||
+                !rules::PlayPermissionsLinkSpec(ability).hasMayPlayWithFlash()) {
                 continue;
             }
             rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(ability);
             if (!spec.present || !spec.reasons.isEmpty() || !spec.costOnly || !spec.withFlash ||
                 // A line on the spell itself with no EffectZone$ is read from wherever the card is cast from.
-                (!(source == spell && !ability.has(QStringLiteral("EffectZone"))) &&
+                (!(source == spell && !rules::PlayPermissionsLinkSpec(ability).hasEffectZone()) &&
                  !hostZoneMatches(spec.effectZone, hostZoneName)) ||
                 permittedPlayerOf(game, spec, host, owner, casterId) != casterId) {
                 continue;
@@ -1140,8 +1142,7 @@ bool castFlashThroughPriceOnlyStatic(Server_Game *game,
             // The zone the spell is cast from (on the stack: the zone it was cast from; unrecorded means no check).
             if (!spec.zone.isEmpty() && !originZone.isEmpty()) {
                 bool covered = false;
-                for (const QString &word : spec.zone.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                    const QString trimmed = word.trimmed();
+                for (const QString &trimmed : rules::splitTrimmed(spec.zone, QLatin1Char(','))) {
                     const QString name = trimmed == QLatin1String("Hand")      ? QString(ZoneNames::HAND)
                                          : trimmed == QLatin1String("Command") ? QString(ZoneNames::COMMAND)
                                                                                : zoneNameFor(trimmed);
@@ -1632,8 +1633,8 @@ CastPrice castPriceThroughStatic(Server_Game *game,
     // (a permanent of another player with `MayPlayPlayer$`, or an Effect's static).
     auto judge = [&](const rules::ScriptAbility &ability, const rules::CardFace &face, Server_Player *host,
                      const Server_Card *source, const QString &hostZoneName, bool fromEffect = false) {
-        if (ability.api != QLatin1String("Continuous") ||
-            (!ability.has(QStringLiteral("MayPlay")) && !ability.has(QStringLiteral("AddKeyword")))) {
+        if (ability.api != QLatin1String("Continuous") || (!rules::PlayPermissionsLinkSpec(ability).hasMayPlay() &&
+                                                           !rules::PlayPermissionsLinkSpec(ability).hasAddKeyword())) {
             return;
         }
         rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(ability);
@@ -1679,8 +1680,7 @@ CastPrice castPriceThroughStatic(Server_Game *game,
             if (!hostZone) {
                 continue;
             }
-            QList<Server_Card *> hosts =
-                hostZoneName == ZoneNames::TABLE ? permanentsOf(host) : hostZone->getCards();
+            QList<Server_Card *> hosts = hostZoneName == ZoneNames::TABLE ? permanentsOf(host) : hostZone->getCards();
             if (hostZoneName == ZoneNames::DECK) {
                 if (hosts.isEmpty() || !hostZone->getAlwaysRevealTopCard()) {
                     continue;
@@ -1812,8 +1812,7 @@ QList<CastOption> castPermissionOptions(Server_Game *game,
             if (!hostZone) {
                 continue;
             }
-            QList<Server_Card *> hosts =
-                hostZoneName == ZoneNames::TABLE ? permanentsOf(host) : hostZone->getCards();
+            QList<Server_Card *> hosts = hostZoneName == ZoneNames::TABLE ? permanentsOf(host) : hostZone->getCards();
             if (hostZoneName == ZoneNames::DECK) {
                 if (hosts.isEmpty() || !hostZone->getAlwaysRevealTopCard()) {
                     continue;
@@ -1834,7 +1833,8 @@ QList<CastOption> castPermissionOptions(Server_Game *game,
                 }
                 for (int si = 0; si < face->statics.size(); ++si) {
                     const rules::ScriptAbility &ability = face->statics.at(si);
-                    if (ability.api != QLatin1String("Continuous") || !ability.has(QStringLiteral("MayPlay"))) {
+                    if (ability.api != QLatin1String("Continuous") ||
+                        !rules::PlayPermissionsLinkSpec(ability).hasMayPlay()) {
                         continue;
                     }
                     const rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(ability);
@@ -1887,7 +1887,8 @@ QList<CastOption> castPermissionOptions(Server_Game *game,
     }
     // An Effect's own MayPlay static (the cards it exiled, a whole zone this turn).
     for (const EffectStaticSource &effect : effectStaticSources(game, library)) {
-        if (!effect.controller || !effect.card || !effect.face || !effect.ability.has(QStringLiteral("MayPlay"))) {
+        if (!effect.controller || !effect.card || !effect.face ||
+            !rules::PlayPermissionsLinkSpec(effect.ability).hasMayPlay()) {
             continue;
         }
         const rules::PlayPermissionStatic spec = rules::PlayPermissionStatic::parse(effect.ability);
