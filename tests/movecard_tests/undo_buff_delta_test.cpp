@@ -1,0 +1,197 @@
+/** @file undo_buff_delta_test.cpp
+ *  #4657: the families whose resolve only adds end-of-turn buffs have no undo() of their own, so the state delta has to
+ *  take exactly those buffs back, also when later play added one.
+ */
+
+#include "game/game_state_snapshot.h"
+#include "game/server_buff_store.h"
+#include "game/server_card.h"
+#include "game/server_card_effects.h"
+#include "game/server_cardzone.h"
+#include "game/server_game.h"
+#include "game/server_player.h"
+#include "movecard_test_fixture.h"
+#include "server_abstractuserinterface.h"
+#include "server_response_containers.h"
+#include "server_room.h"
+#include "server_test_helpers.h"
+
+#include <gtest/gtest.h>
+#include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/utility/zone_names.h>
+
+namespace
+{
+
+using movecard_test::LowestRng;
+using movecard_test::ScriptedServer;
+using QuietUserInterface = movecard_test::SentEventsUserInterface;
+
+std::string makeDeck()
+{
+    DeckList deck;
+    deck.addCard("Test Spell", "main");
+    deck.addCard("Test Army", "main");
+    deck.addCard("Test Wall", "main");
+    deck.addCard("Test Wall", "main");
+    for (int i = 0; i < 30; ++i) {
+        deck.addCard("Test Bird", "main");
+    }
+    return deck.writeToString_Native().toStdString();
+}
+
+struct BuffCase
+{
+    const char *name;
+    const char *script; ///< the ability line(s) of an instant
+    bool targeted;
+    bool amasses = false;
+    bool fights = false; ///< targets two Walls, which survive each other
+};
+
+const BuffCase kCases[] = {
+    {"Debuff", "A:SP$ Debuff | ValidTgts$ Creature | Keywords$ Flying", true},
+    {"Detain", "A:SP$ Detain | ValidTgts$ Creature", true},
+    {"Fog", "A:SP$ Fog", false},
+    {"Protection", "A:SP$ Protection | ValidTgts$ Creature | Gains$ red", true},
+    {"ProtectionAll", "A:SP$ ProtectionAll | ValidCards$ Creature | Gains$ red", false},
+    {"Amass", "A:SP$ Amass | Type$ Orc | Num$ 1", false, true},
+    {"FightExileIfDies",
+     "A:SP$ Fight | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | ReplaceDyingDefined$ Targeted", false, false,
+     true},
+};
+
+class UndoDeltaTest : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>
+{
+protected:
+    virtual QString ability() const = 0;
+
+    void SetUp() override
+    {
+        server.library.addScript("spell",
+                                 QStringLiteral("Name:Test Spell\nManaCost:W\nTypes:Instant\n%1\n").arg(ability()));
+        server.library.addScript("bird", "Name:Test Bird\nManaCost:1 W\nTypes:Creature Bird\nPT:2/2\nK:Flying\n");
+        server.library.addTokenScript("b_0_0_orc_army", "Name:Orc Army Token\nManaCost:no cost\nColors:black\n"
+                                                        "Types:Creature Orc Army\nPT:0/0\n");
+        server.library.addScript("army", "Name:Test Army\nManaCost:no cost\nTypes:Creature Zombie Army\nPT:1/1\n");
+        server.library.addScript("wall", "Name:Test Wall\nManaCost:no cost\nTypes:Creature Wall\nPT:1/9\n");
+        MoveCardTestBase::SetUp();
+        startSeatedGame({.deck = makeDeck(), .automate = true});
+    }
+
+    static Server_CardZone *zoneOf(Server_Player *player, const char *zone)
+    {
+        return player->getZones().value(zone);
+    }
+
+    static Server_Card *put(Server_Player *player, const QString &name, const char *zone)
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == name) {
+                CardToMove move;
+                move.set_card_id(i);
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&move}, player->getZones().value(zone), 0, 0), Response::RespOk);
+                return player->getZones().value(zone)->getCards().last();
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    void target(Server_Card *spell, Server_Card *bird)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(0);
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(bird->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(ZoneNames::TABLE);
+        cmd.set_target_card_id(bird->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
+    }
+
+    Response::ResponseCode resolve(Server_Card *spell)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(spell->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return players[0]->cmdResolveCard(cmd, rc, ges);
+    }
+
+    Response::ResponseCode undo()
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return players[0]->cmdUndoResolve(cmd, rc, ges);
+    }
+
+    QList<EndOfTurnBuff> buffs() const
+    {
+        return game->buffs().getEotBuffs();
+    }
+};
+
+class UndoBuffDeltaTest : public UndoDeltaTest, public ::testing::WithParamInterface<BuffCase>
+{
+protected:
+    QString ability() const override
+    {
+        return QString::fromUtf8(GetParam().script);
+    }
+};
+
+TEST_P(UndoBuffDeltaTest, UndoTakesBackItsOwnBuffsAndKeepsALaterOne)
+{
+    Server_Card *bird = put(players[1], "Test Bird", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Spell", ZoneNames::STACK);
+    ASSERT_NE(bird, nullptr);
+    ASSERT_NE(spell, nullptr);
+    if (GetParam().amasses) {
+        // An army of another kind, so that amassing Orcs has a type to add.
+        put(players[0], "Test Army", ZoneNames::TABLE);
+    }
+    if (GetParam().fights) {
+        target(spell, put(players[0], "Test Wall", ZoneNames::TABLE));
+        target(spell, put(players[1], "Test Wall", ZoneNames::TABLE));
+    }
+    if (GetParam().targeted) {
+        target(spell, bird);
+    }
+    const auto before = gamestate::GameStateSnapshot::capture(game);
+
+    ASSERT_EQ(resolve(spell), Response::RespOk);
+    ASSERT_FALSE(buffs().isEmpty()) << "the resolve added no buff";
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_TRUE(buffs().isEmpty());
+    EXPECT_TRUE(gamestate::GameStateSnapshot::capture(game).sameAs(before));
+
+    spell = zoneOf(players[0], ZoneNames::STACK)->getCards().last();
+    ASSERT_EQ(resolve(spell), Response::RespOk);
+    EndOfTurnBuff later;
+    later.targetPlayerId = 1;
+    later.targetCardId = bird->getId();
+    later.sourceName = QStringLiteral("later play");
+    later.duration = serverrules::Duration::permanent();
+    later.addTypes = {QStringLiteral("Zombie")};
+    game->buffs().addEotBuffs({later});
+    ASSERT_EQ(undo(), Response::RespOk);
+    ASSERT_EQ(buffs().size(), 1);
+    EXPECT_EQ(buffs().first().sourceName, later.sourceName);
+}
+
+INSTANTIATE_TEST_SUITE_P(Families, UndoBuffDeltaTest, ::testing::ValuesIn(kCases), [](const auto &info) {
+    return std::string(info.param.name);
+});
+
+} // namespace

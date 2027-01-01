@@ -510,11 +510,6 @@ public:
         return QStringLiteral("the P/T exchange has already lapsed or been undone");
     }
 
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
-    {
-        game->buffs().removeEotBuffs(step.addedBuffs);
-    }
-
 private:
     /// "Redistribute any number of players' life totals": the caster picks the players, then who gets which total.
     static QString planRedistribute(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
