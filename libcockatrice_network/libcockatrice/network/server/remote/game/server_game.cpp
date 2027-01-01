@@ -10874,12 +10874,15 @@ int Server_Game::addEffectStatic(EffectStatic entry)
     if (entry.emblemCardId >= 0 && !entry.isPermanent()) {
         rules->abilityEmblems.append({entry.controllerId, entry.emblemCardId});
     }
+    serverrules::invalidateActiveEvalCache(this);
     return entry.id;
 }
 
 void Server_Game::removeEffectStatic(const EffectStatic &entry)
 {
-    rules->effectStatics.removeOne(entry);
+    if (rules->effectStatics.removeOne(entry)) {
+        serverrules::invalidateActiveEvalCache(this);
+    }
 }
 
 void Server_Game::markEffectStaticFired(int id, const QString &triggerSvar)
@@ -10918,10 +10921,15 @@ void Server_Game::markEffectStaticFired(int id, const QString &triggerSvar)
 
 void Server_Game::removeEffectStaticById(int id)
 {
+    bool removed = false;
     for (int i = rules->effectStatics.size() - 1; i >= 0; --i) {
         if (rules->effectStatics[i].id == id) {
             rules->effectStatics.removeAt(i);
+            removed = true;
         }
+    }
+    if (removed) {
+        serverrules::invalidateActiveEvalCache(this);
     }
 }
 
