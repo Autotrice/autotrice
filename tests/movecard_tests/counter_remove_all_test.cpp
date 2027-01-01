@@ -368,7 +368,7 @@ TEST_F(CounterRemoveAllTest, AllKindsAlsoTakesAnUnnamedManualCounterAndAClientNa
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
     setCounter(players[1], bear, "P1P1", 2);
     ASSERT_TRUE(bear->setCounter(1, 3)); // a manual colour counter: an id below 100, no name
-    ASSERT_TRUE(bear->setCounterWithType(150, "OIL", 4)); // a client named this id itself
+    ASSERT_TRUE(bear->setCounterWithType(205, "OIL", 4)); // a client named this id itself
     Server_Card *ability = activate(players[0], hexer, 0);
     ASSERT_EQ(arrow(players[0], ability, bear), Response::RespOk);
     GameEventStorage ges;
@@ -376,11 +376,11 @@ TEST_F(CounterRemoveAllTest, AllKindsAlsoTakesAnUnnamedManualCounterAndAClientNa
     EXPECT_EQ(refusalOf(ges), QString());
     EXPECT_EQ(countOf(bear, "P1P1"), 0);
     EXPECT_EQ(bear->getCounter(1), 0);
-    EXPECT_EQ(bear->getCounter(150), 0);
+    EXPECT_EQ(bear->getCounter(205), 0);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(countOf(bear, "P1P1"), 2);
     EXPECT_EQ(bear->getCounter(1), 3);
-    EXPECT_EQ(bear->getCounter(150), 4);
+    EXPECT_EQ(bear->getCounter(205), 4);
 }
 
 TEST_F(CounterRemoveAllTest, AllOfOneKindFromItself)

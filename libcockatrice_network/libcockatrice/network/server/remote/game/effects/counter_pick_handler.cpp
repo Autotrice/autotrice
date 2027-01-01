@@ -145,12 +145,15 @@ public:
         if (takeEveryKind) {
             // Every kind there is when the step runs, not only those read while planning (an earlier link may
             // have added a kind).
-            const QMap<int, QString> types = from->getCounterTypes();
-            for (auto it = types.cbegin(); it != types.cend(); ++it) {
-                const int now = from->getCounter(it.key());
-                if (now > 0) {
-                    changeCounter(fromController, from, it.value(), -now, ges, undoSteps, fromZone);
-                }
+            // By id, so a counter with no name (a manual colour counter) comes off too.
+            Server_CardZone *fromTable = fromController->getZones().value(fromZone);
+            if (!fromTable || fromTable->getCard(from->getId()) != from) {
+                return;
+            }
+            const QList<int> ids = from->getCounters().keys();
+            for (const int id : ids) {
+                effecthandlers::removeCounters(ges, fromController, fromTable, from, id, from->getCounter(id),
+                                               &undoSteps);
             }
             return;
         }
