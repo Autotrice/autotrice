@@ -589,11 +589,7 @@ bool effectPreventsDamage(Server_Game *game,
         }
     }
     // A face-up permanent's own supported `Prevent$ True` line.
-    for (Server_AbstractPlayer *each : game->getPlayers()) {
-        auto *holderPlayer = qobject_cast<Server_Player *>(each);
-        if (!holderPlayer || holderPlayer->getConceded()) {
-            continue;
-        }
+    for (Server_Player *holderPlayer : serverrules::livePlayers(game)) {
         for (const Server_Card *holder : serverrules::permanentsOf(holderPlayer)) {
             const rules::CardFace *face =
                 (holder->getFaceDown() || holder->isOfferedTrigger()) ? nullptr : faceOf(library, holder);
@@ -927,11 +923,7 @@ int replacedDamageAmount(Server_Game *game,
             }
         }
     };
-    for (Server_AbstractPlayer *each : game->getPlayers()) {
-        auto *holderPlayer = qobject_cast<Server_Player *>(each);
-        if (!holderPlayer || holderPlayer->getConceded()) {
-            continue;
-        }
+    for (Server_Player *holderPlayer : serverrules::livePlayers(game)) {
         // A card's own line works on the battlefield and, when it says `ActiveZones$ Command`, from the command zone
         // too (a Vanguard / Plane card, #2292). A card is in one zone, so its line is read once.
         const auto activeInHolderZone = [](const Server_Card *holder, const rules::ScriptAbility &line) {
@@ -1353,12 +1345,7 @@ DamageRedirect damageRedirect(Server_Game *game,
             }
         }
     }
-    const QMap<int, Server_AbstractPlayer *> noPlayers;
-    for (Server_AbstractPlayer *each : scanPermanents ? game->getPlayers() : noPlayers) {
-        auto *holderPlayer = qobject_cast<Server_Player *>(each);
-        if (!holderPlayer || holderPlayer->getConceded()) {
-            continue;
-        }
+    for (Server_Player *holderPlayer : scanPermanents ? serverrules::livePlayers(game) : QList<Server_Player *>()) {
         for (Server_Card *holder : serverrules::permanentsOf(holderPlayer)) {
             const rules::CardFace *printed = serverrules::printedFaceOf(library, holder);
             if (!printed || printed->replacements.isEmpty() || holder->getFaceDown() || holder->isOfferedTrigger()) {
@@ -1479,11 +1466,7 @@ DamageBodyHit damageBody(Server_Game *game,
         out.refusal = reason;
     };
     int hits = 0;
-    for (Server_AbstractPlayer *each : game->getPlayers()) {
-        auto *holderPlayer = qobject_cast<Server_Player *>(each);
-        if (!holderPlayer || holderPlayer->getConceded()) {
-            continue;
-        }
+    for (Server_Player *holderPlayer : serverrules::livePlayers(game)) {
         for (Server_Card *holder : serverrules::permanentsOf(holderPlayer)) {
             const rules::CardFace *printed = serverrules::printedFaceOf(library, holder);
             if (!printed || printed->replacements.isEmpty() || holder->getFaceDown() || holder->isOfferedTrigger()) {

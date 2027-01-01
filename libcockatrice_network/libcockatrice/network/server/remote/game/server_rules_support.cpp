@@ -327,6 +327,28 @@ QList<Server_Player *> livePlayers(Server_Game *game)
     return players;
 }
 
+QList<Server_Player *> livePlayers(const Server_Game *game)
+{
+    QList<Server_Player *> players;
+    for (Server_AbstractPlayer *p : game->getPlayers()) {
+        auto *player = dynamic_cast<Server_Player *>(p);
+        if (player && !player->getConceded()) {
+            players.append(player);
+        }
+    }
+    return players;
+}
+
+bool hasMostLife(const Server_Game *game, const Server_Player *player)
+{
+    for (const Server_Player *other : livePlayers(game)) {
+        if (other != player && other->getLifeTotal() > player->getLifeTotal()) {
+            return false;
+        }
+    }
+    return true;
+}
+
 QList<Server_Player *> liveOpponents(Server_Game *game, const Server_Player *player)
 {
     QList<Server_Player *> found;

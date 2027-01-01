@@ -57,9 +57,16 @@ QStringList effectiveEnchantKeywords(const Server_Game *game,
 
 /// Players still in the game: everyone who has not conceded.
 QList<Server_Player *> livePlayers(Server_Game *game);
+/// The same for a const game (no board-eval cache is read). The players stay mutable: the game only hands out
+/// pointers.
+QList<Server_Player *> livePlayers(const Server_Game *game);
 
 /// Players still in the game other than @p player (CR 800.4a: a player who has left is no longer an opponent).
 QList<Server_Player *> liveOpponents(Server_Game *game, const Server_Player *player);
+
+/// Whether no player still in the game has more life than @p player (CR 800.4a: a player who has left is not counted;
+/// a tie for the most still counts as having the most).
+bool hasMostLife(const Server_Game *game, const Server_Player *player);
 
 /// PHASING: false for a phased-out permanent, which the rules treat as though it does not exist. True for every other
 /// card, in any zone. Automation code tests this on a card it reaches by an arrow, a stored id or a pointer, and
