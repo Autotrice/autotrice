@@ -142,17 +142,25 @@ public:
                         continue;
                     }
                     const int before = card->getCounter(it.key());
-                    const int added = addedCounters(library, players, card, pick.controller, it.key(), caster);
-                    if (added <= 0) {
-                        continue;
+                    const QString kind = effectsupport::counterKindOf(card, it.key());
+                    if (!kind.isEmpty()) {
+                        // addCounters applies the counter replacements (CR 614.1) to the one counter.
+                        (void)effecthandlers::addCounters(ges, pick.controller, table, card, kind, 1, nullptr, caster,
+                                                          false);
+                    } else {
+                        // A counter with no name is put by its id: no counter line names it.
+                        const int added = addedCounters(library, players, card, pick.controller, it.key(), caster);
+                        if (added <= 0) {
+                            continue;
+                        }
+                        Command_SetCardCounter cmd;
+                        cmd.set_zone(ZoneNames::TABLE);
+                        cmd.set_card_id(card->getId());
+                        cmd.set_counter_id(it.key());
+                        cmd.set_counter_value(before + added);
+                        ResponseContainer rc(0);
+                        pick.controller->cmdSetCardCounter(cmd, rc, ges);
                     }
-                    Command_SetCardCounter cmd;
-                    cmd.set_zone(ZoneNames::TABLE);
-                    cmd.set_card_id(card->getId());
-                    cmd.set_counter_id(it.key());
-                    cmd.set_counter_value(before + added);
-                    ResponseContainer rc(0);
-                    pick.controller->cmdSetCardCounter(cmd, rc, ges);
                     const int after = card->getCounter(it.key());
                     if (after != before) {
                         auto &total = cardTotals[{pick.controller->getPlayerId(), card->getId(), it.key()}];

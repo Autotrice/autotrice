@@ -90,6 +90,14 @@ bool changeCounter(Server_AbstractPlayer *controller,
         effecthandlers::removeCounters(ges, controller, table, card, type, -delta, &undoSteps);
         return true;
     }
+    if (zoneName == QLatin1String(ZoneNames::TABLE)) {
+        if (auto *putter = qobject_cast<Server_Player *>(controller)) {
+            // The plan already ran the counter replacements on @p delta (the amount it shows, remembers and takes off
+            // the other permanent), so addCounters must not apply them again.
+            effecthandlers::addCounters(ges, putter, table, card, type, delta, &undoSteps, nullptr, false, false, true);
+            return true;
+        }
+    }
     const int counterId = card->counterIdForType(type);
     const int before = card->getCounter(counterId);
     if (zoneName != QLatin1String(ZoneNames::TABLE)) {

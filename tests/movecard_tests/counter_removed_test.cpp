@@ -414,6 +414,25 @@ TEST_F(CounterRemovedTest, LeavingTheBattlefieldFiresNothing)
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
+TEST_F(CounterRemovedTest, StateBasedCancellationOfAPairIsARemoval)
+{
+    // CR 704.5q removes the counters, so "whenever a counter is removed" sees it (CR 603.2).
+    startGame();
+    Server_Card *card = place(players[0], "Test Each", ZoneNames::TABLE);
+    ASSERT_TRUE(card->setCounterByType("+1/+1", 2, nullptr));
+    ASSERT_TRUE(offers(players[0]).isEmpty());
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_SetCardCounter::ext);
+    cmd->set_zone(ZoneNames::TABLE);
+    cmd->set_card_id(card->getId());
+    cmd->set_counter_type("-1/-1");
+    cmd->set_counter_value(1);
+    ASSERT_EQ(send(players[0], command), Response::RespOk);
+    EXPECT_EQ(counterOf(card, "+1/+1"), 1) << "one pair annihilated";
+    EXPECT_EQ(counterOf(card, "-1/-1"), 0);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "the removal of the +1/+1 counter offers its trigger";
+}
+
 TEST_F(CounterRemovedTest, AddingAndManualClicksAndUndoFireNothing)
 {
     startGame();

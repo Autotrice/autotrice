@@ -312,9 +312,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
                 const QString type =
                     Server_Card::normalizeCounterType(rules::EnterCopyLinkSpec(branch).counterType().trimmed());
                 int amount = rules::EnterCopyLinkSpec(branch).counterNum().trimmed().toInt();
-                // COUNTER-REPLACE: counters already on the battlefield (Hardened Scales) change how many land.
-                amount = effectsupport::replacedCounterCount(*library, serverrules::livePlayers(game), card, controller,
-                                                             type, amount, controller, enteringWith(game, card));
+                // COUNTER-REPLACE: addCounters applies the counters already on the battlefield (Hardened Scales).
                 if (amount > 0) {
                     const int counterId = card->counterIdForType(type);
                     const int before = card->getCounter(counterId);
@@ -791,9 +789,7 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
         record.casterPlayerId = controller->getPlayerId();
         Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
         const QString type = QStringLiteral("+1/+1");
-        const int amount = effectsupport::replacedCounterCount(*library, serverrules::livePlayers(game), card,
-                                                               controller, type, chosen.size() * devour.perCreature,
-                                                               controller, enteringWith(game, card));
+        const int amount = chosen.size() * devour.perCreature;
         if (amount > 0 && table) {
             effecthandlers::addCounters(ges, controller, table, card, type, amount, &record.steps);
         }
@@ -848,9 +844,7 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
         card->setDevoured(devouredFacts);
         Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
         const QString type = QStringLiteral("+1/+1");
-        const int amount =
-            effectsupport::replacedCounterCount(*library, serverrules::livePlayers(game), card, controller, type,
-                                                devoured * devour.perCreature, controller, enteringWith(game, card));
+        const int amount = devoured * devour.perCreature;
         if (amount > 0 && table) {
             effecthandlers::addCounters(ges, controller, table, card, type, amount, &record.steps);
         }

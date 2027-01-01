@@ -623,16 +623,12 @@ QString applyDamageEvent(Server_Game *game,
                 return QStringLiteral("%1 changes how counters are put; resolve it by hand").arg(nameOf(replacer));
             }
             Server_CardZone *victimTable = victim->getZones().value(ZoneNames::TABLE);
-            ResolveUndoStep counterStep;
-            counterStep.kind = ResolveUndoStep::CardCounter;
-            counterStep.playerId = victimId;
-            const int before = victimCard->getCounter(victimCard->counterIdForType(counterKind));
-            const int landing = effectsupport::replacedCounterCount(library, serverrules::livePlayers(game), victimCard,
-                                                                    victim, counterKind, countersOwed, controller);
-            if (victimTable && landing > 0 &&
-                mutators::setCardCounterByType(ges, victimId, victimTable, victimCard, counterKind, before + landing,
-                                               &counterStep)) {
-                appendStep(counterStep);
+            // Damage dealt as counters (CR 120.3d, Wither/infect) is a put: addCounters applies the replacements.
+            QList<ResolveUndoStep> counterSteps;
+            if (victimTable && effecthandlers::addCounters(ges, victim, victimTable, victimCard, counterKind,
+                                                           countersOwed, &counterSteps, controller, false) > 0 &&
+                !counterSteps.isEmpty()) {
+                appendStep(counterSteps.first());
             }
         }
         if (stoppedByLines > 0) {
@@ -697,17 +693,14 @@ QString applyDamageEvent(Server_Game *game,
                         return QStringLiteral("%1 changes how counters are put; resolve it by hand")
                             .arg(nameOf(replacer));
                     }
-                    const int landing = effectsupport::replacedCounterCount(
-                        library, serverrules::livePlayers(game), victimCard, victim, counterType, amount, controller);
-                    const int before = victimCard->getCounter(victimCard->counterIdForType(counterType));
                     Server_CardZone *victimTable = victim->getZones().value(ZoneNames::TABLE);
-                    ResolveUndoStep counterStep;
-                    counterStep.kind = ResolveUndoStep::CardCounter;
-                    counterStep.playerId = victimId;
-                    if (victimTable && landing > 0 &&
-                        mutators::setCardCounterByType(ges, victimId, victimTable, victimCard, counterType,
-                                                       before + landing, &counterStep)) {
-                        appendStep(counterStep);
+                    QList<ResolveUndoStep> counterSteps;
+                    const int landing =
+                        victimTable ? effecthandlers::addCounters(ges, victim, victimTable, victimCard, counterType,
+                                                                  amount, &counterSteps, controller, false)
+                                    : 0;
+                    if (landing > 0 && !counterSteps.isEmpty()) {
+                        appendStep(counterSteps.first());
                         if (options.summary) {
                             *options.summary +=
                                 QStringLiteral("; %1 gets %2 -1/-1 counter(s)").arg(nameOf(victimCard)).arg(landing);

@@ -264,10 +264,7 @@ std::optional<QList<std::pair<QString, int>>> turnFaceUpCounters(Server_Game *ga
             }
         }
         for (const QString &type : spec.turnFaceUpCounters.counterTypes) {
-            const int amount = replacedCounterCount(library, live, card, controller, type, base, controller);
-            if (amount > 0) {
-                out.append({type, amount});
-            }
+            out.append({type, base}); // the counter replacements apply as they are put (applyTurnFaceUpCounters)
         }
     }
     return out;
@@ -281,10 +278,9 @@ QList<std::pair<QString, int>> applyTurnFaceUpCounters(GameEventStorage &ges,
 {
     QList<std::pair<QString, int>> put;
     for (const auto &[type, amount] : counters) {
-        const int before = card->getCounter(card->counterIdForType(type));
-        effecthandlers::addCounters(ges, controller, table, card, type, amount, nullptr, controller, false);
-        if (card->getCounter(card->counterIdForType(type)) != before) {
-            put.append({type, amount});
+        const int landed = effecthandlers::addCounters(ges, controller, table, card, type, amount, nullptr, controller, false);
+        if (landed > 0) {
+            put.append({type, landed}); // what landed, for the undo
         }
     }
     return put;

@@ -654,13 +654,6 @@ bool hasEndStepDuty(const Server_Game *game, int playerId, int cardId, const QSt
 /// Adds @p duty unless its permanent already has one (a second pump or move on the same permanent leaves the first
 /// duty and its undo alone), and then appends the EotBuff step whose undo drops it. Returns whether it was added.
 bool addEndStepDutyWithUndo(Server_Game *game, const EndStepDuty &duty, QList<ResolveUndoStep> &undoSteps);
-/// ENTER-COUNTERS: how many counters of @p type a permanent that just entered under @p enterer gets when the effect
-/// puts @p amount on it, after the board's counter lines.
-int enterCounterCount(Server_Game *game,
-                      const Server_Card *card,
-                      const Server_Player *enterer,
-                      const QString &type,
-                      int amount);
 
 /// A library search (SEARCH-S3, effects/library_search_handler.cpp): the untargeted `ChangeZone` out of the caster's
 /// own library, which ZoneHandler hands over. Returns the refusal reason, or an empty string with @p out filled.
@@ -1028,24 +1021,29 @@ void completeDungeonIfDone(Server_Game *game,
                            GameEventStorage &ges,
                            QList<ResolveUndoStep> &undoSteps);
 
-/// B7: puts @p delta counters of @p counterType on @p card on @p table (@p controller's battlefield) and drops the
-/// active evaluation cache. @p delta is the amount after counter replacements (effectsupport::replacedCounterCount);
-/// this does not check them, but puts nothing, records a gap and tells the players what to put by hand when
-/// effectsupport::counterBlocker finds a line about these counters it can't apply. @p source is the player who puts
-/// them (null: @p controller). @p asItEnters: the lines of permanents entering together with it don't apply yet (CR
-/// 614.12); false for a permanent that is already there. @p byGameRule: a rule of the game puts them, not an effect
-/// (CounterPlacement::byGameRule). Nothing happens for @p delta <= 0. A change is recorded as one CardCounter step in
+/// B7: puts counters of @p counterType on @p card on @p table (@p controller's battlefield) and drops the active
+/// evaluation cache. The one place counters are put by an effect: @p delta is the amount before the counter
+/// replacements (CR 614.1, 122.6: Hardened Scales, Doubling Season, a Solemnity stop), which this applies itself
+/// through effectsupport::replacedCounterCount, so a caller passes what the effect says. @p amountReplaced: the caller
+/// fixed the amount earlier (a planned amount that is shown, remembered or divided before the put) and already ran
+/// the replacements; they are not applied twice. It puts nothing, records a gap and tells the players what to put by
+/// hand when effectsupport::counterBlocker finds a line about these counters it can't apply. @p source is the player
+/// who puts them (null: @p controller). @p asItEnters: the lines of permanents entering together with it don't apply
+/// yet (CR 614.12); false for a permanent that is already there. @p byGameRule: a rule of the game puts them, not an
+/// effect (CounterPlacement::byGameRule). Returns how many were put (0 for @p delta <= 0, a counter that can't be put,
+/// a replacement that left none, or a put left to the players). A change is recorded as one CardCounter step in
 /// @p undoSteps when given.
-void addCounters(GameEventStorage &ges,
-                 Server_Player *controller,
-                 Server_CardZone *table,
-                 Server_Card *card,
-                 const QString &counterType,
-                 int delta,
-                 QList<ResolveUndoStep> *undoSteps = nullptr,
-                 const Server_Player *source = nullptr,
-                 bool asItEnters = true,
-                 bool byGameRule = false);
+int addCounters(GameEventStorage &ges,
+                Server_Player *controller,
+                Server_CardZone *table,
+                Server_Card *card,
+                const QString &counterType,
+                int delta,
+                QList<ResolveUndoStep> *undoSteps = nullptr,
+                const Server_Player *source = nullptr,
+                bool asItEnters = true,
+                bool byGameRule = false,
+                bool amountReplaced = false);
 
 /// B7: takes @p amount counters of @p counterType off @p card, which is in @p zone (held by @p controller), the
 /// mirror of addCounters. At most what the card holds comes off; returns how many did (0 for @p amount <= 0, a kind

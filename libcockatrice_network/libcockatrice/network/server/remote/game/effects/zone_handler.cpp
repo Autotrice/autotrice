@@ -82,7 +82,6 @@
 #include <optional>
 #include <utility>
 
-using effecthandlers::enterCounterCount;
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
 using effectsupport::findOwner;
@@ -757,8 +756,7 @@ public:
             // visit, so undo needs no step of its own: moving the card back to the graveyard clears them.
             // W13-COUNTERS-MULTI: a comma list puts the amount of each named type.
             for (const QString &eachType : rules::splitTrimmed(counterType, QLatin1Char(','))) {
-                effecthandlers::addCounters(ges, enterer, to, card, eachType,
-                                            enterCounterCount(game, card, enterer, eachType, counterAmount));
+                effecthandlers::addCounters(ges, enterer, to, card, eachType, counterAmount);
             }
         } else if (destination == QLatin1String(ZoneNames::EXILE)) {
             // Q2d: a card exiled with counters keeps them in exile.
@@ -953,8 +951,7 @@ public:
             // visit, so undo needs no step of its own: moving the card back to the hand clears them with the rest of
             // its state. W13-COUNTERS-MULTI: a comma list puts the amount of each named type.
             for (const QString &eachType : rules::splitTrimmed(counterType, QLatin1Char(','))) {
-                effecthandlers::addCounters(ges, enterer, to, card, eachType,
-                                            enterCounterCount(game, card, enterer, eachType, counterAmount));
+                effecthandlers::addCounters(ges, enterer, to, card, eachType, counterAmount);
             }
         } else if (destination == QLatin1String(ZoneNames::EXILE)) {
             // Q2d: a card exiled with counters keeps them in exile.
@@ -1337,8 +1334,7 @@ public:
             // of its own: moving the card back clears them.
             // W13-COUNTERS-MULTI: a comma list puts the amount of each named type.
             for (const QString &eachType : rules::splitTrimmed(counterType, QLatin1Char(','))) {
-                effecthandlers::addCounters(ges, enterer, to, card, eachType,
-                                            enterCounterCount(game, card, enterer, eachType, counterAmount));
+                effecthandlers::addCounters(ges, enterer, to, card, eachType, counterAmount);
             }
         } else if (destination == QLatin1String(ZoneNames::EXILE)) {
             // Q2d: a card exiled with counters keeps them in exile.
@@ -6793,26 +6789,6 @@ private:
 };
 
 } // namespace
-
-/// ENTER-COUNTERS: how many counters of @p type a permanent that just entered under @p enterer really gets when the
-/// effect puts @p amount on it, after the board's counter lines (the card is on the battlefield by now, so lines
-/// about the permanent itself apply too). Card effects off or no library: @p amount unchanged.
-int effecthandlers::enterCounterCount(Server_Game *game,
-                                      const Server_Card *card,
-                                      const Server_Player *enterer,
-                                      const QString &type,
-                                      int amount)
-{
-    const rules::CardScriptLibrary *library = game && game->getRoom() && game->getRoom()->getServer()
-                                                  ? game->getRoom()->getServer()->getCardScriptLibrary()
-                                                  : nullptr;
-    if (!library || !game->getAutomateCardEffects()) {
-        return amount;
-    }
-    const QList<Server_Player *> players = serverrules::livePlayers(game);
-    return effectsupport::replacedCounterCount(*library, players, card, enterer, type, amount, enterer,
-                                               enteringWith(game, card));
-}
 
 QString effecthandlers::planStaticEffectBuff(const rules::ZoneMoveSpec &spec,
                                              const EffectPlanContext &ctx,

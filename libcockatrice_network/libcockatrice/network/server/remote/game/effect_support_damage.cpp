@@ -215,12 +215,8 @@ int usePreventShields(Server_Game *game,
                 auto *battlefield = table ? qobject_cast<Server_Player *>(table->getPlayer()) : nullptr;
                 if (battlefield && table->getName() == QLatin1String(ZoneNames::TABLE)) {
                     // COUNTER-REPLACE (CR 614.5): "that many plus one" and kin apply to these counters too.
-                    const int landing =
-                        library ? replacedCounterCount(*library, serverrules::livePlayers(game), target, battlefield,
-                                                       buff.preventFollowUpCounterType, taken, controller)
-                                : taken;
-                    effecthandlers::addCounters(ges, battlefield, table, target, buff.preventFollowUpCounterType,
-                                                landing, &record.steps, controller, false);
+                    effecthandlers::addCounters(ges, battlefield, table, target, buff.preventFollowUpCounterType, taken,
+                                                &record.steps, controller, false);
                 }
             }
         }

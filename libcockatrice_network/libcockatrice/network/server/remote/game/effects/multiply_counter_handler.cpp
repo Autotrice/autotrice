@@ -69,14 +69,17 @@ public:
             for (const int id : multipliedCounters(subject.card, type)) {
                 const int before = subject.card->getCounter(id);
                 const QString kind = effectsupport::counterKindOf(subject.card, id);
-                int added = (multiplier - 1) * before;
-                if (library && !kind.isEmpty()) {
-                    added = effectsupport::replacedCounterCount(*library, players, subject.card, subject.controller,
-                                                                kind, added, caster);
-                }
+                const int added = (multiplier - 1) * before;
                 if (added <= 0) {
                     continue;
                 }
+                if (!kind.isEmpty()) {
+                    // addCounters applies the counter replacements (CR 614.1); a named kind is put by name.
+                    effecthandlers::addCounters(ges, subject.controller, table, subject.card, kind, added, &undoSteps,
+                                                caster, false);
+                    continue;
+                }
+                // A counter with no name is put by its id, as it was before: no counter line names it.
                 Command_SetCardCounter cmd;
                 cmd.set_zone(ZoneNames::TABLE);
                 cmd.set_card_id(subject.card->getId());

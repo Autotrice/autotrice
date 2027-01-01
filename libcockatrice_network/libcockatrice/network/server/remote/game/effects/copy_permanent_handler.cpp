@@ -632,12 +632,7 @@ public:
                 mutators::setCardTapped(caster, ges, token->getId(), true, false);
             }
             if (game && library && !countersType.isEmpty() && countersAmount > 0) {
-                const int counters = effectsupport::replacedCounterCount(
-                    *library, players, token, caster, countersType, countersAmount, caster, enteringWith(game, token));
-                if (counters > 0) {
-                    (void)mutators::setCardCounterByType(ges, caster->getPlayerId(), table, token, countersType,
-                                                         counters);
-                }
+                (void)effecthandlers::addCounters(ges, caster, table, token, countersType, countersAmount);
             }
             undoStep.createdTokenIds.append(token->getId());
             made.append(token);
