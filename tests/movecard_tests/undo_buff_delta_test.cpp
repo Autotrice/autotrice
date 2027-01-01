@@ -337,7 +337,173 @@ TEST_F(UndoFogDeltaTest, DeltaRestoresABuffReplacedByAnEqualOneUnderANewStamp)
     EXPECT_EQ(buffs().first().timestamp, original);
 }
 
+TEST_F(UndoFogDeltaTest, RemoveEotBuffsMatchesByTimestampWhenStamped)
+{
+    effecthandlers::addBuffsRecordedByCaller(game, {unrelated(5)});
+    const EndOfTurnBuff first = buffs().first();
+    effecthandlers::addBuffsRecordedByCaller(game, {unrelated(5)});
+    const EndOfTurnBuff second = buffs().last();
+    ASSERT_NE(first.timestamp, 0u);
+    ASSERT_NE(second.timestamp, first.timestamp);
+    ASSERT_EQ(first, second);
+
+    game->buffs().removeEotBuffs({second});
+    ASSERT_EQ(buffs().size(), 1);
+    EXPECT_EQ(buffs().first().timestamp, first.timestamp);
+
+    // A stamp that is already gone must not remove an older value-equal buff.
+    game->buffs().removeEotBuffs({second});
+    ASSERT_EQ(buffs().size(), 1);
+    EXPECT_EQ(buffs().first().timestamp, first.timestamp);
+}
+
+struct DuplicateBuffCase
+{
+    const char *name;
+    const char *script;
+    bool checksDeltaPt = false;
+    bool expectValueEqual = true;
+};
+
+const DuplicateBuffCase kDuplicateCases[] = {
+    {"Pump", "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +1 | NumDef$ +1", true, true},
+    {"Animate", "A:SP$ Animate | ValidTgts$ Creature | Power$ 3 | Toughness$ 3", false, true},
+    {"Goad", "A:SP$ Goad | ValidTgts$ Creature", false, true},
+    // Separate spell objects store distinct regenFollowUpSource pointers even with no follow-up SVar.
+    {"Regenerate", "A:SP$ Regenerate | ValidTgts$ Creature", false, false},
+    {"PreventDamage", "A:SP$ PreventDamage | ValidTgts$ Creature | Amount$ 3", false, true},
+    {"GainControl", "A:SP$ GainControl | ValidTgts$ Creature | AddKWs$ Haste | LoseControl$ EOT", false, true},
+};
+
+class UndoDuplicateBuffTest : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>,
+                              public ::testing::WithParamInterface<DuplicateBuffCase>
+{
+protected:
+    void SetUp() override
+    {
+        server.library.addScript(
+            "spell", QStringLiteral("Name:Test Spell\nManaCost:W\nTypes:Instant\n%1\n").arg(GetParam().script));
+        server.library.addScript("bird", "Name:Test Bird\nManaCost:1 W\nTypes:Creature Bird\nPT:2/2\nK:Flying\n");
+        MoveCardTestBase::SetUp();
+        DeckList deck;
+        deck.addCard("Test Spell", "main");
+        deck.addCard("Test Spell", "main");
+        for (int i = 0; i < 30; ++i) {
+            deck.addCard("Test Bird", "main");
+        }
+        startSeatedGame({.deck = deck.writeToString_Native().toStdString(), .automate = true});
+    }
+
+    static Server_Card *put(Server_Player *player, const QString &name, const char *zone)
+    {
+        Server_CardZone *deck = player->getZones().value(ZoneNames::DECK);
+        const QList<Server_Card *> cards = deck->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i]->getName() == name) {
+                CardToMove move;
+                move.set_card_id(i);
+                GameEventStorage ges;
+                EXPECT_EQ(player->moveCard(ges, deck, {&move}, player->getZones().value(zone), 0, 0), Response::RespOk);
+                return player->getZones().value(zone)->getCards().last();
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+        return nullptr;
+    }
+
+    void target(Server_Card *spell, Server_Card *bird)
+    {
+        Command_CreateArrow cmd;
+        cmd.set_start_player_id(0);
+        cmd.set_start_zone(ZoneNames::STACK);
+        cmd.set_start_card_id(spell->getId());
+        cmd.set_target_player_id(bird->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(ZoneNames::TABLE);
+        cmd.set_target_card_id(bird->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdCreateArrow(cmd, rc, ges), Response::RespOk);
+    }
+
+    Response::ResponseCode resolve(Server_Card *spell)
+    {
+        Command_ResolveCard cmd;
+        cmd.set_card_id(spell->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return players[0]->cmdResolveCard(cmd, rc, ges);
+    }
+
+    Response::ResponseCode undo()
+    {
+        Command_UndoResolve cmd;
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return players[0]->cmdUndoResolve(cmd, rc, ges);
+    }
+
+    QList<EndOfTurnBuff> buffs() const
+    {
+        return game->buffs().getEotBuffs();
+    }
+};
+
+TEST_P(UndoDuplicateBuffTest, UndoSecondOfTwoIdenticalBuffsKeepsTheFirst)
+{
+    Server_Card *bird = put(players[1], "Test Bird", ZoneNames::TABLE);
+    Server_Card *first = put(players[0], "Test Spell", ZoneNames::STACK);
+    ASSERT_NE(bird, nullptr);
+    ASSERT_NE(first, nullptr);
+    target(first, bird);
+    ASSERT_EQ(resolve(first), Response::RespOk);
+    ASSERT_EQ(buffs().size(), 1);
+    const quint64 firstStamp = buffs().first().timestamp;
+    ASSERT_NE(firstStamp, 0u);
+
+    Server_Card *second = put(players[0], "Test Spell", ZoneNames::STACK);
+    ASSERT_NE(second, nullptr);
+    target(second, bird);
+    ASSERT_EQ(resolve(second), Response::RespOk);
+    ASSERT_EQ(buffs().size(), 2);
+    EXPECT_NE(buffs().last().timestamp, firstStamp);
+    if (GetParam().expectValueEqual) {
+        EXPECT_EQ(buffs().first(), buffs().last());
+    }
+    int power = 0;
+    int toughness = 0;
+    if (GetParam().checksDeltaPt) {
+        game->buffs().eotDeltaOf(1, bird->getId(), power, toughness);
+        EXPECT_EQ(power, 2);
+        EXPECT_EQ(toughness, 2);
+    }
+
+    ASSERT_EQ(undo(), Response::RespOk);
+    ASSERT_EQ(buffs().size(), 1);
+    EXPECT_EQ(buffs().first().timestamp, firstStamp);
+    if (GetParam().checksDeltaPt) {
+        power = 0;
+        toughness = 0;
+        game->buffs().eotDeltaOf(1, bird->getId(), power, toughness);
+        EXPECT_EQ(power, 1);
+        EXPECT_EQ(toughness, 1);
+    }
+
+    ASSERT_EQ(undo(), Response::RespOk);
+    EXPECT_TRUE(buffs().isEmpty());
+    if (GetParam().checksDeltaPt) {
+        power = 0;
+        toughness = 0;
+        game->buffs().eotDeltaOf(1, bird->getId(), power, toughness);
+        EXPECT_EQ(power, 0);
+        EXPECT_EQ(toughness, 0);
+    }
+}
+
 INSTANTIATE_TEST_SUITE_P(Families, UndoBuffDeltaTest, ::testing::ValuesIn(kCases), [](const auto &info) {
+    return std::string(info.param.name);
+});
+
+INSTANTIATE_TEST_SUITE_P(Families, UndoDuplicateBuffTest, ::testing::ValuesIn(kDuplicateCases), [](const auto &info) {
     return std::string(info.param.name);
 });
 
