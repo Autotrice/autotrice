@@ -49,7 +49,8 @@ void applyEtbCounters(Server_Game *game,
                       Server_Card *card,
                       const rules::CardFace &face,
                       GameEventStorage &ges,
-                      const QSet<const Server_Card *> &enteringSet);
+                      const QSet<const Server_Card *> &enteringSet,
+                      QList<ResolveUndoStep> *undoSteps = nullptr);
 
 /**
  * Whether @p card, a planeswalker or battle that entered without being cast, is known to enter with no loyalty at all:

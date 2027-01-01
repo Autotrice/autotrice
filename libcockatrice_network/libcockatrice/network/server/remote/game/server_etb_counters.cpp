@@ -86,7 +86,8 @@ void applyEtbRollPt(Server_Game *game,
                     Server_Card *card,
                     const rules::CardFace &face,
                     GameEventStorage &ges,
-                    const QSet<const Server_Card *> &enteringSet)
+                    const QSet<const Server_Card *> &enteringSet,
+                    QList<ResolveUndoStep> *undoSteps)
 {
     if (!rules::EtbRollPt::parse(face).isValid() || !game->getAutomateCardEffects()) {
         return;
@@ -151,7 +152,11 @@ void applyEtbRollPt(Server_Game *game,
     buff.setPower = results.at(0);
     buff.setToughness = results.at(1);
     buff.duration = serverrules::Duration::permanent();
-    game->addEotBuffs({buff});
+    if (undoSteps) {
+        effecthandlers::addEotBuffsWithUndo(game, {buff}, *undoSteps);
+    } else {
+        game->addEotBuffs({buff});
+    }
 }
 } // namespace
 
@@ -259,7 +264,8 @@ void applyEtbCounters(Server_Game *game,
                       Server_Card *card,
                       const rules::CardFace &face,
                       GameEventStorage &ges,
-                      const QSet<const Server_Card *> &enteringSet)
+                      const QSet<const Server_Card *> &enteringSet,
+                      QList<ResolveUndoStep> *undoSteps)
 {
     if (card->getEtbCountersApplied()) {
         return;
@@ -272,12 +278,7 @@ void applyEtbCounters(Server_Game *game,
     // beginning of the next cleanup step. A delayed trigger kept by the game; it follows the permanent and goes with
     // it.
     if (card->isMayFlashSacrificed() && !card->isOfferedTrigger()) {
-        bool already = false;
-        for (const EndStepDuty &have : game->getEndStepDuties()) {
-            already = already || (have.playerId == controller->getPlayerId() && have.cardId == card->getId() &&
-                                  have.source == card->getName());
-        }
-        if (!already) {
+        if (!effecthandlers::hasEndStepDuty(game, controller->getPlayerId(), card->getId(), card->getName())) {
             EndStepDuty duty;
             duty.playerId = controller->getPlayerId();
             duty.cardId = card->getId();
@@ -520,7 +521,7 @@ void applyEtbCounters(Server_Game *game,
             }
         }
     }
-    applyEtbRollPt(game, library, controller, card, face, ges, enteringSet);
+    applyEtbRollPt(game, library, controller, card, face, ges, enteringSet, undoSteps);
     card->setEtbCountersApplied(true);
 }
 
