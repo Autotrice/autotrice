@@ -16,6 +16,7 @@
 #include <QMap>
 #include <QSet>
 #include <algorithm>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/attach_spec.h>
@@ -951,10 +952,8 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
             for (const QString &zoneWord : gains.zones) {
                 const bool table = zoneWord == QLatin1String("Battlefield");
                 const bool libraryZone = zoneWord == QLatin1String("Library");
-                const Server_CardZone *zone = player->getZones().value(
-                    table         ? ZoneNames::TABLE
-                    : libraryZone ? ZoneNames::DECK
-                                  : (zoneWord == QLatin1String("Graveyard") ? ZoneNames::GRAVE : ZoneNames::EXILE));
+                const Server_CardZone *zone =
+                    player->getZones().value(rules::serverZoneOfForgeWordOr(zoneWord, ZoneNames::EXILE));
                 if (!zone) {
                     continue;
                 }

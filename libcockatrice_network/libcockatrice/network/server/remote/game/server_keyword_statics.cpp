@@ -487,17 +487,11 @@ rules::Match sharedKeywordAmong(Server_Game *game,
     bool unknown = false;
     for (const Server_Player *player : serverrules::livePlayers(game)) {
         for (const QString &zoneWord : sharedZones) {
-            const char *zoneName = zoneWord == QLatin1String("Battlefield") ? ZoneNames::TABLE
-                                   : zoneWord == QLatin1String("Graveyard") ? ZoneNames::GRAVE
-                                   : zoneWord == QLatin1String("Exile")     ? ZoneNames::EXILE
-                                   : zoneWord == QLatin1String("Command")   ? ZoneNames::COMMAND
-                                   : zoneWord == QLatin1String("Stack")     ? ZoneNames::STACK
-                                   : zoneWord == QLatin1String("Hand")      ? ZoneNames::HAND
-                                   // SHARED-KEYWORDS-PINNED: the rules side lets a library through only when the
-                                   // restriction names one card (the triggering one or a remembered one).
-                                   : zoneWord == QLatin1String("Library") ? ZoneNames::DECK
-                                                                          : nullptr;
-            if (!zoneName) {
+            // SHARED-KEYWORDS-PINNED: the rules side lets a library through only when the restriction names one
+            // card (the triggering one or a remembered one).
+            const QString zoneName = rules::forgeZoneToServerZoneIn(
+                zoneWord, {"Battlefield", "Graveyard", "Exile", "Command", "Stack", "Hand", "Library"});
+            if (zoneName.isEmpty()) {
                 unknown = true; // a zone the server doesn't read
                 continue;
             }

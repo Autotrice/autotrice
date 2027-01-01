@@ -89,22 +89,7 @@ void arrangeBottom(Server_Player *player, GameEventStorage &ges, const QList<int
 /// The zone a Forge destination names, as the game's zone name; empty for one the server doesn't use.
 QString zoneOfForge(const QString &forge)
 {
-    if (forge == QLatin1String("Hand")) {
-        return ZoneNames::HAND;
-    }
-    if (forge == QLatin1String("Graveyard")) {
-        return ZoneNames::GRAVE;
-    }
-    if (forge == QLatin1String("Exile")) {
-        return ZoneNames::EXILE;
-    }
-    if (forge == QLatin1String("Battlefield")) {
-        return ZoneNames::TABLE;
-    }
-    if (forge == QLatin1String("Library")) {
-        return ZoneNames::DECK;
-    }
-    return {};
+    return rules::forgeZoneToServerZoneIn(forge, {"Hand", "Graveyard", "Exile", "Battlefield", "Library"});
 }
 
 /// True when the card is in the player's exile or on their battlefield (a looked-at card put there stays accounted

@@ -56,10 +56,7 @@ QStringList counterTargetZones(const rules::ScriptAbility &link, const QStringLi
     }
     QStringList zones;
     for (const QString &zone : read.zones) {
-        zones.append(QString::fromLatin1(zone == QLatin1String("Graveyard") ? ZoneNames::GRAVE
-                                         : zone == QLatin1String("Exile")   ? ZoneNames::EXILE
-                                         : zone == QLatin1String("Stack")   ? ZoneNames::STACK
-                                                                            : ZoneNames::TABLE));
+        zones.append(rules::serverZoneOfForgeWordOr(zone, ZoneNames::TABLE)); // TargetZones reads only these four
     }
     return zones;
 }
@@ -844,9 +841,7 @@ public:
         }
         QList<RemoveCounterAllEffect::Entry> entries;
         // ZONE-FILTER: `ValidZone$ Exile` scans exile (suspended cards) instead of the battlefield.
-        const QString scanZone = linkSpec.validZone().trimmed() == QLatin1String("Exile")
-                                     ? QString::fromLatin1(ZoneNames::EXILE)
-                                     : QString::fromLatin1(ZoneNames::TABLE);
+        const QString scanZone = rules::serverZoneOfForgeWordOr(linkSpec.validZone().trimmed(), ZoneNames::TABLE);
         for (Server_Player *p : ctx.players) {
             Server_CardZone *table = p->getZones().value(scanZone);
             for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
@@ -1753,10 +1748,8 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
                 }
                 // ZONE-FILTER: `ValidZone$ Exile` counts the cards in exile (suspended cards) instead of the
                 // battlefield; the NamedCounter step already sets counters on a card outside the battlefield.
-                Server_CardZone *table = p->getZones().value(
-                    rules::CounterDefinedLinkSpec(link).validZone().trimmed() == QLatin1String("Exile")
-                        ? ZoneNames::EXILE
-                        : ZoneNames::TABLE);
+                Server_CardZone *table = p->getZones().value(rules::serverZoneOfForgeWordOr(
+                    rules::CounterDefinedLinkSpec(link).validZone().trimmed(), ZoneNames::TABLE));
                 for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
                     if (!serverrules::exists(permanent)) {
                         continue; // PHASING

@@ -2020,12 +2020,7 @@ QString runResolveSegment(SegmentContext &seg,
                 const QString zoneWord = rules::ResolveSegmentLinkSpec(link).rememberZone().trimmed();
                 const bool battlefield = zoneWord.isEmpty() || zoneWord == QLatin1String("Battlefield");
                 const QString zoneName = battlefield ? QString::fromLatin1(ZoneNames::TABLE)
-                                         : zoneWord == QLatin1String("Graveyard")
-                                             ? QString::fromLatin1(ZoneNames::GRAVE)
-                                         : zoneWord == QLatin1String("Exile")   ? QString::fromLatin1(ZoneNames::EXILE)
-                                         : zoneWord == QLatin1String("Hand")    ? QString::fromLatin1(ZoneNames::HAND)
-                                         : zoneWord == QLatin1String("Library") ? QString::fromLatin1(ZoneNames::DECK)
-                                                                                : QString();
+                                                     : rules::forgeZoneToServerZoneIn(zoneWord, {"Graveyard", "Exile", "Hand", "Library"});
                 rules::DefinedSpec spec;
                 spec.form = QStringLiteral("RememberAll$ ") + rememberAll;
                 spec.kind = battlefield ? rules::DefinedSpec::ValidCards : rules::DefinedSpec::ValidZone;

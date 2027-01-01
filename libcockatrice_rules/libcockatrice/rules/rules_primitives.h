@@ -7,6 +7,8 @@
 #include <QHash>
 #include <QString>
 #include <QStringList>
+#include "zone_words.h"
+
 #include <initializer_list>
 
 /**
@@ -136,17 +138,10 @@ inline QString wubrgNameForLetter(QChar letter)
 
 /// A Forge zone name as the server's zone name (`Battlefield` to `table`), or an empty string for any other word.
 /// Covers the seven zones a card can be in during play; `ZoneMoveSpec::serverZoneName` also knows the sideboard and
-/// the ante zone, and trims its input.
+/// trims its input. Both read the one table in zone_words.h.
 inline QString forgeZoneToServerZone(const QString &forgeZone)
 {
-    static const QHash<QString, QString> zones = {{QStringLiteral("Battlefield"), QStringLiteral("table")},
-                                                  {QStringLiteral("Graveyard"), QStringLiteral("grave")},
-                                                  {QStringLiteral("Hand"), QStringLiteral("hand")},
-                                                  {QStringLiteral("Library"), QStringLiteral("deck")},
-                                                  {QStringLiteral("Exile"), QStringLiteral("rfg")},
-                                                  {QStringLiteral("Stack"), QStringLiteral("stack")},
-                                                  {QStringLiteral("Command"), QStringLiteral("command")}};
-    return zones.value(forgeZone);
+    return forgeZone == QLatin1String("Sideboard") ? QString() : serverZoneOfForgeWord(forgeZone);
 }
 
 /// forgeZoneToServerZone() for a reader that takes only the Forge zones in @p allowed; empty for any other.

@@ -692,7 +692,7 @@ bool extraGatesHold(Context &ctx, const rules::CombatRestriction &restriction, c
     if (gate.zone.isEmpty()) {
         return true;
     }
-    const QString zoneName = gate.zone == QLatin1String("Hand") ? ZoneNames::HAND : ZoneNames::EXILE;
+    const QString zoneName = rules::serverZoneOfForgeWordOr(gate.zone, ZoneNames::EXILE);
     int count = 0;
     if (gate.ownOnly) {
         count = zoneSize(controller, zoneName);

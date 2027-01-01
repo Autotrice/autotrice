@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/cant_target.h>
 #include <libcockatrice/rules/card_script.h>
@@ -106,19 +107,7 @@ struct Provider
 
 QString zoneWord(const QString &zone)
 {
-    if (zone == ZoneNames::TABLE) {
-        return QStringLiteral("battlefield");
-    }
-    if (zone == ZoneNames::HAND) {
-        return QStringLiteral("hand");
-    }
-    if (zone == ZoneNames::GRAVE) {
-        return QStringLiteral("graveyard");
-    }
-    if (zone == ZoneNames::EXILE) {
-        return QStringLiteral("exile");
-    }
-    return zone;
+    return rules::lowerForgeWordOrSelf(zone);
 }
 
 /// CANT-TARGET SourceCanOnlyTarget: the `ValidTgts$` lines of the spell or ability @p targeting stands for. A spell

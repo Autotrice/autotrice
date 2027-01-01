@@ -16,6 +16,7 @@
 #include "server_rules_support.h"
 
 #include <functional>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script.h>
@@ -56,25 +57,7 @@ struct Provider
 
 QString zoneWord(const QString &zone)
 {
-    if (zone == ZoneNames::TABLE) {
-        return QStringLiteral("battlefield");
-    }
-    if (zone == ZoneNames::HAND) {
-        return QStringLiteral("hand");
-    }
-    if (zone == ZoneNames::GRAVE) {
-        return QStringLiteral("graveyard");
-    }
-    if (zone == ZoneNames::DECK) {
-        return QStringLiteral("library");
-    }
-    if (zone == ZoneNames::EXILE) {
-        return QStringLiteral("exile");
-    }
-    if (zone == ZoneNames::COMMAND) {
-        return QStringLiteral("command");
-    }
-    return zone;
+    return rules::lowerForgeWordOrSelf(zone);
 }
 
 /// Every supported static of @p kind: those of the face-up permanents, and those of @p subject when it works from any

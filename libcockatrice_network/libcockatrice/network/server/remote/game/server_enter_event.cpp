@@ -664,8 +664,7 @@ bool holderZoneActive(const rules::ReplacementSpec &spec, const Server_Card *hol
     const Server_CardZone *zone = holder ? holder->getZone() : nullptr;
     const QString name = zone ? zone->getName() : QString();
     for (const QString &forge : spec.activeZones) {
-        if ((forge == QLatin1String("Battlefield") && name == QLatin1String(ZoneNames::TABLE)) ||
-            (forge == QLatin1String("Command") && name == QLatin1String(ZoneNames::COMMAND))) {
+        if (!name.isEmpty() && rules::forgeZoneToServerZoneIn(forge, {"Battlefield", "Command"}) == name) {
             return true;
         }
     }

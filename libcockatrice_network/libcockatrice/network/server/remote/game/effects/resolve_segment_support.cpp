@@ -183,11 +183,7 @@ QStringList targetZonesOf(const rules::ScriptAbility &link)
 {
     QStringList zones;
     for (const QString &zone : rules::targetZoneNames(link)) {
-        zones.append(zone == QLatin1String("Battlefield") ? QString::fromLatin1(ZoneNames::TABLE)
-                     : zone == QLatin1String("Graveyard") ? QString::fromLatin1(ZoneNames::GRAVE)
-                     : zone == QLatin1String("Exile")     ? QString::fromLatin1(ZoneNames::EXILE)
-                     : zone == QLatin1String("Stack")     ? QString::fromLatin1(ZoneNames::STACK)
-                                                          : QString());
+        zones.append(rules::forgeZoneToServerZoneIn(zone, {"Battlefield", "Graveyard", "Exile", "Stack"}));
     }
     zones.removeAll(QString());
     if (!zones.isEmpty()) {

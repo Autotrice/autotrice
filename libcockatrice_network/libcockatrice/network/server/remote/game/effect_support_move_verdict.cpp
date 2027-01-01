@@ -35,6 +35,7 @@
 #include <QScopeGuard>
 #include <QSet>
 #include <functional>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/link_specs/effect_support_move_verdict_link_spec.h>
@@ -353,10 +354,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             verdict.blocker = holder;
             return true;
         }
-        const QString zone = dest == QLatin1String("Exile")     ? QString::fromLatin1(ZoneNames::EXILE)
-                             : dest == QLatin1String("Hand")    ? QString::fromLatin1(ZoneNames::HAND)
-                             : dest == QLatin1String("Library") ? QString::fromLatin1(ZoneNames::DECK)
-                                                                : QString();
+        const QString zone = rules::forgeZoneToServerZoneIn(dest, {"Exile", "Hand", "Library"});
         if (zone.isEmpty()) {
             verdict.blocker = holder; // a destination the server can't send the card to
             return true;
