@@ -45,7 +45,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -532,6 +532,7 @@ TEST_F(AnimateImprintedTriggerTest, ALaterResolveStillSeesEveryTokenThePermanent
     ASSERT_EQ(activateAndResolve(players[0], hoarder), Response::RespOk);
     finish();
     for (Server_Card *goblin : goblins) {
-        EXPECT_EQ(goblin->getPT(), QStringLiteral("2/2")) << "the later resolve read the permanent's full imprinted set";
+        EXPECT_EQ(goblin->getPT(), QStringLiteral("2/2"))
+            << "the later resolve read the permanent's full imprinted set";
     }
 }

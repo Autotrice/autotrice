@@ -39,7 +39,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -489,8 +489,6 @@ TEST_F(T8506Test, ASourceThatLeftBeforeResolutionDoesNothing)
     EXPECT_TRUE(plan.effects.isEmpty());
 }
 
-} // namespace
-
 QStringList reasonsOf(const char *text)
 {
     const rules::CardScript script = rules::CardScript::parse(QString::fromLatin1(text));
@@ -500,6 +498,8 @@ QStringList reasonsOf(const char *text)
     }
     return reasons;
 }
+
+} // namespace
 
 TEST(T8506Rules, AnAttachedCopyIsReadAndASourceTiedCloneNoLongerNamesTheDuration)
 {

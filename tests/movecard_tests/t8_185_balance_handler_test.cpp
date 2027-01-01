@@ -37,8 +37,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// Standalone test (not in grouped-tests.cmake): it defines the `rng` the server library references.
-RNG_Abstract *rng = nullptr;
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -88,8 +87,6 @@ std::string makeDeck()
     }
     return deck.writeToString_Native().toStdString();
 }
-
-} // namespace
 
 class BalanceHandlerTest : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>
 {
@@ -260,6 +257,8 @@ protected:
         return player->cmdPromptResponse(cmd, answerRc, ges);
     }
 };
+
+} // namespace
 
 TEST_F(BalanceHandlerTest, SupportCheck)
 {

@@ -205,8 +205,6 @@ protected:
     }
 };
 
-} // namespace
-
 /// Player 0 bolts (1 damage) the creature @p name that player 1 controls.
 class DamageToCounters : public DamageToCountersTest
 {
@@ -226,6 +224,8 @@ protected:
         return card->getCounter(card->counterIdForType(type));
     }
 };
+
+} // namespace
 
 TEST_F(DamageToCounters, DamageBecomesPlusCountersAndUndoRestores)
 {

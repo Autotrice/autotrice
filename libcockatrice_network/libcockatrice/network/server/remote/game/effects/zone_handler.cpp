@@ -3224,11 +3224,7 @@ public:
                 const QString where = to == QLatin1String("Hand")          ? QStringLiteral("into your hand")
                                       : to == QLatin1String("Battlefield") ? QStringLiteral("onto the battlefield")
                                                                            : QStringLiteral("into your graveyard");
-                PromptSpec may;
-                may.kind = PromptSpec::Confirm;
-                may.text = QStringLiteral("Put %1 %2?").arg(names.join(QStringLiteral(", ")), where);
-                may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                               {QStringLiteral("no"), QStringLiteral("No")}};
+                const PromptSpec may = confirmPrompt(-1, QStringLiteral("Put %1 %2?").arg(names.join(QStringLiteral(", ")), where));
                 if (!ctx.ask) {
                     // nobody can be asked the "may" here: refused rather than planned as a decline
                     return QStringLiteral("zone:Imprinted.may-unasked: %1 may be moved; resolve it by hand")
@@ -6197,11 +6193,8 @@ private:
             for (const Server_Card *card : std::as_const(cards)) {
                 names.append(card->getName());
             }
-            PromptSpec may;
-            may.kind = PromptSpec::Confirm;
-            may.text = QStringLiteral("Put %1 onto the battlefield?").arg(names.join(QStringLiteral(", ")));
-            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                           {QStringLiteral("no"), QStringLiteral("No")}};
+            const PromptSpec may =
+                confirmPrompt(-1, QStringLiteral("Put %1 onto the battlefield?").arg(names.join(QStringLiteral(", "))));
             QStringList keys;
             if (!ctx.ask || !ctx.ask(may, keys) || keys.value(0) != QLatin1String("yes")) {
                 return {};

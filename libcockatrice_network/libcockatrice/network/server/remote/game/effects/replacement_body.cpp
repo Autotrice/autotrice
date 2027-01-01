@@ -2273,12 +2273,9 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
         const effectsupport::DrawOutcome &outcome = plan.outcomes.at(index);
         if (outcome.skipInstead) {
             // t8-339: `Prevent$ True | Optional$ True` (Obstinate Familiar): ask before skipping; "no" draws.
-            PromptSpec may;
-            may.kind = PromptSpec::Confirm;
-            may.responderId = outcome.bodyController ? outcome.bodyController->getPlayerId() : drawer->getPlayerId();
-            may.text = QStringLiteral("Skip this draw instead (%1)?").arg(nameOf(outcome.body));
-            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                           {QStringLiteral("no"), QStringLiteral("No")}};
+            const PromptSpec may =
+                confirmPrompt(outcome.bodyController ? outcome.bodyController->getPlayerId() : drawer->getPlayerId(),
+                              QStringLiteral("Skip this draw instead (%1)?").arg(nameOf(outcome.body)));
             QStringList mayKeys;
             if (!ctx.ask || !ctx.ask(may, mayKeys)) {
                 out.append(planned);
@@ -2319,12 +2316,9 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
                               QStringLiteral("%1 is held by an effect; draw by hand").arg(nameOf(bodyCard)));
         }
         if (outcome.optional) {
-            PromptSpec may;
-            may.kind = PromptSpec::Confirm;
-            may.responderId = bodyController->getPlayerId();
-            may.text = QStringLiteral("Apply %1 to this draw instead of drawing normally?").arg(nameOf(bodyCard));
-            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                           {QStringLiteral("no"), QStringLiteral("No")}};
+            const PromptSpec may =
+                confirmPrompt(bodyController->getPlayerId(),
+                              QStringLiteral("Apply %1 to this draw instead of drawing normally?").arg(nameOf(bodyCard)));
             QStringList mayKeys;
             if (!ctx.ask || !ctx.ask(may, mayKeys)) {
                 out.append(planned);
@@ -2681,6 +2675,50 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
                                                       : amount;
     }
     return out;
+}
+
+QStringList runDamageReplacementBody(Server_Game *game,
+                                     const rules::CardScriptLibrary &library,
+                                     const effectsupport::DamageBodyHit &hit,
+                                     const QList<Server_Player *> &targets,
+                                     int amount,
+                                     GameEventStorage &ges,
+                                     QList<ResolveUndoStep> &steps)
+{
+    QStringList told;
+    for (Server_Player *p : targets) {
+        if (hit.body.api == rules::ReplacementSpec::DamageBody::PutCounter) {
+            // The same PutCounter body as a run chain's: the counters go on the holder, "that many plus one" /
+            // doubling lines apply (CR 614.5) and the AddCounter event gate is checked (#2297). The holder's
+            // controller is the one placing them (CR 122.6, 614.5).
+            Server_Card *holder = hit.holder;
+            const QString kind = Server_Card::normalizeCounterType(hit.body.counterType);
+            const int counterId = holder->counterIdForType(kind);
+            const int before = counterId < 0 ? 0 : holder->getCounter(counterId);
+            PutCounterBodyEffect(game, &library, hit.holderController ? hit.holderController : p, holder, kind, amount)
+                .execute(ges, steps);
+            const int after = holder->getCounter(holder->counterIdForType(kind));
+            if (after > before) {
+                told.append(QStringLiteral("%1 gets %2 %3 counter(s)").arg(nameOf(holder)).arg(after - before).arg(kind));
+            }
+            continue;
+        }
+        if (hit.body.api == rules::ReplacementSpec::DamageBody::GainLife) {
+            GainLifeBodyEffect(QList<Server_Player *>{p}, amount).execute(ges, steps);
+            told.append(QStringLiteral("%1 gains %2 life").arg(p->getPlayerName()).arg(amount));
+            continue;
+        }
+        // The same Mill body as a run chain's: each card goes through the graveyard replacements (CR 614), a
+        // redirect recorded as MillExile so undo finds it.
+        const int stepsBefore = int(steps.size());
+        MillBodyEffect(QList<Server_Player *>{p}, amount, &library, serverrules::livePlayers(game)).execute(ges, steps);
+        int milled = 0;
+        for (int i = stepsBefore; i < int(steps.size()); ++i) {
+            milled += int(steps.at(i).milledCardIds.size());
+        }
+        told.append(QStringLiteral("%1 mills %2 card(s)").arg(p->getPlayerName()).arg(milled));
+    }
+    return told;
 }
 
 } // namespace effecthandlers

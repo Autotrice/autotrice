@@ -36,7 +36,7 @@
 
 using namespace rules;
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -132,8 +132,6 @@ std::string makeDeck()
     }
     return deck.writeToString_Native().toStdString();
 }
-} // namespace
-
 class CostExiledWithSourceTest : public movecard_test::MoveCardTestBase<2, QuietRng, QuietUserInterface, ScriptedServer>
 {
 protected:
@@ -268,6 +266,8 @@ protected:
         ASSERT_EQ(drawCmd(players[1]), Response::RespOk);
     }
 };
+
+} // namespace
 
 TEST_F(CostExiledWithSourceTest, PutsTheSourcesExiledCardIntoItsGraveyardAndUndoesAsOne)
 {

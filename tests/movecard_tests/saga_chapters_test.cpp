@@ -68,7 +68,7 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <sstream>
 
-// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 /// The real Forge script, from FORGE_CARDSFOLDER (empty when it is unset; the OfferTarget tests then skip).
 static std::string bindingPath()
@@ -1622,8 +1622,6 @@ TEST_F(SagaChaptersTest, AnUrzaStyleChapterThreeSearchesForAZeroOrOneCostArtifac
     EXPECT_EQ(countNamed(players[0], ZoneNames::DECK, picked), 1);
 }
 
-} // namespace
-
 // OFFER-TARGET (webatrice #129): Binding the Old Gods, automation on.
 class OfferTargetTest : public SagaChaptersTest
 {
@@ -1664,6 +1662,8 @@ protected:
         return -1;
     }
 };
+
+} // namespace
 
 TEST_F(OfferTargetTest, EnteringAddsTheLoreCounterWithoutAStackToken)
 {

@@ -857,47 +857,6 @@ bool DamagePlanner::divide(const QList<Target> &targets, int total, QList<int> &
     return divideAmong(targets, total, QStringLiteral("damage"), split);
 }
 
-CombatApplied DamagePlanner::applyCombatAssignment(const CombatAssignment &a,
-                                                   GameEventStorage &ges,
-                                                   QList<ResolveUndoStep> &undoSteps)
-{
-    CombatApplied applied;
-    if (!a.victim || a.amount <= 0) {
-        return applied;
-    }
-    DamageEventHit hit;
-    hit.source = a.source;
-    hit.sourceController = a.controller;
-    hit.sourceControllerId = a.controller ? a.controller->getPlayerId() : -1;
-    hit.victim = a.victim;
-    hit.victimCard = a.victimCard;
-    hit.amount = a.amount;
-    hit.combat = false;
-    hit.poison = a.poison;
-    hit.deathtouch = a.deathtouch;
-    hit.lifelink = a.lifelink;
-    hit.asCounters = a.asCounters;
-    DamageEventOptions options;
-    options.ges = &ges;
-    options.undoSteps = &undoSteps;
-    options.addDamageUndo = false;
-    options.retireSpentShields = false;
-    QList<DamageEventResult> results;
-    const QString refusal = damageplanner::applyDamageEvent(game, library, {hit}, options, &results);
-    if (!refusal.isEmpty() || results.isEmpty()) {
-        return applied;
-    }
-    const DamageEventResult &result = results.first();
-    applied.dealt = result.dealt;
-    applied.marked = result.marked;
-    applied.lethal = result.deathtouchDamage;
-    applied.lifeGained = result.lifeGained;
-    if (a.victimCard && result.cardDamage) {
-        combatDamaged.append({a.victimCard, a.victim, result.marked, result.deathtouchDamage});
-    }
-    return applied;
-}
-
 void DamagePlanner::beginLink(const rules::ScriptAbility &link)
 {
     Q_UNUSED(link);

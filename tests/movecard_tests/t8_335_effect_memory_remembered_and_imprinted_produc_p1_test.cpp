@@ -33,7 +33,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -156,8 +156,7 @@ protected:
                 CardToMove move;
                 move.set_card_id(from == ZoneNames::DECK ? index : cards[index]->getId());
                 GameEventStorage ges;
-                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
-                          Response::RespOk);
+                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0), Response::RespOk);
                 for (Server_Card *card : zone(player, to)->getCards()) {
                     if (!before.contains(card)) {
                         return card;
@@ -169,8 +168,8 @@ protected:
         return nullptr;
     }
 
-    static Response::ResponseCode moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from,
-                                          const char *to)
+    static Response::ResponseCode
+    moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from, const char *to)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -285,8 +284,7 @@ TEST_F(T8335EffectMemoryRememberedAndImprintedProducP1Test, ForgetOnMovedSourceE
     CardToMove move;
     move.set_card_id(anchor->getId());
     GameEventStorage ges3;
-    ASSERT_EQ(players[0]->moveCard(ges3, table, {&move}, zone(players[0], ZoneNames::GRAVE), 0, 0),
-              Response::RespOk);
+    ASSERT_EQ(players[0]->moveCard(ges3, table, {&move}, zone(players[0], ZoneNames::GRAVE), 0, 0), Response::RespOk);
     game->recomputeStatics(ges3);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
@@ -300,15 +298,14 @@ TEST_F(T8335EffectMemoryRememberedAndImprintedProducP1Test, CopySpellRemembering
         << reasons.join(',').toStdString();
     const QStringList bad = chainReasons(
         QStringLiteral("SP$ CopySpellAbility | Defined$ TriggeredSpellAbility | RememberNewCard$ Sometimes"));
-    EXPECT_TRUE(bad.contains(QStringLiteral("value:CopySpellAbility.RememberNewCard")))
-        << bad.join(',').toStdString();
+    EXPECT_TRUE(bad.contains(QStringLiteral("value:CopySpellAbility.RememberNewCard"))) << bad.join(',').toStdString();
 }
 
 // RememberCopies$ is the same producer for every copy the link makes.
 TEST_F(T8335EffectMemoryRememberedAndImprintedProducP1Test, CopySpellRememberingItsCopiesIsSupported)
 {
-    const QStringList reasons = chainReasons(
-        QStringLiteral("SP$ CopySpellAbility | Defined$ TriggeredSpellAbility | RememberCopies$ True"));
+    const QStringList reasons =
+        chainReasons(QStringLiteral("SP$ CopySpellAbility | Defined$ TriggeredSpellAbility | RememberCopies$ True"));
     EXPECT_FALSE(reasons.contains(QStringLiteral("param:CopySpellAbility.RememberCopies")))
         << reasons.join(',').toStdString();
 }

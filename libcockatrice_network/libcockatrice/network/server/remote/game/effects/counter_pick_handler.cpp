@@ -45,6 +45,15 @@ namespace
 
 const QString kFamily = QStringLiteral("CounterPick");
 
+/// The "put them on or remove them" question both the Move and the Remove arms ask when the card holds enough.
+PromptSpec putOrRemovePrompt(int responderId, int count, const QString &kind, const QString &cardName)
+{
+    return twoOptionPrompt(PromptSpec::PickMode, responderId,
+                           QStringLiteral("Put %1 %2 counter(s) on %3 or remove them?").arg(count).arg(kind, cardName),
+                           QStringLiteral("add"), QStringLiteral("remove"), QStringLiteral("Put on"),
+                           QStringLiteral("Remove"));
+}
+
 /// The most permanents a Choices$ pick offers (the same cap as the PutCounter pick).
 constexpr int kMaxChoices = 40;
 
@@ -1193,21 +1202,7 @@ public:
                     }
                     bool takeOff = false;
                     if (it.value() >= count) {
-                        PromptSpec spec;
-                        spec.responderId = deciderId;
-                        spec.kind = PromptSpec::PickMode;
-                        spec.min = 1;
-                        spec.max = 1;
-                        spec.text = QStringLiteral("Put %1 %2 counter(s) on %3 or remove them?")
-                                        .arg(count)
-                                        .arg(eachKind, nameOf(from.card));
-                        PromptOption add;
-                        add.key = QStringLiteral("add");
-                        add.label = QStringLiteral("Put on");
-                        PromptOption take;
-                        take.key = QStringLiteral("remove");
-                        take.label = QStringLiteral("Remove");
-                        spec.options = {add, take};
+                        const PromptSpec spec = putOrRemovePrompt(deciderId, count, eachKind, nameOf(from.card));
                         QStringList keys;
                         if (!ctx.ask || !ctx.ask(spec, keys)) {
                             return {}; // asked: the resolver reports the question
@@ -1283,21 +1278,7 @@ public:
             }
             bool remove = false;
             if (available.value(kind) >= count) {
-                PromptSpec spec;
-                spec.responderId = deciderId;
-                spec.kind = PromptSpec::PickMode;
-                spec.min = 1;
-                spec.max = 1;
-                spec.text = QStringLiteral("Put %1 %2 counter(s) on %3 or remove them?")
-                                .arg(count)
-                                .arg(kind, nameOf(from.card));
-                PromptOption add;
-                add.key = QStringLiteral("add");
-                add.label = QStringLiteral("Put on");
-                PromptOption take;
-                take.key = QStringLiteral("remove");
-                take.label = QStringLiteral("Remove");
-                spec.options = {add, take};
+                const PromptSpec spec = putOrRemovePrompt(deciderId, count, kind, nameOf(from.card));
                 QStringList keys;
                 if (!ctx.ask || !ctx.ask(spec, keys)) {
                     return {}; // asked: the resolver reports the question

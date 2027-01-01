@@ -240,8 +240,6 @@ protected:
     }
 };
 
-} // namespace
-
 /// The rolls announced in @p ges, as `sides:value`.
 QStringList rollsIn(const GameEventStorage &ges)
 {
@@ -255,6 +253,8 @@ QStringList rollsIn(const GameEventStorage &ges)
     }
     return rolls;
 }
+
+} // namespace
 
 TEST_F(DiceCoinsTest, SupportCheck)
 {
