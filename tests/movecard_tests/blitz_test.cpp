@@ -5,6 +5,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -940,7 +941,7 @@ TEST_F(BlitzTest, ABlitzGivenForGoodInHandIsLeftToThePlayer)
     buff.targetCardId = EndOfTurnBuff::kOffBattlefield;
     buff.duration = serverrules::Duration::perpetualOn(ogre);
     buff.addKeywords = {"Blitz:CardManaCost:Spell.Creature"};
-    game->buffs().addEotBuffs({buff});
+    effecthandlers::addBuffsRecordedByCaller(game, {buff});
     const Response_PayCost refused = pay(p, ogre, true, 4);
     EXPECT_FALSE(refused.paid());
     ASSERT_GT(refused.issues_size(), 0);

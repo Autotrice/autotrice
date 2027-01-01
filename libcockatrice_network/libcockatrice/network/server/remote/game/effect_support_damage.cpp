@@ -120,13 +120,13 @@ int usePreventShields(Server_Game *game,
         // spent until the event ends, and the caller retires it then.
         const bool spends = buff.preventOnce && buff.preventAnyVictim;
         const int left = spends ? buff.preventAmount : (buff.preventOnce ? 0 : buff.preventAmount - taken);
-        game->buffs().removeEotBuffs({buff});
+        QList<EndOfTurnBuff> rest;
         if (left > 0) {
-            EndOfTurnBuff rest = buff;
-            rest.preventSpent = spends;
-            rest.preventAmount = left >= EndOfTurnBuff::kPreventAll ? EndOfTurnBuff::kPreventAll : left;
-            game->buffs().addEotBuffs({rest});
+            rest.append(buff);
+            rest.last().preventSpent = spends;
+            rest.last().preventAmount = left >= EndOfTurnBuff::kPreventAll ? EndOfTurnBuff::kPreventAll : left;
         }
+        game->buffs().replaceEotBuffs({buff}, rest);
         ResolveUndoStep undoStep = effecthandlers::handlerStep(QStringLiteral("PreventDamage"), playerId, cardId);
         undoStep.delta = left; // what the shield had left; the step's buff is the shield as it was
         undoStep.addedBuffs = {buff};

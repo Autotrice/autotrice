@@ -231,7 +231,7 @@ protected:
         buff.targetCardId = card ? card->getId() : -1;
         buff.preventAmount = amount;
         buff.sourceName = "Test Ward";
-        game->buffs().addEotBuffs({buff});
+        effecthandlers::addBuffsRecordedByCaller(game, {buff});
     }
 
     Server_Card *creature(int player, const QString &name, const QString &pt)

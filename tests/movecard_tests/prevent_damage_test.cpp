@@ -8,8 +8,8 @@
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
-#include "game/server_combat.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -28,13 +28,13 @@
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -104,7 +104,8 @@ protected:
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
-        for (const auto &[file, key] : {std::pair{"h/hold_at_bay.txt", "holdatbay"}, std::pair{"m/mending_hands.txt", "mendinghands"}}) {
+        for (const auto &[file, key] :
+             {std::pair{"h/hold_at_bay.txt", "holdatbay"}, std::pair{"m/mending_hands.txt", "mendinghands"}}) {
             const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
             QFile f(folder + "/" + file); // the real Forge script, when the cardsfolder is set
             if (!folder.isEmpty() && f.open(QIODevice::ReadOnly)) {
@@ -211,21 +212,28 @@ protected:
     }
 };
 
-
 TEST_F(PreventDamageTest, SupportCheck)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | ValidTgts$ Creature | Amount$ 3")), QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ PreventDamage | Cost$ T | Defined$ Self | Amount$ 1")), QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | ValidTgts$ Creature | Amount$ All")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | ValidTgts$ Creature | Amount$ 3")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ PreventDamage | Cost$ T | Defined$ Self | Amount$ 1")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | ValidTgts$ Creature | Amount$ All")),
+              QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | ValidTgts$ Any | Amount$ 1")), QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ PreventDamage | Cost$ T | ValidTgts$ Player | Amount$ 1")), QStringList{});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | ValidTgts$ Any | Defined$ Self | Amount$ 1")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | ValidTgts$ Creature | Amount$ X")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
-                                      "SP$ PreventDamage | ValidTgts$ Creature | Amount$ 1 | PreventionSubAbility$ Sub"))
-                     .isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ PreventDamage | Cost$ T | ValidTgts$ Player | Amount$ 1")),
+              QStringList{});
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | ValidTgts$ Any | Defined$ Self | Amount$ 1"))
+            .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | ValidTgts$ Creature | Amount$ X")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(
+            ScriptAbility::parse("SP$ PreventDamage | ValidTgts$ Creature | Amount$ 1 | PreventionSubAbility$ Sub"))
+            .isEmpty());
 }
 
 TEST_F(PreventDamageTest, ShieldStopsPartOfABoltThenIsGone)
@@ -300,7 +308,7 @@ TEST_F(PreventDamageTest, ShieldReducesCombatDamageAndLifelinkAndUndoRestores)
     shield.targetCardId = wall->getId();
     shield.preventAmount = 1;
     shield.sourceName = "Test Ward";
-    game->buffs().addEotBuffs({shield});
+    effecthandlers::addBuffsRecordedByCaller(game, {shield});
 
     game->turn().setActivePhase(5); // declare attackers
     Command_DeclareAttacker attack;
@@ -334,8 +342,8 @@ TEST_F(PreventDamageTest, ShieldReducesCombatDamageAndLifelinkAndUndoRestores)
         Command_DealCombatDamage deal;
         ASSERT_EQ(players[0]->cmdDealCombatDamage(deal, rc, dealt), Response::RespOk);
     }
-    EXPECT_EQ(wall->getDamage(), 1);       // 2 damage, 1 prevented
-    EXPECT_EQ(life(players[0]), 41);       // lifelink gains only what was dealt
+    EXPECT_EQ(wall->getDamage(), 1); // 2 damage, 1 prevented
+    EXPECT_EQ(life(players[0]), 41); // lifelink gains only what was dealt
     EXPECT_EQ(game->buffs().preventShieldOf(1, wall->getId()), 0);
     EXPECT_TRUE(hasNotice(dealt, Event_GameLogNotice::DAMAGE_PREVENTED));
 
@@ -358,7 +366,8 @@ TEST_F(PreventDamageTest, DefinedYouShieldsTheCaster)
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | Defined$ You | Amount$ 1 | CombatDamage$ False"))
             .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | Defined$ Remembered | Amount$ 1")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | Defined$ Remembered | Amount$ 1")).isEmpty());
     startGame();
     Server_Card *ward = put(players[0], "Test You Ward", ZoneNames::STACK);
     GameEventStorage ges;
@@ -463,7 +472,7 @@ TEST_F(PreventDamageTest, PlayerShieldSurvivesRecomputeAndStopsCombatDamage)
     shield.targetCardId = -1;
     shield.preventAmount = 1;
     shield.sourceName = "Test Any Ward";
-    game->buffs().addEotBuffs({shield});
+    effecthandlers::addBuffsRecordedByCaller(game, {shield});
     GameEventStorage recompute;
     game->recomputeStatics(recompute);
     EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 1); // not pruned for lack of a card

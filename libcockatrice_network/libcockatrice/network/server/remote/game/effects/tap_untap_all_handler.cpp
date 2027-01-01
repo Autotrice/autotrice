@@ -121,19 +121,10 @@ public:
         bool tap = link.api != QLatin1String("UntapAll");
         if (link.api == QLatin1String("TapOrUntapAll") || link.api == QLatin1String("TaporUntapAll")) {
             // TAP-OR-UNTAP-ALL: the caster picks the direction once, for every permanent; the answer is a prompt.
-            PromptSpec prompt;
-            prompt.kind = PromptSpec::PickMode;
-            prompt.responderId = ctx.caster ? ctx.caster->getPlayerId() : -1;
-            prompt.min = 1;
-            prompt.max = 1;
-            prompt.text = QStringLiteral("Tap or untap the matching permanents?");
-            PromptOption tapOption;
-            tapOption.key = QStringLiteral("tap");
-            tapOption.label = QStringLiteral("Tap them");
-            PromptOption untapOption;
-            untapOption.key = QStringLiteral("untap");
-            untapOption.label = QStringLiteral("Untap them");
-            prompt.options = {tapOption, untapOption};
+            const PromptSpec prompt =
+                twoOptionPrompt(PromptSpec::PickMode, ctx.caster ? ctx.caster->getPlayerId() : -1,
+                                QStringLiteral("Tap or untap the matching permanents?"), QStringLiteral("tap"),
+                                QStringLiteral("untap"), QStringLiteral("Tap them"), QStringLiteral("Untap them"));
             QStringList keys;
             if (!ctx.ask(prompt, keys)) {
                 return {}; // the resolver reports the question

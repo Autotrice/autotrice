@@ -1430,7 +1430,7 @@ TEST_F(RulesRecomputePerfTest, CardEffectsEventOnALargeBoard)
         buff.sourceName = QStringLiteral("Test Overrun");
         buffs.append(buff);
     }
-    game->buffs().addEotBuffs(buffs);
+    effecthandlers::addBuffsRecordedByCaller(game, buffs);
     GameEventStorage pumped;
     const double pumpedMs = recompute(pumped);
     EXPECT_EQ(changedCards(pumped), table.size());
@@ -2957,8 +2957,9 @@ TEST_F(RulesRecomputePerfTest, CombatDamageShieldsKeywordsAndTriggersCacheParity
         onPlayer.targetCardId = -1;
         onPlayer.preventAmount = 3;
         onPlayer.sourceName = QStringLiteral("Player Ward");
-        fightPairs(attackers, blockers);       // the last two attackers are not blocked
-        game->buffs().addEotBuffs({onBear, onPlayer}); // after the turn has begun, which ends such shields
+        fightPairs(attackers, blockers); // the last two attackers are not blocked
+        effecthandlers::addBuffsRecordedByCaller(
+            game, {onBear, onPlayer}); // after the turn has begun, which ends such shields
         QList<QStringList> seen;
         for (int step = 0; step < 2; ++step) {
             if (previewFirst) {

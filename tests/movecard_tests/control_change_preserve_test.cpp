@@ -501,7 +501,7 @@ TEST_F(ControlChangePreserveTest, EotBuffsFollowControlChangeWithoutDepartedTrig
     trigBuff.targetCardId = bear->getId();
     trigBuff.addTriggers = {QStringLiteral("TrigDie")};
     trigBuff.sourceName = QStringLiteral("Test Bear");
-    game->buffs().addEotBuffs({trigBuff});
+    effecthandlers::addBuffsRecordedByCaller(game, {trigBuff});
 
     // 1. Control change via serverrules::changeController (Control Magic static).
     Server_Card *aura = put(players[0], "Test Mind Aura");

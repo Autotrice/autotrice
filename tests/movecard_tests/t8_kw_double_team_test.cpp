@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_card_effects.h"
@@ -140,7 +141,7 @@ protected:
         buff.targetCardId = card->getId();
         buff.addPower = amount;
         buff.addToughness = amount;
-        game->buffs().addEotBuffs({buff});
+        effecthandlers::addBuffsRecordedByCaller(game, {buff});
         recompute();
     }
 

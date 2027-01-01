@@ -254,7 +254,7 @@ protected:
         entry.addPower = power;
         entry.sourceName = QStringLiteral("test");
         entry.duration = duration;
-        game->buffs().addEotBuffs({entry});
+        effecthandlers::addBuffsRecordedByCaller(game, {entry});
     }
     void effect(const Server_Card *card, int controller, const Duration &duration)
     {

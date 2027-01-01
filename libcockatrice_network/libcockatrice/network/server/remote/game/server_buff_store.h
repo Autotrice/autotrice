@@ -11,6 +11,12 @@ class Server_Game;
 class Server_Card;
 struct EndOfTurnBuff;
 
+namespace effecthandlers::detail
+{
+/// The raw add (declared in effect_handler.h): the buff blocks and the undo restores only.
+void addEotBuffs(Server_Game *game, const QList<EndOfTurnBuff> &buffs);
+} // namespace effecthandlers::detail
+
 /// #4657 slice 3: the until-end-of-turn buffs (Server_Game::RulesState keeps the data; this owns the methods).
 class BuffStore
 {
@@ -21,7 +27,9 @@ public:
     const QList<EndOfTurnBuff> &getEotBuffs() const;
     /// Points buffs whose token was made again by undo (same stable serial) at the new object's place.
     void rebindEndOfTurnBuffs() const;
-    void addEotBuffs(const QList<EndOfTurnBuff> &buffs);
+    /// Takes @p remove away and puts @p add in its place, for a buff that changes (it moved to a new card id, a
+    /// shield was used up in part). A new buff goes through effecthandlers::addBuffsWithUndo instead.
+    void replaceEotBuffs(const QList<EndOfTurnBuff> &remove, const QList<EndOfTurnBuff> &add);
     /// Removes one buff per entry of @p buffs (the exact ones, as an undo needs).
     void removeEotBuffs(const QList<EndOfTurnBuff> &buffs);
     /// @p cardKey (the leaving card's identity) lets a granted leaves-the-battlefield trigger outlive the buff for the
@@ -76,6 +84,8 @@ public:
     static bool preventShieldFrom(const EndOfTurnBuff &buff, const Server_Card *source);
 
 private:
+    friend void effecthandlers::detail::addEotBuffs(Server_Game *, const QList<EndOfTurnBuff> &);
+    void addEotBuffs(const QList<EndOfTurnBuff> &buffs);
     Server_Game &game;
 };
 
