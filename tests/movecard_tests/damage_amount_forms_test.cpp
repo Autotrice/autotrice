@@ -163,7 +163,7 @@ protected:
         shield.preventAmount = amount;
         shield.preventCombatOnly = combatOnly;
         shield.sourceName = "Test Ward";
-        game->buffs().addEotBuffs({shield});
+        effecthandlers::addBuffsRecordedByCaller(game, {shield});
     }
     static int countOf(const Server_Card *card, const char *type)
     {
@@ -685,7 +685,7 @@ TEST_F(DamageAmountFormsTest, TheCombatPreviewShowsFog)
     fog.targetPlayerId = 1;
     fog.combatFog = true;
     fog.sourceName = "Test Fog";
-    game->buffs().addEotBuffs({fog});
+    effecthandlers::addBuffsRecordedByCaller(game, {fog});
     ASSERT_NO_FATAL_FAILURE(attackUnblocked(attacker, 1));
     EXPECT_EQ(previewedLife(1), 0);
     ResponseContainer rc(0);

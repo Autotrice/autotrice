@@ -232,7 +232,7 @@ public:
             shield.targetPlayerId = p->getPlayerId();
             shield.targetCardId = currentId;
             shield.targetCard = permanent;
-            game->buffs().addEotBuffs({shield});
+            effecthandlers::detail::addEotBuffs(game, {shield});
         }
     }
 };

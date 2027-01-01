@@ -226,20 +226,10 @@ public:
             return {}; // an empty library reveals nothing
         }
         {
-            PromptSpec spec;
-            spec.kind = PromptSpec::PickMode;
-            spec.responderId = player->getPlayerId();
-            spec.min = 1;
-            spec.max = 1;
-            spec.text =
-                QStringLiteral("Ripple %1: reveal the top %2 cards of your library?").arg(spellName).arg(amount);
-            PromptOption reveal;
-            reveal.key = kRevealKey;
-            reveal.label = QStringLiteral("Reveal them");
-            PromptOption skip;
-            skip.key = kSkipKey;
-            skip.label = QStringLiteral("Don't reveal");
-            spec.options = {reveal, skip};
+            const PromptSpec spec = twoOptionPrompt(
+                PromptSpec::PickMode, player->getPlayerId(),
+                QStringLiteral("Ripple %1: reveal the top %2 cards of your library?").arg(spellName).arg(amount),
+                kRevealKey, kSkipKey, QStringLiteral("Reveal them"), QStringLiteral("Don't reveal"));
             QStringList keys;
             if (!ctx.ask(spec, keys)) {
                 return {}; // the resolver reports the question, or why the stored answer no longer fits
@@ -266,19 +256,10 @@ public:
             if (facts.types.contains(QStringLiteral("Land"))) {
                 continue; // a land can't be cast
             }
-            PromptSpec spec;
-            spec.kind = PromptSpec::PickMode;
-            spec.responderId = player->getPlayerId();
-            spec.min = 1;
-            spec.max = 1;
-            spec.text = QStringLiteral("Ripple: cast %1 without paying its mana cost?").arg(card->getName());
-            PromptOption cast;
-            cast.key = kCastKey;
-            cast.label = QStringLiteral("Cast it without paying its mana cost");
-            PromptOption decline;
-            decline.key = kDeclineKey;
-            decline.label = QStringLiteral("Don't cast it");
-            spec.options = {cast, decline};
+            const PromptSpec spec = twoOptionPrompt(
+                PromptSpec::PickMode, player->getPlayerId(),
+                QStringLiteral("Ripple: cast %1 without paying its mana cost?").arg(card->getName()), kCastKey,
+                kDeclineKey, QStringLiteral("Cast it without paying its mana cost"), QStringLiteral("Don't cast it"));
             QStringList keys;
             if (!ctx.ask(spec, keys)) {
                 return {};

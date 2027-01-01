@@ -302,7 +302,7 @@ public:
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
         if (!step.endedBuffs.isEmpty()) {
-            game->buffs().addEotBuffs(step.endedBuffs);
+            effecthandlers::detail::addEotBuffs(game, step.endedBuffs);
             return;
         }
         game->buffs().removeEotBuffs(step.addedBuffs);

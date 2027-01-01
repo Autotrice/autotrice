@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/remembered_object.h"
 #include "game/server_card.h"
@@ -426,7 +427,7 @@ protected:
         shrink.targetCardId = card->getId();
         shrink.addToughness = -3;
         shrink.duration = serverrules::Duration::untilTurnOf(players[1]->getPlayerId());
-        game->buffs().addEotBuffs({shrink});
+        effecthandlers::addBuffsRecordedByCaller(game, {shrink});
     }
 
     /// Player 0 makes a 2/2 Test Bear token.
@@ -469,7 +470,7 @@ protected:
         mustBlock.targetCardId = blocker->getId();
         mustBlock.mustBlockAttackerPlayerId = players[0]->getPlayerId();
         mustBlock.mustBlockAttackerCardId = attacker->getId();
-        game->buffs().addEotBuffs({mustBlock});
+        effecthandlers::addBuffsRecordedByCaller(game, {mustBlock});
     }
 
     /// Player 0 takes the bear of player 1 until end of turn; the bear.
@@ -506,7 +507,7 @@ protected:
         pump.duration.kind = serverrules::Duration::Kind::WhileSource;
         pump.duration.sourceKey = source->getSerial();
         pump.duration.sourceZoneChanges = source->getZoneChanges();
-        game->buffs().addEotBuffs({pump});
+        effecthandlers::addBuffsRecordedByCaller(game, {pump});
     }
 
     /// Two spells kill the pumped creature and the creature its pump comes from, in either order. Undoing both brings
@@ -540,7 +541,7 @@ protected:
         shield.preventSourcePlayerId = players[0]->getPlayerId();
         shield.preventSourceCardId = source->getId();
         shield.preventSourceZoneChanges = source->getZoneChanges();
-        game->buffs().addEotBuffs({shield});
+        effecthandlers::addBuffsRecordedByCaller(game, {shield});
     }
 
     /// Player 0 undoes until no temporary effect is left: the arrows of spells back on the stack, then the pump.
@@ -1074,7 +1075,7 @@ TEST_F(CombatUndoAttackBonusTest, PumpFromACreatureTheDamageKilledComesBack)
     pump.duration.kind = serverrules::Duration::Kind::WhileSource;
     pump.duration.sourceKey = attacker->getSerial();
     pump.duration.sourceZoneChanges = attacker->getZoneChanges();
-    game->buffs().addEotBuffs({pump});
+    effecthandlers::addBuffsRecordedByCaller(game, {pump});
     attackAndBlock(attacker, put(players[1], "Test Ogre"));
     ASSERT_EQ(squirrel->getPT(), "3/3");
     ASSERT_EQ(dealDamage(), Response::RespOk);
@@ -1338,7 +1339,7 @@ TEST_F(CombatUndoAttackBonusTest, PumpUntilYourNextTurnComesBackInTheTurnOfAnoth
     pump.targetCardId = creature->getId();
     pump.addPower = 1;
     pump.duration = serverrules::Duration::untilTurnOf(players[0]->getPlayerId());
-    game->buffs().addEotBuffs({pump});
+    effecthandlers::addBuffsRecordedByCaller(game, {pump});
     ASSERT_EQ(resolve(players[0], castOn(creature, "Test Doom")), Response::RespOk);
     game->turn().nextTurn();
     ASSERT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
@@ -1470,7 +1471,7 @@ TEST_F(CombatUndoAttackBonusTest, WhatEndsRightAfterADeathAtTheTurnsEndStaysOver
     shrink.targetCardId = creature->getId();
     shrink.addToughness = -3;
     shrink.duration = serverrules::Duration::untilTurnOf(players[1]->getPlayerId());
-    game->buffs().addEotBuffs({shrink});
+    effecthandlers::addBuffsRecordedByCaller(game, {shrink});
     addDuty(creature, players[0], rules::TokenEffect::EndStep::SacrificeUpkeep);
     Server_Card *source = put(players[0], "Test Banner");
     const int thisTurn = addWatchingEffect(source, creature);
@@ -1516,7 +1517,7 @@ TEST_F(CombatUndoAttackBonusTest, ExiledCardStaysExiledWhenItsReturnAtTheTurnsEn
     shrink.targetCardId = host->getId();
     shrink.addToughness = -3;
     shrink.duration = serverrules::Duration::untilTurnOf(players[1]->getPlayerId());
-    game->buffs().addEotBuffs({shrink});
+    effecthandlers::addBuffsRecordedByCaller(game, {shrink});
     ASSERT_TRUE(effectRuns(linkId));
     game->turn().nextTurn();
     ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
@@ -1589,7 +1590,7 @@ TEST_F(CombatUndoAttackBonusTest, ControlStaysOverWhenTheCreatureDiedAsTheTurnEn
     shrink.targetCardId = bear->getId();
     shrink.addToughness = -3;
     shrink.duration = serverrules::Duration::untilTurnOf(players[1]->getPlayerId());
-    game->buffs().addEotBuffs({shrink});
+    effecthandlers::addBuffsRecordedByCaller(game, {shrink});
     game->turn().nextTurn();
     ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);
     ASSERT_EQ(onTableCalled(players[1], "Test Bear"), nullptr);
@@ -1661,7 +1662,7 @@ TEST_F(CombatUndoAttackBonusTest, WhatEndsAgainAfterAnUndoneStepStaysOverForAnOl
     pump.targetCardId = creature->getId();
     pump.addPower = 3;
     pump.duration = serverrules::Duration::endOfCombat();
-    game->buffs().addEotBuffs({pump});
+    effecthandlers::addBuffsRecordedByCaller(game, {pump});
     addDuty(creature, players[0], rules::TokenEffect::EndStep::SacrificeCombat);
     ASSERT_EQ(sacrificeForMana(altar, creature), Response::RespOk);
     ASSERT_EQ(onTableCalled(players[0], "Test Bear"), nullptr);

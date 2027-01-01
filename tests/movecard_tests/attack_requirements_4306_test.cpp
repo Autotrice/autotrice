@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -186,7 +187,7 @@ protected:
         buff.targetPlayerId = controllerId;
         buff.targetCardId = card->getId();
         buff.goadedBy = goaderId;
-        game->buffs().addEotBuffs({buff});
+        effecthandlers::addBuffsRecordedByCaller(game, {buff});
     }
 
     void mustAttackPlayer(Server_Card *card, int controllerId, int defenderId)
@@ -195,7 +196,7 @@ protected:
         buff.targetPlayerId = controllerId;
         buff.targetCardId = card->getId();
         buff.mustAttackPlayerId = defenderId;
-        game->buffs().addEotBuffs({buff});
+        effecthandlers::addBuffsRecordedByCaller(game, {buff});
     }
 
     Response::ResponseCode setPhase(Server_Player *player, int phase, bool force = false)

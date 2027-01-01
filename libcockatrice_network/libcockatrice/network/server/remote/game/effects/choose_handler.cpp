@@ -2222,28 +2222,15 @@ PromptSpec effecthandlers::enterModePrompt(const rules::EtbChooseSpec &spec,
 
 PromptSpec effecthandlers::enterEvenOddPrompt(int responderId, const QString &cardName)
 {
-    PromptSpec prompt;
-    prompt.responderId = responderId;
-    prompt.kind = PromptSpec::PickMode;
-    prompt.min = 1;
-    prompt.max = 1;
-    prompt.text = QStringLiteral("Choose odd or even for %1").arg(cardName);
-    prompt.options.append({QStringLiteral("Odd"), QStringLiteral("Odd")});
-    prompt.options.append({QStringLiteral("Even"), QStringLiteral("Even")});
-    return prompt;
+    return twoOptionPrompt(PromptSpec::PickMode, responderId, QStringLiteral("Choose odd or even for %1").arg(cardName),
+                           QStringLiteral("Odd"), QStringLiteral("Even"));
 }
 
 PromptSpec effecthandlers::enterDirectionPrompt(int responderId, const QString &cardName)
 {
-    PromptSpec prompt;
-    prompt.responderId = responderId;
-    prompt.kind = PromptSpec::PickMode;
-    prompt.min = 1;
-    prompt.max = 1;
-    prompt.text = QStringLiteral("Choose left or right for %1").arg(cardName);
-    prompt.options.append({QStringLiteral("Left"), QStringLiteral("Left")});
-    prompt.options.append({QStringLiteral("Right"), QStringLiteral("Right")});
-    return prompt;
+    return twoOptionPrompt(PromptSpec::PickMode, responderId,
+                           QStringLiteral("Choose left or right for %1").arg(cardName), QStringLiteral("Left"),
+                           QStringLiteral("Right"));
 }
 
 PromptSpec effecthandlers::enterNumberPrompt(const rules::EtbChooseSpec &spec, int responderId, const QString &cardName)

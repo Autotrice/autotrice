@@ -5785,7 +5785,7 @@ void grantSpentManaKeywords(Server_Game *game,
         if (lasts) {
             buff.duration = serverrules::Duration::permanent();
         }
-        game->buffs().addEotBuffs({buff});
+        effecthandlers::addBuffsRecordedByCaller(game, {buff});
         record.keywordBuffs.append(buff);
     };
     grant(endOfTurn, false);

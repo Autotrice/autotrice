@@ -4,6 +4,7 @@
  */
 
 #include "../support/sanitizer.h"
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/game_state_rules.h"
 #include "game/game_state_snapshot.h"
@@ -494,7 +495,7 @@ TEST_F(GameStateSnapshotTest, ContinuousEffectAndUntilEndOfTurnBuffRoundTrip)
             b.addPower = 2;
             b.addToughness = 2;
             b.addKeywords << "Haste";
-            game->buffs().addEotBuffs({b});
+            effecthandlers::addBuffsRecordedByCaller(game, {b});
         },
         "until end of turn buff");
     ASSERT_TRUE(buff.rules && buff.rules->effects);
@@ -1299,7 +1300,7 @@ TEST_F(GameStateSnapshotTest, EveryEndOfTurnBuffFieldIsSeenAndRestored)
     base.targetPlayerId = 0;
     base.targetCardId = land->getId();
     base.addPower = 1;
-    game->buffs().addEotBuffs({base});
+    effecthandlers::addBuffsRecordedByCaller(game, {base});
     const std::vector<std::pair<const char *, std::function<void(EndOfTurnBuff &)>>> changes = {
         {"whileFaceDown", [](EndOfTurnBuff &b) { b.whileFaceDown = true; }},
         {"cantHaveKeywords", [](EndOfTurnBuff &b) { b.cantHaveKeywords << "Flying"; }},

@@ -1686,7 +1686,7 @@ TEST_F(GoadAfterControlTest, EndingAGoadFindsTheStolenCreature)
     goad.targetCardId = bear->getId();
     goad.goadedBy = players[0]->getPlayerId();
     goad.duration = serverrules::Duration::permanent();
-    game->buffs().addEotBuffs({goad});
+    effecthandlers::addBuffsRecordedByCaller(game, {goad});
     ASSERT_EQ(castAt(players[0], "Test Calm", bear), Response::RespOk);
     expectHeldBy(0, bear);
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());

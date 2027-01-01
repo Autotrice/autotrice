@@ -5,6 +5,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -790,7 +791,7 @@ TEST_F(AutoTapServerTest, FaceDownBasicLandAppearsInAutoTapAndExecutes)
     landBuff.removeCardTypes = true;
     landBuff.addTypes = {QStringLiteral("Land"), QStringLiteral("Forest")};
     landBuff.duration = serverrules::Duration::permanent();
-    game->buffs().addEotBuffs({landBuff});
+    effecthandlers::addBuffsRecordedByCaller(game, {landBuff});
 
     ManaTapper tapper(game, p0, server.library);
     const QList<ManaSource> srcs = tapper.sources();

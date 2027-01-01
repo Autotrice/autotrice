@@ -237,7 +237,7 @@ protected:
         buff.targetCardId = card ? card->getId() : -1;
         buff.preventAmount = amount;
         buff.sourceName = "Test Ward";
-        game->buffs().addEotBuffs({buff});
+        effecthandlers::addBuffsRecordedByCaller(game, {buff});
     }
 
     /// Pay No Heed: prevents all damage @p source would deal this turn, to anyone.
@@ -252,7 +252,7 @@ protected:
         buff.preventSourceCardId = source->getId();
         buff.preventSourceZoneChanges = source->getZoneChanges();
         buff.sourceName = "Test Heed";
-        game->buffs().addEotBuffs({buff});
+        effecthandlers::addBuffsRecordedByCaller(game, {buff});
     }
 
     /// A 2/2 with @p counters +1/+1 counters.
@@ -550,7 +550,7 @@ TEST_F(DamageToCounterRemovalTest, CombatOnlyShieldStillAnswersTheQuestion)
     EndOfTurnBuff combatOnly = game->buffs().getEotBuffs().first();
     game->buffs().removeEotBuffs({combatOnly});
     combatOnly.preventCombatOnly = true; // a `CombatDamage$ True` shield counts only while combat damage is dealt
-    game->buffs().addEotBuffs({combatOnly});
+    effecthandlers::addBuffsRecordedByCaller(game, {combatOnly});
     declare({{creature(0, "Test Bear"), 1, {ghost}}});
     EXPECT_NE(deal(), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr); // asked: the shield is in play during the combat damage step
