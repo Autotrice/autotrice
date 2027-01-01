@@ -741,6 +741,40 @@ TEST_F(FightKeywordsTest, UnpreventableEachDamageIsStillDealtToThePhantom)
     EXPECT_EQ(plusCounters(phantom), 5);
 }
 
+// CR 708.2a: a face-down permanent has no abilities, so its keywords are known (none) and it deals plain damage.
+TEST_F(FightKeywordsTest, AFaceDownFighterDealsItsDamageWithoutKeywords)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *golem = put(players[2], "Test Golem");
+    bear->setFaceDown(true);
+    bear->setPT(QStringLiteral("2/2"));
+    GameEventStorage ges;
+    ASSERT_EQ(duel(bear, golem, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(golem->getDamage(), 2);
+    EXPECT_FALSE(onTable(players[1], bear)) << "the golem dealt 4 to the face-down 2/2";
+}
+
+// CR 122.1c: a shield counter is prevention. Damage that can't be prevented goes through it, so the shield stays and
+// the "prevent that damage and remove a +1/+1 counter" line is still judged, once for the whole event.
+TEST_F(FightKeywordsTest, UnpreventableEachDamageOfSeveralSourcesIgnoresTheShieldCounterAndJudgesTheLine)
+{
+    startGame();
+    put(players[2], "Test Torture");
+    put(players[0], "Test Bear");
+    put(players[0], "Test Bear");
+    Server_Card *phantom = put(players[2], "Test Phantom");
+    phantom->setCounter(phantom->counterIdForType(QStringLiteral("P1P1")), 9);
+    phantom->setPT(QStringLiteral("9/9"));
+    ASSERT_TRUE(phantom->setCounterByType(QStringLiteral("shield"), 1));
+    const auto shields = [&] { return phantom->getCounter(phantom->counterIdForType(QStringLiteral("shield"))); };
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Barrage", {phantom}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(phantom->getDamage(), 6);
+    EXPECT_EQ(plusCounters(phantom), 8) << "the counter line was judged, one counter for the event";
+    EXPECT_EQ(shields(), 1) << "unpreventable damage doesn't use the shield counter";
+}
+
 } // namespace
 
 /// #4372: a line the server can't apply only stops the damage it may be about.

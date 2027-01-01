@@ -916,6 +916,7 @@ QString DamagePlanner::dealBatch(const QList<DamageHit> &hits)
             continue; // one hit is its own event: damageCardDirect judges it
         }
         QList<damagecounters::Hit> damagers;
+        bool allUnpreventable = true;
         for (int i : event) {
             const DamageHit &hit = hits.at(i);
             enter(hit);
@@ -927,15 +928,18 @@ QString DamagePlanner::dealBatch(const QList<DamageHit> &hits)
                              .arg(nameOf(each));
                 break;
             }
-            damagers.append({hit.source, effectDamageSourceController, hit.amount,
-                             damageUnpreventable || effectsupport::damageCantBePrevented(
-                                                        game, library, hit.source, effectDamageSourceController,
-                                                        false, each)});
+            const bool unpreventable = damageUnpreventable || effectsupport::damageCantBePrevented(
+                                                                  game, library, hit.source,
+                                                                  effectDamageSourceController, false, each);
+            allUnpreventable = allUnpreventable && unpreventable;
+            damagers.append({hit.source, effectDamageSourceController, hit.amount, unpreventable});
         }
         if (!result.isEmpty()) {
             break;
         }
-        if (shielded) {
+        // CR 122.1c: a shield counter is prevention, so damage that can't be prevented leaves it alone and the
+        // counter line is judged as for any other damage.
+        if (shielded && !allUnpreventable) {
             eventShieldCards.insert(each);
             damagecounters::Outcome none; // the shield counter prevents the damage; a counter line has none left
             eventRemoval.insert(each, none);
@@ -990,7 +994,8 @@ QString DamagePlanner::damageRefusal(const Server_Card *source,
         // T8-914: a creature that died deals its damage as it last was, so its departed keywords decide.
         const rules::CardFacts facts =
             lastKnown ? *lastKnown : serverrules::factsOf(library, source, sourceMine, false);
-        if (!facts.keywordsKnown) {
+        // CR 708.2a: a face-down permanent has no abilities, so its keywords are known: none.
+        if (!facts.keywordsKnown && !source->getFaceDown()) {
             return QStringLiteral("can't tell what %1 does when it deals damage; resolve it by hand")
                 .arg(nameOf(source));
         }

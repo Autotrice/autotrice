@@ -339,6 +339,10 @@ QString runResolveSegment(SegmentContext &seg,
             hits.append(hit);
         }
         QString reason = damage.dealBatch(hits);
+        // The link's excess settings end with it: a later damage of this resolve must not store into this SVar.
+        const QString excessSVar = std::exchange(damage.excessSVar, QString());
+        const int excessStored = damage.excessStored;
+        damage.excessSVarCondition.clear();
         if (reason.isEmpty()) {
             damage.flushLifelink();
         }
@@ -357,8 +361,8 @@ QString runResolveSegment(SegmentContext &seg,
         if (!reason.isEmpty()) {
             return halted ? prompts.refusal : reason;
         }
-        if (!damage.excessSVar.isEmpty() && handlerContext.setSVar) {
-            handlerContext.setSVar(damage.excessSVar, QStringLiteral("Number$%1").arg(damage.excessStored));
+        if (!excessSVar.isEmpty() && handlerContext.setSVar) {
+            handlerContext.setSVar(excessSVar, QStringLiteral("Number$%1").arg(excessStored));
         }
         return {};
     };
