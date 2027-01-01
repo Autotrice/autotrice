@@ -1148,6 +1148,42 @@ QString runResolveSegment(SegmentContext &seg,
             applyCleanup(each);
         }
     };
+    // A link that waits for something planned before it (a vote, a clash, a Repeat gated on a pick, an unless amount
+    // that reads a pick) is expanded again here, once that is known, and the result replaces its marker. @p prepare
+    // may set up the late state and refuse; @p tables (when set) refuses a result that needs the index-keyed tables
+    // (branches, unless ranges, repeat passes), which a late plan can't carry; @p afterExpand takes what the expansion
+    // owes the plan (the unless payments) just before the splice. Returns the refusal, or nothing once spliced.
+    struct LateTablesRefusal
+    {
+        QString api;
+        QString gapKey;
+        QString message;
+    };
+    const auto expandLateLink = [&](int linkIndex, const rules::ScriptAbility &lateLink,
+                                    const LateTablesRefusal *tables, const auto &prepare,
+                                    const auto &afterExpand) -> std::optional<QString> {
+        linkexpand::ExpansionState lateState = linkexpand::resumeLate(
+            seg, prompts, ges, remembered, handlerContext.plannedPlayerCounters(caster, QStringLiteral("energy")));
+        if (const std::optional<QString> refused = prepare(lateState)) {
+            return refused;
+        }
+        linkexpand::expandLink(lateState, lateLink, 0);
+        linkexpand::commitLate(seg, lateState);
+        if (lateState.halted) {
+            return prompts.refusal; // a question is open (needed is set), or the link can't be worked out
+        }
+        if (tables && (!lateState.branchTags.isEmpty() || !lateState.unlessSubRanges.isEmpty() ||
+                       !lateState.repeatPass.isEmpty())) {
+            gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, tables->api,
+                                   tables->gapKey, QStringLiteral("resolve"));
+            return tables->message;
+        }
+        afterExpand(lateState);
+        choiceResolvedToNoOp = choiceResolvedToNoOp || lateState.choiceResolvedToNoOp;
+        spliceAt(linkIndex, lateState.chain, nullptr, 0, qMax(0, int(lateState.chain.size()) - 1));
+        resolvesegment::addLateLinks(seg.lateLinks, lateState.lateLinks, linkIndex);
+        return std::nullopt;
+    };
     // T8-816: library cards a Branch arm takes. Both arms are planned, but only one runs, so one arm's move must not
     // hide the card from the other; the cards count as moved for the links after the arms.
     QSet<const Server_Card *> armMovedFromLibrary;
@@ -1253,26 +1289,40 @@ QString runResolveSegment(SegmentContext &seg,
                 lateLink.params.removeIf([](const auto &pair) { return pair.first == QLatin1String("SubAbility"); });
             }
             // review-G6-L2: a die the vote's choice rolls is a new die, numbered after the ones already planned.
-            linkexpand::ExpansionState lateState = linkexpand::resumeLate(
-                seg, prompts, ges, remembered, handlerContext.plannedPlayerCounters(caster, QStringLiteral("energy")));
-            linkexpand::expandLink(lateState, lateLink, 0);
-            linkexpand::commitLate(seg, lateState); // the votes are answers this segment used
-            if (lateState.halted) {
-                return prompts.refusal; // a question is open (needed is set), or the vote can't be worked out
+            const LateTablesRefusal tables{
+                lateApi, lateApi.toLower() + QStringLiteral(":late:tables"),
+                lateClash ? QStringLiteral("this clash can't be planned after the effects before it; resolve it by "
+                                           "hand")
+                          : QStringLiteral("this vote can't be planned after the question before it; resolve it by "
+                                           "hand")};
+            if (const auto refused = expandLateLink(
+                    linkIndex, lateLink, &tables, [](auto &) { return std::optional<QString>(); }, [](auto &) {})) {
+                return *refused;
             }
-            if (!lateState.branchTags.isEmpty() || !lateState.unlessSubRanges.isEmpty() ||
-                !lateState.repeatPass.isEmpty()) {
-                gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, lateApi,
-                                       lateApi.toLower() + QStringLiteral(":late:tables"), QStringLiteral("resolve"));
-                if (lateClash) {
-                    return QStringLiteral("this clash can't be planned after the effects before it; resolve it by "
-                                          "hand");
-                }
-                return QStringLiteral("this vote can't be planned after the question before it; resolve it by hand");
+            --linkIndex;
+            continue;
+        }
+        if (resolvesegment::lateLinkIs(seg.lateLinks, linkIndex, resolvesegment::LateLink::Why::RepeatGateReadsPick)) {
+            // #4241: a Repeat whose gate reads the number an earlier ChooseNumber link picked. That link is planned by
+            // now, so the number is known: the Repeat is expanded again with it. A gate that fails drops it (its
+            // SubAbility$ links already follow it in the chain); one that holds is replaced by its passes.
+            // The Repeat's own SubAbility$ links already follow it in the chain, so only that param is dropped: the
+            // links inside its passes keep theirs (a lost flip's store must still run its follow-up).
+            rules::ScriptAbility lateLink = supportedLinks.at(linkIndex);
+            lateLink.params.removeIf([](const auto &pair) { return pair.first == QLatin1String("SubAbility"); });
+            const LateTablesRefusal tables{QStringLiteral("Repeat"), QStringLiteral("repeat:gate-late:tables"),
+                                           QStringLiteral("this repeated effect can't be planned after the number is "
+                                                          "chosen; resolve it by hand")};
+            if (const auto refused = expandLateLink(
+                    linkIndex, lateLink, &tables,
+                    [](linkexpand::ExpansionState &lateState) {
+                        lateState.lateUnlessAllowed = false;
+                        lateState.lateRepeatGate = true; // it reads the number the earlier ChooseNumber picked
+                        return std::optional<QString>();
+                    },
+                    [](auto &) {})) {
+                return *refused;
             }
-            choiceResolvedToNoOp = choiceResolvedToNoOp || lateState.choiceResolvedToNoOp;
-            spliceAt(linkIndex, lateState.chain, nullptr, 0, qMax(0, int(lateState.chain.size()) - 1));
-            resolvesegment::addLateLinks(seg.lateLinks, lateState.lateLinks, linkIndex);
             --linkIndex;
             continue;
         }
@@ -1283,12 +1333,13 @@ QString runResolveSegment(SegmentContext &seg,
             // replaces the marker. The questions are asked here, in plan order, and a replan with the answers
             // reaches the same ones.
             const rules::ScriptAbility lateLink = supportedLinks.at(linkIndex);
-            linkexpand::ExpansionState lateState = linkexpand::resumeLate(
-                seg, prompts, ges, remembered, handlerContext.plannedPlayerCounters(caster, QStringLiteral("energy")));
-            lateState.lateUnlessAllowed = false;
-            lateState.noFollowSubs = true;
-            if (rules::UnlessSpec::parse(lateLink, &lateState.expandedSvars).payer ==
-                rules::UnlessSpec::Payer::Targeted) {
+            const auto prepare = [&](linkexpand::ExpansionState &lateState) -> std::optional<QString> {
+                lateState.lateUnlessAllowed = false;
+                lateState.noFollowSubs = true;
+                if (rules::UnlessSpec::parse(lateLink, &lateState.expandedSvars).payer !=
+                    rules::UnlessSpec::Payer::Targeted) {
+                    return std::nullopt;
+                }
                 QList<Target> found = linkTargets.value(linkIndex);
                 if (found.isEmpty() && !rules::ResolveSegmentLinkSpec(lateLink).hasValidTgts()) {
                     found = latestTargets;
@@ -1306,21 +1357,19 @@ QString runResolveSegment(SegmentContext &seg,
                 } else if (found.size() > 1) {
                     return QStringLiteral("each target's controller may pay for this effect; resolve it by hand");
                 }
+                return std::nullopt;
+            };
+            const auto afterExpand = [&](linkexpand::ExpansionState &lateState) {
+                for (const auto &payment : std::as_const(lateState.unlessPayments)) {
+                    Step payStep{Step::Handler, {}, 0};
+                    payStep.effect = std::make_shared<UnlessPaymentEffect>(payment.first, payment.second);
+                    steps.append(payStep);
+                }
+                remembered.damageSkipped = remembered.damageSkipped || lateState.unlessRememberDamaged;
+            };
+            if (const auto refused = expandLateLink(linkIndex, lateLink, nullptr, prepare, afterExpand)) {
+                return *refused;
             }
-            linkexpand::expandLink(lateState, lateLink, 0);
-            linkexpand::commitLate(seg, lateState);
-            if (lateState.halted) {
-                return prompts.refusal; // a question is open (needed is set), or the amount can't be worked out
-            }
-            for (const auto &payment : std::as_const(lateState.unlessPayments)) {
-                Step payStep{Step::Handler, {}, 0};
-                payStep.effect = std::make_shared<UnlessPaymentEffect>(payment.first, payment.second);
-                steps.append(payStep);
-            }
-            choiceResolvedToNoOp = choiceResolvedToNoOp || lateState.choiceResolvedToNoOp;
-            remembered.damageSkipped = remembered.damageSkipped || lateState.unlessRememberDamaged;
-            spliceAt(linkIndex, lateState.chain, nullptr, 0, qMax(0, int(lateState.chain.size()) - 1));
-            resolvesegment::addLateLinks(seg.lateLinks, lateState.lateLinks, linkIndex);
             --linkIndex; // the loop's ++ lands on the first spliced link (or on what followed a dropped marker)
             continue;
         }
