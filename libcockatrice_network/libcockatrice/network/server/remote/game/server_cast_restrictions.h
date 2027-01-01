@@ -25,13 +25,15 @@ namespace serverrules
 /// Why @p activatorId may not activate an ability of @p source (an activated ability; @p ability is null for a mana
 /// ability reached through Command_TapForMana, where @p manaAbilityTaps says whether it has {T} in its cost); empty
 /// when nothing forbids it. @p face holds the SVars @p ability names (null: only its own line is read for a target).
+/// @p timing is set when what forbids it is tied to a phase or to whose turn it is.
 QString activationRefusal(Server_Game *game,
                           const rules::CardScriptLibrary &library,
                           int activatorId,
                           const Server_Card *source,
                           const rules::ScriptAbility *ability,
                           bool manaAbilityTaps = false,
-                          const rules::CardFace *face = nullptr);
+                          const rules::CardFace *face = nullptr,
+                          bool *timing = nullptr);
 
 /// Whether a `CastWithFlash` static lets @p activatorId activate this ability at instant speed (loyalty abilities, and
 /// equip abilities when @p equipAbility says the activation is one).

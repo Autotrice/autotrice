@@ -200,6 +200,8 @@ protected:
                 EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
                 for (Server_Card *card : to->getCards()) { // a zone may put the card at either end
                     if (!already.contains(card)) {
+                        // No command ends here, so tell what every command tells (the mana summaries).
+                        player->getGame()->recomputeStatics(ges);
                         return card;
                     }
                 }
@@ -412,6 +414,8 @@ protected:
         ASSERT_EQ(p->moveCard(ges, p->getZones().value(from), {&move}, p->getZones().value(to), 0, 0),
                   Response::RespOk);
         ASSERT_EQ(top->getZone()->getName(), QString(to));
+        // No command ends here, so tell what every command tells (the mana summaries).
+        p->getGame()->recomputeStatics(ges);
     }
 
     /// Resolves the ability on the stack, whose source is no longer the permanent it was: a card is drawn, `top` stays

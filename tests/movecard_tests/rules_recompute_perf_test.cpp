@@ -14,6 +14,7 @@
 #include "game/game_state_snapshot.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_cast_restrictions.h"
 #include "game/server_combat.h"
 #include "game/server_combat_restrictions.h"
 #include "game/server_counter.h"
@@ -144,6 +145,9 @@ const char *kScripts[][2] = {
                       "S:Mode$ Continuous | Affected$ Creature.namedFoo | AddKeyword$ Flying\n"},
     {"test_mana_crown", "Name:Test Mana Crown\nManaCost:1 G\nTypes:Enchantment\n"
                         "S:Mode$ Continuous | Affected$ Creature.hasManaAbility | AddType$ Druid\n"},
+    {"test_totem", "Name:Test Totem\nManaCost:3\nTypes:Artifact\n"
+                   "S:Mode$ CantBeActivated | ValidCard$ Creature | ValidSA$ Activated\n"},
+    {"test_torment", "Name:Test Torment\nManaCost:2 B\nTypes:Enchantment\nS:Mode$ WitherDamage\n"},
     {"test_bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"test_flyer", "Name:Test Flyer\nManaCost:2 U\nTypes:Creature Bird\nPT:2/1\nK:Flying\n"},
     {"test_anthem", "Name:Test Anthem\nManaCost:1 W W\nTypes:Enchantment\n"
@@ -348,6 +352,8 @@ std::string makeDeck()
         deck.addCard("Test Suppressor", "main");
     }
     deck.addCard("Test Vanilla Zero", "main");
+    deck.addCard("Test Torment", "main");
+    deck.addCard("Test Totem", "main");
     deck.addCard("Test Swamp Maker", "main");
     deck.addCard("Test Ooze Banner", "main");
     deck.addCard("Test Cost Reducer", "main");
@@ -1372,6 +1378,93 @@ TEST_F(RulesRecomputePerfTest, MassTokenCreationLatency)
         EXPECT_LT(floodMs, 2000.0);
         EXPECT_LT(tapMs, 200.0);
         EXPECT_LT(targetsMs, 200.0);
+    }
+}
+
+// combatKeywordsOf() keeps whether a WitherDamage static is in play for the whole scope.
+TEST_F(RulesRecomputePerfTest, WitherDamageIsTheSameCachedAndUncached)
+{
+    struct ResetGuard
+    {
+        ~ResetGuard()
+        {
+            serverrules::setEvalCacheEnabledForTest(true);
+        }
+    } guard;
+    Server_Card *bear = putQuiet(players[0], QStringLiteral("Test Bear"));
+    ASSERT_NE(bear, nullptr);
+    const auto withers = [&](bool cached) {
+        serverrules::setEvalCacheEnabledForTest(cached);
+        const serverrules::BoardEvalScope scope(game, server.library);
+        const bool first = combatKeywordsOf(server.library, bear).contains(QStringLiteral("Wither"));
+        EXPECT_EQ(combatKeywordsOf(server.library, bear).contains(QStringLiteral("Wither")), first);
+        return first;
+    };
+    EXPECT_FALSE(withers(true));
+    EXPECT_FALSE(withers(false));
+    ASSERT_NE(putQuiet(players[1], QStringLiteral("Test Torment")), nullptr);
+    EXPECT_TRUE(withers(true));
+    EXPECT_TRUE(withers(false));
+}
+
+// An activation restriction is looked for on the permanents with a static, listed once per scope.
+TEST_F(RulesRecomputePerfTest, ActivationRestrictionsAreTheSameCachedAndUncached)
+{
+    struct ResetGuard
+    {
+        ~ResetGuard()
+        {
+            serverrules::setEvalCacheEnabledForTest(true);
+        }
+    } guard;
+    Server_Card *bear = putQuiet(players[0], QStringLiteral("Test Bear"));
+    ASSERT_NE(bear, nullptr);
+    const auto forbidden = [&](bool cached) {
+        serverrules::setEvalCacheEnabledForTest(cached);
+        const serverrules::BoardEvalScope scope(game, server.library);
+        const auto ask = [&] {
+            return serverrules::activationRefusal(game, server.library, players[0]->getPlayerId(), bear, nullptr, true);
+        };
+        const QString first = ask();
+        EXPECT_EQ(ask(), first);
+        return first;
+    };
+    EXPECT_TRUE(forbidden(true).isEmpty());
+    EXPECT_TRUE(forbidden(false).isEmpty());
+    ASSERT_NE(putQuiet(players[1], QStringLiteral("Test Totem")), nullptr);
+    EXPECT_FALSE(forbidden(true).isEmpty());
+    EXPECT_EQ(forbidden(false), forbidden(true));
+}
+
+// The mana summaries of 800 permanents, half of them mana sources: a recompute that changes nothing sends
+// nothing and stays within the limit above.
+TEST_F(RulesRecomputePerfTest, ManaSummariesOnAnEightHundredPermanentBoard)
+{
+    // Put straight onto the battlefield: 800 moves would each recompute the board, and an established board has no
+    // summoning-sick creatures.
+    const QStringList names{QStringLiteral("Test Forest"), QStringLiteral("Test Mana Elf"), QStringLiteral("Test Bear"),
+                            QStringLiteral("Test Bear")};
+    for (int p = 0; p < 4; ++p) {
+        Server_CardZone *table = zone(players[p], ZoneNames::TABLE);
+        for (int i = 0; i < 200; ++i) {
+            table->insertCard(new Server_Card({names[i % 4], QString()}, players[p]->newCardId(), 0, 0), i * 3, 0);
+        }
+    }
+    GameEventStorage settle;
+    game->recomputeStatics(settle);
+    GameEventStorage quiet;
+    const auto start = std::chrono::steady_clock::now();
+    game->recomputeStatics(quiet);
+    const double quietMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    for (const auto *item : quiet.getGameEventList()) {
+        EXPECT_FALSE(item->getGameEvent().HasExtension(Event_CardEffectsChanged::ext));
+    }
+    std::cerr << "[PERF] 800 permanents, 400 mana sources, quiet recompute: " << quietMs << " ms" << std::endl;
+    if (kTimeAndSizeHold) {
+        // 170 to 315 ms locally in an MSVC Debug build, and up to 460 ms seen on a loaded machine; the Release build CI
+        // runs is several times faster. Without the walk's shared facts it took about 1.5 s in Debug, which still
+        // fails.
+        EXPECT_LT(quietMs, 600.0);
     }
 }
 

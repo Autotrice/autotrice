@@ -708,6 +708,13 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool 
     if (!ability.isValid()) {
         return result;
     }
+    for (const auto &param : ability.params) {
+        if (isGateKey(param.first) || param.first.startsWith(QLatin1String("Condition")) ||
+            param.first == QLatin1String("PlayerTurn") || param.first == QLatin1String("OpponentTurn") ||
+            param.first == QLatin1String("Activation") || param.first == QLatin1String("Phases")) {
+            result.written.append(param);
+        }
+    }
 
     if (ability.has(QStringLiteral("Condition"))) {
         const QString name = ability.param(QStringLiteral("Condition")).trimmed();
