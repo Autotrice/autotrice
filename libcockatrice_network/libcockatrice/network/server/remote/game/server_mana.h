@@ -465,6 +465,7 @@ struct ManaDryRun
     QString produces;                               ///< as ManaSummaryAbility::produces
     bool choose = false;
     int amount = 0;
+    int picks = 0;        ///< the mana the tap asks the player to pick, before replacements
     bool changed = false; ///< a replacement or a bonus changed what the ability itself adds
     bool partial = false; ///< a bonus that can't be said in one entry was left out
 };

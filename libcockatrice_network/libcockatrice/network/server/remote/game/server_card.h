@@ -1126,6 +1126,9 @@ public:
     }
 
 private:
+    /// Drops an open BoardEvalScope's cached answers: the face, the copied card or the host of this card changed.
+    void invalidateEvalCache() const;
+
     /// The per-card rules state (see CardRulesState): everything the rules engine tracks on a card beyond its
     /// board attributes.
     CardRulesState rules;
@@ -2531,10 +2534,7 @@ public:
     {
         return rules.copyOf;
     }
-    void setCopyOf(const QString &value)
-    {
-        rules.copyOf = value;
-    }
+    void setCopyOf(const QString &value);
     /// The copy this card was when it left the battlefield at zone-change count @p zoneChangesThen (the count its
     /// leaving event recorded); empty when it was no copy or has moved again since.
     QString departedCopyOf(int zoneChangesThen) const
@@ -2557,10 +2557,7 @@ public:
     {
         return rules.copyMods;
     }
-    void setCopyMods(const CardRulesState::CopyMods &mods)
-    {
-        rules.copyMods = mods;
-    }
+    void setCopyMods(const CardRulesState::CopyMods &mods);
     bool isTempCopy() const
     {
         return rules.tempCopy;

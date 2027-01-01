@@ -2,9 +2,13 @@ syntax = "proto2";
 
 // What a battlefield permanent can add, as the server's mana rules see it (web#854). Sent only in games with
 // automated card effects, and only for face-up permanents on the battlefield.
+//
+// The summary ignores the mana pool: mana abilities may be activated while paying for one another (CR 605.3a), so an
+// ability with its own mana cost reads `refusal = NONE` even while the pool can't pay it. A client must check
+// `mana_cost` itself before offering it.
 message ServerInfo_CardMana {
     enum Refusal {
-        NONE = 0;            // activatable now (ignoring whether the card itself is tapped)
+        NONE = 0;            // activatable now (ignoring whether the card is tapped, and the pool: see mana_cost)
         SUMMONING_SICK = 1;  // {T} ability on a creature without haste that came under control this turn
         CONDITION_FALSE = 2; // the ability's condition does not hold (e.g. "Activate only if you control ...")
         CANNOT_PAY = 3;      // the non-tap part of the cost can't be paid now (no sacrifice candidate, not enough life,

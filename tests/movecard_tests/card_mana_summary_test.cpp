@@ -9,6 +9,7 @@
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
+#include "game/server_eval_cache.h"
 #include "game/server_game.h"
 #include "game/server_mana.h"
 #include "game/server_player.h"
@@ -36,6 +37,7 @@
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
 #include <libcockatrice/protocol/pb/event_card_effects_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/game_event.pb.h>
@@ -125,23 +127,34 @@ const char *kScripts[][2] = {
                  "SVar:DBDraw:DB$ Sacrifice | SacValid$ Self\n"},
     {"once", "Name:Test Once\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ G | ActivationLimit$ 1\n"},
     {"combat", "Name:Test Combat\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ G | ActivationPhases$ BeginCombat\n"},
+    {"nugget", "Name:Test Nugget\nTypes:Artifact Treasure\nA:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ R\n"},
+    {"vault", "Name:Test Vault\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ R | IsPresent$ Treasure.YouCtrl\n"},
+    {"spy", "Name:Test Spy\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ R | IsPresent$ Plains.OppCtrl\n"},
+    {"mute", "Name:Test Mute\nTypes:Enchantment\n"
+             "S:Mode$ Continuous | Affected$ Artifact | RemoveAllAbilities$ True | Description$ x\n"},
+    {"twin", "Name:Test Twin\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ G | IsPresent$ Plains.YouCtrl\n"
+             "A:AB$ Mana | Cost$ T | Produced$ G | IsPresent$ Forest.YouCtrl\n"},
+    {"front", "Name:Test Front\nTypes:Land\nAlternateMode:DoubleFaced\n\nALTERNATE\n\n"
+              "Name:Test Back\nTypes:Land Plains\n"},
 };
 
 /// Real scripts, read from FORGE_CARDSFOLDER.
-const char *kForgeScripts[] = {
-    "f/forest.txt",     "v/vivid_creek.txt",     "p/pentad_prism.txt",  "g/gaeas_cradle.txt", "e/exotic_orchard.txt",
-    "f/food_chain.txt", "m/mana_reflection.txt", "c/contamination.txt", "w/wild_growth.txt",  "n/null_rod.txt"};
+const char *kForgeScripts[] = {"f/forest.txt",          "v/vivid_creek.txt",    "p/pentad_prism.txt",
+                               "g/gaeas_cradle.txt",    "e/exotic_orchard.txt", "f/food_chain.txt",
+                               "m/mana_reflection.txt", "c/contamination.txt",  "w/wild_growth.txt",
+                               "n/null_rod.txt",        "f/fertile_ground.txt"};
 
 QString forgeFolder()
 {
     return QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
 }
 
-const char *kDeck[] = {"Test Grove",      "Test Grove",     "Test Steppe", "Test Tower", "Test Ring",   "Test Signet",
-                       "Test Pain",       "Test Hoard",     "Test Elf",    "Test Ruin",  "Test Bear",   "Test Grant",
-                       "Test Drawland",   "Test Once",      "Test Combat", "Test Blank", "Forest",      "Vivid Creek",
-                       "Pentad Prism",    "Gaea's Cradle",  "Food Chain",  "Null Rod",   "Wild Growth", "Contamination",
-                       "Mana Reflection", "Exotic Orchard", "Test Bear"};
+const char *kDeck[] = {
+    "Test Grove",  "Test Grove",  "Test Steppe",   "Test Tower",      "Test Ring",      "Test Signet",   "Test Pain",
+    "Test Hoard",  "Test Elf",    "Test Ruin",     "Test Bear",       "Test Grant",     "Test Drawland", "Test Once",
+    "Test Combat", "Test Blank",  "Forest",        "Vivid Creek",     "Pentad Prism",   "Gaea's Cradle", "Food Chain",
+    "Null Rod",    "Wild Growth", "Contamination", "Mana Reflection", "Exotic Orchard", "Test Bear",     "Test Nugget",
+    "Test Vault",  "Test Spy",    "Test Mute",     "Test Twin",       "Test Front",     "Fertile Ground"};
 
 class CardManaSummaryTest : public ::testing::Test
 {
@@ -258,6 +271,38 @@ protected:
         send(player, command);
     }
 
+    void giveControl(Server_Player *from, Server_Card *card, Server_Player *to)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(from->getPlayerId());
+        cmd->set_start_zone(ZoneNames::TABLE);
+        cmd->set_target_player_id(to->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        send(from, command);
+        ASSERT_EQ(card->getZone(), zone(to, ZoneNames::TABLE));
+    }
+
+    /// What the summary of @p card says now, asked of the rules rather than read from an event.
+    QString saysNow(Server_Card *card)
+    {
+        const auto summary =
+            ManaTapper(game, static_cast<Server_Player *>(card->getZone()->getPlayer()), server.library).summary(card);
+        if (!summary) {
+            return QStringLiteral("nothing");
+        }
+        ServerInfo_CardMana mana;
+        summary->fillProto(&mana);
+        QStringList out;
+        for (const auto &a : mana.abilities()) {
+            out << QString::fromStdString(a.produces() + " " + ServerInfo_CardMana::Refusal_Name(a.refusal()));
+        }
+        return out.join(", ");
+    }
+
     /// Takes the card called @p name from the hand or library to @p to; the last step is a client's move.
     Server_Card *put(Server_Player *player, const char *name, const char *to)
     {
@@ -333,9 +378,16 @@ protected:
         send(players[0], command);
     }
 
-    /// web#854's "no second rule", both ways: a usable entry is one the tap takes, a refused one is one it refuses,
-    /// and every ability the tap takes is shown as usable.
-    void expectSameAsTheTap(Server_Card *card)
+    static QString sorted(QString mana)
+    {
+        std::sort(mana.begin(), mana.end());
+        return mana;
+    }
+
+    /// web#854's "no second rule", both ways: a usable entry is one the tap takes, with the same colours and amount, a
+    /// refused one is one it refuses, and every ability the tap takes is shown as usable. @p pickedBonus: a
+    /// TapsForMana bonus rides on a colour the player picks, which the entry leaves out, so the tap may add more.
+    void expectSameAsTheTap(Server_Card *card, bool pickedBonus = false)
     {
         ASSERT_FALSE(card->getTapped());
         const std::string name = card->getName().toStdString();
@@ -343,14 +395,54 @@ protected:
         const ServerInfo_CardMana mana = shownMana(card);
         QSet<int> usable;
         for (const auto &a : mana.abilities()) {
-            const ManaTapResult tap =
-                tapper.check(card, a.ability_index(), {}, QString::fromStdString(a.ability_key()));
-            if (a.refusal() == ServerInfo_CardMana::NONE) {
-                EXPECT_NE(tap.status, ManaTapResult::Refused)
-                    << name << ": " << a.ShortDebugString() << " " << tap.reason.toStdString();
-                usable.insert(a.ability_index());
-            } else {
-                EXPECT_EQ(tap.status, ManaTapResult::Refused) << name << ": " << a.ShortDebugString();
+            const QString key = QString::fromStdString(a.ability_key());
+            const QString produces = QString::fromStdString(a.produces());
+            const ManaTapResult unpicked = tapper.check(card, a.ability_index(), {}, key);
+            if (a.refusal() != ServerInfo_CardMana::NONE) {
+                EXPECT_EQ(unpicked.status, ManaTapResult::Refused) << name << ": " << a.ShortDebugString();
+                continue;
+            }
+            usable.insert(a.ability_index());
+            EXPECT_NE(unpicked.status, ManaTapResult::Refused)
+                << name << ": " << a.ShortDebugString() << " " << unpicked.reason.toStdString();
+            if (a.amount() == 0 && a.dynamic() && unpicked.status == ManaTapResult::NeedsChoice) {
+                continue; // what is picked decides the amount
+            }
+            if (a.choose() && unpicked.status == ManaTapResult::NeedsChoice && !pickedBonus) {
+                EXPECT_EQ(sorted(unpicked.options.join(QString())), sorted(produces)) << name;
+            }
+            QStringList picks;
+            for (const QChar letter : a.choose() ? produces : QString()) {
+                picks << QString(letter);
+            }
+            if (picks.isEmpty()) {
+                // A replacement that fixes the colour (Contamination) leaves the tap asking: any answer adds that.
+                picks << (unpicked.status == ManaTapResult::NeedsChoice && !pickedBonus ? unpicked.options.first()
+                                                                                        : QString());
+            }
+            for (const QString &pick : std::as_const(picks)) {
+                QStringList choice;
+                for (int n = 0; !pick.isEmpty() && n < (a.combination() ? a.amount() : 1); ++n) {
+                    choice << pick;
+                }
+                const ManaTapResult tap = tapper.check(card, a.ability_index(), choice, key);
+                if (pickedBonus && tap.status == ManaTapResult::NeedsChoice) {
+                    continue; // the bonus's own colour is asked for
+                }
+                ASSERT_EQ(tap.status, ManaTapResult::Done) << name << " " << pick.toStdString() << ": "
+                                                           << a.ShortDebugString() << " " << tap.reason.toStdString();
+                const QString told = a.choose() ? pick.repeated(a.amount()) : produces.repeated(a.amount());
+                QString added = tap.produced;
+                if (pickedBonus) {
+                    for (const QChar letter : told) {
+                        const int at = static_cast<int>(added.indexOf(letter));
+                        EXPECT_GE(at, 0) << name << ": " << tap.produced.toStdString() << " lacks "
+                                         << told.toStdString();
+                        added.remove(at, at >= 0 ? 1 : 0);
+                    }
+                } else {
+                    EXPECT_EQ(sorted(added), sorted(told)) << name << ": " << a.ShortDebugString();
+                }
             }
         }
         for (int i = 0; i < 4; ++i) {
@@ -595,8 +687,8 @@ TEST_F(CardManaSummaryTest, AFaceDownCardHasNoMana)
     ASSERT_NE(tower, nullptr);
     turnFace(tower, true);
     ASSERT_TRUE(tower->getFaceDown());
-    for (auto *ui : uis) {
-        ui->shown.remove(keyOf(tower)); // what a client does as a card turns face down
+    for (const auto *ui : uis) {
+        EXPECT_FALSE(ui->shown.contains(keyOf(tower))); // the server clears it: nothing is left to the client
     }
     // Something else changes the board: the face-down card is still told nothing.
     put(players[0], "Test Grove", ZoneNames::TABLE);
@@ -606,6 +698,175 @@ TEST_F(CardManaSummaryTest, AFaceDownCardHasNoMana)
     turnFace(tower, false);
     EXPECT_EQ(shownMana(tower).abilities_size(), 1);
     expectSameAsRejoining();
+}
+
+TEST_F(CardManaSummaryTest, ACardThatLeavesTheTableIsCleared)
+{
+    Server_Card *tower = put(players[0], "Test Tower", ZoneNames::TABLE);
+    ASSERT_NE(tower, nullptr);
+    const QPair<int, int> key = keyOf(tower);
+    for (auto *ui : uis) {
+        ASSERT_TRUE(ui->shown.contains(key));
+        ui->entries.clear();
+    }
+    moveByCommand(players[0], tower, ZoneNames::GRAVE);
+    for (const auto *ui : uis) {
+        EXPECT_EQ(ui->entries.value(key), 1);
+        EXPECT_FALSE(ui->shown.contains(key));
+    }
+    // Told once.
+    put(players[0], "Test Grove", ZoneNames::TABLE);
+    EXPECT_EQ(uis[0]->entries.value(key), 1);
+}
+
+TEST_F(CardManaSummaryTest, AControlChangeClearsTheOldSeat)
+{
+    Server_Card *tower = put(players[0], "Test Tower", ZoneNames::TABLE);
+    ASSERT_NE(tower, nullptr);
+    const QPair<int, int> key = keyOf(tower);
+    giveControl(players[0], tower, players[1]);
+    for (const auto *ui : uis) {
+        EXPECT_FALSE(ui->shown.contains(key));
+    }
+    EXPECT_EQ(shownMana(tower).abilities_size(), 1);
+    expectSameAsRejoining();
+}
+
+TEST_F(CardManaSummaryTest, TwoGatesStayTwoEntriesWhateverTheyAnswer)
+{
+    Server_Card *twin = put(players[0], "Test Twin", ZoneNames::TABLE);
+    ASSERT_NE(twin, nullptr);
+    EXPECT_EQ(shownMana(twin).abilities_size(), 2); // both unmet
+    ASSERT_NE(put(players[0], "Test Steppe", ZoneNames::TABLE), nullptr);
+    ASSERT_NE(put(players[0], "Test Grove", ZoneNames::TABLE), nullptr);
+    EXPECT_EQ(shownMana(twin).abilities_size(), 2); // both met
+    expectSameAsTheTap(twin);
+}
+
+// The board changes inside one BoardEvalScope, where an answer cached before the change must not be given after it.
+
+TEST_F(CardManaSummaryTest, OneScopeSeesACardEnterAndLeave)
+{
+    Server_Card *ruin = put(players[0], "Test Ruin", ZoneNames::TABLE);
+    ASSERT_NE(ruin, nullptr);
+    serverrules::BoardEvalScope scope(game, server.library);
+    EXPECT_EQ(saysNow(ruin), "U CONDITION_FALSE");
+    Server_Card *steppe = put(players[0], "Test Steppe", ZoneNames::TABLE);
+    ASSERT_NE(steppe, nullptr);
+    EXPECT_EQ(saysNow(ruin), "U NONE");
+    moveByCommand(players[0], steppe, ZoneNames::GRAVE);
+    EXPECT_EQ(saysNow(ruin), "U CONDITION_FALSE");
+}
+
+TEST_F(CardManaSummaryTest, OneScopeSeesAControlChange)
+{
+    Server_Card *ruin = put(players[0], "Test Ruin", ZoneNames::TABLE);
+    Server_Card *steppe = put(players[0], "Test Steppe", ZoneNames::TABLE);
+    ASSERT_NE(ruin, nullptr);
+    ASSERT_NE(steppe, nullptr);
+    serverrules::BoardEvalScope scope(game, server.library);
+    EXPECT_EQ(saysNow(ruin), "U NONE");
+    giveControl(players[0], steppe, players[1]);
+    EXPECT_EQ(saysNow(ruin), "U CONDITION_FALSE");
+    giveControl(players[1], steppe, players[0]);
+    EXPECT_EQ(saysNow(ruin), "U NONE");
+}
+
+TEST_F(CardManaSummaryTest, OneScopeSeesAStaticAbilityComeAndGo)
+{
+    Server_Card *ring = put(players[0], "Test Ring", ZoneNames::TABLE);
+    ASSERT_NE(ring, nullptr);
+    serverrules::BoardEvalScope scope(game, server.library);
+    EXPECT_EQ(saysNow(ring), "C NONE");
+    Server_Card *mute = put(players[0], "Test Mute", ZoneNames::TABLE);
+    ASSERT_NE(mute, nullptr);
+    EXPECT_EQ(saysNow(ring), "");
+    mute->setFaceDown(true); // its static is gone while it is face down
+    EXPECT_EQ(saysNow(ring), "C NONE");
+    mute->setFaceDown(false);
+    EXPECT_EQ(saysNow(ring), "");
+    moveByCommand(players[0], mute, ZoneNames::GRAVE);
+    EXPECT_EQ(saysNow(ring), "C NONE");
+}
+
+TEST_F(CardManaSummaryTest, OneScopeSeesFaceDownAndUp)
+{
+    Server_Card *ruin = put(players[0], "Test Ruin", ZoneNames::TABLE);
+    Server_Card *steppe = put(players[0], "Test Steppe", ZoneNames::TABLE);
+    ASSERT_NE(ruin, nullptr);
+    ASSERT_NE(steppe, nullptr);
+    serverrules::BoardEvalScope scope(game, server.library);
+    EXPECT_EQ(saysNow(ruin), "U NONE");
+    steppe->setFaceDown(true);
+    EXPECT_EQ(saysNow(ruin), "U CONDITION_FALSE");
+    EXPECT_EQ(saysNow(steppe), "nothing");
+    steppe->setFaceDown(false);
+    EXPECT_EQ(saysNow(ruin), "U NONE");
+    EXPECT_EQ(saysNow(steppe), "W NONE");
+}
+
+TEST_F(CardManaSummaryTest, OneScopeSeesACopy)
+{
+    Server_Card *ruin = put(players[0], "Test Ruin", ZoneNames::TABLE);
+    Server_Card *grove = put(players[0], "Test Grove", ZoneNames::TABLE);
+    ASSERT_NE(ruin, nullptr);
+    ASSERT_NE(grove, nullptr);
+    serverrules::BoardEvalScope scope(game, server.library);
+    EXPECT_EQ(saysNow(ruin), "U CONDITION_FALSE");
+    EXPECT_EQ(saysNow(grove), "G NONE");
+    grove->setCopyOf("Test Steppe");
+    EXPECT_EQ(saysNow(ruin), "U NONE");
+    EXPECT_EQ(saysNow(grove), "W NONE");
+    grove->setCopyOf(QString());
+    EXPECT_EQ(saysNow(ruin), "U CONDITION_FALSE");
+    EXPECT_EQ(saysNow(grove), "G NONE");
+}
+
+TEST_F(CardManaSummaryTest, OneScopeSeesAFaceSwitch)
+{
+    Server_Card *ruin = put(players[0], "Test Ruin", ZoneNames::TABLE);
+    Server_Card *front = put(players[0], "Test Front", ZoneNames::TABLE);
+    ASSERT_NE(ruin, nullptr);
+    ASSERT_NE(front, nullptr);
+    serverrules::BoardEvalScope scope(game, server.library);
+    EXPECT_EQ(saysNow(ruin), "U CONDITION_FALSE");
+    front->setActiveFace("Test Back");
+    EXPECT_EQ(saysNow(ruin), "U NONE");
+    front->setActiveFace(QString());
+    EXPECT_EQ(saysNow(ruin), "U CONDITION_FALSE");
+}
+
+TEST_F(CardManaSummaryTest, OneScopeSeesAnUndo)
+{
+    Server_Card *vault = put(players[0], "Test Vault", ZoneNames::TABLE);
+    Server_Card *nugget = put(players[0], "Test Nugget", ZoneNames::TABLE);
+    ASSERT_NE(vault, nullptr);
+    ASSERT_NE(nugget, nullptr);
+    serverrules::BoardEvalScope scope(game, server.library);
+    EXPECT_EQ(saysNow(vault), "R NONE");
+    tapForMana(nugget);
+    ASSERT_NE(nugget->getZone(), zone(players[0], ZoneNames::TABLE));
+    EXPECT_EQ(saysNow(vault), "R CONDITION_FALSE");
+    GameCommand undo;
+    undo.MutableExtension(Command_UndoMana::ext);
+    send(players[0], undo);
+    EXPECT_EQ(saysNow(vault), "R NONE");
+}
+
+TEST_F(CardManaSummaryTest, OneScopeSeesAZoneCleared)
+{
+    ASSERT_NE(put(players[0], "Test Mute", ZoneNames::TABLE), nullptr);
+    ASSERT_NE(put(players[0], "Test Steppe", ZoneNames::TABLE), nullptr);
+    Server_Card *ring = put(players[1], "Test Ring", ZoneNames::TABLE);
+    Server_Card *spy = put(players[1], "Test Spy", ZoneNames::TABLE);
+    ASSERT_NE(ring, nullptr);
+    ASSERT_NE(spy, nullptr);
+    serverrules::BoardEvalScope scope(game, server.library);
+    EXPECT_EQ(saysNow(ring), "");
+    EXPECT_EQ(saysNow(spy), "R NONE");
+    zone(players[0], ZoneNames::TABLE)->clear();
+    EXPECT_EQ(saysNow(ring), "C NONE");
+    EXPECT_EQ(saysNow(spy), "R CONDITION_FALSE");
 }
 
 TEST_F(CardManaSummaryTest, ARejoiningClientGetsWhatTheEventsSaid)
@@ -770,17 +1031,7 @@ TEST_F(CardManaSummaryForgeTest, AControlChangeCountsTheNewControllersCreatures)
     ASSERT_NE(onTable("Test Bear", 1), nullptr);
     EXPECT_EQ(only(cradle).amount(), 0);
 
-    GameCommand command;
-    auto *cmd = command.MutableExtension(Command_MoveCard::ext);
-    cmd->set_start_player_id(players[0]->getPlayerId());
-    cmd->set_start_zone(ZoneNames::TABLE);
-    cmd->set_target_player_id(players[1]->getPlayerId());
-    cmd->set_target_zone(ZoneNames::TABLE);
-    cmd->set_x(0);
-    cmd->set_y(0);
-    cmd->mutable_cards_to_move()->add_card()->set_card_id(cradle->getId());
-    send(players[0], command);
-    ASSERT_EQ(cradle->getZone(), zone(players[1], ZoneNames::TABLE));
+    giveControl(players[0], cradle, players[1]);
     EXPECT_EQ(only(cradle).amount(), 2);
     expectSameAsRejoining();
 }
@@ -859,28 +1110,76 @@ TEST_F(CardManaSummaryForgeTest, ATapsForManaBonusShowsInWhatIsProduced)
     EXPECT_EQ(players[0]->getCounters().value(ManaTapper::counterIdFor(players[0], 'G'))->getCount(), 2);
 }
 
+TEST_F(CardManaSummaryForgeTest, ABonusWithItsOwnColourPickIsLeftOut)
+{
+    Server_Card *forest = onTable("Forest");
+    Server_Card *ground = onTable("Fertile Ground");
+    ASSERT_NE(forest, nullptr);
+    ASSERT_NE(ground, nullptr);
+    attach(ground, forest);
+    ASSERT_EQ(ground->getParentCard(), forest);
+    EXPECT_EQ(only(forest).produces(), "G");
+    EXPECT_EQ(only(forest).amount(), 1);
+    EXPECT_FALSE(only(forest).choose());
+    EXPECT_TRUE(only(forest).dynamic());
+    EXPECT_EQ(only(forest).refusal(), ServerInfo_CardMana::NONE);
+    expectSameAsTheTap(forest, true);
+}
+
+TEST_F(CardManaSummaryForgeTest, APickedColourBesideAFixedBonusSaysTheAbilitysOwnMana)
+{
+    Server_Card *tower = onTable("Test Tower");
+    Server_Card *growth = onTable("Wild Growth");
+    ASSERT_NE(tower, nullptr);
+    ASSERT_NE(growth, nullptr);
+    attach(growth, tower);
+    ASSERT_EQ(growth->getParentCard(), tower);
+    EXPECT_EQ(only(tower).produces(), "WU");
+    EXPECT_EQ(only(tower).amount(), 1);
+    EXPECT_TRUE(only(tower).choose());
+    EXPECT_TRUE(only(tower).dynamic());
+    expectSameAsTheTap(tower, true);
+}
+
 TEST_F(CardManaSummaryForgeTest, EverySummaryAgreesWithTheTap)
 {
     QList<Server_Card *> cards;
     for (const char *name :
-         {"Forest", "Vivid Creek", "Pentad Prism", "Gaea's Cradle", "Exotic Orchard", "Food Chain", "Test Signet",
-          "Test Pain", "Test Hoard", "Test Ruin", "Test Once", "Test Combat", "Test Bear"}) {
-        cards.append(onTable(name));
-        ASSERT_NE(cards.last(), nullptr);
+         {"Forest",      "Vivid Creek", "Pentad Prism", "Gaea's Cradle", "Exotic Orchard", "Food Chain",
+          "Test Signet", "Test Pain",   "Test Hoard",   "Test Ruin",     "Test Once",      "Test Combat",
+          "Test Bear",   "Test Tower",  "Test Ring",    "Test Drawland", "Test Nugget",    "Test Vault",
+          "Test Spy",    "Test Twin",   "Test Front",   "Test Steppe",   "Test Grove",     "Test Blank",
+          "Test Grant",  "Wild Growth"}) {
+        Server_Card *card = onTable(name);
+        ASSERT_NE(card, nullptr);
+        if (uis[0]->shown.contains(keyOf(card))) {
+            cards.append(card);
+        }
     }
     cards.append(put(players[0], "Test Elf", ZoneNames::TABLE)); // summoning sick
     // The Signet's own {1}, so checkAny() and the tap can pay it.
     tapForMana(onTable("Test Grove"));
-    for (Server_Card *card : cards) {
-        expectSameAsTheTap(card);
-    }
+    const auto checkAll = [&] {
+        for (Server_Card *card : std::as_const(cards)) {
+            expectSameAsTheTap(card);
+        }
+        expectSameAsRejoining();
+    };
+    checkAll(); // Test Grant gives the creatures an ability
+
+    Server_Card *reflection = onTable("Mana Reflection");
+    ASSERT_NE(reflection, nullptr);
+    checkAll();
+    moveByCommand(players[0], reflection, ZoneNames::GRAVE);
+
+    Server_Card *contamination = onTable("Contamination");
+    ASSERT_NE(contamination, nullptr);
+    checkAll();
+    moveByCommand(players[0], contamination, ZoneNames::GRAVE);
 
     ASSERT_NE(onTable("Null Rod"), nullptr);
     EXPECT_EQ(only(cards[6]).refusal(), ServerInfo_CardMana::OTHER);
-    for (Server_Card *card : cards) {
-        expectSameAsTheTap(card);
-    }
-    expectSameAsRejoining();
+    checkAll();
 }
 
 class CardManaSummaryManualTest : public CardManaSummaryTest

@@ -1525,6 +1525,11 @@ void syncCardEffects(Server_Game *game, const rules::CardScriptLibrary &library,
     Event_CardEffectsChanged event;
     const bool automate = game->getAutomateCardEffects();
     serverrules::BoardEvalScope evalScope(game, library);
+    // Clients hold a card's `mana` until they are sent the card without it, so a card that stops having one (it turned
+    // face down or left the table) is sent once more.
+    QSet<QPair<int, int>> &manaTold = game->manaToldCards();
+    QSet<QPair<int, int>> told;
+    QSet<QPair<int, int>> visited;
     for (Server_Player *player : serverrules::livePlayers(game)) {
         const ManaTapper tapper(game, player, library);
         const int playerId = player->getPlayerId();
@@ -1543,12 +1548,17 @@ void syncCardEffects(Server_Game *game, const rules::CardScriptLibrary &library,
             const std::optional<ManaSummary> mana = tellsMana ? tapper.summary(card) : std::nullopt;
             // Both are noted, so no short circuit.
             bool changedSinceTold = card->noteEffectsReported(eotBuffs, keywords, goadedBy, mustAttack);
+            const QPair<int, int> key(playerId, card->getId());
+            visited.insert(key);
+            const bool wasTold = manaTold.contains(key);
             if (mana) {
-                changedSinceTold = card->noteManaReported(*mana) || changedSinceTold;
+                // Not told under this key yet: the card is new here (it changed control), so it is sent.
+                changedSinceTold = card->noteManaReported(*mana) || !wasTold || changedSinceTold;
+                told.insert(key);
             } else {
-                // A card the server stops speaking for (it lost its script) is sent again, without `mana`.
-                const bool told = card->forgetManaReported();
-                changedSinceTold = (tellsMana && told) || changedSinceTold;
+                // A card the server stops speaking for is sent again, without `mana`.
+                card->forgetManaReported();
+                changedSinceTold = wasTold || changedSinceTold;
             }
             if (!changedSinceTold || !ges) {
                 continue;
@@ -1573,6 +1583,19 @@ void syncCardEffects(Server_Game *game, const rules::CardScriptLibrary &library,
             }
         }
     }
+    if (!ges) {
+        manaTold.unite(told); // nothing is sent here, so the cards clients already hold stay to be cleared
+        return;
+    }
+    // The cards no longer on a table: an entry with nothing but the card clears what the client holds.
+    for (const auto &key : std::as_const(manaTold)) {
+        if (!visited.contains(key)) {
+            auto *gone = event.add_cards();
+            gone->set_player_id(key.first);
+            gone->set_card_id(key.second);
+        }
+    }
+    manaTold = told;
     if (event.cards_size() > 0) {
         ges->enqueueGameEvent(event, -1);
     }

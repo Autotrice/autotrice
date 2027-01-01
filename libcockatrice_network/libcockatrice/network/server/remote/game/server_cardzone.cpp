@@ -411,6 +411,7 @@ void Server_CardZone::clear()
     freeSpaceMap.clear();
     playersWithWritePermission.clear();
     cardsBeingLookedAt = 0;
+    invalidateStaticsIndexIfTable();
 }
 
 void Server_CardZone::addWritePermission(int playerId)

@@ -27,6 +27,7 @@
 #include "libcockatrice/utility/card_ref.h"
 #include "server_cardzone.h"
 #include "server_combat.h"
+#include "server_eval_cache.h"
 #include "server_exile_by.h"
 #include "server_game.h"
 #include "server_keyword_statics.h"
@@ -1172,6 +1173,28 @@ void Server_Card::setZone(Server_CardZone *_zone)
     }
 }
 
+void Server_Card::invalidateEvalCache() const
+{
+    if (zone && zone->getPlayer() && zone->getPlayer()->getGame()) {
+        serverrules::invalidateActiveEvalCache(zone->getPlayer()->getGame());
+    }
+}
+
+void Server_Card::setCopyOf(const QString &value)
+{
+    if (rules.copyOf == value) {
+        return;
+    }
+    rules.copyOf = value;
+    invalidateEvalCache();
+}
+
+void Server_Card::setCopyMods(const CardRulesState::CopyMods &mods)
+{
+    rules.copyMods = mods;
+    invalidateEvalCache();
+}
+
 void Server_Card::setFaceDown(bool _facedown)
 {
     if (facedown == _facedown) {
@@ -1182,6 +1205,7 @@ void Server_Card::setFaceDown(bool _facedown)
     if (facedown) {
         rules.mayLookFaceDownPlayers.clear(); // DIG-WITHMAYLOOK: a newly hidden card is shown to nobody yet
     }
+    invalidateEvalCache();
     if (zone && zone->getName() == ZoneNames::TABLE && zone->getPlayer() && zone->getPlayer()->getGame()) {
         rules.timestamp = zone->getPlayer()->getGame()->nextTimestamp();
     }
@@ -1193,6 +1217,7 @@ void Server_Card::setActiveFace(const QString &_activeFace)
         return;
     }
     rules.activeFace = _activeFace;
+    invalidateEvalCache();
     if (!facedown && zone && zone->getName() == ZoneNames::TABLE && zone->getPlayer() && zone->getPlayer()->getGame()) {
         rules.timestamp = zone->getPlayer()->getGame()->nextTimestamp();
     }
@@ -1228,6 +1253,7 @@ void Server_Card::setParentCard(Server_Card *_parentCard)
             game->noteTriggerEvent(event);
         }
     }
+    const bool changed = parentCard != _parentCard;
     if (parentCard) {
         parentCard->removeAttachedCard(this);
     }
@@ -1235,6 +1261,9 @@ void Server_Card::setParentCard(Server_Card *_parentCard)
     if (parentCard) {
         parentCard->addAttachedCard(this);
         hostLeftBattlefield = false;
+    }
+    if (changed) {
+        invalidateEvalCache();
     }
 }
 

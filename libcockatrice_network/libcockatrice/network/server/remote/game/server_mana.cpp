@@ -3475,6 +3475,7 @@ ManaTapResult ManaTapper::check(Server_Card *card,
         const bool choose = ability.choose || !ability.xCounter.isEmpty();
         const QString letters = ability.eachColor ? eachColor : ability.reflected || choose ? options : ability.fixed;
         const int count = open ? 0 : qMax(0, amount);
+        dry->picks = count;
         if (ability.eachColor) {
             shapeDryRun(*dry, letters, false, 0);
         } else if (count == 0 && !choose) {
@@ -4225,7 +4226,13 @@ std::optional<ManaSummary> ManaTapper::summary(Server_Card *card) const
     out.unmodelled = refusedLine && inspected.loss.kind != AbilityLossKind::Lost;
 
     std::optional<bool> sick; // of this card: the same for every ability
-    QList<std::pair<ManaChoiceOption, ManaSummaryAbility>> options;
+    struct Listed
+    {
+        ManaChoiceOption option;
+        ManaSummaryAbility entry;
+        QList<QPair<QString, QString>> condition;
+    };
+    QList<Listed> options;
     for (int i = 0; i < inspected.abilities.size(); ++i) {
         const rules::ManaAbility &ability = inspected.abilities[i];
         if (!ability.isSupported()) {
@@ -4254,7 +4261,8 @@ std::optional<ManaSummary> ManaTapper::summary(Server_Card *card) const
         entry.choose = dry.choose;
         entry.produces = dry.produces;
         entry.amount = dry.amount;
-        entry.combination = dry.choose && dry.amount > 1 && !ability.singleColor;
+        // A replacement that adds more (Mana Reflection) adds more of what was picked: there's nothing more to split.
+        entry.combination = dry.choose && dry.amount > 1 && dry.amount == dry.picks && !ability.singleColor;
 
         const int triggerDamage = ability.taps ? tapTriggerDamageOf(library, card, *inspected.face, inspected.loss) : 0;
         const ManaChoiceOption option =
@@ -4278,18 +4286,20 @@ std::optional<ManaSummary> ManaTapper::summary(Server_Card *card) const
                         dry.changed || dry.partial;
         entry.taps = ability.taps;
 
-        // As in checkAny(): one that is the same in all the player can see is listed once.
-        const bool listed = std::any_of(options.cbegin(), options.cend(), [&](const auto &other) {
-            return other.second.choose == entry.choose && other.second.refusalKind == entry.refusalKind &&
-                   other.second.dynamic == entry.dynamic && other.first.sameForPlayer(option);
+        // As in checkAny(): one that is the same in all the player can see is listed once. Two gated differently stay
+        // two entries even while both gates answer the same, so the list doesn't change shape with the board.
+        const bool listed = std::any_of(options.cbegin(), options.cend(), [&](const Listed &other) {
+            return other.entry.choose == entry.choose && other.entry.refusalKind == entry.refusalKind &&
+                   other.entry.dynamic == entry.dynamic && other.condition == ability.condition.written &&
+                   other.option.sameForPlayer(option);
         });
         if (!listed) {
-            options.append({option, entry});
+            options.append({option, entry, ability.condition.written});
         }
     }
-    std::stable_partition(options.begin(), options.end(), [](const auto &o) { return isFreeOption(o.first); });
-    for (const auto &option : std::as_const(options)) {
-        out.abilities.append(option.second);
+    std::stable_partition(options.begin(), options.end(), [](const Listed &o) { return isFreeOption(o.option); });
+    for (const Listed &listed : std::as_const(options)) {
+        out.abilities.append(listed.entry);
     }
     return out;
 }
@@ -10042,7 +10052,7 @@ std::optional<CostPayResult> CostPayer::totalCost(PayWork &work) const
                     }
                     int offeredPower = 0;
                     if (pick.anyCount  ? (!totalPowerOf(*library, candidates, candidateIds, offeredPower) ||
-                                          offeredPower < pick.minTotalPower)
+                                         offeredPower < pick.minTotalPower)
                         : pick.countsX ? false
                                        : candidates.size() < pick.count) {
                         result.optionalCostGone = result.optionalCostCharged && !neededForMana;
@@ -10078,8 +10088,8 @@ std::optional<CostPayResult> CostPayer::totalCost(PayWork &work) const
                         altNeeded.anyNumber = pick.countsX;
                         altNeeded.text =
                             QStringLiteral("Choose %1 card(s) to %2 for %3")
-                                .arg(pick.anyCount  ? QStringLiteral("creatures with total power %1 or more")
-                                                          .arg(pick.minTotalPower)
+                                .arg(pick.anyCount ? QStringLiteral("creatures with total power %1 or more")
+                                                         .arg(pick.minTotalPower)
                                      : pick.countsX ? QStringLiteral("any number of")
                                                     : QString::number(pick.count))
                                 .arg(pick.kind == rules::AltCostPick::Discard  ? QStringLiteral("discard")
