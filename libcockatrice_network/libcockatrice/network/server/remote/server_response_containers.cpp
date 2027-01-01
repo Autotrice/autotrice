@@ -8,6 +8,7 @@
 
 #include <google/protobuf/descriptor.h>
 #include <google/protobuf/message.h>
+#include <libcockatrice/rules/cost_words.h>
 #include <utility>
 
 GameEventStorageItem::GameEventStorageItem(const ::google::protobuf::Message &_event,
@@ -25,6 +26,21 @@ GameEventStorageItem::~GameEventStorageItem()
 {
     delete event;
 }
+
+namespace
+{
+/// The notice with the cost tokens of its reason in words, so no client reads a script token.
+Event_GameLogNotice wordedNotice(const Event_GameLogNotice &notice)
+{
+    Event_GameLogNotice worded = notice;
+    if (worded.has_reason()) {
+        worded.set_reason(
+            rules::proseCostInWords(QString::fromStdString(notice.reason()), QString::fromStdString(notice.card_name()))
+                .toStdString());
+    }
+    return worded;
+}
+} // namespace
 
 GameEventStorage::GameEventStorage() : gameEventContext(nullptr), privatePlayerId(0)
 {
@@ -53,20 +69,18 @@ void GameEventStorage::enqueueGameEvent(const ::google::protobuf::Message &event
                                         int _privatePlayerId)
 {
     const auto *notice = dynamic_cast<const Event_GameLogNotice *>(&event);
-    const bool resolvedBy = notice && resolvedById != -1 && playerId == resolveControllerId &&
-                            (notice->notice_type() == Event_GameLogNotice::CARD_RESOLVED ||
-                             notice->notice_type() == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED ||
-                             notice->notice_type() == Event_GameLogNotice::RESOLVE_REFUSED ||
-                             notice->notice_type() == Event_GameLogNotice::OFFER_GROUP_STOPPED);
-    // web#856: a refused move by hand leaves nothing open, so clients need not read the reason to know that.
-    const bool moveNotice = notice && notice->notice_type() == Event_GameLogNotice::RESOLVE_REFUSED &&
-                            NoticeState::isMoveNoticeReason(QString::fromStdString(notice->reason()));
-    if (resolvedBy || moveNotice) {
-        Event_GameLogNotice named = *notice;
-        if (resolvedBy) {
+    if (notice) {
+        Event_GameLogNotice named = wordedNotice(*notice);
+        if (resolvedById != -1 && playerId == resolveControllerId &&
+            (named.notice_type() == Event_GameLogNotice::CARD_RESOLVED ||
+             named.notice_type() == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED ||
+             named.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED ||
+             named.notice_type() == Event_GameLogNotice::OFFER_GROUP_STOPPED)) {
             named.set_resolved_by_player_id(resolvedById);
         }
-        if (moveNotice) {
+        // web#856: a refused move by hand leaves nothing open, so clients need not read the reason to know that.
+        if (notice->notice_type() == Event_GameLogNotice::RESOLVE_REFUSED &&
+            NoticeState::isMoveNoticeReason(QString::fromStdString(notice->reason()))) {
             named.set_move_notice(true);
         }
         gameEventList.append(new GameEventStorageItem(named, playerId, recipients, _privatePlayerId));
@@ -81,9 +95,11 @@ void GameEventStorage::enqueueGameEvent(const ::google::protobuf::Message &event
 
 void GameEventStorage::enqueuePrivateAside(const ::google::protobuf::Message &event, int playerId, int recipientId)
 {
-    gameEventList.append(
-        new GameEventStorageItem(event, playerId, GameEventStorageItem::SendToPrivate, recipientId, true));
-    noteResolvingCard(dynamic_cast<const Event_GameLogNotice *>(&event));
+    const auto *notice = dynamic_cast<const Event_GameLogNotice *>(&event);
+    const Event_GameLogNotice worded = notice ? wordedNotice(*notice) : Event_GameLogNotice();
+    gameEventList.append(new GameEventStorageItem(notice ? worded : event, playerId,
+                                                  GameEventStorageItem::SendToPrivate, recipientId, true));
+    noteResolvingCard(notice);
 }
 
 void GameEventStorage::enqueueNoticeEvent(const Event_GameLogNotice &notice, int playerId, int minRecordId)

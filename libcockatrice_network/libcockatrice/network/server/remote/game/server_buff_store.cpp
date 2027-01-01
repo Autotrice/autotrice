@@ -159,9 +159,19 @@
 
 void BuffStore::removeEotBuffs(const QList<EndOfTurnBuff> &buffs)
 {
-    followBuffTargets(game.rules->eotBuffs);
+    auto &live = game.rules->eotBuffs;
+    followBuffTargets(live);
     for (const EndOfTurnBuff &buff : buffs) {
-        game.rules->eotBuffs.removeOne(buff);
+        if (buff.timestamp != 0) {
+            const auto it = std::find_if(live.begin(), live.end(), [&buff](const EndOfTurnBuff &each) {
+                return each.timestamp == buff.timestamp && each == buff;
+            });
+            if (it != live.end()) {
+                live.erase(it);
+            }
+            continue;
+        }
+        live.removeOne(buff);
     }
 }
 

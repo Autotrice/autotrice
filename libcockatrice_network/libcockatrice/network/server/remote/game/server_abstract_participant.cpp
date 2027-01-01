@@ -18,6 +18,7 @@
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
+#include "server_cost_info.h"
 #include "server_enter_copy.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
@@ -409,6 +410,9 @@ Response::ResponseCode Server_AbstractParticipant::cmdQueryCardSupport(const Com
             }
         }
     }
+    // CARDNAME in a script is the face's own name. A token keeps the name it has on the table.
+    const bool oneFace = !tokenScript && re->face_names_size() == 1;
+    costinfo::finishCardSupport(*re, QString::fromStdString(oneFace ? re->face_names(0) : cmd.card_name()));
     rc.setResponseExtension(re);
     return Response::RespOk;
 }

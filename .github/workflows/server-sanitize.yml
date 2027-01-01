@@ -106,6 +106,8 @@ jobs:
       - name: "Sim gate (sim_runner Tier A)"
         if: ${{ !cancelled() && steps.build.outputs.built == 'true' && steps.build.outputs.has_sim == 'true' }}
         shell: bash
+        env:
+          SIM_SUITE3: "1" # the gate's undo probe games skip themselves without it, and a skipped gate test fails
         run: |
           python3 .ci/server_test_shards.py gate \
             --index ${{ strategy.job-index }} --count ${{ strategy.job-total }}

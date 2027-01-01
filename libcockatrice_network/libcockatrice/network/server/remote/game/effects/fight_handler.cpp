@@ -670,11 +670,6 @@ public:
         out.effects.append(std::make_shared<FightEffect>(fighters[0], fighters[1], ctx.game, exileBuffs));
         return {};
     }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
-    {
-        game->buffs().removeEotBuffs(step.addedBuffs);
-    }
 };
 
 } // namespace

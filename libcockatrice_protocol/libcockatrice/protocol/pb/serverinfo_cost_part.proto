@@ -1,0 +1,41 @@
+syntax = "proto2";
+
+// One part of a cost, so a client never tokenizes the script's Cost$ string (docs/protocol-boundary.md).
+message ServerInfo_CostPart {
+    enum Kind {
+        OTHER = 0; // a kind the server does not classify; read `text` (or `raw`)
+        MANA = 1;  // all of the cost's mana, in `mana_shards`
+        TAP = 2;
+        UNTAP = 3;
+        PAY_LIFE = 10;
+        PAY_ENERGY = 11;
+        GAIN_LIFE = 12;
+        SACRIFICE = 13;
+        DISCARD = 14;
+        RETURN_TO_HAND = 15;
+        EXILE = 16;
+        EXILE_FROM_GRAVE = 17;
+        EXILE_FROM_HAND = 18;
+        TAP_TYPE = 19;
+        UNTAP_TYPE = 20;
+        REVEAL = 21;
+        REVEAL_HAND = 22;
+        BEHOLD = 23;
+        UNATTACH = 24;
+        ADD_COUNTER = 25;
+        SUB_COUNTER = 26;
+        MILL = 27;
+        EXERT = 28;
+    }
+
+    optional Kind kind = 1 [default = OTHER];
+    // The literal amount; 0 when the script's amount is not a number (X, All, a script variable).
+    optional sint32 amount = 2;
+    optional bool amount_is_x = 3;
+    // MANA only: the mana symbols in order ("2", "G", "WU", "2W", "WP", "X").
+    repeated string mana_shards = 4;
+    optional string selector = 5;    // what the part takes, as the script writes it
+    optional string description = 6; // the script's own words for it, may be empty
+    optional string raw = 7;         // the part as written
+    optional string text = 8;        // English words for this part, for fallback display
+}

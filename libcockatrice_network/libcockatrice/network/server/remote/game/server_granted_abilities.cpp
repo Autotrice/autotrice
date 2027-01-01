@@ -27,6 +27,7 @@
 #include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/link_specs/granted_abilities_link_spec.h>
 #include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -589,17 +590,15 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
     }
 }
 
-GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+namespace
+{
+GrantedManaSet readGrantedMana(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     GrantedManaSet result;
-    if (!game || !card || card->getFaceDown()) {
-        return result;
-    }
-    serverrules::BoardEvalScope evalScope(game, library);
     const AbilityLoss loss = abilityLossOf(game, library, card);
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
-        const rules::AbilityGrant grant = rules::AbilityGrant::parse(*line.ability, *line.face);
+        const rules::AbilityGrant grant = rules::cachedAbilityGrant(*line.face, *line.ability);
         if (!grant.present || grant.hintOnly) {
             return; // CONT-GRANTS-2: AI-hint SVars add no mana ability
         }
@@ -699,6 +698,29 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
             result.unknown = true;
         }
     }
+    return result;
+}
+} // namespace
+
+GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (!game || !card || card->getFaceDown()) {
+        return {};
+    }
+    serverrules::BoardEvalScope evalScope(game, library);
+    // A read inside a walk or a resolving ability's objects can judge the grants differently, so it is never kept.
+    serverrules::BoardEvalCache *cache =
+        serverrules::factsWalkFlags() == 0 ? serverrules::activeEvalCache(game, library) : nullptr;
+    if (!cache) {
+        return readGrantedMana(game, library, card);
+    }
+    const serverrules::FactsKey key = serverrules::factsKey(card);
+    if (const GrantedManaSet *kept = cache->grantedMana.find(key)) {
+        return *kept;
+    }
+    const serverrules::WalkReads reads;
+    const GrantedManaSet result = readGrantedMana(game, library, card);
+    cache->grantedMana.insert(key, result, reads.bits());
     return result;
 }
 

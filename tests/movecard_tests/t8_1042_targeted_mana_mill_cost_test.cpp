@@ -348,7 +348,7 @@ TEST_F(T81042TargetedManaMillCostTest, AMillXCostIsRefusedAndNothingIsMilled)
     const int grave = zone(players[0], ZoneNames::GRAVE)->getCards().size();
     GameEventStorage ges;
     EXPECT_EQ(activate(players[0], triad, ges), Response::RespFunctionNotAllowed) << "an unsupported shape";
-    EXPECT_TRUE(refusalOf(ges).contains(QStringLiteral("mana-cost:Mill<X>"))) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(refusalOf(ges).contains(QStringLiteral("mana-cost:Mill X cards"))) << refusalOf(ges).toStdString();
     EXPECT_FALSE(abilityOnStack(players[0]));
     EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), library);
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), grave);
