@@ -17,8 +17,8 @@
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/rules/pt_static.h>
-#include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/statics/static_checks.h>
 #include <libcockatrice/rules/untap_other_static.h>
 #include <libcockatrice/rules/vote_static.h>

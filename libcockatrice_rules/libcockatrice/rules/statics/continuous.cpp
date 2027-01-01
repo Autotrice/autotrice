@@ -215,7 +215,8 @@ void checkContinuous(const CardFace &face,
     // SET-PT-STATION: a static that sets another card's base P/T (layer 7b) reads its keys like one that adds to it.
     const bool ptOnOthers = (pt.kind == PtStatic::Additive || pt.kind == PtStatic::Set) && !pt.defining;
     // SET-COLOR-STATIC: `SetColor$` is layer 5; the server applies it in factsOf (colorStaticsOf).
-    const ColorStatic color = gated<ColorStatic>(keys.setColor, [&] { return ColorStatic::parse(ability, face.svars); });
+    const ColorStatic color =
+        gated<ColorStatic>(keys.setColor, [&] { return ColorStatic::parse(ability, face.svars); });
     const bool colorOk = color.supported() && color.hostZoneReason.isEmpty();
     const bool hasAddColor = ability.has(QStringLiteral("AddColor"));
     // PLAYER-UNTAP-ADJUST: `Affected$ You|Player|Player.Opponent | AddKeyword$ UntapAdjust:<sel>:<n>` is read by
@@ -270,7 +271,8 @@ void checkContinuous(const CardFace &face,
     const NameStatic nameStatic = gated<NameStatic>(keys.setName, [&] { return NameStatic::parse(ability); });
     // CONT-REMOVE-KEYWORD: `RemoveKeyword$ Trample` on a line of its own (KeywordRemoval refuses any other key);
     // combatKeywordsOf drops the keyword from the affected permanents.
-    const KeywordRemoval removal = gated<KeywordRemoval>(keys.removeKeyword, [&] { return KeywordRemoval::parse(ability); });
+    const KeywordRemoval removal =
+        gated<KeywordRemoval>(keys.removeKeyword, [&] { return KeywordRemoval::parse(ability); });
     bool removalOk = removal.supported();
     for (const QString &keyword : removal.keywords + removal.cantHave) {
         if (!isGrantableKeyword(keyword, face.svars)) {
@@ -290,8 +292,8 @@ void checkContinuous(const CardFace &face,
     }
     // ZONE-KEYWORDS: `AffectedZone$ Hand | AddKeyword$ Cycling:<cost>` is read by the server's cycling check, and
     // `AddKeyword$ Miracle:<cost>` by its draw offer (KW-MIRACLE).
-    const ZoneKeywordGrant zoneGrant =
-        gated<ZoneKeywordGrant>(keys.addKeyword || keys.addHiddenKeyword, [&] { return ZoneKeywordGrant::parse(ability, face.svars); });
+    const ZoneKeywordGrant zoneGrant = gated<ZoneKeywordGrant>(
+        keys.addKeyword || keys.addHiddenKeyword, [&] { return ZoneKeywordGrant::parse(ability, face.svars); });
     // PLOT-ZONE: `AffectedZone$ Library | AddKeyword$ Plot:CardManaCost` is read by the plot special action.
     const LibraryPlotGrant libraryPlot =
         gated<LibraryPlotGrant>(keys.addKeyword, [&] { return LibraryPlotGrant::parse(ability); });
@@ -356,7 +358,8 @@ void checkContinuous(const CardFace &face,
           (kManaGrantsRun && kTriggerGrantsRun && kActivatedGrantsRun && abilityGrant.runs)));
     // GRANTED-ABILITIES-REST: `GainsAbilitiesOf$` ("has all activated abilities of ..."). Each key the gain reads is
     // judged by its own reason; a key it cannot read names that key (or the property that refused it).
-    const GainedAbilities gains = gated<GainedAbilities>(keys.gains, [&] { return GainedAbilities::parse(ability, face); });
+    const GainedAbilities gains =
+        gated<GainedAbilities>(keys.gains, [&] { return GainedAbilities::parse(ability, face); });
     const bool gainsRun = gains.supported();
     // CONT-GRANTS-3: `AffectedDefined$ Enchanted | GainControl$ You` is run by the server.
     const bool controlRuns =
