@@ -9,6 +9,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_combat.h"
 #include "game/server_game.h"
+#include "game/server_keyword_statics.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
 #include "movecard_test_fixture.h"
@@ -45,13 +46,18 @@ const QList<QPair<QString, QString>> kScripts = {
                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying\n"},
     {"lodge", "Name:Test Lodge\nManaCost:2 W\nTypes:Enchantment\n"
               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | CanBlockAmount$ 1\n"},
+    {"disguiser", "Name:Test Disguiser\nManaCost:3 U\nTypes:Creature Illusion\nPT:3/3\nK:Disguise:3 U\n"},
+    {"aegis", "Name:Test Aegis\nManaCost:2 W\nTypes:Enchantment\n"
+              "S:Mode$ Continuous | Affected$ Creature.withFlying | AddKeyword$ Indestructible\n"},
+    {"veil", "Name:Test Veil\nManaCost:2 U\nTypes:Enchantment\n"
+             "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Shroud\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Grunt", "Test Grunt", "Test Warhammer", "Test Banner", "Test Lodge"}) {
+    for (const char *name : {"Test Bear", "Test Grunt", "Test Grunt", "Test Warhammer", "Test Banner", "Test Lodge", "Test Disguiser", "Test Aegis", "Test Veil"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -157,6 +163,8 @@ TEST_F(FaceDownGrantedKeywordsTest, AFaceDownCreatureWithNoGrantsHasNoKeywords)
     EXPECT_TRUE(keywordsOf(down).isEmpty()); // not the printed Flying / Deathtouch
     const rules::CardFacts facts = serverrules::factsOf(server.library, down, true);
     EXPECT_TRUE(facts.keywords.isEmpty());
+    EXPECT_TRUE(facts.keywordsKnown);
+    EXPECT_FALSE(facts.keywordsIncomplete);
 }
 
 TEST_F(FaceDownGrantedKeywordsTest, AFaceDownCreatureGainsAKeywordFromAnAnthemButNotItsPrintedOnes)
@@ -270,4 +278,44 @@ TEST_F(FaceDownGrantedKeywordsTest, AFaceDownBlockerBlocksAnAdditionalAttackerWh
     put(players[1], "Test Lodge");
     ASSERT_EQ(blockAttacker(first), Response::RespOk);
     EXPECT_EQ(game->getCombat().blockedAttackCount(1, blocker->getId()), 2);
+}
+
+TEST_F(FaceDownGrantedKeywordsTest, AFaceDownDisguiseCreatureHasWardButNotItsOtherKeywords)
+{
+    startGame();
+    Server_Card *down = put(players[0], "Test Disguiser");
+    ASSERT_TRUE(down);
+    down->setFaceDown(true);
+    EXPECT_EQ(keywordsOf(down), QStringList{QStringLiteral("Ward:2")});
+    put(players[0], "Test Banner");
+    const QStringList keywords = keywordsOf(down);
+    EXPECT_TRUE(keywords.contains(QStringLiteral("Ward:2")));
+    EXPECT_TRUE(keywords.contains(QStringLiteral("Flying")));
+}
+
+TEST_F(FaceDownGrantedKeywordsTest, AKeywordSelectingStaticDoesNotSeeTheHiddenFacesFlying)
+{
+    startGame();
+    Server_Card *down = put(players[0], "Test Bear"); // printed Flying and Deathtouch
+    ASSERT_TRUE(down);
+    down->setFaceDown(true);
+    put(players[0], "Test Aegis"); // creatures with flying gain indestructible
+    EXPECT_FALSE(keywordsOf(down).contains(QStringLiteral("Indestructible")));
+    put(players[0], "Test Banner"); // now it is granted flying
+    EXPECT_TRUE(keywordsOf(down).contains(QStringLiteral("Flying")));
+    EXPECT_TRUE(keywordsOf(down).contains(QStringLiteral("Indestructible")));
+}
+
+TEST_F(FaceDownGrantedKeywordsTest, ARefusalForAFaceDownCreatureWithGrantedShroudDoesNotNameIt)
+{
+    startGame();
+    Server_Card *down = put(players[0], "Test Bear");
+    ASSERT_TRUE(down);
+    down->setFaceDown(true);
+    put(players[0], "Test Veil");
+    QString reason;
+    EXPECT_EQ(targetKeywordVerdict(server.library, down, players[0], players[1], nullptr, reason),
+              TargetKeywordVerdict::Blocked);
+    EXPECT_TRUE(reason.contains(QStringLiteral("Shroud")));
+    EXPECT_FALSE(reason.contains(QStringLiteral("Test Bear")));
 }

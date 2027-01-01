@@ -172,6 +172,26 @@ bool keywordRemovalWalkActive()
     return keywordRemovalWalk;
 }
 
+QStringList faceDownBaseKeywords(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    const Server_CardZone *zone = card->getZone();
+    if (!card->getFaceDown() || !zone || zone->getName() != ZoneNames::TABLE) {
+        return {};
+    }
+    // KW-MORPH (CR 702.168a): a face-down Disguise permanent has ward {2}; CR 701.58a: a cloaked one too (#1986).
+    if (card->isCloaked()) {
+        return {QStringLiteral("Ward:2")};
+    }
+    if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
+        for (const QString &line : chosen.script->faces[qMax(0, chosen.face)].keywords) {
+            if (rules::AltCastSpec::parse(line).kind == rules::AltCastSpec::Disguise) {
+                return {QStringLiteral("Ward:2")};
+            }
+        }
+    }
+    return {};
+}
+
 QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
                              const Server_Card *card,
                              bool *unknown,
@@ -228,18 +248,8 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
     // can still gain keywords from outside (CR 613), which the walks below read as for any permanent.
     const bool faceDown = card->getFaceDown();
     QStringList faceDownBase;
-    if (faceDown && loss.kind == AbilityLossKind::None && zone && zone->getName() == ZoneNames::TABLE) {
-        // KW-MORPH (CR 702.168a): a face-down Disguise permanent has ward {2}; CR 701.58a: a cloaked one too (#1986).
-        if (card->isCloaked()) {
-            faceDownBase.append(QStringLiteral("Ward:2"));
-        } else if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
-            for (const QString &line : chosen.script->faces[qMax(0, chosen.face)].keywords) {
-                if (rules::AltCastSpec::parse(line).kind == rules::AltCastSpec::Disguise) {
-                    faceDownBase.append(QStringLiteral("Ward:2"));
-                    break;
-                }
-            }
-        }
+    if (faceDown && loss.kind == AbilityLossKind::None) {
+        faceDownBase = faceDownBaseKeywords(library, card);
     }
     QStringList keywords = faceDownBase;
     // Printed keywords are removed in layer 6 when a removal applies (or withheld as unknown).

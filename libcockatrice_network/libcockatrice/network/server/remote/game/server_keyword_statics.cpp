@@ -202,7 +202,9 @@ QStringList keywordsSoFar(Server_Game *game,
                           const AbilityLoss &loss)
 {
     QStringList list;
-    if (loss.kind == AbilityLossKind::None) {
+    if (loss.kind == AbilityLossKind::None && card->getFaceDown()) {
+        list = faceDownBaseKeywords(library, card); // CR 708.2a: never the hidden face's keywords
+    } else if (loss.kind == AbilityLossKind::None) {
         if (const rules::CardFace *swapped = serverrules::swappedTextBoxFaceOf(game, card)) {
             list = swapped->keywords; // EXCHANGE-TEXT-BOX: the exchanged text box's keywords
         } else if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
@@ -1617,6 +1619,12 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
         ignoreGame && serverrules::ignoresTargetProtection(ignoreGame, library, caster, card, nullptr, false);
     const bool ignoreHexproof =
         ignoreGame && serverrules::ignoresTargetProtection(ignoreGame, library, caster, card, nullptr, true);
+    // A face-down permanent has no name to show (CR 708.2).
+    const auto shownName = [](const Server_Card *shown) {
+        return shown->getFaceDown() ? QStringLiteral("A face-down creature") : shown->getName();
+    };
+    const QString cardName = shownName(card);
+    const QString targetingName = targeting ? shownName(targeting) : QString();
     for (const QString &keyword : keywords) {
         const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
         if (name == QLatin1String("Shroud") && ignoreShroud) {
@@ -1626,7 +1634,7 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
             continue;
         }
         if (name == QLatin1String("Shroud")) {
-            reason = QStringLiteral("%1 has Shroud and can't be targeted").arg(card->getName());
+            reason = QStringLiteral("%1 has Shroud and can't be targeted").arg(cardName);
             return TargetKeywordVerdict::Blocked;
         }
         if (name == QLatin1String("Hexproof")) {
@@ -1635,7 +1643,7 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
             }
             const QString quality = keyword.section(QLatin1Char(':'), 1, 1).trimmed();
             if (quality.isEmpty()) {
-                reason = QStringLiteral("%1 has Hexproof and can't be targeted by an opponent").arg(card->getName());
+                reason = QStringLiteral("%1 has Hexproof and can't be targeted by an opponent").arg(cardName);
                 return TargetKeywordVerdict::Blocked;
             }
             const rules::ValidSelector selector = rules::keywordQualitySelector(quality);
@@ -1645,15 +1653,15 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
             }
             if (match == rules::Match::Yes) {
                 reason = QStringLiteral("%1 has %2 and can't be targeted by %3")
-                             .arg(card->getName(),
+                             .arg(cardName,
                                   keyword.section(QLatin1Char(':'), 0, 0) + QStringLiteral(" from ") +
                                       keyword.section(QLatin1Char(':'), 2, 2),
-                                  targeting->getName());
+                                  targetingName);
                 return TargetKeywordVerdict::Blocked;
             }
             if (match == rules::Match::Unknown) {
                 reason = QStringLiteral("%1 has %2; whether it can be targeted is not checked (resolve it by hand)")
-                             .arg(card->getName(), keyword);
+                             .arg(cardName, keyword);
                 unknown = true;
             }
         }
@@ -1662,11 +1670,11 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
     switch (protectedFrom(library, card, targeting)) {
         case rules::Match::Yes:
             reason = QStringLiteral("%1 has protection from %2 and can't be targeted by it")
-                         .arg(card->getName(), targeting ? targeting->getName() : QStringLiteral("this source"));
+                         .arg(cardName, targeting ? targetingName : QStringLiteral("this source"));
             return TargetKeywordVerdict::Blocked;
         case rules::Match::Unknown:
             reason = QStringLiteral("%1 has protection; whether it can be targeted is not checked (resolve it by hand)")
-                         .arg(card->getName());
+                         .arg(cardName);
             unknown = true;
             break;
         case rules::Match::No:
@@ -1711,7 +1719,7 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
         if (unknown) {
             reason = QStringLiteral("%1 may have hexproof or shroud; whether it can be targeted is not checked "
                                     "(resolve it by hand)")
-                         .arg(card->getName());
+                         .arg(cardName);
         }
     }
     return unknown ? TargetKeywordVerdict::Unknown : TargetKeywordVerdict::Allowed;
