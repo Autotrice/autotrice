@@ -261,6 +261,82 @@ TEST_F(UndoUsedShieldDeltaTest, UndoRestoresAnOlderShieldTheResolveUsedAndKeepsA
     EXPECT_EQ(left(QStringLiteral("later play")).size(), 1);
 }
 
+class UndoFogDeltaTest : public UndoDeltaTest
+{
+protected:
+    QString ability() const override
+    {
+        return QStringLiteral("A:SP$ Fog");
+    }
+
+    /// A buff that no resolve here adds.
+    EndOfTurnBuff unrelated(int preventAmount) const
+    {
+        EndOfTurnBuff buff;
+        buff.targetPlayerId = players[1]->getPlayerId();
+        buff.sourceName = QStringLiteral("unrelated");
+        buff.preventAmount = preventAmount;
+        return buff;
+    }
+};
+
+TEST_F(UndoFogDeltaTest, UndoTakesBackOnlyItsOwnBatchAmongIdenticalBuffs)
+{
+    Server_Card *spell = put(players[0], "Test Spell", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(resolve(spell), Response::RespOk);
+    ASSERT_EQ(buffs().size(), 1);
+    EndOfTurnBuff same = buffs().first();
+    same.timestamp = 0; // a new stamp for each copy added below
+    ASSERT_EQ(undo(), Response::RespOk);
+
+    effecthandlers::addBuffsRecordedByCaller(game, {same});
+    const quint64 earlier = buffs().last().timestamp;
+    spell = zoneOf(players[0], ZoneNames::STACK)->getCards().last();
+    ASSERT_EQ(resolve(spell), Response::RespOk);
+    effecthandlers::addBuffsRecordedByCaller(game, {same});
+    const quint64 later = buffs().last().timestamp;
+    ASSERT_EQ(buffs().size(), 3);
+
+    ASSERT_EQ(undo(), Response::RespOk);
+    ASSERT_EQ(buffs().size(), 2);
+    EXPECT_EQ(buffs().first().timestamp, earlier);
+    EXPECT_EQ(buffs().last().timestamp, later);
+}
+
+TEST_F(UndoFogDeltaTest, UndoKeepsALaterChangeToAnUnrelatedBuff)
+{
+    Server_Card *spell = put(players[0], "Test Spell", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    effecthandlers::addBuffsRecordedByCaller(game, {unrelated(5)});
+    ASSERT_EQ(resolve(spell), Response::RespOk);
+    ASSERT_EQ(buffs().size(), 2);
+    game->buffs().replaceEotBuffs({buffs().first()}, {unrelated(2)});
+
+    ASSERT_EQ(undo(), Response::RespOk);
+    ASSERT_EQ(buffs().size(), 1);
+    EXPECT_EQ(buffs().first().sourceName, QStringLiteral("unrelated"));
+    EXPECT_EQ(buffs().first().preventAmount, 2);
+}
+
+TEST_F(UndoFogDeltaTest, DeltaRestoresABuffReplacedByAnEqualOneUnderANewStamp)
+{
+    effecthandlers::addBuffsRecordedByCaller(game, {unrelated(5)});
+    const quint64 original = buffs().first().timestamp;
+    const auto before = gamestate::GameStateSnapshot::capture(game);
+    effecthandlers::addBuffsRecordedByCaller(game, {unrelated(5), unrelated(1)});
+    game->buffs().removeEotBuffs({buffs().first()});
+    ASSERT_EQ(buffs().size(), 2);
+    ASSERT_NE(buffs().first().timestamp, original);
+    const auto delta = gamestate::GameStateDelta::diff(before, gamestate::GameStateSnapshot::capture(game));
+
+    QString reason;
+    ASSERT_TRUE(delta.reconcile(game, &reason)) << reason.toStdString();
+    ASSERT_EQ(buffs().size(), 1);
+    EXPECT_EQ(buffs().first().preventAmount, 5);
+    EXPECT_EQ(buffs().first().timestamp, original);
+}
+
 INSTANTIATE_TEST_SUITE_P(Families, UndoBuffDeltaTest, ::testing::ValuesIn(kCases), [](const auto &info) {
     return std::string(info.param.name);
 });

@@ -296,15 +296,13 @@ takeBackBuffs(const QList<EndOfTurnBuff> &before, const QList<EndOfTurnBuff> &af
         }
     }
     QList<EndOfTurnBuff> result = now;
+    QList<QPair<qsizetype, EndOfTurnBuff>> removed; // restored last, once the record's additions are out
     for (const auto &[place, was] : gone) {
         const auto changed = std::find_if(added.begin(), added.end(), [&](const EndOfTurnBuff &each) {
             return each.timestamp == was.timestamp && each.sourceName == was.sourceName && each.sameSubjectAs(was);
         });
         if (changed == added.end()) {
-            // The record's own undo steps may have put it back already, under a new stamp (a used prevention shield).
-            if (result.count(was) < before.count(was)) {
-                result.insert(std::min(place, result.size()), was);
-            }
+            removed.append({place, was});
             continue;
         }
         // Changed by the record: put back unless later play changed or removed it again.
@@ -316,6 +314,12 @@ takeBackBuffs(const QList<EndOfTurnBuff> &before, const QList<EndOfTurnBuff> &af
     for (const EndOfTurnBuff &buff : added) {
         if (const auto it = find(result, buff); it != result.end()) {
             result.erase(it);
+        }
+    }
+    for (const auto &[place, was] : removed) {
+        // The record's own undo steps may have put it back already, under a new stamp (a used prevention shield).
+        if (result.count(was) < before.count(was)) {
+            result.insert(std::min(place, result.size()), was);
         }
     }
     return result;
