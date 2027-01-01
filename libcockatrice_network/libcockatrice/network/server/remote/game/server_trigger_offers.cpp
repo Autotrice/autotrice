@@ -27,7 +27,6 @@
 #include <QMap>
 #include <QSet>
 #include <algorithm>
-#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -41,6 +40,7 @@
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/trigger_mode.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
@@ -705,10 +705,9 @@ void offerSpentManaTriggers(Server_Game *game,
                 if (createdOut) {
                     createdOut->append({caster->getPlayerId(), offer->getId()});
                 }
-                Event_GameLogNotice notice;
-                notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
-                notice.set_card_id(offer->getId());
-                notice.set_card_name(effecthandlers::nameOf(host).toStdString());
+                Event_GameLogNotice notice =
+                    effecthandlers::makeNotice(Event_GameLogNotice::TRIGGER_OFFERED, effecthandlers::nameOf(host), {},
+                                               std::nullopt, offer->getId());
                 ges.enqueueGameEvent(notice, caster->getPlayerId());
             }
         }
@@ -2820,10 +2819,9 @@ void offerTriggers(Server_Game *game,
                     }
                     if (spec.revolt) {
                         // Revolt: a permanent its controller had left the battlefield this turn (CR 603.4).
-                        const auto left =
-                            game->getTurnHistory()->anyMove(QString(), ZoneNames::TABLE,
-                                                            rules::ValidSelector::parse(QStringLiteral("Card.YouCtrl")),
-                                                            watcher.controller->getPlayerId());
+                        const auto left = game->getTurnHistory()->anyMove(
+                            QString(), ZoneNames::TABLE, rules::ValidSelector::parse(QStringLiteral("Card.YouCtrl")),
+                            watcher.controller->getPlayerId());
                         if (left && !*left) {
                             continue;
                         }
@@ -3921,10 +3919,8 @@ void offerTriggers(Server_Game *game,
             if (createdOut) {
                 createdOut->append({controller->getPlayerId(), offer->getId()});
             }
-            Event_GameLogNotice notice;
-            notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
-            notice.set_card_id(offer->getId());
-            notice.set_card_name(watcher.name.toStdString());
+            Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::TRIGGER_OFFERED, watcher.name,
+                                                                    {}, std::nullopt, offer->getId());
             ges.enqueueGameEvent(notice, controller->getPlayerId());
             continue; // a Ward offer never groups
         }
@@ -4077,21 +4073,17 @@ void offerTriggers(Server_Game *game,
         if (entry.offer->getOfferCount() > 1) {
             effectsupport::refreshOfferGroupText(entry.controller, entry.offer, ges);
         }
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
-        notice.set_card_id(entry.offer->getId());
-        notice.set_card_name(entry.name.toStdString());
+        Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::TRIGGER_OFFERED, entry.name, {},
+                                                                std::nullopt, entry.offer->getId());
         if (entry.offer->getOfferCount() > 1) {
             notice.set_value(entry.offer->getOfferCount());
         }
         ges.enqueueGameEvent(notice, entry.controller->getPlayerId());
     }
     if (omitted > 0) {
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::TRIGGER_FLOOD_CAPPED);
-        notice.set_value(omitted);
-        notice.set_reason(
-            QStringLiteral("%1 additional triggers omitted; resolve manually").arg(omitted).toStdString());
+        Event_GameLogNotice notice = effecthandlers::makeNotice(
+            Event_GameLogNotice::TRIGGER_FLOOD_CAPPED, QString(),
+            QStringLiteral("%1 additional triggers omitted; resolve manually").arg(omitted), omitted);
         ges.enqueueGameEvent(notice, firstCapped->getPlayerId());
     }
     if (!ownAbilityEvents.isEmpty()) {
@@ -4156,10 +4148,8 @@ void offerAttackCosts(Server_Game *game,
             if (createdOut) {
                 createdOut->append({controller->getPlayerId(), offer->getId()});
             }
-            Event_GameLogNotice notice;
-            notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
-            notice.set_card_id(offer->getId());
-            notice.set_card_name(effecthandlers::nameOf(card).toStdString());
+            Event_GameLogNotice notice = effecthandlers::makeNotice(
+                Event_GameLogNotice::TRIGGER_OFFERED, effecthandlers::nameOf(card), {}, std::nullopt, offer->getId());
             ges.enqueueGameEvent(notice, controller->getPlayerId());
         }
     }
@@ -4303,9 +4293,7 @@ void Server_Game::runStaticOffers(GameEventStorage &ges, bool joinCause)
                 made.append({pass, own});
             }
             progressed = true;
-            Event_GameLogNotice notice;
-            notice.set_card_name(cardName.toStdString());
-            notice.set_notice_type(Event_GameLogNotice::CARD_RESOLVED);
+            Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::CARD_RESOLVED, cardName);
             if (!warning.isEmpty()) {
                 notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
                 notice.set_reason(warning.toStdString());

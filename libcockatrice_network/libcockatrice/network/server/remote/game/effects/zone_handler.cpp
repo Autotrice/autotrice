@@ -45,7 +45,6 @@
 #include <QPointer>
 #include <QRegularExpression>
 #include <algorithm>
-#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -80,6 +79,7 @@
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/rules/zone_move_spec.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
 #include <utility>
@@ -800,18 +800,14 @@ public:
             attached.set_card_id(card->getId());
             attached.set_target_player_id(attachPlayer->getPlayerId());
             ges.enqueueGameEvent(attached, owner->getPlayerId());
-            Event_GameLogNotice notice;
-            notice.set_notice_type(Event_GameLogNotice::AURA_ATTACHED);
-            notice.set_card_id(card->getId());
-            notice.set_card_name(nameOf(card).toStdString());
-            notice.set_reason(attachPlayer->getPlayerName().toStdString());
+            Event_GameLogNotice notice =
+                effecthandlers::makeNotice(Event_GameLogNotice::AURA_ATTACHED, nameOf(card),
+                                           attachPlayer->getPlayerName(), std::nullopt, card->getId());
             ges.enqueueGameEvent(notice, owner->getPlayerId());
         }
 
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::GRAVEYARD_CARD_MOVED);
-        notice.set_card_id(card->getId());
-        notice.set_card_name(nameOf(card).toStdString());
+        Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::GRAVEYARD_CARD_MOVED, nameOf(card),
+                                                                {}, std::nullopt, card->getId());
         notice.set_zone_name(destination.toStdString());
         notice.set_reason(owner->getPlayerName().toStdString());
         ges.enqueueGameEvent(notice, owner->getPlayerId());
@@ -1358,11 +1354,9 @@ public:
                 attached.set_card_id(card->getId());
                 attached.set_target_player_id(attachPlayer->getPlayerId());
                 ges.enqueueGameEvent(attached, owner->getPlayerId());
-                Event_GameLogNotice notice;
-                notice.set_notice_type(Event_GameLogNotice::AURA_ATTACHED);
-                notice.set_card_id(card->getId());
-                notice.set_card_name(nameOf(card).toStdString());
-                notice.set_reason(attachPlayer->getPlayerName().toStdString());
+                Event_GameLogNotice notice =
+                    effecthandlers::makeNotice(Event_GameLogNotice::AURA_ATTACHED, nameOf(card),
+                                               attachPlayer->getPlayerName(), std::nullopt, card->getId());
                 ges.enqueueGameEvent(notice, owner->getPlayerId());
             }
         }
@@ -1534,10 +1528,8 @@ public:
         }
         undoSteps.append(undoStep);
 
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::SPELL_LEFT_STACK);
-        notice.set_card_id(movedId);
-        notice.set_card_name(name.toStdString());
+        Event_GameLogNotice notice =
+            effecthandlers::makeNotice(Event_GameLogNotice::SPELL_LEFT_STACK, name, {}, std::nullopt, movedId);
         notice.set_zone_name(destination.toStdString());
         notice.set_reason(holder->getPlayerName().toStdString());
         ges.enqueueGameEvent(notice, holder->getPlayerId());
@@ -1689,11 +1681,8 @@ public:
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> & /*undoSteps*/) override
     {
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-        notice.set_card_name(name.toStdString());
-        notice.set_value(1);
-        notice.set_reason(reason);
+        Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, name,
+                                                                QString::fromStdString(reason), 1);
         ges.enqueueGameEvent(notice, caster->getPlayerId());
     }
 
@@ -3279,7 +3268,8 @@ public:
                 (spec.defined == QLatin1String("ChosenCard") || spec.defined == QLatin1String("Imprinted"));
             // A zone-scoped `Valid<Zone>` form names the cards of that zone, so the move works from it.
             const bool wordedOrigin = origin == QLatin1String(ZoneNames::HAND) ||
-                                       origin == QLatin1String(ZoneNames::EXILE) || origin == QLatin1String(ZoneNames::DECK);
+                                      origin == QLatin1String(ZoneNames::EXILE) ||
+                                      origin == QLatin1String(ZoneNames::DECK);
             const QString originWord = wordedOrigin ? rules::forgeWordOf(origin) : QString();
             const bool zoneDefined =
                 defined.kind == rules::DefinedSpec::ValidZone && !originWord.isEmpty() && defined.zone == originWord;
@@ -6807,12 +6797,8 @@ void effecthandlers::attachEnteredCard(GameEventStorage &ges,
     cmd.set_target_card_id(host->getId());
     ResponseContainer rc(0);
     if (enterer->cmdAttachCard(cmd, rc, ges) == Response::RespOk) {
-        Event_GameLogNotice attached;
-        attached.set_notice_type(Event_GameLogNotice::AURA_ATTACHED);
-        attached.set_card_id(card->getId());
-        attached.set_card_name(nameOf(card).toStdString());
-        attached.set_value(host->getId());
-        attached.set_reason(nameOf(host).toStdString());
+        Event_GameLogNotice attached = effecthandlers::makeNotice(Event_GameLogNotice::AURA_ATTACHED, nameOf(card),
+                                                                  nameOf(host), host->getId(), card->getId());
         ges.enqueueGameEvent(attached, logPlayer->getPlayerId());
     }
 }

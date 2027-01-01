@@ -310,13 +310,10 @@ void applyEtbCounters(Server_Game *game,
             ges.enqueueGameEvent(notice, controller->getPlayerId());
         } else if (const int reduction = compleatedLoyaltyReduction(card, face); reduction > 0) {
             // The starting loyalty was already lowered before its counter replacements (server_enter_event).
-            Event_GameLogNotice notice;
-            notice.set_notice_type(Event_GameLogNotice::CARD_RESOLVED);
-            notice.set_card_id(card->getId());
-            notice.set_card_name(effecthandlers::nameOf(card).toStdString());
-            notice.set_zone_name(ZoneNames::TABLE);
-            notice.set_reason(
-                QStringLiteral("Compleated: enters with %1 fewer loyalty counters").arg(reduction).toStdString());
+            Event_GameLogNotice notice = effecthandlers::makeNotice(
+                Event_GameLogNotice::CARD_RESOLVED, effecthandlers::nameOf(card),
+                QStringLiteral("Compleated: enters with %1 fewer loyalty counters").arg(reduction), std::nullopt,
+                card->getId(), ZoneNames::TABLE);
             ges.enqueueGameEvent(notice, controller->getPlayerId());
         }
     }

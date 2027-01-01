@@ -34,7 +34,6 @@
 
 #include <QSet>
 #include <algorithm>
-#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_shuffle.pb.h>
@@ -53,6 +52,7 @@
 #include <libcockatrice/rules/set_constraint.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/rules/zone_move_spec.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::nameOf;
@@ -300,11 +300,9 @@ public:
                     attach.set_card_id(pickedId);
                     attach.set_target_player_id(attachPlayer->getPlayerId());
                     ges.enqueueGameEvent(attach, receiver->getPlayerId());
-                    Event_GameLogNotice attached;
-                    attached.set_notice_type(Event_GameLogNotice::AURA_ATTACHED);
-                    attached.set_card_id(pickedId);
-                    attached.set_card_name(nameOf(entered).toStdString());
-                    attached.set_reason(attachPlayer->getPlayerName().toStdString());
+                    Event_GameLogNotice attached =
+                        effecthandlers::makeNotice(Event_GameLogNotice::AURA_ATTACHED, nameOf(entered),
+                                                   attachPlayer->getPlayerName(), std::nullopt, pickedId);
                     ges.enqueueGameEvent(attached, receiver->getPlayerId());
                 }
                 if (entered) {
@@ -352,9 +350,7 @@ public:
         const bool movesOut = mode == SearchMode::Move;
         const bool isPublic =
             found && !faceDown && (movesOut ? (destination != QLatin1String(ZoneNames::HAND) || reveal) : reveal);
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::LIBRARY_SEARCHED);
-        notice.set_card_name(source.toStdString());
+        Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::LIBRARY_SEARCHED, source);
         notice.set_zone_name(destination.toStdString());
         notice.set_value(foundCount);
         notice.set_card_id(movesOut && isPublic && foundCount == 1 ? foundId : -1);

@@ -3,6 +3,7 @@
 // trigger token (rules::kImmediateTriggerOffer) on the controller's stack that runs Execute$ on its own.
 
 #include "../defined_resolver.h"
+#include "../effect_handler.h"
 #include "../effect_support_board_eval.h"
 #include "../effect_support_offer_lifecycle.h"
 #include "../effect_support_utils.h"
@@ -190,10 +191,8 @@ public:
             offer->setChosenCards(chosen);
         }
 
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
-        notice.set_card_id(offer->getId());
-        notice.set_card_name(name.toStdString());
+        Event_GameLogNotice notice =
+            effecthandlers::makeNotice(Event_GameLogNotice::TRIGGER_OFFERED, name, {}, std::nullopt, offer->getId());
         ges.enqueueGameEvent(notice, caster->getPlayerId());
 
         ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, caster->getPlayerId(), offer->getId());

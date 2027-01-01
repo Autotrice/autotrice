@@ -5323,12 +5323,9 @@ void Server_Game::runDuties(DutyMoment moment, bool begins, bool again)
         if (!zone || zone->getName() != QLatin1String(ZoneNames::EXILE)) {
             continue; // not due yet, or left to the player
         }
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::ALT_CAST_EXILED);
-        notice.set_card_id(entry.cardId);
-        notice.set_card_name(entry.name.toStdString());
-        notice.set_zone_name(ZoneNames::EXILE);
-        notice.set_reason(UNEARTH_DUTY);
+        Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::ALT_CAST_EXILED, entry.name,
+                                                                QString::fromStdString(UNEARTH_DUTY), std::nullopt,
+                                                                entry.cardId, ZoneNames::EXILE);
         ges.enqueueGameEvent(notice, entry.controllerId);
     }
     ges.sendToGame(this);
@@ -5356,9 +5353,7 @@ void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, Game
         if (count == 0) {
             return;
         }
-        Event_GameLogNotice notice;
-        notice.set_notice_type(type);
-        notice.set_value(count);
+        Event_GameLogNotice notice = effecthandlers::makeNotice(type, QString(), {}, count);
         ges.enqueueGameEvent(notice, -1);
         recomputeStatics(ges);
         if (moment.kind != DurationMoment::EndOfCombat || !passingSteps) {
@@ -7070,8 +7065,7 @@ Event_GameLogNotice lossUnknownNotice(Server_Game *game, const QString &playerNa
                             .arg(name, playerName.isEmpty() ? QStringLiteral("a player") : playerName);
     gaplog::noteResolveGap(game, QStringLiteral("partial:loss-replacement"), name, {}, QStringLiteral("GameLoss"), why,
                            QStringLiteral("playerWouldLose"));
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+    Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, QString());
     if (card) {
         notice.set_card_id(card->getId());
     }
@@ -7673,8 +7667,7 @@ void Server_Game::runEndStepHooks()
     }
     // The monarch draws a card at the beginning of their end step.
     if (draws > 0) {
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::MONARCH_DRAW);
+        Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::MONARCH_DRAW, QString());
         ges.enqueueGameEvent(notice, rules->monarchId);
         monarch->drawCardsWithUndo(ges, draws);
     }
@@ -7845,9 +7838,8 @@ bool Server_Game::announceHandSize(Server_Player *player, GameEventStorage &ges)
     if (handSize <= maxHandSize) {
         return false;
     }
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::HAND_SIZE_EXCEEDED);
-    notice.set_value(handSize);
+    Event_GameLogNotice notice =
+        effecthandlers::makeNotice(Event_GameLogNotice::HAND_SIZE_EXCEEDED, QString(), {}, handSize);
     notice.set_limit(maxHandSize);
     ges.enqueueGameEvent(notice, player->getPlayerId());
     rules->handSizeHoldLimit = maxHandSize;
@@ -8284,9 +8276,8 @@ bool Server_Game::keepHandSize(int playerId, GameEventStorage &ges)
     }
     const auto *hand =
         getPlayers().value(playerId) ? getPlayers().value(playerId)->getZones().value(ZoneNames::HAND) : nullptr;
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::HAND_SIZE_KEPT);
-    notice.set_value(hand ? hand->getCards().size() : 0);
+    Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::HAND_SIZE_KEPT, QString(), {},
+                                                            static_cast<int>(hand ? hand->getCards().size() : 0));
     notice.set_limit(rules->handSizeHoldLimit);
     ges.enqueueGameEvent(notice, playerId);
     ges.flushToGame(this);
@@ -10805,9 +10796,8 @@ bool Server_Game::evaluateLayer2(GameEventStorage &ges, const char *noticeReason
         if (serverrules::changeController(this, card, targetPlayer, ges)) {
             moved = true;
             if (noticeReason != nullptr || whileSourceEndedSubjects.contains(card)) {
-                Event_GameLogNotice notice;
-                notice.set_notice_type(Event_GameLogNotice::CONTROL_CHANGED);
-                notice.set_card_id(card->getId());
+                Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::CONTROL_CHANGED, QString(),
+                                                                        {}, std::nullopt, card->getId());
                 const QString displayName = effecthandlers::nameOf(card);
                 notice.set_card_name(displayName.toStdString());
                 notice.set_value(effectiveId);

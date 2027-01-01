@@ -200,14 +200,15 @@ public:
                     controller->getGame(), QStringLiteral("partial:step-skipped"),
                     subject ? subject->getName() : QStringLiteral("Connive"), {}, QStringLiteral("Connive"),
                     QStringLiteral("a replacement effect changes where discarded cards go"), QStringLiteral("resolve"));
-                Event_GameLogNotice blockedNotice;
-                blockedNotice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-                blockedNotice.set_card_name(subject ? nameOf(subject).toStdString()
-                                                    : std::string(tokens > 0 ? "Recruit" : "Connive"));
-                blockedNotice.set_value(1);
                 // The card is still in the hand and everyone reads this, so it is not named.
-                blockedNotice.set_reason("a replacement effect changes where the discarded cards would go, so the "
-                                         "discard and what follows from it are left to you; do them by hand");
+                Event_GameLogNotice blockedNotice = effecthandlers::makeNotice(
+                    Event_GameLogNotice::CARD_PARTIALLY_RESOLVED,
+                    subject      ? nameOf(subject)
+                    : tokens > 0 ? QStringLiteral("Recruit")
+                                 : QStringLiteral("Connive"),
+                    QStringLiteral("a replacement effect changes where the discarded cards would go, so the "
+                                   "discard and what follows from it are left to you; do them by hand"),
+                    1);
                 ges.enqueueGameEvent(blockedNotice, controller->getPlayerId());
                 return;
             }
@@ -229,18 +230,17 @@ public:
         if (unknownCard) {
             const Server_Card *picked = unknownCard;
             rules::reportGap(QStringLiteral("manual:connive-types"), picked->getName());
-            Event_GameLogNotice notice;
-            notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-            notice.set_card_name(subject ? nameOf(subject).toStdString()
-                                         : std::string(tokens > 0 ? "Recruit" : "Connive"));
-            notice.set_value(1);
-            notice.set_reason(
+            Event_GameLogNotice notice = effecthandlers::makeNotice(
+                Event_GameLogNotice::CARD_PARTIALLY_RESOLVED,
+                subject      ? nameOf(subject)
+                : tokens > 0 ? QStringLiteral("Recruit")
+                             : QStringLiteral("Connive"),
                 (tokens > 0 ? QStringLiteral("recruit could not tell whether %1 is a land; create the token by hand "
                                              "if it was a nonland card")
                             : QStringLiteral("connive could not tell whether %1 is a land; add the counter by hand "
                                              "if it was a nonland card"))
-                    .arg(picked->getName())
-                    .toStdString());
+                    .arg(picked->getName()),
+                1);
             ges.enqueueGameEvent(notice, controller->getPlayerId());
             return;
         }

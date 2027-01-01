@@ -79,11 +79,8 @@ public:
         // CR 701.44: the revealed card is public, so unlike a private library look (Scry/Dig), card_id/card_name
         // name the actual card revealed (not the exploring creature) once we know it; every recipient gets the
         // same notice (enqueueGameEvent's default sends to both the private player and everyone else).
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::LIBRARY_LOOKED);
-        notice.set_card_name(kFamily.toStdString());
-        notice.set_card_id(-1);
-        notice.set_zone_name(ZoneNames::DECK);
+        Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::LIBRARY_LOOKED, kFamily, {},
+                                                                std::nullopt, -1, ZoneNames::DECK);
         if (!deck || !hand || !grave) {
             return;
         }

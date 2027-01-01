@@ -70,16 +70,14 @@ public:
         }
         if (omitted > 0) {
             rules::reportGap(QStringLiteral("manual:capped"), QString::number(omitted)); // GAP-LOG-2
-            Event_GameLogNotice notice;
-            notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-            notice.set_card_name(spellName.toStdString());
-            notice.set_value(omitted);
-            notice.set_reason(QStringLiteral("%1 stopped at %2 permanents; %3 more left for you to %4 by hand")
-                                  .arg(tap ? QStringLiteral("TapAll") : QStringLiteral("UntapAll"))
-                                  .arg(kMaxCards)
-                                  .arg(omitted)
-                                  .arg(tap ? QStringLiteral("tap") : QStringLiteral("untap"))
-                                  .toStdString());
+            Event_GameLogNotice notice = effecthandlers::makeNotice(
+                Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, spellName,
+                QStringLiteral("%1 stopped at %2 permanents; %3 more left for you to %4 by hand")
+                    .arg(tap ? QStringLiteral("TapAll") : QStringLiteral("UntapAll"))
+                    .arg(kMaxCards)
+                    .arg(omitted)
+                    .arg(tap ? QStringLiteral("tap") : QStringLiteral("untap")),
+                omitted);
             ges.enqueueGameEvent(notice, caster->getPlayerId());
         }
         if (changed.isEmpty()) {

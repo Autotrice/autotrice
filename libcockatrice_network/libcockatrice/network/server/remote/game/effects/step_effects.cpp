@@ -2,6 +2,7 @@
 
 #include "step_effects.h"
 
+#include "../effect_handler.h"
 #include "../effect_support_board_eval.h"
 #include "../effect_support_card_snapshot.h"
 #include "../effect_support_counter_mill.h"
@@ -240,10 +241,8 @@ void CardCounterOp::execute(Step &step, StepRun &run) const
         noteDamage(step, step.controller, step.card, -delta);
     }
     if (before > 0 && step.card->getCounter(step.counterId) == 0) {
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::LOYALTY_ZERO);
-        notice.set_card_id(step.card->getId());
-        notice.set_card_name(nameOf(step.card).toStdString());
+        Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::LOYALTY_ZERO, nameOf(step.card),
+                                                                {}, std::nullopt, step.card->getId());
         notices.append(notice);
     }
 }
@@ -482,11 +481,9 @@ void CreateTokensOp::execute(Step &step, StepRun &run) const
                 const QString defenderName =
                     combat::enterAttacking(game, ges, owner, token, step.attackPlayerId, step.attackCardId);
                 if (!defenderName.isEmpty()) {
-                    Event_GameLogNotice notice;
-                    notice.set_notice_type(Event_GameLogNotice::ENTERED_ATTACKING);
-                    notice.set_card_id(token->getId());
-                    notice.set_card_name(nameOf(token).toStdString());
-                    notice.set_reason(defenderName.toStdString());
+                    Event_GameLogNotice notice =
+                        effecthandlers::makeNotice(Event_GameLogNotice::ENTERED_ATTACKING, nameOf(token), defenderName,
+                                                   std::nullopt, token->getId());
                     notices.append(notice);
                 }
             }
@@ -698,10 +695,8 @@ void UmbraOp::execute(Step &step, StepRun &run) const
     if (!reason.isEmpty()) {
         gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {}, reason,
                                QStringLiteral("resolve"));
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-        notice.set_card_name(nameOf(card).toStdString());
-        notice.set_reason(reason.toStdString());
+        Event_GameLogNotice notice =
+            effecthandlers::makeNotice(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, nameOf(card), reason);
         notices.append(notice);
     } else if (step.card) {
         // The damage this resolve marked was just healed, so the ledger the leave steps read follows.

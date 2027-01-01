@@ -115,10 +115,9 @@ public:
         Server_Player *taker = result.taker ? result.taker : player;
         Server_CardZone *foundTo = taker->getZones().value(result.foundZone);
         Server_CardZone *restTo = player->getZones().value(result.restZone);
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::DIG_UNTIL);
-        notice.set_card_name(spellName.toStdString());
-        notice.set_zone_name(ZoneNames::DECK);
+        Event_GameLogNotice notice =
+            effecthandlers::makeNotice(Event_GameLogNotice::DIG_UNTIL, spellName, {}, std::nullopt,
+                                       effecthandlers::kNoticeCardIdUnset, ZoneNames::DECK);
         if (!deck || !foundTo || !restTo || libraryIds(deck).mid(0, result.revealed.size()) != result.revealed) {
             rules::reportGap(QStringLiteral("manual:library-changed"), spellName); // GAP-LOG-2
             notice.set_value(0);
@@ -550,11 +549,10 @@ public:
             if (!ctx.caster) {
                 return QStringLiteral("this dig asks the caster whether the found card moves; resolve it by hand");
             }
-            const PromptSpec confirm =
-                twoOptionPrompt(PromptSpec::Confirm, ctx.caster->getPlayerId(),
-                                QStringLiteral("Move the found card (%1)?").arg(foundCards.first()->getName()),
-                                QStringLiteral("yes"), QStringLiteral("no"), QStringLiteral("Move it"),
-                                QStringLiteral("Don't"));
+            const PromptSpec confirm = twoOptionPrompt(
+                PromptSpec::Confirm, ctx.caster->getPlayerId(),
+                QStringLiteral("Move the found card (%1)?").arg(foundCards.first()->getName()), QStringLiteral("yes"),
+                QStringLiteral("no"), QStringLiteral("Move it"), QStringLiteral("Don't"));
             QStringList answer;
             if (!ctx.ask(confirm, answer)) {
                 return {}; // the resolver reports the question, or why the stored answer no longer fits

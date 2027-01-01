@@ -134,12 +134,9 @@ Server_Player *newControllerOf(const QString &who, const EffectPlanContext &ctx,
 
 void noteControl(GameEventStorage &ges, const Server_Card *card, int newControllerId, const char *what)
 {
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::CONTROL_CHANGED);
-    notice.set_card_id(card->getId());
-    notice.set_card_name(nameOf(card).toStdString());
-    notice.set_value(newControllerId);
-    notice.set_reason(what);
+    Event_GameLogNotice notice =
+        effecthandlers::makeNotice(Event_GameLogNotice::CONTROL_CHANGED, nameOf(card), QString::fromStdString(what),
+                                   newControllerId, card->getId());
     ges.enqueueGameEvent(notice, newControllerId);
 }
 

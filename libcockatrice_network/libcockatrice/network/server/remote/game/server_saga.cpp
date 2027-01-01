@@ -88,10 +88,8 @@ struct Batch
         if (made) {
             made->append({controller->getPlayerId(), token->getId()});
         }
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::TRIGGER_OFFERED);
-        notice.set_card_id(token->getId());
-        notice.set_card_name(effecthandlers::nameOf(saga).toStdString());
+        Event_GameLogNotice notice = effecthandlers::makeNotice(
+            Event_GameLogNotice::TRIGGER_OFFERED, effecthandlers::nameOf(saga), {}, std::nullopt, token->getId());
         ges->enqueueGameEvent(notice, controller->getPlayerId());
         return true;
     }
@@ -99,11 +97,9 @@ struct Batch
     void finish()
     {
         if (omitted > 0) {
-            Event_GameLogNotice notice;
-            notice.set_notice_type(Event_GameLogNotice::TRIGGER_FLOOD_CAPPED);
-            notice.set_value(omitted);
-            notice.set_reason(
-                QStringLiteral("%1 additional triggers omitted; resolve manually").arg(omitted).toStdString());
+            Event_GameLogNotice notice = effecthandlers::makeNotice(
+                Event_GameLogNotice::TRIGGER_FLOOD_CAPPED, QString(),
+                QStringLiteral("%1 additional triggers omitted; resolve manually").arg(omitted), omitted);
             ges->enqueueGameEvent(notice, firstCapped->getPlayerId());
         }
     }

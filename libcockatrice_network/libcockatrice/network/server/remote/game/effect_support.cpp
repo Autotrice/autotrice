@@ -202,8 +202,7 @@ Event_GameLogNotice effecthandlers::makeNotice(Event_GameLogNotice::NoticeType t
                                                int cardId,
                                                const char *zone)
 {
-    Event_GameLogNotice notice;
-    notice.set_notice_type(type);
+    Event_GameLogNotice notice = effecthandlers::makeNotice(type, QString());
     if (cardId != effecthandlers::kNoticeCardIdUnset) {
         notice.set_card_id(cardId);
     }

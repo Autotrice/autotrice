@@ -1330,15 +1330,14 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         // GAP-LOG-3: the cap is automation the players must finish by hand
         gaplog::noteResolveGap(game, QStringLiteral("sba:loop-cap"), QStringLiteral("State-based actions"), {}, {},
                                QStringLiteral("%1 left over").arg(left), QStringLiteral("sba"));
-        Event_GameLogNotice more;
-        more.set_notice_type(notices.size() > sendCount ? notices[sendCount].notice.notice_type()
-                                                        : Event_GameLogNotice::SBA_ZERO_TOUGHNESS);
-        more.set_card_id(-1);
-        more.set_value(left);
-        more.set_reason(QStringLiteral("%1 more state-based action%2 to take by hand")
-                            .arg(left)
-                            .arg(left == 1 ? QString() : QStringLiteral("s"))
-                            .toStdString());
+        Event_GameLogNotice more =
+            effecthandlers::makeNotice(notices.size() > sendCount ? notices[sendCount].notice.notice_type()
+                                                                  : Event_GameLogNotice::SBA_ZERO_TOUGHNESS,
+                                       QString(),
+                                       QStringLiteral("%1 more state-based action%2 to take by hand")
+                                           .arg(left)
+                                           .arg(left == 1 ? QString() : QStringLiteral("s")),
+                                       left, -1);
         ges.enqueueGameEvent(more, -1);
     }
     state.notified = notified;

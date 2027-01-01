@@ -41,7 +41,6 @@
 #include <QHash>
 #include <QSet>
 #include <algorithm>
-#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -73,6 +72,7 @@
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/rules/triggers/event_params.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
 #include <tuple>
@@ -7642,14 +7642,10 @@ void CostPayer::noticeFreeCast(const Server_Card *spell, GameEventStorage &ges) 
     if (owed <= 0) {
         return;
     }
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::COST_PAID);
-    notice.set_card_id(spell->getId());
-    notice.set_card_name(effecthandlers::nameOf(spell).toStdString());
-    notice.set_value(0);
-    notice.set_reason(QStringLiteral("no mana; another card still makes this free spell cost {%1}: pay it by hand")
-                          .arg(owed)
-                          .toStdString());
+    Event_GameLogNotice notice = effecthandlers::makeNotice(
+        Event_GameLogNotice::COST_PAID, effecthandlers::nameOf(spell),
+        QStringLiteral("no mana; another card still makes this free spell cost {%1}: pay it by hand").arg(owed), 0,
+        spell->getId());
     ges.enqueueGameEvent(notice, player->getPlayerId());
 }
 

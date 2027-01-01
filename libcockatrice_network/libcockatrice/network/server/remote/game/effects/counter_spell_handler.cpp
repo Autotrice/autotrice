@@ -3,6 +3,7 @@
 // libcockatrice/rules.
 
 #include "../defined_resolver.h"
+#include "../effect_handler.h"
 #include "../effect_support_card_snapshot.h"
 #include "../effect_support_move_verdict.h"
 #include "../effect_support_replacement_gates.h"
@@ -433,10 +434,8 @@ void executeCounterStep(Server_Game *game,
     undoStep.counteredGlobalIndex = game->stack().globalStackIndexOf(holder->getPlayerId(), countered->getId());
     // The move deletes the arrows at the countered spell's targets; undo draws them again.
     snapshotArrowsOf(game, countered, undoStep.counteredArrows);
-    Event_GameLogNotice notice;
-    notice.set_notice_type(Event_GameLogNotice::SPELL_COUNTERED);
-    notice.set_card_id(countered->getId());
-    notice.set_card_name(nameOf(countered).toStdString());
+    Event_GameLogNotice notice = effecthandlers::makeNotice(Event_GameLogNotice::SPELL_COUNTERED, nameOf(countered), {},
+                                                            std::nullopt, countered->getId());
     notice.set_zone_name(step.destination.toStdString());
     if (countered->isOfferedAbility()) {
         // A countered ability stays used for ActivationLimit$ (the snapshot above keeps the flag for undo).
