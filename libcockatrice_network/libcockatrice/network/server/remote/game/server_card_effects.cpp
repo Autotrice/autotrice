@@ -287,7 +287,6 @@ QString resolvePermanentSpellImpl(Server_Game *game,
     record.spellVanishedTargets = card->getVanishedTargets();
     record.spellVanishedFacts = card->getVanishedFacts();
     snapshotArrowsOf(game, card, record.spellArrows);
-    const QSet<int> blessingBefore = game->getCitysBlessingHolders();
     if (mutateHost) {
         QString mergeWhy;
         if (!effecthandlers::mergeSpellIntoHost(game, library, caster, card, mutateHost, mutateOver, ges, record.steps,
@@ -352,11 +351,9 @@ QString resolvePermanentSpellImpl(Server_Game *game,
     if (!plans.isEmpty()) {
         EnterBatch::commitPreMove(game, library, {card}, {taker}, plans, ges, record.steps, &record);
     }
-    serverrules::checkPermanentAscend(game, library, ges);
-    for (int pid : game->getCitysBlessingHolders()) {
-        if (!blessingBefore.contains(pid) && !record.citysBlessingGrantedTo.contains(pid)) {
-            record.citysBlessingGrantedTo.append(pid);
-        }
+    {
+        const Server_Game::UndoStepsScope undoScope(game, &record.steps);
+        serverrules::checkPermanentAscend(game, library, ges);
     }
     optionalCostCommitted = true;
     if (recordOut) {

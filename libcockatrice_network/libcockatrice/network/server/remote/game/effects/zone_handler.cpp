@@ -1790,7 +1790,7 @@ QString planPreMoveBatch(const EffectPlanContext &ctx,
         for (Server_Player *p : ctx.players) {
             Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
             for (Server_Card *c : table ? table->getCards() : QList<Server_Card *>()) {
-                if (ctx.isLeaving(c)) {
+                if (ctx.leaving(c)) {
                     excludedFromBoard.insert(c);
                 }
             }
@@ -4776,7 +4776,7 @@ private:
         if ((!serverrules::onBattlefield(card) && !plannedEntry) || !controller) {
             return QStringLiteral("%1 is not on the battlefield").arg(nameOf(card));
         }
-        if (ctx.isLeaving && ctx.isLeaving(card)) {
+        if (ctx.leaving(card)) {
             return QStringLiteral("%1 would leave the battlefield twice; resolve it by hand").arg(nameOf(card));
         }
         if (ctx.isDamaged && ctx.isDamaged(card)) {
@@ -5106,8 +5106,7 @@ private:
                     }
                     const bool emblem = extraName == QLatin1String(ZoneNames::COMMAND) && !card->isCommander();
                     // A permanent already set to leave this resolve can't be picked a second time.
-                    const bool leaving =
-                        extraName == QLatin1String(ZoneNames::TABLE) && ctx.isLeaving && ctx.isLeaving(card);
+                    const bool leaving = extraName == QLatin1String(ZoneNames::TABLE) && ctx.leaving(card);
                     if (!emblem && !leaving && !cards.contains(card)) {
                         otherZone.insert(card, extraName);
                         cards.append(card);
@@ -5987,7 +5986,7 @@ private:
                     return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
                         .arg(nameOf(card), spec.changeType);
                 }
-                if (m == rules::Match::Yes && !(ctx.isLeaving && ctx.isLeaving(card))) {
+                if (m == rules::Match::Yes && !(ctx.leaving(card))) {
                     candidates.append(card);
                 }
             }
@@ -6157,7 +6156,7 @@ private:
                 if (!enterer) {
                     continue;
                 }
-                if (ctx.isLeaving && ctx.isLeaving(card)) {
+                if (ctx.leaving(card)) {
                     return QStringLiteral("%1 would leave the battlefield before this effect; resolve it by hand")
                         .arg(nameOf(card));
                 }

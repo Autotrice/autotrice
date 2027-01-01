@@ -140,7 +140,7 @@ public:
         if (amount <= 0) {
             return {}; // endures 0: nothing happens
         }
-        const bool onTable = !(ctx.isLeaving && ctx.isLeaving(subject));
+        const bool onTable = !(ctx.leaving(subject));
         // The token side, planned the way Amass plans its Army.
         const rules::ScriptAbility tokenLink =
             rules::LinkBuilder::db("Token").param("TokenScript", kSpiritScript).param("TokenAmount", "1").build();

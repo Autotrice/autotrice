@@ -120,7 +120,7 @@ public:
         QList<EffectTarget> hit = effectsupport::linkTargets(ctx);
         for (EffectTarget &each : hit) {
             if (each.card) {
-                if (!each.controller || (ctx.isLeaving && ctx.isLeaving(each.card))) {
+                if (!each.controller || (ctx.leaving(each.card))) {
                     return refuse(QStringLiteral("%1 is leaving the battlefield; prevent the damage by hand")
                                       .arg(nameOf(each.card)));
                 }
@@ -305,7 +305,7 @@ public:
                                           ? qobject_cast<Server_Player *>(each.card->getZone()->getPlayer())
                                           : nullptr;
                 }
-                if (!each.controller || (ctx.isLeaving && ctx.isLeaving(each.card))) {
+                if (!each.controller || (ctx.leaving(each.card))) {
                     return QStringLiteral("%1 is leaving the battlefield; prevent the damage by hand")
                         .arg(nameOf(each.card));
                 }

@@ -156,7 +156,7 @@ public:
         }
         QList<Server_Card *> subjects;
         const auto keep = [&](Server_Card *card) {
-            if (card && !subjects.contains(card) && !(ctx.isLeaving && ctx.isLeaving(card))) {
+            if (card && !subjects.contains(card) && !(ctx.leaving(card))) {
                 subjects.append(card);
             }
         };

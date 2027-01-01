@@ -439,7 +439,7 @@ struct ResolveUndoStep
         CounterSpell, ///< a spell countered off the stack (countered, counteredStackIndex, counteredGlobalIndex)
         Counter,      ///< a player counter, commander damage and poison included (playerId, counterId, delta)
         MillExile,    ///< Mill whose cards a graveyard redirect sent to playerId's exile (milledCardIds)
-        DayTime,      ///< day/night changed as a permanent entered (dayTimeBefore)
+        DayTime,      ///< day/night changed by a resolve or as a permanent entered (dayTimeBefore, dayTimeAfter)
         EnterHaste,   ///< KW-RIOT: the permanent entered with haste by its choice; undo clears it (cardId, playerId)
         TributePaid,  ///< KW-TRIBUTE: the opponent paid tribute as the permanent entered; undo clears it (cardId,
                       ///< playerId)
@@ -457,6 +457,7 @@ struct ResolveUndoStep
     int delta = 0;         ///< Damage: damage added; CardCounter: change in the counter (negative when it was lowered);
                            ///< Counter: change of playerId's counter
     int dayTimeBefore = 0; ///< DayTime: Server_Game::DayTime before the resolve, as an int
+    int dayTimeAfter = 0;  ///< DayTime: Server_Game::DayTime the resolve set, as an int
     QList<int> drawnCardIds;
     QList<int> milledCardIds;  ///< Mill, MillExile: ids where they went, in the order they were milled (top first)
     bool tappedBefore = false; ///< Tap: its state before the resolve (it changed to the opposite)
@@ -634,8 +635,6 @@ struct ResolveRecord
     /// it belongs to; undo puts it back when that turn is still the current one.
     std::shared_ptr<const rules::TurnHistory> turnHistoryBefore;
     int turnHistoryEpoch = -1;
-    /// Players who gained the city's blessing during this resolve (spell Ascend or permanent Ascend); undo reverts.
-    QList<int> citysBlessingGrantedTo;
 
     /// The name to show this record to a viewer who may (@p maySeeHiddenName) or may not see a face-down spell's
     /// face: the real name only for its controller and a judge (CR 708.6), the public placeholder for everyone else.

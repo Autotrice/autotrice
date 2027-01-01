@@ -601,8 +601,7 @@ public:
         if (isName && ctx.remembered) {
             ctx.remembered->plannedChosenName = value; // E7: later links of this resolve read it as `NamedCard`
         }
-        if (isName && (sourceGoneName || (ctx.remembered && ctx.sourcePermanent && ctx.isLeaving &&
-                                          ctx.isLeaving(ctx.sourcePermanent)))) {
+        if (isName && (sourceGoneName || (ctx.remembered && ctx.sourcePermanent && ctx.leaving(ctx.sourcePermanent)))) {
             // An earlier link of this chain sacrifices the source, or its cost already moved it off the battlefield,
             // so there is no permanent left to keep the name on: it lasts for this resolve only, like a spell's name
             // (The Heron Moon, The Stone Brain).
@@ -740,8 +739,7 @@ public:
             // Checked before anyone is asked: the number is kept on the source permanent, which must still be on the
             // battlefield (a QPointer stays set after the card moves zones).
             const Server_Card *source = ctx.sourcePermanent;
-            if (!source || !source->getZone() || source->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
-                (ctx.isLeaving && ctx.isLeaving(source))) {
+            if (!ctx.staysOnBattlefield(source)) {
                 return refuseBounds(QStringLiteral("the source is not on the battlefield to keep the number"));
             }
         }
@@ -891,8 +889,7 @@ public:
         }
         if (rules::ChooseLinkSpec(link).subAbility().trimmed().isEmpty()) {
             const Server_Card *source = ctx.sourcePermanent;
-            if (!source || !source->getZone() || source->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
-                (ctx.isLeaving && ctx.isLeaving(source))) {
+            if (!ctx.staysOnBattlefield(source)) {
                 return QStringLiteral("the source is not on the battlefield to keep the direction");
             }
         }
@@ -1562,7 +1559,7 @@ public:
                 if (!player || zone->getName() == QLatin1String(ZoneNames::STACK)) {
                     continue;
                 }
-                if (!spec.exile && !spec.library && ctx.isLeaving && ctx.isLeaving(card)) {
+                if (!spec.exile && !spec.library && ctx.leaving(card)) {
                     continue;
                 }
                 if (fromDefined) {
@@ -1975,8 +1972,7 @@ public:
             for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::STACK}) {
                 Server_CardZone *zone = player->getZones().value(QString::fromLatin1(zoneName));
                 for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
-                    if (!serverrules::exists(card) || card->isOfferedTrigger() ||
-                        (ctx.isLeaving && ctx.isLeaving(card))) {
+                    if (!serverrules::exists(card) || card->isOfferedTrigger() || (ctx.leaving(card))) {
                         continue;
                     }
                     const rules::CardFacts facts =

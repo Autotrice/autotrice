@@ -1,8 +1,8 @@
 // DayTime: the resolve side. The support side is libcockatrice/rules/effects/day_time.cpp.
 //
 // "It becomes day" / "it becomes night" (CR 730): one game-wide day/night state, changed through
-// Server_Game::setDayTime, which also notes a Mode$ DayTimeChanges event for the triggers that watch it. Undo puts the
-// state back, as the enter-day-time replacement's undo step does.
+// Server_Game::changeDayTime, which also notes a Mode$ DayTimeChanges event for the triggers that watch it and
+// records the ResolveUndoStep::DayTime that puts the state back (the enter-day-time replacement records the same one).
 
 #include "../effect_handler.h"
 #include "../server_game.h"
@@ -19,24 +19,19 @@ const QString kFamily = QStringLiteral("DayTime");
 class DayTimeEffect : public PlannedEffect
 {
 public:
-    DayTimeEffect(Server_Game *_game, Server_Game::DayTime _before, Server_Game::DayTime _after, int _casterId)
-        : game(_game), before(_before), after(_after), casterId(_casterId)
+    DayTimeEffect(Server_Game *_game, Server_Game::DayTime _after, int _casterId)
+        : game(_game), after(_after), casterId(_casterId)
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         // The Daybound/Nightbound permanents turn with the change, as one step with it.
-        game->setDayTimeAndTransform(after, casterId, ges);
-        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, -1, -1);
-        step.data.insert(QStringLiteral("before"), int(before));
-        step.data.insert(QStringLiteral("after"), int(after));
-        undoSteps.append(step);
+        game->changeDayTime(after, casterId, ges, &undoSteps, true);
     }
 
 private:
     Server_Game *game;
-    Server_Game::DayTime before;
     Server_Game::DayTime after;
     int casterId;
 };
@@ -73,23 +68,20 @@ public:
             return QStringLiteral("DayTime Value$ %1 is not resolved by the server yet").arg(value);
         }
         if (after != before) {
-            out.effects.append(std::make_shared<DayTimeEffect>(ctx.game, before, after, ctx.caster->getPlayerId()));
+            out.effects.append(std::make_shared<DayTimeEffect>(ctx.game, after, ctx.caster->getPlayerId()));
         }
         return {};
     }
 
-    QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
+    // The change is recorded as a ResolveUndoStep::DayTime by Server_Game::changeDayTime, so no Handler step of this
+    // family exists to check or undo.
+    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
     {
-        if (int(game->getDayTime()) != step.data.value(QStringLiteral("after")).toInt()) {
-            return QStringLiteral("the time of day has changed since the resolve");
-        }
         return {};
     }
 
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
+    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
     {
-        game->setDayTime(Server_Game::DayTime(step.data.value(QStringLiteral("before")).toInt()));
-        game->showDayNightBoundFaces(ges, false); // the faces come back with the state, without new Transformed events
     }
 };
 
