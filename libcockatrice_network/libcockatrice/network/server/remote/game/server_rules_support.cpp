@@ -4073,6 +4073,18 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             facts.cmcKnown = true;
             facts.manaCostKnown = true;
             facts.colorsKnown = true;
+            // CR 708.2a: a face-down permanent has no keywords of its own, but it can gain them (an equipment, an
+            // anthem, a counter, an end-of-turn grant): combatKeywordsOf reads only those, never the hidden face's.
+            // A read that can't be made (a selector walk in progress, or off the battlefield) leaves them unknown.
+            if (const Server_CardZone *zone = card->getZone();
+                card->getFaceDown() && readHost && needKeywords && !grantingTypes && !abilityLossWalkActive() &&
+                !keywordWalkRead() && zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE &&
+                zone->getPlayer()->getGame()) {
+                bool unknown = false;
+                facts.keywords = combatKeywordsOf(library, card, &unknown);
+                facts.keywordsIncomplete = unknown;
+                facts.keywordsKnown = true;
+            }
         } else if (!card->getManualTypes().isEmpty() && card->getTokenScript().isEmpty() &&
                    card->getCopyOf().isEmpty()) {
             facts.typesKnown = true;

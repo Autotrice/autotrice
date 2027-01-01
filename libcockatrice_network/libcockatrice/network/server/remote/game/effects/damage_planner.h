@@ -175,8 +175,8 @@ QString applyDamageEvent(Server_Game *game,
                          const DamageEventOptions &options,
                          QList<DamageEventResult> *results = nullptr);
 
-/// What dealImmediateDamage did. @p steps are every undo step the damage recorded, life changes included (the caller
-/// keeps the ones its own undo does not already cover); @p events are the DamageDone events for the caller to offer.
+/// What dealImmediateDamage did. @p steps are every undo step the damage recorded, life changes of every player
+/// included, so undoing them takes the whole event back; @p events are the DamageDone events for the caller to offer.
 struct ImmediateDamageOutcome
 {
     int dealt = 0;
@@ -191,6 +191,32 @@ struct ImmediateDamageOutcome
 /// event that may ask the player something (CR 614.12, 616.1), and a replacement line the planner can't apply is
 /// unreadable: each of those is refused so the player does it by hand.
 QString immediateDamageRefusal(Server_Game *game, const rules::CardScriptLibrary &library, const DamageEventHit &hit);
+
+/// What a run of damage forecasts has used up so far: the events happen one after the other, and nothing on the board
+/// changes while they are judged.
+struct DamageForecastUse
+{
+    int shield = 0;     ///< how much the damaged player's prevention shields already stopped
+    QList<int> effects; ///< the Effects whose once-only line already applied
+};
+
+/// What one immediate damage event to a player would do.
+struct DamageForecast
+{
+    QString refusal;     ///< non-empty: the event would be refused (immediateDamageRefusal)
+    bool known = false;  ///< false: it can't be told, so the caller keeps the printed amount
+    int dealt = 0;       ///< the damage after prevention and amount lines
+    int lifeLost = 0;    ///< the life it costs at most: a line that limits the loss isn't counted on
+    bool usesUp = false; ///< a shield or a once-only line made it so, and the next event may not have it
+};
+
+/// The damage dealImmediateDamage would deal for @p hit (a player is the victim), asked from the same checks and lines.
+/// Nothing changes and no gap is noted. @p use, when given, is what the events before this one used up; this event's
+/// own use is added to it.
+DamageForecast forecastImmediateDamage(Server_Game *game,
+                                       const rules::CardScriptLibrary &library,
+                                       const DamageEventHit &hit,
+                                       DamageForecastUse *use = nullptr);
 
 /// Deals @p hit as one damage event right now (applyDamageEvent), after immediateDamageRefusal said it can. Returns the
 /// refusal, or empty.
@@ -368,18 +394,16 @@ public:
                      Server_Player *responder = nullptr,
                      int minEach = 1);
     QString damageCardDirect(Server_Card *permanent, Server_Player *battlefield, int amount);
-    QString applyPlayerDamage(const QList<Server_Player *> &to, int hurt);
     void useUpEffect(int effectId);
-    QString dealRedirected(const effectsupport::DamageRedirect &redirect, int amount);
     void markPlannedDamage(Server_Card *c, int amount);
     QString damageCard(Server_Card *permanent, Server_Player *battlefield, int amount);
+    /// Plans @p amount of damage to each of @p to: replacement bodies, redirects, prevention and amount lines, then the
+    /// life loss or poison. The only way to damage a player. @p context is what a replacement body is planned with
+    /// (null: the planner's own, as for a permanent).
+    QString damagePlayers(const QList<Server_Player *> &to, int amount, const EffectPlanContext *context = nullptr);
 
     /// The refusal for the damage @p source would deal (empty: it can be planned); the same as damageRefusal.
     QString refusal(const Server_Card *source, bool sourceMine = true, const QString &damageApi = {});
-    /// Plans @p amount of damage to @p card (on @p battlefield).
-    QString toCard(Server_Card *card, Server_Player *battlefield, int amount);
-    /// Plans @p amount of damage to each of @p players.
-    QString toPlayers(const QList<Server_Player *> &players, int amount);
     /// Splits @p total among @p targets through a DIVIDE prompt; false while the prompt is pending or refused.
     bool divide(const QList<Target> &targets, int total, QList<int> &split);
     /// Starts a DealDamage / DamageAll link: clears what the previous link counted.
@@ -391,6 +415,25 @@ public:
     QList<int> linkRetired() const;
 
 private:
+    /// The life loss or poison itself, once damagePlayers has applied everything that changes the damage.
+    QString applyPlayerDamage(const QList<Server_Player *> &to, int hurt);
+    QString dealRedirected(const effectsupport::DamageRedirect &redirect, int amount);
+    /// Appends a step that deals damage, naming its source and controller to DamageDone triggers.
+    void appendDamage(Step step);
+    /// The context a replacement body is planned with; @p asking is set when its question stays unanswered.
+    EffectPlanContext bodyContext(bool &asking);
+    /// Notes that the current source's damage uses up a once-only Effect line (see onceContested).
+    void noteOnceOnly(int effectId);
+    /// Makes the source of @p hit and its controller the current ones.
+    void enterHit(const DamageHit &hit, int defaultController);
+    /// Why the prevention shields of the one victim of @p hits, from several sources, can't be planned, or empty.
+    QString sharedShieldRefusal(const QList<DamageHit> &hits, int defaultController);
+
+    int batchHits = 0;                            ///< the hits of the batch being dealt (0 outside dealBatch)
+    QSet<const Server_Card *> batchTakers;        ///< the cards this batch hits, or that it redirected a hit to
+    QSet<const Server_Player *> batchChained;     ///< the players whose damage in this batch a body chain replaced
+    QHash<int, const Server_Card *> onceOnlyUser; ///< the source whose damage in this batch used each once-only Effect
+    bool onceContested = false;                   ///< two sources of this batch would use the same one
     Server_Game *game;
     const rules::CardScriptLibrary &library;
     const QList<Server_Player *> &players;

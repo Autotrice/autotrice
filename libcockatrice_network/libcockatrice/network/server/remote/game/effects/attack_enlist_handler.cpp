@@ -81,13 +81,7 @@ public:
         buff.targetZoneChanges = attacker->getZoneChanges();
         buff.sourceName = attacker->getName();
         buff.addPower = power; // the duration default is until end of turn
-        controller->getGame()->addEotBuffs({buff});
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::EotBuff;
-        step.playerId = controller->getPlayerId();
-        step.cardId = attacker->getId();
-        step.addedBuffs = {buff};
-        undoSteps.append(step);
+        effecthandlers::addEotBuffsWithUndo(controller->getGame(), {buff}, undoSteps);
     }
 
 private:

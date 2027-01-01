@@ -277,3 +277,35 @@ TEST_F(DicePtExchangeTest, AFaceWithAnOddRollChainStaysUncovered)
 }
 
 } // namespace
+
+TEST_F(DicePtExchangeTest, UndoingAHandEnterTakesTheRolledBasePtBuffAway)
+{
+    startGame();
+    testRng.queue = {4, 2};
+    Server_Card *whacker = play(players[0], "Test Whacker"); // a hand move: the roll is recorded as enter work
+    ASSERT_NE(whacker, nullptr);
+    ASSERT_EQ(game->getEotBuffs().size(), 1); // the rolled base power and toughness
+    EXPECT_EQ(game->getEotBuffs().first().setPower, 4);
+    EXPECT_EQ(game->getEotBuffs().first().setToughness, 2);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_EQ(whacker->getZone()->getName(), QString(ZoneNames::HAND)); // the enter itself is undone too
+}
+
+TEST_F(DicePtExchangeTest, ResolvingTheCreatureSpellRecordsTheRolledBuffInItsUndoSteps)
+{
+    startGame();
+    testRng.queue = {4, 2};
+    Server_Card *spell = put(players[0], "Test Whacker", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    bool recorded = false; // a buff step whose addedBuffs holds exactly the roll's base P/T buff
+    for (const ResolveUndoStep &step : game->lastResolveRecord().steps) {
+        for (const EndOfTurnBuff &buff : step.addedBuffs) {
+            recorded = recorded || (buff.setsPT && buff.setPower == 4 && buff.setToughness == 2);
+        }
+    }
+    EXPECT_TRUE(recorded);
+}

@@ -172,6 +172,26 @@ bool keywordRemovalWalkActive()
     return keywordRemovalWalk;
 }
 
+QStringList faceDownBaseKeywords(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    const Server_CardZone *zone = card->getZone();
+    if (!card->getFaceDown() || !zone || zone->getName() != ZoneNames::TABLE) {
+        return {};
+    }
+    // KW-MORPH (CR 702.168a): a face-down Disguise permanent has ward {2}; CR 701.58a: a cloaked one too (#1986).
+    if (card->isCloaked()) {
+        return {QStringLiteral("Ward:2")};
+    }
+    if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
+        for (const QString &line : chosen.script->faces[qMax(0, chosen.face)].keywords) {
+            if (rules::AltCastSpec::parse(line).kind == rules::AltCastSpec::Disguise) {
+                return {QStringLiteral("Ward:2")};
+            }
+        }
+    }
+    return {};
+}
+
 QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
                              const Server_Card *card,
                              bool *unknown,
@@ -224,29 +244,18 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
     if (loss.kind == AbilityLossKind::Unknown) {
         isUnknown = true;
     }
-    if (card->getFaceDown()) {
-        if (loss.kind != AbilityLossKind::None) {
-            return storeAndReturn({});
-        }
-        // KW-MORPH (CR 702.168a): a face-down Disguise permanent has ward {2}; nothing else of the face shows through.
-        // CR 701.58a: a cloaked permanent has ward {2} too (#1986).
-        if (zone && zone->getName() == ZoneNames::TABLE && card->isCloaked()) {
-            return storeAndReturn({QStringLiteral("Ward:2")});
-        }
-        if (zone && zone->getName() == ZoneNames::TABLE) {
-            if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
-                for (const QString &line : chosen.script->faces[qMax(0, chosen.face)].keywords) {
-                    if (rules::AltCastSpec::parse(line).kind == rules::AltCastSpec::Disguise) {
-                        return storeAndReturn({QStringLiteral("Ward:2")});
-                    }
-                }
-            }
-        }
-        return storeAndReturn({});
+    // CR 708.2a: a face-down permanent has no abilities of its own, so none of the printed face shows through; it
+    // can still gain keywords from outside (CR 613), which the walks below read as for any permanent.
+    const bool faceDown = card->getFaceDown();
+    QStringList faceDownBase;
+    if (faceDown && loss.kind == AbilityLossKind::None) {
+        faceDownBase = faceDownBaseKeywords(library, card);
     }
-    QStringList keywords;
+    QStringList keywords = faceDownBase;
     // Printed keywords are removed in layer 6 when a removal applies (or withheld as unknown).
-    if (loss.kind == AbilityLossKind::None) {
+    if (faceDown) {
+        // no printed keywords (above)
+    } else if (loss.kind == AbilityLossKind::None) {
         if (const rules::CardFace *swapped = serverrules::swappedTextBoxFaceOf(game, card)) {
             keywords = swapped->keywords; // EXCHANGE-TEXT-BOX: the exchanged text box's keywords
         } else if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
@@ -866,10 +875,7 @@ int blockCapacity(Server_Game *game, const rules::CardScriptLibrary &library, co
         buffExtra += buff.canBlockExtra;
     }
     capacity += buffExtra;
-    if (card->getFaceDown()) {
-        return capacity; // a resolved effect reaches a face-down creature; its hidden lines and the statics are not
-                         // read
-    }
+    // CR 708.2a: a face-down creature has no lines of its own, but a static that grants extra blocks still reaches it.
     std::optional<bool> typesMutable;
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {

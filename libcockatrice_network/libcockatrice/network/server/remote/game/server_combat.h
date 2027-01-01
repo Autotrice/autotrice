@@ -42,6 +42,10 @@ bool keywordRemovalWalkActive();
 /// static grant or selector could not be evaluated, so the list may be incomplete. @p uncertain gets the keywords that
 /// is about: each may or may not be there, listed or not. A caller that asks about one keyword reads this instead of
 /// @p unknown, so a doubt about another keyword doesn't stop it.
+/// The keywords a face-down permanent has before anything is granted to it (CR 708.2a): none of its hidden face's,
+/// only the ward {2} of a cloaked or Disguise permanent (CR 701.58a, 702.168a). Empty off the battlefield.
+QStringList faceDownBaseKeywords(const rules::CardScriptLibrary &library, const Server_Card *card);
+
 QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
                              const Server_Card *card,
                              bool *unknown = nullptr,

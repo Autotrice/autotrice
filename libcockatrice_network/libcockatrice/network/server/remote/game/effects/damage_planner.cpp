@@ -16,13 +16,16 @@
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_keyword_statics.h"
+#include "../server_life_statics.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "damage_counter_removal.h"
+#include "life_replace.h"
 #include "replacement_body.h"
 
 #include <QHash>
+#include <algorithm>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -106,6 +109,7 @@ struct PreparedDamageHit
     int amount = 0;
     QString counterKind;     ///< a planeswalker's or battle's counters the damage takes off
     bool isCreature = false; ///< for infect and wither: true when the types can't be read, too
+    bool usesUp = false;     ///< a shield or a once-only Effect line changes this hit and is used up by it
 };
 
 struct PendingLifelink
@@ -186,13 +190,30 @@ bool damagedAsCreature(const rules::CardScriptLibrary &library, const Server_Car
     return facts.types.isEmpty() || facts.types.contains(QStringLiteral("Creature"));
 }
 
+/// The shield used up after @p shieldUsed more of it: a once-only shield is gone after one event whatever it had left,
+/// and which shield took the damage isn't told here, so then none is counted on any more.
+int useShieldOf(const Server_Game *game, int before, int shieldUsed)
+{
+    if (shieldUsed <= 0) {
+        return before;
+    }
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.preventOnce && buff.preventAmount > 0) {
+            return EndOfTurnBuff::kPreventAll;
+        }
+    }
+    return qMin(before, EndOfTurnBuff::kPreventAll - shieldUsed) + shieldUsed;
+}
+
 QString preflightDamageEvent(Server_Game *game,
                              const rules::CardScriptLibrary &library,
                              const QList<DamageEventHit> &hits,
                              const DamageEventOptions &options,
                              QList<PreparedDamageHit> &prepared,
-                             bool noteGap)
+                             bool noteGap,
+                             DamageForecastUse *use = nullptr)
 {
+    // @p use: a forecast of events that follow each other; what the earlier ones used up is gone for this one.
     for (int i = 0; i < hits.size() && i < prepared.size(); ++i) {
         if (!prepared.at(i).active) {
             continue;
@@ -216,6 +237,9 @@ QString preflightDamageEvent(Server_Game *game,
         if (!hit.unpreventable && !reflectFirst) {
             QString by;
             effectsupport::PreventingEffect once;
+            if (use) {
+                once.spent = use->effects;
+            }
             if (effectsupport::effectPreventsDamage(game, library, hit.source, controllerId, hit.victim, hit.victimCard,
                                                     hit.amount, hit.combat, &by, &once)) {
                 if (once.contested) {
@@ -227,6 +251,10 @@ QString preflightDamageEvent(Server_Game *game,
                     return QStringLiteral("%1 and another prevention would both stop this damage; resolve it by hand")
                         .arg(by);
                 }
+                prepared[i].usesUp = once.effectId >= 0;
+                if (use && once.effectId >= 0) {
+                    use->effects.append(once.effectId);
+                }
                 continue;
             }
         }
@@ -235,14 +263,16 @@ QString preflightDamageEvent(Server_Game *game,
         if (options.removal) {
             options.removal(victimId, cardId, applies, useShield);
         }
-        const int shield = (applies && !useShield) ? 0 : game->preventShieldOf(victimId, cardId, hit.source);
+        const int shield = (applies && !useShield)
+                               ? 0
+                               : qMax(0, game->preventShieldOf(victimId, cardId, hit.source) - (use ? use->shield : 0));
         int stopped = 0;
         QString by;
         int counters = 0;
         QString counterType;
         int shieldUsed = 0;
         QString refusal;
-        QList<int> retire;
+        QList<int> retire = use ? use->effects : QList<int>();
         const int amount = effectsupport::replacedDamageAmount(
             game, library, hit.source, controllerId, hit.victim, hit.victimCard, hit.amount, hit.combat, &stopped, &by,
             applies ? nullptr : &counters, &counterType, shield, &shieldUsed, hit.unpreventable, &refusal, &retire);
@@ -252,6 +282,11 @@ QString preflightDamageEvent(Server_Game *game,
         prepared[i].judged = !applies && !reflectFirst && shield == 0 && shieldUsed == 0 && stopped == 0 &&
                              counters == 0 && retire.isEmpty() && hit.retireEffectId < 0;
         prepared[i].amount = amount;
+        prepared[i].usesUp = shieldUsed > 0 || retire.size() > (use ? use->effects.size() : 0);
+        if (use) {
+            use->effects = retire;
+            use->shield = useShieldOf(game, use->shield, shieldUsed);
+        }
         if (prepared.at(i).judged && hit.victimCard) {
             bool kindKnown = false;
             prepared[i].counterKind = serverrules::damageCounterKind(library, hit.victimCard, kindKnown);
@@ -293,7 +328,8 @@ QString preflightDamageEvent(Server_Game *game,
 QString immediateRefusal(Server_Game *game,
                          const rules::CardScriptLibrary &library,
                          const QList<DamageEventHit> &hits,
-                         const QList<PreparedDamageHit> &prepared)
+                         const QList<PreparedDamageHit> &prepared,
+                         const QList<int> &spent = {})
 {
     for (int i = 0; i < hits.size() && i < prepared.size(); ++i) {
         if (!prepared.at(i).active) {
@@ -308,7 +344,7 @@ QString immediateRefusal(Server_Game *game,
             return QStringLiteral("%1 changes how damage is dealt; tap it by hand").arg(replacer->getName());
         }
         const effectsupport::DamageRedirect redirect = effectsupport::damageRedirect(
-            game, library, hit.source, controllerId, hit.victim, hit.victimCard, hit.amount, hit.combat);
+            game, library, hit.source, controllerId, hit.victim, hit.victimCard, hit.amount, hit.combat, spent);
         if (!redirect.refusal.isEmpty()) {
             return redirect.refusal;
         }
@@ -317,7 +353,7 @@ QString immediateRefusal(Server_Game *game,
                 .arg(redirect.holder ? redirect.holder->getName() : redirect.name);
         }
         const effectsupport::DamageBodyHit body = effectsupport::damageBody(
-            game, library, hit.source, controllerId, hit.victim, hit.victimCard, hit.amount, hit.combat);
+            game, library, hit.source, controllerId, hit.victim, hit.victimCard, hit.amount, hit.combat, spent);
         if (!body.refusal.isEmpty()) {
             return body.refusal;
         }
@@ -354,7 +390,8 @@ QString checkDamageEvent(Server_Game *game,
 
 bool EventShieldCounters::held(const Server_Game *game, const Server_Card *card)
 {
-    return card && game->getAutomateCardEffects() && card->getCounter(card->counterIdForType(QStringLiteral("shield"))) > 0;
+    return card && game->getAutomateCardEffects() &&
+           card->getCounter(card->counterIdForType(QStringLiteral("shield"))) > 0;
 }
 
 QString applyDamageEvent(Server_Game *game,
@@ -822,6 +859,44 @@ QString immediateDamageRefusal(Server_Game *game, const rules::CardScriptLibrary
     return checkDamageEvent(game, library, {hit}, options);
 }
 
+DamageForecast forecastImmediateDamage(Server_Game *game,
+                                       const rules::CardScriptLibrary &library,
+                                       const DamageEventHit &hit,
+                                       DamageForecastUse *use)
+{
+    const serverrules::BoardEvalScope evalScope(game, library);
+    // Only a question: what the lines refuse is no gap until the damage is really dealt.
+    const gaplog::QuietProbe quiet;
+    const gaplog::ResolveRefusalScope unrecorded(game);
+    DamageForecastUse own;
+    DamageForecastUse &used = use ? *use : own;
+    DamageForecast out;
+    QList<PreparedDamageHit> prepared;
+    out.refusal = prepareDamageHits(game, library, {hit}, prepared);
+    if (out.refusal.isEmpty()) {
+        out.refusal = immediateRefusal(game, library, {hit}, prepared, used.effects);
+    }
+    if (out.refusal.isEmpty()) {
+        out.refusal = preflightDamageEvent(game, library, {hit}, {}, prepared, false, &used);
+    }
+    if (!out.refusal.isEmpty() || !hit.victim || hit.victimCard ||
+        game->preventShieldOf(hit.victim->getPlayerId(), -1, hit.source, true) > 0) {
+        return out; // a reflecting shield deals the damage again, to a player this does not judge
+    }
+    out.known = true;
+    out.dealt = prepared.first().amount;
+    out.usesUp = prepared.first().usesUp;
+    out.lifeLost = out.dealt;
+    if (out.dealt > 0 && !prepared.first().poison) { // poison counters are no life, but they aren't free either
+        const Server_Card *unreadable = nullptr;
+        out.lifeLost = serverrules::canLoseLife(hit.victim)
+                           ? qMax(out.dealt, effectsupport::replacedLifeLoss(library, serverrules::livePlayers(game),
+                                                                             out.dealt, hit.victim, true, &unreadable))
+                           : 0;
+    }
+    return out;
+}
+
 QString dealImmediateDamage(Server_Game *game,
                             const rules::CardScriptLibrary &library,
                             GameEventStorage &ges,
@@ -830,12 +905,14 @@ QString dealImmediateDamage(Server_Game *game,
 {
     DamageEventOptions options;
     options.ges = &ges;
-    options.undoSteps = &outcome.steps;
+    ResolveRecord record; // keeps the steps even if the event stops halfway, so undo can take back what was done
+    options.record = &record;
     options.damageEvents = &outcome.events;
     options.noticePlayerId = hit.victim ? hit.victim->getPlayerId() : -1;
     options.retireSpentShields = true;
     QList<DamageEventResult> results;
     const QString refusal = applyDamageEvent(game, library, {hit}, options, &results);
+    outcome.steps += record.steps;
     if (refusal.isEmpty() && !results.isEmpty()) {
         outcome.dealt = results.first().dealt;
     }
@@ -845,16 +922,6 @@ QString dealImmediateDamage(Server_Game *game,
 QString DamagePlanner::refusal(const Server_Card *source, bool sourceMine, const QString &damageApi)
 {
     return damageRefusal(source, sourceMine, damageApi);
-}
-
-QString DamagePlanner::toCard(Server_Card *permanent, Server_Player *battlefield, int amount)
-{
-    return damageCard(permanent, battlefield, amount);
-}
-
-QString DamagePlanner::toPlayers(const QList<Server_Player *> &to, int amount)
-{
-    return applyPlayerDamage(to, amount);
 }
 
 bool DamagePlanner::divide(const QList<Target> &targets, int total, QList<int> &split)
@@ -872,22 +939,110 @@ void DamagePlanner::beginLink(const rules::ScriptAbility &link)
     excessRedirected = 0;
 }
 
+void DamagePlanner::enterHit(const DamageHit &hit, int defaultController)
+{
+    if (hit.source) {
+        // The source of a hit is only read, never changed; the planner's own source member is not const.
+        effectDamageSource = const_cast<Server_Card *>(hit.source);
+        Server_CardZone *zone = hit.source->getZone();
+        auto *owner = zone && zone->getName() == ZoneNames::TABLE ? zone->getPlayer() : nullptr;
+        effectDamageSourceController = owner ? owner->getPlayerId() : defaultController;
+    }
+}
+
+void DamagePlanner::noteOnceOnly(int effectId)
+{
+    if (batchHits < 2 || effectId < 0) {
+        return;
+    }
+    const auto user = onceOnlyUser.constFind(effectId);
+    if (user == onceOnlyUser.cend()) {
+        onceOnlyUser.insert(effectId, effectDamageSource);
+    } else if (user.value() != effectDamageSource) {
+        onceContested = true;
+    }
+}
+
+QString DamagePlanner::sharedShieldRefusal(const QList<DamageHit> &hits, int defaultController)
+{
+    Server_Card *victimCard = hits.first().card;
+    Server_Player *victim =
+        victimCard ? qobject_cast<Server_Player *>(victimCard->getZone()->getPlayer()) : hits.first().player;
+    const int victimId = victim->getPlayerId();
+    const int cardId = victimCard ? victimCard->getId() : -1;
+    QList<DamageHit> shielded;
+    int shield = 0;
+    int total = 0;
+    for (const DamageHit &hit : hits) {
+        enterHit(hit, defaultController);
+        const int stops = game->preventShieldOf(victimId, cardId, effectDamageSource);
+        if (stops <= 0 || damageUnpreventable ||
+            effectsupport::damageCantBePrevented(game, library, effectDamageSource, effectDamageSourceController, false,
+                                                 victimCard)) {
+            continue;
+        }
+        shielded.append(hit);
+        shield = stops;
+        total += hit.amount;
+    }
+    if (shielded.size() < 2) {
+        return {};
+    }
+    const QString refusal = QStringLiteral("%1 has a prevention shield and several sources damage it at once, so which "
+                                           "damage it prevents is a choice; resolve it by hand")
+                                .arg(victimCard ? nameOf(victimCard) : victim->getPlayerName());
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.preventAmount <= 0 || buff.preventCombatOnly ||
+            (!buff.preventAnyVictim && (buff.targetPlayerId != victimId || buff.targetCardId != cardId))) {
+            continue;
+        }
+        const auto covers = std::count_if(shielded.cbegin(), shielded.cend(), [&](const DamageHit &hit) {
+            return Server_Game::preventShieldFrom(buff, hit.source);
+        });
+        // A shield for one source's damage, or for the next source only, isn't shared by all of them.
+        if (covers > 0 && (covers < shielded.size() || (buff.preventOnce && !buff.preventAnyVictim))) {
+            return refusal;
+        }
+    }
+    shield -= victimCard ? plannedPrevented.value(victimCard) : plannedPlayerPrevented.value(victim);
+    if (shield <= 0 || shield >= total) {
+        return {};
+    }
+    // CR 615.7: the shield runs out, and the victim's side picks the damage it stops. That only matters when the hits
+    // do different things or other lines change how much they deal, other than by one factor for all of them.
+    std::optional<std::tuple<bool, bool, bool, int>> first;
+    for (const DamageHit &hit : std::as_const(shielded)) {
+        enterHit(hit, defaultController);
+        if (const QString reason = damageRefusal(hit.source, hit.sourceMine); !reason.isEmpty()) {
+            return reason;
+        }
+        const effectsupport::KeywordDamage kind = effectsupport::keywordDamageOf(damageKeywords);
+        const auto dealt = [&](int amount) {
+            return effectsupport::replacedDamageAmount(game, library, effectDamageSource, effectDamageSourceController,
+                                                       victim, victimCard, amount, false);
+        };
+        const int factor = dealt(1);
+        const std::tuple<bool, bool, bool, int> does(kind.lifelink, victimCard ? kind.minusCounters : kind.poison,
+                                                     victimCard && kind.deathtouch, factor);
+        if (!first) {
+            first = does;
+        }
+        if (does != *first || dealt(hit.amount) != factor * hit.amount) {
+            return refusal;
+        }
+    }
+    return {};
+}
+
 QString DamagePlanner::dealBatch(const QList<DamageHit> &hits)
 {
     Server_Card *const savedSource = effectDamageSource;
     const int savedController = effectDamageSourceController;
-    // The source of a hit is only read, never changed; the planner's own source member is not const.
-    const auto enter = [&](const DamageHit &hit) {
-        if (hit.source) {
-            effectDamageSource = const_cast<Server_Card *>(hit.source);
-            Server_CardZone *zone = hit.source->getZone();
-            auto *owner = zone && zone->getName() == ZoneNames::TABLE ? zone->getPlayer() : nullptr;
-            effectDamageSourceController = owner ? owner->getPlayerId() : savedController;
-        }
-    };
+    const auto enter = [&](const DamageHit &hit) { enterHit(hit, savedController); };
     const auto battlefieldOf = [](const DamageHit &hit) {
-        return hit.card ? qobject_cast<Server_Player *>(hit.card->getZone() ? hit.card->getZone()->getPlayer() : nullptr)
-                        : nullptr;
+        return hit.card
+                   ? qobject_cast<Server_Player *>(hit.card->getZone() ? hit.card->getZone()->getPlayer() : nullptr)
+                   : nullptr;
     };
     eventRemoval.clear();
     eventLineAfterShield.clear();
@@ -929,9 +1084,9 @@ QString DamagePlanner::dealBatch(const QList<DamageHit> &hits)
                              .arg(nameOf(each));
                 break;
             }
-            const bool unpreventable = damageUnpreventable || effectsupport::damageCantBePrevented(
-                                                                  game, library, hit.source,
-                                                                  effectDamageSourceController, false, each);
+            const bool unpreventable =
+                damageUnpreventable || effectsupport::damageCantBePrevented(game, library, hit.source,
+                                                                            effectDamageSourceController, false, each);
             allUnpreventable = allUnpreventable && unpreventable;
             damagers.append({hit.source, effectDamageSourceController, hit.amount, unpreventable});
         }
@@ -953,9 +1108,8 @@ QString DamagePlanner::dealBatch(const QList<DamageHit> &hits)
             }
             if (line && !through.isEmpty()) {
                 enter(hits.at(event.first()));
-                damagecounters::Outcome after =
-                    damagecounters::decide(game, library, battlefield, each, through, false, 0,
-                                           plannedCounterLoss.value(each), ask);
+                damagecounters::Outcome after = damagecounters::decide(game, library, battlefield, each, through, false,
+                                                                       0, plannedCounterLoss.value(each), ask);
                 if (!after.refusal.isEmpty()) {
                     result = after.refusal;
                     break;
@@ -969,9 +1123,8 @@ QString DamagePlanner::dealBatch(const QList<DamageHit> &hits)
             continue;
         }
         enter(hits.at(event.first()));
-        damagecounters::Outcome outcome =
-            damagecounters::decide(game, library, battlefield, each, damagers, false, 0,
-                                   plannedCounterLoss.value(each), ask);
+        damagecounters::Outcome outcome = damagecounters::decide(game, library, battlefield, each, damagers, false, 0,
+                                                                 plannedCounterLoss.value(each), ask);
         if (!outcome.refusal.isEmpty()) {
             result = outcome.refusal;
             break;
@@ -982,6 +1135,27 @@ QString DamagePlanner::dealBatch(const QList<DamageHit> &hits)
         }
         eventRemoval.insert(each, outcome);
     }
+    // What several sources share on one victim: a shield is used up across them (CR 615.7).
+    QHash<QPair<const Server_Card *, const Server_Player *>, QList<DamageHit>> byVictim;
+    batchHits = 0;
+    batchTakers.clear();
+    batchChained.clear();
+    for (const DamageHit &hit : hits) {
+        if (hit.amount > 0 && (hit.card ? battlefieldOf(hit) != nullptr : hit.player != nullptr)) {
+            ++batchHits;
+            if (hit.card) {
+                batchTakers.insert(hit.card);
+            }
+            byVictim[{hit.card, hit.card ? nullptr : hit.player}].append(hit);
+        }
+    }
+    for (auto it = byVictim.cbegin(); result.isEmpty() && it != byVictim.cend(); ++it) {
+        if (it.value().size() > 1) {
+            result = sharedShieldRefusal(it.value(), savedController);
+        }
+    }
+    onceOnlyUser.clear();
+    onceContested = false;
     for (int i = 0; result.isEmpty() && i < hits.size(); ++i) {
         const DamageHit &hit = hits.at(i);
         enter(hit);
@@ -992,12 +1166,16 @@ QString DamagePlanner::dealBatch(const QList<DamageHit> &hits)
                 result = battlefield ? damageCard(hit.card, battlefield, hit.amount)
                                      : QStringLiteral("%1 is not on a battlefield").arg(nameOf(hit.card));
             } else if (hit.player) {
-                result = hit.player->hasLifeCounter()
-                             ? applyPlayerDamage({hit.player}, hit.amount)
-                             : QStringLiteral("%1 has no life counter").arg(hit.player->getPlayerName());
+                result = damagePlayers({hit.player}, hit.amount);
             }
         }
+        if (result.isEmpty() && onceContested) {
+            result =
+                QStringLiteral("an effect that works once would change the damage of more than one source; resolve "
+                               "it by hand");
+        }
     }
+    batchHits = 0;
     eventRemoval.clear();
     eventLineAfterShield.clear();
     eventShieldCards.clear();
@@ -1078,6 +1256,13 @@ void DamagePlanner::nameEventSource(Step &step)
     }
 }
 
+void DamagePlanner::appendDamage(Step step)
+{
+    step.dealsDamage = true;
+    nameEventSource(step);
+    steps.append(step);
+}
+
 bool DamagePlanner::preventedByEffect(Server_Player *victim, Server_Card *victimCard, int amount)
 {
     if (damageUnpreventable) {
@@ -1109,6 +1294,7 @@ bool DamagePlanner::preventedByEffect(Server_Player *victim, Server_Card *victim
                                        "hand")
                             .arg(by);
     } else {
+        noteOnceOnly(once.effectId);
         if (once.effectId >= 0 && !retiredEffects.contains(once.effectId)) {
             retiredEffects.append(once.effectId);
             Step retire{Step::Handler, {}, 0};
@@ -1146,8 +1332,8 @@ int DamagePlanner::replacedByPermanents(Server_Player *victim,
                   (victimCard ? plannedPrevented.value(victimCard) : plannedPlayerPrevented.value(victim));
     // Each victim of one damage step gets a fresh retire list seeded from what was already retired before the
     // step started (so once-only effects apply to all victims in this step without doubling again in later steps).
-    QList<int> victimRetiredEffects =
-        stepRetired ? *stepRetired : (damageLinkRetired ? *damageLinkRetired : retiredBefore);
+    const QList<int> usedBefore = stepRetired ? *stepRetired : (damageLinkRetired ? *damageLinkRetired : retiredBefore);
+    QList<int> victimRetiredEffects = usedBefore;
     const int result =
         effectsupport::replacedDamageAmount(game, library, effectDamageSource, effectDamageSourceController, victim,
                                             victimCard, amount, false, &stopped, &by, &counters, &counterType, shield,
@@ -1168,6 +1354,9 @@ int DamagePlanner::replacedByPermanents(Server_Player *victim,
     }
     // t8-588: the once-only amount lines that just applied are used up with the rest of the resolve.
     for (int effectId : victimRetiredEffects) {
+        if (!usedBefore.contains(effectId)) {
+            noteOnceOnly(effectId);
+        }
         if (!retiredEffects.contains(effectId)) {
             Step retire{Step::Handler, {}, 0};
             retire.effect = std::make_shared<RetireEffectEffect>(game, effectId);
@@ -1179,8 +1368,8 @@ int DamagePlanner::replacedByPermanents(Server_Player *victim,
         (victimCard ? plannedPrevented[victimCard] : plannedPlayerPrevented[victim]) += shieldUsed;
         // CR 122.1c: one shield counter prevents all the damage of the event to its permanent, so the later hits of
         // the event add to the first one's Prevent step, which takes the counter off once.
-        const auto merged = eventShields.covers(victimCard, false) ? eventShieldStep.find(victimCard)
-                                                                    : eventShieldStep.end();
+        const auto merged =
+            eventShields.covers(victimCard, false) ? eventShieldStep.find(victimCard) : eventShieldStep.end();
         if (merged != eventShieldStep.end()) {
             steps[merged.value()].amount += shieldUsed;
         } else {
@@ -1340,9 +1529,9 @@ QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *b
         auto *pending = &eventRemoval;
         auto event = pending->find(permanent);
         if (eventLineAfterShield.contains(permanent) &&
-            (damageUnpreventable || effectsupport::damageCantBePrevented(game, library, effectDamageSource,
-                                                                         effectDamageSourceController, false,
-                                                                         permanent))) {
+            (damageUnpreventable ||
+             effectsupport::damageCantBePrevented(game, library, effectDamageSource, effectDamageSourceController,
+                                                  false, permanent))) {
             pending = &eventLineAfterShield; // an unpreventable hit: the shield doesn't stop it, the line still applies
             event = pending->find(permanent);
         }
@@ -1490,9 +1679,8 @@ QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *b
                 step.card = permanent;
                 step.controller = battlefield;
                 step.counterType = QStringLiteral("M1M1");
-                step.dealsDamage = true;
                 step.damageAmount = amount;
-                steps.append(step);
+                appendDamage(step);
                 damageDealtByLink += amount;
                 // The counters, not marked damage, decide lethality (the toughness already counts them), so the
                 // card joins the lethal pass without planned damage; deathtouch damage is still lethal (CR 702.2b).
@@ -1524,9 +1712,7 @@ QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *b
             Step step{Step::Damage, {}, amount};
             step.card = permanent;
             step.controller = battlefield;
-            step.dealsDamage = true;
-            nameEventSource(step);
-            steps.append(step);
+            appendDamage(step);
             if (keywordDamage.lifelink) {
                 gainLifelink(amount);
             }
@@ -1545,9 +1731,7 @@ QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *b
         step.card = permanent;
         step.controller = battlefield;
         step.counterId = counterId;
-        step.dealsDamage = true;
-        nameEventSource(step);
-        steps.append(step);
+        appendDamage(step);
         if (amount > 0 && keywordDamage.lifelink) {
             gainLifelink(amount);
         }
@@ -1572,11 +1756,14 @@ QString DamagePlanner::applyPlayerDamage(const QList<Server_Player *> &to, int h
     }
     const effectsupport::KeywordDamage keywordDamage = effectsupport::keywordDamageOf(damageKeywords);
     if (keywordDamage.poison) {
+        // CR 120.3b: the source's controller gives the poison counters.
+        Server_Player *sourceController = findLivePlayer(game, effectDamageSourceController);
+        Server_Player *giver = sourceController ? sourceController : caster;
         // #2992: a counter line the server can't apply (Melira, the Living Cure) keeps the damage by hand.
         for (const Server_Player *p : hurt > 0 ? to : QList<Server_Player *>()) {
             if (const Server_Card *replacer = effectsupport::counterBlocker(
                     library, players,
-                    effectsupport::CounterPlacement::onPlayer(p, QStringLiteral("poison"), caster, card))) {
+                    effectsupport::CounterPlacement::onPlayer(p, QStringLiteral("poison"), giver, card))) {
                 const QString reason =
                     QStringLiteral("%1 changes how counters are put; resolve it by hand").arg(nameOf(replacer));
                 gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, {}, reason,
@@ -1592,13 +1779,11 @@ QString DamagePlanner::applyPlayerDamage(const QList<Server_Player *> &to, int h
                 return reason;
             }
             const int landing =
-                effectsupport::replacedPlayerCounterCount(library, players, p, QStringLiteral("poison"), hurt, caster);
+                effectsupport::replacedPlayerCounterCount(library, players, p, QStringLiteral("poison"), hurt, giver);
             Step step{Step::PlayerCounter, {p}, landing};
             step.counterType = QStringLiteral("poison");
-            step.dealsDamage = true;
             step.damageAmount = hurt;
-            nameEventSource(step);
-            steps.append(step);
+            appendDamage(step);
             damageDealtByLink += hurt;
             if (!damagedPlayersByLink.contains(p)) {
                 damagedPlayersByLink.append(p);
@@ -1610,9 +1795,7 @@ QString DamagePlanner::applyPlayerDamage(const QList<Server_Player *> &to, int h
         return QString();
     }
     Step hurtStep{Step::Life, to, -hurt};
-    hurtStep.dealsDamage = true;
-    nameEventSource(hurtStep);
-    steps.append(hurtStep);
+    appendDamage(hurtStep);
     damageDealtByLink += hurt * static_cast<int>(to.size());
     for (Server_Player *p : to) {
         if (!damagedPlayersByLink.contains(p)) {
@@ -1627,6 +1810,7 @@ QString DamagePlanner::applyPlayerDamage(const QList<Server_Player *> &to, int h
 
 void DamagePlanner::useUpEffect(int effectId)
 {
+    noteOnceOnly(effectId);
     if (effectId >= 0 && !retiredEffects.contains(effectId)) {
         retiredEffects.append(effectId);
         Step retire{Step::Handler, {}, 0};
@@ -1639,6 +1823,17 @@ QString DamagePlanner::dealRedirected(const effectsupport::DamageRedirect &redir
 {
     useUpEffect(redirect.effectId);
     if (redirect.holder) {
+        // Each hit is judged alone here, so what the holder uses once for a whole event can't be shared with another
+        // hit on it.
+        const bool takesAnother = batchHits > 1 && batchTakers.contains(redirect.holder);
+        batchTakers.insert(redirect.holder);
+        if (takesAnother &&
+            (EventShieldCounters::held(game, redirect.holder) || damagecounters::lineActive(library, redirect.holder) ||
+             game->preventShieldOf(redirect.holderController->getPlayerId(), redirect.holder->getId(),
+                                   effectDamageSource) > 0)) {
+            return QStringLiteral("%1 takes redirected damage and something prevents damage to it; resolve it by hand")
+                .arg(nameOf(redirect.holder));
+        }
         return damageCardDirect(redirect.holder, redirect.holderController, amount);
     }
     if (!redirect.player->hasLifeCounter()) {
@@ -1659,6 +1854,121 @@ void DamagePlanner::markPlannedDamage(Server_Card *c, int amount)
     plannedMaxSingle[c] = qMax(plannedMaxSingle.value(c), amount);
 }
 
+EffectPlanContext DamagePlanner::bodyContext(bool &asking)
+{
+    EffectPlanContext context;
+    context.game = game;
+    context.library = &library;
+    context.players = players;
+    context.plannedAscend = spellAscends;
+    context.caster = caster;
+    context.spell = card;
+    context.sourcePermanent = sourcePermanent;
+    context.svars = &face.svars;
+    // t8-1051: a body that makes the controller pick (choose an opponent). An unanswered question stops the plan
+    // ("asking"): the resolve is redone with the answer.
+    context.ask = [this, &asking](const PromptSpec &spec, QStringList &keys) {
+        const bool answered = ask(spec, keys);
+        asking = asking || !answered;
+        return answered;
+    };
+    context.markDamaged = [this](Server_Card *c, int n) { markPlannedDamage(c, n); };
+    return context;
+}
+
+QString DamagePlanner::damagePlayers(const QList<Server_Player *> &to, int amount, const EffectPlanContext *context)
+{
+    for (const Server_Player *p : to) {
+        if (!p->hasLifeCounter()) {
+            return QStringLiteral("%1 has no life counter").arg(p->getPlayerName());
+        }
+    }
+    // T8-543: Infect deals damage to a player as poison counters instead of life loss (CR 120.3a); Wither leaves a
+    // player's damage alone.
+    QList<Server_Player *> hurtNow;
+    for (Server_Player *p : to) {
+        if (const QString refused = hitRefusal(p, nullptr, amount); !refused.isEmpty()) {
+            return refused;
+        }
+        if (bodyFirst) {
+            // S2b: the permanent-held redirect body replaces this damage (the gate was skipped for it).
+            bool bodyAsking = false;
+            std::optional<EffectPlanContext> own;
+            if (!context) {
+                own = bodyContext(bodyAsking);
+            }
+            effecthandlers::DamageRedirectBodyPlan body = effecthandlers::planDamageRedirectBody(
+                game, library, players, context ? *context : *own, effectDamageSource, effectDamageSourceController, p,
+                nullptr, amount, false, effectDamageSource, linkRetired(), damageUnpreventable);
+            if (!body.refusal.isEmpty()) {
+                return body.refusal;
+            }
+            if (bodyAsking) {
+                return QStringLiteral("asking"); // the question is reported; the resolve is redone with the answer
+            }
+            if (body.applied && rememberAmountLink) {
+                return QStringLiteral("a redirect body replaces this damage, so the damage dealt cannot be "
+                                      "remembered; resolve it by hand");
+            }
+            if (body.chain && batchHits > 1) {
+                // The bodies are planned before any of them runs, so a second one would count on the same cards.
+                if (batchChained.contains(p)) {
+                    return QStringLiteral("an effect replaces the damage several sources deal to %1 at once; resolve "
+                                          "it by hand")
+                        .arg(p->getPlayerName());
+                }
+                batchChained.insert(p);
+            }
+            if (body.applied) {
+                for (const std::shared_ptr<PlannedEffect> &effect : body.effects) {
+                    Step step{Step::Handler, {}, 0};
+                    step.effect = effect;
+                    steps.append(step);
+                }
+                useUpEffect(body.retireEffectId);
+                if (const int rest = amount - body.redirected; rest > 0) {
+                    if (const QString reason = applyPlayerDamage({p}, rest); !reason.isEmpty()) {
+                        return reason;
+                    }
+                }
+                continue;
+            }
+            // No body matches this damage: it is dealt like any other. The gate stays skipped only because the
+            // board-wide body line it would block is not this event's replacer.
+        }
+        const effectsupport::DamageRedirect redirect = effectsupport::damageRedirect(
+            game, library, effectDamageSource, effectDamageSourceController, p, nullptr, amount, false, linkRetired());
+        if (!redirect.refusal.isEmpty()) {
+            return redirect.refusal;
+        }
+        if (redirect.applies()) {
+            if (const QString reason = dealRedirected(redirect, amount); !reason.isEmpty()) {
+                return reason;
+            }
+            continue;
+        }
+        // FX-PREVENT: a resolved Effect that prevents all of this damage.
+        if (preventedByEffect(p, nullptr, amount)) {
+            if (!effectRefusal.isEmpty()) {
+                return effectRefusal;
+            }
+            continue;
+        }
+        const int rest = replacedByPermanents(p, nullptr, amount); // the player's shield is used with the other lines
+        if (!replacedRefusal.isEmpty()) {
+            return replacedRefusal;
+        }
+        if (rest > 0 && rest == amount) {
+            hurtNow.append(p);
+        } else if (rest > 0) {
+            if (const QString reason = applyPlayerDamage({p}, rest); !reason.isEmpty()) {
+                return reason;
+            }
+        }
+    }
+    return hurtNow.isEmpty() ? QString() : applyPlayerDamage(hurtNow, amount);
+}
+
 QString DamagePlanner::damageCard(Server_Card *permanent, Server_Player *battlefield, int amount)
 {
     // Before a redirection sends it elsewhere; damageCardDirect asks again for where it ends up.
@@ -1668,27 +1978,11 @@ QString DamagePlanner::damageCard(Server_Card *permanent, Server_Player *battlef
     if (amount > 0 && bodyFirst) {
         // S2b/t8-482: a DamageBodyLine of a permanent or Effect replaces damage to a card too. The body's links
         // read the damaged card as `Remembered` when they name `Defined$ ReplacedTarget`.
-        EffectPlanContext bodyContext;
-        bodyContext.game = game;
-        bodyContext.library = &library;
-        bodyContext.players = players;
-        bodyContext.plannedAscend = spellAscends;
-        bodyContext.caster = caster;
-        bodyContext.spell = card;
-        bodyContext.sourcePermanent = sourcePermanent;
-        bodyContext.svars = &face.svars;
-        // t8-1051: a body that makes the controller pick (choose an opponent). An unanswered question stops the plan
-        // ("asking"): the resolve is redone with the answer.
         bool bodyAsking = false;
-        bodyContext.ask = [this, &bodyAsking](const PromptSpec &spec, QStringList &keys) {
-            const bool answered = ask(spec, keys);
-            bodyAsking = bodyAsking || !answered;
-            return answered;
-        };
-        bodyContext.markDamaged = [this](Server_Card *c, int n) { markPlannedDamage(c, n); };
+        const EffectPlanContext context = bodyContext(bodyAsking);
         effecthandlers::DamageRedirectBodyPlan body = effecthandlers::planDamageRedirectBody(
-            game, library, players, bodyContext, effectDamageSource, effectDamageSourceController, battlefield,
-            permanent, amount, false, effectDamageSource, linkRetired(), damageUnpreventable);
+            game, library, players, context, effectDamageSource, effectDamageSourceController, battlefield, permanent,
+            amount, false, effectDamageSource, linkRetired(), damageUnpreventable);
         if (!body.refusal.isEmpty()) {
             return body.refusal;
         }
