@@ -5,6 +5,7 @@
 
 #include "ability_change.h"
 #include "ability_facts.h"
+#include "ability_grant.h"
 #include "card_script.h"
 #include "keyword_grant.h"
 #include "life_static.h"
@@ -38,6 +39,7 @@ struct ParsedSpecs
     QList<KeywordGrant> keywordGrantsPlain;
     QList<KeywordGrant> keywordGrantsBattlefield;
     QList<LoseAbilitiesStatic> loseAbilities;
+    QList<AbilityGrant> abilityGrants;
     QList<std::shared_ptr<const AbilityChangeSpec>> abilityChanges; ///< null for a line that changes no abilities
     AbilityFacts abilityFacts;                                      ///< AbilityFacts::ofFace
     CardFace source; ///< the face these specs were read from (shares its data while the face is not edited)
@@ -61,6 +63,8 @@ ColorStatic cachedColorStatic(const CardFace &face, const ScriptAbility &line);
 LifeStatic cachedLifeStatic(const CardFace &face, const ScriptAbility &line);
 KeywordGrant cachedKeywordGrant(const CardFace &face, const ScriptAbility &line, bool battlefieldStatic = false);
 LoseAbilitiesStatic cachedLoseAbilitiesStatic(const CardFace &face, const ScriptAbility &line);
+/// AbilityGrant::parse(@p line, @p face), likewise.
+AbilityGrant cachedAbilityGrant(const CardFace &face, const ScriptAbility &line);
 /// AbilityChangeSpec::of(@p face, @p line), likewise: null for a line that changes no abilities.
 std::shared_ptr<const AbilityChangeSpec> cachedAbilityChange(const CardFace &face, const ScriptAbility &line);
 

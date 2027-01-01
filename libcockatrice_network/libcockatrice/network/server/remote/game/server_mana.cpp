@@ -551,7 +551,7 @@ QString manaChangingStatic(Server_Game *game, const rules::CardScriptLibrary &li
         // to a line that names Land (a creature under an unreadable equipment grant still taps for its own mana).
         if (rules::ManaLinkSpec(s).hasAddAbility() &&
             rules::ManaLinkSpec(s).affected().contains(QLatin1String("Land"))) {
-            const rules::AbilityGrant grant = rules::AbilityGrant::parse(s, *line.face);
+            const rules::AbilityGrant grant = rules::cachedAbilityGrant(*line.face, s);
             if (grant.present) {
                 judge(line, grant.affected, grant.condition, grant.supported() && grant.runs);
             }
