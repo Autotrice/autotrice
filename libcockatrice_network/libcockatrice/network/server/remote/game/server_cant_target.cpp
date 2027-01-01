@@ -1,5 +1,6 @@
 #include "server_cant_target.h"
 
+#include "effect_handler.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
@@ -251,7 +252,7 @@ QString firstRefusal(Server_Game *game,
         for (const BoardEvalCache::StaticCardRef &ref : cache->cantTargetCards) {
             const rules::CardFace *face = faceOf(library, ref.card);
             if (face && visitCard(ref.player, ref.card, face)) {
-                return ref.card->getName();
+                return effecthandlers::nameOf(ref.card);
             }
         }
     } else {
@@ -259,7 +260,7 @@ QString firstRefusal(Server_Game *game,
             for (const Server_Card *card : permanentsOf(controller)) {
                 const rules::CardFace *face = (card->getFaceDown() || !exists(card)) ? nullptr : faceOf(library, card);
                 if (face && visitCard(controller, card, face)) {
-                    return card->getName();
+                    return effecthandlers::nameOf(card);
                 }
             }
         }
@@ -269,7 +270,7 @@ QString firstRefusal(Server_Game *game,
     for (const EffectStaticSource &entry : effectStaticSources(game, library)) {
         if (entry.controller && entry.card && entry.face &&
             visitLine(entry.ability, entry.controller, entry.card, entry.face, &entry, false)) {
-            return entry.card->getName();
+            return effecthandlers::nameOf(entry.card);
         }
     }
     // The targeting spell's own statics while it is on the stack (EffectZone$ Stack): Dream Leash can't choose an
@@ -280,7 +281,7 @@ QString firstRefusal(Server_Game *game,
         Server_Player *controller = const_cast<Server_Player *>(caster);
         for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
             if (visitLine(line, controller, targeting, face, nullptr, true)) {
-                return targeting->getName();
+                return effecthandlers::nameOf(targeting);
             }
         }
     }
@@ -414,10 +415,10 @@ QString playerKeywordRefusal(Server_Game *game,
                    (source && playerStaticProtects(library, spec, card, source, !opponent) == rules::Match::Yes);
         });
     if (holder) {
-        return QStringLiteral("%1 gives that player protection").arg(holder->getName());
+        return QStringLiteral("%1 gives that player protection").arg(effecthandlers::nameOf(holder));
     }
     if (source && playerProtectedFrom(game, library, player, source, caster->getPlayerId()) == rules::Match::Yes) {
-        return QStringLiteral("that player has protection from %1 this turn").arg(source->getName());
+        return QStringLiteral("that player has protection from %1 this turn").arg(effecthandlers::nameOf(source));
     }
     // A resolved Pump keeps its keyword on the player (card id -1) for its duration.
     for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
@@ -490,7 +491,8 @@ QString cantTargetCardRefusal(Server_Game *game,
         }
         return p.spec.card.matches(facts) == rules::Match::Yes;
     });
-    return by.isEmpty() ? QString() : QStringLiteral("%1 can't be targeted: %2 forbids it").arg(card->getName(), by);
+    return by.isEmpty() ? QString()
+                        : QStringLiteral("%1 can't be targeted: %2 forbids it").arg(effecthandlers::nameOf(card), by);
 }
 
 QList<MustTargetRule> mustTargetRules(Server_Game *game,

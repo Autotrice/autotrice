@@ -369,78 +369,77 @@ CostShape costShape(const ScriptAbility &ability)
         return shape;
     }
     for (const CostPart &part : cost.parts) {
-        if (part.kind == QLatin1String("PayLife") && !part.amountIsX && part.amount >= 1 && part.selector.isEmpty()) {
+        const ClassifiedCostPart cls = classifyCostPart(part);
+        if (cls.kind == CostPartKind::PayLife && !part.amountIsX && part.amount >= 1 && part.selector.isEmpty()) {
             shape.life += part.amount;
-        } else if (part.kind == QLatin1String("SubCounter") && isXAmount(part) && shape.xCounter.isEmpty() &&
+        } else if (cls.kind == CostPartKind::SubCounter && isXAmount(part) && shape.xCounter.isEmpty() &&
                    !part.selector.isEmpty() && part.selector != QLatin1String("LOYALTY") &&
                    namesSource(part.description) && ability.api == QLatin1String("Mana")) {
             shape.xCounter = part.selector;
-        } else if (part.kind == QLatin1String("SubCounter") && !part.amountIsX && part.amount >= 1 &&
+        } else if (cls.kind == CostPartKind::SubCounter && !part.amountIsX && part.amount >= 1 &&
                    shape.counterType.isEmpty() && !part.selector.isEmpty() &&
                    part.selector != QLatin1String("LOYALTY") && ability.api == QLatin1String("Mana") &&
                    part.amountText.trimmed() == QString::number(part.amount) && namesSource(part.description)) {
             shape.counterType = part.selector;
             shape.counterAmount = part.amount;
-        } else if (part.kind == QLatin1String("AddCounter") && !part.amountIsX && part.amount >= 1 &&
+        } else if (cls.kind == CostPartKind::AddCounter && !part.amountIsX && part.amount >= 1 &&
                    shape.counterType.isEmpty() && !part.selector.isEmpty() &&
                    part.selector != QLatin1String("LOYALTY") && ability.api == QLatin1String("Mana") &&
                    part.amountText.trimmed() == QString::number(part.amount)) {
             // MANA-BATTERY: a charge counter put on the permanent is a cost too; a negative amount adds it.
             shape.counterType = part.selector;
             shape.counterAmount = -part.amount;
-        } else if ((part.kind == QLatin1String("AddCounter") || part.kind == QLatin1String("SubCounter")) &&
+        } else if ((cls.kind == CostPartKind::AddCounter || cls.kind == CostPartKind::SubCounter) &&
                    !shape.loyaltyGain && !part.amountIsX && part.selector == QLatin1String("LOYALTY") &&
                    part.amount == 0 && part.amountText.trimmed() == QLatin1String("0") &&
                    ability.api == QLatin1String("Mana")) {
             // `+0` / `-0`: a loyalty cost that changes nothing (Ugin, Eye of the Storms).
             shape.loyaltyNoop = true;
-        } else if ((part.kind == QLatin1String("AddCounter") || part.kind == QLatin1String("SubCounter")) &&
+        } else if ((cls.kind == CostPartKind::AddCounter || cls.kind == CostPartKind::SubCounter) &&
                    !shape.loyaltyGain && !part.amountIsX && part.selector == QLatin1String("LOYALTY") &&
                    part.loyaltyDelta().value_or(0) != 0 && isFixedAmount(part) &&
                    ability.api == QLatin1String("Mana")) {
             // `SubCounter<N/LOYALTY>` (a minus loyalty ability that makes mana) is paid the same way, downwards
             shape.loyaltyGain = true;
-        } else if (part.kind == QLatin1String("Mill") && !shape.mill && isFixedAmount(part) &&
-                   part.selector.isEmpty() && ability.api == QLatin1String("Mana")) {
+        } else if (cls.kind == CostPartKind::Mill && !shape.mill && isFixedAmount(part) && part.selector.isEmpty() &&
+                   ability.api == QLatin1String("Mana")) {
             shape.mill = true;
-        } else if (part.kind == QLatin1String("PayEnergy") && !shape.energy && isFixedAmount(part) &&
+        } else if (cls.kind == CostPartKind::PayEnergy && !shape.energy && isFixedAmount(part) &&
                    part.selector.isEmpty() && ability.api == QLatin1String("Mana")) {
             shape.energy = true;
-        } else if (part.kind == QLatin1String("Exert") && !shape.exert && !part.amountIsX && part.amount == 1 &&
+        } else if (cls.kind == CostPartKind::Exert && !shape.exert && !part.amountIsX && part.amount == 1 &&
                    part.targetsSelf() && cost.tap) {
             shape.exert = true;
-        } else if (part.kind == QLatin1String("Sac") && !shape.sacSelf && !part.amountIsX && part.amount == 1 &&
+        } else if (cls.kind == CostPartKind::Sacrifice && !shape.sacSelf && !part.amountIsX && part.amount == 1 &&
                    part.targetsSelf()) {
             shape.sacSelf = true;
-        } else if ((part.kind == QLatin1String("ExileFromHand") || part.kind == QLatin1String("ExileFromGrave")) &&
+        } else if ((cls.kind == CostPartKind::ExileFromHand || cls.kind == CostPartKind::ExileFromGrave) &&
                    shape.selfExileFrom.isEmpty() && !part.amountIsX && part.amount == 1 && part.targetsSelf() &&
                    ability.api == QLatin1String("Mana")) {
             shape.selfExileFrom =
-                part.kind == QLatin1String("ExileFromHand") ? QStringLiteral("Hand") : QStringLiteral("Graveyard");
-        } else if ((part.kind == QLatin1String("Exile") || part.kind == QLatin1String("Return")) && !shape.sacSelf &&
+                cls.kind == CostPartKind::ExileFromHand ? QStringLiteral("Hand") : QStringLiteral("Graveyard");
+        } else if ((cls.kind == CostPartKind::Exile || cls.kind == CostPartKind::ReturnToHand) && !shape.sacSelf &&
                    !part.amountIsX && part.amount == 1 && part.amountText.trimmed() == QLatin1String("1") &&
                    part.targetsSelf()) {
             shape.sacSelf = true;
-            shape.selfDestination =
-                part.kind == QLatin1String("Exile") ? QStringLiteral("Exile") : QStringLiteral("Hand");
-        } else if (part.kind == QLatin1String("Sac") && !shape.sacSelf && shape.sacValid.isEmpty() &&
+            shape.selfDestination = cls.kind == CostPartKind::Exile ? QStringLiteral("Exile") : QStringLiteral("Hand");
+        } else if (cls.kind == CostPartKind::Sacrifice && !shape.sacSelf && shape.sacValid.isEmpty() &&
                    (isXAmount(part) || part.amount == 1) && !part.selector.isEmpty() &&
                    ValidSelector::parse(costSelector(part.selector)).isSupported()) {
             shape.sacValid = costSelector(part.selector);
             shape.sacDescription = part.description;
             shape.sacAmountIsX = isXAmount(part);
             shape.sacRaw = part.raw;
-        } else if (part.kind == QLatin1String("Exile") && !shape.sacSelf && shape.sacValid.isEmpty() &&
-                   !part.amountIsX && part.amount == 1 && part.amountText.trimmed() == QLatin1String("1") &&
-                   !part.selector.isEmpty() && !part.targetsSelf() &&
-                   ValidSelector::parse(costSelector(part.selector)).isSupported()) {
+        } else if (cls.kind == CostPartKind::Exile && !shape.sacSelf && shape.sacValid.isEmpty() && !part.amountIsX &&
+                   part.amount == 1 && part.amountText.trimmed() == QLatin1String("1") && !part.selector.isEmpty() &&
+                   !part.targetsSelf() && ValidSelector::parse(costSelector(part.selector)).isSupported()) {
             // Exile one permanent the player picks from the battlefield (Food Chain): a sacrifice pick that goes to
             // exile.
             shape.sacValid = costSelector(part.selector);
             shape.sacDescription = part.description;
             shape.sacToExile = true;
             shape.sacRaw = part.raw;
-        } else if (part.kind == QLatin1String("tapXType") && shape.tapValid.isEmpty() &&
+        } else if (cls.kind == CostPartKind::TapType && shape.tapValid.isEmpty() &&
                    (isXAmount(part) || part.amount >= 1) && !part.selector.isEmpty() && !part.targetsSelf() &&
                    ValidSelector::parse(costSelector(part.selector)).isSupported()) {
             shape.tapValid = costSelector(part.selector);
@@ -448,7 +447,7 @@ CostShape costShape(const ScriptAbility &ability)
             shape.tapAmount = shape.tapAmountIsX ? 1 : part.amount;
             shape.tapDescription = part.description;
             shape.tapRaw = part.raw;
-        } else if (part.kind == QLatin1String("untapYType") && shape.tapValid.isEmpty() &&
+        } else if (cls.kind == CostPartKind::UntapType && shape.tapValid.isEmpty() &&
                    (isXAmount(part) || part.amount >= 1) && !part.selector.isEmpty() && !part.targetsSelf() &&
                    ValidSelector::parse(costSelector(part.selector)).isSupported()) {
             // MANA-UNTAP-PICK: `untapYType<N/Valid>` is the untap twin of `tapXType`: the picks are tapped already and
@@ -459,19 +458,19 @@ CostShape costShape(const ScriptAbility &ability)
             shape.tapAmount = shape.tapAmountIsX ? 1 : part.amount;
             shape.tapDescription = part.description;
             shape.tapRaw = part.raw;
-        } else if (part.kind == QLatin1String("Discard") && part.selector == QLatin1String("Hand") &&
+        } else if (cls.kind == CostPartKind::Discard && cls.wholeHand &&
                    part.amountText.trimmed() == QLatin1String("0") && shape.pickKind.isEmpty()) {
             // `Discard<0/Hand>`: discard your whole hand (Lion's Eye Diamond); nothing is picked.
-            shape.pickKind = part.kind;
+            shape.pickKind = part.kind; // the part's own kind word, read by the pay path
             shape.pickValid = part.selector;
             shape.pickAmount = 0;
             shape.pickDescription = part.description;
             shape.pickRaw = part.raw;
-        } else if ((part.kind == QLatin1String("Discard") || part.kind == QLatin1String("ExileFromGrave") ||
-                    part.kind == QLatin1String("ExileFromHand")) &&
+        } else if ((cls.kind == CostPartKind::Discard || cls.kind == CostPartKind::ExileFromGrave ||
+                    cls.kind == CostPartKind::ExileFromHand) &&
                    shape.pickKind.isEmpty() && !part.amountIsX && part.amount == 1 && !part.selector.isEmpty() &&
                    ValidSelector::parse(costSelector(part.selector)).isSupported()) {
-            shape.pickKind = part.kind;
+            shape.pickKind = part.kind; // the part's own kind word, read by the pay path
             shape.pickValid = costSelector(part.selector);
             shape.pickAmount = part.amount;
             shape.pickDescription = part.description;

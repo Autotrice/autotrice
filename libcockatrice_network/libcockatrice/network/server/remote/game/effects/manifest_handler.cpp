@@ -96,7 +96,7 @@ public:
                 where = QStringLiteral("t");
                 if (now >= 0 && cloaked) {
                     if (Server_Card *card = table->getCard(now)) {
-                        card->setCloaked(true);
+                        card->setFaceDownBy(FaceDownBy::Cloak);
                     }
                 }
             } else if (graveyard.contains(id)) {
@@ -194,7 +194,7 @@ public:
                 continue;
             }
             if (cloaked) {
-                entered->setCloaked(true);
+                entered->setFaceDownBy(FaceDownBy::Cloak);
             }
             ResolveUndoStep step = effecthandlers::handlerStep(kManifest, ownerId, card->getId());
             step.data.insert(QStringLiteral("origin"), from->getName());

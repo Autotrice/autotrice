@@ -1,5 +1,6 @@
 #include "server_keyword_statics.h"
 
+#include "effect_handler.h"
 #include "server_cant_target.h"
 #include "server_card.h"
 #include "server_card_effects.h"
@@ -203,7 +204,7 @@ QStringList keywordsSoFar(Server_Game *game,
 {
     QStringList list;
     if (loss.kind == AbilityLossKind::None && card->getFaceDown()) {
-        list = faceDownBaseKeywords(library, card); // CR 708.2a: never the hidden face's keywords
+        list = faceDownBaseKeywords(card); // CR 708.2a: never the hidden face's keywords
     } else if (loss.kind == AbilityLossKind::None) {
         if (const rules::CardFace *swapped = serverrules::swappedTextBoxFaceOf(game, card)) {
             list = swapped->keywords; // EXCHANGE-TEXT-BOX: the exchanged text box's keywords
@@ -1613,12 +1614,9 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
         ignoreGame && serverrules::ignoresTargetProtection(ignoreGame, library, caster, card, nullptr, false);
     const bool ignoreHexproof =
         ignoreGame && serverrules::ignoresTargetProtection(ignoreGame, library, caster, card, nullptr, true);
-    // A face-down permanent has no name to show (CR 708.2).
-    const auto shownName = [](const Server_Card *shown) {
-        return shown->getFaceDown() ? QStringLiteral("A face-down creature") : shown->getName();
-    };
-    const QString cardName = shownName(card);
-    const QString targetingName = targeting ? shownName(targeting) : QString();
+    // A face-down permanent has no name to show (CR 708.2a).
+    const QString cardName = effecthandlers::nameOf(card);
+    const QString targetingName = effecthandlers::nameOf(targeting);
     for (const QString &keyword : keywords) {
         const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
         if (name == QLatin1String("Shroud") && ignoreShroud) {

@@ -367,10 +367,10 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     pendingCrewCount = 0;
     suspected = false;
     prepared = false;
-    solved = false;    // t5b-attribute-flags: a new object is not solved
-    plotted = false;   // nor plotted
-    harnessed = false; // nor harnessed
-    cloaked = false;   // KW-CLOAK: a new object is not cloaked; a turn-face-up keeps it so undo restores the ward
+    solved = false;                 // t5b-attribute-flags: a new object is not solved
+    plotted = false;                // nor plotted
+    harnessed = false;              // nor harnessed
+    faceDownBy = FaceDownBy::Other; // a new object was not cloaked or cast for its disguise cost
     unlockedDoors.clear();
     pendingEnterDraw.reset();
     offeredSourceFacts.reset();
@@ -1179,6 +1179,7 @@ void Server_Card::setFaceDown(bool _facedown)
         return;
     }
     facedown = _facedown;
+    rules.faceDownBy = FaceDownBy::Other; // whoever turned it face down says how, after this
     if (facedown) {
         rules.mayLookFaceDownPlayers.clear(); // DIG-WITHMAYLOOK: a newly hidden card is shown to nobody yet
     }
