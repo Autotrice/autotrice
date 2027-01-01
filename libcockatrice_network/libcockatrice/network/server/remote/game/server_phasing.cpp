@@ -37,6 +37,13 @@ void send(GameEventStorage &ges, const Server_Card *card, bool phasedOut)
     ges.enqueueGameEvent(event, zone->getPlayer()->getPlayerId());
 }
 
+/// Phasing changes which permanents' statics are live, so the scope's static index is rebuilt (#4654).
+void invalidateStaticIndex(const Server_Card *card)
+{
+    const Server_CardZone *zone = card->getZone();
+    serverrules::invalidateActiveEvalCache(zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr);
+}
+
 // CR 702.26b: a phased-out permanent is treated as though it does not exist, so arrows to or from it are removed.
 void clearArrows(GameEventStorage &ges, Server_Card *card)
 {
@@ -134,6 +141,7 @@ void out(GameEventStorage &ges,
          QList<Server_Card *> &changed)
 {
     card->setPhasedOut(true, indirectly);
+    invalidateStaticIndex(card);
     changed.append(card);
     send(ges, card, true);
     clearArrows(ges, card);
@@ -148,6 +156,7 @@ void out(GameEventStorage &ges,
 void in(GameEventStorage &ges, Server_Card *card, QList<Server_Card *> &changed)
 {
     card->setPhasedOut(false);
+    invalidateStaticIndex(card);
     changed.append(card);
     send(ges, card, false);
     notePhasing(card, false);

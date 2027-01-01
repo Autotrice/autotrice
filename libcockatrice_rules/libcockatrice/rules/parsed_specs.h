@@ -7,6 +7,7 @@
 #include "ability_facts.h"
 #include "card_script.h"
 #include "keyword_grant.h"
+#include "life_static.h"
 #include "lose_abilities.h"
 #include "mana_ability.h"
 #include "pt_static.h"
@@ -33,6 +34,7 @@ struct ParsedSpecs
     QList<TypeGrant> typeGrants;
     QList<PtStatic> ptStatics;
     QList<ColorStatic> colorStatics;
+    QList<LifeStatic> lifeStatics; ///< one per static line, parsed from every line
     QList<KeywordGrant> keywordGrantsPlain;
     QList<KeywordGrant> keywordGrantsBattlefield;
     QList<LoseAbilitiesStatic> loseAbilities;
@@ -56,6 +58,7 @@ ReplacementSpec cachedReplacementSpec(const CardFace &face, const ScriptAbility 
 TypeGrant cachedTypeGrant(const CardFace &face, const ScriptAbility &line);
 PtStatic cachedPtStatic(const CardFace &face, const ScriptAbility &line);
 ColorStatic cachedColorStatic(const CardFace &face, const ScriptAbility &line);
+LifeStatic cachedLifeStatic(const CardFace &face, const ScriptAbility &line);
 KeywordGrant cachedKeywordGrant(const CardFace &face, const ScriptAbility &line, bool battlefieldStatic = false);
 LoseAbilitiesStatic cachedLoseAbilitiesStatic(const CardFace &face, const ScriptAbility &line);
 /// AbilityChangeSpec::of(@p face, @p line), likewise: null for a line that changes no abilities.
