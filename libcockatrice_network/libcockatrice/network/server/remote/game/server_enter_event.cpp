@@ -6163,25 +6163,16 @@ void EnterBatch::run(Server_Game *game, GameEventStorage &ges, bool copiesOnly)
                                              promptsStayFresh && item->prompt.has_value());
         }
 
-        QList<ResolveUndoStep> readySteps;
         for (PendingItem *item : ready) {
             const rules::CardFace *face = serverrules::printedFaceOf(*library, item->card);
             if (!face) {
                 continue;
             }
             applyNonInteractive(game, *library, item->controller, item->card, item->plan,
-                                enteringWith(game, item->card), ges, &readySteps);
+                                enteringWith(game, item->card), ges);
             if (!rules::checkSupport(*face).etbVetoed && !item->plan.manualFallback) {
                 item->card->setEtbReplacementApplied(true);
             }
-        }
-        if (!readySteps.isEmpty()) {
-            ResolveRecord record;
-            record.noSpell = true;
-            record.spellName = QStringLiteral("Enter effects");
-            record.casterPlayerId = ready.first()->controller->getPlayerId();
-            record.steps = readySteps;
-            game->recordEnterWork(record);
         }
     }
 
