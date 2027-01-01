@@ -15,6 +15,10 @@
 class Server_AbstractParticipant;
 class Server_Game;
 
+/// The lethal alert a loss notice of @p type stands for. Defined beside Server_Game::playerWouldLose, which keeps the
+/// one file that names the loss notice types (LossPointTest).
+std::optional<LethalAlert::Reason> lethalAlertOf(Event_GameLogNotice::NoticeType type);
+
 /// web#856: the log notices a client that joins late still has to act on, kept as typed state for the game state
 /// snapshot (reconnect, replay seeks). Fed from the events as they are sent. It is no part of GameStateSnapshot, so
 /// undo doesn't roll it back; instead fill() drops what the board no longer supports.

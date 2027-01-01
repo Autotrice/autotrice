@@ -643,7 +643,9 @@ HiddenNames findHiddenNames(const QString &text,
         bool inPublic = false;
         bool inLibrary = false;
         bool elsewhere = false;
-        bool ofActor = false;
+        bool ofActor = false; ///< the actor has a hidden copy they are sure to see
+        bool inActorLibrary = false;
+        bool hiddenFromActor = false; ///< another player has one hidden outside their library
     };
     QHash<QString, Copies> named;
     if (text.isEmpty()) {
@@ -662,10 +664,14 @@ HiddenNames findHiddenNames(const QString &text,
                     continue;
                 }
                 (zone->getName() == QLatin1String(ZoneNames::DECK) ? copies.inLibrary : copies.elsewhere) = true;
-                // Only a card the actor is sure to see tells them nothing: not one in their library, nor a face-down
-                // one.
-                copies.ofActor |= player->getPlayerId() == actorId &&
-                                  zone->getName() != QLatin1String(ZoneNames::DECK) && !card->getFaceDown();
+                const bool inDeck = zone->getName() == QLatin1String(ZoneNames::DECK);
+                if (player->getPlayerId() != actorId) {
+                    copies.hiddenFromActor |= !inDeck;
+                } else if (inDeck) {
+                    copies.inActorLibrary = true;
+                } else {
+                    copies.ofActor |= !card->getFaceDown();
+                }
             }
         }
     }
@@ -677,7 +683,10 @@ HiddenNames findHiddenNames(const QString &text,
         const Copies &copies = it.value();
         if ((copies.inLibrary || copies.elsewhere) && (!copies.inPublic || (strict && copies.elsewhere))) {
             found.any = true;
-            found.unknownToActor |= !copies.inPublic && !copies.ofActor && !landTypes.contains(it.key());
+            // A copy in the actor's library lets them read the name, which may be no more than a word of the reason
+            // ("Clone"). Not while another player hides one in a hand or face down: the reason may be about that one.
+            const bool known = copies.ofActor || (copies.inActorLibrary && !copies.hiddenFromActor);
+            found.unknownToActor |= !copies.inPublic && !known && !landTypes.contains(it.key());
         }
     }
     return found;
@@ -7506,6 +7515,22 @@ void Server_Game::flushPendingLossReasons(GameEventStorage &ges)
         if (!stillLosing.isEmpty()) {
             playerWouldLose(player, stillLosing, ges);
         }
+    }
+}
+
+std::optional<LethalAlert::Reason> lethalAlertOf(Event_GameLogNotice::NoticeType type)
+{
+    switch (type) {
+        case Event_GameLogNotice::EMPTY_LIBRARY_DRAW:
+            return LethalAlert::EMPTY_LIBRARY;
+        case Event_GameLogNotice::LIFE_LETHAL:
+            return LethalAlert::LIFE;
+        case Event_GameLogNotice::POISON_LETHAL:
+            return LethalAlert::POISON;
+        case Event_GameLogNotice::COMMANDER_DAMAGE_LETHAL:
+            return LethalAlert::COMMANDER_DAMAGE;
+        default:
+            return std::nullopt;
     }
 }
 

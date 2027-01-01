@@ -225,18 +225,6 @@ void NoticeState::record(const Server_Game &game,
             offers.append({notice.card_id(), {}, cardName, card->getName(), notice.value()});
             break;
         }
-        case Event_GameLogNotice::EMPTY_LIBRARY_DRAW:
-            emptyLibrary.insert(playerId);
-            break;
-        case Event_GameLogNotice::LIFE_LETHAL:
-            lethal.insert({playerId, LethalAlert::LIFE});
-            break;
-        case Event_GameLogNotice::POISON_LETHAL:
-            lethal.insert({playerId, LethalAlert::POISON});
-            break;
-        case Event_GameLogNotice::COMMANDER_DAMAGE_LETHAL:
-            lethal.insert({playerId, LethalAlert::COMMANDER_DAMAGE});
-            break;
         case Event_GameLogNotice::GAME_END_EFFECT: {
             // "restarts the game" is only a log line.
             if (notice.reason() != "wins" && notice.reason() != "loses") {
@@ -252,6 +240,13 @@ void NoticeState::record(const Server_Game &game,
             break;
         }
         default:
+            if (const auto alert = lethalAlertOf(notice.notice_type())) {
+                if (*alert == LethalAlert::EMPTY_LIBRARY) {
+                    emptyLibrary.insert(playerId);
+                } else {
+                    lethal.insert({playerId, *alert});
+                }
+            }
             break;
     }
 }

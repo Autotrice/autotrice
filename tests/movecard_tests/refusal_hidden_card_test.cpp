@@ -528,7 +528,7 @@ protected:
     }
 };
 
-TEST_F(RefusedResolve, ALibraryCardIsNamedToNobodyUntilOneIsPublic)
+TEST_F(RefusedResolve, ALibraryCardIsNamedOnlyToTheActorUntilOneIsPublic)
 {
     startGame();
     for (auto *player : players) { // from hand to the top of the library, if it was drawn
@@ -536,7 +536,7 @@ TEST_F(RefusedResolve, ALibraryCardIsNamedToNobodyUntilOneIsPublic)
         ASSERT_NE(put(player, "Test Tapper", ZoneNames::DECK), nullptr);
     }
     refuseOver("Test Tapper");
-    expectWithheld("Spell");
+    expectHidden("Test Tapper", "Spell");
     ASSERT_NE(put(players[1], "Test Tapper"), nullptr);
     refuseOver("Test Tapper");
     expectPublic("Test Tapper");
