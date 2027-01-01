@@ -165,8 +165,8 @@ TEST(ValidSelectorPrecompile, PrecompiledPathMatchesTheUnprecompiledPath)
     const QList<CardFacts> cards = cardSpread();
     std::set<Match> seen;
     for (const char *text : texts) {
-        ValidSelector pre = ValidSelector::parse(QString::fromLatin1(text),
-                                                 {.allowX = true, .allowY = true, .allowNamedVar = true});
+        ValidSelector pre =
+            ValidSelector::parse(QString::fromLatin1(text), {.allowX = true, .allowY = true, .allowNamedVar = true});
         ASSERT_TRUE(pre.isSupported()) << text;
         ValidSelector plain = pre.withoutPrecompiledNested();
         pre.bindX(3);

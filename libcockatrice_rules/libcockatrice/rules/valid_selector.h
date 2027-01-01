@@ -1169,7 +1169,8 @@ private:
     {
         QString base;
         QStringList props;
-        /// Nested selectors of each prop (parallel to `props`), compiled by parse() so matching looks them up instead of parsing them.
+        /// Nested selectors of each prop (parallel to `props`), compiled by parse() so matching looks them up instead
+        /// of parsing them.
         QList<QList<PrecompiledNested>> nested;
         /// STACK-OBJECTS: the base names a stack ability (`Ability`, `Activated`, `Triggered`), accepted only for a
         /// ValidStack-style caller.
