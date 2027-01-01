@@ -6,7 +6,7 @@
 #include <gtest/gtest.h>
 
 class RNG_Abstract;
-RNG_Abstract *rng = nullptr; // defined by each test file, referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 TEST(ContinuationTyped, CharmMemoryLinkReadsAsItsScriptLine)
 {
