@@ -4061,10 +4061,9 @@ QString runResolveSegment(SegmentContext &seg,
                 // A card that is no longer on this player's battlefield (it changed hands or left) gets nothing.
                 Server_CardZone *controllerTable = step.controller->getZones().value(ZoneNames::TABLE);
                 if (step.card->getZone() == controllerTable) {
-                    effecthandlers::addCounters(ges, step.controller, controllerTable, step.card, step.counterType,
-                                                step.amount, nullptr,
-                                                step.placerId >= 0 ? findLivePlayer(game, step.placerId) : nullptr,
-                                                false, false, true);
+                    effecthandlers::addCounters(
+                        ges, step.controller, controllerTable, step.card, step.counterType, step.amount, nullptr,
+                        step.placerId >= 0 ? findLivePlayer(game, step.placerId) : nullptr, false, false, true);
                 }
                 if (step.placerId >= 0) {
                     game->setCounterActor(placerBefore);

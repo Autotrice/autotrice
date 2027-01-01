@@ -384,8 +384,8 @@ int cancelCounters(Server_Game *game,
                     for (auto it = counters.cbegin(); it != counters.cend() && left > 0; ++it) {
                         const int take = qMin(left, it.value());
                         QList<ResolveUndoStep> steps;
-                        if (const int took = effecthandlers::removeCounters(ges, player, table, card, it.key(), take,
-                                                                            &steps, false);
+                        if (const int took =
+                                effecthandlers::removeCounters(ges, player, table, card, it.key(), take, &steps, false);
                             took > 0) {
                             record.steps.append(steps);
                             perCounter.append({type, {it.value(), took}});

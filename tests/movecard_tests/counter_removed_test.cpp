@@ -438,7 +438,8 @@ TEST_F(CounterRemovedTest, StateBasedCancellationOfAPairIsARemoval)
 
 TEST_F(CounterRemovedTest, StateBasedCancellationFiresTheOneOrMoreTriggerOncePerCard)
 {
-    // CR 603.2c: the +1/+1 and the -1/-1 counter come off as one event, so "one or more counters are removed" fires once.
+    // CR 603.2c: the +1/+1 and the -1/-1 counter come off as one event, so "one or more counters are removed" fires
+    // once.
     startGame();
     Server_Card *card = place(players[0], "Test Any", ZoneNames::TABLE);
     ASSERT_TRUE(card->setCounterByType("+1/+1", 1, nullptr));
