@@ -68,9 +68,7 @@ public:
         }
         target->addSticker(sticker.label());
         sheet->addSticker(sticker.svar);
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, -1, -1);
         step.data.insert(QStringLiteral("payer"), payer->getPlayerId());
         // The permanent sits in its controller's battlefield, which is not its owner's zone list when it was stolen.
         const Server_AbstractPlayer *holder = target->getZone() ? target->getZone()->getPlayer() : nullptr;
