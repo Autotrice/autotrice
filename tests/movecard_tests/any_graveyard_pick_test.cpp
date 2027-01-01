@@ -8,9 +8,9 @@
 #include "game/effect_support.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_exiled_with.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
-#include "game/server_rules_support.h"
 #include "movecard_test_fixture.h"
 #include "server_response_containers.h"
 #include "server_test_helpers.h"
@@ -168,6 +168,12 @@ protected:
         return players[0]->cmdPromptResponse(cmd, rc, ges);
     }
 
+    /// The cards the static of @p source reads as exiled with it.
+    QSet<const Server_Card *> exiledWith(const Server_Card *source)
+    {
+        return serverrules::exiledWithHost(game, server.library, source).value_or(QSet<const Server_Card *>());
+    }
+
     Response::ResponseCode undo()
     {
         Command_UndoResolve cmd;
@@ -195,13 +201,13 @@ TEST_F(AnyGraveyardPickTest, OnlyAnOpponentsGraveyardIsFilled)
     ASSERT_EQ(cards(players[1], ZoneNames::EXILE).size(), 1) << "its owner's exile";
     Server_Card *exiled = cards(players[1], ZoneNames::EXILE).first();
     EXPECT_TRUE(cards(players[0], ZoneNames::EXILE).isEmpty());
-    EXPECT_TRUE(serverrules::exiledWithHost(game, prowler).contains(exiled)) << "exiled with the source";
+    EXPECT_TRUE(exiledWith(prowler).contains(exiled)) << "exiled with the source";
 
     ASSERT_EQ(undo(), Response::RespOk);
     EXPECT_EQ(cards(players[1], ZoneNames::GRAVE), grave) << "back in its owner's graveyard, in its place";
     EXPECT_TRUE(cards(players[1], ZoneNames::EXILE).isEmpty());
     EXPECT_TRUE(cards(players[0], ZoneNames::GRAVE).isEmpty());
-    EXPECT_TRUE(serverrules::exiledWithHost(game, prowler).isEmpty());
+    EXPECT_TRUE(exiledWith(prowler).isEmpty());
 
     ASSERT_EQ(resolve(trigger), Response::RespOk) << "and it can be resolved again";
     ASSERT_EQ(prompt.options_size(), 2);
@@ -233,7 +239,7 @@ TEST_F(AnyGraveyardPickTest, EmptyGraveyardsAskNothing)
     ASSERT_EQ(resolve(offer(prowler)), Response::RespOk);
     EXPECT_EQ(prompt.options_size(), 0);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_TRUE(serverrules::exiledWithHost(game, prowler).isEmpty());
+    EXPECT_TRUE(exiledWith(prowler).isEmpty());
 }
 
 TEST_F(AnyGraveyardPickTest, YouOwnOffersOnlyYourGraveyard)
