@@ -527,11 +527,6 @@ void fillSelectorRefFacts(rules::CardFacts &facts,
 /// (CR 400.7). Leaves both alone when there is no record.
 void lastExilingObject(const QList<EffectStatic> &entries, const Server_Card *host, int &hostId, int &hostChanges);
 
-/// EXILED-WITH: the cards recorded as exiled with @p host, from the effect statics that recorded each one. Empty
-/// when nothing was recorded (a host whose ability never exiled a card, or a record that left the game): the caller
-/// must know whether its own exile path records before reading a No out of it.
-QSet<const Server_Card *> exiledWithHost(Server_Game *game, const Server_Card *host);
-
 /// GRAVE-HOST: the card in the graveyard @p aura enchants when it is still the same object that was recorded (its
 /// zone-change count matches the recorded one), or null when it left that graveyard (CR 400.7).
 Server_Card *graveyardHostCard(const Server_Game *game, const Server_Card *aura);

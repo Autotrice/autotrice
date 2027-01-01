@@ -12,6 +12,7 @@
 #include "server_counter.h"
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
+#include "server_exiled_with.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
@@ -33,6 +34,7 @@
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/link_specs/trigger_offers_link_spec.h>
 #include <libcockatrice/rules/optional_attack_cost.h>
 #include <libcockatrice/rules/panharmonicon_static.h>
 #include <libcockatrice/rules/parsed_specs.h>
@@ -139,7 +141,7 @@ QString textNameOf(const Watcher &watcher, const rules::CardFace *face)
 
 QString annotationFor(const rules::ScriptAbility &trigger, const QString &name, rules::TriggerSpec::Event kind)
 {
-    QString text = trigger.param(QStringLiteral("TriggerDescription")).trimmed();
+    QString text = rules::TriggerOffersLinkSpec(trigger).triggerDescription().trimmed();
     text.replace(QLatin1String("CARDNAME"), name);
     text.replace(QLatin1String("NICKNAME"), name);
     if (text.isEmpty()) {
@@ -990,7 +992,7 @@ void offerTriggers(Server_Game *game,
                         }
                     }
                     if (!supported ||
-                        withoutSvars.contains(face.triggers[i].param(QStringLiteral("Execute")).trimmed())) {
+                        withoutSvars.contains(rules::TriggerOffersLinkSpec(face.triggers[i]).execute().trimmed())) {
                         spec.unsupported.append(QStringLiteral("chain")); // never matches
                     }
                     entry.specs.append(spec);
@@ -1709,7 +1711,8 @@ void offerTriggers(Server_Game *game,
         // that are in exile now. Without a watcher card, or with neither memory kept, the slot stays Unknown.
         spell.card.exiledRef = rules::CardFacts::CardSetRef();
         if (source && game) {
-            QSet<const Server_Card *> held = serverrules::exiledWithHost(game, source);
+            const auto exiledWith = serverrules::exiledWithHost(game, *library, source, &face);
+            QSet<const Server_Card *> held = exiledWith.value_or(QSet<const Server_Card *>());
             const bool remembersKnown = source->isRememberedKnown();
             if (remembersKnown) {
                 for (const Server_Card *remembered : source->getRememberedCards()) {
@@ -1720,7 +1723,7 @@ void offerTriggers(Server_Game *game,
                 }
             }
             rules::CardFacts::NameRef &names = spell.card.exiledRef.names;
-            names.known = remembersKnown || !held.isEmpty();
+            names.known = exiledWith && (remembersKnown || !held.isEmpty());
             names.manaValues.known = true;
             for (const Server_Card *exiled : held) {
                 const rules::CardFacts cf =
@@ -2884,7 +2887,7 @@ void offerTriggers(Server_Game *game,
                     // Dash's return is written as an enters trigger (card_script.cpp), but by the rules it isn't one
                     // (CR 702.109a), so a Torpor Orb doesn't stop it and a Panharmonicon doesn't double it.
                     const bool dashReturn = prep.face && i < prep.face->triggers.size() &&
-                                            prep.face->triggers.at(i).param(QStringLiteral("Execute")) ==
+                                            rules::TriggerOffersLinkSpec(prep.face->triggers.at(i)).execute() ==
                                                 rules::keywordSVar(u"DashSchedule");
                     if (!disablers.isEmpty() && !dashReturn && watcher.effectId < 0 &&
                         (watcher.card || watcher.leaverEvent >= 0)) {
@@ -4155,7 +4158,7 @@ void offerAttackCosts(Server_Game *game,
                                                                               controller, card) != rules::Match::Yes) {
                 continue;
             }
-            QString text = line.param(QStringLiteral("Description")).trimmed();
+            QString text = rules::TriggerOffersLinkSpec(line).description().trimmed();
             text.replace(QLatin1String("CARDNAME"), card->getName());
             // KW-ENLIST: the same offer carries the Enlist cost, whose effect taps another creature.
             const QString what =

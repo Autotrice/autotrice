@@ -35,6 +35,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/gap_report.h>
+#include <libcockatrice/rules/link_specs/explore_link_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -224,9 +225,9 @@ public:
             return QStringLiteral("Explore needs the card scripts; resolve it by hand");
         }
         const QString defined =
-            link.has(QStringLiteral("Defined")) ? link.param(QStringLiteral("Defined")) : QStringLiteral("Self");
+            rules::ExploreLinkSpec(link).hasDefined() ? rules::ExploreLinkSpec(link).defined() : QStringLiteral("Self");
         QList<EffectTarget> named;
-        if (link.has(QStringLiteral("ValidTgts"))) {
+        if (rules::ExploreLinkSpec(link).hasValidTgts()) {
             // W23: "target creature you control explores". A target that has gone leaves nothing to explore.
             if (!ctx.targeted) {
                 return {};
@@ -259,7 +260,7 @@ public:
         }
         // Num$ N: every explorer explores N times in a row (CR 701.44: "explores twice" is two separate explores).
         int times = 1;
-        if (link.has(QStringLiteral("Num")) &&
+        if (rules::ExploreLinkSpec(link).hasNum() &&
             (!effectsupport::amountOf(link, QStringLiteral("Num"), ctx, &times) || times < 0 || times > 50)) {
             return QStringLiteral("Explore needs a number of times it can read; resolve it by hand");
         }

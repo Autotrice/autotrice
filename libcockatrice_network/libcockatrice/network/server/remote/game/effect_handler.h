@@ -323,6 +323,25 @@ struct EffectPlanContext
     std::function<bool(const Server_Card *)> isDamaged;           ///< a card an earlier link damages
     std::function<void(Server_Card *, int amount)> markDamaged;   ///< records damage this link deals
     std::function<void(Server_Card *)> markDeathtouchDamage;      ///< records damage this link deals with Deathtouch
+    /// One hit of a simultaneous damage batch a handler deals through the shared damage planner (Fight, EachDamage):
+    /// @p source deals @p amount to the permanent @p card or, with a null card, to @p player.
+    struct DamageBatchHit
+    {
+        const Server_Card *source = nullptr;
+        bool sourceMine = true; ///< the source is the caster's
+        Server_Card *card = nullptr;
+        Server_Player *player = nullptr;
+        int amount = 0;
+    };
+    /// Plans @p hits through the damage planner (CR 120.3: prevention, replacement, shields, doubling, counters,
+    /// lifelink, excess damage), one hit per source/victim pair, appending the steps to @p steps (they carry the
+    /// link's guard). Returns the refusal, or empty; with @p asking set a question is open (return an empty string).
+    /// Null in a context that has no planner.
+    std::function<QString(const QList<DamageBatchHit> &hits,
+                          const rules::ScriptAbility &link,
+                          QList<resolvearms::Step> &steps,
+                          bool &asking)>
+        dealDamage;
     /// `ReplaceDyingDefined$` on a handler link (Fight): notes at plan time that the creature is exiled instead of
     /// dying this turn, so the lethal-damage pass planned after the links exiles it. Planning state only (Branch arms
     /// snapshot it); the buff that makes it so for later deaths is the handler's own effect.
@@ -481,10 +500,10 @@ struct EffectPlan
     /// The handler moves the resolving spell itself (an Aura goes to the battlefield), so the resolver neither
     /// sends it to the graveyard nor brings it back from there on undo; the handler's undo returns it to the stack.
     bool placesSpell = false;
-    /// CY3: ability text of a link the resolver inserts right after this one and pauses before (Level 3), so its
-    /// plan reads the live hand the effects above leave behind. Empty: none. The link crosses the pause as text, so it
-    /// names players and cards by id only.
-    QString continuation;
+    /// CY3: a link the resolver inserts right after this one and pauses before (Level 3), so its
+    /// plan reads the live hand the effects above leave behind. The link outlives the pause, so it names players and
+    /// cards by id only.
+    std::optional<rules::ScriptAbility> continuation;
     /// Why the resolve is refused when it cannot pause before the continuation (a chain that is not a plain list, a
     /// warning, a branch). Used only when `continuation` is set.
     QString continuationRefusal;

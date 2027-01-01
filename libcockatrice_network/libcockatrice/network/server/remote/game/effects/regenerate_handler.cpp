@@ -20,6 +20,7 @@
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/link_specs/regenerate_link_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::nameOf;
@@ -91,7 +92,7 @@ public:
     {
         // t8-488: RegenerationAbility$ is carried on the shield and run once the shield is used (after the destroy
         // finishes). Its SVar has to be readable now; the chain itself is judged by the support check.
-        const QString followUp = link.param(QStringLiteral("RegenerationAbility")).trimmed();
+        const QString followUp = rules::RegenerateLinkSpec(link).regenerationAbility().trimmed();
         if (!followUp.isEmpty() && (!ctx.svars || !ctx.svars->contains(followUp))) {
             const QString reason =
                 QStringLiteral("the regeneration follow-up (%1) is missing from the card").arg(followUp);
@@ -101,7 +102,7 @@ public:
         }
         // RememberObjects$ that feeds the follow-up needs the shield to carry remembered objects; the support check
         // refuses it, and so does this.
-        if (link.has(QStringLiteral("RememberObjects"))) {
+        if (rules::RegenerateLinkSpec(link).hasRememberObjects()) {
             const QString reason =
                 QStringLiteral("Regenerate RememberObjects is not resolved by the server yet; do it by hand");
             gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
@@ -109,17 +110,17 @@ public:
             return reason;
         }
         QList<EffectTarget> subjects;
-        if (link.has(QStringLiteral("ValidTgts"))) {
+        if (rules::RegenerateLinkSpec(link).hasValidTgts()) {
             if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
                 return QStringLiteral("this effect needs a permanent as its target");
             }
             subjects.append({nullptr, ctx.targetCard, ctx.targetController});
-        } else if (link.has(QStringLiteral("Defined")) &&
-                   link.param(QStringLiteral("Defined")).trimmed() != QLatin1String("Self")) {
+        } else if (rules::RegenerateLinkSpec(link).hasDefined() &&
+                   rules::RegenerateLinkSpec(link).defined().trimmed() != QLatin1String("Self")) {
             // COMBAT-REQS: Enchanted, Equipped, ParentTarget, Remembered, `Valid <selector>`: one shield each.
             if (const QString reason = definedresolver::resolveCards(
-                    rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")).trimmed()), ctx, ZoneNames::TABLE,
-                    subjects);
+                    rules::DefinedSpec::parse(rules::RegenerateLinkSpec(link).defined().trimmed()), ctx,
+                    ZoneNames::TABLE, subjects);
                 !reason.isEmpty()) {
                 return reason;
             }

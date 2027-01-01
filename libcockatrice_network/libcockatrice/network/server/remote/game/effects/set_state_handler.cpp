@@ -19,6 +19,7 @@
 #include "../server_effect_statics.h"
 #include "../server_eval_cache.h"
 #include "../server_exile_links.h"
+#include "../server_exiled_with.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_mutators.h"
@@ -38,6 +39,8 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/link_builder.h>
+#include <libcockatrice/rules/link_specs/set_state_link_spec.h>
 #include <libcockatrice/rules/refusal_reason.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/rules_primitives.h>
@@ -390,10 +393,11 @@ public:
                Server_Card *_source,
                Server_Card *_other,
                QString _meldFace,
+               QString _meldedByCard,
                bool _tapped,
                bool _attacking)
         : game(_game), controller(_controller), source(_source), other(_other), meldFace(std::move(_meldFace)),
-          tapped(_tapped), attacking(_attacking)
+          meldedByCard(std::move(_meldedByCard)), tapped(_tapped), attacking(_attacking)
     {
     }
 
@@ -461,6 +465,7 @@ public:
         entry.sourceSerial = source->getSerial();
         entry.exiledWith = true;
         entry.melded = true;
+        entry.exiledByCard = meldedByCard;
         entry.sourceZoneChanges = source->getZoneChanges();
         entry.duration = serverrules::Duration::permanent();
         entry.remembered.append({other, other->getId(), ZoneNames::EXILE});
@@ -476,6 +481,7 @@ private:
     Server_Card *source;
     Server_Card *other;
     QString meldFace;
+    QString meldedByCard; ///< the card whose ability melds them (EffectStatic::exiledByCard)
     bool tapped;
     bool attacking;
 };
@@ -559,6 +565,7 @@ QString planChoicesTurnUp(const rules::ScriptAbility &link,
                           const EffectPlanContext &ctx,
                           EffectTarget &picked)
 {
+    const rules::SetStateLinkSpec linkSpec{link};
     if (!ctx.library || !ctx.caster) {
         return QStringLiteral("can't read the cards to choose from; turn it over by hand");
     }
@@ -567,7 +574,7 @@ QString planChoicesTurnUp(const rules::ScriptAbility &link,
     prompt.responderId = ctx.caster->getPlayerId();
     prompt.min = spec.optional ? 0 : 1;
     prompt.max = 1;
-    const QString title = link.param(QStringLiteral("ChoiceTitle")).trimmed();
+    const QString title = linkSpec.choiceTitle().trimmed();
     prompt.text = title.isEmpty() ? QStringLiteral("Choose a permanent to turn face up") : title;
     QMap<QString, EffectTarget> byKey;
     for (Server_Player *p : ctx.players) {
@@ -665,11 +672,12 @@ public:
         QList<EffectTarget> subjects;
         // The second half of a revealed optional turn-up: the card was shown by the first half, the caster is asked
         // now.
-        const bool staged = link.has(kTurnUpStage);
+        const bool staged = rules::SetStateLinkSpec(link).hasNamed(kTurnUpStage);
         if (staged) {
-            Server_Player *owner = findLivePlayer(ctx.game, link.param(kTurnUpCtrl).toInt());
+            Server_Player *owner = findLivePlayer(ctx.game, rules::SetStateLinkSpec(link).named(kTurnUpCtrl).toInt());
             Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
-            Server_Card *card = table ? table->getCard(link.param(kTurnUpStage).toInt()) : nullptr;
+            Server_Card *card =
+                table ? table->getCard(rules::SetStateLinkSpec(link).named(kTurnUpStage).toInt()) : nullptr;
             if (!card || !card->getFaceDown()) {
                 return {}; // gone or already face up: nothing left to turn up
             }
@@ -816,13 +824,14 @@ public:
                                 .arg(nameOf(card));
                         }
                         out.continuation =
-                            QStringLiteral("DB$ SetState | Mode$ TurnFaceUp | Optional$ True | "
-                                           "ValidNewFace$ %1 | %2$ %3 | %4$ %5")
-                                .arg(spec.validNewFace.isEmpty() ? QStringLiteral("Card") : spec.validNewFace,
-                                     kTurnUpStage)
-                                .arg(card->getId())
-                                .arg(kTurnUpCtrl)
-                                .arg(controller->getPlayerId());
+                            rules::LinkBuilder::db("SetState")
+                                .param("Mode", "TurnFaceUp")
+                                .param("Optional", "True")
+                                .param("ValidNewFace",
+                                       spec.validNewFace.isEmpty() ? QStringLiteral("Card") : spec.validNewFace)
+                                .param(kTurnUpStage, card->getId())
+                                .param(kTurnUpCtrl, controller->getPlayerId())
+                                .build();
                         out.continuationRefusal = QStringLiteral("this chain can't stop to ask whether to turn %1 face "
                                                                  "up after showing it; do it by hand")
                                                       .arg(nameOf(card));
@@ -1106,9 +1115,10 @@ private:
                                 const EffectPlanContext &ctx,
                                 EffectPlan &out)
     {
+        const rules::SetStateLinkSpec linkSpec{link};
         if (spec.defined != QLatin1String("Remembered") || spec.optional || spec.revealFirst ||
-            !spec.validNewFace.isEmpty() || !spec.choices.isEmpty() || link.has(kTurnUpStage) || !ctx.remembered ||
-            !ctx.remembered->produced || ctx.remembered->cards.isEmpty()) {
+            !spec.validNewFace.isEmpty() || !spec.choices.isEmpty() || linkSpec.hasNamed(kTurnUpStage) ||
+            !ctx.remembered || !ctx.remembered->produced || ctx.remembered->cards.isEmpty()) {
             return false;
         }
         for (const Server_Card *card : std::as_const(ctx.remembered->cards)) {
@@ -1131,21 +1141,22 @@ private:
     static QString
     planUnlockChoices(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectTarget &picked)
     {
+        const rules::SetStateLinkSpec linkSpec{link};
         if (!ctx.library || !ctx.caster) {
             return QStringLiteral("can't read the cards to choose from; change the doors by hand");
         }
-        const QString valid = link.param(QStringLiteral("Choices")).trimmed();
+        const QString valid = linkSpec.choices().trimmed();
         const rules::ValidSelector selector = rules::ValidSelector::parse(valid);
         if (!selector.isSupported()) {
             return QStringLiteral("Choices$ %1 is not resolved by the server yet").arg(valid);
         }
-        const bool optional = link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
+        const bool optional = linkSpec.optional().trimmed() == QLatin1String("True");
         PromptSpec prompt;
         prompt.kind = PromptSpec::PickCards;
         prompt.responderId = ctx.caster->getPlayerId();
         prompt.min = optional ? 0 : 1;
         prompt.max = 1;
-        const QString title = link.param(QStringLiteral("ChoiceTitle")).trimmed();
+        const QString title = linkSpec.choiceTitle().trimmed();
         prompt.text = title.isEmpty() ? QStringLiteral("Choose a Room whose doors to change") : title;
         QMap<QString, EffectTarget> byKey;
         for (Server_Player *p : ctx.players) {
@@ -1198,12 +1209,13 @@ private:
     /// unlocked door; unlocking opens the other half, locking closes the second one again.
     static QString planUnlockDoor(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
     {
+        const rules::SetStateLinkSpec linkSpec{link};
         if (!ctx.caster) {
             return QStringLiteral("nobody is changing the doors; resolve it by hand");
         }
         bool targetMin0 = false;
-        link.param(QStringLiteral("TargetMin")).trimmed().toInt(&targetMin0);
-        const bool choices = link.has(QStringLiteral("Choices"));
+        linkSpec.targetMin().trimmed().toInt(&targetMin0);
+        const bool choices = linkSpec.hasChoices();
         if (!ctx.targetCard && targetMin0 && !choices) {
             return {}; // an optional target that wasn't taken: nothing to unlock
         }
@@ -1240,7 +1252,7 @@ private:
         if (layout.faceNames.size() != 2) {
             return QStringLiteral("%1 does not have two doors").arg(nameOf(card));
         }
-        QString mode = link.param(QStringLiteral("Mode")).trimmed();
+        QString mode = linkSpec.mode().trimmed();
         if (mode == QLatin1String("LockOrUnlock")) {
             PromptSpec spec = twoOptionPrompt(PromptSpec::PickMode, ctx.caster->getPlayerId(),
                                               QStringLiteral("Lock or unlock a door of %1?").arg(nameOf(card)),
@@ -1301,6 +1313,7 @@ private:
                             const EffectPlanContext &ctx,
                             EffectPlan &out)
     {
+        const rules::SetStateLinkSpec linkSpec{link};
         const QString cardName = ctx.sourcePermanent ? nameOf(ctx.sourcePermanent)
                                  : ctx.spell         ? nameOf(ctx.spell)
                                                      : spec.meldName;
@@ -1380,7 +1393,7 @@ private:
             }
         }
         // `SecondaryType$`: the other half must be of that type (Forge looks the secondary up by it).
-        const QString secondaryType = link.param(QStringLiteral("SecondaryType")).trimmed();
+        const QString secondaryType = linkSpec.secondaryType().trimmed();
         if (!secondaryType.isEmpty() && folded(otherName) == folded(spec.meldSecondary)) {
             const rules::CardFace *otherFace = serverrules::faceOf(*ctx.library, other);
             if (!otherFace || !otherFace->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(secondaryType)) {
@@ -1390,8 +1403,10 @@ private:
         const auto isTrue = [&link](const char *key) {
             return link.flag(QString::fromLatin1(key), Qt::CaseInsensitive);
         };
-        out.effects.append(std::make_shared<MeldEffect>(ctx.game, ctx.caster, source, other, spec.meldName,
-                                                        isTrue("Tapped"), isTrue("Attacking")));
+        out.effects.append(std::make_shared<MeldEffect>(
+            ctx.game, ctx.caster, source, other, spec.meldName,
+            serverrules::linkedCardOfAbility(*ctx.library, ctx.spell, source).value_or(QString()), isTrue("Tapped"),
+            isTrue("Attacking")));
         return {};
     }
 

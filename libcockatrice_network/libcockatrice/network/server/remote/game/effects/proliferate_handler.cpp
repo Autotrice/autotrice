@@ -29,6 +29,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/gap_report.h>
+#include <libcockatrice/rules/link_specs/proliferate_link_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <tuple>
@@ -234,12 +235,12 @@ public:
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }
         int times = 1;
-        if (link.has(QStringLiteral("Amount")) &&
+        if (rules::ProliferateLinkSpec(link).hasAmount() &&
             !effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &times)) {
             return QStringLiteral("how many times to proliferate can't be worked out; proliferate by hand");
         }
         // Proliferating nothing still leaves an (empty) remembered set for the later links.
-        const bool remembers = link.has(QStringLiteral("RememberPut")) && ctx.remembered;
+        const bool remembers = rules::ProliferateLinkSpec(link).hasRememberPut() && ctx.remembered;
         if (times <= 0) {
             if (remembers) {
                 ctx.remembered->produced = true;

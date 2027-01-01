@@ -1108,15 +1108,58 @@ bool rememberedGainControlPick(const ScriptAbility &ability)
     });
 }
 
+/// Whether the cards @p type (one alternative of a `ChangeType$`) matches are all the picker's own.
+static bool namesOwnCards(const QString &type, const QMap<QString, QString> *svars)
+{
+    static const QRegularExpression own(QStringLiteral("(?<!!)You(Own|Ctrl)\\b"));
+    if (type.contains(own)) {
+        return true;
+    }
+    // `Creature.cmcEQV` with `V:Count$ValidGraveyard Creature.YouOwn$GreatestCardManaCost` (Davriel, Soul Broker): "the
+    // highest mana value from among cards in your graveyard" says whose graveyard it is only in the SVar.
+    static const QRegularExpression equalTo(QStringLiteral("[.+]\\w+?EQ([A-Za-z]\\w*)"));
+    const QRegularExpressionMatch match = equalTo.match(type);
+    if (!match.hasMatch() || !svars) {
+        return false;
+    }
+    const QString amount = svars->value(match.captured(1)).trimmed();
+    return amount.startsWith(QLatin1String("Count$ValidGraveyard ")) && amount.contains(QLatin1String("$Greatest")) &&
+           amount.contains(own);
+}
+
+bool picksFromEveryGraveyard(const ScriptAbility &ability, const QMap<QString, QString> *svars)
+{
+    const QStringList origins = splitTrimmed(ability.param(QStringLiteral("Origin")), QLatin1Char(','));
+    if (!origins.contains(QLatin1String("Graveyard")) ||
+        !std::all_of(origins.cbegin(), origins.cend(), [](const QString &zone) {
+            return zone == QLatin1String("Graveyard") || zone == QLatin1String("Exile");
+        })) {
+        return false;
+    }
+    for (const char *key : {"DefinedPlayer", "ValidTgts", "Defined", "ChooseFromDefined"}) {
+        if (ability.has(QLatin1String(key))) {
+            return false;
+        }
+    }
+    const QString changeType = ability.param(QStringLiteral("ChangeType")).trimmed();
+    if (changeType.isEmpty()) {
+        return ability.has(QStringLiteral("GainControl"));
+    }
+    const QStringList each = eachChangeTypes(changeType);
+    const QStringList alternatives = each.isEmpty() ? changeType.split(QLatin1Char(',')) : each;
+    return !std::all_of(alternatives.cbegin(), alternatives.cend(),
+                        [&](const QString &type) { return namesOwnCards(type, svars); });
+}
+
 namespace
 {
 
-/// ZONE-S3: the caster picks cards from their own graveyard, untargeted (`Hidden$ True`, `ChangeType$`, `ChangeNum$`):
+/// ZONE-S3: the caster picks cards from a graveyard, untargeted (`Hidden$ True`, `ChangeType$`, `ChangeNum$`):
 /// "return up to two creature cards from your graveyard to your hand". The graveyard is public, so the options are
 /// shown to the chooser only as a courtesy of the prompt. Destinations: hand, battlefield (`Tapped$`), library (top or
-/// bottom) and exile. `DefinedPlayer$` / `Chooser$` name whose graveyard and who picks. W15-GAINCONTROL: `GainControl$
-/// True` puts the card onto the battlefield under the caster's control; without `DefinedPlayer$`, a player target or a
-/// `YouOwn` type it is picked from any graveyard.
+/// bottom) and exile. `DefinedPlayer$` / `Chooser$` name whose graveyard and who picks; picksFromEveryGraveyard() says
+/// when it is any player's. W15-GAINCONTROL: `GainControl$ True` puts the card onto the battlefield under the caster's
+/// control.
 QStringList
 checkChangeZoneFromGraveyard(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {

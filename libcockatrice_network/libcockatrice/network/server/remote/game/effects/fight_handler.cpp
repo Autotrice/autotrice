@@ -26,7 +26,9 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/link_specs/fight_link_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -373,7 +375,7 @@ QString validateTokenFight(const EffectPlanContext &ctx,
         for (const Server_Card *card : serverrules::permanentsOf(player)) {
             const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::faceOf(*ctx.library, card);
             for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
-                const QString affectedText = line.param(QStringLiteral("Affected"));
+                const QString affectedText = rules::FightLinkSpec(line).affected();
                 if (!changesPt) {
                     for (const char *key : {"AddPower", "AddToughness", "SetPower", "SetToughness"}) {
                         if (!line.has(QString::fromLatin1(key))) {
@@ -387,12 +389,13 @@ QString validateTokenFight(const EffectPlanContext &ctx,
                         break;
                     }
                 }
-                if (line.has(QStringLiteral("AddKeyword"))) {
+                if (rules::FightLinkSpec(line).hasAddKeyword()) {
                     // Evasion and similar keywords do not change what a fight does; anything else may.
                     static const QStringList harmless{"Flying",  "Reach",    "Vigilance",    "Haste",        "Menace",
                                                       "Trample", "Defender", "First Strike", "Double Strike"};
-                    for (const QString &word : line.param(QStringLiteral("AddKeyword")).split(QStringLiteral(" & "))) {
-                        if (!harmless.contains(word.trimmed())) {
+                    for (const QString &word : rules::splitTrimmed(rules::FightLinkSpec(line).addKeyword(),
+                                                                   QStringLiteral(" & "), Qt::KeepEmptyParts)) {
+                        if (!harmless.contains(word)) {
                             keywordStatics.append({&line, player});
                             break;
                         }
@@ -420,7 +423,7 @@ QString validateTokenFight(const EffectPlanContext &ctx,
     // touch either leaves the fight alone. An answer the selector cannot give counts as reaching.
     for (const auto &entry : keywordStatics) {
         const rules::ValidSelector affected =
-            rules::ValidSelector::parse(entry.first->param(QStringLiteral("Affected")));
+            rules::ValidSelector::parse(rules::FightLinkSpec(*entry.first).affected());
         rules::CardFacts fighterFacts =
             serverrules::factsOf(*ctx.library, targetCard, targetController == entry.second);
         rules::CardFacts tokenFacts = token;
@@ -492,10 +495,7 @@ public:
     /// Names exactly the pass's imprinted card and the remembered tokens (either order).
     static bool namesImprintedAndRemembered(const QString &defined)
     {
-        QStringList pieces = defined.split(QStringLiteral(" & "));
-        for (QString &piece : pieces) {
-            piece = piece.trimmed();
-        }
+        QStringList pieces = rules::splitTrimmed(defined, QStringLiteral(" & "), Qt::KeepEmptyParts);
         pieces.sort();
         return pieces == QStringList{QStringLiteral("Imprinted"), QStringLiteral("Remembered")};
     }
@@ -508,8 +508,9 @@ public:
                                    QStringLiteral("resolve"));
             return reason;
         };
-        if (ctx.targeted || link.has(QStringLiteral("ValidTgts")) || ctx.remembered->pendingTokenGroups.size() != 1 ||
-            !ctx.remembered->cards.isEmpty() || !ctx.plannedTokenFacts || ctx.plannedTokenFacts->isEmpty()) {
+        if (ctx.targeted || rules::FightLinkSpec(link).hasValidTgts() ||
+            ctx.remembered->pendingTokenGroups.size() != 1 || !ctx.remembered->cards.isEmpty() ||
+            !ctx.plannedTokenFacts || ctx.plannedTokenFacts->isEmpty()) {
             return refuse(QStringLiteral("this fights tokens made earlier in this resolve; resolve it by hand"));
         }
         QList<EffectTarget> named;
@@ -551,7 +552,7 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         if (ctx.remembered && !ctx.remembered->pendingTokenGroups.isEmpty() &&
-            namesImprintedAndRemembered(link.param(QStringLiteral("Defined")))) {
+            namesImprintedAndRemembered(rules::FightLinkSpec(link).defined())) {
             return planTokenFight(link, ctx, out);
         }
         // The fighters: the Defined$ cards (TARGETS-NONE-2), then the link's own targets.
@@ -559,7 +560,7 @@ public:
         // FIGHT-DIVIDED: Defined$ ParentTarget plus this link's own target: the earlier link's card fights it. With
         // TargetMin$ 0 ("up to one") and nothing chosen there is no fight.
         const bool parentFights =
-            ctx.targeted && link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ParentTarget");
+            ctx.targeted && rules::FightLinkSpec(link).defined().trimmed() == QLatin1String("ParentTarget");
         if (parentFights) {
             if (ctx.targets.isEmpty()) {
                 return {};
@@ -569,10 +570,11 @@ public:
                     "the earlier target is not one creature on the battlefield; resolve the fight by hand");
             }
             fighterTargets.append({nullptr, ctx.parentTargetCard, ctx.parentTargetController});
-        } else if (link.has(QStringLiteral("Defined")) || !ctx.targeted) {
+        } else if (rules::FightLinkSpec(link).hasDefined() || !ctx.targeted) {
             // A1: with neither Defined$ nor a target the fighter is Defined$ Self, as the support side reads it.
-            const rules::DefinedSpec defined = rules::DefinedSpec::parse(
-                link.has(QStringLiteral("Defined")) ? link.param(QStringLiteral("Defined")) : QStringLiteral("Self"));
+            const rules::DefinedSpec defined =
+                rules::DefinedSpec::parse(rules::FightLinkSpec(link).hasDefined() ? rules::FightLinkSpec(link).defined()
+                                                                                  : QStringLiteral("Self"));
             if (ctx.targeted && defined.needsTarget()) {
                 return QStringLiteral("a fight can't name its own targets twice; resolve it by hand");
             }
@@ -583,7 +585,7 @@ public:
         }
         // "Up to one target" with none chosen: there is no fight (the earlier cases return the same way).
         if (ctx.targeted && ctx.targets.isEmpty() &&
-            link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
+            rules::FightLinkSpec(link).targetMin().trimmed() == QLatin1String("0")) {
             return {};
         }
         if (ctx.targeted) {
@@ -597,9 +599,6 @@ public:
         }
         FightEffect::Fighter fighters[2];
         int powers[2] = {0, 0};
-        bool lifelink[2] = {false, false};
-        bool deathtouch[2] = {false, false};
-        bool withers[2] = {false, false}; // Wither or Infect: its damage to a creature is -1/-1 counters
         for (int i = 0; i < 2; ++i) {
             const EffectTarget &target = fighterTargets[i];
             if (!target.controller || ctx.leaving(target.card)) {
@@ -618,16 +617,6 @@ public:
             if (!facts.powerKnown) {
                 return QStringLiteral("the power of %1 is not known; resolve it by hand").arg(nameOf(target.card));
             }
-            if (!facts.keywordsKnown && !target.card->getFaceDown()) {
-                return QStringLiteral("the keywords of %1 are not known; resolve it by hand").arg(nameOf(target.card));
-            }
-            // FIGHT-KEYWORDS: printed or granted, as the board's facts list them.
-            const effectsupport::KeywordDamage kind = effectsupport::keywordDamageOf(facts.keywords);
-            lifelink[i] |= kind.lifelink;
-            deathtouch[i] |= kind.deathtouch;
-            withers[i] |= kind.minusCounters;
-            // T8-848: a WitherDamage static makes every damage source wither.
-            withers[i] |= serverrules::witherDamageActive(ctx.game, *ctx.library);
             int plannedPower = 0;
             int plannedToughness = 0;
             plannedPt(ctx, target.card, plannedPower, plannedToughness);
@@ -638,173 +627,31 @@ public:
         if (fighters[0].card == fighters[1].card) {
             return QStringLiteral("a creature can't fight itself; resolve it by hand");
         }
-        QList<effectsupport::DamageParties> hits;
+        if (!ctx.dealDamage) {
+            return QStringLiteral("a fight here can't be planned; resolve it by hand");
+        }
+        // CR 701.14a: each fighter deals damage equal to its power to the other, at the same time. The shared damage
+        // planner decides what happens to each hit (CR 615 prevention, 614 replacement, 120.3 results).
+        QList<EffectPlanContext::DamageBatchHit> hits;
         for (int i = 0; i < 2; ++i) {
             if (powers[i] > 0) {
-                hits.append({fighters[i].card, fighters[i].controller->getPlayerId(), fighters[1 - i].controller,
-                             fighters[1 - i].card});
+                hits.append(
+                    {fighters[i].card, fighters[i].controller == ctx.caster, fighters[1 - i].card, nullptr, powers[i]});
             }
         }
-        effectsupport::EventSubject damage = effectsupport::EventSubject::ofDamage(hits);
-        damage.appliesCounterRemoval = true; // below
-        const Server_Card *replacer =
-            hits.isEmpty()
-                ? nullptr // no damage is dealt
-                : effectsupport::blockingReplacer(*ctx.library, ctx.players, rules::ReplacementSpec::DamageEvent,
-                                                  nullptr, {}, {}, true, false, nullptr, damage);
-        if (replacer) {
-            return QStringLiteral("%1 changes how damage is dealt; resolve it by hand").arg(nameOf(replacer));
+        bool asking = false;
+        if (const QString reason = ctx.dealDamage(hits, link, out.steps, asking); !reason.isEmpty()) {
+            gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
+                                   QStringLiteral("resolve"));
+            return reason;
         }
-        for (int i = 0; i < 2; ++i) {
-            const FightEffect::Fighter &fighter = fighters[i];
-            if (ctx.game->preventShieldOf(fighter.controller->getPlayerId(), fighter.card->getId(),
-                                          fighters[1 - i].card) > 0) {
-                return QStringLiteral("%1 has a damage prevention shield; resolve the fight by hand")
-                    .arg(nameOf(fighter.card));
-            }
-        }
-        for (int i = 0; i < 2; ++i) {
-            const FightEffect::Fighter &attacker = fighters[1 - i];
-            const FightEffect::Fighter &victim = fighters[i];
-            QString byEffect;
-            if (fightDamagePrevented(ctx, attacker.card, attacker.controller, victim.controller, victim.card,
-                                     powers[1 - i], byEffect)) {
-                return QStringLiteral("%1 changes how damage is dealt; resolve it by hand").arg(byEffect);
-            }
-        }
-        fighters[0].damage = powers[1];
-        fighters[1].damage = powers[0];
-        for (int i = 0; i < 2; ++i) {
-            const FightEffect::Fighter &dealer = fighters[1 - i];
-            FightEffect::useShieldCounter(ctx, dealer.card, dealer.controller->getPlayerId(), fighters[i]);
-        }
-        // PHANTOM: "prevent that damage and remove a +1/+1 counter from it instead" is planned like DealDamage's line,
-        // once for each fighter's damage event. The fight has no prevention shield (refused above).
-        damagecounters::Outcome removals[2];
-        bool unpreventable[2] = {false, false}; // the dealer's damage can't be prevented (CR 615.12)
-        for (int i = 0; i < 2; ++i) {
-            FightEffect::Fighter &victim = fighters[i];
-            const int dealer = 1 - i;
-            if (victim.damage <= 0 || !damagecounters::lineActive(*ctx.library, victim.card)) {
-                continue;
-            }
-            if (withers[dealer]) {
-                const QString reason =
-                    QStringLiteral("%1 both loses counters and gets them from %2's damage; resolve the fight "
-                                   "by hand")
-                        .arg(nameOf(victim.card), nameOf(fighters[dealer].card));
-                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                       reason, QStringLiteral("resolve"));
-                return reason;
-            }
-            unpreventable[i] =
-                effectsupport::damageCantBePrevented(ctx.game, *ctx.library, fighters[dealer].card,
-                                                     fighters[dealer].controller->getPlayerId(), false, victim.card);
-            removals[i] = damagecounters::decide(
-                ctx.game, *ctx.library, victim.controller, victim.card,
-                {{fighters[dealer].card, fighters[dealer].controller->getPlayerId(), victim.damage, unpreventable[i]}},
-                false, 0, 0, ctx.ask);
-            if (!removals[i].refusal.isEmpty()) {
-                gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                       removals[i].refusal, QStringLiteral("resolve"));
-                return removals[i].refusal;
-            }
-            if (removals[i].asking) {
-                return {}; // the question is open; the resolver reports it
-            }
-        }
-        const QString excessSVar = link.param(QStringLiteral("ExcessSVar")).trimmed();
-        const QString excessCondition = link.param(QStringLiteral("ExcessSVarCondition")).trimmed();
-        int excessTotal = 0;
-        for (int i = 0; i < 2; ++i) {
-            FightEffect::Fighter &victim = fighters[i];
-            const int dealer = 1 - i;
-            victim.lifelink = lifelink[i];
-            if (removals[i].applies) {
-                victim.removesCounters = true;
-                victim.countersRemoved = removals[i].removed;
-                victim.counterType = removals[i].counterType;
-                victim.followUp = removals[i].followUp;
-                if (!unpreventable[i]) {
-                    victim.damage = 0; // prevented: no damage was dealt, so no lifelink for it
-                    continue;
-                }
-                // CR 615.12: damage that can't be prevented is dealt, and the counters come off all the same.
-            }
-            if (victim.damage <= 0) {
-                continue;
-            }
-            int marked = victim.damage;
-            if (withers[dealer]) {
-                if (const Server_Card *replacer = effectsupport::counterBlocker(
-                        *ctx.library, ctx.players,
-                        effectsupport::CounterPlacement::onCard(victim.card, victim.controller, kMinusCounter,
-                                                                fighters[dealer].controller, ctx.spell))) {
-                    const QString reason = QStringLiteral("%1 changes how counters are put; resolve the fight by hand")
-                                               .arg(nameOf(replacer));
-                    gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                           reason, QStringLiteral("resolve"));
-                    return reason;
-                }
-                victim.asCounters = true;
-                victim.counters =
-                    effectsupport::replacedCounterCount(*ctx.library, ctx.players, victim.card, victim.controller,
-                                                        kMinusCounter, victim.damage, fighters[dealer].controller);
-                marked = 0; // no damage is marked; the zero-toughness check sees the counters
-            } else if (!excessSVar.isEmpty()) {
-                // EXCESS-DAMAGE: damage past what would be lethal (CR 120.4a: the damage left).
-                int plannedPower = 0;
-                int plannedToughness = 0;
-                plannedPt(ctx, victim.card, plannedPower, plannedToughness);
-                const creaturedamage::LethalLeft lethal =
-                    creaturedamage::lethalLeft(*ctx.library, victim.card, deathtouch[dealer], -1, plannedToughness);
-                if (lethal.status == creaturedamage::LethalLeftStatus::Unknown) {
-                    gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
-                                           lethal.reason, QStringLiteral("resolve"));
-                    return lethal.reason;
-                }
-                const int capacity = lethal.status == creaturedamage::LethalLeftStatus::Known ? lethal.left : 0;
-                const int excess = qMax(0, victim.damage - capacity);
-                bool stores = excessCondition.isEmpty();
-                if (!stores) {
-                    rules::CardFacts facts =
-                        serverrules::factsOf(*ctx.library, victim.card, victim.controller == ctx.caster);
-                    facts.isTargetedCard = true;
-                    facts.targetedCardKnown = true;
-                    const rules::Match m = rules::ValidSelector::parse(excessCondition).matches(facts);
-                    if (m == rules::Match::Unknown) {
-                        const QString reason = QStringLiteral("can't tell whether %1 is %2; resolve the fight by hand")
-                                                   .arg(nameOf(victim.card), excessCondition);
-                        gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {},
-                                               link.api, reason, QStringLiteral("resolve"));
-                        return reason;
-                    }
-                    stores = m == rules::Match::Yes;
-                }
-                if (stores) {
-                    excessTotal += excess;
-                }
-            }
-            if (deathtouch[dealer]) {
-                // CR 702.2b: any damage from a deathtouch source is lethal, so the lethal pass gets at least that much.
-                int plannedPower = 0;
-                int plannedToughness = 0;
-                plannedPt(ctx, victim.card, plannedPower, plannedToughness);
-                const creaturedamage::LethalLeft left =
-                    creaturedamage::lethalLeft(*ctx.library, victim.card, false, -1, plannedToughness);
-                marked = qMax(marked, left.status == creaturedamage::LethalLeftStatus::Known ? qMax(1, left.left) : 1);
-            }
-            if (marked > 0) {
-                ctx.markDamaged(victim.card, marked);
-            }
-        }
-        if (!excessSVar.isEmpty() && ctx.setSVar) {
-            ctx.setSVar(excessSVar, QStringLiteral("Number$%1").arg(excessTotal));
+        if (asking) {
+            return {}; // the question is open; the resolver reports it
         }
         // "If that creature would die this turn, exile it instead": the link's own targets (the creature fought
         // besides the Defined$ one), marked like DealDamage's ReplaceDyingDefined$.
         QList<EndOfTurnBuff> exileBuffs;
-        const QString dying = link.param(QStringLiteral("ReplaceDyingDefined")).trimmed();
+        const QString dying = rules::FightLinkSpec(link).replaceDyingDefined().trimmed();
         if (!dying.isEmpty()) {
             if (dying != QLatin1String("Targeted") && dying != QLatin1String("ThisTargetedCard")) {
                 const QString reason =

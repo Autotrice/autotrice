@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/link_specs/destroy_link_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -33,6 +34,7 @@ namespace resolvearms
 
 QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link, bool targeted, const DestroyDeps &deps)
 {
+    const rules::DestroyLinkSpec linkSpec{link};
     Server_Game *game = arm.handlerContext.game;
     const rules::CardScriptLibrary &library = arm.library;
     Server_Card *card = arm.card;
@@ -57,7 +59,7 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
         onlyPlayer = allTargets.first().player;
         targetCard = allTargets.first().card;
     }
-    const QString valid = link.param(QStringLiteral("ValidCards"));
+    const QString valid = linkSpec.validCards();
     // "Destroy target nonland permanent and all other permanents with the same name" (Maelstrom Pulse, Echoing Ruin):
     // a TargetOnly link ahead of this one holds the target. With several targets there is no single name to compare
     // with, so the sweep still refuses.
@@ -75,14 +77,14 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
     if (const QString why = effectsupport::bindSelectorX(selector, valid, handlerContext); !why.isEmpty()) {
         return why;
     }
-    const QString noRegenValid = link.param(QStringLiteral("NoRegenValid")).trimmed();
+    const QString noRegenValid = linkSpec.noRegenValid().trimmed();
     const rules::ValidSelector noRegenSelector = rules::ValidSelector::parse(noRegenValid);
     Step step{Step::LeaveBattlefield, {}, 0};
     step.destroyed = true; // #2269: DestroyAll destroys
     step.causerId = caster ? caster->getPlayerId() : -1;
     // RememberDestroyed$ / RememberAllObjects$: the permanents this sweep destroys stay remembered.
-    const bool rememberDestroyed = link.param(QStringLiteral("RememberDestroyed")).trimmed() == QLatin1String("True") ||
-                                   link.param(QStringLiteral("RememberAllObjects")).trimmed() == QLatin1String("True");
+    const bool rememberDestroyed = linkSpec.rememberDestroyed().trimmed() == QLatin1String("True") ||
+                                   linkSpec.rememberAllObjects().trimmed() == QLatin1String("True");
     remembered.produced = remembered.produced || rememberDestroyed;
     const QSet<const Server_Card *> leavingBefore = leaving;
     QSet<const Server_Card *> umbrasUsed; // Auras already in the step because they saved their permanent
@@ -253,6 +255,7 @@ QString planDestroyArm(PlanArmContext &arm,
                        bool targeted,
                        const DestroyDeps &deps)
 {
+    const rules::DestroyLinkSpec linkSpec{link};
     Server_Game *game = arm.handlerContext.game;
     Server_Player *caster = arm.caster;
     const rules::CardScriptLibrary &library = arm.library;
@@ -281,11 +284,11 @@ QString planDestroyArm(PlanArmContext &arm,
             subjects.append(t);
         }
     }
-    if (api == QLatin1String("Destroy") && link.has(QStringLiteral("MaxTotalTargetCMC"))) {
+    if (api == QLatin1String("Destroy") && linkSpec.hasMaxTotalTargetCMC()) {
         // MaxTotalTargetCMC: the targets' total mana value may not pass the limit (Rampaging Yao Guai).
         // Nothing has moved yet, so a refusal changes nothing.
         int limit = 0;
-        if (!effectsupport::evalAmount(link.param(QStringLiteral("MaxTotalTargetCMC")), handlerContext, &limit)) {
+        if (!effectsupport::evalAmount(linkSpec.maxTotalTargetCMC(), handlerContext, &limit)) {
             return QStringLiteral("can't work out the mana value limit of the targets; resolve it by hand");
         }
         int total = 0;
@@ -310,15 +313,13 @@ QString planDestroyArm(PlanArmContext &arm,
     step.causerId = caster ? caster->getPlayerId() : -1;
     bool anyLeaves = false;
     const bool rememberDestroyedTargets =
-        api == QLatin1String("Destroy") &&
-        link.param(QStringLiteral("RememberDestroyed")).trimmed() == QLatin1String("True");
+        api == QLatin1String("Destroy") && linkSpec.rememberDestroyed().trimmed() == QLatin1String("True");
     // RememberLKI$ keeps the destroyed cards like RememberDestroyed$; RememberTargets$ keeps every target.
     const bool rememberLki =
-        api == QLatin1String("Destroy") && link.param(QStringLiteral("RememberLKI")).trimmed() == QLatin1String("True");
-    const bool rememberTargets = api == QLatin1String("Destroy") &&
-                                 link.param(QStringLiteral("RememberTargets")).trimmed() == QLatin1String("True");
-    if (api == QLatin1String("Destroy") &&
-        link.param(QStringLiteral("ForgetOtherTargets")).trimmed() == QLatin1String("True")) {
+        api == QLatin1String("Destroy") && linkSpec.rememberLKI().trimmed() == QLatin1String("True");
+    const bool rememberTargets =
+        api == QLatin1String("Destroy") && linkSpec.rememberTargets().trimmed() == QLatin1String("True");
+    if (api == QLatin1String("Destroy") && linkSpec.forgetOtherTargets().trimmed() == QLatin1String("True")) {
         // ForgetOtherTargets$: only what this link remembers afterwards stays (as ChangeZone's forgetOthers).
         remembered.cards.clear();
         remembered.lkiFacts.clear();

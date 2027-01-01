@@ -5,6 +5,7 @@
 #include "server_combat.h"
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
+#include "server_exiled_with.h"
 #include "server_game.h"
 #include "server_keyword_statics.h"
 #include "server_lost_abilities.h"
@@ -23,6 +24,8 @@
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/link_builder.h>
+#include <libcockatrice/rules/link_specs/granted_abilities_link_spec.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -44,7 +47,7 @@ struct GrantedOnBoard
 /// has ..."), so the grant outlives that line's own removal.
 bool lineRemovesAbilities(const ContinuousStatic &line)
 {
-    return !line.effect && line.ability && line.ability->has(QStringLiteral("RemoveAllAbilities"));
+    return !line.effect && line.ability && rules::GrantedAbilitiesLinkSpec(*line.ability).hasRemoveAllAbilities();
 }
 
 /// `G:<controllerId>:<grantorCardId>:<SVar>`. Card ids are per player, so the grantor's controller is part of the key:
@@ -102,12 +105,13 @@ QList<rules::ScriptAbility> liveStaticsOf(const Server_Card *source, const rules
 {
     QList<rules::ScriptAbility> result = face.statics;
     for (const rules::ScriptAbility &line : face.statics) {
-        if (!line.has(QStringLiteral("AddStaticAbility")) || !line.has(QStringLiteral("Station"))) {
+        if (!rules::GrantedAbilitiesLinkSpec(line).hasAddStaticAbility() ||
+            !rules::GrantedAbilitiesLinkSpec(line).hasStation()) {
             continue; // cheap test first
         }
         const rules::AbilityGrant grant = rules::AbilityGrant::parse(line, face);
         if (!grant.stationStatics || source->getCounter(source->counterIdForType(QStringLiteral("CHARGE"))) <
-                                         line.param(QStringLiteral("Station")).trimmed().toInt()) {
+                                         rules::GrantedAbilitiesLinkSpec(line).station().trimmed().toInt()) {
             continue;
         }
         for (const QString &name : grant.statics) {
@@ -204,10 +208,10 @@ StaticGrants::StaticGrants(Server_Game *_game,
             return;
         }
         for (const rules::ScriptAbility &line : face->statics) {
-            const bool grants = line.has(QStringLiteral("AddStaticAbility")) ||
-                                line.has(QStringLiteral("AddReplacementEffect")) ||
-                                line.has(QStringLiteral("AddReplacementEffects"));
-            if (!grants || line.has(QStringLiteral("Station"))) {
+            const bool grants = rules::GrantedAbilitiesLinkSpec(line).hasAddStaticAbility() ||
+                                rules::GrantedAbilitiesLinkSpec(line).hasAddReplacementEffect() ||
+                                rules::GrantedAbilitiesLinkSpec(line).hasAddReplacementEffects();
+            if (!grants || rules::GrantedAbilitiesLinkSpec(line).hasStation()) {
                 continue; // cheap test first; a Station line is the source's own (liveStaticsOf)
             }
             if (!onlyKey.isEmpty() && !rules::staticMayCarry(*face, line, onlyKey)) {
@@ -382,8 +386,9 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
     // its controller's library matches (Mul Daya Channelers). Every grant reader walks through here, so one gate
     // serves them all; an undecidable (face-down) top card makes the line uncertain.
     const auto visit = [&](ContinuousStatic line) {
-        if (line.ability->has(QStringLiteral("TopCardOfLibraryIs")) &&
-            (line.ability->has(QStringLiteral("AddAbility")) || line.ability->has(QStringLiteral("AddTrigger")))) {
+        if (rules::GrantedAbilitiesLinkSpec(*line.ability).hasTopCardOfLibraryIs() &&
+            (rules::GrantedAbilitiesLinkSpec(*line.ability).hasAddAbility() ||
+             rules::GrantedAbilitiesLinkSpec(*line.ability).hasAddTrigger())) {
             const rules::AbilityGrant grant = rules::AbilityGrant::parse(*line.ability, *line.face);
             if (grant.hasTopCard) {
                 const rules::Match top = serverrules::topCardOfLibraryMatches(library, line.player, grant.topCard);
@@ -451,7 +456,8 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
             const rules::CardFace &face = lookup.script->faces[index >= 0 ? index : lookup.face];
             for (const QString &name : statics) {
                 const rules::ScriptAbility ability = rules::grantedAbilityLine(face, name);
-                if (!ability.has(QStringLiteral("RemoveKeyword")) || !ability.has(QStringLiteral("AffectedDefined"))) {
+                if (!rules::GrantedAbilitiesLinkSpec(ability).hasRemoveKeyword() ||
+                    !rules::GrantedAbilitiesLinkSpec(ability).hasAffectedDefined()) {
                     continue;
                 }
                 for (const Server_Player *player : players) {
@@ -520,7 +526,8 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
     if (cache) {
         for (const serverrules::BoardEvalCache::OffBoardStaticRef &ref : cache->offBoardStaticCards) {
             for (const rules::ScriptAbility &ability : ref.printedFace->statics) {
-                if (ability.has(QStringLiteral("EffectZone")) && rules::effectZoneNames(ability, ref.zoneWord)) {
+                if (rules::GrantedAbilitiesLinkSpec(ability).hasEffectZone() &&
+                    rules::effectZoneNames(ability, ref.zoneWord)) {
                     visit({ref.player, ref.card, ref.printedFace, &ability, nullptr});
                 }
             }
@@ -543,7 +550,8 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
                         continue;
                     }
                     for (const rules::ScriptAbility &ability : face->statics) {
-                        if (ability.has(QStringLiteral("EffectZone")) && rules::effectZoneNames(ability, zoneWord)) {
+                        if (rules::GrantedAbilitiesLinkSpec(ability).hasEffectZone() &&
+                            rules::effectZoneNames(ability, zoneWord)) {
                             visit({player, source, face, &ability, nullptr});
                         }
                     }
@@ -726,7 +734,7 @@ GrantedTriggerSet grantedTriggersOf(Server_Game *game, const rules::CardScriptLi
     const AbilityLoss loss = abilityLossOf(game, library, card);
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
-        if (line.uncertain || !line.ability->has(QStringLiteral("AddTrigger")) ||
+        if (line.uncertain || !rules::GrantedAbilitiesLinkSpec(*line.ability).hasAddTrigger() ||
             grantedSurvives(loss, line.timestamp, lineRemovesAbilities(line)) != GrantedSurvival::Survives) {
             return; // cheap test first: most statics grant nothing
         }
@@ -835,9 +843,9 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
         if (line.effect || line.uncertain ||
-            (!line.ability->has(QStringLiteral("GainsAbilitiesOf")) &&
-             !line.ability->has(QStringLiteral("GainsAbilitiesOfDefined")) &&
-             !line.ability->has(QStringLiteral("GainsTriggerAbsOf")))) {
+            (!rules::GrantedAbilitiesLinkSpec(*line.ability).hasGainsAbilitiesOf() &&
+             !rules::GrantedAbilitiesLinkSpec(*line.ability).hasGainsAbilitiesOfDefined() &&
+             !rules::GrantedAbilitiesLinkSpec(*line.ability).hasGainsTriggerAbsOf())) {
             return; // cheap test first: most statics grant nothing
         }
         const rules::GainedAbilities gains = rules::GainedAbilities::parse(*line.ability, *line.face);
@@ -853,7 +861,7 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
         QSet<QString> seen;
         // EXILED-WITH: the cards exiled with the static's source, from the records its own exile abilities made.
         // Read once for the whole static; a card in exile then answers `ExiledWithSource` exactly.
-        const QSet<const Server_Card *> exiledWithCards = serverrules::exiledWithHost(game, line.source);
+        const auto exiledWithCards = serverrules::exiledWithHost(game, library, line.source, line.face);
         const auto add = [&](const rules::CardFace *face, const QString &svar, const rules::ScriptAbility &ability,
                              const Server_Card *printedOn) {
             const QString name = face->name + svar;
@@ -880,8 +888,8 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
                 // EXILED-WITH: a card in exile is one the source exiled when the record says so. A host that
                 // exiled nothing has an empty record, so the answer is a real No there.
                 if (from->getZone() && from->getZone()->getName() == QLatin1String(ZoneNames::EXILE)) {
-                    facts.exiledWithSourceKnown = true;
-                    facts.exiledWithSource = exiledWithCards.contains(from);
+                    facts.exiledWithSourceKnown = exiledWithCards.has_value();
+                    facts.exiledWithSource = exiledWithCards && exiledWithCards->contains(from);
                 }
             }
             bool gainsActivated = gains.hasFrom;
@@ -920,7 +928,7 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
                 for (const auto &[type, letter] : basics) {
                     if (facts.types.contains(type)) {
                         const rules::ScriptAbility mana =
-                            rules::ScriptAbility::parse(QStringLiteral("AB$ Mana | Cost$ T | Produced$ ") + letter);
+                            rules::LinkBuilder("AB", "Mana").param("Cost", "T").param("Produced", letter).build();
                         if (gains.filter.accepts(mana)) {
                             add(face, QLatin1Char('#') + letter, mana, from);
                         }
@@ -1016,7 +1024,7 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
     const AbilityLoss loss = abilityLossOf(game, library, card);
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
-        if (line.uncertain || !line.ability->has(QStringLiteral("AddAbility")) ||
+        if (line.uncertain || !rules::GrantedAbilitiesLinkSpec(*line.ability).hasAddAbility() ||
             grantedSurvives(loss, line.timestamp, lineRemovesAbilities(line)) != GrantedSurvival::Survives) {
             return; // cheap test first: most statics grant nothing
         }

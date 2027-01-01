@@ -28,10 +28,12 @@
 #include <libcockatrice/rules/cost_modifier.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/link_specs/effect_static_link_spec.h>
 #include <libcockatrice/rules/memory_spec.h>
 #include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -66,8 +68,8 @@ QString zoneNameOf(const QString &forgeZone)
 QStringList zoneNamesOf(const QString &forgeZones)
 {
     QStringList out;
-    for (const QString &raw : forgeZones.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        const QString zone = zoneNameOf(raw.trimmed());
+    for (const QString &raw : rules::splitTrimmed(forgeZones, QLatin1Char(','))) {
+        const QString zone = zoneNameOf(raw);
         if (!zone.isEmpty() && !out.contains(zone)) {
             out.append(zone);
         }
@@ -559,7 +561,7 @@ public:
     /// `TgtZone$ Graveyard`: the card the effect remembers is chosen in a graveyard.
     QStringList targetZonesFor(const rules::ScriptAbility &link) const override
     {
-        if (link.param(QStringLiteral("TgtZone")).trimmed() == QLatin1String("Graveyard")) {
+        if (rules::EffectStaticLinkSpec(link).tgtZone().trimmed() == QLatin1String("Graveyard")) {
             return {QString::fromLatin1(ZoneNames::GRAVE)};
         }
         return targetZones();
@@ -627,12 +629,13 @@ public:
                 // t8-459: a shield on the link's own target (an amount shield, or `RememberObjects$ Targeted`).
                 const bool onTarget =
                     line.prevention.shieldAmount > 0 ||
-                    link.param(QStringLiteral("RememberObjects")).trimmed() == QLatin1String("Targeted");
+                    rules::EffectStaticLinkSpec(link).rememberObjects().trimmed() == QLatin1String("Targeted");
                 if (line.prevention.hasTargetCard && !line.prevention.targetYou && !onTarget) {
-                    QList<EffectTarget> named = link.has(QStringLiteral("ValidTgts")) ? ctx.targets : ctx.parentTargets;
+                    QList<EffectTarget> named =
+                        rules::EffectStaticLinkSpec(link).hasValidTgts() ? ctx.targets : ctx.parentTargets;
                     // An imprint the effect's own context names (Kithkin Armor: `AttachedBy Sacrificed`, the creature
                     // the sacrificed Aura was attached to) is the victim too, with no target to read it from.
-                    const QString imprintForm = link.param(QStringLiteral("ImprintCards")).trimmed();
+                    const QString imprintForm = rules::EffectStaticLinkSpec(link).imprintCards().trimmed();
                     bool imprintRead = imprintForm == QLatin1String("Targeted");
                     if (!imprintForm.isEmpty() && !imprintRead) {
                         named.clear();
@@ -986,14 +989,14 @@ public:
             if (!xReason.isEmpty()) {
                 return xReason;
             }
-            grant.duration = spec.untilEndOfCombatNextTurn ? serverrules::PlayDuration::UntilEndOfCombatOfYourNextTurn
-                             : spec.untilEndOfNextTurn     ? serverrules::PlayDuration::UntilEndOfYourNextTurn
-                             : link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("UntilYourNextEndStep")
-                                 ? serverrules::PlayDuration::UntilYourNextEndStep
-                             : spec.untilNextTurn || spec.untilNextUpkeep ? serverrules::PlayDuration::UntilYourNextTurn
-                             : spec.permanent || spec.whileControlled || spec.asLongAsInPlay
-                                 ? serverrules::PlayDuration::WhileSource
-                                 : serverrules::PlayDuration::ThisTurn;
+            grant.duration =
+                spec.untilEndOfCombatNextTurn ? serverrules::PlayDuration::UntilEndOfCombatOfYourNextTurn
+                : spec.untilEndOfNextTurn     ? serverrules::PlayDuration::UntilEndOfYourNextTurn
+                : rules::EffectStaticLinkSpec(link).duration().trimmed() == QLatin1String("UntilYourNextEndStep")
+                    ? serverrules::PlayDuration::UntilYourNextEndStep
+                : spec.untilNextTurn || spec.untilNextUpkeep ? serverrules::PlayDuration::UntilYourNextTurn
+                : spec.permanent || spec.whileControlled || spec.asLongAsInPlay ? serverrules::PlayDuration::WhileSource
+                                                                                : serverrules::PlayDuration::ThisTurn;
             if (spec.asLongAsInPlay) {
                 // UntilHostLeavesPlay: the grant ends with its host, whatever controls it (no controller test).
                 grant.host = ctx.sourcePermanent;
@@ -1019,9 +1022,9 @@ public:
             if (!source) {
                 return QStringLiteral("the source of this effect has left; apply it by hand");
             }
-            const QString watches = !link.param(QStringLiteral("ExileOnMoved")).trimmed().isEmpty()
-                                        ? link.param(QStringLiteral("ExileOnMoved"))
-                                        : link.param(QStringLiteral("ForgetOnMoved"));
+            const QString watches = !rules::EffectStaticLinkSpec(link).exileOnMoved().trimmed().isEmpty()
+                                        ? rules::EffectStaticLinkSpec(link).exileOnMoved()
+                                        : rules::EffectStaticLinkSpec(link).forgetOnMoved();
             const QStringList watched = zoneNamesOf(watches);
             const Server_CardZone *sourceZone = source->getZone();
             if (!watched.isEmpty() && sourceZone && watched.contains(sourceZone->getName())) {
@@ -1085,7 +1088,7 @@ public:
         QString emblemName;
         QString emblemText;
         if (entry.isPermanent() || !spec.effectAbilities.isEmpty()) {
-            emblemName = link.param(QStringLiteral("Name")).trimmed();
+            emblemName = rules::EffectStaticLinkSpec(link).name().trimmed();
             if (emblemName.isEmpty()) {
                 emblemName = QStringLiteral("Emblem - %1").arg(sourceDisplayName);
             }
@@ -1093,7 +1096,7 @@ public:
             for (const QString &svar : entry.statics + entry.triggers + entry.replacements + spec.effectAbilities) {
                 const rules::ScriptAbility line = rules::ScriptAbility::parse(svars->value(svar));
                 for (const char *key : {"Description", "TriggerDescription"}) {
-                    QString text = line.param(QLatin1String(key)).trimmed();
+                    QString text = rules::EffectStaticLinkSpec(line).named(QLatin1String(key)).trimmed();
                     text.replace(QLatin1String("CARDNAME"), sourceDisplayName);
                     if (!text.isEmpty()) {
                         lines.append(text);
@@ -1137,7 +1140,7 @@ public:
         // takes the same player path: the shared Defined reader would read `Targeted` as a card form.
         // A link with no ValidTgts of its own remembers its parent's targets (Will Kenrith: the Draw's player).
         const QList<EffectTarget> &rememberedTargets =
-            link.has(QStringLiteral("ValidTgts")) ? ctx.targets : ctx.parentTargets;
+            rules::EffectStaticLinkSpec(link).hasValidTgts() ? ctx.targets : ctx.parentTargets;
         const bool targetedPlayerOnly = form == QLatin1String("Targeted") && !rememberedTargets.isEmpty() &&
                                         std::all_of(rememberedTargets.cbegin(), rememberedTargets.cend(),
                                                     [](const EffectTarget &t) { return t.player && !t.card; });
@@ -1146,7 +1149,8 @@ public:
         if (targetedPlayerOnly) {
             playerForms.append(QStringLiteral("Targeted"));
         } else {
-            const bool ownTargetsArePlayers = link.has(QStringLiteral("ValidTgts")) && !rememberedTargets.isEmpty() &&
+            const bool ownTargetsArePlayers = rules::EffectStaticLinkSpec(link).hasValidTgts() &&
+                                              !rememberedTargets.isEmpty() &&
                                               std::all_of(rememberedTargets.cbegin(), rememberedTargets.cend(),
                                                           [](const EffectTarget &t) { return t.player && !t.card; });
             for (const rules::RememberObjectPart &part : rules::rememberObjectParts(form)) {
@@ -1219,9 +1223,10 @@ public:
             if (form == QLatin1String("Targeted")) {
                 // No ValidTgts of its own: the parent link's targets (F1).
                 const QList<EffectTarget> &named =
-                    link.has(QStringLiteral("ValidTgts")) ? ctx.targets : ctx.parentTargets;
-                if (named.isEmpty() && link.has(QStringLiteral("ValidTgts")) && form != spec.rememberObjects &&
-                    link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
+                    rules::EffectStaticLinkSpec(link).hasValidTgts() ? ctx.targets : ctx.parentTargets;
+                if (named.isEmpty() && rules::EffectStaticLinkSpec(link).hasValidTgts() &&
+                    form != spec.rememberObjects &&
+                    rules::EffectStaticLinkSpec(link).targetMin().trimmed() == QLatin1String("0")) {
                     return {}; // `Self & Targeted` with "up to one" and none chosen: the rest of the set stands
                 }
                 if (named.isEmpty()) {
@@ -1509,20 +1514,20 @@ const QString kFlashbackFamily = QStringLiteral("FlashbackGrant");
 /// rules/script_support.cpp accepts.
 QString graveyardKeywordOf(const rules::ScriptAbility &link)
 {
+    const rules::EffectStaticLinkSpec linkSpec{link};
     if ((link.api != QLatin1String("Pump") && link.api != QLatin1String("PumpAll")) ||
-        link.param(QStringLiteral("PumpZone")).trimmed() != QLatin1String("Graveyard")) {
+        linkSpec.pumpZone().trimmed() != QLatin1String("Graveyard")) {
         return {};
     }
-    if (link.has(QStringLiteral("ValidTgts")) &&
-        link.param(QStringLiteral("TgtZone")).trimmed() != QLatin1String("Graveyard")) {
+    if (linkSpec.hasValidTgts() && linkSpec.tgtZone().trimmed() != QLatin1String("Graveyard")) {
         return {};
     }
-    const QString duration = link.param(QStringLiteral("Duration")).trimmed();
+    const QString duration = linkSpec.duration().trimmed();
     if (!duration.isEmpty() && duration != QLatin1String("EOT") && duration != QLatin1String("EndOfTurn") &&
         duration != QLatin1String("UntilEndOfTurn")) {
         return {};
     }
-    const QString keyword = link.param(QStringLiteral("KW")).trimmed();
+    const QString keyword = linkSpec.kw().trimmed();
     QString text = keyword;
     text.replace(QLatin1String("CardManaCost"), QLatin1String("1")); // the card's own cost, substituted when read
     if (text == QLatin1String("Harmonize")) {
@@ -1550,8 +1555,8 @@ QList<Server_Card *> flashbackCards(const rules::ScriptAbility &link,
                                     const Server_Card *source,
                                     bool &unknown)
 {
-    const rules::ValidSelector selector =
-        rules::ValidSelector::parse(link.param(QStringLiteral("ValidCards")).trimmed());
+    const rules::EffectStaticLinkSpec linkSpec{link};
+    const rules::ValidSelector selector = rules::ValidSelector::parse(linkSpec.validCards().trimmed());
     QList<Server_Card *> out;
     for (Server_Player *owner : players) {
         const Server_CardZone *yard = owner->getZones().value(ZoneNames::GRAVE, nullptr);
@@ -1626,7 +1631,7 @@ public:
             // FLASHBACK-GRANT: a `Flashback:<plain mana>` prices the cast instead of the card's own cost; a bare
             // Flashback uses the card's mana cost (CR 118.6: no payable mana cost -> not offered; split cards in the
             // graveyard check either half via canFlashbackForManaCost).
-            const QString keyword = link.param(QStringLiteral("KW")).trimmed();
+            const QString keyword = rules::EffectStaticLinkSpec(link).kw().trimmed();
             const QString altCost =
                 keyword.startsWith(QLatin1String("Flashback:")) ? keyword.mid(10).trimmed() : QString();
             if (altCost.isEmpty() && !serverrules::canFlashbackForManaCost(*library, card)) {
@@ -1718,12 +1723,12 @@ public:
             if (unknown) {
                 return QStringLiteral("which graveyard cards gain flashback is not known; apply it by hand");
             }
-        } else if (!link.has(QStringLiteral("ValidTgts"))) {
+        } else if (!rules::EffectStaticLinkSpec(link).hasValidTgts()) {
             // A1: `Defined$` Self / Targeted / Remembered / TriggeredCard, the forms the parser accepts.
-            const rules::DefinedSpec defined = rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")));
+            const rules::DefinedSpec defined = rules::DefinedSpec::parse(rules::EffectStaticLinkSpec(link).defined());
             using Kind = rules::DefinedSpec::Kind;
             QString reason;
-            if (!link.has(QStringLiteral("Defined")) ||
+            if (!rules::EffectStaticLinkSpec(link).hasDefined() ||
                 (defined.kind != Kind::Self && defined.kind != Kind::Targeted && defined.kind != Kind::Remembered &&
                  defined.kind != Kind::Triggered)) {
                 reason = QStringLiteral("this effect names a card the server can't find; apply it by hand");

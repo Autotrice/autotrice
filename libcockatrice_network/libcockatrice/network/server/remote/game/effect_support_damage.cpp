@@ -8,6 +8,7 @@
 #include "effect_support_counter_mill.h"
 #include "effect_support_internal.h"
 #include "effect_support_utils.h"
+#include "effects/damage_planner.h"
 #include "server_arrow.h"
 #include "server_cant_actions.h"
 #include "server_cant_target.h"
@@ -36,8 +37,10 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/link_specs/effect_support_damage_link_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -227,7 +230,7 @@ int usePreventShields(Server_Game *game,
     // CR 122.1c: what the prevention shields left is prevented by a shield counter, which comes off.
     if (remaining > 0 && !unpreventable && card && card->getZone() &&
         card->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
-        card->getCounter(card->counterIdForType(QStringLiteral("shield"))) > 0) {
+        damageplanner::EventShieldCounters::held(game, card)) {
         auto *target = const_cast<Server_Card *>(card);
         Server_CardZone *table = target->getZone();
         const QString type = QStringLiteral("shield");
@@ -441,8 +444,7 @@ bool shieldCounterPrevents(Server_Game *game,
                            int sourceControllerId,
                            const Server_Card *victimCard)
 {
-    return game->getAutomateCardEffects() && victimCard &&
-           victimCard->getCounter(victimCard->counterIdForType(QStringLiteral("shield"))) > 0 &&
+    return damageplanner::EventShieldCounters::held(game, victimCard) &&
            !damageCantBePrevented(game, library, source, sourceControllerId, false, victimCard);
 }
 
@@ -804,8 +806,7 @@ int replacedDamageAmount(Server_Game *game,
     }
     // CR 122.1c: a shield counter prevents the damage and comes off (usePreventShields). It is prevention, so
     // damage that can't be prevented goes through it.
-    if (!unpreventable && victimCard &&
-        victimCard->getCounter(victimCard->counterIdForType(QStringLiteral("shield"))) > 0) {
+    if (!unpreventable && damageplanner::EventShieldCounters::held(game, victimCard)) {
         shield = EndOfTurnBuff::kPreventAll;
     }
     // DAMAGE-AMOUNTS: every line is one step of a chain; the order is chosen below, with the counter lines and the
@@ -891,7 +892,7 @@ int replacedDamageAmount(Server_Game *game,
                 chain.append({HalfStep, 0, holder->getName()});
                 break;
             case rules::ReplacementSpec::DamageAmount::HalfDown:
-                if (line.param(QStringLiteral("PreventionEffect")).trimmed() == QLatin1String("True")) {
+                if (rules::EffectSupportDamageLinkSpec(line).preventionEffect().trimmed() == QLatin1String("True")) {
                     chain.append({HalfStepUp, 0, holder->getName()});
                 } else {
                     chain.append({HalveStep, 0, {}}); // Ghosts of the Innocent: "deals half that damage, rounded down"
@@ -939,8 +940,8 @@ int replacedDamageAmount(Server_Game *game,
                 return true; // the battlefield path is unchanged
             }
             for (const QString &raw :
-                 line.param(QStringLiteral("ActiveZones")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                if (raw.trimmed() == QLatin1String("Command")) {
+                 rules::splitTrimmed(rules::EffectSupportDamageLinkSpec(line).activeZones(), QLatin1Char(','))) {
+                if (raw == QLatin1String("Command")) {
                     return true;
                 }
             }

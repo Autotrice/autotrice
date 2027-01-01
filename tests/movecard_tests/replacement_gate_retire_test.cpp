@@ -924,7 +924,6 @@ TEST_F(ReplacementGateRetireTest, HandlersThatApplyReplacementsMustNotSkipGate)
         {"connive_handler.cpp|planDrawStage", {1, "plan() asks before the first stage"}},
         {"connive_handler.cpp|planDiscardStage", {1, "plan() asks before the first stage"}},
         {"copy_permanent_handler.cpp|execute", {1, "plan() asks"}},
-        {"each_damage_handler.cpp|plan", {1, "one gate asks for the creature or for the player"}},
         {"empower_handler.cpp|execute", {1, "plan() asks"}},
         {"library_look_handler.cpp|execute", {1, "plan() asks"}},
         {"manifest_handler.cpp|execute", {1, "plan() asks"}},
@@ -1076,7 +1075,9 @@ TEST_F(ReplacementGateRetireTest, OnlyTheMatcherReadsWhereAStaticWorks)
     };
     const QString game =
         QDir(repoRoot()).filePath(QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game"));
-    static const QRegularExpression read(QStringLiteral("\\bparam\\(\\s*QStringLiteral\\(\"EffectZone\"\\)"));
+    // A server file reads the word through its typed spec; the raw `param` spelling is listed in case one returns.
+    static const QRegularExpression read(
+        QStringLiteral("\\.effectZone\\(|\\bparam\\(\\s*QStringLiteral\\(\"EffectZone\"\\)"));
     QDirIterator it(game, {QStringLiteral("*.cpp"), QStringLiteral("*.h")}, QDir::Files, QDirIterator::Subdirectories);
     QMap<QString, int> reads;
     while (it.hasNext()) {

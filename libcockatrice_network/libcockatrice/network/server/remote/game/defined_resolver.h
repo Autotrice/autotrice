@@ -6,6 +6,7 @@
 #include <QList>
 #include <QString>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/link_specs/defined_resolver_link_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <optional>
 
@@ -23,6 +24,9 @@ struct PlayerSpec;
 namespace definedresolver
 {
 
+/// The refusal resolveCards gives when several cards merged into the source each read what they exiled.
+inline const QString kUnclearExiledWith = QStringLiteral(
+    "the server can't tell which of the merged cards exiled what with this permanent; resolve it by hand");
 /// The refusal resolveCards gives when `ExiledWith` names no card (nothing recorded, or all left exile).
 inline const QString kNoExiledWithRecord =
     QStringLiteral("the server has no record of a card exiled with this; resolve it by hand");
@@ -75,6 +79,7 @@ QString resolveImprintedHolders(bool owner, const EffectPlanContext &ctx, QList<
 inline QString
 affectedPlayers(const rules::ScriptAbility &link, const EffectPlanContext &ctx, QList<Server_Player *> &out)
 {
+    const rules::DefinedResolverLinkSpec linkSpec{link};
     out.clear();
     if (ctx.targeted) {
         for (const EffectTarget &each : ctx.targets) {
@@ -86,7 +91,7 @@ affectedPlayers(const rules::ScriptAbility &link, const EffectPlanContext &ctx, 
         }
         return {};
     }
-    QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+    QString defined = linkSpec.defined(QStringLiteral("You")).trimmed();
     if (defined == QLatin1String("ParentTarget") && rules::playerDefinedApis().contains(link.api)) {
         defined = QStringLiteral("Targeted");
     }

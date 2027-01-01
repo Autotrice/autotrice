@@ -19,6 +19,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/link_specs/put_sticker_link_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace
@@ -68,9 +69,7 @@ public:
         }
         target->addSticker(sticker.label());
         sheet->addSticker(sticker.svar);
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, -1, -1);
         step.data.insert(QStringLiteral("payer"), payer->getPlayerId());
         // The permanent sits in its controller's battlefield, which is not its owner's zone list when it was stolen.
         const Server_AbstractPlayer *holder = target->getZone() ? target->getZone()->getPlayer() : nullptr;
@@ -117,8 +116,8 @@ public:
         if (target->getOwnerPlayerId() != ctx.caster->getPlayerId()) {
             return QStringLiteral("you don't own the permanent to put the sticker on; put it on by hand");
         }
-        const QString kind = link.param(QStringLiteral("Kind")).trimmed();
-        const bool optional = link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
+        const QString kind = rules::PutStickerLinkSpec(link).kind().trimmed();
+        const bool optional = rules::PutStickerLinkSpec(link).optional().trimmed() == QLatin1String("True");
         // Earlier PutSticker links of this resolve have not run yet: count their tickets and chosen stickers.
         const int tickets =
             ticketsOf(ctx.caster) +

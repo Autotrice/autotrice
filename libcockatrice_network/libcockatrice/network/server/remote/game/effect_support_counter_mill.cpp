@@ -35,6 +35,7 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/line_filters.h>
+#include <libcockatrice/rules/link_specs/effect_support_counter_mill_link_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -560,7 +561,7 @@ int replacedEventBonus(const rules::CardScriptLibrary &library,
                 if (spec.kind == kind) {
                     add += holder == player ? spec.eventBonus : 0; // every such line is about its holder
                 } else if (holder == player ||
-                           r.param(QStringLiteral("ValidPlayer")).trimmed() != QLatin1String("You")) {
+                           rules::EffectSupportCounterMillLinkSpec(r).validPlayer().trimmed() != QLatin1String("You")) {
                     unknown = unknown ? unknown : permanent;
                 }
             }

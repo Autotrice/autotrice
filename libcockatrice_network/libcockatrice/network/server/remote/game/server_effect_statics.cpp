@@ -1,5 +1,6 @@
 #include "server_effect_statics.h"
 
+#include "effect_handler.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
@@ -15,6 +16,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/effect_static.h>
+#include <libcockatrice/rules/link_specs/effect_statics_link_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -308,7 +310,7 @@ QList<EffectStaticSource> buildEffectSources(Server_Game *game, const rules::Car
                 ability.api != QLatin1String("CantBeActivated")) {
                 continue;
             }
-            QString what = ability.param(QStringLiteral("Description")).trimmed();
+            QString what = rules::EffectStaticsLinkSpec(ability).description().trimmed();
             if (what.isEmpty()) {
                 what = ability.api;
             }
@@ -460,8 +462,8 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
             for (const Server_Card *card : serverrules::permanentsOf(player)) {
                 const rules::CardFace *face = card->getFaceDown() ? nullptr : printedFaceOf(library, card);
                 for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
-                    if (line.has(QStringLiteral("AddReplacementEffect")) ||
-                        line.has(QStringLiteral("AddReplacementEffects"))) {
+                    if (rules::EffectStaticsLinkSpec(line).hasAddReplacementEffect() ||
+                        rules::EffectStaticsLinkSpec(line).hasAddReplacementEffects()) {
                         return true;
                     }
                 }
@@ -784,7 +786,7 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
     }
     for (const EffectReplacementSource &source : effectReplacementSources(game, library)) {
         for (const rules::ScriptAbility &line : source.lines) {
-            QString what = line.param(QStringLiteral("Description")).trimmed();
+            QString what = rules::EffectStaticsLinkSpec(line).description().trimmed();
             what.replace(QLatin1String("CARDNAME"), source.card->getName());
             lines.append(QStringLiteral("%1: %2").arg(source.card->getName(),
                                                       what.isEmpty() ? QStringLiteral("replacement effect") : what));
@@ -796,7 +798,7 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
                                                 ? rules::extraTurnDelayedTriggerLine(firstSvar, source.delayedExecute)
                                                 : rules::ScriptAbility::parse(firstSvar);
         const QString displayName = source.card ? source.card->getName() : source.sourceName;
-        QString what = parsed.param(QStringLiteral("TriggerDescription")).trimmed();
+        QString what = rules::EffectStaticsLinkSpec(parsed).triggerDescription().trimmed();
         what.replace(QLatin1String("CARDNAME"), displayName);
         if (what.isEmpty()) {
             what = source.delayed     ? QStringLiteral("delayed trigger")
@@ -927,11 +929,8 @@ void endSpentForgetOnCast(Server_Game *game)
         invalidateActiveEvalCache(game);
         if (game->getCommandResolveDepth() > 0 && game->hasResolveHistory() &&
             game->lastResolveRecord().kind == ResolveRecord::Spell) {
-            ResolveUndoStep step;
-            step.kind = ResolveUndoStep::Handler;
-            step.handler = QStringLiteral("EffectStatic");
-            step.playerId = entry.controllerId;
-            step.cardId = entry.sourceCardId;
+            ResolveUndoStep step =
+                effecthandlers::handlerStep(QStringLiteral("EffectStatic"), entry.controllerId, entry.sourceCardId);
             step.data.insert(QStringLiteral("ended"), true);
             step.data.insert(QStringLiteral("endedIndex"), i);
             step.data.insert(QStringLiteral("endedMoment"), game->effectsNextMoment());
@@ -989,11 +988,8 @@ bool isEffectEmblemCard(Server_Game *game, const Server_Card *card)
 
 ResolveUndoStep effectEndedStep(Server_Game *game, const EffectStatic &entry, int index)
 {
-    ResolveUndoStep step;
-    step.kind = ResolveUndoStep::Handler;
-    step.handler = QStringLiteral("EffectStatic");
-    step.playerId = entry.controllerId;
-    step.cardId = entry.sourceCardId;
+    ResolveUndoStep step =
+        effecthandlers::handlerStep(QStringLiteral("EffectStatic"), entry.controllerId, entry.sourceCardId);
     step.data.insert(QStringLiteral("ended"), true);
     step.data.insert(QStringLiteral("endedIndex"), index);
     step.data.insert(QStringLiteral("endedMoment"), game->effectsNextMoment());

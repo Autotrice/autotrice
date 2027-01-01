@@ -982,6 +982,17 @@ inline Match negateMatch(Match m)
 /// Whether @p term appears as a positive property of @p valid (`Card.IsRemembered`, but not `Card.!IsRemembered`).
 bool namesTerm(const QString &valid, const QString &term);
 
+class ValidSelector;
+
+/// A nested selector a property holds (`DamagedBy <sel>`, `EnchantedBy <sel>`, `IsTargeting <sel>`), parsed once when
+/// the outer selector is parsed. @p text is the exact text matching would otherwise parse; a lookup with other text
+/// parses afresh.
+struct PrecompiledNested
+{
+    QString text;
+    std::shared_ptr<const ValidSelector> selector;
+};
+
 /// The words ValidSelector::parse() reads beyond the plain ones; each is off unless the caller can answer it.
 struct ValidSelectorParseOptions
 {
@@ -1145,6 +1156,9 @@ public:
 
     /// VALID-TAIL: the value of `X` for `cmcLEX` style tests, worked out by the resolver from the ability's SVar. Used
     /// when the card's own facts carry no xValue; without either, an X test answers Unknown.
+    /// A copy whose nested selectors are not precompiled, so matching parses their text each time. Lets a test
+    /// compare the precompiled path with the text-parsing one.
+    [[nodiscard]] ValidSelector withoutPrecompiledNested() const;
     void bindX(int value)
     {
         boundX = value;
@@ -1155,6 +1169,9 @@ private:
     {
         QString base;
         QStringList props;
+        /// Nested selectors of each prop (parallel to `props`), compiled by parse() so matching looks them up instead
+        /// of parsing them.
+        QList<QList<PrecompiledNested>> nested;
         /// STACK-OBJECTS: the base names a stack ability (`Ability`, `Activated`, `Triggered`), accepted only for a
         /// ValidStack-style caller.
         bool stackAbility = false;

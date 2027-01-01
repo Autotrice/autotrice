@@ -3,6 +3,10 @@
 #include "../effect_support_offer_lifecycle.h"
 #include "resolve_internal.h"
 
+#include <libcockatrice/rules/link_builder.h>
+#include <libcockatrice/rules/link_specs/resolve_targets_link_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
+
 using namespace resolveinternal;
 
 namespace
@@ -13,8 +17,8 @@ namespace
 /// wins: the alternatives are separate target lists, and the picker filters each candidate with it.
 rules::PlayerSpec comparedPlayerOf(const QString &valid)
 {
-    for (const QString &part : valid.split(QLatin1Char(','))) {
-        const rules::PlayerSpec who = rules::PlayerSpec::parse(part.trimmed());
+    for (const QString &part : rules::splitTrimmed(valid, QLatin1Char(','), Qt::KeepEmptyParts)) {
+        const rules::PlayerSpec who = rules::PlayerSpec::parse(part);
         if (who.hasPlayerCompare()) {
             return who;
         }
@@ -390,7 +394,7 @@ bool cantBeCountered(const rules::CardScriptLibrary &library, const Server_Card 
         // A conditional line ("if X is 5 or more") is judged when the counter resolves, not when the target is
         // picked (CR 101.2): counterShieldMatch reads it there.
         if (r.api == QLatin1String("Counter") &&
-            r.param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self") &&
+            rules::ResolveTargetsLinkSpec(r).validCard().trimmed() == QLatin1String("Card.Self") &&
             !rules::cachedReplacementSpec(*face, r).counterGrant.condition.conditional) {
             return true;
         }
@@ -597,8 +601,8 @@ struct TargetingFilter
 TargetingFilter parseTargetingFilter(const QString &filter)
 {
     TargetingFilter parsed;
-    for (const QString &raw : filter.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-        QString part = raw.trimmed();
+    for (const QString &raw : rules::splitTrimmed(filter, QLatin1Char(','))) {
+        QString part = raw;
         const auto word = rules::ValidSelector::parsePlayerWord(part);
         if (word != rules::ValidSelector::PlayerWord::None) {
             parsed.players.append(word);
@@ -631,7 +635,8 @@ Legality targetValidTargetingLegality(const rules::CardScriptLibrary &library,
                                       Server_Player *controller,
                                       QString &reason)
 {
-    const QString filter = link.param(QStringLiteral("TargetValidTargeting")).trimmed();
+    const rules::ResolveTargetsLinkSpec linkSpec{link};
+    const QString filter = linkSpec.targetValidTargeting().trimmed();
     if (filter.isEmpty() || !controller) {
         return Legality::Legal;
     }
@@ -695,22 +700,19 @@ namespace resolveinternal
 /// "This and up to one target" acts on the permanent when no target was chosen.
 bool namesItselfBesideTargets(const rules::ScriptAbility &link)
 {
+    const rules::ResolveTargetsLinkSpec linkSpec{link};
     if (link.api == QLatin1String("Effect")) {
         // `RememberObjects$ Self & Targeted` with "up to one" target: the effect still remembers its own permanent.
-        QStringList parts = link.param(QStringLiteral("RememberObjects")).split(QLatin1Char('&'));
-        for (QString &part : parts) {
-            part = part.trimmed();
-        }
+        QStringList parts = rules::splitTrimmed(linkSpec.rememberObjects(), QLatin1Char('&'), Qt::KeepEmptyParts);
         return parts.contains(QStringLiteral("Self")) && parts.contains(QStringLiteral("Targeted")) &&
-               link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0");
+               linkSpec.targetMin().trimmed() == QLatin1String("0");
     }
     if (link.api == QLatin1String("Pump") || link.api == QLatin1String("ChangeZone")) {
-        const QString defined = link.param(QStringLiteral("ThisDefinedAndTgts")).trimmed();
+        const QString defined = linkSpec.thisDefinedAndTgts().trimmed();
         return defined == QLatin1String("Self") || defined == QLatin1String("ParentTarget");
     }
     return (link.api == QLatin1String("PutCounter") || link.api == QLatin1String("Phases")) &&
-           rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")).trimmed()).kind ==
-               rules::DefinedSpec::Combined;
+           rules::DefinedSpec::parse(linkSpec.defined().trimmed()).kind == rules::DefinedSpec::Combined;
 }
 
 /// The built-in effects that act on every target of a link with several arrows.
@@ -728,17 +730,18 @@ bool isMultiTargetBuiltin(const QString &api)
 /// @p minOverride / @p maxOverride; -1 means "read the plain integer").
 void targetRange(const rules::ScriptAbility &link, int &min, int &max, int maxOverride, int minOverride)
 {
+    const rules::ResolveTargetsLinkSpec linkSpec{link};
     max = 1;
     min = 1;
     bool ok = false;
     if (maxOverride >= 0) {
         max = maxOverride; // TargetMax$ X, worked out by the caller when the spell resolves; 0 is a real answer
-    } else if (const int n = link.param(QStringLiteral("TargetMax")).trimmed().toInt(&ok); ok && n >= 1) {
+    } else if (const int n = linkSpec.targetMax().trimmed().toInt(&ok); ok && n >= 1) {
         max = n;
     }
     if (minOverride >= 0) {
         min = minOverride; // TargetMin$ X likewise
-    } else if (const int n = link.param(QStringLiteral("TargetMin")).trimmed().toInt(&ok); ok && n >= 0) {
+    } else if (const int n = linkSpec.targetMin().trimmed().toInt(&ok); ok && n >= 0) {
         min = n;
     }
     min = qMin(min, max);
@@ -753,11 +756,12 @@ std::optional<int> castCorruptedTargetCount(const Server_Card *spell,
                                             const QString &key,
                                             const QMap<QString, QString> &svars)
 {
+    const rules::ResolveTargetsLinkSpec linkSpec{link};
     if (!spell || spell->isOfferedTrigger() || spell->isOfferedAbility()) {
         return std::nullopt;
     }
     const std::optional<QString> set =
-        rules::CountExpr::parseAmount(link.param(key).trimmed(), svars).corruptedPlayerSet();
+        rules::CountExpr::parseAmount(linkSpec.named(key).trimmed(), svars).corruptedPlayerSet();
     if (set != QLatin1String("Opponents")) {
         return std::nullopt;
     }
@@ -769,10 +773,10 @@ std::optional<int> castCorruptedTargetCount(const Server_Card *spell,
     bool snapshotted = false;
     for (const QString &line : svars) {
         const rules::ScriptAbility each = rules::ScriptAbility::parse(line);
-        snapshotted =
-            snapshotted || (each.api == QLatin1String("Bookkeeping") &&
-                            rules::PlayerSpec::parse(each.param(QStringLiteral("RememberObjects")).trimmed()).kind ==
-                                rules::PlayerSpec::Kind::IsCorrupted);
+        snapshotted = snapshotted ||
+                      (each.api == QLatin1String("Bookkeeping") &&
+                       rules::PlayerSpec::parse(rules::ResolveTargetsLinkSpec(each).rememberObjects().trimmed()).kind ==
+                           rules::PlayerSpec::Kind::IsCorrupted);
     }
     return snapshotted ? std::optional<int>(spell->getRememberedPlayers().size()) : std::nullopt;
 }
@@ -789,6 +793,7 @@ bool hasComputableX(const QMap<QString, QString> &svars)
 /// TokenToughness$ counts the target (`Count$Valid Creature.TargetedPlayerCtrl`).
 bool tokenOwnerReadsTarget(const rules::ScriptAbility &link, const QMap<QString, QString> *svars)
 {
+    const rules::ResolveTargetsLinkSpec linkSpec{link};
     // The parsed owner, not the raw TokenOwner$: a players-only ValidTgts with no TokenOwner (or the bare `Opponent`)
     // names the target as the owner (Rootcast Apprenticeship, Questing Phelddagrif).
     const rules::PlayerSpec::Kind kind = rules::TokenEffect::parse(link, svars).owner.kind;
@@ -799,7 +804,7 @@ bool tokenOwnerReadsTarget(const rules::ScriptAbility &link, const QMap<QString,
     }
     for (const QString &key :
          {QStringLiteral("TokenAmount"), QStringLiteral("TokenPower"), QStringLiteral("TokenToughness")}) {
-        if (rules::tokenParamReadsTarget(link.param(key), svars)) {
+        if (rules::tokenParamReadsTarget(linkSpec.named(key), svars)) {
             return true;
         }
     }
@@ -820,8 +825,8 @@ QString controllerPropertyReason(const rules::CardScriptLibrary &library,
                                  Server_Card *card,
                                  Server_Player *controller)
 {
-    const rules::ControllerProperty property =
-        rules::parseControllerProperty(link.param(QStringLiteral("TargetsWithControllerProperty")));
+    const rules::ResolveTargetsLinkSpec linkSpec{link};
+    const rules::ControllerProperty property = rules::parseControllerProperty(linkSpec.targetsWithControllerProperty());
     if (property == rules::ControllerProperty::None) {
         return {};
     }
@@ -853,7 +858,8 @@ Legality afterStackTargetLegality(const rules::CardScriptLibrary &library,
                                   const Server_Card *spell,
                                   QString &reasonOut)
 {
-    if (!link.has(QStringLiteral("ValidAfterStack"))) {
+    const rules::ResolveTargetsLinkSpec linkSpec{link};
+    if (!linkSpec.hasValidAfterStack()) {
         return Legality::Legal;
     }
     QMap<QString, QString> ownSvars;
@@ -864,16 +870,15 @@ Legality afterStackTargetLegality(const rules::CardScriptLibrary &library,
             svars = &ownSvars;
         }
     }
-    const rules::AfterStackTargets after =
-        rules::AfterStackTargets::parse(link.param(QStringLiteral("ValidAfterStack")), svars);
+    const rules::AfterStackTargets after = rules::AfterStackTargets::parse(linkSpec.validAfterStack(), svars);
     if (!after.written || !after.isSupported()) {
         return Legality::Legal; // the support check keeps a script with such a form manual
     }
     // The selector's player base (`Player` / `Opponent`) restricts the target on its own, for the counted forms too:
     // an `Opponent.HasCardsInHand_...` never admits the caster.
     if (after.spec.players != rules::TargetSpec::None) {
-        const Legality base = playerTargetLegality(after.spec, link.param(QStringLiteral("ValidAfterStack")), caster,
-                                                   player, reasonOut, &library, spell);
+        const Legality base =
+            playerTargetLegality(after.spec, linkSpec.validAfterStack(), caster, player, reasonOut, &library, spell);
         if (base != Legality::Legal) {
             return base;
         }
@@ -942,11 +947,12 @@ QString changeZoneStackTypeReason(const rules::ScriptAbility &link,
                                   const Server_Card *card,
                                   const Server_Player *controller)
 {
+    const rules::ResolveTargetsLinkSpec linkSpec{link};
     if (link.api != QLatin1String("ChangeZone") || !card || !card->getZone() ||
         card->getZone()->getName() != QLatin1String(ZoneNames::STACK)) {
         return {};
     }
-    const QString type = link.param(QStringLiteral("TargetType")).trimmed();
+    const QString type = linkSpec.targetType().trimmed();
     const bool youCtrl = type == QLatin1String("Spell.YouCtrl");
     const bool oppCtrl = type == QLatin1String("Spell.OppCtrl");
     if (!youCtrl && !oppCtrl) {
@@ -969,12 +975,13 @@ void filterHandledStackTargets(const rules::ScriptAbility &link,
                                const EffectPlanContext &ctx,
                                Response_ValidTargets &out)
 {
-    const bool targeting = link.has(QStringLiteral("TargetValidTargeting")) &&
+    const rules::ResolveTargetsLinkSpec linkSpec{link};
+    const bool targeting = linkSpec.hasTargetValidTargeting() &&
                            (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("CopySpellAbility") ||
                             link.api == QLatin1String("ControlSpell"));
-    const bool controllerType = link.api == QLatin1String("ChangeZone") &&
-                                (link.param(QStringLiteral("TargetType")).trimmed() == QLatin1String("Spell.YouCtrl") ||
-                                 link.param(QStringLiteral("TargetType")).trimmed() == QLatin1String("Spell.OppCtrl"));
+    const bool controllerType =
+        link.api == QLatin1String("ChangeZone") && (linkSpec.targetType().trimmed() == QLatin1String("Spell.YouCtrl") ||
+                                                    linkSpec.targetType().trimmed() == QLatin1String("Spell.OppCtrl"));
     if (!targeting && !controllerType) {
         return;
     }
@@ -1014,14 +1021,14 @@ void filterHandledStackTargets(const rules::ScriptAbility &link,
 /// a spell or an ability on the stack that someone has drawn an arrow from.
 bool picksStackObjectWithTargets(const rules::ScriptAbility &link)
 {
-    if (link.api != QLatin1String("TargetOnly") || !link.has(QStringLiteral("TargetType"))) {
+    const rules::ResolveTargetsLinkSpec linkSpec{link};
+    if (link.api != QLatin1String("TargetOnly") || !linkSpec.hasTargetType()) {
         return false;
     }
     rules::StackTargetKinds::Options options;
     options.spellAbilityBase = true;
     options.minTargets = true;
-    const rules::StackTargetKinds kinds =
-        rules::StackTargetKinds::parse(link.param(QStringLiteral("TargetType")).trimmed(), options);
+    const rules::StackTargetKinds kinds = rules::StackTargetKinds::parse(linkSpec.targetType().trimmed(), options);
     if (!kinds.isSupported() || kinds.terms.isEmpty()) {
         return false;
     }
@@ -1118,7 +1125,8 @@ Legality readTarget(const rules::CardScriptLibrary &library,
                     std::optional<int> xValue,
                     Server_Player *parentTargetController)
 {
-    const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
+    const rules::ResolveTargetsLinkSpec linkSpec{link};
+    const QString valid = linkSpec.validTgts().trimmed();
     // SELX: with an X bound, Y and named-value stat tests are read too (`Creature.powerLTZ`), the same parse the
     // offered-trigger target list uses (collectLegalTargets).
     const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX, true, allowX, allowX);
@@ -1145,7 +1153,7 @@ Legality readTarget(const rules::CardScriptLibrary &library,
         return Legality::Illegal;
     }
     Server_Player *controller = nullptr;
-    const rules::CounterKinds counterKinds = rules::CounterKinds::parse(link.param(QStringLiteral("TargetType")));
+    const rules::CounterKinds counterKinds = rules::CounterKinds::parse(linkSpec.targetType());
     const Legality legality =
         link.api == QLatin1String("Counter") ? stackTargetLegality(library, caster, spec, valid, card, spell,
                                                                    controller, reasonOut, xValue, &counterKinds)
@@ -1159,7 +1167,7 @@ Legality readTarget(const rules::CardScriptLibrary &library,
     if (legality != Legality::Legal) {
         return legality;
     }
-    if (link.has(QStringLiteral("TargetValidTargeting")) && readsTargetValidTargeting(link.api)) {
+    if (linkSpec.hasTargetValidTargeting() && readsTargetValidTargeting(link.api)) {
         // T5-TARGET-KEYS: the targeted stack object must itself target what the filter names, judged from the
         // caster's side. Counter, ChangeZone (from the stack) and CopySpellAbility share the reader.
         const Legality targeting = targetValidTargetingLegality(library, caster, link, card, controller, reasonOut);
@@ -1167,7 +1175,7 @@ Legality readTarget(const rules::CardScriptLibrary &library,
             return targeting;
         }
     }
-    if (link.has(QStringLiteral("TargetsWithControllerProperty"))) {
+    if (linkSpec.hasTargetsWithControllerProperty()) {
         const QString propertyReason = controllerPropertyReason(library, link, caster, card, controller);
         if (!propertyReason.isEmpty()) {
             reasonOut = propertyReason;
@@ -1188,7 +1196,8 @@ Legality readTarget(const rules::CardScriptLibrary &library,
 /// ability already targets.
 bool wantsUniqueTargets(const rules::ScriptAbility &link)
 {
-    return link.param(QStringLiteral("TargetUnique")).trimmed() == QLatin1String("True");
+    const rules::ResolveTargetsLinkSpec linkSpec{link};
+    return linkSpec.targetUnique().trimmed() == QLatin1String("True");
 }
 
 } // namespace resolveinternal
@@ -1240,8 +1249,8 @@ QString sharedCreatureTypeReason(const rules::CardScriptLibrary &library,
                                  const rules::ScriptAbility &link,
                                  const QList<Target> &targets)
 {
-    if (link.param(QStringLiteral("TargetsWithoutSameCreatureType")).trimmed() != QLatin1String("True") ||
-        targets.size() < 2) {
+    const rules::ResolveTargetsLinkSpec linkSpec{link};
+    if (linkSpec.targetsWithoutSameCreatureType().trimmed() != QLatin1String("True") || targets.size() < 2) {
         return {};
     }
     QList<QPair<QStringList, bool>> seen; // creature subtypes, changeling
@@ -1290,8 +1299,8 @@ QString sameCreatureTypeReason(const rules::CardScriptLibrary &library,
                                const rules::ScriptAbility &link,
                                const QList<Target> &targets)
 {
-    if (link.param(QStringLiteral("TargetsWithSameCreatureType")).trimmed() != QLatin1String("True") ||
-        targets.size() < 2) {
+    const rules::ResolveTargetsLinkSpec linkSpec{link};
+    if (linkSpec.targetsWithSameCreatureType().trimmed() != QLatin1String("True") || targets.size() < 2) {
         return {};
     }
     QSet<QString> shared;
@@ -1336,8 +1345,8 @@ QString equalToughnessReason(const rules::CardScriptLibrary &library,
                              const rules::ScriptAbility &link,
                              const QList<Target> &targets)
 {
-    if (link.param(QStringLiteral("TargetsWithEqualToughness")).trimmed() != QLatin1String("True") ||
-        targets.size() < 2) {
+    const rules::ResolveTargetsLinkSpec linkSpec{link};
+    if (linkSpec.targetsWithEqualToughness().trimmed() != QLatin1String("True") || targets.size() < 2) {
         return {};
     }
     int toughness = 0;
@@ -1368,8 +1377,9 @@ namespace resolveinternal
 /// computed `TargetMin$` may be worked out wrongly, so a refusal over one stays an automation gap.
 bool needsDrawnTarget(const rules::ScriptAbility &link, int min)
 {
+    const rules::ResolveTargetsLinkSpec linkSpec{link};
     bool plain = false;
-    link.param(QStringLiteral("TargetMin"), QStringLiteral("1")).trimmed().toInt(&plain);
+    linkSpec.targetMin(QStringLiteral("1")).trimmed().toInt(&plain);
     return plain && min > 0;
 }
 
@@ -1413,10 +1423,11 @@ bool vanishedFitsLink(const VanishedTarget &target,
                       const QStringList &otherZones,
                       bool allowX)
 {
+    const rules::ResolveTargetsLinkSpec linkSpec{link};
     if (!target.known) {
         return false;
     }
-    const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
+    const QString valid = linkSpec.validTgts().trimmed();
     const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX, true, allowX, allowX);
     if (target.player) {
         return spec.players != rules::TargetSpec::None;
@@ -1628,6 +1639,7 @@ bool placeRedrawnTargets(QList<ChosenTarget> &chosen, const QList<LinkCount> &co
 /// The refusal for @p count arrows on a link that takes @p min..@p max, or an empty string.
 QString arrowCountReason(const Server_Card *spell, const rules::ScriptAbility &link, int min, int max, int count)
 {
+    const rules::ResolveTargetsLinkSpec linkSpec{link};
     if (count == 0 && max == 0) {
         return {}; // an amount worked out to no targets: nothing to point at
     }
@@ -1636,7 +1648,7 @@ QString arrowCountReason(const Server_Card *spell, const rules::ScriptAbility &l
             return {}; // TargetMin$ 0 with nothing chosen: it resolves with no targets (CR 601.2c, 608.2b)
         }
         QString reason = QStringLiteral("draw an arrow from this spell on the stack to its target, then resolve");
-        if (link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
+        if (linkSpec.targetMin().trimmed() == QLatin1String("0")) {
             reason += QStringLiteral(" (or put it in the graveyard by hand if it has no target)");
         }
         return reason;
@@ -1675,7 +1687,8 @@ QString namedTargetController(Server_Player *caster,
                               QList<Server_Player *> &named,
                               bool &active)
 {
-    active = link.has(QStringLiteral("TargetsWithDefinedController")) && link.api != QLatin1String("ChangeZone");
+    const rules::ResolveTargetsLinkSpec linkSpec{link};
+    active = linkSpec.hasTargetsWithDefinedController() && link.api != QLatin1String("ChangeZone");
     if (!active) {
         return {};
     }
@@ -1691,7 +1704,7 @@ QString namedTargetController(Server_Player *caster,
     context.parentTargetController = parentTargetController;
     context.players = livePlayers(game);
     const QString reason = definedresolver::resolvePlayers(
-        rules::PlayerSpec::parse(link.param(QStringLiteral("TargetsWithDefinedController")).trimmed()), context, named);
+        rules::PlayerSpec::parse(linkSpec.targetsWithDefinedController().trimmed()), context, named);
     if (!reason.isEmpty()) {
         return reason;
     }
@@ -1712,10 +1725,10 @@ namespace resolveinternal
 /// forbids. Empty when the set is fine.
 QString controllerSetReason(const rules::ScriptAbility &link, const QList<Target> &targets)
 {
-    const bool same = link.param(QStringLiteral("TargetsWithSameController")).trimmed() == QLatin1String("True");
-    const bool different =
-        link.param(QStringLiteral("TargetsWithDifferentControllers")).trimmed() == QLatin1String("True") ||
-        link.param(QStringLiteral("TargetsForEachPlayer")).trimmed() == QLatin1String("True");
+    const rules::ResolveTargetsLinkSpec linkSpec{link};
+    const bool same = linkSpec.targetsWithSameController().trimmed() == QLatin1String("True");
+    const bool different = linkSpec.targetsWithDifferentControllers().trimmed() == QLatin1String("True") ||
+                           linkSpec.targetsForEachPlayer().trimmed() == QLatin1String("True");
     if ((same || different) && targets.size() > 1) {
         QSet<const Server_Player *> controllers;
         for (const Target &each : targets) {
@@ -1835,7 +1848,8 @@ void collectLegalTargets(const rules::CardScriptLibrary &library,
                          bool &unknownSeen,
                          Server_Player *parentTargetController)
 {
-    const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
+    const rules::ResolveTargetsLinkSpec linkSpec{link};
+    const QString valid = linkSpec.validTgts().trimmed();
     const rules::TargetSpec spec = rules::TargetSpec::parse(valid, allowX, true, allowX, allowX);
     if (!spec.isSupported()) {
         unknownSeen = true;
@@ -1922,7 +1936,7 @@ QString mustTargetRefusal(const rules::CardScriptLibrary &library,
         }
         for (const MustTargetLink &each : links) {
             if (!each.link || each.max <= 0 || each.link->api == QLatin1String("Counter") ||
-                !each.link->has(QStringLiteral("ValidTgts")) ||
+                !rules::ResolveTargetsLinkSpec(*each.link).hasValidTgts() ||
                 (!each.otherZones.isEmpty() && !each.otherZones.contains(QLatin1String(ZoneNames::TABLE)))) {
                 continue;
             }
@@ -1951,7 +1965,8 @@ QString spreadRadiance(const rules::CardScriptLibrary &library,
                        const QList<Server_Player *> &players,
                        QList<Target> &targets)
 {
-    const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
+    const rules::ResolveTargetsLinkSpec linkSpec{link};
+    const QString valid = linkSpec.validTgts().trimmed();
     const rules::TargetSpec spec = rules::TargetSpec::parse(valid, true, true, true, true);
     if (!spec.isSupported() || !spec.hasCards) {
         return QStringLiteral("can't tell which permanents Radiance reaches (%1); resolve it by hand").arg(valid);
@@ -2015,9 +2030,9 @@ QString describeSkippedLink(const QList<rules::ScriptAbility> &chain,
         text.replace(QLatin1String("NICKNAME"), cardName);
         return text;
     };
-    QString text = link.param(QStringLiteral("SpellDescription")).trimmed();
+    QString text = rules::ResolveTargetsLinkSpec(link).spellDescription().trimmed();
     if (text.isEmpty()) {
-        text = link.param(QStringLiteral("StackDescription")).trimmed();
+        text = rules::ResolveTargetsLinkSpec(link).stackDescription().trimmed();
     }
     if (!text.isEmpty()) {
         text = named(text);
@@ -2028,7 +2043,7 @@ QString describeSkippedLink(const QList<rules::ScriptAbility> &chain,
     }
     const QString api = link.api.isEmpty() ? QStringLiteral("effect") : link.api;
     for (qsizetype before = at - 1; before >= 0; --before) {
-        const QString whole = chain.at(before).param(QStringLiteral("SpellDescription")).trimmed();
+        const QString whole = rules::ResolveTargetsLinkSpec(chain.at(before)).spellDescription().trimmed();
         if (!whole.isEmpty()) {
             return QStringLiteral("%1, the rest of \"%2\"").arg(api, named(whole));
         }
@@ -2054,10 +2069,9 @@ static void collectTargetedLinksFromStep(const rules::CardFace &face,
     for (rules::ScriptAbility step = start; step.isValid() && length < 16; ++length) {
         if (step.api == QLatin1String("Charm") && spell && spell->getCastModesChosen() && !spell->isOfferedAbility() &&
             !spell->isOfferedTrigger()) {
-            const QStringList modes = step.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
-            const bool canRepeat = step.param(QStringLiteral("CanRepeatModes"))
-                                       .trimmed()
-                                       .compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+            const QStringList modes = rules::ResolveTargetsLinkSpec(step).choices().split(',', Qt::SkipEmptyParts);
+            const bool canRepeat = rules::ResolveTargetsLinkSpec(step).canRepeatModes().trimmed().compare(
+                                       QLatin1String("True"), Qt::CaseInsensitive) == 0;
             QStringList chosen;
             if (canRepeat) {
                 for (const QString &mode : spell->getCastModes()) {
@@ -2079,10 +2093,10 @@ static void collectTargetedLinksFromStep(const rules::CardFace &face,
                                              step.kind == QLatin1String("SP") ? rules::stripModeCost(parsed) : parsed,
                                              spell, links, depth + 1);
             }
-        } else if (step.has(QStringLiteral("ValidTgts"))) {
+        } else if (rules::ResolveTargetsLinkSpec(step).hasValidTgts()) {
             links.append(step);
         }
-        const QString sub = step.param(QStringLiteral("SubAbility"));
+        const QString sub = rules::ResolveTargetsLinkSpec(step).subAbility();
         if (sub.isEmpty()) {
             break;
         }
@@ -2192,8 +2206,8 @@ static QString formatWardCost(const QString &rawCost)
     if (trimmed.isEmpty()) {
         return {};
     }
-    const rules::UnlessSpec wardSpec = rules::UnlessSpec::parse(
-        rules::ScriptAbility::parse(QStringLiteral("DB$ GainLife | UnlessCost$ %1").arg(trimmed)));
+    const rules::UnlessSpec wardSpec =
+        rules::UnlessSpec::parse(rules::LinkBuilder::db("GainLife").param("UnlessCost", trimmed).build());
     if (!wardSpec.isSupported()) {
         return trimmed;
     }
@@ -2300,7 +2314,8 @@ static QString synthesizeTargetPrompt(const rules::ScriptAbility &link,
                                       int maxTargets,
                                       const QStringList &targetZones)
 {
-    const QString explicitPrompt = link.param(QStringLiteral("TgtPrompt")).trimmed();
+    const rules::ResolveTargetsLinkSpec linkSpec{link};
+    const QString explicitPrompt = linkSpec.tgtPrompt().trimmed();
     if (!explicitPrompt.isEmpty()) {
         return explicitPrompt;
     }
@@ -2548,7 +2563,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
                 refuse(Response_ValidTargets::NO_TARGETS, QStringLiteral("this trigger has no effect"));
                 return;
             }
-            if (!checkExecute(triggerLine.param(QStringLiteral("Execute")).trimmed())) {
+            if (!checkExecute(rules::ResolveTargetsLinkSpec(triggerLine).execute().trimmed())) {
                 return;
             }
         } else if (rules::isEffectTriggerOffer(index)) {
@@ -2567,7 +2582,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
                 entry->extraTurnDelayed
                     ? rules::extraTurnDelayedTriggerLine(face.svars.value(triggerSvar), entry->delayedExecute)
                     : rules::effectTriggerLine(face.svars.value(triggerSvar));
-            if (!checkExecute(triggerLine.param(QStringLiteral("Execute")).trimmed())) {
+            if (!checkExecute(rules::ResolveTargetsLinkSpec(triggerLine).execute().trimmed())) {
                 return;
             }
         } else if (rules::isSagaOffer(index)) {
@@ -2579,7 +2594,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
             }
             hasTargetLink = targetedLinksInChain(face, sagaLink, spell, links, status, reason);
         } else if (index >= 0 && index < face.triggers.size()) {
-            if (!checkExecute(face.triggers[index].param(QStringLiteral("Execute")).trimmed())) {
+            if (!checkExecute(rules::ResolveTargetsLinkSpec(face.triggers[index]).execute().trimmed())) {
                 return;
             }
         } else {
@@ -2607,6 +2622,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
         !game->hasCitysBlessing(caster->getPlayerId()) && serverrules::countControlledPermanents(caster) >= 10;
 
     auto evaluateLink = [&](const rules::ScriptAbility &link, Response_ValidTargets &slotOut) {
+        const rules::ResolveTargetsLinkSpec linkSpec{link};
         auto refuseSlot = [&slotOut](Response_ValidTargets::Status slotStatus, const QString &slotReason) {
             slotOut.set_status(slotStatus);
             slotOut.set_reason(slotReason.toStdString());
@@ -2624,7 +2640,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
                 (key == QLatin1String("TargetMax") ? maxTargets : minTargets) = qMax(0, computed);
             }
         }
-        if (link.has(QStringLiteral("DividedAsYouChoose"))) {
+        if (linkSpec.hasDividedAsYouChoose()) {
             int divided = 0;
             if (effectsupport::amountOf(link, QStringLiteral("DividedAsYouChoose"), queryContext, &divided) &&
                 divided > maxTargets) {
@@ -2636,7 +2652,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
         slotOut.set_max_targets(maxTargets);
         // A registered family can answer the query itself; the shared TgtZone$ routing widens the rest.
         const QStringList otherZones = targetZonesOf(link);
-        const QString valid = link.param(QStringLiteral("ValidTgts")).trimmed();
+        const QString valid = linkSpec.validTgts().trimmed();
         if (const EffectHandler *handler = EffectHandlerRegistry::instance().find(link.api)) {
             if (handler->legalTargets(link, queryContext, spell, slotOut)) {
                 // The handler listed the stack objects its own selector takes; the shared target filters are
@@ -2679,14 +2695,13 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
         }
 
         if (link.api == QLatin1String("Counter")) {
-            const rules::CounterKinds counterKinds =
-                rules::CounterKinds::parse(link.param(QStringLiteral("TargetType")));
+            const rules::CounterKinds counterKinds = rules::CounterKinds::parse(linkSpec.targetType());
             if (!counterKinds.isSupported()) {
                 refuseSlot(Response_ValidTargets::UNSUPPORTED,
                            QStringLiteral("this kind of counter target is resolved by hand"));
                 return;
             }
-            const QString filter = link.param(QStringLiteral("TargetValidTargeting")).trimmed();
+            const QString filter = linkSpec.targetValidTargeting().trimmed();
             if (!filter.isEmpty() && !parseTargetingFilter(filter).supported) {
                 refuseSlot(Response_ValidTargets::UNSUPPORTED,
                            QStringLiteral("the target %1 is not understood yet").arg(filter));
@@ -2763,7 +2778,7 @@ void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTa
                     // T5-TARGET-KEYS: a stack object offered to ChangeZone / CopySpellAbility must itself target
                     // what TargetValidTargeting$ names (Shell of the Last Kappa, Mirror Sheen).
                     if (legality == Legality::Legal && zoneName == QLatin1String(ZoneNames::STACK) &&
-                        link.has(QStringLiteral("TargetValidTargeting")) &&
+                        linkSpec.hasTargetValidTargeting() &&
                         (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("CopySpellAbility") ||
                          link.api == QLatin1String("ControlSpell"))) {
                         legality = targetValidTargetingLegality(library, caster, link, card, controller, ignored);

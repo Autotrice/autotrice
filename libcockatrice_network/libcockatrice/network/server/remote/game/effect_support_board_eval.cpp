@@ -26,6 +26,7 @@
 #include "server_effect_statics.h"
 #include "server_etb_counters.h"
 #include "server_eval_cache.h"
+#include "server_exiled_with.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
@@ -55,6 +56,7 @@
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/link_specs/effect_support_board_eval_link_spec.h>
 #include <libcockatrice/rules/mana_provenance.h>
 #include <libcockatrice/rules/optional_attack_cost.h>
 #include <libcockatrice/rules/parsed_specs.h>
@@ -410,11 +412,12 @@ void applyEffectTargetFacts(rules::CardFacts &facts, const EffectPlanContext &ct
 
 void applyRememberTargets(const rules::ScriptAbility &link, const EffectPlanContext &ctx)
 {
+    const rules::EffectSupportBoardEvalLinkSpec linkSpec{link};
     if (!ctx.remembered) {
         return;
     }
-    const bool forget = link.param(QStringLiteral("ForgetOtherTargets")).trimmed() == QLatin1String("True");
-    const bool remember = link.param(QStringLiteral("RememberTargets")).trimmed() == QLatin1String("True");
+    const bool forget = linkSpec.forgetOtherTargets().trimmed() == QLatin1String("True");
+    const bool remember = linkSpec.rememberTargets().trimmed() == QLatin1String("True");
     if (!forget && !remember) {
         return;
     }
@@ -540,32 +543,17 @@ static std::optional<QList<rules::CardFacts>> exiledWithFacts(const EffectPlanCo
     if (!ctx.game || !host || !ctx.library) {
         return std::nullopt;
     }
-    const QList<EffectStatic> entries = ctx.game->getEffectStatics();
     // The host's id and zone-change count: while it is on a battlefield those of the object the resolving ability came
     // from, else those of the last object it was that exiled a card.
-    int hostId = host->getZone() && host->getZone()->getName() == QLatin1String(ZoneNames::TABLE) ? host->getId() : -1;
-    int hostChanges = hostId >= 0 ? effectsupport::zoneChangesAsSource(ctx.spell, host) : -1;
-    if (hostId < 0) {
-        serverrules::lastExilingObject(entries, host, hostId, hostChanges);
+    serverrules::ExiledWithReader reader = serverrules::exiledWithReaderOfText(ctx.game, *ctx.library, host, nullptr);
+    if (host->getZone() && host->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+        reader.hostChanges = effectsupport::zoneChangesAsSource(ctx.spell, host);
     }
+    reader.card = serverrules::linkedCardOfAbility(*ctx.library, ctx.spell, host);
     QList<rules::CardFacts> out;
-    for (const EffectStatic &entry : entries) {
-        if (!entry.exiledWith || entry.remembered.isEmpty() || !serverrules::isEffectSource(entry, host)) {
-            continue;
-        }
-        const bool sameObject = hostChanges >= 0 && entry.sourceZoneChanges >= 0
-                                    ? entry.sourceZoneChanges == hostChanges
-                                    : entry.sourceCardId == hostId;
-        if (!sameObject || !serverrules::rememberedObjectPresent(ctx.game, entry.remembered.first())) {
-            continue;
-        }
-        Server_Card *card = serverrules::rememberedCard(ctx.game, entry.remembered.first());
-        if (!card) {
-            continue;
-        }
-        rules::CardFacts facts =
-            serverrules::factsOf(*ctx.library, card, card->getZone() && card->getZone()->getPlayer() == ctx.caster);
-        out.append(facts);
+    for (const Server_Card *card : serverrules::exiledWithCards(ctx.game, reader)) {
+        out.append(
+            serverrules::factsOf(*ctx.library, card, card->getZone() && card->getZone()->getPlayer() == ctx.caster));
     }
     if (out.isEmpty()) {
         return std::nullopt;
@@ -1151,7 +1139,8 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
             if (face && offered >= 0 && offered < face->triggers.size() &&
                 rules::cachedTriggerSpec(*face, face->triggers[offered]).event ==
                     rules::TriggerSpec::Event::SpellCast &&
-                face->triggers[offered].param(QStringLiteral("ValidCard")).trimmed() == QLatin1String("Card.Self")) {
+                rules::EffectSupportBoardEvalLinkSpec(face->triggers[offered]).validCard().trimmed() ==
+                    QLatin1String("Card.Self")) {
                 castRecord = ctx.spell->getOfferedEventSpell();
             }
         }
@@ -2107,15 +2096,16 @@ bool amountOf(const rules::ScriptAbility &link,
               int *out,
               const QString &fallback)
 {
+    const rules::EffectSupportBoardEvalLinkSpec linkSpec{link};
     // T8-599 SELF-COUNT-CAP: `ChangeZone | ChangeNum$ All` takes every card the pick offers. The zone handlers cap
     // the pick at this number, so a count larger than any pool means "no cap".
     if (link.api == QLatin1String("ChangeZone") && key == QLatin1String("ChangeNum") &&
-        link.param(key).trimmed() == QLatin1String("All")) {
+        linkSpec.named(key).trimmed() == QLatin1String("All")) {
         if (out) {
             *out = std::numeric_limits<int>::max();
         }
         return true;
     }
-    return evalAmount(link.param(key, fallback), ctx, out);
+    return evalAmount(linkSpec.named(key, fallback), ctx, out);
 }
 } // namespace effectsupport

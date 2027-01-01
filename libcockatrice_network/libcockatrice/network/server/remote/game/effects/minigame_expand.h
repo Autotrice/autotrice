@@ -41,9 +41,12 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/link_builder.h>
+#include <libcockatrice/rules/link_specs/minigame_link_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -99,19 +102,19 @@ inline bool moveLibraryCard(Server_Player *player, GameEventStorage &ges, int ca
 /// or reveal and bottom it (Ripple) are listed, as the script carries no word.
 inline bool changesLibraryTop(const rules::ScriptAbility &link)
 {
+    const rules::MinigameLinkSpec linkSpec{link};
     static const QSet<QString> apis = {
         "Draw",     "Mill",          "Dig",   "DigUntil", "Shuffle", "Scry",   "Surveil",    "Cascade",
         "Discover", "Explore",       "Seek",  "Play",     "Clash",   "Repeat", "RepeatEach", "RearrangeTopOfLibrary",
         "Manifest", "ManifestDread", "Cloak", "Connive",  "Recruit", "Learn",  "Ripple"};
-    if (apis.contains(link.api) || link.has(QStringLiteral("LibraryPosition"))) {
+    if (apis.contains(link.api) || linkSpec.hasLibraryPosition()) {
         return true;
     }
     const QString library = rules::forgeWordOf(QString::fromLatin1(ZoneNames::DECK));
     if (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) {
         // A ChangeZone only changes a library's top when one of its ends is the library (or its origin is
         // unrestricted): a graveyard-to-hand or stack-to-hand move leaves the library alone.
-        for (const QString &word : link.param(QStringLiteral("Origin")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            const QString origin = word.trimmed();
+        for (const QString &origin : rules::splitTrimmed(linkSpec.origin(), QLatin1Char(','))) {
             if (origin == library || origin == QLatin1String("All") || origin == QLatin1String("Any")) {
                 return true;
             }
@@ -123,8 +126,8 @@ inline bool changesLibraryTop(const rules::ScriptAbility &link)
         }
     }
     for (const char *key : {"Destination", "DestinationZone", "DestinationAlternative"}) {
-        for (const QString &word : link.param(QString::fromLatin1(key)).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            if (word.trimmed().endsWith(library)) {
+        for (const QString &word : rules::splitTrimmed(linkSpec.named(QString::fromLatin1(key)), QLatin1Char(','))) {
+            if (word.endsWith(library)) {
                 return true;
             }
         }
@@ -136,8 +139,9 @@ inline bool changesLibraryTop(const rules::ScriptAbility &link)
 /// a library, is hidden while the chain is planned.
 inline bool movesHandCards(const rules::ScriptAbility &link)
 {
+    const rules::MinigameLinkSpec linkSpec{link};
     return link.api == QLatin1String("Discard") || link.api == QLatin1String("Balance") ||
-           link.param(QStringLiteral("Origin")).contains(QLatin1String("Hand"));
+           linkSpec.origin().contains(QLatin1String("Hand"));
 }
 
 /// #4403: whether the clash @p link waits until the links before it in @p chain have run, because one of them moves
@@ -249,10 +253,8 @@ public:
                 continue;
             }
             if (moveLibraryCard(players.at(i), ges, cardIds.at(i), true)) {
-                ResolveUndoStep step;
-                step.kind = ResolveUndoStep::Handler;
-                step.handler = QStringLiteral("Clash");
-                step.playerId = players.at(i)->getPlayerId();
+                ResolveUndoStep step =
+                    effecthandlers::handlerStep(QStringLiteral("Clash"), players.at(i)->getPlayerId(), -1);
                 step.data.insert(QStringLiteral("card"), cardIds.at(i));
                 undoSteps.append(step);
             }
@@ -295,7 +297,7 @@ public:
         QList<Server_Player *> players;
         QList<int> ids;
         QList<bool> bottom;
-        for (const QString &part : link.param(QStringLiteral("ClashMoves")).split(',', Qt::SkipEmptyParts)) {
+        for (const QString &part : rules::MinigameLinkSpec(link).clashMoves().split(',', Qt::SkipEmptyParts)) {
             const QStringList f = part.split(':');
             Server_Player *p = f.size() == 3 ? effecthandlers::findLivePlayer(ctx.game, f.at(0).toInt()) : nullptr;
             if (!p) {
@@ -311,7 +313,7 @@ public:
         // ClashResults$ "playerId:1|0,..." (1 = that player won) was also written by minigames::expand.
         QList<Server_Player *> clashers;
         QList<bool> won;
-        for (const QString &part : link.param(QStringLiteral("ClashResults")).split(',', Qt::SkipEmptyParts)) {
+        for (const QString &part : rules::MinigameLinkSpec(link).clashResults().split(',', Qt::SkipEmptyParts)) {
             const QStringList f = part.split(':');
             Server_Player *p = f.size() == 2 ? effecthandlers::findLivePlayer(ctx.game, f.at(0).toInt()) : nullptr;
             if (!p) {
@@ -323,7 +325,7 @@ public:
         // EFFECT-REMEMBERS-WHAT-IT-MOVED: `RememberClasher$ True` keeps the opposing clasher in this resolve's
         // remembered-player set, which a later link of the chain reads (`Defined$ Remembered`, Captivating Glance's
         // `NewController$ Remembered`). The branch is spliced after this link, so it is recorded at plan time.
-        if (link.param(QStringLiteral("RememberClasher")).trimmed() == QLatin1String("True") && ctx.remembered) {
+        if (rules::MinigameLinkSpec(link).rememberClasher().trimmed() == QLatin1String("True") && ctx.remembered) {
             for (Server_Player *clasher : clashers) {
                 if (clasher != ctx.caster && !ctx.remembered->players.contains(clasher)) {
                     ctx.remembered->players.append(clasher);
@@ -331,7 +333,7 @@ public:
                 }
             }
         }
-        out.effects.append(std::make_shared<ClashEffect>(players, ids, bottom, link.param(QStringLiteral("ClashLog")),
+        out.effects.append(std::make_shared<ClashEffect>(players, ids, bottom, rules::MinigameLinkSpec(link).clashLog(),
                                                          effecthandlers::nameOf(ctx.spell), clashers, won, ctx.game));
         return {};
     }
@@ -430,8 +432,9 @@ public:
     /// Defined$, which defaults to the targeted player when the link targets (Forge reads the target players first).
     static QString definedWordOf(const rules::ScriptAbility &link)
     {
-        const QString word = link.param(QStringLiteral("Defined"));
-        return word.isEmpty() && link.has(QStringLiteral("ValidTgts")) ? QStringLiteral("Targeted") : word;
+        const rules::MinigameLinkSpec linkSpec{link};
+        const QString word = linkSpec.defined();
+        return word.isEmpty() && linkSpec.hasValidTgts() ? QStringLiteral("Targeted") : word;
     }
 
     /// The player a Defined$/Separator$/Chooser$ word names. A lone opponent is chosen without a question; with several
@@ -497,7 +500,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        const QString step = link.param(QStringLiteral("PileStep"));
+        const QString step = rules::MinigameLinkSpec(link).pileStep();
         if (!ctx.remembered) {
             return QStringLiteral("this effect has nowhere to keep its piles; resolve it by hand");
         }
@@ -514,9 +517,10 @@ public:
         } else if (step == QLatin1String("Unchosen")) {
             ctx.remembered->cards = it->unchosen;
         } else {
-            const bool rememberChosen = link.param(QStringLiteral("RememberChosen")).trimmed() == QLatin1String("True");
+            const bool rememberChosen =
+                rules::MinigameLinkSpec(link).rememberChosen().trimmed() == QLatin1String("True");
             // KeepRemembered$ True: what was remembered before the piles stays (a second TwoPiles reads it again).
-            const bool keep = link.param(QStringLiteral("KeepRemembered")).trimmed() == QLatin1String("True");
+            const bool keep = rules::MinigameLinkSpec(link).keepRemembered().trimmed() == QLatin1String("True");
             if (it->gathered || keep) {
                 // The ValidCards$ pool was only gathered for the split (or KeepRemembered$ asks for it): what was
                 // remembered before stays, and RememberChosen$ True adds the chosen pile to it (each RepeatEach pass
@@ -555,15 +559,16 @@ public:
 private:
     QString planSplit(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
+        const rules::MinigameLinkSpec linkSpec{link};
         PileState state;
         state.before = ctx.remembered->cards;
         state.producedBefore = ctx.remembered->produced;
         Server_Player *definedHolder = nullptr; // the player Defined$ names, asked for once
-        const bool fromTargets = link.param(QStringLiteral("DefinedCards")).trimmed() == QLatin1String("Targeted");
+        const bool fromTargets = linkSpec.definedCards().trimmed() == QLatin1String("Targeted");
         bool fromPiles = false; // DefinedPiles$: the piles are already made
         if (fromTargets) {
             // TWOPILES-ZONES: the cards an earlier targeted link chose, still in the zone Zone$ names.
-            const QString zoneName = link.param(QStringLiteral("Zone")).trimmed() == QLatin1String("Graveyard")
+            const QString zoneName = linkSpec.zone().trimmed() == QLatin1String("Graveyard")
                                          ? QString::fromLatin1(ZoneNames::GRAVE)
                                          : QString::fromLatin1(ZoneNames::TABLE);
             QList<Server_Card *> cards;
@@ -575,10 +580,10 @@ private:
             }
             ctx.remembered->cards = cards;
             ctx.remembered->produced = true;
-        } else if (link.has(QStringLiteral("DefinedPiles"))) {
+        } else if (linkSpec.hasDefinedPiles()) {
             // t8-762: pile 1 is what an earlier link remembered, pile 2 what an earlier link imprinted (this resolve's
             // memory only). Nobody separates; the Defined$ player (or the chooser) picks a pile.
-            if (link.param(QStringLiteral("DefinedPiles")).trimmed() != QLatin1String("Remembered,Imprinted") ||
+            if (linkSpec.definedPiles().trimmed() != QLatin1String("Remembered,Imprinted") ||
                 !ctx.remembered->produced) {
                 return QStringLiteral("the two piles are not known here; resolve it by hand");
             }
@@ -590,12 +595,11 @@ private:
                 }
             }
             fromPiles = true;
-        } else if (link.has(QStringLiteral("ValidCards")) && link.param(QStringLiteral("DefinedCards")).isEmpty()) {
+        } else if (linkSpec.hasValidCards() && linkSpec.definedCards().isEmpty()) {
             // ValidCards$ + Zone$: every card of that zone the selector names, whoever holds it. A pass of a
             // RepeatEach frames its player as the remembered one, so `RememberedPlayerCtrl` reads that player's cards.
-            const QString zoneWord = link.param(QStringLiteral("Zone")).trimmed();
-            const rules::ValidSelector selector =
-                rules::ValidSelector::parse(link.param(QStringLiteral("ValidCards")).trimmed());
+            const QString zoneWord = linkSpec.zone().trimmed();
+            const rules::ValidSelector selector = rules::ValidSelector::parse(linkSpec.validCards().trimmed());
             const char *zoneName = zoneWord == QLatin1String("Graveyard")     ? ZoneNames::GRAVE
                                    : zoneWord == QLatin1String("Battlefield") ? ZoneNames::TABLE
                                                                               : nullptr;
@@ -605,7 +609,7 @@ private:
             // The piles are made of the cards of the player Defined$ names (Fight or Flight, Death or Glory). A
             // selector that names the pass's player itself (`RememberedPlayerCtrl`) looks at every player's cards.
             QList<Server_Player *> holders = ctx.players;
-            if (!link.param(QStringLiteral("ValidCards")).contains(QLatin1String("RememberedPlayer"))) {
+            if (!linkSpec.validCards().contains(QLatin1String("RememberedPlayer"))) {
                 QString why;
                 bool waiting = false;
                 if (!playerFor(definedWordOf(link), ctx, definedHolder, why, waiting)) {
@@ -618,8 +622,7 @@ private:
                 Server_CardZone *zone = player->getZones().value(QString::fromLatin1(zoneName));
                 for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
                     // CR 702.26b: a phased-out permanent is treated as though it doesn't exist.
-                    if (!serverrules::exists(card) || card->isOfferedTrigger() ||
-                        ctx.leaving(card)) {
+                    if (!serverrules::exists(card) || card->isOfferedTrigger() || ctx.leaving(card)) {
                         continue;
                     }
                     rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, player == ctx.caster, false,
@@ -658,10 +661,10 @@ private:
         if (!chooserDefault && !playerFor(definedWordOf(link), ctx, chooserDefault, why, waiting)) {
             return waiting ? QString() : why;
         }
-        if (!fromPiles && !playerFor(link.param(QStringLiteral("Separator")), ctx, separator, why, waiting)) {
+        if (!fromPiles && !playerFor(linkSpec.separator(), ctx, separator, why, waiting)) {
             return waiting ? QString() : why;
         }
-        const QString chooserWord = link.param(QStringLiteral("Chooser"));
+        const QString chooserWord = linkSpec.chooser();
         if (chooserWord.isEmpty()) {
             chooser = chooserDefault;
         } else if (!playerFor(chooserWord, ctx, chooser, why, waiting)) {
@@ -671,7 +674,7 @@ private:
         // FaceDown$ One hides pile 1 (the picked cards) and True hides both: a hidden pile is named by its size
         // only, in the chooser's prompt and in the note everyone reads. The separator sees the cards in the split
         // prompt, so they are told which pile will be face down.
-        const QString faceDown = link.param(QStringLiteral("FaceDown")).trimmed();
+        const QString faceDown = linkSpec.faceDown().trimmed();
         // DefinedPiles$: the first pile is normally the face-down one (Abstract Performance exiles it face down), so it
         // is named by its size unless FaceDown$ says otherwise or all of it is face up.
         bool hidePile1 = faceDown == QLatin1String("One") || faceDown == QLatin1String("True");
@@ -789,12 +792,13 @@ bool expand(const rules::ScriptAbility &link,
             bool &halted,
             QString &refusal)
 {
+    const rules::MinigameLinkSpec linkSpec{link};
     const bool clash = link.api == QLatin1String("Clash");
     if (!clash && link.api != QLatin1String("TwoPiles")) {
         return false;
     }
     auto subLink = [&](const QString &key, rules::ScriptAbility &sub) {
-        const QString name = link.param(key).trimmed();
+        const QString name = rules::MinigameLinkSpec(link).named(key).trimmed();
         if (name.isEmpty()) {
             return false;
         }
@@ -821,14 +825,14 @@ bool expand(const rules::ScriptAbility &link,
         marker(QStringLiteral("Split"));
         marker(QStringLiteral("Chosen"));
         rules::ScriptAbility sub;
-        if (link.has(QStringLiteral("ChosenPile")) && subLink(QStringLiteral("ChosenPile"), sub)) {
+        if (linkSpec.hasChosenPile() && subLink(QStringLiteral("ChosenPile"), sub)) {
             spliceLink(sub);
         }
         if (halted) {
             return true;
         }
         marker(QStringLiteral("Unchosen"));
-        if (link.has(QStringLiteral("UnchosenPile")) && subLink(QStringLiteral("UnchosenPile"), sub)) {
+        if (linkSpec.hasUnchosenPile() && subLink(QStringLiteral("UnchosenPile"), sub)) {
             spliceLink(sub);
         }
         if (halted) {
@@ -854,14 +858,15 @@ bool expand(const rules::ScriptAbility &link,
         }
         bool fixed = earlier.api == QLatin1String("Draw");
         if (fixed) {
-            const QString who = earlier.param(QStringLiteral("Defined")).trimmed();
-            fixed = (who.isEmpty() || who == QLatin1String("You")) && !earlier.has(QStringLiteral("ValidTgts")) &&
-                    !earlier.has(QStringLiteral("Optional")) && !earlier.has(QStringLiteral("Unless")) &&
-                    !earlier.has(QStringLiteral("UnlessCost"));
+            const QString who = rules::MinigameLinkSpec(earlier).defined().trimmed();
+            fixed = (who.isEmpty() || who == QLatin1String("You")) &&
+                    !rules::MinigameLinkSpec(earlier).hasValidTgts() &&
+                    !rules::MinigameLinkSpec(earlier).hasOptional() && !rules::MinigameLinkSpec(earlier).hasUnless() &&
+                    !rules::MinigameLinkSpec(earlier).hasUnlessCost();
         }
         int n = 1;
-        if (fixed && earlier.has(QStringLiteral("NumCards"))) {
-            const QString num = earlier.param(QStringLiteral("NumCards")).trimmed();
+        if (fixed && rules::MinigameLinkSpec(earlier).hasNumCards()) {
+            const QString num = rules::MinigameLinkSpec(earlier).numCards().trimmed();
             n = num.toInt(&fixed);
             fixed = fixed && n >= 0;
         }
@@ -876,7 +881,7 @@ bool expand(const rules::ScriptAbility &link,
     // CLASH-DEFINED: Defined$ (e.g. TriggeredDefendingPlayer, the player an attack trigger is naming) picks the
     // clashing opponent directly; without it the caster clashes with their only opponent, or is asked when there
     // are several.
-    const QString definedWord = link.param(QStringLiteral("Defined")).trimmed();
+    const QString definedWord = linkSpec.defined().trimmed();
     Server_Player *opponent = nullptr;
     QStringList keys;
     if (!definedWord.isEmpty()) {
@@ -1000,10 +1005,9 @@ bool expand(const rules::ScriptAbility &link,
     rules::ScriptAbility sub;
     if (subLink(won ? QStringLiteral("WinSubAbility") : QStringLiteral("OtherwiseSubAbility"), sub)) {
         spliceLink(sub);
-    } else if (!won && face.svars.value(link.param(QStringLiteral("WinSubAbility")).trimmed())
-                           .contains(QLatin1String("Remember"))) {
+    } else if (!won && face.svars.value(linkSpec.winSubAbility().trimmed()).contains(QLatin1String("Remember"))) {
         // T8-675: the branch that would have remembered did not run, so later links read a known empty set.
-        chain.append(rules::ScriptAbility::parse(QStringLiteral("DB$ Cleanup | EmptyRemembered$ True")));
+        chain.append(rules::LinkBuilder::db("Cleanup").param("EmptyRemembered", "True").build());
     }
     return true;
 }

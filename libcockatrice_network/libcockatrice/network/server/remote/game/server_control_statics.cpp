@@ -16,6 +16,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/control_static.h>
+#include <libcockatrice/rules/link_specs/control_statics_link_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 void syncControlStatics(Server_Game *game, const rules::CardScriptLibrary &library, GameEventStorage &ges)
@@ -34,7 +35,7 @@ void syncControlStatics(Server_Game *game, const rules::CardScriptLibrary &libra
             serverrules::BoardEvalScope evalScope(game, library);
             auto visitCard = [&](Server_Player *player, Server_Card *source, const rules::CardFace *face) {
                 for (const rules::ScriptAbility &line : face->statics) {
-                    if (!line.has(QStringLiteral("GainControl"))) {
+                    if (!rules::ControlStaticsLinkSpec(line).hasGainControl()) {
                         continue;
                     }
                     const rules::ControlSpec spec = rules::ControlSpec::parse(line);

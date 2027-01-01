@@ -373,6 +373,7 @@ cockatrice_add_test(NAME valid_compare_negated_spec_test SOURCES valid_compare_n
 cockatrice_add_test(NAME valid_player_you_spec_test SOURCES valid_player_you_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME trigger_filters_spec_test SOURCES trigger_filters_spec_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME valid_selector_test SOURCES valid_selector_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME valid_selector_precompile_test SOURCES valid_selector_precompile_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME valid_selector_controlledby_test SOURCES valid_selector_controlledby_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME play_permission_static_test SOURCES play_permission_static_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME copy_spell_controller_rules_test SOURCES copy_spell_controller_test.cpp LIBS libcockatrice_rules)
@@ -386,11 +387,16 @@ cockatrice_add_test(NAME t8_346_card_valued_references_smaller_keys_part_3_p5_te
 # These read docs/ or the source tree; give them the tree root so they find it from any working directory.
 set_source_files_properties(
   doc_citations_test.cpp face_cache_contents_test.cpp primitives_guard_test.cpp refusal_guard_test.cpp
+  link_param_guard_test.cpp
   PROPERTIES COMPILE_DEFINITIONS "COCKATRICE_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\""
 )
 cockatrice_add_test(NAME face_cache_contents_test SOURCES face_cache_contents_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME primitives_guard_test SOURCES primitives_guard_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME refusal_guard_test SOURCES refusal_guard_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME keyword_registry_test SOURCES keyword_registry_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME link_builder_test SOURCES link_builder_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME link_spec_test SOURCES link_spec_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME link_param_guard_test SOURCES link_param_guard_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME doc_citations_test SOURCES doc_citations_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME asks_at_resolve_test SOURCES asks_at_resolve_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME asks_pick_test SOURCES asks_pick_test.cpp LIBS libcockatrice_rules)

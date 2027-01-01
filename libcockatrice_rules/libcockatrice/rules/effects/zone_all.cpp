@@ -15,6 +15,7 @@
 #include "../zone_move_spec.h"
 
 #include <QRegularExpression>
+#include <libcockatrice/rules/link_specs/zone_all_link_spec.h>
 
 namespace rules
 {
@@ -34,16 +35,16 @@ bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString>
     // already there while planning, and the shuffle discards the order the earlier move left (Mordenkainen's
     // "exchange your hand and library, then shuffle").
     auto takesLibraryIntoHand = [](const ScriptAbility &link) {
+        const rules::ZoneAllLinkSpec linkSpec{link};
         if (link.api != QLatin1String("ChangeZone") && link.api != QLatin1String("ChangeZoneAll")) {
             return false;
         }
-        if (link.param(QStringLiteral("Origin")).trimmed() != QLatin1String("Library") ||
-            link.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Hand")) {
+        if (linkSpec.origin().trimmed() != QLatin1String("Library") ||
+            linkSpec.destination().trimmed() != QLatin1String("Hand")) {
             return false;
         }
-        const QString named = link.param(QStringLiteral("ChangeType")) + QLatin1Char(' ') +
-                              link.param(QStringLiteral("ValidCards")) + QLatin1Char(' ') +
-                              link.param(QStringLiteral("Defined"));
+        const QString named =
+            linkSpec.changeType() + QLatin1Char(' ') + linkSpec.validCards() + QLatin1Char(' ') + linkSpec.defined();
         return named.contains(QLatin1String("!IsRemembered"));
     };
     // Whether a later link of the same chain shuffles the library.
@@ -57,7 +58,7 @@ bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString>
             if (link.api == QLatin1String("Shuffle")) {
                 return true;
             }
-            next = link.param(QStringLiteral("SubAbility")).trimmed();
+            next = rules::ZoneAllLinkSpec(link).subAbility().trimmed();
         }
         return false;
     };
@@ -71,21 +72,22 @@ bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString>
         // `DB$ Shuffle`, a move that shuffles into or out of a library, or a plain library search (it shuffles
         // unless it says not to, and a `Reorder$` search orders the cards instead).
         const bool searchShuffles = link.api == QLatin1String("ChangeZone") &&
-                                    link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") &&
-                                    !link.has(QStringLiteral("Defined")) && !link.has(QStringLiteral("Reorder")) &&
-                                    link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False") &&
-                                    link.param(QStringLiteral("NoShuffle")).trimmed() != QLatin1String("True");
+                                    rules::ZoneAllLinkSpec(link).origin().trimmed() == QLatin1String("Library") &&
+                                    !rules::ZoneAllLinkSpec(link).hasDefined() &&
+                                    !rules::ZoneAllLinkSpec(link).hasReorder() &&
+                                    rules::ZoneAllLinkSpec(link).shuffle().trimmed() != QLatin1String("False") &&
+                                    rules::ZoneAllLinkSpec(link).noShuffle().trimmed() != QLatin1String("True");
         const bool moveShuffles =
             (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) &&
-            link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True") &&
-            (link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Library") ||
-             link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library"));
+            rules::ZoneAllLinkSpec(link).shuffle().trimmed() == QLatin1String("True") &&
+            (rules::ZoneAllLinkSpec(link).destination().trimmed() == QLatin1String("Library") ||
+             rules::ZoneAllLinkSpec(link).origin().trimmed() == QLatin1String("Library"));
         if (link.api == QLatin1String("Shuffle") || searchShuffles || moveShuffles) {
             return true;
         }
         const bool nonLibMove =
             (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) &&
-            !link.param(QStringLiteral("Origin")).contains(QLatin1String("Library"));
+            !rules::ZoneAllLinkSpec(link).origin().contains(QLatin1String("Library"));
         // T8-480: a Mill after the shuffle is planned once the shuffle has run (the resolver pauses), so it reads
         // the library the shuffle leaves. Other library readers stay manual here.
         const bool millAfterShuffle = shuffled && link.api == QLatin1String("Mill");
@@ -96,18 +98,18 @@ bool shuffleChainSafe(const ScriptAbility &ability, const QMap<QString, QString>
         const bool exchangeBeforeShuffle = takesLibraryIntoHand(link) && laterShuffles(link);
         // T8-601: a Play of cards the chain already holds (`Defined$ Imprinted`) reads no library, like the server's
         // linkTouchesLibrary test: no library `ValidZone$` and no top-of-library `Defined$`.
-        const QString playDefined = link.param(QStringLiteral("Defined")).trimmed();
+        const QString playDefined = rules::ZoneAllLinkSpec(link).defined().trimmed();
         const bool playReadsNoLibrary = link.api == QLatin1String("Play") &&
-                                        !link.param(QStringLiteral("ValidZone")).contains(QLatin1String("Library")) &&
-                                        !link.param(QStringLiteral("Valid")).contains(QLatin1String("Library")) &&
+                                        !rules::ZoneAllLinkSpec(link).validZone().contains(QLatin1String("Library")) &&
+                                        !rules::ZoneAllLinkSpec(link).valid().contains(QLatin1String("Library")) &&
                                         !playDefined.contains(QLatin1String("Library")) &&
-                                        !link.param(QStringLiteral("Origin")).contains(QLatin1String("Library")) &&
-                                        !link.param(QStringLiteral("Destination")).contains(QLatin1String("Library"));
+                                        !rules::ZoneAllLinkSpec(link).origin().contains(QLatin1String("Library")) &&
+                                        !rules::ZoneAllLinkSpec(link).destination().contains(QLatin1String("Library"));
         if (!safe.contains(link.api) && !nonLibMove && !millAfterShuffle && !digAfterShuffle &&
             !exchangeBeforeShuffle && !playReadsNoLibrary) {
             return false;
         }
-        next = link.param(QStringLiteral("SubAbility")).trimmed();
+        next = rules::ZoneAllLinkSpec(link).subAbility().trimmed();
     }
     return true;
 }

@@ -56,9 +56,7 @@ public:
         for (const int id : noted) {
             game->notePlayer(name, id);
         }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, -1, -1);
         step.data.insert(kName, name);
         step.data.insert(kBefore, idList(before));
         step.data.insert(kAfter, idList(game->notedPlayers(name)));
