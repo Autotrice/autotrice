@@ -1048,6 +1048,16 @@ here: check open PRs before picking one.
 - 4 `BANNED`
 - 5 `DISABLED`
 
+### `ServerInfo_CardMana.Refusal`
+
+- 0 `NONE`
+- 1 `SUMMONING_SICK`
+- 2 `CONDITION_FALSE`
+- 3 `CANNOT_PAY`
+- 4 `LIMIT_REACHED`
+- 5 `WRONG_TIME`
+- 6 `OTHER`
+
 ### `ServerInfo_PlayPermission.Duration`
 
 - 1 `THIS_TURN`
@@ -2277,6 +2287,7 @@ here: check open PRs before picking one.
 - 4 `granted_keywords`
 - 5 `goaded_by`
 - 6 `must_attack`
+- 7 `mana`
 
 ### `Event_ChangeZoneProperties`
 
@@ -3481,12 +3492,38 @@ here: check open PRs before picking one.
 - 53 `exiled_by_player_id`
 - 54 `exiled_by_card_id`
 - 55 `exiled_until_leaves`
+- 56 `mana`
 
 ### `ServerInfo_CardCounter`
 
 - 1 `id`
 - 2 `value`
 - 3 `counter_type`
+
+### `ServerInfo_CardMana`
+
+- 1 `abilities`
+- 2 `unmodelled`
+
+### `ServerInfo_CardMana.Ability`
+
+- 1 `ability_index`
+- 2 `ability_key`
+- 3 `produces`
+- 4 `choose`
+- 5 `amount`
+- 6 `combination`
+- 7 `mana_cost`
+- 8 `life_cost`
+- 9 `self_damage`
+- 10 `trigger_damage`
+- 11 `sacrifices_self`
+- 12 `sacrifice_cost`
+- 13 `restriction`
+- 14 `dynamic`
+- 15 `taps`
+- 16 `refusal`
+- 17 `different_colors`
 
 ### `ServerInfo_ChatMessage`
 

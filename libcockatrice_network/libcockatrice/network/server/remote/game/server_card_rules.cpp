@@ -197,6 +197,16 @@ bool Server_Card::noteEffectsReported(const QString &eotBuffs,
     return true;
 }
 
+bool Server_Card::noteManaReported(const ManaSummary &mana)
+{
+    if (rules.manaReportedValid && rules.manaReported == mana) {
+        return false;
+    }
+    rules.manaReported = mana;
+    rules.manaReportedValid = true;
+    return true;
+}
+
 Server_Card *Server_Card::setStashedCard(Server_Card *card)
 {
     // setStashedCard should only be called on creation of a new card, so

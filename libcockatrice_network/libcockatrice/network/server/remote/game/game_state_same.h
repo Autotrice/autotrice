@@ -145,9 +145,9 @@ inline bool same(const TriggerEventRecord &a, const TriggerEventRecord &b)
 
 inline bool same(const CardRulesState &a, const CardRulesState &b)
 {
-    // Left out on purpose: eotBuffsReported, grantedKeywordsReported and the attack-requirement markers (shown and
-    // reported) only say what clients were told, and a card that differs in nothing else must not become part of an
-    // undo entry. Stamps and caches are left out too: controlStamp and stackStamp only order timestamps,
+    // Left out on purpose: eotBuffsReported, grantedKeywordsReported, manaReported and the attack-requirement markers
+    // (shown and reported) only say what clients were told, and a card that differs in nothing else must not become
+    // part of an undo entry. Stamps and caches are left out too: controlStamp and stackStamp only order timestamps,
     // spendMatchesPrintedCost is a cached payment fact, and combatBlockSnapshot is a cached snapshot of a cost check.
     if (!same(a.chosenNames, b.chosenNames)) { // The names a permanent has chosen
         return false;

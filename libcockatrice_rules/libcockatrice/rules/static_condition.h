@@ -109,6 +109,8 @@ struct StaticCondition
     /// A trigger's `CheckOnTriggeredCard$` gate: the expressions are counted for the card the event is about (the
     /// land that entered), not for the trigger's host, so the evaluator reads that card as the source.
     bool eventCardSource = false;
+    /// The gate parameters as printed: two gates with the same ones are the same condition, whatever they answer now.
+    QList<QPair<QString, QString>> written;
 
     [[nodiscard]] bool isSupported() const
     {

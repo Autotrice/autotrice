@@ -240,6 +240,11 @@ struct BoardEvalCache
     bool anyRemoveAllAbilities = false;
     /// Some static or effect has `RemoveKeyword$`, or grants (or may grant) a static that has it.
     bool anyRemoveKeyword = false;
+    /// witherDamageActive()'s answer, kept: it reads every permanent and is asked once per card.
+    std::optional<bool> witherDamage;
+    /// The permanents with a static line in their text box, in board order: a cast restriction can only be on one of
+    /// these, and is looked for once per card.
+    std::optional<QList<QPair<Server_Player *, const Server_Card *>>> textStaticHolders;
     bool anyStaticGrantor = false;
     /// Some permanent's static has `AddReplacementEffect$`: granted replacement lines exist to read.
     bool anyReplacementGrantor = false;

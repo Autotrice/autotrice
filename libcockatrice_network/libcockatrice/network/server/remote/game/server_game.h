@@ -423,6 +423,9 @@ private:
     /// runner resolves each at the end of it. Cleared with the trigger events at the start of a command.
     QList<QPair<int, int>> staticOfferQueue;
     friend class EnterBatch;
+    /// (player id, card id) of the table cards whose `mana` clients hold, kept by syncCardEffects. Not rules state:
+    /// an undo restores the board, not what was sent.
+    QSet<QPair<int, int>> manaTold;
     rules::TurnHistory &editTurnHistory();
     static constexpr int MAX_TURN_CAST_HISTORY = 200;
     void recordTurnHistory(const TriggerEvent &event);
@@ -698,6 +701,10 @@ public:
     bool getCommanderRules() const
     {
         return commanderRules;
+    }
+    QSet<QPair<int, int>> &manaToldCards()
+    {
+        return manaTold;
     }
     bool getAutomateCardEffects() const
     {

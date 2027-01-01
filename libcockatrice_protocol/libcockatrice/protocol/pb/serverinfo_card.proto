@@ -1,4 +1,5 @@
 syntax = "proto2";
+import "serverinfo_card_mana.proto";
 import "serverinfo_cardcounter.proto";
 
 // Container for all the properties of a single card
@@ -141,4 +142,8 @@ message ServerInfo_Card {
     optional sint32 exiled_by_player_id = 53 [default = -1];
     optional sint32 exiled_by_card_id = 54 [default = -1];
     optional bool exiled_until_leaves = 55;
+
+    // What this permanent can add. Only for a face-up permanent on the battlefield in a game with automated
+    // card effects. Present: the server computed it (no abilities: it makes no mana); absent: the server says nothing.
+    optional ServerInfo_CardMana mana = 56;
 }

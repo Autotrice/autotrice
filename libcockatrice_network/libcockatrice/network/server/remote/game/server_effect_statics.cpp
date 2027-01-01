@@ -831,7 +831,7 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
             const char *when = duty.when() == EndStepDuty::When::EndOfCombat   ? "at end of combat"
                                : duty.when() == EndStepDuty::When::YourEndStep ? "at your next end step"
                                : duty.when() == EndStepDuty::When::YourUpkeep  ? "at your next upkeep"
-                               : duty.when() == EndStepDuty::When::Cleanup ? "in the cleanup step"
+                               : duty.when() == EndStepDuty::When::Cleanup     ? "in the cleanup step"
                                                                            : "at the beginning of the next end step";
             lines.append(
                 QStringLiteral("%1: %2 (from %3) is %4 %5")
@@ -995,6 +995,16 @@ ResolveUndoStep effectEndedStep(Server_Game *game, const EffectStatic &entry, in
 
 bool witherDamageActive(Server_Game *game, const rules::CardScriptLibrary &library)
 {
+    BoardEvalCache *cache = activeEvalCache(game, library);
+    if (cache && cache->witherDamage) {
+        return *cache->witherDamage;
+    }
+    const auto keep = [cache](bool active) {
+        if (cache) {
+            cache->witherDamage = active;
+        }
+        return active;
+    };
     for (Server_Player *player : serverrules::livePlayers(game)) {
         for (const Server_Card *holder : permanentsOf(player)) {
             if (holder->getFaceDown()) {
@@ -1003,12 +1013,12 @@ bool witherDamageActive(Server_Game *game, const rules::CardScriptLibrary &libra
             const rules::CardFace *face = faceOf(library, holder);
             for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
                 if (rules::isWitherDamageStatic(line)) {
-                    return true;
+                    return keep(true);
                 }
             }
         }
     }
-    return false;
+    return keep(false);
 }
 
 } // namespace serverrules

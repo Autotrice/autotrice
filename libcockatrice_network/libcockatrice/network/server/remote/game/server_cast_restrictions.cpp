@@ -93,11 +93,27 @@ bool eachProvider(Server_Game *game,
         }
         return false;
     };
-    for (Server_Player *player : livePlayers(game)) {
-        for (const Server_Card *card : permanentsOf(player)) {
-            if (scan(player, card, false)) {
-                return true;
+    const auto holdersNow = [&] {
+        QList<QPair<Server_Player *, const Server_Card *>> holders;
+        for (Server_Player *player : livePlayers(game)) {
+            for (const Server_Card *card : permanentsOf(player)) {
+                const rules::CardFace *printed = textBoxFaceOf(library, card);
+                if (printed && !printed->statics.isEmpty()) {
+                    holders.append({player, card});
+                }
             }
+        }
+        return holders;
+    };
+    BoardEvalCache *cache = activeEvalCache(game, library);
+    if (cache && !cache->textStaticHolders) {
+        cache->textStaticHolders = holdersNow();
+    }
+    // A copy: a visit may read something that starts the cache over.
+    const auto holders = cache ? *cache->textStaticHolders : holdersNow();
+    for (const auto &[player, card] : holders) {
+        if (scan(player, card, false)) {
+            return true;
         }
     }
     // A card in the command zone (a vanguard or scheme card) works through its `EffectZone$ Command` statics.
@@ -425,7 +441,8 @@ QString activationRefusal(Server_Game *game,
                           const Server_Card *source,
                           const rules::ScriptAbility *ability,
                           bool manaAbilityTaps,
-                          const rules::CardFace *face)
+                          const rules::CardFace *face,
+                          bool *timing)
 {
     if (!game->getAutomateCardEffects() || !source->getZone()) {
         return {};
@@ -488,6 +505,10 @@ QString activationRefusal(Server_Game *game,
             return false;
         }
         reason = QStringLiteral("%1 can't be activated: %2 forbids it").arg(source->getName(), providerName(p));
+        if (timing) {
+            // A line tied to a phase or to whose turn it is lifts by itself.
+            *timing = p.spec.combatOnly || p.spec.activeFilter != rules::CastRestrictionStatic::ActiveFilter::Any;
+        }
         return true;
     });
     return reason;
