@@ -26,6 +26,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -49,13 +50,17 @@ const char *kScripts[][2] = {
     {"cathar", "Name:Test Cathar\nManaCost:1 W\nTypes:Creature Human Soldier\nPT:2/2\nK:Daybound\n"},
     {"racer", "Name:Test Racer\nManaCost:2 R\nTypes:Creature Human Pilot\nPT:2/2\nK:Start your engines\n"},
     {"hurt", "Name:Test Hurt\nManaCost:B\nTypes:Sorcery\nA:SP$ LoseLife | Defined$ Opponent | LifeAmount$ 3\n"},
+    {"daynight", "Name:Test Day Then Night\nManaCost:1 B\nTypes:Sorcery\nA:SP$ DayTime | Value$ Day | SubAbility$ DBNight\n"
+                 "SVar:DBNight:DB$ DayTime | Value$ Night\n"},
+    {"twocrown", "Name:Test Two Crowns\nManaCost:2 W\nTypes:Sorcery\nA:SP$ BecomeMonarch | Defined$ You | "
+                 "SubAbility$ DBFoe\nSVar:DBFoe:DB$ BecomeMonarch | Defined$ Opponent\n"},
     {"night", "Name:Test Night\nManaCost:1 B\nTypes:Sorcery\nA:SP$ DayTime | Value$ Night\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Cathar", "Test Racer", "Test Hurt", "Test Night"}) {
+    for (const char *name : {"Test Cathar", "Test Racer", "Test Hurt", "Test Night", "Test Day Then Night", "Test Two Crowns"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 24; ++i) {
@@ -246,6 +251,27 @@ TEST_F(DesignationUndoTest, SpeedRaisedByLifeLossIsUndoneWithTheResolve)
     GameEventStorage ges;
     players[1]->changeLife(-1, ges);
     EXPECT_EQ(players[0]->getSpeed(), 2);
+}
+
+// Two day/night changes in one resolve: undo takes them back in reverse and does not refuse its own second change.
+TEST_F(DesignationUndoTest, TwoDayTimeChangesInOneResolveUndoToTheStart)
+{
+    startGame();
+    ASSERT_NE(cast(players[0], "Test Day Then Night"), nullptr);
+    ASSERT_EQ(game->getDayTime(), Server_Game::DayTime::Night);
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getDayTime(), Server_Game::DayTime::Neither);
+}
+
+// Two monarch changes in one resolve (you, then the opponent): undo gives the crown back to nobody.
+TEST_F(DesignationUndoTest, TwoMonarchChangesInOneResolveUndoToTheStart)
+{
+    startGame();
+    ASSERT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), -1);
+    ASSERT_NE(cast(players[0], "Test Two Crowns"), nullptr);
+    ASSERT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), players[1]->getPlayerId());
+    ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
+    EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), -1);
 }
 
 } // namespace

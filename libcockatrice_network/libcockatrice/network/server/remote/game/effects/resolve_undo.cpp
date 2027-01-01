@@ -504,8 +504,19 @@ QString CardEffectResolver::checkUndo(Server_Game *game, const ResolveRecord &re
             case ResolveUndoStep::Damage:
                 break; // damage that is gone (turn change, card moved by hand) is skipped, not a refusal
             case ResolveUndoStep::DayTime:
-                if (int(game->getDayTime()) != step.dayTimeAfter) {
-                    return QStringLiteral("the time of day has changed since the resolve");
+                // Undone in reverse: a later change of the same resolve has left the state this one set, so this one
+                // is checked against what that later step will put back, the last one against the live state.
+                {
+                    int expectedNow = int(game->getDayTime());
+                    for (int later = stepIndex + 1; later < int(record.steps.size()); ++later) {
+                        if (record.steps.at(later).kind == ResolveUndoStep::DayTime) {
+                            expectedNow = record.steps.at(later).dayTimeBefore;
+                            break;
+                        }
+                    }
+                    if (expectedNow != step.dayTimeAfter) {
+                        return QStringLiteral("the time of day has changed since the resolve");
+                    }
                 }
                 break;
             case ResolveUndoStep::CardCounter: {
@@ -589,7 +600,15 @@ QString CardEffectResolver::checkUndo(Server_Game *game, const ResolveRecord &re
                     }
                     break;
                 }
-                if (game->getDesignationHolder(step.designation) != step.playerId) {
+                int holderNow = game->getDesignationHolder(step.designation);
+                for (int later = stepIndex + 1; later < int(record.steps.size()); ++later) {
+                    const ResolveUndoStep &next = record.steps.at(later);
+                    if (next.kind == ResolveUndoStep::Designation && next.designation == step.designation) {
+                        holderNow = next.previousHolder; // what the later step puts back before this one is undone
+                        break;
+                    }
+                }
+                if (holderNow != step.playerId) {
                     return QStringLiteral("the monarch or initiative has changed hands since the resolve");
                 }
                 if (step.previousHolder != -1 && !findLivePlayer(game, step.previousHolder)) {
