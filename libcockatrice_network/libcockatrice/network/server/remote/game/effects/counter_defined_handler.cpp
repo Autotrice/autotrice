@@ -133,11 +133,10 @@ public:
             const int counterId = subject.card->counterIdForType(type);
             const int before = subject.card->getCounter(counterId);
             {
-                // The plan already ran the counter replacements on subject.count, and judged the blocker lines with
-                // the placer and the ability that cause the put.
+                // The plan already ran the counter replacements on subject.count and judged the blocker lines.
                 const PlacerScope scope(subject.controller->getGame(), placerId);
                 effecthandlers::addCounters(ges, subject.controller, table, subject.card, type, subject.count,
-                                            &undoSteps, nullptr, false, false, true, true);
+                                            &undoSteps, nullptr, false, false, true);
             }
             if (adapt) {
                 // P5d: Mode$ Adapt triggers see the permanent that adapted (the check above says it had no +1/+1

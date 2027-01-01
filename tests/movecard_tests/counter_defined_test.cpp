@@ -781,6 +781,20 @@ TEST_F(CounterDefinedTest, AnUnreadLineAboutAnotherPlayersPutsLetsTheCastersCoun
     EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED).isEmpty());
 }
 
+/// The same line, through a targeted put (a resolve step).
+TEST_F(CounterDefinedTest, AnUnreadLineAboutAnotherPlayersPutsLetsATargetedPutLand)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Grudge", ZoneNames::TABLE);
+    Server_Card *put2 = put(players[0], "Test Linker", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], put2, bear), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put2, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(countOf(bear, "+1/+1"), 2);
+    EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED).isEmpty());
+}
+
 TEST_F(CounterDefinedTest, AnUnreadLineAboutPoisonLeavesCreaturesAlone)
 {
     startGame();

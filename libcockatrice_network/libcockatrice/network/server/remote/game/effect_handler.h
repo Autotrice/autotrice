@@ -1069,15 +1069,15 @@ void completeDungeonIfDone(Server_Game *game,
 /// evaluation cache. The one place counters are put by an effect: @p delta is the amount before the counter
 /// replacements (CR 614.1, 122.6: Hardened Scales, Doubling Season, a Solemnity stop), which this applies itself
 /// through effectsupport::replacedCounterCount, so a caller passes what the effect says. @p amountReplaced: the caller
-/// fixed the amount earlier (a planned amount that is shown, remembered or divided before the put) and already ran
-/// the replacements; they are not applied twice. It puts nothing, records a gap and tells the players what to put by
+/// fixed the amount earlier (a planned amount that is shown, remembered or divided before the put): it already ran
+/// the replacements and judged the blocker lines with the placer and the ability that cause the put, so neither is
+/// done again here, where the ability is not known. Otherwise it puts nothing, records a gap and tells the players what to put by
 /// hand when effectsupport::counterBlocker finds a line about these counters it can't apply. @p source is the player
 /// who puts them (null: @p controller). @p asItEnters: the lines of permanents entering together with it don't apply
 /// yet (CR 614.12); false for a permanent that is already there. @p byGameRule: a rule of the game puts them, not an
 /// effect (CounterPlacement::byGameRule). Returns how many were put (0 for @p delta <= 0, a counter that can't be put,
 /// a replacement that left none, or a put left to the players). A change is recorded as one CardCounter step in
-/// @p undoSteps when given. @p gateJudged (with @p amountReplaced): the caller's plan already judged the blocker
-/// lines, with the cause it knows; they are not judged again here without it.
+/// @p undoSteps when given.
 int addCounters(GameEventStorage &ges,
                 Server_Player *controller,
                 Server_CardZone *table,
@@ -1088,8 +1088,7 @@ int addCounters(GameEventStorage &ges,
                 const Server_Player *source = nullptr,
                 bool asItEnters = true,
                 bool byGameRule = false,
-                bool amountReplaced = false,
-                bool gateJudged = false);
+                bool amountReplaced = false);
 
 /// B7: takes @p amount counters of @p counterType off @p card, which is in @p zone (held by @p controller), the
 /// mirror of addCounters. At most what the card holds comes off; returns how many did (0 for @p amount <= 0, a kind
