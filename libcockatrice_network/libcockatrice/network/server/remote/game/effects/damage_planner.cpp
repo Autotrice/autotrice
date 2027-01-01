@@ -625,8 +625,9 @@ QString applyDamageEvent(Server_Game *game,
             Server_CardZone *victimTable = victim->getZones().value(ZoneNames::TABLE);
             // Damage dealt as counters (CR 120.3d, Wither/infect) is a put: addCounters applies the replacements.
             QList<ResolveUndoStep> counterSteps;
-            if (victimTable && effecthandlers::addCounters(ges, victim, victimTable, victimCard, counterKind,
-                                                           countersOwed, &counterSteps, controller, false) > 0 &&
+            if (victimTable &&
+                effecthandlers::addCounters(ges, victim, victimTable, victimCard, counterKind, countersOwed,
+                                            &counterSteps, controller, false) > 0 &&
                 !counterSteps.isEmpty()) {
                 appendStep(counterSteps.first());
             }

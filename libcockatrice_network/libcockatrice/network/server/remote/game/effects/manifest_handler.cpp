@@ -278,8 +278,7 @@ public:
         // COUNTER-WRITERS: the token enters with its counters, so the counter lines of the battlefield change them.
         // addCounters applies them; incubate 0 is the Incubator token with no counters (CR 701.53a). The counters go
         // with the token on undo.
-        effecthandlers::addCounters(ges, caster, table, token, QStringLiteral("+1/+1"), amount, nullptr, caster,
-                                    false);
+        effecthandlers::addCounters(ges, caster, table, token, QStringLiteral("+1/+1"), amount, nullptr, caster, false);
     }
 
 private:

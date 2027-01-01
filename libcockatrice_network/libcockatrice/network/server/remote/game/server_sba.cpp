@@ -377,8 +377,8 @@ int cancelCounters(Server_Game *game,
                     const QMap<int, int> counters = countersOfType(card, type);
                     for (auto it = counters.cbegin(); it != counters.cend() && left > 0; ++it) {
                         const int take = qMin(left, it.value());
-                        // CR 704.5q removes the counters, so a "whenever counters are removed" trigger sees it (CR 603.2):
-                        // removeCounters raises them like any other removal.
+                        // CR 704.5q removes the counters, so a "whenever counters are removed" trigger sees it (CR
+                        // 603.2): removeCounters raises them like any other removal.
                         QList<ResolveUndoStep> steps;
                         if (const int took =
                                 effecthandlers::removeCounters(ges, player, table, card, it.key(), take, &steps);

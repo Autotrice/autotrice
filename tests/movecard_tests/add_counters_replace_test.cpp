@@ -69,8 +69,7 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-class AddCountersReplaceTest
-    : public movecard_test::MoveCardTestBase<3, QuietRng, QuietUserInterface, ScriptedServer>
+class AddCountersReplaceTest : public movecard_test::MoveCardTestBase<3, QuietRng, QuietUserInterface, ScriptedServer>
 {
 protected:
     void SetUp() override
