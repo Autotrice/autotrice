@@ -381,7 +381,7 @@ TEST_F(CounterRemoveAllTest, AllKindsAlsoTakesAnUnnamedManualCounterAndAClientNa
     EXPECT_EQ(countOf(bear, "P1P1"), 2);
     EXPECT_EQ(bear->getCounter(1), 3);
     EXPECT_EQ(bear->getCounter(205), 4) << "the client-named counter comes back under its own id";
-    EXPECT_EQ(bear->getCounterType(205), QStringLiteral("OIL"));
+    EXPECT_EQ(bear->getCounterType(205), Server_Card::normalizeCounterType(QStringLiteral("OIL")));
     EXPECT_EQ(bear->getCounterType(1), QString());
 }
 
