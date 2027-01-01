@@ -307,9 +307,12 @@ QString runResolveSegment(SegmentContext &seg,
     };
     handlerContext.isLeaving = [&leaving](const Server_Card *c) { return leaving.contains(c); };
     handlerContext.leavingDestination = [&leavingTo](const Server_Card *c) { return leavingTo.value(c); };
-    handlerContext.unmarkLeaving = [&leaving, &leavingTo](const Server_Card *c) {
+    const auto returned = std::make_shared<QSet<const Server_Card *>>();
+    handlerContext.comesBack = [returned](const Server_Card *c) { return returned->contains(c); };
+    handlerContext.unmarkLeaving = [&leaving, &leavingTo, returned](const Server_Card *c) {
         leaving.remove(c);
         leavingTo.remove(c);
+        returned->insert(c);
     };
     handlerContext.markLeaving = [&leaving, &leavingTo](const Server_Card *c, const QString &destination) {
         leaving.insert(c);
@@ -3393,6 +3396,7 @@ QString runResolveSegment(SegmentContext &seg,
                         resolvearms::leaveOrExile(armContext, creature, damageController.value(creature), lethal);
                     if (reason.isEmpty()) {
                         killed.insert(creature);
+                        lethal.dying.append(handlerContext.plannedPermanent(creature));
                     } else {
                         flags.append({creature, reason});
                     }
@@ -3785,6 +3789,26 @@ QString runResolveSegment(SegmentContext &seg,
                              card,        library,    players, sourcePermanent, pausing,
                              damageOrder, dealt,      notices, stepRemaps,      tokenGroupCards,
                              noteDamage,  leaveRunner};
+    const auto recordPumped = [&](Step &pump, int playerId, int cardId) {
+        const RememberedObject planned =
+            handlerContext.plannedPermanent(cardId >= 0 ? serverrules::tableCard(game, playerId, cardId) : nullptr);
+        if (planned.recorded) {
+            pump.pumped.insert({playerId, cardId}, planned);
+        }
+    };
+    for (Step &plannedStep : steps) {
+        if (plannedStep.op == stepkind::NamedCounter || plannedStep.op == stepkind::Damage ||
+            plannedStep.op == stepkind::CardCounter) {
+            plannedStep.subject = handlerContext.plannedPermanent(plannedStep.card);
+        } else if (plannedStep.op == stepkind::Pump && plannedStep.tokenGroup < 0) {
+            for (const EndOfTurnBuff &buff : std::as_const(plannedStep.buffs)) {
+                recordPumped(plannedStep, buff.targetPlayerId, buff.targetCardId);
+            }
+            for (const auto &[playerId, cardId] : std::as_const(plannedStep.noUntap)) {
+                recordPumped(plannedStep, playerId, cardId);
+            }
+        }
+    }
     for (const Step &plannedStep : steps) {
         ++stepIndex;
         const auto nextStart = std::upper_bound(linkStarts.cbegin(), linkStarts.cend(), stepIndex);
@@ -3839,6 +3863,7 @@ QString runResolveSegment(SegmentContext &seg,
                 continue;
             }
         }
+        resolvearms::followDyingPermanents(step);
         // #3057: a creature planned to die of damage that was not dealt after all stays (CR 704.5g reads what is
         // marked).
         const auto survives = [&](const Server_Card *creature) {

@@ -201,6 +201,9 @@ void DamageOp::execute(Step &step, StepRun &run) const
     auto &record = run.record;
     auto &dealt = run.dealt;
     auto &noteDamage = run.noteDamage;
+    if (!followSubject(step.subject, step.controller)) {
+        return;
+    }
     const int before = step.card->getDamage();
     mutators::setCardDamage(step.controller, ges, step.card->getId(), before + step.amount);
     const int delta = step.card->getDamage() - before;
@@ -224,6 +227,9 @@ void CardCounterOp::execute(Step &step, StepRun &run) const
     auto &record = run.record;
     auto &notices = run.notices;
     auto &noteDamage = run.noteDamage;
+    if (!followSubject(step.subject, step.controller)) {
+        return;
+    }
     const int before = step.card->getCounter(step.counterId);
     if (serverrules::onBattlefield(step.card)) {
         effecthandlers::removeCounters(ges, step.controller, step.card->getZone(), step.card, step.counterId,
@@ -289,6 +295,9 @@ void NamedCounterOp::execute(Step &step, StepRun &run) const
         }
         return;
     }
+    if (!followSubject(step.subject, step.controller)) {
+        return;
+    }
     const int counterId = step.card->counterIdForType(step.counterType);
     const int before = step.card->getCounter(counterId);
     if (step.amount < 0) {
@@ -326,7 +335,7 @@ void NamedCounterOp::execute(Step &step, StepRun &run) const
     const int placerBefore = step.placerId >= 0 ? game->setCounterActor(step.placerId) : -1;
     // ALREADY REPLACED: the plan ran the counter replacements on step.amount (it shows, remembers and
     // divides that number), so addCounters must not apply them again.
-    // A card that is no longer on this player's battlefield (it changed hands or left) gets nothing.
+    // A card that is not on this player's battlefield gets nothing.
     Server_CardZone *controllerTable = step.controller->getZones().value(ZoneNames::TABLE);
     if (step.card->getZone() == controllerTable) {
         effecthandlers::addCounters(ges, step.controller, controllerTable, step.card, step.counterType, step.amount,
@@ -599,6 +608,7 @@ void PumpOp::execute(Step &step, StepRun &run) const
         resolvearms::executePumpStep(game, grant, record.steps, ges);
         return;
     }
+    resolvearms::followPumpedPermanents(step);
     resolvearms::executePumpStep(game, step, record.steps, ges);
 }
 

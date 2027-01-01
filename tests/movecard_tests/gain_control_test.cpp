@@ -5,6 +5,7 @@
  */
 
 #include "game/effect_handler.h"
+#include "game/effects/step_effects.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -30,6 +31,7 @@
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -91,6 +93,77 @@ const char *kScripts[][2] = {
     {"ransom", "Name:Test Ransom\nManaCost:2 U\nTypes:Sorcery\n"
                "A:SP$ GainControl | ValidTgts$ Creature.OppCtrl | TargetMin$ 0 | TargetMax$ OneEach | "
                "TargetsForEachPlayer$ True\nSVar:OneEach:PlayerCountOpponents$Amount\n"},
+    // #4867: a later link of the same resolve acts on the permanent that just changed hands.
+    {"mutiny", "Name:Test Mutiny\nManaCost:2 R\nTypes:Sorcery\n"
+               "A:SP$ GainControl | ValidTgts$ Creature | SubAbility$ DBCounter\n"
+               "SVar:DBCounter:DB$ PutCounter | Defined$ Targeted | CounterType$ P1P1 | CounterNum$ 1\n"},
+    {"drain", "Name:Test Drain\nManaCost:2 R\nTypes:Sorcery\n"
+              "A:SP$ GainControl | ValidTgts$ Creature | SubAbility$ DBRemove\n"
+              "SVar:DBRemove:DB$ RemoveCounter | Defined$ Targeted | CounterType$ P1P1 | CounterNum$ 1\n"},
+    // The resolve itself sends the permanent away and brings it back: the later link means the new object.
+    {"flicktapall",
+     "Name:Test Flicker Tap\nManaCost:U\nTypes:Sorcery\n"
+     "A:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Battlefield | Destination$ Exile | "
+     "RememberChanged$ True | SubAbility$ DBReturn\n"
+     "SVar:DBReturn:DB$ ChangeZoneAll | ChangeType$ Card.IsRemembered | Origin$ Exile | Destination$ Battlefield | "
+     "SubAbility$ DBTap\n"
+     "SVar:DBTap:DB$ TapAll | ValidCards$ Creature\n"},
+    {"flickall",
+     "Name:Test Flicker All\nManaCost:U\nTypes:Sorcery\n"
+     "A:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Battlefield | Destination$ Exile | "
+     "RememberChanged$ True | SubAbility$ DBReturn\n"
+     "SVar:DBReturn:DB$ ChangeZoneAll | ChangeType$ Card.IsRemembered | Origin$ Exile | Destination$ Battlefield | "
+     "SubAbility$ DBCounter\n"
+     "SVar:DBCounter:DB$ PutCounterAll | ValidCards$ Creature | CounterType$ P1P1 | CounterNum$ 1\n"},
+    {"rouse", "Name:Test Rouse\nManaCost:2 R\nTypes:Sorcery\n"
+              "A:SP$ GainControl | ValidTgts$ Creature | SubAbility$ DBUntap\n"
+              "SVar:DBUntap:DB$ Untap | Defined$ Targeted\n"},
+    // #4877: the same with pumps.
+    {"instinct", "Name:Test Instinct\nManaCost:3 R\nTypes:Sorcery\n"
+                 "A:SP$ GainControl | ValidTgts$ Creature | Untap$ True | LoseControl$ EOT | SubAbility$ DBPump\n"
+                 "SVar:DBPump:DB$ Pump | Defined$ Targeted | NumAtt$ +2 | KW$ Haste\n"},
+    {"fling", "Name:Test Doomed Loan\nManaCost:3 R\nTypes:Sorcery\n"
+              "A:SP$ GainControl | ValidTgts$ Creature | SubAbility$ DBPump\n"
+              "SVar:DBPump:DB$ Pump | Defined$ Targeted | KW$ Haste | AtEOT$ Sacrifice\n"},
+    {"freeze", "Name:Test Cold Loan\nManaCost:3 U\nTypes:Sorcery\n"
+               "A:SP$ GainControl | ValidTgts$ Creature | SubAbility$ DBPump\n"
+               "SVar:DBPump:DB$ Pump | Defined$ Targeted | "
+               "KW$ HIDDEN This card doesn't untap during your next untap step. | Duration$ Permanent\n"},
+    {"flickpump",
+     "Name:Test Flicker Pump\nManaCost:U\nTypes:Sorcery\n"
+     "A:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Battlefield | Destination$ Exile | "
+     "RememberChanged$ True | SubAbility$ DBReturn\n"
+     "SVar:DBReturn:DB$ ChangeZoneAll | ChangeType$ Card.IsRemembered | Origin$ Exile | Destination$ Battlefield | "
+     "SubAbility$ DBPump\n"
+     "SVar:DBPump:DB$ PumpAll | ValidCards$ Creature | NumAtt$ +2 | KW$ Haste\n"},
+    // #4877: the same with a goad and with damage.
+    {"incite", "Name:Test Incite\nManaCost:2 R\nTypes:Sorcery\n"
+               "A:SP$ GainControl | ValidTgts$ Creature | SubAbility$ DBGoad\n"
+               "SVar:DBGoad:DB$ Goad | Defined$ Targeted\n"},
+    {"calm", "Name:Test Calm\nManaCost:2 R\nTypes:Sorcery\n"
+             "A:SP$ GainControl | ValidTgts$ Creature | SubAbility$ DBGoad\n"
+             "SVar:DBGoad:DB$ Goad | Defined$ Targeted | NoLonger$ True\n"},
+    {"flickgoad",
+     "Name:Test Flicker Goad\nManaCost:U\nTypes:Sorcery\n"
+     "A:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Battlefield | Destination$ Exile | "
+     "RememberChanged$ True | SubAbility$ DBReturn\n"
+     "SVar:DBReturn:DB$ ChangeZoneAll | ChangeType$ Card.IsRemembered | Origin$ Exile | Destination$ Battlefield | "
+     "SubAbility$ DBGoad\n"
+     "SVar:DBGoad:DB$ Goad | Defined$ Valid Creature\n"},
+    {"singe", "Name:Test Singe\nManaCost:2 R\nTypes:Sorcery\n"
+              "A:SP$ GainControl | ValidTgts$ Creature,Planeswalker | SubAbility$ DBDamage\n"
+              "SVar:DBDamage:DB$ DealDamage | Defined$ Targeted | NumDmg$ 1\n"},
+    {"scorch", "Name:Test Scorch\nManaCost:2 R\nTypes:Sorcery\n"
+               "A:SP$ GainControl | ValidTgts$ Creature | SubAbility$ DBDamage\n"
+               "SVar:DBDamage:DB$ DealDamage | Defined$ Targeted | NumDmg$ 2\n"},
+    {"flickdamage",
+     "Name:Test Flicker Damage\nManaCost:U\nTypes:Sorcery\n"
+     "A:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Battlefield | Destination$ Exile | "
+     "RememberChanged$ True | SubAbility$ DBReturn\n"
+     "SVar:DBReturn:DB$ ChangeZoneAll | ChangeType$ Card.IsRemembered | Origin$ Exile | Destination$ Battlefield | "
+     "SubAbility$ DBDamage\n"
+     "SVar:DBDamage:DB$ DamageAll | ValidCards$ Creature | NumDmg$ 1\n"},
+    {"walker", "Name:Test Walker\nManaCost:3\nTypes:Legendary Planeswalker Test\nLoyalty:4\n"},
     {"rock", "Name:Test Rock\nManaCost:2\nTypes:Artifact\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -106,17 +179,54 @@ QString realScript(const QString &file)
 const char *kRealScripts[][2] = {
     {"a/aladdin.txt", "realaladdin"},
     {"w/wrong_turn.txt", "realwrongturn"},
+    {"m/mark_of_mutiny.txt", "realmarkofmutiny"},
+    {"t/traitorous_instinct.txt", "realtraitorousinstinct"},
+    {"b/besmirch.txt", "realbesmirch"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Threaten", "Test Combat Loan",     "Test Lease",      "Test Steal",      "Test Grab",
-          "Test Borrow",   "Test Borrow Artifact", "Test Aura Steal", "Test Giver",      "Test Chain Steal",
-          "Test Swap",     "Test Aladdin",         "Test Old Man",    "Test Wrong Turn", "Test Mass Borrow",
-          "Aladdin",       "Wrong Turn",           "Test Jinx",       "Test Ransom",     "Test Rock",
-          "Test Bear"}) {
+    for (const char *name : {"Test Threaten",
+                             "Test Combat Loan",
+                             "Test Lease",
+                             "Test Steal",
+                             "Test Grab",
+                             "Test Borrow",
+                             "Test Borrow Artifact",
+                             "Test Aura Steal",
+                             "Test Giver",
+                             "Test Chain Steal",
+                             "Test Swap",
+                             "Test Aladdin",
+                             "Test Old Man",
+                             "Test Wrong Turn",
+                             "Test Mass Borrow",
+                             "Aladdin",
+                             "Wrong Turn",
+                             "Test Jinx",
+                             "Test Ransom",
+                             "Test Rock",
+                             "Test Mutiny",
+                             "Test Drain",
+                             "Test Rouse",
+                             "Mark of Mutiny",
+                             "Test Flicker Tap",
+                             "Test Flicker All",
+                             "Test Instinct",
+                             "Test Doomed Loan",
+                             "Test Cold Loan",
+                             "Test Flicker Pump",
+                             "Traitorous Instinct",
+                             "Test Incite",
+                             "Test Calm",
+                             "Test Flicker Goad",
+                             "Test Singe",
+                             "Test Scorch",
+                             "Test Flicker Damage",
+                             "Test Walker",
+                             "Besmirch",
+                             "Test Bear"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -1248,4 +1358,399 @@ TEST_F(GainControlDurationTest, EveryControlChangeHandlerStepGivesBackTheIdAndDr
                 << each.card->getAnnotation().toStdString();
         }
     }
+}
+
+namespace
+{
+
+// #4867: a step planned for a permanent follows it to its new controller's battlefield.
+class CounterAfterControlTest : public GainControlTest
+{
+protected:
+    static int plusCounters(const Server_Card *card)
+    {
+        const int id = card->counterIdForType(QStringLiteral("P1P1"));
+        return id < 0 ? 0 : card->getCounter(id);
+    }
+
+    /// Casts @p name at @p target and returns the players named by the card counter events about @p target.
+    QList<int> counterEventPlayers(const QString &name, Server_Card *target)
+    {
+        Server_Card *spell = put(players[0], name, ZoneNames::STACK);
+        EXPECT_EQ(arrow(players[0], spell, target), Response::RespOk);
+        Command_ResolveCard cmd;
+        cmd.set_card_id(spell->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        EXPECT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+        QList<int> named;
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_SetCardCounter::ext) &&
+                event.GetExtension(Event_SetCardCounter::ext).card_id() == target->getId()) {
+                named.append(event.player_id());
+            }
+        }
+        return named;
+    }
+
+    void expectHeldBy(int index, const Server_Card *card)
+    {
+        ASSERT_NE(card->getZone(), nullptr);
+        EXPECT_EQ(card->getZone()->getName(), QString(ZoneNames::TABLE));
+        EXPECT_EQ(card->getZone()->getPlayer(), players[index]);
+    }
+
+    void stealWithCounterAndUndo(const QString &name)
+    {
+        startGame();
+        put(players[0], "Test Rock", ZoneNames::TABLE); // the creature gets another card id on this battlefield
+        Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+        EXPECT_EQ(counterEventPlayers(name, bear), QList<int>{players[0]->getPlayerId()});
+        expectHeldBy(0, bear);
+        EXPECT_EQ(plusCounters(bear), 1);
+        ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+        expectHeldBy(1, bear);
+        EXPECT_EQ(plusCounters(bear), 0);
+    }
+};
+
+} // namespace
+
+TEST_F(CounterAfterControlTest, ACounterFollowsTheStolenCreatureAndUndoTakesItOffFirst)
+{
+    stealWithCounterAndUndo("Test Mutiny");
+}
+
+TEST_F(CounterAfterControlTest, RealMarkOfMutinyPutsItsCounter)
+{
+    if (realScript("m/mark_of_mutiny.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    stealWithCounterAndUndo("Mark of Mutiny");
+}
+
+TEST_F(CounterAfterControlTest, ACounterComesOffTheStolenCreature)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(castAt(players[1], "Test Mutiny", bear), Response::RespOk);
+    ASSERT_EQ(plusCounters(bear), 1);
+    EXPECT_EQ(counterEventPlayers("Test Drain", bear), QList<int>{players[0]->getPlayerId()});
+    expectHeldBy(0, bear);
+    EXPECT_EQ(plusCounters(bear), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    expectHeldBy(1, bear);
+    EXPECT_EQ(plusCounters(bear), 1);
+}
+
+TEST_F(CounterAfterControlTest, AnUntapLinkUntapsTheStolenCreature)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    bear->setTapped(true);
+    ASSERT_EQ(castAt(players[0], "Test Rouse", bear), Response::RespOk);
+    expectHeldBy(0, bear);
+    EXPECT_FALSE(bear->getTapped());
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    expectHeldBy(1, bear);
+    EXPECT_TRUE(bear->getTapped());
+}
+
+TEST_F(CounterAfterControlTest, ACreatureThatLeftAndCameBackGetsNoCounter)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    const RememberedObject planned = recordObject(bear);
+    EXPECT_EQ(battlefieldHolder(planned), players[1]);
+    ASSERT_EQ(castAt(players[0], "Test Steal", bear), Response::RespOk);
+    EXPECT_EQ(battlefieldHolder(planned), players[0]);
+
+    const auto moveBear = [&](const char *from, const char *to) {
+        CardToMove move;
+        move.set_card_id(bear->getId());
+        GameEventStorage ges;
+        Server_Player *holder = qobject_cast<Server_Player *>(bear->getZone()->getPlayer());
+        ASSERT_EQ(holder->moveCard(ges, holder->getZones().value(from), {&move}, holder->getZones().value(to), 0, 0),
+                  Response::RespOk);
+    };
+    moveBear(ZoneNames::TABLE, ZoneNames::EXILE);
+    EXPECT_EQ(battlefieldHolder(planned), nullptr);
+    moveBear(ZoneNames::EXILE, ZoneNames::TABLE);
+    ASSERT_EQ(bear->getZone()->getName(), QString(ZoneNames::TABLE));
+    EXPECT_EQ(battlefieldHolder(planned), nullptr); // it came back as a new object (CR 400.7)
+
+    // The planner refuses a counter on a creature it knows will have left, so the step is run directly.
+    resolvearms::Step step{stepkind::NamedCounter, {}, 1};
+    step.card = bear;
+    step.controller = players[0];
+    step.subject = planned;
+    step.counterType = QStringLiteral("P1P1");
+    const QSet<const Server_Card *> killed;
+    Server_Game *const runGame = players[0]->getGame();
+    GameEventStorage ges;
+    ResolveRecord record;
+    Server_Player *const caster = players[0];
+    Server_Card *const noCard = nullptr;
+    const QList<Server_Player *> everyone = {players[0], players[1], players[2]};
+    const bool pausing = false;
+    const QList<Server_Card *> damageOrder;
+    QMap<const Server_Card *, int> dealt;
+    QList<Event_GameLogNotice> notices;
+    QHash<const Server_Card *, resolvepause::SavedCardRef> remaps;
+    QHash<int, QList<Server_Card *>> tokenGroups;
+    const std::shared_ptr<std::function<void(const resolvearms::Step &)>> leaveRunner;
+    resolvearms::StepRun run{killed,         runGame,  ges,         record,  caster,      noCard,
+                             server.library, everyone, noCard,      pausing, damageOrder, dealt,
+                             notices,        remaps,   tokenGroups, {},      leaveRunner};
+    step.op->execute(step, run);
+    EXPECT_EQ(plusCounters(bear), 0);
+    EXPECT_TRUE(record.steps.isEmpty());
+    step.subject = recordObject(bear); // the same step planned for the new object does put it
+    step.controller = players[0];
+    step.op->execute(step, run);
+    EXPECT_EQ(plusCounters(bear), 1);
+}
+
+TEST_F(CounterAfterControlTest, ACreatureTheResolveBringsBackGetsItsCounterAndTap)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    for (const char *name : {"Test Flicker All", "Test Flicker Tap"}) {
+        Server_Card *spell = put(players[0], name, ZoneNames::STACK);
+        Command_ResolveCard cmd;
+        cmd.set_card_id(spell->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk) << name;
+        expectHeldBy(0, bear);
+        if (spell->getName() == QLatin1String("Test Flicker All")) {
+            EXPECT_EQ(plusCounters(bear), 1);
+        } else {
+            EXPECT_TRUE(bear->getTapped());
+        }
+    }
+}
+
+namespace
+{
+
+// #4877: a pump planned for a permanent follows it to its new controller's battlefield.
+class PumpAfterControlTest : public CounterAfterControlTest
+{
+protected:
+    /// Whether @p card has +2/+0 and haste where it is now.
+    void expectPumped(const Server_Card *card)
+    {
+        const int playerId = card->getZone()->getPlayer()->getPlayerId();
+        int power = 0;
+        int toughness = 0;
+        game->buffs().eotDeltaOf(playerId, card->getId(), power, toughness);
+        EXPECT_EQ(power, 2);
+        EXPECT_EQ(toughness, 0);
+        EXPECT_TRUE(game->buffs().eotKeywordsOf(playerId, card->getId()).contains("Haste"));
+    }
+
+    void stealWithPumpAndUndo(const QString &name)
+    {
+        startGame();
+        put(players[0], "Test Rock", ZoneNames::TABLE); // the creature gets another card id on this battlefield
+        Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+        bear->setTapped(true);
+        ASSERT_EQ(castAt(players[0], name, bear), Response::RespOk);
+        expectHeldBy(0, bear);
+        EXPECT_FALSE(bear->getTapped());
+        expectPumped(bear);
+        ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+        expectHeldBy(1, bear);
+        EXPECT_TRUE(bear->getTapped());
+        EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
+    }
+};
+
+} // namespace
+
+TEST_F(PumpAfterControlTest, APumpFollowsTheStolenCreatureAndUndoTakesItOffFirst)
+{
+    stealWithPumpAndUndo("Test Instinct");
+}
+
+TEST_F(PumpAfterControlTest, RealTraitorousInstinctPumpsTheCreature)
+{
+    if (realScript("t/traitorous_instinct.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    stealWithPumpAndUndo("Traitorous Instinct");
+}
+
+TEST_F(PumpAfterControlTest, TheEndStepDutyIsOnTheStolenCreature)
+{
+    startGame();
+    put(players[0], "Test Rock", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(castAt(players[0], "Test Doomed Loan", bear), Response::RespOk);
+    expectHeldBy(0, bear);
+    ASSERT_EQ(game->getEndStepDuties().size(), 1);
+    EXPECT_EQ(game->getEndStepDuties().first().playerId, players[0]->getPlayerId());
+    EXPECT_EQ(game->getEndStepDuties().first().cardId, bear->getId());
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    expectHeldBy(1, bear);
+    EXPECT_TRUE(game->getEndStepDuties().isEmpty());
+}
+
+TEST_F(PumpAfterControlTest, TheUntapMarkIsOnTheStolenCreature)
+{
+    startGame();
+    put(players[0], "Test Rock", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(castAt(players[0], "Test Cold Loan", bear), Response::RespOk);
+    expectHeldBy(0, bear);
+    EXPECT_TRUE(bear->getDoesntUntap());
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    expectHeldBy(1, bear);
+    EXPECT_FALSE(bear->getDoesntUntap());
+}
+
+TEST_F(PumpAfterControlTest, ACreatureTheResolveBringsBackGetsItsPump)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Flicker Pump", ZoneNames::STACK)), Response::RespOk);
+    expectHeldBy(0, bear);
+    expectPumped(bear);
+}
+
+namespace
+{
+
+// #4877: a goad planned for a permanent follows it to its new controller's battlefield.
+class GoadAfterControlTest : public CounterAfterControlTest
+{
+protected:
+    /// Whether the one goad of the game is player 0's and on @p card where it is now.
+    void expectGoaded(const Server_Card *card)
+    {
+        QList<EndOfTurnBuff> goads;
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
+            if (buff.goadedBy >= 0) {
+                goads.append(buff);
+            }
+        }
+        ASSERT_EQ(goads.size(), 1);
+        EXPECT_EQ(goads.first().goadedBy, players[0]->getPlayerId());
+        EXPECT_EQ(goads.first().targetPlayerId, card->getZone()->getPlayer()->getPlayerId());
+        EXPECT_EQ(goads.first().targetCardId, card->getId());
+    }
+
+    void stealWithGoadAndUndo(const QString &name)
+    {
+        startGame();
+        put(players[0], "Test Rock", ZoneNames::TABLE); // the creature gets another card id on this battlefield
+        Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+        ASSERT_EQ(castAt(players[0], name, bear), Response::RespOk);
+        expectHeldBy(0, bear);
+        expectGoaded(bear);
+        ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+        expectHeldBy(1, bear);
+        EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
+    }
+};
+
+// #4877: the same with damage.
+class DamageAfterControlTest : public CounterAfterControlTest
+{
+};
+
+} // namespace
+
+TEST_F(GoadAfterControlTest, AGoadFollowsTheStolenCreatureAndUndoTakesItOffFirst)
+{
+    stealWithGoadAndUndo("Test Incite");
+}
+
+TEST_F(GoadAfterControlTest, RealBesmirchGoadsTheCreature)
+{
+    if (realScript("b/besmirch.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    stealWithGoadAndUndo("Besmirch");
+}
+
+TEST_F(GoadAfterControlTest, EndingAGoadFindsTheStolenCreature)
+{
+    startGame();
+    put(players[0], "Test Rock", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    EndOfTurnBuff goad;
+    goad.targetPlayerId = players[1]->getPlayerId();
+    goad.targetCardId = bear->getId();
+    goad.goadedBy = players[0]->getPlayerId();
+    goad.duration = serverrules::Duration::permanent();
+    game->buffs().addEotBuffs({goad});
+    ASSERT_EQ(castAt(players[0], "Test Calm", bear), Response::RespOk);
+    expectHeldBy(0, bear);
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    expectHeldBy(1, bear);
+    expectGoaded(bear);
+}
+
+TEST_F(GoadAfterControlTest, ACreatureTheResolveBringsBackIsGoaded)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Flicker Goad", ZoneNames::STACK)), Response::RespOk);
+    expectHeldBy(0, bear);
+    expectGoaded(bear);
+}
+
+TEST_F(DamageAfterControlTest, DamageIsMarkedOnTheStolenCreatureAndUndoTakesItOffFirst)
+{
+    startGame();
+    put(players[0], "Test Rock", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(castAt(players[0], "Test Singe", bear), Response::RespOk);
+    expectHeldBy(0, bear);
+    EXPECT_EQ(bear->getDamage(), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    expectHeldBy(1, bear);
+    EXPECT_EQ(bear->getDamage(), 0);
+}
+
+TEST_F(DamageAfterControlTest, LethalDamagePutsTheStolenCreatureIntoItsOwnersGraveyard)
+{
+    startGame();
+    put(players[0], "Test Rock", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(castAt(players[0], "Test Scorch", bear), Response::RespOk);
+    ASSERT_NE(bear->getZone(), nullptr);
+    EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::GRAVE));
+    EXPECT_EQ(bear->getZone()->getPlayer(), players[1]);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    expectHeldBy(1, bear);
+    EXPECT_EQ(bear->getDamage(), 0);
+}
+
+TEST_F(DamageAfterControlTest, DamageTakesLoyaltyOffTheStolenPlaneswalker)
+{
+    startGame();
+    put(players[0], "Test Rock", ZoneNames::TABLE);
+    Server_Card *walker = put(players[1], "Test Walker", ZoneNames::TABLE);
+    const int loyalty = walker->counterIdForType(QStringLiteral("LOYALTY"));
+    walker->setCounter(loyalty, 4);
+    ASSERT_EQ(castAt(players[0], "Test Singe", walker), Response::RespOk);
+    expectHeldBy(0, walker);
+    EXPECT_EQ(walker->getCounter(loyalty), 3);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    expectHeldBy(1, walker);
+    EXPECT_EQ(walker->getCounter(loyalty), 4);
+}
+
+TEST_F(DamageAfterControlTest, ACreatureTheResolveBringsBackIsDamaged)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Flicker Damage", ZoneNames::STACK)), Response::RespOk);
+    expectHeldBy(0, bear);
+    EXPECT_EQ(bear->getDamage(), 1);
 }
