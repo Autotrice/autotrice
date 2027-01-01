@@ -2947,6 +2947,11 @@ QString runResolveSegment(SegmentContext &seg,
                 rules::effectStopsAllPrevention(link, *handlerContext.svars)) {
                 planPreventionStopped = true;
             }
+            if (plan.effects.isEmpty() && !plan.steps.isEmpty() && (guardCheckSvar || guardGate) && !armGuard &&
+                sharedMeasured && guardedeffect::remembersCards(link)) {
+                // REFLEX-BOUND: a handler that plans only steps (a plain counter) binds like a built-in step does.
+                rememberBound = sharedMeasured;
+            }
             if (!plan.effects.isEmpty() && (guardCheckSvar || guardGate)) {
                 const QString what = QStringLiteral("the %1 step").arg(api);
                 // REFLEX-BOUND: a remembering step notes whether it ran, for the reflexive trigger bound to it.

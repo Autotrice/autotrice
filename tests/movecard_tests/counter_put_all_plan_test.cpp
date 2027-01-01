@@ -32,7 +32,7 @@ const QList<QPair<QString, QString>> kPutAll = {{"ValidCards", "Creature"},
                                                 {"CounterType", "P1P1"},
                                                 {"CounterNum", "1"}};
 
-TEST(CounterPutAllPlanTest, OnlyPutCounterAllIsOnTheHandlerPath)
+TEST(CounterPutAllPlanTest, PlainCountersAndPutAllAreNotGuardedThroughTheHandlerClause)
 {
     const EffectHandler *handler = EffectHandlerRegistry::instance().find("PutCounterAll");
     ASSERT_NE(handler, nullptr);
@@ -43,6 +43,24 @@ TEST(CounterPutAllPlanTest, OnlyPutCounterAllIsOnTheHandlerPath)
     EXPECT_FALSE(guardedeffect::hasHandler(linkOf("RemoveCounter", plain)));
     // handles() takes it, but guard checks go by the parser's rule and still read it as having no handler.
     EXPECT_FALSE(guardedeffect::hasHandler(linkOf("PutCounterAll", kPutAll)));
+}
+
+/// A branch arm is guarded through the handler clause only for the APIs the parser's armGuardable lets in, and it
+/// excludes PutCounter and RemoveCounter: whatever the arm check says for their own-effect and pick forms (Adapt,
+/// RemoveCounter All) comes from the built-in rule alone, as in the parser, never from the handler clause.
+TEST(CounterPutAllPlanTest, CounterFormsReachABranchArmOnlyThroughTheBuiltInRule)
+{
+    const QMap<QString, QString> svars;
+    const QList<QPair<QString, QString>> adapt = {
+        {"Defined", "Self"}, {"CounterType", "P1P1"}, {"CounterNum", "1"}, {"Adapt", "True"}};
+    const QList<QPair<QString, QString>> removeAll = {
+        {"Defined", "Self"}, {"CounterType", "P1P1"}, {"CounterNum", "All"}, {"ValidTgts", "Creature"}};
+    for (const auto &link : {linkOf("PutCounter", adapt), linkOf("RemoveCounter", removeAll)}) {
+        EXPECT_EQ(guardedeffect::canGuardArm(link, &svars, false),
+                  guardedeffect::canGuardBuiltIn(link, &svars, false, false, false, true) ||
+                      guardedeffect::canGuardArmForm(link))
+            << link.api.toStdString();
+    }
 }
 
 /// A guarded PutCounterAll stays by hand, as before the handler took it: the parser does not offer a guarded one

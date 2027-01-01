@@ -273,7 +273,11 @@ inline bool canGuardArm(const rules::ScriptAbility &link,
     if (link.api == QLatin1String("ChangeZone") && (linkSpec.hasChooser() || linkSpec.hasChangeNum())) {
         return false;
     }
-    const bool plainFormOutsideHandler = link.api == QLatin1String("Token") || link.api == QLatin1String("Draw");
+    // Plain counter forms now run on the counter handlers, but the branch-arm guard still admits them only through
+    // canGuardBuiltIn (the parser's armGuardable excludes both APIs), so own-effect and pick forms stay out.
+    const bool plainFormOutsideHandler = link.api == QLatin1String("Token") || link.api == QLatin1String("Draw") ||
+                                         link.api == QLatin1String("PutCounter") ||
+                                         link.api == QLatin1String("RemoveCounter");
     return canGuardBuiltIn(link, svars, false, false, memoryReadable, true) || canGuardArmForm(link) ||
            (hasHandler(link) && !plainFormOutsideHandler && !linkSpec.hasValidTgts() && !linkSpec.hasOptional() &&
             !linkSpec.hasUnlessCost() && !rules::branchArmAsks(link, svars) &&
