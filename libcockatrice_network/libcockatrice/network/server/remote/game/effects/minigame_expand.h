@@ -253,10 +253,8 @@ public:
                 continue;
             }
             if (moveLibraryCard(players.at(i), ges, cardIds.at(i), true)) {
-                ResolveUndoStep step;
-                step.kind = ResolveUndoStep::Handler;
-                step.handler = QStringLiteral("Clash");
-                step.playerId = players.at(i)->getPlayerId();
+                ResolveUndoStep step =
+                    effecthandlers::handlerStep(QStringLiteral("Clash"), players.at(i)->getPlayerId(), -1);
                 step.data.insert(QStringLiteral("card"), cardIds.at(i));
                 undoSteps.append(step);
             }
@@ -624,8 +622,7 @@ private:
                 Server_CardZone *zone = player->getZones().value(QString::fromLatin1(zoneName));
                 for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
                     // CR 702.26b: a phased-out permanent is treated as though it doesn't exist.
-                    if (!serverrules::exists(card) || card->isOfferedTrigger() ||
-                        ctx.leaving(card)) {
+                    if (!serverrules::exists(card) || card->isOfferedTrigger() || ctx.leaving(card)) {
                         continue;
                     }
                     rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, player == ctx.caster, false,

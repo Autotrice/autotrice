@@ -168,9 +168,7 @@ public:
             return; // nothing happened: no event, nothing for undo
         }
         combat::sendChanged(game, ges);
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, -1, -1);
         undoStep.combatBefore = snapshot;
         undoSteps.append(undoStep);
         // The triggers of the change are offered after the undo unit: they are not part of what undo puts back.

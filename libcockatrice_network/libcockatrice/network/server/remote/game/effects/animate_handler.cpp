@@ -106,9 +106,7 @@ public:
         if (undo.isEmpty()) {
             return;
         }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, -1, -1);
         step.data.insert(QStringLiteral("imprints"), undo);
         undoSteps.append(step);
     }

@@ -776,11 +776,7 @@ void applyCopyToCard(Server_Card *card,
                      QList<ResolveUndoStep> &undoSteps)
 {
     const QString beforeNote = card->getAnnotation();
-    ResolveUndoStep step;
-    step.kind = ResolveUndoStep::Handler;
-    step.handler = kFamily;
-    step.playerId = controller->getPlayerId();
-    step.cardId = card->getId();
+    ResolveUndoStep step = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
     step.data.insert(kBeforeCopy, card->getCopyOf());
     step.data.insert(kBeforeNote, beforeNote);
     saveMods(step, card->getCopyMods());
@@ -1208,11 +1204,7 @@ void effecthandlers::applyCloneCopy(Server_Card *card,
 
 ResolveUndoStep effecthandlers::makeTempCopyEndedStep(const Server_Card *card, int playerId)
 {
-    ResolveUndoStep step;
-    step.kind = ResolveUndoStep::Handler;
-    step.handler = kFamily;
-    step.playerId = playerId;
-    step.cardId = card->getId();
+    ResolveUndoStep step = effecthandlers::handlerStep(kFamily, playerId, card->getId());
     step.data.insert(kRestoreTempCopy, true);
     step.data.insert(kBeforeCopy, card->getCopyOf());
     step.data.insert(kBeforeNote, card->getAnnotation());

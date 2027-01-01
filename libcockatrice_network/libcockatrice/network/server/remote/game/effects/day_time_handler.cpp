@@ -28,9 +28,7 @@ public:
     {
         // The Daybound/Nightbound permanents turn with the change, as one step with it.
         game->setDayTimeAndTransform(after, casterId, ges);
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, -1, -1);
         step.data.insert(QStringLiteral("before"), int(before));
         step.data.insert(QStringLiteral("after"), int(after));
         undoSteps.append(step);

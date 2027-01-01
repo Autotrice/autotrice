@@ -93,9 +93,7 @@ public:
                 direct.insert(each.card);
             }
         }
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, -1, -1);
         const bool combatActive = game->getCombat().isActive();
         std::shared_ptr<CombatState> combatBefore;
         if (combatActive) {
@@ -264,9 +262,7 @@ public:
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         exileStackItems(items, ges);
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, -1, -1);
         step.data.insert(QStringLiteral("endTurn"), true);
         undoSteps.append(step);
         ges.flushToGame(game); // what the resolve did so far is told before the turn changes
@@ -382,9 +378,7 @@ public:
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         exileStackItems(items, ges);
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, -1, -1);
         step.data.insert(QStringLiteral("endCombat"), true);
         undoSteps.append(step);
         ges.flushToGame(game);

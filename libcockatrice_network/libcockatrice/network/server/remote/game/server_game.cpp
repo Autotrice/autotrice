@@ -3808,10 +3808,7 @@ void Server_Game::pruneEffectStatics(GameEventStorage &ges)
         }
         if (undoentries::commandMadeResolve(this)) {
             if (const int last = lastRecordIndex(rules->resolveHistory); last >= 0) {
-                ResolveUndoStep step;
-                step.kind = ResolveUndoStep::Handler;
-                step.handler = QStringLiteral("Phases");
-                step.playerId = held.controllerId;
+                ResolveUndoStep step = effecthandlers::handlerStep(QStringLiteral("Phases"), held.controllerId, -1);
                 step.data.insert(QStringLiteral("returned"), returned);
                 step.data.insert(QStringLiteral("tapped"), tapped);
                 rules->resolveHistory[last].steps.append(step);

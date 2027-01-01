@@ -204,7 +204,9 @@ bool effecthandlers::mergeSpellIntoHost(Server_Game *game,
     const int globalIndex = game->globalStackIndexOf(caster->getPlayerId(), cardId);
     const QString oldAnnotation = host->getAnnotation();
     const int oldTop = host->getMergedTop();
-    ResolveUndoStep step;
+    // The merge keeps the host's id and battlefield, so the header is the same before and after it.
+    ResolveUndoStep step =
+        effecthandlers::handlerStep(kMutateFamily, hostZone->getPlayer()->getPlayerId(), host->getId());
     snapshotArrowsOf(game, spell, step.counteredArrows);
     if (!serverrules::mergeCardInto(game, library, host, spell, over, reason)) {
         return false;
@@ -229,10 +231,6 @@ bool effecthandlers::mergeSpellIntoHost(Server_Game *game,
     gone.set_zone_name(stack->getName().toStdString());
     gone.set_card_id(static_cast<google::protobuf::uint32>(cardId));
     ges.enqueueGameEvent(gone, caster->getPlayerId());
-    step.kind = ResolveUndoStep::Handler;
-    step.handler = kMutateFamily;
-    step.playerId = hostZone->getPlayer()->getPlayerId();
-    step.cardId = host->getId();
     step.data.insert(QStringLiteral("spellId"), cardId);
     step.data.insert(QStringLiteral("moverId"), caster->getPlayerId());
     step.data.insert(QStringLiteral("stackIndex"), stackIndex);
@@ -279,11 +277,8 @@ ResolveUndoStep effecthandlers::movedPermanentSpellStep(Server_Game *game,
                                                         int stackIndex,
                                                         int globalIndex)
 {
-    ResolveUndoStep step;
-    step.kind = ResolveUndoStep::Handler;
-    step.handler = kFamily;
-    step.playerId = spell->getZone()->getPlayer()->getPlayerId(); // whose battlefield it is on now
-    step.cardId = spell->getId();
+    ResolveUndoStep step = effecthandlers::handlerStep(kFamily, spell->getZone()->getPlayer()->getPlayerId(),
+                                                       spell->getId()); // whose battlefield it is on now
     step.data.insert(QStringLiteral("stackIndex"), stackIndex);
     step.data.insert(QStringLiteral("globalIndex"), globalIndex);
     step.data.insert(QStringLiteral("moverId"), moverId);

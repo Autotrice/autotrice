@@ -1,5 +1,6 @@
 #include "server_effect_statics.h"
 
+#include "effect_handler.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
@@ -928,11 +929,8 @@ void endSpentForgetOnCast(Server_Game *game)
         invalidateActiveEvalCache(game);
         if (game->getCommandResolveDepth() > 0 && game->hasResolveHistory() &&
             game->lastResolveRecord().kind == ResolveRecord::Spell) {
-            ResolveUndoStep step;
-            step.kind = ResolveUndoStep::Handler;
-            step.handler = QStringLiteral("EffectStatic");
-            step.playerId = entry.controllerId;
-            step.cardId = entry.sourceCardId;
+            ResolveUndoStep step =
+                effecthandlers::handlerStep(QStringLiteral("EffectStatic"), entry.controllerId, entry.sourceCardId);
             step.data.insert(QStringLiteral("ended"), true);
             step.data.insert(QStringLiteral("endedIndex"), i);
             step.data.insert(QStringLiteral("endedMoment"), game->effectsNextMoment());
@@ -990,11 +988,8 @@ bool isEffectEmblemCard(Server_Game *game, const Server_Card *card)
 
 ResolveUndoStep effectEndedStep(Server_Game *game, const EffectStatic &entry, int index)
 {
-    ResolveUndoStep step;
-    step.kind = ResolveUndoStep::Handler;
-    step.handler = QStringLiteral("EffectStatic");
-    step.playerId = entry.controllerId;
-    step.cardId = entry.sourceCardId;
+    ResolveUndoStep step =
+        effecthandlers::handlerStep(QStringLiteral("EffectStatic"), entry.controllerId, entry.sourceCardId);
     step.data.insert(QStringLiteral("ended"), true);
     step.data.insert(QStringLiteral("endedIndex"), index);
     step.data.insert(QStringLiteral("endedMoment"), game->effectsNextMoment());
