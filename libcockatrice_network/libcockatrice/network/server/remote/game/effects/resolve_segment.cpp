@@ -3789,9 +3789,8 @@ QString runResolveSegment(SegmentContext &seg,
                              damageOrder, dealt,      notices, stepRemaps,      tokenGroupCards,
                              noteDamage,  leaveRunner};
     const auto recordPumped = [&](Step &pump, int playerId, int cardId) {
-        Server_Player *holder = cardId >= 0 ? findLivePlayer(game, playerId) : nullptr;
-        Server_CardZone *table = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
-        const RememberedObject planned = handlerContext.plannedPermanent(table ? table->getCard(cardId) : nullptr);
+        const RememberedObject planned =
+            handlerContext.plannedPermanent(cardId >= 0 ? serverrules::tableCard(game, playerId, cardId) : nullptr);
         if (planned.recorded) {
             pump.pumped.insert({playerId, cardId}, planned);
         }
