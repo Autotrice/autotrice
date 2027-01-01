@@ -51,15 +51,6 @@
 namespace
 {
 
-class MaxRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int, int max) override
-    {
-        return static_cast<unsigned int>(max);
-    }
-};
-
 using movecard_test::QuietUserInterface;
 
 using movecard_test::ScriptedServer;
@@ -110,7 +101,7 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-class T8778Test : public movecard_test::MoveCardTestBase<3, MaxRng, QuietUserInterface, ScriptedServer>
+class T8778Test : public movecard_test::MoveCardTestBase<3, movecard_test::LowestRng, QuietUserInterface, ScriptedServer>
 {
 protected:
     void SetUp() override

@@ -254,7 +254,9 @@ TEST_F(DiscoverTest, ComputedNumFindsTheCardWithinTheAmount)
     // Big (6) and Forest are skipped; the first cheap card is found and goes to the hand.
     EXPECT_NE(players[0]->getZones().value(ZoneNames::HAND)->getCard(before[2]), nullptr);
     QList<int> expected = before.mid(3);
-    expected << before[0] << before[1];
+    QList<int> rest{before[0], before[1]};
+    randompick::shuffleRange(rest, 0, 1, [](int) { return 0; }); // the server RNG draws its lowest
+    expected += rest;
     EXPECT_EQ(library(players[0]), expected);
     EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(library(players[0]), before);
