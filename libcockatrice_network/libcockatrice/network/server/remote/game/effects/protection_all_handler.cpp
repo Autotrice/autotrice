@@ -247,11 +247,6 @@ public:
         }
         return {};
     }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
-    {
-        game->buffs().removeEotBuffs(step.addedBuffs);
-    }
 };
 
 } // namespace

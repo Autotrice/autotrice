@@ -2853,6 +2853,11 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
     };
 
     if (cmd.assignments_size() > 0) {
+        if (cmd.assignments_size() > kMaxCombatAssignments) {
+            refuse(QStringLiteral("too many combat damage assignments (max %1)").arg(kMaxCombatAssignments));
+            finish();
+            return;
+        }
         // Numbers sent by hand are held to CR 510.1: each creature assigns damage equal to its power, among what it
         // attacks or blocks. What the damage does (lifelink, infect, deathtouch) is read from the server's cards;
         // the flags the client sent are ignored.

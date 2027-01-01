@@ -89,6 +89,7 @@ Numbers reserved by unmerged branches are not listed here; check open PRs before
 | | 10, 11 | `free_x`, `free_y` (FREEFORM) |
 | `ServerInfo_Card` fields | 18 | `damage` |
 | | 51, 52 | `goaded_by`, `must_attack` (ATTACK-REQ) |
+| | 56 | `mana` (MANA-SUMMARY) |
 | | 21 | `active_face` |
 | | 22 | `eot_buffs` |
 | | 23 | `granted_keywords` |
@@ -199,3 +200,5 @@ extendee, so the same number may appear under different extendees.
 - ATTACK-REQ (attack-requirements-4306, 2026-12-27): ServerInfo_Card fields 51 `goaded_by` (repeated string), 52 `must_attack`; Event_CardEffectsChanged.CardEffects fields 5 `goaded_by`, 6 `must_attack`; Command_NextTurn field 1 `force`; Command_SetActivePhase field 2 `force`. No global numbers.
 - PLAY-DURATION (play-duration, 2026-12-27): message-local only: ServerInfo_PlayPermission.Duration values 5 `UNTIL_YOUR_NEXT_END_STEP`, 6 `UNTIL_END_OF_COMBAT_OF_YOUR_NEXT_TURN`. No global numbers.
 - AUTO-TAP (feat/auto-tap, 2026-12-29): message-local only: Command_PayCost field 15 excluded_source_ids; Response_PayCost field 22 auto_tap (AutoTapPlan / AutoTapStep). No global numbers.
+- MANA-SUMMARY (web#854): ServerInfo_Card field 56 `mana`; Event_CardEffectsChanged.CardEffects field 7 `mana`. Message-local: the new message ServerInfo_CardMana. No global numbers.
+- WEB856-C2 (feat-856-c2-cost-prose, 2027-01-01): message-local only: Response_CardSupport field 8 `ignore_effect_cost`, Ability fields 10 `cost_parts`, 11 `has_sacrifice_cost`, 12 `has_x_cost`, AltCost field 9 `cost_parts`; Response_PayCost fields 23 `has_x_cost`, 24 `cost_parts`, 25 `issue_details`, 26 `restriction_refusal_details`, 27 `base_cost_parts`; Response_TapForMana.Option field 11 `sacrifice_cost_parts`; new messages ServerInfo_CostPart (Kind values 0-3, 10-28) and ServerInfo_Prose. No global numbers.

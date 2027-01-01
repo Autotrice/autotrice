@@ -378,9 +378,9 @@ void Server_CardZone::insertCard(Server_Card *card, int x, int y)
 
 void Server_CardZone::invalidateStaticsIndexIfTable()
 {
-    // The one chokepoint for the scope static index: every battlefield insert or remove (move, token, control
-    // change, component) drops it, so no caller has to remember to.
-    if (name == ZoneNames::TABLE && player && player->getGame()) {
+    // The one chokepoint for the scope static index and cached tap modifiers: every battlefield or command-zone insert
+    // or remove (move, token, control change, component) drops it, so no caller has to remember to.
+    if ((name == ZoneNames::TABLE || name == ZoneNames::COMMAND) && player && player->getGame()) {
         serverrules::invalidateActiveEvalCache(player->getGame());
     }
 }
@@ -411,6 +411,7 @@ void Server_CardZone::clear()
     freeSpaceMap.clear();
     playersWithWritePermission.clear();
     cardsBeingLookedAt = 0;
+    invalidateStaticsIndexIfTable();
 }
 
 void Server_CardZone::addWritePermission(int playerId)

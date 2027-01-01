@@ -8,6 +8,7 @@
 
 #include <google/protobuf/descriptor.h>
 #include <google/protobuf/message.h>
+#include <libcockatrice/rules/cost_words.h>
 #include <utility>
 
 GameEventStorageItem::GameEventStorageItem(const ::google::protobuf::Message &_event,
@@ -25,6 +26,21 @@ GameEventStorageItem::~GameEventStorageItem()
 {
     delete event;
 }
+
+namespace
+{
+/// The notice with the cost tokens of its reason in words, so no client reads a script token.
+Event_GameLogNotice wordedNotice(const Event_GameLogNotice &notice)
+{
+    Event_GameLogNotice worded = notice;
+    if (worded.has_reason()) {
+        worded.set_reason(
+            rules::proseCostInWords(QString::fromStdString(notice.reason()), QString::fromStdString(notice.card_name()))
+                .toStdString());
+    }
+    return worded;
+}
+} // namespace
 
 GameEventStorage::GameEventStorage() : gameEventContext(nullptr), privatePlayerId(0)
 {
@@ -52,15 +68,15 @@ void GameEventStorage::enqueueGameEvent(const ::google::protobuf::Message &event
                                         GameEventStorageItem::EventRecipients recipients,
                                         int _privatePlayerId)
 {
-    const auto *notice = resolvedById != -1 && playerId == resolveControllerId
-                             ? dynamic_cast<const Event_GameLogNotice *>(&event)
-                             : nullptr;
-    if (notice && (notice->notice_type() == Event_GameLogNotice::CARD_RESOLVED ||
-                   notice->notice_type() == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED ||
-                   notice->notice_type() == Event_GameLogNotice::RESOLVE_REFUSED ||
-                   notice->notice_type() == Event_GameLogNotice::OFFER_GROUP_STOPPED)) {
-        Event_GameLogNotice named = *notice;
-        named.set_resolved_by_player_id(resolvedById);
+    if (const auto *notice = dynamic_cast<const Event_GameLogNotice *>(&event)) {
+        Event_GameLogNotice named = wordedNotice(*notice);
+        if (resolvedById != -1 && playerId == resolveControllerId &&
+            (named.notice_type() == Event_GameLogNotice::CARD_RESOLVED ||
+             named.notice_type() == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED ||
+             named.notice_type() == Event_GameLogNotice::RESOLVE_REFUSED ||
+             named.notice_type() == Event_GameLogNotice::OFFER_GROUP_STOPPED)) {
+            named.set_resolved_by_player_id(resolvedById);
+        }
         gameEventList.append(new GameEventStorageItem(named, playerId, recipients, _privatePlayerId));
     } else {
         gameEventList.append(new GameEventStorageItem(event, playerId, recipients, _privatePlayerId));
@@ -72,8 +88,10 @@ void GameEventStorage::enqueueGameEvent(const ::google::protobuf::Message &event
 
 void GameEventStorage::enqueuePrivateAside(const ::google::protobuf::Message &event, int playerId, int recipientId)
 {
-    gameEventList.append(
-        new GameEventStorageItem(event, playerId, GameEventStorageItem::SendToPrivate, recipientId, true));
+    const auto *notice = dynamic_cast<const Event_GameLogNotice *>(&event);
+    const Event_GameLogNotice worded = notice ? wordedNotice(*notice) : Event_GameLogNotice();
+    gameEventList.append(new GameEventStorageItem(notice ? worded : event, playerId,
+                                                  GameEventStorageItem::SendToPrivate, recipientId, true));
 }
 
 void GameEventStorage::sendToGame(Server_Game *game)

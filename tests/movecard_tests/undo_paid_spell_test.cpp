@@ -141,6 +141,8 @@ protected:
                               Response::RespOk);
                     for (Server_Card *moved : zone(player, to)->getCards()) {
                         if (!before.contains(moved)) {
+                            // No command ends here, so tell what every command tells (the mana summaries).
+                            player->getGame()->recomputeStatics(ges);
                             return moved;
                         }
                     }

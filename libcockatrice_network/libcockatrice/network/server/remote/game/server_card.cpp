@@ -27,6 +27,7 @@
 #include "libcockatrice/utility/card_ref.h"
 #include "server_cardzone.h"
 #include "server_combat.h"
+#include "server_eval_cache.h"
 #include "server_exile_by.h"
 #include "server_game.h"
 #include "server_keyword_statics.h"
@@ -334,6 +335,8 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     attackMustAttack = false;
     attackGoadedByReported.clear();
     attackMustAttackReported = false;
+    manaReported = {};
+    manaReportedValid = false;
     doesntUntapOnce = false;
     damage = 0;
     activeFace.clear();
@@ -627,6 +630,8 @@ void CardRulesState::restore(const CardRulesState &snap)
     const bool liveAttackMustAttack = attackMustAttack;
     const QStringList liveAttackGoadedByReported = attackGoadedByReported;
     const bool liveAttackMustAttackReported = attackMustAttackReported;
+    const ManaSummary liveManaReported = manaReported;
+    const bool liveManaReportedValid = manaReportedValid;
     const int liveDamage = damage;
     const bool liveResolving = resolving;
     const bool livePhasedOut = phasedOut; // an undo never changes whether a permanent exists
@@ -646,6 +651,8 @@ void CardRulesState::restore(const CardRulesState &snap)
     attackMustAttack = liveAttackMustAttack;
     attackGoadedByReported = liveAttackGoadedByReported;
     attackMustAttackReported = liveAttackMustAttackReported;
+    manaReported = liveManaReported;
+    manaReportedValid = liveManaReportedValid;
     damage = liveDamage;
     resolving = liveResolving;
 }
@@ -695,6 +702,7 @@ void Server_Card::resetOnZoneChange(const QString &fromZone, const QString &toZo
     }
     rules.resetOnZoneChange(fromZone, toZone);
     if (toZone != ZoneNames::TABLE) {
+        forgetManaReported();
         lastTablePlayerId = -1;
     }
     // CURSE-ATTACH: the same condition the caller clears parentCard under (a move within the same zone name, such as
@@ -1182,6 +1190,28 @@ void Server_Card::setZone(Server_CardZone *_zone)
     }
 }
 
+void Server_Card::invalidateEvalCache() const
+{
+    if (zone && zone->getPlayer() && zone->getPlayer()->getGame()) {
+        serverrules::invalidateActiveEvalCache(zone->getPlayer()->getGame());
+    }
+}
+
+void Server_Card::setCopyOf(const QString &value)
+{
+    if (rules.copyOf == value) {
+        return;
+    }
+    rules.copyOf = value;
+    invalidateEvalCache();
+}
+
+void Server_Card::setCopyMods(const CardRulesState::CopyMods &mods)
+{
+    rules.copyMods = mods;
+    invalidateEvalCache();
+}
+
 void Server_Card::setFaceDown(bool _facedown)
 {
     if (facedown == _facedown) {
@@ -1192,6 +1222,7 @@ void Server_Card::setFaceDown(bool _facedown)
     if (facedown) {
         rules.mayLookFaceDownPlayers.clear(); // DIG-WITHMAYLOOK: a newly hidden card is shown to nobody yet
     }
+    invalidateEvalCache();
     if (zone && zone->getName() == ZoneNames::TABLE && zone->getPlayer() && zone->getPlayer()->getGame()) {
         rules.timestamp = zone->getPlayer()->getGame()->nextTimestamp();
     }
@@ -1203,6 +1234,7 @@ void Server_Card::setActiveFace(const QString &_activeFace)
         return;
     }
     rules.activeFace = _activeFace;
+    invalidateEvalCache();
     if (!facedown && zone && zone->getName() == ZoneNames::TABLE && zone->getPlayer() && zone->getPlayer()->getGame()) {
         rules.timestamp = zone->getPlayer()->getGame()->nextTimestamp();
     }
@@ -1238,6 +1270,7 @@ void Server_Card::setParentCard(Server_Card *_parentCard)
             game->noteTriggerEvent(event);
         }
     }
+    const bool changed = parentCard != _parentCard;
     if (parentCard) {
         parentCard->removeAttachedCard(this);
     }
@@ -1245,6 +1278,9 @@ void Server_Card::setParentCard(Server_Card *_parentCard)
     if (parentCard) {
         parentCard->addAttachedCard(this);
         hostLeftBattlefield = false;
+    }
+    if (changed) {
+        invalidateEvalCache();
     }
 }
 
@@ -1364,6 +1400,9 @@ void Server_Card::getInfo(ServerInfo_Card *info, bool revealFaceDown, bool knows
                     for (const QString &keyword : shownGrantedKeywords(game, *library, this)) {
                         info->add_granted_keywords(keyword.toStdString());
                     }
+                    if (rules.manaReportedValid) {
+                        rules.manaReported.fillProto(info->mutable_mana());
+                    }
                     // Haste from the script, until-end-of-turn grants and statics (the combat keyword list).
                     const QStringList keywords = combatKeywordsOf(*library, this, nullptr);
                     for (const QString &keyword : keywords) {
@@ -1386,4 +1425,244 @@ void Server_Card::getInfo(ServerInfo_Card *info, bool revealFaceDown, bool knows
         // from a card host.
         info->set_attach_player_id(enchantedPlayerId);
     }
+}
+
+void Server_Card::adoptSerial(quintptr oldSerial)
+{
+    if (oldSerial != 0) {
+        serial = oldSerial;
+    }
+}
+
+void Server_Card::removeLastSticker()
+{
+    if (!stickers.isEmpty()) {
+        stickers.removeLast();
+    }
+}
+
+void Server_Card::addMayLookFaceDown(int playerId)
+{
+    if (playerId >= 0) {
+        rules.mayLookFaceDownPlayers.insert(playerId);
+    }
+}
+
+void Server_Card::setSaddlerRecord(int epoch, const QList<int> &mountIds)
+{
+    rules.saddlerEpoch = epoch;
+    rules.saddledMountIds = mountIds;
+}
+
+void Server_Card::setCastInfo(const QString &fromZone, int taxOwed)
+{
+    rules.castFromZone = fromZone;
+    rules.castTaxOwed = taxOwed;
+}
+
+void Server_Card::setCastOption(const QString &key, bool exilesOnLeave, const QString &leaveReason)
+{
+    rules.castOption = key;
+    rules.castOptionExilesOnLeave = exilesOnLeave;
+    rules.castOptionLeaveReason = leaveReason;
+}
+
+void Server_Card::setCastModes(const QStringList &modes)
+{
+    rules.castModes = modes;
+    rules.castModesChosen = true;
+}
+
+void Server_Card::setSplicedCardIds(const QList<int> &ids, const QStringList &names)
+{
+    rules.splicedCardIds = ids;
+    rules.splicedCardNames = names;
+    rules.spliceChosen = true;
+}
+
+void Server_Card::setCostRollResult(const QString &name, int value)
+{
+    rules.costRollName = value < 0 ? QString() : name;
+    rules.costRollResult = value;
+}
+
+void Server_Card::setConvoked(int value, QList<RememberedObject> objects)
+{
+    rules.convoked = value;
+    rules.convokedObjects = std::move(objects);
+}
+
+void Server_Card::recordLoyaltyAct(int epoch)
+{
+    rules.loyaltyPaidCount = rules.loyaltyPaidEpoch == epoch ? rules.loyaltyPaidCount + 1 : 1;
+    rules.loyaltyPaidEpoch = epoch;
+}
+
+void Server_Card::unexhaust(const QString &key, int zoneChangesThen)
+{
+    if (zoneChangesThen == rules.zoneChanges) {
+        rules.exhausted.remove(key);
+    }
+}
+
+void Server_Card::exhaust(const QString &key, Server_Card *token)
+{
+    rules.exhausted.insert(key);
+    token->rules.exhaustKey = key;
+    token->rules.exhaustSourceZoneChanges = rules.zoneChanges;
+}
+
+void Server_Card::unexhaust(const Server_Card *token)
+{
+    if (!token->rules.exhaustKey.isEmpty() && token->rules.exhaustSourceZoneChanges == rules.zoneChanges) {
+        rules.exhausted.remove(token->rules.exhaustKey);
+    }
+}
+
+void Server_Card::setActivationCounted(bool value, int epoch)
+{
+    rules.activationCounted = value;
+    rules.activationCountedEpoch = epoch;
+}
+
+void Server_Card::clearCastMode(CastMode mode)
+{
+    if (rules.castAs_.mode == mode) {
+        rules.castAs_.mode = CastMode::Normal;
+    }
+}
+
+void Server_Card::setPaidTapped(std::optional<QList<rules::CardFacts>> tapped, QList<RememberedObject> objects)
+{
+    rules.paidTapped = std::move(tapped);
+    rules.paidTappedObjects = std::move(objects);
+}
+
+void Server_Card::setPaidCards(std::optional<QList<rules::CardFacts>> sacrificed,
+                               std::optional<QList<rules::CardFacts>> discarded,
+                               QList<RememberedObject> sacrificedObjects,
+                               QList<RememberedObject> discardedObjects,
+                               std::optional<QList<rules::CardFacts>> exiled,
+                               QList<RememberedObject> exiledObjects)
+{
+    rules.paidSacrificed = std::move(sacrificed);
+    rules.paidDiscarded = std::move(discarded);
+    rules.paidExiled = std::move(exiled);
+    rules.paidSacrificedObjects = std::move(sacrificedObjects);
+    rules.paidDiscardedObjects = std::move(discardedObjects);
+    rules.paidExiledObjects = std::move(exiledObjects);
+}
+
+void Server_Card::setKickerPaid(int kicks, bool buyback)
+{
+    rules.timesKicked = kicks;
+    rules.buybackPaid = buyback;
+}
+
+void Server_Card::rememberPreviousCardId(int playerId, int cardId)
+{
+    if (playerId >= 0 && cardId >= 0) {
+        previousCardIds.insert(playerId, cardId);
+    }
+}
+
+void Server_Card::setCoords(int x, int y)
+{
+    coord_x = x;
+    coord_y = y;
+}
+
+void Server_Card::setFreePosition(int x, int y)
+{
+    freeX = x;
+    freeY = y;
+}
+
+void Server_Card::setManualPtDelta(int power, int toughness)
+{
+    manualPowerDelta = power;
+    manualToughnessDelta = toughness;
+}
+
+void Server_Card::setChosenNumber(std::optional<int> value, bool secret)
+{
+    rules.chosenNumber = value;
+    rules.chosenNumberSecret = secret;
+}
+
+void Server_Card::addChosenName(const QString &name)
+{
+    if (!name.isEmpty() && !rules.chosenNames.contains(name)) {
+        rules.chosenNames.append(name);
+    }
+}
+
+void Server_Card::markRememberedMissed()
+{
+    rules.rememberedMissed = true;
+    rules.rememberedKnown = false;
+}
+
+void Server_Card::setSpawnerEvent(const TriggerEventRecord &event)
+{
+    offerMut().spawnerEvent = event;
+    offerMut().spawnerEventSet = true;
+}
+
+void Server_Card::setAttackRequirementMarker(const QStringList &goadedBy, bool mustAttack)
+{
+    rules.attackGoadedBy = goadedBy;
+    rules.attackMustAttack = mustAttack;
+}
+
+void Server_Card::setPhasedOut(bool out, bool indirectly)
+{
+    rules.phasedOut = out;
+    rules.phasedOutIndirectly = out && indirectly;
+    rules.phasedOutHeld = out && rules.phasedOutHeld;
+}
+
+Server_Card *Server_Card::takeStashedCard()
+{
+    Server_Card *oldStashedCard = stashedCard;
+    stashedCard = nullptr;
+    return oldStashedCard;
+}
+
+QList<Server_Card *> TriggerEventRecord::batchPtrs() const
+{
+    QList<Server_Card *> result;
+    for (int i = 0; i < batch.size(); ++i) {
+        auto *seen = static_cast<Server_Card *>(batch[i].data());
+        const int zoneChanges = i < batchZoneChanges.size() ? batchZoneChanges[i] : -1;
+        if (!seen || zoneChanges < 0 || seen->getZoneChanges() != zoneChanges) {
+            return {};
+        }
+        result.append(seen);
+    }
+    return result;
+}
+
+QList<Server_Card *> TriggerEventRecord::sameObjects(const QList<QPointer<Server_ArrowTarget>> &objects,
+                                                     const QList<int> &zoneChanges)
+{
+    QList<Server_Card *> result;
+    for (int i = 0; i < objects.size(); ++i) {
+        auto *seen = static_cast<Server_Card *>(objects[i].data());
+        const int changes = i < zoneChanges.size() ? zoneChanges[i] : -1;
+        if (!seen || changes < 0 || seen->getZoneChanges() != changes) {
+            return {};
+        }
+        result.append(seen);
+    }
+    return result;
+}
+
+QList<Server_Card *> TriggerEventRecord::remainingEventSources() const
+{
+    QList<Server_Card *> result;
+    for (int i = 0; i < eventSources.size(); ++i) {
+        result += sameObjects({eventSources[i]}, {eventSourceZoneChanges.value(i, -1)});
+    }
+    return result;
 }

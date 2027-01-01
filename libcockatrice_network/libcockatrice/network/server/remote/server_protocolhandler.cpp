@@ -1778,8 +1778,8 @@ fillPoolStatus(Response_PrereleasePool *re, Server_PrereleasePools::Status statu
     }
     return Response::RespInternalError;
 }
-/// #4682: whether @p userName holds a player's seat in the lobby game of event @p eventId. An event with no lobby game
-/// here has no seats to check.
+/// #4682: whether @p userName holds a player's seat in the lobby game of event @p eventId. Fails closed when no lobby
+/// game exists here.
 bool mayOwnPool(Server *server, int eventId, const QString &userName)
 {
     QReadLocker roomsLocker(&server->roomsLock);
@@ -1797,7 +1797,7 @@ bool mayOwnPool(Server *server, int eventId, const QString &userName)
         }
         return false;
     }
-    return true;
+    return false;
 }
 } // namespace
 
@@ -1808,7 +1808,9 @@ Response::ResponseCode Server_ProtocolHandler::cmdPrereleasePoolSubmit(const Com
     const QList<PrereleasePoolCard> cards(cmd.card().begin(), cmd.card().end());
     QString why;
     auto status = Server_PrereleasePools::Status::Invalid;
-    if (mayOwnPool(server, cmd.event_id(), me)) {
+    if (!server->getPrereleasePools().hasEvent(cmd.event_id())) {
+        status = Server_PrereleasePools::Status::NoSuchEvent;
+    } else if (mayOwnPool(server, cmd.event_id(), me)) {
         status = server->getPrereleasePools().submit(cmd.event_id(), me, cards, &why);
     } else {
         why = QStringLiteral("you are not a player in this event");

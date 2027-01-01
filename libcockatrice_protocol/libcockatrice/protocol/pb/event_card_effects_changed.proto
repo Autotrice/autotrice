@@ -1,11 +1,14 @@
 syntax = "proto2";
 import "game_event.proto";
+import "serverinfo_card_mana.proto";
 
 // Automated card effects: what a client shows as applied to a permanent changed. Lists only the battlefield cards whose
 // values differ from what clients were last told, each with its whole new values; a card that is not listed is
 // unchanged. The values are those of ServerInfo_Card in a full game state, so a rejoining client has the same ones.
 // A card that enters the battlefield starts with neither value and nothing is sent to say so: a client clears both when
-// a card leaves the battlefield. They stay with the card when it changes controller (its player and id change).
+// a card leaves the battlefield. `mana` is the exception: the server clears it itself, with an entry that carries only
+// the player and card ids, when a card turns face down or leaves the battlefield (including by a control change, under
+// its old player and id). The others stay with the card when it changes controller (its player and id change).
 // Every client gets the same event: a face-down card never lists granted keywords. Clients that don't know the event
 // ignore it.
 message Event_CardEffectsChanged {
@@ -25,6 +28,8 @@ message Event_CardEffectsChanged {
         repeated string goaded_by = 5;
         // see ServerInfo_Card.must_attack; omitted: false
         optional bool must_attack = 6;
+        // see ServerInfo_Card.mana; set on every entry for a face-up card while card effects are automated
+        optional ServerInfo_CardMana mana = 7;
     }
 
     repeated CardEffects cards = 1;

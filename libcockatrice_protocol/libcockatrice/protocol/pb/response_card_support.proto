@@ -1,5 +1,6 @@
 syntax = "proto2";
 import "response.proto";
+import "serverinfo_cost_part.proto";
 
 // Answer to Command_QueryCardSupport.
 message Response_CardSupport {
@@ -47,6 +48,10 @@ message Response_CardSupport {
         // For an ability a static grants: the key Command_ActivateAbility.ability_key accepts
         // (`G:<controllerId>:<grantorCardId>:<SVar>` for a static's grant). Empty for a printed ability.
         optional string ability_key = 9;
+        // `cost` in parts, in order: the mana, {T}, {Q}, then every other part as written.
+        repeated ServerInfo_CostPart cost_parts = 10;
+        optional bool has_sacrifice_cost = 11; // a part sacrifices something
+        optional bool has_x_cost = 12;         // the mana or a part has X
     }
     // The activated abilities of the face asked for, or of the single face the name resolves to; empty for a
     // multi-face card queried without a face. Answered whether or not the game automates card effects (the
@@ -69,6 +74,7 @@ message Response_CardSupport {
         optional string kind = 7;
         // The zone the option casts the card from ("hand", "grave", "exile", ...), when it is zone-specific.
         optional string zone = 8;
+        repeated ServerInfo_CostPart cost_parts = 9; // `cost` in parts
     }
     // The spell alternative costs of the face asked for, or of the single face the name resolves to; empty for a
     // multi-face card queried without a face or a card with none. Answered whether or not the game automates card
@@ -87,4 +93,6 @@ message Response_CardSupport {
     // The tokens the queried script can make, in first-seen order, without repeats. Empty when it has none or the
     // server cannot tell (e.g. Investigate, amass).
     repeated Token tokens = 7;
+    // The generic mana any player may pay to ignore the card's effect for a turn; absent when it has no such line.
+    optional sint32 ignore_effect_cost = 8;
 }
