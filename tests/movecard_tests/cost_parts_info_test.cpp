@@ -1,5 +1,5 @@
 /** @file cost_parts_info_test.cpp
- *  @brief costinfo::fillCostParts (web#856): a Forge `Cost$` goes on the wire as typed parts.
+ *  @brief costinfo::fillCostParts: a Forge `Cost$` goes on the wire as typed parts.
  *  @ingroup Tests
  */
 
@@ -18,6 +18,15 @@ Parts partsOf(const char *cost)
     Parts parts;
     costinfo::fillCostParts(QString::fromLatin1(cost), &parts, QStringLiteral("Beacon"));
     return parts;
+}
+
+TEST(CostPartsInfoTest, ScriptOnlyMarkersAreNotParts)
+{
+    for (const char *cost : {"Mandatory Sac<1/Creature>", "XMin1 Sac<1/Creature>", "XCantBe0 Sac<1/Creature>"}) {
+        const Parts parts = partsOf(cost);
+        ASSERT_EQ(parts.size(), 1) << cost;
+        EXPECT_EQ(parts.Get(0).kind(), ServerInfo_CostPart::SACRIFICE) << cost;
+    }
 }
 
 TEST(CostPartsInfoTest, TapIsOnePart)

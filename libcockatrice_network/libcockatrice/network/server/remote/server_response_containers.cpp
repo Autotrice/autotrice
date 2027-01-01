@@ -29,7 +29,7 @@ GameEventStorageItem::~GameEventStorageItem()
 
 namespace
 {
-/// The notice with the cost tokens of its reason in words, so no client reads a script token (web#856).
+/// The notice with the cost tokens of its reason in words, so no client reads a script token.
 Event_GameLogNotice wordedNotice(const Event_GameLogNotice &notice)
 {
     Event_GameLogNotice worded = notice;

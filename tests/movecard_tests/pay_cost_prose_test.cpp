@@ -1,5 +1,5 @@
 /** @file pay_cost_prose_test.cpp
- *  @brief The coded prose and typed cost fields Command_PayCost answers with (web#856): a shortfall, a restriction
+ *  @brief The coded prose and typed cost fields Command_PayCost answers with: a shortfall, a restriction
  *         refusal and an X spell.
  *  @ingroup Tests
  */

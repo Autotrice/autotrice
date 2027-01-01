@@ -410,7 +410,9 @@ Response::ResponseCode Server_AbstractParticipant::cmdQueryCardSupport(const Com
             }
         }
     }
-    costinfo::finishCardSupport(*re, QString::fromStdString(cmd.card_name()));
+    // CARDNAME in a script is the face's own name. A token keeps the name it has on the table.
+    const bool oneFace = !tokenScript && re->face_names_size() == 1;
+    costinfo::finishCardSupport(*re, QString::fromStdString(oneFace ? re->face_names(0) : cmd.card_name()));
     rc.setResponseExtension(re);
     return Response::RespOk;
 }

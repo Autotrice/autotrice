@@ -2,7 +2,7 @@ syntax = "proto2";
 
 // A server line with a stable code, so a client can say it in its own language (docs/protocol-boundary.md).
 message ServerInfo_Prose {
-    optional string code = 1; // "<area>.<snake_name>", e.g. "mana.shortfall"
-    repeated string args = 2; // the values for {0}, {1}, ... in the client's string for the code
+    optional string code = 1; // "<area>.<snake_name>", e.g. "mana.pool_short"
+    repeated string args = 2; // the values for %1, %2, ... in the client's string; {1} and the like are literal mana symbols
     optional string text = 3; // the English line, identical to the legacy string field beside it
 }

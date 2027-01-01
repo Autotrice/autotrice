@@ -1,5 +1,5 @@
 /** @file card_support_cost_fields_test.cpp
- *  @brief The typed cost fields Command_QueryCardSupport and Command_TapForMana answer with (web#856). The Leonin
+ *  @brief The typed cost fields Command_QueryCardSupport and Command_TapForMana answer with. The Leonin
  *         Arbiter case reads the real Forge script (FORGE_CARDSFOLDER; skipped when unset).
  *  @ingroup Tests
  */
@@ -39,6 +39,8 @@ const char *kScripts[][2] = {
     {"lifealt", "Name:Test Life Alt\nManaCost:2 G\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
                 "EffectZone$ All | Cost$ PayLife<3>\nA:SP$ Draw | NumCards$ 1\n"},
     {"altar", "Name:Test Altar\nTypes:Artifact\nA:AB$ Mana | Cost$ Sac<1/Creature> | Produced$ C | Amount$ 2\n"},
+    {"twoface", "Name:Test Front\nTypes:Creature Bear\nPT:1/1\nAlternateMode:Modal\n\nALTERNATE\n\n"
+                "Name:Test Back\nTypes:Artifact\nA:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ R\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -132,6 +134,20 @@ TEST_F(CardSupportCostFieldsTest, ASacrificeManaAbilitySaysSo)
     EXPECT_EQ(ability.cost_parts(1).kind(), ServerInfo_CostPart::SACRIFICE);
     EXPECT_EQ(ability.cost_parts(1).text(), "Sacrifice Test Pit");
     EXPECT_EQ(ability.cost(), "T Sac<1/CARDNAME>") << "the raw cost is unchanged";
+}
+
+TEST_F(CardSupportCostFieldsTest, ACostOnOneFaceNamesThatFace)
+{
+    Command_QueryCardSupport cmd;
+    cmd.set_card_name("Test Front");
+    cmd.set_face_name("Test Back");
+    ResponseContainer rc(0);
+    ASSERT_EQ(players[0]->cmdQueryCardSupport(cmd, rc), Response::RespOk);
+    const auto *re = dynamic_cast<Response_CardSupport *>(rc.getResponseExtension());
+    ASSERT_NE(re, nullptr);
+    ASSERT_EQ(re->abilities_size(), 1);
+    ASSERT_EQ(re->abilities(0).cost_parts_size(), 2);
+    EXPECT_EQ(re->abilities(0).cost_parts(1).text(), "Sacrifice Test Back");
 }
 
 TEST_F(CardSupportCostFieldsTest, AnXAbilitySaysSo)

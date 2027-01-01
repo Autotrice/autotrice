@@ -67,6 +67,10 @@ void fillCostParts(const QString &costText,
         addSymbolPart(out, ServerInfo_CostPart::UNTAP, "{Q}");
     }
     for (const rules::CostPart &part : cost.parts) {
+        const QString text = rules::costPartInWords(part, cardName);
+        if (text.isEmpty()) {
+            continue; // a script-only marker (Mandatory, XMin<N>, XCantBe0) has nothing to show
+        }
         ServerInfo_CostPart *entry = out->Add();
         entry->set_kind(wireKind(rules::classifyCostPart(part).kind));
         bool literal = false;
@@ -76,7 +80,7 @@ void fillCostParts(const QString &costText,
         entry->set_selector(bounded(part.selector));
         entry->set_description(bounded(part.description));
         entry->set_raw(bounded(part.raw));
-        entry->set_text(bounded(rules::costPartInWords(part, cardName)));
+        entry->set_text(bounded(text));
     }
 }
 

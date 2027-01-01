@@ -430,7 +430,7 @@ void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pendi
         out->set_source_card_name(pending.cardName.toStdString());
     }
 
-    // Cost tokens go out in words (web#856); a hidden source is not named by them either.
+    // Cost tokens go out in words; a hidden source is not named by them either.
     const QString sourceName = pending.spec.hidesSource && !withOptions ? QString() : pending.cardName;
 
     const bool hiddenChoice =

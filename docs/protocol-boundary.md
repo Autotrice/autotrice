@@ -16,7 +16,7 @@ here: they are all optional or repeated additions, and every older field and pro
 
 | Field | Meaning | Filled by |
 | --- | --- | --- |
-| `ServerInfo_CostPart` | One part of a cost: `kind`, `amount`, `amount_is_x`, `mana_shards`, `selector`, `description`, `raw`, `text` (English) | `costinfo::fillCostParts` |
+| `ServerInfo_CostPart` | One part of a cost: `kind`, `amount`, `amount_is_x`, `mana_shards`, `selector`, `description`, `raw`, `text` (English) | `costinfo::fillCostParts` (script-only markers with no words, such as `Mandatory`, get no part) |
 | `ServerInfo_Prose` | `code`, `args` (the template's %1, %2, ...), `text` | `costinfo::fillProse` |
 | `Response_CardSupport.Ability.cost_parts` (10), `has_sacrifice_cost` (11), `has_x_cost` (12) | The ability's `cost`, typed | `costinfo::finishCardSupport` |
 | `Response_CardSupport.AltCost.cost_parts` (9) | The alternative cost, typed | `costinfo::finishCardSupport` |
