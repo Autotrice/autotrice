@@ -2152,9 +2152,9 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
         } else if (const EffectHandler *plain = EffectHandlerRegistry::instance().find(link.api);
                    (link.api == QLatin1String("Draw") && !drawNeedsHandlerInBody(link)) ||
                    ((link.api == QLatin1String("Mill") || link.api == QLatin1String("GainLife") ||
-                     link.api == QLatin1String("PutCounter") || link.api == QLatin1String("RemoveCounter") ||
                      link.api == QLatin1String("DealDamage") || link.api == QLatin1String("HealDamage")) &&
-                    (!plain || !plain->handles(link)))) {
+                    (!plain || !plain->handles(link))) ||
+                   effecthandlers::plainCounterForm(link)) {
             // t5b: the links the resolver runs itself have no handler family to plan them. A body's Draw is planned
             // here (planChainDraw reads the draw replacements with the body's used lines); a Draw that remembers or
             // skips players goes to the Draw handler, which reads the same used lines through ctx.bodyDrawCheck.

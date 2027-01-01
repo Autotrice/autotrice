@@ -274,6 +274,20 @@ bool isUpTo(const rules::ScriptAbility &link)
     return link.api == QLatin1String("RemoveCounter") && linkSpec.upTo().trimmed() == QLatin1String("True");
 }
 
+/// The forms this family plans itself (the rest of RemoveCounter is the plain counter plan).
+bool pickForm(const rules::ScriptAbility &link)
+{
+    const QString num = rules::CounterPickLinkSpec(link).counterNum().trimmed();
+    return rules::removesPlayerCounters(link) || link.api == QLatin1String("MoveCounter") || isUpTo(link) ||
+           (link.api == QLatin1String("RemoveCounter") && rules::CounterPickLinkSpec(link).hasChoices()) ||
+           link.api == QLatin1String("AddOrRemoveCounter") ||
+           rules::CounterPickLinkSpec(link).counterType().trimmed() == QLatin1String("Any") ||
+           num == QLatin1String("All") || num == QLatin1String("Any") ||
+           (link.api == QLatin1String("RemoveCounter") &&
+            (rules::CounterPickLinkSpec(link).rememberRemoved().trimmed() == QLatin1String("True") ||
+             rules::CounterPickLinkSpec(link).rememberAmount().trimmed() == QLatin1String("True")));
+}
+
 class CounterPickHandler : public EffectHandler
 {
 public:
@@ -298,17 +312,10 @@ public:
         return effecthandlers::counterTargetZones(link, targetZones());
     }
 
-    bool handles(const rules::ScriptAbility &link) const override
+    bool handles(const rules::ScriptAbility &) const override
     {
-        const QString num = rules::CounterPickLinkSpec(link).counterNum().trimmed();
-        return rules::removesPlayerCounters(link) || link.api == QLatin1String("MoveCounter") || isUpTo(link) ||
-               (link.api == QLatin1String("RemoveCounter") && rules::CounterPickLinkSpec(link).hasChoices()) ||
-               link.api == QLatin1String("AddOrRemoveCounter") ||
-               rules::CounterPickLinkSpec(link).counterType().trimmed() == QLatin1String("Any") ||
-               num == QLatin1String("All") || num == QLatin1String("Any") ||
-               (link.api == QLatin1String("RemoveCounter") &&
-                (rules::CounterPickLinkSpec(link).rememberRemoved().trimmed() == QLatin1String("True") ||
-                 rules::CounterPickLinkSpec(link).rememberAmount().trimmed() == QLatin1String("True")));
+        // The plain removal is planned as NamedCounter steps by the counter plan (planPlainCounter).
+        return true;
     }
 
     /// E1: RemoveCounter from the players its `ValidTgts$` targets; `CounterType$ All` takes every counter.
@@ -780,6 +787,9 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (effecthandlers::plainCounterForm(link)) {
+            return effecthandlers::planPlainCounter(link, ctx, out);
+        }
         if (rules::removesAllFromPermanentOrOpponent(link)) {
             if (!ctx.targeted || ctx.targets.isEmpty()) {
                 if (ctx.remembered) {
@@ -1558,6 +1568,11 @@ public:
 };
 
 } // namespace
+
+bool effecthandlers::counterPickForm(const rules::ScriptAbility &link)
+{
+    return pickForm(link);
+}
 
 std::shared_ptr<const EffectHandler> effecthandlers::makeCounterPickHandler()
 {

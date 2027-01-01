@@ -403,8 +403,11 @@ TEST_F(CounterPickTest, SupportCheck)
                              "SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ Any | CounterNum$ X | UpTo$ True"))
             .contains(QStringLiteral("param:RemoveCounter.UpTo")));
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("MoveCounter")), nullptr);
-    EXPECT_FALSE(EffectHandlerRegistry::instance().find(QStringLiteral("RemoveCounter"))->handles(
-        ScriptAbility::parse("SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ P1P1")));
+    // A plain removal is planned as NamedCounter steps by the counter plan, through this family.
+    const ScriptAbility plain = ScriptAbility::parse("SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ P1P1");
+    EXPECT_TRUE(EffectHandlerRegistry::instance().find(QStringLiteral("RemoveCounter"))->handles(plain));
+    EXPECT_TRUE(effecthandlers::plainCounterForm(plain));
+    EXPECT_FALSE(effecthandlers::counterPickForm(plain));
 }
 
 TEST_F(CounterPickTest, AddOrRemoveSupportAndHandler)
