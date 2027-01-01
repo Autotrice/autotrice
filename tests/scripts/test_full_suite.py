@@ -607,7 +607,7 @@ class TreeTest(Repository):
 class LocalRunTest(Repository):
     """The whole way, with a build of two copied files and tests that are shell commands."""
 
-    TESTS = {"One": "true", "Two": "true", fs.shards.GATE: "true"}
+    TESTS = {"One": "true", "Two": "true", **{name: "true" for name in fs.shards.GATE_TESTS}}
 
     def setUp(self):
         super().setUp()
@@ -649,7 +649,7 @@ class LocalRunTest(Repository):
                    "set_tests_properties(Off PROPERTIES DISABLED TRUE)")  # fmt: skip
         self.assertEqual(self.go(), 0)
         self.assertEqual(self.hub.changes[:2], [("status", "pending", "local tests by me"), ("cancel", 1)])
-        self.assertEqual(self.hub.changes[2:], [("status", "success", "local tests by me: 5 tests passed, 2 skipped, "
+        self.assertEqual(self.hub.changes[2:], [("status", "success", "local tests by me: 7 tests passed, 2 skipped, "
                                                  f"on develop {self.develop[:10]}, 0 min")])  # fmt: skip
 
     def test_green_with_the_default_commands(self):
@@ -657,11 +657,18 @@ class LocalRunTest(Repository):
         self.assertIn("100% tests passed", (self.build / "full-suite.log").read_text())
         self.assertEqual(self.hub.changes[-1][:2], ("status", "success"))
 
+    def test_default_commands_set_sim_suite3(self):
+        self.write_tests({**self.TESTS, "Suite3ProbeUndoTierA": "test x$SIM_SUITE3 = x1"})
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("SIM_SUITE3", None)
+            self.assertEqual(fs.run(5, "me", "build", []), 0)
+        self.assertEqual(self.hub.changes[-1][:2], ("status", "success"))
+
     def test_red(self):
         self.write_tests({**self.TESTS, "Two": "false"})
         self.assertEqual(self.go(), 1)
         self.assertEqual(self.hub.changes[-1][:2], ("status", "failure"))
-        self.assertIn("1 of 3 tests failed", self.hub.changes[-1][2])
+        self.assertIn("1 of 5 tests failed", self.hub.changes[-1][2])
 
     def test_refuses_an_unbuilt_program(self):
         self.write_tests(self.TESTS, f"add_test(thing{fs.shards.NOT_BUILT} /nonexistent/thing)")
@@ -693,6 +700,17 @@ class LocalRunTest(Repository):
     def test_refuses_without_the_sim_gate(self):
         self.write_tests({"One": "true"})
         self.refused("sim gate")
+
+    def test_refuses_without_every_sim_gate_test(self):
+        self.write_tests({"One": "true", fs.shards.GATE: "true"})
+        self.refused(r"sim gate.*Suite3ProbeUndoTierA.*Suite3AdversarialTierA")
+
+    def test_refuses_when_a_sim_gate_test_skips(self):
+        self.write_tests(
+            {**self.TESTS, "Suite3ProbeUndoTierA": "exit 7"},
+            "set_tests_properties(Suite3ProbeUndoTierA PROPERTIES SKIP_RETURN_CODE 7)",
+        )
+        self.refused(r"sim gate.*skipped Suite3ProbeUndoTierA")
 
     def test_restarts_when_interrupted(self):
         with mock.patch.object(fs, "build_and_test", side_effect=KeyboardInterrupt):

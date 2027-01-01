@@ -35,6 +35,7 @@
 #include "server_cast_restrictions.h"
 #include "server_combat.h"
 #include "server_commander_party.h"
+#include "server_cost_info.h"
 #include "server_counter.h"
 #include "server_draft_deck_validation.h"
 #include "server_effect_statics.h"
@@ -1906,7 +1907,7 @@ void Server_Player::applyMoveCardIntent(GameEventStorage &ges,
                 notice.set_value(paid.spend.spend.total());
                 notice.set_reason(QStringLiteral("foretold: %1").arg(paid.spend.spend.toString()).toStdString());
             } else {
-                QStringList why = paid.issues;
+                QStringList why = texts(paid.issues);
                 if (!paid.reason.isEmpty()) {
                     why.prepend(paid.reason);
                 }
@@ -1988,7 +1989,7 @@ void Server_Player::applyMoveCardIntent(GameEventStorage &ges,
                     notice.clear_card_name();
                     notice.set_reason(QStringLiteral("companion: %1").arg(paid.spend.spend.toString()).toStdString());
                 } else {
-                    QStringList why = paid.issues;
+                    QStringList why = texts(paid.issues);
                     if (!paid.reason.isEmpty()) {
                         why.prepend(paid.reason);
                     }
@@ -2064,7 +2065,7 @@ void Server_Player::applyMoveCardIntent(GameEventStorage &ges,
                 notice.set_value(paid.spend.spend.total());
                 notice.set_reason(QStringLiteral("plotted: %1").arg(paid.spend.spend.toString()).toStdString());
             } else {
-                QStringList why = paid.issues;
+                QStringList why = texts(paid.issues);
                 if (!paid.reason.isEmpty()) {
                     why.prepend(paid.reason);
                 }
@@ -4778,7 +4779,7 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
         const CostPayResult paid = CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
         if (paid.outcome != CostPayResult::Paid) {
             // Nothing was spent or moved: the cycle waits until the cost can be paid.
-            QStringList why = paid.issues;
+            QStringList why = texts(paid.issues);
             if (!paid.reason.isEmpty()) {
                 why.prepend(paid.reason);
             }
@@ -4796,7 +4797,7 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
         recordManaAction(paid.record);
         undoentries::keepEntry(game, playerId,
                                manaActionsRecorded); // Undo mana refuses it: the card is not on the stack
-        issues << paid.issues;
+        issues << texts(paid.issues);
     } else {
         issues << QStringLiteral("cost not checked or paid; pay it by hand or send pay_cost");
     }
@@ -5010,7 +5011,7 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
         request.cost = spec.cost;
         const CostPayResult paid = CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
         if (paid.outcome != CostPayResult::Paid) {
-            QStringList why = paid.issues;
+            QStringList why = texts(paid.issues);
             if (!paid.reason.isEmpty()) {
                 why.prepend(paid.reason);
             }
@@ -5027,7 +5028,7 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
         }
         recordManaAction(paid.record);
         paidNow = true;
-        issues << paid.issues;
+        issues << texts(paid.issues);
     } else {
         issues << QStringLiteral("cost not checked or paid; pay it by hand or send pay_cost");
     }
@@ -5202,7 +5203,7 @@ Response::ResponseCode Server_Player::castPreparedFromTable(const Command_Activa
         request.x = cmd.x();
         const CostPayResult paid = CostPayer(game, this, library).pay(copy, request, manaHistory, &ges);
         if (paid.outcome != CostPayResult::Paid) {
-            QStringList why = paid.issues;
+            QStringList why = texts(paid.issues);
             if (!paid.reason.isEmpty()) {
                 why.prepend(paid.reason);
             }
@@ -5218,7 +5219,7 @@ Response::ResponseCode Server_Player::castPreparedFromTable(const Command_Activa
         QList<QPair<int, int>> paymentOffers;
         game->offerTriggers(ges, &paymentOffers);
         addOffersToLastMana(paymentOffers);
-        issues << paid.issues;
+        issues << texts(paid.issues);
     } else {
         issues << QStringLiteral("cost not checked or paid; pay it by hand or send pay_cost");
     }
@@ -5346,7 +5347,7 @@ Response::ResponseCode Server_Player::unlockRoomDoor(const Command_ActivateAbili
         }
         const CostPayResult paid = CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
         if (paid.outcome != CostPayResult::Paid) {
-            QStringList why = paid.issues;
+            QStringList why = texts(paid.issues);
             if (!unlockChangedBy.isEmpty()) {
                 why.append(QStringLiteral("cost changed by %1").arg(unlockChangedBy));
             }
@@ -5497,7 +5498,7 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
         } else {
             issues << QStringLiteral("cost not paid; pay it by hand or with Command_PayCost");
         }
-        issues << paid.issues;
+        issues << texts(paid.issues);
         if (!paymentOffered) {
             game->setTriggerEvents(activationEvents + game->takeTriggerEvents()); // the command offers them as before
             activationEvents.clear();
@@ -5615,6 +5616,7 @@ Server_Player::cmdTapForMana(const Command_TapForMana &cmd, ResponseContainer &r
         }
         if (!opt.sacrificeCost.isEmpty()) {
             pb->set_sacrifice_cost(opt.sacrificeCost.toStdString());
+            costinfo::fillCostParts(opt.sacrificeCostRaw, pb->mutable_sacrifice_cost_parts(), cardName);
         }
         if (!opt.manaCost.isEmpty()) {
             pb->set_mana_cost(opt.manaCost.toStdString());
@@ -5742,7 +5744,10 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
             auto *re = new Response_PayCost;
             re->set_status(Response_PayCost::UNSUPPORTED);
             re->add_reasons("cost:splice");
-            re->add_issues("choose the splice alternative first");
+            costinfo::addIssue(re,
+                               serverProse(QStringLiteral("cast.choose_splice"),
+                                           QStringLiteral("choose the splice alternative first")),
+                               {});
             rc.setResponseExtension(re);
             return Response::RespContextError;
         }
@@ -5769,13 +5774,22 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
                 re->set_status(Response_PayCost::UNSUPPORTED);
                 if (pending->castChoice == PendingResolve::CastModes) {
                     re->add_reasons("cost:modes");
-                    re->add_issues("choose the modes first");
+                    costinfo::addIssue(re,
+                                       serverProse(QStringLiteral("cast.choose_modes_first"),
+                                                   QStringLiteral("choose the modes first")),
+                                       {});
                 } else if (pending->castChoice == PendingResolve::CastExtraCost) {
                     re->add_reasons("cost:extra-choice");
-                    re->add_issues("choose the additional cost first");
+                    costinfo::addIssue(re,
+                                       serverProse(QStringLiteral("cast.choose_additional_cost"),
+                                                   QStringLiteral("choose the additional cost first")),
+                                       {});
                 } else if (pending->castChoice == PendingResolve::CastNumber) {
                     re->add_reasons("cost:announce");
-                    re->add_issues("announce the number first");
+                    costinfo::addIssue(re,
+                                       serverProse(QStringLiteral("cast.announce_number"),
+                                                   QStringLiteral("announce the number first")),
+                                       {});
                 }
                 rc.setResponseExtension(re);
                 return Response::RespContextError;
@@ -5887,7 +5901,8 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
             // The reason also rides the response, so a caller that reads only it (not the game log) is told why.
             auto *refused = new Response_PayCost;
             refused->set_paid(false);
-            refused->add_issues(why.toStdString());
+            costinfo::addIssue(refused, serverProse(QStringLiteral("cast.restricted"), QStringLiteral("%1"), {why}),
+                               {});
             rc.setResponseExtension(refused);
             return Response::RespContextError;
         }
@@ -5926,10 +5941,16 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     // REDUCE-COST: an unsupported plan (a Discard part, say) still shows the priced text when a change applied.
     if (result.plan.status != rules::PaymentPlan::Unsupported || !result.adjustments.isEmpty()) {
         re->set_cost(costText(result.plan.effectiveCost));
+        costinfo::fillCostParts(QString::fromStdString(re->cost()), re->mutable_cost_parts(),
+                                effecthandlers::nameOf(spell));
         if (!result.adjustments.isEmpty()) {
             re->set_base_cost(costText(result.baseCost));
+            costinfo::fillCostParts(QString::fromStdString(re->base_cost()), re->mutable_base_cost_parts(),
+                                    effecthandlers::nameOf(spell));
         }
     }
+    re->set_has_x_cost(result.xCharged || costinfo::costHasX(result.baseCost) ||
+                       result.plan.reasons.contains(QStringLiteral("cost:X")));
     for (const CostAdjustment &adjustment : result.adjustments) {
         auto *out = re->add_adjustments();
         out->set_card_id(adjustment.cardId);
@@ -5957,14 +5978,16 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     for (const QString &reason : result.plan.reasons) {
         re->add_reasons(reason.toStdString());
     }
-    for (const QString &issue : result.issues) {
-        re->add_issues(issue.toStdString());
+    const QString proseName = spell->getFaceDown() ? QString() : effecthandlers::nameOf(spell);
+    for (const ServerProse &issue : result.issues) {
+        costinfo::addIssue(re, issue, proseName);
     }
     if (result.outcome == CostPayResult::Refused) {
-        re->add_issues(result.reason.toStdString());
+        costinfo::addIssue(re, serverProse(QStringLiteral("cast.refused"), QStringLiteral("%1"), {result.reason}),
+                           proseName);
     }
-    for (const QString &line : result.restrictionRefusals) {
-        re->add_restriction_refusals(line.toStdString());
+    for (const ServerProse &line : result.restrictionRefusals) {
+        costinfo::addRestrictionRefusal(re, line, proseName);
     }
     if (result.restrictedPool.total() > 0) {
         fillManaPool(re->mutable_restricted_pool(), result.restrictedPool);
@@ -6023,7 +6046,11 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     }
     if (result.altPick.needed && !cmd.preview() && result.outcome == CostPayResult::NotPaid) {
         if (!openCostPrompt(spell, result, request, ges)) {
-            re->add_issues("another question is waiting for an answer; answer it, then pay again");
+            costinfo::addIssue(
+                re,
+                serverProse(QStringLiteral("cost.question_waiting"),
+                            QStringLiteral("another question is waiting for an answer; answer it, then pay again")),
+                {});
         }
     }
     return Response::RespOk;
@@ -6453,7 +6480,7 @@ void Server_Player::recordPayment(Server_Card *spell, const CostPayResult &resul
         spent += QStringLiteral(", %1 life").arg(result.spend.life);
     }
     if (!result.issues.isEmpty()) {
-        spent += QStringLiteral("; ") + result.issues.join(QStringLiteral("; "));
+        spent += QStringLiteral("; ") + texts(result.issues).join(QStringLiteral("; "));
     }
     Event_GameLogNotice event;
     event.set_notice_type(Event_GameLogNotice::COST_PAID);
@@ -6537,7 +6564,7 @@ Server_Player::answerAltCostPay(const PendingResolve &pending, const QStringList
                                  // creatures)
     }
     const QString notPaid =
-        result.outcome == CostPayResult::Refused ? result.reason : result.issues.join(QStringLiteral("; "));
+        result.outcome == CostPayResult::Refused ? result.reason : texts(result.issues).join(QStringLiteral("; "));
     const Event_GameLogNotice notice =
         gaplog::resolveRefusedNotice(spell->getId(), result.cardName, {},
                                      QStringLiteral("the alternative cost was not paid: %1").arg(notPaid), true);

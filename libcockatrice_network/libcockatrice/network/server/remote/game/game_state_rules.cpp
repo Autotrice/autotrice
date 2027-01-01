@@ -264,6 +264,69 @@ template <class T> T reconcileField(const T &before, const T &after, const T &ba
     return before;
 }
 
+/// The same end-of-turn buff at two moments: its stamp, and operator==. A buff whose permanent has changed
+/// battlefields names it by a new id at each place, so two that share the first place they had name the same one.
+bool sameStampedBuff(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
+{
+    if (a.timestamp != b.timestamp) {
+        return false;
+    }
+    EndOfTurnBuff moved = a;
+    if (a.recordedCardId >= 0 && a.recordedPlayerId == b.recordedPlayerId && a.recordedCardId == b.recordedCardId) {
+        moved.targetPlayerId = b.targetPlayerId;
+        moved.targetCardId = b.targetCardId;
+    }
+    return moved == b;
+}
+
+/// End-of-turn buffs come from many actions, so the list is not put back as a whole: what the record did to it (from
+/// @p before to @p after) is taken back out of @p now, and what later play did stays.
+QList<EndOfTurnBuff>
+takeBackBuffs(const QList<EndOfTurnBuff> &before, const QList<EndOfTurnBuff> &after, const QList<EndOfTurnBuff> &now)
+{
+    const auto find = [](QList<EndOfTurnBuff> &in, const EndOfTurnBuff &buff) {
+        return std::find_if(in.begin(), in.end(),
+                            [&](const EndOfTurnBuff &each) { return sameStampedBuff(each, buff); });
+    };
+    QList<EndOfTurnBuff> added = after;
+    QList<QPair<qsizetype, EndOfTurnBuff>> gone; // what the record changed or removed, with its place
+    for (qsizetype i = 0; i < before.size(); ++i) {
+        if (const auto it = find(added, before[i]); it != added.end()) {
+            added.erase(it);
+        } else {
+            gone.append({i, before[i]});
+        }
+    }
+    QList<EndOfTurnBuff> result = now;
+    QList<QPair<qsizetype, EndOfTurnBuff>> removed; // restored last, once the record's additions are out
+    for (const auto &[place, was] : gone) {
+        const auto changed = std::find_if(added.begin(), added.end(), [&](const EndOfTurnBuff &each) {
+            return each.timestamp == was.timestamp && each.sourceName == was.sourceName && each.sameSubjectAs(was);
+        });
+        if (changed == added.end()) {
+            removed.append({place, was});
+            continue;
+        }
+        // Changed by the record: put back unless later play changed or removed it again.
+        if (const auto held = find(result, *changed); held != result.end()) {
+            *held = was;
+        }
+        added.erase(changed);
+    }
+    for (const EndOfTurnBuff &buff : added) {
+        if (const auto it = find(result, buff); it != result.end()) {
+            result.erase(it);
+        }
+    }
+    for (const auto &[place, was] : removed) {
+        // The record's own undo steps may have put it back already, under a new stamp (a used prevention shield).
+        if (result.count(was) < before.count(was)) {
+            result.insert(std::min(place, result.size()), was);
+        }
+    }
+    return result;
+}
+
 /// History is not edited by the hand-written steps (takeResolveRecord leaves it to reconcile when the record has a
 /// delta), so a field with no change since the record goes back even if a step touched the shared history pointer.
 template <class T> T reconcileHistoryField(const T &before, const T &after, const T &base, const T &now)
@@ -443,6 +506,7 @@ std::shared_ptr<const RulesCapture> reconcileRuleGroups(const RulesCapture &befo
             return effectLapsedSince(probe, effectiveMoments, effectsFrom);
         });
         auto &buffs = std::get<3>(target);
+        buffs = takeBackBuffs(std::get<3>(*before.effects), std::get<3>(*after.effects), std::get<3>(*now.effects));
         buffs.removeIf(
             [&](const EndOfTurnBuff &buff) { return expiredSince(buff.duration, effectiveMoments, effectsFrom); });
         auto &controls = std::get<5>(target);
