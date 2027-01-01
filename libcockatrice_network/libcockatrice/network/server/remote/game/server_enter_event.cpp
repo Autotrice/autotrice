@@ -4053,7 +4053,8 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                                      EnterPlan &plan,
                                      const QSet<const Server_Card *> &enteringSet,
                                      GameEventStorage &ges,
-                                     QList<ResolveUndoStep> *undoSteps)
+                                     QList<ResolveUndoStep> *undoSteps,
+                                     QList<ResolveUndoStep> *buffUndoSteps)
 {
     Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE) : nullptr;
     if (!controller || !table || controller->getConceded() || !table->getCards().contains(card) ||
@@ -4140,7 +4141,8 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                     {lookahead.uncertaintyReason, QStringLiteral("enters with counters"), QStringLiteral("enter-copy")},
                     ges);
             }
-            applyEtbCounters(game, library, controller, card, effectiveSelfFace, ges, enteringSet, undoSteps);
+            applyEtbCounters(game, library, controller, card, effectiveSelfFace, ges, enteringSet, undoSteps,
+                             buffUndoSteps);
         }
 
         // EFFECT-REMEMBERED: RememberedEntersWithCounters adds per replacement source (CR 614.5 usedLines).
@@ -6126,16 +6128,23 @@ void EnterBatch::run(Server_Game *game, GameEventStorage &ges, bool copiesOnly)
                                              promptsStayFresh && item->prompt.has_value());
         }
 
+        ResolveRecord rollBuffs; // the die-roll base P/T buffs: the one enter change the card's move does not undo
+        rollBuffs.noSpell = true;
+        rollBuffs.spellName = QStringLiteral("Enter battlefield");
         for (PendingItem *item : ready) {
             const rules::CardFace *face = serverrules::printedFaceOf(*library, item->card);
             if (!face) {
                 continue;
             }
             applyNonInteractive(game, *library, item->controller, item->card, item->plan,
-                                enteringWith(game, item->card), ges);
+                                enteringWith(game, item->card), ges, nullptr, &rollBuffs.steps);
             if (!rules::checkSupport(*face).etbVetoed && !item->plan.manualFallback) {
                 item->card->setEtbReplacementApplied(true);
             }
+        }
+        if (!rollBuffs.steps.isEmpty()) {
+            rollBuffs.casterPlayerId = ready.first()->controller->getPlayerId();
+            game->recordEnterWork(rollBuffs);
         }
     }
 
