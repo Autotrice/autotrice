@@ -22,6 +22,7 @@
 #include "libcockatrice/protocol/pb/serverinfo_zone.pb.h"
 #include "server_abstract_player.h"
 #include "server_card.h"
+#include "server_eval_cache.h"
 #include "server_game.h"
 
 #include <QDebug>
@@ -185,6 +186,7 @@ int Server_CardZone::removeCard(Server_Card *card, bool &wasLookedAt)
     }
     card->setZone(nullptr);
     notifyStack(card, false);
+    invalidateStaticsIndexIfTable();
 
     return index;
 }
@@ -374,6 +376,16 @@ void Server_CardZone::insertCard(Server_Card *card, int x, int y)
     }
     card->setZone(this);
     notifyStack(card, true);
+    invalidateStaticsIndexIfTable();
+}
+
+void Server_CardZone::invalidateStaticsIndexIfTable()
+{
+    // The one chokepoint for the scope static index: every battlefield insert or remove (move, token, control
+    // change, component) drops it, so no caller has to remember to.
+    if (name == ZoneNames::TABLE && player && player->getGame()) {
+        serverrules::invalidateActiveEvalCache(player->getGame());
+    }
 }
 
 void Server_CardZone::notifyStack(const Server_Card *card, bool added)

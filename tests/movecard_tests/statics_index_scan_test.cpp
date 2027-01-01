@@ -26,6 +26,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
@@ -42,6 +43,16 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
+
+namespace serverrules
+{
+// Defined in server_abstract_player.cpp; no header declares it.
+bool changeController(Server_Game *game,
+                      Server_Card *card,
+                      Server_Player *to,
+                      GameEventStorage &ges,
+                      bool allowAttached);
+} // namespace serverrules
 
 namespace
 {
@@ -168,4 +179,34 @@ TEST_F(StaticsIndexScanTest, LockThatLeftTheBattlefieldNoLongerApplies)
     GameEventStorage ges;
     ASSERT_EQ(players[0]->moveCard(ges, table, {&move}, grave, 0, 0), Response::RespOk);
     EXPECT_TRUE(serverrules::canGainLife(players[0]));
+}
+
+// A token created with a life lock in an open scope: cmdCreateToken puts it on the battlefield without a move.
+TEST_F(StaticsIndexScanTest, TokenWithALifeLockCreatedInAnOpenScopeApplies)
+{
+    serverrules::BoardEvalScope scope(game, server.library);
+    EXPECT_TRUE(serverrules::canGainLife(players[0])); // builds the index: no lock yet
+    Command_CreateToken cmd;
+    cmd.set_zone(ZoneNames::TABLE);
+    cmd.set_card_name("Test Lock");
+    cmd.set_destroy_on_zone_change(true);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdCreateToken(cmd, rc, ges), Response::RespOk);
+    EXPECT_FALSE(serverrules::canGainLife(players[0]));
+    EXPECT_TRUE(serverrules::canGainLife(players[1]));
+}
+
+// A lock that changes control in an open scope follows its new controller.
+TEST_F(StaticsIndexScanTest, LockThatChangesControllerFollowsItsNewController)
+{
+    serverrules::BoardEvalScope scope(game, server.library);
+    Server_Card *lock = enter(players[0], "Test Lock");
+    ASSERT_NE(lock, nullptr);
+    EXPECT_FALSE(serverrules::canGainLife(players[0])); // builds the index naming player 0
+    EXPECT_TRUE(serverrules::canGainLife(players[1]));
+    GameEventStorage ges;
+    ASSERT_TRUE(serverrules::changeController(game, lock, players[1], ges, false));
+    EXPECT_TRUE(serverrules::canGainLife(players[0]));
+    EXPECT_FALSE(serverrules::canGainLife(players[1]));
 }

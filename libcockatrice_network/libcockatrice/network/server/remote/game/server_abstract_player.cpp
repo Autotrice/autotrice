@@ -1292,9 +1292,6 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         card->setParentCard(nullptr);
     }
     int position = startzone->removeCard(card, sourceBeingLookedAt);
-    if (startzone->getName() == ZoneNames::TABLE) {
-        serverrules::invalidateActiveEvalCache(game); // the static index must not name a permanent that left
-    }
 
     // Attachment relationships can be retained when moving a card onto the opponent's table
     if (zoneChanging) {
@@ -1515,9 +1512,6 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
             }
         }
         targetzone->insertCard(card, newX, yCoord);
-        if (targetzone->getName() == ZoneNames::TABLE) {
-            serverrules::invalidateActiveEvalCache(game); // a permanent that entered may print a static
-        }
         if (!keepsArrows && startzone->getName() != targetzone->getName() &&
             targetzone->getName() == ZoneNames::EXILE) {
             card->setExiledByPlayerId(game->getResolvingControllerId()); // EXILED-BY-YOU
