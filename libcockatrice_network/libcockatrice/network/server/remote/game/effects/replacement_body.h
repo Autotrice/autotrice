@@ -161,7 +161,8 @@ struct DamageRedirectBodyPlan
     bool updated = false;
     /// The Effect of a "the next time" line, which the caller uses up with this damage event; -1 when none is.
     int retireEffectId = -1;
-    QString refusal; ///< why the damage stays manual (already in the gap log)
+    bool chain = false; ///< the body is a chain of links, which may read or move cards
+    QString refusal;    ///< why the damage stays manual (already in the gap log)
     QList<std::shared_ptr<PlannedEffect>> effects;
     /// S2b: where a Redirect body sends the damage, when planDamageRedirectBody was asked to capture it.
     Server_Player *redirectPlayer = nullptr;

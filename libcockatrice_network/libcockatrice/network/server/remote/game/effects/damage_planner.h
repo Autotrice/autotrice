@@ -404,6 +404,8 @@ private:
     QString sharedShieldRefusal(const QList<DamageHit> &hits, int defaultController);
 
     int batchHits = 0;                            ///< the hits of the batch being dealt (0 outside dealBatch)
+    QSet<const Server_Card *> batchTakers;        ///< the cards this batch hits, or that it redirected a hit to
+    QSet<const Server_Player *> batchChained;     ///< the players whose damage in this batch a body chain replaced
     QHash<int, const Server_Card *> onceOnlyUser; ///< the source whose damage in this batch used each once-only Effect
     bool onceContested = false;                   ///< two sources of this batch would use the same one
     Server_Game *game;

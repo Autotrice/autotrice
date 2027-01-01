@@ -67,6 +67,12 @@ const char *kScripts[][2] = {
               "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | DamageTarget$ Self | "
               "ReplaceWith$ DmgMe | Description$ x\n"
               "SVar:DmgMe:DB$ ReplaceEffect | VarName$ Affected | VarValue$ Self | VarType$ Card\n"},
+    {"sanctuary", "Name:Test Sanctuary\nManaCost:5\nTypes:Artifact\n"
+                  "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player | ReplaceWith$ ExileTop | "
+                  "ExecuteMode$ PerTarget | Description$ x\n"
+                  "SVar:ExileTop:DB$ Dig | Defined$ ReplacedTarget | DigNum$ X | ChangeNum$ All | "
+                  "DestinationZone$ Exile\n"
+                  "SVar:X:ReplaceCount$DamageAmount\n"},
     {"stinger", "Name:Test Stinger\nManaCost:1 B\nTypes:Creature Horror\nPT:2/2\nK:Infect\n"},
     {"guard", "Name:Test Guard\nManaCost:W\nTypes:Instant\n"
               "A:SP$ Effect | Name$ Test Guard Shield | ReplacementEffects$ RPrevent\n"
@@ -102,7 +108,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Zap", "Test Zap Walker", "Test Zap Battle", "Test Burn All", "Test Self Hit",
-                             "Test Duel", "Test Doubler", "Test Zap Target", "Test Zap Mixed"}) {
+                             "Test Duel", "Test Doubler", "Test Zap Target", "Test Zap Mixed", "Test Sanctuary"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -568,6 +574,66 @@ TEST_F(EachDamagePlayersTest, ARedirectToAPermanentWithAShieldCounterIsLeftToThe
     EXPECT_TRUE(refusalOf(ges).contains(QStringLiteral("redirected"))) << refusalOf(ges).toStdString();
     EXPECT_EQ(giant->getDamage(), 0);
     EXPECT_EQ(counterOf(giant, "shield"), 2);
+}
+
+// Only one of the batch's hits goes to the permanent, so its shield counter stops that one.
+TEST_F(EachDamagePlayersTest, ARedirectOfOneHitUsesTheShieldCounterOfThePermanent)
+{
+    startGame();
+    put(players[0], "Test Golem");
+    Server_Card *giant = put(players[1], "Test Giant");
+    ASSERT_TRUE(giant->setCounterByType(QStringLiteral("shield"), 2));
+    Server_Card *spell = put(players[0], "Test Burn All", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(life(players[2]), 36);
+    EXPECT_EQ(giant->getDamage(), 0);
+    EXPECT_EQ(counterOf(giant, "shield"), 1);
+}
+
+// Doubling changes every hit alike, so it doesn't matter which damage the shield stops.
+TEST_F(EachDamagePlayersTest, AShieldThatRunsOutIsUsedBeforeTheDamageIsDoubled)
+{
+    startGame();
+    put(players[0], "Test Golem");
+    put(players[0], "Test Bear");
+    put(players[2], "Test Doubler");
+    game->addEotBuffs({playerShield(players[1], 3)});
+    GameEventStorage ges;
+    ASSERT_EQ(zap(players[1], ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 34) << "(4 + 2 - 3) * 2";
+}
+
+// "That player exiles that many cards instead": each hit would be planned with the same cards.
+TEST_F(EachDamagePlayersTest, ABodyThatTakesCardsReplacesOneHitAndIsRefusedForTwo)
+{
+    startGame();
+    put(players[0], "Test Golem");
+    put(players[2], "Test Sanctuary");
+    const auto library = [&] { return zone(players[1], ZoneNames::DECK)->getCards().size(); };
+    const auto before = library();
+    GameEventStorage ges;
+    ASSERT_EQ(zap(players[1], ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(library(), before - 4);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    ASSERT_EQ(library(), before);
+
+    put(players[0], "Test Bear");
+    Server_Card *spell = nullptr;
+    for (Server_Card *each : zone(players[0], ZoneNames::STACK)->getCards()) {
+        if (each->getName() == QLatin1String("Test Zap")) {
+            spell = each;
+        }
+    }
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage twoGes;
+    resolve(players[0], spell, twoGes);
+    EXPECT_TRUE(refusalOf(twoGes).contains(QStringLiteral("several sources"))) << refusalOf(twoGes).toStdString();
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(library(), before);
 }
 
 TEST_F(EachDamagePlayersTest, InfectGivesAPlayerPoisonForTheDoubledDamage)

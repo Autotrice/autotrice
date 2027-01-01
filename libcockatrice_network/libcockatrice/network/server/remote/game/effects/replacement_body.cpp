@@ -2681,6 +2681,7 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
     }
     out.applied = true;
     out.updated = hit.body.updated;
+    out.chain = spec->damageBody.api == rules::ReplacementSpec::DamageBody::Chain;
     out.retireEffectId = hit.retiresEffect ? hit.effectId : -1;
     if (spec->damageBody.api != rules::ReplacementSpec::DamageBody::Redirect || !captureRedirect) {
         out.redirected = spec->damageBody.api == rules::ReplacementSpec::DamageBody::Chain ? amount

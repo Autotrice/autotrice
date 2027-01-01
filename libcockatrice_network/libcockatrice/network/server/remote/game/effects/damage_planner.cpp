@@ -934,22 +934,25 @@ QString DamagePlanner::sharedShieldRefusal(const QList<DamageHit> &hits, int def
         return {};
     }
     // CR 615.7: the shield runs out, and the victim's side picks the damage it stops. That only matters when the hits
-    // do different things or other lines change how much they deal.
-    std::optional<std::tuple<bool, bool, bool>> first;
+    // do different things or other lines change how much they deal, other than by one factor for all of them.
+    std::optional<std::tuple<bool, bool, bool, int>> first;
     for (const DamageHit &hit : std::as_const(shielded)) {
         enterHit(hit, defaultController);
         if (const QString reason = damageRefusal(hit.source, hit.sourceMine); !reason.isEmpty()) {
             return reason;
         }
         const effectsupport::KeywordDamage kind = effectsupport::keywordDamageOf(damageKeywords);
-        const std::tuple<bool, bool, bool> does(kind.lifelink, victimCard ? kind.minusCounters : kind.poison,
-                                                victimCard && kind.deathtouch);
+        const auto dealt = [&](int amount) {
+            return effectsupport::replacedDamageAmount(game, library, effectDamageSource, effectDamageSourceController,
+                                                       victim, victimCard, amount, false);
+        };
+        const int factor = dealt(1);
+        const std::tuple<bool, bool, bool, int> does(kind.lifelink, victimCard ? kind.minusCounters : kind.poison,
+                                                     victimCard && kind.deathtouch, factor);
         if (!first) {
             first = does;
         }
-        if (does != *first ||
-            effectsupport::replacedDamageAmount(game, library, effectDamageSource, effectDamageSourceController, victim,
-                                                victimCard, hit.amount, false) != hit.amount) {
+        if (does != *first || dealt(hit.amount) != factor * hit.amount) {
             return refusal;
         }
     }
@@ -1060,9 +1063,14 @@ QString DamagePlanner::dealBatch(const QList<DamageHit> &hits)
     // What several sources share on one victim: a shield is used up across them (CR 615.7).
     QHash<QPair<const Server_Card *, const Server_Player *>, QList<DamageHit>> byVictim;
     batchHits = 0;
+    batchTakers.clear();
+    batchChained.clear();
     for (const DamageHit &hit : hits) {
         if (hit.amount > 0 && (hit.card ? battlefieldOf(hit) != nullptr : hit.player != nullptr)) {
             ++batchHits;
+            if (hit.card) {
+                batchTakers.insert(hit.card);
+            }
             byVictim[{hit.card, hit.card ? nullptr : hit.player}].append(hit);
         }
     }
@@ -1740,9 +1748,11 @@ QString DamagePlanner::dealRedirected(const effectsupport::DamageRedirect &redir
 {
     useUpEffect(redirect.effectId);
     if (redirect.holder) {
-        // Each hit is judged alone here, so what the holder uses once for a whole event can't be shared with the
-        // others.
-        if (batchHits > 1 &&
+        // Each hit is judged alone here, so what the holder uses once for a whole event can't be shared with another
+        // hit on it.
+        const bool takesAnother = batchHits > 1 && batchTakers.contains(redirect.holder);
+        batchTakers.insert(redirect.holder);
+        if (takesAnother &&
             (EventShieldCounters::held(game, redirect.holder) || damagecounters::lineActive(library, redirect.holder) ||
              game->preventShieldOf(redirect.holderController->getPlayerId(), redirect.holder->getId(),
                                    effectDamageSource) > 0)) {
@@ -1824,6 +1834,15 @@ QString DamagePlanner::damagePlayers(const QList<Server_Player *> &to, int amoun
             if (body.applied && rememberAmountLink) {
                 return QStringLiteral("a redirect body replaces this damage, so the damage dealt cannot be "
                                       "remembered; resolve it by hand");
+            }
+            if (body.chain && batchHits > 1) {
+                // The bodies are planned before any of them runs, so a second one would count on the same cards.
+                if (batchChained.contains(p)) {
+                    return QStringLiteral("an effect replaces the damage several sources deal to %1 at once; resolve "
+                                          "it by hand")
+                        .arg(p->getPlayerName());
+                }
+                batchChained.insert(p);
             }
             if (body.applied) {
                 for (const std::shared_ptr<PlannedEffect> &effect : body.effects) {
