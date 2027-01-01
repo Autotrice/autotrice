@@ -38,6 +38,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effect_limits.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/link_specs/library_look_link_spec.h>
@@ -66,7 +67,7 @@ namespace
 const QString kFamily = QStringLiteral("LibraryLook");
 
 /// The most cards one look covers (design approach, principle 8); the support check keeps larger ones manual.
-constexpr int kMaxLook = 20;
+using rules::kMaxLook;
 
 QString keyOf(const Server_Card *card)
 {
@@ -89,22 +90,7 @@ void arrangeBottom(Server_Player *player, GameEventStorage &ges, const QList<int
 /// The zone a Forge destination names, as the game's zone name; empty for one the server doesn't use.
 QString zoneOfForge(const QString &forge)
 {
-    if (forge == QLatin1String("Hand")) {
-        return ZoneNames::HAND;
-    }
-    if (forge == QLatin1String("Graveyard")) {
-        return ZoneNames::GRAVE;
-    }
-    if (forge == QLatin1String("Exile")) {
-        return ZoneNames::EXILE;
-    }
-    if (forge == QLatin1String("Battlefield")) {
-        return ZoneNames::TABLE;
-    }
-    if (forge == QLatin1String("Library")) {
-        return ZoneNames::DECK;
-    }
-    return {};
+    return rules::forgeZoneToServerZoneIn(forge, {"Hand", "Graveyard", "Exile", "Battlefield", "Library"});
 }
 
 /// True when the card is in the player's exile or on their battlefield (a looked-at card put there stays accounted
@@ -325,14 +311,9 @@ public:
             for (int id : movedTable) {
                 if (Server_Card *card = tableZone->getCard(id)) {
                     // COUNTER-WRITERS: the card enters with these counters, so the board's counter lines change them.
-                    const int counters = library ? effectsupport::replacedCounterCount(
-                                                       *library, players, card, enterer, result.withCountersType,
-                                                       result.withCountersAmount, enterer, enteringWith(game, card))
-                                                 : result.withCountersAmount;
-                    if (counters > 0) {
-                        (void)mutators::setCardCounterByType(ges, enterer->getPlayerId(), tableZone, card,
-                                                             result.withCountersType, counters);
-                    }
+                    // addCounters applies the board's counter lines, then puts them.
+                    (void)effecthandlers::addCounters(ges, enterer, tableZone, card, result.withCountersType,
+                                                      result.withCountersAmount);
                 }
             }
         }

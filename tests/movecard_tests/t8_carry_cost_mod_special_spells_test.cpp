@@ -269,16 +269,16 @@ protected:
     /// Main phase of player 0's turn with an empty stack: where the plot action is legal.
     void mainPhase()
     {
-        game->setActivePlayer(0);
-        game->setActivePhase(3);
+        game->turn().setActivePlayer(0);
+        game->turn().setActivePhase(3);
     }
 
     /// A later turn of player 0's: the epoch moves on.
     void nextOwnTurn()
     {
-        game->setActivePlayer(1);
-        game->setActivePlayer(0);
-        game->setActivePhase(3);
+        game->turn().setActivePlayer(1);
+        game->turn().setActivePlayer(0);
+        game->turn().setActivePhase(3);
     }
 
     Server_Card *plot(const QString &name, GameEventStorage &ges)

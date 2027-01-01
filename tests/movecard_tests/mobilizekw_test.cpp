@@ -157,7 +157,7 @@ TEST_F(MobilizekwTest, AttackMakesTappedAttackingWarriorsSacrificedAtEndStep)
     startGame();
     Server_Card *raider = put(players[0], "Test Raider");
     ASSERT_NE(raider, nullptr);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ResponseContainer rc(0);
     Command_DeclareAttacker declare;
     declare.set_card_id(raider->getId());
@@ -198,7 +198,7 @@ TEST_F(MobilizekwTest, AttackMakesTappedAttackingWarriorsSacrificedAtEndStep)
     }
     EXPECT_EQ(entered, 2);
 
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     EXPECT_EQ(warriors(players[0]).size(), 0) << "sacrificed at the beginning of the next end step";
     EXPECT_NE(raider->getZone(), nullptr);
 }
@@ -216,7 +216,7 @@ TEST_F(MobilizekwTest, AutomationOffAutomatesNothing)
     startGame(false, false);
     Server_Card *raider = put(players[0], "Test Raider");
     ASSERT_NE(raider, nullptr);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     EXPECT_TRUE(offers(players[0]).isEmpty());
     EXPECT_TRUE(warriors(players[0]).isEmpty());
 }
@@ -226,7 +226,7 @@ TEST_F(MobilizekwTest, NonNumericAmountStaysManual)
     startGame();
     Server_Card *raider = put(players[0], "Test XRaider");
     ASSERT_NE(raider, nullptr);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ResponseContainer rc(0);
     Command_DeclareAttacker declare;
     declare.set_card_id(raider->getId());

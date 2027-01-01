@@ -150,7 +150,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -265,7 +265,7 @@ TEST_F(AttackedTargetListTest, AttackedTargetYouLimitsTriggeredAttackers)
     place(players[1], "Test Strategist", ZoneNames::TABLE);
     Server_Card *goblin = place(players[0], "Test Attacker", ZoneNames::TABLE);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], goblin, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(declare(players[0], bear, players[2]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
@@ -282,7 +282,7 @@ TEST_F(AttackedTargetListTest, AttackedTargetYouLimitsTheAttackerAmount)
     place(players[1], "Test Declared Count", ZoneNames::TABLE);
     Server_Card *goblin = place(players[0], "Test Attacker", ZoneNames::TABLE);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], goblin, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(declare(players[0], bear, players[2]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
@@ -299,7 +299,7 @@ TEST_F(AttackedTargetListTest, AttackedTargetYouDoesNotCountOtherTargets)
     place(players[1], "Test Declared Count", ZoneNames::TABLE);
     Server_Card *goblin = place(players[0], "Test Attacker", ZoneNames::TABLE);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], goblin, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(declare(players[0], bear, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
@@ -313,7 +313,7 @@ TEST_F(AttackedTargetListTest, AttackedTargetYouLimitsTriggerObjectsAttackersVal
     place(players[1], "Test Declared Valid", ZoneNames::TABLE);
     Server_Card *goblin = place(players[0], "Test Attacker", ZoneNames::TABLE);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], goblin, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(declare(players[0], bear, players[2]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
@@ -332,7 +332,7 @@ TEST_F(AttackedTargetListTest, DeclaredAttackersKeepTheirTargetKind)
     Server_Card *walker = place(players[1], "Test Walker", ZoneNames::TABLE);
     Server_Card *goblin = place(players[0], "Test Attacker", ZoneNames::TABLE);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], goblin, players[1]->getPlayerId(), walker->getId()), Response::RespOk);
     ASSERT_EQ(declare(players[0], bear, players[2]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
@@ -350,7 +350,7 @@ TEST_F(AttackedTargetListTest, TriggerCopyKeepsTheNamedAttackers)
     place(players[0], "Test Captain", ZoneNames::TABLE);
     Server_Card *goblin = place(players[0], "Test Attacker", ZoneNames::TABLE);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], goblin, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(declare(players[0], bear, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
@@ -377,7 +377,7 @@ TEST_F(AttackedTargetListTest, DoublerCauseReadsOnlyTheTriggersAttackers)
     place(players[1], "Test Bear Doubler", ZoneNames::TABLE);
     Server_Card *goblin = place(players[0], "Test Attacker", ZoneNames::TABLE);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], goblin, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(declare(players[0], bear, players[2]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
@@ -393,7 +393,7 @@ TEST_F(AttackedTargetListTest, MixedAttackCardPowerCountsOnlyMatchedAttackers)
     Server_Card *wraith = place(players[0], "Test Wraith King", ZoneNames::TABLE);
     Server_Card *brute = place(players[0], "Test Brute", ZoneNames::TABLE);
     const int deckBefore = zone(players[0], ZoneNames::DECK)->getCards().size();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], wraith, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(declare(players[0], brute, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
@@ -411,7 +411,7 @@ TEST_F(AttackedTargetListTest, MixedAttackCardPowerDoublerKeepsMatchedAttackers)
     place(players[0], "Test Doubler", ZoneNames::TABLE);
     Server_Card *wraith = place(players[0], "Test Wraith King", ZoneNames::TABLE);
     Server_Card *brute = place(players[0], "Test Brute", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], wraith, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(declare(players[0], brute, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
@@ -458,7 +458,7 @@ TEST_F(AttackedTargetListTest, MixedAttackGreatestCardPowerCountsOnlyMatchedAtta
     ASSERT_NE(topBrute, nullptr);
     ASSERT_NE(secondArtifactBear, nullptr);
 
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], artifactBear, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(declare(players[0], giant, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
@@ -483,7 +483,7 @@ TEST_F(AttackedTargetListTest, MixedAttackTriggerObjectsAttackersValidKeepsAllAt
     Server_Card *wraith = place(players[0], "Test Wraith", ZoneNames::TABLE);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
     const int life = lifeOf(players[0]);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], wraith, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(declare(players[0], bear, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);

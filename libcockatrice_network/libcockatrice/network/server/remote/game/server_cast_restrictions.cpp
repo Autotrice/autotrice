@@ -27,6 +27,7 @@
 #include <libcockatrice/rules/spell_ability_selector.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/turn_history.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace serverrules
@@ -56,25 +57,7 @@ struct Provider
 
 QString zoneWord(const QString &zone)
 {
-    if (zone == ZoneNames::TABLE) {
-        return QStringLiteral("battlefield");
-    }
-    if (zone == ZoneNames::HAND) {
-        return QStringLiteral("hand");
-    }
-    if (zone == ZoneNames::GRAVE) {
-        return QStringLiteral("graveyard");
-    }
-    if (zone == ZoneNames::DECK) {
-        return QStringLiteral("library");
-    }
-    if (zone == ZoneNames::EXILE) {
-        return QStringLiteral("exile");
-    }
-    if (zone == ZoneNames::COMMAND) {
-        return QStringLiteral("command");
-    }
-    return zone;
+    return rules::lowerForgeWordOrSelf(zone);
 }
 
 /// Every supported static of @p kind: those of the face-up permanents, and those of @p subject when it works from any
@@ -110,11 +93,27 @@ bool eachProvider(Server_Game *game,
         }
         return false;
     };
-    for (Server_Player *player : livePlayers(game)) {
-        for (const Server_Card *card : permanentsOf(player)) {
-            if (scan(player, card, false)) {
-                return true;
+    const auto holdersNow = [&] {
+        QList<QPair<Server_Player *, const Server_Card *>> holders;
+        for (Server_Player *player : livePlayers(game)) {
+            for (const Server_Card *card : permanentsOf(player)) {
+                const rules::CardFace *printed = textBoxFaceOf(library, card);
+                if (printed && !printed->statics.isEmpty()) {
+                    holders.append({player, card});
+                }
             }
+        }
+        return holders;
+    };
+    BoardEvalCache *cache = activeEvalCache(game, library);
+    if (cache && !cache->textStaticHolders) {
+        cache->textStaticHolders = holdersNow();
+    }
+    // A copy: a visit may read something that starts the cache over.
+    const auto holders = cache ? *cache->textStaticHolders : holdersNow();
+    for (const auto &[player, card] : holders) {
+        if (scan(player, card, false)) {
+            return true;
         }
     }
     // A card in the command zone (a vanguard or scheme card) works through its `EffectZone$ Command` statics.
@@ -442,14 +441,15 @@ QString activationRefusal(Server_Game *game,
                           const Server_Card *source,
                           const rules::ScriptAbility *ability,
                           bool manaAbilityTaps,
-                          const rules::CardFace *face)
+                          const rules::CardFace *face,
+                          bool *timing)
 {
     if (!game->getAutomateCardEffects() || !source->getZone()) {
         return {};
     }
     // API-SMALL-4: Detain. Its activated abilities (mana abilities too) can't be activated until the detainer's next
     // turn.
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.detainedBy >= 0 && buff.targetCardId == source->getId() &&
             buff.targetPlayerId == source->getZone()->getPlayer()->getPlayerId() &&
             source->getZone()->getName() == ZoneNames::TABLE) {
@@ -495,15 +495,20 @@ QString activationRefusal(Server_Game *game,
         if (!casterSuffixHolds(game, p, activatorId)) {
             return false; // `Activator$ Player.EnchantedBy`
         }
-        if (p.spec.combatOnly && (game->getActivePhase() < 4 || game->getActivePhase() > 8)) {
+        if (p.spec.combatOnly && (game->turn().getActivePhase() < 4 || game->turn().getActivePhase() > 8)) {
             return false; // W23-1: `Phases$ BeginCombat->EndCombat`
         }
         if (!p.spec.affectedZones.contains(zone) ||
-            !p.spec.affectsCaster(activatorId == p.controller->getPlayerId(), activatorId == game->getActivePlayer()) ||
+            !p.spec.affectsCaster(activatorId == p.controller->getPlayerId(),
+                                  activatorId == game->turn().getActivePlayer()) ||
             !cardMatches(game, library, p, source, sourceControllerId) || !conditionHolds(game, library, p)) {
             return false;
         }
         reason = QStringLiteral("%1 can't be activated: %2 forbids it").arg(source->getName(), providerName(p));
+        if (timing) {
+            // A line tied to a phase or to whose turn it is lifts by itself.
+            *timing = p.spec.combatOnly || p.spec.activeFilter != rules::CastRestrictionStatic::ActiveFilter::Any;
+        }
         return true;
     });
     return reason;
@@ -524,7 +529,7 @@ bool activationHasFlash(Server_Game *game,
                                  (equipAbility && p.spec.sa == rules::CastRestrictionStatic::SaKind::Equip);
         return kindMatches &&
                p.spec.affectsCaster(activatorId == p.controller->getPlayerId(),
-                                    activatorId == game->getActivePlayer()) &&
+                                    activatorId == game->turn().getActivePlayer()) &&
                cardMatches(game, library, p, source, sourceControllerId) && conditionHolds(game, library, p);
     });
 }
@@ -582,7 +587,8 @@ QString castRestriction(Server_Game *game,
             (!p.effect || !p.effect->remembersPlayer || !p.effect->rememberedPlayers.contains(casterId))) {
             return false; // only the players the hosting Effect remembered
         }
-        if (!p.spec.affectsCaster(casterId == p.controller->getPlayerId(), casterId == game->getActivePlayer()) ||
+        if (!p.spec.affectsCaster(casterId == p.controller->getPlayerId(),
+                                  casterId == game->turn().getActivePlayer()) ||
             (!p.spec.origins.isEmpty() && !p.spec.origins.contains(zoneWord(originZone))) ||
             (p.spec.notFromCasterHand && zoneWord(originZone) == QLatin1String("hand")) ||
             !cardMatches(game, library, p, spell, casterId) || !conditionHolds(game, library, p)) {
@@ -619,18 +625,18 @@ QString castRestriction(Server_Game *game,
         if (!casterSuffixHolds(game, p, casterId)) {
             return false;
         }
-        if (p.spec.combatOnly && (game->getActivePhase() < 4 || game->getActivePhase() > 8)) {
+        if (p.spec.combatOnly && (game->turn().getActivePhase() < 4 || game->turn().getActivePhase() > 8)) {
             return false;
         }
         if (p.spec.sorcerySpeedOnly) {
             bool otherOnStack = false;
-            for (const StackRef &ref : game->getStackOrder()) {
+            for (const StackRef &ref : game->stack().getStackOrder()) {
                 otherOnStack |=
                     !(ref.playerId == spell->getZone()->getPlayer()->getPlayerId() && ref.cardId == spell->getId()) &&
                     !isOwnCastTrigger(game, ref, spell);
             }
-            const int phase = game->getActivePhase();
-            if (game->getActivePlayer() == casterId && (phase == 3 || phase == 9) && !otherOnStack) {
+            const int phase = game->turn().getActivePhase();
+            if (game->turn().getActivePlayer() == casterId && (phase == 3 || phase == 9) && !otherOnStack) {
                 return false;
             }
             reason = QStringLiteral("%1 allows casting %2 only at sorcery speed").arg(providerName(p), spellName);
@@ -671,15 +677,16 @@ bool castNeedsFlash(Server_Game *game, int casterId, const Server_Card *spell)
 {
     constexpr int mainPhase1 = 3;
     constexpr int mainPhase2 = 9;
-    const int phase = game->getActivePhase();
+    const int phase = game->turn().getActivePhase();
     const Server_CardZone *zone = spell ? spell->getZone() : nullptr;
     const Server_Player *owner = zone ? qobject_cast<const Server_Player *>(zone->getPlayer()) : nullptr;
     bool otherOnStack = false;
-    for (const StackRef &ref : game->getStackOrder()) {
+    for (const StackRef &ref : game->stack().getStackOrder()) {
         otherOnStack |= !(owner && ref.playerId == owner->getPlayerId() && ref.cardId == spell->getId()) &&
                         !isOwnCastTrigger(game, ref, spell);
     }
-    return !(game->getActivePlayer() == casterId && (phase == mainPhase1 || phase == mainPhase2) && !otherOnStack);
+    return !(game->turn().getActivePlayer() == casterId && (phase == mainPhase1 || phase == mainPhase2) &&
+             !otherOnStack);
 }
 
 namespace
@@ -721,11 +728,12 @@ bool flashPermission(Server_Game *game,
         eachProvider(game, library, rules::CastRestrictionStatic::CastWithFlash, spell, [&](const Provider &p) {
             return (p.spec.sa == rules::CastRestrictionStatic::SaKind::Spell ||
                     p.spec.sa == rules::CastRestrictionStatic::SaKind::Any) &&
-                   p.spec.affectsCaster(casterId == p.controller->getPlayerId(), casterId == game->getActivePlayer()) &&
+                   p.spec.affectsCaster(casterId == p.controller->getPlayerId(),
+                                        casterId == game->turn().getActivePlayer()) &&
                    cardMatches(game, library, p, spell, casterId) && conditionHolds(game, library, p) &&
-                   (p.spec.flashPhase < 0 || game->getActivePhase() == p.spec.flashPhase) &&
+                   (p.spec.flashPhase < 0 || game->turn().getActivePhase() == p.spec.flashPhase) &&
                    (p.spec.turnOwner == rules::CastRestrictionStatic::TurnOwner::Any ||
-                    (game->getActivePlayer() == p.controller->getPlayerId()) ==
+                    (game->turn().getActivePlayer() == p.controller->getPlayerId()) ==
                         (p.spec.turnOwner == rules::CastRestrictionStatic::TurnOwner::You)) &&
                    // Spell.<prop>: a No never grants flash; Unknown fails open (a cast is not refused on a fact the
                    // server could not read), like an unreadable Flash grant above.
@@ -778,7 +786,7 @@ static bool mayFlashUsed(Server_Game *game,
     if (types.contains(QLatin1String("Instant"))) {
         return false;
     }
-    if (payingAltCost && game->getActivePhase() == combat::DECLARE_BLOCKERS_PHASE) {
+    if (payingAltCost && game->turn().getActivePhase() == combat::DECLARE_BLOCKERS_PHASE) {
         for (const QString &keyword : face->keywords) {
             if (rules::AltCastSpec::parse(keyword).kind == rules::AltCastSpec::Sneak) {
                 return false;
@@ -905,7 +913,7 @@ QString castTimingRefusal(Server_Game *game,
     }
     // KW-SNEAK: the declare blockers window belongs to the Sneak alternative cost, not to a Sneak card cast for its
     // normal mana cost; whether the cost returns an attacker is checked when it is paid.
-    if (payingAltCost && game->getActivePhase() == combat::DECLARE_BLOCKERS_PHASE) {
+    if (payingAltCost && game->turn().getActivePhase() == combat::DECLARE_BLOCKERS_PHASE) {
         for (const QString &keyword : face->keywords) {
             if (rules::AltCastSpec::parse(keyword).kind == rules::AltCastSpec::Sneak) {
                 return {};

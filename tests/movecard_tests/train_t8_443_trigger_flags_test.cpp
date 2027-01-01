@@ -115,7 +115,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -442,7 +442,7 @@ TEST_F(TriggerFlagsTest, OffersWhenTheWatcherWasMonarchAsTheTurnBegan)
     GameCommand next;
     next.MutableExtension(Command_NextTurn::ext);
     ASSERT_EQ(send(players[0], next), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
     ASSERT_EQ(setMonarchCmd(players[1], players[1]->getPlayerId(), game, rc), Response::RespOk);
     EXPECT_EQ(triggerOffers(players[0]).size(), 1);
 }

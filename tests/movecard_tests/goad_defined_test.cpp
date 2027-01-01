@@ -117,7 +117,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -209,13 +209,13 @@ TEST_F(GoadDefinedTest, GoadsEveryOpposingCreatureAndUndoes)
     place(players[2], "Test Bear", ZoneNames::TABLE);
     Server_Card *spell = place(players[0], "Test Horn", ZoneNames::STACK);
     ASSERT_EQ(resolve(spell), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 2);
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 2);
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         EXPECT_EQ(buff.goadedBy, 0);
         EXPECT_NE(buff.targetPlayerId, mine->getZone()->getPlayer()->getPlayerId());
     }
     ASSERT_EQ(undo(), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(GoadDefinedTest, PermanentDurationOutlastsGoadersNextTurnAndUndoes)
@@ -224,13 +224,13 @@ TEST_F(GoadDefinedTest, PermanentDurationOutlastsGoadersNextTurnAndUndoes)
     place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *spell = place(players[0], "Test Permanent Horn", ZoneNames::STACK);
     ASSERT_EQ(resolve(spell), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    const EndOfTurnBuff buff = game->getEotBuffs().first();
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    const EndOfTurnBuff buff = game->buffs().getEotBuffs().first();
     EXPECT_EQ(buff.goadedBy, 0);
     EXPECT_EQ(buff.duration.kind, serverrules::Duration::Kind::Permanent);
     EXPECT_EQ(buff.duration.playerId, -1);
     ASSERT_EQ(undo(), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(GoadDefinedTest, GoadsTheEarlierLinksTarget)
@@ -242,7 +242,7 @@ TEST_F(GoadDefinedTest, GoadsTheEarlierLinksTarget)
     ASSERT_EQ(aim(players[0], spell, bear), Response::RespOk);
     ASSERT_EQ(resolve(spell), Response::RespOk);
     int goads = 0;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.goadedBy == 0) {
             ++goads;
             EXPECT_EQ(buff.targetPlayerId, 1);

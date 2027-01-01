@@ -149,11 +149,6 @@ public:
         return {};
     }
 
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {};
-    }
-
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
         const int id = step.data.value(kSwapId).toInt();

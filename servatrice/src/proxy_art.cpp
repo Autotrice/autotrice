@@ -19,6 +19,16 @@ namespace
 
 constexpr int kJpegQuality = 92;
 
+QString idFromHash(const QByteArray &sha256)
+{
+    return QStringLiteral("proxy-") + QString::fromLatin1(sha256.toHex().left(32));
+}
+
+QString cardKey(const QString &name)
+{
+    return name.simplified().toLower();
+}
+
 } // namespace
 
 Prepared prepare(const QByteArray &upload, const Limits &limits)
@@ -80,9 +90,22 @@ Prepared prepare(const QByteArray &upload, const Limits &limits)
         return result;
     }
     result.jpeg = out.data();
-    result.id = QStringLiteral("proxy-") +
-                QString::fromLatin1(QCryptographicHash::hash(result.jpeg, QCryptographicHash::Sha256).toHex().left(32));
+    result.pictureId = idFromHash(QCryptographicHash::hash(result.jpeg, QCryptographicHash::Sha256));
     return result;
+}
+
+QString uploadId(const QByteArray &jpeg, int ownerId, const QString &cardName)
+{
+    // The picture goes in as its fixed-length hash and the name last, so no two different inputs read the same.
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    hash.addData(QCryptographicHash::hash(jpeg, QCryptographicHash::Sha256));
+    hash.addData(QByteArray::number(ownerId) + '\n' + cardKey(cardName).toUtf8());
+    return idFromHash(hash.result());
+}
+
+bool sameCardName(const QString &a, const QString &b)
+{
+    return cardKey(a) == cardKey(b);
 }
 
 bool isValidId(const QString &id)
@@ -124,7 +147,7 @@ bool Store::write(const QString &id, const QByteArray &jpeg) const
         return false;
     }
     if (QFile::exists(pathFor(id))) {
-        return true;
+        return read(id) == jpeg;
     }
     QSaveFile file(pathFor(id));
     if (!file.open(QIODevice::WriteOnly) || file.write(jpeg) != jpeg.size()) {

@@ -8,8 +8,8 @@
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
-#include "game/server_combat.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -28,13 +28,13 @@
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -104,7 +104,8 @@ protected:
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
-        for (const auto &[file, key] : {std::pair{"h/hold_at_bay.txt", "holdatbay"}, std::pair{"m/mending_hands.txt", "mendinghands"}}) {
+        for (const auto &[file, key] :
+             {std::pair{"h/hold_at_bay.txt", "holdatbay"}, std::pair{"m/mending_hands.txt", "mendinghands"}}) {
             const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
             QFile f(folder + "/" + file); // the real Forge script, when the cardsfolder is set
             if (!folder.isEmpty() && f.open(QIODevice::ReadOnly)) {
@@ -211,21 +212,28 @@ protected:
     }
 };
 
-
 TEST_F(PreventDamageTest, SupportCheck)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | ValidTgts$ Creature | Amount$ 3")), QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ PreventDamage | Cost$ T | Defined$ Self | Amount$ 1")), QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | ValidTgts$ Creature | Amount$ All")), QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | ValidTgts$ Creature | Amount$ 3")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ PreventDamage | Cost$ T | Defined$ Self | Amount$ 1")),
+              QStringList{});
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | ValidTgts$ Creature | Amount$ All")),
+              QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | ValidTgts$ Any | Amount$ 1")), QStringList{});
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ PreventDamage | Cost$ T | ValidTgts$ Player | Amount$ 1")), QStringList{});
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | ValidTgts$ Any | Defined$ Self | Amount$ 1")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | ValidTgts$ Creature | Amount$ X")).isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(
-                                      "SP$ PreventDamage | ValidTgts$ Creature | Amount$ 1 | PreventionSubAbility$ Sub"))
-                     .isEmpty());
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ PreventDamage | Cost$ T | ValidTgts$ Player | Amount$ 1")),
+              QStringList{});
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | ValidTgts$ Any | Defined$ Self | Amount$ 1"))
+            .isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | ValidTgts$ Creature | Amount$ X")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(
+            ScriptAbility::parse("SP$ PreventDamage | ValidTgts$ Creature | Amount$ 1 | PreventionSubAbility$ Sub"))
+            .isEmpty());
 }
 
 TEST_F(PreventDamageTest, ShieldStopsPartOfABoltThenIsGone)
@@ -236,7 +244,7 @@ TEST_F(PreventDamageTest, ShieldStopsPartOfABoltThenIsGone)
     ASSERT_EQ(arrow(players[0], ward, bear), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], ward, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 2);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, bear->getId()), 2);
 
     Server_Card *bolt = put(players[0], "Test Bolt", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], bolt, bear), Response::RespOk);
@@ -244,15 +252,15 @@ TEST_F(PreventDamageTest, ShieldStopsPartOfABoltThenIsGone)
     ASSERT_EQ(resolve(players[0], bolt, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
     EXPECT_EQ(bear->getDamage(), 1);
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
-    EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, bear->getId()), 0);
     EXPECT_TRUE(hasNotice(ges2, Event_GameLogNotice::DAMAGE_PREVENTED));
 
     // Undoing the bolt takes the damage back and gives the shield back; the shield can then be undone itself.
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(bear->getDamage(), 0);
-    EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 2);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, bear->getId()), 2);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, bear->getId()), 0);
 }
 
 TEST_F(PreventDamageTest, BigShieldStopsTheWholeBoltAndKeepsTheRest)
@@ -269,11 +277,11 @@ TEST_F(PreventDamageTest, BigShieldStopsTheWholeBoltAndKeepsTheRest)
     GameEventStorage ges2;
     ASSERT_EQ(resolve(players[0], bolt, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
     EXPECT_EQ(bear->getDamage(), 0);
-    EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 2);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, bear->getId()), 2);
     EXPECT_TRUE(hasNotice(ges2, Event_GameLogNotice::DAMAGE_PREVENTED));
 
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 5);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, bear->getId()), 5);
 }
 
 TEST_F(PreventDamageTest, WithoutAShieldDamageIsDealt)
@@ -300,9 +308,9 @@ TEST_F(PreventDamageTest, ShieldReducesCombatDamageAndLifelinkAndUndoRestores)
     shield.targetCardId = wall->getId();
     shield.preventAmount = 1;
     shield.sourceName = "Test Ward";
-    game->addEotBuffs({shield});
+    effecthandlers::addBuffsRecordedByCaller(game, {shield});
 
-    game->setActivePhase(5); // declare attackers
+    game->turn().setActivePhase(5); // declare attackers
     Command_DeclareAttacker attack;
     attack.set_card_id(vampire->getId());
     attack.set_defender_player_id(1);
@@ -315,7 +323,7 @@ TEST_F(PreventDamageTest, ShieldReducesCombatDamageAndLifelinkAndUndoRestores)
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
     }
-    game->setActivePhase(6); // declare blockers
+    game->turn().setActivePhase(6); // declare blockers
     {
         ResponseContainer rc(0);
         GameEventStorage ges;
@@ -334,15 +342,15 @@ TEST_F(PreventDamageTest, ShieldReducesCombatDamageAndLifelinkAndUndoRestores)
         Command_DealCombatDamage deal;
         ASSERT_EQ(players[0]->cmdDealCombatDamage(deal, rc, dealt), Response::RespOk);
     }
-    EXPECT_EQ(wall->getDamage(), 1);       // 2 damage, 1 prevented
-    EXPECT_EQ(life(players[0]), 41);       // lifelink gains only what was dealt
-    EXPECT_EQ(game->preventShieldOf(1, wall->getId()), 0);
+    EXPECT_EQ(wall->getDamage(), 1); // 2 damage, 1 prevented
+    EXPECT_EQ(life(players[0]), 41); // lifelink gains only what was dealt
+    EXPECT_EQ(game->buffs().preventShieldOf(1, wall->getId()), 0);
     EXPECT_TRUE(hasNotice(dealt, Event_GameLogNotice::DAMAGE_PREVENTED));
 
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(wall->getDamage(), 0);
     EXPECT_EQ(life(players[0]), 40);
-    EXPECT_EQ(game->preventShieldOf(1, wall->getId()), 1);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, wall->getId()), 1);
 }
 
 TEST_F(PreventDamageTest, DefinedYouShieldsTheCaster)
@@ -358,13 +366,14 @@ TEST_F(PreventDamageTest, DefinedYouShieldsTheCaster)
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | Defined$ You | Amount$ 1 | CombatDamage$ False"))
             .isEmpty());
-    EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | Defined$ Remembered | Amount$ 1")).isEmpty());
+    EXPECT_FALSE(
+        checkAbilityLink(ScriptAbility::parse("SP$ PreventDamage | Defined$ Remembered | Amount$ 1")).isEmpty());
     startGame();
     Server_Card *ward = put(players[0], "Test You Ward", ZoneNames::STACK);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], ward, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    EXPECT_EQ(game->preventShieldOf(0, -1), 2);
-    EXPECT_EQ(game->preventShieldOf(1, -1), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(0, -1), 2);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 0);
 }
 
 TEST_F(PreventDamageTest, DefinedEnchantedAndEquippedShieldAttachedHostAndRefuseUnattached)
@@ -404,9 +413,9 @@ TEST_F(PreventDamageTest, DefinedEnchantedAndEquippedShieldAttachedHostAndRefuse
     }
     GameEventStorage enchGes;
     ASSERT_EQ(activateAndResolve(aura, enchGes), Response::RespOk) << refusalOf(enchGes).toStdString();
-    EXPECT_EQ(game->preventShieldOf(1, oppBear->getId()), 2);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, oppBear->getId()), 2);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_EQ(game->preventShieldOf(1, oppBear->getId()), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, oppBear->getId()), 0);
 
     // Unattached equipment refuses, attached shields own bear and undo removes it.
     GameEventStorage unattachedEquip;
@@ -424,9 +433,9 @@ TEST_F(PreventDamageTest, DefinedEnchantedAndEquippedShieldAttachedHostAndRefuse
     }
     GameEventStorage eqGes;
     ASSERT_EQ(activateAndResolve(equip, eqGes), Response::RespOk) << refusalOf(eqGes).toStdString();
-    EXPECT_EQ(game->preventShieldOf(0, ownBear->getId()), 3);
+    EXPECT_EQ(game->buffs().preventShieldOf(0, ownBear->getId()), 3);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_EQ(game->preventShieldOf(0, ownBear->getId()), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(0, ownBear->getId()), 0);
 }
 
 TEST_F(PreventDamageTest, PlayerShieldStopsPartOfABoltThenIsGoneAndUndoRestores)
@@ -436,21 +445,21 @@ TEST_F(PreventDamageTest, PlayerShieldStopsPartOfABoltThenIsGoneAndUndoRestores)
     ASSERT_EQ(arrow(players[0], ward, players[1]), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], ward, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    EXPECT_EQ(game->preventShieldOf(1, -1), 2);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 2);
 
     Server_Card *bolt = put(players[0], "Test Any Bolt", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], bolt, players[1]), Response::RespOk);
     GameEventStorage ges2;
     ASSERT_EQ(resolve(players[0], bolt, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
     EXPECT_EQ(life(players[1]), 39); // 3 damage, 2 prevented
-    EXPECT_EQ(game->preventShieldOf(1, -1), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 0);
     EXPECT_TRUE(hasNotice(ges2, Event_GameLogNotice::DAMAGE_PREVENTED));
 
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(life(players[1]), 40);
-    EXPECT_EQ(game->preventShieldOf(1, -1), 2);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 2);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_EQ(game->preventShieldOf(1, -1), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 0);
 }
 
 TEST_F(PreventDamageTest, PlayerShieldSurvivesRecomputeAndStopsCombatDamage)
@@ -463,12 +472,12 @@ TEST_F(PreventDamageTest, PlayerShieldSurvivesRecomputeAndStopsCombatDamage)
     shield.targetCardId = -1;
     shield.preventAmount = 1;
     shield.sourceName = "Test Any Ward";
-    game->addEotBuffs({shield});
+    effecthandlers::addBuffsRecordedByCaller(game, {shield});
     GameEventStorage recompute;
     game->recomputeStatics(recompute);
-    EXPECT_EQ(game->preventShieldOf(1, -1), 1); // not pruned for lack of a card
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 1); // not pruned for lack of a card
 
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     Command_DeclareAttacker attack;
     attack.set_card_id(bear->getId());
     attack.set_defender_player_id(1);
@@ -481,7 +490,7 @@ TEST_F(PreventDamageTest, PlayerShieldSurvivesRecomputeAndStopsCombatDamage)
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
     }
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     {
         ResponseContainer rc(0);
         GameEventStorage ges;
@@ -496,10 +505,10 @@ TEST_F(PreventDamageTest, PlayerShieldSurvivesRecomputeAndStopsCombatDamage)
         ASSERT_EQ(players[0]->cmdDealCombatDamage(deal, rc, dealt), Response::RespOk);
     }
     EXPECT_EQ(life(players[1]), 39); // 2 damage, 1 prevented
-    EXPECT_EQ(game->preventShieldOf(1, -1), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 0);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(life(players[1]), 40);
-    EXPECT_EQ(game->preventShieldOf(1, -1), 1);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 1);
 }
 
 // Real Forge scripts that were blocked on valid:Player (PreventDamage | ValidTgts$ Any).
@@ -514,13 +523,13 @@ TEST_F(PreventDamageTest, RealHoldAtBayAndMendingHandsShieldAPlayerAndACreature)
     ASSERT_EQ(arrow(players[0], hold, players[1]), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], hold, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    EXPECT_EQ(game->preventShieldOf(1, -1), 7);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 7);
     Server_Card *mend = put(players[0], "Mending Hands", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], mend, bear), Response::RespOk);
     GameEventStorage ges2;
     ASSERT_EQ(resolve(players[0], mend, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
-    EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 4);
-    EXPECT_EQ(game->preventShieldOf(1, -1), 7);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, bear->getId()), 4);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 7);
 }
 
 TEST_F(PreventDamageTest, RandomRecipientShieldsACreatureOrAPlayerAndUndoes)
@@ -531,10 +540,10 @@ TEST_F(PreventDamageTest, RandomRecipientShieldsACreatureOrAPlayerAndUndoes)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], ward, ges), Response::RespOk) << refusalOf(ges).toStdString();
     // The test RNG takes the first candidate: the creature comes before the players.
-    EXPECT_EQ(game->preventShieldOf(players[1]->getPlayerId(), bear->getId()), 3);
-    EXPECT_EQ(game->preventShieldOf(players[0]->getPlayerId(), -1), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(players[1]->getPlayerId(), bear->getId()), 3);
+    EXPECT_EQ(game->buffs().preventShieldOf(players[0]->getPlayerId(), -1), 0);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_EQ(game->preventShieldOf(players[1]->getPlayerId(), bear->getId()), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(players[1]->getPlayerId(), bear->getId()), 0);
 }
 
 TEST_F(PreventDamageTest, RandomRecipientFallsToAPlayerWithNoCreature)
@@ -545,7 +554,7 @@ TEST_F(PreventDamageTest, RandomRecipientFallsToAPlayerWithNoCreature)
     ASSERT_EQ(resolve(players[0], ward, ges), Response::RespOk) << refusalOf(ges).toStdString();
     int shielded = 0;
     for (Server_Player *p : players) {
-        shielded += game->preventShieldOf(p->getPlayerId(), -1);
+        shielded += game->buffs().preventShieldOf(p->getPlayerId(), -1);
     }
     EXPECT_EQ(shielded, 3);
 }

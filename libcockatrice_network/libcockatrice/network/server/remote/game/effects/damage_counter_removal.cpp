@@ -219,34 +219,28 @@ Outcome decide(Server_Game *game,
 
     const QString name = effecthandlers::nameOf(card);
     const QString id = QStringLiteral(":%1:%2").arg(victim->getPlayerId()).arg(card->getId());
-    PromptSpec spec;
-    spec.kind = PromptSpec::PickMode;
-    spec.responderId = victim->getPlayerId();
+    QString shieldLabel = QStringLiteral("Use up %1 of its prevention shield").arg(shieldUsed);
+    if (lostWithShield > 0) {
+        shieldLabel += QStringLiteral(" and remove %1 %2 counter(s)").arg(lostWithShield).arg(out.counterType);
+    }
+    const QString shieldKey = QStringLiteral("shield") + id;
+    PromptSpec spec = twoOptionPrompt(
+        PromptSpec::PickMode, victim->getPlayerId(), QStringLiteral("Choose what prevents the damage to %1").arg(name),
+        shieldKey, QStringLiteral("counter") + id, shieldLabel,
+        QStringLiteral("Remove %1 %2 counter(s) and keep the shield").arg(out.removed).arg(out.counterType));
     spec.min = 1;
     spec.max = 1;
-    spec.text = QStringLiteral("Choose what prevents the damage to %1").arg(name);
-    PromptOption shieldFirst;
-    shieldFirst.key = QStringLiteral("shield") + id;
-    shieldFirst.label = QStringLiteral("Use up %1 of its prevention shield").arg(shieldUsed);
-    if (lostWithShield > 0) {
-        shieldFirst.label += QStringLiteral(" and remove %1 %2 counter(s)").arg(lostWithShield).arg(out.counterType);
-    }
-    PromptOption counterFirst;
-    counterFirst.key = QStringLiteral("counter") + id;
-    counterFirst.label =
-        QStringLiteral("Remove %1 %2 counter(s) and keep the shield").arg(out.removed).arg(out.counterType);
-    for (PromptOption *option : {&shieldFirst, &counterFirst}) {
-        option->playerId = victim->getPlayerId();
-        option->zoneName = ZoneNames::TABLE;
-        option->cardId = card->getId();
-        spec.options.append(*option);
+    for (PromptOption &option : spec.options) {
+        option.playerId = victim->getPlayerId();
+        option.zoneName = ZoneNames::TABLE;
+        option.cardId = card->getId();
     }
     QStringList keys;
     if (!ask(spec, keys)) {
         out.asking = true;
         return out;
     }
-    if (keys.value(0) == shieldFirst.key) {
+    if (keys.value(0) == shieldKey) {
         out.useShield = true;
         out.removed = lostWithShield;
     }

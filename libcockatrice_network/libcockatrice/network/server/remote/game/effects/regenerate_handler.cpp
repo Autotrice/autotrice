@@ -160,7 +160,7 @@ public:
     {
         if (step.data.value(kMode).toString() == kGrant) {
             // The shield is gone once it was used (or the turn ended, or its permanent left).
-            for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
                 if (buff == step.addedBuffs.value(0)) {
                     return {};
                 }
@@ -200,7 +200,7 @@ public:
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
         if (step.data.value(kMode).toString() == kGrant) {
-            game->removeEotBuffs(step.addedBuffs);
+            game->buffs().removeEotBuffs(step.addedBuffs);
             return;
         }
         // A use of the shield: untap and re-mark the damage as it was, and give the shield back.
@@ -232,7 +232,7 @@ public:
             shield.targetPlayerId = p->getPlayerId();
             shield.targetCardId = currentId;
             shield.targetCard = permanent;
-            game->addEotBuffs({shield});
+            effecthandlers::detail::addEotBuffs(game, {shield});
         }
     }
 };

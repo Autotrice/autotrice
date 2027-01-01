@@ -96,7 +96,7 @@ public:
                 where = QStringLiteral("t");
                 if (now >= 0 && cloaked) {
                     if (Server_Card *card = table->getCard(now)) {
-                        card->setCloaked(true);
+                        card->setFaceDownBy(FaceDownBy::Cloak);
                     }
                 }
             } else if (graveyard.contains(id)) {
@@ -118,7 +118,7 @@ public:
             TriggerEvent event;
             event.kind = rules::TriggerSpec::Event::ManifestDread;
             event.controllerId = player->getPlayerId();
-            event.turnPlayerId = game->getActivePlayer();
+            event.turnPlayerId = game->turn().getActivePlayer();
             game->noteTriggerEvent(event);
         }
         ResolveUndoStep step = effecthandlers::handlerStep(kManifest, player->getPlayerId(), -1);
@@ -194,7 +194,7 @@ public:
                 continue;
             }
             if (cloaked) {
-                entered->setCloaked(true);
+                entered->setFaceDownBy(FaceDownBy::Cloak);
             }
             ResolveUndoStep step = effecthandlers::handlerStep(kManifest, ownerId, card->getId());
             step.data.insert(QStringLiteral("origin"), from->getName());
@@ -276,19 +276,9 @@ public:
         tokenStep.createdTokenIds.append(token->getId());
         undoSteps.append(tokenStep);
         // COUNTER-WRITERS: the token enters with its counters, so the counter lines of the battlefield change them.
-        const int counters = library ? effectsupport::replacedCounterCount(*library, players, token, caster,
-                                                                           QStringLiteral("+1/+1"), amount, caster)
-                                     : amount;
-        if (counters < 1) {
-            return; // incubate 0: the Incubator token with no counters (CR 701.53a)
-        }
-        Command_SetCardCounter cmd;
-        cmd.set_zone(ZoneNames::TABLE);
-        cmd.set_card_id(token->getId());
-        cmd.set_counter_type("+1/+1");
-        cmd.set_counter_value(counters);
-        ResponseContainer rc(0);
-        caster->cmdSetCardCounter(cmd, rc, ges); // the counters go with the token on undo
+        // addCounters applies them; incubate 0 is the Incubator token with no counters (CR 701.53a). The counters go
+        // with the token on undo.
+        effecthandlers::addCounters(ges, caster, table, token, QStringLiteral("+1/+1"), amount, nullptr, caster, false);
     }
 
 private:
@@ -986,15 +976,6 @@ public:
             *ctx.tokensPlanned = tokenPlan.total;
         }
         return {};
-    }
-
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {};
-    }
-
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
-    {
     }
 };
 

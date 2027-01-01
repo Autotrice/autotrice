@@ -4,6 +4,7 @@
 
 #include "script_support.h"
 #include "zone_move_spec.h"
+#include "zone_words.h"
 
 #include <QHash>
 #include <QRegularExpression>
@@ -116,9 +117,10 @@ PanharmoniconStatic PanharmoniconStatic::parse(const ScriptAbility &ability)
 
     // ValidZone$: where the watcher may sit. The offer path watches the battlefield, permanents that just left it,
     // and cards in the command, graveyard and exile zones and on the stack; a zone it never watches stays manual.
-    static const QSet<QString> watchableZones = {QStringLiteral("table"), QStringLiteral("stack"),
-                                                 QStringLiteral("command"), QStringLiteral("grave"),
-                                                 QStringLiteral("rfg")};
+    static const QSet<QString> watchableZones = {
+        QString::fromLatin1(ZoneNames::TABLE), QString::fromLatin1(ZoneNames::STACK),
+        QString::fromLatin1(ZoneNames::COMMAND), QString::fromLatin1(ZoneNames::GRAVE),
+        QString::fromLatin1(ZoneNames::EXILE)};
     const QString validZone = ability.param(QStringLiteral("ValidZone")).trimmed();
     for (const QString &part : validZone.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
         const QString name = part.trimmed();
@@ -161,9 +163,10 @@ PanharmoniconStatic PanharmoniconStatic::parse(const ScriptAbility &ability)
                 zoneModes =
                     zoneModes && (mode == QLatin1String("ChangesZone") || mode == QLatin1String("ChangesZoneAll"));
             }
-            const bool enters = result.originZones.isEmpty() && result.destinationZones == QStringList{"table"};
-            const bool dies =
-                result.originZones == QStringList{"table"} && result.destinationZones == QStringList{"grave"};
+            const bool enters =
+                result.originZones.isEmpty() && result.destinationZones == QStringList{ZoneNames::TABLE};
+            const bool dies = result.originZones == QStringList{ZoneNames::TABLE} &&
+                              result.destinationZones == QStringList{ZoneNames::GRAVE};
             if (!zoneModes || (!enters && !dies)) {
                 result.reasons.append(QStringLiteral("mode:") +
                                       (validMode.isEmpty() ? QStringLiteral("(none)") : validMode));
@@ -252,7 +255,7 @@ PanharmoniconStatic PanharmoniconStatic::parse(const ScriptAbility &ability)
     // RoomEntered: the room ability of a dungeon in the command zone; ValidCard$ judges the dungeon, so the watcher
     // zone must be the command zone and no cause card exists.
     if (result.cause == Cause::Room) {
-        if (result.validZones != QStringList{"command"}) {
+        if (result.validZones != QStringList{ZoneNames::COMMAND}) {
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:ValidZone")));
         }
         if (!cause.isEmpty()) {

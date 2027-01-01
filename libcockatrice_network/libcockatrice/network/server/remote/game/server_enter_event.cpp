@@ -158,7 +158,7 @@ bool anyKeywordModifiersLookahead(Server_Game *game,
         }
     }
     if (game) {
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (!buff.addKeywords.isEmpty() || !buff.removeKeywords.isEmpty()) {
                 return true;
             }
@@ -664,8 +664,7 @@ bool holderZoneActive(const rules::ReplacementSpec &spec, const Server_Card *hol
     const Server_CardZone *zone = holder ? holder->getZone() : nullptr;
     const QString name = zone ? zone->getName() : QString();
     for (const QString &forge : spec.activeZones) {
-        if ((forge == QLatin1String("Battlefield") && name == QLatin1String(ZoneNames::TABLE)) ||
-            (forge == QLatin1String("Command") && name == QLatin1String(ZoneNames::COMMAND))) {
+        if (!name.isEmpty() && rules::forgeZoneToServerZoneIn(forge, {"Battlefield", "Command"}) == name) {
             return true;
         }
     }
@@ -1088,7 +1087,7 @@ bool selfEnterConditionHolds(const rules::ReplacementSpec::EnterTapped &et,
             if (!controller || !game) {
                 return false;
             }
-            const int turns = et.usesYourTurns ? game->getTurnsTaken(controller->getPlayerId()) : 0;
+            const int turns = et.usesYourTurns ? game->turn().getTurnsTaken(controller->getPlayerId()) : 0;
             const bool starting = game->getStartingPlayer() == controller->getPlayerId();
             const int value = turns + (starting ? et.startingValue : et.otherwiseValue);
             return et.compare.test(value, et.compare.value);
@@ -1103,7 +1102,7 @@ bool selfEnterConditionHolds(const rules::ReplacementSpec::EnterTapped &et,
             rules::BoardView board = serverrules::buildBoard(live, library, controller, card,
                                                              serverrules::anyTypeChangingStatic(live, library));
             board.yourTurn = activePlayerId == controller->getPlayerId();
-            board.yourTurns = game->getTurnsTaken(controller->getPlayerId());
+            board.yourTurns = game->turn().getTurnsTaken(controller->getPlayerId());
             board.startingPlayer = game->getStartingPlayer() == controller->getPlayerId();
             if (card->getXPaid() >= 0) {
                 board.xPaid = card->getXPaid();
@@ -1254,7 +1253,7 @@ void applyEnterAnimate(Server_Game *game,
     if (undoSteps) {
         effecthandlers::addEotBuffsWithUndo(game, {buff}, *undoSteps);
     } else {
-        game->addEotBuffs({buff});
+        effecthandlers::addBuffsRecordedByCaller(game, {buff});
     }
     serverrules::invalidateActiveEvalCache(game);
 }
@@ -1498,19 +1497,19 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
             facts.escaped = hasEscape && castFrom == QLatin1String(ZoneNames::GRAVE);
         }
         facts.evokedKnown = true;
-        facts.evoked = item.card->isEvoked();
+        facts.evoked = item.card->castAs().mode == CastMode::Evoke;
         facts.blitzedKnown = true;
-        facts.blitzed = item.card->isBlitzed();
+        facts.blitzed = item.card->castAs().mode == CastMode::Blitz;
         facts.dashedKnown = true;
-        facts.dashed = item.card->isDashed();
+        facts.dashed = item.card->castAs().mode == CastMode::Dash;
         facts.impendedKnown = true;
-        facts.impended = item.card->isImpended();
+        facts.impended = item.card->castAs().mode == CastMode::Impend;
         facts.warpedKnown = true;
-        facts.warped = item.card->isWarped();
+        facts.warped = item.card->castAs().mode == CastMode::Warp;
         facts.webSlingedKnown = true;
-        facts.webSlinged = item.card->isWebSlinged();
+        facts.webSlinged = item.card->castAs().mode == CastMode::WebSling;
         facts.surgedKnown = true;
-        facts.surged = item.card->isSurged();
+        facts.surged = item.card->castAs().mode == CastMode::Surge;
         facts.castFromKnown = !item.card->getCastFromZone().isEmpty();
         facts.castFromZone = item.card->getCastFromZone();
         facts.commanderKnown = true;
@@ -1631,19 +1630,19 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
     facts.solvedKnown = true;
     facts.solved = card->isSolved();
     facts.evokedKnown = true;
-    facts.evoked = card->isEvoked();
+    facts.evoked = card->castAs().mode == CastMode::Evoke;
     facts.blitzedKnown = true;
-    facts.blitzed = card->isBlitzed();
+    facts.blitzed = card->castAs().mode == CastMode::Blitz;
     facts.dashedKnown = true;
-    facts.dashed = card->isDashed();
+    facts.dashed = card->castAs().mode == CastMode::Dash;
     facts.impendedKnown = true;
-    facts.impended = card->isImpended();
+    facts.impended = card->castAs().mode == CastMode::Impend;
     facts.warpedKnown = true;
-    facts.warped = card->isWarped();
+    facts.warped = card->castAs().mode == CastMode::Warp;
     facts.webSlingedKnown = true;
-    facts.webSlinged = card->isWebSlinged();
+    facts.webSlinged = card->castAs().mode == CastMode::WebSling;
     facts.surgedKnown = true;
-    facts.surged = card->isSurged();
+    facts.surged = card->castAs().mode == CastMode::Surge;
     const QString castZone =
         !card->getEnteredCastFrom().isEmpty() ? card->getEnteredCastFrom() : card->getCastFromZone();
     facts.castFromKnown = !castZone.isEmpty();
@@ -1728,7 +1727,7 @@ rules::BoardView buildLookaheadBoard(Server_Game *game,
 {
     rules::BoardView board;
     if (game) {
-        board.yourTurn = sourceController && game->getActivePlayer() == sourceController->getPlayerId();
+        board.yourTurn = sourceController && game->turn().getActivePlayer() == sourceController->getPlayerId();
         board.commanderCasts = sourceController ? serverrules::commanderCastCount(sourceController) : std::nullopt;
         if (game->getAutomateCardEffects()) {
             board.turnHistory = serverrules::turnHistoryFor(game);
@@ -2247,13 +2246,13 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
         const Server_CardZone *zone = selfCard->getZone();
         if (zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE) {
             const int pid = zone->getPlayer()->getPlayerId();
-            if (game->eotApplyTypes(pid, selfCard->getId(), result.facts.types)) {
+            if (game->buffs().eotApplyTypes(pid, selfCard->getId(), result.facts.types)) {
                 result.facts.typesKnown = true;
             }
             const bool creatureNow = result.facts.types.contains(QLatin1String("Creature")) ||
                                      result.facts.types.contains(QLatin1String("Kindred")) ||
                                      result.facts.types.contains(QLatin1String("Tribal"));
-            if (creatureNow && game->eotAllCreatureTypesOf(pid, selfCard->getId())) {
+            if (creatureNow && game->buffs().eotAllCreatureTypesOf(pid, selfCard->getId())) {
                 result.facts.changeling = true;
             }
         }
@@ -2451,7 +2450,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
     }
     if (!preMoveItem && selfCard && selfCard->getZone() && selfCard->getZone()->getPlayer()) {
         const int pid = selfCard->getZone()->getPlayer()->getPlayerId();
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.changesColors && buff.targetPlayerId == pid && buff.targetCardId == selfCard->getId()) {
                 colorEffects.append({buff.timestamp, buff.overwriteColors, buff.colors});
             }
@@ -3073,7 +3072,7 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
                     bool unknown = false;
                     if (!plan.usedLines.contains(selfTapKey) &&
                         selfEnterConditionHolds(*et, face, library, live, game, controller, item.card,
-                                                excludedFromBoard, game->getActivePlayer(), lifeSpentByPlayer,
+                                                excludedFromBoard, game->turn().getActivePlayer(), lifeSpentByPlayer,
                                                 &unknown)) {
                         selfTapped = true;
                     } else if (unknown) {
@@ -3881,7 +3880,7 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
                     bool unknown = false;
                     if (!plan.usedLines.contains(selfTapKey) &&
                         selfEnterConditionHolds(*et, face, library, live, game, controller, card, enteringSet,
-                                                game->getActivePlayer(), {}, &unknown)) {
+                                                game->turn().getActivePlayer(), {}, &unknown)) {
                         selfTapped = true;
                     } else if (unknown) {
                         selfTapUncertain = true;
@@ -4054,7 +4053,8 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                                      EnterPlan &plan,
                                      const QSet<const Server_Card *> &enteringSet,
                                      GameEventStorage &ges,
-                                     QList<ResolveUndoStep> *undoSteps)
+                                     QList<ResolveUndoStep> *undoSteps,
+                                     QList<ResolveUndoStep> *buffUndoSteps)
 {
     Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE) : nullptr;
     if (!controller || !table || controller->getConceded() || !table->getCards().contains(card) ||
@@ -4123,12 +4123,9 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
         const int startLoyalty = qMax(0, printedLoyalty - compleatedLoyaltyReduction(card, *face));
         if (loyaltyOk && printedLoyalty > 0) {
             plan.usedLines.insert(loyaltyKey);
-            const int landing = effectsupport::replacedCounterCount(
-                library, live, card, controller, enteringBattle ? QStringLiteral("defense") : QStringLiteral("loyalty"),
-                startLoyalty, controller, enteringSet);
             effecthandlers::addCounters(ges, controller, table, card,
-                                        enteringBattle ? QStringLiteral("defense") : QStringLiteral("loyalty"), landing,
-                                        undoSteps);
+                                        enteringBattle ? QStringLiteral("defense") : QStringLiteral("loyalty"),
+                                        startLoyalty, undoSteps);
         }
     }
 
@@ -4144,7 +4141,8 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                     {lookahead.uncertaintyReason, QStringLiteral("enters with counters"), QStringLiteral("enter-copy")},
                     ges);
             }
-            applyEtbCounters(game, library, controller, card, effectiveSelfFace, ges, enteringSet, undoSteps);
+            applyEtbCounters(game, library, controller, card, effectiveSelfFace, ges, enteringSet, undoSteps,
+                             buffUndoSteps);
         }
 
         // EFFECT-REMEMBERED: RememberedEntersWithCounters adds per replacement source (CR 614.5 usedLines).
@@ -4345,9 +4343,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                         continue;
                     }
                     plan.usedLines.insert(key);
-                    const int amount = effectsupport::replacedCounterCount(library, live, card, controller, counterType,
-                                                                           baseAmount, controller, enteringSet);
-                    effecthandlers::addCounters(ges, controller, table, card, counterType, amount, undoSteps);
+                    effecthandlers::addCounters(ges, controller, table, card, counterType, baseAmount, undoSteps);
                     applied = true;
                 }
                 if (applied) {
@@ -4403,11 +4399,8 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                                        ges);
                     continue;
                 }
-                const int amount =
-                    effectsupport::replacedCounterCount(library, live, card, controller, spec.enterTapped.counterType,
-                                                        spec.enterTapped.counterCount, controller, enteringSet);
-                effecthandlers::addCounters(ges, controller, table, card, spec.enterTapped.counterType, amount,
-                                            undoSteps);
+                effecthandlers::addCounters(ges, controller, table, card, spec.enterTapped.counterType,
+                                            spec.enterTapped.counterCount, undoSteps);
             }
         }
 
@@ -4500,9 +4493,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 }
             }
             for (const QString &counterType : read.counterTypes) {
-                const int amount = effectsupport::replacedCounterCount(library, live, card, controller, counterType,
-                                                                       baseAmount, controller, enteringSet);
-                effecthandlers::addCounters(ges, controller, table, card, counterType, amount, undoSteps);
+                effecthandlers::addCounters(ges, controller, table, card, counterType, baseAmount, undoSteps);
             }
             applyEnterAnimate(game, controller, card, read.animateKeywords, read.animateStatics, undoSteps);
             QList<ResolveUndoStep> discarded;
@@ -4856,7 +4847,7 @@ bool EnterBatch::planPreMove(Server_Game *game,
     serverrules::BoardEvalScope evalScope(game, library);
 
     // CR 616.1: Ask starting with the active player and proceeding in turn order, and within one player in item order.
-    const QList<int> seats = game->seatsFrom(game->getActivePlayer(), game->turnOrderStep());
+    const QList<int> seats = game->seatsFrom(game->turn().getActivePlayer(), game->turnOrderStep());
     const auto rankOf = [&seats](const Server_Player *controller) {
         const qsizetype at = controller ? seats.indexOf(controller->getPlayerId()) : -1;
         return at < 0 ? 0 : int(at);
@@ -5846,10 +5837,9 @@ void EnterBatch::commitPreMove(Server_Game *game,
                     }
                     const QString type =
                         Server_Card::normalizeCounterType(rules::EnterEventLinkSpec(branch).counterType().trimmed());
-                    const int amount = effectsupport::replacedCounterCount(
-                        library, serverrules::livePlayers(game), card, controller, type,
-                        rules::EnterEventLinkSpec(branch).counterNum().trimmed().toInt(), controller, enteringSet);
-                    effecthandlers::addCounters(ges, controller, table, card, type, amount, &undoSteps);
+                    effecthandlers::addCounters(ges, controller, table, card, type,
+                                                rules::EnterEventLinkSpec(branch).counterNum().trimmed().toInt(),
+                                                &undoSteps);
                 }
             }
         }
@@ -5865,10 +5855,8 @@ void EnterBatch::commitPreMove(Server_Game *game,
         for (const EnterPlan::DevourChoice &dev : plan.devourChoices) {
             if (dev.reveal) {
                 const QString type = QStringLiteral("+1/+1");
-                const int amount = effectsupport::replacedCounterCount(
-                    library, serverrules::livePlayers(game), card, controller, type,
-                    revealFromHand(dev.targets) * dev.perCreature, controller, enteringSet);
-                effecthandlers::addCounters(ges, controller, table, card, type, amount, &undoSteps);
+                effecthandlers::addCounters(ges, controller, table, card, type,
+                                            revealFromHand(dev.targets) * dev.perCreature, &undoSteps);
                 continue;
             }
             QList<QPair<Server_Player *, Server_Card *>> leaving;
@@ -5912,7 +5900,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
                     } else {
                         event.name = move.name; // the public name captured before a token ceased to exist
                     }
-                    event.turnPlayerId = game->getActivePlayer();
+                    event.turnPlayerId = game->turn().getActivePlayer();
                     game->noteTriggerEvent(event);
                 } else {
                     emitPreMoveRefusal(game, controller, card,
@@ -5923,10 +5911,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
             }
             card->setDevoured(devouredFacts);
             const QString type = QStringLiteral("+1/+1");
-            const int amount =
-                effectsupport::replacedCounterCount(library, serverrules::livePlayers(game), card, controller, type,
-                                                    devoured * dev.perCreature, controller, enteringSet);
-            effecthandlers::addCounters(ges, controller, table, card, type, amount, &undoSteps);
+            effecthandlers::addCounters(ges, controller, table, card, type, devoured * dev.perCreature, &undoSteps);
         }
 
         applyNonInteractive(game, library, controller, card, plan, enteringSet, ges, &undoSteps);
@@ -6143,16 +6128,23 @@ void EnterBatch::run(Server_Game *game, GameEventStorage &ges, bool copiesOnly)
                                              promptsStayFresh && item->prompt.has_value());
         }
 
+        ResolveRecord rollBuffs; // the die-roll base P/T buffs: the one enter change the card's move does not undo
+        rollBuffs.noSpell = true;
+        rollBuffs.spellName = QStringLiteral("Enter battlefield");
         for (PendingItem *item : ready) {
             const rules::CardFace *face = serverrules::printedFaceOf(*library, item->card);
             if (!face) {
                 continue;
             }
             applyNonInteractive(game, *library, item->controller, item->card, item->plan,
-                                enteringWith(game, item->card), ges);
+                                enteringWith(game, item->card), ges, nullptr, &rollBuffs.steps);
             if (!rules::checkSupport(*face).etbVetoed && !item->plan.manualFallback) {
                 item->card->setEtbReplacementApplied(true);
             }
+        }
+        if (!rollBuffs.steps.isEmpty()) {
+            rollBuffs.casterPlayerId = ready.first()->controller->getPlayerId();
+            game->recordEnterWork(rollBuffs);
         }
     }
 

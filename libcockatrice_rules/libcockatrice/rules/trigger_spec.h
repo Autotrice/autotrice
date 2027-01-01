@@ -10,6 +10,7 @@
 #include "trigger_spellcast.h"
 #include "triggers/damage_done.h"
 #include "valid_selector.h"
+#include "zone_words.h"
 
 #include <QStringList>
 
@@ -358,7 +359,7 @@ struct TriggerSpec
     /// True when a card sitting in @p zone (a server zone name) can set this trigger off.
     bool watchesFrom(const QString &zone) const
     {
-        return watchZones.isEmpty() ? zone == QLatin1String("table") : watchZones.contains(zone);
+        return watchZones.isEmpty() ? zone == QLatin1String(ZoneNames::TABLE) : watchZones.contains(zone);
     }
     /// SpellAbilityCast: the trigger is also set off by an activated ability (`event` stays SpellCast for the spell).
     Event alsoEvent = Event::None;

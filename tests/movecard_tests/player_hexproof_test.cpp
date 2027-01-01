@@ -4,12 +4,16 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
+#include "game/server_cant_target.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_mana.h"
 #include "game/server_player.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
@@ -17,52 +21,47 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
+#include <QProcessEnvironment>
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
-#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/rules/unless_spec.h>
-#include "game/server_mana.h"
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/rules/cant_target.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/unless_spec.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
-#include <libcockatrice/rules/script_support.h>
-
-#include <QFile>
-#include <QProcessEnvironment>
-#include "game/server_card_effects.h"
-#include "game/server_cant_target.h"
-#include <libcockatrice/rules/cant_target.h>
-
 
 namespace
 {
@@ -88,9 +87,10 @@ const char *kScripts[][2] = {
     {"turnward", "Name:Test Turn Ward\nManaCost:2\nTypes:Enchantment\n"
                  "S:Mode$ Continuous | Affected$ You,Card.Self | AddKeyword$ Hexproof | Condition$ PlayerTurn | "
                  "Description$ x\n"},
-    {"shieldward", "Name:Test Shield Ward\nManaCost:2\nTypes:Enchantment\n"
-                   "S:Mode$ Continuous | Affected$ You | AddKeyword$ Hexproof | IsPresent$ Card.Self+counters_GE1_SHIELD | "
-                   "Description$ x\n"},
+    {"shieldward",
+     "Name:Test Shield Ward\nManaCost:2\nTypes:Enchantment\n"
+     "S:Mode$ Continuous | Affected$ You | AddKeyword$ Hexproof | IsPresent$ Card.Self+counters_GE1_SHIELD | "
+     "Description$ x\n"},
 };
 
 /// The Forge cardsfolder: FORGE_CARDSFOLDER is the folder itself, or the Forge checkout root.
@@ -106,7 +106,8 @@ QString cardsFolder()
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Shock", "Shock", "Shock", "Test Hexproofer", "Test Hexproofer", "Test Shrouder", "Test Red Ward", "Test Chosen Ward", "Test Turn Ward", "Test Shield Ward", "Test Bear"}) {
+    for (const char *name : {"Shock", "Shock", "Shock", "Test Hexproofer", "Test Hexproofer", "Test Shrouder",
+                             "Test Red Ward", "Test Chosen Ward", "Test Turn Ward", "Test Shield Ward", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -142,7 +143,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -202,8 +203,8 @@ protected:
     }
 
     /// A client's Command_MoveCard of @p cards in one command, from @p from to the same player's @p to.
-    Response::ResponseCode moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from,
-                                   const char *to)
+    Response::ResponseCode
+    moveCmd(Server_Player *player, const QList<Server_Card *> &cards, const char *from, const char *to)
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -378,7 +379,7 @@ TEST_F(PlayerHexproofTest, ProtectionFromEverythingUntilEndOfTurn)
     EndOfTurnBuff buff;
     buff.targetPlayerId = players[1]->getPlayerId();
     buff.addKeywords = {QString::fromLatin1(rules::kPlayerProtectionKeyword)};
-    game->addEotBuffs({buff});
+    effecthandlers::addBuffsRecordedByCaller(game, {buff});
     EXPECT_FALSE(serverrules::cantTargetPlayerRefusal(game, server.library, players[0], shock, players[1]).isEmpty());
     EXPECT_TRUE(serverrules::cantTargetPlayerRefusal(game, server.library, players[0], shock, players[2]).isEmpty());
 }

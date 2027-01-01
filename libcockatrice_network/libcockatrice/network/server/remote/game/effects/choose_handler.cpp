@@ -41,6 +41,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/set_constraint.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
 
@@ -911,15 +912,6 @@ public:
         out.counts = false; // a choice alone changes nothing on the board
         return {};
     }
-
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {};
-    }
-
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
-    {
-    }
 };
 
 const QString kEvenOddFamily = QStringLiteral("ChooseEvenOdd");
@@ -955,15 +947,6 @@ public:
         ctx.remembered->chosenEvenOdd = keys.value(0) == QLatin1String("even");
         out.counts = false; // a choice alone changes nothing on the board
         return {};
-    }
-
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {};
-    }
-
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
-    {
     }
 };
 
@@ -1281,7 +1264,7 @@ public:
                 return reason;
             }
             for (int i = 0; i < choosers.size(); ++i) {
-                if (choosers.at(i)->getPlayerId() == ctx.game->getActivePlayer()) {
+                if (choosers.at(i)->getPlayerId() == ctx.game->turn().getActivePlayer()) {
                     std::rotate(choosers.begin(), choosers.begin() + i, choosers.end());
                     break;
                 }
@@ -1416,12 +1399,7 @@ public:
                             return false;
                         }
                         for (const QString &forge : spec.zones) {
-                            const QString name = forge == QLatin1String("Graveyard") ? QString(ZoneNames::GRAVE)
-                                                 : forge == QLatin1String("Exile")   ? QString(ZoneNames::EXILE)
-                                                 : forge == QLatin1String("Hand")    ? QString(ZoneNames::HAND)
-                                                 : forge == QLatin1String("Library") ? QString(ZoneNames::DECK)
-                                                 : forge == QLatin1String("Command") ? QString(ZoneNames::COMMAND)
-                                                                                     : QString(ZoneNames::TABLE);
+                            const QString name = rules::serverZoneOfForgeWordOr(forge, ZoneNames::TABLE);
                             if (zone->getName() == name) {
                                 return true;
                             }
@@ -1521,10 +1499,7 @@ public:
                         }
                         continue;
                     }
-                    const QString name = zoneName == QLatin1String("Graveyard") ? QString(ZoneNames::GRAVE)
-                                         : zoneName == QLatin1String("Exile")   ? QString(ZoneNames::EXILE)
-                                         : zoneName == QLatin1String("Command") ? QString(ZoneNames::COMMAND)
-                                                                                : QString(ZoneNames::TABLE);
+                    const QString name = rules::serverZoneOfForgeWordOr(zoneName, ZoneNames::TABLE);
                     for (Server_Player *player : ctx.players) {
                         if (spec.ofRememberedPlayer && player->getPlayerId() != spec.controllerId) {
                             continue;
@@ -2040,15 +2015,6 @@ public:
         out.counts = false; // a choice alone changes nothing on the board
         return {};
     }
-
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {};
-    }
-
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
-    {
-    }
 };
 
 } // namespace
@@ -2256,28 +2222,15 @@ PromptSpec effecthandlers::enterModePrompt(const rules::EtbChooseSpec &spec,
 
 PromptSpec effecthandlers::enterEvenOddPrompt(int responderId, const QString &cardName)
 {
-    PromptSpec prompt;
-    prompt.responderId = responderId;
-    prompt.kind = PromptSpec::PickMode;
-    prompt.min = 1;
-    prompt.max = 1;
-    prompt.text = QStringLiteral("Choose odd or even for %1").arg(cardName);
-    prompt.options.append({QStringLiteral("Odd"), QStringLiteral("Odd")});
-    prompt.options.append({QStringLiteral("Even"), QStringLiteral("Even")});
-    return prompt;
+    return twoOptionPrompt(PromptSpec::PickMode, responderId, QStringLiteral("Choose odd or even for %1").arg(cardName),
+                           QStringLiteral("Odd"), QStringLiteral("Even"));
 }
 
 PromptSpec effecthandlers::enterDirectionPrompt(int responderId, const QString &cardName)
 {
-    PromptSpec prompt;
-    prompt.responderId = responderId;
-    prompt.kind = PromptSpec::PickMode;
-    prompt.min = 1;
-    prompt.max = 1;
-    prompt.text = QStringLiteral("Choose left or right for %1").arg(cardName);
-    prompt.options.append({QStringLiteral("Left"), QStringLiteral("Left")});
-    prompt.options.append({QStringLiteral("Right"), QStringLiteral("Right")});
-    return prompt;
+    return twoOptionPrompt(PromptSpec::PickMode, responderId,
+                           QStringLiteral("Choose left or right for %1").arg(cardName), QStringLiteral("Left"),
+                           QStringLiteral("Right"));
 }
 
 PromptSpec effecthandlers::enterNumberPrompt(const rules::EtbChooseSpec &spec, int responderId, const QString &cardName)

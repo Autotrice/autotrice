@@ -157,7 +157,7 @@ TEST_F(TurnStructureTest, EndOfTurnSacrificeFiresAtTheEndStep)
     ASSERT_EQ(game->getEndStepDuties().size(), 1);
     EXPECT_EQ(game->getEndStepDuties().first().cardId, bear->getId());
 
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty());
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
 }
@@ -172,7 +172,7 @@ TEST_F(TurnStructureTest, EndOfTurnExileFiresAtTheEndStep)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
 
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty());
     EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1);
 }
@@ -194,14 +194,14 @@ TEST_F(TurnStructureTest, UndoOfEndOfTurnRemovesTheDuty)
 TEST_F(TurnStructureTest, EndCombatPhaseLeavesCombatForThePostcombatMain)
 {
     startGame();
-    game->setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
-    Server_Player *other = players[(game->getActivePlayer() + 1) % 3];
+    game->turn().setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
+    Server_Player *other = players[(game->turn().getActivePlayer() + 1) % 3];
     Server_Card *bystander = put(other, "Test Bear", ZoneNames::STACK);
     ASSERT_NE(bystander, nullptr);
     const int exileBefore = zone(other, ZoneNames::EXILE)->getCards().size();
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], put(players[0], "Test End Combat", ZoneNames::STACK), ges), Response::RespOk);
-    EXPECT_EQ(game->getActivePhase(), 9);
+    EXPECT_EQ(game->turn().getActivePhase(), 9);
     // Every other spell and ability on the stack is exiled, like ending the turn.
     EXPECT_EQ(zone(other, ZoneNames::EXILE)->getCards().size(), exileBefore + 1);
 }
@@ -209,10 +209,10 @@ TEST_F(TurnStructureTest, EndCombatPhaseLeavesCombatForThePostcombatMain)
 TEST_F(TurnStructureTest, EndCombatPhaseOutsideCombatChangesNoPhase)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], put(players[0], "Test End Combat", ZoneNames::STACK), ges), Response::RespOk);
-    EXPECT_EQ(game->getActivePhase(), 3);
+    EXPECT_EQ(game->turn().getActivePhase(), 3);
 }
 
 TEST_F(TurnStructureTest, ReverseTurnOrderFlipsAndUndoFlipsBack)
@@ -230,19 +230,19 @@ TEST_F(TurnStructureTest, ReverseTurnOrderFlipsAndUndoFlipsBack)
 TEST_F(TurnStructureTest, AddPhaseBeginningInsertsTheWholeBeginningPhase)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], put(players[0], "Test Add Beginning", ZoneNames::STACK), ges), Response::RespOk);
     ASSERT_EQ(game->getExtraPhaseQueueSize(), 1);
 
-    game->setActivePhase(4); // leaving main 1: the inserted beginning phase begins at untap
-    EXPECT_EQ(game->getActivePhase(), 0);
-    game->setActivePhase(1);
-    EXPECT_EQ(game->getActivePhase(), 1);
-    game->setActivePhase(2);
-    EXPECT_EQ(game->getActivePhase(), 2);
-    game->setActivePhase(3); // leaving the draw step: back to where the game was headed
-    EXPECT_EQ(game->getActivePhase(), 4);
+    game->turn().setActivePhase(4); // leaving main 1: the inserted beginning phase begins at untap
+    EXPECT_EQ(game->turn().getActivePhase(), 0);
+    game->turn().setActivePhase(1);
+    EXPECT_EQ(game->turn().getActivePhase(), 1);
+    game->turn().setActivePhase(2);
+    EXPECT_EQ(game->turn().getActivePhase(), 2);
+    game->turn().setActivePhase(3); // leaving the draw step: back to where the game was headed
+    EXPECT_EQ(game->turn().getActivePhase(), 4);
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
 }
 

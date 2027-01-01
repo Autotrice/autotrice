@@ -199,7 +199,7 @@ TEST_F(AnimateKeysTest, LosesKeywordsAndCannotGainThemBackOnlyForOpponentsAndUnd
     ASSERT_EQ(undoResolve(players[0], undo1), Response::RespOk);
     GameEventStorage undo2;
     ASSERT_EQ(undoResolve(players[0], undo2), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(flies(theirs));
 }
 

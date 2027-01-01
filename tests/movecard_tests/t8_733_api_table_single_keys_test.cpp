@@ -3,6 +3,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -128,7 +129,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -267,17 +268,17 @@ TEST_F(T8733Test, NoLongerEndsEveryGoadAndUndoRestoresThem)
     place(players[1], "Test Bear", ZoneNames::TABLE);
     place(players[2], "Test Bear", ZoneNames::TABLE);
     ASSERT_EQ(resolve(place(players[0], "Test Horn", ZoneNames::STACK)), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 2);
-    const QList<EndOfTurnBuff> goaded = game->getEotBuffs();
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 2);
+    const QList<EndOfTurnBuff> goaded = game->buffs().getEotBuffs();
     ASSERT_EQ(resolve(place(players[0], "Test Calm", ZoneNames::STACK)), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     ASSERT_EQ(undo(), Response::RespOk);
-    EXPECT_EQ(game->getEotBuffs().size(), 2);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 2);
     for (const EndOfTurnBuff &buff : goaded) {
-        EXPECT_TRUE(game->getEotBuffs().contains(buff));
+        EXPECT_TRUE(game->buffs().getEotBuffs().contains(buff));
     }
     ASSERT_EQ(undo(), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(T8733Test, UndoRefusedWhenGoadedPermanentLeftTheBattlefield)
@@ -286,7 +287,7 @@ TEST_F(T8733Test, UndoRefusedWhenGoadedPermanentLeftTheBattlefield)
     Server_Card *bear = place(players[1], "Test Bear", ZoneNames::TABLE);
     ASSERT_EQ(resolve(place(players[0], "Test Horn", ZoneNames::STACK)), Response::RespOk);
     ASSERT_EQ(resolve(place(players[0], "Test Calm", ZoneNames::STACK)), Response::RespOk);
-    ASSERT_TRUE(game->getEotBuffs().isEmpty());
+    ASSERT_TRUE(game->buffs().getEotBuffs().isEmpty());
     CardToMove move;
     move.set_card_id(bear->getId());
     GameEventStorage ges;
@@ -294,7 +295,7 @@ TEST_F(T8733Test, UndoRefusedWhenGoadedPermanentLeftTheBattlefield)
                                    0, 0),
               Response::RespOk);
     EXPECT_NE(undo(), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty()) << "no goad may come back for a card that left";
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty()) << "no goad may come back for a card that left";
 }
 
 TEST_F(T8733Test, SereneSleuthInvestigatesPerGoadedCreatureThenUngoads)
@@ -313,7 +314,7 @@ TEST_F(T8733Test, SereneSleuthInvestigatesPerGoadedCreatureThenUngoads)
         buff.targetCardId = bear->getId();
         buff.goadedBy = players[1]->getPlayerId();
         buff.duration = serverrules::Duration::untilTurnOf(players[1]->getPlayerId());
-        game->addEotBuffs({buff});
+        effecthandlers::addBuffsRecordedByCaller(game, {buff});
     }
     ASSERT_EQ(goadIssues(sleuth, players[0]->getPlayerId()), 2);
 
@@ -330,12 +331,12 @@ TEST_F(T8733Test, SereneSleuthInvestigatesPerGoadedCreatureThenUngoads)
     const int before = clues(players[0]);
     ASSERT_EQ(resolve(offer), Response::RespOk);
     EXPECT_EQ(clues(players[0]), before + 2);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(goadIssues(sleuth, players[0]->getPlayerId()), 0);
 
     ASSERT_EQ(undo(), Response::RespOk);
     EXPECT_EQ(clues(players[0]), before);
-    EXPECT_EQ(game->getEotBuffs().size(), 2);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 2);
     EXPECT_EQ(goadIssues(sleuth, players[0]->getPlayerId()), 2);
 }
 
@@ -358,8 +359,8 @@ TEST_F(T8733Test, NoLongerLeavesAStaticGoadInForce)
     ASSERT_EQ(players[0]->cmdAttachCard(attach, response, ges), Response::RespOk);
     ASSERT_EQ(resolve(place(players[0], "Test Horn", ZoneNames::STACK)), Response::RespOk);
     ASSERT_EQ(resolve(place(players[0], "Test Calm", ZoneNames::STACK)), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
-    game->setActivePlayer(players[1]->getPlayerId());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     EXPECT_EQ(goadIssues(other, players[1]->getPlayerId()), 1);
 }
 
@@ -371,7 +372,7 @@ TEST_F(T8733Test, NoLongerNeverGoadsAnArrivingTarget)
     ASSERT_EQ(aim(spell, bear), Response::RespOk);
     ASSERT_EQ(resolve(spell), Response::RespOk);
     ASSERT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 } // namespace

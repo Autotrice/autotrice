@@ -282,7 +282,7 @@ QList<EffectStaticSource> buildEffectSources(Server_Game *game, const rules::Car
         if (entry.forgetOnCast.isEmpty() == scoped) {
             continue; // a `ForgetOnCast$` effect is read through scopedEffectStaticSources only
         }
-        if (!entry.duration.appliesAt(game->getActivePlayer(), game->getTurnNumber())) {
+        if (!entry.duration.appliesAt(game->turn().getActivePlayer(), game->turn().getTurnNumber())) {
             continue; // waits for its player's next turn ("during that player's next turn")
         }
         const Server_Card *scopedTo = scoped ? boundSpellOf(game, entry) : nullptr;
@@ -804,7 +804,7 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
         lines.append(QStringLiteral("%1: %2").arg(displayName, what));
     }
     // Fog and Goad live as end-of-turn buffs on the game: listed so a reconnecting client sees them still in force.
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         const QString source = buff.sourceName.isEmpty() ? QStringLiteral("(effect)") : buff.sourceName;
         if (buff.combatFog) {
             lines.append(QStringLiteral("%1: all combat damage this turn is prevented").arg(source));
@@ -995,6 +995,16 @@ ResolveUndoStep effectEndedStep(Server_Game *game, const EffectStatic &entry, in
 
 bool witherDamageActive(Server_Game *game, const rules::CardScriptLibrary &library)
 {
+    BoardEvalCache *cache = activeEvalCache(game, library);
+    if (cache && cache->witherDamage) {
+        return *cache->witherDamage;
+    }
+    const auto keep = [cache](bool active) {
+        if (cache) {
+            cache->witherDamage = active;
+        }
+        return active;
+    };
     for (Server_Player *player : serverrules::livePlayers(game)) {
         for (const Server_Card *holder : permanentsOf(player)) {
             if (holder->getFaceDown()) {
@@ -1003,12 +1013,12 @@ bool witherDamageActive(Server_Game *game, const rules::CardScriptLibrary &libra
             const rules::CardFace *face = faceOf(library, holder);
             for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
                 if (rules::isWitherDamageStatic(line)) {
-                    return true;
+                    return keep(true);
                 }
             }
         }
     }
-    return false;
+    return keep(false);
 }
 
 } // namespace serverrules

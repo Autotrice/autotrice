@@ -6,6 +6,7 @@
  */
 
 // RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_card_effects.h"
@@ -91,10 +92,14 @@ const char *kScripts[][2] = {
     {"blue", "Name:Test Blue Card\nManaCost:U\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
     {"sacalt", "Name:Test Sac\nManaCost:2 R\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
                "EffectZone$ All | Cost$ Sac<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
+    {"revpick", "Name:Test Reveal Pick\nManaCost:2 R\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
+                "EffectZone$ All | Cost$ Reveal<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
+    {"behpick", "Name:Test Behold Pick\nManaCost:2 R\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
+                "EffectZone$ All | Cost$ Behold<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
     {"retalt", "Name:Test Return\nManaCost:2 R\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
                "EffectZone$ All | Cost$ R Return<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
     {"revealalt", "Name:Test Reveal Alt\nManaCost:2 R\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
-                  "EffectZone$ All | Cost$ Reveal<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
+                  "EffectZone$ All | Cost$ Reveal<2/SameColor> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
     {"kick", "Name:Test Kick\nManaCost:2 G\nTypes:Instant\nK:Kicker:1\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
              "EffectZone$ All | Cost$ G\nA:SP$ Draw | NumCards$ 1\n"},
     // ALT-COST-DESC: StackDescription$ is Forge's text for the stack, not a part of the cost.
@@ -232,6 +237,8 @@ std::string makeDeck()
                              "Test Sac",
                              "Test Return",
                              "Test Reveal Alt",
+                             "Test Reveal Pick",
+                             "Test Behold Pick",
                              "Force of Vigor",
                              "Fierce Guardianship",
                              "Deadly Rollick",
@@ -341,7 +348,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -604,7 +611,7 @@ protected:
     {
         GameEventStorage ges;
         ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS, ges), Response::RespOk);
-        game->setActivePhase(6);
+        game->turn().setActivePhase(6);
     }
 
     void declareBlocker(Server_Card *blocker, Server_Card *attacker)
@@ -628,7 +635,7 @@ protected:
     /// Player 0 attacks player 1 with @p attacker; @p blocker (player 1's) blocks it when given; blocks confirmed.
     void attack(Server_Card *attacker, Server_Card *blocker = nullptr)
     {
-        game->setActivePhase(5);
+        game->turn().setActivePhase(5);
         declareAttacker(attacker);
         confirmAttackers();
         if (blocker) {
@@ -1030,7 +1037,7 @@ TEST_F(AltCostTest, UndoingASacrificeForACostGivesThePumpBackOnce)
     pump.targetCardId = bear->getId();
     pump.addPower = 3;
     pump.addToughness = 3;
-    game->addEotBuffs({pump});
+    effecthandlers::addBuffsRecordedByCaller(game, {pump});
     GameEventStorage ges;
     game->recomputeStatics(ges);
     ASSERT_EQ(bear->getPT(), "5/5");
@@ -1040,11 +1047,11 @@ TEST_F(AltCostTest, UndoingASacrificeForACostGivesThePumpBackOnce)
     answer(p, 0);
     ASSERT_NE(zone(p, ZoneNames::GRAVE)->getCard(bear->getId()), nullptr);
     game->recomputeStatics(ges);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     ASSERT_EQ(undoMana(p, ges), Response::RespOk);
     game->recomputeStatics(ges);
     ASSERT_EQ(zone(p, ZoneNames::TABLE)->getCard(bear->getId()), bear);
-    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
     EXPECT_EQ(bear->getPT(), "5/5");
 }
 
@@ -1065,6 +1072,50 @@ TEST_F(AltCostTest, ReturnPaysItsManaAndSendsThePermanentToHand)
     EXPECT_EQ(undoMana(p, ges), Response::RespOk);
     EXPECT_NE(zone(p, ZoneNames::TABLE)->getCard(bear->getId()), nullptr);
     EXPECT_EQ(pool(p, "r"), 1);
+}
+
+TEST_F(AltCostTest, ARevealAlternativeCostShowsTheCardAndCastsTheSpell)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    CAST(spell, "Test Reveal Pick", p);
+    GameEventStorage ges;
+    Paid asked = pay(p, spell, ges, Pay{.alt = true});
+    EXPECT_FALSE(asked.hasIssueContaining("alt-cost:unreadable"));
+    const PendingResolve *prompt = game->getPendingResolve();
+    ASSERT_NE(prompt, nullptr);
+    ASSERT_EQ(prompt->spec.options.size(), 1);
+    EXPECT_EQ(prompt->spec.options.first().cardId, bear->getId());
+    answer(p, 0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_NE(zone(p, ZoneNames::HAND)->getCard(bear->getId()), nullptr) << "a shown card stays in hand";
+    ASSERT_TRUE(spell->getPaidRevealed().has_value());
+    ASSERT_EQ(spell->getPaidRevealed()->size(), 1);
+    EXPECT_EQ(spell->getPaidRevealed()->first().name, QStringLiteral("Test Bear"));
+}
+
+TEST_F(AltCostTest, ABeholdAlternativeCostShowsTheCardAndCastsTheSpell)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    CAST(spell, "Test Behold Pick", p);
+    GameEventStorage ges;
+    Paid asked = pay(p, spell, ges, Pay{.alt = true});
+    EXPECT_FALSE(asked.hasIssueContaining("alt-cost:unreadable"));
+    const PendingResolve *prompt = game->getPendingResolve();
+    ASSERT_NE(prompt, nullptr);
+    ASSERT_EQ(prompt->spec.options.size(), 1);
+    EXPECT_EQ(prompt->spec.options.first().cardId, bear->getId());
+    answer(p, 0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_NE(zone(p, ZoneNames::HAND)->getCard(bear->getId()), nullptr) << "a beheld card stays in hand";
+    ASSERT_TRUE(spell->getPaidRevealed().has_value());
+    ASSERT_EQ(spell->getPaidRevealed()->size(), 1);
+    EXPECT_EQ(spell->getPaidRevealed()->first().name, QStringLiteral("Test Bear"));
 }
 
 TEST_F(AltCostTest, SacrificeWithNoCreatureIsRefused)
@@ -1168,7 +1219,7 @@ TEST_F(AltCostTest, ConditionNamedByTheTurnIsRead)
     startGame();
     Server_Player *active = players[0];
     Server_Player *other = players[1];
-    ASSERT_EQ(game->getActivePlayer(), active->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), active->getPlayerId());
     CAST(onTurn, "Test Night", active);
     GameEventStorage ges;
     Paid refused = pay(active, onTurn, ges, Pay{.alt = true});
@@ -1751,7 +1802,7 @@ TEST_F(AltCostTest, SneakIsRefusedWithoutAnUnblockedAttacker)
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePhase(6); // declare blockers, but nothing is attacking
+    game->turn().setActivePhase(6); // declare blockers, but nothing is attacking
     CAST(spell, "Test Sneak", p);
     GameEventStorage ges;
     Paid paid = pay(p, spell, ges, Pay{.alt = true});
@@ -1855,7 +1906,7 @@ TEST_F(AltCostTest, TheSneakPickListsOnlyUnblockedAttackers)
     ASSERT_NE(blocked, nullptr);
     ASSERT_NE(open, nullptr);
     ASSERT_NE(blocker, nullptr);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     declareAttacker(blocked);
     declareAttacker(open);
     confirmAttackers();
@@ -1892,11 +1943,11 @@ TEST_F(AltCostTest, SneakCardCastDuringDeclareBlockersForItsNormalCostIsRefusedB
 TEST_F(AltCostTest, SneakEnterUsesTheCastersPermanentNotAnOpponentsCardWithTheSameId)
 {
     startGame();
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     Server_Player *caster = players[1];
     Server_Card *bear = put(caster, "Test Bear");
     ASSERT_NE(bear, nullptr);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     {
         Command_DeclareAttacker decl;
         decl.set_card_id(bear->getId());
@@ -1911,7 +1962,7 @@ TEST_F(AltCostTest, SneakEnterUsesTheCastersPermanentNotAnOpponentsCardWithTheSa
         GameEventStorage ges;
         ASSERT_EQ(confirm(caster, Command_ConfirmCombat::ATTACKERS, ges), Response::RespOk);
     }
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     {
         GameEventStorage ges;
         ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::BLOCKERS, ges), Response::RespOk);

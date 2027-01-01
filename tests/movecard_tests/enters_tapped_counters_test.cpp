@@ -309,7 +309,7 @@ protected:
     /// Pays the cost of @p spell on the stack with exactly @p wubrgc from the pool (Command_PayCost).
     Response::ResponseCode payCost(Server_Player *player, const Server_Card *spell, std::initializer_list<int> wubrgc)
     {
-        game->setActivePhase(3); // first main phase: the automated cast step checks sorcery timing
+        game->turn().setActivePhase(3); // first main phase: the automated cast step checks sorcery timing
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_PayCost::ext);
         cmd->set_card_id(spell->getId());

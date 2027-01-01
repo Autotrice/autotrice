@@ -220,7 +220,7 @@ TEST_F(DelayedTriggerNumberTest, CounteredManaValueIsPaidAsColourlessAtTheNextMa
     EXPECT_EQ(*game->getEffectStatics()[0].rememberedNumber, 4);
     EXPECT_EQ(firstOffer(players[0]), nullptr) << "nothing fires before the phase";
 
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Card *offer = firstOffer(players[0]);
     ASSERT_NE(offer, nullptr);
     GameEventStorage ges2;
@@ -236,7 +236,7 @@ TEST_F(DelayedTriggerNumberTest, EachCounteredSpellCarriesItsOwnNumberAndFiresOn
     ASSERT_EQ(counter("Test Small", ges), Response::RespOk);
     ASSERT_EQ(counter("Test Big", ges), Response::RespOk);
     ASSERT_EQ(game->getEffectStatics().size(), 2);
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     int offers = 0;
     for (const Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
         offers += card->isOfferedTrigger() ? 1 : 0;
@@ -250,7 +250,7 @@ TEST_F(DelayedTriggerNumberTest, EachCounteredSpellCarriesItsOwnNumberAndFiresOn
     GameEventStorage g;
     game->recomputeStatics(g);
     EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "the carried number is gone once the triggers fired";
-    game->setActivePhase(9);
+    game->turn().setActivePhase(9);
     EXPECT_EQ(firstOffer(players[0]), nullptr);
 }
 
@@ -263,7 +263,7 @@ TEST_F(DelayedTriggerNumberTest, UndoResolveDropsTheRegistrationAndTheNumber)
     GameEventStorage g;
     ASSERT_EQ(undoResolve(players[0], g), Response::RespOk);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     EXPECT_EQ(firstOffer(players[0]), nullptr);
     EXPECT_EQ(pool(players[0]), 0);
 }
@@ -281,7 +281,7 @@ TEST_F(DelayedTriggerNumberTest, ManaSculptReadsMyBattlefieldNotTheCounteredSpel
     ASSERT_EQ(game->getEffectStatics().size(), 1) << "I control a Wizard when the delayed link resolves";
     ASSERT_TRUE(game->getEffectStatics()[0].delayed);
 
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Card *offer = firstOffer(players[0]);
     ASSERT_NE(offer, nullptr);
     GameEventStorage ges2;
@@ -297,7 +297,7 @@ TEST_F(DelayedTriggerNumberTest, ManaSculptWithoutMyWizardRegistersNothing)
     GameEventStorage ges;
     ASSERT_EQ(sculpt(ges), Response::RespOk) << noticeText(ges).toStdString();
     EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "only the opponent controls a Wizard";
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     EXPECT_EQ(firstOffer(players[0]), nullptr);
     EXPECT_EQ(pool(players[0]), 0);
 }

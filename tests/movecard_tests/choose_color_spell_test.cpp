@@ -309,10 +309,10 @@ TEST_F(ChooseColorSpellTest, AMassPumpReadsTheColourAndUndoes)
     put(players[1], "Test Wisp", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Boon", ZoneNames::STACK);
     ASSERT_NO_FATAL_FAILURE(resolveChoosing(spell, "Green"));
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().targetCardId, bear->getId());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().targetCardId, bear->getId());
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(ChooseColorSpellTest, AnAmountCountsThePermanentsOfTheChosenColourAndUndoes)
@@ -350,12 +350,12 @@ TEST_F(ChooseColorSpellTest, ProtectionFromTheChosenColourIsGrantedUntilEndOfTur
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Ward", ZoneNames::STACK);
     ASSERT_NO_FATAL_FAILURE(resolveChoosing(spell, "Red"));
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    const EndOfTurnBuff buff = game->getEotBuffs().first();
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    const EndOfTurnBuff buff = game->buffs().getEotBuffs().first();
     EXPECT_EQ(buff.targetCardId, bear->getId());
     EXPECT_TRUE(buff.addKeywords.contains("Protection:Card.Red")) << buff.addKeywords.join(",").toStdString();
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(ChooseColorSpellTest, AnUndoneChoiceIsForgottenAndAskedAgain)

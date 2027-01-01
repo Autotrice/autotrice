@@ -31,7 +31,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -161,8 +160,12 @@ protected:
         return buff;
     }
     /// A buff that lasts while @p source stays (permanent: it survives the turn's end otherwise).
-    static EndOfTurnBuff buffWhileSource(const Server_Card *card, int player, const Server_Card *source, bool permanent,
-                                         int controller, bool untapped)
+    static EndOfTurnBuff buffWhileSource(const Server_Card *card,
+                                         int player,
+                                         const Server_Card *source,
+                                         bool permanent,
+                                         int controller,
+                                         bool untapped)
     {
         EndOfTurnBuff buff = buffOn(card, player);
         buff.addPower = 5;
@@ -206,7 +209,7 @@ protected:
     QList<int> powers() const
     {
         QList<int> result;
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             result.append(buff.addPower);
         }
         std::sort(result.begin(), result.end());
@@ -223,13 +226,13 @@ protected:
 TEST_F(DurationOrderTest, TurnEndThenNextTurnStart)
 {
     startGame();
-    ASSERT_EQ(game->getActivePlayer(), 0);
+    ASSERT_EQ(game->turn().getActivePlayer(), 0);
     Server_Card *bear = put(players[0], ZoneNames::TABLE);
     Server_Card *source = put(players[1], ZoneNames::TABLE);
     const int id = bear->getId();
-    game->addEotBuffs({buffEndOfTurn(bear, 0, 1), buffPermanent(bear, 0), buffUntilTurnOf(bear, 0, 1),
-                       buffEndOfCombat(bear, 0), buffWhileSource(bear, 0, source, false, -1, false),
-                       buffWhileSource(bear, 0, source, true, -1, false)});
+    effecthandlers::addBuffsRecordedByCaller(
+        game, {buffEndOfTurn(bear, 0, 1), buffPermanent(bear, 0), buffUntilTurnOf(bear, 0, 1), buffEndOfCombat(bear, 0),
+               buffWhileSource(bear, 0, source, false, -1, false), buffWhileSource(bear, 0, source, true, -1, false)});
     // power 1: end of turn, 2: permanent, 3: until player 1's turn, 4: until end of combat, 5: while the source
     // stays (ends with the turn unless permanent). The last two have the same power; the permanent one is kept.
     game->addEffectStatic(staticEndOfTurn(bear, 0));
@@ -244,8 +247,8 @@ TEST_F(DurationOrderTest, TurnEndThenNextTurnStart)
     game->addEndStepDuty(duty);
     uis[0]->notices.clear();
 
-    game->nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), 1);
+    game->turn().nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), 1);
 
     // Turn end: the buffs go first (1, 4 and the non-permanent 5), then the statics (the first one), then, with the new
     // active player set, the until-next-turn ones (player 1's static and the buff until their turn).
@@ -261,13 +264,13 @@ TEST_F(DurationOrderTest, UntilNextTurnOfTheOtherPlayerOutlastsOnlyUntilThen)
 {
     startGame();
     Server_Card *bear = put(players[0], ZoneNames::TABLE);
-    game->addEotBuffs({buffUntilTurnOf(bear, 0, 0)});
+    effecthandlers::addBuffsRecordedByCaller(game, {buffUntilTurnOf(bear, 0, 0)});
     game->addEffectStatic(staticUntilNextTurn(bear, 0));
-    game->nextTurn(); // player 1's turn: player 0's effects stay
+    game->turn().nextTurn(); // player 1's turn: player 0's effects stay
     EXPECT_EQ(powers(), (QList<int>{3}));
     EXPECT_EQ(staticCount(), 1);
     uis[0]->notices.clear();
-    game->nextTurn(); // player 0's turn begins: both lapse, one notice counting both
+    game->turn().nextTurn(); // player 0's turn begins: both lapse, one notice counting both
     const QList<QPair<int, int>> expected{{kEnded, 2}};
     EXPECT_EQ(uis[0]->notices, expected);
     EXPECT_TRUE(powers().isEmpty());
@@ -278,7 +281,8 @@ TEST_F(DurationOrderTest, EndOfCombat)
 {
     startGame();
     Server_Card *bear = put(players[0], ZoneNames::TABLE);
-    game->addEotBuffs({buffEndOfTurn(bear, 0, 1), buffEndOfCombat(bear, 0), buffPermanent(bear, 0)});
+    effecthandlers::addBuffsRecordedByCaller(
+        game, {buffEndOfTurn(bear, 0, 1), buffEndOfCombat(bear, 0), buffPermanent(bear, 0)});
     game->addEffectStatic(staticEndOfCombat(bear, 0));
     game->addEffectStatic(staticEndOfTurn(bear, 0));
     uis[0]->notices.clear();
@@ -302,11 +306,12 @@ TEST_F(DurationOrderTest, SourceLeavesUntapsOrChangesHands)
     source->setTapped(true);
     // 1: lasts while the source is on the battlefield; 2: and while it stays tapped; 3: and while player 0 controls it;
     // 4: while it stays controlled by player 1 (it isn't, so it ends at the next recompute).
-    game->addEotBuffs({buffWhileSource(bear, 0, source, true, -1, false), buffWhileSource(bear, 0, source, true, -1, true),
-                       buffWhileSource(bear, 0, source, true, 0, false), buffEndOfTurn(bear, 0, 9)});
+    effecthandlers::addBuffsRecordedByCaller(
+        game, {buffWhileSource(bear, 0, source, true, -1, false), buffWhileSource(bear, 0, source, true, -1, true),
+               buffWhileSource(bear, 0, source, true, 0, false), buffEndOfTurn(bear, 0, 9)});
     EndOfTurnBuff wrongHands = buffWhileSource(bear, 0, source, true, 1, false);
     wrongHands.addPower = 6;
-    game->addEotBuffs({wrongHands});
+    effecthandlers::addBuffsRecordedByCaller(game, {wrongHands});
     GameEventStorage ges;
     game->recomputeStatics(ges);
     EXPECT_EQ(powers(), (QList<int>{5, 5, 5, 9}));

@@ -271,7 +271,7 @@ void ensureStaticIndex(BoardEvalCache &cache)
     }
     const bool anyGrantedAbilityLines = hasAnyGrantedLines(cache.game, GrantedLineKind::Abilities) ||
                                         hasAnyGrantedLines(cache.game, GrantedLineKind::Statics);
-    for (const EndOfTurnBuff &buff : cache.game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : cache.game->buffs().getEotBuffs()) {
         if (buff.changesColors) {
             cache.anyColorEffectOrBuff = true;
         }

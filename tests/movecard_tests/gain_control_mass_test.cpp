@@ -253,16 +253,17 @@ TEST_F(GainControlMassTest, OwnTappedMatchingCreatureIsUntappedGetsHasteAndStays
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_TRUE(controls(players[0], mine));
     EXPECT_FALSE(mine->getTapped()) << "Untap$ True also untaps the caster's own matching creature";
-    EXPECT_TRUE(game->eotKeywordsOf(0, mine->getId()).contains("Haste"));
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, mine->getId()).contains("Haste"));
     EXPECT_TRUE(controls(players[0], theirs));
     EXPECT_FALSE(theirs->getTapped());
-    EXPECT_TRUE(game->eotKeywordsOf(0, theirs->getId()).contains("Haste")) << "the taken creature has haste too";
-    game->setActivePlayer(1);
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, theirs->getId()).contains("Haste"))
+        << "the taken creature has haste too";
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(controls(players[0], mine)) << "the caster's own creature never changes hands";
-    EXPECT_TRUE(game->eotKeywordsOf(0, mine->getId()).isEmpty()) << "haste ends with the turn";
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, mine->getId()).isEmpty()) << "haste ends with the turn";
     EXPECT_TRUE(controls(players[1], theirs)) << "the taken creature is returned";
-    EXPECT_TRUE(game->eotKeywordsOf(0, theirs->getId()).isEmpty());
-    EXPECT_TRUE(game->eotKeywordsOf(1, theirs->getId()).isEmpty()) << "and has lost haste";
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, theirs->getId()).isEmpty());
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(1, theirs->getId()).isEmpty()) << "and has lost haste";
 }
 
 TEST_F(GainControlMassTest, OnlyTheCasterHavingMatchingCreaturesStillUntapsThem)
@@ -275,7 +276,7 @@ TEST_F(GainControlMassTest, OnlyTheCasterHavingMatchingCreaturesStillUntapsThem)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_TRUE(controls(players[0], mine));
     EXPECT_FALSE(mine->getTapped());
-    EXPECT_TRUE(game->eotKeywordsOf(0, mine->getId()).contains("Haste"));
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, mine->getId()).contains("Haste"));
 }
 
 TEST_F(GainControlMassTest, OwnNonMatchingPermanentIsUntouched)
@@ -288,7 +289,7 @@ TEST_F(GainControlMassTest, OwnNonMatchingPermanentIsUntouched)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_TRUE(land->getTapped()) << "a land is not a creature";
-    EXPECT_TRUE(game->eotKeywordsOf(0, land->getId()).isEmpty());
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, land->getId()).isEmpty());
     EXPECT_TRUE(controls(players[0], theirs));
 }
 
@@ -307,9 +308,9 @@ TEST_F(GainControlMassTest, UndoRestoresTappedStateAndRemovesHasteForOwnAndTaken
     EXPECT_TRUE(theirs->getTapped());
     EXPECT_TRUE(controls(players[0], mine));
     EXPECT_TRUE(controls(players[1], theirs));
-    EXPECT_TRUE(game->eotKeywordsOf(0, mine->getId()).isEmpty());
-    EXPECT_TRUE(game->eotKeywordsOf(0, theirs->getId()).isEmpty());
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, mine->getId()).isEmpty());
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, theirs->getId()).isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(GainControlMassTest, NewControllerTargetedPlayerTakesEveryMatchAndUndoReturnsEachToItsController)
@@ -349,16 +350,16 @@ TEST_F(GainControlMassTest, NewControllerTargetedPlayerUntapsAndHastesItsOwnCard
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_TRUE(controls(players[1], targets)) << "already the taker's: it stays put";
     EXPECT_FALSE(targets->getTapped()) << "Untap$ True still applies";
-    EXPECT_TRUE(game->eotKeywordsOf(1, targets->getId()).contains("Haste"));
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(1, targets->getId()).contains("Haste"));
     EXPECT_TRUE(controls(players[1], mine));
-    EXPECT_TRUE(game->eotKeywordsOf(1, mine->getId()).contains("Haste"));
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(1, mine->getId()).contains("Haste"));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(controls(players[0], mine));
     EXPECT_TRUE(controls(players[1], targets));
     EXPECT_TRUE(targets->getTapped()) << "undo taps it again";
-    EXPECT_TRUE(game->eotKeywordsOf(1, targets->getId()).isEmpty());
-    EXPECT_TRUE(game->eotKeywordsOf(1, mine->getId()).isEmpty());
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(1, targets->getId()).isEmpty());
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(1, mine->getId()).isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(GainControlMassTest, ControlledByTriggeredTargetTakesOnlyTheDamagedPlayersArtifacts)

@@ -36,6 +36,7 @@ struct EndStepDuty;
 class Server_Arrow;
 class Server_Card;
 class Server_Game;
+class Server_AbstractPlayer;
 class Server_Player;
 
 namespace rules
@@ -208,6 +209,12 @@ struct RememberedCards
     QHash<QString, QSet<int>> notedPlanned;
 };
 
+namespace resolvearms
+{
+struct ArmLink;
+class ArmHandler;
+} // namespace resolvearms
+
 struct EffectPlanContext
 {
     Server_Game *game = nullptr;
@@ -325,6 +332,15 @@ struct EffectPlanContext
     /// Forgets a leaving mark: an earlier link returned the card, so it is a new object (CR 400.7) later links may
     /// move.
     std::function<void(const Server_Card *)> unmarkLeaving;
+    /// A permanent an earlier link of this resolve sends away and brings back: later links mean the card that returns.
+    std::function<bool(const Server_Card *)> comesBack;
+    /// @p c as the permanent a step planned now acts on, so the step can follow it through a control change
+    /// (battlefieldHolder). Not recorded when it is no permanent now, or when the resolve itself brings it back.
+    RememberedObject plannedPermanent(Server_Card *c) const
+    {
+        const bool permanent = c && c->getZone() && c->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+        return permanent && !(comesBack && comesBack(c)) ? recordObject(c) : RememberedObject{};
+    }
     std::function<void(const Server_Card *, const QString &destination)>
         markLeaving; ///< records that this link does so
     /// A card an earlier link of this resolve exiles from a graveyard. Kept apart from isLeaving: such a card may still
@@ -453,6 +469,7 @@ struct EffectPlanContext
     QString sourceLabel() const;
     /// sourceLabel(), or @p fallback when that is empty (for text that must read as a sentence).
     QString sourceLabelOr(const QString &fallback) const;
+    resolvearms::ArmLink *arm = nullptr; ///< set only while an arm handler plans a built-in link
 };
 
 /// One board change a handler planned. Runs after every link of the chain has been planned.
@@ -570,9 +587,15 @@ public:
                               const Server_Card *spell,
                               Response_ValidTargets &out) const;
     /// Undo, phase 1: the reason @p step can't be undone now, or an empty string. Changes nothing.
-    virtual QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const = 0;
+    /// Being removed: the state delta undoes a resolve (docs/undo-authority.md).
+    virtual QString checkUndo(Server_Game * /*game*/, const ResolveUndoStep & /*step*/) const
+    {
+        return {};
+    }
     /// Undo, phase 2: reverses @p step. Only called after checkUndo() passed for every step of the record.
-    virtual void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const = 0;
+    virtual void undo(Server_Game * /*game*/, const ResolveUndoStep & /*step*/, GameEventStorage & /*ges*/) const
+    {
+    }
 };
 
 /**
@@ -588,6 +611,8 @@ public:
 
     [[nodiscard]] const EffectHandler *find(const QString &api) const;
     [[nodiscard]] const EffectHandler *findFamily(const QString &family) const;
+    /// The plan arm for @p api: asked for a link no registered handler covers (find() is null or handles() says no).
+    [[nodiscard]] const resolvearms::ArmHandler *findArm(const QString &api) const;
     /// Every API a handler is registered for (what a guard test must cover).
     [[nodiscard]] QStringList apis() const;
 
@@ -600,6 +625,8 @@ private:
     void remove(const QString &family);
     QHash<QString, std::shared_ptr<const EffectHandler>> byApi;
     QHash<QString, std::shared_ptr<const EffectHandler>> byFamily;
+    void addArm(const std::shared_ptr<const resolvearms::ArmHandler> &arm);
+    QHash<QString, std::shared_ptr<const resolvearms::ArmHandler>> armByApi;
 };
 
 /// Helpers handler files share with the resolver.
@@ -634,6 +661,14 @@ void notice(GameEventStorage &ges,
             const char *zone = nullptr);
 /// A Handler undo step for @p family on one card (the shared header every handler step starts with).
 ResolveUndoStep handlerStep(const QString &family, int playerId, int cardId);
+/// Adds end-of-turn buffs for a caller that records their undo itself (they join a step it already builds, its own
+/// record, or there is no undo list at all). A caller with an undo list and no such step uses addBuffsWithUndo.
+void addBuffsRecordedByCaller(Server_Game *game, const QList<EndOfTurnBuff> &buffs);
+namespace detail
+{
+/// The raw add, for putting back the buffs an undo restores (they keep their timestamps).
+void addEotBuffs(Server_Game *game, const QList<EndOfTurnBuff> &buffs);
+} // namespace detail
 /// Adds end-of-turn buffs and appends the Handler undo step that removes exactly them again (addedBuffs). The step
 /// names the first buff's player and card; @p buffs must not be empty.
 ResolveUndoStep &addBuffsWithUndo(Server_Game *game,
@@ -653,13 +688,6 @@ bool hasEndStepDuty(const Server_Game *game, int playerId, int cardId, const QSt
 /// Adds @p duty unless its permanent already has one (a second pump or move on the same permanent leaves the first
 /// duty and its undo alone), and then appends the EotBuff step whose undo drops it. Returns whether it was added.
 bool addEndStepDutyWithUndo(Server_Game *game, const EndStepDuty &duty, QList<ResolveUndoStep> &undoSteps);
-/// ENTER-COUNTERS: how many counters of @p type a permanent that just entered under @p enterer gets when the effect
-/// puts @p amount on it, after the board's counter lines.
-int enterCounterCount(Server_Game *game,
-                      const Server_Card *card,
-                      const Server_Player *enterer,
-                      const QString &type,
-                      int amount);
 
 /// A library search (SEARCH-S3, effects/library_search_handler.cpp): the untargeted `ChangeZone` out of the caster's
 /// own library, which ZoneHandler hands over. Returns the refusal reason, or an empty string with @p out filled.
@@ -909,6 +937,16 @@ std::shared_ptr<const EffectHandler> makeRippleHandler();
 std::shared_ptr<const EffectHandler> makeSetStateHandler();
 std::shared_ptr<const EffectHandler> makeCounterPickHandler();
 std::shared_ptr<const EffectHandler> makeCounterDefinedHandler();
+
+/// True for a PutCounter / RemoveCounter link that the counter families plan as the plain NamedCounter forms (a put or
+/// removal on a fixed or targeted permanent, a divided put, counters on tokens an earlier link makes) instead of an
+/// effect of their own. The counter handlers take these links too; a guard and a replacement body, which can wrap or
+/// run only the families' own effects, ask this to tell the two apart.
+bool plainCounterForm(const rules::ScriptAbility &link);
+/// The plain forms above: plans @p link into @p out.steps through the one counter plan (counter_defined_handler.cpp).
+QString planPlainCounter(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out);
+/// True for a RemoveCounter link the counter-pick family plans itself (counter_pick_handler.cpp).
+bool counterPickForm(const rules::ScriptAbility &link);
 std::shared_ptr<const EffectHandler> makeMultiplyCounterHandler();
 std::shared_ptr<const EffectHandler> makeZoneHandler();
 std::shared_ptr<const EffectHandler> makeAirbendHandler();
@@ -1027,24 +1065,56 @@ void completeDungeonIfDone(Server_Game *game,
                            GameEventStorage &ges,
                            QList<ResolveUndoStep> &undoSteps);
 
-/// B7: puts @p delta counters of @p counterType on @p card on @p table (@p controller's battlefield) and drops the
-/// active evaluation cache. @p delta is the amount after counter replacements (effectsupport::replacedCounterCount);
-/// this does not check them, but puts nothing, records a gap and tells the players what to put by hand when
-/// effectsupport::counterBlocker finds a line about these counters it can't apply. @p source is the player who puts
-/// them (null: @p controller). @p asItEnters: the lines of permanents entering together with it don't apply yet (CR
-/// 614.12); false for a permanent that is already there. @p byGameRule: a rule of the game puts them, not an effect
-/// (CounterPlacement::byGameRule). Nothing happens for @p delta <= 0. A change is recorded as one CardCounter step in
+/// B7: puts counters of @p counterType on @p card on @p table (@p controller's battlefield) and drops the active
+/// evaluation cache. The one place counters are put by an effect: @p delta is the amount before the counter
+/// replacements (CR 614.1, 122.6: Hardened Scales, Doubling Season, a Solemnity stop), which this applies itself
+/// through effectsupport::replacedCounterCount, so a caller passes what the effect says. @p amountReplaced: the caller
+/// fixed the amount earlier (a planned amount that is shown, remembered or divided before the put) and already ran
+/// the replacements; they are not applied twice. It puts nothing, records a gap and tells the players what to put by
+/// hand when effectsupport::counterBlocker finds a line about these counters it can't apply. @p source is the player
+/// who puts them (null: @p controller). @p asItEnters: the lines of permanents entering together with it don't apply
+/// yet (CR 614.12); false for a permanent that is already there. @p byGameRule: a rule of the game puts them, not an
+/// effect (CounterPlacement::byGameRule). Returns how many were put (0 for @p delta <= 0, a counter that can't be put,
+/// a replacement that left none, or a put left to the players). A change is recorded as one CardCounter step in
 /// @p undoSteps when given.
-void addCounters(GameEventStorage &ges,
-                 Server_Player *controller,
-                 Server_CardZone *table,
-                 Server_Card *card,
-                 const QString &counterType,
-                 int delta,
-                 QList<ResolveUndoStep> *undoSteps = nullptr,
-                 const Server_Player *source = nullptr,
-                 bool asItEnters = true,
-                 bool byGameRule = false);
+int addCounters(GameEventStorage &ges,
+                Server_Player *controller,
+                Server_CardZone *table,
+                Server_Card *card,
+                const QString &counterType,
+                int delta,
+                QList<ResolveUndoStep> *undoSteps = nullptr,
+                const Server_Player *source = nullptr,
+                bool asItEnters = true,
+                bool byGameRule = false,
+                bool amountReplaced = false);
+
+/// B7: takes @p amount counters of @p counterType off @p card, which is in @p zone (held by @p controller), the
+/// mirror of addCounters. At most what the card holds comes off; returns how many did (0 for @p amount <= 0, a kind
+/// the card has no id for, or none held). It is the one place a counter comes off by an effect, a cost or a rule of the
+/// game: it drops the active evaluation cache and raises the CounterRemoved / CounterRemovedOnce triggers (the last
+/// time counter of suspend and vanishing, CR 702.62 / 702.63) through mutators::setCardCounter, unless @p raiseTrigger
+/// is false (a copy, a state-based annihilation). A change is recorded as one CardCounter step in @p undoSteps when
+/// given; a caller with an undo record of its own passes none.
+int removeCounters(GameEventStorage &ges,
+                   Server_AbstractPlayer *controller,
+                   Server_CardZone *zone,
+                   Server_Card *card,
+                   const QString &counterType,
+                   int amount,
+                   QList<ResolveUndoStep> *undoSteps = nullptr,
+                   bool raiseTrigger = true);
+
+/// The same for the counter with id @p counterId, whatever it is named: a manual counter with no name and a counter a
+/// client named under an id of its own come off like any other. Every name-form call ends here.
+int removeCounters(GameEventStorage &ges,
+                   Server_AbstractPlayer *controller,
+                   Server_CardZone *zone,
+                   Server_Card *card,
+                   int counterId,
+                   int amount,
+                   QList<ResolveUndoStep> *undoSteps = nullptr,
+                   bool raiseTrigger = true);
 
 /// Why the late-bound token fight of a RepeatEach pass (`Defined$ Imprinted & Remembered`) cannot be resolved, or an
 /// empty string. Reads the board, checking only the statics that can reach the fighter or @p tokenFacts, and never

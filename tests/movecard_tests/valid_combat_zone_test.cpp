@@ -323,7 +323,7 @@ TEST_F(ValidCombatZoneTest, BlockRecordFromTheConfirmPath)
     ASSERT_TRUE(attacker && blocker);
     setCombat(game, attacker, blocker, /*settled=*/false);
     game->getCombat().setAttackersConfirmed(true);
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     Command_ConfirmCombat cmd;
     cmd.set_step(Command_ConfirmCombat::BLOCKERS);
     cmd.set_force(true);

@@ -138,7 +138,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -291,7 +291,7 @@ TEST_F(CombatTriggersTest, AttackersDeclaredOffersOncePerWatcherForYourOwnAttack
     startGame();
     place(players[0], "Test Banner", ZoneNames::TABLE);
     place(players[1], "Test Banner", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Bear");
     attacker("Test Bear");
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
@@ -306,7 +306,7 @@ TEST_F(CombatTriggersTest, AFaceDownAttackerStillOffersAttackTriggers)
 {
     startGame();
     place(players[0], "Test Banner", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
     ASSERT_NE(bear, nullptr);
     bear->setFaceDown(true);
@@ -319,7 +319,7 @@ TEST_F(CombatTriggersTest, AttackersDeclaredWithAnAmountConditionStaysManual)
 {
     startGame();
     place(players[0], "Test Tally", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Bear");
     attacker("Test Bear");
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
@@ -329,10 +329,10 @@ TEST_F(CombatTriggersTest, AttackersDeclaredWithAnAmountConditionStaysManual)
 TEST_F(CombatTriggersTest, BecomesBlockedOffersOnceHoweverManyBlock)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *snarler = attacker("Test Snarler");
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     Server_Card *first = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *second = place(players[1], "Test Bear", ZoneNames::TABLE);
     ASSERT_EQ(block(players[1], first, snarler), Response::RespOk);
@@ -346,10 +346,10 @@ TEST_F(CombatTriggersTest, BecomesBlockedOffersOnceHoweverManyBlock)
 TEST_F(CombatTriggersTest, BlockedByCreatureOffersPerBlocker)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *biter = attacker("Test Biter");
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(block(players[1], place(players[1], "Test Bear", ZoneNames::TABLE), biter), Response::RespOk);
     ASSERT_EQ(block(players[1], place(players[1], "Test Bear", ZoneNames::TABLE), biter), Response::RespOk);
     ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
@@ -361,11 +361,11 @@ TEST_F(CombatTriggersTest, BlockerWatchesItsOwnBlockOnly)
     startGame();
     Server_Card *sentinel = place(players[1], "Test Sentinel", ZoneNames::TABLE);
     Server_Card *bearBlocker = place(players[1], "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *first = attacker("Test Bear");
     Server_Card *second = attacker("Test Bear");
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(block(players[1], bearBlocker, first), Response::RespOk);
     ASSERT_EQ(block(players[1], sentinel, second), Response::RespOk);
     ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
@@ -377,11 +377,11 @@ TEST_F(CombatTriggersTest, BlockerWatchesItsOwnBlockOnly)
 TEST_F(CombatTriggersTest, UnblockedOffersOnlyForAttackersLeftUnblocked)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *blockedRusher = attacker("Test Rusher");
     attacker("Test Rusher");
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(block(players[1], place(players[1], "Test Bear", ZoneNames::TABLE), blockedRusher), Response::RespOk);
     ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
     const QList<Server_Card *> mine = offers(players[0]);
@@ -392,10 +392,10 @@ TEST_F(CombatTriggersTest, UnblockedOffersOnlyForAttackersLeftUnblocked)
 TEST_F(CombatTriggersTest, UnconfirmingBlockersWithdrawsAndReconfirmingOffersAgain)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Rusher");
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(confirmBlockers(players[1], true), Response::RespOk);
@@ -407,10 +407,10 @@ TEST_F(CombatTriggersTest, UnconfirmingBlockersWithdrawsAndReconfirmingOffersAga
 TEST_F(CombatTriggersTest, UnknownParametersStayManual)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Defender Rusher");
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "ValidDefender$ Creature names no defender the server reads";
 }
@@ -419,10 +419,10 @@ TEST_F(CombatTriggersTest, BlocksOffersToTheBlockerOnConfirm)
 {
     startGame();
     Server_Card *wall = place(players[1], "Test Wall", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *bear = attacker("Test Bear");
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(block(players[1], wall, bear), Response::RespOk);
     EXPECT_TRUE(offers(players[1]).isEmpty()) << "declaring alone offers nothing; the confirm does";
     ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
@@ -436,10 +436,10 @@ TEST_F(CombatTriggersTest, BlocksWatcherSeesOnlyOpposingBlockers)
 {
     startGame();
     place(players[0], "Test Bellman", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *bear = attacker("Test Bear");
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(block(players[1], place(players[1], "Test Bear", ZoneNames::TABLE), bear), Response::RespOk);
     ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 1);
@@ -450,10 +450,10 @@ TEST_F(CombatTriggersTest, BlocksWithAnUnjudgedParameterStaysManual)
 {
     startGame();
     Server_Card *hider = place(players[1], "Test Hider", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *bear = attacker("Test Bear");
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(block(players[1], hider, bear), Response::RespOk);
     ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
     EXPECT_TRUE(offers(players[1]).isEmpty()) << "IsPresent$ is not judged";
@@ -463,11 +463,11 @@ TEST_F(CombatTriggersTest, BlocksAutomationOffOffersNothing)
 {
     startGame(false);
     Server_Card *wall = place(players[1], "Test Wall", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
     declare(players[0], bear, 1); // may be refused with automation off
     confirm(players[0]);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     block(players[1], wall, bear);
     confirmBlockers(players[1]);
     EXPECT_TRUE(offers(players[1]).isEmpty());
@@ -477,11 +477,11 @@ TEST_F(CombatTriggersTest, AutomationOffOffersNothing)
 {
     startGame(false);
     place(players[0], "Test Banner", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *rusher = place(players[0], "Test Rusher", ZoneNames::TABLE);
     declare(players[0], rusher, 1);
     confirm(players[0]);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     confirmBlockers(players[1]);
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }

@@ -984,13 +984,14 @@ QString AbstractServerSocketInterface::issueGameContext(int gameId) const
     }
     QMutexLocker gameLocker(&game->gameMutex);
     QString activeName;
-    if (auto *active = game->getParticipants().value(game->getActivePlayer())) {
+    if (auto *active = game->getParticipants().value(game->turn().getActivePlayer())) {
         activeName = QString::fromStdString(active->getUserInfo()->name());
     }
     // The server keeps no turn counter or text game log, so the block carries what it does know.
-    QString context = QStringLiteral("- Game id: %1\n- Players: %2\n- Phase index: %3").arg(gameId)
+    QString context = QStringLiteral("- Game id: %1\n- Players: %2\n- Phase index: %3")
+                          .arg(gameId)
                           .arg(game->getPlayerCount())
-                          .arg(game->getActivePhase());
+                          .arg(game->turn().getActivePhase());
     if (!activeName.isEmpty()) {
         activeName.remove(QLatin1Char('`'));
         activeName.remove(QLatin1Char('\r'));
@@ -1490,9 +1491,20 @@ Response::ResponseCode AbstractServerSocketInterface::cmdUploadProxyArt(const Co
         return Response::RespOk;
     }
     re->set_count(static_cast<quint32>(count));
-    re->set_id(prepared.id.toStdString());
-    // The same picture again is not a new upload, so it never counts against the cap.
-    if (databaseInterface->hasProxyArt(ownerId, prepared.id)) {
+    const QString id = proxyart::uploadId(prepared.jpeg, ownerId, cardName);
+    // The same picture for the same card again is not a new upload, so it never counts against the cap.
+    bool known = databaseInterface->hasProxyArt(ownerId, id);
+    re->set_id(id.toStdString());
+    if (!known && databaseInterface->hasProxyArt(ownerId, prepared.pictureId)) {
+        // #4894: an upload from when the id was the picture's alone keeps its id, for the card it was made for.
+        for (const auto &entry : databaseInterface->listProxyArt(ownerId)) {
+            if (entry.id == prepared.pictureId && proxyart::sameCardName(entry.cardName, cardName)) {
+                re->set_id(entry.id.toStdString());
+                known = true;
+            }
+        }
+    }
+    if (known) {
         re->set_status(Response_UploadProxyArt::OK);
         return Response::RespOk;
     }
@@ -1501,7 +1513,7 @@ Response::ResponseCode AbstractServerSocketInterface::cmdUploadProxyArt(const Co
         re->set_status(Response_UploadProxyArt::LIMIT_REACHED);
         return Response::RespOk;
     }
-    if (!store.write(prepared.id, prepared.jpeg) || !databaseInterface->addProxyArt(ownerId, prepared.id, cardName)) {
+    if (!store.write(id, prepared.jpeg) || !databaseInterface->addProxyArt(ownerId, id, cardName)) {
         re->clear_id();
         re->set_status(Response_UploadProxyArt::FAILED);
         return Response::RespOk;
@@ -1562,7 +1574,7 @@ Response::ResponseCode AbstractServerSocketInterface::cmdDeleteProxyArt(const Co
     if (!databaseInterface->deleteProxyArt(userInfo->id(), id)) {
         return Response::RespNameNotFound;
     }
-    // Another player may have uploaded the same picture; the file goes with its last owner.
+    // An upload from before #4894 can share its file with another player's; the file goes with its last owner.
     if (!databaseInterface->isProxyArtInUse(id)) {
         proxyart::Store(servatrice->getProxyArtPath()).remove(id);
     }

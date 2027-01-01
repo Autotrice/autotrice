@@ -534,9 +534,12 @@ TEST_F(CounterDefinedTest, SupportCheck)
                      ScriptAbility::parse(
                          "DB$ PutCounter | Choices$ Creature.YouCtrl | CounterType$ P1P1 | ConditionDefined$ Targeted"))
                      .contains(QStringLiteral("param:PutCounter.ConditionPresent")));
-    // A plain PutCounter stays with the built-in effect.
-    EXPECT_FALSE(EffectHandlerRegistry::instance().find(QStringLiteral("PutCounter"))->handles(
-        ScriptAbility::parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1")));
+    // A plain PutCounter is this family's too, planned as NamedCounter steps rather than an effect of its own.
+    const ScriptAbility plain = ScriptAbility::parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1");
+    EXPECT_TRUE(EffectHandlerRegistry::instance().find(QStringLiteral("PutCounter"))->handles(plain));
+    EXPECT_TRUE(effecthandlers::plainCounterForm(plain));
+    EXPECT_FALSE(effecthandlers::plainCounterForm(
+        ScriptAbility::parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | Adapt$ True")));
 }
 
 TEST_F(CounterDefinedTest, AdaptPutsCountersOnlyWithNone)

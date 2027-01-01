@@ -588,6 +588,11 @@ QString CardEffectResolver::checkUndo(Server_Game *game, const ResolveRecord &re
                 withoutTakenFromLibrary(step, record.steps, stepIndex);
                 markTapDrainedLater(step, record.steps, stepIndex);
                 settleChooseAfterLater(step, record.steps, stepIndex);
+                if (step.handler == QLatin1String("GainControl") &&
+                    restoredAfter.at(stepIndex).contains(
+                        cardKey(step.playerId, QString::fromLatin1(ZoneNames::TABLE), step.cardId))) {
+                    step.data.insert(QStringLiteral("putBackFirst"), true);
+                }
                 if (const QString reason = handler->checkUndo(game, step); !reason.isEmpty()) {
                     return reason;
                 }
@@ -690,7 +695,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         restoreCardState(stackOwner, ZoneNames::STACK, restoredSpell, record.spellSnapshot, ges);
         spellBack = restoredSpell;
         if (restoredSpell != nullptr) {
-            game->setStackSlot(stackOwner->getPlayerId(), restoredSpell->getId(), record.globalStackIndex);
+            game->stack().setStackSlot(stackOwner->getPlayerId(), restoredSpell->getId(), record.globalStackIndex);
         }
     } else {
         CardToMove spellReturn;
@@ -707,7 +712,7 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         const int backId = returning ? returning->getId() : record.spellCardId;
         restoreCardState(stackOwner, ZoneNames::STACK, casterStack->getCard(backId), record.spellSnapshot, ges);
         spellBack = casterStack->getCard(backId);
-        game->setStackSlot(stackOwner->getPlayerId(), backId, record.globalStackIndex);
+        game->stack().setStackSlot(stackOwner->getPlayerId(), backId, record.globalStackIndex);
     }
 
     QHash<CardIdKey, int> restoredIds; // old id -> id the card has after the later move that took it was undone
@@ -908,8 +913,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                     // KW-SUSPEND: a card in exile has no client command for counters; set it directly.
                     Server_CardZone *holder = p ? p->getZones().value(step.counterZone) : nullptr;
                     if (Server_Card *held = holder ? holder->getCard(step.cardId) : nullptr) {
-                        const int curId =
-                            step.counterType.isEmpty() ? step.counterId : held->counterIdForType(step.counterType);
+                        const int curId = (step.counterType.isEmpty() || step.counterIdExact)
+                                              ? step.counterId
+                                              : held->counterIdForType(step.counterType);
                         if (curId >= 0) {
                             (void)mutators::setCardCounter(ges, p->getPlayerId(), holder, held, curId, step.counterType,
                                                            qMax(0, held->getCounter(curId) - step.delta));
@@ -921,7 +927,12 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 // F2-7: a permanent that died in this resolve was put back above, under a new id.
                 const int cardId = leftIds.value({step.playerId, step.cardId}, step.cardId);
                 const Server_Card *c = table ? table->getCard(cardId) : nullptr;
-                if (c) {
+                if (c && step.counterIdExact) {
+                    // A removal recorded the id it took the counter from: it comes back under that id and name.
+                    auto *card = table->getCard(cardId);
+                    (void)mutators::setCardCounter(ges, p->getPlayerId(), table, card, step.counterId, step.counterType,
+                                                   qMax(0, card->getCounter(step.counterId) - step.delta));
+                } else if (c) {
                     Command_SetCardCounter cmd;
                     cmd.set_zone(ZoneNames::TABLE);
                     cmd.set_card_id(cardId);
@@ -1081,14 +1092,14 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         Server_Card *takenBack = casterStack->getCard(record.spellCardId);
         restoreCardState(stackOwner, ZoneNames::STACK, takenBack, record.spellSnapshot, ges);
         if (takenBack) {
-            game->restampStackBuffs(takenBack);
+            game->buffs().restampStackBuffs(takenBack);
         }
         spellBack = takenBack; // its targets and arrows come back below, like any other spell's
     }
     if (record.spellBestowed) {
         // The move back to the stack forgot the bestow cost.
         if (Server_Card *back = spellBack ? spellBack : casterStack->getCard(record.spellCardId)) {
-            back->setBestowed(true);
+            back->setCastMode(CastMode::Bestow);
         }
     }
     if (spellBack && spellBack->getZone() == casterStack) {

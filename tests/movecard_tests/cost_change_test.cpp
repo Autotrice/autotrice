@@ -833,7 +833,7 @@ TEST_F(CostChangeTest, ReduceCostCountsSacrificesFromManaTapAndEffectsWithUndo)
         ASSERT_EQ(p0->cmdTapForMana(tap, rc, ges), Response::RespOk);
     }
     EXPECT_EQ(previewCost(), "4 B R");
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_EQ(previewCost(), "5 B R");
 }
 
@@ -930,15 +930,15 @@ TEST_F(CostChangeTest, ADiscountOnYourTurnOrInYourEndStepNeedsThatTurnAndStep)
         EXPECT_FALSE(planned.hasIssueContaining("may be changed"));
         return planned.response.cost();
     };
-    game->setActivePlayer(p->getPlayerId());
-    game->setActivePhase(3);
+    game->turn().setActivePlayer(p->getPlayerId());
+    game->turn().setActivePhase(3);
     EXPECT_EQ(price(turn), "1 W");
     EXPECT_EQ(price(end), "3 W");
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(price(turn), "1 W");
     EXPECT_EQ(price(end), "1 W");
-    game->setActivePlayer(players[1]->getPlayerId());
-    game->setActivePhase(10);
+    game->turn().setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePhase(10);
     EXPECT_EQ(price(turn), "2 W");
     EXPECT_EQ(price(end), "3 W");
 }
@@ -1345,7 +1345,7 @@ TEST_F(CostChangeTest, ADashOrBlitzDiscountDoesNotApplyToAnOrdinaryCast)
 TEST_F(CostChangeTest, AUnionTaxPricesSpellsAndLeavesAbilitiesToThePayer)
 {
     startGame();
-    Server_Player *owner = players[0]->getPlayerId() == game->getActivePlayer() ? players[0] : players[1];
+    Server_Player *owner = players[0]->getPlayerId() == game->turn().getActivePlayer() ? players[0] : players[1];
     Server_Player *opponent = owner == players[0] ? players[1] : players[0];
     put(owner, "Test Tither");
     auto preview = [](Server_Player *player, Server_Card *priced) {

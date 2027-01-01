@@ -34,6 +34,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effect_limits.h>
 #include <libcockatrice/rules/link_specs/attach_link_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/token_effect.h>
@@ -47,7 +48,7 @@ namespace
 {
 
 const QString kFamily = QStringLiteral("Attach");
-constexpr int kMaxChoices = 40;
+using rules::kMaxChoices;
 
 /// Moves the Aura from the stack to the battlefield and attaches it. Undo detaches it and puts it back on the
 /// stack where it was, and is refused once the Aura or its host has left the battlefield.
@@ -74,7 +75,7 @@ public:
         }
         const int auraId = aura->getId();
         const int stackIndex = qMax(0, int(stack->getCards().indexOf(aura)));
-        const int globalIndex = game->globalStackIndexOf(caster->getPlayerId(), auraId);
+        const int globalIndex = game->stack().globalStackIndexOf(caster->getPlayerId(), auraId);
 
         CardToMove move;
         move.set_card_id(auraId);
@@ -137,7 +138,7 @@ public:
         }
         const int auraId = aura->getId();
         const int stackIndex = qMax(0, int(stack->getCards().indexOf(aura)));
-        const int globalIndex = game->globalStackIndexOf(caster->getPlayerId(), auraId);
+        const int globalIndex = game->stack().globalStackIndexOf(caster->getPlayerId(), auraId);
 
         CardToMove move;
         move.set_card_id(auraId);
@@ -201,7 +202,7 @@ public:
         }
         const int auraId = aura->getId();
         const int stackIndex = qMax(0, int(stack->getCards().indexOf(aura)));
-        const int globalIndex = game->globalStackIndexOf(caster->getPlayerId(), auraId);
+        const int globalIndex = game->stack().globalStackIndexOf(caster->getPlayerId(), auraId);
 
         CardToMove move;
         move.set_card_id(auraId);
@@ -686,7 +687,7 @@ QString cantAttachRefusal(Server_Game *game,
                 if (spec.condition.reasons.isEmpty()) {
                     rules::BoardView board = serverrules::buildBoard(
                         players, library, controller, card, serverrules::anyTypeChangingStatic(players, library));
-                    board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
+                    board.yourTurn = game->turn().getActivePlayer() == controller->getPlayerId();
                     met = spec.condition.evaluate(spec.condition.measure(board, face->svars));
                 }
                 parts.append(met);
@@ -1887,7 +1888,7 @@ public:
             if (step.data.value(QStringLiteral("bestowed")).toBool()) {
                 Server_CardZone *table = owner->getZones().value(ZoneNames::TABLE);
                 if (Server_Card *source = table ? table->getCard(step.cardId) : nullptr) {
-                    source->setBestowed(true);
+                    source->setCastMode(CastMode::Bestow);
                     serverrules::invalidateActiveEvalCache(owner->getGame()); // the printed face is cached per card
                 }
             }
@@ -1941,7 +1942,7 @@ public:
         back.set_card_id(step.cardId);
         const int stackPos = qMin(step.data.value(QStringLiteral("stackIndex")).toInt(), int(stack->getCards().size()));
         mutators::moveCard(p, ges, table, {&back}, stack, stackPos, 0, false);
-        game->setStackSlot(step.playerId, step.cardId, step.data.value(QStringLiteral("globalIndex")).toInt());
+        game->stack().setStackSlot(step.playerId, step.cardId, step.data.value(QStringLiteral("globalIndex")).toInt());
     }
 };
 
@@ -2282,16 +2283,6 @@ public:
             }
         }
         return {};
-    }
-
-    // The tokens are recorded as an ordinary CreateTokens step, which the resolver undoes itself.
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {};
-    }
-
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
-    {
     }
 };
 

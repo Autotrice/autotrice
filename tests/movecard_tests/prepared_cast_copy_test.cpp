@@ -280,7 +280,7 @@ TEST_F(PreparedCastCopyTest, ASorceryPrepareSpellOutsideSorcerySpeedGetsTheTimin
     Server_Card *mule = preparedPermanent(players[0], QStringLiteral("Test Mule"));
     ASSERT_NE(mule, nullptr);
     // Someone else's turn, so a sorcery is out of timing.
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     GameEventStorage ges;
     ASSERT_EQ(castPrepared(players[0], mule, ges), Response::RespOk) << "advisory only";
     EXPECT_FALSE(noticesOf(ges, Event_GameLogNotice::CAST_RESTRICTED).isEmpty());

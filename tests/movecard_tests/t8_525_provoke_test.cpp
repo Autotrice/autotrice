@@ -136,7 +136,7 @@ protected:
     /// Declares @p card against @p defender and confirms the attackers.
     void declareAttack(Server_Card *card, int defender)
     {
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         Command_DeclareAttacker declareCmd;
         declareCmd.set_card_id(card->getId());
         declareCmd.set_defender_player_id(defender);
@@ -194,7 +194,7 @@ protected:
     int mustBlockBuffs() const
     {
         int count = 0;
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             count += buff.mustBlockAttackerCardId >= 0 ? 1 : 0;
         }
         return count;
@@ -202,7 +202,7 @@ protected:
 
     EndOfTurnBuff mustBlockBuff() const
     {
-        for (const EndOfTurnBuff &each : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &each : game->buffs().getEotBuffs()) {
             if (each.mustBlockAttackerCardId >= 0) {
                 return each;
             }
@@ -295,7 +295,7 @@ TEST_F(ProvokeTest, TheDefenderIsWarnedWhenTheChosenCreatureDoesNotBlock)
     ASSERT_EQ(answer(players[0], request, 0), Response::RespOk);
     ASSERT_EQ(mustBlockBuffs(), 1);
 
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     bool warned = false;
     for (const CombatIssue &issue :
          combatRestrictionIssues(game, server.library, game->getCombat().getAttacks(), false)) {

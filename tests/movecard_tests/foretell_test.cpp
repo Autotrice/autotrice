@@ -438,7 +438,7 @@ TEST_F(ForetellTest, AutomationOffRecordsNothing)
 TEST_F(ForetellTest, OnlyTheActivePlayerCanForetell)
 {
     startGame();
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     GameEventStorage otherTurn;
     Server_Card *card = foretellWith(QStringLiteral("Test Foreteller"), otherTurn, /*expectOk=*/false);
     ASSERT_NE(card, nullptr);
@@ -446,7 +446,7 @@ TEST_F(ForetellTest, OnlyTheActivePlayerCanForetell)
     EXPECT_FALSE(card->getFaceDown());
     EXPECT_EQ(card->getForetoldEpoch(), -1); // CR 702.143a: not foretold on another player's turn
     EXPECT_TRUE(reasonOf(otherTurn, Event_GameLogNotice::RESOLVE_REFUSED).contains(QStringLiteral("foretell")));
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     GameEventStorage ownTurn;
     card = foretellWith(QStringLiteral("Test Foreteller"), ownTurn);
     ASSERT_NE(card, nullptr);
@@ -472,8 +472,8 @@ TEST_F(ForetellTest, CastOnALaterTurnIsPricedWithTheForetellCost)
     startGame();
     Server_Card *card = foretell();
     ASSERT_NE(card, nullptr);
-    game->setActivePlayer(1);
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePlayer(0);
     Server_Card *spell = move(card, ZoneNames::EXILE, ZoneNames::STACK, false);
     ASSERT_NE(spell, nullptr);
     EXPECT_EQ(spell->getForetoldEpoch(), card->getForetoldEpoch());
@@ -493,8 +493,8 @@ TEST_F(ForetellTest, ForetoldStateEndsOnAnyOtherZoneChange)
     // Cast, then countered into the graveyard: no longer foretold, and a fresh cast from the graveyard has no foretell
     // price.
     Server_Card *again = foretell();
-    game->setActivePlayer(1);
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePlayer(0);
     Server_Card *spell = move(again, ZoneNames::EXILE, ZoneNames::STACK, false);
     ASSERT_NE(spell, nullptr);
     Server_Card *grave = move(spell, ZoneNames::STACK, ZoneNames::GRAVE, false);
@@ -508,8 +508,8 @@ TEST_F(ForetellTest, ForetoldStateEndsWhenTheSpellIsTakenBackToExile)
     Server_Card *card = foretell();
     ASSERT_NE(card, nullptr);
     const int epoch = card->getForetoldEpoch();
-    game->setActivePlayer(1);
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePlayer(0);
     Server_Card *spell = move(card, ZoneNames::EXILE, ZoneNames::STACK, false);
     ASSERT_NE(spell, nullptr);
     EXPECT_EQ(spell->getForetoldEpoch(), epoch);
@@ -591,8 +591,8 @@ TEST_F(ForetellTest, SawItComingUndoRefusedAfterTheCardLeftExile)
     GameEventStorage ges;
     Server_Card *card = foretellWith(QStringLiteral("Saw It Coming"), ges);
     ASSERT_NE(card, nullptr);
-    game->setActivePlayer(1);
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePlayer(0);
     Server_Card *spell = move(card, ZoneNames::EXILE, ZoneNames::STACK, false);
     ASSERT_NE(spell, nullptr);
     const Response_PayCost re = preview(spell);
@@ -618,8 +618,8 @@ TEST_F(ForetellTest, DoomskarMixedPoolIsLeftToThePlayer)
     EXPECT_EQ(totalPool(players[0]), 3);
     EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).contains(QStringLiteral("pay {2} by hand")));
     EXPECT_FALSE(names(ges, QStringLiteral("Doomskar")));
-    game->setActivePlayer(1);
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePlayer(0);
     Server_Card *spell = move(card, ZoneNames::EXILE, ZoneNames::STACK, false);
     ASSERT_NE(spell, nullptr);
     EXPECT_EQ(preview(spell).cost(), "1 W W");
@@ -655,7 +655,7 @@ TEST_F(ForetellTest, NothingChargedOnAnotherPlayersTurn)
 {
     NEED_SCRIPTS();
     startGame();
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     setPool(players[0], "x", 2);
     GameEventStorage ges2;
     Server_Card *card = foretellWith(QStringLiteral("Saw It Coming"), ges2, /*expectOk=*/false);
@@ -707,7 +707,7 @@ TEST_F(ForetellTest, ForetellAnyTurnAllowsForetellingOnAnotherTurn)
 {
     startGame();
     ASSERT_NE(put(players[0], QStringLiteral("Test Charger")), nullptr);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     Server_Card *card = foretell();
     ASSERT_NE(card, nullptr);
     EXPECT_TRUE(card->getFaceDown());
@@ -722,8 +722,8 @@ TEST_F(ForetellTest, AForetoldSpellRunsItsForetoldLink)
     GameEventStorage ges;
     Server_Card *card = foretellWith(QStringLiteral("Test Gated Foreteller"), ges);
     ASSERT_NE(card, nullptr);
-    game->setActivePlayer(1);
-    game->setActivePlayer(0); // a later turn
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePlayer(0); // a later turn
     Server_Card *spell = move(card, ZoneNames::EXILE, ZoneNames::STACK, false);
     ASSERT_NE(spell, nullptr);
     ASSERT_GE(spell->getForetoldEpoch(), 0) << "the spell stays foretold while it is cast";
@@ -758,8 +758,8 @@ TEST_F(ForetellTest, ABranchReadsWhetherTheSpellWasForetold)
     GameEventStorage ges;
     Server_Card *card = foretellWith(QStringLiteral("Test Forked Foreteller"), ges);
     ASSERT_NE(card, nullptr);
-    game->setActivePlayer(1);
-    game->setActivePlayer(0); // a later turn
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePlayer(0); // a later turn
     Server_Card *spell = move(card, ZoneNames::EXILE, ZoneNames::STACK, false);
     ASSERT_NE(spell, nullptr);
     const int before = players[0]->getLifeTotal();
@@ -787,8 +787,8 @@ TEST_F(ForetellTest, ACopyOfAForetoldSpellKeepsTheForetoldState)
     GameEventStorage ges;
     Server_Card *card = foretellWith(QStringLiteral("Test Gated Foreteller"), ges);
     ASSERT_NE(card, nullptr);
-    game->setActivePlayer(1);
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePlayer(0);
     Server_Card *spell = move(card, ZoneNames::EXILE, ZoneNames::STACK, false);
     ASSERT_NE(spell, nullptr);
 

@@ -142,7 +142,7 @@ public:
                 connived.subjectZoneChanges = subject->getZoneChanges();
                 serverrules::applyPublicIdentity(connived, subject);
                 connived.controllerId = controller->getPlayerId();
-                connived.turnPlayerId = game->getActivePlayer();
+                connived.turnPlayerId = game->turn().getActivePlayer();
                 if (scripts) {
                     connived.facts = serverrules::factsOf(*scripts, subject, true);
                 }
@@ -212,7 +212,7 @@ public:
                 return;
             }
         }
-        resolvearms::Step discarding{resolvearms::Step::Discard, {controller}, 0};
+        resolvearms::Step discarding{stepkind::Discard, {controller}, 0};
         discarding.discarded = pickedCards;
         discarding.causeControllerId = controller->getPlayerId();
         QVariantList
@@ -255,27 +255,10 @@ public:
         if (!nonland || counters <= 0 || !onTable) {
             return;
         }
-        const int total = counters * nonlandCount; // one counter per nonland card discarded
-        const int counterId = subject->counterIdForType(kPlusCounter);
-        const int before = subject->getCounter(counterId);
-        Command_SetCardCounter cmd;
-        cmd.set_zone(ZoneNames::TABLE);
-        cmd.set_card_id(subject->getId());
-        cmd.set_counter_type(kPlusCounter.toStdString());
-        cmd.set_counter_value(before + total);
-        ResponseContainer rc(0);
-        controller->cmdSetCardCounter(cmd, rc, ges);
-        const int delta = subject->getCounter(counterId) - before;
-        if (delta != 0) {
-            ResolveUndoStep step;
-            step.kind = ResolveUndoStep::CardCounter;
-            step.playerId = controller->getPlayerId();
-            step.cardId = subject->getId();
-            step.counterId = counterId;
-            step.counterType = Server_Card::normalizeCounterType(kPlusCounter);
-            step.delta = delta;
-            undoSteps.append(step);
-        }
+        // One counter per nonland card discarded, put as one event: addCounters applies the counter replacements to
+        // the total (CR 701.50a, 614.1). `counters` is only the plan's probe of what they do to one counter.
+        effecthandlers::addCounters(ges, controller, table, subject, kPlusCounter, nonlandCount, &undoSteps, controller,
+                                    false);
     }
 
 private:
@@ -809,16 +792,6 @@ public:
         out.effects.append(std::make_shared<ConniveEffect>(ctx.library, controller, subject, discardIds, drawnDiscards,
                                                            counters, drawPlan.draws, drawPlan.loseLife, tokens, look));
         return {};
-    }
-
-    // The draw, the discard and the counter are ordinary steps, which the resolver undoes itself.
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {};
-    }
-
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
-    {
     }
 };
 

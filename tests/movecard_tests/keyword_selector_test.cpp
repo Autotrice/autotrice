@@ -5,6 +5,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_card_effects.h"
@@ -284,9 +285,9 @@ TEST_F(KeywordSelectorTest, PumpedFlyingCounts)
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     EXPECT_EQ(match("Creature.withFlying", bear), rules::Match::No);
-    game->addEotBuffs({buff(bear, {"Flying"})});
+    effecthandlers::addBuffsRecordedByCaller(game, {buff(bear, {"Flying"})});
     EXPECT_EQ(match("Creature.withFlying", bear), rules::Match::Yes);
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_EQ(match("Creature.withFlying", bear), rules::Match::No);
 }
 
@@ -294,7 +295,7 @@ TEST_F(KeywordSelectorTest, RemovedFlyingStopsCounting)
 {
     startGame();
     Server_Card *eagle = put(players[0], "Test Eagle", ZoneNames::TABLE);
-    game->addEotBuffs({buff(eagle, {}, {"Flying"})});
+    effecthandlers::addBuffsRecordedByCaller(game, {buff(eagle, {}, {"Flying"})});
     EXPECT_EQ(match("Creature.withFlying", eagle), rules::Match::No);
     EXPECT_EQ(match("Creature.withoutFlying", eagle), rules::Match::Yes);
 }

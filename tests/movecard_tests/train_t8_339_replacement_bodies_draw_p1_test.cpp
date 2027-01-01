@@ -181,7 +181,7 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-        game->setActivePhase(3);
+        game->turn().setActivePhase(3);
         for (auto *ui : uis) {
             ui->prompts.clear();
         }

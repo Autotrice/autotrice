@@ -163,7 +163,7 @@ protected:
     /// Player 0 attacks player 1 with @p attacker; @p blocker (player 1) blocks it when given. Blocks confirmed.
     void attack(Server_Card *attacker, Server_Card *blocker = nullptr)
     {
-        game->setActivePhase(5);
+        game->turn().setActivePhase(5);
         ResponseContainer rc(0);
         GameEventStorage a;
         Command_DeclareAttacker da;
@@ -174,7 +174,7 @@ protected:
         Command_ConfirmCombat ca;
         ca.set_step(Command_ConfirmCombat::ATTACKERS);
         ASSERT_EQ(players[0]->cmdConfirmCombat(ca, rc, a), Response::RespOk);
-        game->setActivePhase(6);
+        game->turn().setActivePhase(6);
         if (blocker) {
             Command_DeclareBlocker db;
             db.set_card_id(blocker->getId());

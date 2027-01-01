@@ -32,7 +32,7 @@ inline void passAsJudge(const GameCommand &command, GameEventStorage &ges)
 /// resolve a buried card: @p ges is then forced by a judge. A test of the order refusal must not call it.
 template <typename Player> inline void asJudgeIfBuried(Player *player, int cardId, GameEventStorage &ges)
 {
-    const auto &order = player->getGame()->getStackOrder(); // bottom to top
+    const auto &order = player->getGame()->stack().getStackOrder(); // bottom to top
     for (int i = 0; i + 1 < order.size(); ++i) {
         if (order[i].playerId == player->getPlayerId() && order[i].cardId == cardId) {
             ges.setForcedByJudge(player->getPlayerId());

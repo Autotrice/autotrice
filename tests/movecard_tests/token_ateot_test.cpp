@@ -180,7 +180,7 @@ TEST_F(TokenAteotTest, FeralLightningExilesItsTokensAtTheNextEndStep)
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     EXPECT_EQ(tokenCount(players[0]), 3);
     EXPECT_EQ(game->getEndStepDuties().size(), 3);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(tokenCount(players[0]), 0);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
 }
@@ -191,7 +191,7 @@ TEST_F(TokenAteotTest, AngelicFavorSacrificesItsToken)
     Server_Card *spell = put(players[0], "Test Instant Bravo", ZoneNames::STACK);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     EXPECT_EQ(tokenCount(players[0], "w_4_4_angel_flying"), 1);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(tokenCount(players[0], "w_4_4_angel_flying"), 0);
 }
 
@@ -203,7 +203,7 @@ TEST_F(TokenAteotTest, UndoTakesTheDutyBackWithTheTokens)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(tokenCount(players[0]), 0);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
-    game->setActivePhase(10); // nothing to do, and no crash
+    game->turn().setActivePhase(10); // nothing to do, and no crash
 }
 
 TEST_F(TokenAteotTest, ATokenThatLeftIsLeftAlone)
@@ -218,7 +218,7 @@ TEST_F(TokenAteotTest, ATokenThatLeftIsLeftAlone)
     Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
     ASSERT_EQ(players[0]->moveCard(ges, table, {&move}, players[0]->getZones().value(ZoneNames::HAND), 0, 0),
               Response::RespOk);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
 }
 
@@ -242,7 +242,7 @@ TEST_F(TokenAteotTest, ADelayedTriggerReadsTheRememberedToken)
     ASSERT_EQ(tokenCount(players[0], "gu_0_0_fractal"), 1);
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     EXPECT_EQ(game->getEffectStatics().first().remembered.size(), 1) << "the delayed trigger carries the token";
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     Server_Card *offer = nullptr;
     for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
         if (card->isOfferedTrigger()) {
@@ -272,7 +272,7 @@ TEST_F(TokenAteotTest, AutomationOffLeavesEverythingManual)
     resolve(players[0], spell);
     EXPECT_EQ(tokenCount(players[0]), 0);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
 }
 
 TEST_F(TokenAteotTest, UndoOfTheEndStepMoveBringsTheTokenBack)
@@ -283,7 +283,7 @@ TEST_F(TokenAteotTest, UndoOfTheEndStepMoveBringsTheTokenBack)
     Server_Card *token = only(players[0]);
     ASSERT_NE(token, nullptr);
     EXPECT_EQ(token->getTokenScript(), QString("w_4_4_angel_flying"));
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(tokenCount(players[0], "w_4_4_angel_flying"), 0);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(tokenCount(players[0], "w_4_4_angel_flying"), 1);

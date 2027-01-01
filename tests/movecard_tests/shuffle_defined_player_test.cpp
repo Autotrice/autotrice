@@ -494,7 +494,7 @@ TEST_F(ShuffleDefinedPlayerTest, RememberedControllerShufflesTheRememberedCardsC
 TEST_F(ShuffleDefinedPlayerTest, ActivePlayerShufflesTheActivePlayersLibrary)
 {
     startGame();
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     Server_Card *spell = put(players[0], "Test Active Shuffle", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
     GameEventStorage ges;
@@ -623,7 +623,7 @@ TEST_F(ShuffleDefinedPlayerTest, EveryPlayerFormResolverSupportsIsHandledOrRefus
     ctx.targetedOwner = players[1];
     ctx.parentTargets = {{players[1], nullptr, players[1]}};
     ctx.parentTargetController = players[1];
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
 
     const EffectHandler *handler = EffectHandlerRegistry::instance().find(QStringLiteral("Shuffle"));
     ASSERT_NE(handler, nullptr);

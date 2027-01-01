@@ -254,12 +254,7 @@ public:
             return QStringLiteral("this reflexive trigger's effect (%1) is missing from the card").arg(execute);
         }
         const auto zoneKey = [](const QString &zoneName) -> QString {
-            return zoneName == QLatin1String("Graveyard") ? QString::fromLatin1(ZoneNames::GRAVE)
-                   : zoneName == QLatin1String("Exile")   ? QString::fromLatin1(ZoneNames::EXILE)
-                   : zoneName == QLatin1String("Stack")   ? QString::fromLatin1(ZoneNames::STACK)
-                   : zoneName == QLatin1String("Hand")    ? QString::fromLatin1(ZoneNames::HAND)
-                   : zoneName == QLatin1String("Library") ? QString::fromLatin1(ZoneNames::DECK)
-                                                          : QString::fromLatin1(ZoneNames::TABLE);
+            return rules::serverZoneOfForgeWordOr(zoneName, ZoneNames::TABLE);
         };
         // One presence gate: the shared Condition* spelling or Forge's IsPresent* one. 1 = holds, 0 = fails (no
         // reflexive trigger), -1 = can't be read (*reason set).

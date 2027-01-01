@@ -234,11 +234,7 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
     if ((selector == QLatin1String("Card.Self") || selector == QLatin1String("Card.StrictlySelf")) &&
         !trigger.has(QStringLiteral("PresentCompare")) && !trigger.has(QStringLiteral("PresentPlayer")) &&
         !trigger.has(QStringLiteral("PresentDefined"))) {
-        if (zone == QLatin1String("Command")) {
-            spec.selfZone = QStringLiteral("command");
-        } else if (zone == QLatin1String("Exile")) {
-            spec.selfZone = QStringLiteral("rfg");
-        }
+        spec.selfZone = forgeZoneToServerZoneIn(zone, {"Command", "Exile"});
     }
     for (const auto &param : trigger.params) {
         if (!spec.selfZone.isEmpty() &&

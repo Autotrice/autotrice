@@ -131,26 +131,26 @@ protected:
 TEST_F(ReplacementBeginphaseTest, SkipDrawStepOfController)
 {
     startGame();
-    Server_Player *active = qobject_cast<Server_Player *>(game->getPlayer(game->getActivePlayer()));
+    Server_Player *active = qobject_cast<Server_Player *>(game->getPlayer(game->turn().getActivePlayer()));
     ASSERT_NE(active, nullptr);
     ASSERT_NE(put(active, "Test Skip Draw"), nullptr);
-    game->setActivePhase(1);
+    game->turn().setActivePhase(1);
     const int before = game->gapRecorder().total();
-    game->setActivePhase(2);
-    EXPECT_EQ(game->getActivePhase(), 3) << "the controller's draw step is skipped";
+    game->turn().setActivePhase(2);
+    EXPECT_EQ(game->turn().getActivePhase(), 3) << "the controller's draw step is skipped";
     EXPECT_EQ(game->gapRecorder().total(), before) << "a supported skip line records no gap";
 }
 
 TEST_F(ReplacementBeginphaseTest, StandingSkipSkipsEveryTurn)
 {
     startGame();
-    Server_Player *active = qobject_cast<Server_Player *>(game->getPlayer(game->getActivePlayer()));
+    Server_Player *active = qobject_cast<Server_Player *>(game->getPlayer(game->turn().getActivePlayer()));
     ASSERT_NE(active, nullptr);
     ASSERT_NE(put(active, "Test Skip Draw"), nullptr);
     for (int round = 0; round < 2; ++round) {
-        game->setActivePhase(1);
-        game->setActivePhase(2);
-        EXPECT_EQ(game->getActivePhase(), 3) << "round " << round;
+        game->turn().setActivePhase(1);
+        game->turn().setActivePhase(2);
+        EXPECT_EQ(game->turn().getActivePhase(), 3) << "round " << round;
     }
 }
 
@@ -159,57 +159,58 @@ TEST_F(ReplacementBeginphaseTest, OtherPlayersDrawStepStays)
     startGame();
     Server_Player *other = nullptr;
     for (Server_Player *p : players) {
-        if (p->getPlayerId() != game->getActivePlayer()) {
+        if (p->getPlayerId() != game->turn().getActivePlayer()) {
             other = p;
             break;
         }
     }
     ASSERT_NE(other, nullptr);
     ASSERT_NE(put(other, "Test Skip Draw"), nullptr);
-    game->setActivePhase(1);
-    game->setActivePhase(2);
-    EXPECT_EQ(game->getActivePhase(), 2) << "\"your draw step\" is its controller's draw step only";
+    game->turn().setActivePhase(1);
+    game->turn().setActivePhase(2);
+    EXPECT_EQ(game->turn().getActivePhase(), 2) << "\"your draw step\" is its controller's draw step only";
 }
 
 TEST_F(ReplacementBeginphaseTest, QueuedSkipStaysWhenTheLineSkips)
 {
     startGame();
-    Server_Player *active = qobject_cast<Server_Player *>(game->getPlayer(game->getActivePlayer()));
+    Server_Player *active = qobject_cast<Server_Player *>(game->getPlayer(game->turn().getActivePlayer()));
     ASSERT_NE(put(active, "Test Skip Draw"), nullptr);
-    game->addPhaseSkip(active->getPlayerId(), 2, 2, Server_Game::PhaseSkipSpan::NextOne);
-    game->setActivePhase(1);
-    game->setActivePhase(2);
-    EXPECT_EQ(game->getActivePhase(), 3);
+    game->addPhaseSkip(active->getPlayerId(), 2, 2, PhaseSkipSpan::NextOne);
+    game->turn().setActivePhase(1);
+    game->turn().setActivePhase(2);
+    EXPECT_EQ(game->turn().getActivePhase(), 3);
     EXPECT_EQ(game->getPhaseSkipCount(active->getPlayerId()), 1) << "the line, not the queued skip, was used";
 }
 
 TEST_F(ReplacementBeginphaseTest, UnsupportedPhaseFormStillRefusesAndRecordsGap)
 {
     startGame();
-    Server_Player *active = qobject_cast<Server_Player *>(game->getPlayer(game->getActivePlayer()));
+    Server_Player *active = qobject_cast<Server_Player *>(game->getPlayer(game->turn().getActivePlayer()));
     ASSERT_NE(put(active, "Test Skip Upkeep"), nullptr);
-    game->addPhaseSkip(active->getPlayerId(), 2, 2, Server_Game::PhaseSkipSpan::NextOne);
+    game->addPhaseSkip(active->getPlayerId(), 2, 2, PhaseSkipSpan::NextOne);
     const int before = game->gapRecorder().total();
-    game->setActivePhase(1);
-    game->setActivePhase(2);
-    EXPECT_EQ(game->getActivePhase(), 2) << "a skip of an unknown phase is not automated, so the queued skip is held back";
+    game->turn().setActivePhase(1);
+    game->turn().setActivePhase(2);
+    EXPECT_EQ(game->turn().getActivePhase(), 2)
+        << "a skip of an unknown phase is not automated, so the queued skip is held back";
     EXPECT_GT(game->gapRecorder().total(), before);
 }
 
 TEST_F(ReplacementBeginphaseTest, AutomationOffDoesNotSkip)
 {
     startGame(false, false);
-    Server_Player *active = qobject_cast<Server_Player *>(game->getPlayer(game->getActivePlayer()));
+    Server_Player *active = qobject_cast<Server_Player *>(game->getPlayer(game->turn().getActivePlayer()));
     ASSERT_NE(put(active, "Test Skip Draw"), nullptr);
-    game->setActivePhase(1);
-    game->setActivePhase(2);
-    EXPECT_EQ(game->getActivePhase(), 2);
+    game->turn().setActivePhase(1);
+    game->turn().setActivePhase(2);
+    EXPECT_EQ(game->turn().getActivePhase(), 2);
 }
 
 TEST_F(ReplacementBeginphaseTest, AutoPassStepsDoesNotRefuseSupportedSkipLine)
 {
     startGame();
-    Server_Player *active = qobject_cast<Server_Player *>(game->getPlayer(game->getActivePlayer()));
+    Server_Player *active = qobject_cast<Server_Player *>(game->getPlayer(game->turn().getActivePlayer()));
     ASSERT_NE(put(active, "Test Skip Draw"), nullptr);
     const int before = game->gapRecorder().total();
     GameEventStorage ges;

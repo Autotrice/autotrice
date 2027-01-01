@@ -6,6 +6,7 @@
 #include "../server_exiled_with.h"
 #include "resolve_internal.h"
 
+#include <libcockatrice/rules/effect_limits.h>
 #include <libcockatrice/rules/link_specs/resolve_segment_support_link_spec.h>
 #include <libcockatrice/rules/rules_primitives.h>
 
@@ -183,11 +184,7 @@ QStringList targetZonesOf(const rules::ScriptAbility &link)
 {
     QStringList zones;
     for (const QString &zone : rules::targetZoneNames(link)) {
-        zones.append(zone == QLatin1String("Battlefield") ? QString::fromLatin1(ZoneNames::TABLE)
-                     : zone == QLatin1String("Graveyard") ? QString::fromLatin1(ZoneNames::GRAVE)
-                     : zone == QLatin1String("Exile")     ? QString::fromLatin1(ZoneNames::EXILE)
-                     : zone == QLatin1String("Stack")     ? QString::fromLatin1(ZoneNames::STACK)
-                                                          : QString());
+        zones.append(rules::forgeZoneToServerZoneIn(zone, {"Battlefield", "Graveyard", "Exile", "Stack"}));
     }
     zones.removeAll(QString());
     if (!zones.isEmpty()) {
@@ -292,7 +289,7 @@ bool branchPausableAt(const rules::CardFace &face,
 {
     QList<rules::ScriptAbility> after;
     QString next = rules::ResolveSegmentSupportLinkSpec(branch).subAbility().trimmed();
-    for (int hops = 0; hops < 16 && !next.isEmpty(); ++hops) {
+    for (int hops = 0; hops < rules::kMaxSubAbilityHops && !next.isEmpty(); ++hops) {
         const rules::ScriptAbility later = rules::ScriptAbility::parse(face.svars.value(next));
         if (!later.isValid()) {
             break;
@@ -514,6 +511,26 @@ bool pausableChain(const rules::CardFace &face,
 
 } // namespace resolveinternal
 
+void resolvearms::followDyingPermanents(Step &step)
+{
+    for (const RememberedObject &planned : std::as_const(step.dying)) {
+        Server_Player *holder = battlefieldHolder(planned);
+        Server_Card *creature = holder ? sameObject(planned) : nullptr;
+        if (!creature) {
+            continue; // runLeaveStep reports it
+        }
+        for (const auto &key : step.cards.keys()) {
+            if (key.first != holder && step.cards[key].removeOne(creature)) {
+                step.cards[{holder, key.second}].append(creature);
+                if (step.cards[key].isEmpty()) {
+                    step.cards.remove(key);
+                }
+                break;
+            }
+        }
+    }
+}
+
 // The LeaveBattlefield step of a resolve, also run by the last pick of a paused one (F1-6).
 void resolvearms::runLeaveStep(Server_Game *game,
                                const rules::CardScriptLibrary &library,
@@ -593,7 +610,8 @@ void resolvearms::runLeaveStep(Server_Game *game,
                     const int attOwner = attached->getZone()->getPlayer()->getPlayerId();
                     if (!leavingSet.contains({attOwner, attached->getId()})) {
                         undoStep.detachedAttachments.append({attOwner, attached->getId(), battlefield->getPlayerId(),
-                                                             permanent->getId(), attached->isBestowed()});
+                                                             permanent->getId(),
+                                                             attached->castAs().mode == CastMode::Bestow});
                     }
                 }
             }
@@ -651,7 +669,8 @@ void resolvearms::runLeaveStep(Server_Game *game,
                 shuffle.set_zone_name(ZoneNames::DECK);
                 ResponseContainer rc(0);
                 owner->cmdShuffle(shuffle, rc, ges);
-                ResolveUndoStep shuffleStep = effecthandlers::handlerStep(QStringLiteral("Shuffle"), owner->getPlayerId(), -1);
+                ResolveUndoStep shuffleStep =
+                    effecthandlers::handlerStep(QStringLiteral("Shuffle"), owner->getPlayerId(), -1);
                 shuffleStep.data.insert(QStringLiteral("order"), order);
                 undoSteps.append(shuffleStep);
             }
@@ -1008,7 +1027,8 @@ void moveSpellOffStack(Server_Game *game,
                 }
                 entry.duration = serverrules::Duration::permanent();
                 entry.remembered.append({exiled, exiled->getId(), ZoneNames::EXILE});
-                ResolveUndoStep linkStep = effecthandlers::handlerStep(QStringLiteral("ChangeZone"), caster->getPlayerId(), -1);
+                ResolveUndoStep linkStep =
+                    effecthandlers::handlerStep(QStringLiteral("ChangeZone"), caster->getPlayerId(), -1);
                 linkStep.data.insert(QStringLiteral("exileLinkId"), game->addEffectStatic(entry));
                 record.steps.append(linkStep);
             }
@@ -1035,7 +1055,8 @@ void moveSpellOffStack(Server_Game *game,
     if (paradigmArm) {
         const int effectId = armParadigm(game, caster, armedName, armedProviderId, armedFace);
         if (effectId >= 0) {
-            ResolveUndoStep undoStep = effecthandlers::handlerStep(QStringLiteral("DelayedTrigger"), caster->getPlayerId(), -1); // its undo removes the effect by id
+            ResolveUndoStep undoStep = effecthandlers::handlerStep(
+                QStringLiteral("DelayedTrigger"), caster->getPlayerId(), -1); // its undo removes the effect by id
             undoStep.data.insert(QStringLiteral("effectId"), effectId);
             record.steps.append(undoStep);
         }
@@ -1187,7 +1208,7 @@ int serverrules::opponentWhoMayResolve(Server_Game *game,
     if (!offer->isOfferedTrigger() || offer->isOfferedAbility() || offer->getFaceDown()) {
         return -1;
     }
-    const QList<StackRef> &order = game->getStackOrder(); // bottom to top; a grouped offer is one entry
+    const QList<StackRef> &order = game->stack().getStackOrder(); // bottom to top; a grouped offer is one entry
     if (order.isEmpty() || !(order.last() == StackRef{controller->getPlayerId(), offer->getId()})) {
         return -1; // what is above it resolves first (CR 608.1)
     }

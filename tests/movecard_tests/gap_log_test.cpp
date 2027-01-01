@@ -393,7 +393,8 @@ TEST_F(GapLogTest, GapsCarryDeckKeyPlayerKeyAndPlayerCount)
     const gaplog::GapRecord &known = report.gaps[0];
     EXPECT_EQ(known.deckKey, players[0]->getDeckList()->getDeckHash()); // active player's deck; no name in it
     EXPECT_EQ(known.playerKey.size(), 16);
-    EXPECT_EQ(known.playerKey, gaplog::playerKeyFor(server.salt, users[game->getActivePlayer()].id(), QString()));
+    EXPECT_EQ(known.playerKey,
+              gaplog::playerKeyFor(server.salt, users[game->turn().getActivePlayer()].id(), QString()));
     EXPECT_NE(gaplog::playerKeyFor(server.salt, 1, QString()), gaplog::playerKeyFor(server.salt, 2, QString()));
     EXPECT_NE(gaplog::playerKeyFor(server.salt, 1, QString()),
               gaplog::playerKeyFor(QByteArray("other-salt-other-salt"), 1, QString()));

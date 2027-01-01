@@ -231,7 +231,7 @@ protected:
 TEST_F(ManaRidersTest, DontUntapRiderHoldsThroughControllersNextUntapAndUndoes)
 {
     startGame();
-    game->setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePlayer(players[0]->getPlayerId());
     Server_Card *marsh = put(players[0], "Test Marsh");
 
     // checkAny offers {C}, {B}, and {R}; auto-payer offers only {C}.
@@ -270,13 +270,13 @@ TEST_F(ManaRidersTest, DontUntapRiderHoldsThroughControllersNextUntapAndUndoes)
     GameEventStorage ges2;
     ASSERT_EQ(tap(players[0], marsh, ges2, 1, {"R"}).code, Response::RespOk);
     EXPECT_EQ(pool(players[0], "r"), 1);
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     EXPECT_TRUE(marsh->getExerted());
     EXPECT_FALSE(marsh->getDoesntUntap());
-    game->setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePlayer(players[0]->getPlayerId());
     EXPECT_FALSE(marsh->getExerted());
     EXPECT_TRUE(marsh->getDoesntUntap());
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     EXPECT_FALSE(marsh->getDoesntUntap());
 }
 
@@ -437,8 +437,8 @@ TEST_F(ManaRidersTest, ComboAnyDifferentRequiresDistinctColorsAndTracksRestricti
     EXPECT_EQ(pool(players[0], "u"), 0);
 
     // Restricted Combo AnyDifferent: feeds {C} to pay {1}, creates restricted lots enforced by CostPayer.
-    game->setActivePlayer(players[0]->getPlayerId());
-    game->setActivePhase(3); // main phase so sorcery-speed spells on the stack can be paid
+    game->turn().setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePhase(3); // main phase so sorcery-speed spells on the stack can be paid
     Server_Card *beacon = put(players[0], "Test Beacon");
     Server_Card *marsh = put(players[0], "Test Marsh");
     GameEventStorage tapC;

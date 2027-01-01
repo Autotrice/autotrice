@@ -217,7 +217,7 @@ protected:
     void makeCombatActive(Server_Player *attacker, Server_Card *attackerCard, int defenderId)
     {
         ASSERT_NE(attackerCard, nullptr);
-        game->setActivePhase(5); // DECLARE_ATTACKERS
+        game->turn().setActivePhase(5); // DECLARE_ATTACKERS
         Command_DeclareAttacker decl;
         decl.set_card_id(attackerCard->getId());
         decl.set_defender_player_id(defenderId);
@@ -478,7 +478,7 @@ TEST_F(EtbModifiersTest, HandPickEntersAttachedToTheSource)
 TEST_F(EtbModifiersTest, HandPickEntersAttachedToTheDamageSource)
 {
     startGame(3);
-    game->setActivePhase(5); // DECLARE_ATTACKERS
+    game->turn().setActivePhase(5); // DECLARE_ATTACKERS
     Server_Card *attacher = put(players[0], "Test Attacher", ZoneNames::TABLE);
     ASSERT_NE(attacher, nullptr);
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
@@ -497,7 +497,7 @@ TEST_F(EtbModifiersTest, HandPickEntersAttachedToTheDamageSource)
     GameEventStorage declared;
     ASSERT_EQ(players[0]->cmdDeclareAttacker(decl, rc, declared), Response::RespOk);
     ASSERT_EQ(combatStep(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
-    game->setActivePhase(6); // DECLARE_BLOCKERS
+    game->turn().setActivePhase(6); // DECLARE_BLOCKERS
     ASSERT_EQ(combatStep(players[1], Command_ConfirmCombat::BLOCKERS), Response::RespOk);
     Command_DealCombatDamage damage;
     GameEventStorage dealt;
@@ -540,7 +540,7 @@ TEST_F(EtbModifiersTest, TargetedGraveyardReturnEntersFaceDownWithACustomPTAndTy
     EXPECT_TRUE(victim->getFaceDown());
     EXPECT_EQ(victim->getPT(), QStringLiteral("5/5"));
     QStringList types{QStringLiteral("Creature")};
-    EXPECT_TRUE(game->eotApplyTypes(players[0]->getPlayerId(), victim->getId(), types));
+    EXPECT_TRUE(game->buffs().eotApplyTypes(players[0]->getPlayerId(), victim->getId(), types));
     EXPECT_TRUE(types.contains(QStringLiteral("Artifact")));
 
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);

@@ -100,7 +100,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -238,10 +238,10 @@ protected:
     /// Player 0 attacks with @p name, player 1 blocks it with @p blockers; everything is confirmed.
     Server_Card *blockedAttack(const QString &name, const QList<Server_Card *> &blockers)
     {
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         Server_Card *card = attacker(name);
         EXPECT_EQ(confirm(players[0]), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         for (const Server_Card *blocker : blockers) {
             EXPECT_EQ(block(players[1], blocker, card), Response::RespOk);
         }

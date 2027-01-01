@@ -84,6 +84,21 @@ TEST(FaceCacheContentsTest, ParsedSpecsFollowAnSVarOnlyRewrite)
     EXPECT_EQ(after->source.svars.value(QStringLiteral("X")), QStringLiteral("Number$2"));
 }
 
+// #4892: a static that grants an ability names an SVar, so the kept grant follows the SVar.
+TEST(FaceCacheContentsTest, AbilityGrantFollowsAnSVarOnlyRewrite)
+{
+    CardFace face = faceOf(QStringLiteral("S:Mode$ Continuous | Affected$ Land.YouCtrl | AddAbility$ Granted\n"
+                                          "SVar:Granted:AB$ Mana | Cost$ T | Produced$ Any\n"));
+    ASSERT_EQ(face.statics.size(), 1);
+    EXPECT_EQ(cachedAbilityGrant(face, face.statics.first()).manaAbilities, QStringList{QStringLiteral("Granted")});
+
+    face.svars[QStringLiteral("Granted")] = QStringLiteral("AB$ TestUnknownGrant4892 | Cost$ T");
+    const AbilityGrant after = cachedAbilityGrant(face, face.statics.first());
+    EXPECT_TRUE(after.present);
+    EXPECT_TRUE(after.manaAbilities.isEmpty());
+    EXPECT_FALSE(after.supported());
+}
+
 TEST(FaceCacheContentsTest, ParsedSpecsFollowTheRegistryGeneration)
 {
     const CardFace face = faceOf(kEntersTrigger);

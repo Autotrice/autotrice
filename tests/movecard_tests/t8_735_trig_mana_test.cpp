@@ -460,7 +460,7 @@ TEST_F(TrigManaTest, TheBonusEndsWithTheTurn)
     startGame();
     Server_Card *island = put(players[0], "Island");
     ASSERT_NE(cast(players[0], "High Tide"), nullptr);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(tapFor(players[0], island, "u"), 1);
 }
 
@@ -566,7 +566,7 @@ TEST_F(TrigManaTest, AnEffectWhoseSourceCardIsGoneStillAddsMana)
 /// Resolves Chaos Moon's upkeep trigger for @p player.
 static void resolveUpkeepTrigger(Server_Game *game, Server_Player *player)
 {
-    game->setActivePhase(1);
+    game->turn().setActivePhase(1);
     Server_Card *offer = nullptr;
     for (Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
         offer = card->isOfferedTrigger() ? card : offer;

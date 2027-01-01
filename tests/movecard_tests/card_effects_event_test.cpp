@@ -334,7 +334,7 @@ TEST_F(CardEffectsEventTest, APumpIsShownToEverybodyUntilTheTurnEnds)
         EXPECT_EQ(ui->entries, 1);
     }
 
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     expectAllShow(bear, QString(), {});
     expectSameAsRejoining();
 }
@@ -369,9 +369,11 @@ TEST_F(CardEffectsEventTest, ACardThatComesBackStartsWithoutEffects)
     }
     forgetCounts();
     moveByCommand(players[0], bear, ZoneNames::TABLE);
+    // Its one entry is its mana summary; it has no effects.
     for (auto *ui : uis) {
-        EXPECT_EQ(ui->events, 0);
+        EXPECT_EQ(ui->entries, 1);
     }
+    expectAllShow(bear, QString(), {});
     expectSameAsRejoining();
     // With the source back it is told again, although it was told the same before it left.
     moveByCommand(players[0], wings, ZoneNames::TABLE);
@@ -394,10 +396,13 @@ TEST_F(CardEffectsEventTest, NothingIsSentWhileNothingChanges)
     cmd->set_attr_value("1");
     send(players[0], command);
     ASSERT_TRUE(bear->getTapped());
-    // A permanent without effects is no news either.
-    put(players[1], "Test Bear", ZoneNames::TABLE);
     for (auto *ui : uis) {
         EXPECT_EQ(ui->events, 0);
+    }
+    // A permanent without effects is told only its own mana summary, and nothing else is told again.
+    put(players[1], "Test Bear", ZoneNames::TABLE);
+    for (auto *ui : uis) {
+        EXPECT_EQ(ui->entries, 1);
     }
     expectAllShow(bear, "+3/+3", {"Flying"});
 }

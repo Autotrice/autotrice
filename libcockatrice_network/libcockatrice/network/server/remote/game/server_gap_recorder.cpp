@@ -199,7 +199,7 @@ const Server_AbstractPlayer *playerFor(const Server_Game *game, const QString &c
         if (!deck || !deck->getCardList().contains(card)) {
             continue;
         }
-        if (p->getPlayerId() == game->getActivePlayer()) {
+        if (p->getPlayerId() == game->turn().getActivePlayer()) {
             return p;
         }
         if (!found) {
@@ -301,7 +301,7 @@ void recordGap(const Server_Game *game,
     gap.detail = anonymise(game, effectiveDetail, effectiveCard);
     gap.site = site;
     gap.triggerMode = triggerMode;
-    gap.phase = game->getActivePhase();
+    gap.phase = game->turn().getActivePhase();
     if (const Server_AbstractPlayer *who = playerFor(game, effectiveCard)) {
         gap.deckKey = deckKeyFor(who->getDeckList());
         gap.playerKey =

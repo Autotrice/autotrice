@@ -167,13 +167,13 @@ TEST_F(GrantStaticAbilitiesTest, AnimateStaticAbilitiesGivesTheKeywordAndUndoTak
     ASSERT_EQ(arrow(players[0], spell, land), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_TRUE(game->eotKeywordsOf(0, land->getId()).contains("Haste"));
-    EXPECT_TRUE(game->eotTypesOf(0, land->getId()).contains("Creature"));
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, land->getId()).contains("Haste"));
+    EXPECT_TRUE(game->buffs().eotTypesOf(0, land->getId()).contains("Creature"));
     GameEventStorage undo;
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
-    EXPECT_FALSE(game->eotKeywordsOf(0, land->getId()).contains("Haste"));
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
+    EXPECT_FALSE(game->buffs().eotKeywordsOf(0, land->getId()).contains("Haste"));
 }
 
 TEST_F(GrantStaticAbilitiesTest, APowerStaticIsAppliedAndUndone)
@@ -184,12 +184,12 @@ TEST_F(GrantStaticAbilitiesTest, APowerStaticIsAppliedAndUndone)
     ASSERT_EQ(arrow(players[0], spell, land), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    EXPECT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_TRUE(game->eotTypesOf(0, land->getId()).contains("Creature"));
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_TRUE(game->buffs().eotTypesOf(0, land->getId()).contains("Creature"));
     GameEventStorage undo;
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
-    EXPECT_FALSE(game->eotTypesOf(0, land->getId()).contains("Creature"));
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
+    EXPECT_FALSE(game->buffs().eotTypesOf(0, land->getId()).contains("Creature"));
 }
 
 TEST_F(GrantStaticAbilitiesTest, AStaticModeNoReaderRunsStaysManualAndChangesNothing)
@@ -200,8 +200,8 @@ TEST_F(GrantStaticAbilitiesTest, AStaticModeNoReaderRunsStaysManualAndChangesNot
     arrow(players[0], spell, land);
     GameEventStorage ges;
     resolve(players[0], spell, ges);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
-    EXPECT_FALSE(game->eotTypesOf(0, land->getId()).contains("Creature"));
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
+    EXPECT_FALSE(game->buffs().eotTypesOf(0, land->getId()).contains("Creature"));
 }
 
 } // namespace

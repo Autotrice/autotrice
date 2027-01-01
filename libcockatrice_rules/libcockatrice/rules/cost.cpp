@@ -4,6 +4,7 @@
 
 #include "rules_primitives.h"
 
+#include <QHash>
 #include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
@@ -563,6 +564,69 @@ Cost Cost::plus(const Cost &extra, int times) const
     return out;
 }
 
+bool isPickCostKind(CostPartKind kind)
+{
+    using K = CostPartKind;
+    return kind == K::Sacrifice || kind == K::Discard || kind == K::ReturnToHand || kind == K::Exile ||
+           kind == K::ExileFromGrave || kind == K::ExileFromHand || kind == K::TapType || kind == K::Reveal ||
+           kind == K::Behold || kind == K::Unattach || kind == K::GainLife;
+}
+
+bool isSourceName(const QString &name)
+{
+    return name == QLatin1String("CARDNAME") || name == QLatin1String("NICKNAME");
+}
+
+bool CostPart::targetsSelf() const
+{
+    return isSourceName(selector);
+}
+
+ClassifiedCostPart classifyCostPart(const CostPart &part)
+{
+    using K = CostPartKind;
+    static const QHash<QString, K> kinds = {
+        {QStringLiteral("PayLife"), K::PayLife},
+        {QStringLiteral("PayEnergy"), K::PayEnergy},
+        {QStringLiteral("GainLife"), K::GainLife},
+        {QStringLiteral("Sac"), K::Sacrifice},
+        {QStringLiteral("Discard"), K::Discard},
+        {QStringLiteral("Return"), K::ReturnToHand},
+        {QStringLiteral("Exile"), K::Exile},
+        {QStringLiteral("ExileFromGrave"), K::ExileFromGrave},
+        {QStringLiteral("ExileFromHand"), K::ExileFromHand},
+        {QStringLiteral("tapXType"), K::TapType},
+        {QStringLiteral("untapYType"), K::UntapType},
+        {QStringLiteral("Reveal"), K::Reveal},
+        {QStringLiteral("Behold"), K::Behold},
+        {QStringLiteral("Unattach"), K::Unattach},
+        {QStringLiteral("AddCounter"), K::AddCounter},
+        {QStringLiteral("SubCounter"), K::SubCounter},
+        {QStringLiteral("Mill"), K::Mill},
+        {QStringLiteral("Exert"), K::Exert},
+    };
+    ClassifiedCostPart out;
+    out.kind = kinds.value(part.kind, K::Other);
+    const QString amountText = part.amountText.trimmed();
+    out.amountLiteral = false;
+    out.amount = amountText.toInt(&out.amountLiteral);
+    out.amountIsX = part.amountIsX;
+    out.selector = part.selector.trimmed();
+    if (out.kind == K::Unattach) {
+        out.originalHost = amountText.startsWith(QLatin1String("OriginalHost"));
+        out.selector = amountText;
+        out.amountLiteral = false;
+        out.amount = 0;
+    }
+    out.refersToSource = isSourceName(out.selector);
+    out.wholeHand = out.selector == QLatin1String("Hand");
+    out.random = out.selector == QLatin1String("Random");
+    if (out.kind == K::Reveal && out.wholeHand) {
+        out.kind = K::RevealHand;
+    }
+    return out;
+}
+
 QStringList Cost::unsupportedReasons(bool allowRollDice) const
 {
     QStringList reasons;
@@ -591,8 +655,11 @@ QStringList Cost::unsupportedReasons(bool allowRollDice) const
     for (const CostPart &p : parts) {
         if (unknownTokens.contains(p.raw)) {
             add(QStringLiteral("cost:unknown"));
-        } else if (p.kind == QLatin1String("PayLife") && !p.amountIsX && p.amountText.toInt() > 0) {
+        } else if (const ClassifiedCostPart cls = classifyCostPart(p);
+                   cls.kind == CostPartKind::PayLife && !cls.amountIsX && cls.amountLiteral && cls.amount > 0) {
             continue; // v1
+        } else if (cls.kind == CostPartKind::RevealHand) {
+            add(QStringLiteral("cost:Reveal")); // nothing shows the hand to the opponents yet (CR 701.20a): manual
         } else if (p.loyaltyDelta().has_value() || p.isLoyaltyX()) {
             continue; // PW-LOYALTY (and LOYALTY-X): CostPayer moves the loyalty counters itself
         } else if (p.isCountersAll()) {

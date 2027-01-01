@@ -368,7 +368,7 @@ TEST_F(TgtZoneStackTest, ReprieveReturnsAnUncounterableSpellToItsOwnersHandThenD
     Server_Card *victim = put(players[1], "Test Decay", ZoneNames::STACK); // can't be countered; it still moves
     Server_Card *reprieve = put(players[0], "Test Instant Alpha", ZoneNames::STACK);
     const int handBefore = count(players[0], ZoneNames::HAND);
-    const int victimSlot = game->globalStackIndexOf(1, victim->getId());
+    const int victimSlot = game->stack().globalStackIndexOf(1, victim->getId());
     ASSERT_EQ(arrow(players[0], reprieve, victim), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], reprieve, ges), Response::RespOk) << refusalOf(ges).toStdString();
@@ -389,7 +389,7 @@ TEST_F(TgtZoneStackTest, ReprieveReturnsAnUncounterableSpellToItsOwnersHandThenD
     EXPECT_EQ(count(players[0], ZoneNames::HAND), handBefore);
     EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Instant Alpha"), 1);
     const Server_Card *restored = zone(players[1], ZoneNames::STACK)->getCards().first();
-    EXPECT_EQ(game->globalStackIndexOf(1, restored->getId()), victimSlot);
+    EXPECT_EQ(game->stack().globalStackIndexOf(1, restored->getId()), victimSlot);
 }
 
 TEST_F(TgtZoneStackTest, ReprieveRefusesABattlefieldPermanent)

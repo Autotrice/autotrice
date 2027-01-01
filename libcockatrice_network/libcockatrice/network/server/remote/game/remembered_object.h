@@ -6,6 +6,7 @@
 #include <QString>
 
 class Server_Card;
+class Server_Player;
 
 /// FX-S4: a card an Effect remembers. Held as the card's identity (object and id) and the zone it was in when the
 /// Effect resolved, never dereferenced unless it is found there: the card has moved when no live player's zone of
@@ -30,5 +31,15 @@ Server_Card *sameObject(const RememberedObject &object);
 
 /// F3-1: a record of @p card as it is now: id, zone, zone-change count and a pointer that goes null when it is deleted.
 RememberedObject recordObject(Server_Card *card);
+
+/// The player whose battlefield the recorded permanent is on now: a control change keeps the object but gives it
+/// another player and card id, so a planned step asks this when it runs. Null when it is not on a battlefield or is not
+/// the recorded object any more (CR 400.7).
+Server_Player *battlefieldHolder(const RememberedObject &object);
+
+/// Points @p controller, whose battlefield a step was planned for, at the one the recorded @p subject is on now. False
+/// when it left the battlefield, even if it came back (CR 400.7): the step does nothing. A subject that was not
+/// recorded keeps the planned controller.
+bool followSubject(const RememberedObject &subject, Server_Player *&controller);
 
 #endif

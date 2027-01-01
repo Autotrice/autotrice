@@ -1848,7 +1848,7 @@ QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &c
         }
         case Kind::ActivePlayer:
             if (ctx.game) {
-                byId(ctx.game->getActivePlayer());
+                byId(ctx.game->turn().getActivePlayer());
             }
             return {};
         case Kind::NextPlayerToYourRight:

@@ -122,7 +122,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), 0);
+        ASSERT_EQ(game->turn().getActivePlayer(), 0);
     }
 
     static Server_Card *put(Server_Player *player, const QString &name, const char *zone)
@@ -236,7 +236,7 @@ protected:
         entry.addPower = power;
         entry.sourceName = QStringLiteral("test");
         entry.duration = duration;
-        game->addEotBuffs({entry});
+        effecthandlers::addBuffsRecordedByCaller(game, {entry});
     }
     EffectStatic entryFrom(const Server_Card *source, int controller)
     {
@@ -250,7 +250,7 @@ protected:
     QList<int> powers() const
     {
         QList<int> result;
-        for (const EndOfTurnBuff &entry : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &entry : game->buffs().getEotBuffs()) {
             result.append(entry.addPower);
         }
         std::sort(result.begin(), result.end());
@@ -268,15 +268,15 @@ TEST_F(ObjectIdentityTest, ABuffFollowsTheCreatureThroughTwoControllersAndEndsWi
     ASSERT_EQ(bear->getPT(), "5/5");
     steal(0, bear);
     EXPECT_EQ(bear->getPT(), "5/5");
-    EXPECT_EQ(game->eotSummaryOf(0, bear->getId()), "+3/+3");
+    EXPECT_EQ(game->buffs().eotSummaryOf(0, bear->getId()), "+3/+3");
     steal(2, bear);
     EXPECT_EQ(bear->getPT(), "5/5");
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().targetPlayerId, 2);
-    EXPECT_EQ(game->getEotBuffs().first().targetCardId, bear->getId());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().targetPlayerId, 2);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().targetCardId, bear->getId());
 
-    game->nextTurn();
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    game->turn().nextTurn();
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(bear->getPT(), "2/2");
 }
 
@@ -290,7 +290,7 @@ TEST_F(ObjectIdentityTest, UndoingTheControlChangeKeepsTheBuffAndTheBuffStillUnd
     ASSERT_EQ(bear->getZone(), zoneOf(1, ZoneNames::TABLE));
     EXPECT_EQ(bear->getPT(), "5/5");
     ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(bear->getPT(), "2/2");
 }
 
@@ -307,7 +307,7 @@ TEST_F(ObjectIdentityTest, AnUndoThatNamesTheOldPlaceStillFindsTheBuff)
     buff(bear, 2, Duration());
     steal(0, bear);
     EXPECT_EQ(powers(), (QList<int>{1, 2}));
-    game->removeEotBuffs({entry});
+    game->buffs().removeEotBuffs({entry});
     EXPECT_EQ(powers(), (QList<int>{2}));
 }
 
@@ -318,9 +318,9 @@ TEST_F(ObjectIdentityTest, ABuffEndsWhenTheCreatureLeavesAndReturnsTheSameTurn)
     castAt(players[1], "Test Growth", bear);
     shift(bear, ZoneNames::EXILE);
     shift(bear, ZoneNames::TABLE);
-    EXPECT_TRUE(game->eotSummaryOf(1, bear->getId()).isEmpty()) << "before any recompute";
+    EXPECT_TRUE(game->buffs().eotSummaryOf(1, bear->getId()).isEmpty()) << "before any recompute";
     recompute();
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(bear->getPT(), "2/2");
 }
 
@@ -330,9 +330,9 @@ TEST_F(ObjectIdentityTest, ABuffIsReadWhereItsCreatureIsWithinTheSameCommand)
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
     castAt(players[1], "Test Growth", bear);
     castAt(players[0], "Test Steal", bear, false);
-    EXPECT_EQ(game->eotSummaryOf(0, bear->getId()), "+3/+3");
+    EXPECT_EQ(game->buffs().eotSummaryOf(0, bear->getId()), "+3/+3");
     shift(bear, ZoneNames::GRAVE);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(ObjectIdentityTest, AStolenCreatureThatLeavesLosesItsBuff)
@@ -344,7 +344,7 @@ TEST_F(ObjectIdentityTest, AStolenCreatureThatLeavesLosesItsBuff)
     shift(bear, ZoneNames::EXILE);
     shift(bear, ZoneNames::TABLE);
     recompute();
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(bear->getPT(), "2/2");
 }
 
@@ -358,18 +358,18 @@ TEST_F(ObjectIdentityTest, AMustBlockNamesItsAttackerWhereverItIsUntilItIsANewOb
     entry.targetCardId = blocker->getId();
     entry.mustBlockAttackerPlayerId = 1;
     entry.mustBlockAttackerCardId = attacker->getId();
-    game->addEotBuffs({entry});
+    effecthandlers::addBuffsRecordedByCaller(game, {entry});
     steal(0, attacker);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().mustBlockAttackerPlayerId, 0);
-    EXPECT_EQ(game->getEotBuffs().first().mustBlockAttackerCardId, attacker->getId());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().mustBlockAttackerPlayerId, 0);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().mustBlockAttackerCardId, attacker->getId());
     shift(attacker, ZoneNames::EXILE);
     shift(attacker, ZoneNames::TABLE);
     recompute();
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_LT(game->getEotBuffs().first().mustBlockAttackerCardId, 0);
-    game->removeEotBuffs({entry});
-    EXPECT_TRUE(game->getEotBuffs().isEmpty()) << "its undo still finds it";
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_LT(game->buffs().getEotBuffs().first().mustBlockAttackerCardId, 0);
+    game->buffs().removeEotBuffs({entry});
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty()) << "its undo still finds it";
 }
 
 TEST_F(ObjectIdentityTest, ARememberedCreatureIsStillRememberedUnderANewControllerAndUndoRestoresIt)
@@ -477,8 +477,8 @@ TEST_F(ObjectIdentityTest, ADeletedTokenLeavesNothingBehindToFollow)
     ASSERT_TRUE(token.isNull()) << "the object is really gone";
     recompute();
     EXPECT_EQ(powers(), (QList<int>{4}));
-    game->nextTurn();
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    game->turn().nextTurn();
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
     EXPECT_EQ(bear->getPT(), "2/2");
 }

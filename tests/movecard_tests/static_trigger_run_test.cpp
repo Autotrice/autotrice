@@ -369,8 +369,8 @@ TEST_F(StaticTriggerRunTest, PhaseChainRunsAtItsPhase)
     startGame();
     Server_Card *upkeeper = put(players[0], "Test Upkeeper", ZoneNames::TABLE);
     ASSERT_NE(upkeeper, nullptr);
-    game->setActivePlayer(0);
-    game->setActivePhase(1); // Upkeep
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(1); // Upkeep
     EXPECT_EQ(counters(upkeeper), 1);
     EXPECT_EQ(offers(players[0]), 0);
     // A phase offer is made outside any command: its undo record is its own.

@@ -193,7 +193,7 @@ TEST_F(TrainT8687bAnimateStaticsNonSelfTest, EnchantedCreatureLosesFlyingAndRega
     ASSERT_NE(token, nullptr);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     EXPECT_FALSE(combatKeywordsOf(lib, flyer).contains("Flying"));
     EXPECT_FALSE(combatKeywordsOf(lib, aura).contains("Flying"));
 

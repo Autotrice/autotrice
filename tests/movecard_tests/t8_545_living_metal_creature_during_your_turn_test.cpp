@@ -173,7 +173,7 @@ TEST_F(LivingMetalTest, TheVehicleIsACreatureOnlyOnItsControllersTurn)
     startGame();
     Server_Card *coupe = place(players[0], "Test Coupe", ZoneNames::TABLE);
     ASSERT_NE(coupe, nullptr);
-    game->setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePlayer(players[0]->getPlayerId());
     EXPECT_TRUE(serverrules::grantedTypesOf(server.library, coupe).contains(QStringLiteral("Creature")));
     EXPECT_TRUE(isCreature(coupe));
     // The printed P/T is the creature's: a 3/3 Vehicle fights as a 3/3 while it is a creature.
@@ -181,7 +181,7 @@ TEST_F(LivingMetalTest, TheVehicleIsACreatureOnlyOnItsControllersTurn)
     EXPECT_TRUE(facts.powerKnown);
     EXPECT_EQ(facts.power, 3);
     EXPECT_EQ(facts.toughness, 3);
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     EXPECT_FALSE(serverrules::grantedTypesOf(server.library, coupe).contains(QStringLiteral("Creature")));
     EXPECT_FALSE(isCreature(coupe));
 }
@@ -191,8 +191,8 @@ TEST_F(LivingMetalTest, TheVehicleAttacksWithoutBeingCrewedOnItsControllersTurn)
     startGame();
     Server_Card *coupe = place(players[0], "Test Coupe", ZoneNames::TABLE);
     ASSERT_NE(coupe, nullptr);
-    game->setActivePlayer(players[0]->getPlayerId());
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePhase(kDeclareAttackers);
     EXPECT_EQ(declare(players[0], coupe, players[1]->getPlayerId()), Response::RespOk);
     EXPECT_TRUE(coupe->getAttacking());
 }
@@ -202,8 +202,8 @@ TEST_F(LivingMetalTest, AnOrdinaryVehicleStillNeedsCrewing)
     startGame();
     Server_Card *wagon = place(players[0], "Test Wagon", ZoneNames::TABLE);
     ASSERT_NE(wagon, nullptr);
-    game->setActivePlayer(players[0]->getPlayerId());
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePhase(kDeclareAttackers);
     EXPECT_FALSE(isCreature(wagon));
     EXPECT_NE(declare(players[0], wagon, players[1]->getPlayerId()), Response::RespOk);
     EXPECT_FALSE(wagon->getAttacking());

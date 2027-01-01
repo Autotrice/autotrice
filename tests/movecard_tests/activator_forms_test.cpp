@@ -212,7 +212,7 @@ TEST_F(ActivatorFormsTest, OpponentFormRefusesTheController)
 TEST_F(ActivatorFormsTest, NotOnYourTurnForm)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *activePlayer = nullptr;
     Server_Player *idlePlayer = nullptr;
     for (Server_Player *p : players) {

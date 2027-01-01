@@ -487,7 +487,7 @@ TEST_F(ShortcutTest, TheJournalClearsWhenTheTurnChanges)
     GameEventStorage first;
     ASSERT_EQ(activate(players[0], lever, first), Response::RespOk);
     ASSERT_EQ(game->getJournal().size(), 1);
-    game->nextTurn();
+    game->turn().nextTurn();
     Server_Card *other = put(players[1], "Test Lever");
     GameEventStorage next;
     ASSERT_EQ(activate(players[1], other, next), Response::RespOk);
@@ -501,7 +501,7 @@ TEST_F(ShortcutTest, ANewTurnHasNothingToRepeatBeforeItsFirstCommand)
     Server_Card *lever = put(players[0], "Test Lever");
     GameEventStorage first;
     ASSERT_EQ(activate(players[0], lever, first), Response::RespOk);
-    game->nextTurn();
+    game->turn().nextTurn();
     GameEventStorage ges;
     EXPECT_NE(propose(players[0], 2, ges), Response::RespOk);
     EXPECT_EQ(notices(ges, Event_GameLogNotice::SHORTCUT_REFUSED).size(), 1);

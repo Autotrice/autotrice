@@ -706,7 +706,7 @@ TEST_F(S43EnterPlanTest, RefusedEtbReplacementLogsOnceAndLeavesManual)
     drag(firstClone, ZoneNames::TABLE);
     answer({"Test Bear"});
     ASSERT_EQ(game->getPendingResolve(), nullptr);
-    firstClone->setPrototyped(true);
+    firstClone->setCastMode(CastMode::Prototype);
     // Remove Test Bear so only the prototyped creature remains on the battlefield.
     CardToMove toGrave;
     toGrave.set_card_id(bear->getId());

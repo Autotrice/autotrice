@@ -17,6 +17,7 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
 #include <QString>
 #include <gtest/gtest.h>

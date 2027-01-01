@@ -95,9 +95,9 @@ void ServerJournal::record(const Server_Game *game, int senderId, const GameComm
     if (running || !pending.gated) {
         return;
     }
-    if (turn != game->getTurnNumber()) {
+    if (turn != game->turn().getTurnNumber()) {
         entries.clear();
-        turn = game->getTurnNumber();
+        turn = game->turn().getTurnNumber();
     }
     JournalEntry entry;
     entry.senderId = senderId;
@@ -118,9 +118,9 @@ void ServerJournal::record(const Server_Game *game, int senderId, const GameComm
 
 void ServerJournal::expire(const Server_Game *game)
 {
-    if (turn != game->getTurnNumber()) {
+    if (turn != game->turn().getTurnNumber()) {
         entries.clear();
-        turn = game->getTurnNumber();
+        turn = game->turn().getTurnNumber();
     }
 }
 

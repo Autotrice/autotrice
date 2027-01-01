@@ -136,7 +136,7 @@ void applyEtbRollPt(Server_Game *game,
         noted.controllerId = controller->getPlayerId();
         noted.eventAmount = value;
         noted.rollSides = 6;
-        noted.turnPlayerId = game->getActivePlayer();
+        noted.turnPlayerId = game->turn().getActivePlayer();
         game->noteTriggerEvent(noted);
         TriggerEvent once = noted;
         once.kind = rules::TriggerSpec::Event::RolledDieOnce;
@@ -155,7 +155,7 @@ void applyEtbRollPt(Server_Game *game,
     if (undoSteps) {
         effecthandlers::addEotBuffsWithUndo(game, {buff}, *undoSteps);
     } else {
-        game->addEotBuffs({buff});
+        effecthandlers::addBuffsRecordedByCaller(game, {buff});
     }
 }
 } // namespace
@@ -265,7 +265,8 @@ void applyEtbCounters(Server_Game *game,
                       const rules::CardFace &face,
                       GameEventStorage &ges,
                       const QSet<const Server_Card *> &enteringSet,
-                      QList<ResolveUndoStep> *undoSteps)
+                      QList<ResolveUndoStep> *undoSteps,
+                      QList<ResolveUndoStep> *buffUndoSteps)
 {
     if (card->getEtbCountersApplied()) {
         return;
@@ -326,10 +327,6 @@ void applyEtbCounters(Server_Game *game,
         const int own = static_cast<int>(rules::announcedCosts(face).size());
         int paid = counts.size() > own ? counts.at(own) : 0;
         if (paid > 0) {
-            paid = effectsupport::replacedCounterCount(library, ctx.players, card, controller, QStringLiteral("P1P1"),
-                                                       paid, controller, enteringSet);
-        }
-        if (paid > 0) {
             effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card,
                                         QStringLiteral("P1P1"), paid);
         }
@@ -351,7 +348,7 @@ void applyEtbCounters(Server_Game *game,
                 } else if (name == QLatin1String("wasCastFromYourHandByYou")) {
                     value = from == QLatin1String(ZoneNames::HAND);
                 } else if (name == QLatin1String("impended")) {
-                    value = card->isImpended();
+                    value = card->castAs().mode == CastMode::Impend;
                 } else { // escaped: cast from the graveyard by a card that has Escape
                     bool hasEscape = false;
                     for (const QString &kw : face.keywords) {
@@ -398,9 +395,7 @@ void applyEtbCounters(Server_Game *game,
         if (amount <= 0) {
             continue;
         }
-        // COUNTER-REPLACE: counters already on the battlefield (this card's own lines too) change how many land.
-        amount = effectsupport::replacedCounterCount(library, ctx.players, card, controller, etb.type, amount,
-                                                     controller, enteringSet);
+        // COUNTER-REPLACE: addCounters applies the counters already on the battlefield (this card's own lines too).
         effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card, etb.type,
                                     amount);
     }
@@ -438,8 +433,6 @@ void applyEtbCounters(Server_Game *game,
             continue;
         }
         const QString type = repl.enterPrompt.chooseCounterType;
-        amount = effectsupport::replacedCounterCount(library, ctx.players, card, controller, type, amount, controller,
-                                                     enteringSet);
         effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card, type,
                                     amount);
     }
@@ -465,13 +458,11 @@ void applyEtbCounters(Server_Game *game,
                 if (selector.matches(facts) != rules::Match::Yes) {
                     continue;
                 }
-                const int amount = effectsupport::replacedCounterCount(
-                    library, ctx.players, card, controller, other.type, other.count, holderController, enteringSet);
-                if (amount <= 0) {
+                if (other.count <= 0) {
                     continue;
                 }
                 effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card,
-                                            other.type, amount, nullptr, holderController);
+                                            other.type, other.count, nullptr, holderController);
             }
         };
         if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
@@ -521,7 +512,7 @@ void applyEtbCounters(Server_Game *game,
             }
         }
     }
-    applyEtbRollPt(game, library, controller, card, face, ges, enteringSet, undoSteps);
+    applyEtbRollPt(game, library, controller, card, face, ges, enteringSet, undoSteps ? undoSteps : buffUndoSteps);
     card->setEtbCountersApplied(true);
 }
 
@@ -542,13 +533,7 @@ void applyBackupCounters(Server_Game *game,
     // The counters are put as the creature enters, so the permanents entering with it do not change how many land
     // (CR 614.12), except the target's own lines.
     const QString type = QStringLiteral("+1/+1");
-    const int amount =
-        effectsupport::replacedCounterCount(library, serverrules::livePlayers(game), target, targetController, type,
-                                            count, controller, enteringWith(game, source));
-    if (amount <= 0) {
-        return;
-    }
-    effecthandlers::addCounters(ges, targetController, table, target, type, amount, &record.steps, controller);
+    effecthandlers::addCounters(ges, targetController, table, target, type, count, &record.steps, controller);
 }
 
 namespace effecthandlers

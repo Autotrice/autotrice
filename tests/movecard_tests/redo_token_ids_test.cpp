@@ -143,7 +143,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -297,7 +297,7 @@ TEST_F(RedoTokenIdsTest, AttackTriggerTokensKeepIdsAndAttacksOnRedo)
     startGame({"Test Hero"});
     Server_Card *hero = put(players[0], "Test Hero");
     ASSERT_NE(hero, nullptr);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], hero, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], false), Response::RespOk);
     const QList<Server_Card *> offered = offers(players[0]);
@@ -338,10 +338,10 @@ TEST_F(RedoTokenIdsTest, TokenBlockingAttackRecordsKeepIdsOnRedo)
     Server_Card *bear = put(players[0], "Test Bear");
     Server_Card *brimaz = put(players[1], "Test Brimaz");
     ASSERT_TRUE(bear && brimaz);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], bear, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], false), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(block(players[1], brimaz, bear), Response::RespOk);
     ASSERT_EQ(confirm(players[1], true), Response::RespOk);
     const QList<Server_Card *> offered = offers(players[1]);
@@ -389,7 +389,7 @@ TEST_F(RedoTokenIdsTest, CopyPermanentTokenKeepsIdsAndAttackOnRedo)
     startGame({"Test Copycat"});
     Server_Card *copycat = put(players[0], "Test Copycat");
     ASSERT_NE(copycat, nullptr);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], copycat, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], false), Response::RespOk);
     const QList<Server_Card *> offered = offers(players[0]);
@@ -527,7 +527,7 @@ TEST_F(RedoTokenIdsTest, ForgeHeroOfBladeholdKeepsTokenIdsAndAttacksOnRedo)
     startGame({"Hero of Bladehold"});
     Server_Card *hero = put(players[0], "Hero of Bladehold");
     ASSERT_NE(hero, nullptr);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], hero, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], false), Response::RespOk);
     const QList<Server_Card *> offered = offers(players[0]);
@@ -574,10 +574,10 @@ TEST_F(RedoTokenIdsTest, ForgeBrimazBlockTokenKeepsIdsAndBlockOnRedo)
     Server_Card *bear = put(players[0], "Test Bear");
     Server_Card *brimaz = put(players[1], "Brimaz, King of Oreskos");
     ASSERT_TRUE(bear && brimaz);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], bear, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], false), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(block(players[1], brimaz, bear), Response::RespOk);
     ASSERT_EQ(confirm(players[1], true), Response::RespOk);
     const QList<Server_Card *> offered = offers(players[1]);

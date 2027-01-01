@@ -24,6 +24,7 @@
 #include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/color.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
@@ -115,6 +116,7 @@ const char *kScripts[][2] = {
     {"warden", "Name:Test Warden\nManaCost:2\nTypes:Creature Human\nPT:1/1\n"
                "S:Mode$ CantTarget | ValidTarget$ Creature.Self | ValidSA$ Spell | Description$ Cant be targeted.\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"wall", "Name:Test Wall\nManaCost:1 G\nTypes:Creature Wall\nPT:0/7\n"},
     {"spiritmimic", "Name:Test Spirit Mimic\nManaCost:U U\nTypes:Instant\n"
                     "A:SP$ CopySpellAbility | ValidTgts$ Card | TargetType$ Spell | SetPower$ 1 | SetToughness$ 1 | "
                     "AddTypes$ Spirit | SetColor$ Red\n"},
@@ -128,7 +130,8 @@ std::string makeDeck()
     for (const char *name : {"Test Bolt",      "Test Twin",   "Test Twin Instant", "Test Twin Instant", "Test Rite",
                              "Test Twin Ctrl", "Test Mimic",  "Test Spirit Mimic", "Test Echo",         "Test Gainer",
                              "Test Resonator", "Test Herald", "Test Bear",         "Test Bear",         "Test Bear",
-                             "Test Fork",      "Test Chorus", "Test Growth",       "Test Warden",       "Test Bolt"}) {
+                             "Test Fork",      "Test Chorus", "Test Growth",       "Test Warden",       "Test Bolt",
+                             "Test Wall"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -156,7 +159,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -331,6 +334,8 @@ protected:
             cmd->set_target_zone(target->getZone()->getName().toStdString());
             cmd->set_target_card_id(target->getId());
         }
+        cmd->mutable_arrow_color()->set_r(200);
+        cmd->mutable_arrow_color()->set_a(255);
         return send(from, command);
     }
 
@@ -438,8 +443,8 @@ TEST_F(CopySpellTest, ACopyIsNotCountedAsCastSinceYourLastTurn)
     ASSERT_EQ(resolveCmd(players[0], twin), Response::RespOk);
     ASSERT_EQ(copiesOn(players[0]).size(), 1);
     EXPECT_EQ(count(), 2) << "the two spells cast, not the copy";
-    game->setActivePlayer(players[1]->getPlayerId());
-    game->setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[0]->getPlayerId());
     EXPECT_EQ(count(), 2) << "still the previous turn's two casts on the next turn";
 }
 
@@ -457,6 +462,130 @@ TEST_F(CopySpellTest, UndoTakesTheCopyOffTheStack)
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_TRUE(copiesOn(players[0]).isEmpty());
     EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 2) << "the original and the copy spell are back";
+}
+
+// #4615: the arrows are a player value: undoing the resolve of a spell copy gives back each one it took away, the
+// original spell's too when the copy's damage takes their shared target off the battlefield.
+class CopyUndoArrowsTest : public CopySpellTest
+{
+protected:
+    Server_Card *bolt = nullptr;
+    Server_Card *twin = nullptr;
+
+    /// Every arrow in the game: owner, id, ends (by object and by place), colour and phases.
+    QStringList arrowList() const
+    {
+        QStringList result;
+        for (Server_Player *player : players) {
+            for (const Server_Arrow *arrow : player->getArrows()) {
+                const Server_Card *start = arrow->getStartCard();
+                const auto *target = qobject_cast<Server_Card *>(arrow->getTargetItem());
+                const auto *targetPlayer = qobject_cast<Server_Player *>(arrow->getTargetItem());
+                const color drawn = arrow->getColor();
+                result.append(
+                    QStringLiteral("owner %1 id %2: %3 (%4) to %5, colour %6/%7/%8/%9, phases %10 to %11, %12")
+                        .arg(player->getPlayerId())
+                        .arg(arrow->getId())
+                        .arg(start->getName())
+                        .arg(start->getId())
+                        .arg(target ? QStringLiteral("%1 (%2)").arg(target->getName()).arg(target->getId())
+                                    : QStringLiteral("player %1").arg(targetPlayer->getPlayerId()))
+                        .arg(drawn.r())
+                        .arg(drawn.g())
+                        .arg(drawn.b())
+                        .arg(drawn.a())
+                        .arg(arrow->getPhaseCreated())
+                        .arg(arrow->getPhaseDeleted())
+                        .arg(static_cast<int>(arrow->getDrawnLegality())));
+            }
+        }
+        result.sort();
+        return result;
+    }
+
+    /// Casts the Bolt at @p target (or at @p holder) and the Twin at the Bolt.
+    void castBoth(Server_Player *holder, Server_Card *target)
+    {
+        bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
+        twin = place(players[0], "Test Twin", ZoneNames::HAND);
+        ASSERT_TRUE(bolt && twin);
+        ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+        ASSERT_EQ(arrowTo(players[0], bolt, holder, target), Response::RespOk);
+        ASSERT_EQ(moveCmd(players[0], {twin}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
+        ASSERT_EQ(arrowTo(players[0], twin, players[0], bolt), Response::RespOk);
+    }
+
+    /// Resolves the Twin, undoes that and resolves it again, then resolves the copy and undoes it, comparing the
+    /// arrows each time. @p arrowsWhileResolved is how many are left once the copy has resolved.
+    void resolveAndUndo(int arrowsWhileResolved)
+    {
+        const QStringList beforeTwin = arrowList();
+        ASSERT_EQ(resolveCmd(players[0], twin), Response::RespOk) << refusalText().toStdString();
+        ASSERT_EQ(undoCmd(players[0]), Response::RespOk) << refusalText().toStdString();
+        EXPECT_EQ(arrowList().join('\n').toStdString(), beforeTwin.join('\n').toStdString());
+
+        Server_Card *twinBack = nullptr;
+        for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+            if (card->getName() == QLatin1String("Test Twin")) {
+                twinBack = card;
+            }
+        }
+        ASSERT_TRUE(twinBack);
+        ASSERT_EQ(resolveCmd(players[0], twinBack), Response::RespOk) << refusalText().toStdString();
+        ASSERT_EQ(copiesOn(players[0]).size(), 1);
+
+        const QStringList beforeCopy = arrowList();
+        ASSERT_EQ(resolveCmd(players[0], copiesOn(players[0]).first()), Response::RespOk);
+        EXPECT_EQ(arrowList().size(), arrowsWhileResolved) << arrowList().join('\n').toStdString();
+        ASSERT_EQ(undoCmd(players[0]), Response::RespOk) << refusalText().toStdString();
+        EXPECT_EQ(arrowList().join('\n').toStdString(), beforeCopy.join('\n').toStdString());
+        ASSERT_EQ(copiesOn(players[0]).size(), 1);
+        EXPECT_EQ(arrowsFrom(players[0], copiesOn(players[0]).first()).size(), 1);
+    }
+};
+
+TEST_F(CopyUndoArrowsTest, TargetThatDies)
+{
+    startGame();
+    Server_Card *bear = place(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NO_FATAL_FAILURE(castBoth(players[1], bear));
+    resolveAndUndo(0);
+}
+
+// The target is made again by the undo too.
+TEST_F(CopyUndoArrowsTest, TargetTokenThatDies)
+{
+    startGame();
+    Server_Card *bear = place(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_TRUE(bear);
+    bear->setDestroyOnZoneChange(true);
+    ASSERT_NO_FATAL_FAILURE(castBoth(players[1], bear));
+    resolveAndUndo(0);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
+}
+
+TEST_F(CopyUndoArrowsTest, TargetThatStays)
+{
+    startGame();
+    Server_Card *wall = place(players[1], "Test Wall", ZoneNames::TABLE);
+    ASSERT_NO_FATAL_FAILURE(castBoth(players[1], wall));
+    resolveAndUndo(1);
+}
+
+TEST_F(CopyUndoArrowsTest, TargetPlayer)
+{
+    startGame();
+    ASSERT_NO_FATAL_FAILURE(castBoth(players[1], nullptr));
+    resolveAndUndo(1);
+}
+
+TEST_F(CopyUndoArrowsTest, TwoPlayersArrowsToTheTargetThatDies)
+{
+    startGame();
+    Server_Card *bear = place(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NO_FATAL_FAILURE(castBoth(players[1], bear));
+    ASSERT_EQ(pointFrom(players[2], players[0], bolt, bear), Response::RespOk);
+    resolveAndUndo(0);
 }
 
 TEST_F(CopySpellTest, CopyingANonSpellOrAnUnreadableFormIsRefused)
@@ -832,18 +961,18 @@ TEST_F(CopyForEachTest, CopyStillAimedWhenTheOriginalTargetLeftPlay)
     EXPECT_EQ(targetOf(players[0], copies.first()), b);
 }
 
-// COPY-SPELL: the copy keeps the overloaded, evoked, and surged flags (707.10).
-TEST_F(CopySpellTest, ACopyKeepsOverloadedEvokedAndSurgedFlags)
+// COPY-SPELL: the copy keeps how the original was cast (707.10). A spell has one mode, the later one (CR 118.9a).
+TEST_F(CopySpellTest, ACopyKeepsTheCastMode)
 {
     startGame();
     Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);
     Server_Card *mimic = place(players[0], "Test Mimic", ZoneNames::HAND);
 
-    // Put bolt on stack and set the flags
+    // Put bolt on stack and set the modes
     ASSERT_EQ(moveCmd(players[0], {bolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
-    bolt->setOverloaded(true);
-    bolt->setEvoked(true);
-    bolt->setSurged(true);
+    bolt->setCastMode(CastMode::Overload);
+    bolt->setCastMode(CastMode::Evoke);
+    bolt->setCastMode(CastMode::Surge);
 
     // Put mimic on stack and target bolt
     ASSERT_EQ(moveCmd(players[0], {mimic}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
@@ -855,17 +984,13 @@ TEST_F(CopySpellTest, ACopyKeepsOverloadedEvokedAndSurgedFlags)
     const QList<Server_Card *> copies = copiesOn(players[0]);
     ASSERT_EQ(copies.size(), 1);
 
-    // The copy should have the same flags as the original
-    EXPECT_TRUE(copies.first()->isOverloaded());
-    EXPECT_TRUE(copies.first()->isEvoked());
-    EXPECT_TRUE(copies.first()->isSurged());
+    // The copy has the same mode as the original
+    EXPECT_EQ(copies.first()->castAs().mode, CastMode::Surge);
 
-    // A normal spell should not have these flags by default
+    // A normal spell has no mode by default
     Server_Card *normalBolt = place(players[0], "Test Bolt", ZoneNames::HAND);
     ASSERT_EQ(moveCmd(players[0], {normalBolt}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
-    EXPECT_FALSE(normalBolt->isOverloaded());
-    EXPECT_FALSE(normalBolt->isEvoked());
-    EXPECT_FALSE(normalBolt->isSurged());
+    EXPECT_EQ(normalBolt->castAs().mode, CastMode::Normal);
 }
 
 // #2906, CR 115.1 / 707.10: an arrow another player draws from the spell is only a pointer, so the copy takes only the

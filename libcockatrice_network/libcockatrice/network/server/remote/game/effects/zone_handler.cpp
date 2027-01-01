@@ -62,6 +62,7 @@
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/craft_spec.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effect_limits.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/etb_counter.h>
@@ -82,7 +83,6 @@
 #include <optional>
 #include <utility>
 
-using effecthandlers::enterCounterCount;
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
 using effectsupport::findOwner;
@@ -334,7 +334,7 @@ public:
             if (attached->getZone() && attached->getZone()->getPlayer()) {
                 undoStep.detachedAttachments.append({attached->getZone()->getPlayer()->getPlayerId(), attached->getId(),
                                                      battlefield->getPlayerId(), card->getId(),
-                                                     attached->isBestowed()});
+                                                     attached->castAs().mode == CastMode::Bestow});
             }
         }
         if (faceDown && destination == QLatin1String(ZoneNames::EXILE)) {
@@ -757,8 +757,7 @@ public:
             // visit, so undo needs no step of its own: moving the card back to the graveyard clears them.
             // W13-COUNTERS-MULTI: a comma list puts the amount of each named type.
             for (const QString &eachType : rules::splitTrimmed(counterType, QLatin1Char(','))) {
-                effecthandlers::addCounters(ges, enterer, to, card, eachType,
-                                            enterCounterCount(game, card, enterer, eachType, counterAmount));
+                effecthandlers::addCounters(ges, enterer, to, card, eachType, counterAmount);
             }
         } else if (destination == QLatin1String(ZoneNames::EXILE)) {
             // Q2d: a card exiled with counters keeps them in exile.
@@ -953,8 +952,7 @@ public:
             // visit, so undo needs no step of its own: moving the card back to the hand clears them with the rest of
             // its state. W13-COUNTERS-MULTI: a comma list puts the amount of each named type.
             for (const QString &eachType : rules::splitTrimmed(counterType, QLatin1Char(','))) {
-                effecthandlers::addCounters(ges, enterer, to, card, eachType,
-                                            enterCounterCount(game, card, enterer, eachType, counterAmount));
+                effecthandlers::addCounters(ges, enterer, to, card, eachType, counterAmount);
             }
         } else if (destination == QLatin1String(ZoneNames::EXILE)) {
             // Q2d: a card exiled with counters keeps them in exile.
@@ -1168,7 +1166,7 @@ QString chooseDefenderOrPlaneswalker(const EffectPlanContext &ctx,
             defending = p;
         }
     }
-    if (!defending || !chooser || chooser->getPlayerId() != ctx.game->getActivePlayer()) {
+    if (!defending || !chooser || chooser->getPlayerId() != ctx.game->turn().getActivePlayer()) {
         return QStringLiteral("can't tell which player the trigger defended; resolve the attack by hand");
     }
     QList<Server_Card *> walkers;
@@ -1337,8 +1335,7 @@ public:
             // of its own: moving the card back clears them.
             // W13-COUNTERS-MULTI: a comma list puts the amount of each named type.
             for (const QString &eachType : rules::splitTrimmed(counterType, QLatin1Char(','))) {
-                effecthandlers::addCounters(ges, enterer, to, card, eachType,
-                                            enterCounterCount(game, card, enterer, eachType, counterAmount));
+                effecthandlers::addCounters(ges, enterer, to, card, eachType, counterAmount);
             }
         } else if (destination == QLatin1String(ZoneNames::EXILE)) {
             // Q2d: a card exiled with counters keeps them in exile.
@@ -1428,10 +1425,11 @@ QStringList stackLinkZones(const rules::ScriptAbility &link)
         if (name == QLatin1String("Stack")) {
             sawStack = true;
             zones.append(ZoneNames::STACK);
-        } else if (name == QLatin1String("Battlefield")) {
-            zones.append(ZoneNames::TABLE);
-        } else if (name == QLatin1String("Graveyard")) {
-            zones.append(ZoneNames::GRAVE);
+        } else {
+            const QString zone = rules::forgeZoneToServerZoneIn(name, {"Battlefield", "Graveyard"});
+            if (!zone.isEmpty()) {
+                zones.append(zone);
+            }
         }
     }
     return sawStack ? zones : QStringList();
@@ -1506,7 +1504,7 @@ public:
         undoStep.playerId = holder->getPlayerId();
         undoStep.countered = snapshotCard(card, holder->getPlayerId(), holder->getPlayerId(), destination, x);
         undoStep.counteredStackIndex = qMax(0, int(stack->getCards().indexOf(card)));
-        undoStep.counteredGlobalIndex = game->globalStackIndexOf(holder->getPlayerId(), card->getId());
+        undoStep.counteredGlobalIndex = game->stack().globalStackIndexOf(holder->getPlayerId(), card->getId());
         // The move deletes the arrows at this spell's targets; undo draws them again.
         snapshotArrowsOf(game, card, undoStep.counteredArrows);
         const QString name = nameOf(card);
@@ -1738,28 +1736,18 @@ QString askOptionalShuffle(const EffectPlanContext &ctx, Server_Player *owner, b
     if (!owner || owner->getConceded()) {
         return {};
     }
-    PromptSpec prompt;
-    prompt.kind = PromptSpec::PickMode;
-    prompt.responderId = owner->getPlayerId();
-    prompt.min = 1;
-    prompt.max = 1;
-    prompt.text = QStringLiteral("Shuffle your library?");
-    PromptOption yes;
-    yes.key = QStringLiteral("shuffle");
-    yes.label = QStringLiteral("Shuffle your library");
-    PromptOption no;
-    no.key = QStringLiteral("keep");
-    no.label = QStringLiteral("Don't shuffle");
-    prompt.options = {yes, no};
+    const PromptSpec prompt = twoOptionPrompt(
+        PromptSpec::PickMode, owner->getPlayerId(), QStringLiteral("Shuffle your library?"), QStringLiteral("shuffle"),
+        QStringLiteral("keep"), QStringLiteral("Shuffle your library"), QStringLiteral("Don't shuffle"));
     QStringList keys;
     if (!ctx.ask(prompt, keys)) {
         pending = true;
         return {};
     }
-    if (keys.size() != 1 || (keys.first() != yes.key && keys.first() != no.key)) {
+    if (keys.size() != 1 || (keys.first() != QLatin1String("shuffle") && keys.first() != QLatin1String("keep"))) {
         return QStringLiteral("pick shuffle or don't shuffle");
     }
-    shuffle = keys.first() == yes.key;
+    shuffle = keys.first() == QLatin1String("shuffle");
     return {};
 }
 
@@ -2314,7 +2302,7 @@ public:
             if (int(candidates.size()) < least) {
                 return QStringLiteral("not enough materials for Craft; craft by hand");
             }
-            if (candidates.size() > 100) {
+            if (candidates.size() > rules::kMaxListedCandidates) {
                 return QStringLiteral("too many materials to list; craft by hand");
             }
             PromptSpec prompt;
@@ -4037,7 +4025,7 @@ public:
             Server_Player *attackingPlayer = nullptr;
             for (const EffectTarget &each : targets) {
                 Server_Player *enterer = entererOfTarget(each);
-                if (!attackingPlayer || (enterer && enterer->getPlayerId() == ctx.game->getActivePlayer())) {
+                if (!attackingPlayer || (enterer && enterer->getPlayerId() == ctx.game->turn().getActivePlayer())) {
                     attackingPlayer = enterer;
                 }
             }
@@ -4048,7 +4036,7 @@ public:
                     return QStringLiteral(
                         "this creature doesn't enter the battlefield during combat; resolve its attack by hand");
                 }
-                if (attackingPlayer && attackingPlayer->getPlayerId() == ctx.game->getActivePlayer()) {
+                if (attackingPlayer && attackingPlayer->getPlayerId() == ctx.game->turn().getActivePlayer()) {
                     QList<Server_Player *> named;
                     if (const QString reason = definedresolver::resolvePlayers(
                             rules::PlayerSpec::parse(QStringLiteral("TriggeredTarget")), ctx, named);
@@ -4461,39 +4449,32 @@ private:
             return QStringLiteral("the player who chooses the position of %1 has left the game; resolve it by hand")
                 .arg(nameOf(target.card));
         }
-        PromptSpec prompt;
-        prompt.kind = PromptSpec::PickMode;
-        prompt.responderId = decider->getPlayerId();
-        prompt.min = 1;
-        prompt.max = 1;
         // CHANGEZONE-V3: "second from the top" (LibraryPosition$ 1) is the top choice's index; only a permanent's undo
         // records it, so a spell on the stack is refused.
         const int topX = spec.hasLibraryPosition && spec.libraryPosition >= 1 ? spec.libraryPosition : 0;
         if (topX > 0 && onStack) {
             return QStringLiteral("a spell can't be put second from the top by the server yet; resolve it by hand");
         }
-        prompt.text =
+        const QString question =
             decider == owner
                 ? QStringLiteral("Put %1 on the top or the bottom of your library?").arg(nameOf(target.card))
                 : QStringLiteral("Put %1 on the top or the bottom of its owner's library?").arg(nameOf(target.card));
-        PromptOption top;
-        top.key = QStringLiteral("top");
-        top.label = topX > 1   ? QStringLiteral("%1 cards from the top of library").arg(topX)
-                    : topX > 0 ? QStringLiteral("Second from the top of library")
-                               : QStringLiteral("Top of library");
-        PromptOption bottom;
-        bottom.key = QStringLiteral("bottom");
-        bottom.label = QStringLiteral("Bottom of library");
-        prompt.options = {top, bottom};
+        const QString topKey = QStringLiteral("top");
+        const QString bottomKey = QStringLiteral("bottom");
+        const QString topLabel = topX > 1   ? QStringLiteral("%1 cards from the top of library").arg(topX)
+                                 : topX > 0 ? QStringLiteral("Second from the top of library")
+                                            : QStringLiteral("Top of library");
+        const PromptSpec prompt = twoOptionPrompt(PromptSpec::PickMode, decider->getPlayerId(), question, topKey,
+                                                  bottomKey, topLabel, QStringLiteral("Bottom of library"));
         QStringList keys;
         if (!ctx.ask(prompt, keys)) {
             x = kNoAnswer;
             return {};
         }
-        if (keys.size() != 1 || (keys.first() != top.key && keys.first() != bottom.key)) {
+        if (keys.size() != 1 || (keys.first() != topKey && keys.first() != bottomKey)) {
             return QStringLiteral("pick the top or the bottom of the library");
         }
-        x = keys.first() == bottom.key ? spec.libraryPositionAlternative : topX;
+        x = keys.first() == bottomKey ? spec.libraryPositionAlternative : topX;
         return {};
     }
 
@@ -5499,11 +5480,11 @@ private:
                                       : fromAnyone     ? QStringLiteral("a graveyard")
                                                        : whose + (!zonesText.isEmpty() ? zonesText
                                                                   : fromHand           ? QStringLiteral(" hand")
-                                                                  : sideOrExile        ? QStringLiteral(" sideboard or exile")
-                                                                  : fromSideboard      ? QStringLiteral(" sideboard")
-                                                                  : graveOrExile       ? QStringLiteral(" graveyard or exile")
-                                                                  : commandOnly        ? QStringLiteral(" command zone")
-                                                                                       : QStringLiteral(" graveyard"));
+                                                                  : sideOrExile   ? QStringLiteral(" sideboard or exile")
+                                                                  : fromSideboard ? QStringLiteral(" sideboard")
+                                                                  : graveOrExile  ? QStringLiteral(" graveyard or exile")
+                                                                  : commandOnly   ? QStringLiteral(" command zone")
+                                                                                  : QStringLiteral(" graveyard"));
                 prompt.text =
                     revealPick ? QStringLiteral("Reveal exactly %1 cards you own with different names from outside the "
                                                 "game, or none")
@@ -6810,26 +6791,6 @@ private:
 
 } // namespace
 
-/// ENTER-COUNTERS: how many counters of @p type a permanent that just entered under @p enterer really gets when the
-/// effect puts @p amount on it, after the board's counter lines (the card is on the battlefield by now, so lines
-/// about the permanent itself apply too). Card effects off or no library: @p amount unchanged.
-int effecthandlers::enterCounterCount(Server_Game *game,
-                                      const Server_Card *card,
-                                      const Server_Player *enterer,
-                                      const QString &type,
-                                      int amount)
-{
-    const rules::CardScriptLibrary *library = game && game->getRoom() && game->getRoom()->getServer()
-                                                  ? game->getRoom()->getServer()->getCardScriptLibrary()
-                                                  : nullptr;
-    if (!library || !game->getAutomateCardEffects()) {
-        return amount;
-    }
-    const QList<Server_Player *> players = serverrules::livePlayers(game);
-    return effectsupport::replacedCounterCount(*library, players, card, enterer, type, amount, enterer,
-                                               enteringWith(game, card));
-}
-
 QString effecthandlers::planStaticEffectBuff(const rules::ZoneMoveSpec &spec,
                                              const EffectPlanContext &ctx,
                                              const QList<Server_Card *> &cards,
@@ -7159,21 +7120,18 @@ static bool exilesUnrecorded(const rules::CardFace *face, bool costExilesRecorde
 
 int effecthandlers::costPickParts(const rules::Cost &paid)
 {
+    using K = rules::CostPartKind;
     int count = 0;
     for (const rules::CostPart &part : paid.parts) {
-        if (part.kind == QLatin1String("Reveal") || part.kind == QLatin1String("Behold")) {
+        const K kind = rules::classifyCostPart(part).kind;
+        if (kind == K::Reveal || kind == K::Behold) {
             // Only one the server can ask for; another (`Reveal<X/Card.White>`) is left to the player.
             rules::AltCostPick readable;
             QStringList unread;
             count += rules::AltCostPick::fromAbilityCostPart(part, readable, unread) ? 1 : 0;
             continue;
         }
-        count += (part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Discard") ||
-                  part.kind == QLatin1String("Return") || part.kind == QLatin1String("Exile") ||
-                  part.kind == QLatin1String("ExileFromGrave") || part.kind == QLatin1String("ExileFromHand") ||
-                  part.kind == QLatin1String("tapXType") || part.kind == QLatin1String("Unattach"))
-                     ? 1
-                     : 0;
+        count += rules::isPickCostKind(kind) ? 1 : 0;
     }
     return count;
 }

@@ -81,7 +81,7 @@ void noteFight(Server_Card *card, Server_Player *controller)
     event.subjectZoneChanges = card->getZoneChanges();
     serverrules::applyPublicIdentity(event, card);
     event.controllerId = controller->getPlayerId();
-    event.turnPlayerId = game->getActivePlayer();
+    event.turnPlayerId = game->turn().getActivePlayer();
     if (library) {
         event.facts = serverrules::factsOf(*library, card, true);
     }
@@ -199,16 +199,8 @@ private:
         if (!table || !serverrules::onBattlefield(fighter.card) || fighter.card->getZone() != table) {
             return;
         }
-        const int counterId = fighter.card->counterIdForType(fighter.counterType);
-        const int before = fighter.card->getCounter(counterId);
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::CardCounter;
-        step.playerId = fighter.controller->getPlayerId();
-        if (before > 0 &&
-            mutators::setCardCounter(ges, fighter.controller->getPlayerId(), table, fighter.card, counterId,
-                                     fighter.counterType, before - fighter.countersRemoved, &step)) {
-            undoSteps.append(step);
-        }
+        effecthandlers::removeCounters(ges, fighter.controller, table, fighter.card, fighter.counterType,
+                                       fighter.countersRemoved, &undoSteps);
     }
 
     static void putCounters(const Fighter &fighter, GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps)
@@ -333,7 +325,7 @@ public:
         if (dying.isEmpty()) {
             return;
         }
-        resolvearms::Step leave{resolvearms::Step::LeaveBattlefield, {}, 0};
+        resolvearms::Step leave{stepkind::LeaveBattlefield, {}, 0};
         leave.destination = ZoneNames::GRAVE;
         leave.destroyed = true; // lethal damage destroys (CR 704.5g)
         leave.cards = dying;
@@ -467,7 +459,7 @@ QString validateTokenFight(const EffectPlanContext &ctx,
     if (fightDamagePrevented(ctx, targetCard, targetController, ctx.caster, nullptr, cardPower, fighterPrevention)) {
         return QStringLiteral("%1 stops the fighter's damage to the token; resolve it by hand").arg(fighterPrevention);
     }
-    if (ctx.game->preventShieldOf(targetController->getPlayerId(), targetCard->getId()) > 0 ||
+    if (ctx.game->buffs().preventShieldOf(targetController->getPlayerId(), targetCard->getId()) > 0 ||
         damagecounters::lineActive(*ctx.library, targetCard)) {
         return QStringLiteral("%1 has a damage prevention shield; resolve the fight by hand").arg(nameOf(targetCard));
     }
@@ -679,14 +671,9 @@ public:
         return {};
     }
 
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {}; // the Handler step is only the ReplaceDyingDefined$ buff; the rest are ordinary Damage steps
-    }
-
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
-        game->removeEotBuffs(step.addedBuffs);
+        game->buffs().removeEotBuffs(step.addedBuffs);
     }
 };
 

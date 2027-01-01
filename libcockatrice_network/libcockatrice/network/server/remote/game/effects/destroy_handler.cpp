@@ -32,6 +32,19 @@ using serverrules::factsOf;
 namespace resolvearms
 {
 
+namespace
+{
+
+/// What an earlier link of this resolve surely sends away, so a destroy skips it (CR 608.2c). Empty after a step whose
+/// condition is only read when it is reached: that step may not run, so a card it moves is refused, never skipped.
+QSet<const Server_Card *> surelyLeaving(const QSet<const Server_Card *> &leaving, const QList<Step> &steps)
+{
+    const bool guarded = std::any_of(steps.cbegin(), steps.cend(), [](const Step &step) { return bool(step.guard); });
+    return guarded ? QSet<const Server_Card *>() : leaving;
+}
+
+} // namespace
+
 QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link, bool targeted, const DestroyDeps &deps)
 {
     const rules::DestroyLinkSpec linkSpec{link};
@@ -80,7 +93,7 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
     }
     const QString noRegenValid = linkSpec.noRegenValid().trimmed();
     const rules::ValidSelector noRegenSelector = rules::ValidSelector::parse(noRegenValid);
-    Step step{Step::LeaveBattlefield, {}, 0};
+    Step step{stepkind::LeaveBattlefield, {}, 0};
     step.destroyed = true; // #2269: DestroyAll destroys
     step.causerId = caster ? caster->getPlayerId() : -1;
     // RememberDestroyed$ / RememberAllObjects$: the permanents this sweep destroys stay remembered.
@@ -88,12 +101,13 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
                                    linkSpec.rememberAllObjects().trimmed() == QLatin1String("True");
     remembered.produced = remembered.produced || rememberDestroyed;
     const QSet<const Server_Card *> leavingBefore = leaving;
+    const QSet<const Server_Card *> alreadyGone = surelyLeaving(leaving, steps);
     QSet<const Server_Card *> umbrasUsed; // Auras already in the step because they saved their permanent
     QList<Step> umbraSteps;
     // F2-5: players who must choose a replacement are asked in turn order from the active player (CR 616.1).
     Server_Player *activeSeat = nullptr;
     for (Server_Player *p : players) {
-        activeSeat = p->getPlayerId() == game->getActivePlayer() ? p : activeSeat;
+        activeSeat = p->getPlayerId() == game->turn().getActivePlayer() ? p : activeSeat;
     }
     for (Server_Player *p : activeSeat ? effectsupport::inTurnOrderFrom(game, players, activeSeat, false) : players) {
         if (onlyPlayer && p != onlyPlayer) {
@@ -103,6 +117,9 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
         for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
             if (!serverrules::exists(permanent)) {
                 continue; // PHASING
+            }
+            if (alreadyGone.contains(permanent)) {
+                continue; // an earlier link already sends it away (CR 608.2c); one this sweep moves is handled below
             }
             rules::CardFacts facts =
                 factsOf(library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent, false,
@@ -223,7 +240,7 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
                     } else if (save.kind == DestroySave::Shield) {
                         steps.append(deps.shield(permanent, p));
                     } else {
-                        Step regen{Step::Regenerate, {}, 0};
+                        Step regen{stepkind::Regenerate, {}, 0};
                         regen.card = permanent;
                         regen.controller = p;
                         steps.append(regen);
@@ -309,7 +326,7 @@ QString planDestroyArm(PlanArmContext &arm,
                 .arg(std::max(limit, 0));
         }
     }
-    Step step{Step::LeaveBattlefield, {}, 0};
+    Step step{stepkind::LeaveBattlefield, {}, 0};
     step.destroyed = api == QLatin1String("Destroy"); // #2269
     step.causerId = caster ? caster->getPlayerId() : -1;
     bool anyLeaves = false;
@@ -331,6 +348,7 @@ QString planDestroyArm(PlanArmContext &arm,
     }
     remembered.produced = remembered.produced || rememberDestroyedTargets || rememberLki || rememberTargets;
     const QSet<const Server_Card *> leavingBefore = leaving;
+    const QSet<const Server_Card *> alreadyGone = surelyLeaving(leaving, steps);
     QSet<const Server_Card *> umbrasUsed; // Auras already in the step because they saved their permanent
     QList<Step> umbraSteps;
     for (const Target &each : subjects) {
@@ -339,6 +357,9 @@ QString planDestroyArm(PlanArmContext &arm,
         }
         if (api == QLatin1String("Destroy") && deps.indestructible(each.card)) {
             continue; // the spell still resolves; the target survives
+        }
+        if (api == QLatin1String("Destroy") && alreadyGone.contains(each.card)) {
+            continue; // an earlier link already sends it away (CR 608.2c)
         }
         if (umbrasUsed.contains(each.card)) {
             if ((rememberDestroyedTargets || rememberLki) && !remembered.cards.contains(each.card)) {
@@ -374,7 +395,7 @@ QString planDestroyArm(PlanArmContext &arm,
                 } else if (save.kind == DestroySave::Shield) {
                     steps.append(deps.shield(each.card, each.controller));
                 } else {
-                    Step regen{Step::Regenerate, {}, 0};
+                    Step regen{stepkind::Regenerate, {}, 0};
                     regen.card = each.card;
                     regen.controller = each.controller;
                     steps.append(regen);
@@ -411,6 +432,42 @@ QString planDestroyArm(PlanArmContext &arm,
     }
     ++supportedEffects;
     return {};
+}
+
+} // namespace resolvearms
+
+namespace resolvearms
+{
+namespace
+{
+
+class DestroyArmHandler : public ArmHandler
+{
+public:
+    [[nodiscard]] QString family() const override
+    {
+        return QStringLiteral("DestroyArm");
+    }
+    [[nodiscard]] QStringList apis() const override
+    {
+        return {QStringLiteral("DestroyAll"), QStringLiteral("Destroy")};
+    }
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &) const override
+    {
+        ArmLink &at = *ctx.arm;
+        const QString reason = at.api == QLatin1String("DestroyAll")
+                                   ? planDestroyAllArm(at.context, link, at.targeted, at.destroy)
+                                   : planDestroyArm(at.context, link, at.api, at.defined, at.targeted, at.destroy);
+        at.returns = !reason.isEmpty() || at.halted;
+        return reason;
+    }
+};
+
+} // namespace
+
+std::shared_ptr<const ArmHandler> makeDestroyArmHandler()
+{
+    return std::make_shared<DestroyArmHandler>();
 }
 
 } // namespace resolvearms

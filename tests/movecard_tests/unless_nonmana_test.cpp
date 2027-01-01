@@ -78,6 +78,11 @@ const char *kScripts[][2] = {
             "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Return<1/Creature/creature> | UnlessPayer$ "
             "TriggeredCardController\n"},
+    // CR 118.3: exiling a permanent you control is a cost like returning one.
+    {"expay", "Name:Test Expay\nManaCost:3 W\nTypes:Enchantment\n"
+              "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Exile<1/Creature/creature> | UnlessPayer$ "
+              "TriggeredCardController\n"},
     {"exi", "Name:Test Exi\nManaCost:3 W\nTypes:Enchantment\n"
             "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ ExileFromGrave<2/Card/cards> | UnlessPayer$ "
@@ -154,8 +159,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Ret", "Test Exi", "Test Cog", "Test Add", "Test Opp", "Test Dra", "Test Rem", "Test Rec", "Test Nvar",
-          "Test Nman", "Test Pany", "Test Dany", "Test Pown", "Test Gown", "Test Approach"}) {
+         {"Test Ret", "Test Expay", "Test Exi", "Test Cog", "Test Add", "Test Opp", "Test Dra", "Test Rem", "Test Rec",
+          "Test Nvar", "Test Nman", "Test Pany", "Test Dany", "Test Pown", "Test Gown", "Test Approach"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -186,7 +191,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -603,6 +608,44 @@ TEST_F(UnlessNonManaTest, PayingReturnsTheOpponentsOwnPickAndSkipsTheEffect)
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 2);
     EXPECT_EQ(count(players[1], ZoneNames::HAND, "Test Bear"), inHand);
     EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(UnlessNonManaTest, PayingExileExilesTheOpponentsOwnPickAndSkipsTheEffect)
+{
+    startGame();
+    place(players[0], "Test Expay", ZoneNames::TABLE);
+    place(players[0], "Test Bear", ZoneNames::TABLE); // the watcher's own creature is never offered
+    place(players[1], "Test Bear", ZoneNames::TABLE);
+    place(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer({0}), Response::RespOk); // pay
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->spec.options.size(), 2) << "only the payer's own creatures";
+    ASSERT_EQ(answer({0}), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+TEST_F(UnlessNonManaTest, DecliningExileLetsTheEffectHappenAndExilesNothing)
+{
+    startGame();
+    place(players[0], "Test Expay", ZoneNames::TABLE);
+    place(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_EQ(answer({1}), Response::RespOk); // decline
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life + 3);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 0);
 }
 
 TEST_F(UnlessNonManaTest, DrawPaidByAnotherPlayerDrawsForTheActivator)

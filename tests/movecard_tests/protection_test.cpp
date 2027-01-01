@@ -186,7 +186,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), 0);
+        ASSERT_EQ(game->turn().getActivePlayer(), 0);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -285,13 +285,13 @@ protected:
     /// Declares @p attacker (player 0) at player 1, confirms the attackers and moves to declare blockers.
     void attackAndAdvance(const QList<Server_Card *> &attackers)
     {
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         for (Server_Card *card : attackers) {
             declareOk(card);
         }
         GameEventStorage ges;
         ASSERT_EQ(confirm(players[0], ges), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         ASSERT_TRUE(game->getCombat().isActive());
     }
 
@@ -520,10 +520,10 @@ TEST_F(ProtectionTest, AnActivatedProtectionAbilityReadsThePermanentChosenColor)
     ASSERT_NE(token, nullptr);
     ASSERT_EQ(arrowTo(players[0], token, bear), Response::RespOk);
     ASSERT_EQ(resolveCard(players[0], token), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().targetCardId, bear->getId());
-    EXPECT_TRUE(game->getEotBuffs().first().addKeywords.contains(QStringLiteral("Protection:Card.Red")))
-        << game->getEotBuffs().first().addKeywords.join(QLatin1Char(',')).toStdString();
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().targetCardId, bear->getId());
+    EXPECT_TRUE(game->buffs().getEotBuffs().first().addKeywords.contains(QStringLiteral("Protection:Card.Red")))
+        << game->buffs().getEotBuffs().first().addKeywords.join(QLatin1Char(',')).toStdString();
 
     // The granted protection is enforced: a red spell can no longer target the bear.
     CAST("Test Red Bolt", bear, bolt);
@@ -539,7 +539,7 @@ TEST_F(ProtectionTest, ASpellWithNoColorChoiceIsLeftManual)
     ASSERT_NE(spell, nullptr);
     ASSERT_EQ(arrowTo(players[0], spell, bear), Response::RespOk);
     resolveCard(players[0], spell);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty()) << "no colour was chosen, so no protection is granted";
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty()) << "no colour was chosen, so no protection is granted";
     EXPECT_EQ(spell->getZone()->getName(), QString::fromLatin1(ZoneNames::STACK))
         << "the spell stays for a manual resolve";
 }

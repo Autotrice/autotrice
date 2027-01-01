@@ -132,7 +132,7 @@ QString auraHostIllegality(const rules::CardScriptLibrary &library,
     // "This effect doesn't remove this Aura" (White Ward) is counted.
     if (host && protectedFrom(library, host, card, true) == rules::Match::Yes) {
         isProtected = true;
-        return QStringLiteral("is attached to %1, which has protection from it").arg(host->getName());
+        return QStringLiteral("is attached to %1, which has protection from it").arg(effecthandlers::nameOf(host));
     }
     // The effective list: an Animate may have swapped or dropped the printed `Enchant:` (Animate Dead).
     rules::AttachSpec spec;
@@ -204,9 +204,9 @@ QString auraHostIllegality(const rules::CardScriptLibrary &library,
     if (unreadable) {
         return {};
     }
-    return (host || graveHost)
-               ? QStringLiteral("is attached to %1, which it can't enchant").arg((host ? host : graveHost)->getName())
-               : QStringLiteral("is attached to a player it can't enchant");
+    return (host || graveHost) ? QStringLiteral("is attached to %1, which it can't enchant")
+                                     .arg(effecthandlers::nameOf(host ? host : graveHost))
+                               : QStringLiteral("is attached to a player it can't enchant");
 }
 
 /// A bestowed Aura whose host leaves stays on the battlefield as a creature (CR 702.103f); a Bestow card that was
@@ -223,7 +223,7 @@ bool hasBestow(const rules::CardFace &face)
 
 QString cardLabel(const Server_Card *card)
 {
-    return card->getName();
+    return effecthandlers::nameOf(card);
 }
 
 /// Keywords (lower case, by prefix) that put counters on a card as it enters, replace how it enters, or change its
@@ -372,19 +372,41 @@ int cancelCounters(Server_Game *game,
                     stillDeclined.insert(key);
                     continue;
                 }
+                // CR 704.5q removes the counters as one event, so "whenever a counter is removed" sees each of them
+                // (CR 603.2) while "one or more counters are removed" fires once for the card (CR 603.2c). The
+                // removals are made silently and the triggers noted here.
+                QStringList removedKinds;
+                int removedTotal = 0;
+                QList<QPair<QString, QPair<int, int>>> perCounter; // kind, (count before, taken)
                 for (const QString &type : {QStringLiteral("+1/+1"), QStringLiteral("-1/-1")}) {
                     int left = cancel;
                     const QMap<int, int> counters = countersOfType(card, type);
                     for (auto it = counters.cbegin(); it != counters.cend() && left > 0; ++it) {
                         const int take = qMin(left, it.value());
-                        ResolveUndoStep step;
-                        step.kind = ResolveUndoStep::CardCounter;
-                        step.playerId = playerId;
-                        if (mutators::setCardCounter(ges, playerId, table, card, it.key(), type, it.value() - take,
-                                                     &step, false)) {
-                            record.steps.append(step);
-                            left -= take;
+                        QList<ResolveUndoStep> steps;
+                        if (const int took =
+                                effecthandlers::removeCounters(ges, player, table, card, it.key(), take, &steps, false);
+                            took > 0) {
+                            record.steps.append(steps);
+                            perCounter.append({type, {it.value(), took}});
+                            if (!removedKinds.contains(type)) {
+                                removedKinds.append(type);
+                            }
+                            removedTotal += took;
+                            left -= took;
                             changed = true;
+                        }
+                    }
+                }
+                if (removedTotal > 0 && game->getAutomateCardEffects() && !card->getFaceDown() &&
+                    !card->isOfferedTrigger()) {
+                    // The kinds are joined so a trigger naming either kind matches the one event.
+                    game->noteCardEvent(rules::TriggerSpec::Event::CounterRemovedOnce, card, playerId, nullptr,
+                                        QString(), removedKinds.join(QLatin1Char(',')), removedTotal);
+                    for (const auto &entry : perCounter) {
+                        for (int i = 1; i <= qMin(entry.second.second, 50); ++i) {
+                            game->noteCardEvent(rules::TriggerSpec::Event::CounterRemoved, card, playerId, nullptr,
+                                                QString(), entry.first, entry.second.first - i);
                         }
                     }
                 }
@@ -942,7 +964,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                 const QString local = QStringLiteral("%1:%2").arg(finding.playerId).arg(finding.cardIds.value(0));
                 // KW-BESTOW (CR 702.103f): a bestowed Aura that isn't attached stops being bestowed: it is a creature
                 // again (its face is the printed one) and stays on the battlefield.
-                if (card && card->isBestowed() && card->getParentCard()) {
+                if (card && card->castAs().mode == CastMode::Bestow && card->getParentCard()) {
                     // The host is still there but can't be enchanted any more: unattach, and undo can put it back.
                     const Server_Card *host = card->getParentCard();
                     ResolveUndoStep step =
@@ -959,12 +981,12 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                 }
                 // A bestowed mark left on a permanent with nothing attached ends the same way (CR 702.103f); undo
                 // puts the mark back (no host to re-attach to).
-                if (card && card->isBestowed() && !card->getParentCard()) {
+                if (card && card->castAs().mode == CastMode::Bestow && !card->getParentCard()) {
                     ResolveUndoStep step =
                         effecthandlers::handlerStep(QStringLiteral("Attach"), finding.playerId, card->getId());
                     step.data.insert(QStringLiteral("mode"), QStringLiteral("unattach"));
                     step.data.insert(QStringLiteral("bestowed"), true);
-                    card->setBestowed(false);
+                    card->clearCastMode(CastMode::Bestow);
                     unbestowController = finding.playerId;
                     serverrules::invalidateActiveEvalCache(game);
                     record.steps.append(step);
@@ -995,7 +1017,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                     for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
                         const Server_Card *host = card->getParentCard();
                         if (!host || card->getFaceDown() || !serverrules::exists(card) || !serverrules::exists(host) ||
-                            card->isBestowed()) {
+                            card->castAs().mode == CastMode::Bestow) {
                             continue;
                         }
                         const rules::CardFacts own =
@@ -1086,7 +1108,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         if (!lethal.isEmpty()) {
             serverrules::invalidateActiveEvalCache(game);
             const QList<QPair<int, int>> died =
-                creaturedamage::applyLethal(game, library, lethal, record, ges, game->getActivePlayer());
+                creaturedamage::applyLethal(game, library, lethal, record, ges, game->turn().getActivePlayer());
             if (!died.isEmpty()) {
                 lethalController = died.first().first;
                 movedAny = true;

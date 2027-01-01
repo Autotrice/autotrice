@@ -61,6 +61,7 @@ const QString kTurnUpCtrl = QStringLiteral("TurnUpCtrl");
 const QString kTurnedDown = QStringLiteral("turnedDown");
 const QString kTurnedUp = QStringLiteral("turnedUp");
 const QString kExileTurnedUp = QStringLiteral("exileTurnedUp");
+const QString kFaceDownBy = QStringLiteral("faceDownBy"); // how the permanent turned up had come to be face down
 const QString kTurnUpCounters = QStringLiteral("turnUpCounters");
 const QString kPtOverride = QStringLiteral("ptOverride");
 const QString kManualPower = QStringLiteral("manualPowerDelta");
@@ -291,13 +292,14 @@ public:
         }
         ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
         undoStep.data.insert(kTurnedUp, true);
+        undoStep.data.insert(kFaceDownBy, int(card->getFaceDownBy()));
         if (card->getPtOverride()) {
             undoStep.data.insert(kPtOverride, card->getPT());
         }
         // Always kept, zero too, so undo puts back exactly what the card had.
         undoStep.data.insert(kManualPower, card->getManualPowerDelta());
         undoStep.data.insert(kManualToughness, card->getManualToughnessDelta());
-        for (const EndOfTurnBuff &buff : controller->getGame()->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : controller->getGame()->buffs().getEotBuffs()) {
             if (buff.whileFaceDown && buff.targetPlayerId == undoStep.playerId &&
                 buff.targetCardId == undoStep.cardId) {
                 undoStep.endedBuffs.append(buff); // the flip ends it; undo gives it back
@@ -426,7 +428,7 @@ public:
                 if (attached->getZone() && attached->getZone()->getPlayer()) {
                     leave.detachedAttachments.append({attached->getZone()->getPlayer()->getPlayerId(),
                                                       attached->getId(), playerId, half->getId(),
-                                                      attached->isBestowed()});
+                                                      attached->castAs().mode == CastMode::Bestow});
                 }
             }
         }
@@ -1460,13 +1462,14 @@ private:
                                            qMax(0, card->getCounter(id) - amount));
         }
         card->setFaceDown(true);
+        card->setFaceDownBy(FaceDownBy(step.data.value(kFaceDownBy).toInt()));
         if (!step.endedBuffs.isEmpty()) {
             QList<EndOfTurnBuff> back = step.endedBuffs; // they keep their timestamps
             for (EndOfTurnBuff &buff : back) {
                 buff.targetPlayerId = step.playerId;
                 buff.targetCardId = card->getId();
             }
-            p->getGame()->addEotBuffs(back);
+            effecthandlers::detail::addEotBuffs(p->getGame(), back);
         }
         Event_FlipCard event;
         event.set_zone_name(ZoneNames::TABLE);

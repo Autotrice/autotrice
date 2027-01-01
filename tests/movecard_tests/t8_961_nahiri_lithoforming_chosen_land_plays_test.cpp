@@ -323,8 +323,8 @@ TEST_F(T8_961LithoformingLandPlaysTest, TheLimitIsBackToOneNextTurn)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(serverrules::maxLandPlays(game, me), 3);
-    game->setActivePlayer(1);
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePlayer(0);
     EXPECT_EQ(serverrules::maxLandPlays(game, me), 1);
 }
 

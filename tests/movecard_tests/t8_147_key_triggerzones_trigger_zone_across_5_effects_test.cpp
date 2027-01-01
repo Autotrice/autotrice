@@ -135,7 +135,7 @@ protected:
         event.activeFace = spell->getActiveFace();
         event.providerId = spell->getProviderId();
         event.controllerId = caster->getPlayerId();
-        event.turnPlayerId = game->getActivePlayer();
+        event.turnPlayerId = game->turn().getActivePlayer();
         event.spell = serverrules::spellFactsOf(library, spell, true);
         event.facts = event.spell.card;
         GameEventStorage ges;

@@ -36,6 +36,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effect_limits.h>
 #include <libcockatrice/rules/link_specs/counter_defined_link_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/rules_primitives.h>
@@ -56,10 +57,7 @@ QStringList counterTargetZones(const rules::ScriptAbility &link, const QStringLi
     }
     QStringList zones;
     for (const QString &zone : read.zones) {
-        zones.append(QString::fromLatin1(zone == QLatin1String("Graveyard") ? ZoneNames::GRAVE
-                                         : zone == QLatin1String("Exile")   ? ZoneNames::EXILE
-                                         : zone == QLatin1String("Stack")   ? ZoneNames::STACK
-                                                                            : ZoneNames::TABLE));
+        zones.append(rules::serverZoneOfForgeWordOr(zone, ZoneNames::TABLE)); // TargetZones reads only these four
     }
     return zones;
 }
@@ -73,7 +71,7 @@ namespace
 
 const QString kFamily = QStringLiteral("CounterDefined");
 const QString kPlusCounter = QStringLiteral("P1P1");
-constexpr int kMaxChoices = 40;
+using rules::kMaxChoices;
 
 struct Subject
 {
@@ -341,37 +339,8 @@ public:
                 if (before <= 0) {
                     continue;
                 }
-                const QString type = entry.card->getCounterType(counterId);
-                if (zone != QLatin1String(ZoneNames::TABLE)) {
-                    // ZONE-FILTER: a card in exile has no coordinates, so no client command: set the counter directly.
-                    (void)mutators::setCardCounterByType(ges, entry.controller->getPlayerId(), table, entry.card, type,
-                                                         number < 0 ? 0 : qMax(0, before - number));
-                } else {
-                    Command_SetCardCounter cmd;
-                    cmd.set_zone(ZoneNames::TABLE);
-                    cmd.set_card_id(entry.card->getId());
-                    if (!type.isEmpty()) {
-                        cmd.set_counter_type(type.toStdString());
-                    }
-                    cmd.set_counter_id(counterId);
-                    cmd.set_counter_value(number < 0 ? 0 : qMax(0, before - number));
-                    ResponseContainer rc(0);
-                    entry.controller->cmdSetCardCounter(cmd, rc, ges);
-                }
-                const int delta = entry.card->getCounter(counterId) - before;
-                if (delta != 0) {
-                    ResolveUndoStep undoStep;
-                    undoStep.kind = ResolveUndoStep::CardCounter;
-                    undoStep.playerId = entry.controller->getPlayerId();
-                    undoStep.cardId = entry.card->getId();
-                    undoStep.counterId = counterId;
-                    undoStep.counterType = Server_Card::normalizeCounterType(type);
-                    if (zone != QLatin1String(ZoneNames::TABLE)) {
-                        undoStep.counterZone = zone;
-                    }
-                    undoStep.delta = delta;
-                    undoSteps.append(undoStep);
-                }
+                effecthandlers::removeCounters(ges, entry.controller, table, entry.card, counterId,
+                                               number < 0 ? before : number, &undoSteps);
             }
         }
     }
@@ -412,6 +381,32 @@ bool putsOnPlayers(const rules::ScriptAbility &link)
            who.kind == rules::PlayerSpec::Kind::TriggeredTargets;
 }
 
+/// The PutCounter forms this family plans as effects of its own; a plain put (and the two forms that read tokens an
+/// earlier link makes) is planned as NamedCounter steps instead.
+bool ownEffectForm(const rules::ScriptAbility &link)
+{
+    // CounterTypePerDefined$ picks a kind for each token an earlier link makes: the token-group plan reads it.
+    if (rules::CounterDefinedLinkSpec(link).hasCounterTypePerDefined() ||
+        rules::CounterDefinedLinkSpec(link).hasSpecifyCounter()) {
+        return false;
+    }
+    return putsOnPlayers(link) || rules::CounterDefinedLinkSpec(link).hasAdapt() ||
+           rules::CounterDefinedLinkSpec(link).hasMonstrosity() || rules::CounterDefinedLinkSpec(link).hasBolster() ||
+           rules::CounterDefinedLinkSpec(link).hasChoices() || rules::CounterDefinedLinkSpec(link).hasCounterTypes() ||
+           rules::CounterDefinedLinkSpec(link).hasEachFromSource() ||
+           rules::CounterDefinedLinkSpec(link).hasTriggeredCounterMap() ||
+           rules::CounterDefinedLinkSpec(link).hasRememberCards() ||
+           rules::CounterDefinedLinkSpec(link).hasRememberPut() ||
+           rules::CounterDefinedLinkSpec(link).hasRememberAmount() ||
+           rules::CounterDefinedLinkSpec(link).hasRememberCostMana() || rules::CounterDefinedLinkSpec(link).hasUpTo() ||
+           rules::CounterDefinedLinkSpec(link).hasMaxFromEffect() ||
+           rules::CounterDefinedLinkSpec(link).hasEachExistingCounter() ||
+           rules::CounterDefinedLinkSpec(link).counterType().trimmed() == QLatin1String("ExistingCounter") ||
+           rules::CounterDefinedLinkSpec(link).hasRandomType() ||
+           rules::CounterDefinedLinkSpec(link).hasCounterNumPerDefined() ||
+           rules::CounterDefinedLinkSpec(link).counterType().contains(QLatin1Char(','));
+}
+
 class CounterDefinedHandler : public EffectHandler
 {
 public:
@@ -425,33 +420,11 @@ public:
         return {QStringLiteral("PutCounter"), QStringLiteral("PutCounterAll"), QStringLiteral("RemoveCounterAll")};
     }
 
-    bool handles(const rules::ScriptAbility &link) const override
+    bool handles(const rules::ScriptAbility &) const override
     {
-        if (link.api == QLatin1String("PutCounterAll")) {
-            return true; // the counter set on every matching permanent
-        }
-        // CounterTypePerDefined$ picks a kind for each token an earlier link makes: the token-group arm reads it.
-        if (rules::CounterDefinedLinkSpec(link).hasCounterTypePerDefined() ||
-            rules::CounterDefinedLinkSpec(link).hasSpecifyCounter()) {
-            return false;
-        }
-        return link.api == QLatin1String("RemoveCounterAll") || putsOnPlayers(link) ||
-               rules::CounterDefinedLinkSpec(link).hasAdapt() || rules::CounterDefinedLinkSpec(link).hasMonstrosity() ||
-               rules::CounterDefinedLinkSpec(link).hasBolster() || rules::CounterDefinedLinkSpec(link).hasChoices() ||
-               rules::CounterDefinedLinkSpec(link).hasCounterTypes() ||
-               rules::CounterDefinedLinkSpec(link).hasEachFromSource() ||
-               rules::CounterDefinedLinkSpec(link).hasTriggeredCounterMap() ||
-               rules::CounterDefinedLinkSpec(link).hasRememberCards() ||
-               rules::CounterDefinedLinkSpec(link).hasRememberPut() ||
-               rules::CounterDefinedLinkSpec(link).hasRememberAmount() ||
-               rules::CounterDefinedLinkSpec(link).hasRememberCostMana() ||
-               rules::CounterDefinedLinkSpec(link).hasUpTo() ||
-               rules::CounterDefinedLinkSpec(link).hasMaxFromEffect() ||
-               rules::CounterDefinedLinkSpec(link).hasEachExistingCounter() ||
-               rules::CounterDefinedLinkSpec(link).counterType().trimmed() == QLatin1String("ExistingCounter") ||
-               rules::CounterDefinedLinkSpec(link).hasRandomType() ||
-               rules::CounterDefinedLinkSpec(link).hasCounterNumPerDefined() ||
-               rules::CounterDefinedLinkSpec(link).counterType().contains(QLatin1Char(','));
+        // Every form of the three APIs: the forms below that this family has no effect for are planned as the plain
+        // NamedCounter steps (planPlainCounter).
+        return true;
     }
 
     bool multipleTargets() const override
@@ -873,9 +846,7 @@ public:
         }
         QList<RemoveCounterAllEffect::Entry> entries;
         // ZONE-FILTER: `ValidZone$ Exile` scans exile (suspended cards) instead of the battlefield.
-        const QString scanZone = linkSpec.validZone().trimmed() == QLatin1String("Exile")
-                                     ? QString::fromLatin1(ZoneNames::EXILE)
-                                     : QString::fromLatin1(ZoneNames::TABLE);
+        const QString scanZone = rules::serverZoneOfForgeWordOr(linkSpec.validZone().trimmed(), ZoneNames::TABLE);
         for (Server_Player *p : ctx.players) {
             Server_CardZone *table = p->getZones().value(scanZone);
             for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
@@ -938,12 +909,10 @@ public:
             return planRemoveAll(link, ctx, out);
         }
         if (link.api == QLatin1String("PutCounterAll")) {
-            if (!ctx.plannedSteps || !ctx.remembered) {
-                // Only the resolver's own plan has the steps so far; a replacement body can't run this.
-                return QStringLiteral("PutCounterAll can't run here; resolve it by hand");
-            }
-            const std::optional<QString> refused = resolvearms::planCounterArm(link, link.api, ctx, out.steps);
-            return refused ? *refused : QString(); // empty with a question pending: the resolver holds it
+            return effecthandlers::planPlainCounter(link, ctx, out);
+        }
+        if (link.api == QLatin1String("PutCounter") && !ownEffectForm(link)) {
+            return effecthandlers::planPlainCounter(link, ctx, out);
         }
         if (putsOnPlayers(link)) {
             return planPlayers(link, ctx, out);
@@ -1519,9 +1488,28 @@ std::shared_ptr<const EffectHandler> effecthandlers::makeCounterDefinedHandler()
     return std::make_shared<CounterDefinedHandler>();
 }
 
-// The built-in PutCounter / RemoveCounter / PutCounterAll plan arm: it plans NamedCounter steps for the forms the
-// registered handlers above don't take (a plain put or removal, a counter set on every matching permanent, a divided
-// put, counters on tokens an earlier link makes). The resolver's own code moved here as is.
+bool effecthandlers::plainCounterForm(const rules::ScriptAbility &link)
+{
+    if (link.api == QLatin1String("PutCounter")) {
+        return !ownEffectForm(link);
+    }
+    return link.api == QLatin1String("RemoveCounter") && !effecthandlers::counterPickForm(link);
+}
+
+QString
+effecthandlers::planPlainCounter(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
+{
+    if (!ctx.plannedSteps || !ctx.remembered) {
+        // Only the resolver's own plan has the steps so far; a replacement body can't run this.
+        return QStringLiteral("%1 can't run here; resolve it by hand").arg(link.api);
+    }
+    const std::optional<QString> refused = resolvearms::planCounterArm(link, link.api, ctx, out.steps);
+    return refused ? *refused : QString(); // empty with a question pending: the resolver holds it
+}
+
+// The PutCounter / RemoveCounter / PutCounterAll plan: it plans NamedCounter steps for the forms the effects above
+// don't take (a plain put or removal, a counter set on every matching permanent, a divided put, counters on tokens an
+// earlier link makes). Reached only through planPlainCounter, from the two counter handlers' plan().
 namespace resolvearms
 {
 std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
@@ -1619,7 +1607,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
                                 ? effectsupport::replacedCounterCount(library, players, permanent, battlefield, type,
                                                                       shareSigned, placer ? placer : caster)
                                 : shareSigned;
-        Step step{Step::NamedCounter, {}, landing};
+        Step step{stepkind::NamedCounter, {}, landing};
         step.card = permanent;
         step.controller = battlefield;
         step.counterType = type;
@@ -1659,7 +1647,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
         }
         // The kinds are read now, so an earlier link of this resolve that plans counters would be missed.
         for (const Step &earlier : plannedSteps) {
-            if (earlier.kind == Step::NamedCounter) {
+            if (earlier.op == stepkind::NamedCounter) {
                 return QStringLiteral("an earlier link puts counters on; resolve this by hand");
             }
         }
@@ -1782,10 +1770,8 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
                 }
                 // ZONE-FILTER: `ValidZone$ Exile` counts the cards in exile (suspended cards) instead of the
                 // battlefield; the NamedCounter step already sets counters on a card outside the battlefield.
-                Server_CardZone *table = p->getZones().value(
-                    rules::CounterDefinedLinkSpec(link).validZone().trimmed() == QLatin1String("Exile")
-                        ? ZoneNames::EXILE
-                        : ZoneNames::TABLE);
+                Server_CardZone *table = p->getZones().value(rules::serverZoneOfForgeWordOr(
+                    rules::CounterDefinedLinkSpec(link).validZone().trimmed(), ZoneNames::TABLE));
                 for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
                     if (!serverrules::exists(permanent)) {
                         continue; // PHASING
@@ -2007,7 +1993,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
                 for (int group : remembered.pendingTokenGroups) {
                     int made = -1;
                     for (const Step &earlier : plannedSteps) {
-                        if (earlier.kind == Step::CreateTokens && earlier.tokenGroup == group) {
+                        if (earlier.op == stepkind::CreateTokens && earlier.tokenGroup == group) {
                             made = 0;
                             for (const auto &each : earlier.tokens) {
                                 made += each.second;
@@ -2034,7 +2020,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
                         if (!ask(pick, keys)) {
                             return QString(); // the resolver reports the question it holds, or the stale answer
                         }
-                        Step step{Step::NamedCounter, {}, signedCount};
+                        Step step{stepkind::NamedCounter, {}, signedCount};
                         step.tokenGroup = group;
                         step.x = -1 - n;
                         step.placerId = placerId;
@@ -2045,7 +2031,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
                 return std::nullopt;
             }
             for (int group : remembered.pendingTokenGroups) {
-                Step step{Step::NamedCounter, {}, signedCount};
+                Step step{stepkind::NamedCounter, {}, signedCount};
                 step.tokenGroup = group;
                 step.placerId = placerId;
                 step.counterType = type;

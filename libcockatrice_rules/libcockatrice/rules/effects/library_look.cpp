@@ -15,6 +15,7 @@
 #include "../chain_reads.h"
 #include "../check_context.h"
 #include "../count_expr.h"
+#include "../effect_limits.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
 #include "../target_spec.h"
@@ -62,9 +63,6 @@ bool scryAsksEachPlayer(const ScriptAbility &ability)
 
 namespace
 {
-
-/// The most cards one look may cover (design approach, principle 8); a larger N stays manual.
-constexpr int kMaxLook = 20;
 
 /// Reports `expr:` for a value that is not a plain number, and `cap:` for one over the look cap.
 void checkCount(const ScriptAbility &ability, const QString &key, QStringList &reasons, int minimum = 1)

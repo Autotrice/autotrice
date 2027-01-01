@@ -21,6 +21,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -144,6 +145,9 @@ const char *kScripts[][2] = {
               "| CounterNum$ X\nSVar:X:ReplaceCount$DamageAmount\n"},
     {"brute", "Name:Test Brute\nManaCost:2 R\nTypes:Creature Avatar\nPT:3/3\nS:Mode$ CantPreventDamage | ValidSource$ "
               "Card.Self\n"},
+    {"collar", "Name:Test Collar\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:2\n"
+               "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddKeyword$ Deathtouch & "
+               "Lifelink\n"},
     {"torture", "Name:Test Torture\nManaCost:2 R\nTypes:Artifact\nS:Mode$ CantPreventDamage | Description$ No.\n"},
 };
 
@@ -157,7 +161,7 @@ std::string makeDeck()
           "Test Rampage",       "Test Magnet",    "Test Brancher",  "Test Torture",   "Test Brute",
           "Test Boarding",      "Test Headcount", "Test Lifecount", "Test Killcount", "Test Ward",
           "Test Battleward",    "Test Fury",      "Test Hydra",     "Test Spark Any", "Test Basilisk",
-          "Test Sourced Spark", "Test Walker",    "Test Siege",     "Test Ogre"}) {
+          "Test Sourced Spark", "Test Walker",    "Test Siege",     "Test Ogre",      "Test Collar"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -249,6 +253,19 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         return player->cmdCreateArrow(cmd, rc, ges);
+    }
+
+    static void attach(Server_Player *owner, const Server_Card *equipment, const Server_Card *host)
+    {
+        Command_AttachCard cmd;
+        cmd.set_start_zone(ZoneNames::TABLE);
+        cmd.set_card_id(equipment->getId());
+        cmd.set_target_player_id(host->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(ZoneNames::TABLE);
+        cmd.set_target_card_id(host->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(owner->cmdAttachCard(cmd, rc, ges), Response::RespOk);
     }
 
     static int life(Server_Player *player)
@@ -895,6 +912,28 @@ TEST_F(FightKeywordsTest, EachDamageAsksEachLineAboutTheDamageItDeals)
             EXPECT_FALSE(onTable(players[2], golem)) << "3 doubled is 6 on a 4/4";
         }
     }
+}
+
+// #4840, CR 708.2a: being face down takes a permanent's own abilities, not the keywords an Equipment gives it.
+TEST_F(FightKeywordsTest, AFaceDownFighterKeepsTheKeywordsItsEquipmentGives)
+{
+    startGame();
+    Server_Card *snake = put(players[1], "Test Blight"); // its own Wither stays hidden
+    Server_Card *collar = put(players[1], "Test Collar");
+    Server_Card *golem = put(players[2], "Test Golem");
+    snake->setFaceDown(true);
+    snake->setPT(QStringLiteral("2/2"));
+    attach(players[1], collar, snake);
+    const int before = life(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(duel(snake, golem, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_FALSE(onTable(players[2], golem)) << "2 deathtouch damage is lethal";
+    EXPECT_EQ(life(players[1]), before + 2);
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(zone(players[2], ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(life(players[1]), before);
+    EXPECT_EQ(minusCounters(zone(players[2], ZoneNames::TABLE)->getCards().first()), 0);
 }
 
 TEST_F(FightKeywordsTest, OneShieldCounterCoversTwoNonCombatHitsOfOneEvent)

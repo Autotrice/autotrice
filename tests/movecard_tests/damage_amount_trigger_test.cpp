@@ -167,7 +167,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -276,7 +276,7 @@ protected:
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         if (blocker) {
             Command_DeclareBlocker block;
             block.set_card_id(blocker->getId());
@@ -321,7 +321,7 @@ protected:
 TEST_F(DamageAmountTriggerTest, OneDamageToAPlayerDealsTwoMore)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     place(players[0], "Test Echo", ZoneNames::TABLE);
     attack("Test Pinger");
     toDamage();
@@ -335,7 +335,7 @@ TEST_F(DamageAmountTriggerTest, OneDamageToAPlayerDealsTwoMore)
 TEST_F(DamageAmountTriggerTest, OneDamageToAPermanentDealsTwoMoreToIt)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     place(players[0], "Test Echo", ZoneNames::TABLE);
     Server_Card *pinger = attack("Test Pinger");
     Server_Card *ogre = place(players[1], "Test Ogre", ZoneNames::TABLE);
@@ -350,7 +350,7 @@ TEST_F(DamageAmountTriggerTest, OneDamageToAPermanentDealsTwoMoreToIt)
 TEST_F(DamageAmountTriggerTest, APermanentThatLeftTakesNothing)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     place(players[0], "Test Echo", ZoneNames::TABLE);
     Server_Card *pinger = attack("Test Pinger");
     Server_Card *ogre = place(players[1], "Test Ogre", ZoneNames::TABLE);
@@ -365,7 +365,7 @@ TEST_F(DamageAmountTriggerTest, APermanentThatLeftTakesNothing)
 TEST_F(DamageAmountTriggerTest, OtherAmountsOfferNothing)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     place(players[0], "Test Echo", ZoneNames::TABLE);
     attack("Test Bear");
     toDamage();
@@ -377,7 +377,7 @@ TEST_F(DamageAmountTriggerTest, DamageAllOffersOnceForTheWholeBatchWithTheTotal)
 {
     startGame();
     place(players[0], "Test Banner", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attack("Test Bear");
     attack("Test Bear");
     toDamage();
@@ -394,7 +394,7 @@ TEST_F(DamageAmountTriggerTest, DamageAllSourceFilterCountsOnlyMatchingSources)
 {
     startGame();
     place(players[0], "Test Sharp Banner", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attack("Test Bear");
     attack("Test Warrior");
     toDamage();
@@ -408,7 +408,7 @@ TEST_F(DamageAmountTriggerTest, DamageAllTargetFilterIgnoresDamageToPermanents)
 {
     startGame();
     place(players[0], "Test Banner", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *bear = attack("Test Bear");
     Server_Card *ogre = place(players[1], "Test Ogre", ZoneNames::TABLE);
     toDamage(bear, ogre);
@@ -439,7 +439,7 @@ TEST_F(DamageAmountTriggerTest, UndoingTheDealRemovesTheDamageAllOffer)
 {
     startGame();
     place(players[0], "Test Banner", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attack("Test Bear");
     toDamage();
     ASSERT_EQ(deal(), Response::RespOk);

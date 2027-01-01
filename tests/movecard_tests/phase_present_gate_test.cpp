@@ -199,7 +199,7 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -274,13 +274,13 @@ protected:
     /// the server untaps player 0's permanents there (CR 502.3), so a tapped state the gate reads is set after it.
     int offersAtUpkeep(const std::function<void()> &afterUntap = {})
     {
-        game->nextTurn();
-        game->nextTurn();
+        game->turn().nextTurn();
+        game->turn().nextTurn();
         if (afterUntap) {
             afterUntap();
         }
         const auto before = offers(players[0]).size();
-        game->setActivePhase(1);
+        game->turn().setActivePhase(1);
         return static_cast<int>(offers(players[0]).size() - before);
     }
 };

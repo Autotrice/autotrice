@@ -162,7 +162,7 @@ void endTurn(Server_Game *game)
 {
     serverrules::DurationMoment moment;
     moment.kind = serverrules::DurationMoment::TurnEnd;
-    moment.activePlayer = game->getActivePlayer();
+    moment.activePlayer = game->turn().getActivePlayer();
     GameEventStorage ges;
     game->sweepDurations(moment, ges);
 }

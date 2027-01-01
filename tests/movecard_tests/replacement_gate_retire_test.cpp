@@ -511,20 +511,20 @@ TEST_F(ReplacementGateRetireTest, AutomatedCounterspellRefusesOnCounterReplacerA
 TEST_F(ReplacementGateRetireTest, AutomatedManaEmptyingRefusesAndRecordsGapOnLoseManaReplacer)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     put(players[0], QStringLiteral("Test Lose Mana"), ZoneNames::TABLE);
 
     // Empty pools do not fire a LoseMana replacement or record a refused:replacement gap on phase transition.
-    game->setActivePhase(4);
+    game->turn().setActivePhase(4);
     EXPECT_FALSE(hasReplacementGap(QStringLiteral("LoseMana")));
 
     // With mana in pool, emptying is refused and a refused:replacement gap is recorded for LoseMana.
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     ASSERT_EQ(incCounter(players[0], QStringLiteral("g"), 2), Response::RespOk);
     ASSERT_EQ(pool(players[0], QStringLiteral("g")), 2);
 
     const int beforeNonEmpty = game->gapRecorder().total();
-    game->setActivePhase(4);
+    game->turn().setActivePhase(4);
     EXPECT_EQ(pool(players[0], QStringLiteral("g")), 2);
     EXPECT_GT(game->gapRecorder().total(), beforeNonEmpty);
     EXPECT_TRUE(hasReplacementGap(QStringLiteral("LoseMana")));
@@ -534,7 +534,7 @@ TEST_F(ReplacementGateRetireTest, AutomatedPhaseAndTurnHandlersRefuseAndRecordGa
 {
     startGame();
 
-    // automated by #1810: a standing upkeep skip is applied by Server_Game::takePhaseSkip and does not block.
+    // automated by #1810: a standing upkeep skip is applied by TurnService::takePhaseSkip and does not block.
     const auto skipLine = [](const char *phase) {
         return rules::BeginPhaseSkip::parse(rules::ScriptAbility::parse(
             QStringLiteral("Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ %1 | Skip$ True")
@@ -562,9 +562,9 @@ TEST_F(ReplacementGateRetireTest, AutomatedPhaseAndTurnHandlersRefuseAndRecordGa
     EXPECT_EQ(game->gapRecorder().total(), beforePhase + 2);
     EXPECT_TRUE(hasReplacementGap(QStringLiteral("SkipPhase")));
 
-    game->addPhaseSkip(players[0]->getPlayerId(), 2, 2, Server_Game::PhaseSkipSpan::NextOne);
-    game->setActivePhase(2);
-    EXPECT_EQ(game->getActivePhase(), 2) << "queued phase skip must not skip when BeginPhase replacer blocks";
+    game->addPhaseSkip(players[0]->getPlayerId(), 2, 2, PhaseSkipSpan::NextOne);
+    game->turn().setActivePhase(2);
+    EXPECT_EQ(game->turn().getActivePhase(), 2) << "queued phase skip must not skip when BeginPhase replacer blocks";
     EXPECT_EQ(game->getPhaseSkipCount(players[0]->getPlayerId()), 1);
     EXPECT_TRUE(hasReplacementGap(QStringLiteral("BeginPhase")));
 
@@ -582,7 +582,7 @@ TEST_F(ReplacementGateRetireTest, AutomatedPhaseAndTurnHandlersRefuseAndRecordGa
     const int beforeAutoPass = game->gapRecorder().total();
     GameEventStorage passGes;
     game->autoPassSteps(passGes, true);
-    EXPECT_EQ(game->getActivePhase(), 2) << "autoPassSteps must not auto-advance past BeginPhase replacer";
+    EXPECT_EQ(game->turn().getActivePhase(), 2) << "autoPassSteps must not auto-advance past BeginPhase replacer";
     EXPECT_EQ(game->gapRecorder().total(), beforeAutoPass + 1);
 
     CardToMove movePhase;
@@ -611,10 +611,10 @@ TEST_F(ReplacementGateRetireTest, AutomatedPhaseAndTurnHandlersRefuseAndRecordGa
     EXPECT_EQ(game->gapRecorder().total(), beforeTurn + 2);
     EXPECT_TRUE(hasReplacementGap(QStringLiteral("SkipTurn")));
 
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     game->addExtraTurns(first, 1);
-    game->nextTurn();
-    EXPECT_NE(game->getActivePlayer(), first) << "queued extra turn must not automate past BeginTurn replacer";
+    game->turn().nextTurn();
+    EXPECT_NE(game->turn().getActivePlayer(), first) << "queued extra turn must not automate past BeginTurn replacer";
     EXPECT_EQ(game->getExtraTurnQueue().size(), 1);
     EXPECT_TRUE(hasReplacementGap(QStringLiteral("BeginTurn")));
 }
@@ -623,7 +623,7 @@ TEST_F(ReplacementGateRetireTest, AutomatedPhaseAndTurnHandlersRefuseAndRecordGa
 TEST_F(ReplacementGateRetireTest, ASkippedDrawStepLeavesExtraCombatsAlone)
 {
     startGame();
-    Server_Player *active = game->getActivePlayer() == players[0]->getPlayerId() ? players[0] : players[1];
+    Server_Player *active = game->turn().getActivePlayer() == players[0]->getPlayerId() ? players[0] : players[1];
     Server_Player *other = active == players[0] ? players[1] : players[0];
     put(other, QStringLiteral("Necropotence"), ZoneNames::TABLE);
     put(active, QStringLiteral("Necropotence"), ZoneNames::TABLE);
@@ -638,7 +638,7 @@ TEST_F(ReplacementGateRetireTest, ASkippedDrawStepLeavesExtraCombatsAlone)
 TEST_F(ReplacementGateRetireTest, AnotherPlayersSkippedDrawStepIsNotYours)
 {
     startGame();
-    Server_Player *active = game->getActivePlayer() == players[0]->getPlayerId() ? players[0] : players[1];
+    Server_Player *active = game->turn().getActivePlayer() == players[0]->getPlayerId() ? players[0] : players[1];
     put(active == players[0] ? players[1] : players[0], QStringLiteral("Necropotence"), ZoneNames::TABLE);
     EXPECT_EQ(resolveNamed(active, QStringLiteral("Test Beginning")), Response::RespOk);
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 1);
@@ -653,12 +653,12 @@ TEST_F(ReplacementGateRetireTest, ATimeVaultOnlyTouchesItsControllersTurns)
     EXPECT_TRUE(game->getExtraTurnQueue().isEmpty());
     EXPECT_EQ(resolveNamed(players[1], QStringLiteral("Test Add Turn")), Response::RespOk);
     EXPECT_EQ(game->getExtraTurnQueue(), QList<int>{players[1]->getPlayerId()});
-    game->nextTurn();
-    EXPECT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    game->turn().nextTurn();
+    EXPECT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
     EXPECT_TRUE(game->getExtraTurnQueue().isEmpty()) << "the other player's extra turn is taken";
     // The extra turn of Time Vault's controller waits: they may skip it.
     game->addExtraTurns(players[0]->getPlayerId(), 1);
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_EQ(game->getExtraTurnQueue().size(), 1);
 }
 
@@ -730,12 +730,12 @@ TEST_F(ReplacementGateRetireTest, ExtraTurnSkipLineDropsTheExtraTurn)
     // nextTurn() instead of blocking the turn.
     startGame();
     put(players[0], QStringLiteral("Test Extra Turn Skip"), ZoneNames::TABLE);
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     game->addExtraTurns(first, 1);
     ASSERT_EQ(game->getExtraTurnQueue(), QList<int>{first});
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_TRUE(game->getExtraTurnQueue().isEmpty());
-    EXPECT_NE(game->getActivePlayer(), first) << "the extra turn is skipped, not taken again";
+    EXPECT_NE(game->turn().getActivePlayer(), first) << "the extra turn is skipped, not taken again";
 }
 
 TEST_F(ReplacementGateRetireTest, BattlefieldCounterAmountEffectAppliesAndUndoes)
@@ -918,21 +918,10 @@ TEST_F(ReplacementGateRetireTest, HandlersThatApplyReplacementsMustNotSkipGate)
     };
     const QMap<QString, Exception> exceptions = {
         {"effect_support_counter_mill.cpp|replacedCounterCount", {1, "one form of it calls the other"}},
-        {"effect_support_untap_face_up.cpp|turnFaceUpCounters",
-         {1, "applyTurnFaceUpCounters puts them with addCounters"}},
-        {"amass_handler.cpp|execute", {2, "plan() asks for the new and for the picked Army"}},
         {"connive_handler.cpp|planDrawStage", {1, "plan() asks before the first stage"}},
         {"connive_handler.cpp|planDiscardStage", {1, "plan() asks before the first stage"}},
-        {"copy_permanent_handler.cpp|execute", {1, "plan() asks"}},
-        {"empower_handler.cpp|execute", {1, "plan() asks"}},
-        {"library_look_handler.cpp|execute", {1, "plan() asks"}},
-        {"manifest_handler.cpp|execute", {1, "plan() asks"}},
-        {"multiply_counter_handler.cpp|execute", {1, "plan() asks for every kind"}},
         {"proliferate_handler.cpp|addedCounters", {1, "plan() asks for every counter"}},
-        {"proliferate_handler.cpp|execute", {1, "plan() asks for every player counter"}},
-        {"zone_handler.cpp|effecthandlers::enterCounterCount", {1, "enterCountersRefusal() asks at plan time"}},
         {"link_expand.cpp|expandLink", {1, "only foresees energy for a payment and puts none"}},
-        {"resolve_segment.cpp|runResolveSegment", {1, "the token link asks at plan time"}},
     };
     const QString game =
         QDir(repoRoot()).filePath(QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game"));
@@ -995,26 +984,17 @@ TEST_F(ReplacementGateRetireTest, ADirectCounterWriteNeedsAReason)
          {1, "callers pass what replacedCounterCount made of it"}},
         {"effect_support_card_snapshot.cpp|restoreCardState", {2, undo}},
         {"effect_support_untap_face_up.cpp|undoTurnFaceUpCounters", {1, undo}},
-        {"amass_handler.cpp|execute", {2, counted}},
-        {"connive_handler.cpp|execute", {1, "the stages before it work out what lands"}},
-        {"copy_permanent_handler.cpp|execute", {1, counted}},
         {"counter_defined_handler.cpp|execute", {1, planned}},
         {"counter_pick_handler.cpp|changeCounter", {2, "the callers work out what lands"}},
-        {"damage_planner.cpp|applyDamageEvent", {2, counted}},
         {"designation_handler.cpp|execute", {1, marker}},
         {"designation_handler.cpp|undo", {2, undo}},
-        {"empower_handler.cpp|execute", {1, counted}},
-        {"endure_handler.cpp|execute", {1, planned}},
-        {"explore_handler.cpp|execute", {1, planned}},
         {"fight_handler.cpp|putCounters", {1, planned}},
-        {"library_look_handler.cpp|execute", {2, "one is counted, the other is for cards in exile"}},
+        {"library_look_handler.cpp|execute", {1, "for cards in exile"}},
         {"library_look_handler.cpp|undo", {1, undo}},
-        {"library_search_handler.cpp|execute", {1, counted}},
-        {"manifest_handler.cpp|execute", {1, counted}},
         {"multiply_counter_handler.cpp|execute", {1, counted}},
         {"proliferate_handler.cpp|execute", {1, counted}},
         {"proliferate_handler.cpp|undo", {1, undo}},
-        {"replacement_body.cpp|execute", {2, "one is counted, the other is part of a move to exile"}},
+        {"replacement_body.cpp|execute", {1, "part of a move to exile"}},
         {"ring_tempts_handler.cpp|execute", {1, marker}},
         {"ring_tempts_handler.cpp|undo", {1, undo}},
         {"time_travel_handler.cpp|execute", {1, planned}},
@@ -1027,13 +1007,12 @@ TEST_F(ReplacementGateRetireTest, ADirectCounterWriteNeedsAReason)
         {"server_abstract_player.cpp|Server_AbstractPlayer::processMoveCard",
          {2, "keeps the counters a card moves with"}},
         {"resolve_segment_support.cpp|moveSpellOffStack", {1, offBoard}},
-        {"resolve_segment.cpp|runResolveSegment",
-         {4, "three are counted when planned, one is for a card in another zone"}},
-        {"resolve_undo.cpp|CardEffectResolver::undo", {2, undo}},
-        {"server_combat.cpp|CombatResolver::deal", {1, counted}},
+        {"step_effects.cpp|NamedCounterOp::execute",
+         {2, "counted when planned and put ALREADY REPLACED, and one is for a card in another zone"}},
+        {"resolve_undo.cpp|CardEffectResolver::undo", {3, undo}},
         {"server_combat.cpp|CombatResolver::undo", {1, undo}},
         {"server_game.cpp|Server_Game::answerOpeningHand", {1, "before the first turn no counter line is in play"}},
-        {"server_mana.cpp|CostPayer::pay", {2, cost}},
+        {"server_mana.cpp|CostPayer::commit", {1, cost}},
         {"server_mana.cpp|ManaTapper::apply", {1, cost}},
         {"server_mana.cpp|ManaTapper::undo", {4, undo}},
         {"server_mutators.cpp|setCardCounter", {2, "the write every mutator call ends in"}},

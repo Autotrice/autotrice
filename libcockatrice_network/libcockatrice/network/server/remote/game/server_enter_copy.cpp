@@ -312,9 +312,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
                 const QString type =
                     Server_Card::normalizeCounterType(rules::EnterCopyLinkSpec(branch).counterType().trimmed());
                 int amount = rules::EnterCopyLinkSpec(branch).counterNum().trimmed().toInt();
-                // COUNTER-REPLACE: counters already on the battlefield (Hardened Scales) change how many land.
-                amount = effectsupport::replacedCounterCount(*library, serverrules::livePlayers(game), card, controller,
-                                                             type, amount, controller, enteringWith(game, card));
+                // COUNTER-REPLACE: addCounters applies the counters already on the battlefield (Hardened Scales).
                 if (amount > 0) {
                     const int counterId = card->counterIdForType(type);
                     const int before = card->getCounter(counterId);
@@ -791,9 +789,7 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
         record.casterPlayerId = controller->getPlayerId();
         Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
         const QString type = QStringLiteral("+1/+1");
-        const int amount = effectsupport::replacedCounterCount(*library, serverrules::livePlayers(game), card,
-                                                               controller, type, chosen.size() * devour.perCreature,
-                                                               controller, enteringWith(game, card));
+        const int amount = chosen.size() * devour.perCreature;
         if (amount > 0 && table) {
             effecthandlers::addCounters(ges, controller, table, card, type, amount, &record.steps);
         }
@@ -838,7 +834,7 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
                 } else {
                     event.name = move.name; // the public name captured before a token ceased to exist
                 }
-                event.turnPlayerId = game->getActivePlayer();
+                event.turnPlayerId = game->turn().getActivePlayer();
                 game->noteTriggerEvent(event);
             } else {
                 refuse(game, controller, card, QStringLiteral("%1 stays: %2").arg(move.name, move.reason), ges,
@@ -848,9 +844,7 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
         card->setDevoured(devouredFacts);
         Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
         const QString type = QStringLiteral("+1/+1");
-        const int amount =
-            effectsupport::replacedCounterCount(*library, serverrules::livePlayers(game), card, controller, type,
-                                                devoured * devour.perCreature, controller, enteringWith(game, card));
+        const int amount = devoured * devour.perCreature;
         if (amount > 0 && table) {
             effecthandlers::addCounters(ges, controller, table, card, type, amount, &record.steps);
         }
@@ -1147,7 +1141,7 @@ entryBoard(Server_Game *game, const rules::CardScriptLibrary &library, Server_Pl
 {
     const QList<Server_Player *> all = serverrules::livePlayers(game);
     rules::BoardView board = serverrules::buildBoard(all, library, controller, card, true);
-    board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
+    board.yourTurn = game->turn().getActivePlayer() == controller->getPlayerId();
     board.commanderCasts = serverrules::commanderCastCount(controller);
     board.turnHistory = serverrules::turnHistoryFor(game);
     board.viewerId = controller->getPlayerId();
@@ -2270,7 +2264,7 @@ void EnterPromptQueue::clearRefusedPlans()
 int EnterPromptQueue::nextToAsk(const Server_Game *game) const
 {
     // An active player who has just left still has a seat to count from (CR 800.4m).
-    const QList<int> seats = game->seatsFrom(game->getActivePlayer(), game->turnOrderStep());
+    const QList<int> seats = game->seatsFrom(game->turn().getActivePlayer(), game->turnOrderStep());
     const auto rankOf = [&](const Entry &entry) {
         const Server_Card *card = presentCard(game, entry);
         const int id =
@@ -2403,8 +2397,8 @@ void EnterPromptQueue::finishEntry(Server_Game *game, Entry &entry, GameEventSto
             if (!rules::checkSupport(*face).etbVetoed && !entry.plan.manualFallback) {
                 card->setEtbReplacementApplied(true);
             }
-            EnterBatch::applyNonInteractive(game, *library, controller, card, entry.plan, enteringWith(game, card),
-                                            ges);
+            EnterBatch::applyNonInteractive(game, *library, controller, card, entry.plan, enteringWith(game, card), ges,
+                                            nullptr, &steps);
             if (event.token) {
                 EnterBatch::refreshTokenHistory(game, *library, card);
             }

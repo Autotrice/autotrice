@@ -116,7 +116,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -254,7 +254,7 @@ protected:
     {
         startGame();
         place(players[mentor], watcher, ZoneNames::TABLE);
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         for (int i = 0; i < 2; ++i) {
             Server_Card *bear = attacker("Test Bear");
             if (i < hosts) {

@@ -344,8 +344,8 @@ TEST_F(ActivationZoneTest, ActivationPhasesReadRangesIncludingCleanup)
     startGame();
     Server_Card *card = inZone(ZoneNames::TABLE);
     ASSERT_NE(card, nullptr);
-    game->setActivePlayer(players[0]->getPlayerId());
-    game->setActivePhase(10);
+    game->turn().setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePhase(10);
     GameEventStorage end;
     EXPECT_EQ(activate(card, ZoneNames::TABLE, 5, end), Response::RespOk);
 }
@@ -355,8 +355,8 @@ TEST_F(ActivationZoneTest, ActivationPhasesRefuseOutsideTheirRange)
     startGame();
     Server_Card *card = inZone(ZoneNames::TABLE);
     ASSERT_NE(card, nullptr);
-    game->setActivePlayer(players[0]->getPlayerId());
-    game->setActivePhase(5);
+    game->turn().setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePhase(5);
     GameEventStorage combat;
     EXPECT_NE(activate(card, ZoneNames::TABLE, 5, combat), Response::RespOk);
 }
@@ -366,11 +366,11 @@ TEST_F(ActivationZoneTest, PlayerTurnAbilityNeedsTheControllersTurn)
     startGame();
     Server_Card *card = inZone(ZoneNames::TABLE);
     ASSERT_NE(card, nullptr);
-    game->setActivePlayer(players[0]->getPlayerId());
-    game->setActivePhase(3);
+    game->turn().setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePhase(3);
     GameEventStorage own;
     EXPECT_EQ(activate(card, ZoneNames::TABLE, 6, own), Response::RespOk);
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     GameEventStorage other;
     EXPECT_NE(activate(card, ZoneNames::TABLE, 6, other), Response::RespOk);
 }

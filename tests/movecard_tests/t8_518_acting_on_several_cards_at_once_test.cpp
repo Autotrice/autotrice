@@ -381,7 +381,7 @@ TEST_F(T8518ActingOnSeveralCardsAtOnceTest, ChangeCombatantsReselectsEachTarget)
                                  "TargetMin$ 0 | TargetMax$ 2 | Optional$ True"))),
               QStringList{});
     startGame();
-    game->setActivePhase(5); // declare attackers
+    game->turn().setActivePhase(5); // declare attackers
     Server_Player *me = players[0];
     Server_Card *first = put(me, "Test Bear");
     Server_Card *second = put(me, "Test Ogre");

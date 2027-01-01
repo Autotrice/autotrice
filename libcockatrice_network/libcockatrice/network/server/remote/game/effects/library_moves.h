@@ -155,7 +155,7 @@ chooseAttackDefender(const EffectPlanContext &ctx, Server_Player *owner, int &de
     if (!ctx.game || !ctx.game->getCombat().isActive()) {
         return QStringLiteral("this creature doesn't enter the battlefield during combat; resolve its attack by hand");
     }
-    if (!owner || owner->getPlayerId() != ctx.game->getActivePlayer()) {
+    if (!owner || owner->getPlayerId() != ctx.game->turn().getActivePlayer()) {
         return {};
     }
     QList<Server_Player *> opponents;

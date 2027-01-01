@@ -311,8 +311,8 @@ TEST_F(SharedKeywordPumpTest, ConcertedEffortGivesOnlyTheKeywordsAnOwnCreatureHa
     GameEventStorage ges;
     ASSERT_EQ(cast(players[0], "Test Effort", nullptr, ges), Response::RespOk);
     const int me = players[0]->getPlayerId();
-    EXPECT_EQ(game->eotKeywordsOf(me, bear->getId()), QStringList{"Flying"});
-    EXPECT_EQ(game->eotKeywordsOf(me, flyer->getId()), QStringList{"Flying"});
+    EXPECT_EQ(game->buffs().eotKeywordsOf(me, bear->getId()), QStringList{"Flying"});
+    EXPECT_EQ(game->buffs().eotKeywordsOf(me, flyer->getId()), QStringList{"Flying"});
 }
 
 TEST_F(SharedKeywordPumpTest, AnOpponentsKeywordIsNotSharedWithYouCtrl)
@@ -322,7 +322,7 @@ TEST_F(SharedKeywordPumpTest, AnOpponentsKeywordIsNotSharedWithYouCtrl)
     put(players[1], "Test Flyer", ZoneNames::TABLE);
     GameEventStorage ges;
     ASSERT_EQ(cast(players[0], "Test Effort", nullptr, ges), Response::RespOk);
-    EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), bear->getId()).isEmpty());
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), bear->getId()).isEmpty());
 }
 
 TEST_F(SharedKeywordPumpTest, BleedingEffectReadsCreatureCardsInYourGraveyard)
@@ -332,7 +332,7 @@ TEST_F(SharedKeywordPumpTest, BleedingEffectReadsCreatureCardsInYourGraveyard)
     put(players[0], "Test Flyer", ZoneNames::GRAVE);
     GameEventStorage ges;
     ASSERT_EQ(cast(players[0], "Test Bleed", nullptr, ges), Response::RespOk);
-    EXPECT_EQ(game->eotKeywordsOf(players[0]->getPlayerId(), bear->getId()), QStringList{"Flying"});
+    EXPECT_EQ(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), bear->getId()), QStringList{"Flying"});
 }
 
 TEST_F(SharedKeywordPumpTest, AGraveyardFlyerIsNotSharedFromTheBattlefieldZone)
@@ -342,7 +342,7 @@ TEST_F(SharedKeywordPumpTest, AGraveyardFlyerIsNotSharedFromTheBattlefieldZone)
     put(players[0], "Test Flyer", ZoneNames::GRAVE);
     GameEventStorage ges;
     ASSERT_EQ(cast(players[0], "Test Effort", nullptr, ges), Response::RespOk);
-    EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), bear->getId()).isEmpty());
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), bear->getId()).isEmpty());
 }
 
 TEST_F(SharedKeywordPumpTest, TheSharedPumpUndoesAsOneUnit)
@@ -352,10 +352,10 @@ TEST_F(SharedKeywordPumpTest, TheSharedPumpUndoesAsOneUnit)
     put(players[0], "Test Flyer", ZoneNames::TABLE);
     GameEventStorage ges;
     ASSERT_EQ(cast(players[0], "Test Effort", nullptr, ges), Response::RespOk);
-    ASSERT_FALSE(game->eotKeywordsOf(players[0]->getPlayerId(), bear->getId()).isEmpty());
+    ASSERT_FALSE(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), bear->getId()).isEmpty());
     GameEventStorage undoGes;
     ASSERT_EQ(undo(players[0], undoGes), Response::RespOk);
-    EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), bear->getId()).isEmpty());
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), bear->getId()).isEmpty());
 }
 
 TEST_F(SharedKeywordPumpTest, TheKeyPairIsReadForPumpAndPumpAllAndRefusedWhenUnreadable)
@@ -397,7 +397,7 @@ TEST_F(SharedKeywordPumpTest, MajesticMyriarchGainsOnlyTheKeywordsAnotherCreatur
     put(players[0], "Test Flyer", ZoneNames::TABLE);
     put(players[1], "Test Bear", ZoneNames::TABLE);
     goToPhaseAndResolveOffers(players[0], 4);
-    EXPECT_EQ(game->eotKeywordsOf(players[0]->getPlayerId(), myriarch->getId()), QStringList{"Flying"});
+    EXPECT_EQ(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), myriarch->getId()), QStringList{"Flying"});
 }
 
 TEST_F(SharedKeywordPumpTest, MajesticMyriarchGainsNothingWhenNoCreatureYouControlHasAKeyword)
@@ -408,7 +408,7 @@ TEST_F(SharedKeywordPumpTest, MajesticMyriarchGainsNothingWhenNoCreatureYouContr
     put(players[0], "Test Bear", ZoneNames::TABLE);
     put(players[1], "Test Flyer", ZoneNames::TABLE);
     goToPhaseAndResolveOffers(players[0], 4);
-    EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), myriarch->getId()).isEmpty());
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), myriarch->getId()).isEmpty());
 }
 
 TEST_F(SharedKeywordPumpTest, SproutwatchDryadReadsAFlyerInYourHand)
@@ -418,7 +418,7 @@ TEST_F(SharedKeywordPumpTest, SproutwatchDryadReadsAFlyerInYourHand)
     ASSERT_NE(dryad, nullptr);
     ASSERT_NE(fetch(players[0], "Test Flyer"), nullptr); // stays in the hand
     goToPhaseAndResolveOffers(players[0], 4);
-    EXPECT_EQ(game->eotKeywordsOf(players[0]->getPlayerId(), dryad->getId()), QStringList{"Flying"});
+    EXPECT_EQ(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), dryad->getId()), QStringList{"Flying"});
 }
 
 TEST_F(SharedKeywordPumpTest, SproutwatchDryadIgnoresAFlyerOutsideTheHandAndBattlefield)
@@ -428,5 +428,5 @@ TEST_F(SharedKeywordPumpTest, SproutwatchDryadIgnoresAFlyerOutsideTheHandAndBatt
     ASSERT_NE(dryad, nullptr);
     put(players[0], "Test Flyer", ZoneNames::GRAVE);
     goToPhaseAndResolveOffers(players[0], 4);
-    EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), dryad->getId()).isEmpty());
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), dryad->getId()).isEmpty());
 }

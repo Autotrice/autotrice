@@ -41,6 +41,7 @@
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
 
@@ -54,7 +55,7 @@ bool exiledIfLeaves(const Server_Card *card, const Server_Player *controller)
     if (!card || !controller || !controller->getGame()) {
         return false;
     }
-    for (const EndOfTurnBuff &buff : controller->getGame()->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : controller->getGame()->buffs().getEotBuffs()) {
         if (buff.exileIfLeaves && buff.targetPlayerId == controller->getPlayerId() &&
             buff.targetCardId == card->getId()) {
             return true;
@@ -353,10 +354,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             verdict.blocker = holder;
             return true;
         }
-        const QString zone = dest == QLatin1String("Exile")     ? QString::fromLatin1(ZoneNames::EXILE)
-                             : dest == QLatin1String("Hand")    ? QString::fromLatin1(ZoneNames::HAND)
-                             : dest == QLatin1String("Library") ? QString::fromLatin1(ZoneNames::DECK)
-                                                                : QString();
+        const QString zone = rules::forgeZoneToServerZoneIn(dest, {"Exile", "Hand", "Library"});
         if (zone.isEmpty()) {
             verdict.blocker = holder; // a destination the server can't send the card to
             return true;
@@ -494,7 +492,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         // not self-replacement effects (CR 616.1a): they rank with every other line.
         if (affected && affectedController && affectedController->getGame() && origin == QLatin1String("Battlefield")) {
             bool dying = false;
-            for (const EndOfTurnBuff &buff : affectedController->getGame()->getEotBuffs()) {
+            for (const EndOfTurnBuff &buff : affectedController->getGame()->buffs().getEotBuffs()) {
                 dying = dying || (buff.exileIfDies && buff.targetPlayerId == affectedController->getPlayerId() &&
                                   buff.targetCardId == affected->getId());
             }

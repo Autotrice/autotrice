@@ -291,7 +291,7 @@ TEST_F(PregameKeepStateTest, DrawBeforeTheFirstStepChangeIsNotAnOpeningHandCard)
 TEST_F(PregameKeepStateTest, FirstTurnPassStillAsksTheStartingPlayerFirstAndGemstoneOnlyForOthers)
 {
     startGame();
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     const int second = 1 - first;
     const int firstId = players[first]->getPlayerId();
     const int secondId = players[second]->getPlayerId();
@@ -315,7 +315,7 @@ TEST_F(PregameKeepStateTest, FirstTurnPassStillAsksTheStartingPlayerFirstAndGems
     GameCommand pass;
     pass.MutableExtension(Command_NextTurn::ext);
     ASSERT_EQ(send(players[first], pass), Response::RespOk);
-    EXPECT_EQ(game->getActivePlayer(), secondId);
+    EXPECT_EQ(game->turn().getActivePlayer(), secondId);
     EXPECT_EQ(open->responderId, firstId);
 
     ASSERT_EQ(answer(players[first], {}), Response::RespOk);
@@ -336,7 +336,7 @@ TEST_F(PregameKeepStateTest, FirstTurnPassStillAsksTheStartingPlayerFirstAndGems
 TEST_F(PregameKeepStateTest, MulliganAfterAnotherPlayerKeptAsksAboutTheNewHand)
 {
     startGame();
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     const int second = 1 - first;
     ASSERT_EQ(keep(players[first]), Response::RespOk);
 
@@ -364,7 +364,7 @@ TEST_F(PregameKeepStateTest, MulliganAfterAnotherPlayerKeptAsksAboutTheNewHand)
 TEST_F(PregameKeepStateTest, OpeningHandDrawIsAcceptedWithoutKeepingAndEffectsStillAskedAfterKeep)
 {
     startGame();
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     const int second = 1 - first;
     const int firstId = players[first]->getPlayerId();
 
@@ -400,7 +400,7 @@ TEST_F(PregameKeepStateTest, OpeningHandDrawIsAcceptedWithoutKeepingAndEffectsSt
 TEST_F(PregameKeepStateTest, MulliganThenMoveToBottomIsAcceptedWithoutKeeping)
 {
     startGame();
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     const int second = 1 - first;
     const int firstId = players[first]->getPlayerId();
 
@@ -449,7 +449,7 @@ TEST_F(PregameKeepStateTest, MulliganThenMoveToBottomIsAcceptedWithoutKeeping)
 TEST_F(PregameKeepStateTest, FirstOtherActionRecordsKeepAndIsCarriedOut)
 {
     startGame();
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     const int second = 1 - first;
     const int firstId = players[first]->getPlayerId();
     const int secondId = players[second]->getPlayerId();
@@ -461,7 +461,7 @@ TEST_F(PregameKeepStateTest, FirstOtherActionRecordsKeepAndIsCarriedOut)
     EXPECT_TRUE(game->hasKeptOpeningHand(firstId));
     EXPECT_FALSE(game->hasKeptOpeningHand(secondId)); // the other player still has not kept or acted
     EXPECT_TRUE(game->isPregameComplete());           // the step change fixed the hands and starting player
-    EXPECT_EQ(game->getActivePhase(), 1);
+    EXPECT_EQ(game->turn().getActivePhase(), 1);
     EXPECT_EQ(game->getStartingPlayer(), firstId);
     EXPECT_EQ(game->getPendingResolve(), nullptr) << "no opening-hand cards in either hand";
 
@@ -469,7 +469,7 @@ TEST_F(PregameKeepStateTest, FirstOtherActionRecordsKeepAndIsCarriedOut)
     GameCommand phaseTwo;
     phaseTwo.MutableExtension(Command_SetActivePhase::ext)->set_phase(2);
     ASSERT_EQ(send(players[first], phaseTwo), Response::RespOk);
-    EXPECT_GE(game->getActivePhase(), 2);
+    EXPECT_GE(game->turn().getActivePhase(), 2);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
 
     // The other player's first other action also keeps and runs.
@@ -477,13 +477,13 @@ TEST_F(PregameKeepStateTest, FirstOtherActionRecordsKeepAndIsCarriedOut)
     EXPECT_TRUE(game->hasKeptOpeningHand(secondId));
     EXPECT_EQ(zone(players[second], ZoneNames::HAND)->getCards().size(), 1);
     EXPECT_EQ(game->getStartingPlayer(), firstId);
-    EXPECT_EQ(game->getActivePlayer(), firstId);
+    EXPECT_EQ(game->turn().getActivePlayer(), firstId);
 }
 
 TEST_F(PregameKeepStateTest, FirstTurnPassAsFirstActionStillFixesTheStartingPlayer)
 {
     startGame();
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     const int second = 1 - first;
     const int firstId = players[first]->getPlayerId();
     ASSERT_NE(toHand(players[first], "Test Leyline"), nullptr);
@@ -498,7 +498,7 @@ TEST_F(PregameKeepStateTest, FirstTurnPassAsFirstActionStillFixesTheStartingPlay
     EXPECT_TRUE(game->hasKeptOpeningHand(firstId));
     EXPECT_FALSE(game->hasKeptOpeningHand(players[second]->getPlayerId()));
     EXPECT_TRUE(game->isPregameComplete());
-    EXPECT_EQ(game->getActivePlayer(), players[second]->getPlayerId());
+    EXPECT_EQ(game->turn().getActivePlayer(), players[second]->getPlayerId());
     EXPECT_EQ(game->getStartingPlayer(), firstId) << "the first turn's player stays the starting player";
     const PendingResolve *open = game->getPendingResolve();
     ASSERT_NE(open, nullptr);
@@ -508,7 +508,7 @@ TEST_F(PregameKeepStateTest, FirstTurnPassAsFirstActionStillFixesTheStartingPlay
 TEST_F(PregameKeepStateTest, LegacyClientsOpeningHandQuestionComesAtFirstStepChange)
 {
     startGame();
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     const int second = 1 - first;
     const int firstId = players[first]->getPlayerId();
     const int secondId = players[second]->getPlayerId();
@@ -545,7 +545,7 @@ TEST_F(PregameKeepStateTest, LegacyClientsOpeningHandQuestionComesAtFirstStepCha
 TEST_F(PregameKeepStateTest, MulliganAfterAnotherPlayersStepChangeReplacesTheQuestion)
 {
     startGame();
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     const int second = 1 - first;
     const int secondId = players[second]->getPlayerId();
     ASSERT_EQ(draw(players[first], 7), Response::RespOk);
@@ -600,7 +600,7 @@ TEST_F(PregameKeepStateTest, MulliganAfterAnotherPlayersStepChangeReplacesTheQue
 TEST_F(PregameKeepStateTest, KeptHandSnapshotExcludesCardsDrawnLater)
 {
     startGame();
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     const int second = 1 - first;
     const int firstId = players[first]->getPlayerId();
 
@@ -622,7 +622,7 @@ TEST_F(PregameKeepStateTest, KeptHandSnapshotExcludesCardsDrawnLater)
 TEST_F(PregameKeepStateTest, FourLegacyClientsDrawAndKeepWithoutStallingTheKeptPlayer)
 {
     startGame(4);
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     const int firstId = players[first]->getPlayerId();
     ASSERT_EQ(first, 0);
 
@@ -661,7 +661,7 @@ TEST_F(PregameKeepStateTest, FourLegacyClientsDrawAndKeepWithoutStallingTheKeptP
     }
     EXPECT_TRUE(game->isPregameComplete());
     EXPECT_EQ(game->getStartingPlayer(), firstId);
-    EXPECT_EQ(game->getActivePhase(), 1);
+    EXPECT_EQ(game->turn().getActivePhase(), 1);
     const PendingResolve *open = game->getPendingResolve();
     ASSERT_NE(open, nullptr);
     EXPECT_EQ(open->responderId, players[1]->getPlayerId());
@@ -702,7 +702,7 @@ TEST_F(PregameKeepStateTest, FourLegacyClientsDrawAndKeepWithoutStallingTheKeptP
 TEST_F(PregameKeepStateTest, KeepStatusIsVisibleInPlayerPropertiesAndEvents)
 {
     startGame();
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     const int second = 1 - first;
     const int firstId = players[first]->getPlayerId();
     ServerInfo_PlayerProperties props;

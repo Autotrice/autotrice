@@ -10,6 +10,7 @@
 #include "cost.h"
 #include "count_expr.h"
 #include "dice_spec.h"
+#include "effect_limits.h"
 #include "effects/effect_static.h"
 #include "keyword_grant.h"
 #include "keyword_registry.h"
@@ -605,7 +606,7 @@ ScriptAbility overloadedSpell(const ScriptAbility &spell, const QMap<QString, QS
     }
     // A later link that names the target ("Defined$ Targeted") has nothing to read once there is no target.
     QString sub = spell.param(QStringLiteral("SubAbility")).trimmed();
-    for (int guard = 0; !sub.isEmpty() && guard < 16; ++guard) {
+    for (int guard = 0; !sub.isEmpty() && guard < kMaxSubAbilityHops; ++guard) {
         const QString line = svars.value(sub);
         if (line.contains(QLatin1String("Targeted"))) {
             reason = QStringLiteral("sub-targeted");

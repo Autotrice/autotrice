@@ -22,9 +22,9 @@
 
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
-#include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -44,7 +44,6 @@ namespace
 using movecard_test::LowestRng;
 
 using movecard_test::QuietUserInterface;
-
 
 using movecard_test::ScriptedServer;
 
@@ -152,7 +151,6 @@ protected:
         return player->cmdCreateArrow(cmd, rc, ges);
     }
 
-
     static Response::ResponseCode resolve(Server_Player *player, Server_Card *card, GameEventStorage &ges)
     {
         Command_ResolveCard cmd;
@@ -161,7 +159,6 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-
     static Response::ResponseCode undoResolve(Server_Player *player)
     {
         Command_UndoResolve cmd;
@@ -169,7 +166,6 @@ protected:
         GameEventStorage ges;
         return player->cmdUndoResolve(cmd, rc, ges);
     }
-
 
     /// Casts @p spell (from player @p caster's library) at @p target and resolves it.
     Server_Card *cast(Server_Player *caster, const QString &spell, Server_Card *target)
@@ -209,7 +205,7 @@ protected:
         b.targetCardId = card->getId();
         b.addPower = power;
         b.addToughness = toughness;
-        game->addEotBuffs({b});
+        effecthandlers::addBuffsRecordedByCaller(game, {b});
     }
 
     /// Runs the server's P/T recompute, which writes the computed P/T string on every battlefield card.
@@ -221,8 +217,8 @@ protected:
 
     void endOfTurn()
     {
-        const QList<EndOfTurnBuff> all = game->getEotBuffs();
-        game->removeEotBuffs(all);
+        const QList<EndOfTurnBuff> all = game->buffs().getEotBuffs();
+        game->buffs().removeEotBuffs(all);
     }
 };
 
@@ -300,7 +296,7 @@ TEST_F(FactsPumpedPtTest, AnUntilEndOfTurnSetPtIsReadAndThePumpComesAfterIt)
     set.setsPT = true;
     set.setPower = 5;
     set.setToughness = 4;
-    game->addEotBuffs({set});
+    effecthandlers::addBuffsRecordedByCaller(game, {set});
     expectPT(bear, 5, 4);
     buff(bear, 1, 1);
     expectPT(bear, 6, 5);

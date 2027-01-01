@@ -445,8 +445,8 @@ TEST_F(T8727SelRelationWordsTest, RealKrovikanHorrorReturnsToHandAtAnyPlayersEnd
     Server_Card *horror = put(players[0], "Krovikan Horror", ZoneNames::GRAVE);
     put(players[0], "Test Bear", ZoneNames::GRAVE);
     put(players[1], "Test Bear", ZoneNames::GRAVE);
-    game->setActivePlayer(players[1]->getPlayerId());
-    game->setActivePhase(10);
+    game->turn().setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePhase(10);
     ASSERT_EQ(offers(players[0]).size(), 1);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], offers(players[0]).first(), ges), Response::RespOk);
@@ -465,8 +465,8 @@ TEST_F(T8727SelRelationWordsTest, RealKrovikanHorrorLapsedConditionStaysInTheGra
     startGame();
     Server_Card *horror = put(players[0], "Krovikan Horror", ZoneNames::GRAVE);
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
-    game->setActivePlayer(players[1]->getPlayerId());
-    game->setActivePhase(10);
+    game->turn().setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePhase(10);
     ASSERT_EQ(offers(players[0]).size(), 1);
     CardToMove move;
     move.set_card_id(bear->getId());

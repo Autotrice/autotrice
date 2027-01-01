@@ -122,7 +122,7 @@ protected:
         }
         MoveCardTestBase::SetUp();
         startSeatedGame({.deck = makeDeck()});
-        game->setActivePhase(3);
+        game->turn().setActivePhase(3);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -199,7 +199,7 @@ protected:
 
     int shieldOn(const Server_Player *player) const
     {
-        return game->preventShieldOf(player->getPlayerId(), -1);
+        return game->buffs().preventShieldOf(player->getPlayerId(), -1);
     }
 
     static Response::ResponseCode tap(Server_Player *player, const Server_Card *card, int ability, const char *choice)
@@ -401,7 +401,7 @@ TEST_F(PainlandUndoAutoTapTest, PaidLifeAndTheExtraEffectAreBothUndone)
 {
     Server_Card *land = put(players[0], "Test Hatchery");
     put(players[1], "Test Bloodletter");
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     const auto counters = [land] {
         int total = 0;
         for (const int count : land->getCounters()) {

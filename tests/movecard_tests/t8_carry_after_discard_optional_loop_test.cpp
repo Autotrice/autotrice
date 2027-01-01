@@ -116,7 +116,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -319,7 +319,7 @@ TEST_F(OnyxLoopTest, OpponentsAreAskedInTurnOrderFromTheActivePlayer)
 {
     startGame();
     // CR 101.4: with seat 2 active, seat 2 is asked before seat 1 even though seat 1 has the lower player id
-    game->setActivePlayer(players[2]->getPlayerId());
+    game->turn().setActivePlayer(players[2]->getPlayerId());
     Server_Card *spell = place(players[0], "Test Onyx", ZoneNames::STACK);
     place(players[1], "Test Bear", ZoneNames::HAND);
     place(players[2], "Test Bear", ZoneNames::HAND);

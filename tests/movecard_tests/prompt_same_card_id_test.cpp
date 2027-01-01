@@ -181,7 +181,7 @@ protected:
     Server_Card *attackWith(const QString &watcher)
     {
         put(players[0], watcher, ZoneNames::TABLE);
-        game->setActivePhase(5);
+        game->turn().setActivePhase(5);
         Server_Card *attacker = put(players[0], "Test Bear", ZoneNames::TABLE);
         Command_DeclareAttacker declare;
         declare.set_card_id(attacker->getId());

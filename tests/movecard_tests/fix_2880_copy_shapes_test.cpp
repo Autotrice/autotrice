@@ -642,7 +642,7 @@ TEST_F(CopyShapesTest, RealCytoshapeOverARunningCytoshapeCopyEndsTogetherWithThe
     answerPrompt(QStringLiteral("Test Giant"));
     EXPECT_EQ(bear->getCopyOf(), QString("Test Giant"));
     EXPECT_TRUE(bear->isTempCopy());
-    game->nextTurn(); // the end of the turn: the first copy ends and the card is what it was
+    game->turn().nextTurn(); // the end of the turn: the first copy ends and the card is what it was
     EXPECT_FALSE(bear->isTempCopy());
     EXPECT_TRUE(bear->getCopyOf().isEmpty());
 }

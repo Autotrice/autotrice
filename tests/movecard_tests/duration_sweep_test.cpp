@@ -139,7 +139,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), 0);
+        ASSERT_EQ(game->turn().getActivePlayer(), 0);
     }
 
     static Server_Card *put(Server_Player *player, const QString &name, const char *zone)
@@ -206,7 +206,7 @@ protected:
     void advance(int turns)
     {
         for (int i = 0; i < turns; ++i) {
-            game->nextTurn();
+            game->turn().nextTurn();
         }
     }
     Server_CardZone *zoneOf(int player, const char *zone) const
@@ -254,7 +254,7 @@ protected:
         entry.addPower = power;
         entry.sourceName = QStringLiteral("test");
         entry.duration = duration;
-        game->addEotBuffs({entry});
+        effecthandlers::addBuffsRecordedByCaller(game, {entry});
     }
     void effect(const Server_Card *card, int controller, const Duration &duration)
     {
@@ -268,7 +268,7 @@ protected:
     QList<int> powers() const
     {
         QList<int> result;
-        for (const EndOfTurnBuff &entry : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &entry : game->buffs().getEotBuffs()) {
             result.append(entry.addPower);
         }
         std::sort(result.begin(), result.end());
@@ -316,7 +316,7 @@ TEST_F(DurationSweepTest, TheEndOfCombatEndsOnlyWhatLastsUntilThen)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     ASSERT_NE(cast(players[0], "Test CombatX"), nullptr);
     buff(bear, 1, Duration());
     buff(bear, 2, Duration::endOfCombat());
@@ -325,10 +325,10 @@ TEST_F(DurationSweepTest, TheEndOfCombatEndsOnlyWhatLastsUntilThen)
     effect(bear, 0, Duration());
     uis[0]->notices.clear();
 
-    game->setActivePhase(8);
+    game->turn().setActivePhase(8);
     EXPECT_EQ(tokenCount(players[0]), 0) << "the delayed trigger runs as the step begins";
     EXPECT_TRUE(uis[0]->notices.isEmpty()) << "effects last until the phase ends (CR 500.5a)";
-    game->setActivePhase(9);
+    game->turn().setActivePhase(9);
     EXPECT_EQ(uis[0]->notices, (Notices{{kEnded, 2}})) << "one notice for the effect and the buff";
     EXPECT_EQ(powers(), (QList<int>{1, 3}));
     EXPECT_EQ(game->getEffectStatics().size(), 1);
@@ -348,7 +348,7 @@ TEST_F(DurationSweepTest, ASkippedSeatEndsItsEffectsInTheSameNotices)
 
     advance(1);
 
-    ASSERT_EQ(game->getActivePlayer(), 2);
+    ASSERT_EQ(game->turn().getActivePlayer(), 2);
     EXPECT_EQ(uis[0]->notices, (Notices{{kCleared, 2}, {kEnded, 2}})) << "CR 800.4m, not one notice per seat";
     EXPECT_EQ(powers(), (QList<int>{5}));
 }
@@ -360,8 +360,8 @@ TEST_F(DurationSweepTest, NothingDueSaysNothing)
     buff(bear, 1, Duration::permanent());
     effect(bear, 0, Duration::permanent());
     uis[0]->notices.clear();
-    game->setActivePhase(8);
-    game->setActivePhase(9);
+    game->turn().setActivePhase(8);
+    game->turn().setActivePhase(9);
     advance(1);
     EXPECT_TRUE(uis[0]->notices.isEmpty());
     EXPECT_EQ(powers(), (QList<int>{1}));

@@ -14,6 +14,7 @@
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effect_limits.h>
 #include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -129,7 +130,7 @@ public:
         if (candidates.isEmpty()) {
             return {}; // nothing to tap: the offer does nothing
         }
-        if (candidates.size() > 100) {
+        if (candidates.size() > rules::kMaxListedCandidates) {
             return QStringLiteral("too many creatures to list; enlist by hand");
         }
         Server_Card *chosen = candidates.first();
@@ -177,15 +178,6 @@ public:
         }
         out.effects.append(std::make_shared<EnlistPowerEffect>(attacker, ctx.caster, powerOf.value(chosen->getId())));
         return {};
-    }
-
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {}; // the steps are the Tap family's own and the framework's EotBuff ones
-    }
-
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
-    {
     }
 };
 

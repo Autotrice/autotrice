@@ -184,14 +184,9 @@ public:
         return {};
     }
 
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {}; // an Animate-style grant that already ended with the turn leaves nothing to take back
-    }
-
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
-        game->removeEotBuffs(step.addedBuffs);
+        game->buffs().removeEotBuffs(step.addedBuffs);
     }
 };
 

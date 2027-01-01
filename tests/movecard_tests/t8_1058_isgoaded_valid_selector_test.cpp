@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_card_effects.h"
@@ -161,7 +162,7 @@ protected:
             buff.targetCardId = bear->getId();
             buff.goadedBy = players[0]->getPlayerId();
             buff.sourceName = "Test";
-            game->addEotBuffs({buff});
+            effecthandlers::addBuffsRecordedByCaller(game, {buff});
         }
         return bear;
     }

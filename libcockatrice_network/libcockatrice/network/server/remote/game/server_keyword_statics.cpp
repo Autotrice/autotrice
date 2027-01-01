@@ -1,5 +1,6 @@
 #include "server_keyword_statics.h"
 
+#include "effect_handler.h"
 #include "server_cant_target.h"
 #include "server_card.h"
 #include "server_card_effects.h"
@@ -11,6 +12,7 @@
 #include "server_game.h"
 #include "server_granted_abilities.h"
 #include "server_lost_abilities.h"
+#include "server_mana.h"
 #include "server_play_permissions.h"
 #include "server_player.h"
 #include "server_rules_support.h"
@@ -155,7 +157,7 @@ QStringList gateKeywordsRead(const rules::StaticCondition &condition)
 /// until-end-of-turn grant or loss, a copy's exception, a counter, suspend's haste, suspect's menace.
 bool otherSourceOf(Server_Game *game, const QString &name)
 {
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (anyKeywordIs(buff.addKeywords, name) || anyKeywordIs(buff.controllerTurnKeywords, name) ||
             anyKeywordIs(buff.removeKeywords, name)) {
             return true;
@@ -183,7 +185,7 @@ bool otherSourceOf(Server_Game *game, const QString &name)
 QStringList turnGatedKeywords(const Server_Game *game, const EndOfTurnBuff &buff)
 {
     QStringList keywords = buff.addKeywords;
-    if (game->getActivePlayer() == buff.targetPlayerId) {
+    if (game->turn().getActivePlayer() == buff.targetPlayerId) {
         for (const QString &keyword : buff.controllerTurnKeywords) {
             if (!keywords.contains(keyword)) {
                 keywords.append(keyword);
@@ -203,7 +205,7 @@ QStringList keywordsSoFar(Server_Game *game,
 {
     QStringList list;
     if (loss.kind == AbilityLossKind::None && card->getFaceDown()) {
-        list = faceDownBaseKeywords(library, card); // CR 708.2a: never the hidden face's keywords
+        list = faceDownBaseKeywords(card); // CR 708.2a: never the hidden face's keywords
     } else if (loss.kind == AbilityLossKind::None) {
         if (const rules::CardFace *swapped = serverrules::swappedTextBoxFaceOf(game, card)) {
             list = swapped->keywords; // EXCHANGE-TEXT-BOX: the exchanged text box's keywords
@@ -213,7 +215,7 @@ QStringList keywordsSoFar(Server_Game *game,
     }
     const int playerId = card->getZone()->getPlayer()->getPlayerId();
     if (loss.kind == AbilityLossKind::None) {
-        for (const QStringList &more : {game->eotKeywordsOf(playerId, card->getId()), granted}) {
+        for (const QStringList &more : {game->buffs().eotKeywordsOf(playerId, card->getId()), granted}) {
             for (const QString &keyword : more) {
                 if (!list.contains(keyword)) {
                     list.append(keyword);
@@ -221,7 +223,7 @@ QStringList keywordsSoFar(Server_Game *game,
             }
         }
     } else {
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.targetPlayerId != playerId || buff.targetCardId != card->getId()) {
                 continue;
             }
@@ -245,7 +247,7 @@ QStringList keywordsSoFar(Server_Game *game,
             }
         }
     }
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.targetPlayerId == playerId && buff.targetCardId == card->getId()) {
             for (const QString &lost : buff.removeKeywords) {
                 list.removeIf([&lost](const QString &keyword) { return rules::keywordRemovalMatches(lost, keyword); });
@@ -487,17 +489,11 @@ rules::Match sharedKeywordAmong(Server_Game *game,
     bool unknown = false;
     for (const Server_Player *player : serverrules::livePlayers(game)) {
         for (const QString &zoneWord : sharedZones) {
-            const char *zoneName = zoneWord == QLatin1String("Battlefield") ? ZoneNames::TABLE
-                                   : zoneWord == QLatin1String("Graveyard") ? ZoneNames::GRAVE
-                                   : zoneWord == QLatin1String("Exile")     ? ZoneNames::EXILE
-                                   : zoneWord == QLatin1String("Command")   ? ZoneNames::COMMAND
-                                   : zoneWord == QLatin1String("Stack")     ? ZoneNames::STACK
-                                   : zoneWord == QLatin1String("Hand")      ? ZoneNames::HAND
-                                   // SHARED-KEYWORDS-PINNED: the rules side lets a library through only when the
-                                   // restriction names one card (the triggering one or a remembered one).
-                                   : zoneWord == QLatin1String("Library") ? ZoneNames::DECK
-                                                                          : nullptr;
-            if (!zoneName) {
+            // SHARED-KEYWORDS-PINNED: the rules side lets a library through only when the restriction names one
+            // card (the triggering one or a remembered one).
+            const QString zoneName = rules::forgeZoneToServerZoneIn(
+                zoneWord, {"Battlefield", "Graveyard", "Exile", "Command", "Stack", "Hand", "Library"});
+            if (zoneName.isEmpty()) {
                 unknown = true; // a zone the server doesn't read
                 continue;
             }
@@ -546,7 +542,8 @@ rules::Match sharedKeywordAmong(Server_Game *game,
                 }
                 addCounterKeywords(card, keywords);
                 if (zone->getPlayer()) {
-                    for (const QString &have : game->eotKeywordsOf(zone->getPlayer()->getPlayerId(), card->getId())) {
+                    for (const QString &have :
+                         game->buffs().eotKeywordsOf(zone->getPlayer()->getPlayerId(), card->getId())) {
                         if (!keywords.contains(have)) {
                             keywords.append(have);
                         }
@@ -766,7 +763,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     }
     if (loss.kind != AbilityLossKind::None && card->getZone() && card->getZone()->getPlayer()) {
         const int playerId = card->getZone()->getPlayer()->getPlayerId();
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.targetPlayerId == playerId && buff.targetCardId == card->getId() &&
                 grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities) == GrantedSurvival::Unknown) {
                 const QStringList buffKeywords = turnGatedKeywords(game, buff);
@@ -1401,7 +1398,7 @@ rules::AltCastSpec grantedGraveyardAltOf(Server_Game *game,
                                          const Server_Card *card,
                                          rules::AltCastSpec::Kind wanted)
 {
-    if (card && card->getEscapeCast() &&
+    if (card && card->castAs().mode == CastMode::Escape &&
         (wanted == rules::AltCastSpec::Harmonize || wanted == rules::AltCastSpec::JumpStart)) {
         return {}; // cast with Escape: the ability it wasn't cast with has no say in where it goes
     }
@@ -1487,7 +1484,7 @@ bool hasGrantedBlitz(Server_Game *game, const rules::CardScriptLibrary &library,
 {
     QStringList keywords = grantedStackKeywordsOf(game, library, card).keywords;
     // A perpetual pump gave it to the card in hand (Riveteers Provocateur) and follows it here.
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.duration.card.data() == card) {
             keywords += buff.addKeywords;
         }
@@ -1519,19 +1516,27 @@ void syncCardEffects(Server_Game *game, const rules::CardScriptLibrary &library,
     // Only a card a buff names has a summary, except while a prevention shield covers every victim.
     QSet<QPair<int, int>> buffed;
     bool shieldForAll = false;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         buffed.insert({buff.targetPlayerId, buff.targetCardId});
         shieldForAll = shieldForAll || (buff.preventAmount > 0 && buff.preventAnyVictim);
     }
     // ATTACK-REQ (#4306): the goaded_by / must_attack markers, computed in one pass over the board.
     const QHash<const Server_Card *, AttackRequirementMarker> markers = attackRequirementMarkers(game, library);
     Event_CardEffectsChanged event;
-    for (const Server_Player *player : serverrules::livePlayers(game)) {
+    const bool automate = game->getAutomateCardEffects();
+    serverrules::BoardEvalScope evalScope(game, library);
+    // Clients hold a card's `mana` until they are sent the card without it, so a card that stops having one (it turned
+    // face down or left the table) is sent once more.
+    QSet<QPair<int, int>> &manaTold = game->manaToldCards();
+    QSet<QPair<int, int>> told;
+    QSet<QPair<int, int>> visited;
+    for (Server_Player *player : serverrules::livePlayers(game)) {
+        const ManaTapper tapper(game, player, library);
         const int playerId = player->getPlayerId();
         const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
         for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
             const QString eotBuffs = shieldForAll || buffed.contains({playerId, card->getId()})
-                                         ? game->eotSummaryOf(playerId, card->getId())
+                                         ? game->buffs().eotSummaryOf(playerId, card->getId())
                                          : QString();
             const QStringList keywords = shownGrantedKeywords(game, library, card);
             const AttackRequirementMarker marker = markers.value(card);
@@ -1539,7 +1544,23 @@ void syncCardEffects(Server_Game *game, const rules::CardScriptLibrary &library,
             const QStringList goadedBy = hidden ? QStringList() : marker.goadedBy;
             const bool mustAttack = hidden ? false : marker.mustAttack;
             card->setAttackRequirementMarker(goadedBy, mustAttack);
-            if (!card->noteEffectsReported(eotBuffs, keywords, goadedBy, mustAttack) || !ges) {
+            const bool tellsMana = automate && !hidden;
+            const std::optional<ManaSummary> mana = tellsMana ? tapper.summary(card) : std::nullopt;
+            // Both are noted, so no short circuit.
+            bool changedSinceTold = card->noteEffectsReported(eotBuffs, keywords, goadedBy, mustAttack);
+            const QPair<int, int> key(playerId, card->getId());
+            visited.insert(key);
+            const bool wasTold = manaTold.contains(key);
+            if (mana) {
+                // Not told under this key yet: the card is new here (it changed control), so it is sent.
+                changedSinceTold = card->noteManaReported(*mana) || !wasTold || changedSinceTold;
+                told.insert(key);
+            } else {
+                // A card the server stops speaking for is sent again, without `mana`.
+                card->forgetManaReported();
+                changedSinceTold = wasTold || changedSinceTold;
+            }
+            if (!changedSinceTold || !ges) {
                 continue;
             }
             auto *changed = event.add_cards();
@@ -1557,8 +1578,24 @@ void syncCardEffects(Server_Game *game, const rules::CardScriptLibrary &library,
             if (mustAttack) {
                 changed->set_must_attack(true);
             }
+            if (mana) {
+                mana->fillProto(changed->mutable_mana());
+            }
         }
     }
+    if (!ges) {
+        manaTold.unite(told); // nothing is sent here, so the cards clients already hold stay to be cleared
+        return;
+    }
+    // The cards no longer on a table: an entry with nothing but the card clears what the client holds.
+    for (const auto &key : std::as_const(manaTold)) {
+        if (!visited.contains(key)) {
+            auto *gone = event.add_cards();
+            gone->set_player_id(key.first);
+            gone->set_card_id(key.second);
+        }
+    }
+    manaTold = told;
     if (event.cards_size() > 0) {
         ges->enqueueGameEvent(event, -1);
     }
@@ -1619,12 +1656,9 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
         ignoreGame && serverrules::ignoresTargetProtection(ignoreGame, library, caster, card, nullptr, false);
     const bool ignoreHexproof =
         ignoreGame && serverrules::ignoresTargetProtection(ignoreGame, library, caster, card, nullptr, true);
-    // A face-down permanent has no name to show (CR 708.2).
-    const auto shownName = [](const Server_Card *shown) {
-        return shown->getFaceDown() ? QStringLiteral("A face-down creature") : shown->getName();
-    };
-    const QString cardName = shownName(card);
-    const QString targetingName = targeting ? shownName(targeting) : QString();
+    // A face-down permanent has no name to show (CR 708.2a).
+    const QString cardName = effecthandlers::nameOf(card);
+    const QString targetingName = effecthandlers::nameOf(targeting);
     for (const QString &keyword : keywords) {
         const QString name = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
         if (name == QLatin1String("Shroud") && ignoreShroud) {
@@ -1687,7 +1721,7 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
         if (game && game->getAutomateCardEffects() && zone->getName() == ZoneNames::TABLE) {
             uncertain = grantedKeywordsOf(game, library, card).uncertainKeywords;
             const int playerId = zone->getPlayer()->getPlayerId();
-            for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
                 if (buff.targetPlayerId == playerId && buff.targetCardId == card->getId()) {
                     for (const QString &lost : buff.removeKeywords) {
                         uncertain.removeIf(

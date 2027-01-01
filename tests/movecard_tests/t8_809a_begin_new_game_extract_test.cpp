@@ -104,7 +104,7 @@ protected:
 
 TEST_F(BeginNewGameTest, NullKeepStartMatchesTheOldStart)
 {
-    ASSERT_EQ(game->getTurnNumber(), 1);
+    ASSERT_EQ(game->turn().getTurnNumber(), 1);
     const int deckSize = cardsIn(players[0], "deck") + cardsIn(players[0], "hand");
     ASSERT_EQ(deckSize, 30);
 
@@ -112,8 +112,8 @@ TEST_F(BeginNewGameTest, NullKeepStartMatchesTheOldStart)
     game->beginNewGame(nullptr);
 
     EXPECT_TRUE(game->getGameStarted());
-    EXPECT_EQ(game->getTurnNumber(), 1);
-    EXPECT_TRUE(game->getStackOrder().isEmpty());
+    EXPECT_EQ(game->turn().getTurnNumber(), 1);
+    EXPECT_TRUE(game->stack().getStackOrder().isEmpty());
     for (auto *player : players) {
         EXPECT_EQ(cardsIn(player, "deck") + cardsIn(player, "hand"), 30);
         EXPECT_EQ(cardsIn(player, "table"), 0);
@@ -151,14 +151,14 @@ TEST_F(BeginNewGameTest, ResetClearsTurnDirectionAndPlayPermissions)
 
 TEST_F(BeginNewGameTest, ResetClearsTheHandSizeHoldAndPhaseOfTheGameBefore)
 {
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     GameEventStorage ges;
     players[active]->drawCards(ges, 9);
-    game->nextTurn();
+    game->turn().nextTurn();
     ASSERT_EQ(game->handSizeHeldPlayer(), active);
 
     game->beginNewGame(nullptr);
 
     EXPECT_EQ(game->handSizeHeldPlayer(), -1);
-    EXPECT_EQ(game->getTurnNumber(), 1);
+    EXPECT_EQ(game->turn().getTurnNumber(), 1);
 }

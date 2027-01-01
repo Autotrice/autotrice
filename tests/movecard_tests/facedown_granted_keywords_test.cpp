@@ -85,7 +85,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), 0);
+        ASSERT_EQ(game->turn().getActivePlayer(), 0);
     }
 
     static Server_Card *put(Server_Player *player, const QString &name)
@@ -122,7 +122,7 @@ protected:
     /// Attacks player 1 with @p attacker unblocked and deals combat damage.
     void attackUnblocked(Server_Card *attacker)
     {
-        game->setActivePhase(5);
+        game->turn().setActivePhase(5);
         {
             Command_DeclareAttacker cmd;
             cmd.set_card_id(attacker->getId());
@@ -139,7 +139,7 @@ protected:
             GameEventStorage ges;
             ASSERT_EQ(players[0]->cmdConfirmCombat(cmd, rc, ges), Response::RespOk);
         }
-        game->setActivePhase(6);
+        game->turn().setActivePhase(6);
         {
             Command_ConfirmCombat cmd;
             cmd.set_step(Command_ConfirmCombat::BLOCKERS);
@@ -212,7 +212,7 @@ TEST_F(FaceDownGrantedKeywordsTest, ACloakedFaceDownCreatureHasWardAndGainsGrant
     Server_Card *down = put(players[0], "Test Bear");
     ASSERT_TRUE(down);
     down->setFaceDown(true);
-    down->setCloaked(true);
+    down->setFaceDownBy(FaceDownBy::Cloak);
     EXPECT_EQ(keywordsOf(down), QStringList{QStringLiteral("Ward:2")});
     put(players[0], "Test Banner");
     const QStringList keywords = keywordsOf(down);
@@ -248,7 +248,7 @@ TEST_F(FaceDownGrantedKeywordsTest, AFaceDownBlockerBlocksAnAdditionalAttackerWh
     Server_Card *blocker = put(players[1], "Test Bear");
     ASSERT_TRUE(first && second && blocker);
     blocker->setFaceDown(true);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     for (Server_Card *attacker : {first, second}) {
         Command_DeclareAttacker cmd;
         cmd.set_card_id(attacker->getId());
@@ -263,7 +263,7 @@ TEST_F(FaceDownGrantedKeywordsTest, AFaceDownBlockerBlocksAnAdditionalAttackerWh
     ResponseContainer crc(0);
     GameEventStorage cges;
     ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, crc, cges), Response::RespOk);
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     const auto blockAttacker = [&](const Server_Card *attacker) {
         Command_DeclareBlocker cmd;
         cmd.set_card_id(blocker->getId());
@@ -287,6 +287,8 @@ TEST_F(FaceDownGrantedKeywordsTest, AFaceDownDisguiseCreatureHasWardButNotItsOth
     Server_Card *down = put(players[0], "Test Disguiser");
     ASSERT_TRUE(down);
     down->setFaceDown(true);
+    EXPECT_TRUE(keywordsOf(down).isEmpty()) << "the hidden Disguise alone gives nothing";
+    down->setFaceDownBy(FaceDownBy::Disguise);
     EXPECT_EQ(keywordsOf(down), QStringList{QStringLiteral("Ward:2")});
     put(players[0], "Test Banner");
     const QStringList keywords = keywordsOf(down);

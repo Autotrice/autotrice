@@ -203,7 +203,7 @@ protected:
     /// Player 0's vampire hits player @p defender unblocked; returns the reflexive trigger once the first one resolved.
     Server_Card *hitAndSpawn(int defender, const QString &name = QStringLiteral("Test Vampire"))
     {
-        game->setActivePhase(5);
+        game->turn().setActivePhase(5);
         Server_Card *vampire = place(players[0], name, ZoneNames::TABLE);
         vampire->setPT("2/2");
         Command_DeclareAttacker attack;
@@ -215,7 +215,7 @@ protected:
         Command_ConfirmCombat confirm;
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         EXPECT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(6);
+        game->turn().setActivePhase(6);
         confirm.set_step(Command_ConfirmCombat::BLOCKERS);
         EXPECT_EQ(players[defender]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
         Command_DealCombatDamage damage;
@@ -322,7 +322,7 @@ TEST_F(VampireRuntimeTest, NextOpponentToYourLeftIsTheNextSeat)
     startGame();
     Server_Card *left = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *far = place(players[2], "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     Server_Card *lefty = place(players[0], "Test Lefty", ZoneNames::TABLE);
     Command_DeclareAttacker attack;
     attack.set_card_id(lefty->getId());
@@ -346,7 +346,7 @@ TEST_F(VampireRuntimeTest, NextOpponentToYourLeftCreatureIsDestroyedAndUndoResto
     startGame();
     Server_Card *left = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *far = place(players[2], "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     Server_Card *lefty = place(players[0], "Test Lefty", ZoneNames::TABLE);
     Command_DeclareAttacker attack;
     attack.set_card_id(lefty->getId());

@@ -170,8 +170,8 @@ protected:
 
     void upkeepOf(int seat)
     {
-        game->setActivePlayer(players[seat]->getPlayerId());
-        game->setActivePhase(1);
+        game->turn().setActivePlayer(players[seat]->getPlayerId());
+        game->turn().setActivePhase(1);
     }
 
     static int offers(Server_Player *player)

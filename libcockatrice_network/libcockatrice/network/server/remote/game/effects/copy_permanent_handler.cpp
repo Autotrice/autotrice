@@ -50,6 +50,7 @@
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -307,7 +308,7 @@ QString copyOriginBlock(const rules::CardScriptLibrary &library, const Server_Ca
     if (card->getFaceDown()) {
         return QStringLiteral("a face-down permanent is not copied by the server; copy it by hand");
     }
-    if (card->isPrototyped()) {
+    if (card->castAs().mode == CastMode::Prototype) {
         // CR 718.3b: a copy of a prototyped permanent has the prototype's values; the copy path doesn't carry them.
         return QStringLiteral("%1 was cast prototyped; copy it by hand").arg(nameOf(card));
     }
@@ -647,12 +648,7 @@ public:
                 mutators::setCardTapped(caster, ges, token->getId(), true, false);
             }
             if (game && library && !countersType.isEmpty() && countersAmount > 0) {
-                const int counters = effectsupport::replacedCounterCount(
-                    *library, players, token, caster, countersType, countersAmount, caster, enteringWith(game, token));
-                if (counters > 0) {
-                    (void)mutators::setCardCounterByType(ges, caster->getPlayerId(), table, token, countersType,
-                                                         counters);
-                }
+                (void)effecthandlers::addCounters(ges, caster, table, token, countersType, countersAmount);
             }
             undoStep.createdTokenIds.append(token->getId());
             made.append(token);
@@ -662,7 +658,7 @@ public:
                 buff.targetCardId = token->getId();
                 buff.removeKeywords = removeKeywords;
                 buff.duration = serverrules::Duration::permanent(); // kept until the token leaves the battlefield
-                game->addEotBuffs({buff});
+                effecthandlers::addBuffsRecordedByCaller(game, {buff});
                 undoStep.addedBuffs.append(buff);
             }
             if (game && mustAttackPlayerId >= 0) {
@@ -670,7 +666,7 @@ public:
                 buff.targetPlayerId = caster->getPlayerId();
                 buff.targetCardId = token->getId();
                 buff.mustAttackPlayerId = mustAttackPlayerId;
-                game->addEotBuffs({buff});
+                effecthandlers::addBuffsRecordedByCaller(game, {buff});
                 undoStep.addedBuffs.append(buff);
             }
             if (game && attackPlayerId >= 0) {
@@ -713,7 +709,7 @@ public:
         imprintMade(undoStep);
         undoSteps.append(undoStep);
         if (game && !hasteSource.isNull() && !undoStep.createdTokenIds.isEmpty()) {
-            resolvearms::Step grant{resolvearms::Step::Pump, {}, 0};
+            resolvearms::Step grant{stepkind::Pump, {}, 0};
             for (int tokenId : undoStep.createdTokenIds) {
                 EndOfTurnBuff buff;
                 buff.addKeywords = {QStringLiteral("Haste")};
@@ -1247,8 +1243,9 @@ QString chooseTokenDefender(const EffectPlanContext &ctx,
     cardId = -1;
     pending = false;
     // As Token: only the active player's tokens made in the combat phases join it (508.4); anyone else's just enter.
-    if (ctx.game->getActivePlayer() != controller->getPlayerId() || ctx.game->getActivePhase() < combat::FIRST_PHASE ||
-        ctx.game->getActivePhase() > combat::LAST_PHASE || !ctx.game->getCombat().isActive()) {
+    if (ctx.game->turn().getActivePlayer() != controller->getPlayerId() ||
+        ctx.game->turn().getActivePhase() < combat::FIRST_PHASE ||
+        ctx.game->turn().getActivePhase() > combat::LAST_PHASE || !ctx.game->getCombat().isActive()) {
         return {};
     }
     if (spec.attackingRememberedPlayerId >= 0) {
@@ -1463,10 +1460,7 @@ QStringList copyTargetZones(const rules::ScriptAbility &link)
     }
     QStringList zones;
     for (const QString &zone : read.zones) {
-        zones.append(QString::fromLatin1(zone == QLatin1String("Graveyard") ? ZoneNames::GRAVE
-                                         : zone == QLatin1String("Exile")   ? ZoneNames::EXILE
-                                         : zone == QLatin1String("Stack")   ? ZoneNames::STACK
-                                                                            : ZoneNames::TABLE));
+        zones.append(rules::serverZoneOfForgeWordOr(zone, ZoneNames::TABLE)); // TargetZones reads only these four
     }
     return zones;
 }
@@ -1516,10 +1510,7 @@ QString planValidCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx,
     if (defined.kind == rules::DefinedSpec::ValidGraveyard) {
         zone = QString::fromLatin1(ZoneNames::GRAVE);
     } else if (defined.kind == rules::DefinedSpec::ValidZone) {
-        zone = defined.zone == QLatin1String("Exile")     ? QString::fromLatin1(ZoneNames::EXILE)
-               : defined.zone == QLatin1String("Hand")    ? QString::fromLatin1(ZoneNames::HAND)
-               : defined.zone == QLatin1String("Library") ? QString::fromLatin1(ZoneNames::DECK)
-                                                          : QString();
+        zone = rules::forgeZoneToServerZoneIn(defined.zone, {"Exile", "Hand", "Library"});
         if (zone.isEmpty()) {
             return QStringLiteral("this %1 is not read; copy it by hand").arg(spec.defined);
         }

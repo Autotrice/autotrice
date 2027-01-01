@@ -167,7 +167,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -405,7 +405,7 @@ TEST_F(TriggerZonesTest, FirstCardInDrawStepNarrowsDrawTriggers)
     startGame();
     place(players[0], "Test First Draw", ZoneNames::TABLE);
     place(players[0], "Test Not First Draw", ZoneNames::TABLE);
-    game->setActivePhase(2);
+    game->turn().setActivePhase(2);
     ASSERT_EQ(drawCmd(players[0], 2), Response::RespOk);
     int first = 0;
     int notFirst = 0;
@@ -422,7 +422,7 @@ TEST_F(TriggerZonesTest, FirstCardInDrawStepFalseAlsoMatchesDrawsOutsideTheStep)
     startGame();
     place(players[0], "Test First Draw", ZoneNames::TABLE);
     place(players[0], "Test Not First Draw", ZoneNames::TABLE);
-    game->setActivePhase(3); // main phase: no card here is "the first card in the draw step"
+    game->turn().setActivePhase(3); // main phase: no card here is "the first card in the draw step"
     ASSERT_EQ(drawCmd(players[0], 1), Response::RespOk);
     int first = 0;
     int notFirst = 0;
@@ -459,7 +459,7 @@ TEST_F(TriggerZonesTest, EffectZoneCommandPhaseTriggerIsOfferedOnAnOpponentsUpke
     ASSERT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
     ASSERT_EQ(nextTurnCmd(players[0]), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
     ASSERT_EQ(phaseCmd(players[1], 1), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1) << "the other players' upkeep trigger";
     const int before = life(players[0]);

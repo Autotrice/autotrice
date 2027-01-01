@@ -144,7 +144,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -346,7 +346,7 @@ TEST_F(AttachedByTest, EquippedCreatureAttacksOffersTheEquipmentsTrigger)
     Server_Card *drossclaw = place(players[0], "Drossclaw", ZoneNames::TABLE);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
     ASSERT_EQ(attach(players[0], drossclaw, bear), Response::RespOk);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], bear, 1), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     const QList<Server_Card *> mine = offers(players[0]);
@@ -367,7 +367,7 @@ TEST_F(AttachedByTest, ASacrificeCostLeavesOutTheAttackerAndTheSource)
         Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
         Server_Card *third = withThird ? place(players[0], "Test Bear", ZoneNames::TABLE) : nullptr;
         ASSERT_EQ(attach(players[0], saw, bear), Response::RespOk);
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         ASSERT_EQ(declare(players[0], bear, 1), Response::RespOk);
         ASSERT_EQ(confirm(players[0]), Response::RespOk);
         const int hand = zone(players[0], ZoneNames::HAND)->getCards().size();
@@ -396,7 +396,7 @@ TEST_F(AttachedByTest, AnUnequippedCreatureAttackingOffersNothing)
     Server_Card *equipped = place(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *other = place(players[0], "Test Bear", ZoneNames::TABLE);
     ASSERT_EQ(attach(players[0], drossclaw, equipped), Response::RespOk);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], other, 1), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "the equipment is on the other bear";
@@ -411,7 +411,7 @@ TEST_F(AttachedByTest, MovingTheEquipmentMovesTheTrigger)
     Server_Card *second = place(players[0], "Test Bear", ZoneNames::TABLE);
     ASSERT_EQ(attach(players[0], drossclaw, first), Response::RespOk);
     ASSERT_EQ(attach(players[0], drossclaw, second), Response::RespOk);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], first, 1), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "it moved off the first bear";

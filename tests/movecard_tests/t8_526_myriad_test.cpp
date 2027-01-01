@@ -89,7 +89,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -199,7 +199,7 @@ TEST(MyriadSupport, KeywordExpandsIntoASupportedTrigger)
 TEST_F(MyriadTest, FourPlayerAttackMakesOneTappedAttackingCopyPerOtherOpponent)
 {
     startGame(4);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *beast = place(players[0], "Test Myriad Beast", ZoneNames::TABLE);
     ASSERT_NE(beast, nullptr);
     ASSERT_EQ(declare(players[0], beast, players[1]->getPlayerId()), Response::RespOk);
@@ -225,14 +225,14 @@ TEST_F(MyriadTest, FourPlayerAttackMakesOneTappedAttackingCopyPerOtherOpponent)
     EXPECT_EQ(attacked, (QSet<int>{players[2]->getPlayerId(), players[3]->getPlayerId()}));
 
     // ExileCombat: the copies leave at the beginning of the end of combat step, the original stays.
-    game->setActivePhase(kEndOfCombat);
+    game->turn().setActivePhase(kEndOfCombat);
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 1);
 }
 
 TEST_F(MyriadTest, TwoPlayerGameMakesNoCopy)
 {
     startGame(2);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *beast = place(players[0], "Test Myriad Beast", ZoneNames::TABLE);
     ASSERT_NE(beast, nullptr);
     ASSERT_EQ(declare(players[0], beast, players[1]->getPlayerId()), Response::RespOk);

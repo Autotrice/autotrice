@@ -27,7 +27,9 @@
 #include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/link_specs/granted_abilities_link_spec.h>
 #include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <map>
 #include <memory>
@@ -440,7 +442,7 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
     // (Earthbind). The buff is the grant, so the line is the holder's own static: source = the holder. Read from the
     // buff list each call (nothing stored, so nothing to undo).
     if (game && card) {
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.sourceName.isEmpty()) {
                 continue;
             }
@@ -588,17 +590,15 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
     }
 }
 
-GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+namespace
+{
+GrantedManaSet readGrantedMana(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     GrantedManaSet result;
-    if (!game || !card || card->getFaceDown()) {
-        return result;
-    }
-    serverrules::BoardEvalScope evalScope(game, library);
     const AbilityLoss loss = abilityLossOf(game, library, card);
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
-        const rules::AbilityGrant grant = rules::AbilityGrant::parse(*line.ability, *line.face);
+        const rules::AbilityGrant grant = rules::cachedAbilityGrant(*line.face, *line.ability);
         if (!grant.present || grant.hintOnly) {
             return; // CONT-GRANTS-2: AI-hint SVars add no mana ability
         }
@@ -641,7 +641,7 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
     });
     // CONT-GRANTS-5: an Animate's `Abilities$` mana lines. The buff is the grant (it ends with its duration, the
     // permanent leaving or the resolve being undone); the line and its SVars come from the animating card's face.
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.sourceName.isEmpty()) {
             continue;
         }
@@ -698,6 +698,29 @@ GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &
             result.unknown = true;
         }
     }
+    return result;
+}
+} // namespace
+
+GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    if (!game || !card || card->getFaceDown()) {
+        return {};
+    }
+    serverrules::BoardEvalScope evalScope(game, library);
+    // A read inside a walk or a resolving ability's objects can judge the grants differently, so it is never kept.
+    serverrules::BoardEvalCache *cache =
+        serverrules::factsWalkFlags() == 0 ? serverrules::activeEvalCache(game, library) : nullptr;
+    if (!cache) {
+        return readGrantedMana(game, library, card);
+    }
+    const serverrules::FactsKey key = serverrules::factsKey(card);
+    if (const GrantedManaSet *kept = cache->grantedMana.find(key)) {
+        return *kept;
+    }
+    const serverrules::WalkReads reads;
+    const GrantedManaSet result = readGrantedMana(game, library, card);
+    cache->grantedMana.insert(key, result, reads.bits());
     return result;
 }
 
@@ -951,10 +974,8 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
             for (const QString &zoneWord : gains.zones) {
                 const bool table = zoneWord == QLatin1String("Battlefield");
                 const bool libraryZone = zoneWord == QLatin1String("Library");
-                const Server_CardZone *zone = player->getZones().value(
-                    table         ? ZoneNames::TABLE
-                    : libraryZone ? ZoneNames::DECK
-                                  : (zoneWord == QLatin1String("Graveyard") ? ZoneNames::GRAVE : ZoneNames::EXILE));
+                const Server_CardZone *zone =
+                    player->getZones().value(rules::serverZoneOfForgeWordOr(zoneWord, ZoneNames::EXILE));
                 if (!zone) {
                     continue;
                 }
@@ -1065,7 +1086,7 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
     // The grantor face is the animating card's, found by the name the buff keeps.
     const Server_CardZone *zone = card->getZone();
     if (zone && zone->getPlayer()) {
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.sourceName.isEmpty()) {
                 continue;
             }
@@ -1119,7 +1140,7 @@ grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, c
     // activated as. The buff is the grant: it is game state, ends with its duration, and is undone with the resolve. A
     // removal of abilities that is newer than the grant takes the Equip with it (CR 613.1f).
     if (zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE) {
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.addKeywords.isEmpty() || buff.targetCardId != card->getId() ||
                 buff.targetPlayerId != zone->getPlayer()->getPlayerId() ||
                 grantedSurvives(loss, buff.timestamp, buff.removeAllAbilities) != GrantedSurvival::Survives) {

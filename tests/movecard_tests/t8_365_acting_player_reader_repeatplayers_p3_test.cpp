@@ -279,7 +279,7 @@ TEST(RepeatPlayersTargetedForms, UnreadFormStaysRefused)
 TEST_F(TargetedPassTest, TargetedAndYouRunsTheActivePlayersPassFirst)
 {
     startGame();
-    ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     castAt("Test Duel", 2);
     ASSERT_EQ(lifeOrder.size(), 2);
     EXPECT_EQ(lifeOrder.at(0), players[0]->getPlayerId());

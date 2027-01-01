@@ -71,6 +71,23 @@ const char *kScripts[][2] = {
     {"twosteps",
      "Name:Test Two Steps\nManaCost:4\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Enchantment | SubAbility$ DBAll\n"
      "SVar:DBAll:DB$ DestroyAll | ValidCards$ Creature\n"},
+    {"golem", "Name:Test Golem\nManaCost:5\nTypes:Artifact Creature Golem\nPT:4/4\n"},
+    {"artifactsfirst",
+     "Name:Test Artifacts First\nManaCost:4\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Artifact | "
+     "RememberDestroyed$ True | SubAbility$ DBAll\nSVar:DBAll:DB$ DestroyAll | ValidCards$ Creature | "
+     "RememberDestroyed$ True | SubAbility$ DBLife\nSVar:DBLife:DB$ GainLife | LifeAmount$ X | SubAbility$ DBCleanup\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$Amount\n"},
+    {"creaturesfirst",
+     "Name:Test Creatures First\nManaCost:4\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Creature | SubAbility$ "
+     "DBAll\nSVar:DBAll:DB$ DestroyAll | ValidCards$ Enchantment\n"},
+    {"sweepdoom",
+     "Name:Test Sweep Doom\nManaCost:4\nTypes:Sorcery\nA:SP$ DestroyAll | ValidCards$ Artifact | SubAbility$ DBDoom\n"
+     "SVar:DBDoom:DB$ Destroy | ValidTgts$ Creature\n"},
+    {"ifsweeps",
+     "Name:Test Conditional Sweeps\nManaCost:4\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1 | SubAbility$ DBArtifacts\n"
+     "SVar:DBArtifacts:DB$ DestroyAll | ValidCards$ Artifact | ConditionCheckSVar$ X | ConditionSVarCompare$ GE1 | "
+     "SubAbility$ DBCreatures\nSVar:DBCreatures:DB$ DestroyAll | ValidCards$ Creature | ConditionCheckSVar$ X | "
+     "ConditionSVarCompare$ GE2\nSVar:X:Count$ValidHand Card.YouOwn\n"},
     {"ifdoom", "Name:Test Conditional Doom\nManaCost:4\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1 | SubAbility$ DBDoom\n"
                "SVar:DBDoom:DB$ Destroy | ValidTgts$ Creature | ConditionCheckSVar$ X | ConditionSVarCompare$ GE1\n"
                "SVar:X:Count$ValidHand Card.YouOwn\n"},
@@ -271,12 +288,12 @@ TEST_F(UmbraArmorTest, NoRegenDestructionStillLetsTheAuraSave)
     GameEventStorage shieldGes;
     ASSERT_EQ(castAt(players[0], "Test Shield", bear, shieldGes), Response::RespOk)
         << refusalOf(shieldGes).toStdString();
-    ASSERT_EQ(game->regenShieldsOf(1, bear->getId()), 1);
+    ASSERT_EQ(game->buffs().regenShieldsOf(1, bear->getId()), 1);
     GameEventStorage ges;
     ASSERT_EQ(castAt(players[0], "Test Doom Plain", bear, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Umbra"), 1);
-    EXPECT_EQ(game->regenShieldsOf(1, bear->getId()), 1) << "the shield was not spent";
+    EXPECT_EQ(game->buffs().regenShieldsOf(1, bear->getId()), 1) << "the shield was not spent";
 }
 
 TEST_F(UmbraArmorTest, TwoUmbrasAreTheControllersChoiceSoTheResolveIsRefused)
@@ -303,13 +320,13 @@ TEST_F(UmbraArmorTest, AnUmbraAndARegenerationShieldAreTheControllersChoiceSoThe
     GameEventStorage shieldGes;
     ASSERT_EQ(castAt(players[0], "Test Shield", bear, shieldGes), Response::RespOk)
         << refusalOf(shieldGes).toStdString();
-    ASSERT_EQ(game->regenShieldsOf(1, bear->getId()), 1);
+    ASSERT_EQ(game->buffs().regenShieldsOf(1, bear->getId()), 1);
     GameEventStorage ges;
     EXPECT_NE(castAt(players[0], "Test Bolt", bear, ges), Response::RespOk);
     EXPECT_FALSE(refusalOf(ges).isEmpty());
     EXPECT_EQ(bear->getDamage(), 0) << "a refusal changes nothing";
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Umbra"), 1);
-    EXPECT_EQ(game->regenShieldsOf(1, bear->getId()), 1);
+    EXPECT_EQ(game->buffs().regenShieldsOf(1, bear->getId()), 1);
 }
 
 TEST_F(UmbraArmorTest, OnlyTheEnchantedPermanentIsSaved)
@@ -627,6 +644,95 @@ TEST_F(UmbraSweepTest, AnUmbraDestroyedByAnEarlierStepIsRefused)
     EXPECT_EQ(snapshot(), before);
 }
 
+// --- #4859: a later destroy skips what an earlier link of the same resolve already removes (CR 608.2c) ---
+
+TEST_F(UmbraSweepTest, ASecondSweepSkipsWhatTheFirstDestroysAndCountsItOnce)
+{
+    startGame();
+    ASSERT_NE(put(players[1], "Test Golem", ZoneNames::TABLE), nullptr);
+    ASSERT_NE(put(players[1], "Test Rock", ZoneNames::TABLE), nullptr);
+    ASSERT_NE(put(players[0], "Test Bear", ZoneNames::TABLE), nullptr);
+    ASSERT_NE(put(players[2], "Test Creature Watcher", ZoneNames::TABLE), nullptr);
+    const QStringList before = snapshot();
+    const int life = players[0]->getLifeTotal();
+    Server_Card *spell = put(players[0], "Test Artifacts First", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameCommand command;
+    command.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ges.sendToGame(game);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Golem"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Rock"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_TRUE(partials(ges).isEmpty()) << partials(ges).join("; ").toStdString();
+    EXPECT_EQ(players[0]->getLifeTotal(), life + 3) << "the Golem, the Rock and the Bear, each once";
+    int deaths = 0;
+    for (const Server_Card *card : players[2]->getZones().value(ZoneNames::STACK)->getCards()) {
+        deaths += card->isOfferedTrigger() ? card->getOfferCount() : 0;
+    }
+    EXPECT_EQ(deaths, 2) << "one leave event for the Golem, one for the Bear";
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(snapshot(), before);
+    EXPECT_EQ(players[0]->getLifeTotal(), life);
+}
+
+TEST_F(UmbraSweepTest, ASecondSweepSkipsTheUmbraThatSavedItsCreatureInTheFirst)
+{
+    ASSERT_NO_FATAL_FAILURE(board());
+    const QStringList before = snapshot();
+    GameEventStorage ges;
+    ASSERT_EQ(sweep("Test Creatures First", ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(bear->getZone(), players[1]->getZones().value(ZoneNames::TABLE));
+    EXPECT_EQ(bear->getDamage(), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Umbra"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
+    EXPECT_TRUE(partials(ges).isEmpty()) << partials(ges).join("; ").toStdString();
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(snapshot(), before);
+}
+
+TEST_F(UmbraSweepTest, APermanentTheFirstSweepOnlyWouldHaveDestroyedIsNotSkipped)
+{
+    // The Golem is saved by its Umbra, so it is still there for the second sweep: refused, never silently kept.
+    ASSERT_NO_FATAL_FAILURE(board("Test Umbra", 1, "Test Golem"));
+    const QStringList before = snapshot();
+    GameEventStorage ges;
+    EXPECT_NE(sweep("Test Artifacts First", ges), Response::RespOk);
+    EXPECT_TRUE(refusalOf(ges).contains("saved twice")) << refusalOf(ges).toStdString();
+    EXPECT_EQ(snapshot(), before);
+}
+
+TEST_F(UmbraSweepTest, ATargetedDestroySkipsATargetTheSweepBeforeItDestroys)
+{
+    startGame();
+    Server_Card *golem = put(players[1], "Test Golem", ZoneNames::TABLE);
+    ASSERT_NE(golem, nullptr);
+    ASSERT_NE(put(players[1], "Test Rock", ZoneNames::TABLE), nullptr);
+    const QStringList before = snapshot();
+    GameEventStorage ges;
+    ASSERT_EQ(castAt(players[0], "Test Sweep Doom", golem, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Golem"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Rock"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(snapshot(), before);
+}
+
+TEST_F(UmbraSweepTest, ASweepAfterAConditionalOneRefusesInsteadOfSkipping)
+{
+    // Whether the first sweep runs is only known when it is reached, so the second can't count on it.
+    startGame();
+    ASSERT_NE(put(players[1], "Test Golem", ZoneNames::TABLE), nullptr);
+    const QStringList before = snapshot();
+    GameEventStorage ges;
+    EXPECT_NE(sweep("Test Conditional Sweeps", ges), Response::RespOk);
+    EXPECT_TRUE(refusalOf(ges).contains("battlefield twice")) << refusalOf(ges).toStdString();
+    EXPECT_EQ(snapshot(), before);
+}
+
 TEST_F(UmbraSweepTest, AStolenUmbraRefusesTheSweepInsteadOfBeingLeftBehind)
 {
     ASSERT_NO_FATAL_FAILURE(board());
@@ -660,7 +766,7 @@ TEST_F(UmbraSweepTest, AConditionalDestroyOnlyRefusesWhenTheUmbraIsSentElsewhere
 TEST_F(UmbraSweepTest, ACardThatAlreadyLeftDoesNotKeepTheOthersAndIsReported)
 {
     ASSERT_NO_FATAL_FAILURE(board());
-    resolvearms::Step step{resolvearms::Step::LeaveBattlefield, {}, 0};
+    resolvearms::Step step{stepkind::LeaveBattlefield, {}, 0};
     Server_CardZone *table = players[1]->getZones().value(ZoneNames::TABLE);
     Server_CardZone *grave = players[1]->getZones().value(ZoneNames::GRAVE);
     step.cards[{players[1], players[1]}] = table->getCards();

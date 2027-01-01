@@ -1,7 +1,9 @@
 #ifndef SERVER_MANA_H
 #define SERVER_MANA_H
 
+#include "mana_summary.h"
 #include "server_card_effects.h"
+#include "server_cast_choice.h"
 
 #include <QList>
 #include <QMap>
@@ -196,23 +198,14 @@ struct ManaRecord
                                        ///< or conspire tap; undoing it clears that
     bool giftRecorded =
         false; ///< PayCost (GIFT): the payment recorded who the gift was promised to; undoing it forgets that
-    bool mutateRecorded =
-        false; ///< PayCost: the payment marked the spell as a mutating cast; undoing it clears the mark
-    bool overloadRecorded = false;  ///< PayCost: the payment marked the spell overloaded; undoing it clears the mark
-    bool evokeRecorded = false;     ///< PayCost: the payment marked the spell evoked; undoing it clears the mark
-    bool surgeRecorded = false;     ///< PayCost: the payment marked the spell surged; undoing it clears the mark
-    bool impendRecorded = false;    ///< PayCost: the payment marked the spell impended; undoing it clears the mark
-    bool bestowRecorded = false;    ///< PayCost: the payment marked the spell bestowed; undoing it clears the mark
-    bool webSlingRecorded = false;  ///< PayCost: the payment marked the spell web-slinged; undoing it clears the mark
-    bool warpRecorded = false;      ///< PayCost: the payment marked the spell warped; undoing it clears the mark
-    bool prototypeRecorded = false; ///< PayCost: the payment marked the spell prototyped; undoing it clears the mark
-    bool dashRecorded = false;      ///< PayCost: the payment marked the spell dashed; undoing it clears the mark
-    bool blitzRecorded = false;     ///< PayCost: the payment marked the spell blitzed; undoing it clears the mark
+    /// PayCost: the payment marked how the spell is cast (`recorded`); undoing it puts `castBefore` back.
+    bool castRecorded = false;
+    CastChoice recorded; ///< the mode the payment marked, and Gift when it promised one
+    CastChoice castBefore;
     /// PayCost (Disturb, More Than Meets the Eye): the payment made the spell its back face; undoing it puts
     /// `faceBefore` (the face it was cast as) back.
     bool faceRecorded = false;
     QString faceBefore;
-    bool escapeRecorded = false; ///< PayCost: the payment marked the spell cast with Escape; undoing it clears the mark
     bool exileRecorded =
         false; ///< PayCost (Disturb): the payment marked the spell exile-instead-of-graveyard (CR 702.146b)
     /// CAST-OPTION: the payment stored the chosen cast option on the spell; undoing puts the previous one back.
@@ -223,6 +216,7 @@ struct ManaRecord
     /// PayCost (KW-MORPH): the payment turned permanent `cardId` on the payer's battlefield face up (Command_FlipCard
     /// pay_cost); undoing it turns the permanent face down again, while it is still face up there.
     bool turnedUpRecorded = false;
+    FaceDownBy faceDownByBefore = FaceDownBy::Other; ///< how it had come to be face down, for that undo
     /// PayCost (ROOM-UNLOCK): the payment unlocked `unlockedDoor` of Room `cardId`; undoing it locks only that door
     /// again (keeping doors unlocked later) and restores the resulting face, while the door is still open.
     bool unlockedRecorded = false;
@@ -423,6 +417,7 @@ struct ManaTapResult
         Refused,     ///< nothing changed; `reason` says why
     } status = Refused;
     bool unsupported = false; ///< Refused because the server does not model it (the client may fall back)
+    ManaRefusal refusalKind = ManaRefusal::Other; ///< Refused: the kind of reason
     QString reason;
     QStringList options;                     ///< letters to choose each mana from
     QList<ManaChoiceOption> detailedOptions; ///< per-option ability index and secondary effects (NeedsChoice)
@@ -459,6 +454,22 @@ struct ManaSource
     int amount = 0;
 };
 
+struct InspectedManaSource;
+
+/// What summary() asks check() for in place of a tap's answer. The dry run applies every check of the tap
+/// except being (un)tapped and the pool paying the ability's own mana cost, asks nothing and changes nothing.
+struct ManaDryRun
+{
+    const InspectedManaSource *inspected = nullptr; ///< in: the card, already inspected
+    ManaRefusal blocker = ManaRefusal::None;        ///< the first ordinary refusal (summoning sickness aside)
+    QString produces;                               ///< as ManaSummaryAbility::produces
+    bool choose = false;
+    int amount = 0;
+    int picks = 0;        ///< the mana the tap asks the player to pick, before replacements
+    bool changed = false; ///< a replacement or a bonus changed what the ability itself adds
+    bool partial = false; ///< a bonus that can't be said in one entry was left out
+};
+
 /**
  * Taps a permanent for mana by its Forge mana ability and adds the mana to the six stock pool counters.
  * Knows nothing about commands, so a later priority engine can call it directly.
@@ -480,10 +491,19 @@ public:
                       const QString &abilityKey = QString()) const;
 
     /// What tap() would do, changing nothing. Done means apply() can make it happen.
-    ManaTapResult
-    check(Server_Card *card, int abilityIndex, const QStringList &choice, const QString &abilityKey = QString()) const;
+    /// @p dry: summary()'s dry run (see ManaDryRun).
+    ManaTapResult check(Server_Card *card,
+                        int abilityIndex,
+                        const QStringList &choice,
+                        const QString &abilityKey = QString(),
+                        ManaDryRun *dry = nullptr) const;
     /// Evaluates all activatable mana abilities on @p card when no specific abilityIndex was chosen.
     ManaTapResult checkAny(Server_Card *card, const QStringList &choice) const;
+    /// Every mana ability of @p card as clients are told it, the free ones first, whether or not it is
+    /// tapped. Nullopt (the server says nothing) unless card effects are automated, @p card is a face-up permanent on
+    /// the battlefield and it has a script. A tapper caches board facts for this, so it serves one pass over a board
+    /// that doesn't change.
+    std::optional<ManaSummary> summary(Server_Card *card) const;
     /// KW-CONVOKE (CR 702.51): an untapped creature the player controls, tapped to pay {1} or one mana of its colour.
     /// @p letter is the pool type the payment gets (`WUBRG`, or `C` for a colourless creature); null: the server picks,
     /// taking the first of @p preferred the creature can pay. Done means it can be tapped.
@@ -555,6 +575,8 @@ public:
                         bool checkOnly = false);
 
 private:
+    mutable std::optional<QString> spendRestriction; ///< summary(): manaSpendRestriction(), once per pass
+    mutable std::optional<bool> tapModifiers;        ///< summary(): anyTapModifier(), once per pass
     /// AUTO-TAP: what one tap of @p pain costs, after the events in @p use.
     struct AutoTapPrice
     {
@@ -629,9 +651,18 @@ struct CostPayRequest
     bool hasKicks = false; ///< the payer chose how many times to kick (ALT-S3)
     int kicks = 0;
     bool buyback = false; ///< pay the Buyback cost too
-    bool altCost = false; ///< pay the spell's AlternativeCost static instead of its mana cost (ALT-COST)
-    /// An older client set alt_cost explicitly to false: that names the normal cost when it is possible.
-    bool hasAltCostFlag = false;
+    /// ALT-COST: set when the client sent alt_cost: Alternative pays the spell's AlternativeCost static instead of its
+    /// mana cost, Normal (an older client's explicit false) names the normal cost when it is possible.
+    std::optional<CastChoice> requested;
+    CastOptions options; ///< the extra costs the payer asked for (Buyback)
+    bool wantsAlternative() const
+    {
+        return requested && requested->mode != CastMode::Normal;
+    }
+    bool wantsBuyback() const
+    {
+        return options.testFlag(CastOption::Buyback);
+    }
     /// CAST-OPTION: the cast option key the payer chose (Response_CardSupport.alt_costs[].option). When absent, the
     /// normal cost is used when possible (in hand/command or through a plain permission); outside hand/command a free
     /// or alternative-mana permission wins over it, and a sole permission or graveyard keyword is used otherwise.
@@ -699,7 +730,6 @@ struct CostPayResult
     bool optionalCostGone = false; ///< Refused: nothing is left to pay that optional cost with
     bool giftCharged = false;      ///< the payer answered the gift question: `giftValue` is the opponent (or -1, none)
     int giftValue = -1;
-    bool kickCharged = false; ///< the request's kicks (or Buyback) are in the plan
     int kicksValue = 0;
     bool replicateCharged =
         false; ///< the request's count is a Replicate count (REPLICATE): `replicatesValue` is in the plan
@@ -707,24 +737,12 @@ struct CostPayResult
     bool repeatedCostCharged =
         false; ///< the request's count is a RepeatedCost count (PSEUDO-KICKER): `repeatedCostValue` is in the plan
     int repeatedCostValue = 0;
-    bool buybackCharged = false;
-    bool mutateCharged = false;    ///< altCharged, and the alternative cost is a Mutate cost
-    bool overloadCharged = false;  ///< altCharged, and the alternative cost is an Overload cost
-    bool evokeCharged = false;     ///< altCharged, and the alternative cost is an Evoke cost
-    bool surgeCharged = false;     ///< altCharged, and the alternative cost is a Surge cost
-    bool impendCharged = false;    ///< altCharged, and the alternative cost is an Impending cost
-    bool bestowCharged = false;    ///< altCharged, and the alternative cost is a Bestow cost
-    bool webSlingCharged = false;  ///< altCharged, and the alternative cost is a Web-slinging cost
-    bool warpCharged = false;      ///< altCharged, and the alternative cost is a Warp cost
-    bool prototypeCharged = false; ///< altCharged, and the alternative cost is a Prototype cost
-    bool dashCharged = false;      ///< altCharged, and the alternative cost is a Dash cost
-    bool blitzCharged = false;     ///< altCharged, and the alternative cost is a Blitz cost
-    QString backFaceCharged; ///< altCharged, and the alternative cost casts the card as this back face (CastFace$ Back)
-    bool faceDownCharged = false; ///< KW-MORPH: the spell is face down and was priced {3} (Morph or Disguise)
-    bool altCharged = false;      ///< the plan's cost is the spell's alternative cost
-    bool cleaveCharged = false;   ///< altCharged, and the alternative cost is the spell's Cleave line
-    QString altCostText; ///< altCharged: the alternative cost as written (`0`, `PayLife<1> ExileFromHand<1/..>`)
-    QString altCostKind; ///< altCharged: the alternative-cost kind (`Prowl`, `Sneak`, `Spectacle`, `Mayhem`, ...)
+    /// What the plan charges for: the mode of the alternative cost (with the back face it casts), and Kicked (the
+    /// request's kicks are in the plan) and Buyback.
+    CastChoice charged;
+    bool altCharged = false; ///< the plan's cost is the spell's alternative cost
+    QString altCostText;     ///< altCharged: the alternative cost as written (`0`, `PayLife<1> ExileFromHand<1/..>`)
+    QString altCostKind;     ///< altCharged: the alternative-cost kind (`Prowl`, `Sneak`, `Spectacle`, `Mayhem`, ...)
     /// ALT-COST-PICK: the payment is ready but the alternative cost needs the payer's pick first (nothing was paid).
     struct AltPickOption
     {
@@ -797,6 +815,14 @@ private:
     Server_Game *game;
     Server_Player *player;
     const rules::CardScriptLibrary *library;
+
+    // The stages of pay(), in order. A returned result ends the payment there; only commit() pays.
+    struct PayWork;
+    std::optional<CostPayResult> resolveMode(PayWork &work) const;     ///< the cast mode and alternative cost
+    std::optional<CostPayResult> totalCost(PayWork &work) const;       ///< the cost, its picks, X and extra costs
+    std::optional<CostPayResult> applyReductions(PayWork &work) const; ///< taps, convoke/delve, cost-change statics
+    std::optional<CostPayResult> choosePayment(PayWork &work) const;   ///< the mana plan; a preview ends here
+    CostPayResult commit(PayWork &work) const;
 };
 
 /// Canonical tap-for-mana color signature for intelligent land grid grouping: evaluates the card's own printed/copied

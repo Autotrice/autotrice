@@ -293,18 +293,18 @@ protected:
 
     Server_Player *active() const
     {
-        return players[game->getActivePlayer()];
+        return players[game->turn().getActivePlayer()];
     }
 
     Server_Player *another() const
     {
-        return players[(game->getActivePlayer() + 1) % 2];
+        return players[(game->turn().getActivePlayer() + 1) % 2];
     }
 
     /// Main phase 1, with the trigger of @p name (@p owner's) waiting because the active player played a creature.
     void waitFor(Server_Player *owner, const QString &name = "Test Warden")
     {
-        game->setActivePhase(3);
+        game->turn().setActivePhase(3);
         put(owner, name, ZoneNames::TABLE);
         Server_Card *bear = bearInHand(active());
         ASSERT_NE(bear, nullptr);
@@ -327,13 +327,13 @@ protected:
                        const Server_Player *owner,
                        const std::string &card = "Test Warden")
     {
-        const int phase = game->getActivePhase();
-        const int turn = game->getActivePlayer();
+        const int phase = game->turn().getActivePhase();
+        const int turn = game->turn().getActivePlayer();
         const int entries = game->nextUndoEntryId();
         forgetRefusals();
         EXPECT_EQ(refused(), Response::RespContextError);
-        EXPECT_EQ(game->getActivePhase(), phase);
-        EXPECT_EQ(game->getActivePlayer(), turn);
+        EXPECT_EQ(game->turn().getActivePhase(), phase);
+        EXPECT_EQ(game->turn().getActivePlayer(), turn);
         EXPECT_EQ(game->nextUndoEntryId(), entries) << "a refused pass leaves nothing to undo";
         for (int i = 0; i < 2; ++i) {
             ASSERT_EQ(uis[i]->refusals.size(), 1);
@@ -379,7 +379,7 @@ TEST_F(PassWhileTriggerWaitsTest, EveryWayOfPassingIsRefusedUntilTheTriggerIsRes
     ASSERT_EQ(resolve(player, firstOffer(player)), Response::RespOk);
     EXPECT_EQ(player->getLifeTotal(), 41);
     EXPECT_EQ(goTo(player, 4), Response::RespOk);
-    EXPECT_EQ(game->getActivePhase(), 4);
+    EXPECT_EQ(game->turn().getActivePhase(), 4);
     EXPECT_EQ(pass(player), Response::RespOk);
     EXPECT_NE(active(), player);
 }
@@ -412,10 +412,10 @@ TEST_F(PassWhileTriggerWaitsTest, APassThatStopsForAPhaseTriggerGoesOnOnceItIsRe
 {
     startGame();
     Server_Player *player = active();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     put(player, "Test Herald", ZoneNames::TABLE);
     ASSERT_EQ(pass(player), Response::RespOk);
-    ASSERT_EQ(game->getActivePhase(), 4) << "the pass stopped where the trigger was offered";
+    ASSERT_EQ(game->turn().getActivePhase(), 4) << "the pass stopped where the trigger was offered";
     ASSERT_EQ(offersOn(player), 1);
     expectRefused([&] { return pass(player); }, player, player, "Test Herald");
     ASSERT_EQ(resolve(player, firstOffer(player)), Response::RespOk);
@@ -481,7 +481,7 @@ TEST_F(PassWhileTriggerWaitsTest, AJudgePassesAnyway)
     ASSERT_NE(player, players[2]);
     waitFor(player);
     EXPECT_EQ(goTo(players[2], 4), Response::RespOk);
-    EXPECT_EQ(game->getActivePhase(), 4);
+    EXPECT_EQ(game->turn().getActivePhase(), 4);
     EXPECT_EQ(pass(players[2]), Response::RespOk);
     EXPECT_NE(active(), player);
     EXPECT_EQ(offersOn(player), 1) << "the trigger stays where it was";
@@ -503,7 +503,7 @@ TEST_F(PassWhileTriggerWaitsTest, AJudgeActingForThePlayerPassesAnyway)
     GameCommand step;
     step.MutableExtension(Command_SetActivePhase::ext)->set_phase(4);
     ASSERT_EQ(asJudge(step), Response::RespOk);
-    EXPECT_EQ(game->getActivePhase(), 4);
+    EXPECT_EQ(game->turn().getActivePhase(), 4);
     GameCommand turn;
     turn.MutableExtension(Command_NextTurn::ext);
     ASSERT_EQ(asJudge(turn), Response::RespOk);
@@ -514,7 +514,7 @@ TEST_F(PassWhileTriggerWaitsTest, SpellsAndActivatedAbilitiesDoNotStopAPass)
 {
     startGame();
     Server_Player *player = active();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     const Server_Card *font = put(player, "Test Font", ZoneNames::TABLE);
     GameCommand gc;
     auto *activate = gc.MutableExtension(Command_ActivateAbility::ext);
@@ -524,7 +524,7 @@ TEST_F(PassWhileTriggerWaitsTest, SpellsAndActivatedAbilitiesDoNotStopAPass)
     ASSERT_EQ(offersOn(player), 1);
     put(player, "Test Linger", ZoneNames::STACK);
     EXPECT_EQ(goTo(player, 4), Response::RespOk);
-    EXPECT_EQ(game->getActivePhase(), 4);
+    EXPECT_EQ(game->turn().getActivePhase(), 4);
 }
 
 TEST_F(PassWhileTriggerWaitsTest, APassInAHeldCleanupSaysWhatWaits)

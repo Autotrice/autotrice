@@ -449,6 +449,7 @@ struct ResolveUndoStep
     int lifeDelta = 0;
     int cardId = -1;     ///< Damage, CardCounter, Tap: the permanent on playerId's battlefield
     int counterId = 0;   ///< CardCounter, Counter
+    bool counterIdExact = false; ///< CardCounter: undo restores under counterId itself, not the id the name resolves to
     QString counterType; ///< CardCounter: the name the counter had, empty for an unnamed one
     /// CardCounter: KW-SUSPEND: the zone of a card that is not a permanent (a suspended card in exile); empty is the
     /// battlefield.

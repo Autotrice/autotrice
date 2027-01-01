@@ -20,6 +20,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effect_limits.h>
 #include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/link_condition.h>
 #include <libcockatrice/rules/link_specs/tap_untap_link_spec.h>
@@ -168,16 +169,20 @@ namespace
 class TapEffect : public PlannedEffect
 {
 public:
-    TapEffect(Server_Card *_card,
+    TapEffect(const RememberedObject &_subject,
+              Server_Card *_card,
               Server_Player *_controller,
               bool _tap,
               const rules::CardScriptLibrary *_library = nullptr)
-        : card(_card), controller(_controller), tap(_tap), library(_library)
+        : card(_card), controller(_controller), tap(_tap), library(_library), subject(_subject)
     {
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
+        if (!followSubject(subject, controller)) {
+            return;
+        }
         if (card->getTapped() == tap) {
             return; // already as asked: nothing to change or undo
         }
@@ -201,6 +206,7 @@ private:
     Server_Player *controller;
     bool tap;
     const rules::CardScriptLibrary *library;
+    RememberedObject subject; ///< the permanent when planned (EffectPlanContext::plannedPermanent)
 };
 
 /// KW-SADDLE (CR 702.171): the Mount becomes saddled until end of turn (Server_Card::saddledEpoch). Undo puts the
@@ -233,7 +239,7 @@ public:
             event.subjectZoneChanges = card->getZoneChanges();
             event.controllerId = controller->getPlayerId();
             serverrules::applyPublicIdentity(event, card);
-            event.turnPlayerId = controller->getGame()->getActivePlayer();
+            event.turnPlayerId = controller->getGame()->turn().getActivePlayer();
             event.firstTimeSaddled = true;
             controller->getGame()->noteTriggerEvent(event);
         }
@@ -269,7 +275,7 @@ public:
         event.subjectZoneChanges = card->getZoneChanges();
         event.controllerId = controller->getPlayerId();
         serverrules::applyPublicIdentity(event, card);
-        event.turnPlayerId = controller->getGame()->getActivePlayer();
+        event.turnPlayerId = controller->getGame()->turn().getActivePlayer();
         event.crewCard = creature;
         event.crewControllerId = controller->getPlayerId();
         event.crewCount = 1;
@@ -399,7 +405,7 @@ public:
             if (card->getTapped() && untapEffectBlocked(controller->getGame(), *library, card, cardController)) {
                 continue;
             }
-            TapEffect(card, cardController, false).execute(ges, undoSteps);
+            TapEffect({}, card, cardController, false).execute(ges, undoSteps);
         }
     }
 
@@ -517,7 +523,7 @@ public:
         if (candidates.isEmpty()) {
             return QStringLiteral("you control no other untapped creature to station with");
         }
-        if (candidates.size() > 100) {
+        if (candidates.size() > rules::kMaxListedCandidates) {
             return QStringLiteral("too many creatures to list; station by hand");
         }
         PromptSpec prompt;
@@ -550,7 +556,7 @@ public:
         if (!chosen) {
             return QStringLiteral("no creature was chosen to station with");
         }
-        out.effects.append(std::make_shared<TapEffect>(chosen, ctx.caster, true));
+        out.effects.append(std::make_shared<TapEffect>(ctx.plannedPermanent(chosen), chosen, ctx.caster, true));
         // T5b keyword actions: Mode$ Stationed sees the Spacecraft and the creature that stationed it, whether or
         // not its power was more than zero.
         out.effects.append(std::make_shared<StationedEffect>(spacecraft, ctx.caster, chosen,
@@ -640,11 +646,12 @@ public:
             }
             if (exactly && most == candidates.size()) { // no choice to make
                 for (const EffectTarget &each : candidates) {
-                    out.effects.append(std::make_shared<TapEffect>(each.card, each.controller, false));
+                    out.effects.append(std::make_shared<TapEffect>(ctx.plannedPermanent(each.card), each.card,
+                                                                   each.controller, false));
                 }
                 continue;
             }
-            if (candidates.size() > 100) {
+            if (candidates.size() > rules::kMaxListedCandidates) {
                 return QStringLiteral("too many permanents to list; untap by hand");
             }
             PromptSpec prompt;
@@ -670,7 +677,8 @@ public:
             for (const EffectTarget &each : candidates) {
                 if (keys.contains(
                         QStringLiteral("p%1c%2").arg(each.controller->getPlayerId()).arg(each.card->getId()))) {
-                    out.effects.append(std::make_shared<TapEffect>(each.card, each.controller, false));
+                    out.effects.append(std::make_shared<TapEffect>(ctx.plannedPermanent(each.card), each.card,
+                                                                   each.controller, false));
                 }
             }
         }
@@ -740,7 +748,7 @@ public:
         if (candidates.isEmpty()) {
             return {};
         }
-        if (candidates.size() > 100) {
+        if (candidates.size() > rules::kMaxListedCandidates) {
             return QStringLiteral("too many permanents to list; tap by hand");
         }
         int most = candidates.size();
@@ -780,7 +788,8 @@ public:
                 if (rememberTapped && !ctx.remembered->cards.contains(each.card)) {
                     ctx.remembered->cards.append(each.card);
                 }
-                out.effects.append(std::make_shared<TapEffect>(each.card, each.controller, true, ctx.library));
+                out.effects.append(std::make_shared<TapEffect>(ctx.plannedPermanent(each.card), each.card,
+                                                               each.controller, true, ctx.library));
             }
         }
         return {};
@@ -832,19 +841,10 @@ public:
         const auto addTap = [&](Server_Card *card, Server_Player *controller, QString &refusal) {
             bool tapIt = tap;
             if (tapOrUntap) {
-                PromptSpec prompt;
-                prompt.kind = PromptSpec::PickMode;
-                prompt.responderId = ctx.caster->getPlayerId();
-                prompt.min = 1;
-                prompt.max = 1;
-                prompt.text = QStringLiteral("Tap or untap %1").arg(nameOf(card));
-                PromptOption tapOption;
-                tapOption.key = QStringLiteral("tap");
-                tapOption.label = QStringLiteral("Tap %1").arg(nameOf(card));
-                PromptOption untapOption;
-                untapOption.key = QStringLiteral("untap");
-                untapOption.label = QStringLiteral("Untap %1").arg(nameOf(card));
-                prompt.options = {tapOption, untapOption};
+                const PromptSpec prompt = twoOptionPrompt(
+                    PromptSpec::PickMode, ctx.caster->getPlayerId(),
+                    QStringLiteral("Tap or untap %1").arg(nameOf(card)), QStringLiteral("tap"), QStringLiteral("untap"),
+                    QStringLiteral("Tap %1").arg(nameOf(card)), QStringLiteral("Untap %1").arg(nameOf(card)));
                 QStringList keys;
                 if (!ctx.ask(prompt, keys)) {
                     refusal = QStringLiteral("asked"); // the resolver reports the question
@@ -859,7 +859,8 @@ public:
                 untapEffectBlocked(ctx.caster ? ctx.caster->getGame() : nullptr, *ctx.library, card, controller)) {
                 return; // "can't become untapped": it stays tapped
             }
-            out.effects.append(std::make_shared<TapEffect>(card, controller, tapIt, ctx.library));
+            out.effects.append(
+                std::make_shared<TapEffect>(ctx.plannedPermanent(card), card, controller, tapIt, ctx.library));
         };
         QString refusal;
         if (!rules::TapUntapLinkSpec(link).hasValidTgts()) {

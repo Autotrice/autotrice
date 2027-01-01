@@ -22,8 +22,10 @@
 
 #include "copy_origin_ptr.h"
 #include "effect_duration.h"
+#include "mana_summary.h"
 #include "remembered_object.h"
 #include "server_arrowtarget.h"
+#include "server_cast_choice.h"
 
 #include <QList>
 #include <QMap>
@@ -271,6 +273,14 @@ struct CombatBlockSnapshot
     QList<CardRef> blockedBySource;  ///< the attackers the source blocks (`blockedBySource`)
 };
 
+/// How a face-down permanent came to be face down, where the rules give it something for that.
+enum class FaceDownBy
+{
+    Other,    ///< morph, manifest, an effect that turned it face down, or by hand: nothing more than a 2/2 creature
+    Disguise, ///< cast face down for its disguise cost (CR 702.168a): ward {2}
+    Cloak,    ///< cloaked (CR 701.58a): ward {2}
+};
+
 /// Per-card rules state: everything the rules engine tracks on a Server_Card beyond its board attributes (tapped,
 /// counters, P/T, annotation...). Server-only except what fillInfo() sends. Grouped so that clearing on a zone
 /// change, serialising for a client and capturing for undo each have one place (docs/forge-rules.md, "Card state
@@ -309,6 +319,11 @@ struct CardRulesState
     bool attackMustAttack = false;
     QStringList attackGoadedByReported;
     bool attackMustAttackReported = false;
+    /// The mana summary clients were last told (ServerInfo_Card.mana, Event_CardEffectsChanged);
+    /// manaReportedValid false: they were told none. Derived from the board by syncCardEffects. Z: any reset, leaving
+    /// the battlefield, turning face down; R: mana; U: kept live.
+    ManaSummary manaReported;
+    bool manaReportedValid = false;
     /// Damage marked this turn. Z: any reset; R: damage; U: no, kept live (restoreCardState re-sends it as an attribute
     /// event).
     int damage = 0;
@@ -563,12 +578,12 @@ struct CardRulesState
     /// exile: on a later turn it is cast without paying its mana cost. Z: cleared on any zone change except exile ->
     /// stack (the spell stays plotted while it is cast); R: no; U: yes (whole-struct snapshot).
     int plottedEpoch = -1;
-    /// KW-CLOAK (CR 701.58), server-only: this card was put onto the battlefield face down by `DB$ Cloak`, so it is a
-    /// 2/2 creature and its controller may turn it face up for its mana cost if it is a creature card. Its ward {2}
-    /// is read where a face-down permanent's keywords are (#1986). A manual face-down flip clears it. Read only while
-    /// the card is face down; a turn-face-up leaves it set so undoing that flip brings the state back. Z: any reset (a
-    /// new object is not cloaked); R: no (the face-down card is all a client sees); U: yes (whole-struct snapshot).
-    bool cloaked = false;
+    /// KW-CLOAK, KW-MORPH, server-only: how this permanent came to be face down. Its ward {2} (CR 701.58a, 702.168a)
+    /// and a cloaked creature's turn-up for its mana cost follow from this, never from the hidden card.
+    /// Server_Card::setFaceDown clears it on every flip, so whoever turns the card face down sets it afterwards, and an
+    /// undo that hides the card again puts the old one back. Z: any reset; R: no (the face-down card is all a client
+    /// sees); U: yes (whole-struct snapshot).
+    FaceDownBy faceDownBy = FaceDownBy::Other;
     /// KW-SUSPEND, server-only: the id of the player who cast this card with suspend (CR 702.62e: the creature has
     /// haste while that player controls it), -1 otherwise. Set by the suspend Play once the card is on the stack. Z:
     /// cleared on any zone change except stack -> battlefield; R: no (server-only; grantedKeywordsOf recomputes haste
@@ -588,9 +603,11 @@ struct CardRulesState
     /// zone change (the resolve reads it before moving); R: no (server-only); U: yes (whole-struct snapshot; the Play
     /// undo moves the card back, which clears it).
     bool exileInsteadOfGrave = false;
-    /// Server-only: the spell was paid with its Escape cost, so a Harmonize or Jump-start given to the card doesn't
-    /// exile it. Z: cleared on any zone change; R: no (server-only); U: yes (whole-struct snapshot).
-    bool escapeCast = false;
+    /// How the spell was cast (#4657, CR 601.2b, 118.9a), server-only: CostPayer sets the mode as it charges the
+    /// cost, and a payment undo puts it back. It decides what the spell and the permanent it becomes do (evoke
+    /// sacrifice, prototype face, warp exile and so on). Z: cleared with the cast payment, Escape on any zone change;
+    /// R: no; U: yes. Read while the card is on the stack or battlefield.
+    CastChoice castAs_;
     /// KW-CIPHER, server-only: the spell resolved off the stack (not countered or fizzled), set just before the move
     /// off the stack so the ZoneChanged event records it. Z: cleared on any zone change; R: no (server-only); U: yes
     /// (whole-struct snapshot; undoing the resolve restores the pre-resolve false).
@@ -707,43 +724,9 @@ struct CardRulesState
     /// `known` false). Z: any zone change; R: no; U: yes (the resolve record keeps it beside the count).
     QList<VanishedTarget> vanishedFacts;
     bool buybackPaid = false;
-    /// KW-EVOKE, server-only: CostPayer charged the card's evoke cost (CR 702.74), so its enters trigger sacrifices it.
-    /// Z, R, U as buybackPaid (set by the payment, cleared by its undo); read while the card is on the stack or
-    /// battlefield.
-    bool evoked = false;
-    /// KW-SURGE, server-only: CostPayer charged the card's surge cost (CR 702.117), so `Condition$ Surge` links run.
-    /// Z, R, U as evoked.
-    bool surged = false;
-    /// KW-BLITZ, server-only: CostPayer charged the card's blitz cost (CR 702.152), so its haste, dies-draw and
-    /// end-step sacrifice riders run. Z, R, U as evoked.
-    bool blitzed = false;
     /// KW-MAYFLASHSAC, server-only: the cast used `K:MayFlashSac` for its flash (it needed flash and nothing else gave
-    /// it), so the permanent it becomes is sacrificed at the next end step. Z, R, U as evoked.
+    /// it), so the permanent it becomes is sacrificed at the next end step. Z, R, U as castAs_.
     bool mayFlashSacrificed = false;
-    /// KW-PROTOTYPE, server-only: CostPayer charged the card's prototype cost (CR 702.160), so on the stack and the
-    /// battlefield its mana cost, colour and P/T are the prototype's (CR 718.3b). Z, R, U as evoked.
-    bool prototyped = false;
-    /// KW-DASH, server-only: CostPayer charged the card's dash cost (CR 702.109), so its haste and return to hand
-    /// apply. Z, R, U as evoked.
-    bool dashed = false;
-    /// KW-IMPENDING, server-only: CostPayer charged the card's impending cost (CR 702.176), so it enters with time
-    /// counters and is not a creature while it has one. Z, R, U as evoked; kept on the battlefield.
-    bool impended = false;
-    /// KW-BESTOW, server-only: CostPayer charged the card's bestow cost (CR 702.103), so it is an Aura spell with
-    /// enchant creature and, once attached, an Aura permanent. Cleared when it is unattached (it is a creature again)
-    /// and when it leaves the stack or battlefield. Z, R, U as evoked.
-    bool bestowed = false;
-    /// KW-WARP, server-only: CostPayer charged the card's warp cost (CR 702.185), so it is exiled at the next end step.
-    /// Z, R, U as evoked.
-    bool warped = false;
-    /// KW-WEBSLINGING, server-only: CostPayer charged the card's web-slinging cost. Z, R, U as evoked.
-    bool webSlinged = false;
-    /// KW-OVERLOAD, server-only: CostPayer charged the card's overload cost (CR 702.96), so it resolves its "each"
-    /// text. Z, R, U as evoked.
-    bool overloaded = false;
-    /// KW-MUTATE, server-only: CostPayer charged the card's mutate cost (CR 702.140), so it merges with its target
-    /// as it resolves. Z, R, U as evoked.
-    bool mutateCast = false;
     /// COST-PAID-LKI, server-only, on an ability token: the permanents its cost sacrificed and the cards it discarded,
     /// as they were when the cost was paid (`Sacrificed$CardPower`, `Discarded$CardManaCost`). Empty/unset: the server
     /// did not pay that part. Z: same as xPaid (a new stack entry, or a move to any zone but the stack and the
@@ -1143,6 +1126,9 @@ public:
     }
 
 private:
+    /// Drops an open BoardEvalScope's cached answers: the face, the copied card or the host of this card changed.
+    void invalidateEvalCache() const;
+
     /// The per-card rules state (see CardRulesState): everything the rules engine tracks on a card beyond its
     /// board attributes.
     CardRulesState rules;
@@ -1189,12 +1175,7 @@ public:
         return serial;
     }
     /// Undo making a token again: the new object takes over the identity of the one it replaces.
-    void adoptSerial(quintptr oldSerial)
-    {
-        if (oldSerial != 0) {
-            serial = oldSerial;
-        }
-    }
+    void adoptSerial(quintptr oldSerial);
     CardRef getCardRef() const
     {
         return cardRef;
@@ -1241,12 +1222,7 @@ public:
     {
         return stickers;
     }
-    void removeLastSticker()
-    {
-        if (!stickers.isEmpty()) {
-            stickers.removeLast();
-        }
-    }
+    void removeLastSticker();
     void removeSticker(const QString &label)
     {
         stickers.removeOne(label);
@@ -1268,12 +1244,7 @@ public:
         return facedown;
     }
     /// DIG-WITHMAYLOOK: @p playerId may look at this card while it is face down in exile.
-    void addMayLookFaceDown(int playerId)
-    {
-        if (playerId >= 0) {
-            rules.mayLookFaceDownPlayers.insert(playerId);
-        }
-    }
+    void addMayLookFaceDown(int playerId);
     bool mayLookFaceDown(int playerId) const
     {
         return playerId >= 0 && rules.mayLookFaceDownPlayers.contains(playerId);
@@ -1501,11 +1472,7 @@ public:
     {
         return rules.saddledMountIds;
     }
-    void setSaddlerRecord(int epoch, const QList<int> &mountIds)
-    {
-        rules.saddlerEpoch = epoch;
-        rules.saddledMountIds = mountIds;
-    }
+    void setSaddlerRecord(int epoch, const QList<int> &mountIds);
     int getSaddledEpoch() const
     {
         return rules.saddledEpoch;
@@ -1556,11 +1523,7 @@ public:
     {
         return destroyOnZoneChange;
     }
-    void setCastInfo(const QString &fromZone, int taxOwed)
-    {
-        rules.castFromZone = fromZone;
-        rules.castTaxOwed = taxOwed;
-    }
+    void setCastInfo(const QString &fromZone, int taxOwed);
     /// CAST-OPTION: the option this spell was cast with and whether it leaves the stack into exile.
     const QString &getCastOption() const
     {
@@ -1574,12 +1537,7 @@ public:
     {
         return rules.castOptionLeaveReason;
     }
-    void setCastOption(const QString &key, bool exilesOnLeave = false, const QString &leaveReason = QString())
-    {
-        rules.castOption = key;
-        rules.castOptionExilesOnLeave = exilesOnLeave;
-        rules.castOptionLeaveReason = leaveReason;
-    }
+    void setCastOption(const QString &key, bool exilesOnLeave = false, const QString &leaveReason = QString());
     enum MadnessState
     {
         MadnessNone = 0,
@@ -1611,11 +1569,7 @@ public:
     {
         return rules.castModes;
     }
-    void setCastModes(const QStringList &modes)
-    {
-        rules.castModes = modes;
-        rules.castModesChosen = true;
-    }
+    void setCastModes(const QStringList &modes);
     /// 17b: the additional cost chosen at cast (-1: not chosen).
     int getExtraCostChoice() const
     {
@@ -1655,12 +1609,7 @@ public:
     {
         return rules.splicedCardNames;
     }
-    void setSplicedCardIds(const QList<int> &ids, const QStringList &names = {})
-    {
-        rules.splicedCardIds = ids;
-        rules.splicedCardNames = names;
-        rules.spliceChosen = true;
-    }
+    void setSplicedCardIds(const QList<int> &ids, const QStringList &names = {});
     int getForetoldEpoch() const
     {
         return rules.foretoldEpoch;
@@ -1674,27 +1623,23 @@ public:
     {
         rules.foretoldGrantedCost = cost;
     }
-    /// KW-CLOAK: this face-down permanent was cloaked (CR 701.58); it has ward {2} while face down and may be turned
-    /// face up for its mana cost if it is a creature card.
+    FaceDownBy getFaceDownBy() const
+    {
+        return rules.faceDownBy;
+    }
+    void setFaceDownBy(FaceDownBy by)
+    {
+        rules.faceDownBy = by;
+    }
+    /// KW-CLOAK: this face-down permanent was cloaked (CR 701.58); it may be turned face up for its mana cost if it is
+    /// a creature card.
     bool isCloaked() const
     {
-        return rules.cloaked;
-    }
-    void setCloaked(bool value)
-    {
-        rules.cloaked = value;
+        return rules.faceDownBy == FaceDownBy::Cloak;
     }
     int getSuspendCastBy() const
     {
         return rules.suspendCastBy;
-    }
-    bool getEscapeCast() const
-    {
-        return rules.escapeCast;
-    }
-    void setEscapeCast(bool value)
-    {
-        rules.escapeCast = value;
     }
     bool getExileInsteadOfGrave() const
     {
@@ -1761,11 +1706,7 @@ public:
     {
         return rules.costRollName;
     }
-    void setCostRollResult(const QString &name, int value)
-    {
-        rules.costRollName = value < 0 ? QString() : name;
-        rules.costRollResult = value;
-    }
+    void setCostRollResult(const QString &name, int value);
     const QList<int> &getManaSpent() const
     {
         return rules.manaSpent;
@@ -1778,11 +1719,7 @@ public:
     {
         return rules.convoked;
     }
-    void setConvoked(int value, QList<RememberedObject> objects = {})
-    {
-        rules.convoked = value;
-        rules.convokedObjects = std::move(objects);
-    }
+    void setConvoked(int value, QList<RememberedObject> objects = {});
     const QList<RememberedObject> &getConvokedObjects() const
     {
         return rules.convokedObjects;
@@ -1837,11 +1774,7 @@ public:
         return rules.loyaltyPaidEpoch == epoch ? rules.loyaltyPaidCount : 0;
     }
     /// Counts a loyalty activation in turn @p epoch.
-    void recordLoyaltyAct(int epoch)
-    {
-        rules.loyaltyPaidCount = rules.loyaltyPaidEpoch == epoch ? rules.loyaltyPaidCount + 1 : 1;
-        rules.loyaltyPaidEpoch = epoch;
-    }
+    void recordLoyaltyAct(int epoch);
     /// Takes back the latest loyalty activation; @p prevEpoch is what getLoyaltyPaidEpoch() held before the first
     /// activation of the turn.
     void undoLoyaltyAct(int prevEpoch);
@@ -1862,26 +1795,11 @@ public:
     {
         rules.exhausted.insert(key);
     }
-    void unexhaust(const QString &key, int zoneChangesThen)
-    {
-        if (zoneChangesThen == rules.zoneChanges) {
-            rules.exhausted.remove(key);
-        }
-    }
+    void unexhaust(const QString &key, int zoneChangesThen);
     /// EXHAUST: records that this object activated @p key as ability token @p token.
-    void exhaust(const QString &key, Server_Card *token)
-    {
-        rules.exhausted.insert(key);
-        token->rules.exhaustKey = key;
-        token->rules.exhaustSourceZoneChanges = rules.zoneChanges;
-    }
+    void exhaust(const QString &key, Server_Card *token);
     /// EXHAUST: ability token @p token was taken back; this object (unless it is a new one since) may activate again.
-    void unexhaust(const Server_Card *token)
-    {
-        if (!token->rules.exhaustKey.isEmpty() && token->rules.exhaustSourceZoneChanges == rules.zoneChanges) {
-            rules.exhausted.remove(token->rules.exhaustKey);
-        }
-    }
+    void unexhaust(const Server_Card *token);
     bool isActivationCounted() const
     {
         return rules.activationCounted;
@@ -1890,11 +1808,7 @@ public:
     {
         return rules.activationCountedEpoch;
     }
-    void setActivationCounted(bool value, int epoch = -1)
-    {
-        rules.activationCounted = value;
-        rules.activationCountedEpoch = epoch;
-    }
+    void setActivationCounted(bool value, int epoch = -1);
     const QString &getActivationCountedEffectKey() const
     {
         return rules.activationCountedEffectKey;
@@ -1947,78 +1861,21 @@ public:
     {
         return rules.buybackPaid;
     }
-    bool isEvoked() const
+    const CastChoice &castAs() const
     {
-        return rules.evoked;
+        return rules.castAs_;
     }
-    void setEvoked(bool value)
+    void setCastAs(const CastChoice &choice)
     {
-        rules.evoked = value;
+        rules.castAs_ = choice;
     }
-    bool isSurged() const
+    /// Sets the mode and leaves the options; a later mode replaces an earlier one.
+    void setCastMode(CastMode mode)
     {
-        return rules.surged;
+        rules.castAs_.mode = mode;
     }
-    void setSurged(bool value)
-    {
-        rules.surged = value;
-    }
-    bool isBlitzed() const
-    {
-        return rules.blitzed;
-    }
-    bool isPrototyped() const
-    {
-        return rules.prototyped;
-    }
-    void setPrototyped(bool value)
-    {
-        rules.prototyped = value;
-    }
-    bool isDashed() const
-    {
-        return rules.dashed;
-    }
-    bool isBestowed() const
-    {
-        return rules.bestowed;
-    }
-    void setBestowed(bool value)
-    {
-        rules.bestowed = value;
-    }
-    void setDashed(bool value)
-    {
-        rules.dashed = value;
-    }
-    bool isImpended() const
-    {
-        return rules.impended;
-    }
-    void setImpended(bool value)
-    {
-        rules.impended = value;
-    }
-    bool isWarped() const
-    {
-        return rules.warped;
-    }
-    void setWarped(bool value)
-    {
-        rules.warped = value;
-    }
-    bool isWebSlinged() const
-    {
-        return rules.webSlinged;
-    }
-    void setWebSlinged(bool value)
-    {
-        rules.webSlinged = value;
-    }
-    void setBlitzed(bool value)
-    {
-        rules.blitzed = value;
-    }
+    /// Back to Normal, only if the spell was cast in @p mode.
+    void clearCastMode(CastMode mode);
     bool isMayFlashSacrificed() const
     {
         return rules.mayFlashSacrificed;
@@ -2026,22 +1883,6 @@ public:
     void setMayFlashSacrificed(bool value)
     {
         rules.mayFlashSacrificed = value;
-    }
-    bool isMutateCast() const
-    {
-        return rules.mutateCast;
-    }
-    void setMutateCast(bool value)
-    {
-        rules.mutateCast = value;
-    }
-    bool isOverloaded() const
-    {
-        return rules.overloaded;
-    }
-    void setOverloaded(bool value)
-    {
-        rules.overloaded = value;
     }
     const std::optional<QList<rules::CardFacts>> &getPaidSacrificed() const
     {
@@ -2091,11 +1932,7 @@ public:
     {
         return rules.paidTappedObjects;
     }
-    void setPaidTapped(std::optional<QList<rules::CardFacts>> tapped, QList<RememberedObject> objects = {})
-    {
-        rules.paidTapped = std::move(tapped);
-        rules.paidTappedObjects = std::move(objects);
-    }
+    void setPaidTapped(std::optional<QList<rules::CardFacts>> tapped, QList<RememberedObject> objects = {});
     void setPaidReturned(std::optional<QList<rules::CardFacts>> returned)
     {
         rules.paidReturned = std::move(returned);
@@ -2105,15 +1942,7 @@ public:
                       QList<RememberedObject> sacrificedObjects = {},
                       QList<RememberedObject> discardedObjects = {},
                       std::optional<QList<rules::CardFacts>> exiled = std::nullopt,
-                      QList<RememberedObject> exiledObjects = {})
-    {
-        rules.paidSacrificed = std::move(sacrificed);
-        rules.paidDiscarded = std::move(discarded);
-        rules.paidExiled = std::move(exiled);
-        rules.paidSacrificedObjects = std::move(sacrificedObjects);
-        rules.paidDiscardedObjects = std::move(discardedObjects);
-        rules.paidExiledObjects = std::move(exiledObjects);
-    }
+                      QList<RememberedObject> exiledObjects = {});
     const QList<RememberedObject> &getPaidSacrificedObjects() const
     {
         return rules.paidSacrificedObjects;
@@ -2211,11 +2040,7 @@ public:
     /// The optional additional cost can't be paid any more: its question is open again, and so are the modes, whose
     /// number may depend on it.
     void reopenExtraCostChoice();
-    void setKickerPaid(int kicks, bool buyback)
-    {
-        rules.timesKicked = kicks;
-        rules.buybackPaid = buyback;
-    }
+    void setKickerPaid(int kicks, bool buyback);
     bool isUnearthed() const
     {
         return rules.unearthed;
@@ -2314,23 +2139,10 @@ public:
         return previousCardIds.value(playerId, -1);
     }
     /// #4501: remembers the id this object had while @p playerId controlled it, before a control change to another.
-    void rememberPreviousCardId(int playerId, int cardId)
-    {
-        if (playerId >= 0 && cardId >= 0) {
-            previousCardIds.insert(playerId, cardId);
-        }
-    }
-    void setCoords(int x, int y)
-    {
-        coord_x = x;
-        coord_y = y;
-    }
+    void rememberPreviousCardId(int playerId, int cardId);
+    void setCoords(int x, int y);
     /// FREEFORM: battlefield position in thousandths of the battlefield's size, or -1/-1 for the grid position.
-    void setFreePosition(int x, int y)
-    {
-        freeX = x;
-        freeY = y;
-    }
+    void setFreePosition(int x, int y);
     [[nodiscard]] bool hasFreePosition() const
     {
         return freeX >= 0 && freeY >= 0;
@@ -2413,11 +2225,7 @@ public:
     {
         ptOverride = _ptOverride;
     }
-    void setManualPtDelta(int power, int toughness)
-    {
-        manualPowerDelta = power;
-        manualToughnessDelta = toughness;
-    }
+    void setManualPtDelta(int power, int toughness);
     void setAnnotation(const QString &_annotation)
     {
         annotation = _annotation;
@@ -2512,11 +2320,7 @@ public:
     {
         return rules.chosenNumberSecret;
     }
-    void setChosenNumber(std::optional<int> value, bool secret)
-    {
-        rules.chosenNumber = value;
-        rules.chosenNumberSecret = secret;
-    }
+    void setChosenNumber(std::optional<int> value, bool secret);
     const QString &getChosenName() const
     {
         return rules.chosenName;
@@ -2543,12 +2347,7 @@ public:
         rules.chosenNames = names;
     }
     /// Adds @p name to the chosen names once; chosenName keeps only the last.
-    void addChosenName(const QString &name)
-    {
-        if (!name.isEmpty() && !rules.chosenNames.contains(name)) {
-            rules.chosenNames.append(name);
-        }
-    }
+    void addChosenName(const QString &name);
     /// CHOSEN-STATE: the chosen / imprinted cards that still exist, in the order they were added.
     QList<Server_Card *> getChosenCards() const;
     QList<Server_Card *> getImprintedCards() const;
@@ -2597,11 +2396,7 @@ public:
         return rules.rememberedMissed;
     }
     /// F3-4: a chain that remembers was refused: the memory is unknown from now on. Changes no visible state.
-    void markRememberedMissed()
-    {
-        rules.rememberedMissed = true;
-        rules.rememberedKnown = false;
-    }
+    void markRememberedMissed();
     /// NOTED-CARD: {name, providerId, ...}.
     QStringList getNotedCards() const
     {
@@ -2620,10 +2415,7 @@ public:
     {
         return rules.copyOf;
     }
-    void setCopyOf(const QString &value)
-    {
-        rules.copyOf = value;
-    }
+    void setCopyOf(const QString &value);
     /// The copy this card was when it left the battlefield at zone-change count @p zoneChangesThen (the count its
     /// leaving event recorded); empty when it was no copy or has moved again since.
     QString departedCopyOf(int zoneChangesThen) const
@@ -2646,10 +2438,7 @@ public:
     {
         return rules.copyMods;
     }
-    void setCopyMods(const CardRulesState::CopyMods &mods)
-    {
-        rules.copyMods = mods;
-    }
+    void setCopyMods(const CardRulesState::CopyMods &mods);
     bool isTempCopy() const
     {
         return rules.tempCopy;
@@ -2848,11 +2637,7 @@ public:
     {
         return offer().spawnerEventSet;
     }
-    void setSpawnerEvent(const TriggerEventRecord &event)
-    {
-        offerMut().spawnerEvent = event;
-        offerMut().spawnerEventSet = true;
-    }
+    void setSpawnerEvent(const TriggerEventRecord &event);
     /// G1a: how many members a trigger offer stands for (1 for an ungrouped offer).
     int getOfferCount() const
     {
@@ -2985,11 +2770,7 @@ public:
         rules.exiledByReported = value;
     }
     /// ATTACK-REQ (#4306): the markers syncCardEffects computed for this card.
-    void setAttackRequirementMarker(const QStringList &goadedBy, bool mustAttack)
-    {
-        rules.attackGoadedBy = goadedBy;
-        rules.attackMustAttack = mustAttack;
-    }
+    void setAttackRequirementMarker(const QStringList &goadedBy, bool mustAttack);
     const QStringList &getAttackGoadedBy() const
     {
         return rules.attackGoadedBy;
@@ -3003,6 +2784,17 @@ public:
                              const QStringList &grantedKeywords,
                              const QStringList &goadedBy,
                              bool mustAttack);
+    /// Notes the mana summary clients are told; false when they were told the same before.
+    bool noteManaReported(const ManaSummary &mana);
+    /// Clients hold no mana summary for this card (it left the battlefield or is face down).
+    /// True when they had been told one.
+    bool forgetManaReported()
+    {
+        const bool told = rules.manaReportedValid;
+        rules.manaReported = {};
+        rules.manaReportedValid = false;
+        return told;
+    }
     quint64 getControlStamp() const
     {
         return rules.controlStamp;
@@ -3024,12 +2816,7 @@ public:
     {
         rules.phasedOutHeld = held;
     }
-    void setPhasedOut(bool out, bool indirectly = false)
-    {
-        rules.phasedOut = out;
-        rules.phasedOutIndirectly = out && indirectly;
-        rules.phasedOutHeld = out && rules.phasedOutHeld;
-    }
+    void setPhasedOut(bool out, bool indirectly = false);
     void setDoesntUntap(bool _doesntUntap)
     {
         doesntUntap = _doesntUntap;
@@ -3052,12 +2839,7 @@ public:
      * instead of being deleted here, so a held snapshot that names it keeps it alive (#2149).
      */
     [[nodiscard]] Server_Card *setStashedCard(Server_Card *card);
-    Server_Card *takeStashedCard()
-    {
-        Server_Card *oldStashedCard = stashedCard;
-        stashedCard = nullptr;
-        return oldStashedCard;
-    }
+    Server_Card *takeStashedCard();
 
     /// Whether cards are merged into this permanent (mutate, CR 702.140).
     [[nodiscard]] bool isMerged() const
@@ -3176,35 +2958,6 @@ inline Server_Card *TriggerEventRecord::sourceSaPtr() const
     return static_cast<Server_Card *>(sourceSa.data());
 }
 
-inline QList<Server_Card *> TriggerEventRecord::batchPtrs() const
-{
-    QList<Server_Card *> result;
-    for (int i = 0; i < batch.size(); ++i) {
-        auto *seen = static_cast<Server_Card *>(batch[i].data());
-        const int zoneChanges = i < batchZoneChanges.size() ? batchZoneChanges[i] : -1;
-        if (!seen || zoneChanges < 0 || seen->getZoneChanges() != zoneChanges) {
-            return {};
-        }
-        result.append(seen);
-    }
-    return result;
-}
-
-inline QList<Server_Card *> TriggerEventRecord::sameObjects(const QList<QPointer<Server_ArrowTarget>> &objects,
-                                                            const QList<int> &zoneChanges)
-{
-    QList<Server_Card *> result;
-    for (int i = 0; i < objects.size(); ++i) {
-        auto *seen = static_cast<Server_Card *>(objects[i].data());
-        const int changes = i < zoneChanges.size() ? zoneChanges[i] : -1;
-        if (!seen || changes < 0 || seen->getZoneChanges() != changes) {
-            return {};
-        }
-        result.append(seen);
-    }
-    return result;
-}
-
 inline QList<Server_Card *> TriggerEventRecord::eventAttackerPtrs() const
 {
     return sameObjects(eventAttackers, eventAttackerZoneChanges);
@@ -3218,15 +2971,6 @@ inline QList<Server_Card *> TriggerEventRecord::eventBlockerPtrs() const
 inline QList<Server_Card *> TriggerEventRecord::eventSourcePtrs() const
 {
     return sameObjects(eventSources, eventSourceZoneChanges);
-}
-
-inline QList<Server_Card *> TriggerEventRecord::remainingEventSources() const
-{
-    QList<Server_Card *> result;
-    for (int i = 0; i < eventSources.size(); ++i) {
-        result += sameObjects({eventSources[i]}, {eventSourceZoneChanges.value(i, -1)});
-    }
-    return result;
 }
 
 inline QList<Server_Card *> TriggerEventRecord::eventTargetPtrs() const

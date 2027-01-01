@@ -231,7 +231,7 @@ protected:
         buff.targetCardId = card ? card->getId() : -1;
         buff.preventAmount = amount;
         buff.sourceName = "Test Ward";
-        game->addEotBuffs({buff});
+        effecthandlers::addBuffsRecordedByCaller(game, {buff});
     }
 
     Server_Card *creature(int player, const QString &name, const QString &pt)
@@ -260,7 +260,7 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         Command_ConfirmCombat confirm;
-        game->setActivePhase(5);
+        game->turn().setActivePhase(5);
         for (Server_Card *attacker : attackers) {
             Command_DeclareAttacker attack;
             attack.set_card_id(attacker->getId());
@@ -270,7 +270,7 @@ protected:
         }
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         EXPECT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(6);
+        game->turn().setActivePhase(6);
         if (blocker) {
             Command_DeclareBlocker block;
             block.set_card_id(blocker->getId());
@@ -294,17 +294,17 @@ TEST_F(CantPreventDamageTest, SpellDamageIgnoresAShieldWhichStaysFullAndUndoes)
     GameEventStorage ges;
     ASSERT_EQ(cast("Test Bolt", players[1], &ges), Response::RespOk);
     EXPECT_EQ(life(players[1]), 37);
-    EXPECT_EQ(game->preventShieldOf(1, -1), 2);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 2);
     EXPECT_FALSE(hasNotice(ges, Event_GameLogNotice::DAMAGE_PREVENTED));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(life(players[1]), 40);
-    EXPECT_EQ(game->preventShieldOf(1, -1), 2);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 2);
 
     // Face down, the permanent has no abilities; then, turned up again but gone, prevention is back too.
     torment->setFaceDown(true);
     ASSERT_EQ(cast("Test Bolt", players[1]), Response::RespOk);
     EXPECT_EQ(life(players[1]), 39);
-    EXPECT_EQ(game->preventShieldOf(1, -1), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 0);
 }
 
 TEST_F(CantPreventDamageTest, PreventionWorksAgainOnceTheStaticIsGone)
@@ -323,7 +323,7 @@ TEST_F(CantPreventDamageTest, PreventionWorksAgainOnceTheStaticIsGone)
     shield(1, nullptr, 1);
     ASSERT_EQ(cast("Test Bolt", players[1]), Response::RespOk);
     EXPECT_EQ(life(players[1]), 36); // 3, less 1 for the Helm and 1 for the shield
-    EXPECT_EQ(game->preventShieldOf(1, -1), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 0);
 }
 
 TEST_F(CantPreventDamageTest, CombatDamageIgnoresShieldPreventLineAndFog)
@@ -341,13 +341,13 @@ TEST_F(CantPreventDamageTest, CombatDamageIgnoresShieldPreventLineAndFog)
     ASSERT_EQ(fight({blocked, free}, wall, &ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(wall->getDamage(), 2);
     EXPECT_EQ(life(players[1]), 38);
-    EXPECT_EQ(game->preventShieldOf(1, wall->getId()), 1);
-    EXPECT_EQ(game->preventShieldOf(1, -1), 5);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, wall->getId()), 1);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 5);
     EXPECT_FALSE(hasNotice(ges, Event_GameLogNotice::DAMAGE_PREVENTED));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(wall->getDamage(), 0);
     EXPECT_EQ(life(players[1]), 40);
-    EXPECT_EQ(game->preventShieldOf(1, wall->getId()), 1);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, wall->getId()), 1);
 }
 
 TEST_F(CantPreventDamageTest, CombatOnlyLeavesSpellDamagePreventable)
@@ -357,7 +357,7 @@ TEST_F(CantPreventDamageTest, CombatOnlyLeavesSpellDamagePreventable)
     shield(1, nullptr, 2);
     ASSERT_EQ(cast("Test Bolt", players[1]), Response::RespOk);
     EXPECT_EQ(life(players[1]), 39);
-    EXPECT_EQ(game->preventShieldOf(1, -1), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 0);
 }
 
 TEST_F(CantPreventDamageTest, FogStillWorksWithoutOrWithAnUnreadStatic)
@@ -399,7 +399,7 @@ TEST_F(CantPreventDamageTest, YourCreaturesCoversOnlyTheControllersCombatDamage)
     shield(1, blocker, 1);
     shield(0, bear, 1);
     ASSERT_EQ(fight({bear}, blocker), Response::RespOk);
-    EXPECT_EQ(game->preventShieldOf(0, bear->getId()), 0); // the blocker's damage is preventable
+    EXPECT_EQ(game->buffs().preventShieldOf(0, bear->getId()), 0); // the blocker's damage is preventable
     EXPECT_EQ(bear->getDamage(), 1);
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
     EXPECT_FALSE(effectsupport::damageCantBePrevented(game, server.library, bear, 0, false));
@@ -434,12 +434,12 @@ TEST_F(CantPreventDamageTest, TheEffectFormLastsUntilCleanup)
     shield(1, nullptr, 2);
     ASSERT_EQ(cast("Test Bolt", players[1]), Response::RespOk);
     EXPECT_EQ(life(players[1]), 37);
-    EXPECT_EQ(game->preventShieldOf(1, -1), 2);
-    game->nextTurn();
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 2);
+    game->turn().nextTurn();
     shield(1, nullptr, 2);
     ASSERT_EQ(cast("Test Bolt", players[1]), Response::RespOk);
     EXPECT_EQ(life(players[1]), 36);
-    EXPECT_EQ(game->preventShieldOf(1, -1), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 0);
 }
 
 TEST_F(CantPreventDamageTest, UndoOfTheEffectBringsPreventionBack)
@@ -461,10 +461,10 @@ TEST_F(CantPreventDamageTest, ASpellsOwnDamageAfterItsEffectCantBePrevented)
     shield(1, nullptr, 2);
     ASSERT_EQ(cast("Test Crack", players[1]), Response::RespOk);
     EXPECT_EQ(life(players[1]), 37);
-    EXPECT_EQ(game->preventShieldOf(1, -1), 2);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 2);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(life(players[1]), 40);
-    EXPECT_EQ(game->preventShieldOf(1, -1), 2);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 2);
     EXPECT_FALSE(effectsupport::damageCantBePrevented(game, server.library, nullptr, -1, false));
 }
 
@@ -475,13 +475,13 @@ TEST_F(CantPreventDamageTest, AConditionOnTheEffectDecidesForTheSpellsOwnDamageT
     shield(1, nullptr, 2);
     ASSERT_EQ(cast("Test Slash", players[1]), Response::RespOk);
     EXPECT_EQ(life(players[1]), 40);
-    EXPECT_EQ(game->preventShieldOf(1, -1), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 0);
     EXPECT_FALSE(effectsupport::damageCantBePrevented(game, server.library, nullptr, -1, false));
     creature(0, "Test Bear", "4/4");
     shield(1, nullptr, 2);
     ASSERT_EQ(cast("Test Slash", players[1]), Response::RespOk);
     EXPECT_EQ(life(players[1]), 38);
-    EXPECT_EQ(game->preventShieldOf(1, -1), 2);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 2);
     EXPECT_TRUE(effectsupport::damageCantBePrevented(game, server.library, nullptr, -1, false));
 }
 
@@ -497,7 +497,7 @@ TEST_F(CantPreventDamageTest, DoublingAndCountersInsteadStillApply)
     shield(1, nullptr, 2);
     ASSERT_EQ(cast("Test Bolt", players[1]), Response::RespOk);
     EXPECT_EQ(life(players[1]), 34);
-    EXPECT_EQ(game->preventShieldOf(1, -1), 2);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 2);
 }
 
 TEST_F(CantPreventDamageTest, PreventAndPutCountersPutsNoneForDamageThatWasNotPrevented)

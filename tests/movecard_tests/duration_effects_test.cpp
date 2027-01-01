@@ -139,7 +139,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), 0);
+        ASSERT_EQ(game->turn().getActivePlayer(), 0);
     }
 
     /// Moves the first card called @p name from the library to @p zone.
@@ -334,7 +334,7 @@ protected:
     void advance(int turns)
     {
         for (int i = 0; i < turns; ++i) {
-            game->nextTurn();
+            game->turn().nextTurn();
         }
     }
 };
@@ -346,22 +346,22 @@ TEST_F(DurationEffectsTest, UntilYourNextTurnInAThreePlayerGameEndsWhenThatPlaye
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
-    game->addEotBuffs({buffUntilTurnOf(bear, 0, 0)});
+    effecthandlers::addBuffsRecordedByCaller(game, {buffUntilTurnOf(bear, 0, 0)});
     const int id = game->addEffectStatic(staticUntilNextTurn(bear, 0));
     const int other = game->addEffectStatic(staticUntilNextTurn(bear, 1)); // player 1's own: ends on their turn
     advance(1); // player 1's turn begins: their effect lapses, player 0's stays
-    ASSERT_EQ(game->getActivePlayer(), 1);
+    ASSERT_EQ(game->turn().getActivePlayer(), 1);
     EXPECT_FALSE(hasStatic(other));
     EXPECT_TRUE(hasStatic(id));
-    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
     advance(1); // player 2's turn
-    ASSERT_EQ(game->getActivePlayer(), 2);
+    ASSERT_EQ(game->turn().getActivePlayer(), 2);
     EXPECT_TRUE(hasStatic(id));
-    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
     advance(1); // player 0's turn begins
-    ASSERT_EQ(game->getActivePlayer(), 0);
+    ASSERT_EQ(game->turn().getActivePlayer(), 0);
     EXPECT_FALSE(hasStatic(id));
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(DurationEffectsTest, AnExtraCombatEndsAnEndOfCombatStaticAtTheEndOfEachCombat)
@@ -527,12 +527,12 @@ TEST_F(DurationEffectsTest, ControlUntilTheEndOfYourNextTurnIgnoresTheOpponentsT
     ASSERT_EQ(lease(players[0], bear), Response::RespOk);
     ASSERT_TRUE(onTableOf(players[0], bear));
     advance(1); // the end of the caster's own turn: not yet
-    ASSERT_EQ(game->getActivePlayer(), 1);
+    ASSERT_EQ(game->turn().getActivePlayer(), 1);
     EXPECT_EQ(tableSize(players[0]), 1);
     advance(1); // player 1's turn ends
     EXPECT_EQ(tableSize(players[0]), 1);
     advance(1); // player 2's turn ends; the caster's next turn begins
-    ASSERT_EQ(game->getActivePlayer(), 0);
+    ASSERT_EQ(game->turn().getActivePlayer(), 0);
     EXPECT_EQ(tableSize(players[0]), 1);
     advance(1); // the end of the caster's next turn: it goes back
     EXPECT_EQ(tableSize(players[0]), 0);
@@ -557,16 +557,16 @@ TEST_F(DurationEffectsTest, UntilTheNextTurnOfAPlayerWhoLeftEndsWhenThatTurnWoul
 {
     startGame();
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
-    game->addEotBuffs({buffUntilTurnOf(bear, 1, 0)});
+    effecthandlers::addBuffsRecordedByCaller(game, {buffUntilTurnOf(bear, 1, 0)});
     game->removeParticipant(players[0], Event_Leave::OTHER); // the active player leaves: player 1's turn starts
-    ASSERT_EQ(game->getActivePlayer(), 1);
-    EXPECT_EQ(game->getEotBuffs().size(), 1); // not at once
-    advance(1);                               // player 2's turn
-    ASSERT_EQ(game->getActivePlayer(), 2);
-    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->turn().getActivePlayer(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1); // not at once
+    advance(1);                                       // player 2's turn
+    ASSERT_EQ(game->turn().getActivePlayer(), 2);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
     advance(1); // the seat of the player who left comes up and is passed over
-    ASSERT_EQ(game->getActivePlayer(), 1);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    ASSERT_EQ(game->turn().getActivePlayer(), 1);
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(DurationEffectsTest, UntilTheNextTurnOfAPlayerWhoLeftWithTheTurnOrderReversed)
@@ -574,16 +574,16 @@ TEST_F(DurationEffectsTest, UntilTheNextTurnOfAPlayerWhoLeftWithTheTurnOrderReve
     startGame();
     game->reverseTurnOrder(); // 0, 2, 1
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
-    game->addEotBuffs({buffUntilTurnOf(bear, 1, 0)});
+    effecthandlers::addBuffsRecordedByCaller(game, {buffUntilTurnOf(bear, 1, 0)});
     game->removeParticipant(players[0], Event_Leave::OTHER);
-    ASSERT_EQ(game->getActivePlayer(), 2);
-    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->turn().getActivePlayer(), 2);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
     advance(1);
-    ASSERT_EQ(game->getActivePlayer(), 1);
-    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->turn().getActivePlayer(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
     advance(1); // 1 -> 2 passes over the seat of the player who left
-    ASSERT_EQ(game->getActivePlayer(), 2);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    ASSERT_EQ(game->turn().getActivePlayer(), 2);
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(DurationEffectsTest, ControlUntilTheEndOfTheNextTurnOfAPlayerWhoLeftEndsWhenThatTurnWouldHaveEnded)
@@ -593,13 +593,13 @@ TEST_F(DurationEffectsTest, ControlUntilTheEndOfTheNextTurnOfAPlayerWhoLeftEndsW
     ASSERT_EQ(gift(players[0], players[1], bear), Response::RespOk);
     ASSERT_TRUE(onTableOf(players[1], bear));
     game->removeParticipant(players[0], Event_Leave::OTHER);
-    ASSERT_EQ(game->getActivePlayer(), 1);
+    ASSERT_EQ(game->turn().getActivePlayer(), 1);
     EXPECT_TRUE(onTableOf(players[1], bear)); // not at once
     advance(1);
-    ASSERT_EQ(game->getActivePlayer(), 2);
+    ASSERT_EQ(game->turn().getActivePlayer(), 2);
     EXPECT_TRUE(onTableOf(players[1], bear));
     advance(1); // the seat of the player who left comes up and its turn is over at once
-    ASSERT_EQ(game->getActivePlayer(), 1);
+    ASSERT_EQ(game->turn().getActivePlayer(), 1);
     EXPECT_TRUE(onTableOf(players[2], bear));
     EXPECT_EQ(tableSize(players[1]), 0);
 }
@@ -611,13 +611,13 @@ TEST_F(DurationEffectsTest, ControlUntilTheEndOfTheNextTurnOfAPlayerWhoLeftWithT
     Server_Card *bear = put(players[2], "Test Bear", ZoneNames::TABLE);
     ASSERT_EQ(gift(players[0], players[1], bear), Response::RespOk);
     game->removeParticipant(players[0], Event_Leave::OTHER);
-    ASSERT_EQ(game->getActivePlayer(), 2);
+    ASSERT_EQ(game->turn().getActivePlayer(), 2);
     EXPECT_TRUE(onTableOf(players[1], bear));
     advance(1);
-    ASSERT_EQ(game->getActivePlayer(), 1);
+    ASSERT_EQ(game->turn().getActivePlayer(), 1);
     EXPECT_TRUE(onTableOf(players[1], bear));
     advance(1);
-    ASSERT_EQ(game->getActivePlayer(), 2);
+    ASSERT_EQ(game->turn().getActivePlayer(), 2);
     EXPECT_TRUE(onTableOf(players[2], bear));
 }
 
@@ -648,11 +648,11 @@ TEST_F(DurationEffectsTest, ASecondTurnBoundControlEffectIsRefusedAndTheFirstSti
     ASSERT_EQ(lease(players[0], bear), Response::RespOk); // until the end of player 0's next turn (turn 4)
     ASSERT_TRUE(onTableOf(players[0], bear));
     advance(1); // turn 2: player 1 tries to take it too
-    ASSERT_EQ(game->getActivePlayer(), 1);
+    ASSERT_EQ(game->turn().getActivePlayer(), 1);
     EXPECT_NE(lease(players[1], bear), Response::RespOk);
     EXPECT_TRUE(onTableOf(players[0], bear));
     advance(2); // turn 4: player 0's turn
-    ASSERT_EQ(game->getActivePlayer(), 0);
+    ASSERT_EQ(game->turn().getActivePlayer(), 0);
     EXPECT_TRUE(onTableOf(players[0], bear));
     advance(1); // turn 4 ended: it goes back to its owner
     EXPECT_TRUE(onTableOf(players[2], bear));
@@ -734,12 +734,12 @@ TEST_F(DurationEffectsTest, AnimateUntilUntapsSurvivesTheTurnEndsOnUntapAndUndoe
     startGame();
     Server_Card *totem = put(players[0], "Test Totem", ZoneNames::TABLE);
     animate(totem, true);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_TRUE(game->getEotBuffs()[0].duration.tiedToSource());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_TRUE(game->buffs().getEotBuffs()[0].duration.tiedToSource());
     advance(1);
-    ASSERT_EQ(game->getEotBuffs().size(), 1) << "kept past the turn's end while the source stays tapped";
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1) << "kept past the turn's end while the source stays tapped";
     untapAndRecompute(totem);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(DurationEffectsTest, AnimateUntilUntapsDoesNothingWhenUntappedBeforeResolving)
@@ -747,7 +747,7 @@ TEST_F(DurationEffectsTest, AnimateUntilUntapsDoesNothingWhenUntappedBeforeResol
     startGame();
     Server_Card *totem = put(players[0], "Test Totem", ZoneNames::TABLE);
     animate(totem, true, true);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(DurationEffectsTest, AnimateAsLongAsControlEndsWhenTheSourceLeavesAndUndoRemovesIt)
@@ -755,15 +755,15 @@ TEST_F(DurationEffectsTest, AnimateAsLongAsControlEndsWhenTheSourceLeavesAndUndo
     startGame();
     Server_Card *idol = put(players[0], "Test Idol", ZoneNames::TABLE);
     animate(idol);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     animate(idol);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     advance(1);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     sendToGraveyard(idol);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(DurationEffectsTest, AnimateAsLongAsInPlayStaysWhileTheSourceDoes)
@@ -771,11 +771,11 @@ TEST_F(DurationEffectsTest, AnimateAsLongAsInPlayStaysWhileTheSourceDoes)
     startGame();
     Server_Card *shrine = put(players[0], "Test Shrine", ZoneNames::TABLE);
     animate(shrine);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     advance(3);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     sendToGraveyard(shrine);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 // R1: Duration$ UntilTheEndOfYourNextTurn on Animate: survives the turn it was made in and the opponents' turns.
@@ -784,11 +784,11 @@ TEST_F(DurationEffectsTest, AnimateUntilTheEndOfYourNextTurnEndsWithThatTurn)
     startGame();
     Server_Card *relay = put(players[0], "Test Relay", ZoneNames::TABLE);
     animate(relay);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     advance(3); // the end of turns 1 (mine), 2 and 3 (theirs)
-    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
     advance(1); // the end of my next turn
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(DurationEffectsTest, AnimateUntilTheEndOfYourNextTurnMadeOnAnOpponentsTurn)
@@ -796,15 +796,15 @@ TEST_F(DurationEffectsTest, AnimateUntilTheEndOfYourNextTurnMadeOnAnOpponentsTur
     startGame();
     Server_Card *relay = put(players[0], "Test Relay", ZoneNames::TABLE);
     advance(1); // player B's turn; the owner animates at instant speed
-    ASSERT_EQ(game->getActivePlayer(), 1);
+    ASSERT_EQ(game->turn().getActivePlayer(), 1);
     animate(relay);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     advance(1); // the end of B's turn: not mine
-    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
     advance(1);
-    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
     advance(1); // the end of my turn 4
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 // R1: "your" is the card's owner, not whoever controls the ability: a card owned by A, held by B, ends at A's turn end.
@@ -821,12 +821,12 @@ TEST_F(DurationEffectsTest, AnimateUntilTheEndOfYourNextTurnReadsTheOwnerNotTheC
     ASSERT_EQ(players[1]->cmdActivateAbility(cmd, rc, activated), Response::RespOk);
     Server_Card *ability = players[1]->getZones().value(ZoneNames::STACK)->getCards().last();
     ASSERT_EQ(resolve(players[1], ability), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().duration.playerId, players[0]->getPlayerId());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().duration.playerId, players[0]->getPlayerId());
     advance(3); // the end of turns 1, 2 (B's, the controller) and 3
-    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
     advance(1); // the end of A's next turn
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(DurationEffectsTest, AnimateUntilTheEndOfYourNextTurnUndoesAsOneUnit)
@@ -834,9 +834,9 @@ TEST_F(DurationEffectsTest, AnimateUntilTheEndOfYourNextTurnUndoesAsOneUnit)
     startGame();
     Server_Card *relay = put(players[0], "Test Relay", ZoneNames::TABLE);
     animate(relay);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(DurationEffectsTest, UpkeepDurationRoundTripsThroughUndoData)
@@ -859,12 +859,12 @@ TEST_F(DurationEffectsTest, AnimateUntilYourNextUpkeepEndsWhenThatUpkeepBegins)
     startGame();
     Server_Card *dawn = put(players[0], "Test Dawn", ZoneNames::TABLE);
     animate(dawn);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     advance(3); // my turn 4 has begun, in its untap step
-    ASSERT_EQ(game->getActivePlayer(), 0);
-    EXPECT_EQ(game->getEotBuffs().size(), 1) << "still there through the untap step";
-    game->setActivePhase(1 /* upkeep */);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    ASSERT_EQ(game->turn().getActivePlayer(), 0);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1) << "still there through the untap step";
+    game->turn().setActivePhase(1 /* upkeep */);
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(DurationEffectsTest, AnimateUntilYourNextUpkeepIgnoresAnOpponentsUpkeep)
@@ -873,8 +873,8 @@ TEST_F(DurationEffectsTest, AnimateUntilYourNextUpkeepIgnoresAnOpponentsUpkeep)
     Server_Card *dawn = put(players[0], "Test Dawn", ZoneNames::TABLE);
     animate(dawn);
     advance(1);
-    game->setActivePhase(1 /* upkeep */); // B's upkeep
-    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    game->turn().setActivePhase(1 /* upkeep */); // B's upkeep
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
 }
 
 TEST_F(DurationEffectsTest, EffectUntilYourNextUpkeepAndEndOfNextTurnSweepStatics)
@@ -887,9 +887,9 @@ TEST_F(DurationEffectsTest, EffectUntilYourNextUpkeepAndEndOfNextTurnSweepStatic
     ASSERT_EQ(staticCount(), 2);
     advance(3);
     EXPECT_EQ(staticCount(), 2);
-    game->setActivePhase(1 /* upkeep */);
+    game->turn().setActivePhase(1 /* upkeep */);
     EXPECT_EQ(staticCount(), 1) << "the upkeep one ended; the end-of-turn one is still there";
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     advance(1);
     EXPECT_EQ(staticCount(), 0);
 }
@@ -900,22 +900,22 @@ TEST_F(DurationEffectsTest, AnimateUntilEndOfCombatEndsWithTheTurnWhenNoCombatHa
     startGame();
     Server_Card *skirmish = put(players[0], "Test Skirmish", ZoneNames::TABLE);
     animate(skirmish);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     advance(1);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(DurationEffectsTest, AnimateUntilEndOfCombatEndsWhenTheCombatPhaseIsLeft)
 {
     startGame();
     Server_Card *skirmish = put(players[0], "Test Skirmish", ZoneNames::TABLE);
-    game->setActivePhase(combat::FIRST_PHASE);
+    game->turn().setActivePhase(combat::FIRST_PHASE);
     animate(skirmish);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     serverrules::expireEndOfCombatEffects(game, combat::FIRST_PHASE, combat::FIRST_PHASE + 1); // inside the combat
-    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
     serverrules::expireEndOfCombatEffects(game, combat::LAST_PHASE, combat::LAST_PHASE + 1); // the combat ends
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 // R1: Duration$ UntilHostLeavesPlay on Animate and Effect lasts while the source stays on the battlefield.
@@ -924,11 +924,11 @@ TEST_F(DurationEffectsTest, AnimateUntilHostLeavesPlayStaysWhileTheSourceDoes)
     startGame();
     Server_Card *tether = put(players[0], "Test Tether", ZoneNames::TABLE);
     animate(tether);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     advance(3);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     sendToGraveyard(tether);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(DurationEffectsTest, EffectUntilHostLeavesPlayStaysWhileTheSourceDoes)

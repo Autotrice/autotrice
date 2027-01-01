@@ -474,7 +474,7 @@ void noteAttachedEvent(Server_Game *game, Server_Card *attachment, Server_Card *
     event.attachedTo = host;
     event.attachedToZoneChanges = host->getZoneChanges();
     event.attachedToControllerId = hostZone && hostZone->getPlayer() ? hostZone->getPlayer()->getPlayerId() : -1;
-    event.turnPlayerId = game->getActivePlayer();
+    event.turnPlayerId = game->turn().getActivePlayer();
     const rules::CardScriptLibrary *library =
         game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
     if (library) {
@@ -493,7 +493,7 @@ void syncEotBuffsOnControlChange(Server_Game *game, int fromPlayerId, int oldCar
     }
     QList<EndOfTurnBuff> toRemove;
     QList<EndOfTurnBuff> toAdd;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         const bool matchTarget = buff.targetPlayerId == fromPlayerId && buff.targetCardId == oldCardId;
         const bool matchAttacker =
             buff.mustBlockAttackerPlayerId == fromPlayerId && buff.mustBlockAttackerCardId == oldCardId;
@@ -521,8 +521,7 @@ void syncEotBuffsOnControlChange(Server_Game *game, int fromPlayerId, int oldCar
         toAdd.append(updated);
     }
     if (!toRemove.isEmpty()) {
-        game->removeEotBuffs(toRemove);
-        game->addEotBuffs(toAdd);
+        game->buffs().replaceEotBuffs(toRemove, toAdd);
     }
 }
 
@@ -838,7 +837,7 @@ static TriggerEvent zoneBatchBefore(Server_Game *game,
     event.kind = rules::TriggerSpec::Event::ChangesZoneAll;
     event.originZone = startzone->getName();
     event.destinationZone = targetzone->getName();
-    event.turnPlayerId = game->getActivePlayer();
+    event.turnPlayerId = game->turn().getActivePlayer();
     return event;
 }
 
@@ -904,7 +903,7 @@ static void noteUnknownCastRider(Server_Game *game,
 static void noteUnknownBlitz(Server_Game *game, const Server_Card *spell, int playerId, GameEventStorage &ges)
 {
     noteUnknownCastRider(
-        game, spell, playerId, ges, QStringLiteral("Blitz"), spell->isBlitzed(), false,
+        game, spell, playerId, ges, QStringLiteral("Blitz"), spell->castAs().mode == CastMode::Blitz, false,
         QStringLiteral("if it was cast for its blitz cost, by hand: give it haste, sacrifice it at the beginning of "
                        "the next end step and draw a card when it dies"),
         [](Server_Game *g, const rules::CardScriptLibrary &library, const Server_Card *card) {
@@ -917,7 +916,7 @@ static void noteUnknownBlitz(Server_Game *game, const Server_Card *spell, int pl
 static void noteUnknownDash(Server_Game *game, const Server_Card *spell, int playerId, GameEventStorage &ges)
 {
     noteUnknownCastRider(
-        game, spell, playerId, ges, QStringLiteral("Dash"), spell->isDashed(), false,
+        game, spell, playerId, ges, QStringLiteral("Dash"), spell->castAs().mode == CastMode::Dash, false,
         QStringLiteral("if it was cast for its dash cost, by hand: give it haste and return it to its owner's hand at "
                        "the beginning of the next end step"),
         [](Server_Game *, const rules::CardScriptLibrary &, const Server_Card *) { return false; });
@@ -928,7 +927,7 @@ static void noteUnknownDash(Server_Game *game, const Server_Card *spell, int pla
 static void noteUnknownWarp(Server_Game *game, const Server_Card *spell, int playerId, GameEventStorage &ges)
 {
     noteUnknownCastRider(
-        game, spell, playerId, ges, QStringLiteral("Warp"), spell->isWarped(), false,
+        game, spell, playerId, ges, QStringLiteral("Warp"), spell->castAs().mode == CastMode::Warp, false,
         QStringLiteral("if it was cast for its warp cost, by hand: exile it at the beginning of the next end step, "
                        "then its owner may cast it from exile on a later turn"),
         [](Server_Game *, const rules::CardScriptLibrary &, const Server_Card *) { return false; });
@@ -940,7 +939,8 @@ static void noteUnknownPrototype(Server_Game *game, const Server_Card *spell, in
 {
     // A copy token carries the copied spell's prototyped state, so it is never in question.
     noteUnknownCastRider(
-        game, spell, playerId, ges, QStringLiteral("Prototype"), spell->isPrototyped(), spell->getDestroyOnZoneChange(),
+        game, spell, playerId, ges, QStringLiteral("Prototype"), spell->castAs().mode == CastMode::Prototype,
+        spell->getDestroyOnZoneChange(),
         QStringLiteral("if it was cast for its prototype cost, by hand: give it the prototype power and toughness and "
                        "treat it as the prototype colour and mana value"),
         [](Server_Game *, const rules::CardScriptLibrary &, const Server_Card *) { return false; });
@@ -1151,7 +1151,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                 zcEv.spellResolved = startzone->getName() == ZoneNames::STACK && card.card->isSpellResolved();
                 zcEv.ownerId = !toTable ? targetId : (!fromTable ? startId : -1);
                 zcEv.controllerId = fromTable ? startId : (toTable ? targetId : zcEv.ownerId);
-                zcEv.turnPlayerId = game->getActivePlayer();
+                zcEv.turnPlayerId = game->turn().getActivePlayer();
                 if (shown && !zcEv.faceDown) {
                     if (lki && lki->hasZoneFacts) {
                         zcEv.facts = lki->zoneFacts;
@@ -1359,11 +1359,11 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
              (targetzone->getName() == ZoneNames::STACK || targetzone->getName() == ZoneNames::TABLE)) ||
             (startzone->getName() == ZoneNames::TABLE && targetzone->getName() == ZoneNames::STACK &&
              game->isUndoingResolve())) {
-            game->holdStackBuffs(startzone->getPlayer()->getPlayerId(), card->getId(), card);
+            game->buffs().holdStackBuffs(startzone->getPlayer()->getPlayerId(), card->getId(), card);
         }
         // Keep until-end-of-turn buffs attached to this object on a battlefield control change; prune otherwise.
         if (!tableControlChange && startzone->getName() == ZoneNames::TABLE && startzone->getPlayer()) {
-            game->pruneEotBuffsOf(startzone->getPlayer()->getPlayerId(), card->getId(), card);
+            game->buffs().pruneEotBuffsOf(startzone->getPlayer()->getPlayerId(), card->getId(), card);
         }
         if (keepsArrows) {
             preservedArrows = collectAndDeleteArrowsBeforeMove(game, card, ges);
@@ -1517,7 +1517,7 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
             card->setExiledByPlayerId(game->getResolvingControllerId()); // EXILED-BY-YOU
         }
         if (startzone != targetzone) {
-            game->settleStackBuffs(card);
+            game->buffs().settleStackBuffs(card);
         }
         // FREEFORM: a battlefield move may carry where the card sits in freeform view; any other move clears it.
         if (targetzone->getName() == ZoneNames::TABLE && toMove && toMove->has_free_x() && toMove->has_free_y()) {
@@ -1540,6 +1540,15 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         bool sourceHiddenToOthers = card->getFaceDown() || (startzone->getType() != ServerInfo_Zone::PublicZone);
 
         card->setFaceDown(faceDown);
+        if (faceDown && startzone->getName() == ZoneNames::STACK && targetzone->getName() == ZoneNames::TABLE) {
+            // CR 702.168a: a face-down spell of a card with Disguise was cast for its disguise cost. A card put on the
+            // battlefield any other way was not, and is not asked.
+            const rules::CardScriptLibrary *library =
+                game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+            if (library && hasDisguise(*library, card)) {
+                card->setFaceDownBy(FaceDownBy::Disguise);
+            }
+        }
 
         enqueueMoveCardEvents(ges, playerId, startzone, targetzone, card, oldCardId, position, sourceBeingLookedAt,
                               sourceKnownToPlayer, targetHiddenToOthers, sourceHiddenToOthers, newX, yCoord, faceDown);
@@ -1792,8 +1801,8 @@ void Server_AbstractPlayer::unattachCard(GameEventStorage &ges, Server_Card *car
     Server_Card *parentCard = card->getParentCard();
     card->setParentCard(nullptr);
     // KW-BESTOW (CR 702.103f): a bestowed Aura that comes off its host is a creature again.
-    if (card->isBestowed()) {
-        card->setBestowed(false);
+    if (card->castAs().mode == CastMode::Bestow) {
+        card->clearCastMode(CastMode::Bestow);
         serverrules::invalidateActiveEvalCache(game);
     }
 
@@ -1954,7 +1963,7 @@ Server_AbstractPlayer::cmdConcede(const Command_Concede & /*cmd*/, ResponseConta
 
     setConceded(true);
     // CR 722: a conceded controller or controlled player ends that control; everyone's state names who controls whom.
-    if (game->dropTurnControlOf(playerId)) {
+    if (game->turn().dropTurnControlOf(playerId)) {
         game->markRewindResync();
     }
     undoentries::forgetHistory(game);
@@ -1985,7 +1994,7 @@ Server_AbstractPlayer::cmdConcede(const Command_Concede & /*cmd*/, ResponseConta
 
     // If this player is active, nextTurn() sends the next holder's designation immediately, before
     // the caller flushes `ges`. Flush the clear first so clients never see two simultaneous holders.
-    if (game->getActivePlayer() == playerId) {
+    if (game->turn().getActivePlayer() == playerId) {
         GameEventStorage designationGes;
         game->passDesignationsFrom(playerId, designationGes);
         designationGes.sendToGame(game);
@@ -1994,8 +2003,8 @@ Server_AbstractPlayer::cmdConcede(const Command_Concede & /*cmd*/, ResponseConta
     }
 
     game->stopGameIfFinished();
-    if (game->getGameStarted() && (game->getActivePlayer() == playerId)) {
-        game->nextTurn();
+    if (game->getGameStarted() && (game->turn().getActivePlayer() == playerId)) {
+        game->turn().nextTurn();
     }
     game->finishPregameIfReady(); // a conceding player no longer delays the others' keeps
 
@@ -2240,7 +2249,7 @@ Response::ResponseCode Server_AbstractPlayer::playBorrowedCard(const Command_Mov
     cast->cardIdBefore = card->getId();
     cast->zone = startZone;
     cast->castsBefore = int(game->getTurnHistory()->casts.size());
-    cast->stackBefore = game->getStackOrder();
+    cast->stackBefore = game->stack().getStackOrder();
     cast->resolvesBefore = game->getResolvesRecorded();
     cast->manaActionsBefore = getManaActionsRecorded();
 
@@ -2350,7 +2359,7 @@ Response::ResponseCode Server_AbstractPlayer::takeBackBorrowedCast(const QShared
         (history->landPlays.value(playerId, 0) != cast->landPlaysBefore + 1 || card->getTapped() ||
          !card->getCounters().isEmpty() || !card->getAttachedCards().isEmpty() ||
          game->getResolvesRecorded() != cast->resolvesBefore || getManaActionsRecorded() != cast->manaActionsBefore ||
-         game->getStackOrder() != cast->stackBefore)) {
+         game->stack().getStackOrder() != cast->stackBefore)) {
         return Response::RespContextError;
     }
     auto *payer = qobject_cast<Server_Player *>(this);
@@ -2696,8 +2705,6 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
     card->setFaceDown(faceDown);
     if (!faceDown) {
         card->setPtOverride(false);
-    } else {
-        card->setCloaked(false); // #1986: turned face down by hand, it is not cloaked (no ward {2}, CR 701.58)
     }
     card->setManualPtDelta(0, 0); // #1212: a hand adjustment belonged to the face that was showing
     if (faceDown && card->isTempCopy()) {
@@ -2712,13 +2719,13 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
     const bool turnedUp = !faceDown && zone->getName() == ZoneNames::TABLE && game->getAutomateCardEffects();
     if (!faceDown && zone->getName() == ZoneNames::TABLE) {
         QList<EndOfTurnBuff> ended;
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.whileFaceDown && buff.targetPlayerId == playerId && buff.targetCardId == card->getId()) {
                 ended.append(buff);
             }
         }
         if (!ended.isEmpty()) {
-            game->removeEotBuffs(ended);
+            game->buffs().removeEotBuffs(ended);
         }
     }
     Event_FlipCard event;
@@ -3419,7 +3426,7 @@ Server_AbstractPlayer::cmdCreateArrow(const Command_CreateArrow &cmd, ResponseCo
         }
     }
 
-    int currentPhase = game->getActivePhase();
+    int currentPhase = game->turn().getActivePhase();
     int deletionPhase = cmd.has_delete_in_phase() ? cmd.delete_in_phase() : currentPhase;
     auto arrow = new Server_Arrow(game->generateArrowId(), startCard, targetItem, cmd.arrow_color(), currentPhase,
                                   deletionPhase);

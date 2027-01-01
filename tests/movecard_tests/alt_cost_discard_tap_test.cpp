@@ -163,7 +163,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -342,7 +342,7 @@ protected:
     payWith(Server_Player *player, Server_Card *spell, const QList<int> &picks, const QList<int> &taps = {})
     {
         CostPayRequest request;
-        request.altCost = true;
+        request.requested = CastChoice{CastMode::Alternative};
         request.hasAltPicks = true;
         request.altPicks = picks;
         for (const int id : taps) {

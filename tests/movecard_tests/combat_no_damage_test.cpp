@@ -123,7 +123,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), 0);
+        ASSERT_EQ(game->turn().getActivePlayer(), 0);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -223,13 +223,13 @@ protected:
     /// Declares @p attacker (player 0) at player 1, confirms the attackers and moves to declare blockers.
     void attackAndAdvance(const QList<Server_Card *> &attackers)
     {
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         for (Server_Card *card : attackers) {
             declareOk(card);
         }
         GameEventStorage ges;
         ASSERT_EQ(confirm(players[0], ges), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         ASSERT_TRUE(game->getCombat().isActive());
     }
 
@@ -455,8 +455,8 @@ TEST_F(NoCombatDamageTest, AnEffectStopsDamageUntilItEnds)
     resolveSpell(players[0], spell, r);
     UNBLOCKED_LIFE_AFTER_ATTACK(duelist);
     EXPECT_EQ(players[1]->getLifeTotal(), 40) << "while the effect lasts";
-    game->setActivePlayer(1); // the turn ends, and with it the effect
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(1); // the turn ends, and with it the effect
+    game->turn().setActivePlayer(0);
     Server_Card *bear = put(players[0], "Test Bear");
     UNBLOCKED_LIFE_AFTER_ATTACK(bear);
     EXPECT_EQ(players[1]->getLifeTotal(), 40 - 2) << "damage resumes";

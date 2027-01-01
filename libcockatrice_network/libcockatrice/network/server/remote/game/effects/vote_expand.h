@@ -57,7 +57,7 @@ namespace voteexpand
 {
 
 /// The voters of a `Defined$ Player` vote: every player still in the game, starting with @p caster and going on in
-/// turn order (701.38a), which is seat order, backwards while turn order is reversed (as Server_Game::nextTurn walks).
+/// turn order (701.38a), which is seat order, backwards while turn order is reversed (as TurnService::nextTurn walks).
 inline QList<Server_Player *> votersFrom(Server_Player *caster, const QList<Server_Player *> &players)
 {
     QList<Server_Player *> voters;
@@ -231,19 +231,12 @@ bool voteCastCount(Server_Player *caster, Server_Player *voter, Ask &&ask, int &
     const serverrules::VoteExtras extras = serverrules::voteExtrasFor(game, *library, voter);
     count += extras.mandatory;
     for (int i = 0; i < extras.optional; ++i) {
-        PromptSpec spec;
-        spec.kind = PromptSpec::PickMode;
         // The voter decides whether to vote again; ControlVote$ only chooses how each vote is cast.
-        spec.responderId = voter->getPlayerId();
-        spec.text = (message.isEmpty() ? QString() : message + QStringLiteral(": ")) +
-                    QStringLiteral("Vote an additional time?");
-        PromptOption yes;
-        yes.key = QStringLiteral("yes");
-        yes.label = QStringLiteral("Yes");
-        PromptOption no;
-        no.key = QStringLiteral("no");
-        no.label = QStringLiteral("No");
-        spec.options = {yes, no};
+        const PromptSpec spec =
+            twoOptionPrompt(PromptSpec::PickMode, voter->getPlayerId(),
+                            (message.isEmpty() ? QString() : message + QStringLiteral(": ")) +
+                                QStringLiteral("Vote an additional time?"),
+                            QStringLiteral("yes"), QStringLiteral("no"), QStringLiteral("Yes"), QStringLiteral("No"));
         QStringList keys;
         if (!ask(spec, keys)) {
             return false;

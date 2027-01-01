@@ -902,7 +902,7 @@ void captureKeyframe(Server_Game *game)
     }
     State &state = game->undoState();
     Keyframe frame;
-    frame.turn = game->getTurnNumber();
+    frame.turn = game->turn().getTurnNumber();
     frame.nextEntryId = game->nextUndoEntryId();
     auto snapshot = std::make_shared<gamestate::GameStateSnapshot>(gamestate::GameStateSnapshot::capture(game));
     game->snapshotRegistry().hold(snapshot.get(), snapshot->referencedCards());

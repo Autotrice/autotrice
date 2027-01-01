@@ -84,6 +84,9 @@ const char *kScripts[][2] = {
              "A:AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ P1P1 | CounterNum$ 2\n"
              "T:Mode$ CounterRemoved | ValidCard$ Card.Self | CounterType$ P1P1 | TriggerZones$ Battlefield | "
              "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
+    {"anyonce", "Name:Test Any\nManaCost:2\nTypes:Creature Plant\nPT:1/1\n"
+                "T:Mode$ CounterRemovedOnce | ValidCard$ Card.Self | TriggerZones$ Battlefield | "
+                "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
     {"orebox", "Name:Test Mine\nManaCost:2\nTypes:Artifact\n"
                "A:AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ PLAN | CounterNum$ 3\n"
                "A:AB$ RemoveCounter | Cost$ 0 | Defined$ Self | CounterType$ PLAN | CounterNum$ 1\n"
@@ -130,7 +133,7 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Once", "Test Each", "Test Mine", "Test Cell", "Test Fader", "Test Fader", "Test Bear"}) {
+         {"Test Once", "Test Each", "Test Any", "Test Mine", "Test Cell", "Test Fader", "Test Fader", "Test Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -163,7 +166,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -412,6 +415,44 @@ TEST_F(CounterRemovedTest, LeavingTheBattlefieldFiresNothing)
     ASSERT_TRUE(card->setCounterByType("+1/+1", 3, nullptr));
     ASSERT_EQ(moveCmd(players[0], card, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
+}
+
+TEST_F(CounterRemovedTest, StateBasedCancellationOfAPairIsARemoval)
+{
+    // CR 704.5q removes the counters, so "whenever a counter is removed" sees it (CR 603.2).
+    startGame();
+    Server_Card *card = place(players[0], "Test Each", ZoneNames::TABLE);
+    ASSERT_TRUE(card->setCounterByType("+1/+1", 2, nullptr));
+    ASSERT_TRUE(offers(players[0]).isEmpty());
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_SetCardCounter::ext);
+    cmd->set_zone(ZoneNames::TABLE);
+    cmd->set_card_id(card->getId());
+    cmd->set_counter_type("-1/-1");
+    cmd->set_counter_value(1);
+    ASSERT_EQ(send(players[0], command), Response::RespOk);
+    EXPECT_EQ(counterOf(card, "+1/+1"), 1) << "one pair annihilated";
+    EXPECT_EQ(counterOf(card, "-1/-1"), 0);
+    EXPECT_EQ(offers(players[0]).size(), 1) << "the removal of the +1/+1 counter offers its trigger";
+}
+
+TEST_F(CounterRemovedTest, StateBasedCancellationFiresTheOneOrMoreTriggerOncePerCard)
+{
+    // CR 603.2c: the +1/+1 and the -1/-1 counter come off as one event, so "one or more counters are removed" fires
+    // once.
+    startGame();
+    Server_Card *card = place(players[0], "Test Any", ZoneNames::TABLE);
+    ASSERT_TRUE(card->setCounterByType("+1/+1", 1, nullptr));
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_SetCardCounter::ext);
+    cmd->set_zone(ZoneNames::TABLE);
+    cmd->set_card_id(card->getId());
+    cmd->set_counter_type("-1/-1");
+    cmd->set_counter_value(1);
+    ASSERT_EQ(send(players[0], command), Response::RespOk);
+    EXPECT_EQ(counterOf(card, "+1/+1"), 0);
+    EXPECT_EQ(counterOf(card, "-1/-1"), 0);
+    EXPECT_EQ(offers(players[0]).size(), 1);
 }
 
 TEST_F(CounterRemovedTest, AddingAndManualClicksAndUndoFireNothing)

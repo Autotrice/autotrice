@@ -9,6 +9,7 @@
 #include "gap_report.h"
 #include "player_spec.h"
 #include "rules_primitives.h"
+#include "zone_words.h"
 
 #include <QRegularExpression>
 #include <QSet>
@@ -4789,39 +4790,40 @@ static Match matchPropRest(const QString &prop,
         m = !card.preparedKnown ? Match::Unknown : card.prepared ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("TopLibrary")) {
         // The top card of its library (the first card the server keeps there); elsewhere a firm No.
-        m = card.zoneName.isEmpty()                  ? Match::Unknown
-            : card.zoneName != QLatin1String("deck") ? Match::No
-            : !card.topOfZoneKnown                   ? Match::Unknown
-            : card.isTopOfZone                       ? Match::Yes
-                                                     : Match::No;
+        m = card.zoneName.isEmpty()                           ? Match::Unknown
+            : card.zoneName != QLatin1String(ZoneNames::DECK) ? Match::No
+            : !card.topOfZoneKnown                            ? Match::Unknown
+            : card.isTopOfZone                                ? Match::Yes
+                                                              : Match::No;
     } else if (prop == QLatin1String("TopGraveyard")) {
         // The top card of its graveyard (the last card the server keeps there).
-        m = card.zoneName.isEmpty()                   ? Match::Unknown
-            : card.zoneName != QLatin1String("grave") ? Match::No
-            : !card.topOfZoneKnown                    ? Match::Unknown
-            : card.isTopOfZone                        ? Match::Yes
-                                                      : Match::No;
+        m = card.zoneName.isEmpty()                            ? Match::Unknown
+            : card.zoneName != QLatin1String(ZoneNames::GRAVE) ? Match::No
+            : !card.topOfZoneKnown                             ? Match::Unknown
+            : card.isTopOfZone                                 ? Match::Yes
+                                                               : Match::No;
     } else if (int depth = 0; parseTopGraveyardDepthProp(prop, depth)) {
         // One of the top N cards of its graveyard; elsewhere a firm No.
-        m = card.zoneName.isEmpty()                   ? Match::Unknown
-            : card.zoneName != QLatin1String("grave") ? Match::No
-            : card.graveyardDepth < 0                 ? Match::Unknown
-            : card.graveyardDepth < depth             ? Match::Yes
-                                                      : Match::No;
+        m = card.zoneName.isEmpty()                            ? Match::Unknown
+            : card.zoneName != QLatin1String(ZoneNames::GRAVE) ? Match::No
+            : card.graveyardDepth < 0                          ? Match::Unknown
+            : card.graveyardDepth < depth                      ? Match::Yes
+                                                               : Match::No;
     } else if (prop == QLatin1String("EquippedByTargeted")) {
         m = !card.equippedByTargetedKnown ? Match::Unknown : card.equippedByTargeted ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("TopGraveyardCreature")) {
         // The topmost creature card of its graveyard (the first one the server keeps there; noncreature cards above
         // it do not count).
-        m = card.zoneName.isEmpty()                   ? Match::Unknown
-            : card.zoneName != QLatin1String("grave") ? Match::No
-            : !card.topCreatureKnown                  ? Match::Unknown
-            : card.isTopCreatureOfZone                ? hasType(card, QStringLiteral("Creature"))
-                                                      : Match::No;
+        m = card.zoneName.isEmpty()                            ? Match::Unknown
+            : card.zoneName != QLatin1String(ZoneNames::GRAVE) ? Match::No
+            : !card.topCreatureKnown                           ? Match::Unknown
+            : card.isTopCreatureOfZone                         ? hasType(card, QStringLiteral("Creature"))
+                                                               : Match::No;
     } else if (prop == QLatin1String("BottomLibrary") || prop == QLatin1String("BottomGraveyard")) {
         // The last card of its library / graveyard (the server keeps a library top first, and inserts into a
         // graveyard at the front, so the bottom is the last card of both); elsewhere a firm No.
-        const QString want = prop == QLatin1String("BottomLibrary") ? QStringLiteral("deck") : QStringLiteral("grave");
+        const QString want = prop == QLatin1String("BottomLibrary") ? QString::fromLatin1(ZoneNames::DECK)
+                                                                    : QString::fromLatin1(ZoneNames::GRAVE);
         m = card.zoneName.isEmpty()   ? Match::Unknown
             : card.zoneName != want   ? Match::No
             : !card.bottomOfZoneKnown ? Match::Unknown
@@ -4829,8 +4831,8 @@ static Match matchPropRest(const QString &prop,
                                       : Match::No;
     } else if (QString edgeZone, edgeType; parseEdgeTypeProp(prop, edgeZone, edgeType)) {
         // `TopLibrary_Creature` / `BottomLibrary_Creature`: that card of the zone edge, if it is a creature.
-        const QString want =
-            edgeZone.endsWith(QLatin1String("Library")) ? QStringLiteral("deck") : QStringLiteral("grave");
+        const QString want = edgeZone.endsWith(QLatin1String("Library")) ? QString::fromLatin1(ZoneNames::DECK)
+                                                                         : QString::fromLatin1(ZoneNames::GRAVE);
         const bool atTop = edgeZone.startsWith(QLatin1String("Top"));
         const bool known = atTop ? card.topOfZoneKnown : card.bottomOfZoneKnown;
         const bool atEdge = atTop ? card.isTopOfZone : card.isBottomOfZone;
@@ -4847,10 +4849,10 @@ static Match matchPropRest(const QString &prop,
                prop == QLatin1String("inRealZoneHand") || prop == QLatin1String("inRealZoneExile")) {
         // Q1c: the zone the caller read for the card (`hand`, `grave`, `rfg`, `deck`); unknown where it was not read.
         const QString want = prop == QLatin1String("inZoneHand") || prop == QLatin1String("inRealZoneHand")
-                                 ? QStringLiteral("hand")
-                             : prop == QLatin1String("inZoneGraveyard") ? QStringLiteral("grave")
-                             : prop == QLatin1String("inZoneLibrary")   ? QStringLiteral("deck")
-                                                                        : QStringLiteral("rfg");
+                                 ? QString::fromLatin1(ZoneNames::HAND)
+                             : prop == QLatin1String("inZoneGraveyard") ? QString::fromLatin1(ZoneNames::GRAVE)
+                             : prop == QLatin1String("inZoneLibrary")   ? QString::fromLatin1(ZoneNames::DECK)
+                                                                        : QString::fromLatin1(ZoneNames::EXILE);
         m = card.zoneName.isEmpty() ? Match::Unknown : card.zoneName == want ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("inZoneBattlefield")) {
         // On the battlefield: neither on the stack nor counted from a graveyard / hand (see `Permanent`).
@@ -4906,12 +4908,14 @@ static Match matchPropRest(const QString &prop,
     } else if (prop == QLatin1String("inRealZoneBattlefield")) {
         // The card is really on the battlefield now, not a last-known copy or a card counted from another zone. The
         // zone the card is in settles it; without one, the stack/off-battlefield flags stand in.
-        m = !card.zoneName.isEmpty() ? (card.zoneName == QLatin1String("table") ? Match::Yes : Match::No)
+        m = !card.zoneName.isEmpty() ? (card.zoneName == QLatin1String(ZoneNames::TABLE) ? Match::Yes : Match::No)
             : (!card.onStackZone && !card.offBattlefield) ? Match::Yes
                                                           : Match::No;
     } else if (prop == QLatin1String("inRealZoneGraveyard")) {
         // The card is really in a graveyard now (not a last-known copy counted from another zone).
-        m = card.zoneName.isEmpty() ? Match::Unknown : card.zoneName == QLatin1String("grave") ? Match::Yes : Match::No;
+        m = card.zoneName.isEmpty()                            ? Match::Unknown
+            : card.zoneName == QLatin1String(ZoneNames::GRAVE) ? Match::Yes
+                                                               : Match::No;
     } else if (prop == QLatin1String("nonToken") || prop == QLatin1String("!token")) {
         m = !card.tokenKnown ? Match::Unknown : card.isToken ? Match::No : Match::Yes;
     } else if (prop == QLatin1String("copiedSpell")) {
@@ -4950,23 +4954,29 @@ static Match matchPropRest(const QString &prop,
     } else if (prop == QLatin1String("evoked")) {
         m = !card.evokedKnown ? Match::Unknown : card.evoked ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("wasCastFromHand")) {
-        m = !card.castFromKnown ? Match::Unknown : card.castFromZone == QLatin1String("hand") ? Match::Yes : Match::No;
+        m = !card.castFromKnown                                   ? Match::Unknown
+            : card.castFromZone == QLatin1String(ZoneNames::HAND) ? Match::Yes
+                                                                  : Match::No;
     } else if (prop == QLatin1String("wasCastFromYourHand") || prop == QLatin1String("wasCastFromYourHandByYou")) {
         // A spell comes out of the caster's own hand, so "your hand" and "by you" are the one test: you cast it
         // from hand.
-        m = !card.castFromKnown                                             ? Match::Unknown
-            : card.castFromZone == QLatin1String("hand") && card.youControl ? Match::Yes
-                                                                            : Match::No;
+        m = !card.castFromKnown                                                      ? Match::Unknown
+            : card.castFromZone == QLatin1String(ZoneNames::HAND) && card.youControl ? Match::Yes
+                                                                                     : Match::No;
     } else if (prop == QLatin1String("!wasCastFromYourHand")) {
         // Not cast from your hand. A card the server never saw cast (castFromKnown false) is Unknown, not "not cast
         // from hand": the same rule as the positive form.
-        m = !card.castFromKnown                                             ? Match::Unknown
-            : card.castFromZone == QLatin1String("hand") && card.youControl ? Match::No
-                                                                            : Match::Yes;
+        m = !card.castFromKnown                                                      ? Match::Unknown
+            : card.castFromZone == QLatin1String(ZoneNames::HAND) && card.youControl ? Match::No
+                                                                                     : Match::Yes;
     } else if (prop == QLatin1String("wasCastFromExile")) {
-        m = !card.castFromKnown ? Match::Unknown : card.castFromZone == QLatin1String("rfg") ? Match::Yes : Match::No;
+        m = !card.castFromKnown                                    ? Match::Unknown
+            : card.castFromZone == QLatin1String(ZoneNames::EXILE) ? Match::Yes
+                                                                   : Match::No;
     } else if (prop == QLatin1String("wasCastFromGraveyard")) {
-        m = !card.castFromKnown ? Match::Unknown : card.castFromZone == QLatin1String("grave") ? Match::Yes : Match::No;
+        m = !card.castFromKnown                                    ? Match::Unknown
+            : card.castFromZone == QLatin1String(ZoneNames::GRAVE) ? Match::Yes
+                                                                   : Match::No;
     } else if (prop == QLatin1String("wasCast")) {
         // WASCAST-SELECTORS: the spell was cast from anywhere. Unknown for a card the server never saw cast: it
         // might be a permanent put onto the battlefield, so "not cast" cannot be said.
@@ -4976,26 +4986,28 @@ static Match matchPropRest(const QString &prop,
         m = !card.castFromKnown ? Match::Unknown : card.youControl ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("wasCastFromYourGraveyard") ||
                prop == QLatin1String("wasCastFromYourGraveyardByYou")) {
-        m = !card.castFromKnown                                              ? Match::Unknown
-            : card.castFromZone == QLatin1String("grave") && card.youControl ? Match::Yes
-                                                                             : Match::No;
+        m = !card.castFromKnown                                                       ? Match::Unknown
+            : card.castFromZone == QLatin1String(ZoneNames::GRAVE) && card.youControl ? Match::Yes
+                                                                                      : Match::No;
     } else if (prop == QLatin1String("wasCastFromGraveyardByYou")) {
         // CS4: from any graveyard, cast by the source's controller (the spell's controller is its caster).
-        m = !card.castFromKnown                                              ? Match::Unknown
-            : card.castFromZone == QLatin1String("grave") && card.youControl ? Match::Yes
-                                                                             : Match::No;
+        m = !card.castFromKnown                                                       ? Match::Unknown
+            : card.castFromZone == QLatin1String(ZoneNames::GRAVE) && card.youControl ? Match::Yes
+                                                                                      : Match::No;
     } else if (prop == QLatin1String("wasCastFromTheirHand")) {
         // CS4: cast from the caster's own hand. A spell leaves its caster's hand (or another player's, which the
         // cast record does not tell apart), so this is the hand test without the "you" half.
-        m = !card.castFromKnown ? Match::Unknown : card.castFromZone == QLatin1String("hand") ? Match::Yes : Match::No;
+        m = !card.castFromKnown                                   ? Match::Unknown
+            : card.castFromZone == QLatin1String(ZoneNames::HAND) ? Match::Yes
+                                                                  : Match::No;
     } else if (prop == QLatin1String("wasCastFromYourLibrary")) {
-        m = !card.castFromKnown                                             ? Match::Unknown
-            : card.castFromZone == QLatin1String("deck") && card.youControl ? Match::Yes
-                                                                            : Match::No;
+        m = !card.castFromKnown                                                      ? Match::Unknown
+            : card.castFromZone == QLatin1String(ZoneNames::DECK) && card.youControl ? Match::Yes
+                                                                                     : Match::No;
     } else if (prop == QLatin1String("wasCastFromCommand")) {
-        m = !card.castFromKnown                             ? Match::Unknown
-            : card.castFromZone == QLatin1String("command") ? Match::Yes
-                                                            : Match::No;
+        m = !card.castFromKnown                                      ? Match::Unknown
+            : card.castFromZone == QLatin1String(ZoneNames::COMMAND) ? Match::Yes
+                                                                     : Match::No;
     } else if (prop == QLatin1String("hasXCost")) {
         // An X shard in the printed mana cost; Unknown when the server can't say what the cost is.
         m = !card.manaCostKnown ? Match::Unknown : ManaCost::parse(card.manaCost).xCount() > 0 ? Match::Yes : Match::No;

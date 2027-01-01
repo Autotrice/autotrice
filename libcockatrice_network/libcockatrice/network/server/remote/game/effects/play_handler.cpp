@@ -59,16 +59,9 @@ QStringList parseValidZones(const QString &raw)
 {
     QStringList zones;
     for (const QString &name : rules::splitTrimmed(raw.trimmed(), QLatin1Char(','))) {
-        if (name == QLatin1String("Exile")) {
-            zones.append(QString::fromLatin1(ZoneNames::EXILE));
-        } else if (name == QLatin1String("Graveyard")) {
-            zones.append(QString::fromLatin1(ZoneNames::GRAVE));
-        } else if (name == QLatin1String("Hand")) {
-            zones.append(QString::fromLatin1(ZoneNames::HAND));
-        } else if (name == QLatin1String("Library")) {
-            zones.append(QString::fromLatin1(ZoneNames::DECK));
-        } else if (name == QLatin1String("Command")) {
-            zones.append(QString::fromLatin1(ZoneNames::COMMAND));
+        const QString zone = rules::forgeZoneToServerZoneIn(name, {"Exile", "Graveyard", "Hand", "Library", "Command"});
+        if (!zone.isEmpty()) {
+            zones.append(zone);
         }
     }
     return zones;

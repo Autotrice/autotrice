@@ -219,9 +219,9 @@ TEST_F(BounceNameTest, TheBarEndsAtTheControllersNextTurn)
     Server_Card *bear = put(players[1], QStringLiteral("Test Bear"), ZoneNames::TABLE);
     ASSERT_NE(bear, nullptr);
     bounce(bear);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_FALSE(refusal(players[1], bear).isEmpty());
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     EXPECT_TRUE(refusal(players[1], bear).isEmpty());
 }
 

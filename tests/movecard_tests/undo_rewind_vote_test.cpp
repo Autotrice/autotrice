@@ -177,7 +177,7 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-        game->setActivePhase(3); // the first main phase, where lands are played
+        game->turn().setActivePhase(3); // the first main phase, where lands are played
     }
 
     void TearDown() override
@@ -205,6 +205,8 @@ protected:
                 EXPECT_EQ(player->moveCard(ges, deck, {&move}, to, 0, 0), Response::RespOk);
                 for (Server_Card *card : to->getCards()) { // a zone may put the card at either end
                     if (!already.contains(card)) {
+                        // No command ends here, so tell what every command tells (the mana summaries).
+                        player->getGame()->recomputeStatics(ges);
                         return card;
                     }
                 }
@@ -331,7 +333,7 @@ protected:
     /// The player whose turn it is (the one whose commands the manual-play checks allow).
     Server_Player *active() const
     {
-        return players[game->getActivePlayer()];
+        return players[game->turn().getActivePlayer()];
     }
 };
 

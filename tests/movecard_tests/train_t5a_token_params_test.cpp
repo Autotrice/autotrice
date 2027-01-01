@@ -137,7 +137,7 @@ TEST_F(TrainT5aTokenParamsTest, TheReflexiveTriggerReadsTheTokensTheTokenLinkMad
     EXPECT_EQ(reflex->getOfferedTriggerSvar(), QLatin1String("TrigPump"));
 
     ASSERT_EQ(resolve(players[0], reflex), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().addPower, 2);
-    EXPECT_EQ(game->getEotBuffs().first().addToughness, 2);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().addPower, 2);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().addToughness, 2);
 }

@@ -204,7 +204,7 @@ TEST_F(AwakenkwTest, AwakenedSpellPutsCountersOnTheLandAndAnimatesIt)
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Card *land = put(p, "Test Meadow");
     Server_Card *spell = put(p, "Test Awaken", ZoneNames::STACK);
     setPool(p, "g", 1);
@@ -219,9 +219,9 @@ TEST_F(AwakenkwTest, AwakenedSpellPutsCountersOnTheLandAndAnimatesIt)
     const rules::CardFacts facts = serverrules::factsOf(server.library, land, true);
     EXPECT_TRUE(facts.types.contains("Creature"));
     EXPECT_TRUE(facts.types.contains("Land"));
-    EXPECT_TRUE(game->eotKeywordsOf(0, land->getId()).contains("Haste"));
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, land->getId()).contains("Haste"));
     // permanent: still a creature after the turn passes
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(isCreature(land));
     EXPECT_EQ(plusCounters(land), 2);
 }
@@ -230,7 +230,7 @@ TEST_F(AwakenkwTest, AwakenCostReplacesTheManaCost)
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Card *spell = put(p, "Test Awaken", ZoneNames::STACK);
     setPool(p, "u", 2);
     ASSERT_TRUE(pay(p, spell, true));
@@ -241,7 +241,7 @@ TEST_F(AwakenkwTest, UndoResolveTakesTheAwakeningBack)
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Card *land = put(p, "Test Meadow");
     Server_Card *spell = put(p, "Test Awaken", ZoneNames::STACK);
     setPool(p, "g", 1);
@@ -262,7 +262,7 @@ TEST_F(AwakenkwTest, NotAwakenedLeavesTheLandAlone)
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Card *land = put(p, "Test Meadow");
     Server_Card *spell = put(p, "Test Awaken", ZoneNames::STACK);
     setPool(p, "u", 1);
@@ -280,7 +280,7 @@ TEST_F(AwakenkwTest, AwakenedWithoutALandTargetChangesNothing)
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Card *spell = put(p, "Test Awaken", ZoneNames::STACK);
     setPool(p, "g", 1);
     ASSERT_TRUE(pay(p, spell, true));
@@ -295,7 +295,7 @@ TEST_F(AwakenkwTest, UnknownPaymentStaysManual)
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Card *land = put(p, "Test Meadow");
     Server_Card *spell = put(p, "Test Awaken", ZoneNames::STACK);
     ASSERT_NE(land, nullptr);

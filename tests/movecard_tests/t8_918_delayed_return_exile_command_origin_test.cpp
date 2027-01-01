@@ -252,7 +252,7 @@ TEST_F(DelayedReturnTest, TheCardReturnsAtTheNextEndStep)
     ASSERT_EQ(count(0, ZoneNames::EXILE), 1);
     (void)norin;
 
-    game->setActivePhase(10); // the end step
+    game->turn().setActivePhase(10); // the end step
     offer = offerOn(players[0]);
     ASSERT_NE(offer, nullptr);
     ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
@@ -274,7 +274,7 @@ TEST_F(DelayedReturnTest, ACardThatLeftExileInBetweenIsNotReturned)
     move(players[0], exiled, ZoneNames::EXILE, players[0], ZoneNames::GRAVE);
     ASSERT_EQ(count(0, ZoneNames::GRAVE), 1);
 
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     offer = offerOn(players[0]);
     if (offer) {
         (void)resolve(players[0], offer);
@@ -292,14 +292,14 @@ TEST_F(DelayedReturnTest, TheReturnedCardGainsHasteWhenTheScriptSaysSo)
     ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
     ASSERT_EQ(count(0, ZoneNames::EXILE), 1);
 
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     offer = offerOn(players[0]);
     ASSERT_NE(offer, nullptr);
     ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
     ASSERT_EQ(count(0, ZoneNames::TABLE), 1);
     Server_Card *back = players[0]->getZones().value(ZoneNames::TABLE)->getCards().first();
     EXPECT_EQ(back->getName(), QStringLiteral("Test Obzedat"));
-    EXPECT_TRUE(game->eotKeywordsOf(0, back->getId()).contains("Haste"));
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, back->getId()).contains("Haste"));
 }
 
 TEST_F(DelayedReturnTest, TheRealScriptsAreSupported)

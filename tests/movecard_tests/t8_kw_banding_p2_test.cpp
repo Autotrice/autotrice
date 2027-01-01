@@ -169,7 +169,7 @@ static void fight(Server_Game *game,
                   const QList<Server_Card *> &attackers,
                   const QList<QPair<Server_Card *, Server_Card *>> &blocks)
 {
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     for (Server_Card *attacker : attackers) {
         declare(players[0], attacker);
     }
@@ -178,7 +178,7 @@ static void fight(Server_Game *game,
     Command_ConfirmCombat attackers_done;
     attackers_done.set_step(Command_ConfirmCombat::ATTACKERS);
     ASSERT_EQ(players[0]->cmdConfirmCombat(attackers_done, rc, ges), Response::RespOk);
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     for (const auto &pair : blocks) {
         block(players[1], pair.first, pair.second);
     }

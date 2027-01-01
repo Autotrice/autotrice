@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_card_effects.h"
@@ -89,7 +90,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -140,7 +141,7 @@ protected:
         buff.targetCardId = card->getId();
         buff.addPower = amount;
         buff.addToughness = amount;
-        game->addEotBuffs({buff});
+        effecthandlers::addBuffsRecordedByCaller(game, {buff});
         recompute();
     }
 
@@ -290,7 +291,7 @@ TEST_F(DoubleTeamGameTest, AttackingConjuresADuplicateAndBothLoseTheKeyword)
     recompute();
     EXPECT_TRUE(keywordsOf(twins).contains(QStringLiteral("Double team")));
     const int handBefore = int(zone(players[0], ZoneNames::HAND)->getCards().size());
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], twins, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     const QList<Server_Card *> offered = offers(players[0]);
@@ -321,7 +322,7 @@ TEST_F(DoubleTeamGameTest, UndoRestoresBothCards)
     ASSERT_NE(twins, nullptr);
     recompute();
     const int handBefore = int(zone(players[0], ZoneNames::HAND)->getCards().size());
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], twins, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     GameEventStorage ges;
@@ -338,7 +339,7 @@ TEST_F(DoubleTeamGameTest, ACardThatLostTheKeywordDoesNotTriggerAgain)
     Server_Card *twins = put(players[0], "Test Twins");
     ASSERT_NE(twins, nullptr);
     recompute();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], twins, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     GameEventStorage ges;
@@ -348,8 +349,8 @@ TEST_F(DoubleTeamGameTest, ACardThatLostTheKeywordDoesNotTriggerAgain)
     twins->setTapped(false);
     twins->setAttacking(false);
     game->getCombat().clear();
-    game->setActivePhase(kDeclareBlockers);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], twins, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     for (Server_Card *card : offers(players[0])) {
@@ -365,7 +366,7 @@ TEST_F(DoubleTeamGameTest, ACloneConjuresTheCopiedCardNotItself)
     ASSERT_NE(twins, nullptr);
     recompute();
     const int handBefore = int(zone(players[0], ZoneNames::HAND)->getCards().size());
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], twins, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     const QList<Server_Card *> offered = offers(players[0]);

@@ -5,6 +5,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -182,7 +183,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
-        game->setActivePhase(3);
+        game->turn().setActivePhase(3);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -790,7 +791,7 @@ TEST_F(AutoTapServerTest, FaceDownBasicLandAppearsInAutoTapAndExecutes)
     landBuff.removeCardTypes = true;
     landBuff.addTypes = {QStringLiteral("Land"), QStringLiteral("Forest")};
     landBuff.duration = serverrules::Duration::permanent();
-    game->addEotBuffs({landBuff});
+    effecthandlers::addBuffsRecordedByCaller(game, {landBuff});
 
     ManaTapper tapper(game, p0, server.library);
     const QList<ManaSource> srcs = tapper.sources();

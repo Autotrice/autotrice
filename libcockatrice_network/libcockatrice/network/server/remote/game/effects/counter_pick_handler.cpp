@@ -26,6 +26,7 @@
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effect_limits.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/link_specs/counter_pick_link_spec.h>
 #include <libcockatrice/rules/player_spec.h>
@@ -56,7 +57,7 @@ PromptSpec putOrRemovePrompt(int responderId, int count, const QString &kind, co
 }
 
 /// The most permanents a Choices$ pick offers (the same cap as the PutCounter pick).
-constexpr int kMaxChoices = 40;
+using rules::kMaxChoices;
 
 /// The named counters on @p card, kind to count (only counts above zero).
 QMap<QString, int> namedCounters(const Server_Card *card)
@@ -83,6 +84,20 @@ bool changeCounter(Server_AbstractPlayer *controller,
     Server_CardZone *table = controller->getZones().value(zoneName);
     if (!table || table->getCard(card->getId()) != card) {
         return false;
+    }
+    if (delta < 0) {
+        // A removal has one chokepoint (it also records the undo step, with the zone for a card outside the
+        // battlefield).
+        effecthandlers::removeCounters(ges, controller, table, card, type, -delta, &undoSteps);
+        return true;
+    }
+    if (zoneName == QLatin1String(ZoneNames::TABLE)) {
+        if (auto *putter = qobject_cast<Server_Player *>(controller)) {
+            // The plan already ran the counter replacements on @p delta (the amount it shows, remembers and takes off
+            // the other permanent), so addCounters must not apply them again.
+            effecthandlers::addCounters(ges, putter, table, card, type, delta, &undoSteps, nullptr, false, false, true);
+            return true;
+        }
     }
     const int counterId = card->counterIdForType(type);
     const int before = card->getCounter(counterId);
@@ -139,12 +154,15 @@ public:
         if (takeEveryKind) {
             // Every kind there is when the step runs, not only those read while planning (an earlier link may
             // have added a kind).
-            const QMap<int, QString> types = from->getCounterTypes();
-            for (auto it = types.cbegin(); it != types.cend(); ++it) {
-                const int now = from->getCounter(it.key());
-                if (now > 0) {
-                    changeCounter(fromController, from, it.value(), -now, ges, undoSteps, fromZone);
-                }
+            // By id, so a counter with no name (a manual colour counter) comes off too.
+            Server_CardZone *fromTable = fromController->getZones().value(fromZone);
+            if (!fromTable || fromTable->getCard(from->getId()) != from) {
+                return;
+            }
+            const QList<int> ids = from->getCounters().keys();
+            for (const int id : ids) {
+                effecthandlers::removeCounters(ges, fromController, fromTable, from, id, from->getCounter(id),
+                                               &undoSteps);
             }
             return;
         }
@@ -256,6 +274,20 @@ bool isUpTo(const rules::ScriptAbility &link)
     return link.api == QLatin1String("RemoveCounter") && linkSpec.upTo().trimmed() == QLatin1String("True");
 }
 
+/// The forms this family plans itself (the rest of RemoveCounter is the plain counter plan).
+bool pickForm(const rules::ScriptAbility &link)
+{
+    const QString num = rules::CounterPickLinkSpec(link).counterNum().trimmed();
+    return rules::removesPlayerCounters(link) || link.api == QLatin1String("MoveCounter") || isUpTo(link) ||
+           (link.api == QLatin1String("RemoveCounter") && rules::CounterPickLinkSpec(link).hasChoices()) ||
+           link.api == QLatin1String("AddOrRemoveCounter") ||
+           rules::CounterPickLinkSpec(link).counterType().trimmed() == QLatin1String("Any") ||
+           num == QLatin1String("All") || num == QLatin1String("Any") ||
+           (link.api == QLatin1String("RemoveCounter") &&
+            (rules::CounterPickLinkSpec(link).rememberRemoved().trimmed() == QLatin1String("True") ||
+             rules::CounterPickLinkSpec(link).rememberAmount().trimmed() == QLatin1String("True")));
+}
+
 class CounterPickHandler : public EffectHandler
 {
 public:
@@ -280,17 +312,10 @@ public:
         return effecthandlers::counterTargetZones(link, targetZones());
     }
 
-    bool handles(const rules::ScriptAbility &link) const override
+    bool handles(const rules::ScriptAbility &) const override
     {
-        const QString num = rules::CounterPickLinkSpec(link).counterNum().trimmed();
-        return rules::removesPlayerCounters(link) || link.api == QLatin1String("MoveCounter") || isUpTo(link) ||
-               (link.api == QLatin1String("RemoveCounter") && rules::CounterPickLinkSpec(link).hasChoices()) ||
-               link.api == QLatin1String("AddOrRemoveCounter") ||
-               rules::CounterPickLinkSpec(link).counterType().trimmed() == QLatin1String("Any") ||
-               num == QLatin1String("All") || num == QLatin1String("Any") ||
-               (link.api == QLatin1String("RemoveCounter") &&
-                (rules::CounterPickLinkSpec(link).rememberRemoved().trimmed() == QLatin1String("True") ||
-                 rules::CounterPickLinkSpec(link).rememberAmount().trimmed() == QLatin1String("True")));
+        // The plain removal is planned as NamedCounter steps by the counter plan (planPlainCounter).
+        return true;
     }
 
     /// E1: RemoveCounter from the players its `ValidTgts$` targets; `CounterType$ All` takes every counter.
@@ -762,6 +787,9 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        if (effecthandlers::plainCounterForm(link)) {
+            return effecthandlers::planPlainCounter(link, ctx, out);
+        }
         if (rules::removesAllFromPermanentOrOpponent(link)) {
             if (!ctx.targeted || ctx.targets.isEmpty()) {
                 if (ctx.remembered) {
@@ -1527,19 +1555,14 @@ public:
         }
         return {};
     }
-
-    // The counter changes are recorded as the resolver's own CardCounter steps, so no Handler step ever reaches us.
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {};
-    }
-
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
-    {
-    }
 };
 
 } // namespace
+
+bool effecthandlers::counterPickForm(const rules::ScriptAbility &link)
+{
+    return pickForm(link);
+}
 
 std::shared_ptr<const EffectHandler> effecthandlers::makeCounterPickHandler()
 {

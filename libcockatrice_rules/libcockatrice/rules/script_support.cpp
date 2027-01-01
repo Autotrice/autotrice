@@ -1927,10 +1927,7 @@ bool costPickFillsX(const Cost &cost)
     bool fillsX = false;
     for (const CostPart &part : cost.parts) {
         const QString &kind = part.kind;
-        if (kind == QLatin1String("Sac") || kind == QLatin1String("Discard") || kind == QLatin1String("Return") ||
-            kind == QLatin1String("ExileFromGrave") || kind == QLatin1String("ExileFromHand") ||
-            kind == QLatin1String("tapXType") || kind == QLatin1String("Reveal") || kind == QLatin1String("Behold") ||
-            kind == QLatin1String("Unattach")) {
+        if (isPickCostKind(classifyCostPart(part).kind)) {
             ++picks;
             fillsX = (kind == QLatin1String("Sac") || kind == QLatin1String("Discard") ||
                       kind == QLatin1String("ExileFromGrave") || kind == QLatin1String("ExileFromHand")) &&
@@ -4652,8 +4649,7 @@ static bool costRecordsPick(const ScriptAbility &ability, const QString &kind)
     const CostPart *named = nullptr;
     const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")).trimmed());
     for (const CostPart &part : cost.parts) {
-        if (part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Discard") ||
-            part.kind == QLatin1String("Return")) {
+        if (isPickCostKind(classifyCostPart(part).kind)) {
             ++picks;
             named = part.kind == kind ? &part : nullptr;
         }
@@ -4706,16 +4702,14 @@ static bool costRecordsSacrificeWithSelf(const ScriptAbility &ability, const QMa
     bool self = false;
     const CostPart *xPart = nullptr;
     for (const CostPart &part : cost.parts) {
-        if (part.kind == QLatin1String("Discard") || part.kind == QLatin1String("Return") ||
-            part.kind == QLatin1String("ExileFromGrave") || part.kind == QLatin1String("ExileFromHand") ||
-            part.kind == QLatin1String("tapXType") || part.kind == QLatin1String("Unattach") ||
-            part.kind == QLatin1String("Reveal") || part.kind == QLatin1String("Behold")) {
+        const CostPartKind partKind = classifyCostPart(part).kind;
+        if (partKind != CostPartKind::Sacrifice && isPickCostKind(partKind)) {
             return false;
         }
-        if (part.kind != QLatin1String("Sac")) {
+        if (partKind != CostPartKind::Sacrifice) {
             continue;
         }
-        if (part.amountText.trimmed() == QLatin1String("1") && part.selector.trimmed() == QLatin1String("CARDNAME")) {
+        if (part.amountText.trimmed() == QLatin1String("1") && part.targetsSelf()) {
             if (self) {
                 return false;
             }
@@ -4761,8 +4755,8 @@ static bool costRecordsTap(const ScriptAbility &ability)
     int taps = 0;
     const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")).trimmed());
     for (const CostPart &part : cost.parts) {
-        if (part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Discard") ||
-            part.kind == QLatin1String("Return")) {
+        const CostPartKind partKind = classifyCostPart(part).kind;
+        if (partKind != CostPartKind::TapType && isPickCostKind(partKind)) {
             return false;
         }
         if (part.kind == QLatin1String("tapXType")) {

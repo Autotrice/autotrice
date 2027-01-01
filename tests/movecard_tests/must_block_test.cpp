@@ -288,16 +288,16 @@ TEST_F(MustBlockTest, ArmodonMakesTheTargetBlockItAndUndoRemovesIt)
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
     GameEventStorage ges;
     ASSERT_EQ(activateAt(players[0], armodon, bear, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().mustBlockAttackerCardId, armodon->getId());
-    EXPECT_EQ(game->getEotBuffs().first().targetCardId, bear->getId());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().mustBlockAttackerCardId, armodon->getId());
+    EXPECT_EQ(game->buffs().getEotBuffs().first().targetCardId, bear->getId());
 
     EXPECT_TRUE(issuesOf(armodon, 0, 1, {}).contains("must block")) << "the bear stayed home";
     EXPECT_FALSE(issuesOf(armodon, 0, 1, {{1, bear->getId()}}).contains("must block")) << "the bear blocks it";
     EXPECT_FALSE(issuesOf(armodon, 0, 2, {}).contains("must block")) << "it attacks another player";
 
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_FALSE(issuesOf(armodon, 0, 1, {}).contains("must block"));
 }
 
@@ -308,11 +308,11 @@ TEST_F(MustBlockTest, RequirementSurvivesReconnectAndEndsWhenTheBlockerLeaves)
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
     GameEventStorage ges;
     ASSERT_EQ(activateAt(players[0], beast, bear, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
 
     ResponseContainer rc(1);
     game->createGameJoinedEvent(players[1], rc, true);
-    ASSERT_EQ(game->getEotBuffs().size(), 1) << "server-side state: a reconnect doesn't touch it";
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1) << "server-side state: a reconnect doesn't touch it";
     EXPECT_TRUE(issuesOf(beast, 0, 1, {}).contains("must block"));
 
     CardToMove move;
@@ -321,7 +321,7 @@ TEST_F(MustBlockTest, RequirementSurvivesReconnectAndEndsWhenTheBlockerLeaves)
     ASSERT_EQ(players[1]->moveCard(moved, players[1]->getZones().value(ZoneNames::TABLE), {&move},
                                    players[1]->getZones().value(ZoneNames::GRAVE), 0, 0),
               Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty()) << "dropped when the blocker leaves the battlefield";
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty()) << "dropped when the blocker leaves the battlefield";
     EXPECT_FALSE(issuesOf(beast, 0, 1, {}).contains("must block"));
 }
 

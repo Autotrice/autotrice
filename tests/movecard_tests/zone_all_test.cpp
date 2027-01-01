@@ -353,7 +353,7 @@ TEST_F(ZoneAllTest, AtEotSacrificesTheReturnedPermanentsAtTheEndStep)
     ASSERT_EQ(resolve(players[0], put(players[0], "Test EOT Rise", ZoneNames::STACK)), Response::RespOk);
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 2);
     ASSERT_EQ(game->getEndStepDuties().size(), 2);
-    game->setActivePhase(10); // the end step
+    game->turn().setActivePhase(10); // the end step
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Test Bear"), 0);
     EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Test Bear"), 2);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
@@ -435,7 +435,7 @@ TEST_F(ZoneAllTest, MassBounceExilesUnearthedAndExileIfLeavesCreaturesAndReturns
     buff.targetPlayerId = players[2]->getPlayerId();
     buff.targetCardId = marked->getId();
     buff.exileIfLeaves = true;
-    game->addEotBuffs({buff});
+    effecthandlers::addBuffsRecordedByCaller(game, {buff});
     put(players[0], "Test Bear", ZoneNames::TABLE);
     const int hand0 = countNamed(players[0], ZoneNames::HAND, "Test Bear");
     const int hand1 = countNamed(players[1], ZoneNames::HAND, "Test Bear");

@@ -19,16 +19,16 @@ TEST(CastPreviewOverlay, PreviewIsUndoneOnExit)
         overlay.watchMarks();
         overlay.previewCastInfo(QStringLiteral("command"), 2);
         overlay.previewFace(QStringLiteral("Back Face"));
-        spell.setBestowed(true);
-        spell.setPrototyped(true);
+        spell.setCastMode(CastMode::Bestow);
+        spell.setCastMode(CastMode::Prototype);
         EXPECT_EQ(overlay.faceBeforePreview(), QString());
         EXPECT_EQ(spell.getCastTaxOwed(), 2);
     }
     EXPECT_EQ(spell.getCastFromZone(), QStringLiteral("hand"));
     EXPECT_EQ(spell.getCastTaxOwed(), 0);
     EXPECT_EQ(spell.getActiveFace(), QString());
-    EXPECT_FALSE(spell.isBestowed());
-    EXPECT_FALSE(spell.isPrototyped());
+    EXPECT_FALSE(spell.castAs().mode == CastMode::Bestow);
+    EXPECT_FALSE(spell.castAs().mode == CastMode::Prototype);
 }
 
 TEST(CastPreviewOverlay, KeptMarksStay)
@@ -38,15 +38,27 @@ TEST(CastPreviewOverlay, KeptMarksStay)
         CastPreviewOverlay overlay(nullptr, &spell);
         overlay.watchMarks();
         overlay.previewFace(QStringLiteral("Back Face"));
-        spell.setBestowed(true);
-        spell.setPrototyped(true);
+        spell.setCastMode(CastMode::Bestow);
+        spell.setCastMode(CastMode::Prototype);
         overlay.keepBestowed();
         overlay.keepPrototyped();
         overlay.keepFace();
     }
     EXPECT_EQ(spell.getActiveFace(), QStringLiteral("Back Face"));
-    EXPECT_TRUE(spell.isBestowed());
-    EXPECT_TRUE(spell.isPrototyped());
+    // A spell has one mode: the later one wins.
+    EXPECT_EQ(spell.castAs().mode, CastMode::Prototype);
+}
+
+TEST(CastPreviewOverlay, KeptBestowStays)
+{
+    Server_Card spell(CardRef{QStringLiteral("Test Spell"), QString()}, 1, 0, 0);
+    {
+        CastPreviewOverlay overlay(nullptr, &spell);
+        overlay.watchMarks();
+        spell.setCastMode(CastMode::Bestow);
+        overlay.keepBestowed();
+    }
+    EXPECT_EQ(spell.castAs().mode, CastMode::Bestow);
 }
 
 TEST(CastPreviewOverlay, UnwatchedMarksAreLeftAlone)
@@ -54,7 +66,7 @@ TEST(CastPreviewOverlay, UnwatchedMarksAreLeftAlone)
     Server_Card spell(CardRef{QStringLiteral("Test Spell"), QString()}, 1, 0, 0);
     {
         CastPreviewOverlay overlay(nullptr, &spell);
-        spell.setBestowed(true);
+        spell.setCastMode(CastMode::Bestow);
     }
-    EXPECT_TRUE(spell.isBestowed());
+    EXPECT_TRUE(spell.castAs().mode == CastMode::Bestow);
 }

@@ -226,8 +226,8 @@ TEST_F(AnimateChosenColorTest, ChoiceIsReadWhenTheLinkRunsAndASecondChoiceLeaves
     EXPECT_EQ(source->getChosenColor(), QString("Green"));
     game->recomputeStatics(ges);
     EXPECT_EQ(serverrules::factsOf(server.library, first, true).colors, QStringList{"Green"});
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().colors, QStringList{"Green"});
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().colors, QStringList{"Green"});
 
     GameEventStorage ges2;
     ASSERT_EQ(activateAndTarget(players[0], source, 1, second, ges2), Response::RespOk)
@@ -238,11 +238,11 @@ TEST_F(AnimateChosenColorTest, ChoiceIsReadWhenTheLinkRunsAndASecondChoiceLeaves
 
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(source->getChosenColor(), QString("Green"));
-    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
     EXPECT_TRUE(serverrules::factsOf(server.library, second, true).colors.isEmpty());
     EXPECT_EQ(serverrules::factsOf(server.library, first, true).colors, QStringList{"Green"});
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(source->getChosenColor().isEmpty());
     EXPECT_TRUE(serverrules::factsOf(server.library, first, true).colors.isEmpty());
 }
@@ -259,7 +259,7 @@ TEST_F(AnimateChosenColorTest, EndOfTurnColourLapsesAndPermanentOneStays)
     ASSERT_EQ(activateAndTarget(players[0], source, 2, perm, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
     EXPECT_EQ(serverrules::factsOf(server.library, temp, true).colors, QStringList{"Green"});
     EXPECT_EQ(serverrules::factsOf(server.library, perm, true).colors, QStringList{"Blue"});
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(serverrules::factsOf(server.library, temp, true).colors.isEmpty());
     EXPECT_EQ(serverrules::factsOf(server.library, perm, true).colors, QStringList{"Blue"});
 }
@@ -272,7 +272,7 @@ TEST_F(AnimateChosenColorTest, NoStoredColourChangesNothing)
     GameEventStorage ges;
     activateAndTarget(players[0], source, 3, target, ges); // an Animate with no Choose link before it
     EXPECT_TRUE(source->getChosenColor().isEmpty());
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(serverrules::factsOf(server.library, target, true).colors.isEmpty());
 }
 
@@ -284,7 +284,7 @@ TEST_F(AnimateChosenColorTest, NoSourcePermanentIsRefused)
     ASSERT_EQ(arrow(players[0], spell, target), Response::RespOk);
     GameEventStorage ges;
     resolve(players[0], spell, ges);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(serverrules::factsOf(server.library, target, true).colors.isEmpty());
 }
 

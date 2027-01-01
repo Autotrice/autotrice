@@ -378,21 +378,21 @@ TEST_F(T8505AttachTest, TheSacrificedAurasHostAndSharedTypesGetThePump)
     ASSERT_EQ(resolve(p, token, ges), Response::RespOk) << noticeText(ges).toStdString();
     int power = 0;
     int toughness = 0;
-    game->eotDeltaOf(p->getPlayerId(), host->getId(), power, toughness);
+    game->buffs().eotDeltaOf(p->getPlayerId(), host->getId(), power, toughness);
     EXPECT_EQ(power, 1) << "the host was pumped once";
     EXPECT_EQ(toughness, 1);
-    game->eotDeltaOf(p->getPlayerId(), sharer->getId(), power, toughness);
+    game->buffs().eotDeltaOf(p->getPlayerId(), sharer->getId(), power, toughness);
     EXPECT_EQ(power, 1) << "the other Bear shares a creature type";
     EXPECT_EQ(toughness, 1);
-    game->eotDeltaOf(p->getPlayerId(), other->getId(), power, toughness);
+    game->buffs().eotDeltaOf(p->getPlayerId(), other->getId(), power, toughness);
     EXPECT_EQ(power, 0) << "the Golem shares no creature type";
     EXPECT_EQ(toughness, 0);
 
     ASSERT_EQ(undoResolve(p), Response::RespOk);
-    game->eotDeltaOf(p->getPlayerId(), host->getId(), power, toughness);
+    game->buffs().eotDeltaOf(p->getPlayerId(), host->getId(), power, toughness);
     EXPECT_EQ(power, 0) << "undo takes the pump back";
     EXPECT_EQ(toughness, 0);
-    game->eotDeltaOf(p->getPlayerId(), sharer->getId(), power, toughness);
+    game->buffs().eotDeltaOf(p->getPlayerId(), sharer->getId(), power, toughness);
     EXPECT_EQ(power, 0);
     EXPECT_EQ(toughness, 0);
 }
@@ -412,7 +412,7 @@ TEST_F(T8505AttachTest, CrownOfAweGrantsBothProtectionColours)
     ASSERT_NE(token, nullptr);
     GameEventStorage ges;
     ASSERT_EQ(resolve(p, token, ges), Response::RespOk) << noticeText(ges).toStdString();
-    const QStringList keywords = game->eotKeywordsOf(p->getPlayerId(), host->getId());
+    const QStringList keywords = game->buffs().eotKeywordsOf(p->getPlayerId(), host->getId());
     EXPECT_TRUE(keywords.contains(QStringLiteral("Protection from black"))) << keywords.join(", ").toStdString();
     EXPECT_TRUE(keywords.contains(QStringLiteral("Protection from red"))) << keywords.join(", ").toStdString();
 }

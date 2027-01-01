@@ -25,6 +25,9 @@
 #include "effect_duration.h"
 #include "libcockatrice/protocol/pb/game_event_context.pb.h"
 #include "libcockatrice/rules/trigger_spec.h"
+#include "server_buff_store.h"
+#include "server_stack_service.h"
+#include "server_turn_service.h"
 
 #include <QDateTime>
 #include <QHash>
@@ -125,18 +128,6 @@ namespace protobuf
 class Message;
 } // namespace protobuf
 } // namespace google
-
-/// A card on some player's stack zone. Card ids are per player, so the pair is the identity; `batch` is not part of it.
-struct StackRef
-{
-    int playerId = -1;
-    int cardId = -1;
-    quint64 batch = 0; ///< the command that put it on the stack: what one command put there is simultaneous (CR 603.3b)
-    bool operator==(const StackRef &other) const
-    {
-        return playerId == other.playerId && cardId == other.cardId;
-    }
-};
 
 /// TOKEN-ATEOT: `AtEOT$` on a Token, Animate, Pump or CopyPermanent link: something done to a permanent at a later
 /// moment (a delayed trigger, CR 603.7). Kept by Server_Game by object, never in the card: the duty follows the
@@ -338,6 +329,12 @@ private:
     std::unique_ptr<RulesState> rules;
     struct HeldMembers;
     std::unique_ptr<HeldMembers> held;
+    StackService stackService{*this};
+    friend class StackService;
+    TurnService turnService{*this};
+    friend class TurnService;
+    BuffStore buffsService{*this};
+    friend class BuffStore;
     ServerJournal &journal; ///< L1: this turn's gated commands (in HeldMembers)
     Server_Room *room;
     int nextPlayerId;
@@ -379,7 +376,7 @@ private:
     int startingPlayerId = -1;         ///< S2a2: the starting player, fixed when every player has kept
     int pregameStartingPlayerId = -1;  ///< the first turn's player, kept while pregame actions may move activePlayer
     QHash<int, int> turnsTaken;        ///< S2a2: turns each player has taken (Forge `Count$YourTurns`)
-    /// Winner of the start-of-game d20 roll-off; the first nextTurn() starts with them, then it is cleared.
+    /// Winner of the start-of-game d20 roll-off; the first turn starts with them, then it is cleared.
     int rolledFirstPlayer = -1;
     bool onlyBuddies, onlyRegistered;
     bool spectatorsAllowed;
@@ -426,6 +423,9 @@ private:
     /// runner resolves each at the end of it. Cleared with the trigger events at the start of a command.
     QList<QPair<int, int>> staticOfferQueue;
     friend class EnterBatch;
+    /// (player id, card id) of the table cards whose `mana` clients hold, kept by syncCardEffects. Not rules state:
+    /// an undo restores the board, not what was sent.
+    QSet<QPair<int, int>> manaTold;
     rules::TurnHistory &editTurnHistory();
     static constexpr int MAX_TURN_CAST_HISTORY = 200;
     void recordTurnHistory(const TriggerEvent &event);
@@ -448,14 +448,6 @@ private:
     /// Runs the pending reasons of a finished loss batch through the loss point, one call per player.
     void flushPendingLossReasons(GameEventStorage &ges);
     LossOutcome resolveLossNow(Server_Player *player, const QList<GameLossReason> &reasons, GameEventStorage &ges);
-    /// Offers the Phase triggers of every phase from @p fromPhase (exclusive) to @p toPhase (inclusive) not offered
-    /// yet this turn; going backward only reaches @p toPhase itself. Sends its own events, like the end-step hooks.
-    void offerPhaseTriggers(int fromPhase, int toPhase, int turnPlayerId);
-    /// Offers the TurnBegin triggers of the turn that just began (Mode$ TurnBegin), statics included.
-    void offerTurnBeginTriggers();
-    /// Sends a PHASE_STOP notice for every stopped phase from @p fromPhase (exclusive) to @p toPhase (inclusive) not
-    /// sent yet this turn (backward reaches only @p toPhase), to each stopper and the active player. Nothing waits.
-    void notifyPhaseStops(int fromPhase, int toPhase);
     /// M1-3: the cleanup step has no Cockatrice phase; Phase$ Cleanup lines use this number.
     static constexpr int CLEANUP_PHASE = 11;
     static constexpr int MAXIMUM_HAND_SIZE = 7;
@@ -470,20 +462,12 @@ private:
     /// UntapOtherPlayer statics: untaps what they name during the new active player's untap step (cards on the
     /// active player's own side untap through the player's own untap).
     void untapForOtherPlayerStatics();
-    /// REPL-UNTAP: marks the active player's tapped permanents that a supported `Event$ Untap` replacement line keeps
-    /// tapped as "doesn't untap" for the untap step (their untap-all skips them), and later takes the mark off again.
-    void phaseInActivePlayer();
-    void untapActivePlayer();
 
 public:
     static constexpr int UPKEEP_PHASE = 1;
     static constexpr int MAIN1_PHASE = 3;
     static constexpr int MAIN2_PHASE = 9;
     static constexpr int END_PHASE = 10;
-    static constexpr bool isMainPhase(int phase)
-    {
-        return phase == MAIN1_PHASE || phase == MAIN2_PHASE;
-    }
 
     /// #2013: whether a player's untap-all should leave this permanent tapped because the server's own untap step just
     /// left it tapped (held, phased out or a one-shot "doesn't untap" mark). Old clients still send their untap-all
@@ -502,32 +486,11 @@ private:
     int startTimeOfThisGame, secondsElapsed;
     bool firstGameStarted;
     bool turnOrderReversed;
-    /// Lets the steps @p firstPhase..@p lastPhase offer their triggers and stops again (an extra phase began).
-    void forgetPhasesReached(int firstPhase, int lastPhase);
-
-public:
-    /// SKIP-PHASE: which occurrences of a step or phase a `SkipPhase` effect skips.
-    enum class PhaseSkipSpan
-    {
-        NextOne,         ///< the next one, whichever turn it comes in
-        NextOneThisTurn, ///< the next one, forgotten when the turn ends
-        WholeTurn,       ///< every one for the rest of this turn
-        WholeNextTurn    ///< every one of the player's next turn, not of the current one
-    };
 
 private:
-    /// At a turn change, with the new active player set: drops the skips that ended with the turn and starts the
-    /// WholeNextTurn ones of the new active player.
-    void turnOverPhaseSkips();
-    /// Uses a skip of the active player when moving from @p origin to @p newPhase enters or passes a step or phase
-    /// they skip. Returns the last phase of what is skipped and sets @p redirect when the move lands in it; -1 when
-    /// no skip applies.
-    int takePhaseSkip(int origin, int newPhase, bool *redirect = nullptr);
     /// The untap step that begins a turn is entered from no phase: uses a skip of the new active player for it, and
     /// reports whether the step is skipped (its untap-step work must not run).
     bool takeUntapStepSkip();
-    /// Where a move to @p intendedPhase really ends up, after inserted extra phases and skipped ones.
-    int redirectPhase(int intendedPhase);
     QDateTime startTime;
     QTimer *pingClock;
     QList<GameReplay *> replayList;
@@ -595,6 +558,30 @@ private:
 
 public:
     mutable QRecursiveMutex gameMutex;
+    StackService &stack()
+    {
+        return stackService;
+    }
+    const StackService &stack() const
+    {
+        return stackService;
+    }
+    TurnService &turn()
+    {
+        return turnService;
+    }
+    const TurnService &turn() const
+    {
+        return turnService;
+    }
+    BuffStore &buffs()
+    {
+        return buffsService;
+    }
+    const BuffStore &buffs() const
+    {
+        return buffsService;
+    }
     Server_Game(const GameConfig &config, Server_Room *parent);
     ~Server_Game() override;
     Server_Room *getRoom() const
@@ -650,7 +637,7 @@ public:
     {
         return turnOrderReversed ? SEAT_STEP_RIGHT : SEAT_STEP_LEFT;
     }
-    /// The players still in the game in seat order; a live player without a seat follows, by id, as in nextTurn().
+    /// The players still in the game in seat order; a live player without a seat follows, by id, as turns pass.
     /// Empty when no seat order has been set.
     QList<int> liveSeatOrder() const;
     /// The players still in the game, walking the seats from @p fromId in @p step direction (SEAT_STEP_LEFT or
@@ -714,6 +701,10 @@ public:
     bool getCommanderRules() const
     {
         return commanderRules;
+    }
+    QSet<QPair<int, int>> &manaToldCards()
+    {
+        return manaTold;
     }
     bool getAutomateCardEffects() const
     {
@@ -913,21 +904,6 @@ public:
     /// G1b: folds the last @p count records into one (the earlier ones become members of the newest) so one undo takes
     /// them all back.
     void foldResolveRecords(int count);
-    void stackCardAdded(int playerId, int cardId);
-    void stackCardRemoved(int playerId, int cardId);
-    /// Drops every entry of one player (their stack zone was emptied or destroyed).
-    void stackPurgePlayer(int playerId);
-    /// An undo's restore: moves the entry to index (clamped) with the batch it left with; no effect if the card is
-    /// not on a stack or index < 0.
-    void setStackSlot(int playerId, int cardId, int index);
-    /// Renames an entry in place when an undo gives a card back its old id after it returned to the stack.
-    void renameStackCard(int playerId, int oldCardId, int newCardId);
-    /// Slot of a card in the global order, bottom to top, or -1.
-    int globalStackIndexOf(int playerId, int cardId) const;
-    const QList<StackRef> &getStackOrder() const;
-    /// OPPONENT-RESOLVES: per entry of the stack order, the opponent who may resolve it too (-1: none), see
-    /// serverrules::opponentWhoMayResolve.
-    [[nodiscard]] QList<int> stackResolvers() const;
     /// Emits one Event_StackChanged into ges if the order, or who may resolve an entry, changed since the last flush.
     void flushRulesState(GameEventStorage &ges);
     /// Same, for changes outside a command: sends straight to the game.
@@ -1439,35 +1415,16 @@ public:
     /// #2325: true when @p viewer is the admin seat controlling the test player @p playerId, so it sees what that
     /// player sees (its hand, prompts and other private events).
     bool controlsTestPlayer(const Server_AbstractParticipant *viewer, int playerId) const;
-    /// CR 722: the player controlling @p playerId's turn right now, or -1.
-    int turnControllerOf(int playerId) const;
     /// CR 722.2 / 701.19: the player who makes @p searcher's choices while @p searcher searches their own library
     /// (Opposition Agent: the controller of the latest-timestamp battlefield static that affects @p searcher), else
     /// null.
     Server_Player *searchControllerOf(const Server_Player *searcher) const;
-    bool controlsTurnOf(const Server_AbstractParticipant *viewer, int playerId) const;
-    /// CR 722.2: the player whose turn @p viewer controls right now (whose view @p viewer also gets), or -1.
-    int turnControlledBy(const Server_AbstractParticipant *viewer) const;
     /// CR 722.2: true while @p viewer controls @p playerId during an open search question (Opposition Agent), or
     /// acts for the search responder (turn/test control), so @p viewer also sees what @p playerId can see.
     bool controlsSearchOf(const Server_AbstractParticipant *viewer, int playerId) const;
     /// CR 722.2: the player whose search @p viewer controls right now (whose view @p viewer also gets), or -1. Includes
     /// whoever controls the search responder's turn or test seat.
     int searchControlledBy(const Server_AbstractParticipant *viewer) const;
-    /// The seat @p controller may act for because it controls that player's turn, else null.
-    Server_AbstractParticipant *turnControlledSeat(const Server_AbstractParticipant *controller, int playerId) const;
-    /// CR 722: @p controllerId controls @p playerId's next turn. Returns the entry's serial.
-    int setPendingTurnControl(int playerId, int controllerId, bool combatOnly = false);
-    bool pendingTurnControlCombatOnly(int playerId) const;
-    /// CR 722: true while the control of @p playerId's turn in progress covers only its combat phase.
-    bool turnControlIsCombatOnly(int playerId) const;
-    int pendingTurnControlSerial(int playerId) const;
-    int pendingTurnController(int playerId) const;
-    /// CR 722: @p playerId left the game or conceded: forgets the turn control it controls or is controlled by, now
-    /// and pending. True if anything changed (the caller resends the state).
-    bool dropTurnControlOf(int playerId);
-    /// Undo of setPendingTurnControl: puts the entry it replaced back (serial 0: there was none).
-    void restorePendingTurnControl(int playerId, int controllerId, int serial, bool combatOnly = false);
     /// #2325: the test player @p playerId if @p controller controls it and the server still allows test players.
     Server_AbstractParticipant *controlledTestPlayer(const Server_AbstractParticipant *controller, int playerId) const;
     void removeArrowsRelatedToPlayer(GameEventStorage &ges, Server_AbstractPlayer *player);
@@ -1524,9 +1481,6 @@ public:
     /// so the normal gate skips and spends it at the due moment.
     Server_Card *
     endStepDutyCard(const EndStepDuty &duty, Server_Player **controller = nullptr, bool includePhasedOut = false) const;
-    const QList<EndOfTurnBuff> &getEotBuffs() const;
-    /// Points buffs whose token was made again by undo (same stable serial) at the new object's place.
-    void rebindEndOfTurnBuffs() const;
     /// TIMESTAMPS (CR 613.7): monotonically increasing timestamp allocated for permanents, attachments,
     /// EffectStatics, ControlEffects, and EndOfTurnBuffs (1+; 0 means unstamped).
     quint64 nextTimestamp();
@@ -1568,25 +1522,6 @@ public:
     /// and ended whileSource effects, picks the highest-timestamp live ControlEffect (or defaultControllerId), and
     /// calls changeController when currentController != effectiveController. Returns true if any card moved.
     bool evaluateLayer2(GameEventStorage &ges, const char *noticeReason = nullptr);
-    void addEotBuffs(const QList<EndOfTurnBuff> &buffs);
-    /// Removes one buff per entry of @p buffs (the exact ones, as an undo needs).
-    void removeEotBuffs(const QList<EndOfTurnBuff> &buffs);
-    /// @p cardKey (the leaving card's identity) lets a granted leaves-the-battlefield trigger outlive the buff for the
-    /// one command that moved the card (see departedTriggerBuffs).
-    void pruneEotBuffsOf(int playerId, int cardId, Server_Card *card = nullptr);
-    /// #3010: a buff that started on a spell stays with it as it resolves onto the battlefield (CR 400.7a), as that
-    /// resolve is taken back to the stack, and as the spell changes controller there. holdStackBuffs is called with
-    /// the place the card leaves, settleStackBuffs once it is in its new zone.
-    void holdStackBuffs(int playerId, int cardId, Server_Card *card);
-    void settleStackBuffs(Server_Card *card);
-    /// A resolve undo puts the spell's rules state back, zone-change count included; its buffs are still its own.
-    void restampStackBuffs(const Server_Card *card);
-    /// Buffs that granted triggers to a card that just left a battlefield, by the card's identity: the leaver's
-    /// "when this dies" is judged from them. Transient (cleared once the command's triggers are offered).
-    const QList<QPair<quintptr, EndOfTurnBuff>> &getDepartedTriggerBuffs() const;
-    void clearDepartedTriggerBuffs();
-    /// PUMP-DURATIONS: whether the source of a `whileSource` buff still meets its condition.
-    bool buffSourceHolds(const EndOfTurnBuff &buff) const;
     /// #3563: what runs on @p card, or names it or lasts only while it stays, on @p playerId's battlefield now. Null
     /// when nothing does.
     std::shared_ptr<const LeftEffects> effectsLeavingWith(const Server_Card *card, int playerId) const;
@@ -1669,38 +1604,6 @@ public:
     /// EXILED-WITH (CR 400.7): a spell that became a permanent is a new object; the records of what its cost exiled
     /// (made while it was @p from) follow it to @p to. Undo of the resolve moves them back the same way.
     void restampExiledWithRecords(const Server_Card *card, int from, int to);
-    /// Total (power, toughness) the active buffs add to the card, and the keywords they grant it. The keyword list
-    /// is what combat math should merge into the card's own keywords.
-    void eotDeltaOf(int playerId, int cardId, int &power, int &toughness) const;
-    QStringList eotKeywordsOf(int playerId, int cardId) const;
-    /// PUMP-HIDDEN-KW: how many "power and toughness switched" buffs sit on the permanent (odd: switched, layer 7d).
-    int eotPtSwitchesOf(int playerId, int cardId) const;
-    /// ANIM-S1b: the base power and toughness the latest Animate buff on the card sets; false when none does.
-    /// Only the sides a buff sets are written; @p bothSides (if given) tells whether power and toughness were both set.
-    bool eotSetPtOf(int playerId, int cardId, int &power, int &toughness, bool *bothSides = nullptr) const;
-    /// ANIM-S1b: the types Animate buffs add to the card.
-    QStringList eotTypesOf(int playerId, int cardId) const;
-    /// "+3/+3, Trample" for the card, or an empty string when no buff applies (ServerInfo_Card.eot_buffs).
-    QString eotSummaryOf(int playerId, int cardId) const;
-    /// ANIM-POLISH: runs the card's Animate type changes over @p types in the order they were made (layer 4: removals,
-    /// then additions). Returns true when any buff changed the types.
-    bool eotApplyTypes(int playerId, int cardId, QStringList &types) const;
-    /// CONT-GRANTS-4: an Animate with `AddAllCreatureTypes$` is on the card (it counts as every creature type).
-    bool eotAllCreatureTypesOf(int playerId, int cardId) const;
-    /// ANIM-POLISH: runs the card's Animate colour changes over @p colors in order (layer 5). Returns true when any
-    /// did.
-    bool eotApplyColors(int playerId, int cardId, QStringList &colors, bool *overwrote = nullptr) const;
-    /// Regeneration shields (EndOfTurnBuff::regenShield) on the card. A shield is consumed through
-    /// effectsupport-style helpers in server_card_effects.cpp, and cleared with the other EOT buffs.
-    int regenShieldsOf(int playerId, int cardId) const;
-    /// REPL-S4: the damage the card's prevention shields (EndOfTurnBuff::preventAmount) would still prevent.
-    /// CHOOSESOURCE-PREVENT: a shield tied to a chosen source counts when @p source is that source; with no @p source
-    /// (damage whose source the caller doesn't know) it counts too, so a caller that only refuses on a shield still
-    /// does.
-    ///
-    /// @p reflectOnly counts only the shields that redirect the damage (EndOfTurnBuff::preventReflect): a redirection
-    /// effect still applies to damage that can't be prevented (CR 615.12), where a prevention shield does nothing.
-    int preventShieldOf(int playerId, int cardId, const Server_Card *source = nullptr, bool reflectOnly = false) const;
     /// Whether the combat damage step is dealing damage now: a `CombatDamage$ True` shield counts only then.
     bool inCombatDamageStep() const
     {
@@ -1710,21 +1613,11 @@ public:
     {
         combatDamageStep = on;
     }
-    /// Whether @p buff stops damage dealt by @p source (a shield without a chosen source stops any).
-    static bool preventShieldFrom(const EndOfTurnBuff &buff, const Server_Card *source);
     bool kickParticipant(int playerId);
     void startGameIfReady(bool forceStartGame);
     void stopGameIfFinished();
     void shufflePlayerSeats();
     void reorderPlayerSeats(const QList<QString> &orderedNames);
-    int getActivePlayer() const
-    {
-        return activePlayer;
-    }
-    int getTurnNumber() const
-    {
-        return turnNumber;
-    }
     /// S2a2: the starting player, fixed when every player has kept (Forge `Count$StartingPlayer`), -1 before then.
     int getStartingPlayer() const
     {
@@ -1758,15 +1651,8 @@ public:
     /// KW-OPENING-HAND: fixes the starting player when every seated, non-conceded player has kept. Returns whether
     /// the pregame ended on this call.
     bool finishPregameIfReady();
-    /// S2a2: how many turns @p playerId has taken (Forge `Count$YourTurns`), extra turns included.
-    int getTurnsTaken(int playerId) const
-    {
-        return turnsTaken.value(playerId);
-    }
     /// ECHO: the game timestamps of @p playerId's previous and most recent upkeep start ({0, 0}: none yet).
     QPair<quint64, quint64> getUpkeepMarks(int playerId) const;
-    /// Whether the current turn is an extra turn (Forge `Condition$ ExtraTurn`).
-    bool isExtraTurn() const;
     DayTime getDayTime() const
     {
         return dayTime;
@@ -1803,14 +1689,6 @@ public:
     int effectOfferCount(const QString &key, int epoch) const;
     void addEffectOffer(const QString &key, int epoch);
     void removeEffectOffer(const QString &key, int epoch);
-    int getActivePhase() const
-    {
-        return activePhase;
-    }
-    void setActivePlayer(int newPlayer);
-    /// @p turnChange: the phase is being left as part of a turn change, so the phase that is ending belonged to
-    /// `turnChange.outgoingPlayer`, not to the player set as active first.
-    void setActivePhase(int newPhase, bool turnChange = false);
     /// Step auto-advance (not priority auto-pass): after a hand draw in the draw step, a confirm of the attackers or
     /// blockers, or combat damage, moves on to the next step when nothing waits on a player; unconfirming moves back.
     /// Only with automated card effects. @p handDraw is true right after the active player drew by hand;
@@ -1878,13 +1756,9 @@ public:
     /// command that passes asks this; the server's own moves (an effect, a concession, a departure) never do, so they
     /// can't get stuck. A judge is never refused, nor a command a judge gives for a player.
     bool refusePass(const Server_AbstractParticipant *asker, GameEventStorage &ges) const;
-    /// A player's pass-turn: halts at the first skipped phase another player has a stop on, else nextTurn().
+    /// A player's pass-turn: halts at the first skipped phase another player has a stop on, else ends the turn.
     /// Returns true when it halted.
     bool passTurn(bool force = false);
-    /// Ends the turn. Commander rules: cleanup runs once and holds the turn while the active player's hand is over
-    /// their limit (see handSizeHeldPlayer()), unless @p force (a judge's pass) says to go on anyway. Any ruleset:
-    /// a trigger offered in the cleanup step also holds the turn until it is dealt with (CR 514.3a).
-    void nextTurn(bool force = false);
     /// The player whose cleanup is held for discarding down to their maximum hand size; -1 when none.
     int handSizeHeldPlayer() const;
     /// The player whose cleanup is held for an offered trigger still on the stack; -1 when none.
@@ -1900,7 +1774,7 @@ public:
     bool releaseCleanupTriggerHoldIfMet(GameEventStorage &ges);
     /// EndTurn (CR 723): ends the turn at once and goes to the cleanup step, so neither the end step's triggers nor
     /// its stops come up. Anything still unfinished of the turn is skipped; cleanup and the next turn run as
-    /// nextTurn().
+    /// any other turn change.
     void endTurnToCleanup();
     /// Uses up one skipped turn of @p playerId; true when there was one (the turn is not taken).
     bool takeSkippedTurn(int playerId);
