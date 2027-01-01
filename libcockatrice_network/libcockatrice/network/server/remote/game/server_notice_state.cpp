@@ -136,7 +136,8 @@ void NoticeState::recordPartial(const Event_GameLogNotice &notice,
                                 int playerId,
                                 GameEventStorageItem::EventRecipients recipients,
                                 int privatePlayerId,
-                                int resolvingCardId)
+                                const NoticeSpells &spells,
+                                int recordMark)
 {
     const QString warning = QString::fromStdString(notice.reason()).trimmed();
     if (warning.isEmpty()) {
@@ -144,7 +145,7 @@ void NoticeState::recordPartial(const Event_GameLogNotice &notice,
     }
     const auto cardName = QString::fromStdString(notice.card_name());
     // The spell being resolved, which an undo names; the notice's own card may be one the spell moved.
-    const int cardId = resolvingCardId >= 0 ? resolvingCardId : notice.has_card_id() ? notice.card_id() : -1;
+    const int cardId = spells.cardId >= 0 ? spells.cardId : notice.has_card_id() ? notice.card_id() : -1;
     const bool toPrivate = recipients.testFlag(GameEventStorageItem::SendToPrivate);
     const bool toOthers = recipients.testFlag(GameEventStorageItem::SendToOthers);
     // The redacted copy follows the full one and must not replace it.
@@ -156,6 +157,8 @@ void NoticeState::recordPartial(const Event_GameLogNotice &notice,
     Partial next;
     next.playerId = playerId;
     next.cardId = cardId;
+    next.casterId = spells.casterId >= 0 ? spells.casterId : playerId;
+    next.recordMark = recordMark;
     next.full = {cardName, warning};
     if (toPrivate && !toOthers) {
         next.audienceId = privatePlayerId;
@@ -170,12 +173,12 @@ void NoticeState::record(const Server_Game &game,
                          int playerId,
                          GameEventStorageItem::EventRecipients recipients,
                          int privatePlayerId,
-                         int refusedCardId)
+                         const NoticeSpells &spells)
 {
     const auto cardName = QString::fromStdString(notice.card_name());
     switch (notice.notice_type()) {
         case Event_GameLogNotice::RESOLVE_REFUSED:
-            recordRefusal(game, notice, playerId, recipients, privatePlayerId, refusedCardId);
+            recordRefusal(game, notice, playerId, recipients, privatePlayerId, spells.cardId);
             break;
         case Event_GameLogNotice::CARD_RESOLVED:
             // (owner, id): the event's player's own spell, or one whose owner's stack no longer holds it.
@@ -187,11 +190,15 @@ void NoticeState::record(const Server_Game &game,
             }
             break;
         case Event_GameLogNotice::CARD_PARTIALLY_RESOLVED:
-            recordPartial(notice, playerId, recipients, privatePlayerId, refusedCardId);
+            recordPartial(notice, playerId, recipients, privatePlayerId, spells, game.nextUndoEntryId() - 1);
             break;
         case Event_GameLogNotice::RESOLVE_UNDONE:
-            // By card id: a redacted copy may name only "a card".
-            if (partial && partial->playerId == playerId && refusedCardId >= 0 && partial->cardId == refusedCardId) {
+        case Event_GameLogNotice::COMBAT_DAMAGE_UNDONE:
+            // Whoever undoes. Recorded since the oldest record taken back, or about one of the resolves taken back
+            // (a question that timed out warns before its record exists).
+            if (partial && spells.undoneFromRecordId >= 0 &&
+                (partial->recordMark >= spells.undoneFromRecordId ||
+                 (partial->cardId >= 0 && spells.undone.contains({partial->casterId, partial->cardId})))) {
                 partial.reset();
             }
             break;

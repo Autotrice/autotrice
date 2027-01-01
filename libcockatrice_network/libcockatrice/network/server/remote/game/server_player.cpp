@@ -4536,7 +4536,11 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
     // placeholder, and the named copy never leaves the private event.
     const auto enqueueNotice = [&](const Event_GameLogNotice &event, const ResolveRecord &record, bool maySeeName) {
         const GameEventStorage::ResolvedByScope aboutSpell(ges, -1, -1);
-        ges.setResolvingCard(record.spellCardId);
+        QList<QPair<int, int>> undone{{record.casterPlayerId, record.spellCardId}};
+        for (const ResolveRecord &member : record.members) {
+            undone.append({member.casterPlayerId, member.spellCardId});
+        }
+        ges.setUndone(record.id, undone);
         game->enqueueRefusal(event, playerId, nullptr, ges, Server_Game::RefusalAbout::Resolve,
                              record.spellNameHidden && maySeeName ? QStringLiteral("a face-down spell") : QString());
     };
@@ -4610,7 +4614,15 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
             event.set_notice_type(Event_GameLogNotice::RESOLVE_UNDONE);
             event.set_card_name(game->resolveRecordAt(index).spellName.toStdString());
             const GameEventStorage::ResolvedByScope aboutSpell(ges, -1, -1);
-            ges.setResolvingCard(game->resolveRecordAt(index).spellCardId);
+            QList<QPair<int, int>> undone;
+            for (int i = index; i < game->resolveRecordCount(); ++i) {
+                const ResolveRecord &gone = game->resolveRecordAt(i);
+                undone.append({gone.casterPlayerId, gone.spellCardId});
+                for (const ResolveRecord &member : gone.members) {
+                    undone.append({member.casterPlayerId, member.spellCardId});
+                }
+            }
+            ges.setUndone(game->resolveRecordAt(index).id, undone);
             for (int done = 0; done < count; ++done) {
                 game->popResolveRecord();
             }
@@ -4767,8 +4779,8 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
     event.set_card_id(card->getId());
     const CyclingCheck check = checkCycling(*library, card, static_cast<int>(cmd.ability_index()));
     if (!check.reason.isEmpty()) {
-        game->enqueueRefusal(gaplog::resolveRefusedNotice(card->getId(), cardName, {}, check.reason, true), playerId,
-                             card, ges);
+        game->enqueueRefusal(gaplog::resolveRefusedNotice(card->getId(), cardName, ZoneNames::HAND, check.reason, true),
+                             playerId, card, ges);
         return check.unsupported ? Response::RespFunctionNotAllowed : Response::RespContextError;
     }
     // CAST-RESTRICT: cycling is an activated ability, so CantBeActivated (split second) reaches it in the hand.
@@ -4778,8 +4790,9 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
             !forbidden.isEmpty()) {
             gaplog::noteResolveGap(game, QStringLiteral("refused:cycling"), cardName, {},
                                    QStringLiteral("CantBeActivated"), forbidden, QStringLiteral("activate"));
-            game->enqueueRefusal(gaplog::resolveRefusedNotice(card->getId(), cardName, {}, forbidden, true), playerId,
-                                 card, ges);
+            game->enqueueRefusal(
+                gaplog::resolveRefusedNotice(card->getId(), cardName, ZoneNames::HAND, forbidden, true), playerId, card,
+                ges);
             return Response::RespContextError;
         }
     }
@@ -4803,9 +4816,9 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
             gaplog::noteResolveGap(game, QStringLiteral("refused:cost-pay"), card->getName(), {}, {},
                                    why.join(QStringLiteral("; ")),
                                    QStringLiteral("cost")); // GAP-LOG-3
-            game->enqueueRefusal(
-                gaplog::resolveRefusedNotice(card->getId(), cardName, {}, why.join(QStringLiteral("; ")), true),
-                playerId, card, ges);
+            game->enqueueRefusal(gaplog::resolveRefusedNotice(card->getId(), cardName, ZoneNames::HAND,
+                                                              why.join(QStringLiteral("; ")), true),
+                                 playerId, card, ges);
             return Response::RespContextError;
         }
         recordManaAction(paid.record);
@@ -5001,7 +5014,8 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
                                    refusal,
                                    QStringLiteral("activate")); // GAP-LOG-2
         }
-        ges.enqueueGameEvent(gaplog::resolveRefusedNotice(card->getId(), cardName, {}, refusal, true), playerId);
+        ges.enqueueGameEvent(gaplog::resolveRefusedNotice(card->getId(), cardName, ZoneNames::GRAVE, refusal, true),
+                             playerId);
         return unsupported ? Response::RespFunctionNotAllowed : Response::RespContextError;
     }
     // CAST-RESTRICT: unearth is an activated ability, so CantBeActivated (split second) reaches it in the graveyard.
@@ -5011,7 +5025,8 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
             !forbidden.isEmpty()) {
             gaplog::noteResolveGap(game, QStringLiteral("refused:unearth"), cardName, {},
                                    QStringLiteral("CantBeActivated"), forbidden, QStringLiteral("activate"));
-            ges.enqueueGameEvent(gaplog::resolveRefusedNotice(card->getId(), cardName, {}, forbidden, true), playerId);
+            ges.enqueueGameEvent(
+                gaplog::resolveRefusedNotice(card->getId(), cardName, ZoneNames::GRAVE, forbidden, true), playerId);
             return Response::RespContextError;
         }
     }
@@ -5035,9 +5050,9 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
             gaplog::noteResolveGap(game, QStringLiteral("refused:cost-pay"), card->getName(), {}, {},
                                    why.join(QStringLiteral("; ")),
                                    QStringLiteral("cost")); // GAP-LOG-3
-            ges.enqueueGameEvent(
-                gaplog::resolveRefusedNotice(card->getId(), cardName, {}, why.join(QStringLiteral("; ")), true),
-                playerId);
+            ges.enqueueGameEvent(gaplog::resolveRefusedNotice(card->getId(), cardName, ZoneNames::GRAVE,
+                                                              why.join(QStringLiteral("; ")), true),
+                                 playerId);
             return Response::RespContextError;
         }
         recordManaAction(paid.record);
@@ -5162,7 +5177,8 @@ Response::ResponseCode Server_Player::castPreparedFromTable(const Command_Activa
             gaplog::noteResolveGap(game, QStringLiteral("refused:prepared-cast"), cardName, QStringLiteral("prepare"),
                                    {}, refusal, QStringLiteral("activate")); // GAP-LOG-2
         }
-        ges.enqueueGameEvent(gaplog::resolveRefusedNotice(card->getId(), cardName, {}, refusal, true), playerId);
+        ges.enqueueGameEvent(gaplog::resolveRefusedNotice(card->getId(), cardName, ZoneNames::TABLE, refusal, true),
+                             playerId);
         return unsupported ? Response::RespFunctionNotAllowed : Response::RespContextError;
     }
 
@@ -5189,6 +5205,7 @@ Response::ResponseCode Server_Player::castPreparedFromTable(const Command_Activa
                                why,
                                QStringLiteral("cost")); // GAP-LOG-3
         event.set_notice_type(type);
+        event.set_zone_name(ZoneNames::TABLE); // the notice's card is the prepared permanent
         event.set_reason(why.toStdString());
         ges.enqueueGameEvent(event, playerId);
         return Response::RespContextError;
@@ -5473,8 +5490,9 @@ Server_Player::cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseCo
     Event_GameLogNotice event;
     event.set_card_name(result.cardName.toStdString());
     if (!result.token) {
-        game->enqueueRefusal(gaplog::resolveRefusedNotice(card->getId(), result.cardName, {}, result.reason, true),
-                             playerId, card, ges);
+        game->enqueueRefusal(
+            gaplog::resolveRefusedNotice(card->getId(), result.cardName, table->getName(), result.reason, true),
+            playerId, card, ges);
         return result.unsupported ? Response::RespFunctionNotAllowed : Response::RespContextError;
     }
 
@@ -6304,8 +6322,8 @@ Server_Player::answerCrewCost(const PendingResolve &pending, const QStringList &
     }
     if (!refusal.isEmpty()) {
         // The question stays open: choose again, or cancel to drop the activation. Nothing was tapped.
-        const Event_GameLogNotice notice =
-            gaplog::resolveRefusedNotice(vehicle->getId(), effecthandlers::nameOf(vehicle), {}, refusal, true);
+        const Event_GameLogNotice notice = gaplog::resolveRefusedNotice(
+            vehicle->getId(), effecthandlers::nameOf(vehicle), ZoneNames::TABLE, refusal, true);
         ges.enqueueGameEvent(notice, playerId);
         return Response::RespContextError;
     }
@@ -6554,7 +6572,7 @@ Server_Player::answerAltCostPay(const PendingResolve &pending, const QStringList
     const QString notPaid =
         result.outcome == CostPayResult::Refused ? result.reason : result.issues.join(QStringLiteral("; "));
     const Event_GameLogNotice notice =
-        gaplog::resolveRefusedNotice(spell->getId(), result.cardName, {},
+        gaplog::resolveRefusedNotice(spell->getId(), result.cardName, ZoneNames::STACK,
                                      QStringLiteral("the alternative cost was not paid: %1").arg(notPaid), true);
     game->enqueueRefusal(notice, playerId, spell, ges);
     reaskOptionalCost(spell, result, ges);

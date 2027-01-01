@@ -818,9 +818,9 @@ public:
                       int playerId,
                       GameEventStorageItem::EventRecipients recipients,
                       int privatePlayerId,
-                      int refusedCardId = -1)
+                      const NoticeSpells &spells = {})
     {
-        noticeState.record(*this, notice, playerId, recipients, privatePlayerId, refusedCardId);
+        noticeState.record(*this, notice, playerId, recipients, privatePlayerId, spells);
     }
     /// web#856: drops what is kept for a player who conceded or left.
     void forgetNotices(int playerId)

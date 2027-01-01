@@ -22,13 +22,13 @@ class NoticeState
 {
 public:
     /// Notes one copy of @p notice as it is sent: @p playerId is the event's player, @p privatePlayerId who gets the
-    /// private copy. @p refusedCardId: the stack card of the resolve being refused, done in part or undone.
+    /// private copy. @p spells: the resolve being refused or done in part, or the resolves undone.
     void record(const Server_Game &game,
                 const Event_GameLogNotice &notice,
                 int playerId,
                 GameEventStorageItem::EventRecipients recipients,
                 int privatePlayerId,
-                int refusedCardId = -1);
+                const NoticeSpells &spells = {});
     /// A turn began: the partial-resolve reminder was for the turn before, and @p playerId's unanswered commander
     /// returns lapse.
     void turnStarted(int playerId);
@@ -66,6 +66,9 @@ private:
         };
         int playerId = -1;
         int cardId = -1; ///< the spell on the stack
+        int casterId = -1; ///< whose spell that is
+        /// The newest resolve record when it was recorded: a rewind to that record or an older one drops it.
+        int recordMark = -1;
         /// The copy the caster got, and the one everybody else got, as for Refusal.
         Text full;
         std::optional<Text> others;
@@ -96,7 +99,8 @@ private:
                        int playerId,
                        GameEventStorageItem::EventRecipients recipients,
                        int privatePlayerId,
-                       int resolvingCardId);
+                       const NoticeSpells &spells,
+                       int recordMark);
 
     QList<Refusal> refusedSpells;
     std::optional<Partial> partial;

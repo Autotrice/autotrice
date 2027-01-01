@@ -92,10 +92,17 @@ void GameEventStorage::noteResolvingCard(const Event_GameLogNotice *notice)
         return;
     }
     const auto type = notice->notice_type();
-    if ((type == Event_GameLogNotice::RESOLVE_REFUSED && !notice->has_card_id()) ||
-        type == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED || type == Event_GameLogNotice::RESOLVE_UNDONE) {
-        gameEventList.last()->setRefusedCardId(resolvingCardId);
+    NoticeSpells spells;
+    if (type == Event_GameLogNotice::RESOLVE_REFUSED && !notice->has_card_id()) {
+        spells.cardId = resolvingCardId;
+    } else if (type == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED) {
+        spells.cardId = resolvingCardId;
+        spells.casterId = resolveControllerId;
+    } else if (type == Event_GameLogNotice::RESOLVE_UNDONE || type == Event_GameLogNotice::COMBAT_DAMAGE_UNDONE) {
+        spells.undoneFromRecordId = undoneFromRecordId;
+        spells.undone = undone;
     }
+    gameEventList.last()->setSpells(spells);
 }
 
 void GameEventStorage::sendToGame(Server_Game *game)
@@ -149,7 +156,7 @@ void GameEventStorage::sendToGame(Server_Game *game)
             const int named = i->getPrivatePlayerId();
             const int id = judgeOwnsAll ? forcedByJudge : named != -1 ? named : privatePlayerId;
             game->recordNotice(event.GetExtension(Event_GameLogNotice::ext), event.player_id(), i->getRecipients(), id,
-                               i->getRefusedCardId());
+                               i->getSpells());
         }
     }
 

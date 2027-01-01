@@ -8,6 +8,7 @@
 
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_rewind_vote.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 
@@ -128,6 +129,28 @@ TEST_F(NoticeStateRefusalTest, ATableRefusalNeverLandsOnANamesakeIdOnTheStack)
     expectOnlyTheOpponentsRefusal(theirs, reason);
 }
 
+TEST_F(NoticeStateRefusalTest, APayToIgnoreRefusalOnAnothersPermanentNeverLandsOnTheActorsSpell)
+{
+    startGame();
+    Server_Card *mine = put(players[0], QStringLiteral("Test Blocked"), ZoneNames::STACK);
+    ASSERT_NE(resolve(players[0], mine), Response::RespOk);
+    const std::string reason = openReason();
+    // Card ids are unique per player only: the opponent's permanent has the id of the actor's spell.
+    Server_Card *theirs = put(players[1], QStringLiteral("Test Blocked"), ZoneNames::TABLE);
+    ASSERT_EQ(theirs->getId(), mine->getId());
+
+    uis[0]->seen.clear();
+    GameCommand cmd;
+    auto *ignore = cmd.MutableExtension(Command_ActivateAbility::ext);
+    ignore->set_player_id(pid(1));
+    ignore->set_zone(ZoneNames::TABLE);
+    ignore->set_card_id(theirs->getId());
+    ignore->set_ignore_effect(true);
+    EXPECT_NE(command(players[0], cmd), Response::RespOk);
+    ASSERT_GT(refusalNotices(), 0);
+    EXPECT_EQ(openReason(), reason);
+}
+
 TEST_F(NoticeStateRefusalTest, AHandRefusalNeverLandsOnASpellWithTheSameIdAndName)
 {
     startGame();
@@ -243,6 +266,62 @@ TEST_F(NoticeStateRefusalTest, ASplitPartialReminderKeepsTheFullCopyForItsReader
     for (const int id : everyone()) {
         EXPECT_FALSE(joined(id).has_partial_reminder()) << id;
     }
+}
+
+TEST_F(NoticeStateRefusalTest, AnUndoByAnotherPlayerDropsTheCastersReminder)
+{
+    startGame();
+    pausedPonder();
+    closePrompt("nobody answered in time");
+    ASSERT_TRUE(joinedAs(0).has_partial_reminder());
+
+    GameCommand ask;
+    ask.MutableExtension(Command_UndoResolve::ext);
+    ASSERT_EQ(command(players[1], ask), Response::RespOk);
+    ASSERT_TRUE(joinedAs(0).has_partial_reminder()); // the caster has not agreed yet
+    GameCommand agree;
+    agree.MutableExtension(Command_RewindVote::ext)->set_vote(Command_RewindVote::APPROVE);
+    ASSERT_EQ(command(players[0], agree), Response::RespOk);
+    for (const int id : everyone()) {
+        EXPECT_FALSE(joined(id).has_partial_reminder()) << id;
+    }
+}
+
+TEST_F(NoticeStateRefusalTest, AKeyframeRewindDropsAReminderFromAnyEntryItTakesBack)
+{
+    startGame();
+    const int life = counterId(players[0], QStringLiteral("life"));
+    setCounter(players[0], life, 19);
+    const int first = game->lastUndoEntry().id;
+    setCounter(players[0], life, 18);
+
+    // A warning from a later entry than the one the rewind goes back to.
+    Event_GameLogNotice notice;
+    notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
+    notice.set_card_name("Test Ponder");
+    notice.set_reason("do the rest by hand");
+    GameEventStorage ges;
+    ges.enqueueGameEvent(notice, pid(0));
+    ges.sendToGame(game);
+
+    // Taking back only an older entry than the warning's is no reason to drop it; the newest entry is the warning's.
+    setCounter(players[0], life, 17);
+    undoResolve(players[0]);
+    ASSERT_TRUE(joinedAs(0).has_partial_reminder());
+
+    uis[0]->seen.clear();
+    GameCommand rewind;
+    rewind.MutableExtension(Command_UndoResolve::ext)->set_to_record_id(first);
+    ASSERT_EQ(command(players[0], rewind), Response::RespOk);
+    int undoNotices = 0;
+    for (const GameEvent &event : uis[0]->seen) {
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::RESOLVE_UNDONE) {
+            ++undoNotices;
+        }
+    }
+    ASSERT_EQ(undoNotices, 1); // one keyframe restore, not one step per entry
+    EXPECT_FALSE(joinedAs(0).has_partial_reminder());
 }
 
 TEST_F(NoticeStateRefusalTest, ARefusalToAResponderWhoIsNotTheCasterIsStillReadRedactedByTheOthers)

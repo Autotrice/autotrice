@@ -19,6 +19,18 @@ class Message;
 } // namespace google
 class Server_Game;
 
+/// web#856: which spells a notice the recorder keys by spell is about. Never on the wire.
+struct NoticeSpells
+{
+    /// The stack card being resolved: a refusal without a card id, or a partial resolve.
+    int cardId = -1;
+    /// Partial resolve: whose spell that is. -1: the notice's own player.
+    int casterId = -1;
+    /// Undo: the oldest resolve record it takes back, and the (caster, stack card) of each resolve it takes back.
+    int undoneFromRecordId = -1;
+    QList<QPair<int, int>> undone;
+};
+
 class GameEventStorageItem
 {
 public:
@@ -33,7 +45,7 @@ private:
     EventRecipients recipients;
     int privatePlayerId;
     bool aside;
-    int refusedCardId = -1;
+    NoticeSpells spells;
 
 public:
     GameEventStorageItem(const ::google::protobuf::Message &_event,
@@ -61,15 +73,13 @@ public:
     {
         return aside;
     }
-    /// web#856: for the notices the recorder keys by spell (a refusal without a card id, a partial resolve, an undo),
-    /// the stack card being resolved.
-    [[nodiscard]] int getRefusedCardId() const
+    [[nodiscard]] const NoticeSpells &getSpells() const
     {
-        return refusedCardId;
+        return spells;
     }
-    void setRefusedCardId(int cardId)
+    void setSpells(const NoticeSpells &_spells)
     {
-        refusedCardId = cardId;
+        spells = _spells;
     }
 };
 Q_DECLARE_OPERATORS_FOR_FLAGS(GameEventStorageItem::EventRecipients)
@@ -84,6 +94,8 @@ private:
     int resolveControllerId = -1; ///< see ResolvedByScope
     int resolvedById = -1;
     int resolvingCardId = -1; ///< see setResolvingCard
+    int undoneFromRecordId = -1; ///< see setUndone
+    QList<QPair<int, int>> undone;
     bool overwriteOwnership = false;
 
 public:
@@ -141,7 +153,8 @@ public:
     public:
         ResolvedByScope(GameEventStorage &_ges, int controllerId, int resolvedById)
             : ges(_ges), oldControllerId(_ges.resolveControllerId), oldResolvedById(_ges.resolvedById),
-              oldResolvingCardId(_ges.resolvingCardId)
+              oldResolvingCardId(_ges.resolvingCardId), oldUndoneFromRecordId(_ges.undoneFromRecordId),
+              oldUndone(_ges.undone)
         {
             ges.resolveControllerId = controllerId;
             ges.resolvedById = resolvedById;
@@ -151,6 +164,8 @@ public:
             ges.resolveControllerId = oldControllerId;
             ges.resolvedById = oldResolvedById;
             ges.resolvingCardId = oldResolvingCardId;
+            ges.undoneFromRecordId = oldUndoneFromRecordId;
+            ges.undone = oldUndone;
         }
         ResolvedByScope(const ResolvedByScope &) = delete;
         ResolvedByScope &operator=(const ResolvedByScope &) = delete;
@@ -160,6 +175,8 @@ public:
         int oldControllerId;
         int oldResolvedById;
         int oldResolvingCardId;
+        int oldUndoneFromRecordId;
+        QList<QPair<int, int>> oldUndone;
     };
     /// web#856: the stack card being resolved, until the enclosing ResolvedByScope ends. Most resolve refusals are
     /// sent without a card id; the notice recorder needs to know which spell they are about. Nothing on the wire
@@ -167,6 +184,12 @@ public:
     void setResolvingCard(int cardId)
     {
         resolvingCardId = cardId;
+    }
+    /// web#856: what the undo notices that follow take back, until the enclosing ResolvedByScope ends.
+    void setUndone(int fromRecordId, const QList<QPair<int, int>> &spells)
+    {
+        undoneFromRecordId = fromRecordId;
+        undone = spells;
     }
 
 private:
