@@ -380,7 +380,7 @@ TEST_F(CounterRemoveAllTest, AllKindsAlsoTakesAnUnnamedManualCounterAndAClientNa
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(countOf(bear, "P1P1"), 2);
     EXPECT_EQ(bear->getCounter(1), 3);
-    EXPECT_EQ(bear->getCounter(205), 4);
+    EXPECT_EQ(countOf(bear, "OIL"), 4) << "undo puts the named kind back under the id its name resolves to";
 }
 
 TEST_F(CounterRemoveAllTest, AllOfOneKindFromItself)
