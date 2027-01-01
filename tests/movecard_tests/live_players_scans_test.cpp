@@ -6,12 +6,12 @@
 
 #include "game/effect_handler.h"
 #include "game/game_config.h"
+#include "game/server_abilities.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
-#include "game/server_abilities.h"
 #include "game/server_player.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
@@ -56,10 +56,11 @@ using movecard_test::ScriptedServer;
 const char *kScripts[][2] = {
     {"clique", "Name:Test Clique\nManaCost:3 U\nTypes:Creature Faerie Wizard\nPT:4/4\nK:Champion:Faerie\n"},
     {"faerie", "Name:Test Faerie\nManaCost:1 U\nTypes:Creature Faerie\nPT:1/1\n"},
-    {"observer", "Name:Test Observer\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
-                 "T:Mode$ Championed | ValidCard$ Faerie | ValidSource$ Creature.YouDontCtrl | TriggerZones$ Battlefield | "
-                 "Execute$ TrigLife | TriggerDescription$ Gain 1.\n"
-                 "SVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
+    {"observer",
+     "Name:Test Observer\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
+     "T:Mode$ Championed | ValidCard$ Faerie | ValidSource$ Creature.YouDontCtrl | TriggerZones$ Battlefield | "
+     "Execute$ TrigLife | TriggerDescription$ Gain 1.\n"
+     "SVar:TrigLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
     {"hermit", "Name:Test Landless Hermit\nManaCost:2\nTypes:Creature Bear\nPT:1/1\n"
                "T:Mode$ Always | TriggerZones$ Battlefield | IsPresent$ Forest.YouCtrl | PresentCompare$ EQ0 | "
                "Execute$ TrigLife\n"
@@ -278,8 +279,7 @@ TEST_F(LivePlayersScansTest, HandPlayedCombatCheckIgnoresAConcededPlayersAttackF
     EXPECT_TRUE(spellPhaseRefusal(game, face, "Test Trap").isEmpty())
         << "a live player's attacking flag means a combat played by hand, so it is let through";
     players[1]->setConceded(true);
-    EXPECT_FALSE(spellPhaseRefusal(game, face, "Test Trap").isEmpty())
-        << "the conceded player's flag no longer counts";
+    EXPECT_FALSE(spellPhaseRefusal(game, face, "Test Trap").isEmpty()) << "the conceded player's flag no longer counts";
 }
 
 // Fixed BUG: the Championed derivation scanned every seat's battlefield, so a conceded player's champion whose id
