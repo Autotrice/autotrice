@@ -43,12 +43,19 @@ const QStringList &gateKeys()
     return keys;
 }
 
-/// Drops the `trigger-param:<Mode>.<key>` reasons a mode listed for parameters that are judged centrally.
+/// Drops the `trigger-param:<Mode>.<key>` reasons a mode listed for parameters that are judged centrally. <Mode> is not
+/// always spec.mode: a parser shared by two Mode$ values files them under one name (SpellCastOrCopy as SpellCast,
+/// FlippedCoinOnce as FlippedCoin).
 void removeUnsupported(TriggerSpec &spec, const QStringList &keys)
 {
     for (const QString &key : keys) {
-        settle(spec.unsupported,
-               RefusalReason::fromLegacy(QStringLiteral("trigger-param:") + spec.mode + QLatin1Char('.') + key));
+        const QString suffix = QLatin1Char('.') + key;
+        const QStringList listed = spec.unsupported;
+        for (const QString &reason : listed) {
+            if (reason.startsWith(QLatin1String("trigger-param:")) && reason.endsWith(suffix)) {
+                settle(spec.unsupported, RefusalReason::fromLegacy(reason));
+            }
+        }
     }
 }
 
