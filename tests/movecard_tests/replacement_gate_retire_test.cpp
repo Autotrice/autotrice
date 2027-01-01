@@ -924,7 +924,6 @@ TEST_F(ReplacementGateRetireTest, HandlersThatApplyReplacementsMustNotSkipGate)
         {"connive_handler.cpp|planDrawStage", {1, "plan() asks before the first stage"}},
         {"connive_handler.cpp|planDiscardStage", {1, "plan() asks before the first stage"}},
         {"copy_permanent_handler.cpp|execute", {1, "plan() asks"}},
-        {"each_damage_handler.cpp|plan", {1, "one gate asks for the creature or for the player"}},
         {"empower_handler.cpp|execute", {1, "plan() asks"}},
         {"library_look_handler.cpp|execute", {1, "plan() asks"}},
         {"manifest_handler.cpp|execute", {1, "plan() asks"}},

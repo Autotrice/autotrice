@@ -323,6 +323,25 @@ struct EffectPlanContext
     std::function<bool(const Server_Card *)> isDamaged;           ///< a card an earlier link damages
     std::function<void(Server_Card *, int amount)> markDamaged;   ///< records damage this link deals
     std::function<void(Server_Card *)> markDeathtouchDamage;      ///< records damage this link deals with Deathtouch
+    /// One hit of a simultaneous damage batch a handler deals through the shared damage planner (Fight, EachDamage):
+    /// @p source deals @p amount to the permanent @p card or, with a null card, to @p player.
+    struct DamageBatchHit
+    {
+        const Server_Card *source = nullptr;
+        bool sourceMine = true; ///< the source is the caster's
+        Server_Card *card = nullptr;
+        Server_Player *player = nullptr;
+        int amount = 0;
+    };
+    /// Plans @p hits through the damage planner (CR 120.3: prevention, replacement, shields, doubling, counters,
+    /// lifelink, excess damage), one hit per source/victim pair, appending the steps to @p steps (they carry the
+    /// link's guard). Returns the refusal, or empty; with @p asking set a question is open (return an empty string).
+    /// Null in a context that has no planner.
+    std::function<QString(const QList<DamageBatchHit> &hits,
+                          const rules::ScriptAbility &link,
+                          QList<resolvearms::Step> &steps,
+                          bool &asking)>
+        dealDamage;
     /// `ReplaceDyingDefined$` on a handler link (Fight): notes at plan time that the creature is exiled instead of
     /// dying this turn, so the lethal-damage pass planned after the links exiles it. Planning state only (Branch arms
     /// snapshot it); the buff that makes it so for later deaths is the handler's own effect.

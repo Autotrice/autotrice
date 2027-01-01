@@ -1,5 +1,6 @@
 #include "../effect_support_card_snapshot.h"
 #include "../effect_support_move_verdict.h"
+#include "damage_planner.h"
 #include "resolve_internal.h"
 
 #include <libcockatrice/rules/link_specs/creature_damage_link_spec.h>
@@ -427,7 +428,7 @@ DestructionSave destructionSave(Server_Game *game,
     DestructionSave save;
     const QList<Server_Card *> umbras = umbraArmorAuras(library, card);
     const bool regenerate = allowRegenerate && wouldRegenerate(game, library, controller, card);
-    const bool shielded = byEffect && card->getCounter(card->counterIdForType(QStringLiteral("shield"))) > 0;
+    const bool shielded = byEffect && damageplanner::EventShieldCounters::held(game, card);
     if (umbras.size() + (regenerate ? 1 : 0) + (shielded ? 1 : 0) > 1) {
         save.kind = DestructionSave::Ambiguous;
         save.reason =

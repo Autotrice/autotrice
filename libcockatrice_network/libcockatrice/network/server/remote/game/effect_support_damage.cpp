@@ -8,6 +8,7 @@
 #include "effect_support_counter_mill.h"
 #include "effect_support_internal.h"
 #include "effect_support_utils.h"
+#include "effects/damage_planner.h"
 #include "server_arrow.h"
 #include "server_cant_actions.h"
 #include "server_cant_target.h"
@@ -229,7 +230,7 @@ int usePreventShields(Server_Game *game,
     // CR 122.1c: what the prevention shields left is prevented by a shield counter, which comes off.
     if (remaining > 0 && !unpreventable && card && card->getZone() &&
         card->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
-        card->getCounter(card->counterIdForType(QStringLiteral("shield"))) > 0) {
+        damageplanner::EventShieldCounters::held(game, card)) {
         auto *target = const_cast<Server_Card *>(card);
         Server_CardZone *table = target->getZone();
         const QString type = QStringLiteral("shield");
@@ -443,8 +444,7 @@ bool shieldCounterPrevents(Server_Game *game,
                            int sourceControllerId,
                            const Server_Card *victimCard)
 {
-    return game->getAutomateCardEffects() && victimCard &&
-           victimCard->getCounter(victimCard->counterIdForType(QStringLiteral("shield"))) > 0 &&
+    return damageplanner::EventShieldCounters::held(game, victimCard) &&
            !damageCantBePrevented(game, library, source, sourceControllerId, false, victimCard);
 }
 
@@ -806,8 +806,7 @@ int replacedDamageAmount(Server_Game *game,
     }
     // CR 122.1c: a shield counter prevents the damage and comes off (usePreventShields). It is prevention, so
     // damage that can't be prevented goes through it.
-    if (!unpreventable && victimCard &&
-        victimCard->getCounter(victimCard->counterIdForType(QStringLiteral("shield"))) > 0) {
+    if (!unpreventable && damageplanner::EventShieldCounters::held(game, victimCard)) {
         shield = EndOfTurnBuff::kPreventAll;
     }
     // DAMAGE-AMOUNTS: every line is one step of a chain; the order is chosen below, with the counter lines and the
