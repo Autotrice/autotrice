@@ -826,3 +826,120 @@ TEST_F(FightKeywordsTest, WitherAndInfectDamageIsRecordedForTheFighterAndItsCont
 }
 
 } // namespace
+
+/// #4372: a line the server can't apply only stops the damage it may be about.
+TEST_F(FightKeywordsTest, AFightAsksEachLineAboutTheDamageItDeals)
+{
+    const struct
+    {
+        const char *line;
+        int holder;
+        bool stops;
+    } cases[] = {
+        {"Test Ward", 1, false},       // damage to its controller
+        {"Test Battleward", 1, false}, // combat damage
+        {"Test Fury", 0, false},       // damage by the sources of a player with no fighter
+        // The damage planner applies a doubling line (CR 614.1, 616) instead of leaving the fight to the players.
+        {"Test Fury", 1, false},
+        {"Test Fury", 2, false},
+    };
+    for (const auto &each : cases) {
+        SCOPED_TRACE(std::string(each.line) + " of player " + std::to_string(each.holder));
+        delete game;
+        startGame();
+        put(players[each.holder], each.line);
+        Server_Card *bear = put(players[1], "Test Bear");
+        Server_Card *golem = put(players[2], "Test Golem");
+        GameEventStorage ges;
+        duel(bear, golem, ges);
+        EXPECT_EQ(refusalOf(ges).contains(QStringLiteral("changes how damage is dealt")), each.stops)
+            << refusalOf(ges).toStdString();
+        if (std::string(each.line) != "Test Fury" || each.holder != 1) {
+            EXPECT_EQ(golem->getDamage(), 2); // the golem's own damage to the bear is the one Fury doubles
+        } else {
+            EXPECT_FALSE(onTable(players[2], golem)) << "the bear's 2 is doubled to the golem's 4 toughness";
+        }
+    }
+}
+
+/// The fight doesn't turn damage into counters, so a fighter that would get them stays with the players.
+TEST_F(FightKeywordsTest, AFighterThatGetsCountersInsteadStaysManual)
+{
+    startGame();
+    Server_Card *hydra = put(players[1], "Test Hydra");
+    Server_Card *bear = put(players[2], "Test Bear");
+    GameEventStorage ges;
+    duel(hydra, bear, ges);
+    // The damage planner puts the counters the line asks for instead of leaving the fight to the players.
+    EXPECT_TRUE(refusalOf(ges).isEmpty()) << refusalOf(ges).toStdString();
+    EXPECT_EQ(hydra->getDamage(), 0);
+}
+
+TEST_F(FightKeywordsTest, EachDamageAsksEachLineAboutTheDamageItDeals)
+{
+    for (const int holder : {0, 1}) {
+        SCOPED_TRACE(holder);
+        delete game;
+        startGame();
+        put(players[0], "Test Bear");
+        put(players[1], "Test Ward");
+        put(players[holder], "Test Fury");
+        Server_Card *golem = put(players[2], "Test Golem");
+        GameEventStorage ges;
+        cast("Test Barrage", {golem}, ges);
+        // The damage planner doubles the bear's damage when its controller holds the Fury, instead of refusing.
+        EXPECT_TRUE(refusalOf(ges).isEmpty()) << refusalOf(ges).toStdString();
+        if (holder == 1) {
+            EXPECT_EQ(golem->getDamage(), 3);
+        } else {
+            EXPECT_FALSE(onTable(players[2], golem)) << "3 doubled is 6 on a 4/4";
+        }
+    }
+}
+
+TEST_F(FightKeywordsTest, OneShieldCounterCoversTwoNonCombatHitsOfOneEvent)
+{
+    // CR 122.1c, 120.2: the shield counter holds for every hit of the event, combat or not: the one rule is
+    // EventShieldCounters, used by applyDamageEvent and the planner alike.
+    startGame();
+    Server_Card *first = put(players[0], "Test Bear");
+    Server_Card *second = put(players[0], "Test Bear");
+    Server_Card *golem = put(players[2], "Test Golem");
+    const auto shields = [&] { return golem->getCounter(golem->counterIdForType(QStringLiteral("shield"))); };
+    ASSERT_TRUE(golem->setCounterByType(QStringLiteral("shield"), 2));
+    ASSERT_TRUE(damageplanner::EventShieldCounters::held(game, golem));
+    GameEventStorage ges;
+    QList<ResolveUndoStep> undoSteps;
+    damageplanner::DamageEventOptions options;
+    options.ges = &ges;
+    options.undoSteps = &undoSteps;
+    options.combat = false;
+    QList<damageplanner::DamageEventHit> hits;
+    for (const Server_Card *source : {first, second}) {
+        damageplanner::DamageEventHit hit;
+        hit.source = source;
+        hit.sourceController = players[0];
+        hit.victim = players[2];
+        hit.victimCard = golem;
+        hit.amount = 3;
+        hits.append(hit);
+    }
+    const QString refusal = damageplanner::applyDamageEvent(game, server.library, hits, options);
+    ASSERT_TRUE(refusal.isEmpty()) << refusal.toStdString();
+    EXPECT_EQ(golem->getDamage(), 0) << "both hits are prevented";
+    EXPECT_EQ(shields(), 1) << "two hits, one event, one counter";
+}
+
+TEST(EventShieldCountersTest, ACounterSpentForAnEventCoversOnlyPreventableHitsOnThatCard)
+{
+    damageplanner::EventShieldCounters counters;
+    Server_Card *dummy = nullptr;
+    EXPECT_FALSE(counters.covers(dummy, false));
+    const Server_Card *card = reinterpret_cast<const Server_Card *>(0x10);
+    EXPECT_FALSE(counters.covers(card, false));
+    counters.spend(card);
+    EXPECT_TRUE(counters.covers(card, false));
+    EXPECT_FALSE(counters.covers(card, true)) << "damage that can't be prevented is dealt (CR 615.12)";
+    counters.clear();
+    EXPECT_FALSE(counters.covers(card, false));
+}
