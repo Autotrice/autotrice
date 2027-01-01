@@ -1501,7 +1501,8 @@ bool effecthandlers::plainCounterForm(const rules::ScriptAbility &link)
     return link.api == QLatin1String("RemoveCounter") && !effecthandlers::counterPickForm(link);
 }
 
-QString effecthandlers::planPlainCounter(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
+QString
+effecthandlers::planPlainCounter(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
 {
     if (!ctx.plannedSteps || !ctx.remembered) {
         // Only the resolver's own plan has the steps so far; a replacement body can't run this.

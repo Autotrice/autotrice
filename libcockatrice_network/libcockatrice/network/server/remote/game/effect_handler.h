@@ -906,8 +906,8 @@ std::shared_ptr<const EffectHandler> makeCounterDefinedHandler();
 
 /// True for a PutCounter / RemoveCounter link that the counter families plan as the plain NamedCounter forms (a put or
 /// removal on a fixed or targeted permanent, a divided put, counters on tokens an earlier link makes) instead of an
-/// effect of their own. The counter handlers take these links too; a guard and a replacement body, which can wrap or run
-/// only the families' own effects, ask this to tell the two apart.
+/// effect of their own. The counter handlers take these links too; a guard and a replacement body, which can wrap or
+/// run only the families' own effects, ask this to tell the two apart.
 bool plainCounterForm(const rules::ScriptAbility &link);
 /// The plain forms above: plans @p link into @p out.steps through the one counter plan (counter_defined_handler.cpp).
 QString planPlainCounter(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out);
