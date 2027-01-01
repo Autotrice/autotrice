@@ -3963,27 +3963,13 @@ QString runResolveSegment(SegmentContext &seg,
             }
             case Step::CardCounter: {
                 const int before = step.card->getCounter(step.counterId);
-                const QString typeBefore = step.card->getCounterType(step.counterId);
-                Command_SetCardCounter cmd;
-                cmd.set_zone(ZoneNames::TABLE);
-                cmd.set_card_id(step.card->getId());
-                cmd.set_counter_id(step.counterId);
-                cmd.set_counter_value(qMax(0, before - step.amount));
-                ResponseContainer rc(0);
-                step.controller->cmdSetCardCounter(cmd, rc, ges);
+                if (serverrules::onBattlefield(step.card)) {
+                    effecthandlers::removeCounters(ges, step.controller, step.card->getZone(), step.card,
+                                                   step.counterId, step.amount, &record.steps);
+                }
                 const int delta = step.card->getCounter(step.counterId) - before;
                 if (delta < 0 && step.dealsDamage) {
                     noteDamage(step, step.controller, step.card, -delta);
-                }
-                if (delta != 0) {
-                    ResolveUndoStep undoStep;
-                    undoStep.kind = ResolveUndoStep::CardCounter;
-                    undoStep.playerId = step.controller->getPlayerId();
-                    undoStep.cardId = step.card->getId();
-                    undoStep.counterId = step.counterId;
-                    undoStep.counterType = typeBefore;
-                    undoStep.delta = delta;
-                    record.steps.append(undoStep);
                 }
                 if (before > 0 && step.card->getCounter(step.counterId) == 0) {
                     Event_GameLogNotice notice;
@@ -4037,6 +4023,15 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 const int counterId = step.card->counterIdForType(step.counterType);
                 const int before = step.card->getCounter(counterId);
+                if (step.amount < 0) {
+                    // A removal has one chokepoint, on the battlefield or in exile / a graveyard alike.
+                    Server_CardZone *cardZone = step.card->getZone();
+                    if (cardZone && cardZone->getPlayer() == step.controller) {
+                        effecthandlers::removeCounters(ges, step.controller, cardZone, step.card, step.counterType,
+                                                       -step.amount, &record.steps);
+                    }
+                    break;
+                }
                 if (Server_CardZone *cardZone = step.card->getZone();
                     cardZone && cardZone->getName() != QLatin1String(ZoneNames::TABLE)) {
                     // KW-SUSPEND / L6c: a card in exile or a graveyard (no coordinates, so no client command): set it

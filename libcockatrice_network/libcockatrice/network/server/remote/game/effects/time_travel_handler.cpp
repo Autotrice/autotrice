@@ -109,7 +109,11 @@ public:
             if (after == before) {
                 continue;
             }
-            (void)mutators::setCardCounterByType(ges, total.holder->getPlayerId(), zone, card, kTime, after);
+            if (after < before) {
+                (void)effecthandlers::removeCounters(ges, total.holder, zone, card, kTime, before - after);
+            } else {
+                (void)mutators::setCardCounterByType(ges, total.holder->getPlayerId(), zone, card, kTime, after);
+            }
             done << total.holder->getPlayerId() << total.zoneName << card->getId() << (after - before) << after;
         }
         if (done.isEmpty()) {

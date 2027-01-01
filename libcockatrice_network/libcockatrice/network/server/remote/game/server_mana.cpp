@@ -2360,8 +2360,13 @@ void ManaTapper::apply(ManaTapResult &checked, GameEventStorage &ges) const
     if (checked.record.xRemoved != 0) {
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
         if (Server_Card *card = table ? table->getCard(checked.record.cardId) : nullptr) {
-            mutators::setCardCounterByType(ges, player->getPlayerId(), table, card, checked.record.xCounter,
-                                           checked.record.xBefore - checked.record.xRemoved);
+            if (checked.record.xRemoved > 0) {
+                effecthandlers::removeCounters(ges, player, table, card, checked.record.xCounter,
+                                               checked.record.xRemoved);
+            } else {
+                mutators::setCardCounterByType(ges, player->getPlayerId(), table, card, checked.record.xCounter,
+                                               checked.record.xBefore - checked.record.xRemoved);
+            }
         }
     }
     if (checked.record.kind == ManaRecord::TapForMana && checked.record.loyaltyRecorded) {
@@ -11226,8 +11231,13 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (loyaltySource) {
         const int loyaltyId = loyaltySource->counterIdForType(QStringLiteral("loyalty"));
         const int before = loyaltySource->getCounters().value(loyaltyId, 0);
-        mutators::setCardCounterByType(*ges, player->getPlayerId(), loyaltySource->getZone(), loyaltySource,
-                                       QStringLiteral("loyalty"), before + loyaltyDelta);
+        if (loyaltyDelta < 0) {
+            effecthandlers::removeCounters(*ges, player, loyaltySource->getZone(), loyaltySource,
+                                           QStringLiteral("loyalty"), -loyaltyDelta);
+        } else {
+            mutators::setCardCounterByType(*ges, player->getPlayerId(), loyaltySource->getZone(), loyaltySource,
+                                           QStringLiteral("loyalty"), before + loyaltyDelta);
+        }
         record.loyaltyRecorded = true;
         record.loyaltySourceId = loyaltySource->getId();
         record.loyaltySourceName = loyaltySource->getName();
@@ -11241,8 +11251,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
     }
     if (counterAllSource) {
-        mutators::setCardCounterByType(*ges, player->getPlayerId(), counterAllSource->getZone(), counterAllSource,
-                                       counterAllType, 0);
+        effecthandlers::removeCounters(*ges, player, counterAllSource->getZone(), counterAllSource, counterAllType,
+                                       counterAllHeld);
         spell->setCostCountersRemoved(counterAllHeld);
         record.counterAllRecorded = true;
         record.counterAllSourceId = counterAllSource->getId();
@@ -11294,8 +11304,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             record.selfCounterRemoved = selfCounterAmount;
             record.selfCounterBefore =
                 selfCostSource->getCounters().value(selfCostSource->counterIdForType(selfCounterType), 0);
-            mutators::setCardCounterByType(*ges, player->getPlayerId(), selfCostSource->getZone(), selfCostSource,
-                                           selfCounterType, record.selfCounterBefore - selfCounterAmount);
+            effecthandlers::removeCounters(*ges, player, selfCostSource->getZone(), selfCostSource, selfCounterType,
+                                           selfCounterAmount);
         }
     }
     // COST-PAID-LKI: every card moved, tapped or exiled to pay this cost, whichever route paid it, is recorded in one
