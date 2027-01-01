@@ -262,6 +262,32 @@ template <class T> T reconcileField(const T &before, const T &after, const T &ba
     return before;
 }
 
+/// For a list that several actions add to: takes the record's own entries back out of @p now, keeping what later play
+/// added. Only for a record that added entries and removed none; @p fallback decides every other case.
+template <class T>
+QList<T> takeBackAdded(const QList<T> &before, const QList<T> &after, const QList<T> &now, const QList<T> &fallback)
+{
+    const auto take = [](QList<T> &from, const T &entry) {
+        const auto found = std::find_if(from.begin(), from.end(), [&](const T &each) { return rsame(each, entry); });
+        if (found == from.end()) {
+            return false;
+        }
+        from.erase(found);
+        return true;
+    };
+    QList<T> added = after;
+    for (const T &entry : before) {
+        if (!take(added, entry)) {
+            return fallback;
+        }
+    }
+    QList<T> result = now;
+    for (const T &entry : added) {
+        take(result, entry);
+    }
+    return result;
+}
+
 /// History is not edited by the hand-written steps (takeResolveRecord leaves it to reconcile when the record has a
 /// delta), so a field with no change since the record goes back even if a step touched the shared history pointer.
 template <class T> T reconcileHistoryField(const T &before, const T &after, const T &base, const T &now)
@@ -440,7 +466,10 @@ std::shared_ptr<const RulesCapture> reconcileRuleGroups(const RulesCapture &befo
             EffectStatic probe = effect;
             return effectLapsedSince(probe, effectiveMoments, effectsFrom);
         });
+        // Several actions add end-of-turn buffs, so a later one must not make this record's own stay (#4657).
         auto &buffs = std::get<3>(target);
+        buffs =
+            takeBackAdded(std::get<3>(*before.effects), std::get<3>(*after.effects), std::get<3>(*now.effects), buffs);
         buffs.removeIf(
             [&](const EndOfTurnBuff &buff) { return expiredSince(buff.duration, effectiveMoments, effectsFrom); });
         auto &controls = std::get<5>(target);
