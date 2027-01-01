@@ -4263,6 +4263,7 @@ std::optional<ManaSummary> ManaTapper::summary(Server_Card *card) const
         entry.amount = dry.amount;
         // A replacement that adds more (Mana Reflection) adds more of what was picked: there's nothing more to split.
         entry.combination = dry.choose && dry.amount > 1 && dry.amount == dry.picks && !ability.singleColor;
+        entry.differentColors = dry.choose && ability.anyDifferent;
 
         const int triggerDamage = ability.taps ? tapTriggerDamageOf(library, card, *inspected.face, inspected.loss) : 0;
         const ManaChoiceOption option =
@@ -4290,8 +4291,8 @@ std::optional<ManaSummary> ManaTapper::summary(Server_Card *card) const
         // two entries even while both gates answer the same, so the list doesn't change shape with the board.
         const bool listed = std::any_of(options.cbegin(), options.cend(), [&](const Listed &other) {
             return other.entry.choose == entry.choose && other.entry.refusalKind == entry.refusalKind &&
-                   other.entry.dynamic == entry.dynamic && other.condition == ability.condition.written &&
-                   other.option.sameForPlayer(option);
+                   other.entry.dynamic == entry.dynamic && other.entry.differentColors == entry.differentColors &&
+                   other.condition == ability.condition.written && other.option.sameForPlayer(option);
         });
         if (!listed) {
             options.append({option, entry, ability.condition.written});
@@ -4317,6 +4318,9 @@ void ManaSummary::fillProto(ServerInfo_CardMana *out) const
         a->set_amount(ability.amount);
         if (ability.combination) {
             a->set_combination(true);
+        }
+        if (ability.differentColors) {
+            a->set_different_colors(true);
         }
         if (!ability.manaCost.isEmpty()) {
             a->set_mana_cost(ability.manaCost.toStdString());

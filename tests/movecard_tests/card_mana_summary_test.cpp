@@ -118,6 +118,7 @@ const char *kScripts[][2] = {
     {"hoard", "Name:Test Hoard\nTypes:Artifact Treasure\nA:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ Any\n"},
     {"elf", "Name:Test Elf\nManaCost:G\nTypes:Creature Elf\nPT:1/1\nA:AB$ Mana | Cost$ T | Produced$ G\n"},
     {"ruin", "Name:Test Ruin\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ U | IsPresent$ Plains.YouCtrl\n"},
+    {"vessel", "Name:Test Vessel\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Amount$ 2 | Produced$ Combo AnyDifferent\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"grant", "Name:Test Grant\nManaCost:2 G\nTypes:Enchantment\n"
               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddAbility$ Tap | Description$ x\n"
@@ -149,12 +150,13 @@ QString forgeFolder()
     return QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
 }
 
-const char *kDeck[] = {
-    "Test Grove",  "Test Grove",  "Test Steppe",   "Test Tower",      "Test Ring",      "Test Signet",   "Test Pain",
-    "Test Hoard",  "Test Elf",    "Test Ruin",     "Test Bear",       "Test Grant",     "Test Drawland", "Test Once",
-    "Test Combat", "Test Blank",  "Forest",        "Vivid Creek",     "Pentad Prism",   "Gaea's Cradle", "Food Chain",
-    "Null Rod",    "Wild Growth", "Contamination", "Mana Reflection", "Exotic Orchard", "Test Bear",     "Test Nugget",
-    "Test Vault",  "Test Spy",    "Test Mute",     "Test Twin",       "Test Front",     "Fertile Ground"};
+const char *kDeck[] = {"Test Grove",     "Test Grove", "Test Steppe",   "Test Tower",     "Test Ring",
+                       "Test Signet",    "Test Pain",  "Test Hoard",    "Test Elf",       "Test Ruin",
+                       "Test Bear",      "Test Grant", "Test Drawland", "Test Once",      "Test Combat",
+                       "Test Blank",     "Forest",     "Vivid Creek",   "Pentad Prism",   "Gaea's Cradle",
+                       "Food Chain",     "Null Rod",   "Wild Growth",   "Contamination",  "Mana Reflection",
+                       "Exotic Orchard", "Test Bear",  "Test Nugget",   "Test Vault",     "Test Spy",
+                       "Test Mute",      "Test Twin",  "Test Front",    "Fertile Ground", "Test Vessel"};
 
 class CardManaSummaryTest : public ::testing::Test
 {
@@ -410,6 +412,26 @@ protected:
             }
             if (a.choose() && unpicked.status == ManaTapResult::NeedsChoice && !pickedBonus) {
                 EXPECT_EQ(sorted(unpicked.options.join(QString())), sorted(produces)) << name;
+            }
+            if (a.different_colors()) {
+                ASSERT_EQ(unpicked.status, ManaTapResult::NeedsChoice) << name << ": " << a.ShortDebugString();
+                const int asked = unpicked.amount;
+                const QString offered = produces.size() >= asked ? produces : unpicked.options.join(QString());
+                QStringList distinct;
+                QString told;
+                for (int n = 0; n < asked; ++n) {
+                    distinct << offered.mid(n, 1);
+                    told += offered.mid(n, 1).repeated(a.amount() / asked);
+                }
+                if (produces.size() == 1) {
+                    told = produces.repeated(a.amount());
+                }
+                const ManaTapResult tap = tapper.check(card, a.ability_index(), distinct, key);
+                ASSERT_EQ(tap.status, ManaTapResult::Done) << name << ": " << tap.reason.toStdString();
+                EXPECT_EQ(sorted(tap.produced), sorted(told)) << name << ": " << a.ShortDebugString();
+                const QStringList repeated(asked, distinct.first());
+                EXPECT_EQ(tapper.check(card, a.ability_index(), repeated, key).status, ManaTapResult::Refused) << name;
+                continue;
             }
             QStringList picks;
             for (const QChar letter : a.choose() ? produces : QString()) {
@@ -1141,6 +1163,21 @@ TEST_F(CardManaSummaryForgeTest, APickedColourBesideAFixedBonusSaysTheAbilitysOw
     expectSameAsTheTap(tower, true);
 }
 
+TEST_F(CardManaSummaryTest, AnAbilityThatNeedsDifferentColoursSaysSo)
+{
+    Server_Card *vessel = put(players[0], "Test Vessel", ZoneNames::TABLE);
+    Server_Card *tower = put(players[0], "Test Tower", ZoneNames::TABLE);
+    ASSERT_NE(vessel, nullptr);
+    ASSERT_NE(tower, nullptr);
+    const auto shown = ability(shownMana(vessel), "WUBRG");
+    EXPECT_EQ(shown.amount(), 2);
+    EXPECT_TRUE(shown.choose());
+    EXPECT_TRUE(shown.combination());
+    EXPECT_TRUE(shown.different_colors());
+    EXPECT_FALSE(ability(shownMana(tower), "WU").different_colors());
+    expectSameAsTheTap(vessel);
+}
+
 TEST_F(CardManaSummaryForgeTest, EverySummaryAgreesWithTheTap)
 {
     QList<Server_Card *> cards;
@@ -1149,7 +1186,7 @@ TEST_F(CardManaSummaryForgeTest, EverySummaryAgreesWithTheTap)
           "Test Signet", "Test Pain",   "Test Hoard",   "Test Ruin",     "Test Once",      "Test Combat",
           "Test Bear",   "Test Tower",  "Test Ring",    "Test Drawland", "Test Nugget",    "Test Vault",
           "Test Spy",    "Test Twin",   "Test Front",   "Test Steppe",   "Test Grove",     "Test Blank",
-          "Test Grant",  "Wild Growth"}) {
+          "Test Grant",  "Wild Growth", "Test Vessel"}) {
         Server_Card *card = onTable(name);
         ASSERT_NE(card, nullptr);
         if (uis[0]->shown.contains(keyOf(card))) {

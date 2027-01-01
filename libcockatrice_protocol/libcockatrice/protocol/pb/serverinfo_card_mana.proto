@@ -34,6 +34,11 @@ message ServerInfo_CardMana {
         optional bool dynamic = 14;          // produces/amount depend on board state
         optional bool taps = 15;             // the cost includes {T}
         optional Refusal refusal = 16 [default = NONE];
+        // choose: the colors picked for it must all be different ("two mana of different colors"); the tap refuses a
+        // repeat. Without `combination` a replacement multiplies each pick (Mana Reflection), so the tap asks for fewer
+        // than `amount`. A replacement that fixes the color leaves one letter in `produces`; the tap still asks for
+        // different ones.
+        optional bool different_colors = 17;
     }
     repeated Ability abilities = 1;
     optional bool unmodelled = 2; // the card has a mana ability the server does not model; play it by hand

@@ -28,6 +28,7 @@ struct ManaSummaryAbility
     bool choose = false;
     int amount = 1;
     bool combination = false;
+    bool differentColors = false; ///< the colours picked for it must all differ
     QString manaCost;
     int lifeCost = 0;
     int selfDamage = 0;
@@ -42,9 +43,9 @@ struct ManaSummaryAbility
     bool operator==(const ManaSummaryAbility &other) const
     {
         const auto parts = [](const ManaSummaryAbility &a) {
-            return std::tie(a.abilityIndex, a.abilityKey, a.produces, a.choose, a.amount, a.combination, a.manaCost,
-                            a.lifeCost, a.selfDamage, a.triggerDamage, a.sacrificesSelf, a.sacrificeCost, a.restriction,
-                            a.dynamic, a.taps, a.refusalKind);
+            return std::tie(a.abilityIndex, a.abilityKey, a.produces, a.choose, a.amount, a.combination,
+                            a.differentColors, a.manaCost, a.lifeCost, a.selfDamage, a.triggerDamage, a.sacrificesSelf,
+                            a.sacrificeCost, a.restriction, a.dynamic, a.taps, a.refusalKind);
         };
         return parts(*this) == parts(other);
     }
