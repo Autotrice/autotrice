@@ -7746,7 +7746,7 @@ QString grantedSelfCostRefusal(Server_Game *game,
     // The sacrifice of the source can't be ordered against paying {Q} or removing its counters, nor undone with them
     // (CR 602.2b, 118.12): that combination is not supported, and nothing is paid.
     for (const rules::CostPart &part : cost.parts) {
-        if (part.kind == QLatin1String("Sac") && part.targetsSelf()) {
+        if (rules::classifyCostPart(part).kind == rules::CostPartKind::Sacrifice && part.targetsSelf()) {
             return QStringLiteral("a granted cost that sacrifices %1 and also pays {Q} or removes its counters is not "
                                   "supported")
                 .arg(source ? source->getName() : QStringLiteral("the permanent"));
@@ -8283,16 +8283,25 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         keywordAltApplied = true;
                         if (alt.kind == rules::AltCastSpec::JumpStart || alt.kind == rules::AltCastSpec::Retrace) {
                             // Its own cost stays (kicker and X are added later); the discard is the one extra pick.
-                            const auto needsPick = [](const QString &kind) {
-                                return kind == QLatin1String("Sac") || kind == QLatin1String("Discard") ||
-                                       kind == QLatin1String("Return") || kind == QLatin1String("Exile") ||
-                                       kind == QLatin1String("ExileFromGrave") ||
-                                       kind == QLatin1String("ExileFromHand") || kind == QLatin1String("tapXType") ||
-                                       kind == QLatin1String("Unattach");
+                            const auto needsPick = [](const rules::CostPart &part) {
+                                using K = rules::CostPartKind;
+                                switch (rules::classifyCostPart(part).kind) {
+                                    case K::Sacrifice:
+                                    case K::Discard:
+                                    case K::ReturnToHand:
+                                    case K::Exile:
+                                    case K::ExileFromGrave:
+                                    case K::ExileFromHand:
+                                    case K::TapType:
+                                    case K::Unattach:
+                                        return true;
+                                    default:
+                                        return false;
+                                }
                             };
                             bool otherPick = false;
                             for (const rules::CostPart &part : cost.parts) {
-                                otherPick = otherPick || needsPick(part.kind);
+                                otherPick = otherPick || needsPick(part);
                             }
                             rules::AltCostPick discard;
                             if (otherPick || !rules::graveyardKeywordPick(alt, discard)) {
@@ -9253,7 +9262,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
         hasXPart = true;
         xPartIndices.append(i);
-        if (part.kind != QLatin1String("Sac")) {
+        if (rules::classifyCostPart(part).kind != rules::CostPartKind::Sacrifice) {
             onlySacX = false;
         }
     }
@@ -9357,11 +9366,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             int otherIndex = -1;
             for (int i = 0; i < cost.parts.size(); ++i) {
                 const rules::CostPart &part = cost.parts.at(i);
-                if (part.kind != QLatin1String("Sac")) {
+                if (rules::classifyCostPart(part).kind != rules::CostPartKind::Sacrifice) {
                     continue;
                 }
-                if (part.amountText.trimmed() == QLatin1String("1") &&
-                    part.selector.trimmed() == QLatin1String("CARDNAME")) {
+                if (part.amountText.trimmed() == QLatin1String("1") && rules::classifyCostPart(part).refersToSource) {
                     if (selfIndex < 0) {
                         selfIndex = i;
                     }
@@ -9419,7 +9427,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 // (Plumb the Forbidden, Devouring Greed, Sword of the Ages). With an announced x the part was already
                 // fixed by `withX`, so it is picked as exactly that many cards.
                 rules::CostPart numbered = part;
-                const bool countsX = paidX && part.amountIsX && part.kind == QLatin1String("Sac") && !request.hasX;
+                const bool countsX = paidX && part.amountIsX &&
+                                     rules::classifyCostPart(part).kind == rules::CostPartKind::Sacrifice &&
+                                     !request.hasX;
                 if (countsX) {
                     numbered.amountText = QStringLiteral("1");
                 }

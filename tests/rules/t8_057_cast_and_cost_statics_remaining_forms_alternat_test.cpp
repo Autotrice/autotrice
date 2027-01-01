@@ -39,21 +39,18 @@ BoardView boardWithHistory(const std::shared_ptr<TurnHistory> &history)
 }
 } // namespace
 
-// Reveal<1/Hand> shows the whole hand and moves nothing: it is a no-op payment, so Land Grant's alternative cost is
-// readable. A Reveal that still needs the payer to choose cards stays manual.
-TEST(T8_057AlternativeCost, WholeHandRevealIsANoOpPayment)
+// Reveal<1/Hand> shows the whole hand, and nothing here shows it to the opponents (CR 701.20a), so Land Grant's
+// alternative cost stays manual. A typed Reveal is a pick like any other card cost (see classify_cost_part_test);
+// "two cards that share a color" is no card filter and stays manual.
+TEST(T8_057AlternativeCost, WholeHandRevealStaysManual)
 {
     const char *line = "Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | "
                        "Cost$ Reveal<1/Hand> | EffectZone$ All | CheckSVar$ X | SVarCompare$ EQ0";
     const QMap<QString, QString> svars = {{"X", "Count$ValidHand Land.YouOwn"}};
-    EXPECT_TRUE(coverageReasons(line, svars).isEmpty()) << coverageReasons(line, svars).join(',').toStdString();
-    const AlternativeCostStatic parsed = alt(line, svars);
-    ASSERT_TRUE(parsed.isSupported()) << parsed.reasons.join(", ").toStdString();
-    EXPECT_TRUE(parsed.picks.isEmpty());
-    EXPECT_TRUE(parsed.cost.parts.isEmpty());
+    EXPECT_FALSE(alt(line, svars).isSupported());
 
     const AlternativeCostStatic typed =
-        alt("Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ Reveal<1/Creature>");
+        alt("Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ Reveal<2/SameColor>");
     EXPECT_FALSE(typed.isSupported());
 }
 
