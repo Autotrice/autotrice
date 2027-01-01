@@ -327,6 +327,28 @@ QList<Server_Player *> livePlayers(Server_Game *game)
     return players;
 }
 
+QList<Server_Player *> livePlayers(const Server_Game *game)
+{
+    QList<Server_Player *> players;
+    for (Server_AbstractPlayer *p : game->getPlayers()) {
+        auto *player = dynamic_cast<Server_Player *>(p);
+        if (player && !player->getConceded()) {
+            players.append(player);
+        }
+    }
+    return players;
+}
+
+bool hasMostLife(const Server_Game *game, const Server_Player *player)
+{
+    for (const Server_Player *other : livePlayers(game)) {
+        if (other != player && other->getLifeTotal() > player->getLifeTotal()) {
+            return false;
+        }
+    }
+    return true;
+}
+
 QList<Server_Player *> liveOpponents(Server_Game *game, const Server_Player *player)
 {
     QList<Server_Player *> found;
@@ -6232,7 +6254,7 @@ void fillBoardPowerExtremes(rules::BoardView &board)
     apply(board.oppExiles);
 }
 
-/// What counts can see from @p source's side of the table. Face-down permanents carry no types.
+/// buildBoardShared for a board read on behalf of @p game: `yourTurn` follows @p game's active player.
 std::shared_ptr<const rules::BoardView> buildBoardSharedForGame(Server_Game *game,
                                                                 const QList<Server_Player *> &players,
                                                                 const rules::CardScriptLibrary &library,
@@ -6250,6 +6272,7 @@ std::shared_ptr<const rules::BoardView> buildBoardSharedForGame(Server_Game *gam
     return copy;
 }
 
+/// What counts can see from @p source's side of the table. Face-down permanents carry no types.
 std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Player *> &players,
                                                          const rules::CardScriptLibrary &library,
                                                          const Server_Player *controller,

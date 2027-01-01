@@ -1072,11 +1072,7 @@ void reset(Server_Game *game, GameEventStorage &ges)
     }
     // Every attacking flag on every battlefield goes, declared or set by hand (also in a combat played only by hand,
     // with nothing on record): a flag that outlives its combat would carry into later turns.
-    for (Server_AbstractPlayer *each : game->getPlayers()) {
-        auto *player = qobject_cast<Server_Player *>(each);
-        if (!player || player->getConceded()) {
-            continue;
-        }
+    for (Server_Player *player : serverrules::livePlayers(game)) {
         // Clearing the attacking flag is protocol-ish cleanup: a phased-out permanent keeps its physical state too.
         for (const Server_Card *card : serverrules::tableCardsOf(player)) {
             if (card->getAttacking()) {
@@ -2762,11 +2758,7 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
                 deals(blocker.first, blocker.second);
             }
         }
-        for (Server_AbstractPlayer *each : game->getPlayers()) {
-            auto *owner = qobject_cast<Server_Player *>(each);
-            if (!owner || owner->getConceded()) {
-                continue;
-            }
+        for (Server_Player *owner : serverrules::livePlayers(game)) {
             for (const Server_Card *permanent : serverrules::permanentsOf(owner)) {
                 const rules::CardFace *face =
                     permanent->getFaceDown() ? nullptr : serverrules::faceOf(library, permanent);
@@ -3555,12 +3547,7 @@ void makeOwedTokens(Server_Game *game,
     if (!table) {
         return;
     }
-    QList<Server_Player *> players;
-    for (Server_AbstractPlayer *each : game->getPlayers()) {
-        if (auto *player = qobject_cast<Server_Player *>(each); player && !player->getConceded()) {
-            players.append(player);
-        }
-    }
+    const QList<Server_Player *> players = serverrules::livePlayers(game);
     effectsupport::TokenPlan plan;
     QString reason = effectsupport::planTokens(
         library, rules::LinkBuilder::db("Token").param("TokenScript", script).param("TokenAmount", amount).build(),
@@ -5308,11 +5295,7 @@ std::shared_ptr<CombatAdvance> begin(Server_Game *game)
     advance->stopsNotified = game->getStopsNotifiedThisTurn();
     advance->phaseSkipsBefore = game->phaseSkipsSnapshot();
     advance->combat = state;
-    for (Server_AbstractPlayer *each : game->getPlayers()) {
-        auto *player = qobject_cast<Server_Player *>(each);
-        if (!player || player->getConceded()) {
-            continue;
-        }
+    for (Server_Player *player : serverrules::livePlayers(game)) {
         // Undo snapshot: keep every physical battlefield card, phased out or not, so undo restores its flags too.
         for (const Server_Card *card : serverrules::tableCardsOf(player)) {
             if (card->getAttacking()) {

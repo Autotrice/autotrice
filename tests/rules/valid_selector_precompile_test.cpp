@@ -143,39 +143,60 @@ QList<CardFacts> cardSpread()
 // parses each nested selector's text on every match.
 TEST(ValidSelectorPrecompile, PrecompiledPathMatchesTheUnprecompiledPath)
 {
-    const char *texts[] = {
-        "Card.IsTargeting Creature.powerGE3",
-        "Card.!IsTargeting Creature.powerGE3",
-        "Creature.AttachedTo Creature.powerGE3",
-        "Creature.!AttachedTo Creature.powerGE3",
-        "Creature.EnchantedBy Aura.cmcGE2",
-        "Creature.!EnchantedBy Aura.cmcGE2",
-        "Creature.DamagedBy Creature.powerGE3",
-        "Creature.!DamagedBy Creature.powerGE3",
-        "Creature.ControlledBy Player.wasDealtCombatDamageThisTurnBy Creature.powerGE2 GE2",
-        "Creature.!ControlledBy Player.wasDealtCombatDamageThisTurnBy Creature.powerGE2 GE1",
-        "Creature.toughnessGE2",
-        "Creature.powerLEX",
-        "Creature.cmcLEY",
-        "Creature.ChosenType",
-        "Creature.IsNotChosenType",
-        "Creature.namedGrizzly Bears",
-        "Creature.!namedGrizzly Bears",
+    // {selector, the nested text matching looks up ("" when the selector holds no nested selector), negated nested
+    // form}
+    const struct
+    {
+        const char *text;
+        const char *key;
+        bool negatedNested;
+    } forms[] = {
+        {"Card.IsTargeting Creature.powerGE3", "Creature.powerGE3", false},
+        {"Card.!IsTargeting Creature.powerGE3", "Creature.powerGE3", true},
+        {"Creature.AttachedTo Creature.powerGE3", "Creature.powerGE3", false},
+        {"Creature.!AttachedTo Creature.powerGE3", "Creature.powerGE3", true},
+        {"Creature.EnchantedBy Aura.cmcGE2", "Aura.cmcGE2", false},
+        {"Creature.!EnchantedBy Aura.cmcGE2", "Aura.cmcGE2", true},
+        {"Creature.DamagedBy Creature.powerGE3", "Creature.powerGE3", false},
+        {"Creature.!DamagedBy Creature.powerGE3", "Creature.powerGE3", true},
+        {"Creature.ControlledBy Player.wasDealtCombatDamageThisTurnBy Creature.powerGE2 GE2", "Creature.powerGE2",
+         false},
+        {"Creature.!ControlledBy Player.wasDealtCombatDamageThisTurnBy Creature.powerGE2 GE1", "Creature.powerGE2",
+         true},
+        {"Creature.toughnessGE2", "", false},
+        {"Creature.powerLEX", "", false},
+        {"Creature.cmcLEY", "", false},
+        {"Creature.ChosenType", "", false},
+        {"Creature.IsNotChosenType", "", false},
+        {"Creature.namedGrizzly Bears", "", false},
+        {"Creature.!namedGrizzly Bears", "", false},
     };
     const QList<CardFacts> cards = cardSpread();
+    const CardFacts unanswered = creature(2, 2); // no nested reader answered
     std::set<Match> seen;
-    for (const char *text : texts) {
-        ValidSelector pre =
-            ValidSelector::parse(QString::fromLatin1(text), {.allowX = true, .allowY = true, .allowNamedVar = true});
-        ASSERT_TRUE(pre.isSupported()) << text;
+    for (const auto &form : forms) {
+        ValidSelector pre = ValidSelector::parse(QString::fromLatin1(form.text),
+                                                 {.allowX = true, .allowY = true, .allowNamedVar = true});
+        ASSERT_TRUE(pre.isSupported()) << form.text;
+        // A lookup miss would fall back to parsing and still answer the same, so pin the key itself.
+        const QStringList compiled = pre.precompiledNestedTexts();
+        if (*form.key) {
+            EXPECT_TRUE(compiled.contains(QString::fromLatin1(form.key)))
+                << form.text << ": " << compiled.join('|').toStdString();
+        } else {
+            EXPECT_TRUE(compiled.isEmpty()) << form.text;
+        }
         ValidSelector plain = pre.withoutPrecompiledNested();
+        EXPECT_TRUE(plain.precompiledNestedTexts().isEmpty()) << form.text;
         pre.bindX(3);
         plain.bindX(3);
+        if (form.negatedNested) {
+            EXPECT_EQ(pre.matches(unanswered), Match::Unknown) << form.text;
+        }
         for (const CardFacts &card : cards) {
             const Match expected = plain.matches(card);
             seen.insert(expected);
-            EXPECT_EQ(pre.matches(card), expected) << text;
-            EXPECT_EQ(pre.matches(card), expected) << text << " (asked again)";
+            EXPECT_EQ(pre.matches(card), expected) << form.text;
         }
     }
     EXPECT_TRUE(seen.count(Match::Yes) && seen.count(Match::No) && seen.count(Match::Unknown));

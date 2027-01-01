@@ -1533,8 +1533,8 @@ void Server_Game::drawTestPlayerHands()
 {
     // By the command their admin would send, so clients see the usual opening hand and can still mulligan it.
     constexpr int openingHandSize = 7;
-    for (Server_AbstractPlayer *player : getPlayers()) {
-        if (!player->isTestPlayer() || player->getConceded()) {
+    for (Server_Player *player : serverrules::livePlayers(this)) {
+        if (!player->isTestPlayer()) {
             continue;
         }
         Command_Mulligan draw;
@@ -3435,11 +3435,9 @@ void Server_Game::openDeferredEnterPrompt(GameEventStorage &ges)
         return;
     }
     // KW-MADNESS: a madness card exiled during a resolve waits for its question until the resolve is done.
-    for (Server_AbstractPlayer *each : getPlayers()) {
-        if (auto *player = qobject_cast<Server_Player *>(each); player && !player->getConceded()) {
-            player->askNextMadness(ges);
-            break; // askNextMadness orders every player itself
-        }
+    const QList<Server_Player *> live = serverrules::livePlayers(this);
+    if (!live.isEmpty()) {
+        live.first()->askNextMadness(ges); // askNextMadness orders every player itself
     }
 }
 
@@ -3448,12 +3446,7 @@ void Server_Game::openDeferredMiraclePrompt(GameEventStorage &ges)
     if (!automateCardEffects || rules->pendingResolve) {
         return;
     }
-    QList<Server_Player *> players;
-    for (Server_AbstractPlayer *each : getPlayers()) {
-        if (auto *player = qobject_cast<Server_Player *>(each); player && !player->getConceded()) {
-            players.append(player);
-        }
-    }
+    QList<Server_Player *> players = serverrules::livePlayers(this);
     // APNAP: the active player's offer first, then the rest in turn order.
     for (int i = 0; i < players.size(); ++i) {
         if (players[i]->getPlayerId() == activePlayer) {
@@ -3751,9 +3744,8 @@ void Server_Game::restampStackBuffs(const Server_Card *card)
 
 bool Server_Game::delayedOfferPending(int effectId) const
 {
-    for (Server_AbstractPlayer *abstractPlayer : getPlayers()) {
-        auto *player = qobject_cast<Server_Player *>(abstractPlayer);
-        Server_CardZone *stack = player ? player->getZones().value(ZoneNames::STACK) : nullptr;
+    for (Server_Player *player : serverrules::livePlayers(this)) {
+        Server_CardZone *stack = player->getZones().value(ZoneNames::STACK);
         for (const Server_Card *card : stack ? stack->getCards() : QList<Server_Card *>()) {
             if (card->isOfferedTrigger() && rules::isEffectTriggerOffer(card->getOfferedTrigger()) &&
                 rules::effectIdOfOffer(card->getOfferedTrigger()) == effectId) {
@@ -4364,10 +4356,8 @@ void Server_Game::recomputeStatics(GameEventStorage &ges)
 
 bool Server_Game::buffSourceHolds(const EndOfTurnBuff &buff) const
 {
-    for (Server_AbstractParticipant *participant : getPlayers().values()) {
-        auto *player = qobject_cast<Server_Player *>(participant);
-        Server_CardZone *table =
-            player && !player->getConceded() ? player->getZones().value(ZoneNames::TABLE) : nullptr;
+    for (Server_Player *player : serverrules::livePlayers(this)) {
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
         for (const Server_Card *source : table ? table->getCards() : QList<Server_Card *>()) {
             if (source->getSerial() == buff.duration.sourceKey) {
                 return source->getZoneChanges() == buff.duration.sourceZoneChanges &&
@@ -4652,9 +4642,9 @@ void Server_Game::applyAdvisorySbas(GameEventStorage &ges, bool afterUndo)
         if (!afterUndo) {
             // Storied: three or more artifacts, legendaries and/or Sagas a player controls give them an enduring
             // story for the rest of the game. An undo restores the latch with the rest of the scalars.
-            for (Server_AbstractPlayer *player : getPlayers()) {
+            for (Server_Player *player : serverrules::livePlayers(this)) {
                 const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-                if (!table || player->getConceded() || enduringStory.contains(player->getPlayerId())) {
+                if (!table || enduringStory.contains(player->getPlayerId())) {
                     continue;
                 }
                 // #3911: one view of the board per player.
@@ -6473,10 +6463,8 @@ static bool stunRemovalBlocked(Server_Game *game,
                                const Server_Player *cardController)
 {
     serverrules::BoardEvalScope evalScope(game, library);
-    for (Server_AbstractPlayer *each : game->getPlayers()) {
-        auto *holderPlayer = qobject_cast<Server_Player *>(each);
-        Server_CardZone *table =
-            (holderPlayer && !holderPlayer->getConceded()) ? holderPlayer->getZones().value(ZoneNames::TABLE) : nullptr;
+    for (Server_Player *holderPlayer : serverrules::livePlayers(game)) {
+        Server_CardZone *table = holderPlayer->getZones().value(ZoneNames::TABLE);
         for (const Server_Card *holder : table ? table->getCards() : QList<Server_Card *>()) {
             if (holder->getFaceDown() || holder->isOfferedTrigger() || !serverrules::exists(holder)) {
                 continue;
@@ -12340,11 +12328,7 @@ void Server_Game::rebindEndOfTurnBuffs() const
     }
     // One pass over the live zones per recompute, not one scan per buff.
     QHash<quintptr, const Server_Card *> onTable;
-    for (Server_AbstractPlayer *abstractPlayer : getPlayers()) {
-        auto *player = qobject_cast<Server_Player *>(abstractPlayer);
-        if (!player || player->getConceded()) {
-            continue;
-        }
+    for (Server_Player *player : serverrules::livePlayers(this)) {
         const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
         for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
             onTable.insert(card->getSerial(), card);
