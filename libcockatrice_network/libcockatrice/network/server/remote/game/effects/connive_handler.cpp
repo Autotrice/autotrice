@@ -793,16 +793,6 @@ public:
                                                            counters, drawPlan.draws, drawPlan.loseLife, tokens, look));
         return {};
     }
-
-    // The draw, the discard and the counter are ordinary steps, which the resolver undoes itself.
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {};
-    }
-
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
-    {
-    }
 };
 
 } // namespace

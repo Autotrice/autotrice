@@ -358,11 +358,6 @@ public:
             hostPlayerId, hostCardId, dice.storeResults, rerolls, adjusts));
         return {};
     }
-
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {};
-    }
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
         game->buffs().removeEotBuffs(step.addedBuffs);
@@ -502,14 +497,6 @@ public:
         ctx.svars = svars.get();
         ctx.rolledSvars = svars;
         return {};
-    }
-
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {};
-    }
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
-    {
     }
 };
 

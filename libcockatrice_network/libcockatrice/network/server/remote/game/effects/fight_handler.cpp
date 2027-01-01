@@ -671,11 +671,6 @@ public:
         return {};
     }
 
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {}; // the Handler step is only the ReplaceDyingDefined$ buff; the rest are ordinary Damage steps
-    }
-
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
         game->buffs().removeEotBuffs(step.addedBuffs);

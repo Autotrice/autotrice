@@ -408,14 +408,6 @@ public:
         return {};
     }
 
-    // Counters and the token are recorded as ordinary steps, which the resolver undoes itself.
-    QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
-    {
-        Q_UNUSED(game)
-        Q_UNUSED(step)
-        return {}; // the permanent left or the buff was dropped: nothing to take back
-    }
-
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
         game->buffs().removeEotBuffs(step.addedBuffs);

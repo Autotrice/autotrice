@@ -326,15 +326,6 @@ public:
         }
         return {};
     }
-
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {};
-    }
-
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
-    {
-    }
 };
 
 } // namespace

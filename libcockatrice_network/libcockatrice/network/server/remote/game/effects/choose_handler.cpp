@@ -912,15 +912,6 @@ public:
         out.counts = false; // a choice alone changes nothing on the board
         return {};
     }
-
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {};
-    }
-
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
-    {
-    }
 };
 
 const QString kEvenOddFamily = QStringLiteral("ChooseEvenOdd");
@@ -956,15 +947,6 @@ public:
         ctx.remembered->chosenEvenOdd = keys.value(0) == QLatin1String("even");
         out.counts = false; // a choice alone changes nothing on the board
         return {};
-    }
-
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {};
-    }
-
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
-    {
     }
 };
 
@@ -2032,15 +2014,6 @@ public:
         }
         out.counts = false; // a choice alone changes nothing on the board
         return {};
-    }
-
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {};
-    }
-
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
-    {
     }
 };
 

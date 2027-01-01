@@ -185,11 +185,6 @@ public:
         return {};
     }
 
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {}; // a source that left the battlefield forgot its picks already
-    }
-
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
         Server_Card *source = sourceOf(game, step);

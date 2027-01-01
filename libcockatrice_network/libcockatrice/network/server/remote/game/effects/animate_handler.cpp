@@ -885,11 +885,6 @@ public:
         return {};
     }
 
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {}; // an animation that already ended with the turn leaves nothing to take back
-    }
-
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
         game->buffs().removeEotBuffs(step.addedBuffs);
@@ -959,15 +954,6 @@ public:
         out.effects.append(std::make_shared<PermanentCreatureEffect>(ctx.game, ctx.caster, ctx.spell));
         out.placesSpell = true;
         return {};
-    }
-
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {};
-    }
-
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
-    {
     }
 };
 

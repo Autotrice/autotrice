@@ -482,11 +482,6 @@ public:
         return {};
     }
 
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {}; // a trigger that already fired or lapsed leaves nothing to take back
-    }
-
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
         game->removeEffectStaticById(step.data.value(QStringLiteral("effectId")).toInt());

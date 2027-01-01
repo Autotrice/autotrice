@@ -1555,16 +1555,6 @@ public:
         }
         return {};
     }
-
-    // The counter changes are recorded as the resolver's own CardCounter steps, so no Handler step ever reaches us.
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {};
-    }
-
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
-    {
-    }
 };
 
 } // namespace

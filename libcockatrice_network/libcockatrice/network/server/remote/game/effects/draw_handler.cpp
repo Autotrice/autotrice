@@ -135,16 +135,6 @@ public:
         return planDraw(link, ctx, out, affected);
     }
 
-    // A Draw never records a step of its own: the resolver's Draw step and RememberedDrawEffect carry their own undo.
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {};
-    }
-
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
-    {
-    }
-
 private:
     /// One drawer that really draws: what it draws, and the effects its replacements plan (none for a plain draw).
     struct Drawer

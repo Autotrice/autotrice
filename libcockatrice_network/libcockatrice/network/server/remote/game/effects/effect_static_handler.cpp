@@ -1446,11 +1446,6 @@ public:
         return {};
     }
 
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {}; // an effect that already ended with the turn leaves nothing to take back
-    }
-
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
         if (step.data.value(QStringLiteral("ended")).toBool()) {
@@ -1736,11 +1731,6 @@ public:
         }
         out.effects.append(std::make_shared<FlashbackGrantEffect>(ctx, named, link, source));
         return {};
-    }
-
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {}; // a permission that already ended leaves nothing to take back
     }
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
