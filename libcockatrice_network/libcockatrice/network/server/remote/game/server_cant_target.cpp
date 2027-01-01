@@ -20,6 +20,7 @@
 #include <libcockatrice/rules/protection_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/target_spec.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace serverrules
@@ -107,19 +108,7 @@ struct Provider
 
 QString zoneWord(const QString &zone)
 {
-    if (zone == ZoneNames::TABLE) {
-        return QStringLiteral("battlefield");
-    }
-    if (zone == ZoneNames::HAND) {
-        return QStringLiteral("hand");
-    }
-    if (zone == ZoneNames::GRAVE) {
-        return QStringLiteral("graveyard");
-    }
-    if (zone == ZoneNames::EXILE) {
-        return QStringLiteral("exile");
-    }
-    return zone;
+    return rules::lowerForgeWordOrSelf(zone);
 }
 
 /// CANT-TARGET SourceCanOnlyTarget: the `ValidTgts$` lines of the spell or ability @p targeting stands for. A spell

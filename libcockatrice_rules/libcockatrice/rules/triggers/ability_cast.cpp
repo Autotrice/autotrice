@@ -16,6 +16,7 @@
 #include "../refusal_reason.h"
 #include "../trigger_mode.h"
 #include "../trigger_spellcast.h"
+#include "../zone_words.h"
 #include "event_params.h"
 
 namespace rules
@@ -173,7 +174,7 @@ bool activationMatches(const TriggerSpec &spec, const TriggerContext &context)
     if (!spec.activationKind.isEmpty() && !context.activationKinds.contains(spec.activationKind)) {
         return false;
     }
-    if (spec.activationFromBattlefield && context.originZone != QLatin1String("table")) {
+    if (spec.activationFromBattlefield && context.originZone != QLatin1String(ZoneNames::TABLE)) {
         return false;
     }
     const bool mana = context.activationKinds.contains(QStringLiteral("ManaAbility"));

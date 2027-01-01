@@ -366,14 +366,14 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             return false;
         }
         const QString zoneWord = linkSpec.zone().trimmed();
-        const char *zoneName = zoneWord.isEmpty() || zoneWord == QLatin1String("Battlefield") ? ZoneNames::TABLE
-                               : zoneWord == QLatin1String("Graveyard")                       ? ZoneNames::GRAVE
-                                                                                              : nullptr;
-        if (!zoneName) {
+        const QString zoneName = zoneWord.isEmpty()
+                                     ? QString::fromLatin1(ZoneNames::TABLE)
+                                     : rules::forgeZoneToServerZoneIn(zoneWord, {"Battlefield", "Graveyard"});
+        if (zoneName.isEmpty()) {
             why = QStringLiteral("this vote reads cards from a zone the server does not read; resolve it by hand");
             return false;
         }
-        const bool battlefield = QString::fromLatin1(zoneName) == QLatin1String(ZoneNames::TABLE);
+        const bool battlefield = zoneName == QLatin1String(ZoneNames::TABLE);
         for (Server_Player *player : std::as_const(players)) {
             Server_CardZone *zone = player->getZones().value(zoneName);
             const bool yours = player == caster;

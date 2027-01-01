@@ -41,6 +41,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/set_constraint.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
 
@@ -1416,12 +1417,7 @@ public:
                             return false;
                         }
                         for (const QString &forge : spec.zones) {
-                            const QString name = forge == QLatin1String("Graveyard") ? QString(ZoneNames::GRAVE)
-                                                 : forge == QLatin1String("Exile")   ? QString(ZoneNames::EXILE)
-                                                 : forge == QLatin1String("Hand")    ? QString(ZoneNames::HAND)
-                                                 : forge == QLatin1String("Library") ? QString(ZoneNames::DECK)
-                                                 : forge == QLatin1String("Command") ? QString(ZoneNames::COMMAND)
-                                                                                     : QString(ZoneNames::TABLE);
+                            const QString name = rules::serverZoneOfForgeWordOr(forge, ZoneNames::TABLE);
                             if (zone->getName() == name) {
                                 return true;
                             }
@@ -1521,10 +1517,7 @@ public:
                         }
                         continue;
                     }
-                    const QString name = zoneName == QLatin1String("Graveyard") ? QString(ZoneNames::GRAVE)
-                                         : zoneName == QLatin1String("Exile")   ? QString(ZoneNames::EXILE)
-                                         : zoneName == QLatin1String("Command") ? QString(ZoneNames::COMMAND)
-                                                                                : QString(ZoneNames::TABLE);
+                    const QString name = rules::serverZoneOfForgeWordOr(zoneName, ZoneNames::TABLE);
                     for (Server_Player *player : ctx.players) {
                         if (spec.ofRememberedPlayer && player->getPlayerId() != spec.controllerId) {
                             continue;

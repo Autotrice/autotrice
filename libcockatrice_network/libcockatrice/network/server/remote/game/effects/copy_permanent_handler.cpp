@@ -50,6 +50,7 @@
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -1443,10 +1444,7 @@ QStringList copyTargetZones(const rules::ScriptAbility &link)
     }
     QStringList zones;
     for (const QString &zone : read.zones) {
-        zones.append(QString::fromLatin1(zone == QLatin1String("Graveyard") ? ZoneNames::GRAVE
-                                         : zone == QLatin1String("Exile")   ? ZoneNames::EXILE
-                                         : zone == QLatin1String("Stack")   ? ZoneNames::STACK
-                                                                            : ZoneNames::TABLE));
+        zones.append(rules::serverZoneOfForgeWordOr(zone, ZoneNames::TABLE)); // TargetZones reads only these four
     }
     return zones;
 }
@@ -1496,10 +1494,7 @@ QString planValidCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx,
     if (defined.kind == rules::DefinedSpec::ValidGraveyard) {
         zone = QString::fromLatin1(ZoneNames::GRAVE);
     } else if (defined.kind == rules::DefinedSpec::ValidZone) {
-        zone = defined.zone == QLatin1String("Exile")     ? QString::fromLatin1(ZoneNames::EXILE)
-               : defined.zone == QLatin1String("Hand")    ? QString::fromLatin1(ZoneNames::HAND)
-               : defined.zone == QLatin1String("Library") ? QString::fromLatin1(ZoneNames::DECK)
-                                                          : QString();
+        zone = rules::forgeZoneToServerZoneIn(defined.zone, {"Exile", "Hand", "Library"});
         if (zone.isEmpty()) {
             return QStringLiteral("this %1 is not read; copy it by hand").arg(spec.defined);
         }

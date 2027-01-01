@@ -28,6 +28,7 @@
 #include <libcockatrice/rules/link_specs/granted_abilities_link_spec.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <map>
 #include <memory>
@@ -951,10 +952,8 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
             for (const QString &zoneWord : gains.zones) {
                 const bool table = zoneWord == QLatin1String("Battlefield");
                 const bool libraryZone = zoneWord == QLatin1String("Library");
-                const Server_CardZone *zone = player->getZones().value(
-                    table         ? ZoneNames::TABLE
-                    : libraryZone ? ZoneNames::DECK
-                                  : (zoneWord == QLatin1String("Graveyard") ? ZoneNames::GRAVE : ZoneNames::EXILE));
+                const Server_CardZone *zone =
+                    player->getZones().value(rules::serverZoneOfForgeWordOr(zoneWord, ZoneNames::EXILE));
                 if (!zone) {
                     continue;
                 }
