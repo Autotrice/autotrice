@@ -1296,8 +1296,7 @@ QString runResolveSegment(SegmentContext &seg,
                           : QStringLiteral("this vote can't be planned after the question before it; resolve it by "
                                            "hand")};
             if (const auto refused = expandLateLink(
-                    linkIndex, lateLink, &tables, [](auto &) { return std::optional<QString>(); },
-                    [](auto &) {})) {
+                    linkIndex, lateLink, &tables, [](auto &) { return std::optional<QString>(); }, [](auto &) {})) {
                 return *refused;
             }
             --linkIndex;
