@@ -244,6 +244,51 @@ void TurnHistory::keepDeclarationsOf(const TurnHistory &now)
     blockedSinceUpkeep = now.blockedSinceUpkeep;
 }
 
+namespace
+{
+template <typename Records> Records entriesAddedSince(const Records &now, const Records &before)
+{
+    Records added;
+    for (auto it = now.cbegin(); it != now.cend(); ++it) {
+        auto entries = it.value();
+        entries.subtract(before.value(it.key()));
+        if (!entries.isEmpty()) {
+            added.insert(it.key(), entries);
+        }
+    }
+    return added;
+}
+
+template <typename Records> void removeEntries(Records &records, const Records &added)
+{
+    for (auto it = added.cbegin(); it != added.cend(); ++it) {
+        auto found = records.find(it.key());
+        if (found != records.end()) {
+            found->subtract(it.value());
+            if (found->isEmpty()) {
+                records.erase(found);
+            }
+        }
+    }
+}
+} // namespace
+
+TurnHistory TurnHistory::blocksAddedSince(const TurnHistory &before) const
+{
+    TurnHistory added;
+    added.blockersByCombat = entriesAddedSince(blockersByCombat, before.blockersByCombat);
+    added.blockPairsByCombat = entriesAddedSince(blockPairsByCombat, before.blockPairsByCombat);
+    added.blockedSinceUpkeep = entriesAddedSince(blockedSinceUpkeep, before.blockedSinceUpkeep);
+    return added;
+}
+
+void TurnHistory::forgetBlocks(const TurnHistory &added)
+{
+    removeEntries(blockersByCombat, added.blockersByCombat);
+    removeEntries(blockPairsByCombat, added.blockPairsByCombat);
+    removeEntries(blockedSinceUpkeep, added.blockedSinceUpkeep);
+}
+
 std::optional<int> TurnHistory::countAttackers(const ValidSelector &selector, int viewerId) const
 {
     int total = 0;

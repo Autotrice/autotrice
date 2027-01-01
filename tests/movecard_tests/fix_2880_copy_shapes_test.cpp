@@ -145,6 +145,8 @@ class CopyShapesTest : public movecard_test::MoveCardTestBase<2, LowestRng, Quie
 protected:
     ResponseContainer rc{0};
 
+    void expectCopyPickerRefusesAnUnlistableChoice(const QString &spellName);
+
     void SetUp() override
     {
         for (const auto &script : kScripts) {
@@ -580,18 +582,15 @@ TEST_F(CopyShapesTest, RealCytoshapeCopiesTheChosenCreatureUntilEndOfTurn)
     EXPECT_TRUE(bear->getCopyOf().isEmpty());
 }
 
-TEST_F(CopyShapesTest, RealCytoshapeRefusesRatherThanLeaveOutAFaceDownOrPrototypedChoice)
+void CopyShapesTest::expectCopyPickerRefusesAnUnlistableChoice(const QString &spellName)
 {
-    if (realScript("c/cytoshape.txt").isEmpty()) {
-        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
-    }
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *other = put(players[0], "Test Giant", ZoneNames::TABLE);
     for (const bool prototyped : {false, true}) {
         other->setFaceDown(!prototyped);
         other->setPrototyped(prototyped);
-        Server_Card *spell = put(players[0], "Cytoshape", ZoneNames::STACK);
+        Server_Card *spell = put(players[0], spellName, ZoneNames::STACK);
         ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
         GameEventStorage ges;
         EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
@@ -605,6 +604,19 @@ TEST_F(CopyShapesTest, RealCytoshapeRefusesRatherThanLeaveOutAFaceDownOrPrototyp
                                        zone(players[0], ZoneNames::GRAVE), 0, 0),
                   Response::RespOk);
     }
+}
+
+TEST_F(CopyShapesTest, CopyPickerRefusesRatherThanLeaveOutAFaceDownOrPrototypedChoice)
+{
+    expectCopyPickerRefusesAnUnlistableChoice("Test Treat");
+}
+
+TEST_F(CopyShapesTest, RealCytoshapeRefusesRatherThanLeaveOutAFaceDownOrPrototypedChoice)
+{
+    if (realScript("c/cytoshape.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    expectCopyPickerRefusesAnUnlistableChoice("Cytoshape");
 }
 
 TEST_F(CopyShapesTest, RealCytoshapeOverARunningCytoshapeCopyEndsTogetherWithTheFirst)

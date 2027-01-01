@@ -1,7 +1,8 @@
 /** @file fix_4358_selector_params_test.cpp
- *  @brief #4358 review follow-ups, with real Forge scripts: Defined refs in `blockedByValidThisTurn`, `AlternateCost$`
- *         offered as a second ability, block history (recording, `blockedValidThisTurn`, undo), `XColor$` payment and
- *         the `Imprint$` graveyard picks.
+ *  @brief #4358 review follow-ups: Defined refs in `blockedByValidThisTurn`, `AlternateCost$` offered as a second
+ *         ability, block history (recording, effect-made blocks, `blockedValidThisTurn`, undo), `XColor$` payment and
+ *         the `Imprint$` graveyard picks. The block and alternate-Equip cases run on the inline scripts below (the
+ *         real Forge ones when FORGE_CARDSFOLDER is set); the rest need Forge.
  *  @ingroup Tests
  */
 
@@ -25,6 +26,7 @@
 #include "server_test_helpers.h"
 
 #include <QFile>
+#include <QHash>
 #include <QList>
 #include <QProcessEnvironment>
 #include <QString>
@@ -73,6 +75,57 @@ QString realScript(const QString &file)
     return !folder.isEmpty() && f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
 }
 
+/// The parts of the Forge scripts the server reads, so the key cases run without a cardsfolder.
+const QHash<QString, QString> kInlineScripts = {
+    {"g/grizzly_bears.txt", "Name:Grizzly Bears\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"w/walking_corpse.txt", "Name:Walking Corpse\nManaCost:1 B\nTypes:Creature Zombie\nPT:2/2\n"},
+    {"w/wall_of_stone.txt", "Name:Wall of Stone\nManaCost:1 R R\nTypes:Creature Wall\nPT:0/8\nK:Defender\n"},
+    {"g/glyph_of_reincarnation.txt",
+     "Name:Glyph of Reincarnation\nManaCost:G\nTypes:Instant\n"
+     "A:SP$ TargetOnly | ValidTgts$ Wall | ActivationPhases$ Main2->Cleanup | SubAbility$ DBDestroyAll\n"
+     "SVar:DBDestroyAll:DB$ DestroyAll | ValidCards$ Creature.blockedByValidThisTurn ParentTarget | NoRegen$ True | "
+     "RememberDestroyed$ True | SubAbility$ DBChoose\n"
+     "SVar:DBChoose:DB$ ChooseCard | Defined$ You | Choices$ Creature.OwnedBy Player.Active | "
+     "ChoiceZone$ Graveyard | Amount$ X | Mandatory$ True | SubAbility$ DBChangeZone\n"
+     "SVar:DBChangeZone:DB$ ChangeZone | Defined$ ChosenCard | Origin$ Graveyard | Destination$ Battlefield | "
+     "SubAbility$ DBCleanup\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
+     "SVar:X:Count$ValidGraveyard Creature.IsRemembered\n"},
+    {"g/glyph_of_delusion.txt", "Name:Glyph of Delusion\nManaCost:U\nTypes:Instant\n"
+                                "A:SP$ TargetOnly | ValidTgts$ Wall.blockedThisTurn | SubAbility$ DBPutCounter\n"
+                                "SVar:DBPutCounter:DB$ PutCounter | CounterType$ GLYPH | CounterNum$ X | "
+                                "ValidTgts$ Creature.blockedByValidThisTurn ParentTarget\n"
+                                "SVar:X:Targeted$CardPower\n"},
+    {"s/sorrows_path.txt",
+     "Name:Sorrow's Path\nManaCost:no cost\nTypes:Land\n"
+     "A:AB$ SwitchBlock | Cost$ T | TargetMin$ 2 | TargetMax$ 2 | ValidTgts$ Creature.blocking+OppCtrl | "
+     "TargetsWithSameController$ True | DefinedAttacker$ Valid Creature.blockedByValidThisTurn Targeted | "
+     "DefinedBlocker$ Targeted | RemoveFromCombat$ True\n"
+     "T:Mode$ Taps | ValidCard$ Card.Self | TriggerZones$ Battlefield | Execute$ TrigDamage\n"
+     "SVar:TrigDamage:DB$ DamageAll | ValidCards$ Creature.YouCtrl | ValidPlayers$ You | NumDmg$ 2\n"},
+    {"t/time_to_reflect.txt",
+     "Name:Time to Reflect\nManaCost:W\nTypes:Instant\n"
+     "A:SP$ ChangeZone | ValidTgts$ Creature.blockedValidThisTurn Zombie,Creature.blockedByValidThisTurn Zombie | "
+     "Origin$ Battlefield | Destination$ Exile\n"},
+    {"g/giant_growth.txt", "Name:Giant Growth\nManaCost:G\nTypes:Instant\n"
+                           "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +3 | NumDef$ +3\n"},
+    {"b/bloodthorn_flail.txt",
+     "Name:Bloodthorn Flail\nManaCost:B\nTypes:Artifact Equipment\n"
+     "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddPower$ 2 | AddToughness$ 1\n"
+     "K:Equip:3:::AlternateCost$ Discard<1/Card>\n"},
+};
+
+/// The real script when FORGE_CARDSFOLDER has it, else the inline one (empty when there is neither).
+QString script(const QString &file)
+{
+    const QString real = realScript(file);
+    return real.isEmpty() ? kInlineScripts.value(file) : real;
+}
+
+#define SKIP_WITHOUT_FORGE()                                                                                           \
+    if (realScript(QStringLiteral("g/grizzly_bears.txt")).isEmpty())                                                   \
+    GTEST_SKIP() << "FORGE_CARDSFOLDER is not set"
+
 /// File under the Forge cardsfolder, and the card's name.
 const QList<QPair<QString, QString>> kRealScripts = {
     {"f/forest.txt", "Forest"},
@@ -120,11 +173,11 @@ class Fix4358Test : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUs
 protected:
     void SetUp() override
     {
-        if (realScript(QStringLiteral("g/grizzly_bears.txt")).isEmpty()) {
-            GTEST_SKIP() << "FORGE_CARDSFOLDER is not set";
-        }
         for (const auto &[file, name] : kRealScripts) {
-            server.library.addScript(name, realScript(file));
+            const QString text = script(file);
+            if (!text.isEmpty()) {
+                server.library.addScript(name, text);
+            }
         }
         MoveCardTestBase::SetUp();
         startSeatedGame({.deck = makeDeck(), .automate = true});
@@ -301,7 +354,7 @@ protected:
 
     static rules::CardFace face(const QString &file)
     {
-        return rules::CardScript::parse(realScript(file)).faces.first();
+        return rules::CardScript::parse(script(file)).faces.first();
     }
 
     /// The activation costs of @p file's activated abilities (equip included), in menu order.
@@ -345,6 +398,7 @@ TEST_F(Fix4358Test, BlocksAreRecordedAsPairs)
 
 TEST_F(Fix4358Test, AttackingABattleIsRecorded)
 {
+    SKIP_WITHOUT_FORGE();
     Server_Card *attacker = put(players[0], "Grizzly Bears");
     Server_Card *battle = put(players[1], "Invasion of Gobakhan");
     ASSERT_TRUE(attacker && battle);
@@ -367,7 +421,10 @@ TEST_F(Fix4358Test, GlyphOfReincarnationDestroysWhatItsWallBlocked)
     arrow(players[1], glyph, wall);
     ASSERT_EQ(resolve(players[1], glyph), Response::RespOk);
     answerPrompts();
-    EXPECT_TRUE(in(attacker, ZoneNames::GRAVE) || names(players[0], ZoneNames::GRAVE).contains("Grizzly Bears"));
+    // One creature card back for the one that died, under its owner's control (the Oracle text), not the caster's.
+    EXPECT_TRUE(names(players[0], ZoneNames::TABLE).contains("Grizzly Bears"));
+    EXPECT_FALSE(names(players[0], ZoneNames::GRAVE).contains("Grizzly Bears"));
+    EXPECT_FALSE(names(players[1], ZoneNames::TABLE).contains("Grizzly Bears"));
     EXPECT_TRUE(in(bystander, ZoneNames::TABLE));
     EXPECT_TRUE(in(wall, ZoneNames::TABLE));
 }
@@ -375,7 +432,9 @@ TEST_F(Fix4358Test, GlyphOfReincarnationDestroysWhatItsWallBlocked)
 TEST_F(Fix4358Test, ParentTargetOutsideDestroyAllIsUnsupportedNotASilentNo)
 {
     EXPECT_FALSE(reasons("g/glyph_of_delusion.txt").isEmpty());
-    EXPECT_FALSE(reasons("s/sewers_of_estark.txt").isEmpty());
+    if (!realScript(QStringLiteral("s/sewers_of_estark.txt")).isEmpty()) {
+        EXPECT_FALSE(reasons("s/sewers_of_estark.txt").isEmpty());
+    }
 }
 
 TEST_F(Fix4358Test, GlyphOfDelusionStaysWithThePlayers)
@@ -388,62 +447,123 @@ TEST_F(Fix4358Test, GlyphOfDelusionStaysWithThePlayers)
     Server_Card *glyph = put(players[1], "Glyph of Delusion", ZoneNames::STACK);
     ASSERT_NE(glyph, nullptr);
     arrow(players[1], glyph, wall);
-    resolve(players[1], glyph);
-    answerPrompts();
+    Command_ResolveCard cmd;
+    cmd.set_card_id(glyph->getId());
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    // Manual: the resolve is refused with a reason, and the spell stays on the stack for the players.
+    EXPECT_EQ(players[1]->cmdResolveCard(cmd, rc, ges), Response::RespContextError);
+    QString refusal;
+    for (const auto *item : ges.getGameEventList()) {
+        const GameEvent &event = item->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext) &&
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+            refusal = QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
+        }
+    }
+    EXPECT_TRUE(refusal.contains("by hand")) << refusal.toStdString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_TRUE(in(glyph, ZoneNames::STACK));
+    EXPECT_TRUE(in(attacker, ZoneNames::TABLE));
     EXPECT_TRUE(attacker->getCounters().isEmpty());
     EXPECT_TRUE(wall->getCounters().isEmpty());
 }
 
-TEST_F(Fix4358Test, SorrowsPathSwitchesTheBlockers)
+/// Two Walls of Stone of players[0] attack, players[1]'s Bears blocks the first and their Walking Corpse the second,
+/// and Sorrow's Path switches the two blockers.
+class Fix4358SorrowsPathTest : public Fix4358Test
 {
-    EXPECT_TRUE(reasons("s/sorrows_path.txt").isEmpty()) << reasons("s/sorrows_path.txt").join(", ").toStdString();
-    Server_Card *path = put(players[0], "Sorrow's Path");
-    Server_Card *left = put(players[0], "Wall of Stone");
-    Server_Card *right = put(players[0], "Wall of Stone");
-    Server_Card *first = put(players[1], "Grizzly Bears");
-    Server_Card *second = put(players[1], "Walking Corpse");
-    ASSERT_TRUE(path && left && right && first && second);
-    game->setActivePhase(5);
-    ResponseContainer rc(0);
-    GameEventStorage ges;
-    for (const Server_Card *attacker : {left, right}) {
-        Command_DeclareAttacker decl;
-        decl.set_card_id(attacker->getId());
-        decl.set_defender_player_id(1);
-        decl.set_defender_card_id(-1);
-        decl.set_force(true);
-        ASSERT_EQ(players[0]->cmdDeclareAttacker(decl, rc, ges), Response::RespOk);
-    }
-    confirm(players[0], Command_ConfirmCombat::ATTACKERS);
-    game->setActivePhase(6);
-    for (const auto &[wall, attacker] : {std::pair{first, left}, std::pair{second, right}}) {
-        Command_DeclareBlocker decl;
-        decl.set_card_id(wall->getId());
-        decl.set_attacker_player_id(0);
-        decl.set_attacker_card_id(attacker->getId());
-        decl.set_force(true);
-        ASSERT_EQ(players[1]->cmdDeclareBlocker(decl, rc, ges), Response::RespOk);
-    }
-    confirm(players[1], Command_ConfirmCombat::BLOCKERS);
+protected:
+    Server_Card *left = nullptr, *right = nullptr, *first = nullptr, *second = nullptr;
 
-    ASSERT_EQ(activate(players[0], path, 0), Response::RespOk);
-    // The ability, and above it the Path's own "becomes tapped" trigger, which resolves first.
-    ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 2);
-    const Server_Card *ability = zone(players[0], ZoneNames::STACK)->getCards().first();
-    arrow(players[0], ability, first);
-    arrow(players[0], ability, second);
-    ASSERT_EQ(resolve(players[0], zone(players[0], ZoneNames::STACK)->getCards().last()), Response::RespOk);
-    answerPrompts();
-    ASSERT_EQ(resolve(players[0], ability), Response::RespOk);
-    const auto blockersOf = [this](const Server_Card *attacker) {
+    void switchBlockers()
+    {
+        Server_Card *path = put(players[0], "Sorrow's Path");
+        left = put(players[0], "Wall of Stone");
+        right = put(players[0], "Wall of Stone");
+        first = put(players[1], "Grizzly Bears");
+        second = put(players[1], "Walking Corpse");
+        ASSERT_TRUE(path && left && right && first && second);
+        game->setActivePhase(5);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        for (const Server_Card *attacker : {left, right}) {
+            Command_DeclareAttacker decl;
+            decl.set_card_id(attacker->getId());
+            decl.set_defender_player_id(1);
+            decl.set_defender_card_id(-1);
+            decl.set_force(true);
+            ASSERT_EQ(players[0]->cmdDeclareAttacker(decl, rc, ges), Response::RespOk);
+        }
+        confirm(players[0], Command_ConfirmCombat::ATTACKERS);
+        game->setActivePhase(6);
+        for (const auto &[blocker, attacker] : {std::pair{first, left}, std::pair{second, right}}) {
+            Command_DeclareBlocker decl;
+            decl.set_card_id(blocker->getId());
+            decl.set_attacker_player_id(0);
+            decl.set_attacker_card_id(attacker->getId());
+            decl.set_force(true);
+            ASSERT_EQ(players[1]->cmdDeclareBlocker(decl, rc, ges), Response::RespOk);
+        }
+        confirm(players[1], Command_ConfirmCombat::BLOCKERS);
+        ASSERT_EQ(pairsRecorded(game), 2);
+
+        ASSERT_EQ(activate(players[0], path, 0), Response::RespOk);
+        // The ability, and above it the Path's own "becomes tapped" trigger, which resolves first.
+        ASSERT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 2);
+        const Server_Card *ability = zone(players[0], ZoneNames::STACK)->getCards().first();
+        arrow(players[0], ability, first);
+        arrow(players[0], ability, second);
+        ASSERT_EQ(resolve(players[0], zone(players[0], ZoneNames::STACK)->getCards().last()), Response::RespOk);
+        answerPrompts();
+        ASSERT_EQ(resolve(players[0], ability), Response::RespOk);
+    }
+
+    QList<QPair<int, int>> blockersOf(const Server_Card *attacker) const
+    {
+        QList<QPair<int, int>> result;
         const CombatAttack *attack = game->getCombat().findAttack(0, attacker->getId());
         EXPECT_NE(attack, nullptr);
-        return attack ? attack->blockers : decltype(attack->blockers){};
-    };
+        if (attack) {
+            for (const auto &entry : attack->blockers) {
+                result.append(entry);
+            }
+        }
+        return result;
+    }
+};
+
+TEST_F(Fix4358SorrowsPathTest, SwitchesTheBlockers)
+{
+    EXPECT_TRUE(reasons("s/sorrows_path.txt").isEmpty()) << reasons("s/sorrows_path.txt").join(", ").toStdString();
+    ASSERT_NO_FATAL_FAILURE(switchBlockers());
     EXPECT_TRUE(blockersOf(left).contains({1, second->getId()}));
     EXPECT_FALSE(blockersOf(left).contains({1, first->getId()}));
     EXPECT_TRUE(blockersOf(right).contains({1, first->getId()}));
     EXPECT_FALSE(blockersOf(right).contains({1, second->getId()}));
+    EXPECT_EQ(pairsRecorded(game), 4); // both the declared blocks and the switched ones happened this turn
+}
+
+// The left Wall was blocked by the Zombie only through the switch.
+TEST_F(Fix4358SorrowsPathTest, ABlockMadeByAnEffectIsSeenByBlockedThisTurn)
+{
+    ASSERT_NO_FATAL_FAILURE(switchBlockers());
+    game->setActivePhase(9);
+    Server_Card *reflect = put(players[0], "Time to Reflect", ZoneNames::STACK);
+    ASSERT_NE(reflect, nullptr);
+    arrow(players[0], reflect, left);
+    ASSERT_EQ(resolve(players[0], reflect), Response::RespOk);
+    answerPrompts();
+    EXPECT_EQ(names(players[0], ZoneNames::EXILE).count("Wall of Stone"), 1);
+}
+
+TEST_F(Fix4358SorrowsPathTest, UndoingTheSwitchForgetsItsBlocks)
+{
+    ASSERT_NO_FATAL_FAILURE(switchBlockers());
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(pairsRecorded(game), 2);
+    EXPECT_TRUE(blockersOf(left).contains({1, first->getId()}));
+    EXPECT_TRUE(blockersOf(right).contains({1, second->getId()}));
 }
 
 TEST_F(Fix4358Test, BlockedValidThisTurnIsAnsweredFromHistory)
@@ -489,6 +609,7 @@ TEST_F(Fix4358Test, UndoingAResolveKeepsTheBlockRecord)
 
 TEST_F(Fix4358Test, XColorManaIsPaidFromItsColourOnly)
 {
+    SKIP_WITHOUT_FORGE();
     Server_Card *spell = put(players[0], "Consume Spirit", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
     auto pay = [&](int x, int b, int g) {
@@ -511,6 +632,7 @@ TEST_F(Fix4358Test, XColorManaIsPaidFromItsColourOnly)
 
 TEST_F(Fix4358Test, AlternateCostIsASecondAbilityOnEveryCard)
 {
+    SKIP_WITHOUT_FORGE();
     for (const char *file : {"b/bloodthorn_flail.txt", "g/gavel_of_the_righteous.txt", "t/transmogrants_crown.txt",
                              "b/bullseye_death_dealer.txt", "c/crystal_shard.txt", "g/granite_shard.txt",
                              "h/heartwood_shard.txt", "p/pearl_shard.txt", "s/skeleton_shard.txt"}) {
@@ -558,6 +680,7 @@ TEST_F(Fix4358Test, BloodthornFlailEquipsForADiscard)
 
 TEST_F(Fix4358Test, SkeletonShardTakesItsColouredAlternateCost)
 {
+    SKIP_WITHOUT_FORGE();
     Server_Card *shard = put(players[0], "Skeleton Shard");
     Server_Card *corpse = put(players[0], "Walking Corpse", ZoneNames::GRAVE);
     ASSERT_TRUE(shard && corpse);
@@ -569,6 +692,7 @@ TEST_F(Fix4358Test, SkeletonShardTakesItsColouredAlternateCost)
 
 TEST_F(Fix4358Test, CemeteryIlluminatorImprintsThePickFromAGraveyard)
 {
+    SKIP_WITHOUT_FORGE();
     ASSERT_NE(put(players[1], "Grizzly Bears", ZoneNames::GRAVE), nullptr);
     Server_Card *illuminator = put(players[0], "Cemetery Illuminator", ZoneNames::STACK);
     ASSERT_NE(illuminator, nullptr);
@@ -584,6 +708,7 @@ TEST_F(Fix4358Test, CemeteryIlluminatorImprintsThePickFromAGraveyard)
 
 TEST_F(Fix4358Test, ImprintGraveyardPicksAreAutomated)
 {
+    SKIP_WITHOUT_FORGE();
     for (const char *file : {"c/cemetery_illuminator.txt", "c/cemetery_protector.txt", "d/deadly_cover_up.txt",
                              "a/analyze_the_pollen.txt"}) {
         EXPECT_TRUE(reasons(file).isEmpty()) << file << ": " << reasons(file).join(", ").toStdString();
@@ -592,6 +717,7 @@ TEST_F(Fix4358Test, ImprintGraveyardPicksAreAutomated)
 
 TEST_F(Fix4358Test, DeadlyCoverUpSearchesTheExiledCardsOwner)
 {
+    SKIP_WITHOUT_FORGE();
     ASSERT_NE(put(players[0], "Wall of Stone", ZoneNames::GRAVE), nullptr);
     ASSERT_NE(put(players[0], "Wall of Stone", ZoneNames::GRAVE), nullptr);
     ASSERT_NE(put(players[1], "Grizzly Bears", ZoneNames::GRAVE), nullptr);

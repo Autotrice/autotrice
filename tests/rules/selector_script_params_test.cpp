@@ -93,6 +93,20 @@ TEST(SelectorScriptParams, BlockPartnersAreJudged)
 }
 
 // PlayerTurn$ / OpponentTurn$ on a spell: accepted only as True (the cast step enforces it), one of the two.
+// The selector on the partners is parsed once with the term, not for every card it judges.
+TEST(SelectorScriptParams, BlockPartnerSelectorsArePrecompiled)
+{
+    for (const char *prop : {"blockingValid", "blockedValidThisTurn", "!blockedByValidThisTurn"}) {
+        const ValidSelector selector = ValidSelector::parse(
+            QStringLiteral("Creature.%1 Creature.Goblin").arg(QString::fromLatin1(prop)), {.allowCombatRefs = true});
+        EXPECT_TRUE(selector.precompiledNestedTexts().contains(QStringLiteral("Creature.Goblin"))) << prop;
+    }
+    // No partners is No whatever the nested selector can judge.
+    CardFacts facts = creature();
+    facts.blockPartnersKnown = true;
+    EXPECT_EQ(match("Creature.blockingValid Creature.Goblin", facts), Match::No);
+}
+
 TEST(SelectorScriptParams, SpellTurnKeys)
 {
     EXPECT_TRUE(linkReasons("SP$ GainLife | LifeAmount$ 1 | PlayerTurn$ True").isEmpty());

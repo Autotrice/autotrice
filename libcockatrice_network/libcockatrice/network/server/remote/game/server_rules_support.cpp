@@ -5412,10 +5412,22 @@ void fillBlockPartnerFacts(rules::CardFacts &facts,
             }
         }
     }
+    // The partners still on a battlefield, found in one pass: a lookup per partner scans every zone, and this runs
+    // for every permanent a selector reads. A conceded player's cards have left the game.
+    QHash<quintptr, const Server_Card *> onBoard;
+    if (!blocking.isEmpty() || !blocked.isEmpty() || !blockedBy.isEmpty()) {
+        for (Server_AbstractPlayer *each : game->getPlayers()) {
+            const auto *seat = qobject_cast<const Server_Player *>(each);
+            Server_CardZone *table = seat && !seat->getConceded() ? seat->getZones().value(ZoneNames::TABLE) : nullptr;
+            for (const Server_Card *c : table ? table->getCards() : QList<Server_Card *>()) {
+                onBoard.insert(c->getSerial(), c);
+            }
+        }
+    }
     auto factsOfAll = [&](const QSet<Key> &keys) {
         QList<std::shared_ptr<const rules::CardFacts>> out;
         for (const Key &key : keys) {
-            const Server_Card *partner = findCardBySerial(game, key.first);
+            const Server_Card *partner = onBoard.value(key.first, nullptr);
             if (!partner || partner->getZoneChanges() != key.second || !onBattlefield(partner)) {
                 out.append(nullptr);
                 continue;

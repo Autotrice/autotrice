@@ -11869,6 +11869,19 @@ void Server_Game::noteBlocksLocked(bool locked)
     serverrules::invalidateActiveEvalCache(this);
 }
 
+std::shared_ptr<const rules::TurnHistory> Server_Game::noteEffectBlocks()
+{
+    const auto before = getTurnHistory(); // holding it makes the edit copy
+    noteBlocksLocked(true);
+    return std::make_shared<const rules::TurnHistory>(getTurnHistory()->blocksAddedSince(*before));
+}
+
+void Server_Game::forgetEffectBlocks(const rules::TurnHistory &added)
+{
+    editTurnHistory().forgetBlocks(added);
+    serverrules::invalidateActiveEvalCache(this);
+}
+
 int Server_Game::getCombatSerial() const
 {
     return rules->combatSerial;

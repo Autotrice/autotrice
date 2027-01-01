@@ -370,6 +370,11 @@ struct TurnHistory
     /// Takes the declared attackers and blockers from @p now: undoing a resolve or a payment brings an earlier history
     /// back, but doesn't declare or take back either.
     void keepDeclarationsOf(const TurnHistory &now);
+    /// The block records (blockersByCombat, blockPairsByCombat, blockedSinceUpkeep) this history has that @p before
+    /// lacks, in an otherwise empty history.
+    [[nodiscard]] TurnHistory blocksAddedSince(const TurnHistory &before) const;
+    /// Takes @p added back out of the block records: undoing an effect that made a block.
+    void forgetBlocks(const TurnHistory &added);
     void addCast(const TurnCast &cast);
     void addActivation(const TurnActivation &activation);
     void addLandPlay(const TurnLandPlay &play);

@@ -218,6 +218,9 @@ Match matchBlockPartners(const QString &prop,
                                      [&refs](const CardFacts::ObjectRef &object) { return refs->contains(object); });
         return any ? Match::Yes : Match::No;
     }
+    if (partners.isEmpty()) {
+        return Match::No; // nothing to judge, and most permanents block nothing
+    }
     return matchAnyRelated(*nestedSelector(pre, nested), partners);
 }
 
@@ -3059,6 +3062,9 @@ QList<QList<PrecompiledNested>> compileNestedProps(const QStringList &props)
             }
             if (splitControlledByProp(prop, who, negated) && splitDamagedController(who, damagedSel, count)) {
                 add(list, damagedSel);
+            }
+            if (QString partner; parseCombatValidProp(prop, partner) && !isDefinedReference(partner)) {
+                add(list, partner);
             }
             if (prop.size() <= 1 || !prop.startsWith(QLatin1Char('!'))) {
                 break;
