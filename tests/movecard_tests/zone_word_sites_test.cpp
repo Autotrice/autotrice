@@ -1,7 +1,7 @@
 /** @file zone_word_sites_test.cpp
  *  @brief Server sites that read a Forge zone word through the shared table (rules/zone_words.h): a library card is
- *         found by an `EffectZone$ Library` alternative cost, a mana ability lists its ActivationZone$, and a price-only
- *         flash line reads its AffectedZone$ word.
+ *         found by an `EffectZone$ Library` alternative cost, a mana ability lists its ActivationZone$, and a
+ * price-only flash line reads its AffectedZone$ word.
  *  @ingroup Tests
  */
 
