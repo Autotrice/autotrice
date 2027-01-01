@@ -28,6 +28,7 @@
 #include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/link_specs/ring_tempts_link_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -152,7 +153,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+        const QString defined = rules::RingTemptsLinkSpec(link).defined().trimmed();
         if (!defined.isEmpty() && defined != QLatin1String("You")) {
             return QStringLiteral("the Ring tempting %1 is not automated; do it by hand").arg(defined);
         }

@@ -21,6 +21,7 @@
 #include <libcockatrice/protocol/pb/command_shuffle.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/link_specs/mill_link_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -35,6 +36,7 @@ QString planMillArm(PlanArmContext &arm,
                     int linkIndex,
                     const MillDeps &deps)
 {
+    const rules::MillLinkSpec linkSpec{link};
     const rules::CardScriptLibrary &library = arm.library;
     const QList<Server_Player *> &players = arm.players;
     const EffectPlanContext &handlerContext = arm.handlerContext;
@@ -49,10 +51,10 @@ QString planMillArm(PlanArmContext &arm,
     if (!effectsupport::amountOf(link, QStringLiteral("NumCards"), handlerContext, &amount) || amount < 0) {
         return QStringLiteral("this spell has no mill amount the server can read");
     }
-    const bool rememberMilled = link.param(QStringLiteral("RememberMilled")).trimmed() == QLatin1String("True");
+    const bool rememberMilled = linkSpec.rememberMilled().trimmed() == QLatin1String("True");
     // CHOSEN-STATE: Imprint$ True keeps the milled cards on the source permanent, where a later link reads
     // them as Defined$ Imprinted. Only a permanent on the battlefield can hold them.
-    const bool imprint = link.param(QStringLiteral("Imprint")).trimmed() == QLatin1String("True");
+    const bool imprint = linkSpec.imprint().trimmed() == QLatin1String("True");
     if (imprint && (!sourcePermanent || !sourcePermanent->getZone() ||
                     sourcePermanent->getZone()->getName() != QLatin1String(ZoneNames::TABLE))) {
         return QStringLiteral("the source of the imprint is not on the battlefield; resolve it by hand");
@@ -65,9 +67,9 @@ QString planMillArm(PlanArmContext &arm,
     bool fetchesFromGraveyardLater = false; // a later link takes cards out of a graveyard to somewhere not exile
     for (auto later = linkIndex + 1; later < supportedLinks.size(); ++later) {
         const rules::ScriptAbility &next = supportedLinks.at(later);
-        fetchesFromGraveyardLater = fetchesFromGraveyardLater ||
-                                    (next.param(QStringLiteral("Origin")).contains(QLatin1String("Graveyard")) &&
-                                     next.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile"));
+        fetchesFromGraveyardLater =
+            fetchesFromGraveyardLater || (rules::MillLinkSpec(next).origin().contains(QLatin1String("Graveyard")) &&
+                                          rules::MillLinkSpec(next).destination().trimmed() != QLatin1String("Exile"));
     }
     QList<Server_Card *> imprintCards; // CHOSEN-STATE: the milled cards Imprint$ True keeps on the source
     for (Server_Player *p : milling) {

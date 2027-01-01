@@ -23,6 +23,8 @@
 #include "../effect_registry.h"
 #include "../script_support.h"
 
+#include <libcockatrice/rules/link_specs/add_phase_link_spec.h>
+
 namespace rules
 {
 
@@ -65,7 +67,7 @@ QStringList checkDelayedTrigger(const ScriptAbility &ability, const QMap<QString
     static const QSet<QString> immediateApis = {"Effect", "TapAll", "UntapAll"};
     for (int depth = 0; !next.isEmpty(); ++depth) {
         const ScriptAbility link = ScriptAbility::parse(svars->value(next));
-        bool immediate = depth < 8 && immediateApis.contains(link.api) && !link.has(QStringLiteral("ValidTgts"));
+        bool immediate = depth < 8 && immediateApis.contains(link.api) && !rules::AddPhaseLinkSpec(link).hasValidTgts();
         for (const auto &pair : link.params) {
             immediate = immediate && !pair.first.startsWith(QLatin1String("Condition")) &&
                         (pair.first != QLatin1String("Defined") || pair.second.trimmed() == QLatin1String("You"));
@@ -81,7 +83,7 @@ QStringList checkDelayedTrigger(const ScriptAbility &ability, const QMap<QString
             }
         }
         reasons.append(checkAbilityLink(body, false, svars));
-        next = link.param(QStringLiteral("SubAbility")).trimmed();
+        next = rules::AddPhaseLinkSpec(link).subAbility().trimmed();
     }
     return reasons;
 }

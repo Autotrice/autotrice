@@ -33,6 +33,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/gap_report.h>
+#include <libcockatrice/rules/link_specs/ripple_link_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
@@ -206,7 +207,7 @@ public:
             return QStringLiteral("the library is unavailable");
         }
         bool ok = false;
-        const int amount = link.param(QStringLiteral("Amount")).trimmed().toInt(&ok);
+        const int amount = rules::RippleLinkSpec(link).amount().trimmed().toInt(&ok);
         if (!ctx.triggeredSpell || !ok || amount < 1) {
             return QStringLiteral("this ripple is not resolved by the server yet");
         }

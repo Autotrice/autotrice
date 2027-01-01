@@ -132,10 +132,7 @@ inline ResolveUndoStep makeUndoStep(const QString &family,
                                     const QList<QPair<int, int>> &castOffers,
                                     const QList<int> *lands = nullptr)
 {
-    ResolveUndoStep step;
-    step.kind = ResolveUndoStep::Handler;
-    step.handler = family;
-    step.playerId = player->getPlayerId();
+    ResolveUndoStep step = effecthandlers::handlerStep(family, player->getPlayerId(), -1);
     step.data.insert(QStringLiteral("revealed"), librarymoves::toVariants(revealed));
     step.data.insert(QStringLiteral("found"), foundId);
     step.data.insert(QStringLiteral("foundZone"), foundZone);

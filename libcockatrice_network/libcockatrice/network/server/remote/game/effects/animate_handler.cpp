@@ -26,6 +26,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/link_specs/animate_link_spec.h>
 #include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -105,9 +106,7 @@ public:
         if (undo.isEmpty()) {
             return;
         }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, -1, -1);
         step.data.insert(QStringLiteral("imprints"), undo);
         undoSteps.append(step);
     }
@@ -157,8 +156,7 @@ public:
             // One to five colours, comma separated (ChooseColor with OrColors$ True); an empty part or a name that is
             // not a colour makes the stored value unreadable, so nothing is applied.
             QStringList colors;
-            for (const QString &part : stored.split(QLatin1Char(','))) {
-                const QString name = part.trimmed();
+            for (const QString &name : rules::splitTrimmed(stored, QLatin1Char(','), Qt::KeepEmptyParts)) {
                 const QString color = name.left(1).toUpper() + name.mid(1).toLower();
                 if (!rules::isWubrgName(color)) {
                     return;
@@ -381,8 +379,9 @@ public:
     QStringList targetZonesFor(const rules::ScriptAbility &link) const override
     {
         QStringList zones = targetZones();
+        static const QString kForgeStackZone = QStringLiteral("Stack"); // a Forge zone name, not a key
         const rules::TargetZones read = rules::TargetZones::parse(link);
-        if (read.written && read.unsupported.isEmpty() && read.has(QStringLiteral("Stack"))) {
+        if (read.written && read.unsupported.isEmpty() && read.has(kForgeStackZone)) {
             zones.append(ZoneNames::STACK);
         }
         return zones;
@@ -759,9 +758,9 @@ public:
             // A static's count (A6) is kept as the expression and read on every recompute; only the Animate line's
             // own `Power$ X` is worked out here, once.
             if ((spec.powerIsExpr && !spec.livePower &&
-                 !effectsupport::evalAmount(link.param(QStringLiteral("Power")), ctx, &power)) ||
+                 !effectsupport::evalAmount(rules::AnimateLinkSpec(link).power(), ctx, &power)) ||
                 (spec.toughnessIsExpr && !spec.liveToughness &&
-                 !effectsupport::evalAmount(link.param(QStringLiteral("Toughness")), ctx, &toughness))) {
+                 !effectsupport::evalAmount(rules::AnimateLinkSpec(link).toughness(), ctx, &toughness))) {
                 return QStringLiteral("this animation's power or toughness can't be worked out; apply it by hand");
             }
             if (spec.livePower) {

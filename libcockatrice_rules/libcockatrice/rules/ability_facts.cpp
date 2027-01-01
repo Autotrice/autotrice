@@ -47,11 +47,12 @@ void readProduced(const ScriptAbility &link, ManaReach &reach)
     if (words.first() == QLatin1String("Combo")) {
         words.removeFirst();
     }
-    static const QString symbols = QStringLiteral("WUBRGC");
+    static const QString symbols = rules::wubrgColorlessLetters();
     for (const QString &word : words) {
         if (word == QLatin1String("Any") || word == QLatin1String("AnyDifferent")) {
-            reach.letters.append({QStringLiteral("W"), QStringLiteral("U"), QStringLiteral("B"), QStringLiteral("R"),
-                                  QStringLiteral("G")});
+            for (const QChar letter : rules::wubrgLetters()) {
+                reach.letters.append(QString(letter));
+            }
         } else if (word.size() == 1 && symbols.contains(word)) {
             reach.letters.append(word);
         } else {

@@ -17,6 +17,7 @@
 #include "../server_rules_support.h"
 
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/link_specs/soulbond_link_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::nameOf;
@@ -94,7 +95,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        const QString mode = link.param(QStringLiteral("Pair")).trimmed();
+        const QString mode = rules::SoulbondLinkSpec(link).pair().trimmed();
         Server_Card *source = ctx.sourcePermanent;
         const auto refuse = [&](const QString &reason) {
             gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,

@@ -40,15 +40,6 @@ namespace
 
 using movecard_test::LowestRng;
 
-class HighestRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int, int max) override
-    {
-        return static_cast<unsigned int>(max);
-    }
-};
-
 using movecard_test::QuietUserInterface;
 
 using movecard_test::ScriptedServer;
@@ -348,8 +339,8 @@ TEST_F(LookZoneSmallTest, RandomReorderKeepsEveryCardAndUndoRestoresTheOrder)
 // separate global generator. A top-end RNG makes the Fisher-Yates order exact: the last card moves to the front.
 TEST_F(LookZoneSmallTest, RandomReorderDrawsFromTheServerRng)
 {
-    HighestRng highest;
-    rng = &highest;
+    movecard_test::LowestRng lowest;
+    rng = &lowest;
     startGame();
     for (int i = 0; i < 6; ++i) {
         place(players[0], "Test Bear", ZoneNames::GRAVE);
@@ -363,7 +354,8 @@ TEST_F(LookZoneSmallTest, RandomReorderDrawsFromTheServerRng)
             after.append(id);
         }
     }
-    const QList<int> expected{before[5], before[0], before[1], before[2], before[3], before[4]};
+    // Backward shuffle with every draw 0: each position swaps with the first, which rotates the list left by one.
+    const QList<int> expected{before[1], before[2], before[3], before[4], before[5], before[0]};
     EXPECT_EQ(after, expected);
 }
 
@@ -371,8 +363,8 @@ TEST_F(LookZoneSmallTest, RandomReorderDrawsFromTheServerRng)
 // With a top-end RNG the bottom order is exact and repeatable (a global generator would vary run to run).
 TEST_F(LookZoneSmallTest, BottomInRandomOrderDrawsFromTheServerRng)
 {
-    HighestRng highest;
-    rng = &highest;
+    movecard_test::LowestRng lowest;
+    rng = &lowest;
     startGame();
     QList<int> moved;
     for (int i = 0; i < 3; ++i) {
@@ -382,7 +374,7 @@ TEST_F(LookZoneSmallTest, BottomInRandomOrderDrawsFromTheServerRng)
     ASSERT_EQ(resolve(players[0], place(players[0], "Test Gather", ZoneNames::STACK), ges), Response::RespOk);
     const QList<int> library = ids(players[0], ZoneNames::DECK);
     ASSERT_GE(library.size(), 3);
-    EXPECT_EQ(library.mid(library.size() - 3), (QList<int>{moved[0], moved[2], moved[1]}));
+    EXPECT_EQ(library.mid(library.size() - 3), (QList<int>{moved[1], moved[0], moved[2]}));
 }
 
 TEST_F(LookZoneSmallTest, AnEmptyZoneNeedsNoReorder)

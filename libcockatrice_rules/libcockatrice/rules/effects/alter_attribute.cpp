@@ -25,6 +25,8 @@
 #include "../effect_registry.h"
 #include "../target_spec.h"
 
+#include <libcockatrice/rules/link_specs/alter_attribute_link_spec.h>
+
 namespace rules
 {
 
@@ -94,7 +96,7 @@ EtbPrepared EtbPrepared::parse(const QString &keyword, const QMap<QString, QStri
     }
     const ScriptAbility link = ScriptAbility::parse(svars.value(parts.value(2).trimmed()));
     if (!link.isValid() || link.kind != QLatin1String("DB") || link.api != QLatin1String("AlterAttribute") ||
-        link.param(QStringLiteral("Attributes")).trimmed() != QLatin1String("Prepared")) {
+        rules::AlterAttributeLinkSpec(link).attributes().trimmed() != QLatin1String("Prepared")) {
         return out; // some other "as it enters" line: not this spec
     }
     out.present = true;

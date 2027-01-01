@@ -40,17 +40,25 @@ inline const QString &wubrgLetters()
     return letters;
 }
 
+/// wubrgLetters() in lower case, the colour codes a token and a mana counter are stored under.
+inline const QString &wubrgLowerLetters()
+{
+    static const QString letters = QStringLiteral("wubrg");
+    return letters;
+}
+
+/// wubrgLetters() followed by `C`, for colorless mana (CR 106.1b).
+inline const QString &wubrgColorlessLetters()
+{
+    static const QString letters = QStringLiteral("WUBRGC");
+    return letters;
+}
+
 /// wubrgNames() followed by `Colorless` (CR 105.2c).
 inline const QStringList &wubrgColorlessNames()
 {
     static const QStringList names = wubrgNames() + QStringList{QStringLiteral("Colorless")};
     return names;
-}
-
-/// wubrgColorlessNames() under its older name.
-inline const QStringList &wubrgAndColorlessNames()
-{
-    return wubrgColorlessNames();
 }
 
 /// wubrgNames() followed by `Any`, the words an `Adamant$` value may be.
@@ -96,7 +104,7 @@ inline bool isWubrgName(const QString &word)
 /// True for one of the five colour words or `Colorless`.
 inline bool isWubrgOrColorlessName(const QString &word)
 {
-    return wubrgAndColorlessNames().contains(word);
+    return wubrgColorlessNames().contains(word);
 }
 
 /// The colour's place in WUBRG order (0 for White to 4 for Green), or -1.

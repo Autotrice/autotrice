@@ -14,6 +14,7 @@
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::nameOf;
@@ -176,7 +177,7 @@ public:
         EffectPlanContext tapContext = ctx;
         tapContext.sourcePermanent = chosen;
         if (const QString reason =
-                tap->plan(rules::ScriptAbility::parse(QStringLiteral("DB$ Tap | Defined$ Self")), tapContext, out);
+                tap->plan(rules::LinkBuilder::db("Tap").param("Defined", "Self").build(), tapContext, out);
             !reason.isEmpty()) {
             return reason;
         }

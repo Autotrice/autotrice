@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Autotrice contributors
 #include "cost.h"
 
+#include "rules_primitives.h"
+
 #include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
@@ -12,7 +14,7 @@ namespace rules
 namespace
 {
 
-const QString kColors = QStringLiteral("WUBRGC");
+const QString kColors = rules::wubrgColorlessLetters();
 
 QStringList tokenize(const QString &text)
 {
@@ -212,7 +214,7 @@ int ManaCost::coloredCount(QChar color) const
 
 QList<int> ManaCost::xColorSplit(const QList<int> &spent, int xPaid) const
 {
-    const QString order = QStringLiteral("WUBRGC");
+    const QString order = rules::wubrgColorlessLetters();
     if (!valid || noCost || xCount() <= 0 || xPaid < 0 || spent.size() != order.size()) {
         return {};
     }

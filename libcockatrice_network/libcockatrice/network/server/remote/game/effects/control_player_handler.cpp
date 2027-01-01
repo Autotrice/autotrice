@@ -10,6 +10,7 @@
 #include "../server_player.h"
 
 #include <QStringList>
+#include <libcockatrice/rules/link_specs/control_player_link_spec.h>
 
 namespace
 {
@@ -80,8 +81,9 @@ public:
         // T8-724b: the controlled player is the target or `Defined$`; `Controller$` names who plays its turn (the
         // caster when absent). Both are read now, so a later link's `ParentTarget` / `Player.Chosen` is this one's.
         QList<Server_Player *> subjects;
-        if (link.has(QStringLiteral("Defined"))) {
-            if (const QString reason = resolveNamed(link.param(QStringLiteral("Defined")).trimmed(), ctx, subjects);
+        if (rules::ControlPlayerLinkSpec(link).hasDefined()) {
+            if (const QString reason =
+                    resolveNamed(rules::ControlPlayerLinkSpec(link).defined().trimmed(), ctx, subjects);
                 !reason.isEmpty()) {
                 return reason;
             }
@@ -92,10 +94,10 @@ public:
             return QStringLiteral("%1 needs one player to control").arg(link.api);
         }
         Server_Player *controller = ctx.caster;
-        if (link.has(QStringLiteral("Controller"))) {
+        if (rules::ControlPlayerLinkSpec(link).hasController()) {
             QList<Server_Player *> controllers;
             if (const QString reason =
-                    resolveNamed(link.param(QStringLiteral("Controller")).trimmed(), ctx, controllers);
+                    resolveNamed(rules::ControlPlayerLinkSpec(link).controller().trimmed(), ctx, controllers);
                 !reason.isEmpty()) {
                 return reason;
             }
@@ -104,7 +106,7 @@ public:
             }
             controller = controllers.first();
         }
-        const bool combatOnly = link.param(QStringLiteral("Combat")).trimmed() == QLatin1String("True");
+        const bool combatOnly = rules::ControlPlayerLinkSpec(link).combat().trimmed() == QLatin1String("True");
         out.effects.append(std::make_shared<ControlPlayerEffect>(ctx.game, subjects.first()->getPlayerId(),
                                                                  controller->getPlayerId(), combatOnly));
         return {};

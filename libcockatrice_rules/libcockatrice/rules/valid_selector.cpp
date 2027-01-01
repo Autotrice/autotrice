@@ -2431,7 +2431,8 @@ bool parseOwnedByProp(const QString &prop, QString &who, bool &negated)
 
 /// `Player.wasDealtCombatDamageThisTurnBy <selector> GE<n>`: the controller was dealt combat damage this turn by at
 /// least n distinct sources matching the selector (Admiral Beckett Brass). False for any other text.
-bool parseDamagedController(const QString &who, QString &selector, int &count)
+/// Only the text is read here: the selector is not parsed, so the caller decides whether to validate it.
+bool splitDamagedController(const QString &who, QString &selector, int &count)
 {
     static const QRegularExpression form{
         QStringLiteral("^(?:Player\\.)?wasDealtCombatDamageThisTurnBy (.+) GE(\\d+)$")};
@@ -2441,12 +2442,22 @@ bool parseDamagedController(const QString &who, QString &selector, int &count)
     }
     selector = m.captured(1).trimmed();
     count = m.captured(2).toInt();
-    return !selector.isEmpty() && ValidSelector::parse(selector).isSupported();
+    return !selector.isEmpty();
+}
+
+/// splitDamagedController plus a check that the selector parses. @p pre supplies the selector compiled when the outer
+/// selector was parsed, so matching a card does not parse it again.
+bool parseDamagedController(const QString &who,
+                            QString &selector,
+                            int &count,
+                            const QList<PrecompiledNested> *pre = nullptr)
+{
+    return splitDamagedController(who, selector, count) && nestedSelector(pre, selector)->isSupported();
 }
 
 /// CONTROLLER-REFS: `ControlledBy <player spec>` / `!ControlledBy <player spec>`: the card's controller is one of
 /// the players the spec names. @p who is the spec text and @p negated is true for the `!` form.
-bool parseControlledByProp(const QString &prop, QString &who, bool &negated)
+bool splitControlledByProp(const QString &prop, QString &who, bool &negated)
 {
     static const QString name = QStringLiteral("ControlledBy");
     QString rest = prop;
@@ -2458,11 +2469,22 @@ bool parseControlledByProp(const QString &prop, QString &who, bool &negated)
         return false;
     }
     who = rest.mid(name.size()).trimmed();
+    return !who.isEmpty();
+}
+
+/// splitControlledByProp plus a check that the spec is one the matcher reads. @p pre is as for parseDamagedController.
+bool parseControlledByProp(const QString &prop,
+                           QString &who,
+                           bool &negated,
+                           const QList<PrecompiledNested> *pre = nullptr)
+{
+    if (!splitControlledByProp(prop, who, negated)) {
+        return false;
+    }
     QString damagedBy;
     int damagedCount = 0;
-    return !who.isEmpty() &&
-           (namesController(controllerSpec(who)) || parseDamagedController(who, damagedBy, damagedCount) ||
-            who == QLatin1String("Player.wasDealtCombatDamageThisTurnBySource"));
+    return namesController(controllerSpec(who)) || parseDamagedController(who, damagedBy, damagedCount, pre) ||
+           who == QLatin1String("Player.wasDealtCombatDamageThisTurnBySource");
 }
 
 /// ENTERED-UNDER: `EnteredUnder <player spec>` / `!EnteredUnder <player spec>`: the card entered its current zone
@@ -2929,8 +2951,9 @@ bool parseMostProminentCreatureTypeProp(const QString &prop, QString &type);
 
 namespace
 {
-/// Parse, once, every selector a property of @p props holds, under the same text matchProp would parse (so matching
-/// a card parses no selector text).
+/// Parse, once, every selector a property of @p props holds, under the same text matchProp would parse, including
+/// under the generic `!` negation (matchProp strips the `!` and reads the rest). Matching a card then looks these
+/// up instead of parsing them; only a selector that is not held on a term is parsed at match time.
 QList<QList<PrecompiledNested>> compileNestedProps(const QStringList &props)
 {
     QList<QList<PrecompiledNested>> out;
@@ -2945,30 +2968,45 @@ QList<QList<PrecompiledNested>> compileNestedProps(const QStringList &props)
     };
     for (const QString &raw : props) {
         QList<PrecompiledNested> list;
-        const QString prop = expandPlayerRefProp(raw);
-        QString nested;
-        QString keyword;
-        QString who;
-        bool negated = false;
-        QString damagedSel;
-        int count = 0;
-        if (parseIsTargetingProp(prop, nested)) {
-            add(list, isTargetingNestedText(nested));
-        }
-        if (parseDamagedByProp(prop, nested)) {
-            add(list, damagedByNested(nested));
-        }
-        if (parseAttachmentProp(prop, keyword, nested)) {
-            add(list, nested);
-        }
-        if (parseControlledByProp(prop, who, negated) && parseDamagedController(who, damagedSel, count)) {
-            add(list, damagedSel);
+        QString prop = expandPlayerRefProp(raw);
+        for (;;) {
+            QString nested;
+            QString keyword;
+            QString who;
+            bool negated = false;
+            QString damagedSel;
+            int count = 0;
+            if (parseIsTargetingProp(prop, nested)) {
+                add(list, isTargetingNestedText(nested));
+            }
+            if (parseDamagedByProp(prop, nested)) {
+                add(list, damagedByNested(nested));
+            }
+            if (parseAttachmentProp(prop, keyword, nested)) {
+                add(list, nested);
+            }
+            if (splitControlledByProp(prop, who, negated) && splitDamagedController(who, damagedSel, count)) {
+                add(list, damagedSel);
+            }
+            if (prop.size() <= 1 || !prop.startsWith(QLatin1Char('!'))) {
+                break;
+            }
+            prop = expandPlayerRefProp(prop.mid(1));
         }
         out.append(list);
     }
     return out;
 }
 } // namespace
+
+ValidSelector ValidSelector::withoutPrecompiledNested() const
+{
+    ValidSelector copy = *this;
+    for (Term &term : copy.alternatives) {
+        term.nested.clear();
+    }
+    return copy;
+}
 
 ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &options)
 {
@@ -3445,7 +3483,10 @@ static Match matchProp(const QString &prop,
                        const std::optional<int> &boundX,
                        const QList<PrecompiledNested> *pre = nullptr);
 // The rest of matchProp's chain, split off so MSVC's block-nesting limit (C1061) stays clear.
-static Match matchPropRest(const QString &prop, const CardFacts &card, const std::optional<int> &boundX);
+static Match matchPropRest(const QString &prop,
+                           const CardFacts &card,
+                           const std::optional<int> &boundX,
+                           const QList<PrecompiledNested> *pre);
 
 /// greatestPower[ControlledBy<Who>] / leastPower[ControlledBy<Who>]: the card's power is the greatest (least) of
 /// the compared set. The set is the board's creatures (Forge filters CREATURES); a ControlledBy qualifier keeps
@@ -4087,12 +4128,12 @@ static Match matchProp(const QString &rawProp,
             const bool negated = prop.startsWith(QLatin1Char('!'));
             const Match owned = ownedByMatch(ownerSpec(prop.mid(negated ? 9 : 8)), card);
             m = negated ? detail::negateMatch(owned) : owned;
-        } else if (parseControlledByProp(prop, controlledWho, controlledNegated)) {
+        } else if (parseControlledByProp(prop, controlledWho, controlledNegated, pre)) {
             // CONTROLLER-REFS: the controller is one of the players the spec names.
             QString damagedSel;
             int damagedCount = 0;
             Match controlled = Match::Unknown;
-            if (parseDamagedController(controlledWho, damagedSel, damagedCount)) {
+            if (parseDamagedController(controlledWho, damagedSel, damagedCount, pre)) {
                 // Enough matching sources dealt combat damage to the controller this turn (the damage record).
                 if (card.controllerDamagersKnown) {
                     const std::shared_ptr<const ValidSelector> attackerSel = nestedSelector(pre, damagedSel);
@@ -4580,13 +4621,16 @@ static Match matchProp(const QString &rawProp,
         } else if (prop == QLatin1String("ThisTurnEnteredYourHand")) {
             m = !card.enteredYourHandKnown ? Match::Unknown : card.enteredYourHand ? Match::Yes : Match::No;
         } else {
-            m = matchPropRest(prop, card, boundX);
+            m = matchPropRest(prop, card, boundX, pre);
         }
         return m;
     }
 }
 
-static Match matchPropRest(const QString &prop, const CardFacts &card, const std::optional<int> &boundX)
+static Match matchPropRest(const QString &prop,
+                           const CardFacts &card,
+                           const std::optional<int> &boundX,
+                           const QList<PrecompiledNested> *pre)
 {
     // Combat-alone properties handled here to avoid exceeding MSVC's nesting depth in matchProp.
     if (prop == QLatin1String("MostProminentCreatureTypeInLibrary")) {
@@ -5075,7 +5119,7 @@ static Match matchPropRest(const QString &prop, const CardFacts &card, const std
                                                             : matchSharesCreatureType(card, sref);
             } else if (prop.size() > 1 && prop.startsWith(QLatin1Char('!'))) {
                 m = detail::negateMatch(
-                    matchProp(prop.mid(1), card, boundX)); // generic negation: Unknown stays Unknown
+                    matchProp(prop.mid(1), card, boundX, pre)); // generic negation: Unknown stays Unknown
             } else {
                 m = Match::Unknown; // a property the server does not know can't be answered
             }

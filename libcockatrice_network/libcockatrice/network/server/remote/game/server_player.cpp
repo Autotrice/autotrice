@@ -123,9 +123,12 @@
 #include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/link_builder.h>
+#include <libcockatrice/rules/link_specs/player_link_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/play_permission_static.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/utility/color.h>
 #include <libcockatrice/utility/string_limits.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -184,11 +187,12 @@ void Server_Player::setupZones()
     }
 
     addCounter(new Server_Counter(0, "life", makeColor(255, 255, 255), 25, game->getStartingLifeTotal()));
-    addCounter(new Server_Counter(1, "w", makeColor(255, 255, 150), 20, 0));
-    addCounter(new Server_Counter(2, "u", makeColor(150, 150, 255), 20, 0));
-    addCounter(new Server_Counter(3, "b", makeColor(150, 150, 150), 20, 0));
-    addCounter(new Server_Counter(4, "r", makeColor(250, 150, 150), 20, 0));
-    addCounter(new Server_Counter(5, "g", makeColor(150, 255, 150), 20, 0));
+    // The five mana counters, ids 1 to 5, in wubrgLowerLetters() order.
+    const color manaColors[] = {makeColor(255, 255, 150), makeColor(150, 150, 255), makeColor(150, 150, 150),
+                                makeColor(250, 150, 150), makeColor(150, 255, 150)};
+    for (int i = 0; i < rules::wubrgLowerLetters().size(); ++i) {
+        addCounter(new Server_Counter(i + 1, QString(rules::wubrgLowerLetters().at(i)), manaColors[i], 20, 0));
+    }
     addCounter(new Server_Counter(6, "x", makeColor(255, 255, 255), 20, 0));
     addCounter(new Server_Counter(7, "storm", makeColor(255, 150, 30), 20, 0));
     poisonCounterId = -1;
@@ -1197,7 +1201,7 @@ PlotStatics specialActionStaticsFor(Server_Game *game,
                 continue;
             }
             for (const rules::ScriptAbility &st : face->statics) {
-                if (!st.param(QStringLiteral("ValidSpell")).contains(QLatin1String(word))) {
+                if (!rules::PlayerLinkSpec(st).validSpell().contains(QLatin1String(word))) {
                     continue;
                 }
                 if (!rules::effectZoneNames(st, QStringLiteral("Battlefield"))) {
@@ -1304,7 +1308,7 @@ ForetellStatics foretellStaticsFor(Server_Game *game, const rules::CardScriptLib
                     continue;
                 }
                 if (st.api == QLatin1String("ForetellAnyTurn")) {
-                    const QString who = st.param(QStringLiteral("ValidPlayer")).trimmed();
+                    const QString who = rules::PlayerLinkSpec(st).validPlayer().trimmed();
                     if (who.isEmpty() || who == QLatin1String("Player")) {
                         out.anyTurn = true;
                     } else if (who == QLatin1String("You")) {
@@ -1315,7 +1319,7 @@ ForetellStatics foretellStaticsFor(Server_Game *game, const rules::CardScriptLib
                 if (st.api != QLatin1String("ReduceCost") && st.api != QLatin1String("RaiseCost")) {
                     continue;
                 }
-                const bool typeForetell = st.param(QStringLiteral("Type")).trimmed() == QLatin1String("Foretell");
+                const bool typeForetell = rules::PlayerLinkSpec(st).type().trimmed() == QLatin1String("Foretell");
                 const rules::CostModifier mod = rules::CostModifier::parse(st, face->svars);
                 // `ValidSpell$ Static.Foretelling`: the shared spell/ability selector says whether this static prices
                 // foretelling. Only a static that names that special action does: a plain "spells cost less" (Helm of
@@ -1340,7 +1344,7 @@ ForetellStatics foretellStaticsFor(Server_Game *game, const rules::CardScriptLib
                 if (!activatorApplies) {
                     continue;
                 }
-                if (st.param(QStringLiteral("FirstForetell")).trimmed() == QLatin1String("True")) {
+                if (rules::PlayerLinkSpec(st).firstForetell().trimmed() == QLatin1String("True")) {
                     // `FirstForetell$ True`: only the first card foretold each turn. A card already foretold this
                     // turn (its foretell epoch is this turn's) means this is a later one.
                     int already = 0;
@@ -3738,7 +3742,7 @@ void Server_Player::openCastChoice(Server_Card *spell, GameEventStorage &ges)
                     for (const rules::ScriptAbility &ability : face.abilities) {
                         if (ability.kind == QLatin1String("SP") && ability.api == QLatin1String("Charm")) {
                             allModes =
-                                ability.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts);
+                                rules::PlayerLinkSpec(ability).choices().split(QLatin1Char(','), Qt::SkipEmptyParts);
                             break;
                         }
                     }
@@ -4041,7 +4045,7 @@ resolveManaPersistence(const rules::CardScriptLibrary &library, const Server_Car
                 queue.append(rules::ScriptAbility::parse(face.svars.value(svar)));
             }
         } else if (idx >= 0 && idx < face.triggers.size()) {
-            const QString exec = face.triggers[idx].param(QStringLiteral("Execute")).trimmed();
+            const QString exec = rules::PlayerLinkSpec(face.triggers[idx]).execute().trimmed();
             if (face.svars.contains(exec)) {
                 queue.append(rules::ScriptAbility::parse(face.svars.value(exec)));
             }
@@ -4070,24 +4074,22 @@ resolveManaPersistence(const rules::CardScriptLibrary &library, const Server_Car
             continue;
         }
         if (link.api == QLatin1String("Mana")) {
-            if (link.param(QStringLiteral("PersistentMana")).trimmed() == QLatin1String("True")) {
+            if (rules::PlayerLinkSpec(link).persistentMana().trimmed() == QLatin1String("True")) {
                 anyPersistent = true;
-            } else if (link.param(QStringLiteral("CombatMana")).trimmed() == QLatin1String("True")) {
+            } else if (rules::PlayerLinkSpec(link).combatMana().trimmed() == QLatin1String("True")) {
                 anyCombat = true;
             } else {
                 anyPlain = true;
             }
         }
         for (const char *key : {"SubAbility", "TrueSubAbility", "FalseSubAbility", "Execute"}) {
-            const QString svar = link.param(QLatin1String(key)).trimmed();
+            const QString svar = rules::PlayerLinkSpec(link).named(QLatin1String(key)).trimmed();
             if (!svar.isEmpty() && !visited.contains(svar) && face.svars.contains(svar)) {
                 visited.insert(svar);
                 queue.append(rules::ScriptAbility::parse(face.svars.value(svar)));
             }
         }
-        for (const QString &choiceSvar :
-             link.param(QStringLiteral("Choices")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-            const QString trimmed = choiceSvar.trimmed();
+        for (const QString &trimmed : rules::splitTrimmed(rules::PlayerLinkSpec(link).choices(), QLatin1Char(','))) {
             if (!trimmed.isEmpty() && !visited.contains(trimmed) && face.svars.contains(trimmed)) {
                 visited.insert(trimmed);
                 queue.append(rules::ScriptAbility::parse(face.svars.value(trimmed)));
@@ -4751,7 +4753,7 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
     }
     // CAST-RESTRICT: cycling is an activated ability, so CantBeActivated (split second) reaches it in the hand.
     {
-        static const rules::ScriptAbility cyclingAbility = rules::ScriptAbility::parse(QStringLiteral("AB$ Cycling"));
+        static const rules::ScriptAbility cyclingAbility = rules::LinkBuilder("AB", "Cycling").build();
         if (const QString forbidden = serverrules::activationRefusal(game, *library, playerId, card, &cyclingAbility);
             !forbidden.isEmpty()) {
             gaplog::noteResolveGap(game, QStringLiteral("refused:cycling"), cardName, {},
@@ -4984,7 +4986,7 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
     }
     // CAST-RESTRICT: unearth is an activated ability, so CantBeActivated (split second) reaches it in the graveyard.
     {
-        static const rules::ScriptAbility unearthAbility = rules::ScriptAbility::parse(QStringLiteral("AB$ Unearth"));
+        static const rules::ScriptAbility unearthAbility = rules::LinkBuilder("AB", "Unearth").build();
         if (const QString forbidden = serverrules::activationRefusal(game, *library, playerId, card, &unearthAbility);
             !forbidden.isEmpty()) {
             gaplog::noteResolveGap(game, QStringLiteral("refused:unearth"), cardName, {},
@@ -5242,11 +5244,7 @@ Response::ResponseCode Server_Player::castPreparedFromTable(const Command_Activa
     record.noSpell = true;
     record.casterPlayerId = playerId;
     record.spellName = spellName;
-    ResolveUndoStep step;
-    step.kind = ResolveUndoStep::Handler;
-    step.handler = QStringLiteral("AlterAttribute");
-    step.playerId = playerId;
-    step.cardId = card->getId();
+    ResolveUndoStep step = effecthandlers::handlerStep(QStringLiteral("AlterAttribute"), playerId, card->getId());
     step.data.insert(QStringLiteral("castPrepared"), true);
     step.data.insert(QStringLiteral("copyId"), copyId);
     step.data.insert(QStringLiteral("paid"), paidNow);
