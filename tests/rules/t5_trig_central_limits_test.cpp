@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/rules/trigger_spec.h>
 
 using namespace rules;
@@ -111,4 +112,29 @@ TEST(TrigCentralLimits, ActivationLimitReadsAReminderTextAfterTheNumber)
     const TriggerSpec expression = specOf("Mode$ Drawn | ValidCard$ Card.YouCtrl | ActivationLimit$ X | Execute$ X");
     EXPECT_EQ(expression.activationLimit, 0);
     EXPECT_TRUE(expression.unsupported.contains(QStringLiteral("trigger-param:Drawn.ActivationLimit")));
+}
+
+TEST(TrigCentralLimits, EveryModeApiDropsTheCentralLimits)
+{
+    // A parser shared by several Mode$ values may file unknown parameters under one of their names
+    // (SpellCastOrCopy is parsed as SpellCast): the central limits must still be read (#4656 follow-up).
+    const QStringList keys = {"ActivationLimit", "GameActivationLimit", "ResolvedLimit",
+                              "Mandatory",       "ForReveal",           "Stackable"};
+    for (const TriggerMode &mode : TriggerModeRegistry::instance().modes()) {
+        for (const QString &api : mode.apis) {
+            const TriggerSpec spec = specOf(QStringLiteral("Mode$ %1 | ActivationLimit$ 1 | GameActivationLimit$ 1 | "
+                                                           "ResolvedLimit$ 1 | Mandatory$ True | ForReveal$ True | "
+                                                           "Stackable$ False | Execute$ X")
+                                                .arg(api));
+            for (const QString &reason : spec.unsupported) {
+                EXPECT_FALSE(keys.contains(reason.section(QLatin1Char('.'), -1))) << reason.toStdString();
+            }
+        }
+    }
+}
+
+TEST(TrigCentralLimits, SpellCastOrCopyWithACentralKeyIsSupported)
+{
+    const TriggerSpec spec = specOf("Mode$ SpellCastOrCopy | ValidCard$ Card | Stackable$ False | Execute$ X");
+    EXPECT_EQ(spec.unsupported, QStringList());
 }

@@ -132,6 +132,10 @@ struct ExpansionState
     /// t8-796a: false while expanding the one link a plan reached late: its UnlessCost$ is asked now, with the picked
     /// number visible (expansionRemembered), instead of being recorded as a late link again.
     bool lateUnlessAllowed = true;
+    /// #4241: the one Repeat a plan reached late, after the number its gate or loop count reads was picked: it
+    /// reads that number from expansionRemembered. Every other Repeat, and every RepeatEach, GenericChoice and
+    /// TwoPiles, sees its gate as before.
+    bool lateRepeatGate = false;
     /// UNLESS-MEMORY (#2882): the targeted spell's controller (and target) for a late unless whose payer is
     /// `TargetedController`, read from the link's targets when the plan reaches it.
     Server_Player *lateTargetedPayer = nullptr;
