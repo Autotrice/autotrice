@@ -908,8 +908,9 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                     // KW-SUSPEND: a card in exile has no client command for counters; set it directly.
                     Server_CardZone *holder = p ? p->getZones().value(step.counterZone) : nullptr;
                     if (Server_Card *held = holder ? holder->getCard(step.cardId) : nullptr) {
-                        const int curId =
-                            step.counterType.isEmpty() ? step.counterId : held->counterIdForType(step.counterType);
+                        const int curId = (step.counterType.isEmpty() || step.counterIdExact)
+                                              ? step.counterId
+                                              : held->counterIdForType(step.counterType);
                         if (curId >= 0) {
                             (void)mutators::setCardCounter(ges, p->getPlayerId(), holder, held, curId, step.counterType,
                                                            qMax(0, held->getCounter(curId) - step.delta));
@@ -921,7 +922,12 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 // F2-7: a permanent that died in this resolve was put back above, under a new id.
                 const int cardId = leftIds.value({step.playerId, step.cardId}, step.cardId);
                 const Server_Card *c = table ? table->getCard(cardId) : nullptr;
-                if (c) {
+                if (c && step.counterIdExact) {
+                    // A removal recorded the id it took the counter from: it comes back under that id and name.
+                    auto *card = table->getCard(cardId);
+                    (void)mutators::setCardCounter(ges, p->getPlayerId(), table, card, step.counterId, step.counterType,
+                                                   qMax(0, card->getCounter(step.counterId) - step.delta));
+                } else if (c) {
                     Command_SetCardCounter cmd;
                     cmd.set_zone(ZoneNames::TABLE);
                     cmd.set_card_id(cardId);

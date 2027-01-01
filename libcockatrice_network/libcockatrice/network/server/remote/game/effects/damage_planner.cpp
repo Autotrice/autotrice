@@ -668,13 +668,11 @@ QString applyDamageEvent(Server_Game *game,
                 Server_CardZone *victimTable = victim->getZones().value(ZoneNames::TABLE);
                 const int held = victimCard->getCounter(victimCard->counterIdForType(counterKindForTarget));
                 const int taken = qMin(held, amount);
+                QList<ResolveUndoStep> offSteps;
                 if (taken > 0 && victimTable) {
-                    ResolveUndoStep off;
-                    off.kind = ResolveUndoStep::CardCounter;
-                    off.playerId = victimId;
-                    if (mutators::setCardCounterByType(ges, victimId, victimTable, victimCard, counterKindForTarget,
-                                                       held - taken, &off)) {
-                        appendStep(off);
+                    if (effecthandlers::removeCounters(ges, victim, victimTable, victimCard, counterKindForTarget,
+                                                       taken, &offSteps) > 0) {
+                        appendStep(offSteps.first());
                         if (options.summary) {
                             *options.summary +=
                                 QStringLiteral("; %1 lost %2 %3 counter(s)")

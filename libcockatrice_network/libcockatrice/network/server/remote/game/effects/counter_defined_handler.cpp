@@ -341,37 +341,8 @@ public:
                 if (before <= 0) {
                     continue;
                 }
-                const QString type = entry.card->getCounterType(counterId);
-                if (zone != QLatin1String(ZoneNames::TABLE)) {
-                    // ZONE-FILTER: a card in exile has no coordinates, so no client command: set the counter directly.
-                    (void)mutators::setCardCounterByType(ges, entry.controller->getPlayerId(), table, entry.card, type,
-                                                         number < 0 ? 0 : qMax(0, before - number));
-                } else {
-                    Command_SetCardCounter cmd;
-                    cmd.set_zone(ZoneNames::TABLE);
-                    cmd.set_card_id(entry.card->getId());
-                    if (!type.isEmpty()) {
-                        cmd.set_counter_type(type.toStdString());
-                    }
-                    cmd.set_counter_id(counterId);
-                    cmd.set_counter_value(number < 0 ? 0 : qMax(0, before - number));
-                    ResponseContainer rc(0);
-                    entry.controller->cmdSetCardCounter(cmd, rc, ges);
-                }
-                const int delta = entry.card->getCounter(counterId) - before;
-                if (delta != 0) {
-                    ResolveUndoStep undoStep;
-                    undoStep.kind = ResolveUndoStep::CardCounter;
-                    undoStep.playerId = entry.controller->getPlayerId();
-                    undoStep.cardId = entry.card->getId();
-                    undoStep.counterId = counterId;
-                    undoStep.counterType = Server_Card::normalizeCounterType(type);
-                    if (zone != QLatin1String(ZoneNames::TABLE)) {
-                        undoStep.counterZone = zone;
-                    }
-                    undoStep.delta = delta;
-                    undoSteps.append(undoStep);
-                }
+                effecthandlers::removeCounters(ges, entry.controller, table, entry.card, counterId,
+                                               number < 0 ? before : number, &undoSteps);
             }
         }
     }

@@ -61,7 +61,8 @@ void retireSpentPreventShields(Server_Game *game, ResolveRecord &record)
             continue;
         }
         game->removeEotBuffs({buff});
-        ResolveUndoStep undoStep = effecthandlers::handlerStep(QStringLiteral("PreventDamage"), buff.targetPlayerId, buff.targetCardId);
+        ResolveUndoStep undoStep =
+            effecthandlers::handlerStep(QStringLiteral("PreventDamage"), buff.targetPlayerId, buff.targetCardId);
         undoStep.delta = 0; // nothing was left over to take back: undo only puts the spent shield back
         undoStep.addedBuffs = {buff};
         record.steps.append(undoStep);
@@ -234,12 +235,7 @@ int usePreventShields(Server_Game *game,
         auto *target = const_cast<Server_Card *>(card);
         Server_CardZone *table = target->getZone();
         const QString type = QStringLiteral("shield");
-        ResolveUndoStep counterStep;
-        counterStep.kind = ResolveUndoStep::CardCounter;
-        counterStep.playerId = playerId;
-        if (mutators::setCardCounterByType(ges, playerId, table, target, type,
-                                           target->getCounter(target->counterIdForType(type)) - 1, &counterStep)) {
-            record.steps.append(counterStep);
+        if (effecthandlers::removeCounters(ges, controller, table, target, type, 1, &record.steps) > 0) {
             remaining = 0;
             sources.append(QStringLiteral("shield counter"));
         }
