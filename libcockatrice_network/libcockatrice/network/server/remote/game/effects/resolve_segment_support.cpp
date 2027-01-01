@@ -6,6 +6,7 @@
 #include "../server_exiled_with.h"
 #include "resolve_internal.h"
 
+#include <libcockatrice/rules/effect_limits.h>
 #include <libcockatrice/rules/link_specs/resolve_segment_support_link_spec.h>
 #include <libcockatrice/rules/rules_primitives.h>
 
@@ -288,7 +289,7 @@ bool branchPausableAt(const rules::CardFace &face,
 {
     QList<rules::ScriptAbility> after;
     QString next = rules::ResolveSegmentSupportLinkSpec(branch).subAbility().trimmed();
-    for (int hops = 0; hops < 16 && !next.isEmpty(); ++hops) {
+    for (int hops = 0; hops < rules::kMaxSubAbilityHops && !next.isEmpty(); ++hops) {
         const rules::ScriptAbility later = rules::ScriptAbility::parse(face.svars.value(next));
         if (!later.isValid()) {
             break;

@@ -62,6 +62,7 @@
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/craft_spec.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effect_limits.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/etb_counter.h>
@@ -2315,7 +2316,7 @@ public:
             if (int(candidates.size()) < least) {
                 return QStringLiteral("not enough materials for Craft; craft by hand");
             }
-            if (candidates.size() > 100) {
+            if (candidates.size() > rules::kMaxListedCandidates) {
                 return QStringLiteral("too many materials to list; craft by hand");
             }
             PromptSpec prompt;
