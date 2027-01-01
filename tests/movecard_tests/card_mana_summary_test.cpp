@@ -137,26 +137,93 @@ const char *kScripts[][2] = {
              "A:AB$ Mana | Cost$ T | Produced$ G | IsPresent$ Forest.YouCtrl\n"},
     {"front", "Name:Test Front\nTypes:Land\nAlternateMode:DoubleFaced\n\nALTERNATE\n\n"
               "Name:Test Back\nTypes:Land Plains\n"},
+    // costs that move cards nobody else can see, and replacements that read those cards
+    {"miller", "Name:Test Miller\nTypes:Artifact\nA:AB$ Mana | Cost$ T Mill<1> | Produced$ C\n"},
+    {"gem", "Name:Test Gem\nTypes:Artifact\n"
+            "A:AB$ Mana | Cost$ Sac<1/CARDNAME> Discard<0/Hand> | Produced$ Any | Amount$ 3\n"},
+    {"altar", "Name:Test Altar\nTypes:Artifact\nA:AB$ Mana | Cost$ T Discard<1/Creature> | Produced$ B\n"},
+    {"bloom", "Name:Test Bloom\nTypes:Artifact\nA:AB$ Mana | Cost$ T ExileFromHand<1/Creature> | Produced$ G\n"},
+    {"tomb", "Name:Test Tomb\nTypes:Artifact\nA:AB$ Mana | Cost$ T ExileFromGrave<1/Creature> | Produced$ B\n"},
+    {"warden", "Name:Test Warden\nTypes:Enchantment\n"
+               "R:Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | "
+               "ValidCard$ Card.Creature+!token+OppOwn | ReplaceWith$ Exile | Description$ x\n"
+               "SVar:Exile:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | "
+               "Defined$ ReplacedCard\n"},
+    {"militant", "Name:Test Militant\nTypes:Enchantment\n"
+                 "R:Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | ValidCard$ Instant,Sorcery | "
+                 "ReplaceWith$ Exile | Description$ x\n"
+                 "SVar:Exile:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | "
+                 "Defined$ ReplacedCard\n"},
+    {"lizard", "Name:Test Lizard\nManaCost:G\nTypes:Creature Lizard\nPT:1/1\nK:Madness:0\n"},
+    {"zap", "Name:Test Zap\nManaCost:R\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
 };
 
 /// Real scripts, read from FORGE_CARDSFOLDER.
-const char *kForgeScripts[] = {"f/forest.txt",          "v/vivid_creek.txt",    "p/pentad_prism.txt",
-                               "g/gaeas_cradle.txt",    "e/exotic_orchard.txt", "f/food_chain.txt",
-                               "m/mana_reflection.txt", "c/contamination.txt",  "w/wild_growth.txt",
-                               "n/null_rod.txt",        "f/fertile_ground.txt"};
+const char *kForgeScripts[] = {"f/forest.txt",
+                               "v/vivid_creek.txt",
+                               "p/pentad_prism.txt",
+                               "g/gaeas_cradle.txt",
+                               "e/exotic_orchard.txt",
+                               "f/food_chain.txt",
+                               "m/mana_reflection.txt",
+                               "c/contamination.txt",
+                               "w/wild_growth.txt",
+                               "n/null_rod.txt",
+                               "f/fertile_ground.txt",
+                               "d/deranged_assistant.txt",
+                               "a/anafenza_the_foremost.txt"};
 
 QString forgeFolder()
 {
     return QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
 }
 
-const char *kDeck[] = {"Test Grove",     "Test Grove", "Test Steppe",   "Test Tower",     "Test Ring",
-                       "Test Signet",    "Test Pain",  "Test Hoard",    "Test Elf",       "Test Ruin",
-                       "Test Bear",      "Test Grant", "Test Drawland", "Test Once",      "Test Combat",
-                       "Test Blank",     "Forest",     "Vivid Creek",   "Pentad Prism",   "Gaea's Cradle",
-                       "Food Chain",     "Null Rod",   "Wild Growth",   "Contamination",  "Mana Reflection",
-                       "Exotic Orchard", "Test Bear",  "Test Nugget",   "Test Vault",     "Test Spy",
-                       "Test Mute",      "Test Twin",  "Test Front",    "Fertile Ground", "Test Vessel"};
+const char *kDeck[] = {"Test Grove",
+                       "Test Grove",
+                       "Test Steppe",
+                       "Test Tower",
+                       "Test Ring",
+                       "Test Signet",
+                       "Test Pain",
+                       "Test Hoard",
+                       "Test Elf",
+                       "Test Ruin",
+                       "Test Bear",
+                       "Test Grant",
+                       "Test Drawland",
+                       "Test Once",
+                       "Test Combat",
+                       "Test Blank",
+                       "Forest",
+                       "Vivid Creek",
+                       "Pentad Prism",
+                       "Gaea's Cradle",
+                       "Food Chain",
+                       "Null Rod",
+                       "Wild Growth",
+                       "Contamination",
+                       "Mana Reflection",
+                       "Exotic Orchard",
+                       "Test Bear",
+                       "Test Nugget",
+                       "Test Vault",
+                       "Test Spy",
+                       "Test Mute",
+                       "Test Twin",
+                       "Test Front",
+                       "Fertile Ground",
+                       "Test Vessel",
+                       "Test Miller",
+                       "Test Gem",
+                       "Test Altar",
+                       "Test Bloom",
+                       "Test Tomb",
+                       "Test Warden",
+                       "Test Militant",
+                       "Test Lizard",
+                       "Test Zap",
+                       "Deranged Assistant",
+                       "Anafenza, the Foremost"};
 
 class CardManaSummaryTest : public ::testing::Test
 {
@@ -286,6 +353,72 @@ protected:
         cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
         send(from, command);
         ASSERT_EQ(card->getZone(), zone(to, ZoneNames::TABLE));
+    }
+
+    /// Moves the first card called @p name of the hand or library straight to @p x in @p to, as no command does.
+    void slip(Server_Player *player, const QString &name, const char *to, int x)
+    {
+        for (const char *from : {ZoneNames::DECK, ZoneNames::HAND}) {
+            const QList<Server_Card *> cards = zone(player, from)->getCards();
+            for (int i = 0; i < cards.size(); ++i) {
+                if (cards[i]->getName() == name) {
+                    CardToMove move;
+                    move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
+                    GameEventStorage ges;
+                    ASSERT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), x, 0),
+                              Response::RespOk);
+                    ges.sendToGame(game);
+                    return;
+                }
+            }
+        }
+        ADD_FAILURE() << "no " << name.toStdString();
+    }
+
+    /// Makes @p name the top card of the library.
+    void stackTop(const QString &name)
+    {
+        slip(players[0], name, ZoneNames::DECK, 0);
+        ASSERT_EQ(zone(players[0], ZoneNames::DECK)->getCards().first()->getName(), name);
+        recompute();
+    }
+
+    /// Makes @p names the whole hand.
+    void setHand(const QStringList &names)
+    {
+        Server_CardZone *hand = zone(players[0], ZoneNames::HAND);
+        while (!hand->getCards().isEmpty()) {
+            CardToMove move;
+            move.set_card_id(hand->getCards().first()->getId());
+            GameEventStorage ges;
+            Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
+            ASSERT_EQ(players[0]->moveCard(ges, hand, {&move}, deck, int(deck->getCards().size()), 0),
+                      Response::RespOk);
+            ges.sendToGame(game);
+        }
+        for (const QString &name : names) {
+            slip(players[0], name, ZoneNames::HAND, 0);
+        }
+        ASSERT_EQ(hand->getCards().size(), names.size());
+        recompute();
+    }
+
+    /// The tap itself still judges the real cards: it is left to the player, and nothing moves.
+    void expectTheTapRefuses(Server_Card *card)
+    {
+        const ManaTapResult tap = ManaTapper(game, players[0], server.library).check(card, 0, {});
+        EXPECT_EQ(tap.status, ManaTapResult::Refused) << card->getName().toStdString();
+        EXPECT_TRUE(tap.unsupported) << card->getName().toStdString();
+        const auto deckSize = zone(players[0], ZoneNames::DECK)->getCards().size();
+        const auto handSize = zone(players[0], ZoneNames::HAND)->getCards().size();
+        GameCommand command;
+        command.MutableExtension(Command_TapForMana::ext)->set_card_id(card->getId());
+        GameEventStorage ges;
+        players[0]->processGameCommand(command, rc, ges);
+        EXPECT_FALSE(card->getTapped());
+        EXPECT_EQ(card->getZone(), zone(players[0], ZoneNames::TABLE));
+        EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), deckSize);
+        EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handSize);
     }
 
     /// What the summary of @p card says now, asked of the rules rather than read from an event.
@@ -956,6 +1089,94 @@ TEST_F(CardManaSummaryTest, AUsedUpActivationLimitAndAWrongPhaseAreSaid)
     expectSameAsTheTap(once);
 }
 
+// #4886: the summary goes to everyone, so it may not tell which cards are in a library or hand.
+TEST_F(CardManaSummaryTest, AMillCostDoesNotTellTheTopCard)
+{
+    Server_Card *miller = put(players[0], "Test Miller", ZoneNames::TABLE);
+    ASSERT_NE(miller, nullptr);
+    ASSERT_NE(put(players[1], "Test Warden", ZoneNames::TABLE), nullptr);
+    ASSERT_NE(put(players[1], "Test Militant", ZoneNames::TABLE), nullptr);
+    stackTop("Test Grove");
+    const ServerInfo_CardMana land = shownMana(miller);
+    EXPECT_FALSE(land.unmodelled());
+    EXPECT_EQ(ability(land, "C").amount(), 1);
+    EXPECT_EQ(ability(land, "C").refusal(), ServerInfo_CardMana::NONE);
+    expectSameAsTheTap(miller);
+
+    const int told = uis[1]->entries.value(keyOf(miller));
+    for (const char *name : {"Test Bear", "Test Zap", "Test Steppe"}) {
+        stackTop(name);
+        EXPECT_EQ(shownMana(miller).SerializeAsString(), land.SerializeAsString()) << name;
+        EXPECT_EQ(uis[1]->entries.value(keyOf(miller)), told) << name;
+    }
+    expectSameAsRejoining();
+    stackTop("Test Bear");
+    expectTheTapRefuses(miller);
+    stackTop("Test Zap");
+    expectTheTapRefuses(miller);
+}
+
+TEST_F(CardManaSummaryTest, AMillCostStillNeedsTheCards)
+{
+    Server_Card *miller = put(players[0], "Test Miller", ZoneNames::TABLE);
+    ASSERT_NE(miller, nullptr);
+    Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
+    while (!deck->getCards().isEmpty()) {
+        slip(players[0], deck->getCards().first()->getName(), ZoneNames::HAND, 0);
+    }
+    recompute();
+    EXPECT_EQ(ability(shownMana(miller), "C").refusal(), ServerInfo_CardMana::CANNOT_PAY);
+}
+
+TEST_F(CardManaSummaryTest, AWholeHandDiscardDoesNotTellTheHand)
+{
+    Server_Card *gem = put(players[0], "Test Gem", ZoneNames::TABLE);
+    ASSERT_NE(gem, nullptr);
+    ASSERT_NE(put(players[1], "Test Warden", ZoneNames::TABLE), nullptr);
+    setHand({"Test Grove", "Test Steppe"});
+    const ServerInfo_CardMana lands = shownMana(gem);
+    EXPECT_FALSE(lands.unmodelled());
+    ASSERT_EQ(lands.abilities_size(), 1);
+    EXPECT_EQ(lands.abilities(0).amount(), 3);
+
+    const int told = uis[1]->entries.value(keyOf(gem));
+    setHand({"Test Grove", "Test Lizard"}); // madness and the Warden both exile it
+    EXPECT_EQ(shownMana(gem).SerializeAsString(), lands.SerializeAsString());
+    EXPECT_EQ(uis[1]->entries.value(keyOf(gem)), told);
+    expectTheTapRefuses(gem);
+}
+
+TEST_F(CardManaSummaryTest, AFilteredHandCostAsksOnlyForEnoughCards)
+{
+    Server_Card *altar = put(players[0], "Test Altar", ZoneNames::TABLE);
+    Server_Card *bloom = put(players[0], "Test Bloom", ZoneNames::TABLE);
+    ASSERT_NE(altar, nullptr);
+    ASSERT_NE(bloom, nullptr);
+    for (Server_Card *card : {altar, bloom}) {
+        setHand({"Test Bear"});
+        const ServerInfo_CardMana creature = shownMana(card);
+        ASSERT_EQ(creature.abilities_size(), 1);
+        EXPECT_EQ(creature.abilities(0).refusal(), ServerInfo_CardMana::NONE);
+        const int told = uis[1]->entries.value(keyOf(card));
+        setHand({"Test Grove"});
+        EXPECT_EQ(shownMana(card).SerializeAsString(), creature.SerializeAsString()) << card->getName().toStdString();
+        EXPECT_EQ(uis[1]->entries.value(keyOf(card)), told);
+        EXPECT_EQ(ManaTapper(game, players[0], server.library).check(card, 0, {}).status, ManaTapResult::Refused);
+        setHand({}); // how many cards there are is public
+        EXPECT_EQ(shownMana(card).abilities(0).refusal(), ServerInfo_CardMana::CANNOT_PAY);
+    }
+}
+
+TEST_F(CardManaSummaryTest, AGraveyardCostStillReadsTheGraveyard)
+{
+    Server_Card *tomb = put(players[0], "Test Tomb", ZoneNames::TABLE);
+    ASSERT_NE(tomb, nullptr);
+    ASSERT_NE(put(players[0], "Test Grove", ZoneNames::GRAVE), nullptr);
+    EXPECT_EQ(ability(shownMana(tomb), "B").refusal(), ServerInfo_CardMana::CANNOT_PAY);
+    ASSERT_NE(put(players[0], "Test Bear", ZoneNames::GRAVE), nullptr);
+    EXPECT_EQ(ability(shownMana(tomb), "B").refusal(), ServerInfo_CardMana::NONE);
+}
+
 class CardManaSummaryForgeTest : public CardManaSummaryTest
 {
 protected:
@@ -1215,6 +1436,21 @@ TEST_F(CardManaSummaryForgeTest, EverySummaryAgreesWithTheTap)
     ASSERT_NE(onTable("Null Rod"), nullptr);
     EXPECT_EQ(only(cards[6]).refusal(), ServerInfo_CardMana::OTHER);
     checkAll();
+}
+
+TEST_F(CardManaSummaryForgeTest, DerangedAssistantDoesNotTellTheTopCardToAnafenza)
+{
+    Server_Card *assistant = onTable("Deranged Assistant");
+    ASSERT_NE(assistant, nullptr);
+    ASSERT_NE(onTable("Anafenza, the Foremost", 1), nullptr);
+    stackTop("Test Grove");
+    const ServerInfo_CardMana land = shownMana(assistant);
+    EXPECT_EQ(only(assistant).produces(), "C");
+    const int told = uis[1]->entries.value(keyOf(assistant));
+    stackTop("Test Bear");
+    EXPECT_EQ(shownMana(assistant).SerializeAsString(), land.SerializeAsString());
+    EXPECT_EQ(uis[1]->entries.value(keyOf(assistant)), told);
+    expectTheTapRefuses(assistant);
 }
 
 class CardManaSummaryManualTest : public CardManaSummaryTest
