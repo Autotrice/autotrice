@@ -292,3 +292,20 @@ TEST_F(DicePtExchangeTest, UndoingAHandEnterTakesTheRolledBasePtBuffAway)
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
     EXPECT_EQ(whacker->getZone()->getName(), QString(ZoneNames::HAND)); // the enter itself is undone too
 }
+
+TEST_F(DicePtExchangeTest, ResolvingTheCreatureSpellRecordsTheRolledBuffInItsUndoSteps)
+{
+    startGame();
+    testRng.queue = {4, 2};
+    Server_Card *spell = put(players[0], "Test Whacker", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    bool recorded = false; // a buff step whose addedBuffs holds exactly the roll's base P/T buff
+    for (const ResolveUndoStep &step : game->lastResolveRecord().steps) {
+        for (const EndOfTurnBuff &buff : step.addedBuffs) {
+            recorded = recorded || (buff.setsPT && buff.setPower == 4 && buff.setToughness == 2);
+        }
+    }
+    EXPECT_TRUE(recorded);
+}
