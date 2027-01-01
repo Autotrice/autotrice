@@ -28,6 +28,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/link_specs/fight_link_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
