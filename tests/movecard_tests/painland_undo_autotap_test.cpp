@@ -88,6 +88,7 @@ const Script kScripts[] = {
      "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ DmgSelf | DamageTarget$ Self\n"
      "SVar:DmgSelf:DB$ ReplaceEffect | VarName$ Affected | VarValue$ Self | VarType$ Card\n"},
     {"Test Life Land", "", "Types:Land\nA:AB$ Mana | Cost$ T PayLife<1> | Produced$ W\n"},
+    {"Test Tower", "", "Types:Land\nA:AB$ Mana | Cost$ T | Produced$ Any\n"},
     {"Test W", "", "ManaCost:W\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
     {"Test WW", "", "ManaCost:W W\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
 };
@@ -462,6 +463,24 @@ TEST_F(PainlandUndoAutoTapTest, AShieldThatCoversThePlanKeepsItAndThePreviewUses
         EXPECT_EQ(shieldOn(players[0]), 3);
         EXPECT_EQ(life(players[0]), 1);
     }
+}
+
+TEST_F(PainlandUndoAutoTapTest, AFreeLandIsTappedBeforeOneThatSpendsTheShield)
+{
+    // The free land has more colors, so it would be the one to keep if spending the shield counted for nothing.
+    const Server_Card *tower = put(players[0], "Test Tower");
+    put(players[0], "Test Wastes");
+    castAt(players[0], "Test Glow", players[0]);
+    const Server_Card *one = put(players[0], "Test W", ZoneNames::HAND);
+    const Server_Card *two = put(players[0], "Test WW", ZoneNames::HAND);
+    const auto plan = planFor(players[0], one);
+    ASSERT_TRUE(plan.feasible());
+    ASSERT_EQ(plan.steps_size(), 1);
+    EXPECT_EQ(static_cast<int>(plan.steps(0).card_id()), tower->getId());
+    const auto both = planFor(players[0], two);
+    ASSERT_TRUE(both.feasible()) << "the shielded land is still used when it is needed";
+    EXPECT_EQ(both.steps_size(), 2);
+    EXPECT_EQ(both.tap_life_loss(), 0);
 }
 
 TEST_F(PainlandUndoAutoTapTest, AShieldCountsOnlyForTheTapsItCovers)

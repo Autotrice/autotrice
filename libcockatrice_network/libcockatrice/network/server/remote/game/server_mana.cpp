@@ -4371,6 +4371,8 @@ QList<rules::AutoTapPermanent> ManaTapper::autoTapSources(const rules::SpendPurp
                 opt.abilityIndex = i;
                 opt.abilityKey = isGranted(ability) ? ability.source : QString();
                 opt.lifeLoss = price.lifeLoss;
+                // a tap that spends a shield comes after one that spends nothing
+                opt.drawbackScore = price.usesUp ? 1 : 0;
                 opt.restricted = ability.restricted;
                 opt.grantsUsefulKeyword = grantsUseful;
                 opt.grantsUnusedKeyword = grantsUnused;
