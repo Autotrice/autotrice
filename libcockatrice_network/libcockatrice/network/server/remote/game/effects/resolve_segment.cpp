@@ -311,6 +311,61 @@ QString runResolveSegment(SegmentContext &seg,
     };
     handlerContext.markDamaged = markPlannedDamage;
     handlerContext.markDeathtouchDamage = [&damage](Server_Card *c) { damage.markDeathtouchDamage(c); };
+    // Fight / EachDamage: one simultaneous batch through the DamagePlanner. Its steps go to the handler's plan so they
+    // carry the link's guard; each source is named to DamageDone triggers, and one lifelink gain per source follows.
+    handlerContext.dealDamage = [&](const QList<EffectPlanContext::DamageBatchHit> &batch,
+                                    const rules::ScriptAbility &link, QList<Step> &out, bool &asking) -> QString {
+        damage.beginLink(link);
+        damage.excessSVar = link.param(QStringLiteral("ExcessSVar")).trimmed();
+        damage.excessSVarCondition = link.param(QStringLiteral("ExcessSVarCondition")).trimmed();
+        damage.excessDamageTo.clear();
+        damage.excessDamageCondition.clear();
+        damage.dealExcessToPlayer = nullptr;
+        damage.rememberAmountLink = false;
+        damage.damageUnpreventable = planPreventionStopped;
+        damage.damageLinkRetired = damage.retiredEffects;
+        damage.eventSourceNamed = true;
+        damage.plannedPt = handlerContext.plannedPtDelta;
+        damage.clearLifelink();
+        const qsizetype before = steps.size();
+        QList<damageplanner::DamageHit> hits;
+        for (const EffectPlanContext::DamageBatchHit &each : batch) {
+            damageplanner::DamageHit hit;
+            hit.source = each.source;
+            hit.sourceMine = each.sourceMine;
+            hit.card = each.card;
+            hit.player = each.player;
+            hit.amount = each.amount;
+            hits.append(hit);
+        }
+        QString reason = damage.dealBatch(hits);
+        // The link's excess settings end with it: a later damage of this resolve must not store into this SVar.
+        const QString excessSVar = std::exchange(damage.excessSVar, QString());
+        const int excessStored = damage.excessStored;
+        damage.excessSVarCondition.clear();
+        if (reason.isEmpty()) {
+            damage.flushLifelink();
+        }
+        damage.clearLifelink();
+        damage.damageLinkRetired.reset();
+        damage.eventSourceNamed = false;
+        damage.plannedPt = nullptr;
+        damage.damageUnpreventable = false;
+        asking = reason == QLatin1String("asking") && prompts.refusal.isEmpty();
+        while (steps.size() > before) {
+            out.prepend(steps.takeLast());
+        }
+        if (asking) {
+            return {};
+        }
+        if (!reason.isEmpty()) {
+            return halted ? prompts.refusal : reason;
+        }
+        if (!excessSVar.isEmpty() && handlerContext.setSVar) {
+            handlerContext.setSVar(excessSVar, QStringLiteral("Number$%1").arg(excessStored));
+        }
+        return {};
+    };
     bool shownDraw = false; // a hand pick offered a planned draw: later questions of this plan keep it revealed
     handlerContext.ask = [&](const PromptSpec &spec, QStringList &keys) {
         if (ask(spec, keys)) {
