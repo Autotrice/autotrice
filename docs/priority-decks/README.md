@@ -19,6 +19,7 @@ One deck per file, `docs/priority-decks/<slug>.txt`:
 1 Sol Ring
 1 Panharmonicon
 ```
+export TRIAGE_PLAN=<wiki clone>/Plan.md   # or pass --plan to each command
 
 - `# name:` and `# commander:` are required. Partners / backgrounds: separate with ` / ` or ` + `.
 - `# url:`, `# submitted_by:`, `# issue:` are optional. `# votes: N` is added by the sync script when the same deck is
@@ -97,7 +98,7 @@ page shows them.
    with `gh`, then acks them on the page. No password is stored in a script or an environment variable.
    Deck items become files in this directory's format (`# name:`, `# commander:`, `# url:`, `# submitted_by:`,
    `# notes:`, then `N Card Name` lines; never a `# tier:` header).
-5. **`scripts/sync_priority_decks.py --from-branch commander/priority-deck-submissions --repo-dir <clone>`** (add
+5. **`scripts/sync_priority_decks.py --from-branch origin/priority-deck-submissions --repo-dir <clone>`** (add
    `--apply`; `--no-issues` skips the GitHub issues) folds the files that branch adds relative to `--base-ref` (default
    `commander/develop`) into `docs/priority-decks/`. A deck that matches an existing one (same commanders and
    card multiset) bumps its `# votes:` once per submission file instead of adding a copy; a file already folded is

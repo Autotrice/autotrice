@@ -1,5 +1,7 @@
 import base64
+import contextlib
 import hashlib
+import io
 import json
 import os
 import socket
@@ -8,6 +10,7 @@ import sys
 import threading
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "scripts"))
 import triage_gaps as tg  # noqa: E402
@@ -63,6 +66,25 @@ class Base(unittest.TestCase):
     def many(self, code, card, n, prefix="g"):
         for i in range(n):
             write_game(self.gaps, "%s%s%d" % (prefix, code[-3:], i), [(code, card)])
+
+
+class Plan(Base):
+    def without_plan(self):
+        i = self.args.index("--plan")
+        return self.args[:i] + self.args[i + 2:]
+
+    def test_plan_is_required(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(tg.PLAN_ENV, None)
+            for args in (self.without_plan(), self.without_plan() + ["--plan", os.path.join(self.d, "nope.md")]):
+                with self.assertRaises(SystemExit) as stop, contextlib.redirect_stderr(io.StringIO()) as err:
+                    tg.main(args, FakeGh())
+                self.assertEqual(stop.exception.code, 2)
+                self.assertIn(tg.PLAN_ENV, err.getvalue())
+
+    def test_plan_comes_from_the_environment(self):
+        with mock.patch.dict(os.environ, {tg.PLAN_ENV: self.plan}):
+            self.assertEqual(tg.main(self.without_plan(), FakeGh()), 0)
 
 
 class Grouping(Base):
@@ -482,6 +504,7 @@ class Pull(Base):
         srv = FakeServer([self.rep(i, "new:zzz") for i in range(3)])
         gh = FakeGh()
         cursor_file = os.path.join(self.d, "gap-cursor.json")
+        open(os.path.join(self.d, "p.md"), "w").close()
         rc = tg.main(["--pull", srv.url, "--cursor-file", cursor_file, "--plan", os.path.join(self.d, "p.md"),
                       "--audit", os.path.join(self.d, "a.md"), "--out", os.path.join(self.d, "t.md"),
                       "--state-file", os.path.join(self.d, "s.json")], gh)
@@ -491,7 +514,10 @@ class Pull(Base):
         self.assertEqual(saved[srv.url], "1700000002:gap-0002")
 
     def test_unreachable_server_is_an_error_not_a_crash(self):
-        self.assertEqual(tg.main(["--pull", "ws://127.0.0.1:1/x", "--out", os.path.join(self.d, "t.md")], FakeGh()), 2)
+        plan = os.path.join(self.d, "p.md")
+        open(plan, "w").close()
+        args = ["--pull", "ws://127.0.0.1:1/x", "--plan", plan, "--out", os.path.join(self.d, "t.md")]
+        self.assertEqual(tg.main(args, FakeGh()), 2)
 
 
 if __name__ == "__main__":

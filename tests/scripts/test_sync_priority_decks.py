@@ -2,6 +2,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "scripts"))
 import sync_priority_decks as s  # noqa: E402
@@ -283,6 +284,11 @@ class SubmissionTests(unittest.TestCase):
                 "id": "deck-manual-1", "deck_name": "Already", "commander": "Y", "decklist": "1 Y\n1 Mox Diamond\n"}},
                 "m.json", out, ex)
             self.assertEqual(r["action"], "already")
+
+    def test_base_ref_defaults_to_develop(self):
+        with tempfile.TemporaryDirectory() as out, mock.patch.object(s, "branch_submissions", return_value=[]) as got:
+            self.assertEqual(s.main(["--out-dir", out, "--no-issues", "--from-branch", "x", "--repo-dir", out]), 0)
+        self.assertEqual(got.call_args.args[2], "origin/develop")
 
 
 if __name__ == "__main__":

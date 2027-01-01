@@ -1413,13 +1413,22 @@ endif()
 
 # --- Protocol number registry guard ----------------------------------------------
 # Fails on duplicate extension numbers per extendee and duplicate enum values. Pure CMake, so
-# it needs no compiler step. Numbers in use are listed in docs/proto-registry.md.
+# it needs no compiler step. Numbers in use are listed in docs/proto-registry.md, which is generated.
 add_test(
   NAME proto_numbers_test
   COMMAND ${CMAKE_COMMAND} -DPROTO_DIR=${PROJECT_SOURCE_DIR}/libcockatrice_protocol -P
           ${CMAKE_CURRENT_SOURCE_DIR}/protocol/check_proto_numbers.cmake
 )
 set_tests_properties(proto_numbers_test PROPERTIES LABELS ci TIMEOUT 60)
+
+# Fails when docs/proto-registry.md no longer matches the .proto files.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+  add_test(NAME proto_registry_test COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/gen_proto_registry.py
+                                            --check
+  )
+  set_tests_properties(proto_registry_test PROPERTIES LABELS ci TIMEOUT 60)
+endif()
 
 cockatrice_add_test(
   NAME

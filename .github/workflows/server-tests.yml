@@ -84,6 +84,9 @@ jobs:
       - name: "Check the grouped movecard tests"
         run: python3 scripts/movecard_group_codemod.py --check
 
+      - name: "Check that docs/proto-registry.md is up to date"
+        run: python3 scripts/gen_proto_registry.py --check
+
       - name: "Look for a local run or an earlier pass"
         id: gate
         env:
