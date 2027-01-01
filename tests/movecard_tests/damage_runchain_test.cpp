@@ -91,6 +91,17 @@ const char *kScripts[][2] = {
                      "SVar:X:ReplaceCount$DamageAmount\n"},
     {"nocounters", "Name:Test No Counters\nManaCost:1\nTypes:Enchantment\n"
                    "S:Mode$ CantPutCounter | ValidCard$ Enchantment | CounterType$ DEPLETION | Description$ x\n"},
+    // An AddCounter replacement whose body the server can't apply.
+    {"oddity", "Name:Test Oddity\nManaCost:1\nTypes:Enchantment\n"
+               "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Enchantment | ReplaceWith$ Mystery | "
+               "Description$ x\n"
+               "SVar:Mystery:DB$ Draw | NumCards$ 1\n"},
+    // Test Bubble with a further link, so its body is planned as a chain.
+    {"bubblechain", "Name:Test Bubble Chain\nManaCost:1\nTypes:Enchantment\n"
+                    "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ Hit\n"
+                    "SVar:Hit:DB$ PutCounter | Defined$ Self | CounterType$ DEPLETION | CounterNum$ X | "
+                    "SubAbility$ Next\n"
+                    "SVar:X:ReplaceCount$DamageAmount\nSVar:Next:DB$ Draw | Defined$ You | NumCards$ 1\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
     // S2b: damage to you is dealt to the card this permanent remembers instead.
     {"redirector", "Name:Test Redirector\nManaCost:1 W\nTypes:Creature Human\nPT:1/6\n"
@@ -130,10 +141,11 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Mind", "Test Soother", "Test Chain", "Test Bubble", "Test Lives", "Test Bolt",
-                             "Test Bolt", "Test Redirector", "Test Mirror", "Test Backlash", "Test Splitter",
-                             "Test Sponge", "Test Doubler", "Test Doubler All", "Test Voidstone", "Test Leech Gain",
-                             "Test Leech Counter", "Test No Counters"}) {
+    for (const char *name :
+         {"Test Mind",       "Test Soother",       "Test Chain",       "Test Bubble",      "Test Lives",
+          "Test Bolt",       "Test Bolt",          "Test Redirector",  "Test Mirror",      "Test Backlash",
+          "Test Splitter",   "Test Sponge",        "Test Doubler",     "Test Doubler All", "Test Voidstone",
+          "Test Leech Gain", "Test Leech Counter", "Test No Counters", "Test Oddity",      "Test Bubble Chain"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 22; ++i) {
@@ -239,6 +251,19 @@ protected:
             const GameEvent &event = item->getGameEvent();
             if (event.HasExtension(Event_GameLogNotice::ext) &&
                 event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+                return QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
+            }
+        }
+        return {};
+    }
+
+    /// Why the combat damage was refused; empty when it was not.
+    static QString combatRefusal(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext) &&
+                event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::COMBAT_REFUSED) {
                 return QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
             }
         }
@@ -395,7 +420,8 @@ TEST_F(DamageRunchainTest, PutCounterBodyLandsOnTheHolderOfTheAttackersSide)
     EXPECT_EQ(countersOn(leech, QStringLiteral("depletion")), 0);
 }
 
-TEST_F(DamageRunchainTest, AnAddCounterGateStopsTheCountersOfTheBody)
+/// The static stops the counters, not the replacement: the damage is still not dealt.
+TEST_F(DamageRunchainTest, ACantPutCounterStaticStopsTheCountersOfTheBody)
 {
     startGame();
     Server_Card *bubble = put(players[1], "Test Bubble");
@@ -403,8 +429,44 @@ TEST_F(DamageRunchainTest, AnAddCounterGateStopsTheCountersOfTheBody)
     Server_Card *bear = put(players[0], "Test Bear");
     typePt(bear, "3/3");
     GameEventStorage ges;
-    fight(game, players[0], players[1], {bear}, ges);
+    const int before = lifeOf(players[1]);
+    ASSERT_EQ(fight(game, players[0], players[1], {bear}, ges), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[1]), before);
     EXPECT_EQ(countersOn(bubble, QStringLiteral("depletion")), 0);
+}
+
+/// A body that only puts counters is checked by combat itself (combatCounterRefusal).
+TEST_F(DamageRunchainTest, AnAddCounterLineTheServerCantApplyRefusesTheCounterBody)
+{
+    startGame();
+    Server_Card *bubble = put(players[1], "Test Bubble");
+    put(players[0], "Test Oddity");
+    Server_Card *bear = put(players[0], "Test Bear");
+    typePt(bear, "3/3");
+    const int before = lifeOf(players[1]);
+    GameEventStorage ges;
+    EXPECT_EQ(fight(game, players[0], players[1], {bear}, ges), Response::RespContextError);
+    EXPECT_EQ(combatRefusal(ges), QStringLiteral("Test Oddity changes how counters are put; send the damage by hand"));
+    EXPECT_EQ(lifeOf(players[1]), before);
+    EXPECT_EQ(countersOn(bubble, QStringLiteral("depletion")), 0);
+}
+
+/// A body with further links is checked when the chain is planned (counterGate): no link of it runs.
+TEST_F(DamageRunchainTest, AnAddCounterLineTheServerCantApplyRefusesTheWholeChain)
+{
+    startGame();
+    Server_Card *bubble = put(players[1], "Test Bubble Chain");
+    put(players[0], "Test Oddity");
+    Server_Card *bear = put(players[0], "Test Bear");
+    typePt(bear, "3/3");
+    const int before = lifeOf(players[1]);
+    const int hand = size(players[1], ZoneNames::HAND);
+    GameEventStorage ges;
+    EXPECT_EQ(fight(game, players[0], players[1], {bear}, ges), Response::RespContextError);
+    EXPECT_EQ(combatRefusal(ges), QStringLiteral("Test Oddity changes how this happens; resolve it by hand"));
+    EXPECT_EQ(lifeOf(players[1]), before);
+    EXPECT_EQ(countersOn(bubble, QStringLiteral("depletion")), 0);
+    EXPECT_EQ(size(players[1], ZoneNames::HAND), hand);
 }
 
 TEST_F(DamageRunchainTest, OneCounterPerSourceNoMatterTheDamage)
