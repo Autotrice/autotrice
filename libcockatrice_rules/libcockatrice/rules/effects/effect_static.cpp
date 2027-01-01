@@ -3109,7 +3109,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         if (ability.api == QLatin1String("AttackVigilance")) {
             const ValidSelector affected = ValidSelector::parse(ability.param(QStringLiteral("ValidCard")));
             const StaticCondition condition = StaticCondition::parseParams(ability);
-            const QStringList gateCauses = condition.isSupported() ? condition.unmeasurable(svars) : condition.reasons;
+            const QStringList gateCauses = condition.blockers(svars);
             bool shaped = affected.isSupported() && gateCauses.isEmpty();
             for (const auto &[key, value] : ability.params) {
                 Q_UNUSED(value);

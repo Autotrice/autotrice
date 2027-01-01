@@ -27,10 +27,10 @@ bool checkMayPlay(const CardFace &face, const ScriptAbility &ability, QStringLis
         reasons.append(QStringLiteral("static:MayPlay:mayplay:x"));
     }
     if (permission.costOnly && permission.withFlash && permission.condition.conditional &&
-        !permission.condition.unmeasurable(face.svars).isEmpty()) {
+        !permission.condition.measurable(face.svars)) {
         reasons.append(QStringLiteral("static:MayPlay:mayplay:flash-cost-only")); // the gate can't be judged
     }
-    if (permission.flashback && !permission.condition.unmeasurable(face.svars).isEmpty()) {
+    if (permission.flashback && !permission.condition.measurable(face.svars)) {
         reasons.append(QStringLiteral("static:AddKeyword.Flashback:condition"));
     }
     return true;
