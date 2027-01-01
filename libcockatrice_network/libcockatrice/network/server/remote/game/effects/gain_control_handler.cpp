@@ -1106,6 +1106,12 @@ public:
             }
             return {};
         }
+        if (step.data.value(QStringLiteral("putBackFirst")).toBool()) {
+            // It died later in the same resolve: that step's undo puts it back where it was taken to before this one.
+            return findLivePlayer(game, step.data.value(QStringLiteral("from")).toInt())
+                       ? QString()
+                       : QStringLiteral("the player a permanent was taken from has left the game");
+        }
         const Server_Card *card = stepCard(game, step);
         if (!card) {
             return QStringLiteral("a permanent that was taken is no longer on the battlefield you took it to");

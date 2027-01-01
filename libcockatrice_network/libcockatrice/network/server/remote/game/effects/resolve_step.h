@@ -53,7 +53,7 @@ struct Step
     /// on, and (CardCounter) which counter
     Server_Card *card = nullptr;
     Server_Player *controller = nullptr;
-    /// NamedCounter: `card` as it was on the battlefield before the first step ran
+    /// Damage, CardCounter, NamedCounter: `card` as it was on the battlefield before the first step ran
     /// (EffectPlanContext::plannedPermanent). An earlier step may change its controller, so the step reads whose
     /// battlefield it is on from this.
     RememberedObject subject = {};
@@ -81,6 +81,9 @@ struct Step
     QString counterType = {};
     /// LeaveBattlefield: cards keyed by (battlefield they are on, owner whose zone they go to)
     QMap<std::pair<Server_Player *, Server_Player *>, QList<Server_Card *>> cards = {};
+    /// LeaveBattlefield for lethal damage: the creatures in `cards` as they were on the battlefield before the first
+    /// step ran (EffectPlanContext::plannedPermanent), so followDyingPermanents finds them again.
+    QList<RememberedObject> dying = {};
     /// LeaveBattlefield: the owner's zone the cards go to, and where in it (-1 is the bottom)
     QString destination = ZoneNames::GRAVE;
     int x = 0;

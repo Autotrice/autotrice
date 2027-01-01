@@ -37,4 +37,9 @@ RememberedObject recordObject(Server_Card *card);
 /// the recorded object any more (CR 400.7).
 Server_Player *battlefieldHolder(const RememberedObject &object);
 
+/// Points @p controller, whose battlefield a step was planned for, at the one the recorded @p subject is on now. False
+/// when it left the battlefield, even if it came back (CR 400.7): the step does nothing. A subject that was not
+/// recorded keeps the planned controller.
+bool followSubject(const RememberedObject &subject, Server_Player *&controller);
+
 #endif
