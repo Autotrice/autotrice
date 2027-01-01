@@ -467,11 +467,23 @@ int removeCounters(GameEventStorage &ges,
                    QList<ResolveUndoStep> *undoSteps,
                    bool raiseTrigger)
 {
-    if (amount <= 0 || !controller || !zone || !card) {
+    if (!card) {
         return 0;
     }
-    const int counterId = card->counterIdForType(counterType);
-    if (counterId < 0) {
+    return removeCounters(ges, controller, zone, card, card->counterIdForType(counterType), amount, undoSteps,
+                          raiseTrigger);
+}
+
+int removeCounters(GameEventStorage &ges,
+                   Server_AbstractPlayer *controller,
+                   Server_CardZone *zone,
+                   Server_Card *card,
+                   int counterId,
+                   int amount,
+                   QList<ResolveUndoStep> *undoSteps,
+                   bool raiseTrigger)
+{
+    if (amount <= 0 || !controller || !zone || !card || counterId < 0) {
         return 0;
     }
     const int before = card->getCounter(counterId);
@@ -479,15 +491,17 @@ int removeCounters(GameEventStorage &ges,
     if (take <= 0) {
         return 0;
     }
-    // mutators::setCardCounter drops the evaluation cache and notes the removal triggers for the change.
+    // mutators::setCardCounter drops the evaluation cache and notes the removal triggers for the change. The kind is
+    // read by id, so a counter with no name (a manual colour counter) or a name the client chose comes off too.
+    const QString type = card->getCounterType(counterId);
     ResolveUndoStep step;
     step.kind = ResolveUndoStep::CardCounter;
     step.playerId = controller->getPlayerId();
     if (zone->getName() != QLatin1String(ZoneNames::TABLE)) {
         step.counterZone = zone->getName(); // undo finds a card outside the battlefield there
     }
-    if (!mutators::setCardCounterByType(ges, controller->getPlayerId(), zone, card, counterType, before - take,
-                                        undoSteps ? &step : nullptr, raiseTrigger)) {
+    if (!mutators::setCardCounter(ges, controller->getPlayerId(), zone, card, counterId, type, before - take,
+                                  undoSteps ? &step : nullptr, raiseTrigger)) {
         return 0;
     }
     if (undoSteps) {

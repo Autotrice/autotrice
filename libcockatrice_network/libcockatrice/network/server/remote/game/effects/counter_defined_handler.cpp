@@ -341,10 +341,9 @@ public:
                 if (before <= 0) {
                     continue;
                 }
-                QString type = entry.card->getCounterType(counterId);
-                if (type.isEmpty()) {
-                    type = Server_Card::canonicalCounterType(counterId);
-                }
+                effecthandlers::removeCounters(ges, entry.controller, table, entry.card, counterId,
+                                               number < 0 ? before : number, &undoSteps);
+            }
                 effecthandlers::removeCounters(ges, entry.controller, table, entry.card, type,
                                                number < 0 ? before : number, &undoSteps);
             }

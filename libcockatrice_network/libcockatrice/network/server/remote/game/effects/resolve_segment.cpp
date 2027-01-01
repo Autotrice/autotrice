@@ -3914,27 +3914,14 @@ QString runResolveSegment(SegmentContext &seg,
             }
             case Step::CardCounter: {
                 const int before = step.card->getCounter(step.counterId);
-                const QString typeBefore = step.card->getCounterType(step.counterId);
-                Command_SetCardCounter cmd;
-                cmd.set_zone(ZoneNames::TABLE);
-                cmd.set_card_id(step.card->getId());
-                cmd.set_counter_id(step.counterId);
-                cmd.set_counter_value(qMax(0, before - step.amount));
-                ResponseContainer rc(0);
-                step.controller->cmdSetCardCounter(cmd, rc, ges);
+                Server_CardZone *table = step.controller->getZones().value(ZoneNames::TABLE);
+                if (table && table->getCard(step.card->getId()) == step.card) {
+                    effecthandlers::removeCounters(ges, step.controller, table, step.card, step.counterId,
+                                                   step.amount, &record.steps);
+                }
                 const int delta = step.card->getCounter(step.counterId) - before;
                 if (delta < 0 && step.dealsDamage) {
                     noteDamage(step, step.controller, step.card, -delta);
-                }
-                if (delta != 0) {
-                    ResolveUndoStep undoStep;
-                    undoStep.kind = ResolveUndoStep::CardCounter;
-                    undoStep.playerId = step.controller->getPlayerId();
-                    undoStep.cardId = step.card->getId();
-                    undoStep.counterId = step.counterId;
-                    undoStep.counterType = typeBefore;
-                    undoStep.delta = delta;
-                    record.steps.append(undoStep);
                 }
                 if (before > 0 && step.card->getCounter(step.counterId) == 0) {
                     Event_GameLogNotice notice;

@@ -1039,6 +1039,17 @@ int removeCounters(GameEventStorage &ges,
                    QList<ResolveUndoStep> *undoSteps = nullptr,
                    bool raiseTrigger = true);
 
+/// The same for the counter with id @p counterId, whatever it is named: a manual counter with no name and a counter a
+/// client named under an id of its own come off like any other. Every name-form call ends here.
+int removeCounters(GameEventStorage &ges,
+                   Server_AbstractPlayer *controller,
+                   Server_CardZone *zone,
+                   Server_Card *card,
+                   int counterId,
+                   int amount,
+                   QList<ResolveUndoStep> *undoSteps = nullptr,
+                   bool raiseTrigger = true);
+
 /// Why the late-bound token fight of a RepeatEach pass (`Defined$ Imprinted & Remembered`) cannot be resolved, or an
 /// empty string. Reads the board, checking only the statics that can reach the fighter or @p tokenFacts, and never
 /// asks a question, so the RepeatEach splice can run it before its ChooseOrder prompt.
