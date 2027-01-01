@@ -1561,9 +1561,11 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 // only builds the chain, so it gives nothing. #4646: noted when the plan commits, so a pause or
                 // refusal later in planning gives no gift.
                 if (game && !prompts.castProbe) {
-                    expansion.deferredNotes.append([g = game, giverId = caster->getPlayerId()](GameEventStorage &) {
-                        g->notePlayerEvent(rules::TriggerSpec::Event::GiveGift, giverId);
-                    });
+                    expansion.deferredNotes.append({[g = game, giverId = caster->getPlayerId()](GameEventStorage &) {
+                                                        g->notePlayerEvent(rules::TriggerSpec::Event::GiveGift,
+                                                                           giverId);
+                                                    },
+                                                    /*keepOnFizzle=*/false});
                 }
             }
         }

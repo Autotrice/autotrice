@@ -2431,9 +2431,10 @@ QString runResolveSegment(SegmentContext &seg,
                                : prompts.refusal;
                 }
                 // #4646: noted when the segment commits, so a later chooser's open question faces no dilemma yet
-                seg.deferredNotes.append([game, chooserId = chooser->getPlayerId()](GameEventStorage &) {
-                    game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, chooserId);
-                });
+                seg.deferredNotes.append({[game, chooserId = chooser->getPlayerId()](GameEventStorage &) {
+                                              game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, chooserId);
+                                          },
+                                          /*keepOnFizzle=*/false});
                 bool spent = false;
                 int links = 0;
                 for (QString key = keys.value(0); !key.isEmpty(); ++links) {
@@ -3635,9 +3636,11 @@ QString runResolveSegment(SegmentContext &seg,
         record.spellPlaced = true; // #2790: a link behind the pause moved the spell; undo must not look for it
     }
     // #4646: the plan is final: what planning noted for the table (trigger events, a random pick's chat line) happens
-    // now, once, before any step runs, and the answers planning wrote on the card stay.
+    // now, once, before any step runs, and the answers planning wrote on the card stay. A fizzled or Ward-countered
+    // spell drops resolution-only notes (e.g. GiveGift, PayCumulativeUpkeep) while keeping cast-time choice notes
+    // (FacesDilemma and random Charm mode announcements, CR 601.2b).
     planCommitted = true;
-    resolvesegment::flushDeferredNotes(seg.deferredNotes, ges);
+    resolvesegment::flushDeferredNotes(seg.deferredNotes, ges, fizzled);
 
     QMap<const Server_Card *, int> dealt; // damage actually marked by this resolve, per card
     QSet<const Server_Card *> undealt;    // #3057: a damage step planned for it was skipped
