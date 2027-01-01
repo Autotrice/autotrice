@@ -704,28 +704,19 @@ QString planSearchBy(const rules::ScriptAbility &link,
         }
     } else if (spec.hasAlternative && spec.alternativeGraveyard && spec.destination == Zone::Hand) {
         // Q6c `DestinationAlternative$ Graveyard` ("put it into your hand or graveyard"): the searcher picks now.
-        PromptSpec prompt;
-        prompt.kind = PromptSpec::PickMode;
-        prompt.responderId = searcher ? searcher->getPlayerId() : 0;
+        PromptSpec prompt = twoOptionPrompt(PromptSpec::PickMode, searcher ? searcher->getPlayerId() : 0,
+                                            QStringLiteral("Put the found card into your hand or graveyard?"),
+                                            QStringLiteral("hand"), QStringLiteral("graveyard"),
+                                            QStringLiteral("Into your hand"), QStringLiteral("Into your graveyard"));
         markSearchPrompt(prompt);
-        prompt.min = 1;
-        prompt.max = 1;
-        prompt.text = QStringLiteral("Put the found card into your hand or graveyard?");
-        PromptOption hand;
-        hand.key = QStringLiteral("hand");
-        hand.label = QStringLiteral("Into your hand");
-        PromptOption grave;
-        grave.key = QStringLiteral("graveyard");
-        grave.label = QStringLiteral("Into your graveyard");
-        prompt.options = {hand, grave};
         QStringList keys;
         if (!ctx.ask(prompt, keys)) {
             return {}; // the question is pending
         }
-        if (keys.size() != 1 || (keys.first() != hand.key && keys.first() != grave.key)) {
+        if (keys.size() != 1 || (keys.first() != QLatin1String("hand") && keys.first() != QLatin1String("graveyard"))) {
             return QStringLiteral("pick the hand or the graveyard");
         }
-        if (keys.first() == grave.key) {
+        if (keys.first() == QLatin1String("graveyard")) {
             destinationZone = Zone::Graveyard;
         }
     }
