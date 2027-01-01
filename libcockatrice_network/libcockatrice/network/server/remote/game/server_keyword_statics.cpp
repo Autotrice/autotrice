@@ -1540,13 +1540,15 @@ void syncCardEffects(Server_Game *game, const rules::CardScriptLibrary &library,
             const bool mustAttack = hidden ? false : marker.mustAttack;
             card->setAttackRequirementMarker(goadedBy, mustAttack);
             const bool tellsMana = automate && !hidden;
-            const ManaSummary mana = tellsMana ? tapper.summary(card) : ManaSummary();
+            const std::optional<ManaSummary> mana = tellsMana ? tapper.summary(card) : std::nullopt;
             // Both are noted, so no short circuit.
             bool changedSinceTold = card->noteEffectsReported(eotBuffs, keywords, goadedBy, mustAttack);
-            if (tellsMana) {
-                changedSinceTold = card->noteManaReported(mana) || changedSinceTold;
+            if (mana) {
+                changedSinceTold = card->noteManaReported(*mana) || changedSinceTold;
             } else {
-                card->forgetManaReported();
+                // A card the server stops speaking for (it lost its script) is sent again, without `mana`.
+                const bool told = card->forgetManaReported();
+                changedSinceTold = (tellsMana && told) || changedSinceTold;
             }
             if (!changedSinceTold || !ges) {
                 continue;
@@ -1566,8 +1568,8 @@ void syncCardEffects(Server_Game *game, const rules::CardScriptLibrary &library,
             if (mustAttack) {
                 changed->set_must_attack(true);
             }
-            if (tellsMana) {
-                mana.fillProto(changed->mutable_mana());
+            if (mana) {
+                mana->fillProto(changed->mutable_mana());
             }
         }
     }

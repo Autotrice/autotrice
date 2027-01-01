@@ -1,12 +1,14 @@
 /** @file card_mana_summary_test.cpp
  *  @brief web#854: the per-card mana summary (ServerInfo_Card.mana, Event_CardEffectsChanged) says what the server's
- *         mana rules would offer, follows the board, and matches what a rejoining client gets. Made-up cards.
+ *         mana rules would offer, follows the board, and matches what a rejoining client gets. Made-up cards, and real
+ * Forge scripts (skipped without FORGE_CARDSFOLDER).
  *  @ingroup Tests
  */
 
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_mana.h"
 #include "game/server_player.h"
@@ -16,14 +18,18 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QFile>
 #include <QList>
 #include <QMap>
 #include <QPair>
+#include <QProcessEnvironment>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -117,11 +123,25 @@ const char *kScripts[][2] = {
     {"drawland", "Name:Test Drawland\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ C\n"
                  "A:AB$ Mana | Cost$ T | Produced$ U | SubAbility$ DBDraw\n"
                  "SVar:DBDraw:DB$ Sacrifice | SacValid$ Self\n"},
+    {"once", "Name:Test Once\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ G | ActivationLimit$ 1\n"},
+    {"combat", "Name:Test Combat\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ G | ActivationPhases$ BeginCombat\n"},
 };
 
-const char *kDeck[] = {"Test Grove",  "Test Grove", "Test Steppe",  "Test Tower", "Test Ring",
-                       "Test Signet", "Test Pain",  "Test Hoard",   "Test Elf",   "Test Ruin",
-                       "Test Bear",   "Test Grant", "Test Drawland"};
+/// Real scripts, read from FORGE_CARDSFOLDER.
+const char *kForgeScripts[] = {
+    "f/forest.txt",     "v/vivid_creek.txt",     "p/pentad_prism.txt",  "g/gaeas_cradle.txt", "e/exotic_orchard.txt",
+    "f/food_chain.txt", "m/mana_reflection.txt", "c/contamination.txt", "w/wild_growth.txt",  "n/null_rod.txt"};
+
+QString forgeFolder()
+{
+    return QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");
+}
+
+const char *kDeck[] = {"Test Grove",      "Test Grove",     "Test Steppe", "Test Tower", "Test Ring",   "Test Signet",
+                       "Test Pain",       "Test Hoard",     "Test Elf",    "Test Ruin",  "Test Bear",   "Test Grant",
+                       "Test Drawland",   "Test Once",      "Test Combat", "Test Blank", "Forest",      "Vivid Creek",
+                       "Pentad Prism",    "Gaea's Cradle",  "Food Chain",  "Null Rod",   "Wild Growth", "Contamination",
+                       "Mana Reflection", "Exotic Orchard", "Test Bear"};
 
 class CardManaSummaryTest : public ::testing::Test
 {
@@ -142,6 +162,12 @@ protected:
         rng = &testRng;
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
+        }
+        for (const char *path : kForgeScripts) {
+            QFile file(forgeFolder() + "/" + path);
+            if (!forgeFolder().isEmpty() && file.open(QIODevice::ReadOnly)) {
+                server.library.addScript(path, QString::fromUtf8(file.readAll()));
+            }
         }
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -285,6 +311,53 @@ protected:
         GameCommand command;
         command.MutableExtension(Command_NextTurn::ext);
         send(players[game->turn().getActivePlayer()], command);
+    }
+
+    void recompute()
+    {
+        GameEventStorage ges;
+        game->recomputeStatics(ges);
+        ges.sendToGame(game);
+    }
+
+    void setCounters(Server_Card *card, const char *type, int count)
+    {
+        card->setCounter(card->counterIdForType(QLatin1String(type)), count);
+        recompute();
+    }
+
+    void tapForMana(Server_Card *card)
+    {
+        GameCommand command;
+        command.MutableExtension(Command_TapForMana::ext)->set_card_id(card->getId());
+        send(players[0], command);
+    }
+
+    /// web#854's "no second rule", both ways: a usable entry is one the tap takes, a refused one is one it refuses,
+    /// and every ability the tap takes is shown as usable.
+    void expectSameAsTheTap(Server_Card *card)
+    {
+        ASSERT_FALSE(card->getTapped());
+        const std::string name = card->getName().toStdString();
+        const ManaTapper tapper(game, players[0], server.library);
+        const ServerInfo_CardMana mana = shownMana(card);
+        QSet<int> usable;
+        for (const auto &a : mana.abilities()) {
+            const ManaTapResult tap =
+                tapper.check(card, a.ability_index(), {}, QString::fromStdString(a.ability_key()));
+            if (a.refusal() == ServerInfo_CardMana::NONE) {
+                EXPECT_NE(tap.status, ManaTapResult::Refused)
+                    << name << ": " << a.ShortDebugString() << " " << tap.reason.toStdString();
+                usable.insert(a.ability_index());
+            } else {
+                EXPECT_EQ(tap.status, ManaTapResult::Refused) << name << ": " << a.ShortDebugString();
+            }
+        }
+        for (int i = 0; i < 4; ++i) {
+            if (tapper.check(card, i, {}).status != ManaTapResult::Refused) {
+                EXPECT_TRUE(usable.contains(i)) << name << ": ability " << i << " taps but isn't shown as usable";
+            }
+        }
     }
 
     static QPair<int, int> keyOf(const Server_Card *card)
@@ -580,6 +653,234 @@ TEST_F(CardManaSummaryTest, EachUsableAbilityIsOneCheckAnyOffers)
         }
     }
     EXPECT_EQ(usable, 10); // every one of them but Test Grant, which only gives the ability
+}
+
+TEST_F(CardManaSummaryTest, AScriptlessCardIsToldNothing)
+{
+    Server_Card *blank = put(players[0], "Test Blank", ZoneNames::TABLE);
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_NE(blank, nullptr);
+    ASSERT_NE(bear, nullptr);
+    EXPECT_FALSE(uis[0]->shown.contains(keyOf(blank))); // absent: the server says nothing
+    EXPECT_EQ(shownMana(bear).abilities_size(), 0);     // present and empty: it makes no mana
+    expectSameAsRejoining();
+}
+
+TEST_F(CardManaSummaryTest, AUsedUpActivationLimitAndAWrongPhaseAreSaid)
+{
+    Server_Card *once = put(players[0], "Test Once", ZoneNames::TABLE);
+    Server_Card *combat = put(players[0], "Test Combat", ZoneNames::TABLE);
+    ASSERT_NE(once, nullptr);
+    ASSERT_NE(combat, nullptr);
+    EXPECT_EQ(ability(shownMana(combat), "G").refusal(), ServerInfo_CardMana::WRONG_TIME);
+    expectSameAsTheTap(combat);
+
+    tapForMana(once);
+    tapAttr(once, false);
+    EXPECT_EQ(ability(shownMana(once), "G").refusal(), ServerInfo_CardMana::LIMIT_REACHED);
+    expectSameAsTheTap(once);
+}
+
+class CardManaSummaryForgeTest : public CardManaSummaryTest
+{
+protected:
+    void SetUp() override
+    {
+        if (forgeFolder().isEmpty()) {
+            GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+        }
+        CardManaSummaryTest::SetUp();
+    }
+
+    Server_Card *onTable(const char *name, int seat = 0)
+    {
+        Server_Card *card = put(players[seat], name, ZoneNames::TABLE);
+        if (card) {
+            card->setTapped(false); // some enter tapped
+            card->setSummoningSick(false);
+            recompute();
+        }
+        return card;
+    }
+
+    void attach(Server_Card *aura, const Server_Card *host)
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_AttachCard::ext);
+        cmd->set_start_zone(ZoneNames::TABLE);
+        cmd->set_card_id(aura->getId());
+        cmd->set_target_player_id(players[0]->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_target_card_id(host->getId());
+        send(players[0], command);
+    }
+
+    /// The summary's only ability.
+    ServerInfo_CardMana::Ability only(const Server_Card *card)
+    {
+        const ServerInfo_CardMana mana = shownMana(card);
+        EXPECT_EQ(mana.abilities_size(), 1) << mana.ShortDebugString();
+        EXPECT_FALSE(mana.unmodelled()) << mana.ShortDebugString();
+        return mana.abilities_size() > 0 ? mana.abilities(0) : ServerInfo_CardMana::Ability();
+    }
+};
+
+TEST_F(CardManaSummaryForgeTest, ACounterCostNeedsTheCounters)
+{
+    Server_Card *creek = onTable("Vivid Creek");
+    Server_Card *prism = onTable("Pentad Prism");
+    ASSERT_NE(creek, nullptr);
+    ASSERT_NE(prism, nullptr);
+    setCounters(creek, "CHARGE", 0);
+    setCounters(prism, "CHARGE", 0);
+    EXPECT_EQ(ability(shownMana(creek), "U").refusal(), ServerInfo_CardMana::NONE);
+    EXPECT_EQ(ability(shownMana(creek), "WUBRG").refusal(), ServerInfo_CardMana::CANNOT_PAY);
+    EXPECT_EQ(only(prism).refusal(), ServerInfo_CardMana::CANNOT_PAY);
+    expectSameAsTheTap(creek);
+    expectSameAsTheTap(prism);
+
+    setCounters(creek, "CHARGE", 1);
+    setCounters(prism, "CHARGE", 1);
+    EXPECT_EQ(ability(shownMana(creek), "WUBRG").refusal(), ServerInfo_CardMana::NONE);
+    EXPECT_EQ(only(prism).refusal(), ServerInfo_CardMana::NONE);
+    expectSameAsTheTap(creek);
+    expectSameAsTheTap(prism);
+}
+
+TEST_F(CardManaSummaryForgeTest, AnAmountOfZeroKeepsTheEntry)
+{
+    Server_Card *cradle = onTable("Gaea's Cradle");
+    ASSERT_NE(cradle, nullptr);
+    EXPECT_EQ(only(cradle).produces(), "G");
+    EXPECT_EQ(only(cradle).amount(), 0);
+    EXPECT_TRUE(only(cradle).dynamic());
+    EXPECT_EQ(only(cradle).refusal(), ServerInfo_CardMana::NONE);
+    expectSameAsTheTap(cradle);
+
+    ASSERT_NE(onTable("Test Bear"), nullptr);
+    EXPECT_EQ(only(cradle).amount(), 1);
+    expectSameAsTheTap(cradle);
+}
+
+TEST_F(CardManaSummaryForgeTest, AControlChangeCountsTheNewControllersCreatures)
+{
+    Server_Card *cradle = onTable("Gaea's Cradle");
+    ASSERT_NE(cradle, nullptr);
+    ASSERT_NE(onTable("Test Bear", 1), nullptr);
+    ASSERT_NE(onTable("Test Bear", 1), nullptr);
+    EXPECT_EQ(only(cradle).amount(), 0);
+
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+    cmd->set_start_player_id(players[0]->getPlayerId());
+    cmd->set_start_zone(ZoneNames::TABLE);
+    cmd->set_target_player_id(players[1]->getPlayerId());
+    cmd->set_target_zone(ZoneNames::TABLE);
+    cmd->set_x(0);
+    cmd->set_y(0);
+    cmd->mutable_cards_to_move()->add_card()->set_card_id(cradle->getId());
+    send(players[0], command);
+    ASSERT_EQ(cradle->getZone(), zone(players[1], ZoneNames::TABLE));
+    EXPECT_EQ(only(cradle).amount(), 2);
+    expectSameAsRejoining();
+}
+
+TEST_F(CardManaSummaryForgeTest, NothingToCopyKeepsTheEntry)
+{
+    Server_Card *orchard = onTable("Exotic Orchard");
+    ASSERT_NE(orchard, nullptr);
+    EXPECT_EQ(only(orchard).produces(), "");
+    EXPECT_EQ(only(orchard).amount(), 0);
+    EXPECT_TRUE(only(orchard).dynamic());
+    EXPECT_EQ(only(orchard).refusal(), ServerInfo_CardMana::OTHER);
+    expectSameAsTheTap(orchard);
+
+    ASSERT_NE(onTable("Forest", 1), nullptr);
+    EXPECT_EQ(only(orchard).produces(), "G");
+    EXPECT_EQ(only(orchard).amount(), 1);
+    EXPECT_EQ(only(orchard).refusal(), ServerInfo_CardMana::NONE);
+    expectSameAsTheTap(orchard);
+}
+
+TEST_F(CardManaSummaryForgeTest, AnAmountThePickDecidesIsLeftOpen)
+{
+    Server_Card *chain = onTable("Food Chain");
+    ASSERT_NE(chain, nullptr);
+    EXPECT_EQ(only(chain).produces(), "WUBRG");
+    EXPECT_EQ(only(chain).amount(), 0);
+    EXPECT_TRUE(only(chain).dynamic());
+    EXPECT_EQ(only(chain).refusal(), ServerInfo_CardMana::CANNOT_PAY);
+    expectSameAsTheTap(chain);
+
+    ASSERT_NE(onTable("Test Bear"), nullptr);
+    EXPECT_EQ(only(chain).amount(), 0);
+    EXPECT_EQ(only(chain).refusal(), ServerInfo_CardMana::NONE);
+    expectSameAsTheTap(chain);
+}
+
+TEST_F(CardManaSummaryForgeTest, AProduceManaReplacementShowsInWhatIsProduced)
+{
+    Server_Card *forest = onTable("Forest");
+    ASSERT_NE(forest, nullptr);
+    EXPECT_EQ(only(forest).produces(), "G");
+    EXPECT_EQ(only(forest).amount(), 1);
+
+    Server_Card *reflection = onTable("Mana Reflection");
+    ASSERT_NE(reflection, nullptr);
+    EXPECT_EQ(only(forest).produces(), "G");
+    EXPECT_EQ(only(forest).amount(), 2);
+    EXPECT_TRUE(only(forest).dynamic());
+    expectSameAsTheTap(forest);
+    moveByCommand(players[0], reflection, ZoneNames::GRAVE);
+    EXPECT_EQ(only(forest).amount(), 1);
+
+    ASSERT_NE(onTable("Contamination"), nullptr);
+    EXPECT_EQ(only(forest).produces(), "B");
+    EXPECT_EQ(only(forest).amount(), 1);
+    expectSameAsTheTap(forest);
+    tapForMana(forest);
+    EXPECT_TRUE(forest->getTapped());
+    EXPECT_EQ(players[0]->getCounters().value(ManaTapper::counterIdFor(players[0], 'B'))->getCount(), 1);
+}
+
+TEST_F(CardManaSummaryForgeTest, ATapsForManaBonusShowsInWhatIsProduced)
+{
+    Server_Card *forest = onTable("Forest");
+    Server_Card *growth = onTable("Wild Growth");
+    ASSERT_NE(forest, nullptr);
+    ASSERT_NE(growth, nullptr);
+    attach(growth, forest);
+    ASSERT_EQ(growth->getParentCard(), forest);
+    EXPECT_EQ(only(forest).produces(), "G");
+    EXPECT_EQ(only(forest).amount(), 2);
+    EXPECT_TRUE(only(forest).dynamic());
+    expectSameAsTheTap(forest);
+    tapForMana(forest);
+    EXPECT_EQ(players[0]->getCounters().value(ManaTapper::counterIdFor(players[0], 'G'))->getCount(), 2);
+}
+
+TEST_F(CardManaSummaryForgeTest, EverySummaryAgreesWithTheTap)
+{
+    QList<Server_Card *> cards;
+    for (const char *name :
+         {"Forest", "Vivid Creek", "Pentad Prism", "Gaea's Cradle", "Exotic Orchard", "Food Chain", "Test Signet",
+          "Test Pain", "Test Hoard", "Test Ruin", "Test Once", "Test Combat", "Test Bear"}) {
+        cards.append(onTable(name));
+        ASSERT_NE(cards.last(), nullptr);
+    }
+    cards.append(put(players[0], "Test Elf", ZoneNames::TABLE)); // summoning sick
+    // The Signet's own {1}, so checkAny() and the tap can pay it.
+    tapForMana(onTable("Test Grove"));
+    for (Server_Card *card : cards) {
+        expectSameAsTheTap(card);
+    }
+
+    ASSERT_NE(onTable("Null Rod"), nullptr);
+    EXPECT_EQ(only(cards[6]).refusal(), ServerInfo_CardMana::OTHER);
+    for (Server_Card *card : cards) {
+        expectSameAsTheTap(card);
+    }
+    expectSameAsRejoining();
 }
 
 class CardManaSummaryManualTest : public CardManaSummaryTest

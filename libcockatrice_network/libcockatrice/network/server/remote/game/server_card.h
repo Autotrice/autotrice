@@ -2917,10 +2917,13 @@ public:
     /// Notes the mana summary clients are told; false when they were told the same before.
     bool noteManaReported(const ManaSummary &mana);
     /// Clients hold no mana summary for this card (it left the battlefield or is face down).
-    void forgetManaReported()
+    /// True when they had been told one.
+    bool forgetManaReported()
     {
+        const bool told = rules.manaReportedValid;
         rules.manaReported = {};
         rules.manaReportedValid = false;
+        return told;
     }
     quint64 getControlStamp() const
     {

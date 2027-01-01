@@ -454,6 +454,21 @@ struct ManaSource
     int amount = 0;
 };
 
+struct InspectedManaSource;
+
+/// web#854: what summary() asks check() for in place of a tap's answer. The dry run applies every check of the tap
+/// except being (un)tapped and the pool paying the ability's own mana cost, asks nothing and changes nothing.
+struct ManaDryRun
+{
+    const InspectedManaSource *inspected = nullptr; ///< in: the card, already inspected
+    ManaRefusal blocker = ManaRefusal::None;        ///< the first ordinary refusal (summoning sickness aside)
+    QString produces;                               ///< as ManaSummaryAbility::produces
+    bool choose = false;
+    int amount = 0;
+    bool changed = false; ///< a replacement or a bonus changed what the ability itself adds
+    bool partial = false; ///< a bonus that can't be said in one entry was left out
+};
+
 /**
  * Taps a permanent for mana by its Forge mana ability and adds the mana to the six stock pool counters.
  * Knows nothing about commands, so a later priority engine can call it directly.
@@ -475,18 +490,19 @@ public:
                       const QString &abilityKey = QString()) const;
 
     /// What tap() would do, changing nothing. Done means apply() can make it happen.
-    /// @p gatesOnly (summary()): only answer whether the ability may be activated. It stops before what it adds is
-    /// worked out, and doesn't refuse because @p card is (un)tapped or the pool can't pay the ability's mana cost now.
+    /// @p dry: summary()'s dry run (see ManaDryRun).
     ManaTapResult check(Server_Card *card,
                         int abilityIndex,
                         const QStringList &choice,
                         const QString &abilityKey = QString(),
-                        bool gatesOnly = false) const;
+                        ManaDryRun *dry = nullptr) const;
     /// Evaluates all activatable mana abilities on @p card when no specific abilityIndex was chosen.
     ManaTapResult checkAny(Server_Card *card, const QStringList &choice) const;
     /// web#854: every mana ability of @p card as clients are told it, the free ones first, whether or not it is
-    /// tapped. Empty unless card effects are automated and @p card is a face-up permanent on the battlefield.
-    ManaSummary summary(Server_Card *card) const;
+    /// tapped. Nullopt (the server says nothing) unless card effects are automated, @p card is a face-up permanent on
+    /// the battlefield and it has a script. A tapper caches board facts for this, so it serves one pass over a board
+    /// that doesn't change.
+    std::optional<ManaSummary> summary(Server_Card *card) const;
     /// KW-CONVOKE (CR 702.51): an untapped creature the player controls, tapped to pay {1} or one mana of its colour.
     /// @p letter is the pool type the payment gets (`WUBRG`, or `C` for a colourless creature); null: the server picks,
     /// taking the first of @p preferred the creature can pay. Done means it can be tapped.
@@ -558,6 +574,8 @@ public:
                         bool checkOnly = false);
 
 private:
+    mutable std::optional<QString> spendRestriction; ///< summary(): manaSpendRestriction(), once per pass
+    mutable std::optional<bool> tapModifiers;        ///< summary(): anyTapModifier(), once per pass
     /// AUTO-TAP: what one tap of @p pain costs, after the events in @p use.
     struct AutoTapPrice
     {

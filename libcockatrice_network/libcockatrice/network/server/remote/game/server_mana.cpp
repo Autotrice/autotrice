@@ -2481,6 +2481,8 @@ int tapTriggerDamageOf(const rules::CardScriptLibrary &library,
     return selfTapTriggerDamage(face);
 }
 
+} // namespace
+
 struct InspectedManaSource
 {
     const rules::CardFace *face = nullptr;
@@ -2489,6 +2491,8 @@ struct InspectedManaSource
     ManaTapResult blocked;
 };
 
+namespace
+{
 InspectedManaSource
 inspectManaSourceForTap(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
 {
@@ -2659,6 +2663,117 @@ QString inWubrgcOrder(const QString &letters)
     return ordered;
 }
 
+/// web#854: whether anything in play could change or add to what a tap makes (a `ProduceMana` replacement or a
+/// TapsForMana bonus). Without one, summary() has no need to work through them card by card.
+bool anyTapModifier(Server_Game *game, const rules::CardScriptLibrary &library)
+{
+    if (!serverrules::effectTriggerSources(game, library).isEmpty() ||
+        !serverrules::effectReplacementSources(game, library).isEmpty()) {
+        return true;
+    }
+    for (Server_Player *holder : serverrules::livePlayers(game)) {
+        for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::COMMAND}) {
+            const Server_CardZone *zone = holder->getZones().value(zoneName, nullptr);
+            for (const Server_Card *held : zone ? zone->getCards() : QList<Server_Card *>()) {
+                const rules::CardFace *face = held->getFaceDown() ? nullptr : serverrules::faceOf(library, held);
+                if (!face) {
+                    continue;
+                }
+                if (!rules::manaBonuses(*face).isEmpty()) {
+                    return true;
+                }
+                for (const rules::ScriptAbility &r : face->replacements) {
+                    if (rules::cachedReplacementSpec(*face, r).manaProduce.present) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    return false;
+}
+
+/// Puts @p letters (all of them when not @p choose, else the kinds to pick from) in the summary's shape.
+void shapeDryRun(ManaDryRun &dry, const QString &letters, bool choose, int amount)
+{
+    dry.choose = choose && letters.size() > 1;
+    dry.amount = amount;
+    if (dry.choose) {
+        dry.produces = inWubrgcOrder(letters);
+    } else if (!letters.isEmpty() && letters.count(letters.at(0)) == letters.size()) {
+        dry.produces = letters.left(1);
+        dry.amount = choose ? amount : static_cast<int>(letters.size());
+    } else {
+        dry.produces = inWubrgcOrder(letters);
+        dry.amount = letters.isEmpty() ? 0 : 1;
+    }
+}
+
+/// Runs the tap's own resolveTapMana() over every output the ability can make (one per colour it can be told, and
+/// per colour a replacement asks for) and puts what comes out in @p dry. A refusal of every output is the tap's.
+std::optional<TapManaOutcome> dryResolve(Server_Game *game,
+                                         const rules::CardScriptLibrary &library,
+                                         Server_Player *player,
+                                         const Server_Card *card,
+                                         bool taps,
+                                         const QStringList &runs,
+                                         bool choose,
+                                         ManaDryRun &dry)
+{
+    QStringList made;
+    std::optional<TapManaOutcome> denied;
+    bool changed = false;
+    bool leftOut = false;
+    for (const QString &run : runs) {
+        QStringList colors{QString()};
+        for (int c = 0; c < colors.size(); ++c) {
+            QStringList picks = colors[c].isEmpty() ? QStringList() : QStringList{colors[c]};
+            QList<std::tuple<int, int, QString>> riders;
+            const TapManaOutcome out = resolveTapMana(game, library, player, card, taps, !choose, run, true, run,
+                                                      static_cast<int>(run.size()), picks, riders);
+            if (out.status == TapManaOutcome::Done) {
+                made << out.produced;
+                changed = changed || out.produced != run;
+            } else if (out.status == TapManaOutcome::NeedsReplacementColor && colors[c].isEmpty()) {
+                for (const QChar color : rules::wubrgLetters()) {
+                    colors << QString(color);
+                }
+            } else if (out.status == TapManaOutcome::Refused) {
+                denied = out;
+            } else {
+                leftOut = true; // a bonus the player picks a colour for can't be said in one entry
+            }
+        }
+    }
+    dry.partial = leftOut;
+    if (made.isEmpty()) {
+        return leftOut ? std::nullopt : denied;
+    }
+    if (!changed) {
+        return std::nullopt;
+    }
+    dry.changed = true;
+    QString kinds;
+    bool uniform = true;
+    for (const QString &output : std::as_const(made)) {
+        uniform = uniform && !output.isEmpty() && output.size() == made.first().size() &&
+                  output.count(output.at(0)) == output.size();
+        if (uniform && !kinds.contains(output.at(0))) {
+            kinds += output.at(0);
+        }
+    }
+    if (uniform) {
+        const int size = static_cast<int>(made.first().size());
+        const bool several = kinds.size() > 1;
+        shapeDryRun(dry, several ? kinds : QString(size, kinds.at(0)), several, size);
+    } else if (std::all_of(made.cbegin(), made.cend(), [&](const QString &m) { return m == made.first(); })) {
+        shapeDryRun(dry, made.first(), false, 0);
+    } else {
+        dry.partial = true; // a picked colour beside a fixed bonus: only the ability's own mana is said
+    }
+    return std::nullopt;
+}
+
 /// Whether @p face prints a battlefield mana line the mana path refuses.
 bool hasRefusedManaLine(const rules::CardFace &face)
 {
@@ -2687,9 +2802,20 @@ ManaTapResult ManaTapper::check(Server_Card *card,
                                 int abilityIndex,
                                 const QStringList &rawChoice,
                                 const QString &abilityKey,
-                                bool gatesOnly) const
+                                ManaDryRun *dry) const
 {
     serverrules::BoardEvalScope evalScope(game, library);
+    // summary()'s dry run keeps going past an ordinary refusal, to say what the ability adds all the same. One the
+    // server doesn't model ends it, as it ends a tap.
+    const auto stop = [&](ManaTapResult result) -> std::optional<ManaTapResult> {
+        if (dry && !result.unsupported) {
+            if (dry->blocker == ManaRefusal::None) {
+                dry->blocker = result.refusalKind;
+            }
+            return std::nullopt;
+        }
+        return result;
+    };
     // BONUS-PICK: entries `bonus:X` answer the "one mana of a type it produced" TapsForMana bonuses; the rest are the
     // ability's own picks.
     QStringList choice;
@@ -2701,7 +2827,11 @@ ManaTapResult ManaTapper::check(Server_Card *card,
             choice << entry;
         }
     }
-    const InspectedManaSource inspected = inspectManaSourceForTap(game, library, card);
+    std::optional<InspectedManaSource> own;
+    if (!dry) {
+        own = inspectManaSourceForTap(game, library, card);
+    }
+    const InspectedManaSource &inspected = dry ? *dry->inspected : *own;
     if (!inspected.face) {
         return inspected.blocked;
     }
@@ -2758,17 +2888,22 @@ ManaTapResult ManaTapper::check(Server_Card *card,
     }
     if (ability.exhaust && card->isExhausted(ability.source)) {
         // EXHAUST-MANA (CR 702.177): once per object; play by hand still works.
-        return refused(QStringLiteral("%1 already used that exhaust ability").arg(card->getName()), false,
-                       ManaRefusal::LimitReached);
+        if (const auto result =
+                stop(refused(QStringLiteral("%1 already used that exhaust ability").arg(card->getName()), false,
+                             ManaRefusal::LimitReached))) {
+            return *result;
+        }
     }
     const int limitIndex = activationIndexOf(ability);
     if (ability.activationLimit > 0 && limitIndex >= 0 &&
         card->getActivationCount(limitIndex, game->getTurnEpoch()) >= ability.activationLimit) {
         // MANA-ACTIVATION-LIMIT: like any ability's `ActivationLimit$`; play by hand still works.
-        return refused(QStringLiteral("%1 can only activate this ability %2 time(s) each turn")
-                           .arg(card->getName())
-                           .arg(ability.activationLimit),
-                       false, ManaRefusal::LimitReached);
+        if (const auto result = stop(refused(QStringLiteral("%1 can only activate this ability %2 time(s) each turn")
+                                                 .arg(card->getName())
+                                                 .arg(ability.activationLimit),
+                                             false, ManaRefusal::LimitReached))) {
+            return *result;
+        }
     }
     if (ability.sorcerySpeed) {
         // MANA-ACTIVATION-GATES: `SorcerySpeed$ True` is the casting timing (own main phase, empty stack). The
@@ -2776,37 +2911,51 @@ ManaTapResult ManaTapper::check(Server_Card *card,
         // Play by hand still works.
         if (game->turn().getActivePlayer() != player->getPlayerId() ||
             !TurnService::isMainPhase(game->turn().getActivePhase()) || !game->stack().getStackOrder().isEmpty()) {
-            return refused(
-                QStringLiteral("%1 can only tap for mana in your main phase with an empty stack").arg(card->getName()),
-                false, ManaRefusal::WrongTime);
+            if (const auto result =
+                    stop(refused(QStringLiteral("%1 can only tap for mana in your main phase with an empty stack")
+                                     .arg(card->getName()),
+                                 false, ManaRefusal::WrongTime))) {
+                return *result;
+            }
         }
     }
     if (!ability.activationPhases.isEmpty() && !ability.activationPhases.contains(game->turn().getActivePhase())) {
         // MANA-ACTIVATION-GATES: `ActivationPhases$` names the phases the ability may be used in (Mana Cache's
         // `Upkeep->Main2`). Play by hand still works.
-        return refused(QStringLiteral("%1 can't tap for mana in this phase").arg(card->getName()), false,
-                       ManaRefusal::WrongTime);
+        if (const auto result = stop(refused(QStringLiteral("%1 can't tap for mana in this phase").arg(card->getName()),
+                                             false, ManaRefusal::WrongTime))) {
+            return *result;
+        }
     }
-    const QString changer = manaChangingPermanent(game, library, card);
+    if (dry && !spendRestriction) {
+        spendRestriction = manaSpendRestriction(game, library);
+    }
+    const QString changer = !dry                           ? manaChangingPermanent(game, library, card)
+                            : !spendRestriction->isEmpty() ? *spendRestriction
+                                                           : manaChangingStatic(game, library, card);
     if (!changer.isEmpty()) {
         return refused(QStringLiteral("%1 may change what this taps for; tap it by hand").arg(changer), true);
     }
-    if (!gatesOnly && ability.taps && card->getTapped()) {
+    if (!dry && ability.taps && card->getTapped()) {
         return refused(QStringLiteral("it is already tapped"));
     }
-    if (!gatesOnly && ability.untaps && !card->getTapped()) {
+    if (!dry && ability.untaps && !card->getTapped()) {
         // MANA-Q: `Q` (the untap symbol) can only be paid by untapping a tapped permanent (CR 107.6).
         return refused(QStringLiteral("it is already untapped"));
     }
     if (ability.taps) {
         // CAST-RESTRICT: a `{T}` ability is refused (before any prompt) while a HasTapCost restriction is active.
-        if (const QString forbidden =
-                serverrules::activationRefusal(game, library, player->getPlayerId(), card, nullptr, true);
+        bool timing = false;
+        if (const QString forbidden = serverrules::activationRefusal(game, library, player->getPlayerId(), card,
+                                                                     nullptr, true, nullptr, &timing);
             !forbidden.isEmpty()) {
-            return refused(forbidden);
+            if (const auto result =
+                    stop(refused(forbidden, false, timing ? ManaRefusal::WrongTime : ManaRefusal::Other))) {
+                return *result;
+            }
         }
     }
-    if ((ability.taps || ability.untaps) && card->getSummoningSick()) {
+    if (!dry && (ability.taps || ability.untaps) && card->getSummoningSick()) {
         // CR 302.6: sickness does not stop another permanent from being tapped, only this creature's own {T}/{Q}.
         bool unknown = false;
         if (tapBlockedBySickness(game, library, card, &unknown)) {
@@ -2818,8 +2967,11 @@ ManaTapResult ManaTapper::check(Server_Card *card,
         ability.sacrificesWhenEmpty &&
         card->getCounters().value(card->counterIdForType(ability.counterCostType), 0) == ability.counterCostAmount;
     if (ability.sacrificesSelf && !serverrules::canSacrifice(card, true, player)) {
-        return refused(QStringLiteral("%1 can't be sacrificed to pay a cost").arg(card->getName()), false,
-                       ManaRefusal::CannotPay);
+        if (const auto result =
+                stop(refused(QStringLiteral("%1 can't be sacrificed to pay a cost").arg(card->getName()), false,
+                             ManaRefusal::CannotPay))) {
+            return *result;
+        }
     }
     if (ability.sacrificesSelf || runsOut) {
         // Sacrificing it is a move to the graveyard: refuse when a replacement the server can't apply, or one that
@@ -2874,9 +3026,12 @@ ManaTapResult ManaTapper::check(Server_Card *card,
             victims.append(chosen);
         }
         if (sacCandidates.isEmpty()) {
-            return refused(QStringLiteral("you control nothing it can sacrifice (%1)")
-                               .arg(ability.sacDescription.isEmpty() ? ability.sacValid : ability.sacDescription),
-                           false, ManaRefusal::CannotPay);
+            if (const auto result =
+                    stop(refused(QStringLiteral("you control nothing it can sacrifice (%1)")
+                                     .arg(ability.sacDescription.isEmpty() ? ability.sacValid : ability.sacDescription),
+                                 false, ManaRefusal::CannotPay))) {
+                return *result;
+            }
         }
         Server_Player *firstOwner = nullptr;
         for (Server_Card *chosen : std::as_const(victims)) {
@@ -2903,9 +3058,12 @@ ManaTapResult ManaTapper::check(Server_Card *card,
     } else if (!ability.sacValid.isEmpty()) {
         sacCandidates = sacrificeCandidates(ability, card);
         if (sacCandidates.isEmpty()) {
-            return refused(QStringLiteral("you control nothing it can sacrifice (%1)")
-                               .arg(ability.sacDescription.isEmpty() ? ability.sacValid : ability.sacDescription),
-                           false, ManaRefusal::CannotPay);
+            if (const auto result =
+                    stop(refused(QStringLiteral("you control nothing it can sacrifice (%1)")
+                                     .arg(ability.sacDescription.isEmpty() ? ability.sacValid : ability.sacDescription),
+                                 false, ManaRefusal::CannotPay))) {
+                return *result;
+            }
         }
         for (Server_Card *candidate : sacCandidates) {
             if (candidate->getId() == sacrificeChoice) {
@@ -2938,11 +3096,13 @@ ManaTapResult ManaTapper::check(Server_Card *card,
         // MANA-X-TAP: with `X` the picks themselves are X, so any number from one up is asked for and paid.
         const int need = qMax(1, ability.tapAmountIsX ? static_cast<int>(pickIds.size()) : ability.tapAmount);
         if (tapPicks.size() < need) {
-            return refused(QStringLiteral("you control %1 it can tap, not %2 (%3)")
-                               .arg(tapPicks.size())
-                               .arg(need)
-                               .arg(pickCostText(ability)),
-                           false, ManaRefusal::CannotPay);
+            if (const auto result = stop(refused(QStringLiteral("you control %1 it can tap, not %2 (%3)")
+                                                     .arg(tapPicks.size())
+                                                     .arg(need)
+                                                     .arg(pickCostText(ability)),
+                                                 false, ManaRefusal::CannotPay))) {
+                return *result;
+            }
         }
         QSet<int> seen;
         for (const int id : std::as_const(pickIds)) {
@@ -2994,13 +3154,16 @@ ManaTapResult ManaTapper::check(Server_Card *card,
         }
         const int need = wholeHand ? 0 : qMax(1, ability.cardPick.amount);
         if (byManaValue ? (availableKnown && available < need) : cardPickCandidates.size() < need) {
-            return refused(QStringLiteral("you have %1 it can use, not %2 (%3)")
-                               .arg(byManaValue ? QStringLiteral("mana value %1").arg(available)
-                                                : QString::number(cardPickCandidates.size()))
-                               .arg(need)
-                               .arg(ability.cardPick.description.isEmpty() ? ability.cardPick.valid
-                                                                           : ability.cardPick.description),
-                           false, ManaRefusal::CannotPay);
+            if (const auto result =
+                    stop(refused(QStringLiteral("you have %1 it can use, not %2 (%3)")
+                                     .arg(byManaValue ? QStringLiteral("mana value %1").arg(available)
+                                                      : QString::number(cardPickCandidates.size()))
+                                     .arg(need)
+                                     .arg(ability.cardPick.description.isEmpty() ? ability.cardPick.valid
+                                                                                 : ability.cardPick.description),
+                                 false, ManaRefusal::CannotPay))) {
+                return *result;
+            }
         }
         if (wholeHand) {
             cardPickChosen = cardPickCandidates;
@@ -3074,8 +3237,8 @@ ManaTapResult ManaTapper::check(Server_Card *card,
             case rules::PaymentPlan::NeedsChoice: // settled below, once the mana it adds is known
                 break;
             case rules::PaymentPlan::Insufficient:
-                if (gatesOnly) {
-                    break;
+                if (dry) {
+                    break; // the pool is paid into on the way to the tap; `mana_cost` says what it needs
                 }
                 return refused(QStringLiteral("your pool is %1 mana short of its cost").arg(manaPlan.shortfall), false,
                                ManaRefusal::CannotPay);
@@ -3086,13 +3249,19 @@ ManaTapResult ManaTapper::check(Server_Card *card,
         if (ability.lifeCost + manaPlan.payment.life > 0 &&
             serverrules::payableLife(player, rules::LifePayment::ManaAbility) <
                 ability.lifeCost + manaPlan.payment.life) {
-            return refused(QStringLiteral("you do not have the life it costs"), false, ManaRefusal::CannotPay);
+            if (const auto result =
+                    stop(refused(QStringLiteral("you do not have the life it costs"), false, ManaRefusal::CannotPay))) {
+                return *result;
+            }
         }
     }
     if (ability.lifeCost > 0 && serverrules::payableLife(player, rules::LifePayment::ManaAbility) < ability.lifeCost) {
-        return refused(
-            QStringLiteral("you have %1 life and it costs %2 to tap").arg(player->getLifeTotal()).arg(ability.lifeCost),
-            false, ManaRefusal::CannotPay);
+        if (const auto result = stop(refused(QStringLiteral("you have %1 life and it costs %2 to tap")
+                                                 .arg(player->getLifeTotal())
+                                                 .arg(ability.lifeCost),
+                                             false, ManaRefusal::CannotPay))) {
+            return *result;
+        }
     }
     // `AddCounter<N/LOYALTY>`, `Mill<N>`, `PayEnergy<N>` (read back from the printed cost; granted lines never have
     // them).
@@ -3101,10 +3270,12 @@ ManaTapResult ManaTapper::check(Server_Card *card,
         const int energyId = energyCounterId(player);
         const Server_Counter *energy = energyId >= 0 ? player->getCounters().value(energyId, nullptr) : nullptr;
         if (!energy || energy->getCount() < extra.energy) {
-            return refused(QStringLiteral("you have %1 energy and it costs %2")
-                               .arg(energy ? energy->getCount() : 0)
-                               .arg(extra.energy),
-                           false, ManaRefusal::CannotPay);
+            if (const auto result = stop(refused(QStringLiteral("you have %1 energy and it costs %2")
+                                                     .arg(energy ? energy->getCount() : 0)
+                                                     .arg(extra.energy),
+                                                 false, ManaRefusal::CannotPay))) {
+                return *result;
+            }
         }
     }
     if (extra.loyaltyCost) {
@@ -3112,15 +3283,22 @@ ManaTapResult ManaTapper::check(Server_Card *card,
         // nothing but is still a loyalty ability.
         if (card->getLoyaltyActCount(game->getTurnEpoch()) >=
             serverrules::loyaltyActivationLimit(game, library, card)) {
-            return refused(QStringLiteral("%1 already used a loyalty ability this turn").arg(card->getName()), false,
-                           ManaRefusal::LimitReached);
+            if (const auto result =
+                    stop(refused(QStringLiteral("%1 already used a loyalty ability this turn").arg(card->getName()),
+                                 false, ManaRefusal::LimitReached))) {
+                return *result;
+            }
         }
         const int have = card->getCounters().value(card->counterIdForType(QStringLiteral("loyalty")), 0);
         if (extra.loyalty != 0 && have + extra.loyalty <= 0) {
             // a minus ability that would empty the planeswalker is the state-based death the mana path does not run
-            return refused(
-                QStringLiteral("%1 has %2 loyalty and it costs %3").arg(card->getName()).arg(have).arg(-extra.loyalty),
-                false, ManaRefusal::CannotPay);
+            if (const auto result = stop(refused(QStringLiteral("%1 has %2 loyalty and it costs %3")
+                                                     .arg(card->getName())
+                                                     .arg(have)
+                                                     .arg(-extra.loyalty),
+                                                 false, ManaRefusal::CannotPay))) {
+                return *result;
+            }
         }
     }
     if (extra.mill > 0) {
@@ -3130,8 +3308,11 @@ ManaTapResult ManaTapper::check(Server_Card *card,
         }
         const int deckSize = serverrules::millableCards(player);
         if (deckSize < extra.mill) {
-            return refused(QStringLiteral("your library has %1 cards and it mills %2").arg(deckSize).arg(extra.mill),
-                           false, ManaRefusal::CannotPay);
+            if (const auto result = stop(
+                    refused(QStringLiteral("your library has %1 cards and it mills %2").arg(deckSize).arg(extra.mill),
+                            false, ManaRefusal::CannotPay))) {
+                return *result;
+            }
         }
         if (const Server_Card *changer = serverrules::millCostChanger(game, library, player, extra.mill)) {
             return refused(QStringLiteral("%1 changes where cards go; mill them by hand").arg(changer->getName()),
@@ -3140,7 +3321,9 @@ ManaTapResult ManaTapper::check(Server_Card *card,
     }
     if (ability.selfDamage > 0) {
         if (!player->hasLifeCounter()) {
-            return refused(QStringLiteral("this player has no life counter"));
+            if (const auto result = stop(refused(QStringLiteral("this player has no life counter")))) {
+                return *result;
+            }
         }
         // CR 605.3: the damage is dealt as the ability resolves, so one the planner would need a prompt for is left
         // to the player (DamagePlanner's immediateDamageRefusal).
@@ -3156,17 +3339,14 @@ ManaTapResult ManaTapper::check(Server_Card *card,
     }
     const rules::Match cond = conditionHolds(ability, checkFace, card, player, game, library);
     if (cond == rules::Match::No) {
-        return refused(QStringLiteral("this mana ability's condition is not met"), false, ManaRefusal::ConditionFalse);
+        if (const auto result = stop(refused(QStringLiteral("this mana ability's condition is not met"), false,
+                                             ManaRefusal::ConditionFalse))) {
+            return *result;
+        }
     }
     if (cond == rules::Match::Unknown) {
         return refused(QStringLiteral("can't tell whether this mana ability's condition is met; tap it by hand"), true);
     }
-    if (gatesOnly) {
-        ManaTapResult gates;
-        gates.status = ManaTapResult::Done;
-        return gates;
-    }
-
     QString options;
     if (ability.reflected) {
         bool known = true;
@@ -3183,7 +3363,10 @@ ManaTapResult ManaTapper::check(Server_Card *card,
                            true);
         }
         if (options.isEmpty()) {
-            return refused(QStringLiteral("no permanent could produce mana of the kind it needs"));
+            if (const auto result =
+                    stop(refused(QStringLiteral("no permanent could produce mana of the kind it needs")))) {
+                return *result;
+            }
         }
     } else {
         options = optionsOf(ability, card, player, library);
@@ -3200,7 +3383,10 @@ ManaTapResult ManaTapper::check(Server_Card *card,
         return refused(QStringLiteral("no commander colour identity to produce mana of"), true);
     }
     if (ability.notedType && options.isEmpty()) {
-        return refused(QStringLiteral("no mana type has been noted for this permanent; nothing to add"));
+        if (const auto result =
+                stop(refused(QStringLiteral("no mana type has been noted for this permanent; nothing to add")))) {
+            return *result;
+        }
     }
     if (ability.chosenColor && options.isEmpty()) {
         return refused(QStringLiteral("no colour has been chosen for this permanent; tap it by hand"), true);
@@ -3236,7 +3422,10 @@ ManaTapResult ManaTapper::check(Server_Card *card,
             baseExact = false;
         }
     }
-    {
+    if (dry && !tapModifiers) {
+        tapModifiers = anyTapModifier(game, library);
+    }
+    if (!dry || *tapModifiers) {
         // Refuse before asking the ability's own colour question when a tap bonus can't be read (the question would
         // send the player back to tap by hand after picking a colour).
         QString unreadable;
@@ -3258,11 +3447,13 @@ ManaTapResult ManaTapper::check(Server_Card *card,
         // (`AddCounter<N/TYPE>`: it gains N, so there is nothing to require).
         xHeld = card->getCounters().value(card->counterIdForType(ability.counterCostType), 0);
         if (ability.counterCostAmount > 0 && xHeld < ability.counterCostAmount) {
-            return refused(QStringLiteral("%1 needs %2 %3 counters to remove")
-                               .arg(card->getName())
-                               .arg(ability.counterCostAmount)
-                               .arg(ability.counterCostType.toLower()),
-                           false, ManaRefusal::CannotPay);
+            if (const auto result = stop(refused(QStringLiteral("%1 needs %2 %3 counters to remove")
+                                                     .arg(card->getName())
+                                                     .arg(ability.counterCostAmount)
+                                                     .arg(ability.counterCostType.toLower()),
+                                                 false, ManaRefusal::CannotPay))) {
+                return *result;
+            }
         }
         xRemoved = ability.counterCostAmount;
     }
@@ -3270,10 +3461,53 @@ ManaTapResult ManaTapper::check(Server_Card *card,
         // STORAGE-MANA: X is read from `choice` (ManaAbility::xCounter says how); nothing given asks.
         xHeld = card->getCounters().value(card->counterIdForType(ability.xCounter), 0);
         if (!ability.xAddsBase && xHeld < 1) {
-            return refused(
-                QStringLiteral("%1 has no %2 counters to remove").arg(card->getName(), ability.xCounter.toLower()),
-                false, ManaRefusal::CannotPay);
+            if (const auto result = stop(refused(
+                    QStringLiteral("%1 has no %2 counters to remove").arg(card->getName(), ability.xCounter.toLower()),
+                    false, ManaRefusal::CannotPay))) {
+                return *result;
+            }
         }
+    }
+    if (dry) {
+        // Nothing is asked and nothing changes. An amount that X, a pick or the pool decides is said as 0.
+        const bool open = !ability.xCounter.isEmpty() || ability.doublePool || ability.tapAmountIsX ||
+                          ability.sacAmountIsX || ability.sacToExile;
+        const bool choose = ability.choose || !ability.xCounter.isEmpty();
+        const QString letters = ability.eachColor ? eachColor : ability.reflected || choose ? options : ability.fixed;
+        const int count = open ? 0 : qMax(0, amount);
+        if (ability.eachColor) {
+            shapeDryRun(*dry, letters, false, 0);
+        } else if (count == 0 && !choose) {
+            shapeDryRun(*dry, letters.left(1), false, 0);
+            dry->amount = 0;
+        } else {
+            const bool repeated = !choose && ability.counted && !letters.isEmpty();
+            shapeDryRun(*dry, repeated ? QString(count, letters.at(0)) : letters, choose, count);
+        }
+        if (open) {
+            dry->amount = 0;
+        } else if (*tapModifiers && (ability.choose ? count > 0 : !produced.isEmpty())) {
+            QStringList runs;
+            if (ability.choose) {
+                for (const QChar c : std::as_const(options)) {
+                    runs << QString(count, c);
+                }
+            } else {
+                runs << produced;
+            }
+            if (const auto refusal =
+                    dryResolve(game, library, player, card, ability.taps, runs, ability.choose, *dry)) {
+                if (const auto result = stop(refused(refusal->reason, refusal->unsupported))) {
+                    return *result;
+                }
+            }
+        }
+        ManaTapResult result;
+        result.status = dry->blocker == ManaRefusal::None ? ManaTapResult::Done : ManaTapResult::Refused;
+        result.refusalKind = dry->blocker;
+        return result;
+    }
+    if (!ability.xCounter.isEmpty()) {
         const QString letters = ability.choose ? options : ability.fixed;
         QStringList picks = choice;
         bool named = false;
@@ -3966,19 +4200,19 @@ ManaTapResult ManaTapper::checkAny(Server_Card *card, const QStringList &choice)
     return combined;
 }
 
-ManaSummary ManaTapper::summary(Server_Card *card) const
+std::optional<ManaSummary> ManaTapper::summary(Server_Card *card) const
 {
-    ManaSummary out;
     const Server_CardZone *zone = card->getZone();
     if (!game->getAutomateCardEffects() || !zone || zone->getName() != ZoneNames::TABLE || card->getFaceDown() ||
         !serverrules::exists(card)) {
-        return out;
+        return std::nullopt;
     }
     serverrules::BoardEvalScope evalScope(game, library);
     const rules::CardFace *face = effectiveManaFaceOf(game, library, card);
     if (!face) {
-        return out;
+        return std::nullopt; // no script, or no single face: the server says nothing about this card
     }
+    ManaSummary out;
     const bool refusedLine = hasRefusedManaLine(*face);
     if (!refusedLine && !mayHaveBattlefieldManaAbility(game, library, card, *face)) {
         return out;
@@ -3990,45 +4224,37 @@ ManaSummary ManaTapper::summary(Server_Card *card) const
     }
     out.unmodelled = refusedLine && inspected.loss.kind != AbilityLossKind::Lost;
 
+    std::optional<bool> sick; // of this card: the same for every ability
     QList<std::pair<ManaChoiceOption, ManaSummaryAbility>> options;
     for (int i = 0; i < inspected.abilities.size(); ++i) {
         const rules::ManaAbility &ability = inspected.abilities[i];
-        // A counter ability asks for X, which a summary can't say.
-        if (!ability.isSupported() || !ability.xCounter.isEmpty()) {
+        if (!ability.isSupported()) {
             out.unmodelled = true;
             continue;
         }
         const QString key = isGranted(ability) ? ability.source : QString();
+        ManaDryRun dry;
+        dry.inspected = &inspected;
+        const ManaTapResult checked = check(card, i, {}, key, &dry);
+        if (checked.unsupported) {
+            out.unmodelled = true; // the tap is left to the player
+        }
+
         ManaSummaryAbility entry;
-        if (ability.taps && tapBlockedBySickness(game, library, card)) {
+        if (ability.taps && !sick) {
+            sick = tapBlockedBySickness(game, library, card);
+        }
+        if (ability.taps && *sick) {
             entry.refusalKind = ManaRefusal::SummoningSick;
         } else if (conditionHolds(ability, *inspected.face, card, player, game, library) == rules::Match::No) {
             entry.refusalKind = ManaRefusal::ConditionFalse;
-        } else {
-            const ManaTapResult checked = check(card, i, {}, key, true);
-            if (checked.status == ManaTapResult::Refused) {
-                entry.refusalKind = checked.refusalKind;
-            }
+        } else if (checked.status == ManaTapResult::Refused) {
+            entry.refusalKind = checked.refusalKind;
         }
-
-        const ResolvedManaOutput output = resolveManaOutput(ability, card, player, game, library);
-        if (!output.ok) {
-            if (entry.refusalKind == ManaRefusal::None) {
-                out.unmodelled = true; // it can be activated, but what it adds is only known once it is paid
-                continue;
-            }
-            entry.amount = 0;
-        } else if (output.choose) {
-            entry.choose = true;
-            entry.produces = inWubrgcOrder(output.options);
-            entry.amount = output.amount;
-            entry.combination = output.amount > 1 && !ability.singleColor;
-        } else if (output.options.count(output.options.at(0)) == output.options.size()) {
-            entry.produces = output.options.left(1);
-            entry.amount = static_cast<int>(output.options.size());
-        } else {
-            entry.produces = inWubrgcOrder(output.options);
-        }
+        entry.choose = dry.choose;
+        entry.produces = dry.produces;
+        entry.amount = dry.amount;
+        entry.combination = dry.choose && dry.amount > 1 && !ability.singleColor;
 
         const int triggerDamage = ability.taps ? tapTriggerDamageOf(library, card, *inspected.face, inspected.loss) : 0;
         const ManaChoiceOption option =
@@ -4048,12 +4274,14 @@ ManaSummary ManaTapper::summary(Server_Card *card) const
         entry.restriction = option.restriction;
         entry.dynamic = ability.condition.conditional || ability.upgraded || ability.counted ||
                         ability.commanderIdentity || ability.chosenColor || ability.notedType || ability.reflected ||
-                        ability.eachColor || ability.doublePool;
+                        ability.eachColor || ability.doublePool || !ability.xCounter.isEmpty() || ability.sacToExile ||
+                        dry.changed || dry.partial;
         entry.taps = ability.taps;
 
         // As in checkAny(): one that is the same in all the player can see is listed once.
         const bool listed = std::any_of(options.cbegin(), options.cend(), [&](const auto &other) {
-            return other.second.choose == entry.choose && other.first.sameForPlayer(option);
+            return other.second.choose == entry.choose && other.second.refusalKind == entry.refusalKind &&
+                   other.second.dynamic == entry.dynamic && other.first.sameForPlayer(option);
         });
         if (!listed) {
             options.append({option, entry});
@@ -9814,7 +10042,7 @@ std::optional<CostPayResult> CostPayer::totalCost(PayWork &work) const
                     }
                     int offeredPower = 0;
                     if (pick.anyCount  ? (!totalPowerOf(*library, candidates, candidateIds, offeredPower) ||
-                                         offeredPower < pick.minTotalPower)
+                                          offeredPower < pick.minTotalPower)
                         : pick.countsX ? false
                                        : candidates.size() < pick.count) {
                         result.optionalCostGone = result.optionalCostCharged && !neededForMana;
@@ -9850,8 +10078,8 @@ std::optional<CostPayResult> CostPayer::totalCost(PayWork &work) const
                         altNeeded.anyNumber = pick.countsX;
                         altNeeded.text =
                             QStringLiteral("Choose %1 card(s) to %2 for %3")
-                                .arg(pick.anyCount ? QStringLiteral("creatures with total power %1 or more")
-                                                         .arg(pick.minTotalPower)
+                                .arg(pick.anyCount  ? QStringLiteral("creatures with total power %1 or more")
+                                                          .arg(pick.minTotalPower)
                                      : pick.countsX ? QStringLiteral("any number of")
                                                     : QString::number(pick.count))
                                 .arg(pick.kind == rules::AltCostPick::Discard  ? QStringLiteral("discard")
