@@ -40,8 +40,9 @@ given by `--telemetry <file>`. Fields:
 - `--invariants=every|turn|end` (default `turn`): `every` checks after each command (reconnect parity once per phase),
   `turn` after each turn, `end` once at the end of the game. Failures found by `turn` or `end` still have the full
   command log. Seed 1, Tier A, in parallel with other games: `every` 48.6 s, `turn` about 26 s, `end` 15.9 s.
-- `SIM_SUITE3=1` enables the `Suite3*` gtest cases (probe on Tier A and B, adversarial on Tier A). CI's sim gate sets it
-  and plays the two Tier A ones with the plain Tier A games (`GATE_TESTS` in `.ci/server_test_shards.py`).
+- `SIM_SUITE3=1` enables the `Suite3*` gtest cases (probe on Tier A and B, adversarial on Tier A). CI's sim gate and
+  `tools/claude/full_suite.py` set it and require the two Tier A ones with the plain Tier A games (`GATE_TESTS` in
+  `.ci/server_test_shards.py`).
 
 ## Known server bugs the probe reports (XFAIL)
 

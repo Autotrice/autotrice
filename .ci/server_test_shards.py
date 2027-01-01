@@ -38,7 +38,7 @@ GATE_TESTS = (GATE, "Suite3ProbeUndoTierA", "Suite3AdversarialTierA")
 # Whole numbers on purpose: every job works the plan out again, and the rounding of a sum of fractions depends on
 # the order of the terms, which differs from one Python process to the next.
 LINK_COST = 60
-SIM_COST = 200000  # nine long games, one after the other, while the other cores idle
+SIM_COST = 60000  # nine games, one after the other, while the other cores idle (81 s in CI Release)
 
 
 def in_gate(name):
