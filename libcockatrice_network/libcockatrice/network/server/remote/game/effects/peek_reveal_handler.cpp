@@ -16,6 +16,7 @@
 
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/effect_limits.h>
 #include <libcockatrice/rules/link_specs/peek_reveal_link_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -27,7 +28,7 @@ namespace
 {
 
 const QString kFamily = QStringLiteral("PeekAndReveal");
-constexpr int kMaxPeek = 20;
+using rules::kMaxPeek;
 /// A computed amount may name a whole library (`TargetedPlayer$CardsInLibrary`, Mindblaze), which is far more than
 /// the literal cap; a computed peek still stops at a sane bound.
 constexpr int kMaxComputedPeek = 250;

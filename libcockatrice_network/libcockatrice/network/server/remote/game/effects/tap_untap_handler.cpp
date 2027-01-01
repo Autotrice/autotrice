@@ -20,6 +20,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effect_limits.h>
 #include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/link_condition.h>
 #include <libcockatrice/rules/link_specs/tap_untap_link_spec.h>
@@ -517,7 +518,7 @@ public:
         if (candidates.isEmpty()) {
             return QStringLiteral("you control no other untapped creature to station with");
         }
-        if (candidates.size() > 100) {
+        if (candidates.size() > rules::kMaxListedCandidates) {
             return QStringLiteral("too many creatures to list; station by hand");
         }
         PromptSpec prompt;
@@ -644,7 +645,7 @@ public:
                 }
                 continue;
             }
-            if (candidates.size() > 100) {
+            if (candidates.size() > rules::kMaxListedCandidates) {
                 return QStringLiteral("too many permanents to list; untap by hand");
             }
             PromptSpec prompt;
@@ -740,7 +741,7 @@ public:
         if (candidates.isEmpty()) {
             return {};
         }
-        if (candidates.size() > 100) {
+        if (candidates.size() > rules::kMaxListedCandidates) {
             return QStringLiteral("too many permanents to list; tap by hand");
         }
         int most = candidates.size();

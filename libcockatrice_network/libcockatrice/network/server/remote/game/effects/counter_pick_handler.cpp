@@ -26,6 +26,7 @@
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effect_limits.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/link_specs/counter_pick_link_spec.h>
 #include <libcockatrice/rules/player_spec.h>
@@ -56,7 +57,7 @@ PromptSpec putOrRemovePrompt(int responderId, int count, const QString &kind, co
 }
 
 /// The most permanents a Choices$ pick offers (the same cap as the PutCounter pick).
-constexpr int kMaxChoices = 40;
+using rules::kMaxChoices;
 
 /// The named counters on @p card, kind to count (only counts above zero).
 QMap<QString, int> namedCounters(const Server_Card *card)

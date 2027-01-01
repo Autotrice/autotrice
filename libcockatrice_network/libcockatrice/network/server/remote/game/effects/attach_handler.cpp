@@ -34,6 +34,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effect_limits.h>
 #include <libcockatrice/rules/link_specs/attach_link_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/token_effect.h>
@@ -47,7 +48,7 @@ namespace
 {
 
 const QString kFamily = QStringLiteral("Attach");
-constexpr int kMaxChoices = 40;
+using rules::kMaxChoices;
 
 /// Moves the Aura from the stack to the battlefield and attaches it. Undo detaches it and puts it back on the
 /// stack where it was, and is refused once the Aura or its host has left the battlefield.

@@ -36,6 +36,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effect_limits.h>
 #include <libcockatrice/rules/link_specs/counter_defined_link_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/rules_primitives.h>
@@ -73,7 +74,7 @@ namespace
 
 const QString kFamily = QStringLiteral("CounterDefined");
 const QString kPlusCounter = QStringLiteral("P1P1");
-constexpr int kMaxChoices = 40;
+using rules::kMaxChoices;
 
 struct Subject
 {
