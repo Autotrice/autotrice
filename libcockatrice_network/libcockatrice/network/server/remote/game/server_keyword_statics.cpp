@@ -438,6 +438,9 @@ QStringList selfExemptQualities(Server_Game *game, const rules::CardScriptLibrar
 
 QStringList printedKeywordsOf(const rules::CardScriptLibrary &library, const Server_Card *card)
 {
+    if (card->getFaceDown()) {
+        return {}; // CR 708.2a: no abilities of its own; the hidden face is never read
+    }
     const Server_CardZone *zone = card->getZone();
     Server_Game *game = zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr;
     if (const rules::CardFace *swapped = serverrules::swappedTextBoxFaceOf(game, card)) {
@@ -638,7 +641,9 @@ bool keywordWalkRead()
 GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     GrantedKeywords result;
-    if (!game || !card || card->getFaceDown()) {
+    // CR 708.2a: a face-down card has no abilities of its own but can be granted keywords, so it reads the grants; its
+    // hidden face is never read (printedKeywordsOf answers nothing for it).
+    if (!game || !card) {
         return result;
     }
     // ZONE-SET: a keyword line applies only in the zones its AffectedZone$ names; All reaches every zone.
