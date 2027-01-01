@@ -89,7 +89,7 @@ public:
             notice.set_notice_type(Event_GameLogNotice::GAME_END_EFFECT);
             notice.set_card_name(source.toStdString());
             notice.set_reason(reason.toStdString());
-            ges.enqueueGameEvent(notice, id);
+            ges.enqueueNoticeEvent(notice, id, game ? game->nextUndoEntryId() : -1);
         }
         if (concede.isEmpty()) {
             return;

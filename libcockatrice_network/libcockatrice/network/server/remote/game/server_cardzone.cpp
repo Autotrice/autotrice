@@ -78,6 +78,9 @@ void Server_CardZone::shuffle(int start, int end)
 
     randompick::shuffleRange(cards, start, end, [](int bound) { return static_cast<int>(rng->rand(0, bound - 1)); });
     playersWithWritePermission.clear();
+    if (name == QLatin1String(ZoneNames::DECK) && player && player->getGame()) {
+        player->getGame()->noteLibraryShuffled(player->getPlayerId());
+    }
 }
 
 void Server_CardZone::restoreCardOrder(const QList<int> &cardIds)
@@ -394,6 +397,7 @@ void Server_CardZone::notifyStack(const Server_Card *card, bool added)
         player->getGame()->stack().stackCardAdded(player->getPlayerId(), card->getId());
     } else {
         player->getGame()->stack().stackCardRemoved(player->getPlayerId(), card->getId());
+        player->getGame()->noteStackCardRemoved(player->getPlayerId(), card->getId());
     }
 }
 

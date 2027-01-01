@@ -834,6 +834,21 @@ public:
     {
         noticeState.clearPlayer(playerId);
     }
+    /// web#856: marks open library commander-return offers for @p playerId as having an unknown position.
+    void noteLibraryShuffled(int playerId)
+    {
+        noticeState.libraryShuffled(playerId);
+    }
+    /// web#856: clears @p playerId's empty-library alert after a draw is undone.
+    void noteDrawUndone(int playerId)
+    {
+        noticeState.drawUndone(playerId);
+    }
+    /// web#856: drops any open resolve refusal for a card that left @p ownerId's stack.
+    void noteStackCardRemoved(int ownerId, int cardId)
+    {
+        noticeState.stackCardRemoved(ownerId, cardId);
+    }
     /// Cancels the pending prompt when @p playerId is its caster or responder (left or conceded).
     void cancelPromptFor(int playerId, GameEventStorage &ges);
     /// SPLICE: the open splice offers (which cards from hand to splice onto a spell being cast). Only the caster, and

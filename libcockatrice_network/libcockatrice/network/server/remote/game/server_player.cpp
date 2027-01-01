@@ -2749,6 +2749,7 @@ Server_Player::cmdUndoDraw(const Command_UndoDraw & /*cmd*/, ResponseContainer &
                                 zones.value(ZoneNames::DECK), 0, 0, false, true);
     delete cardToMove;
     if (retVal == Response::RespOk) {
+        game->noteDrawUndone(playerId);
         game->noteCardsDrawn(playerId, 1, true);
         // The trigger the draw offered goes with the undone draw (CR 603.2).
         effectsupport::withdrawOffers(game, takeDrawOffers(cardId), ges);

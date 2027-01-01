@@ -666,11 +666,20 @@ HiddenNames findHiddenNames(const QString &text,
                 (zone->getName() == QLatin1String(ZoneNames::DECK) ? copies.inLibrary : copies.elsewhere) = true;
                 const bool inDeck = zone->getName() == QLatin1String(ZoneNames::DECK);
                 if (player->getPlayerId() != actorId) {
-                    copies.hiddenFromActor |= !inDeck;
+                    if (!inDeck && card->getFaceDown() && card->mayLookFaceDown(actorId)) {
+                        copies.ofActor = true;
+                    } else {
+                        copies.hiddenFromActor |= !inDeck;
+                    }
                 } else if (inDeck) {
                     copies.inActorLibrary = true;
+                } else if (!card->getFaceDown() || zone->getName() == QLatin1String(ZoneNames::TABLE) ||
+                           card->mayLookFaceDown(actorId)) {
+                    // CR 708.5: a player may look at their own face-down permanents at any time.
+                    copies.ofActor = true;
                 } else {
-                    copies.ofActor |= !card->getFaceDown();
+                    // A face-down card in exile or another zone the actor may not look at stays hidden from them.
+                    copies.hiddenFromActor = true;
                 }
             }
         }
@@ -7642,7 +7651,7 @@ Server_Game::resolveLossNow(Server_Player *player, const QList<GameLossReason> &
                 notice.set_reason("loses");
                 break;
         }
-        ges.enqueueGameEvent(notice, player->getPlayerId());
+        ges.enqueueNoticeEvent(notice, player->getPlayerId(), nextUndoEntryId());
     }
     return LossOutcome::Lost;
 }

@@ -23,12 +23,12 @@ no longer supports it.
 |---|---|---|
 | 37 `effect_static_details` | The typed form of each `effect_statics` line, same order. `card_text` is card-script words only. A face-down card is never named, here or in `effect_statics`. | `effectStaticLines` |
 | 43 `is_full_state` | This event is a full snapshot. | `createGameStateChangedEvent`, `createGameJoinedEvent` |
-| 44 `lethal_alerts` | Players at a losing state that has been announced. | `NoticeState::fill` |
-| 45 `game_end_effects` | A card that says a player wins or loses. | `NoticeState::fill` |
+| 44 `lethal_alerts` | Players at a losing state that has been announced. `EMPTY_LIBRARY` is cleared when a draw is undone or the resolve/snapshot entry that raised it is undone. | `NoticeState::fill` |
+| 45 `game_end_effects` | A card that says a player wins or loses; dropped when the resolve that raised it is undone. | `NoticeState::fill` |
 | 46 `partial_reminder` | The last spell was only partly resolved by the server, redacted per recipient as the notice was; dropped when the next turn begins, when an undo takes back that resolve (matched by its controller and card, whoever undoes) or when a rewind goes back past the point it was raised. | `NoticeState::fill` |
-| 47 `resolve_refusals` | Stack objects the server refused to resolve, redacted per recipient as the notice was; `player_id` is the owner of the spell, since card ids are only unique per player. A refusal about a card that is not on a stack is only in the log. | `NoticeState::fill` |
-| 48 `commander_returns` | The recipient's own commanders that may go back to the command zone; an unanswered offer lapses when the owner's next turn begins. | `NoticeState::fill` |
-| 49 `saga_sacrifices` | The recipient's own finished Sagas waiting to be sacrificed. | `NoticeState::fill` |
+| 47 `resolve_refusals` | Stack objects the server refused to resolve, redacted per recipient as the notice was; `player_id` is the owner of the spell, since card ids are only unique per player. Cleared when the card leaves its stack so a later recast never inherits an older refusal. A refusal about a card that is not on a stack is only in the log. | `NoticeState::fill` |
+| 48 `commander_returns` | The recipient's own commanders that may go back to the command zone; an unanswered offer lapses when the owner's next turn begins. Once that library is shuffled, `position` is omitted (default `-1`) so reconnecting cannot reveal where the commander landed, while the offer itself stays open. | `NoticeState::fill` |
+| 49 `saga_sacrifices` | The recipient's own finished Sagas waiting to be sacrificed, rechecked with `sagaChaptersAwaitingSacrifice` so undoing a final chapter drops the offer. | `NoticeState::fill` |
 
 ### Other messages
 

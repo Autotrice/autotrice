@@ -36,6 +36,12 @@ public:
     /// A turn began: the partial-resolve reminder was for the turn before, and @p playerId's unanswered commander
     /// returns lapse.
     void turnStarted(int playerId);
+    /// @p playerId's library was shuffled: open library commander-return offers no longer expose a position.
+    void libraryShuffled(int playerId);
+    /// @p playerId undid a draw: any open empty-library alert for them is cleared.
+    void drawUndone(int playerId);
+    /// A card left @p ownerId's stack: any open resolve refusal for it is dropped so a later recast never inherits it.
+    void stackCardRemoved(int ownerId, int cardId);
     /// A player conceded or left.
     void clearPlayer(int playerId);
     void clearAll();
@@ -85,12 +91,23 @@ private:
         QString cardName;   ///< as the notice said it
         QString cardAtZone; ///< the card's name when offered
         int chapters = 0;
+        bool positionKnown = true; ///< cleared once the library is shuffled so reconnect never leaks the new index
+    };
+    struct EmptyLibrary
+    {
+        int playerId = -1;
+        int recordMark = -1; ///< >= 0: the resolve/snapshot entry that raised it; -1: none yet
+        int casterId = -1;
+        int cardId = -1;
     };
     struct GameEnd
     {
         int playerId = -1;
         QString cardName;
         bool wins = false;
+        int recordMark = -1;
+        int casterId = -1;
+        int cardId = -1;
     };
 
     void recordRefusal(const Server_Game &game,
@@ -110,7 +127,7 @@ private:
     std::optional<Partial> partial;
     QMap<int, QList<Offer>> commanderReturns; ///< by owner
     QMap<int, QList<Offer>> sagaSacrifices;   ///< by controller
-    QSet<int> emptyLibrary;
+    QList<EmptyLibrary> emptyLibrary;
     QSet<QPair<int, int>> lethal; ///< player id and LethalAlert::Reason
     QList<GameEnd> gameEnds;
 };

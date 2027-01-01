@@ -29,6 +29,9 @@ struct NoticeSpells
     /// Undo: the oldest resolve record it takes back, and the (caster, stack card) of each resolve it takes back.
     int undoneFromRecordId = -1;
     QList<QPair<int, int>> undone;
+    /// Smallest resolve/snapshot entry id the command emitting this notice could push (game->nextUndoEntryId() when
+    /// enqueued); lets NoticeState avoid blaming an older unrelated entry when no entry is pushed.
+    int minRecordId = -1;
 };
 
 class GameEventStorageItem
@@ -136,6 +139,8 @@ public:
     /// Queues an event for @p recipientId alone that the others must not even notice: it is sent by itself after the
     /// other events, so it never changes how those are split into containers.
     void enqueuePrivateAside(const ::google::protobuf::Message &event, int playerId, int recipientId);
+    /// Enqueues a log notice and records @p minRecordId (game->nextUndoEntryId() at enqueue time) on its NoticeSpells.
+    void enqueueNoticeEvent(const Event_GameLogNotice &notice, int playerId, int minRecordId);
     /// Sends the queued events in order. A container has one private recipient, so a new pair of containers starts
     /// whenever the recipient changes; otherwise the last one would get every player's hidden cards.
     void sendToGame(Server_Game *game);

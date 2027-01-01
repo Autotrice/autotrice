@@ -86,6 +86,16 @@ void GameEventStorage::enqueuePrivateAside(const ::google::protobuf::Message &ev
     noteResolvingCard(dynamic_cast<const Event_GameLogNotice *>(&event));
 }
 
+void GameEventStorage::enqueueNoticeEvent(const Event_GameLogNotice &notice, int playerId, int minRecordId)
+{
+    enqueueGameEvent(notice, playerId);
+    NoticeSpells spells = gameEventList.last()->getSpells();
+    spells.cardId = resolvingCardId;
+    spells.casterId = resolveControllerId;
+    spells.minRecordId = minRecordId;
+    gameEventList.last()->setSpells(spells);
+}
+
 void GameEventStorage::noteResolvingCard(const Event_GameLogNotice *notice)
 {
     if (!notice) {

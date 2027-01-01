@@ -194,6 +194,22 @@ TEST_F(NoticeStateRefusalTest, ARefusalForASpellThatLeftTheStackLandsNowhere)
     expectOnlyTheOpponentsRefusal(theirs, reason);
 }
 
+TEST_F(NoticeStateRefusalTest, ARefusalIsClearedWhenTheSpellLeavesTheStack)
+{
+    startGame();
+    Server_Card *spell = put(players[0], QStringLiteral("Test Blocked"), ZoneNames::STACK);
+    ASSERT_NE(resolve(players[0], spell), Response::RespOk);
+    ASSERT_EQ(joinedAs(0).resolve_refusals_size(), 1);
+
+    // Leaving the stack clears the refusal even if the card later returns with the same id (e.g. flashback).
+    move(players[0], spell, ZoneNames::STACK, ZoneNames::GRAVE);
+    EXPECT_EQ(joinedAs(0).resolve_refusals_size(), 0);
+    move(players[0], spell, ZoneNames::GRAVE, ZoneNames::STACK);
+    for (const int id : everyone()) {
+        EXPECT_EQ(joined(id).resolve_refusals_size(), 0) << id;
+    }
+}
+
 TEST_F(NoticeStateRefusalTest, ANamesakeIdAloneIsNoMatch)
 {
     startGame();

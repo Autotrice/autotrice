@@ -10,6 +10,8 @@
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_shuffle.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_draw.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 
 namespace
@@ -22,7 +24,11 @@ protected:
         addScript(QStringLiteral("Name:Test Draw Scry\nManaCost:U\nTypes:Sorcery\n"
                                  "A:SP$ Draw | NumCards$ 1 | SubAbility$ DBScry\n"
                                  "SVar:DBScry:DB$ Scry | ScryNum$ X\n"));
+        addScript(QStringLiteral("Name:Test Draw Three\nManaCost:2 U\nTypes:Sorcery\n"
+                                 "A:SP$ Draw | NumCards$ 3\n"));
         addScript(QStringLiteral("Name:Test Win\nManaCost:W\nTypes:Sorcery\nA:SP$ WinsGame | Defined$ You\n"));
+        addScript(QStringLiteral("Name:Test Pact Loss\nManaCost:0\nTypes:Sorcery\n"
+                                 "A:SP$ LosesGame | UnlessCost$ 3 U U | UnlessPayer$ You | Defined$ You\n"));
         addScript(QStringLiteral("Name:Test Short Saga\nManaCost:W\nTypes:Enchantment Saga\n"
                                  "K:Chapter:1:DBOne\nSVar:DBOne:DB$ GainLife | LifeAmount$ 1\n"));
         addScript(QStringLiteral("Name:Test Commander\nManaCost:W\nTypes:Legendary Creature Human\nPT:2/2\n"));
@@ -93,6 +99,63 @@ TEST_F(NoticeStateSnapshotTest, AnEmptyLibraryDrawIsKept)
     EXPECT_TRUE(hasAlert(LethalAlert::EMPTY_LIBRARY, pid(1)));
 }
 
+TEST_F(NoticeStateSnapshotTest, AnEmptyLibraryAlertIsClearedByUndoDraw)
+{
+    startGame();
+    const int deckSize = players[1]->getZones().value(ZoneNames::DECK)->getCards().size();
+    ASSERT_GT(deckSize, 1);
+    GameCommand drawMost;
+    drawMost.MutableExtension(Command_DrawCards::ext)->set_number(deckSize - 1);
+    ASSERT_EQ(command(players[1], drawMost), Response::RespOk);
+
+    GameCommand drawOver;
+    drawOver.MutableExtension(Command_DrawCards::ext)->set_number(3);
+    ASSERT_EQ(command(players[1], drawOver), Response::RespOk);
+    ASSERT_TRUE(hasAlert(LethalAlert::EMPTY_LIBRARY, pid(1)));
+
+    GameCommand undoDraw;
+    undoDraw.MutableExtension(Command_UndoDraw::ext);
+    ASSERT_EQ(command(players[1], undoDraw), Response::RespOk);
+    EXPECT_FALSE(hasAlert(LethalAlert::EMPTY_LIBRARY, pid(1)));
+}
+
+TEST_F(NoticeStateSnapshotTest, AnEmptyLibraryAlertIsClearedByUndoResolve)
+{
+    startGame();
+    const int deckSize = players[0]->getZones().value(ZoneNames::DECK)->getCards().size();
+    ASSERT_GT(deckSize, 1);
+    // Keep one card in the library so Test Draw Three draws the last card and raises EMPTY_LIBRARY.
+    Server_Card *spell = put(players[0], QStringLiteral("Test Draw Three"), ZoneNames::HAND);
+    Server_CardZone *deck = players[0]->getZones().value(ZoneNames::DECK);
+    while (deck->getCards().size() > 1) {
+        move(players[0], deck->getCards().last(), ZoneNames::DECK, ZoneNames::EXILE);
+    }
+    move(players[0], spell, ZoneNames::HAND, ZoneNames::STACK);
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
+    ASSERT_TRUE(hasAlert(LethalAlert::EMPTY_LIBRARY, pid(0)));
+    undoResolve(players[0]);
+    EXPECT_FALSE(hasAlert(LethalAlert::EMPTY_LIBRARY, pid(0)));
+}
+
+TEST_F(NoticeStateSnapshotTest, AZeroCardEmptyLibraryDrawSurvivesUndoingThePreviousResolve)
+{
+    startGame();
+    cast(players[0], QStringLiteral("Test Bear"));
+    Server_CardZone *deck = players[1]->getZones().value(ZoneNames::DECK);
+    while (!deck->getCards().isEmpty()) {
+        move(players[1], deck->getCards().last(), ZoneNames::DECK, ZoneNames::EXILE);
+    }
+    // Cast a second Bear on player 0 right before player 1 attempts a 0-card draw (no snapshot entry pushed).
+    cast(players[0], QStringLiteral("Test Bear"));
+    GameCommand drawEmpty;
+    drawEmpty.MutableExtension(Command_DrawCards::ext)->set_number(1);
+    ASSERT_EQ(command(players[1], drawEmpty), Response::RespOk);
+    ASSERT_TRUE(hasAlert(LethalAlert::EMPTY_LIBRARY, pid(1)));
+
+    undoResolve(players[0]);
+    EXPECT_TRUE(hasAlert(LethalAlert::EMPTY_LIBRARY, pid(1)));
+}
+
 TEST_F(NoticeStateSnapshotTest, ACommanderReturnIsOfferedFromEachZoneToItsOwnerOnly)
 {
     startGame(true);
@@ -116,6 +179,33 @@ TEST_F(NoticeStateSnapshotTest, ACommanderReturnIsOfferedFromEachZoneToItsOwnerO
             move(players[0], card, zone, ZoneNames::TABLE);
             EXPECT_EQ(joinedAs(0).commander_returns_size(), 0);
         }
+    }
+}
+
+TEST_F(NoticeStateSnapshotTest, AShuffledLibraryCommanderReturnOmitsPosition)
+{
+    startGame(true);
+    Server_Card *card = commander();
+    move(players[0], card, ZoneNames::TABLE, ZoneNames::DECK);
+    const Event_GameStateChanged before = joinedAs(0);
+    ASSERT_EQ(before.commander_returns_size(), 1);
+    ASSERT_TRUE(before.commander_returns(0).has_position());
+    EXPECT_EQ(before.commander_returns(0).position(),
+              players[0]->getZones().value(ZoneNames::DECK)->getCards().indexOf(card));
+
+    GameCommand shuffle;
+    shuffle.MutableExtension(Command_Shuffle::ext)->set_zone_name(ZoneNames::DECK);
+    ASSERT_EQ(command(players[0], shuffle), Response::RespOk);
+
+    const Event_GameStateChanged after = joinedAs(0);
+    ASSERT_EQ(after.commander_returns_size(), 1);
+    EXPECT_EQ(after.commander_returns(0).card_id(), card->getId());
+    EXPECT_EQ(after.commander_returns(0).zone_name(), ZoneNames::DECK);
+    EXPECT_EQ(after.commander_returns(0).card_name(), "Test Commander");
+    EXPECT_FALSE(after.commander_returns(0).has_position());
+    EXPECT_EQ(after.commander_returns(0).position(), -1);
+    for (const int other : {pid(1), watcherId, judgeId}) {
+        EXPECT_EQ(joined(other).commander_returns_size(), 0) << other;
     }
 }
 
@@ -146,6 +236,13 @@ TEST_F(NoticeStateSnapshotTest, ASagaSacrificeIsOfferedToItsControllerWhileItSta
     for (const int other : {pid(1), watcherId, judgeId}) {
         EXPECT_EQ(joined(other).saga_sacrifices_size(), 0) << other;
     }
+    // Undoing the final chapter puts it back on the stack, so reconnect must no longer offer to sacrifice the Saga.
+    undoResolve(players[0]);
+    ASSERT_NE(offerOn(players[0]), nullptr);
+    EXPECT_EQ(joinedAs(0).saga_sacrifices_size(), 0);
+
+    ASSERT_EQ(resolve(players[0], offerOn(players[0])), Response::RespOk);
+    ASSERT_EQ(joinedAs(0).saga_sacrifices_size(), 1);
     move(players[0], saga, ZoneNames::TABLE, ZoneNames::GRAVE);
     EXPECT_EQ(joinedAs(0).saga_sacrifices_size(), 0);
 }
@@ -190,4 +287,44 @@ TEST_F(NoticeStateSnapshotTest, AGameEndEffectIsKept)
     EXPECT_EQ(state.game_end_effects(0).player_id(), pid(0));
     EXPECT_EQ(state.game_end_effects(0).card_name(), "Test Win");
     EXPECT_TRUE(state.game_end_effects(0).wins());
+
+    undoResolve(players[0]);
+    EXPECT_EQ(joinedAs(1).game_end_effects_size(), 0);
+}
+
+TEST_F(NoticeStateSnapshotTest, APactLossEffectIsDroppedWhenItsResolveIsUndone)
+{
+    startGame();
+    uis[0]->seen.clear();
+    cast(players[0], QStringLiteral("Test Pact Loss"));
+    // First prompt (if any) declines to pay UnlessCost; next prompt declines to concede ("Keep playing").
+    int answered = 0;
+    while (answered < 4) {
+        unsigned promptId = 0;
+        for (const GameEvent &event : uis[0]->seen) {
+            if (event.HasExtension(Event_PromptRequest::ext)) {
+                promptId = event.GetExtension(Event_PromptRequest::ext).prompt().prompt_id();
+            }
+        }
+        if (promptId == 0) {
+            break;
+        }
+        uis[0]->seen.clear();
+        GameCommand decline;
+        auto *response = decline.MutableExtension(Command_PromptResponse::ext);
+        response->set_prompt_id(promptId);
+        response->add_option(1);
+        ASSERT_EQ(command(players[0], decline), Response::RespOk);
+        ++answered;
+    }
+    ASSERT_GT(answered, 0);
+    QCoreApplication::processEvents();
+    const Event_GameStateChanged state = joinedAs(1);
+    ASSERT_EQ(state.game_end_effects_size(), 1);
+    EXPECT_EQ(state.game_end_effects(0).player_id(), pid(0));
+    EXPECT_EQ(state.game_end_effects(0).card_name(), "Test Pact Loss");
+    EXPECT_FALSE(state.game_end_effects(0).wins());
+
+    undoResolve(players[0]);
+    EXPECT_EQ(joinedAs(1).game_end_effects_size(), 0);
 }

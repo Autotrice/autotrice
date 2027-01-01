@@ -1,14 +1,20 @@
 #include "server_notice_state.h"
 
+#include "../server.h"
+#include "../server_room.h"
 #include "server_abstract_participant.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_counter.h"
 #include "server_game.h"
 #include "server_player.h"
+#include "server_rules_support.h"
+#include "server_saga.h"
 
 #include <QRegularExpression>
 #include <algorithm>
+#include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace
@@ -50,6 +56,24 @@ bool holdsOffStack(const Server_Game &game, int playerId, int cardId)
         return std::any_of(cards.cbegin(), cards.cend(),
                            [cardId](const Server_Card *card) { return card->getId() == cardId; });
     });
+}
+
+int recordMarkFor(const Server_Game &game, const NoticeSpells &spells)
+{
+    const int latest = game.nextUndoEntryId() - 1;
+    if (spells.minRecordId >= 0) {
+        return latest >= spells.minRecordId ? latest : -1;
+    }
+    return latest;
+}
+
+bool undoneBy(int recordMark, int casterId, int cardId, const NoticeSpells &spells)
+{
+    if (spells.undoneFromRecordId >= 0 && recordMark >= 0 && recordMark >= spells.undoneFromRecordId) {
+        return true;
+    }
+    // Notices flushed before their resolve record existed carry no recordMark; match by the undone spell instead.
+    return recordMark < 0 && cardId >= 0 && spells.undone.contains({casterId, cardId});
 }
 } // namespace
 
@@ -201,6 +225,10 @@ void NoticeState::record(const Server_Game &game,
                  (partial->cardId >= 0 && spells.undone.contains({partial->casterId, partial->cardId})))) {
                 partial.reset();
             }
+            emptyLibrary.removeIf(
+                [&](const EmptyLibrary &e) { return undoneBy(e.recordMark, e.casterId, e.cardId, spells); });
+            gameEnds.removeIf(
+                [&](const GameEnd &end) { return undoneBy(end.recordMark, end.casterId, end.cardId, spells); });
             break;
         case Event_GameLogNotice::COMMANDER_ZONE_CHANGE: {
             const Server_Card *card =
@@ -212,7 +240,8 @@ void NoticeState::record(const Server_Game &game,
             }
             QList<Offer> &offers = commanderReturns[playerId];
             offers.removeIf([&](const Offer &o) { return o.cardId == notice.card_id(); });
-            offers.append({notice.card_id(), QString::fromStdString(notice.zone_name()), cardName, card->getName(), 0});
+            offers.append(
+                {notice.card_id(), QString::fromStdString(notice.zone_name()), cardName, card->getName(), 0, true});
             break;
         }
         case Event_GameLogNotice::SBA_SAGA_SACRIFICE: {
@@ -222,7 +251,7 @@ void NoticeState::record(const Server_Game &game,
             }
             QList<Offer> &offers = sagaSacrifices[playerId];
             offers.removeIf([&](const Offer &o) { return o.cardId == notice.card_id(); });
-            offers.append({notice.card_id(), {}, cardName, card->getName(), notice.value()});
+            offers.append({notice.card_id(), {}, cardName, card->getName(), notice.value(), true});
             break;
         }
         case Event_GameLogNotice::GAME_END_EFFECT: {
@@ -230,9 +259,16 @@ void NoticeState::record(const Server_Game &game,
             if (notice.reason() != "wins" && notice.reason() != "loses") {
                 break;
             }
-            const GameEnd end{playerId, cardName, notice.reason() == "wins"};
+            const GameEnd end{playerId,
+                              cardName,
+                              notice.reason() == "wins",
+                              recordMarkFor(game, spells),
+                              spells.casterId >= 0 ? spells.casterId : playerId,
+                              spells.cardId};
             for (const GameEnd &known : gameEnds) {
-                if (known.playerId == end.playerId && known.cardName == end.cardName && known.wins == end.wins) {
+                if (known.playerId == end.playerId && known.cardName == end.cardName && known.wins == end.wins &&
+                    known.recordMark == end.recordMark && known.casterId == end.casterId &&
+                    known.cardId == end.cardId) {
                     return;
                 }
             }
@@ -242,7 +278,16 @@ void NoticeState::record(const Server_Game &game,
         default:
             if (const auto alert = lethalAlertOf(notice.notice_type())) {
                 if (*alert == LethalAlert::EMPTY_LIBRARY) {
-                    emptyLibrary.insert(playerId);
+                    const EmptyLibrary next{playerId, recordMarkFor(game, spells),
+                                            spells.casterId >= 0 ? spells.casterId : playerId, spells.cardId};
+                    const bool exists =
+                        std::any_of(emptyLibrary.cbegin(), emptyLibrary.cend(), [&](const EmptyLibrary &e) {
+                            return e.playerId == next.playerId && e.recordMark == next.recordMark &&
+                                   e.casterId == next.casterId && e.cardId == next.cardId;
+                        });
+                    if (!exists) {
+                        emptyLibrary.append(next);
+                    }
                 } else {
                     lethal.insert({playerId, *alert});
                 }
@@ -257,6 +302,29 @@ void NoticeState::turnStarted(int playerId)
     commanderReturns.remove(playerId);
 }
 
+void NoticeState::libraryShuffled(int playerId)
+{
+    auto it = commanderReturns.find(playerId);
+    if (it == commanderReturns.end()) {
+        return;
+    }
+    for (Offer &offer : *it) {
+        if (offer.zoneName == QLatin1String(ZoneNames::DECK)) {
+            offer.positionKnown = false;
+        }
+    }
+}
+
+void NoticeState::drawUndone(int playerId)
+{
+    emptyLibrary.removeIf([&](const EmptyLibrary &e) { return e.playerId == playerId; });
+}
+
+void NoticeState::stackCardRemoved(int ownerId, int cardId)
+{
+    refusedSpells.removeIf([&](const Refusal &r) { return r.ownerId == ownerId && r.cardId == cardId; });
+}
+
 void NoticeState::clearPlayer(int playerId)
 {
     refusedSpells.removeIf([&](const Refusal &r) { return r.ownerId == playerId; });
@@ -265,7 +333,7 @@ void NoticeState::clearPlayer(int playerId)
     }
     commanderReturns.remove(playerId);
     sagaSacrifices.remove(playerId);
-    emptyLibrary.remove(playerId);
+    emptyLibrary.removeIf([&](const EmptyLibrary &e) { return e.playerId == playerId; });
     lethal.removeIf([&](const QPair<int, int> &flag) { return flag.first == playerId; });
     gameEnds.removeIf([&](const GameEnd &end) { return end.playerId == playerId; });
 }
@@ -316,15 +384,31 @@ void NoticeState::fill(Event_GameStateChanged &event,
         CommanderReturnOffer *out = event.add_commander_returns();
         out->set_card_id(offer.cardId);
         out->set_zone_name(offer.zoneName.toStdString());
-        // A shuffle moves the card within the library, so the position is where it is now.
-        const Server_CardZone *zone = card->getZone();
-        out->set_position(zone->getCards().indexOf(const_cast<Server_Card *>(card)));
+        // Omit position once the library has been shuffled so reconnecting cannot leak where the commander landed,
+        // while keeping the offer open (e.g., Chaos Warp both puts the commander into the library and shuffles).
+        if (offer.positionKnown) {
+            const Server_CardZone *zone = card->getZone();
+            out->set_position(zone->getCards().indexOf(const_cast<Server_Card *>(card)));
+        }
         out->set_card_name(offer.cardName.toStdString());
     }
+    const Server_Room *room = game.getRoom();
+    const rules::CardScriptLibrary *library =
+        room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr;
+    auto *controller = qobject_cast<Server_Player *>(game.getPlayer(own));
     for (const Offer &offer : sagaSacrifices.value(own)) {
         const Server_Card *card = cardIn(game, own, ZoneNames::TABLE, offer.cardId);
         if (!card || card->getName() != offer.cardAtZone) {
             continue;
+        }
+        if (library && controller) {
+            const rules::CardFace *printedSaga = serverrules::printedFaceOf(*library, card);
+            const rules::CardFace *sagaFace = printedSaga && printedSaga->types.contains(QLatin1String("Saga"))
+                                                  ? serverrules::faceOf(*library, card)
+                                                  : nullptr;
+            if (!sagaFace || !sagaChaptersAwaitingSacrifice(card, *sagaFace, controller)) {
+                continue;
+            }
         }
         SagaSacrificeOffer *out = event.add_saga_sacrifices();
         out->set_card_id(offer.cardId);
@@ -333,8 +417,12 @@ void NoticeState::fill(Event_GameStateChanged &event,
     }
 
     QList<QPair<int, int>> flags(lethal.begin(), lethal.end());
-    for (const int playerId : emptyLibrary) {
-        flags.append({playerId, LethalAlert::EMPTY_LIBRARY});
+    QSet<int> emptyPlayers;
+    for (const EmptyLibrary &entry : emptyLibrary) {
+        if (!emptyPlayers.contains(entry.playerId)) {
+            emptyPlayers.insert(entry.playerId);
+            flags.append({entry.playerId, LethalAlert::EMPTY_LIBRARY});
+        }
     }
     std::sort(flags.begin(), flags.end());
     for (const auto &[playerId, reason] : flags) {
@@ -358,10 +446,18 @@ void NoticeState::fill(Event_GameStateChanged &event,
         }
     }
 
+    QList<const GameEnd *> emittedEnds;
     for (const GameEnd &end : gameEnds) {
         if (!game.getPlayer(end.playerId)) {
             continue;
         }
+        const bool duplicate = std::any_of(emittedEnds.cbegin(), emittedEnds.cend(), [&](const GameEnd *seen) {
+            return seen->playerId == end.playerId && seen->cardName == end.cardName && seen->wins == end.wins;
+        });
+        if (duplicate) {
+            continue;
+        }
+        emittedEnds.append(&end);
         GameEndEffectInfo *info = event.add_game_end_effects();
         info->set_player_id(end.playerId);
         info->set_card_name(end.cardName.toStdString());

@@ -575,7 +575,8 @@ TEST_F(RefusedResolve, AReasonThatNamesTheResolvingSpellIsPublicThoughOneIsInAHa
 }
 
 // The drum tapped a face-down creature; it was untapped by hand, so the mana can't be undone.
-TEST_F(RefusalTest, AnUndoneManaNamesTheFaceDownCreatureItTappedToNobody)
+// CR 708.5: the actor may look at their own face-down permanent, so they still read its name.
+TEST_F(RefusalTest, AnUndoneManaNamesTheFaceDownCreatureItTappedOnlyToTheActor)
 {
     startGame();
     Server_Card *hidden = put(players[0], "Test Morph");
@@ -590,7 +591,30 @@ TEST_F(RefusalTest, AnUndoneManaNamesTheFaceDownCreatureItTappedToNobody)
     ASSERT_TRUE(hidden->getTapped());
     hidden->setTapped(false);
     EXPECT_NE(send(Command_UndoMana()), Response::RespOk);
-    expectWithheld("Test Drum");
+    expectHidden("Test Morph", "Test Drum");
+}
+
+// A face-down card in the actor's exile without permission to look stays hidden even from the actor.
+TEST_F(RefusedResolve, AFaceDownCardInTheActorsExileWithoutLookPermissionIsWithheld)
+{
+    startGame();
+    Server_Card *card = put(players[0], "Test Morph", ZoneNames::EXILE);
+    ASSERT_NE(card, nullptr);
+    card->setFaceDown(true);
+    refuseOver("Test Morph");
+    expectWithheld("Spell");
+}
+
+// Once the actor may look at that face-down exiled card, the reason is kept for them and hidden from everyone else.
+TEST_F(RefusedResolve, AFaceDownCardInTheActorsExileWithLookPermissionIsKeptForTheActor)
+{
+    startGame();
+    Server_Card *card = put(players[0], "Test Morph", ZoneNames::EXILE);
+    ASSERT_NE(card, nullptr);
+    card->setFaceDown(true);
+    card->addMayLookFaceDown(players[0]->getPlayerId());
+    refuseOver("Test Morph");
+    expectHidden("Test Morph", "Spell");
 }
 
 // A land type is a card name too. The actor keeps the reason even if only another player has that land.
