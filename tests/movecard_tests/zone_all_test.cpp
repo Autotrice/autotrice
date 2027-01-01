@@ -105,9 +105,10 @@ std::string makeDeck(bool alternateTitles)
             deck.addCard(name, "main");
         }
     }
-    for (const char *name : {"Test Replenish", "Test Exile Graves", "Test Bounce All", "Test Sacrifice All",
-                             "Test Sacrifice Yours", "Test Rise", "Test Aura", "Mystery Card", "Test Multi Exile",
-                             "Test Exile Then Sacrifice", "Test Exile Then Bounce", "Test Exile Return Sacrifice", "Test Enchantment Bear"}) {
+    for (const char *name :
+         {"Test Replenish", "Test Exile Graves", "Test Bounce All", "Test Sacrifice All", "Test Sacrifice Yours",
+          "Test Rise", "Test Aura", "Mystery Card", "Test Multi Exile", "Test Exile Then Sacrifice",
+          "Test Exile Then Bounce", "Test Exile Return Sacrifice", "Test Enchantment Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
