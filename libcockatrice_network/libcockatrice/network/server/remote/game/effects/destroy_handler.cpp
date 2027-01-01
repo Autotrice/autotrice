@@ -32,6 +32,19 @@ using serverrules::factsOf;
 namespace resolvearms
 {
 
+namespace
+{
+
+/// What an earlier link of this resolve surely sends away, so a destroy skips it (CR 608.2c). Empty after a step whose
+/// condition is only read when it is reached: that step may not run, so a card it moves is refused, never skipped.
+QSet<const Server_Card *> surelyLeaving(const QSet<const Server_Card *> &leaving, const QList<Step> &steps)
+{
+    const bool guarded = std::any_of(steps.cbegin(), steps.cend(), [](const Step &step) { return bool(step.guard); });
+    return guarded ? QSet<const Server_Card *>() : leaving;
+}
+
+} // namespace
+
 QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link, bool targeted, const DestroyDeps &deps)
 {
     const rules::DestroyLinkSpec linkSpec{link};
@@ -87,6 +100,7 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
                                    linkSpec.rememberAllObjects().trimmed() == QLatin1String("True");
     remembered.produced = remembered.produced || rememberDestroyed;
     const QSet<const Server_Card *> leavingBefore = leaving;
+    const QSet<const Server_Card *> alreadyGone = surelyLeaving(leaving, steps);
     QSet<const Server_Card *> umbrasUsed; // Auras already in the step because they saved their permanent
     QList<Step> umbraSteps;
     // F2-5: players who must choose a replacement are asked in turn order from the active player (CR 616.1).
@@ -102,6 +116,9 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
         for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
             if (!serverrules::exists(permanent)) {
                 continue; // PHASING
+            }
+            if (alreadyGone.contains(permanent)) {
+                continue; // an earlier link already sends it away (CR 608.2c); one this sweep moves is handled below
             }
             rules::CardFacts facts =
                 factsOf(library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent, false,
@@ -330,6 +347,7 @@ QString planDestroyArm(PlanArmContext &arm,
     }
     remembered.produced = remembered.produced || rememberDestroyedTargets || rememberLki || rememberTargets;
     const QSet<const Server_Card *> leavingBefore = leaving;
+    const QSet<const Server_Card *> alreadyGone = surelyLeaving(leaving, steps);
     QSet<const Server_Card *> umbrasUsed; // Auras already in the step because they saved their permanent
     QList<Step> umbraSteps;
     for (const Target &each : subjects) {
@@ -338,6 +356,9 @@ QString planDestroyArm(PlanArmContext &arm,
         }
         if (api == QLatin1String("Destroy") && deps.indestructible(each.card)) {
             continue; // the spell still resolves; the target survives
+        }
+        if (api == QLatin1String("Destroy") && alreadyGone.contains(each.card)) {
+            continue; // an earlier link already sends it away (CR 608.2c)
         }
         if (umbrasUsed.contains(each.card)) {
             if ((rememberDestroyedTargets || rememberLki) && !remembered.cards.contains(each.card)) {
