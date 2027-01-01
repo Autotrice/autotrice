@@ -198,6 +198,14 @@ bool picksOneOfEachFromGraveyard(const ScriptAbility &ability);
 /// `IsRemembered` (Rona, Tolarian Obliterator): the pick is bounded by the remembered cards. The support check and the
 /// server's planChosen both read this one helper.
 bool rememberedGainControlPick(const ScriptAbility &ability);
+/// Whose graveyards an untargeted `ChangeZone` pick reads: true when it names no player ("exile a card from a
+/// graveyard"), so every graveyard is offered and `ChangeType$` narrows it; false when the cards are the picker's own.
+/// They are the picker's own when a player or a set of cards is named (`DefinedPlayer$`, `ValidTgts$`, `Defined$`,
+/// `ChooseFromDefined$`), when the origins include a hidden zone ("your hand or graveyard"), when every type says so
+/// (`YouOwn`, `YouCtrl`, or equal to the greatest value among your own graveyard's cards), and when there is no
+/// `ChangeType$` at all, unless `GainControl$` is there, which only another player's card needs. @p svars are the
+/// face's SVars. The server's planChosen reads its pool with this.
+bool picksFromEveryGraveyard(const ScriptAbility &ability, const QMap<QString, QString> *svars);
 /// M374: an `Optional$ True` Scry/Surveil that names other players (`Defined$ Player`, `Opponent`): each of them is
 /// asked their own "may" by the handler, not the caster by the generic prompt.
 bool scryAsksEachPlayer(const ScriptAbility &ability);

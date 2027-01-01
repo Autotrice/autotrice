@@ -19,7 +19,6 @@ enum class CounterWish
     Unknown ///< no clear wish: the fixed order (plus one, doubling, minus one) stays
 };
 
-const QMap<QString, QString> *svarsOf(const EffectPlanContext &ctx);
 bool isPrintedTriggerOffer(int trigger);
 rules::BoardView boardFor(const EffectPlanContext &ctx,
                           bool listLibrary,
