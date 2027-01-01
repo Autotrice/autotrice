@@ -193,21 +193,13 @@ public:
         result.player = player;
         result.amount = limit;
         if (found) {
-            PromptSpec spec;
-            spec.kind = PromptSpec::PickMode;
-            spec.responderId = player->getPlayerId();
-            spec.min = 1;
-            spec.max = 1;
-            spec.text = QStringLiteral("Discover %1: cast %2 without paying its mana cost, or put it into your hand?")
-                            .arg(limit)
-                            .arg(found->getName());
-            PromptOption cast;
-            cast.key = kCastKey;
-            cast.label = QStringLiteral("Cast it without paying its mana cost");
-            PromptOption hand;
-            hand.key = kHandKey;
-            hand.label = QStringLiteral("Put it into your hand");
-            spec.options = {cast, hand};
+            const PromptSpec spec = twoOptionPrompt(
+                PromptSpec::PickMode, player->getPlayerId(),
+                QStringLiteral("Discover %1: cast %2 without paying its mana cost, or put it into your hand?")
+                    .arg(limit)
+                    .arg(found->getName()),
+                kCastKey, kHandKey, QStringLiteral("Cast it without paying its mana cost"),
+                QStringLiteral("Put it into your hand"));
             QStringList keys;
             if (!ctx.ask(spec, keys)) {
                 return {}; // the resolver reports the question, or why the stored answer no longer fits

@@ -8,7 +8,7 @@
 #include <libcockatrice/utility/card_ref.h>
 
 class RNG_Abstract;
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 TEST(CastPreviewOverlay, PreviewIsUndoneOnExit)
 {

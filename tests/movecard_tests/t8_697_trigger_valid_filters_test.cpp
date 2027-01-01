@@ -34,7 +34,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -135,11 +135,11 @@ TEST(TriggerValidFilters, SpellStatsAgainstChosenNumberStayManual)
 
 TEST(TriggerValidFilters, SpellStatsAgainstBoardCountStillTrigger)
 {
-    const QStringList r = reasonsOf(
-        "T:Mode$ SpellCast | ValidCard$ Card.powerEQX,Card.baseLoyaltyEQX | ValidActivatingPlayer$ You | "
-        "TriggerZones$ Battlefield | Execute$ TrigDraw\n"
-        "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"
-        "SVar:X:Count$CardPower");
+    const QStringList r =
+        reasonsOf("T:Mode$ SpellCast | ValidCard$ Card.powerEQX,Card.baseLoyaltyEQX | ValidActivatingPlayer$ You | "
+                  "TriggerZones$ Battlefield | Execute$ TrigDraw\n"
+                  "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n"
+                  "SVar:X:Count$CardPower");
     EXPECT_EQ(r.join(",").toStdString(), "");
 }
 

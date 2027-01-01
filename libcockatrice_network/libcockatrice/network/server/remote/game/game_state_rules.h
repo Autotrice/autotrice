@@ -330,8 +330,9 @@ inline bool rsame(const EffectStatic &a, const EffectStatic &b)
                      sourceProviderId, sourceActiveFace, sourceCopyOf, sourceTokenScript, faceScript, faceName,
                      spawnerEvent, spellCopy, armed, fired, oneOffTriggers, spentTriggers, sourceCard, sourceObject,
                      sourceRecorded, sourceSerial, hostZoneChanges, exileLink, returnSvar, returnValid, returnText,
-                     returnName, returnProviderId, returnFace, returnPlayerId, exiledWith, fromCost, hauntLink, melded,
-                     sourceZoneChanges, lkiZoneChanges, lkiPower, lkiToughness, lkiCounters, timestamp] = x;
+                     returnName, returnProviderId, returnFace, returnPlayerId, exiledWith, fromCost, exiledByCard,
+                     hauntLink, melded, sourceZoneChanges, lkiZoneChanges, lkiPower, lkiToughness, lkiCounters,
+                     timestamp] = x;
         return std::tie(
             controllerId, sourcePlayerId, sourceCardId, statics, replacements, id, triggers, abilities, emblemCardId,
             emblemName, emblemText, duration, remembered, leftCopyOrigin, rememberedNames, exileOnMoved, forgetOnMoved,
@@ -342,8 +343,8 @@ inline bool rsame(const EffectStatic &a, const EffectStatic &b)
             detachedSource, sourceName, sourceProviderId, sourceActiveFace, sourceCopyOf, sourceTokenScript, faceScript,
             faceName, spawnerEvent, spellCopy, armed, fired, oneOffTriggers, spentTriggers, sourceCard, sourceObject,
             sourceRecorded, sourceSerial, hostZoneChanges, exileLink, returnSvar, returnValid, returnText, returnName,
-            returnProviderId, returnFace, returnPlayerId, exiledWith, fromCost, hauntLink, melded, sourceZoneChanges,
-            lkiZoneChanges, lkiPower, lkiToughness, lkiCounters, timestamp);
+            returnProviderId, returnFace, returnPlayerId, exiledWith, fromCost, exiledByCard, hauntLink, melded,
+            sourceZoneChanges, lkiZoneChanges, lkiPower, lkiToughness, lkiCounters, timestamp);
     };
     return rsame(fields(a), fields(b));
 }

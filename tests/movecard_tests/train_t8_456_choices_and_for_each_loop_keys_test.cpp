@@ -35,9 +35,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// The global `RNG_Abstract *rng` is provided by movecard_rng.cpp only for grouped suites; this standalone test
-// defines it itself, as every ungrouped movecard test does.
-RNG_Abstract *rng = nullptr;
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {

@@ -38,7 +38,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 namespace
 {
 
@@ -242,10 +242,6 @@ protected:
     }
 };
 
-} // namespace
-
-namespace
-{
 int counterOn(Server_Card *card, const char *type)
 {
     return card->getCounter(card->counterIdForType(QString::fromLatin1(type)));
@@ -383,6 +379,9 @@ static int lifeOf(Server_Player *player)
     return player->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount();
 }
 
+namespace
+{
+
 /// CR 603.6a, 603.10: an enters trigger is judged on the permanent as it entered. A creature token enters and becomes a
 /// Treasure copy while the resolve is paused; @p watcher, which triggers on a creature, still triggers, once.
 void TokenMemoryPauseTest::triggersOnTheTokenAsItEntered(const char *watcher)
@@ -414,6 +413,8 @@ void TokenMemoryPauseTest::triggersOnTheTokenAsItEntered(const char *watcher)
     EXPECT_EQ(lifeOf(players[1]), before - 1);
     EXPECT_EQ(offerOn(players[0]), nullptr);
 }
+
+} // namespace
 
 // Impact Tremors.
 TEST_F(TokenMemoryPauseTest, EntersTriggerSeesTheTokenAsItEnteredNotAsTheCopyItBecame)

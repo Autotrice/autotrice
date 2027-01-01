@@ -37,7 +37,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -106,10 +106,9 @@ const char *kScripts[][2] = {
      "LibraryPosition$ -1 | RandomOrder$ True | SubAbility$ DBCleanup\n"
      "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True | ClearImprinted$ True\n"
      "SVar:X:Remembered$Valid Card.cmcLEY\nSVar:Y:Count$Valid Land.YouCtrl\n"},
-    {"dig_keep",
-     "Name:Dig Keep\nManaCost:2 G\nTypes:Sorcery\n"
-     "A:SP$ DigUntil | Valid$ Creature | FoundDestination$ Library | FoundLibraryPosition$ 0 | "
-     "RevealedDestination$ Library | RevealedLibraryPosition$ -1\n"},
+    {"dig_keep", "Name:Dig Keep\nManaCost:2 G\nTypes:Sorcery\n"
+                 "A:SP$ DigUntil | Valid$ Creature | FoundDestination$ Library | FoundLibraryPosition$ 0 | "
+                 "RevealedDestination$ Library | RevealedLibraryPosition$ -1\n"},
     {"island", "Name:Test Island\nManaCost:no cost\nTypes:Basic Land Island\n"},
     {"small_bear", "Name:Small Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"big_bear", "Name:Big Bear\nManaCost:5 G\nTypes:Creature Bear\nPT:6/6\n"},

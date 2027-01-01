@@ -33,9 +33,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// The global the resolver draws from. Grouped movecard tests share movecard_rng.cpp's definition; this one runs
-// standalone, so it defines it itself.
-RNG_Abstract *rng = nullptr;
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -105,8 +103,6 @@ std::string makeDeck()
     }
     return deck.writeToString_Native().toStdString();
 }
-
-} // namespace
 
 class T8_201ChoicesTest : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>
 {
@@ -219,6 +215,8 @@ protected:
         return out;
     }
 };
+
+} // namespace
 
 // The opponent answers the type choice (not the caster), and its answer decides which creatures are remembered:
 // Harsh Mercy's DestroyAll keeps the creatures of the chosen type.

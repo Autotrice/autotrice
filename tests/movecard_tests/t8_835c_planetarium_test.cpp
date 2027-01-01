@@ -38,7 +38,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -214,13 +214,13 @@ protected:
         return send(player, command);
     }
 };
-} // namespace
-
 rules::FaceSupport supportOfPlanetarium()
 {
     const rules::CardScript script = rules::CardScript::parse(QString::fromUtf8(kPlanetarium));
     return rules::checkSupport(script.faces.first());
 }
+
+} // namespace
 
 TEST(T8835cPlanetariumSupport, EveryLineIsSupported)
 {

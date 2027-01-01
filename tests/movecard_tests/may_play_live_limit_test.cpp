@@ -40,7 +40,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -55,15 +55,13 @@ using movecard_test::ScriptedServer;
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1\nTypes:Creature Bear\nPT:2/2\n"},
     {"giant", "Name:Test Giant\nManaCost:3\nTypes:Creature Giant\nPT:5/5\n"},
-    {"karador",
-     "Name:Test Karador\nManaCost:2 B\nTypes:Legendary Creature\nPT:3/4\n"
-     "S:Mode$ Continuous | Affected$ Creature.nonLand+YouCtrl | Condition$ PlayerTurn | MayPlay$ True | "
-     "MayPlayLimit$ 1 | EffectZone$ Battlefield | AffectedZone$ Graveyard\n"},
-    {"maralen",
-     "Name:Test Maralen\nManaCost:2 U\nTypes:Legendary Creature\nPT:2/3\n"
-     "S:Mode$ Continuous | Affected$ Card.nonLand+cmcLEX | MayPlay$ True | MayPlayLimit$ 1 | "
-     "MayPlayWithoutManaCost$ True | EffectZone$ Battlefield | AffectedZone$ Exile\n"
-     "SVar:X:Count$Valid Creature.YouCtrl\n"},
+    {"karador", "Name:Test Karador\nManaCost:2 B\nTypes:Legendary Creature\nPT:3/4\n"
+                "S:Mode$ Continuous | Affected$ Creature.nonLand+YouCtrl | Condition$ PlayerTurn | MayPlay$ True | "
+                "MayPlayLimit$ 1 | EffectZone$ Battlefield | AffectedZone$ Graveyard\n"},
+    {"maralen", "Name:Test Maralen\nManaCost:2 U\nTypes:Legendary Creature\nPT:2/3\n"
+                "S:Mode$ Continuous | Affected$ Card.nonLand+cmcLEX | MayPlay$ True | MayPlayLimit$ 1 | "
+                "MayPlayWithoutManaCost$ True | EffectZone$ Battlefield | AffectedZone$ Exile\n"
+                "SVar:X:Count$Valid Creature.YouCtrl\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 2\n"},
     // Chainer's real script holds this line on the Effect of its activated ability; the cast/resolve/undo test uses
     // the same MayPlay static on the card itself so a copy entering/leaving the battlefield makes the live offers.
@@ -111,8 +109,6 @@ std::string makeDeckWith(const QString &cardName)
     }
     return deck.writeToString_Native().toStdString();
 }
-
-} // namespace
 
 class MayPlayLiveLimitTest : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>
 {
@@ -277,6 +273,8 @@ protected:
     }
 };
 
+} // namespace
+
 // Karador's shape: a card's own static naming every matching card in a zone (not a remembered/exiled set).
 TEST_F(MayPlayLiveLimitTest, OneGraveyardCardPerTurnIsOfferedAndSpendingOneHidesTheOthers)
 {
@@ -328,7 +326,7 @@ TEST_F(MayPlayLiveLimitTest, XIsBoundFromTheBoardAndTheGroupIsStillShared)
     Server_Player *p = activePlayer();
     const int id = p->getPlayerId();
     place(p, "Test Maralen", ZoneNames::DECK, ZoneNames::TABLE); // one creature YouCtrl: X == 1
-    Server_Card *cheapInExile = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::EXILE);  // cmc 1
+    Server_Card *cheapInExile = place(p, "Test Bear", ZoneNames::DECK, ZoneNames::EXILE);   // cmc 1
     Server_Card *costlyInExile = place(p, "Test Giant", ZoneNames::DECK, ZoneNames::EXILE); // cmc 3
 
     auto perms = permissions(id);
@@ -477,10 +475,4 @@ TEST_F(MayPlayLiveLimitTest, RaulTroubleShooterCastResolveUndoRestoresPlayState)
     place(p, "Raul, Trouble Shooter", ZoneNames::DECK, ZoneNames::TABLE);
     place(p, "Test Bear", ZoneNames::DECK, ZoneNames::GRAVE);
     expectCastResolveUndoKeepsPlayState(QStringLiteral("Raul, Trouble Shooter"));
-}
-
-int main(int argc, char **argv)
-{
-    ::testing::InitGoogleTest(&argc, argv);
-    return RUN_ALL_TESTS();
 }

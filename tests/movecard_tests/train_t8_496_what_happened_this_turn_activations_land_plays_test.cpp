@@ -51,7 +51,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -152,13 +152,33 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Bear", "Test Gain", "Test Gain", "Test Gain", "Test Gain",
-                             "Test Gain", "Test Gain", "Test Drummer", "Test Cycler", "Test Glass", "Test Desolator",
-                             "Test Desolator", "Test Walker", "Test Cycling Land", "Test Cycling Land",
+    for (const char *name : {"Test Bear",
+                             "Test Bear",
+                             "Test Bear",
+                             "Test Gain",
+                             "Test Gain",
+                             "Test Gain",
+                             "Test Gain",
+                             "Test Gain",
+                             "Test Gain",
+                             "Test Drummer",
+                             "Test Cycler",
+                             "Test Glass",
+                             "Test Desolator",
+                             "Test Desolator",
+                             "Test Walker",
+                             "Test Cycling Land",
+                             "Test Cycling Land",
                              "Test Mana Walker",
-                             "Test Bare Mana Walker", "Test Bare Walker", "Test Flying Cycler", "Test Flying Cycler",
-                             "Test Loyalty Watcher", "Test Needle", "Test Targeting Rock",
-                             "Test Cast Watcher", "Test Tapper"}) {
+                             "Test Bare Mana Walker",
+                             "Test Bare Walker",
+                             "Test Flying Cycler",
+                             "Test Flying Cycler",
+                             "Test Loyalty Watcher",
+                             "Test Needle",
+                             "Test Targeting Rock",
+                             "Test Cast Watcher",
+                             "Test Tapper"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {

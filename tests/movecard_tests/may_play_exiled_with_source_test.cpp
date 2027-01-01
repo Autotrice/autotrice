@@ -31,7 +31,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -89,8 +89,6 @@ std::string makeDeck()
     }
     return deck.writeToString_Native().toStdString();
 }
-
-} // namespace
 
 class MayPlayExiledWithSourceTest
     : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>
@@ -179,6 +177,8 @@ protected:
         return {};
     }
 };
+
+} // namespace
 
 TEST_F(MayPlayExiledWithSourceTest, OnlyTheNonlandCardAtOrUnderXIsGranted)
 {
@@ -280,12 +280,6 @@ TEST_F(MayPlayExiledWithSourceTest, ValidAfterStackLimitsSpellsAndLeavesLandsAlo
     put(players[0], "Test A Land", ZoneNames::GRAVE);
     // The spell itself (mana value 3) is not cheap enough; the land is not a spell at all.
     EXPECT_EQ(namesGranted(me), (QStringList{"Test A Land", "Test Cheap Nonland"}));
-}
-
-int main(int argc, char **argv)
-{
-    ::testing::InitGoogleTest(&argc, argv);
-    return RUN_ALL_TESTS();
 }
 
 TEST_F(MayPlayExiledWithSourceTest, ACardExiledFaceDownIsPlayableByTheHolderAndOnlyListedToThem)

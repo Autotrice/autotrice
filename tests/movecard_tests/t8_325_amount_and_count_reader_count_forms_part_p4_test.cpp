@@ -44,7 +44,7 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
 
-RNG_Abstract *rng = nullptr; // this program is standalone, so it defines the server's dice source itself
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {

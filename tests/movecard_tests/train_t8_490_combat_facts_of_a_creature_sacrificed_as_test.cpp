@@ -35,7 +35,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 // CostPayer::pay has a frame of over 1 MB in an unoptimized MSVC build, more than the default 1 MB stack:
 // reserve room for it so this test runs in Debug as well as Release (as t8_469 does).
@@ -56,10 +56,9 @@ const char *kGiant = "Name:Test Giant\nManaCost:3 G\nTypes:Creature Giant\nPT:3/
 const char *kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
 // Made-up sources whose abilities read the relation to a source that sacrifices itself as the cost:
 // Tinder Wall / Wall of Corpses use `blockedBySourceLKI`, Urborg Panther `blockingSource`.
-const char *kMartyr =
-    "Name:Test Martyr\nManaCost:B\nTypes:Creature Martyr\nPT:1/1\n"
-    "A:AB$ Destroy | Cost$ Sac<1/CARDNAME> | ValidTgts$ Creature.blockingSource | "
-    "SpellDescription$ Destroy target creature blocking it.\n";
+const char *kMartyr = "Name:Test Martyr\nManaCost:B\nTypes:Creature Martyr\nPT:1/1\n"
+                      "A:AB$ Destroy | Cost$ Sac<1/CARDNAME> | ValidTgts$ Creature.blockingSource | "
+                      "SpellDescription$ Destroy target creature blocking it.\n";
 const char *kHunter = "Name:Test Hunter\nManaCost:3 R\nTypes:Creature Hunter\nPT:3/3\n"
                       "A:AB$ DealDamage | Cost$ Sac<1/CARDNAME> | ValidTgts$ Creature.blockedBySourceLKI | NumDmg$ 5 | "
                       "SpellDescription$ Hit the creature it blocks.\n";
@@ -194,9 +193,8 @@ TEST(CombatSacSourceSupport, ActivatedTargetsAreReadBeforeTheSourceIsSacrificed)
     using rules::ScriptAbility;
     const auto reasons = [](const char *line) { return checkAbilityLink(ScriptAbility::parse(line), false, nullptr); };
     EXPECT_TRUE(reasons("AB$ Destroy | Cost$ B Sac<1/CARDNAME> | ValidTgts$ Creature.blockingSource").isEmpty());
-    EXPECT_TRUE(
-        reasons("AB$ DealDamage | Cost$ R Sac<1/CARDNAME> | ValidTgts$ Creature.blockedBySourceLKI | NumDmg$ 2")
-            .isEmpty());
+    EXPECT_TRUE(reasons("AB$ DealDamage | Cost$ R Sac<1/CARDNAME> | ValidTgts$ Creature.blockedBySourceLKI | NumDmg$ 2")
+                    .isEmpty());
     EXPECT_FALSE(reasons("AB$ TapAll | Cost$ Sac<1/CARDNAME> | ValidCards$ Creature.blockingSource").isEmpty());
     EXPECT_FALSE(reasons("SP$ DealDamage | Cost$ Sac<1/CARDNAME> | ValidTgts$ Creature.blockingSource").isEmpty());
 }

@@ -95,14 +95,14 @@ bool pairUp(QStringList &order, QList<Pairing> &out, const std::function<bool(co
     return false;
 }
 
+} // namespace
+
 void shuffle(QStringList &list, const RandBelow &randBelow)
 {
     for (int i = list.size() - 1; i > 0; --i) {
         list.swapItemsAt(i, randBelow(i + 1));
     }
 }
-
-} // namespace
 
 QList<Pairing> Event::pairNextRound(const RandBelow &randBelow)
 {

@@ -321,19 +321,10 @@ public:
             }
         }
         if (found) {
-            PromptSpec spec;
-            spec.kind = PromptSpec::PickMode;
-            spec.responderId = player->getPlayerId();
-            spec.min = 1;
-            spec.max = 1;
-            spec.text = QStringLiteral("Cascade: cast %1 without paying its mana cost?").arg(found->getName());
-            PromptOption cast;
-            cast.key = kCastKey;
-            cast.label = QStringLiteral("Cast it without paying its mana cost");
-            PromptOption decline;
-            decline.key = kDeclineKey;
-            decline.label = QStringLiteral("Don't cast it");
-            spec.options = {cast, decline};
+            const PromptSpec spec = twoOptionPrompt(
+                PromptSpec::PickMode, player->getPlayerId(),
+                QStringLiteral("Cascade: cast %1 without paying its mana cost?").arg(found->getName()), kCastKey,
+                kDeclineKey, QStringLiteral("Cast it without paying its mana cost"), QStringLiteral("Don't cast it"));
             QStringList keys;
             if (!ctx.ask(spec, keys)) {
                 return {}; // the resolver reports the question, or why the stored answer no longer fits

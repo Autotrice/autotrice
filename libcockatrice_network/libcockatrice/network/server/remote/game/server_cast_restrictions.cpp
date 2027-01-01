@@ -7,6 +7,7 @@
 #include "server_combat.h"
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
+#include "server_exiled_with.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_keyword_statics.h"
@@ -315,9 +316,10 @@ bool cardMatches(Server_Game *game,
         }
     };
     if (!p.effect && game && p.card) {
-        facts.exiledRef.names.known = true;
-        facts.exiledRef.names.manaValues.known = true;
-        for (const Server_Card *exiled : exiledWithHost(game, p.card)) {
+        const auto held = exiledWithHost(game, library, p.card, p.face);
+        facts.exiledRef.names.known = held.has_value();
+        facts.exiledRef.names.manaValues.known = held.has_value();
+        for (const Server_Card *exiled : held.value_or(QSet<const Server_Card *>())) {
             const rules::CardFacts cf = factsOf(library, const_cast<Server_Card *>(exiled), false, false, false);
             appendNameFacts(facts.exiledRef.names, cf);
         }

@@ -38,7 +38,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -99,8 +99,7 @@ TEST(T8_174VoteCardRules, UnsupportedSelectorPartStaysManual)
 TEST(T8_174VoteCardRules, ZoneAndPerVoteModesStayManual)
 {
     // Only a battlefield or graveyard pool is read (t8-516 added the graveyard); other zones stay manual here.
-    EXPECT_FALSE(
-        voteReasons(QStringLiteral("Vote | Defined$ Player | VoteCard$ Creature | Zone$ Hand")).isEmpty());
+    EXPECT_FALSE(voteReasons(QStringLiteral("Vote | Defined$ Player | VoteCard$ Creature | Zone$ Hand")).isEmpty());
     // A card vote runs one sub-ability on its winners: the per-vote passes and the inlined counts stay manual.
     EXPECT_FALSE(voteReasons(QStringLiteral("Vote | Defined$ Player | VoteCard$ Creature | EachVote$ True")).isEmpty());
     EXPECT_FALSE(

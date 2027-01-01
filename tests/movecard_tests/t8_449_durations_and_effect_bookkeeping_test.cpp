@@ -34,7 +34,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -50,14 +50,12 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"big", "Name:Test Big\nManaCost:2 G\nTypes:Creature Bear\nPT:3/3\n"},
     {"small", "Name:Test Small\nManaCost:G\nTypes:Creature Mouse\nPT:1/1\n"},
-    {"chosen",
-     "Name:Test Chosen\nManaCost:W\nTypes:Instant\nA:SP$ Effect | SetChosenNumber$ 2 | StaticAbilities$ "
-     "NoCombat | Duration$ EOT\nSVar:NoCombat:Mode$ Continuous | Affected$ Creature.cmcEQChosen | "
-     "AddHiddenKeyword$ CARDNAME can't attack or block.\n"},
-    {"ruin",
-     "Name:Test Ruin\nManaCost:R\nTypes:Instant\nA:SP$ Effect | SetChosenNumber$ 1 | StaticAbilities$ KWPump | "
-     "Duration$ EOT\nSVar:KWPump:Mode$ CantBlock | ValidCard$ Creature.OppCtrl+powerLEX\n"
-     "SVar:X:Count$ChosenNumber\n"},
+    {"chosen", "Name:Test Chosen\nManaCost:W\nTypes:Instant\nA:SP$ Effect | SetChosenNumber$ 2 | StaticAbilities$ "
+               "NoCombat | Duration$ EOT\nSVar:NoCombat:Mode$ Continuous | Affected$ Creature.cmcEQChosen | "
+               "AddHiddenKeyword$ CARDNAME can't attack or block.\n"},
+    {"ruin", "Name:Test Ruin\nManaCost:R\nTypes:Instant\nA:SP$ Effect | SetChosenNumber$ 1 | StaticAbilities$ KWPump | "
+             "Duration$ EOT\nSVar:KWPump:Mode$ CantBlock | ValidCard$ Creature.OppCtrl+powerLEX\n"
+             "SVar:X:Count$ChosenNumber\n"},
     // Triple Triad: the Effect remembers the exiled cards, stamps a number, and its MayPlay static tests the
     // remembered cards against it (`cmcLTX` with `X:Count$ChosenNumber`).
     {"gather",

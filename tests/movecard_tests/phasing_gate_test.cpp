@@ -46,7 +46,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -82,7 +82,7 @@ QString realScript(const QString &file)
 }
 
 #define NEED_FORGE()                                                                                                   \
-    if (realScript("a/aetherling.txt").isEmpty() || realScript("c/crucible_of_worlds.txt").isEmpty()) {               \
+    if (realScript("a/aetherling.txt").isEmpty() || realScript("c/crucible_of_worlds.txt").isEmpty()) {                \
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";                                                                   \
     }
 
@@ -175,8 +175,7 @@ protected:
                 CardToMove move;
                 move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
                 GameEventStorage ges;
-                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
-                          Response::RespOk);
+                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0), Response::RespOk);
                 for (Server_Card *moved : zone(player, to)->getCards()) {
                     if (!before.contains(moved)) {
                         return moved;
@@ -290,9 +289,9 @@ TEST_F(PhasingGateTest, AetherlingsExileAbilityDoesNothingWhenItsSourcePhasedOut
     EXPECT_EQ(aetherling->getZone()->getName(), QString(ZoneNames::TABLE));
     EXPECT_EQ(zone(players[0], ZoneNames::EXILE)->getCard(aetherling->getId()), nullptr);
     const QStringList notices = noticesOf(ges);
-    EXPECT_TRUE(std::any_of(notices.cbegin(), notices.cend(),
-                            [](const QString &reason) { return reason.contains(QLatin1String("phased out")); }))
-        << notices.join(" | ").toStdString();
+    EXPECT_TRUE(std::any_of(notices.cbegin(), notices.cend(), [](const QString &reason) {
+        return reason.contains(QLatin1String("phased out"));
+    })) << notices.join(" | ").toStdString();
 }
 
 // #4350 / #4367: a phased-out Crucible of Worlds grants no permission to play lands from the graveyard.
@@ -557,8 +556,8 @@ QStringList rawTableSites(const QString &path)
     const QStringList lines = stripComments(QString::fromUtf8(file.readAll()).split(QLatin1Char('\n')));
     static const QRegularExpression direct(
         QStringLiteral(R"(getZones\(\)\s*\.\s*value\([^\n;]*ZoneNames::TABLE[^\n;]*\)\s*->\s*get(Cards|Card)\s*\()"));
-    static const QRegularExpression assign(
-        QStringLiteral(R"((?:Server_CardZone|auto|const\s+Server_CardZone|const\s+auto)\s*\*?\s*(\w+)\s*=\s*[^;\n]*getZones\(\)\s*\.\s*value\([^\n;]*ZoneNames::TABLE)"));
+    static const QRegularExpression assign(QStringLiteral(
+        R"((?:Server_CardZone|auto|const\s+Server_CardZone|const\s+auto)\s*\*?\s*(\w+)\s*=\s*[^;\n]*getZones\(\)\s*\.\s*value\([^\n;]*ZoneNames::TABLE)"));
     QStringList sites;
     for (int i = 0; i < lines.size(); ++i) {
         const QString &line = lines[i];
@@ -577,7 +576,8 @@ QStringList rawTableSites(const QString &path)
             continue;
         }
         const QString var = m.captured(1);
-        const QRegularExpression use(QStringLiteral(R"(\b%1\s*->\s*get(Cards|Card)\s*\()").arg(QRegularExpression::escape(var)));
+        const QRegularExpression use(
+            QStringLiteral(R"(\b%1\s*->\s*get(Cards|Card)\s*\()").arg(QRegularExpression::escape(var)));
         for (int j = i; j < qMin(int(lines.size()), i + 25); ++j) {
             if (use.match(lines[j]).hasMatch()) {
                 if (!hasGate(lines, i - 2, j + 2)) {
@@ -602,8 +602,7 @@ TEST(PhasingGateGuard, RulesCodeNeverWalksOrLooksUpTheRawTableZone)
         files.append(it.next());
     }
     files.sort();
-    ASSERT_FALSE(files.isEmpty()) << "phasing gate guard scanned 0 source files under "
-                                  << root.toStdString();
+    ASSERT_FALSE(files.isEmpty()) << "phasing gate guard scanned 0 source files under " << root.toStdString();
     QStringList bad;
     for (const QString &path : files) {
         const QString relative = QDir(root).relativeFilePath(path);

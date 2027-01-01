@@ -848,12 +848,8 @@ public:
             // M374: "each opponent / each player may scry N" - the "may" is each scrying player's own, so the
             // generic caster prompt is skipped for this link (library_look::asksEachPlayer) and asked of p here.
             if (optional && !isDig && !ctx.targeted && rules::scryAsksEachPlayer(link)) {
-                PromptSpec may;
-                may.kind = PromptSpec::Confirm;
-                may.responderId = p->getPlayerId();
-                may.text = QStringLiteral("Do you want to %1?").arg(api.toLower());
-                may.options.append({QStringLiteral("yes"), QStringLiteral("Yes")});
-                may.options.append({QStringLiteral("no"), QStringLiteral("No")});
+                const PromptSpec may =
+                    confirmPrompt(p->getPlayerId(), QStringLiteral("Do you want to %1?").arg(api.toLower()));
                 QStringList mayReply;
                 if (!ctx.ask(may, mayReply)) {
                     return {};
@@ -937,14 +933,11 @@ public:
             bool revealAnswered = false;
             if (revealOptional) {
                 revealAnswered = true;
-                PromptSpec confirm;
-                confirm.kind = PromptSpec::Confirm;
-                confirm.responderId = chooser->getPlayerId();
+                PromptSpec confirm = confirmPrompt(chooser->getPlayerId(),
+                                                   looked.size() == 1
+                                                       ? QStringLiteral("Reveal %1?").arg(looked[0]->getName())
+                                                       : QStringLiteral("Reveal these %1 cards?").arg(looked.size()));
                 confirm.hidesAmounts = true; // the looked-at card is named only to the player who looks (#3761)
-                confirm.text = looked.size() == 1 ? QStringLiteral("Reveal %1?").arg(looked[0]->getName())
-                                                  : QStringLiteral("Reveal these %1 cards?").arg(looked.size());
-                confirm.options.append({QStringLiteral("yes"), QStringLiteral("Yes")});
-                confirm.options.append({QStringLiteral("no"), QStringLiteral("No")});
                 QStringList reply;
                 if (!ctx.ask(confirm, reply)) {
                     return {};
@@ -1228,12 +1221,11 @@ public:
             // where the look found it (the top, or the bottom with FromBottom$), in the order it was looked at.
             if (isDig && !rest.isEmpty() &&
                 link.param(QStringLiteral("DestZone2Optional")).trimmed() == QLatin1String("True")) {
-                PromptSpec confirm;
-                confirm.kind = PromptSpec::Confirm;
-                confirm.responderId = chooser->getPlayerId();
-                confirm.text = QStringLiteral("Put the rest into %1?").arg(effectsupport::forgeZone(restZone));
-                confirm.options.append({QStringLiteral("yes"), QStringLiteral("Yes")});
-                confirm.options.append({QStringLiteral("no"), QStringLiteral("No, leave them in the library")});
+                const PromptSpec confirm = twoOptionPrompt(
+                    PromptSpec::Confirm, chooser->getPlayerId(),
+                    QStringLiteral("Put the rest into %1?").arg(effectsupport::forgeZone(restZone)),
+                    QStringLiteral("yes"), QStringLiteral("no"), QStringLiteral("Yes"),
+                    QStringLiteral("No, leave them in the library"));
                 QStringList answer;
                 if (!ctx.ask(confirm, answer)) {
                     return {};

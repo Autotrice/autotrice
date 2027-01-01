@@ -552,12 +552,11 @@ public:
             if (!ctx.caster) {
                 return QStringLiteral("this dig asks the caster whether the found card moves; resolve it by hand");
             }
-            PromptSpec confirm;
-            confirm.kind = PromptSpec::Confirm;
-            confirm.responderId = ctx.caster->getPlayerId();
-            confirm.text = QStringLiteral("Move the found card (%1)?").arg(foundCards.first()->getName());
-            confirm.options.append({QStringLiteral("yes"), QStringLiteral("Move it")});
-            confirm.options.append({QStringLiteral("no"), QStringLiteral("Don't")});
+            const PromptSpec confirm =
+                twoOptionPrompt(PromptSpec::Confirm, ctx.caster->getPlayerId(),
+                                QStringLiteral("Move the found card (%1)?").arg(foundCards.first()->getName()),
+                                QStringLiteral("yes"), QStringLiteral("no"), QStringLiteral("Move it"),
+                                QStringLiteral("Don't"));
             QStringList answer;
             if (!ctx.ask(confirm, answer)) {
                 return {}; // the resolver reports the question, or why the stored answer no longer fits

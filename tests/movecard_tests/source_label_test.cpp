@@ -17,7 +17,7 @@ namespace effecthandlers
 QString triggerAnnotation(const EffectPlanContext &ctx, const QString &desc);
 }
 
-RNG_Abstract *rng = nullptr;
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 TEST(SourceLabelTest, NoSpellGivesNoLabelAndTheFallback)
 {

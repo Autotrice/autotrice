@@ -35,7 +35,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -84,8 +84,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Trapper", "Test Curse", "Test Sentry", "Test Initiate", "Test Bystander", "Test Truce",
-                             "Test Warden", "Test Bear", "Test Walker"}) {
+    for (const char *name : {"Test Trapper", "Test Curse", "Test Sentry", "Test Initiate", "Test Bystander",
+                             "Test Truce", "Test Warden", "Test Bear", "Test Walker"}) {
         for (int i = 0; i < 3; ++i) {
             deck.addCard(name, "main");
         }
