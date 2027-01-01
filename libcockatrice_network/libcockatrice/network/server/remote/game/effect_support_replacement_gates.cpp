@@ -470,7 +470,7 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                         rules::Match::No) {
                     return permanent;
                 }
-                // T5B: a `Layer$ CantHappen` move restriction (cards can't enter from a graveyard, lands can't
+                // A `Layer$ CantHappen` move restriction (cards can't enter from a graveyard, lands can't
                 // enter, ...) refuses the automated move unless its selector certainly rejects the card.
                 if (spec.kind == rules::ReplacementSpec::MovePreventionLine && affected && (spec.events & events) &&
                     spec.matchesMove(origin, destination) && !ruledOut(spec, p, permanent, battlefield)) {

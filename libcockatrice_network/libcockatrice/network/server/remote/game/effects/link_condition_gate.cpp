@@ -626,7 +626,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
            rules::LinkGate::xStableAfter(ctx.svars->value(gate.selector.xVar), !nonMoveEarlier, writes)))) {
         return dependsOnEarlier();
     }
-    // T5A: `Condition$ <named>` is the named condition a static ability reads (StaticCondition): measure it from the
+    // `Condition$ <named>` is the named condition a static ability reads (StaticCondition): measure it from the
     // caster's side of the board. Its reads are everything (storyUndisturbed aside), so an earlier link makes it depend
     // on earlier.
     if (!gate.named.named.isEmpty()) {
@@ -700,7 +700,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             return skip();
         }
     }
-    // T5A: `ConditionNoDifferentColors$`: every named card must share one colour set.
+    // `ConditionNoDifferentColors$`: every named card must share one colour set.
     if (gate.noDifferentColors.kind != rules::DefinedSpec::Kind::Unsupported) {
         rules::LinkGate named = gate;
         named.defined = gate.noDifferentColors;
@@ -734,7 +734,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             }
         }
     }
-    // T5A: `ConditionPlayerContains$` names players that must all be in the `ConditionPlayerDefined$` set.
+    // `ConditionPlayerContains$` names players that must all be in the `ConditionPlayerDefined$` set.
     if (!gate.playerContains.isEmpty()) {
         if (!ctx.definedPlayers) {
             return manual;
@@ -750,7 +750,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
             }
         }
     }
-    // T5A: `ConditionLifeTotal$` read against `ConditionLifeAmount$` (a literal or an SVar/X operand).
+    // `ConditionLifeTotal$` read against `ConditionLifeAmount$` (a literal or an SVar/X operand).
     if (!gate.lifeTotal.isEmpty()) {
         if (!ctx.definedPlayers) {
             return manual;

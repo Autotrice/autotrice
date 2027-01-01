@@ -162,7 +162,7 @@ message Event_GameLogNotice {
         // Automated card effects: the player has now played more lands this turn than they may; value is
         // the number played and card_id / card_name the land. Advisory only: the land stays where the player put it.
         LAND_PLAY_LIMIT = 66;
-        // Automated card effects (I-009): a spell left the stack without resolving or being countered (a ChangeZone with
+        // Automated card effects: a spell left the stack without resolving or being countered (a ChangeZone with
         // Origin$ Stack). card_id / card_name is the spell; zone_name is where it went (hand, exile or deck).
         SPELL_LEFT_STACK = 68;
         // Automated card effects (PHASING): a Phases effect phased out card_name; value is how many more permanents phased out

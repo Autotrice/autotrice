@@ -118,7 +118,7 @@ const char *kScripts[][2] = {
     {"rouse", "Name:Test Rouse\nManaCost:2 R\nTypes:Sorcery\n"
               "A:SP$ GainControl | ValidTgts$ Creature | SubAbility$ DBUntap\n"
               "SVar:DBUntap:DB$ Untap | Defined$ Targeted\n"},
-    // #4877: the same with pumps.
+    // The same with pumps.
     {"instinct", "Name:Test Instinct\nManaCost:3 R\nTypes:Sorcery\n"
                  "A:SP$ GainControl | ValidTgts$ Creature | Untap$ True | LoseControl$ EOT | SubAbility$ DBPump\n"
                  "SVar:DBPump:DB$ Pump | Defined$ Targeted | NumAtt$ +2 | KW$ Haste\n"},
@@ -1498,7 +1498,7 @@ TEST_F(CounterAfterControlTest, ACreatureTheResolveBringsBackGetsItsCounterAndTa
 namespace
 {
 
-// #4877: a pump planned for a permanent follows it to its new controller's battlefield.
+// A pump planned for a permanent follows it to its new controller's battlefield.
 class PumpAfterControlTest : public CounterAfterControlTest
 {
 protected:

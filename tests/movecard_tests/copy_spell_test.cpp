@@ -464,7 +464,7 @@ TEST_F(CopySpellTest, UndoTakesTheCopyOffTheStack)
     EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 2) << "the original and the copy spell are back";
 }
 
-// #4615: the arrows are a player value: undoing the resolve of a spell copy gives back each one it took away, the
+// The arrows are a player value: undoing the resolve of a spell copy gives back each one it took away, the
 // original spell's too when the copy's damage takes their shared target off the battlefield.
 class CopyUndoArrowsTest : public CopySpellTest
 {

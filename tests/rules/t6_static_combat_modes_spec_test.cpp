@@ -1,4 +1,4 @@
-// The printed combat statics the second pass of Plan 6 wave 1 still refused. Scripts are
+// More printed combat statics. Scripts are
 // made-up cards in Forge syntax, copied from the real card lines named in each test.
 
 #include <gtest/gtest.h>

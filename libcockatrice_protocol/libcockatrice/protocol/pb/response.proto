@@ -92,6 +92,7 @@ message Response {
         REPORT_ISSUE = 1109;            // Response to filing an issue
         SUBMIT_PRIORITY_DECK = 1110;    // Response to a priority deck submission
         SUBMIT_ISSUE_REPORT = 1111;     // Response to an issue report submission
+        reserved 1112, 1113;            // Retired; do not reuse
         LIST_SUBMISSIONS = 1114;        // Response listing submissions (moderator)
         ACK_SUBMISSIONS = 1115;         // Response to acknowledging submissions (moderator)
         PRERELEASE_POOL = 1116;         // Response with a prerelease event pool

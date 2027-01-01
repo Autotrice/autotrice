@@ -1,6 +1,6 @@
 /**
  * @file t6u_static_granted_b_test.cpp
- * @brief u-static-granted-b: static modes, static parameters and granted-ability lines.
+ * @brief Static modes, static parameters and granted-ability lines.
  *
  * Each test is the shape a Forge card uses (the card is named in a comment), with made-up card names where a line
  * reads one; nothing here special-cases a card name.

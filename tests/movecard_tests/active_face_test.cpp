@@ -72,7 +72,7 @@ const char *kScripts[][2] = {
      "AlternateMode:Modal\n\nALTERNATE\n\nName:Test Bear Lord\nManaCost:3 G\nTypes:Creature Bear\nPT:4/4\n"},
     {"werewolf", "Name:Test Villager\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\n"
                  "AlternateMode:DoubleFaced\n\nALTERNATE\n\nName:Test Wolf\nTypes:Creature Werewolf\nPT:3/3\n"},
-    // A modal card whose back face is a land that enters tapped (I-006): the land face has no mana cost, no
+    // A modal card whose back face is a land that enters tapped: the land face has no mana cost, no
     // keywords of the front face and its own replacement.
     {"monk", "Name:Test Monk\nManaCost:1 R\nTypes:Creature Human Monk\nPT:2/2\nK:Flying\n"
              "AlternateMode:Modal\n\nALTERNATE\n\nName:Test Peak\nManaCost:no cost\nTypes:Land\n"
@@ -610,7 +610,7 @@ TEST_F(ActiveFaceTest, ValidTargetsReadsTheCastHalf)
 
 TEST_F(ActiveFaceTest, ModalLandFacePlayedFromHandIsTheLandWithItsOwnReplacement)
 {
-    // I-006: played as its land face, the card is that land: no front-face keywords, and the land's own
+    // Played as its land face, the card is that land: no front-face keywords, and the land's own
     // "enters tapped" replacement applies.
     Server_Card *land = playFromHand("Test Monk", "Test Peak");
     ASSERT_NE(land, nullptr);

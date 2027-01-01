@@ -1,4 +1,4 @@
-// T6U-DEFINED: the generic Defined$ forms that had no Plan 5 group. Forge's generic event-object
+// The generic Defined$ forms. Forge's generic event-object
 // spellings (TriggeredObject, TriggeredLastStateBattlefield) read the same trigger record as
 // TriggeredCard, and DefendingPlayer is the short spelling of TriggeredDefendingPlayer the server's
 // chooser already normalizes. Forms that need state the server does not keep stay refused with the

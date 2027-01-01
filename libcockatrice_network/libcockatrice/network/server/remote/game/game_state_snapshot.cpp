@@ -2544,7 +2544,7 @@ bool GameStateDelta::reconcile(Server_Game *game,
             bool stale = false;
             QList<ArrowValue> arrows = *before.arrows;
             for (ArrowValue &arrow : arrows) {
-                // #4615: a token (a spell copy too) that a hand-written step made again is another object now. Its
+                // A token (a spell copy too) that a hand-written step made again is another object now. Its
                 // arrow goes to or from that one; taking it for gone would leave the player's whole list as it is.
                 Server_Card *start = arrow.startCard ? resolveMadeAgain(arrow.startCard) : nullptr;
                 Server_Card *target = arrow.targetCard ? resolveMadeAgain(arrow.targetCard) : nullptr;

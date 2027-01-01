@@ -1,6 +1,6 @@
-// Second pass over the Attach / Unattach shapes (Plan 6): Choices and Chooser forms, the Unattach
+// Attach / Unattach shapes: Choices and Chooser forms, the Unattach
 // Defined$ forms the handler resolves, and Animate's target beside a Defined$ that names it.
-// Scripts are made-up cards mirroring the Forge scripts that were still blocked.
+// Scripts are made-up cards mirroring the Forge scripts.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

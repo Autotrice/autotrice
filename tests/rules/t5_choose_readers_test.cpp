@@ -1,4 +1,4 @@
-// T5B choose readers: land type choices, random type picks, the colour read only by an Animate, the name a MakeCard
+// Choose readers: land type choices, random type picks, the colour read only by an Animate, the name a MakeCard
 // takes, and the later spell links that read a chosen type/colour/name. Scripts are made-up cards.
 
 #include <gtest/gtest.h>

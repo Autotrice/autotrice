@@ -13,7 +13,7 @@ One deck per file, `docs/priority-decks/<slug>.txt`:
 # commander: Brago, King Eternal
 # url: https://archidekt.com/decks/...
 # submitted_by: @username
-# issue: DanFLewis/cockatrice-commander#310
+# issue: Autotrice/autotrice#310
 # tier: seed
 1 Brago, King Eternal
 1 Sol Ring
@@ -100,7 +100,7 @@ page shows them.
    `# notes:`, then `N Card Name` lines; never a `# tier:` header).
 5. **`scripts/sync_priority_decks.py --from-branch origin/priority-deck-submissions --repo-dir <clone>`** (add
    `--apply`; `--no-issues` skips the GitHub issues) folds the files that branch adds relative to `--base-ref` (default
-   `commander/develop`) into `docs/priority-decks/`. A deck that matches an existing one (same commanders and
+   `origin/develop`) into `docs/priority-decks/`. A deck that matches an existing one (same commanders and
    card multiset) bumps its `# votes:` once per submission file instead of adding a copy; a file already folded is
    skipped. Review the result in a normal PR to `develop`.
 

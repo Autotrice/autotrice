@@ -1,5 +1,5 @@
 /** @file changezone_chooser_player_test.cpp
- *  @brief ChangeZone Chooser and DefinedPlayer: B2: ChangeZone Chooser and DefinedPlayer
+ *  @brief ChangeZone Chooser and DefinedPlayer.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

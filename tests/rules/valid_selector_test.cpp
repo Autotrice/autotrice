@@ -258,7 +258,7 @@ TEST(ValidSelectorState, WasDealtDamageThisTurn)
     EXPECT_EQ(s.matches(c), Match::No);
 }
 
-// Pillar 04 tail: the remaining selector properties the server answers from its facts.
+// Selector properties the server answers from its facts.
 TEST(ValidSelectorState, FaceUpIsTheOtherSideOfFaceDown)
 {
     CardFacts c = creature(2, 2, 2);

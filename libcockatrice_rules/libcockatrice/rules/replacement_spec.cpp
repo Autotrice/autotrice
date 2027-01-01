@@ -804,7 +804,7 @@ bool parsePayLife(const CardFace &face,
     return true;
 }
 
-/// T5B: the "as this enters, ask first" bodies. Each family is recognized by the line's event and the body's first
+/// The "as this enters, ask first" bodies. Each family is recognized by the line's event and the body's first
 /// link; every key of the line and of the body chain must be understood. Returns true when the line belongs to one of
 /// the families (out.reasons then says whether the server can ask and apply it).
 /// An enters-as-a-form branch: `DB$ Clone | Defined$ Self` with only P/T, keyword, type and colour changes.
@@ -1758,7 +1758,7 @@ void readMovedSubject(const ScriptAbility &r,
     }
 }
 
-/// T5B: `Event$ Moved | [ActiveZones$ Battlefield] | [Origin$ ...] | [Destination$ ...] | ValidCard$/ValidLKI$
+/// `Event$ Moved | [ActiveZones$ Battlefield] | [Origin$ ...] | [Destination$ ...] | ValidCard$/ValidLKI$
 /// <selector> | Prevent$ True | Layer$ CantHappen`: the move can't happen (Grafdigger's Cage, Kunoros, Worms of the
 /// Earth). `Layer$ CantHappen` without `Prevent$ True` is not this shape.
 bool parseMovePrevention(const ScriptAbility &r, ReplacementSpec::MovePrevention &out)
@@ -5798,7 +5798,7 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         return spec;
     }
 
-    // T5B: an entering permanent that asks something first (what to devour, copy or become). The detailed shape is
+    // An entering permanent that asks something first (what to devour, copy or become). The detailed shape is
     // read by the Etb*Spec parsers; a recognized shape with reasons stays Unsupported so the ETB stays vetoed (and
     // falls through so the label keeps the ReplaceWith$ name).
     if (parseEnterPrompt(face, line, spec.enterPrompt) && spec.enterPrompt.reasons.isEmpty()) {

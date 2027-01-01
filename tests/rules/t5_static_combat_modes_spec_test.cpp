@@ -1,4 +1,4 @@
-// Printed combat statics (Plan 5 long tail). Scripts are made-up cards in Forge syntax,
+// Printed combat statics. Scripts are made-up cards in Forge syntax,
 // copied from the real card lines named in each test.
 
 #include <gtest/gtest.h>

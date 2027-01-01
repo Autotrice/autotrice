@@ -3594,7 +3594,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
         }
         facts.tapped = card->getTapped();
-        facts.onStackZone = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK); // I-009
+        facts.onStackZone = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK);
         facts.abilityOnStack = facts.onStackZone && card->isOfferedTrigger(); // An ability token, not a spell
         facts.activatedAbilityOnStack = facts.abilityOnStack && card->isOfferedAbility();
         for (const Server_Card *attached : card->getAttachedCards()) {

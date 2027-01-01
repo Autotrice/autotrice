@@ -1,5 +1,5 @@
 // The second pass over the Defined-style list heads and Valid<Zone>
-// counts. The list properties share one reader (T5A); this pass adds the type-sharing sum and a
+// counts. The list properties share one reader; this pass adds the type-sharing sum and a
 // library count for a named player, and pins the forms that still need records the count context
 // does not carry. Facts are made up; no card names from any set.
 

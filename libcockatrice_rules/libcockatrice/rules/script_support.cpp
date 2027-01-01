@@ -8190,7 +8190,7 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             appendRootCauses(reasons, x.unsupported, QStringLiteral("param:%1.ConditionPresent").arg(ability.api));
         }
     }
-    // T5A: the second presence and the life comparison read their own operands the same way.
+    // The second presence and the life comparison read their own operands the same way.
     if (linkGate.present && linkGate.hasSecondPresence) {
         if (!linkGate.compare2.operandSVar.isEmpty()) {
             const CountExpr rhs = svars ? CountExpr::parseAmount(linkGate.compare2.operandSVar, *svars) : CountExpr();

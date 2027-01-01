@@ -1,4 +1,4 @@
-// Selector properties that had no parser yet (Plan 6 wave 2, ungrouped).
+// Further Valid$ selector properties.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

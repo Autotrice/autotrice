@@ -682,7 +682,7 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
               QStringList{"svar-missing:TrigDraw2"});
 }
 
-// Trigger modes batch B (LosesGame, FacesDilemma, ChangesController, TurnBegin, Shuffled, DayTimeChanges) and
+// Trigger modes (LosesGame, FacesDilemma, ChangesController, TurnBegin, Shuffled, DayTimeChanges) and
 // the parameters they share (OptionalDecider$, TriggerController$, FirstCombat$, FirstTime$).
 TEST(ScriptSupport, TriggerModesBatchBAndTheirParams)
 {
@@ -3003,7 +3003,7 @@ TEST(CardScriptParse, LandTypeRemovalAloneRunsWithoutAddedTypes)
     EXPECT_TRUE(grant.manaOnly) << grant.manaAbilities.size() << "/" << grant.abilities.size();
 }
 
-// The long tail of Pillar 05: counts that only needed a form the parser didn't read yet.
+// Counts that only needed a form the parser didn't read yet.
 TEST(CountExprTail, AdamantAcceptsColorlessAndAnyMinimum)
 {
     BoardView board;

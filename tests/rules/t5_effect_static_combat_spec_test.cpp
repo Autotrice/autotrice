@@ -1,4 +1,4 @@
-// Effect-hosted combat statics that need a stored player (Plan 5 long tail). The forms
+// Effect-hosted combat statics that need a stored player. The forms
 // are the ones real cards use: `Target$ Player.IsRemembered`, `MustAttack$ ChosenPlayer`, an announced-X cost and
 // `AssignNoCombatDamage`. Scripts are made-up cards.
 

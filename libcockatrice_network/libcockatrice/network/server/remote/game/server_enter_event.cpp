@@ -5068,7 +5068,7 @@ bool EnterBatch::planPreMove(Server_Game *game,
                              QStringLiteral("enters as a copy"), QStringLiteral("enter-copy")});
                         break;
                     } else if (*gateValue <= 0) {
-                        // T5B: the CountExpr the line's CheckSVar$ names does not hold: no question this time.
+                        // The CountExpr the line's CheckSVar$ names does not hold: no question this time.
                     } else {
                         bool blocked = false;
                         const bool grave = spec.clone.choiceZone == QLatin1String("Graveyard");

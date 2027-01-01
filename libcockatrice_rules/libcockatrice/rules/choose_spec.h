@@ -320,7 +320,7 @@ struct EtbChooseSpec
     /// never asked, and refused only when the card may match. Empty: every entry.
     QString gate;
     QString description; ///< the card's text of the choice ("As CARDNAME enters, ..."); set by @ref parse
-    /// T5B: a `GenericChoice | Choices$ <SVar,...>` body whose branches are `DB$ Clone | Defined$ Self` forms (Primal
+    /// A `GenericChoice | Choices$ <SVar,...>` body whose branches are `DB$ Clone | Defined$ Self` forms (Primal
     /// Clay, Aquamorph Entity): the chooser picks one and the card takes that form. Empty for the ChooseType forms.
     QStringList branchSvars;
     /// No one chooses: an uncalled coin flip picks between @ref branchSvars {heads, tails} (Molten Sentry).

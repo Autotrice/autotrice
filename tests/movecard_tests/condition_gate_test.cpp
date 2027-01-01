@@ -381,7 +381,7 @@ TEST_F(ConditionGateTest, TheGatedRealScriptsAreAutomatedAndABoardCountBehindAMo
         << reasonsOf(server.library, "Choking Sands").join(' ').toStdString();
     EXPECT_TRUE(reasonsOf(server.library, "Peppersmoke").isEmpty())
         << reasonsOf(server.library, "Peppersmoke").join(' ').toStdString();
-    // Exile first, then "if you don't control a Human": the condition is read when its step runs (PR 1082).
+    // Exile first, then "if you don't control a Human": the condition is read when its step runs.
     EXPECT_TRUE(reasonsOf(server.library, "Dire Tactics").isEmpty())
         << reasonsOf(server.library, "Dire Tactics").join(' ').toStdString();
     // A condition on the still-present target after a pump or a counter is measured at its step.

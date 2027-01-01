@@ -182,7 +182,7 @@ struct ReplacementSpec
         /// `Shuffle$`, `NoShuffle$`, `LibraryPosition$`) whose `moveBody` is supported. The card goes to that zone
         /// instead; moveVerdict applies it to automated and manual moves alike (a library destination says where).
         MoveBodyLine,
-        /// T5B: `Event$ Moved | ... | Prevent$ True | Layer$ CantHappen` (Grafdigger's Cage, Kunoros, Worms of the
+        /// `Event$ Moved | ... | Prevent$ True | Layer$ CantHappen` (Grafdigger's Cage, Kunoros, Worms of the
         /// Earth style "cards can't enter the battlefield"): the move can't happen while the selector matches. The
         /// server refuses automated moves into it (manual moves stay the player's, principle 1).
         MovePreventionLine,
@@ -227,7 +227,7 @@ struct ReplacementSpec
         /// IsDamage$ True | ReplaceWith$ ReduceLoss` where the body limits the loss to the player's life above a
         /// floor (Worship, Ali from Cairo, Elderscale Wurm, Angel of Grace). Applied by lifeReplace's loss path.
         LifeReducedLine,
-        /// T5B: `Event$ Moved | Destination$ Battlefield | ReplaceWith$ <SVar>` where the body is one of the
+        /// `Event$ Moved | Destination$ Battlefield | ReplaceWith$ <SVar>` where the body is one of the
         /// questions the enter prompt queue asks as the permanent enters (see @ref enterPrompt). The ETB readers
         /// (EtbDevour::parseFace, EtbCopySpec::parse, EtbChooseSpec::parse) read @ref enterPrompt and the server
         /// asks and applies it in EnterPromptQueue / EnterBatch.
@@ -449,7 +449,7 @@ struct ReplacementSpec
     } moveBody;
 
     /**
-     * T5B: `Event$ Moved | [ActiveZones$ Battlefield] | [Origin$ ...] | [Destination$ ...] | ValidCard$/ValidLKI$
+     * `Event$ Moved | [ActiveZones$ Battlefield] | [Origin$ ...] | [Destination$ ...] | ValidCard$/ValidLKI$
      * <selector> | Prevent$ True | Layer$ CantHappen`: the move can't happen while the selector matches (a
      * graveyard card can't enter the battlefield, lands can't enter, ...). The server refuses automated moves;
      * a move made by hand still works (principle 1). @ref origins and @ref destinations narrow it.
@@ -903,7 +903,7 @@ struct ReplacementSpec
     } enterRedirect;
 
     /**
-     * T5B: an `Event$ Moved | Destination$ Battlefield | ReplaceWith$ <SVar>` line whose body asks something as the
+     * An `Event$ Moved | Destination$ Battlefield | ReplaceWith$ <SVar>` line whose body asks something as the
      * permanent enters. The kind is EnterPromptLine. The body is one of:
      * - `Devour`: `DB$ Sacrifice | Defined$ You | SacValid$ <selector> | Optional$ True | RememberSacrificed$ True |
      *   SubAbility$ <DB$ PutCounter | Defined$ Self | ETB$ True | CounterType$ P1P1 | CounterNum$ <Remembered>>`

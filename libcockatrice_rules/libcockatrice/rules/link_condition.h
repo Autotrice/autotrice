@@ -541,7 +541,7 @@ struct LinkGate
                 }
             }
             if (hasNamedCondition(link) && !out.blessing) {
-                // T5A: `Condition$ <named>` is the named condition a static ability reads (StaticCondition): judge
+                // `Condition$ <named>` is the named condition a static ability reads (StaticCondition): judge
                 // it from the board the same way.
                 ScriptAbility namedOnly;
                 namedOnly.kind = link.kind;

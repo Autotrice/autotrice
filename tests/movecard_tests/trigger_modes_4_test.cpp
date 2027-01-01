@@ -89,7 +89,7 @@ const char *kScripts[][2] = {
     {"horde", "Name:Test Horde\nManaCost:2\nTypes:Artifact\n"
               "T:Mode$ AttackersDeclared | ValidAttackers$ Creature | ValidAttackersAmount$ GE3 | AttackingPlayer$ "
               "You | TriggerZones$ Battlefield | Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    // P5d trigger modes (train-p5d-trigger-modes-batch-a).
+    // More trigger modes.
     {"crewer_watcher", "Name:Test Crewer Watcher\nManaCost:2\nTypes:Artifact\n"
                        "T:Mode$ Crewed | ValidCrew$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                        "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
@@ -696,7 +696,7 @@ TEST_F(TriggerModes4Test, AmountGateNeedsThreeAttackers)
     EXPECT_EQ(offers(players[0]).size(), 1) << "three attackers";
 }
 
-// P5d trigger modes (train-p5d-trigger-modes-batch-a).
+// More trigger modes.
 
 TEST_F(TriggerModes4Test, AdaptOffersToTheAdaptingPermanentAndUndoes)
 {

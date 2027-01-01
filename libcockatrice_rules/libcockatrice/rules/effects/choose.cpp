@@ -1160,7 +1160,7 @@ EtbChooseSpec EtbChooseSpec::parse(const CardFace &face)
         out = one;
         out.description = text;
     }
-    // T5B: an `R:Event$ Moved ... Layer$ Copy | ReplaceWith$ <GenericChoice of self-Clone forms>` line.
+    // An `R:Event$ Moved ... Layer$ Copy | ReplaceWith$ <GenericChoice of self-Clone forms>` line.
     for (const ScriptAbility &r : face.replacements) {
         const ReplacementSpec spec = ReplacementSpec::parse(face, r);
         const bool payLife = spec.enterPrompt.kind == ReplacementSpec::EnterPrompt::Kind::PayLife;

@@ -1378,7 +1378,7 @@ EtbCopySpec EtbCopySpec::parse(const CardFace &face)
             return out;
         }
     }
-    // T5B: an `R:Event$ Moved | Destination$ Battlefield | Layer$ Copy | ReplaceWith$ <Clone>` line asks the same
+    // An `R:Event$ Moved | Destination$ Battlefield | Layer$ Copy | ReplaceWith$ <Clone>` line asks the same
     // enters-as-a-copy question as the keyword (Protean Raider).
     for (const ScriptAbility &r : face.replacements) {
         const ReplacementSpec spec = ReplacementSpec::parse(face, r);

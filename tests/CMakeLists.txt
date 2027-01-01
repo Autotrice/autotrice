@@ -1422,13 +1422,11 @@ add_test(
 set_tests_properties(proto_numbers_test PROPERTIES LABELS ci TIMEOUT 60)
 
 # Fails when docs/proto-registry.md no longer matches the .proto files.
-find_package(Python3 COMPONENTS Interpreter)
-if(Python3_Interpreter_FOUND)
-  add_test(NAME proto_registry_test COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/gen_proto_registry.py
-                                            --check
-  )
-  set_tests_properties(proto_registry_test PROPERTIES LABELS ci TIMEOUT 60)
-endif()
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_test(NAME proto_registry_test COMMAND Python3::Interpreter ${PROJECT_SOURCE_DIR}/scripts/gen_proto_registry.py
+                                          --check
+)
+set_tests_properties(proto_registry_test PROPERTIES LABELS ci TIMEOUT 60)
 
 cockatrice_add_test(
   NAME

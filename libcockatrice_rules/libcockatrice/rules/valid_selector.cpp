@@ -4203,7 +4203,7 @@ static Match matchProp(const QString &rawProp,
             // Another ability than the one resolving.
             m = card.isSource ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("inZoneStack")) {
-            m = card.onStackZone ? Match::Yes : Match::No; // I-009
+            m = card.onStackZone ? Match::Yes : Match::No;
         } else if (isSourceProp(prop)) {
             // EffectSource is Forge's name for the card whose effect is resolving, the same card Self reads.
             m = card.isSource ? Match::Yes : Match::No;

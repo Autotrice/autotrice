@@ -1,6 +1,6 @@
 /**
  * @file t6u_library_hand_test.cpp
- * @brief u-library-hand: Dig / reveal / draw / discard / mill params and DigNum expressions read from shared seams.
+ * @brief Dig / reveal / draw / discard / mill params and DigNum expressions read from shared seams.
  *
  * The Dig family's support checks live in effects/library_look.cpp and effects/dig_until.cpp; the generic
  * param/amount checks live in script_support.cpp. Made-up lines in Forge's script syntax.

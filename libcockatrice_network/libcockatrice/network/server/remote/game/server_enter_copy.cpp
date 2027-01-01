@@ -226,7 +226,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
         game->openDeferredEnterPrompt(ges);
         return Response::RespOk;
     }
-    // T5B: the chosen form of a GenericChoice of self-Clone branches: apply its exceptions to the card itself.
+    // The chosen form of a GenericChoice of self-Clone branches: apply its exceptions to the card itself.
     if (!spec.branchSvars.isEmpty()) {
         // The controller named which opponent decides; that opponent now gets the pay-or-not question.
         if (spec.opponentChooses() && pending.spec.kind == PromptSpec::PickPlayer) {
@@ -1200,7 +1200,7 @@ std::optional<PendingResolve> evaluateEtbCopyPrompt(Server_Game *game,
         refused = true;
         return std::nullopt;
     }
-    // T5B: the CountExpr a CheckSVar$ line names gates the question (Protean Raider: only if you attacked).
+    // The CountExpr a CheckSVar$ line names gates the question (Protean Raider: only if you attacked).
     if (!spec.checkSvar.isEmpty()) {
         const std::optional<int> value = evaluateEtbCopyGate(game, library, controller, card, *face, spec);
         if (!value) {
@@ -1432,7 +1432,7 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
         appendCardOptions(pending.spec, *candidates);
         return pending;
     }
-    // T5B: a GenericChoice of self-Clone forms (Primal Clay, Aquamorph Entity): the chooser picks one form.
+    // A GenericChoice of self-Clone forms (Primal Clay, Aquamorph Entity): the chooser picks one form.
     if (!spec.branchSvars.isEmpty()) {
         PendingResolve pending = questionFor(controller, card);
         if (spec.opponentChooses()) {

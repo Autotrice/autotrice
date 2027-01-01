@@ -3045,7 +3045,7 @@ checkChangeZoneShapes(const ScriptAbility &ability, bool playerChosen, const QMa
         reasons.append(QStringLiteral("param:ChangeZone.GainControl"));
     }
     // TGTZONE: `TgtZone$` names the zone the target is chosen in. It is the origin zone for the zones the targeting
-    // path lists (battlefield, graveyard). I-009: `Origin$ Stack` (alone, or with the battlefield: `TgtZone$
+    // path lists (battlefield, graveyard). `Origin$ Stack` (alone, or with the battlefield: `TgtZone$
     // Stack,Battlefield` / `Origin$ Battlefield,Stack`) takes a spell off the stack; the two lists must name the same
     // set.
     auto zoneSet = [](const QString &text) {

@@ -99,7 +99,7 @@ const char *kScripts[][2] = {
                "Execute$ DBDrawThenExile\n"
                "SVar:DBDrawThenExile:DB$ Draw | Defined$ You | NumCards$ 1 | SubAbility$ ExileSelf\n"
                "SVar:ExileSelf:DB$ ChangeZone | Origin$ Command | Destination$ Exile\n"},
-    // P3b rest: leaves for anything but a graveyard; draws when it does.
+    // Leaves for anything but a graveyard; draws when it does.
     {"excluder", "Name:Test Excluder\nManaCost:2\nTypes:Creature Construct\nPT:1/1\n"
                  "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ExcludedDestinations$ Graveyard | "
                  "ValidCard$ Card.Self | Static$ True | Execute$ DBDraw\n"

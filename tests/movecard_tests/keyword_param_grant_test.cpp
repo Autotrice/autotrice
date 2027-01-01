@@ -637,7 +637,7 @@ TEST_F(ParamGrantTest, LoseAllAbilitiesAndAGrantAreNeverAConfidentNo)
         Server_Card *bear = put(players[1], "Test White Bear");
         Server_Card *redBolt = put(players[0], "Test Red Bolt", ZoneNames::STACK);
         Server_Card *whiteBolt = put(players[0], "Test White Bolt", ZoneNames::STACK);
-        // PR 5: Layer 6 grants strictly later than RemoveAllAbilities$ True survive; earlier ones are lost.
+        // Layer 6 grants strictly later than RemoveAllAbilities$ True survive; earlier ones are lost.
         EXPECT_EQ(protectedFrom(LIB, bear, redBolt), blankFirst ? rules::Match::Yes : rules::Match::No)
             << "blankFirst=" << blankFirst;
         EXPECT_EQ(protectedFrom(LIB, bear, whiteBolt), rules::Match::No);

@@ -1,5 +1,5 @@
 /** @file tgtzone_stack_test.cpp
- *  @brief Tests for ChangeZone with `Origin$ Stack` / `TgtZone$ Stack` (I-009): a spell leaves a stack without
+ *  @brief Tests for ChangeZone with `Origin$ Stack` / `TgtZone$ Stack`: a spell leaves a stack without
  *         resolving or being countered, alone or mixed with a battlefield target, with undo. Reprieve and Sink into
  *         Stupor are the Forge scripts' own text; the rest are made-up cards.
  *  @ingroup Tests

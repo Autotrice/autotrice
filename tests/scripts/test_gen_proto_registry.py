@@ -50,6 +50,22 @@ class Generator(unittest.TestCase):
         self.assertEqual(r["message"], {"Command_Foo": [(3, "a"), (4, "b"), (1, "parts")],
                                         "Command_Foo.Part": [(2, "url")]})
 
+    def test_reserved_numbers_are_listed(self):
+        self.write("""
+        message Old {
+            reserved 5, 6, 9 to 11, 20 to max;
+            reserved "gone", "also_gone";
+            optional int32 a = 7;
+            enum Kind { reserved -2; ONE = 1; }
+        }
+        """)
+        r = g.read_registry(self.dir)
+        self.assertEqual(r["reserved"], {("message", "Old"): [(5, 5), (6, 6), (9, 11), (20, "max")],
+                                         ("enum", "Old.Kind"): [(-2, -2)]})
+        text = g.render(r)
+        self.assertIn("### `Old`\n\n- 5 reserved\n- 6 reserved\n- 7 `a`\n- 9 to 11 reserved\n- 20 to max reserved\n", text)
+        self.assertIn("### `Old.Kind`\n\n- -2 reserved\n- 1 `ONE`\n", text)
+
     def test_check_fails_until_the_document_matches_the_protos(self):
         self.assertEqual(self.run_main("--check"), 1)
         self.assertEqual(self.run_main(), 0)

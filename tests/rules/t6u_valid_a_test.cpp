@@ -1,4 +1,4 @@
-// Selector properties that had no parser yet (Plan 6 wave 2, ungrouped).
+// Further Valid$ selector properties.
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/valid_selector.h>
 

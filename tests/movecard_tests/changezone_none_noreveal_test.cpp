@@ -1,5 +1,5 @@
 /** @file changezone_none_noreveal_test.cpp
- *  @brief ChangeZone targets:none, NoReveal and UnlessCost: B1: ChangeZone targets:none, NoReveal and UnlessCost
+ *  @brief ChangeZone targets:none, NoReveal and UnlessCost.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

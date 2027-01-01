@@ -363,7 +363,7 @@ TEST_F(ReplaceMoved2Test, AnUntapStepSkipLeavesPermanentsTapped)
     EXPECT_TRUE(bear->getTapped());
 }
 
-// T5B: `Creature.DamagedBy` is read from this turn's damage record when the card would die.
+// `Creature.DamagedBy` is read from this turn's damage record when the card would die.
 TEST_F(ReplaceMoved2Test, ADyingCreatureDamagedByTheHolderIsExiled)
 {
     startGame();

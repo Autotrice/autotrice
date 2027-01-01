@@ -120,7 +120,7 @@ const char *kScripts[][2] = {
                  "A:AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
-    // Trigger modes batch B.
+    // More trigger modes.
     {"dawn", "Name:Test Dawn\nManaCost:2\nTypes:Artifact\n"
              "T:Mode$ TurnBegin | ValidPlayer$ Player | Execute$ TrigLife | TriggerZones$ Battlefield\n"
              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
