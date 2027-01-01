@@ -242,8 +242,16 @@ TEST_F(T8617Test, TargetOnlyMustAttackIsEnforcedAndUndone)
     EXPECT_EQ(result[0].cardId, home->getId());
     EXPECT_TRUE(issues({attack(other, 0, 1), attack(home, 0, 1)}).isEmpty());
     GameEventStorage ges;
+    EndOfTurnBuff later;
+    later.targetPlayerId = players[0]->getPlayerId();
+    later.targetCardId = home->getId();
+    later.sourceName = QStringLiteral("later play");
+    later.duration = serverrules::Duration::permanent();
+    later.addTypes = {QStringLiteral("Zombie")};
+    game->buffs().addEotBuffs({later});
     ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
-    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().sourceName, QStringLiteral("later play"));
     EXPECT_TRUE(issues({attack(other, 0, 1)}).isEmpty());
 }
 

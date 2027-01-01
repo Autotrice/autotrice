@@ -875,7 +875,13 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                     Server_CardZone *takerTable = taker ? taker->getZones().value(ZoneNames::TABLE) : nullptr;
                     controlMovedCard = takerTable ? takerTable->getCard(step.cardId) : nullptr;
                 }
+                const qsizetype buffsBefore = game->buffs().getEotBuffs().size();
                 EffectHandlerRegistry::instance().findFamily(step.handler)->undo(game, step, ges);
+                // A family that only adds buffs leaves them to the record's state delta. A record without one (a mana
+                // ability's rider) takes them back here.
+                if (!record.delta && game->buffs().getEotBuffs().size() == buffsBefore) {
+                    game->buffs().removeEotBuffs(step.addedBuffs);
+                }
                 for (const Server_Card *c : originZone ? originZone->getCards() : QList<Server_Card *>()) {
                     if (!beforeIds.contains(c->getId())) {
                         restoredIds.insert(restoredKeyOf(step), c->getId());

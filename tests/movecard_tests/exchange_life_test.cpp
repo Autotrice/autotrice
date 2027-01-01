@@ -371,7 +371,16 @@ TEST_F(ExchangeLifeTest, ExchangeLifeVariantSwapsLifeAndToughnessAndUndoRestores
     game->recomputeStatics(ges);
     EXPECT_EQ(life(players[0]), 13);
     EXPECT_EQ(tree->getPT(), QStringLiteral("0/20")); // power untouched, toughness is the old life
+    EndOfTurnBuff later;
+    later.targetPlayerId = players[0]->getPlayerId();
+    later.targetCardId = tree->getId();
+    later.sourceName = QStringLiteral("later play");
+    later.duration = serverrules::Duration::permanent();
+    later.addTypes = {QStringLiteral("Zombie")};
+    game->buffs().addEotBuffs({later});
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().sourceName, QStringLiteral("later play"));
     game->recomputeStatics(ges);
     EXPECT_EQ(life(players[0]), 20);
     EXPECT_EQ(tree->getPT(), QStringLiteral("0/13"));

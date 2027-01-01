@@ -5,7 +5,9 @@
  */
 
 #include "game/game_config.h"
+#include "game/server_buff_store.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
@@ -91,6 +93,10 @@ const char *kScripts[][2] = {
     {"bazaar", "Name:Test Bazaar\nTypes:Land\n"
                "A:AB$ Mana | Cost$ T | Produced$ Chosen | SubAbility$ Reroll\n"
                "SVar:Reroll:DB$ ChooseColor | Random$ True\n"},
+    {"lantern", "Name:Test Lantern\nManaCost:2\nTypes:Artifact\n"
+                "A:AB$ Mana | Cost$ T | Produced$ C | SubAbility$ DBRoll\n"
+                "SVar:DBRoll:DB$ RollDice | ResultSubAbilities$ 1-20:DBFog\n"
+                "SVar:DBFog:DB$ Fog\n"},
     {"ziggurat", "Name:Test Ziggurat\nTypes:Land\n"
                  "A:AB$ Mana | Cost$ T | Produced$ U | RestrictValid$ Spell.Creature\n"},
 };
@@ -98,9 +104,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bear", "Test Walker", "Test Marsh", "Test Battery", "Test Temple", "Test Agent", "Test Miller",
-          "Test Vessel", "Test Twinbloom", "Test Beacon", "Test Cube", "Test Ziggurat", "Test Bazaar"}) {
+    for (const char *name : {"Test Bear", "Test Walker", "Test Marsh", "Test Battery", "Test Temple", "Test Agent",
+                             "Test Miller", "Test Vessel", "Test Twinbloom", "Test Beacon", "Test Cube",
+                             "Test Ziggurat", "Test Bazaar", "Test Lantern"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -278,6 +284,26 @@ TEST_F(ManaRidersTest, DontUntapRiderHoldsThroughControllersNextUntapAndUndoes)
     EXPECT_TRUE(marsh->getDoesntUntap());
     game->turn().setActivePlayer(players[1]->getPlayerId());
     EXPECT_FALSE(marsh->getDoesntUntap());
+}
+
+TEST_F(ManaRidersTest, UndoTakesBackTheBuffARiderAddedAndKeepsALaterOne)
+{
+    startGame();
+    Server_Card *lantern = put(players[0], "Test Lantern");
+    GameEventStorage ges;
+    ASSERT_EQ(tap(players[0], lantern, ges).code, Response::RespOk);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1) << "the rider added no buff";
+    EndOfTurnBuff later;
+    later.targetPlayerId = players[0]->getPlayerId();
+    later.targetCardId = lantern->getId();
+    later.sourceName = QStringLiteral("later play");
+    later.addTypes = {QStringLiteral("Zombie")};
+    game->buffs().addEotBuffs({later});
+
+    GameEventStorage undone;
+    ASSERT_EQ(undoMana(players[0], undone), Response::RespOk);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().sourceName, later.sourceName);
 }
 
 TEST_F(ManaRidersTest, ManaBatteryZeroAndPositiveCountersAndUndoSymmetry)

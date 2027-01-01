@@ -262,28 +262,61 @@ template <class T> T reconcileField(const T &before, const T &after, const T &ba
     return before;
 }
 
-/// For a list that several actions add to: takes the record's own entries back out of @p now, keeping what later play
-/// added. Only for a record that added entries and removed none; @p fallback decides every other case.
-template <class T>
-QList<T> takeBackAdded(const QList<T> &before, const QList<T> &after, const QList<T> &now, const QList<T> &fallback)
+/// The same end-of-turn buff at two moments: its stamp, and operator==. A buff whose permanent has changed
+/// battlefields names it by a new id at each place, so two that share the first place they had name the same one.
+bool sameStampedBuff(const EndOfTurnBuff &a, const EndOfTurnBuff &b)
 {
-    const auto take = [](QList<T> &from, const T &entry) {
-        const auto found = std::find_if(from.begin(), from.end(), [&](const T &each) { return rsame(each, entry); });
-        if (found == from.end()) {
-            return false;
-        }
-        from.erase(found);
-        return true;
+    if (a.timestamp != b.timestamp) {
+        return false;
+    }
+    EndOfTurnBuff moved = a;
+    if (a.recordedCardId >= 0 && a.recordedPlayerId == b.recordedPlayerId && a.recordedCardId == b.recordedCardId) {
+        moved.targetPlayerId = b.targetPlayerId;
+        moved.targetCardId = b.targetCardId;
+    }
+    return moved == b;
+}
+
+/// End-of-turn buffs come from many actions, so the list is not put back as a whole: what the record did to it (from
+/// @p before to @p after) is taken back out of @p now, and what later play did stays.
+QList<EndOfTurnBuff>
+takeBackBuffs(const QList<EndOfTurnBuff> &before, const QList<EndOfTurnBuff> &after, const QList<EndOfTurnBuff> &now)
+{
+    const auto find = [](QList<EndOfTurnBuff> &in, const EndOfTurnBuff &buff) {
+        return std::find_if(in.begin(), in.end(),
+                            [&](const EndOfTurnBuff &each) { return sameStampedBuff(each, buff); });
     };
-    QList<T> added = after;
-    for (const T &entry : before) {
-        if (!take(added, entry)) {
-            return fallback;
+    QList<EndOfTurnBuff> added = after;
+    QList<QPair<qsizetype, EndOfTurnBuff>> gone; // what the record changed or removed, with its place
+    for (qsizetype i = 0; i < before.size(); ++i) {
+        if (const auto it = find(added, before[i]); it != added.end()) {
+            added.erase(it);
+        } else {
+            gone.append({i, before[i]});
         }
     }
-    QList<T> result = now;
-    for (const T &entry : added) {
-        take(result, entry);
+    QList<EndOfTurnBuff> result = now;
+    for (const auto &[place, was] : gone) {
+        const auto changed = std::find_if(added.begin(), added.end(), [&](const EndOfTurnBuff &each) {
+            return each.timestamp == was.timestamp && each.sourceName == was.sourceName && each.sameSubjectAs(was);
+        });
+        if (changed == added.end()) {
+            // The record's own undo steps may have put it back already, under a new stamp (a used prevention shield).
+            if (result.count(was) < before.count(was)) {
+                result.insert(std::min(place, result.size()), was);
+            }
+            continue;
+        }
+        // Changed by the record: put back unless later play changed or removed it again.
+        if (const auto held = find(result, *changed); held != result.end()) {
+            *held = was;
+        }
+        added.erase(changed);
+    }
+    for (const EndOfTurnBuff &buff : added) {
+        if (const auto it = find(result, buff); it != result.end()) {
+            result.erase(it);
+        }
     }
     return result;
 }
@@ -466,10 +499,8 @@ std::shared_ptr<const RulesCapture> reconcileRuleGroups(const RulesCapture &befo
             EffectStatic probe = effect;
             return effectLapsedSince(probe, effectiveMoments, effectsFrom);
         });
-        // Several actions add end-of-turn buffs, so a later one must not make this record's own stay (#4657).
         auto &buffs = std::get<3>(target);
-        buffs =
-            takeBackAdded(std::get<3>(*before.effects), std::get<3>(*after.effects), std::get<3>(*now.effects), buffs);
+        buffs = takeBackBuffs(std::get<3>(*before.effects), std::get<3>(*after.effects), std::get<3>(*now.effects));
         buffs.removeIf(
             [&](const EndOfTurnBuff &buff) { return expiredSince(buff.duration, effectiveMoments, effectsFrom); });
         auto &controls = std::get<5>(target);

@@ -1,6 +1,6 @@
 /** @file undo_buff_delta_test.cpp
- *  #4657: the families whose resolve only adds end-of-turn buffs have no undo() of their own, so the state delta has to
- *  take exactly those buffs back, also when later play added one.
+ *  The families whose resolve only adds end-of-turn buffs have no undo() of their own, so the state delta has to take
+ *  exactly those buffs back, also when later play added one.
  */
 
 #include "game/game_state_snapshot.h"
@@ -51,6 +51,7 @@ struct BuffCase
     bool targeted;
     bool amasses = false;
     bool fights = false; ///< targets two Walls, which survive each other
+    bool takesControl = false;
 };
 
 const BuffCase kCases[] = {
@@ -63,6 +64,13 @@ const BuffCase kCases[] = {
     {"FightExileIfDies",
      "A:SP$ Fight | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | ReplaceDyingDefined$ Targeted", false, false,
      true},
+    {"DebuffThenGainControl",
+     "A:SP$ Debuff | ValidTgts$ Creature | Keywords$ Flying | SubAbility$ DBGain\n"
+     "SVar:DBGain:DB$ GainControl | Defined$ Targeted",
+     true, false, false, true},
+    {"DetainThenGainControl",
+     "A:SP$ Detain | ValidTgts$ Creature | SubAbility$ DBGain\nSVar:DBGain:DB$ GainControl | Defined$ Targeted", true,
+     false, false, true},
 };
 
 class UndoDeltaTest : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>
@@ -140,6 +148,24 @@ protected:
     {
         return game->buffs().getEotBuffs();
     }
+
+    /// A buff a later action adds on a permanent of the second player's battlefield, wherever it is now.
+    void addLaterBuff()
+    {
+        EndOfTurnBuff later;
+        for (Server_Player *player : {players[0], players[1]}) {
+            for (const Server_Card *card : zoneOf(player, ZoneNames::TABLE)->getCards()) {
+                if (card->getName() == QStringLiteral("Test Bird")) {
+                    later.targetPlayerId = player->getPlayerId();
+                    later.targetCardId = card->getId();
+                }
+            }
+        }
+        later.sourceName = QStringLiteral("later play");
+        later.duration = serverrules::Duration::permanent();
+        later.addTypes = {QStringLiteral("Zombie")};
+        game->buffs().addEotBuffs({later});
+    }
 };
 
 class UndoBuffDeltaTest : public UndoDeltaTest, public ::testing::WithParamInterface<BuffCase>
@@ -174,20 +200,64 @@ TEST_P(UndoBuffDeltaTest, UndoTakesBackItsOwnBuffsAndKeepsALaterOne)
     ASSERT_FALSE(buffs().isEmpty()) << "the resolve added no buff";
     ASSERT_EQ(undo(), Response::RespOk);
     EXPECT_TRUE(buffs().isEmpty());
-    EXPECT_TRUE(gamestate::GameStateSnapshot::capture(game).sameAs(before));
+    if (GetParam().takesControl) {
+        // The creature goes back as a card with a new id, so the board cannot compare equal.
+        EXPECT_EQ(zoneOf(players[1], ZoneNames::TABLE)->getCards().size(), 1);
+    } else {
+        EXPECT_TRUE(gamestate::GameStateSnapshot::capture(game).sameAs(before));
+    }
 
     spell = zoneOf(players[0], ZoneNames::STACK)->getCards().last();
     ASSERT_EQ(resolve(spell), Response::RespOk);
-    EndOfTurnBuff later;
-    later.targetPlayerId = 1;
-    later.targetCardId = bird->getId();
-    later.sourceName = QStringLiteral("later play");
-    later.duration = serverrules::Duration::permanent();
-    later.addTypes = {QStringLiteral("Zombie")};
-    game->buffs().addEotBuffs({later});
+    addLaterBuff();
     ASSERT_EQ(undo(), Response::RespOk);
     ASSERT_EQ(buffs().size(), 1);
-    EXPECT_EQ(buffs().first().sourceName, later.sourceName);
+    EXPECT_EQ(buffs().first().sourceName, QStringLiteral("later play"));
+}
+
+class UndoUsedShieldDeltaTest : public UndoDeltaTest
+{
+protected:
+    QString ability() const override
+    {
+        return QStringLiteral("A:SP$ Fight | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | "
+                              "ReplaceDyingDefined$ Targeted");
+    }
+};
+
+TEST_F(UndoUsedShieldDeltaTest, UndoRestoresAnOlderShieldTheResolveUsedAndKeepsALaterBuff)
+{
+    put(players[1], "Test Bird", ZoneNames::TABLE);
+    Server_Card *mine = put(players[0], "Test Wall", ZoneNames::TABLE);
+    Server_Card *theirs = put(players[1], "Test Wall", ZoneNames::TABLE);
+    Server_Card *spell = put(players[0], "Test Spell", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    EndOfTurnBuff shield;
+    shield.targetPlayerId = 0;
+    shield.targetCardId = mine->getId();
+    shield.sourceName = QStringLiteral("older shield");
+    shield.preventAmount = 5;
+    game->buffs().addEotBuffs({shield});
+    target(spell, mine);
+    target(spell, theirs);
+
+    ASSERT_EQ(resolve(spell), Response::RespOk);
+    const auto left = [this](const QString &source) {
+        QList<int> amounts;
+        for (const EndOfTurnBuff &buff : buffs()) {
+            if (buff.sourceName == source) {
+                amounts.append(buff.preventAmount);
+            }
+        }
+        return amounts;
+    };
+    ASSERT_GT(buffs().size(), 1) << "the fight added no buff of its own";
+    ASSERT_EQ(left(shield.sourceName), QList<int>{4}) << "the fight did not use the shield";
+    addLaterBuff();
+    ASSERT_EQ(undo(), Response::RespOk);
+    ASSERT_EQ(buffs().size(), 2);
+    EXPECT_EQ(left(shield.sourceName), QList<int>{5});
+    EXPECT_EQ(left(QStringLiteral("later play")).size(), 1);
 }
 
 INSTANTIATE_TEST_SUITE_P(Families, UndoBuffDeltaTest, ::testing::ValuesIn(kCases), [](const auto &info) {
