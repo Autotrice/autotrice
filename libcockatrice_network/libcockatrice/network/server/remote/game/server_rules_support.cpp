@@ -7337,7 +7337,7 @@ void checkPermanentAscend(Server_Game *game, const rules::CardScriptLibrary &lib
     }
     if (!toBless.isEmpty()) {
         for (int pid : toBless) {
-            game->setCitysBlessing(pid, true, ges);
+            game->grantDesignation(Command_SetDesignation::CITYS_BLESSING, pid, ges); // records in the active resolve
         }
         invalidateActiveEvalCache(game);
     }

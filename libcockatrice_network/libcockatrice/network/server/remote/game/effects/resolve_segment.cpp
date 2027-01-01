@@ -10,6 +10,7 @@
 #include "../effect_support_replacement_gates.h"
 #include "resolve_internal.h"
 
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/link_specs/fight_link_spec.h>
 #include <libcockatrice/rules/link_specs/resolve_segment_link_spec.h>
@@ -3770,9 +3771,8 @@ QString runResolveSegment(SegmentContext &seg,
             preMovedFromLib.append(snapPreCard(game, c));
         }
     }
-    const QSet<int> blessingBefore = game->getCitysBlessingHolders();
     if (spellAscends && !fizzled) {
-        game->setCitysBlessing(caster->getPlayerId(), true, ges);
+        game->grantDesignation(Command_SetDesignation::CITYS_BLESSING, caster->getPlayerId(), ges, &record.steps);
     }
     // The LeaveBattlefield step, also run by an unprompted sacrifice when its turn comes (F1-4).
     *leaveRunner = [&](const Step &plannedLeave) {
@@ -4669,12 +4669,7 @@ QString runResolveSegment(SegmentContext &seg,
     } else {
         record.offeredTokens = effectsupport::offerDamage(game, damageEvents, ges);
     }
-    serverrules::checkPermanentAscend(game, library, ges);
-    for (int pid : game->getCitysBlessingHolders()) {
-        if (!blessingBefore.contains(pid) && !record.citysBlessingGrantedTo.contains(pid)) {
-            record.citysBlessingGrantedTo.append(pid);
-        }
-    }
+    serverrules::checkPermanentAscend(game, library, ges); // records its grants in record.steps (UndoStepsScope)
 
     if (!seg.isResume && resolvedLimitCardId >= 0 && !fizzled) {
         Server_Player *holder = findLivePlayer(game, resolvedLimitPlayerId);

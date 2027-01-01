@@ -1291,6 +1291,14 @@ public:
     /// CR 730: sets day or night when @p after differs from it, notes the change, and shows every Daybound or
     /// Nightbound permanent the face its keyword asks for. The attribute events go to @p ges.
     void setDayTimeAndTransform(DayTime after, int controllerId, GameEventStorage &ges);
+    /// The one path for a resolve changing day or night: sets it, notes DayTimeChanges, shows the Daybound/Nightbound
+    /// faces when @p transform, and records a ResolveUndoStep::DayTime in @p undoSteps (the active undo target when
+    /// null). False when nothing changed.
+    bool changeDayTime(DayTime after,
+                       int controllerId,
+                       GameEventStorage &ges,
+                       QList<ResolveUndoStep> *undoSteps = nullptr,
+                       bool transform = true);
     /// CR 702.145: shows every Daybound/Nightbound permanent on a battlefield the face for the current day/night
     /// state, recording each change in @p ges. @p noteEvents fires Transformed for each change (false on undo).
     void showDayNightBoundFaces(GameEventStorage &ges, bool noteEvents = true);
@@ -1373,6 +1381,16 @@ public:
     /// Commander rules: designation is a Command_SetDesignation::Designation value.
     int getDesignationHolder(int designation) const;
     void setDesignationHolder(int designation, int playerId, GameEventStorage &ges);
+    /// The one path for a designation a resolve gives (monarch, initiative, city's blessing): sets it, sends the
+    /// property change, and records a ResolveUndoStep::Designation in @p undoSteps (the active undo target when null;
+    /// nothing is recorded outside a resolve, the command's snapshot entry takes it back). False when @p playerId
+    /// already holds it, in which case nothing changed and nothing was recorded.
+    bool
+    grantDesignation(int designation, int playerId, GameEventStorage &ges, QList<ResolveUndoStep> *undoSteps = nullptr);
+    /// Puts back what a Designation step recorded (previous holder, or the city's blessing taken off again).
+    void revertDesignation(const ResolveUndoStep &step, GameEventStorage &ges);
+    /// Appends @p step to the undo target of the resolve being built; false (nothing kept) outside one.
+    bool recordUndoStep(const ResolveUndoStep &step);
     /// CR 702.131: non-exclusive per-player city's blessing designation.
     bool hasCitysBlessing(int playerId) const;
     QSet<int> getCitysBlessingHolders() const;
