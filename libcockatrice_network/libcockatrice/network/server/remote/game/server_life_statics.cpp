@@ -12,6 +12,7 @@
 
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/life_static.h>
+#include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace serverrules
@@ -38,9 +39,11 @@ bool locked(const Server_Player *player, LifeLock lock, rules::LifePayment payme
         return false;
     }
     BoardEvalScope evalScope(game, *library);
-    const auto covers = [player, lock, payment](const rules::ScriptAbility &ability, const Server_Player *controller,
-                                                const Server_Card *source, const EffectStaticSource *effect) {
-        const rules::LifeStatic spec = rules::LifeStatic::parse(ability);
+    const auto covers = [player, lock, payment](const rules::ScriptAbility &ability, const rules::CardFace *face,
+                                                const Server_Player *controller, const Server_Card *source,
+                                                const EffectStaticSource *effect) {
+        const rules::LifeStatic spec =
+            face ? rules::cachedLifeStatic(*face, ability) : rules::LifeStatic::parse(ability);
         const bool stops = lock == LifeLock::Gain   ? spec.stopsGain
                            : lock == LifeLock::Loss ? spec.stopsLoss
                                                     : spec.stopsPay;
@@ -61,32 +64,26 @@ bool locked(const Server_Player *player, LifeLock lock, rules::LifePayment payme
         return spec.players == rules::LifeStatic::Everyone ||
                (spec.players == rules::LifeStatic::You) == (controller == player);
     };
-    for (const Server_Player *controller : livePlayers(game)) {
-        const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE, nullptr);
-        if (!table) {
-            continue;
-        }
-        for (const Server_Card *card : table->getCards()) {
-            if (card->getFaceDown() || !exists(card)) {
+    // The scope's static index lists every face-up permanent printing a static line (#4654).
+    if (const BoardEvalCache *index = scopeStaticIndex(game, *library)) {
+        for (const BoardEvalCache::StaticCardRef &ref : index->cardsWithStatics) {
+            // The index only narrows which cards are looked at; each is rechecked as the full scan did.
+            if (ref.card->getFaceDown() || !exists(ref.card)) {
                 continue;
             }
-            const rules::CardFace *printed = textBoxFaceOf(*library, card);
-            if (!printed || printed->statics.isEmpty()) {
-                continue;
-            }
-            const rules::CardFace *face = faceOf(*library, card);
+            const rules::CardFace *face = faceOf(*library, ref.card);
             if (!face) {
                 continue;
             }
             for (const rules::ScriptAbility &ability : face->statics) {
-                if (covers(ability, controller, card, nullptr)) {
+                if (covers(ability, face, ref.player, ref.card, nullptr)) {
                     return true;
                 }
             }
         }
     }
     for (const EffectStaticSource &source : effectStaticSources(game, *library)) {
-        if (covers(source.ability, source.controller, source.card, &source)) {
+        if (covers(source.ability, source.face, source.controller, source.card, &source)) {
             return true;
         }
     }
