@@ -7,7 +7,9 @@
 #include "resolve_internal.h"
 
 #include <libcockatrice/rules/link_builder.h>
+#include <libcockatrice/rules/link_specs/guarded_effect_link_spec.h>
 #include <libcockatrice/rules/link_specs/link_expand_link_spec.h>
+#include <libcockatrice/rules/link_specs/repeat_link_spec.h>
 #include <libcockatrice/rules/rules_primitives.h>
 
 using namespace resolveinternal;
@@ -628,6 +630,27 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         followSubAbility(link);
         return;
     }
+    // #4241: a Repeat gated on the number an earlier ChooseNumber link picks (Squee's Revenge): the number is only
+    // known when the plan reaches the Repeat, so it stays whole in the chain, recorded as late, and is expanded then.
+    // The gate, the loop count (MaxRepeat$) or the loop check (RepeatCheckSVar$) may be the one
+    // reading the pick.
+    const auto repeatReadsPick = [&]() {
+        const QStringList keys{rules::GuardedEffectLinkSpec(link).conditionCheckSVar(),
+                               rules::RepeatLinkSpec(link).repeatCheckSVar(), rules::RepeatLinkSpec(link).maxRepeat()};
+        return std::any_of(keys.cbegin(), keys.cend(), [&](const QString &key) {
+            return !key.trimmed().isEmpty() &&
+                   expandedSvars.value(key.trimmed()).contains(QLatin1String("Count$ChosenNumber"));
+        });
+    };
+    if (link.api == QLatin1String("Repeat") && state.lateUnlessAllowed && repeatReadsPick() &&
+        std::any_of(chain.cbegin(), chain.cend(),
+                    [](const rules::ScriptAbility &each) { return each.api == QLatin1String("ChooseNumber"); })) {
+        resolvesegment::setLateLink(state.lateLinks, int(chain.size()),
+                                    resolvesegment::LateLink::Why::RepeatGateReadsPick);
+        chain.append(link);
+        followSubAbility(link);
+        return;
+    }
     // H4a: a RepeatEach or GenericChoice splices other links in (and a GenericChoice asks first), so its own
     // ConditionCheckSVar$ is measured here, before either happens; a condition that fails runs nothing of it.
     if ((link.api == QLatin1String("RepeatEach") || link.api == QLatin1String("GenericChoice") ||
@@ -642,6 +665,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         gateContext.sourcePermanent = sourcePermanent;
         gateContext.players = players;
         gateContext.plannedAscend = spellAscends;
+        if (state.lateRepeatGate) {
+            gateContext.remembered = &expansionRemembered; // the number an earlier ChooseNumber picked
+        }
         int left = 0;
         if (!effectsupport::amountOf(link, QStringLiteral("ConditionCheckSVar"), gateContext, &left)) {
             halted = true;
@@ -1237,6 +1263,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         bool lazy = false;
         EffectPlanContext repeatContext{game, caster, &library, card, &expandedSvars, sourcePermanent};
         repeatContext.plannedAscend = spellAscends;
+        if (state.lateRepeatGate) {
+            repeatContext.remembered = &expansionRemembered; // the number an earlier ChooseNumber picked
+        }
         effectsupport::repeatPasses(
             link, repeatContext, players, &halted, &prompts.refusal,
             [&](const rules::ScriptAbility &pass) { expandLink(state, pass, depth + 1); }, &lazy);
