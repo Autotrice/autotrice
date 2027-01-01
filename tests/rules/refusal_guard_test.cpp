@@ -2,6 +2,7 @@
 // is what hid which code owned a param, so a check now declares what it answers (CheckContext, settle()) instead.
 #include "source_guard.h"
 
+#include <QMap>
 #include <gtest/gtest.h>
 
 namespace
@@ -34,6 +35,23 @@ TEST(RefusalGuard, ServerNeverRemovesAReason)
     EXPECT_EQ(
         sourceMatches(QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game"), removal()),
         QStringList());
+}
+
+// settleIf() takes back whatever its predicate picks, which the patterns above can't judge. The calls there are answer
+// reasons by their key or keyword, where no one text names them; a new one has to be counted here, so it gets read.
+TEST(RefusalGuard, SettleByPredicateStaysWhereItIs)
+{
+    const QRegularExpression call(QStringLiteral("\\bsettleIf\\s*\\("));
+    QMap<QString, int> calls;
+    for (const char *directory : {"libcockatrice_rules/libcockatrice/rules",
+                                  "libcockatrice_network/libcockatrice/network/server/remote/game"}) {
+        // refusal_reason.h declares it.
+        for (const QString &match :
+             sourceMatches(QString::fromLatin1(directory), call, {QStringLiteral("refusal_reason.h")})) {
+            ++calls[match.section(QLatin1Char('/'), -1).section(QLatin1Char(':'), 0, 0)];
+        }
+    }
+    EXPECT_EQ(calls, (QMap<QString, int>{{"effect_static.cpp", 1}, {"script_support.cpp", 5}}));
 }
 
 TEST(RefusalGuard, MatchesEveryWayToEditAList)
