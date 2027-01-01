@@ -27,8 +27,7 @@ TEST(StaticConditionBlockers, UnsupportedConditionGivesItsParseReasons)
 
 TEST(StaticConditionBlockers, MissingSVarIsABlockerAndNullSVarsSkipsTheCheck)
 {
-    const StaticCondition c =
-        parse("Mode$ Continuous | AddPower$ 1 | CheckSVar$ Nope | SVarCompare$ GE1");
+    const StaticCondition c = parse("Mode$ Continuous | AddPower$ 1 | CheckSVar$ Nope | SVarCompare$ GE1");
     ASSERT_TRUE(c.isSupported());
     const QMap<QString, QString> none;
     EXPECT_EQ(c.blockers(none), c.unmeasurable(none));
