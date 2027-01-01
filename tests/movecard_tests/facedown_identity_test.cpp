@@ -291,7 +291,7 @@ protected:
     void strike(Server_Player *player, Server_Card *attacker, Server_Player *defender)
     {
         ResponseContainer rc(0);
-        game->setActivePhase(5); // declare attackers
+        game->turn().setActivePhase(5); // declare attackers
         {
             Command_DeclareAttacker cmd;
             cmd.set_card_id(attacker->getId());
@@ -308,7 +308,7 @@ protected:
             ASSERT_EQ(player->cmdConfirmCombat(cmd, rc, ges), Response::RespOk);
             ges.sendToGame(game);
         }
-        game->setActivePhase(6); // declare blockers
+        game->turn().setActivePhase(6); // declare blockers
         {
             Command_ConfirmCombat cmd;
             cmd.set_step(Command_ConfirmCombat::BLOCKERS);

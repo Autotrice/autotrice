@@ -121,7 +121,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -244,7 +244,7 @@ protected:
     {
         Server_Card *card = put(owner, "Test Eidolon");
         EXPECT_NE(card, nullptr);
-        card->setBestowed(true);
+        card->setCastMode(CastMode::Bestow);
         attachTo(owner, card, host);
         return card;
     }
@@ -256,7 +256,7 @@ TEST_F(BestowUnattachedTest, HostDyingLeavesTheEidolonAsACreature)
     Server_Card *host = put(players[1], "Test Bear");
     Server_Card *card = bestowOn(players[0], host);
     ASSERT_EQ(card->getParentCard(), host);
-    EXPECT_TRUE(card->isBestowed());
+    EXPECT_TRUE(card->castAs().mode == CastMode::Bestow);
     const rules::CardFace *aura = serverrules::faceOf(server.library, card);
     ASSERT_NE(aura, nullptr);
     EXPECT_TRUE(aura->types.contains(QStringLiteral("Aura")));
@@ -264,7 +264,7 @@ TEST_F(BestowUnattachedTest, HostDyingLeavesTheEidolonAsACreature)
     move(players[1], host, ZoneNames::TABLE, ZoneNames::GRAVE);
     ASSERT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(card));
     EXPECT_EQ(card->getParentCard(), nullptr);
-    EXPECT_FALSE(card->isBestowed());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Bestow);
     const rules::CardFace *face = serverrules::faceOf(server.library, card);
     ASSERT_NE(face, nullptr);
     EXPECT_TRUE(face->types.contains(QStringLiteral("Creature")));
@@ -277,7 +277,7 @@ TEST_F(BestowUnattachedTest, AnUnbestowedBestowCardIsNeverReportedAsAnUnattached
     startGame();
     Server_Card *card = put(players[0], "Test Eidolon");
     ASSERT_NE(card, nullptr);
-    EXPECT_FALSE(card->isBestowed());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Bestow);
     EXPECT_EQ(card->getParentCard(), nullptr);
     GameEventStorage ges;
     runAdvisorySbas(game, server.library, ges, false);
@@ -290,13 +290,13 @@ TEST_F(BestowUnattachedTest, BestowedMarkLeftOnAnUnattachedPermanentEndsAndUndoR
     startGame();
     Server_Card *card = put(players[0], "Test Eidolon");
     ASSERT_NE(card, nullptr);
-    card->setBestowed(true); // a stale mark: nothing is attached
+    card->setCastMode(CastMode::Bestow); // a stale mark: nothing is attached
     ASSERT_EQ(card->getParentCard(), nullptr);
     GameEventStorage ges;
     runAdvisorySbas(game, server.library, ges, false);
     ges.sendToGame(game);
     ASSERT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(card));
-    EXPECT_FALSE(card->isBestowed());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Bestow);
     const rules::CardFace *face = serverrules::faceOf(server.library, card);
     ASSERT_NE(face, nullptr);
     EXPECT_TRUE(face->types.contains(QStringLiteral("Creature")));
@@ -307,7 +307,7 @@ TEST_F(BestowUnattachedTest, BestowedMarkLeftOnAnUnattachedPermanentEndsAndUndoR
     ASSERT_TRUE(game->hasResolveHistory());
     EXPECT_EQ(game->lastResolveRecord().spellName, QStringLiteral("State-based actions"));
     ASSERT_EQ(send(players[0], undo), Response::RespOk);
-    EXPECT_TRUE(card->isBestowed());
+    EXPECT_TRUE(card->castAs().mode == CastMode::Bestow);
     EXPECT_EQ(card->getParentCard(), nullptr);
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(card));
     const rules::CardFace *restored = serverrules::faceOf(server.library, card);

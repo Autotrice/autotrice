@@ -200,10 +200,10 @@ TEST_F(StaticPhaseUntapCleanupTest, UntapLineRunsAtTheUntapStepWithItsOwnUndo)
 {
     startGame();
     Server_Card *card = put(players[0], "Test Untapper");
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     EXPECT_EQ(counters(card), 1);
-    game->setActivePhase(3);
-    game->setActivePhase(0); // the step was offered once this turn
+    game->turn().setActivePhase(3);
+    game->turn().setActivePhase(0); // the step was offered once this turn
     EXPECT_EQ(counters(card), 1);
     EXPECT_EQ(offers(players[0]), 0);
     ASSERT_TRUE(game->hasResolveHistory());
@@ -217,7 +217,7 @@ TEST_F(StaticPhaseUntapCleanupTest, OtherPlayersUntapDoesNotRunIt)
 {
     startGame();
     Server_Card *card = put(players[0], "Test Untapper");
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(counters(card), 0);
 }
 
@@ -225,7 +225,7 @@ TEST_F(StaticPhaseUntapCleanupTest, AutomationOffRunsNothing)
 {
     startGame(false, false);
     Server_Card *card = put(players[0], "Test Untapper");
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     EXPECT_EQ(counters(card), 0);
     EXPECT_EQ(offers(players[0]), 0);
     EXPECT_FALSE(game->hasResolveHistory());
@@ -236,7 +236,7 @@ TEST_F(StaticPhaseUntapCleanupTest, QuestionOrPlainLineIsNeitherRunNorOffered)
     startGame();
     Server_Card *asker = put(players[0], "Test Asker");
     Server_Card *plain = put(players[0], "Test Plain");
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     EXPECT_EQ(counters(asker), 0);
     EXPECT_EQ(counters(plain), 0);
     EXPECT_EQ(offers(players[0]), 0) << "no priority at the untap step, so no ordinary offer either";
@@ -246,13 +246,13 @@ TEST_F(StaticPhaseUntapCleanupTest, CleanupLineRunsAsTheTurnEnds)
 {
     startGame(true);
     Server_Card *card = put(players[0], "Test Sweeper");
-    game->setActivePlayer(0);
-    game->setActivePhase(3);
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(3);
     EXPECT_EQ(counters(card), 0);
     game->endTurnToCleanup();
     EXPECT_EQ(counters(card), 1);
     EXPECT_EQ(offers(players[0]), 0);
-    EXPECT_NE(game->getActivePlayer(), 0);
+    EXPECT_NE(game->turn().getActivePlayer(), 0);
     ASSERT_TRUE(game->hasResolveHistory());
     GameEventStorage ges;
     ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
@@ -266,9 +266,9 @@ TEST_F(StaticPhaseUntapCleanupTest, EffectEndsAtTheRememberedPlayersUntapStep)
     castOn(this, players[0], spell, 1);
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     game->markCommandStart(); // the turn change is a new command, not part of the cast
-    game->setActivePlayer(2); // not the remembered player
+    game->turn().setActivePlayer(2); // not the remembered player
     EXPECT_EQ(game->getEffectStatics().size(), 1);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
     EXPECT_EQ(offers(players[0]) + offers(players[1]), 0);
     ASSERT_TRUE(game->hasResolveHistory());
@@ -283,8 +283,8 @@ TEST_F(StaticPhaseUntapCleanupTest, EffectEndsAtTheRememberedPlayersCleanupStep)
     Server_Card *spell = put(players[0], "Test Taunt", ZoneNames::STACK);
     castOn(this, players[0], spell, 1);
     ASSERT_EQ(game->getEffectStatics().size(), 1);
-    game->setActivePlayer(1);
-    game->setActivePhase(3);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePhase(3);
     EXPECT_EQ(game->getEffectStatics().size(), 1) << "still there during the turn";
     game->endTurnToCleanup();
     EXPECT_TRUE(game->getEffectStatics().isEmpty());

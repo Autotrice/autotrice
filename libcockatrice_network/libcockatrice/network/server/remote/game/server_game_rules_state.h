@@ -127,7 +127,7 @@ struct Server_Game::RulesState
     QList<StackRef> stackOrder;
     bool stackDirty = false;
     quint64 commandSerial = 0;          ///< Server_Game::markCommandStart counts commands; no undo takes it back
-    QList<int> publishedStackResolvers; ///< Server_Game::stackResolvers as clients were last told
+    QList<int> publishedStackResolvers; ///< StackService::stackResolvers as clients were last told
     bool hasLastRemovedStack = false;
     StackRef lastRemovedStack;
     int lastRemovedStackIndex = 0;

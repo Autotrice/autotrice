@@ -331,16 +331,16 @@ TEST_F(AnimateTest, AnimatesALandUntilTheTurnEndsAndUndoTakesItBack)
     ASSERT_EQ(arrow(players[0], spell, land), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     game->recomputeStatics(ges);
     EXPECT_EQ(land->getPT(), QString("3/3"));
-    EXPECT_TRUE(game->eotTypesOf(0, land->getId()).contains("Creature"));
-    EXPECT_TRUE(game->eotKeywordsOf(0, land->getId()).contains("Haste"));
+    EXPECT_TRUE(game->buffs().eotTypesOf(0, land->getId()).contains("Creature"));
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, land->getId()).contains("Haste"));
     const rules::CardFacts facts = serverrules::factsOf(server.library, land, true);
     EXPECT_TRUE(facts.types.contains("Creature"));
     EXPECT_TRUE(facts.types.contains("Land"));
-    game->setActivePlayer(1);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    game->turn().setActivePlayer(1);
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(land->getPT().isEmpty());
     EXPECT_FALSE(serverrules::factsOf(server.library, land, true).types.contains("Creature"));
 
@@ -352,7 +352,7 @@ TEST_F(AnimateTest, AnimatesALandUntilTheTurnEndsAndUndoTakesItBack)
     EXPECT_EQ(land->getPT(), QString("3/3"));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     game->recomputeStatics(ges2);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(land->getPT().isEmpty());
 }
 
@@ -366,7 +366,7 @@ TEST_F(AnimateTest, SetPowerReplacesThePrintedOneAndCountersStillApply)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     game->recomputeStatics(ges);
     EXPECT_EQ(bear->getPT(), QString("5/5"));
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(bear->getPT(), QString("2/2"));
 }
 
@@ -380,8 +380,8 @@ TEST_F(AnimateTest, PermanentDurationSurvivesTheTurnAndLeavesWithThePermanent)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     game->recomputeStatics(ges);
     EXPECT_EQ(land->getPT(), QString("3/3"));
-    game->setActivePlayer(1);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    game->turn().setActivePlayer(1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     EXPECT_EQ(land->getPT(), QString("3/3"));
     EXPECT_TRUE(serverrules::factsOf(server.library, land, true).types.contains("Creature"));
     // leaving the battlefield drops it
@@ -392,7 +392,7 @@ TEST_F(AnimateTest, PermanentDurationSurvivesTheTurnAndLeavesWithThePermanent)
     GameEventStorage moveGes;
     ASSERT_EQ(players[0]->moveCard(moveGes, table, {&move}, grave, 0, 0), Response::RespOk);
     game->recomputeStatics(moveGes);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(AnimateTest, UntilYourNextTurnSurvivesTheTurnAndLapsesAtYourNextTurn)
@@ -410,11 +410,11 @@ TEST_F(AnimateTest, UntilYourNextTurnSurvivesTheTurnAndLapsesAtYourNextTurn)
     ASSERT_EQ(arrow(players[0], spell, land), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    game->setActivePlayer(1);
-    EXPECT_EQ(game->getEotBuffs().size(), 1);
-    game->setActivePlayer(0);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    game->turn().setActivePlayer(1);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
+    game->turn().setActivePlayer(0);
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(AnimateTest, UntilHostLeavesPlayOfASpellIsAlreadyOver)
@@ -425,7 +425,7 @@ TEST_F(AnimateTest, UntilHostLeavesPlayOfASpellIsAlreadyOver)
     ASSERT_EQ(arrow(players[0], spell, land), Response::RespOk);
     GameEventStorage ges;
     EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(AnimateTest, AnimateAllAnimatesEveryMatchingPermanentAsOneUndoUnit)
@@ -438,17 +438,17 @@ TEST_F(AnimateTest, AnimateAllAnimatesEveryMatchingPermanentAsOneUndoUnit)
     Server_Card *spell = put(players[0], "Test Rally", ZoneNames::STACK);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    EXPECT_EQ(game->getEotBuffs().size(), 2);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 2);
     game->recomputeStatics(ges);
     EXPECT_EQ(mine->getPT(), QString("2/2"));
     EXPECT_EQ(mine2->getPT(), QString("2/2"));
-    EXPECT_TRUE(game->eotKeywordsOf(0, mine->getId()).contains("Haste"));
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, mine->getId()).contains("Haste"));
     EXPECT_EQ(bear->getPT(), QString("2/2")); // printed, untouched
-    EXPECT_TRUE(game->eotTypesOf(0, bear->getId()).isEmpty());
+    EXPECT_TRUE(game->buffs().eotTypesOf(0, bear->getId()).isEmpty());
     EXPECT_TRUE(theirs->getPT().isEmpty());
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     game->recomputeStatics(ges);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(mine->getPT().isEmpty());
     EXPECT_TRUE(mine2->getPT().isEmpty());
 }
@@ -471,7 +471,7 @@ TEST_F(AnimateTest, AnimateAllOfATargetedPlayersLandsAnimatesOnlyTheirsAndUndoes
     EXPECT_TRUE(serverrules::factsOf(server.library, theirs, false).types.contains("Land"));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     game->recomputeStatics(ges);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(theirs->getPT().isEmpty());
 }
 
@@ -486,8 +486,8 @@ TEST_F(AnimateTest, AnimateAllPermanentCoversEveryBattlefieldAndKeepsPastTheTurn
     game->recomputeStatics(ges);
     EXPECT_EQ(mine->getPT(), QString("1/1"));
     EXPECT_EQ(theirs->getPT(), QString("1/1"));
-    game->setActivePlayer(1);
-    EXPECT_EQ(game->getEotBuffs().size(), 2);
+    game->turn().setActivePlayer(1);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 2);
     EXPECT_EQ(mine->getPT(), QString("1/1"));
     EXPECT_EQ(theirs->getPT(), QString("1/1"));
 }
@@ -519,8 +519,8 @@ TEST_F(AnimateTest, LicidBecomesAnAuraAttachesAndLosesItsAbility)
     EXPECT_EQ(licid->getParentCard(), bear);
     EXPECT_TRUE(serverrules::factsOf(server.library, bear, true).keywords.contains("Flanking"));
     // The cost to end the animation early is kept on the buff (paying it is by hand).
-    ASSERT_FALSE(game->getEotBuffs().isEmpty());
-    EXPECT_EQ(game->getEotBuffs().first().revertCost, QString("G"));
+    ASSERT_FALSE(game->buffs().getEotBuffs().isEmpty());
+    EXPECT_EQ(game->buffs().getEotBuffs().first().revertCost, QString("G"));
 
     // The ability that made the Aura is gone while the Aura stands.
     Command_ActivateAbility again;
@@ -558,18 +558,18 @@ TEST_F(AnimateTest, RemoveLandTypesReplacesALandTypeUntilTheTurnEndsAndUndoTakes
     ServerInfo_Card info;
     forest->getInfo(&info);
     EXPECT_NE(QString::fromStdString(info.eot_buffs()).indexOf("Swamp"), -1); // what a reconnecting client sees
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     facts = serverrules::factsOf(server.library, forest, true);
     EXPECT_TRUE(facts.types.contains("Forest"));
     EXPECT_FALSE(facts.types.contains("Swamp"));
 
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     Server_Card *spell2 = put(players[0], "Test Terra", ZoneNames::STACK);
     GameEventStorage ges2;
     ASSERT_EQ(resolve(players[0], spell2, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     facts = serverrules::factsOf(server.library, forest, true);
     EXPECT_TRUE(facts.types.contains("Forest"));
     EXPECT_FALSE(facts.types.contains("Swamp"));
@@ -587,19 +587,19 @@ TEST_F(AnimateTest, AddAllCreatureTypesMakesACreatureEveryCreatureTypeUntilTheTu
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_TRUE(serverrules::factsOf(server.library, bear, true).changeling);
     EXPECT_FALSE(serverrules::factsOf(server.library, theirs, false).changeling); // Creature.YouCtrl only
-    EXPECT_TRUE(game->eotAllCreatureTypesOf(0, bear->getId()));
+    EXPECT_TRUE(game->buffs().eotAllCreatureTypesOf(0, bear->getId()));
     ServerInfo_Card info;
     bear->getInfo(&info);
     EXPECT_NE(QString::fromStdString(info.eot_buffs()).indexOf("every creature type"), -1);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_FALSE(serverrules::factsOf(server.library, bear, true).changeling);
 
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     Server_Card *spell2 = put(players[0], "Test Prism", ZoneNames::STACK);
     GameEventStorage ges2;
     ASSERT_EQ(resolve(players[0], spell2, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_FALSE(serverrules::factsOf(server.library, bear, true).changeling);
 }
 
@@ -615,21 +615,21 @@ TEST_F(AnimateTest, ALaterCreatureTypeRemovalWinsOverAddAllCreatureTypes)
     all.targetPlayerId = 0;
     all.targetCardId = bear->getId();
     all.allCreatureTypes = true;
-    game->addEotBuffs({all});
+    game->buffs().addEotBuffs({all});
     EXPECT_TRUE(serverrules::factsOf(server.library, bear, true).changeling);
     EndOfTurnBuff lose;
     lose.targetPlayerId = 0;
     lose.targetCardId = bear->getId();
     lose.removeCreatureTypes = true;
-    game->addEotBuffs({lose});
-    EXPECT_FALSE(game->eotAllCreatureTypesOf(0, bear->getId()));
+    game->buffs().addEotBuffs({lose});
+    EXPECT_FALSE(game->buffs().eotAllCreatureTypesOf(0, bear->getId()));
     EXPECT_FALSE(serverrules::factsOf(server.library, bear, true).changeling);
-    game->addEotBuffs({all}); // and a still later one gives them back
+    game->buffs().addEotBuffs({all}); // and a still later one gives them back
     EXPECT_TRUE(serverrules::factsOf(server.library, bear, true).changeling);
 
     EndOfTurnBuff land = all;
     land.targetCardId = forest->getId();
-    game->addEotBuffs({land});
+    game->buffs().addEotBuffs({land});
     EXPECT_FALSE(serverrules::factsOf(server.library, forest, true).changeling);
 }
 
@@ -685,12 +685,12 @@ TEST_F(AnimateTest, ChosenTypeBecomesTheTypeTheSourceChoseAndUndoRestoresBoth)
     EXPECT_TRUE(facts.types.contains("Elf"));
     EXPECT_FALSE(facts.types.contains("Bear")); // RemoveCreatureTypes$
     EXPECT_TRUE(facts.types.contains("Creature"));
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().addTypes, QStringList{"Elf"});
-    EXPECT_FALSE(game->getEotBuffs().first().chosenType); // the stored buff carries the type, not the flag
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().addTypes, QStringList{"Elf"});
+    EXPECT_FALSE(game->buffs().getEotBuffs().first().chosenType); // the stored buff carries the type, not the flag
 
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(mimic->getChosenType().isEmpty());
     facts = serverrules::factsOf(server.library, mimic, true);
     EXPECT_TRUE(facts.types.contains("Bear"));
@@ -698,8 +698,8 @@ TEST_F(AnimateTest, ChosenTypeBecomesTheTypeTheSourceChoseAndUndoRestoresBoth)
 
     GameEventStorage ges2;
     ASSERT_EQ(activateAndResolve(players[0], mimic, 0, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
-    game->setActivePlayer(1);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    game->turn().setActivePlayer(1);
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(serverrules::factsOf(server.library, mimic, true).types.contains("Bear"));
 }
 
@@ -723,7 +723,7 @@ TEST_F(AnimateTest, PowerAndToughnessReadTheTargetsManaValueAsItResolves)
     EXPECT_TRUE(serverrules::factsOf(server.library, shrine, true).types.contains("Creature"));
     EXPECT_EQ(shrine->getPT(), QString("4/4"));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_FALSE(serverrules::factsOf(server.library, shrine, true).types.contains("Creature"));
 }
 
@@ -779,15 +779,15 @@ TEST_F(AnimateTest, RealCardTurnsAnArtifactIntoAColouredCreatureUntilTheTurnEnds
     EXPECT_TRUE(facts.types.contains("Bird"));
     EXPECT_TRUE(facts.colorsKnown);
     EXPECT_EQ(facts.colors, (QStringList{"White", "Blue"})); // layer 5 set the colours
-    EXPECT_NE(game->eotSummaryOf(0, pit->getId()).indexOf("White Blue"), -1);
+    EXPECT_NE(game->buffs().eotSummaryOf(0, pit->getId()).indexOf("White Blue"), -1);
     ServerInfo_Card info;
     pit->getInfo(&info);
     EXPECT_NE(QString::fromStdString(info.eot_buffs()).indexOf("becomes White Blue"), -1);
     EXPECT_EQ(pit->getPT(), QString("2/2"));
 
     // The effect ends with the turn.
-    game->setActivePlayer(1);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    game->turn().setActivePlayer(1);
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     facts = serverrules::factsOf(server.library, pit, true);
     EXPECT_FALSE(facts.types.contains("Creature"));
     EXPECT_TRUE(facts.colors.isEmpty());
@@ -799,12 +799,12 @@ TEST_F(AnimateTest, RealCardTurnsAnArtifactIntoAColouredCreatureUntilTheTurnEnds
                     .isEmpty());
 
     // Undo takes a fresh resolve back.
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     GameEventStorage ges2;
     ASSERT_EQ(activateAndResolve(players[0], pit, 1, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     facts = serverrules::factsOf(server.library, pit, true);
     EXPECT_FALSE(facts.types.contains("Creature"));
     EXPECT_TRUE(facts.colors.isEmpty());
@@ -843,12 +843,12 @@ TEST_F(AnimateTest, RealCardTargetCreatureLosesItsCreatureTypesUntilTheTurnEnds)
     EXPECT_NE(QString::fromStdString(info.eot_buffs()).indexOf("loses its subtypes"), -1);
 
     // It ends with the turn.
-    game->setActivePlayer(1);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    game->turn().setActivePlayer(1);
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(serverrules::factsOf(server.library, bear, false).types.contains("Bear"));
 
     // Undo takes a fresh resolve back.
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     changeling->setTapped(false);
     GameEventStorage ges2;
     ASSERT_EQ(run(ges2), Response::RespOk) << refusalOf(ges2).toStdString();
@@ -860,14 +860,14 @@ TEST_F(AnimateTest, RealCardTargetCreatureLosesItsCreatureTypesUntilTheTurnEnds)
     changeling->setTapped(false);
     GameEventStorage ges3;
     ASSERT_EQ(run(ges3), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     Server_CardZone *table = players[1]->getZones().value(ZoneNames::TABLE);
     CardToMove move;
     move.set_card_id(bear->getId());
     GameEventStorage ges4;
     ASSERT_EQ(players[1]->moveCard(ges4, table, {&move}, players[1]->getZones().value(ZoneNames::HAND), 0, 0),
               Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(AnimateTest, ApplyTypeChangeKeepsSupertypesAndDropsSubtypesOfRemovedTypes)
@@ -1017,7 +1017,7 @@ TEST_F(AnimateTest, AnimatedEnchantmentCanAttackAndBlockAndUnanimatedCannot)
     };
 
     // Before animation: attacking with an ordinary enchantment is refused because it is not a creature.
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     {
         GameEventStorage ges;
         EXPECT_NE(declareAttack(players[0], shrine, 1, ges), Response::RespOk);
@@ -1026,11 +1026,11 @@ TEST_F(AnimateTest, AnimatedEnchantmentCanAttackAndBlockAndUnanimatedCannot)
     }
 
     // Animate both shrines via Test Schemer; both can now attack and block as 4/4 creatures.
-    game->setActivePhase(4); // main phase 1
+    game->turn().setActivePhase(4); // main phase 1
     animate(players[0], schemer, shrine);
     animate(players[1], oppSchemer, oppShrine);
 
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     {
         GameEventStorage ges;
         ASSERT_EQ(declareAttack(players[0], shrine, 1, ges), Response::RespOk) << combatNoticeReason(ges).toStdString();
@@ -1041,7 +1041,7 @@ TEST_F(AnimateTest, AnimatedEnchantmentCanAttackAndBlockAndUnanimatedCannot)
             << combatNoticeReason(ges).toStdString();
     }
 
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     {
         GameEventStorage ges;
         ASSERT_EQ(declareBlock(players[1], oppShrine, 0, shrine, ges), Response::RespOk)
@@ -1049,11 +1049,11 @@ TEST_F(AnimateTest, AnimatedEnchantmentCanAttackAndBlockAndUnanimatedCannot)
     }
 
     // Undo removes both animations; declaring shrine as an attacker is refused again once combat resets.
-    game->setActivePhase(9); // main phase 2 ends combat and clears attackersConfirmed
+    game->turn().setActivePhase(9); // main phase 2 ends combat and clears attackersConfirmed
     ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     shrine->setTapped(false);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     {
         GameEventStorage ges;
         EXPECT_NE(declareAttack(players[0], shrine, 1, ges), Response::RespOk);
@@ -1123,7 +1123,7 @@ TEST_F(AnimateTest, AnimateAllInHandPerpetuallyHoldsTheCostReductionOnTheCardObj
     ASSERT_TRUE(code == Response::RespOk) << "code " << int(code) << " refusal: " << refusalOf(ges).toStdString();
     // Only the caster's own cards in hand: not the battlefield one, not the opponent's hand card.
     bool heldInHand = false;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         EXPECT_EQ(buff.duration.kind, serverrules::Duration::Kind::Perpetual);
         EXPECT_EQ(buff.addStatics, QStringList{"ReduceCost"});
         EXPECT_NE(buff.duration.card.data(), onTable);
@@ -1131,11 +1131,11 @@ TEST_F(AnimateTest, AnimateAllInHandPerpetuallyHoldsTheCostReductionOnTheCardObj
         heldInHand = heldInHand || buff.duration.card.data() == inHand;
     }
     EXPECT_TRUE(heldInHand);
-    const qsizetype held = game->getEotBuffs().size();
+    const qsizetype held = game->buffs().getEotBuffs().size();
     game->recomputeStatics(ges);
-    EXPECT_EQ(game->getEotBuffs().size(), held); // nothing here ends with the turn or the zone
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), held); // nothing here ends with the turn or the zone
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(AnimateTest, AnimateAllInHandWithNoMatchingCardResolvesAsNoOp)
@@ -1147,7 +1147,7 @@ TEST_F(AnimateTest, AnimateAllInHandWithNoMatchingCardResolvesAsNoOp)
     GameEventStorage ges;
     const Response::ResponseCode code = resolve(players[0], spell, ges);
     EXPECT_EQ(code, Response::RespOk) << "refusal: " << refusalOf(ges).toStdString();
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(AnimateTest, AnimateAllWithNoMatchingPermanentResolvesAsNoOp)
@@ -1158,7 +1158,7 @@ TEST_F(AnimateTest, AnimateAllWithNoMatchingPermanentResolvesAsNoOp)
     GameEventStorage ges;
     EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_TRUE(refusalOf(ges).isEmpty());
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(AnimateTest, AnimateAllWithUnknownMatchStillRefuses)
@@ -1176,7 +1176,7 @@ TEST_F(AnimateTest, AnimateAllWithUnknownMatchStillRefuses)
     EXPECT_NE(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_NE(refusalOf(ges).indexOf(QStringLiteral("can't tell whether Test Bear matches")), -1)
         << refusalOf(ges).toStdString();
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(AnimateTest, ManaLinkBeforeEmptyAnimateAllStillResolves)
@@ -1188,7 +1188,7 @@ TEST_F(AnimateTest, ManaLinkBeforeEmptyAnimateAllStillResolves)
     EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_TRUE(refusalOf(ges).isEmpty());
     EXPECT_EQ(pool(players[0], "r"), 1);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(AnimateTest, RealDragonrageWithNoAttackersResolvesAsNoOp)
@@ -1204,7 +1204,7 @@ TEST_F(AnimateTest, RealDragonrageWithNoAttackersResolvesAsNoOp)
     EXPECT_TRUE(refusalOf(ges).isEmpty());
     // X is 0 with no attackers, so the Mana link adds nothing and the AnimateAll has no permanent to change.
     EXPECT_EQ(pool(players[0], "r"), 0);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(AnimateTest, RealCyberdriveAwakenerEnteringWithNoMatchingArtifactResolvesAsNoOp)
@@ -1237,5 +1237,5 @@ TEST_F(AnimateTest, RealCyberdriveAwakenerEnteringWithNoMatchingArtifactResolves
     GameEventStorage ges;
     EXPECT_EQ(resolve(players[0], offers.first(), ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_TRUE(refusalOf(ges).isEmpty());
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }

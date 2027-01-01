@@ -135,7 +135,7 @@ protected:
         Server_Card *bear1 = put(players[0], "Test Bear");
         Server_Card *bear2 = put(players[0], "Test Bear");
         ASSERT_TRUE(bear1 && bear2);
-        game->setActivePhase(5); // DECLARE_ATTACKERS_PHASE
+        game->turn().setActivePhase(5); // DECLARE_ATTACKERS_PHASE
         int defender = 1;
         for (Server_Card *attacker : {bear1, bear2}) {
             Command_DeclareAttacker decl;

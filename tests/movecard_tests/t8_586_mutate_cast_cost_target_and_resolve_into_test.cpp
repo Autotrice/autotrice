@@ -183,7 +183,7 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-        game->setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -363,7 +363,7 @@ static QList<Server_Card *> offers(Server_Player *player)
 /// @p target when one is given.
 #define CAST_MUTATE(spell, p, target)                                                                                  \
     CAST(spell, "Test Mutator", p);                                                                                    \
-    spell->setMutateCast(true);                                                                                        \
+    spell->setCastMode(CastMode::Mutate);                                                                              \
     if (Server_Card *aimed = (target)) {                                                                               \
         p->addArrow(new Server_Arrow(game->generateArrowId(), spell, aimed, color(), 3, 3));                           \
     }
@@ -398,7 +398,7 @@ TEST_F(T8586MutateTest, MutatePaymentIsRefusedWhileTheLeavingSplitIsTurnedOff)
     GameEventStorage ges;
     const Paid paid = pay(p, spell, ges, Pay{.alt = true});
     EXPECT_FALSE(paid.response.paid());
-    EXPECT_FALSE(spell->isMutateCast());
+    EXPECT_FALSE(spell->castAs().mode == CastMode::Mutate);
     EXPECT_EQ(pool(p, "g"), 4) << "nothing was spent";
 }
 
@@ -414,11 +414,11 @@ TEST_F(T8586MutateTest, PayingTheMutateCostMarksTheSpellAndUndoingThePaymentClea
     GameEventStorage ges;
     const Paid paid = pay(p, spell, ges, Pay{.alt = true});
     ASSERT_TRUE(paid.response.paid());
-    EXPECT_TRUE(spell->isMutateCast());
+    EXPECT_TRUE(spell->castAs().mode == CastMode::Mutate);
     EXPECT_LT(pool(p, "g"), 4);
     GameEventStorage undoGes;
     ASSERT_EQ(undoMana(p, undoGes), Response::RespOk);
-    EXPECT_FALSE(spell->isMutateCast());
+    EXPECT_FALSE(spell->castAs().mode == CastMode::Mutate);
     EXPECT_EQ(pool(p, "g"), 4);
 }
 
@@ -516,7 +516,7 @@ TEST_F(T8586MutateTest, UndoOfTheResolveSeparatesTheCardsAndPutsTheSpellBackOnTh
     Server_Card *back = zone(p, ZoneNames::STACK)->getCard(spellId);
     ASSERT_NE(back, nullptr);
     EXPECT_EQ(back->getName(), QStringLiteral("Test Mutator"));
-    EXPECT_TRUE(back->isMutateCast()) << "the cast state comes back with the spell";
+    EXPECT_TRUE(back->castAs().mode == CastMode::Mutate) << "the cast state comes back with the spell";
 }
 
 TEST_F(T8586MutateTest, AHumanTargetIsIllegalSoTheSpellEntersAsACreature)

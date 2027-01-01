@@ -308,7 +308,7 @@ QString copyOriginBlock(const rules::CardScriptLibrary &library, const Server_Ca
     if (card->getFaceDown()) {
         return QStringLiteral("a face-down permanent is not copied by the server; copy it by hand");
     }
-    if (card->isPrototyped()) {
+    if (card->castAs().mode == CastMode::Prototype) {
         // CR 718.3b: a copy of a prototyped permanent has the prototype's values; the copy path doesn't carry them.
         return QStringLiteral("%1 was cast prototyped; copy it by hand").arg(nameOf(card));
     }
@@ -643,7 +643,7 @@ public:
                 buff.targetCardId = token->getId();
                 buff.removeKeywords = removeKeywords;
                 buff.duration = serverrules::Duration::permanent(); // kept until the token leaves the battlefield
-                game->addEotBuffs({buff});
+                game->buffs().addEotBuffs({buff});
                 undoStep.addedBuffs.append(buff);
             }
             if (game && mustAttackPlayerId >= 0) {
@@ -651,7 +651,7 @@ public:
                 buff.targetPlayerId = caster->getPlayerId();
                 buff.targetCardId = token->getId();
                 buff.mustAttackPlayerId = mustAttackPlayerId;
-                game->addEotBuffs({buff});
+                game->buffs().addEotBuffs({buff});
                 undoStep.addedBuffs.append(buff);
             }
             if (game && attackPlayerId >= 0) {
@@ -694,7 +694,7 @@ public:
         imprintMade(undoStep);
         undoSteps.append(undoStep);
         if (game && !hasteSource.isNull() && !undoStep.createdTokenIds.isEmpty()) {
-            resolvearms::Step grant{resolvearms::Step::Pump, {}, 0};
+            resolvearms::Step grant{stepkind::Pump, {}, 0};
             for (int tokenId : undoStep.createdTokenIds) {
                 EndOfTurnBuff buff;
                 buff.addKeywords = {QStringLiteral("Haste")};
@@ -1228,8 +1228,9 @@ QString chooseTokenDefender(const EffectPlanContext &ctx,
     cardId = -1;
     pending = false;
     // As Token: only the active player's tokens made in the combat phases join it (508.4); anyone else's just enter.
-    if (ctx.game->getActivePlayer() != controller->getPlayerId() || ctx.game->getActivePhase() < combat::FIRST_PHASE ||
-        ctx.game->getActivePhase() > combat::LAST_PHASE || !ctx.game->getCombat().isActive()) {
+    if (ctx.game->turn().getActivePlayer() != controller->getPlayerId() ||
+        ctx.game->turn().getActivePhase() < combat::FIRST_PHASE ||
+        ctx.game->turn().getActivePhase() > combat::LAST_PHASE || !ctx.game->getCombat().isActive()) {
         return {};
     }
     if (spec.attackingRememberedPlayerId >= 0) {

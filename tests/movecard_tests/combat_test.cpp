@@ -164,7 +164,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), 0);
+        ASSERT_EQ(game->turn().getActivePlayer(), 0);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -259,13 +259,13 @@ protected:
     /// Declares @p attacker (player 0) at player 1, confirms the attackers and moves to declare blockers.
     void attackAndAdvance(const QList<Server_Card *> &attackers)
     {
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         for (Server_Card *card : attackers) {
             declareOk(card);
         }
         GameEventStorage ges;
         ASSERT_EQ(confirm(players[0], ges), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         ASSERT_TRUE(game->getCombat().isActive());
     }
 
@@ -303,12 +303,12 @@ TEST_F(CombatTest, SagaCreaturesAttackAndBlock)
     EXPECT_EQ(bahamut->getPT(), "9/9");
     EXPECT_EQ(choco->getPT(), "3/3");
 
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(bahamut);
     declareOk(choco);
     GameEventStorage ges;
     ASSERT_EQ(confirm(players[0], ges), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     GameEventStorage blockEges;
     EXPECT_EQ(block(players[1], theirBahamut, 0, bahamut->getId(), blockEges), Response::RespOk);
     EXPECT_EQ(block(players[1], theirChoco, 0, choco->getId(), blockEges), Response::RespOk);
@@ -324,7 +324,7 @@ TEST_F(CombatTest, AnAnimatedLandMayAttackAndBlock)
     Server_Card *theirForest = put(players[1], "Forest");
     ASSERT_NE(forest, nullptr);
     ASSERT_NE(theirForest, nullptr);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     {
         GameEventStorage ges;
         EXPECT_EQ(declare(players[0], forest, 1, ges), Response::RespContextError);
@@ -341,7 +341,7 @@ TEST_F(CombatTest, AnAnimatedLandMayAttackAndBlock)
     EXPECT_EQ(attackCount(), 1);
     GameEventStorage ges;
     ASSERT_EQ(confirm(players[0], ges), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     GameEventStorage blockEges;
     EXPECT_EQ(block(players[1], theirForest, 0, forest->getId(), blockEges), Response::RespOk);
     EXPECT_TRUE(noticesOf(blockEges, Event_GameLogNotice::COMBAT_REFUSED).isEmpty());
@@ -352,7 +352,7 @@ TEST_F(CombatTest, RefusedWhenTheGameDoesNotAutomate)
 {
     startGame(false);
     Server_Card *bear = put(players[0], "Test Bear");
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     GameEventStorage ges;
     EXPECT_EQ(declare(players[0], bear, 1, ges), Response::RespFunctionNotAllowed);
     EXPECT_EQ(confirm(players[0], ges), Response::RespFunctionNotAllowed);
@@ -363,7 +363,7 @@ TEST_F(CombatTest, DeclaringSetsAttackingAndTheCombatState)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     GameEventStorage ges;
     ASSERT_EQ(declare(players[0], bear, 1, ges), Response::RespOk);
     EXPECT_TRUE(bear->getAttacking());
@@ -393,14 +393,14 @@ TEST_F(CombatTest, RefusalsAreNoticesThatChangeNothing)
     players[0]->setCardAttrHelper(tapEges, 0, ZoneNames::TABLE, tapped->getId(), AttrTapped, "1");
 
     // Wrong step
-    game->setActivePhase(kMain1);
+    game->turn().setActivePhase(kMain1);
     GameEventStorage ges;
     EXPECT_EQ(declare(players[0], bear, 1, ges), Response::RespContextError);
     EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::COMBAT_REFUSED).size(), 1);
     EXPECT_FALSE(bear->getAttacking());
     EXPECT_TRUE(combatEventsOf(ges).isEmpty());
 
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     for (const Server_Card *refused : {wall, land, tapped}) {
         GameEventStorage g;
         EXPECT_EQ(declare(players[0], refused, 1, g), Response::RespContextError) << refused->getName().toStdString();
@@ -428,7 +428,7 @@ TEST_F(CombatTest, ForceDeclaresWhenACheckFails)
 {
     startGame();
     Server_Card *wall = put(players[0], "Test Wall");
-    game->setActivePhase(kMain1);
+    game->turn().setActivePhase(kMain1);
     GameEventStorage ges;
     EXPECT_EQ(declare(players[0], wall, 2, ges, -1, true), Response::RespOk);
     EXPECT_TRUE(wall->getAttacking());
@@ -443,7 +443,7 @@ TEST_F(CombatTest, SummoningSickCreatureIsAnIssueNotARefusal)
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE, true);
     ASSERT_TRUE(bear->getSummoningSick());
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     GameEventStorage ges;
     EXPECT_EQ(declare(players[0], bear, 1, ges), Response::RespOk);
     EXPECT_TRUE(bear->getAttacking());
@@ -458,7 +458,7 @@ TEST_F(CombatTest, PlaneswalkerCanBeAttackedAndRetargeted)
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
     Server_Card *walker = put(players[1], "Test Walker");
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(bear, 1, walker->getId());
     ASSERT_EQ(attackCount(), 1);
     EXPECT_EQ(game->getCombat().getAttacks().first().defenderCardId, walker->getId());
@@ -472,7 +472,7 @@ TEST_F(CombatTest, RemoveTakesTheCreatureOutOfCombat)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(bear);
     GameEventStorage ges;
     ASSERT_EQ(declare(players[0], bear, -1, ges, -1, false, true), Response::RespOk);
@@ -486,7 +486,7 @@ TEST_F(CombatTest, ConfirmTapsAllButVigilanceAndUnconfirmUntaps)
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
     Server_Card *knight = put(players[0], "Test Knight");
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(bear);
     declareOk(knight, 2);
 
@@ -528,7 +528,7 @@ TEST_F(CombatTest, ConfirmingAttackersOffersTapsTriggersOfThoseThatTapped)
     startGame();
     Server_Card *tapper = put(players[0], "Test Tapper");
     Server_Card *vigilant = put(players[0], "Test Vigil Tapper");
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(tapper);
     declareOk(vigilant);
     EXPECT_EQ(tapOffersOf(players[0], "Test Tapper"), 0) << "declaring alone taps nothing";
@@ -545,7 +545,7 @@ TEST_F(CombatTest, AnAttackerTappedBeforeConfirmingDoesNotTriggerAgain)
 {
     startGame();
     Server_Card *tapper = put(players[0], "Test Tapper");
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(tapper);
     GameCommand command;
     auto *tap = command.MutableExtension(Command_SetCardAttr::ext);
@@ -568,7 +568,7 @@ TEST_F(CombatTest, OnlyTheActivePlayerConfirms)
 {
     startGame();
     put(players[0], "Test Bear");
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     GameEventStorage ges;
     EXPECT_EQ(confirm(players[1], ges), Response::RespContextError);
     EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::COMBAT_REFUSED).size(), 1);
@@ -579,7 +579,7 @@ TEST_F(CombatTest, UntappingByHandStillWorksAfterConfirm)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(bear);
     GameEventStorage ges;
     ASSERT_EQ(confirm(players[0], ges), Response::RespOk);
@@ -593,7 +593,7 @@ TEST_F(CombatTest, SettingAttackingOffByHandTakesTheCreatureOutOfCombat)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(bear);
     GameEventStorage ges;
     ASSERT_EQ(players[0]->setCardAttrHelper(ges, 0, ZoneNames::TABLE, bear->getId(), AttrAttacking, "0"),
@@ -606,7 +606,7 @@ TEST_F(CombatTest, AttackingByHandWorksWithoutCombatState)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
-    game->setActivePhase(kMain1);
+    game->turn().setActivePhase(kMain1);
     GameEventStorage ges;
     ASSERT_EQ(players[0]->setCardAttrHelper(ges, 0, ZoneNames::TABLE, bear->getId(), AttrAttacking, "1"),
               Response::RespOk);
@@ -621,7 +621,7 @@ TEST_F(CombatTest, LeavingTheBattlefieldLeavesCombat)
     Server_Card *bear = put(players[0], "Test Bear");
     Server_Card *other = put(players[0], "Test Bear");
     Server_Card *walker = put(players[1], "Test Walker");
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(bear);
     declareOk(other, 1, walker->getId());
     ASSERT_EQ(attackCount(), 2);
@@ -652,7 +652,7 @@ TEST_F(CombatTest, AttackerStaysAttackingWhenItsPlaneswalkerLeaves)
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
     Server_Card *walker = put(players[1], "Test Walker");
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(bear, 1, walker->getId());
     GameEventStorage ges;
     CardToMove move;
@@ -668,7 +668,7 @@ TEST_F(CombatTest, AttackerKeepsNoAttackingFlagWhenItsDefenderConcedes)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(bear, 1);
     GameEventStorage ges;
     Command_Concede cmd;
@@ -683,12 +683,12 @@ TEST_F(CombatTest, ResetClearsEveryAttackingFlagOnTheTable)
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
     Server_Card *byHand = put(players[2], "Test Bear");
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(bear, 1);
     GameEventStorage hand;
     ASSERT_EQ(players[2]->setCardAttrHelper(hand, 2, ZoneNames::TABLE, byHand->getId(), AttrAttacking, "1"),
               Response::RespOk);
-    game->setActivePhase(kMain2);
+    game->turn().setActivePhase(kMain2);
     EXPECT_FALSE(bear->getAttacking());
     EXPECT_FALSE(byHand->getAttacking());
 }
@@ -697,11 +697,11 @@ TEST_F(CombatTest, LeavingTheCombatPhasesClearsTheCombat)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(bear);
     GameEventStorage ges;
     ASSERT_EQ(confirm(players[0], ges), Response::RespOk);
-    game->setActivePhase(kMain2);
+    game->turn().setActivePhase(kMain2);
     EXPECT_FALSE(game->getCombat().isActive());
     EXPECT_FALSE(bear->getAttacking());
 }
@@ -710,9 +710,9 @@ TEST_F(CombatTest, ChangingTheTurnClearsTheCombat)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(bear);
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_FALSE(game->getCombat().isActive());
     EXPECT_FALSE(bear->getAttacking());
 }
@@ -722,7 +722,7 @@ TEST_F(CombatTest, ADefenderWhoConcedesDropsOutOfTheCombat)
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
     Server_Card *knight = put(players[0], "Test Knight");
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(bear, 1);
     declareOk(knight, 2);
     GameEventStorage ges;
@@ -741,7 +741,7 @@ TEST_F(CombatTest, ReconnectCarriesTheCombat)
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
     Server_Card *walker = put(players[1], "Test Walker");
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(bear, 1, walker->getId());
     GameEventStorage ges;
     ASSERT_EQ(confirm(players[0], ges), Response::RespOk);
@@ -822,7 +822,7 @@ TEST_F(CombatTest, BlockRefusalsAreNoticesThatChangeNothing)
     wall->setTapped(false);
     refused(players[1], wall, 0, bear->getId() + 100); // no such attacker
     GameEventStorage wrongStep;
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     EXPECT_EQ(block(players[1], wall, 0, bear->getId(), wrongStep), Response::RespContextError);
     GameEventStorage forced;
     EXPECT_EQ(block(players[1], wall, 0, bear->getId(), forced, true), Response::RespOk);
@@ -934,12 +934,12 @@ TEST_F(CombatTest, EachDefenderConfirmsTheirOwnBlocks)
     Server_Card *knight = put(players[0], "Test Knight");
     Server_Card *wall = put(players[1], "Test Wall");
     Server_Card *otherWall = put(players[2], "Test Wall");
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(bear, 1);
     declareOk(knight, 2);
     GameEventStorage attackers;
     ASSERT_EQ(confirm(players[0], attackers), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
 
     GameEventStorage ges;
     ASSERT_EQ(block(players[1], wall, 0, bear->getId(), ges), Response::RespOk);
@@ -989,12 +989,12 @@ TEST_F(CombatTest, BlocksLockWhenTheLastUnconfirmedDefenderDropsOut)
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
     Server_Card *knight = put(players[0], "Test Knight");
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(bear, 1);
     declareOk(knight, 2);
     GameEventStorage attackers;
     ASSERT_EQ(confirm(players[0], attackers), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
 
     GameEventStorage ges;
     ASSERT_EQ(confirmBlocks(players[1], ges), Response::RespOk);
@@ -1011,16 +1011,16 @@ TEST_F(CombatTest, OnlyAnAttackedPlayerConfirmsBlocksAfterTheAttackers)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(bear);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     GameEventStorage early;
     EXPECT_EQ(confirmBlocks(players[1], early), Response::RespContextError); // attackers not confirmed
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(bear);
     GameEventStorage ges;
     ASSERT_EQ(confirm(players[0], ges), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     GameEventStorage bystander;
     EXPECT_EQ(confirmBlocks(players[2], bystander), Response::RespContextError);
     GameEventStorage active;

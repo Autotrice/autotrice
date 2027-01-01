@@ -236,7 +236,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -408,13 +408,13 @@ TEST_F(PhaseTriggersTest, EachExtraUpkeepOffersItsTriggersAgain)
     game->addExtraPhase(8, 1, 1, -1, 2);
 
     ASSERT_EQ(phase(players[0], 9), Response::RespOk);
-    EXPECT_EQ(game->getActivePhase(), 1);
+    EXPECT_EQ(game->turn().getActivePhase(), 1);
     EXPECT_EQ(offers(players[0]).size(), 2);
     ASSERT_EQ(phase(players[0], 2), Response::RespOk);
-    EXPECT_EQ(game->getActivePhase(), 1); // the second extra upkeep
+    EXPECT_EQ(game->turn().getActivePhase(), 1); // the second extra upkeep
     EXPECT_EQ(offers(players[0]).size(), 3);
     ASSERT_EQ(phase(players[0], 2), Response::RespOk);
-    EXPECT_EQ(game->getActivePhase(), 9); // back to where combat was headed
+    EXPECT_EQ(game->turn().getActivePhase(), 9); // back to where combat was headed
     EXPECT_EQ(offers(players[0]).size(), 3);
 }
 
@@ -444,7 +444,7 @@ TEST_F(PhaseTriggersTest, PlayerFiltersAndTheNextTurn)
     EXPECT_EQ(offers(players[1]).size(), 1) << "an opponent's end step";
 
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
     EXPECT_EQ(offers(players[1]).size(), 1) << "the end step was already offered";
     ASSERT_EQ(phase(players[1], 10), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 1) << "not player 0's upkeep";
@@ -460,8 +460,8 @@ TEST_F(PhaseTriggersTest, NextTurnOffersTheSkippedPhasesOfTheOutgoingPlayer)
     ASSERT_EQ(phase(players[0], 3), Response::RespOk);
     // The pass halts at the beginning of combat, where its trigger went on the stack.
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
-    EXPECT_EQ(game->getActivePlayer(), players[0]->getPlayerId()) << "the pass stopped, the turn did not change";
-    EXPECT_EQ(game->getActivePhase(), 4);
+    EXPECT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId()) << "the pass stopped, the turn did not change";
+    EXPECT_EQ(game->turn().getActivePhase(), 4);
     EXPECT_EQ(offers(players[0]).size(), 1) << "beginning of combat was passed through";
     EXPECT_TRUE(offers(players[1]).isEmpty());
     // Passing again goes on: the end step is still offered for the outgoing player.
@@ -477,14 +477,14 @@ TEST_F(PhaseTriggersTest, PassHaltsAtEachPhaseWithATriggerAndOnlyOncePerPhase)
     put(players[1], "Test Watchman"); // fires on the end step of player 0's turn
     ASSERT_EQ(phase(players[0], 3), Response::RespOk);
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
-    EXPECT_EQ(game->getActivePhase(), 4) << "beginning of combat";
+    EXPECT_EQ(game->turn().getActivePhase(), 4) << "beginning of combat";
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
-    EXPECT_EQ(game->getActivePhase(), 10) << "the end step, past the phases with nothing to offer";
-    EXPECT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    EXPECT_EQ(game->turn().getActivePhase(), 10) << "the end step, past the phases with nothing to offer";
+    EXPECT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     EXPECT_EQ(offers(players[0]).size(), 1);
     EXPECT_EQ(offers(players[1]).size(), 1);
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
-    EXPECT_EQ(game->getActivePlayer(), players[1]->getPlayerId()) << "nothing left to stop at: the turn passes";
+    EXPECT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId()) << "nothing left to stop at: the turn passes";
 }
 
 TEST_F(PhaseTriggersTest, PassHaltsForAPhaseTriggerAStaticGrants)
@@ -494,8 +494,8 @@ TEST_F(PhaseTriggersTest, PassHaltsForAPhaseTriggerAStaticGrants)
     put(players[0], "Test Granter");
     ASSERT_EQ(phase(players[0], 3), Response::RespOk);
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
-    EXPECT_EQ(game->getActivePlayer(), players[0]->getPlayerId()) << "the granted trigger stopped the pass";
-    EXPECT_EQ(game->getActivePhase(), 4);
+    EXPECT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId()) << "the granted trigger stopped the pass";
+    EXPECT_EQ(game->turn().getActivePhase(), 4);
     EXPECT_FALSE(offers(players[0]).isEmpty());
 }
 
@@ -513,11 +513,11 @@ TEST_F(PhaseTriggersTest, PassHaltsForAPhaseTriggerAnEffectHolds)
     game->addEffectStatic(emblem);
     ASSERT_EQ(phase(players[0], 3), Response::RespOk);
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
-    EXPECT_EQ(game->getActivePlayer(), players[0]->getPlayerId()) << "the emblem's trigger stopped the pass";
-    EXPECT_EQ(game->getActivePhase(), 4);
+    EXPECT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId()) << "the emblem's trigger stopped the pass";
+    EXPECT_EQ(game->turn().getActivePhase(), 4);
     EXPECT_FALSE(offers(players[0]).isEmpty());
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
-    EXPECT_EQ(game->getActivePlayer(), players[1]->getPlayerId()) << "passing again goes on";
+    EXPECT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId()) << "passing again goes on";
 }
 
 TEST_F(PhaseTriggersTest, PassWithoutATriggerStillPassesTheTurn)
@@ -525,7 +525,7 @@ TEST_F(PhaseTriggersTest, PassWithoutATriggerStillPassesTheTurn)
     startGame();
     ASSERT_EQ(phase(players[0], 3), Response::RespOk);
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
-    EXPECT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    EXPECT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
     EXPECT_TRUE(offers(players[0]).isEmpty());
     EXPECT_TRUE(offers(players[1]).isEmpty());
 }
@@ -536,7 +536,7 @@ TEST_F(PhaseTriggersTest, PassWithAutomationOffDoesNotHaltForTriggers)
     put(players[0], "Test Herald");
     ASSERT_EQ(phase(players[0], 3), Response::RespOk);
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
-    EXPECT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    EXPECT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
 }
 
 TEST_F(PhaseTriggersTest, NoOfferWithoutTheFlag)
@@ -666,8 +666,8 @@ TEST_F(PhaseTriggersTest, CheckSVarFalseIsNotOfferedAndTrueIs)
     ASSERT_EQ(nextTurn(players[1]), Response::RespOk);
     put(players[0], "Forest"); // two lands before the turn comes round: the turn's own hop to upkeep offers it
     ASSERT_EQ(nextTurn(players[2]), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
-    ASSERT_EQ(game->getActivePhase(), 1);
+    ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePhase(), 1);
     ASSERT_EQ(offers(players[0]).size(), 1);
 }
 
@@ -763,7 +763,7 @@ TEST_F(PhaseTriggersTest, HighestOpponentLandCountGatesTheOffer)
     put(players[2], "Forest"); // the second opponent now controls more than you
     put(players[2], "Forest");
     ASSERT_EQ(nextTurn(players[2]), Response::RespOk); // the turn's own hop to upkeep offers it
-    ASSERT_EQ(game->getActivePhase(), 1);
+    ASSERT_EQ(game->turn().getActivePhase(), 1);
     const QList<Server_Card *> tokens = offers(players[0]);
     ASSERT_EQ(tokens.size(), 1);
     // The count is read again on resolution: that opponent's lands leave, so nothing happens.
@@ -913,9 +913,9 @@ TEST_F(PhaseTriggersTest, TriggeredPlayerIsTheTurnPlayerOfTheDrawStep)
     startGame();
     put(players[0], "Test Anvil");
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk); // halts at the draw step
-    ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
     ASSERT_EQ(phase(players[1], 2), Response::RespOk);
     const QList<Server_Card *> tokens = offers(players[0]);
     ASSERT_EQ(tokens.size(), 2) << "the outgoing turn's draw step, then this one";
@@ -950,7 +950,7 @@ TEST_F(PhaseTriggersTest, EnchantedControllerDeciderGetsTheUpkeepOfferNotTheAura
         ASSERT_EQ(players[0]->cmdAttachCard(attachCmd, rc, ges), Response::RespOk);
     }
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
     ASSERT_EQ(phase(players[1], 1), Response::RespOk);
 
     const QList<Server_Card *> tokens = offers(players[1]);
@@ -978,10 +978,10 @@ TEST_F(PhaseTriggersTest, PuzzleBoxTurnsTheTurnPlayersHandOver)
             }
         };
         ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
-        if (game->getActivePlayer() == 0) {
+        if (game->turn().getActivePlayer() == 0) {
             ASSERT_EQ(nextTurn(players[0]), Response::RespOk); // halted at a phase with a trigger
         }
-        ASSERT_EQ(game->getActivePlayer(), 1);
+        ASSERT_EQ(game->turn().getActivePlayer(), 1);
         empty();
         for (int i = 0; i < handSize; ++i) {
             place(players[1], "Forest", ZoneNames::HAND);

@@ -181,17 +181,16 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.foretoldEpoch, b.foretoldEpoch) && same(a.foretoldGrantedCost, b.foretoldGrantedCost) &&
            same(a.plottedEpoch, b.plottedEpoch) && same(a.faceDownBy, b.faceDownBy) &&
            same(a.suspendCastBy, b.suspendCastBy) && same(a.exileInsteadOfGrave, b.exileInsteadOfGrave) &&
-           same(a.escapeCast, b.escapeCast) && same(a.spellResolved, b.spellResolved) &&
-           same(a.enteredCastFrom, b.enteredCastFrom) && same(a.enteredAnnouncedCounts, b.enteredAnnouncedCounts) &&
-           same(a.castModes, b.castModes) && same(a.castModesChosen, b.castModesChosen) &&
-           same(a.extraCostChoice, b.extraCostChoice) && same(a.announcedNumber, b.announcedNumber) &&
-           same(a.announcedCounts, b.announcedCounts) && same(a.splicedCardIds, b.splicedCardIds) &&
-           same(a.splicedCardNames, b.splicedCardNames) && same(a.spliceChosen, b.spliceChosen) &&
-           same(a.unearthed, b.unearthed) && same(a.xPaid, b.xPaid) && same(a.manaSpent, b.manaSpent) &&
-           same(a.costCountersRemoved, b.costCountersRemoved) && same(a.costRollResult, b.costRollResult) &&
-           same(a.costRollName, b.costRollName) && same(a.convoked, b.convoked) &&
-           same(a.convokedObjects, b.convokedObjects) && same(a.spentFrom, b.spentFrom) &&
-           same(a.altCostPaid, b.altCostPaid) && same(a.cleaveCast, b.cleaveCast) &&
+           same(a.spellResolved, b.spellResolved) && same(a.enteredCastFrom, b.enteredCastFrom) &&
+           same(a.enteredAnnouncedCounts, b.enteredAnnouncedCounts) && same(a.castModes, b.castModes) &&
+           same(a.castModesChosen, b.castModesChosen) && same(a.extraCostChoice, b.extraCostChoice) &&
+           same(a.announcedNumber, b.announcedNumber) && same(a.announcedCounts, b.announcedCounts) &&
+           same(a.splicedCardIds, b.splicedCardIds) && same(a.splicedCardNames, b.splicedCardNames) &&
+           same(a.spliceChosen, b.spliceChosen) && same(a.unearthed, b.unearthed) && same(a.xPaid, b.xPaid) &&
+           same(a.manaSpent, b.manaSpent) && same(a.costCountersRemoved, b.costCountersRemoved) &&
+           same(a.costRollResult, b.costRollResult) && same(a.costRollName, b.costRollName) &&
+           same(a.convoked, b.convoked) && same(a.convokedObjects, b.convokedObjects) &&
+           same(a.spentFrom, b.spentFrom) && same(a.altCostPaid, b.altCostPaid) && same(a.cleaveCast, b.cleaveCast) &&
            same(a.altCostKind, b.altCostKind) && same(a.timesKicked, b.timesKicked) &&
            same(a.timesReplicated, b.timesReplicated) && same(a.timesCostRepeated, b.timesCostRepeated) &&
            same(a.optionalCostPaid, b.optionalCostPaid) && same(a.bargained, b.bargained) &&
@@ -200,14 +199,10 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.randomChoiceOffers, b.randomChoiceOffers) && same(a.vanishedTargets, b.vanishedTargets) &&
            same(a.vanishedFacts, b.vanishedFacts) && same(a.buybackPaid, b.buybackPaid) &&
            same(a.exiledByPlayerId, b.exiledByPlayerId) && same(a.surveilledEpoch, b.surveilledEpoch) &&
-           same(a.evoked, b.evoked) && same(a.surged, b.surged) && same(a.blitzed, b.blitzed) &&
-           same(a.mayFlashSacrificed, b.mayFlashSacrificed) && same(a.dashed, b.dashed) &&
-           same(a.impended, b.impended) && same(a.bestowed, b.bestowed) && same(a.prototyped, b.prototyped) &&
-           same(a.warped, b.warped) && same(a.webSlinged, b.webSlinged) && same(a.overloaded, b.overloaded) &&
-           same(a.mutateCast, b.mutateCast) && same(a.paidSacrificed, b.paidSacrificed) &&
-           same(a.paidDiscarded, b.paidDiscarded) && same(a.paidExiled, b.paidExiled) &&
-           same(a.paidRevealed, b.paidRevealed) && same(a.paidReturned, b.paidReturned) &&
-           same(a.paidTapped, b.paidTapped) && same(a.devoured, b.devoured) &&
+           same(a.castAs_, b.castAs_) && same(a.mayFlashSacrificed, b.mayFlashSacrificed) &&
+           same(a.paidSacrificed, b.paidSacrificed) && same(a.paidDiscarded, b.paidDiscarded) &&
+           same(a.paidExiled, b.paidExiled) && same(a.paidRevealed, b.paidRevealed) &&
+           same(a.paidReturned, b.paidReturned) && same(a.paidTapped, b.paidTapped) && same(a.devoured, b.devoured) &&
            same(a.paidTappedObjects, b.paidTappedObjects) && same(a.paidSacrificedObjects, b.paidSacrificedObjects) &&
            same(a.paidDiscardedObjects, b.paidDiscardedObjects) && same(a.paidExiledObjects, b.paidExiledObjects) &&
            same(a.loyaltyPaidEpoch, b.loyaltyPaidEpoch) && same(a.loyaltyPaidCount, b.loyaltyPaidCount) &&

@@ -229,7 +229,7 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -369,7 +369,7 @@ TEST_F(TriggerGates3Test, OncePerTurnOffersOnceAndResetsNextTurn)
     const int before = life(players[0]);
     bearEnters();
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "resolving it does not give the use back";
-    game->nextTurn();
+    game->turn().nextTurn();
     bearEnters();
     EXPECT_EQ(offers(players[0]).size(), 1) << "a new turn clears the count";
     EXPECT_EQ(life(players[0]), before);

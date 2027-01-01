@@ -260,8 +260,8 @@ TEST_F(RestartKeepTest, ActivatorGoesFirstWithNoRollAndSeatsStay)
 
     game->beginNewGame(&request);
 
-    EXPECT_EQ(game->getActivePlayer(), 2);
-    EXPECT_EQ(game->getTurnNumber(), 1);
+    EXPECT_EQ(game->turn().getActivePlayer(), 2);
+    EXPECT_EQ(game->turn().getTurnNumber(), 1);
     EXPECT_EQ(game->getPlayers().keys(), seatsBefore);
 }
 
@@ -377,8 +377,8 @@ TEST_F(RestartKeepTest, APlayerWhoConcededStaysOutOfTheNewGame)
     }
     QList<int> turns;
     for (int turn = 0; turn < 4; ++turn) {
-        turns.append(game->getActivePlayer());
-        game->nextTurn(true);
+        turns.append(game->turn().getActivePlayer());
+        game->turn().nextTurn(true);
     }
     EXPECT_EQ(turns.first(), 0);
     EXPECT_FALSE(turns.contains(3));
@@ -431,7 +431,7 @@ TEST_F(RestartKeepTest, TheActivatorMakesTheChoiceOfAKeptCard)
     const PendingResolve *pending = game->getPendingResolve();
     ASSERT_NE(pending, nullptr);
     EXPECT_EQ(pending->responderId, 0);
-    EXPECT_EQ(game->getActivePlayer(), 0);
+    EXPECT_EQ(game->turn().getActivePlayer(), 0);
     Command_PromptResponse response;
     response.set_prompt_id(pending->promptId);
     response.add_option(0);
@@ -462,7 +462,7 @@ TEST_F(RestartKeepTest, ASkippedUntapStepStillOffersTheKeptCardsTriggers)
 
     game->beginNewGame(&request);
 
-    EXPECT_EQ(game->getActivePhase(), 1) << "the untap step was skipped";
+    EXPECT_EQ(game->turn().getActivePhase(), 1) << "the untap step was skipped";
     EXPECT_EQ(cardsIn(players[0], "stack"), 1);
 }
 

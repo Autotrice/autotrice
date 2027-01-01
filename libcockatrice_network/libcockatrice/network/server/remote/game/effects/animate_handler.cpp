@@ -667,12 +667,12 @@ public:
             const int yourId = own ? own->getPlayerId() : ctx.caster->getPlayerId();
             if (spec.duration == rules::AnimateSpec::UntilEndOfYourNextUpkeep) {
                 // "Your" is whoever controls the ability that makes this, not the card's owner.
-                buff.duration =
-                    serverrules::Duration::untilUpkeepEndOf(ctx.caster->getPlayerId(), ctx.game->getTurnNumber());
+                buff.duration = serverrules::Duration::untilUpkeepEndOf(ctx.caster->getPlayerId(),
+                                                                        ctx.game->turn().getTurnNumber());
             } else if (spec.duration == rules::AnimateSpec::UntilEndOfYourNextTurn) {
-                buff.duration = serverrules::Duration::untilEndOfTurnOf(yourId, ctx.game->getTurnNumber());
+                buff.duration = serverrules::Duration::untilEndOfTurnOf(yourId, ctx.game->turn().getTurnNumber());
             } else {
-                buff.duration = serverrules::Duration::untilUpkeepOf(yourId, ctx.game->getTurnNumber());
+                buff.duration = serverrules::Duration::untilUpkeepOf(yourId, ctx.game->turn().getTurnNumber());
             }
         }
         if (spec.duration == rules::AnimateSpec::UntilEndOfCombat) {
@@ -693,7 +693,7 @@ public:
             if (spec.duration == rules::AnimateSpec::AsLongAsControl) {
                 buff.duration.sourceController = ctx.caster->getPlayerId();
             }
-            if (!ctx.game->buffSourceHolds(buff)) {
+            if (!ctx.game->buffs().buffSourceHolds(buff)) {
                 return {}; // already over: nothing is animated
             }
         }
@@ -740,8 +740,8 @@ public:
                     int basePower = 0;
                     int baseToughness = 0;
                     bool bothSides = false;
-                    const bool eotBase = ctx.game->eotSetPtOf(controller->getPlayerId(), card->getId(), basePower,
-                                                              baseToughness, &bothSides) &&
+                    const bool eotBase = ctx.game->buffs().eotSetPtOf(controller->getPlayerId(), card->getId(),
+                                                                      basePower, baseToughness, &bothSides) &&
                                          bothSides;
                     if (!card->getFaceDown() && !eotBase &&
                         !serverrules::basePtOf(*ctx.library, card, basePower, baseToughness)) {
@@ -885,14 +885,9 @@ public:
         return {};
     }
 
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {}; // an animation that already ended with the turn leaves nothing to take back
-    }
-
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
-        game->removeEotBuffs(step.addedBuffs);
+        game->buffs().removeEotBuffs(step.addedBuffs);
         for (const QVariant &entry : step.data.value(QStringLiteral("endStepDuties")).toList()) {
             const QVariantMap duty = entry.toMap();
             game->removeEndStepDuty(duty.value(QStringLiteral("player")).toInt(),
@@ -959,15 +954,6 @@ public:
         out.effects.append(std::make_shared<PermanentCreatureEffect>(ctx.game, ctx.caster, ctx.spell));
         out.placesSpell = true;
         return {};
-    }
-
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {};
-    }
-
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
-    {
     }
 };
 

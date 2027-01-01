@@ -118,7 +118,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -258,10 +258,10 @@ protected:
 TEST_F(T8_491_CombatWordsTest, HolgaPumpCountsTheDefendersCreatures)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *bear = attacker(players[0], QStringLiteral("Test Bear"), players[1]->getPlayerId());
     ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(powerOf(bear), 2);
 
     Server_Card *holga = place(players[1], QStringLiteral("Test Holga"), ZoneNames::TABLE);
@@ -276,11 +276,11 @@ TEST_F(T8_491_CombatWordsTest, HolgaPumpCountsTheDefendersCreatures)
 TEST_F(T8_491_CombatWordsTest, HolgaPumpsEachOfTwoAttackers)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *first = attacker(players[0], QStringLiteral("Test Bear"), players[1]->getPlayerId());
     Server_Card *second = attacker(players[0], QStringLiteral("Test Bear"), players[1]->getPlayerId());
     ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
 
     Server_Card *holga = place(players[1], QStringLiteral("Test Holga"), ZoneNames::TABLE);
     place(players[1], QStringLiteral("Test Defender"), ZoneNames::TABLE);
@@ -293,10 +293,10 @@ TEST_F(T8_491_CombatWordsTest, HolgaPumpsEachOfTwoAttackers)
 TEST_F(T8_491_CombatWordsTest, MirrorMatchTokenBlocksTheAttackerWithoutABlockTrigger)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *bear = attacker(players[0], QStringLiteral("Test Bear"), players[1]->getPlayerId());
     ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
 
     Server_Card *mirror = place(players[1], QStringLiteral("Test Mirror"), ZoneNames::TABLE);
     ASSERT_TRUE(activateAndResolveAs(players[1], mirror, 0));
@@ -329,11 +329,11 @@ TEST_F(T8_491_CombatWordsTest, MirrorMatchTokenBlocksTheAttackerWithoutABlockTri
 TEST_F(T8_491_CombatWordsTest, MirrorMatchTwoAttackersUndoRestoresTheCombat)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *first = attacker(players[0], QStringLiteral("Test Bear"), players[1]->getPlayerId());
     Server_Card *second = attacker(players[0], QStringLiteral("Test Bear"), players[1]->getPlayerId());
     ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
 
     Server_Card *mirror = place(players[1], QStringLiteral("Test Mirror"), ZoneNames::TABLE);
     ASSERT_TRUE(activateAndResolveAs(players[1], mirror, 0));
@@ -364,10 +364,10 @@ TEST_F(T8_491_CombatWordsTest, MirrorMatchTwoAttackersUndoRestoresTheCombat)
 TEST_F(T8_491_CombatWordsTest, MirrorMatchTokenIsNotOfferedABlockTriggerOnConfirmation)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker(players[0], QStringLiteral("Test Bear"), players[1]->getPlayerId());
     ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
 
     Server_Card *mirror = place(players[1], QStringLiteral("Test Mirror"), ZoneNames::TABLE);
     ASSERT_TRUE(activateAndResolveAs(players[1], mirror, 0));
@@ -384,11 +384,11 @@ TEST_F(T8_491_CombatWordsTest, MirrorMatchTokenIsNotOfferedABlockTriggerOnConfir
 TEST_F(T8_491_CombatWordsTest, MirrorMatchTokensAreExiledAtEndOfCombat)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker(players[0], QStringLiteral("Test Bear"), players[1]->getPlayerId());
     attacker(players[0], QStringLiteral("Test Bear"), players[1]->getPlayerId());
     ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
 
     Server_Card *mirror = place(players[1], QStringLiteral("Test Mirror"), ZoneNames::TABLE);
     ASSERT_TRUE(activateAndResolveAs(players[1], mirror, 0));
@@ -396,7 +396,7 @@ TEST_F(T8_491_CombatWordsTest, MirrorMatchTokensAreExiledAtEndOfCombat)
     ASSERT_EQ(game->getEffectStatics().size(), 1) << "the delayed exile is set up";
     EXPECT_EQ(game->getEffectStatics().first().remembered.size(), 2) << "it remembers both passes' tokens";
 
-    game->setActivePhase(kEndCombat);
+    game->turn().setActivePhase(kEndCombat);
     ASSERT_EQ(offeredTriggers(players[1]).size(), 1);
     ASSERT_TRUE(resolveTop(players[1]->getPlayerId()));
     EXPECT_EQ(tokensOf(players[1]), 0) << "the delayed trigger exiled the tokens";
@@ -405,10 +405,10 @@ TEST_F(T8_491_CombatWordsTest, MirrorMatchTokensAreExiledAtEndOfCombat)
 TEST_F(T8_491_CombatWordsTest, MirrorMatchOffersTheAttackersBecomesBlockedTriggersAfterBlocksAreConfirmed)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker(players[0], QStringLiteral("Test Bushi"), players[1]->getPlayerId());
     ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
     ASSERT_TRUE(offeredTriggers(players[0]).isEmpty());
 
@@ -427,10 +427,10 @@ TEST_F(T8_491_CombatWordsTest, MirrorMatchOffersTheAttackersBecomesBlockedTrigge
 TEST_F(T8_491_CombatWordsTest, MirrorMatchBeforeConfirmationOffersTheBecomesBlockedTriggersOnce)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker(players[0], QStringLiteral("Test Bushi"), players[1]->getPlayerId());
     ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
 
     Server_Card *mirror = place(players[1], QStringLiteral("Test Mirror"), ZoneNames::TABLE);
     ASSERT_TRUE(activateAndResolveAs(players[1], mirror, 0));

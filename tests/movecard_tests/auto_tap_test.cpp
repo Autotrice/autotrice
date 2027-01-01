@@ -182,7 +182,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
-        game->setActivePhase(3);
+        game->turn().setActivePhase(3);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -790,7 +790,7 @@ TEST_F(AutoTapServerTest, FaceDownBasicLandAppearsInAutoTapAndExecutes)
     landBuff.removeCardTypes = true;
     landBuff.addTypes = {QStringLiteral("Land"), QStringLiteral("Forest")};
     landBuff.duration = serverrules::Duration::permanent();
-    game->addEotBuffs({landBuff});
+    game->buffs().addEotBuffs({landBuff});
 
     ManaTapper tapper(game, p0, server.library);
     const QList<ManaSource> srcs = tapper.sources();

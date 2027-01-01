@@ -145,7 +145,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -254,7 +254,7 @@ protected:
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         if (blocker) {
             Command_DeclareBlocker block;
             block.set_card_id(blocker->getId());
@@ -478,7 +478,7 @@ TEST_F(ApiSmall2Test, ReconnaissanceRemovesTheAttackerFromCombatUntapsItAndUndoe
 {
     NEED_REAL();
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *bear = attack("Test Bear");
     bear->setTapped(true);
     ASSERT_TRUE(bear->getAttacking());
@@ -515,7 +515,7 @@ TEST_F(ApiSmall2Test, RemovedBlockerLeavesTheAttackerBlockedUnlessItWasTheOnlyBl
     startGame();
     for (const bool unblock : {false, true}) {
         const char *name = unblock ? "Test Dodger Unblock" : "Test Dodger";
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         Server_Card *bear = attack("Test Bear");
         Server_Card *dodger = place(players[1], name, ZoneNames::TABLE);
         dodger->setPT("2/2");
@@ -542,7 +542,7 @@ TEST_F(ApiSmall2Test, RemovedBlockerLeavesTheAttackerBlockedUnlessItWasTheOnlyBl
         ASSERT_EQ(players[1]->cmdUndoResolve(undoCmd, rc, undone), Response::RespOk);
         EXPECT_EQ(game->getCombat().getAttacks().first().blockers.size(), 1);
         EXPECT_TRUE(game->getCombat().getAttacks().first().blocked);
-        game->setActivePhase(0);
+        game->turn().setActivePhase(0);
         GameEventStorage reset;
         combat::reset(game, reset);
     }

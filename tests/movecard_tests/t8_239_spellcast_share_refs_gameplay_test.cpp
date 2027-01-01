@@ -253,7 +253,7 @@ void wardenExilingBear(SpellCastShareRefsTest &t, Server_Player *me, Server_Play
 TEST_F(SpellCastShareRefsTest, SpellSharingTheExiledCardsNameIsOffered)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     wardenExilingBear(*this, players[0], players[1]);
     ASSERT_EQ(offersOn(players[0]), 0);
     cast(players[0], "Test Bear");
@@ -263,7 +263,7 @@ TEST_F(SpellCastShareRefsTest, SpellSharingTheExiledCardsNameIsOffered)
 TEST_F(SpellCastShareRefsTest, SpellWithAnotherNameIsNotOffered)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     wardenExilingBear(*this, players[0], players[1]);
     cast(players[0], "Test Imp");
     EXPECT_EQ(offersOn(players[0]), 0);
@@ -272,7 +272,7 @@ TEST_F(SpellCastShareRefsTest, SpellWithAnotherNameIsNotOffered)
 TEST_F(SpellCastShareRefsTest, NoTriggerBeforeAnythingIsExiled)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Card *warden = putCard(players[0], "Test Warden", ZoneNames::TABLE);
     ASSERT_NE(warden, nullptr);
     cast(players[0], "Test Bear");
@@ -284,7 +284,7 @@ TEST_F(SpellCastShareRefsTest, NoTriggerBeforeAnythingIsExiled)
 TEST_F(SpellCastShareRefsTest, InvokePrejudiceReadsTheWatchersCreatures)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     ASSERT_NE(putCard(players[0], "Test Prejudice", ZoneNames::TABLE), nullptr);
     ASSERT_NE(putCard(players[0], "Test Bear", ZoneNames::TABLE), nullptr); // green
     cast(players[1], "Test Bear");

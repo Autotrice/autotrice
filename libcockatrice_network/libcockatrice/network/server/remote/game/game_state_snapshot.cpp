@@ -43,7 +43,8 @@ Server_CardState Server_Card::captureAll() const
     return state;
 }
 
-void Server_Card::restoreAll(const Server_CardState &state){
+void Server_Card::restoreAll(const Server_CardState &state)
+{
 #define SERVER_CARD_STATE_RESTORE(type, name) restoreField(name, state.name);
     SERVER_CARD_STATE_FIELDS(SERVER_CARD_STATE_RESTORE)
 #undef SERVER_CARD_STATE_RESTORE
@@ -1163,7 +1164,7 @@ bool writeBack(Server_Game *game,
         if (entry->rules && entry->rules->stack && entry->rules->stackOrderAfter) {
             const QList<StackRef> &beforeOrder = std::get<0>(*entry->rules->stack);
             const QList<StackRef> &afterOrder = *entry->rules->stackOrderAfter;
-            for (const StackRef &ref : game->getStackOrder()) {
+            for (const StackRef &ref : game->stack().getStackOrder()) {
                 if (beforeOrder.contains(ref) || afterOrder.contains(ref)) {
                     continue;
                 }

@@ -218,7 +218,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -588,7 +588,7 @@ TEST_F(MorphTest, HandGrantedCostStaticDoesNotLeakFaceDownNameIntoDoubt)
     ASSERT_NE(rally, nullptr);
     GameEventStorage resolveGes;
     ASSERT_EQ(resolve(p, rally, resolveGes), Response::RespOk);
-    EXPECT_FALSE(game->getEotBuffs().isEmpty()) << "the hand cost static was granted";
+    EXPECT_FALSE(game->buffs().getEotBuffs().isEmpty()) << "the hand cost static was granted";
     ASSERT_EQ(moveByCommand(p, morph, ZoneNames::HAND, ZoneNames::STACK, true), Response::RespOk);
     ASSERT_TRUE(morph->getFaceDown());
     setPool(p, "x", 3);
@@ -613,7 +613,7 @@ TEST_F(MorphTest, HandGrantedFaceDownCostStaticKeepsOwnNameHiddenInDoubt)
     ASSERT_NE(rally, nullptr);
     GameEventStorage resolveGes;
     ASSERT_EQ(resolve(p, rally, resolveGes), Response::RespOk);
-    EXPECT_FALSE(game->getEotBuffs().isEmpty()) << "the hand cost static was granted";
+    EXPECT_FALSE(game->buffs().getEotBuffs().isEmpty()) << "the hand cost static was granted";
     ASSERT_EQ(moveByCommand(p, morph, ZoneNames::HAND, ZoneNames::STACK, true), Response::RespOk);
     ASSERT_TRUE(morph->getFaceDown());
     setPool(p, "x", 3);
@@ -1017,7 +1017,7 @@ TEST_F(MorphTest, RaisedMorphCostLeavesDisguiseAndCloakAlone)
     EXPECT_EQ(pool(p, "x"), 0);
 }
 
-// #4853: undoing the turn-up puts back how the permanent came to be face down, and with it the ward {2}, even after the
+// Undoing the turn-up puts back how the permanent came to be face down, and with it the ward {2}, even after the
 // player turned it down and up by hand in between.
 TEST_F(MorphTest, UndoingADisguiseTurnUpPutsTheWardBack)
 {

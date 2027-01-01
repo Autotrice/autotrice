@@ -204,7 +204,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -366,7 +366,7 @@ TEST_F(T5DefcardTriggeredLkiBMoveTest, AttackersDeclaredPumpsEveryAttacker)
     place(players[0], "Test Captain", ZoneNames::TABLE);
     Server_Card *goblin = place(players[0], "Test Attacker", ZoneNames::TABLE);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], goblin, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(declare(players[0], bear, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
@@ -388,7 +388,7 @@ TEST_F(T5DefcardTriggeredLkiBMoveTest, AttackedTargetYouNamesOnlyTheCreaturesAtt
     place(players[1], "Test Strategist", ZoneNames::TABLE);
     Server_Card *goblin = place(players[0], "Test Attacker", ZoneNames::TABLE);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], goblin, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(declare(players[0], bear, players[2]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
@@ -406,7 +406,7 @@ TEST_F(T5DefcardTriggeredLkiBMoveTest, ADoubledAttackedTargetTriggerNamesTheSame
     place(players[1], "Test Isshin", ZoneNames::TABLE);
     Server_Card *goblin = place(players[0], "Test Attacker", ZoneNames::TABLE);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], goblin, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(declare(players[0], bear, players[2]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
@@ -426,7 +426,7 @@ TEST_F(T5DefcardTriggeredLkiBMoveTest, AttackedTargetYouIgnoresAttacksOnOthers)
     startGame();
     place(players[1], "Test Strategist", ZoneNames::TABLE);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], bear, players[2]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
     EXPECT_TRUE(offers(players[1]).isEmpty());
@@ -440,7 +440,7 @@ TEST_F(T5DefcardTriggeredLkiBMoveTest, AttackedTargetLimitsValidAttackersAmount)
     place(players[1], "Test Amount Watch", ZoneNames::TABLE);
     Server_Card *goblin = place(players[0], "Test Attacker", ZoneNames::TABLE);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], goblin, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(declare(players[0], bear, players[2]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
@@ -457,11 +457,11 @@ TEST_F(T5DefcardTriggeredLkiBMoveTest, DamageDoneOnceCountersEverySource)
     place(players[0], "Test Banner", ZoneNames::TABLE);
     Server_Card *goblin = place(players[0], "Test Attacker", ZoneNames::TABLE);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], goblin, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(declare(players[0], bear, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(confirm(players[1], Command_ConfirmCombat::BLOCKERS), Response::RespOk);
     ASSERT_EQ(deal(), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1) << "one DamageDoneOnce offer for the batch";
@@ -482,10 +482,10 @@ TEST_F(T5DefcardTriggeredLkiBMoveTest, AttackerBlockedDamagesEveryBlocker)
     Server_Card *goblin = place(players[0], "Test Attacker", ZoneNames::TABLE);
     Server_Card *bear = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *ogre = place(players[1], "Test Ogre", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], goblin, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(block(players[1], bear, goblin), Response::RespOk);
     ASSERT_EQ(block(players[1], ogre, goblin), Response::RespOk);
     ASSERT_EQ(confirm(players[1], Command_ConfirmCombat::BLOCKERS), Response::RespOk);
@@ -556,10 +556,10 @@ TEST_F(T5DefcardTriggeredLkiBMoveTest, DamageAllNamesAMergedSourceOnce)
     Server_Card *brute = place(players[0], "Test Brute", ZoneNames::TABLE);
     Server_Card *first = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *second = place(players[1], "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], brute, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(block(players[1], first, brute), Response::RespOk);
     ASSERT_EQ(block(players[1], second, brute), Response::RespOk);
     ASSERT_EQ(confirm(players[1], Command_ConfirmCombat::BLOCKERS), Response::RespOk);
@@ -594,11 +594,11 @@ TEST_F(T5DefcardTriggeredLkiBMoveTest, DamageAllNamesADamagedPlayerOnce)
     place(players[0], "Test Life Watch", ZoneNames::TABLE);
     Server_Card *goblin = place(players[0], "Test Attacker", ZoneNames::TABLE);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], goblin, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(declare(players[0], bear, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(confirm(players[1], Command_ConfirmCombat::BLOCKERS), Response::RespOk);
     ASSERT_EQ(deal(), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);
@@ -615,11 +615,11 @@ TEST_F(T5DefcardTriggeredLkiBMoveTest, TriggeredSourcesSelectorKeepsMatchingCard
     place(players[0], "Test Bear Banner", ZoneNames::TABLE);
     Server_Card *goblin = place(players[0], "Test Attacker", ZoneNames::TABLE);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], goblin, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(declare(players[0], bear, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(confirm(players[1], Command_ConfirmCombat::BLOCKERS), Response::RespOk);
     ASSERT_EQ(deal(), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);

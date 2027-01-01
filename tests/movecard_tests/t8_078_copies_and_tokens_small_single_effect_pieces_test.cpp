@@ -261,10 +261,10 @@ TEST_F(T8078CopiesAndTokensTest, TokenBlockingTriggeredAttackerBlocksTheAttacker
     Server_Card *bear = put(players[0], "Test Bear");
     Server_Card *brimaz = put(players[1], "Test Brimaz");
     ASSERT_TRUE(bear && brimaz);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], bear, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], false), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(block(players[1], brimaz, bear), Response::RespOk);
     ASSERT_EQ(confirm(players[1], true), Response::RespOk);
     const QList<Server_Card *> offered = offers(players[1]);

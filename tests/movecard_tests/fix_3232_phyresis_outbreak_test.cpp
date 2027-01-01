@@ -93,7 +93,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), 0);
+        ASSERT_EQ(game->turn().getActivePlayer(), 0);
         GameCommand command;
         command.MutableExtension(Command_SetActivePhase::ext)->set_phase(3); // main phase, for the sorceries
         ASSERT_EQ(send(players[0], command), Response::RespOk);

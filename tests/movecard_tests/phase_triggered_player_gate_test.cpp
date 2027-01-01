@@ -189,7 +189,7 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -263,10 +263,10 @@ protected:
     /// Offers made when player 0's upkeep begins.
     int offersAtUpkeep()
     {
-        game->nextTurn();
-        game->nextTurn();
+        game->turn().nextTurn();
+        game->turn().nextTurn();
         const auto before = offers(players[0]).size();
-        game->setActivePhase(1);
+        game->turn().setActivePhase(1);
         return static_cast<int>(offers(players[0]).size() - before);
     }
 };
@@ -292,9 +292,9 @@ TEST_F(PhaseTriggeredPlayerGateTest, GenericChoiceIsAskedOfTheTriggeredPlayerAnd
 {
     startGame();
     ASSERT_NE(watcher("Test Chooser"), nullptr);
-    game->nextTurn(); // the opponent's turn
+    game->turn().nextTurn(); // the opponent's turn
     const auto before = offers(players[0]).size();
-    game->setActivePhase(1);
+    game->turn().setActivePhase(1);
     ASSERT_EQ(offers(players[0]).size(), before + 1);
     Command_ResolveCard cmd;
     cmd.set_card_id(offers(players[0]).last()->getId());

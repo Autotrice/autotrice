@@ -249,7 +249,7 @@ TEST_F(T8916Test, CairnForestwalkRestrictsBlocksInRealCombat)
     Server_Card *wall = put(players[1], "Test Wall", ZoneNames::TABLE);
     put(players[1], "Forest", ZoneNames::TABLE);
     ASSERT_TRUE(cairn && wall);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     Command_DeclareAttacker attack;
     attack.set_card_id(cairn->getId());
     attack.set_defender_player_id(1);
@@ -260,7 +260,7 @@ TEST_F(T8916Test, CairnForestwalkRestrictsBlocksInRealCombat)
     confirm.set_step(Command_ConfirmCombat::ATTACKERS);
     GameEventStorage ges2;
     ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges2), Response::RespOk);
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     Command_DeclareBlocker blockCmd;
     blockCmd.set_card_id(wall->getId());
     blockCmd.set_attacker_player_id(0);

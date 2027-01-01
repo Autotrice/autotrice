@@ -364,8 +364,8 @@ TEST_F(T8_502Test, GrantedForetellCostSurvivesTheSourceLeaving)
     ASSERT_EQ(exiled->getForetoldEpoch(), game->getTurnEpoch());
     // The granting permanent leaves before the card is cast: the stored cost is all that is left.
     ASSERT_NE(move(source, ZoneNames::TABLE, ZoneNames::GRAVE, false), nullptr);
-    game->setActivePlayer(1);
-    game->setActivePlayer(0); // a later turn
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePlayer(0); // a later turn
     Server_Card *spell = move(exiled, ZoneNames::EXILE, ZoneNames::STACK, false);
     ASSERT_NE(spell, nullptr);
     const Response_PayCost re = preview(spell);
@@ -384,8 +384,8 @@ TEST_F(T8_502Test, AZeroReducedForetellCostIsStillAForetell)
     // Mana cost {1} reduced by {2} is {0}: a cost, not the absence of a grant.
     EXPECT_EQ(exiled->getForetoldEpoch(), game->getTurnEpoch());
     EXPECT_EQ(exiled->getForetoldGrantedCost(), QStringLiteral("0"));
-    game->setActivePlayer(1);
-    game->setActivePlayer(0); // a later turn
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePlayer(0); // a later turn
     Server_Card *spell = move(exiled, ZoneNames::EXILE, ZoneNames::STACK, false);
     ASSERT_NE(spell, nullptr);
     const Response_PayCost re = preview(spell);
@@ -397,7 +397,7 @@ TEST_F(T8_502Test, GrantedForetellIsNotReadOnAnOpponentsTurn)
 {
     startGame();
     ASSERT_NE(putOnBattlefield(QStringLiteral("Test Devourer")), nullptr);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     setPool(players[0], "x", 2);
     Server_Card *card = moveFromDeck(players[0], QStringLiteral("Test Plain Three"), ZoneNames::HAND);
     ASSERT_NE(card, nullptr);
@@ -430,8 +430,8 @@ TEST_F(T8_502Test, PrintedForetellKeepsItsOwnCost)
     Server_Card *exiled = move(card, ZoneNames::HAND, ZoneNames::EXILE, true);
     ASSERT_NE(exiled, nullptr);
     ASSERT_EQ(exiled->getForetoldEpoch(), game->getTurnEpoch());
-    game->setActivePlayer(1);
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePlayer(0);
     Server_Card *spell = move(exiled, ZoneNames::EXILE, ZoneNames::STACK, false);
     ASSERT_NE(spell, nullptr);
     EXPECT_EQ(preview(spell).cost(), "R") << "the printed Foretell:R, not 2 R R reduced by {2}";

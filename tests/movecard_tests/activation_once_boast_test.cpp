@@ -229,10 +229,10 @@ protected:
 
     void toPhaseOfMyTurn(int phase)
     {
-        if (game->getActivePlayer() != players[0]->getPlayerId()) {
-            game->setActivePlayer(players[0]->getPlayerId()); // starts a turn, even for the same player
+        if (game->turn().getActivePlayer() != players[0]->getPlayerId()) {
+            game->turn().setActivePlayer(players[0]->getPlayerId()); // starts a turn, even for the same player
         }
-        game->setActivePhase(phase);
+        game->turn().setActivePhase(phase);
     }
 };
 
@@ -334,7 +334,7 @@ TEST_F(OnceBoastTest, BoastNeedsAnAttackAndRunsOncePerTurn)
     GameEventStorage again;
     EXPECT_EQ(activate(arni, 0, again), Response::RespContextError);
     EXPECT_TRUE(reasonOf(again, Event_GameLogNotice::RESOLVE_REFUSED).contains(QStringLiteral("already boasted")));
-    game->nextTurn();
+    game->turn().nextTurn();
     toPhaseOfMyTurn(5);
     EXPECT_EQ(tryActivate(arni, 0), Response::RespContextError); // last turn's attack doesn't count
     attackWith(arni);
@@ -374,8 +374,8 @@ TEST_F(OnceBoastTest, AOncePerGameAbilityComesBackOnlyWithANewObject)
     ASSERT_EQ(tryActivate(card, 0), Response::RespOk);
     finish(stackTop());
     EXPECT_EQ(tryActivate(card, 0), Response::RespContextError);
-    game->nextTurn();
-    game->nextTurn();
+    game->turn().nextTurn();
+    game->turn().nextTurn();
     EXPECT_EQ(tryActivate(card, 0), Response::RespContextError);
     move(card, ZoneNames::TABLE, ZoneNames::HAND);
     EXPECT_EQ(tryActivate(put(players[0], QStringLiteral("Test Creature Foxtrot")), 0), Response::RespOk);

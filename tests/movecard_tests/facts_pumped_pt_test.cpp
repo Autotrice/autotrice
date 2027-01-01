@@ -209,7 +209,7 @@ protected:
         b.targetCardId = card->getId();
         b.addPower = power;
         b.addToughness = toughness;
-        game->addEotBuffs({b});
+        game->buffs().addEotBuffs({b});
     }
 
     /// Runs the server's P/T recompute, which writes the computed P/T string on every battlefield card.
@@ -221,8 +221,8 @@ protected:
 
     void endOfTurn()
     {
-        const QList<EndOfTurnBuff> all = game->getEotBuffs();
-        game->removeEotBuffs(all);
+        const QList<EndOfTurnBuff> all = game->buffs().getEotBuffs();
+        game->buffs().removeEotBuffs(all);
     }
 };
 
@@ -300,7 +300,7 @@ TEST_F(FactsPumpedPtTest, AnUntilEndOfTurnSetPtIsReadAndThePumpComesAfterIt)
     set.setsPT = true;
     set.setPower = 5;
     set.setToughness = 4;
-    game->addEotBuffs({set});
+    game->buffs().addEotBuffs({set});
     expectPT(bear, 5, 4);
     buff(bear, 1, 1);
     expectPT(bear, 6, 5);

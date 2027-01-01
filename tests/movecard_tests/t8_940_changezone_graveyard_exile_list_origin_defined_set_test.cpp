@@ -256,7 +256,7 @@ TEST_F(DelayedReturnTest, ACardInTheGraveyardReturnsAtTheEndStep)
     ASSERT_NE(offer, nullptr);
     ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
     ASSERT_EQ(count(0, ZoneNames::GRAVE), 1);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     offer = offerOn(players[0]);
     ASSERT_NE(offer, nullptr);
     ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
@@ -277,7 +277,7 @@ TEST_F(DelayedReturnTest, ACardExiledAfterItDiedIsAnotherObjectAndStaysPut)
     Server_Card *dead = players[0]->getZones().value(ZoneNames::GRAVE)->getCards().first();
     move(players[0], dead, ZoneNames::GRAVE, players[0], ZoneNames::EXILE);
     ASSERT_EQ(count(0, ZoneNames::EXILE), 1);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     offer = offerOn(players[0]);
     if (offer) {
         (void)resolve(players[0], offer);
@@ -297,7 +297,7 @@ TEST_F(DelayedReturnTest, ACardThatMovedElsewhereIsNotReturned)
     move(players[0], dead, ZoneNames::GRAVE, players[0], ZoneNames::HAND);
     ASSERT_GT(count(0, ZoneNames::HAND), 0);
     const int hand = count(0, ZoneNames::HAND);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     offer = offerOn(players[0]);
     if (offer) {
         (void)resolve(players[0], offer);

@@ -177,14 +177,14 @@ TEST_F(T8455SmallStaticsAndPlayerSelectorsTest, GoadPlayerTargetGoadsOnlyThatPla
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
     ges.sendToGame(game);
-    ASSERT_EQ(game->getEotBuffs().size(), 2);
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 2);
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         EXPECT_EQ(buff.goadedBy, players[0]->getPlayerId());
         EXPECT_EQ(buff.targetPlayerId, players[1]->getPlayerId());
     }
     ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
     ges.sendToGame(game);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 } // namespace

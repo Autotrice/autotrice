@@ -140,7 +140,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -337,7 +337,7 @@ TEST_F(T8P795PlayerKeywordGrants, ProtectedPlayerTakesNoCombatDamage)
     ASSERT_NE(place(players[1], "Test Bulwark", ZoneNames::TABLE), nullptr);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
     ASSERT_NE(bear, nullptr);
-    game->setActivePhase(5); // declare attackers
+    game->turn().setActivePhase(5); // declare attackers
     Command_DeclareAttacker attack;
     attack.set_card_id(bear->getId());
     attack.set_defender_player_id(players[1]->getPlayerId());
@@ -347,7 +347,7 @@ TEST_F(T8P795PlayerKeywordGrants, ProtectedPlayerTakesNoCombatDamage)
     Command_ConfirmCombat confirm;
     confirm.set_step(Command_ConfirmCombat::ATTACKERS);
     ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-    game->setActivePhase(6); // declare blockers
+    game->turn().setActivePhase(6); // declare blockers
     confirm.set_step(Command_ConfirmCombat::BLOCKERS);
     ASSERT_EQ(players[1]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
     const int life = lifeOf(1);
@@ -389,7 +389,7 @@ TEST_F(T8P795PlayerKeywordGrants, ReproachProtectsTheTargetedOpponentUntilTheirN
     EXPECT_TRUE(prevented(false));
     EXPECT_TRUE(prevented(true));
 
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     EXPECT_TRUE(refusal(1).isEmpty()) << "it ends as their turn begins";
     EXPECT_FALSE(prevented(false));
 }

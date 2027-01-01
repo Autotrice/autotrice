@@ -342,8 +342,8 @@ protected:
     void charge(int counters, GameEventStorage &ges)
     {
         startGame();
-        game->setActivePlayer(players[0]->getPlayerId());
-        game->setActivePhase(3);
+        game->turn().setActivePlayer(players[0]->getPlayerId());
+        game->turn().setActivePhase(3);
         amulet = put(players[0], "Test Amulet");
         ASSERT_NE(amulet, nullptr);
         if (counters > 0) {

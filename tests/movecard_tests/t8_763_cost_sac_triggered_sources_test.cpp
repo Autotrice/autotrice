@@ -178,7 +178,7 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -282,7 +282,7 @@ protected:
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         if (blocker) {
             Command_DeclareBlocker block;
             block.set_card_id(blocker->getId());
@@ -340,7 +340,7 @@ protected:
     {
         QList<Server_Card *> attackers;
         fury = place(players[0], kFury, ZoneNames::TABLE);
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         for (const QString &name : names) {
             attackers.append(attack(name));
         }
@@ -489,14 +489,14 @@ TEST_F(CostSacTriggeredSourcesTest, EachDamagedPlayerOffersOnlyItsOwnSources)
 {
     startGame();
     place(players[0], kFury, ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attack("Test Elf", 1);
     Server_Card *bear = attack("Test Bear", 2);
     Command_ConfirmCombat confirm;
     confirm.set_step(Command_ConfirmCombat::ATTACKERS);
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     for (int defender : {1, 2}) {
         Command_ConfirmCombat blocks;
         blocks.set_step(Command_ConfirmCombat::BLOCKERS);

@@ -195,7 +195,7 @@ protected:
     /// The active player draws until they hold @p cards, and the notice log is cleared.
     Server_Player *activeWithHand(int cards)
     {
-        Server_Player *active = players[game->getActivePlayer()];
+        Server_Player *active = players[game->turn().getActivePlayer()];
         GameEventStorage ges;
         active->drawCards(ges, qMax(0, cards - handSize(active)));
         uis[0]->notices.clear();
@@ -265,7 +265,7 @@ protected:
     {
         const Server_Card *warden = nullptr;
         const Server_Card *idol = nullptr;
-        for (const Server_Card *card : zone(players[game->getActivePlayer()], ZoneNames::TABLE)->getCards()) {
+        for (const Server_Card *card : zone(players[game->turn().getActivePlayer()], ZoneNames::TABLE)->getCards()) {
             if (card->getName() == QLatin1String("Test Warden")) {
                 warden = card;
             } else if (card->getName() == QLatin1String("Test Idol")) {
@@ -293,10 +293,10 @@ int counters(const Server_Card *card)
 TEST_F(HandSizeHoldTest, TheTurnWaitsForAnOversizedHand)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *player = activeWithHand(9);
-    game->nextTurn();
-    EXPECT_EQ(game->getActivePlayer(), active);
+    game->turn().nextTurn();
+    EXPECT_EQ(game->turn().getActivePlayer(), active);
     EXPECT_EQ(game->handSizeHeldPlayer(), active);
     EXPECT_EQ(exceeded(), 1);
     EXPECT_EQ(uis[0]->lastLimit, 7);
@@ -305,22 +305,22 @@ TEST_F(HandSizeHoldTest, TheTurnWaitsForAnOversizedHand)
     // Passing again does not advance and says it again.
     uis[0]->notices.clear();
     ASSERT_EQ(pass(player), Response::RespOk);
-    EXPECT_EQ(game->getActivePlayer(), active);
+    EXPECT_EQ(game->turn().getActivePlayer(), active);
     EXPECT_EQ(exceeded(), 1);
 }
 
 TEST_F(HandSizeHoldTest, DiscardingToTheLimitReleasesTheTurn)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *player = activeWithHand(9);
-    game->nextTurn();
+    game->turn().nextTurn();
     ASSERT_EQ(game->handSizeHeldPlayer(), active);
 
     ASSERT_EQ(discard(player, 1), Response::RespOk); // 8: still over
-    EXPECT_EQ(game->getActivePlayer(), active);
+    EXPECT_EQ(game->turn().getActivePlayer(), active);
     ASSERT_EQ(discard(player, 1), Response::RespOk); // 7: fits
-    EXPECT_NE(game->getActivePlayer(), active);
+    EXPECT_NE(game->turn().getActivePlayer(), active);
     EXPECT_EQ(game->handSizeHeldPlayer(), -1);
 }
 
@@ -328,7 +328,7 @@ TEST_F(HandSizeHoldTest, DiscardingToTheLimitReleasesTheTurn)
 TEST_F(HandSizeHoldTest, TheUntapStepAfterADiscardSeesTheNewTurn)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *player = players[active];
     ASSERT_NO_FATAL_FAILURE(setUpUntapCheck(player));
     activeWithHand(8);
@@ -336,38 +336,38 @@ TEST_F(HandSizeHoldTest, TheUntapStepAfterADiscardSeesTheNewTurn)
     ASSERT_EQ(pass(player), Response::RespOk);
     ASSERT_EQ(game->handSizeHeldPlayer(), active);
     ASSERT_EQ(discard(player, 1), Response::RespOk);
-    ASSERT_NE(game->getActivePlayer(), active);
+    ASSERT_NE(game->turn().getActivePlayer(), active);
     expectUntapOfTheNewTurn();
 }
 
 TEST_F(HandSizeHoldTest, TheUntapStepAfterAPlainPassSeesTheNewTurn)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *player = players[active];
     ASSERT_NO_FATAL_FAILURE(setUpUntapCheck(player));
     ASSERT_LE(handSize(player), 7);
     ASSERT_EQ(pass(player), Response::RespOk);
-    ASSERT_NE(game->getActivePlayer(), active);
+    ASSERT_NE(game->turn().getActivePlayer(), active);
     expectUntapOfTheNewTurn();
 }
 
 TEST_F(HandSizeHoldTest, KeepingTheHandReleasesTheTurnAndTellsTheTable)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *player = activeWithHand(9);
     EXPECT_EQ(keep(player), Response::RespContextError); // nothing held yet
-    game->nextTurn();
+    game->turn().nextTurn();
     ASSERT_EQ(game->handSizeHeldPlayer(), active);
 
     Server_Player *other = players[(active + 1) % 3];
     EXPECT_EQ(keep(other), Response::RespContextError); // not the held player's to keep
-    EXPECT_EQ(game->getActivePlayer(), active);
+    EXPECT_EQ(game->turn().getActivePlayer(), active);
 
     uis[1]->notices.clear();
     ASSERT_EQ(keep(player), Response::RespOk);
-    EXPECT_NE(game->getActivePlayer(), active);
+    EXPECT_NE(game->turn().getActivePlayer(), active);
     EXPECT_EQ(handSize(player), 9);
     EXPECT_EQ(uis[1]->notices.count(Event_GameLogNotice::HAND_SIZE_KEPT), 1);
 }
@@ -375,7 +375,7 @@ TEST_F(HandSizeHoldTest, KeepingTheHandReleasesTheTurnAndTellsTheTable)
 TEST_F(HandSizeHoldTest, AnUnlimitedHandNeverHolds)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *player = players[active];
     GameEventStorage ges;
     Server_Card *emblem = put(player, "Test Emblem", ZoneNames::STACK);
@@ -384,8 +384,8 @@ TEST_F(HandSizeHoldTest, AnUnlimitedHandNeverHolds)
     ResponseContainer rc(0);
     ASSERT_EQ(player->cmdResolveCard(resolve, rc, ges), Response::RespOk);
     activeWithHand(12);
-    game->nextTurn();
-    EXPECT_NE(game->getActivePlayer(), active);
+    game->turn().nextTurn();
+    EXPECT_NE(game->turn().getActivePlayer(), active);
     EXPECT_EQ(exceeded(), 0);
     EXPECT_EQ(game->handSizeHeldPlayer(), -1);
 }
@@ -395,7 +395,7 @@ TEST_F(HandSizeHoldTest, APhasedOutPermanentDoesNotChangeTheHandSize)
 {
     for (const bool phasedOut : {false, true}) {
         startGame();
-        const int active = game->getActivePlayer();
+        const int active = game->turn().getActivePlayer();
         Server_Player *player = players[active];
         Server_Card *tower = put(player, "Test Tower", ZoneNames::TABLE);
         ASSERT_NE(tower, nullptr);
@@ -404,7 +404,7 @@ TEST_F(HandSizeHoldTest, APhasedOutPermanentDoesNotChangeTheHandSize)
                                             phasedOut ? QStringLiteral("1") : QStringLiteral("0")),
                   Response::RespOk);
         activeWithHand(9);
-        game->nextTurn();
+        game->turn().nextTurn();
         EXPECT_EQ(game->handSizeHeldPlayer(), phasedOut ? active : -1);
         delete game;
         game = nullptr;
@@ -414,68 +414,68 @@ TEST_F(HandSizeHoldTest, APhasedOutPermanentDoesNotChangeTheHandSize)
 TEST_F(HandSizeHoldTest, TheCleanupHooksRunOnceAndTheLimitIsReadAgainOnRelease)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *player = players[active];
     Server_Card *sweeper = put(player, "Test Sweeper", ZoneNames::TABLE);
     activeWithHand(9);
-    game->nextTurn();
+    game->turn().nextTurn();
     ASSERT_EQ(game->handSizeHeldPlayer(), active);
     EXPECT_EQ(counters(sweeper), 1);
-    game->nextTurn(); // held again: the hooks do not run again
+    game->turn().nextTurn(); // held again: the hooks do not run again
     EXPECT_EQ(counters(sweeper), 1);
     ASSERT_EQ(discard(player, 2), Response::RespOk);
-    EXPECT_NE(game->getActivePlayer(), active);
+    EXPECT_NE(game->turn().getActivePlayer(), active);
     EXPECT_EQ(counters(sweeper), 1);
 }
 
 TEST_F(HandSizeHoldTest, ARaisedLimitReleasesTheHold)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *player = activeWithHand(9);
-    game->nextTurn();
+    game->turn().nextTurn();
     ASSERT_EQ(game->handSizeHeldPlayer(), active);
     // An Effect that lifts the limit arrives while held: the next command sees a limit the hand fits.
     Server_Card *emblem = put(player, "Test Emblem", ZoneNames::STACK);
     GameCommand gc;
     gc.MutableExtension(Command_ResolveCard::ext)->set_card_id(emblem->getId());
     ASSERT_EQ(command(player, gc), Response::RespOk);
-    EXPECT_NE(game->getActivePlayer(), active);
+    EXPECT_NE(game->turn().getActivePlayer(), active);
 }
 
 TEST_F(HandSizeHoldTest, ConcedingReleasesTheHold)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *player = activeWithHand(9);
-    game->nextTurn();
+    game->turn().nextTurn();
     ASSERT_EQ(game->handSizeHeldPlayer(), active);
     ResponseContainer rc(0);
     GameEventStorage ges;
     ASSERT_EQ(player->cmdConcede(Command_Concede(), rc, ges), Response::RespOk);
     ASSERT_TRUE(game->getGameStarted());
-    EXPECT_NE(game->getActivePlayer(), active);
+    EXPECT_NE(game->turn().getActivePlayer(), active);
     EXPECT_EQ(game->handSizeHeldPlayer(), -1);
 }
 
 TEST_F(HandSizeHoldTest, AJudgeForcedPassGoesOn)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     activeWithHand(9);
-    game->nextTurn();
+    game->turn().nextTurn();
     ASSERT_EQ(game->handSizeHeldPlayer(), active);
     game->passTurn(true);
-    EXPECT_NE(game->getActivePlayer(), active);
+    EXPECT_NE(game->turn().getActivePlayer(), active);
     EXPECT_EQ(game->handSizeHeldPlayer(), -1);
 }
 
 TEST_F(HandSizeHoldTest, ARejoiningClientIsToldTheHoldIsOn)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     activeWithHand(9);
-    game->nextTurn();
+    game->turn().nextTurn();
     Event_GameStateChanged state = game->createGameStateChangedEvent(players[(active + 1) % 3], false, false);
     ASSERT_TRUE(state.has_hand_size_hold());
     EXPECT_EQ(state.hand_size_hold().player_id(), active);

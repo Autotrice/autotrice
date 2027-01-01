@@ -239,15 +239,6 @@ public:
         }
         return {};
     }
-
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {}; // only ordinary Damage steps are recorded
-    }
-
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
-    {
-    }
 };
 
 } // namespace

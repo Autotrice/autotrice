@@ -363,7 +363,7 @@ TEST_F(EnterPromptQueueTest, TwoPayLifeLandsEnteringTogetherWithLifeForOnlyOne)
 TEST_F(EnterPromptQueueTest, QuestionsOfSeveralPlayersAreAskedInTurnOrder)
 {
     startGame();
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     Server_Card *lands[3];
     for (int i = 0; i < 3; ++i) {
         lands[i] = put(players[i], "Test Shock", ZoneNames::GRAVE);
@@ -535,7 +535,7 @@ TEST_F(EnterPromptQueueTest, ATimeoutHasTheSameOutcome)
 TEST_F(EnterPromptQueueTest, WhenTheAskedPlayerConcedesTheNextIsAsked)
 {
     startGame();
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     put(players[2], "Test Watcher", ZoneNames::TABLE);
     Server_Card *first = put(players[1], "Test Shock", ZoneNames::GRAVE);
     Server_Card *second = put(players[2], "Test Shock", ZoneNames::GRAVE);
@@ -555,7 +555,7 @@ TEST_F(EnterPromptQueueTest, WhenTheAskedPlayerConcedesTheNextIsAsked)
 TEST_F(EnterPromptQueueTest, WhenTheAskedPlayerLeavesTheNextIsAsked)
 {
     startGame();
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     Server_Card *first = put(players[1], "Test Shock", ZoneNames::GRAVE);
     Server_Card *second = put(players[2], "Test Shock", ZoneNames::GRAVE);
     Server_Card *third = put(players[0], "Test Chooser", ZoneNames::GRAVE);

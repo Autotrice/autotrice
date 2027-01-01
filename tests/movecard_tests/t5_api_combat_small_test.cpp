@@ -188,7 +188,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -238,7 +238,7 @@ protected:
     /// Puts the attackers out, confirms them and moves to the declare blockers step.
     void attackAndAdvance(const QList<Server_Card *> &attackers, int defender = 1, int defenderCard = -1)
     {
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         for (Server_Card *card : attackers) {
             declareOk(card, defender, defenderCard);
         }
@@ -246,7 +246,7 @@ protected:
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         ASSERT_TRUE(game->getCombat().isActive());
     }
 

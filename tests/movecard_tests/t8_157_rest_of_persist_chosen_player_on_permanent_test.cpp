@@ -134,7 +134,7 @@ protected:
     /// True when ending @p active's turn with a hand of @p handSize cards says the hand is too big.
     bool exceedsAt(int handSize)
     {
-        Server_Player *active = qobject_cast<Server_Player *>(game->getPlayers().value(game->getActivePlayer()));
+        Server_Player *active = qobject_cast<Server_Player *>(game->getPlayers().value(game->turn().getActivePlayer()));
         Server_CardZone *hand = active->getZones().value(ZoneNames::HAND);
         GameEventStorage ges;
         if (hand->getCards().size() < handSize) {
@@ -142,7 +142,7 @@ protected:
         }
         EXPECT_EQ(hand->getCards().size(), handSize);
         uis[0]->notices.clear();
-        game->nextTurn(true);
+        game->turn().nextTurn(true);
         return uis[0]->notices.count(Event_GameLogNotice::HAND_SIZE_EXCEEDED) > 0;
     }
 };
@@ -163,7 +163,7 @@ TEST_F(ChosenPlayerTest, ParserReadsPlayerChosenAndRefusesOtherSelectors)
 TEST_F(ChosenPlayerTest, TheChosenOpponentIsKeptAndItsHandLimitIsFour)
 {
     startGame();
-    ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     Server_Card *rack = enterRack(players[0]);
     ASSERT_NE(rack, nullptr);
     EXPECT_EQ(rack->getChosenPlayerId(), players[1]->getPlayerId());
@@ -171,7 +171,7 @@ TEST_F(ChosenPlayerTest, TheChosenOpponentIsKeptAndItsHandLimitIsFour)
     // P0 (the controller) keeps the normal limit of seven: five cards are fine.
     EXPECT_FALSE(exceedsAt(5));
     // P1 is the chosen player: five cards are over four, four are not.
-    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
     EXPECT_TRUE(exceedsAt(5));
 }
 

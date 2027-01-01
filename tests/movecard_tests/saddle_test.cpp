@@ -214,7 +214,8 @@ protected:
 
     bool animated(const Server_Card *vehicle) const
     {
-        return game->eotTypesOf(vehicle->getZone()->getPlayer()->getPlayerId(), vehicle->getId())
+        return game->buffs()
+            .eotTypesOf(vehicle->getZone()->getPlayer()->getPlayerId(), vehicle->getId())
             .contains(QStringLiteral("Creature"));
     }
 
@@ -280,7 +281,7 @@ protected:
 
     void attackWith(Server_Card *card)
     {
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         Command_DeclareAttacker declare;
         declare.set_card_id(card->getId());
         declare.set_defender_player_id(1);
@@ -387,7 +388,7 @@ TEST_F(SaddleTest, TheSaddleEndsWithTheTurn)
     GameEventStorage done;
     ASSERT_EQ(resolve(players[0], token, done), Response::RespOk);
     ASSERT_TRUE(mount->isSaddled(game->getTurnEpoch()));
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_FALSE(mount->isSaddled(game->getTurnEpoch()));
     EXPECT_FALSE(
         serverrules::factsOf(server.library, mount, true).keywords.contains(rules::TriggerSelfState::saddledMarker()));

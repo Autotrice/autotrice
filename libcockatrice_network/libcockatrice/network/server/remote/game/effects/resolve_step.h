@@ -5,6 +5,7 @@
 // Split out of resolve_arms.h so an EffectPlan (effect_handler.h) can carry steps: a handler may plan the shared step
 // kinds, and the resolver gives them the link's guard and late amount, as it does for the built-in steps.
 
+#include "../remembered_object.h"
 #include "../server_card_effects.h"
 
 #include <QList>
@@ -41,34 +42,21 @@ struct DiscardRedirect
     bool reveal = false;  ///< the replacement reveals the card (library top only)
 };
 
+class StepOp;
+
 struct Step
 {
-    enum Kind
-    {
-        Draw,
-        Life,
-        LeaveBattlefield,
-        Mill,
-        Damage,
-        CardCounter,
-        NamedCounter,
-        PlayerCounter, ///< a counter on `players` (poison), the player counterpart of NamedCounter
-        CreateTokens,
-        Discard,
-        Pump,
-        Counter,
-        Handler,
-        Regenerate, ///< a regeneration shield replaces the destruction of `card` on `controller`'s battlefield
-        Prevent,    ///< prevention shields on `card` (on `controller`'s battlefield) stop `amount` damage
-        Umbra,      ///< an Aura with Umbra armor replaces the destruction of `card` (its damage is removed and
-                    ///< `umbraAura` is destroyed); not regeneration, so nothing taps (CR 702.89a)
-    } kind;
+    const StepOp *op = nullptr; ///< what the step does (`stepkind`)
     QList<Server_Player *> players = {};
     int amount = 0;
     /// Damage, CardCounter: the permanent (Counter: the spell on the stack of `controller`), whose battlefield it is
     /// on, and (CardCounter) which counter
     Server_Card *card = nullptr;
     Server_Player *controller = nullptr;
+    /// NamedCounter: `card` as it was on the battlefield before the first step ran
+    /// (EffectPlanContext::plannedPermanent). An earlier step may change its controller, so the step reads whose
+    /// battlefield it is on from this.
+    RememberedObject subject = {};
     int counterId = 0;
     /// Prevent: the card dealing the damage, for a shield tied to one chosen source (null: unknown)
     const Server_Card *source = nullptr;
@@ -198,5 +186,27 @@ struct Target
 };
 
 } // namespace resolvearms
+
+/// The step kinds; step_effects.cpp says what each does.
+namespace stepkind
+{
+extern const resolvearms::StepOp *const Draw;
+extern const resolvearms::StepOp *const Life;
+extern const resolvearms::StepOp *const LeaveBattlefield;
+extern const resolvearms::StepOp *const Mill;
+extern const resolvearms::StepOp *const Damage;
+extern const resolvearms::StepOp *const CardCounter;
+extern const resolvearms::StepOp *const NamedCounter;
+extern const resolvearms::StepOp *const
+    PlayerCounter; ///< a counter on `players` (poison), the player counterpart of NamedCounter
+extern const resolvearms::StepOp *const CreateTokens;
+extern const resolvearms::StepOp *const Discard;
+extern const resolvearms::StepOp *const Pump;
+extern const resolvearms::StepOp *const Counter;
+extern const resolvearms::StepOp *const Handler;
+extern const resolvearms::StepOp *const Regenerate;
+extern const resolvearms::StepOp *const Prevent;
+extern const resolvearms::StepOp *const Umbra;
+} // namespace stepkind
 
 #endif

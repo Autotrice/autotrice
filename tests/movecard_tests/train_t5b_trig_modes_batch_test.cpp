@@ -148,7 +148,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -466,11 +466,11 @@ TEST_F(TrigModesBatchTest, AttackerBlockedOnceOffersOnceForSeveralBlockedAttacke
     ASSERT_NE(second, nullptr);
     ASSERT_NE(blockerA, nullptr);
     ASSERT_NE(blockerB, nullptr);
-    game->setActivePhase(5); // declare attackers
+    game->turn().setActivePhase(5); // declare attackers
     ASSERT_EQ(declareAttacker(players[0], first, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(declareAttacker(players[0], second, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirmStep(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(declareBlocker(players[1], blockerA, first), Response::RespOk);
     ASSERT_EQ(declareBlocker(players[1], blockerB, second), Response::RespOk);
     ASSERT_EQ(confirmStep(players[1], Command_ConfirmCombat::BLOCKERS), Response::RespOk);

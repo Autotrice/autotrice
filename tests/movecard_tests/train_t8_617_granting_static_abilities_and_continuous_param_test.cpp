@@ -235,15 +235,15 @@ TEST_F(T8617Test, TargetOnlyMustAttackIsEnforcedAndUndone)
     Server_Card *other = put(players[0], "Test Bear");
     EXPECT_TRUE(issues({attack(other, 0, 1)}).isEmpty()) << "nothing forces home yet";
     cast("Test Goad", home);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_FALSE(game->getEotBuffs()[0].addStatics.isEmpty());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_FALSE(game->buffs().getEotBuffs()[0].addStatics.isEmpty());
     const auto result = issues({attack(other, 0, 1)});
     ASSERT_EQ(result.size(), 1);
     EXPECT_EQ(result[0].cardId, home->getId());
     EXPECT_TRUE(issues({attack(other, 0, 1), attack(home, 0, 1)}).isEmpty());
     GameEventStorage ges;
     ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(issues({attack(other, 0, 1)}).isEmpty());
 }
 
@@ -276,7 +276,7 @@ TEST_F(T8617Test, AnimateAddPowerCountFollowsTheBoardAndUndoTakesItBack)
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     game->recomputeStatics(undoGes);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(home->getPT(), QString("2/2"));
 }
 

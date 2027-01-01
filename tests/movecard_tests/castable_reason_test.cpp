@@ -139,7 +139,7 @@ protected:
 
     Server_Player *activePlayer()
     {
-        return players[game->getActivePlayer()];
+        return players[game->turn().getActivePlayer()];
     }
 
     /// The reason listed for @p card in the play_state its player sends, or 0 when it is not listed.

@@ -447,12 +447,12 @@ TEST_F(DamagePlusTest, CombatDamageIsRedirectedToTheRememberedCreatureAndUndoes)
     Server_Card *remembered = put(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *attacker = put(players[1], "Test Bear", ZoneNames::TABLE);
     attacker->setPT("2/2");
-    game->setActivePlayer(1);
-    game->setActivePhase(5); // declare attackers
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePhase(5); // declare attackers
     GameEventStorage attackers;
     ASSERT_EQ(declare(players[1], attacker, 0, attackers), Response::RespOk);
     ASSERT_EQ(confirm(players[1], attackers), Response::RespOk);
-    game->setActivePhase(6); // declare blockers
+    game->turn().setActivePhase(6); // declare blockers
     GameEventStorage blockers;
     ASSERT_EQ(confirmBlocks(players[0], blockers), Response::RespOk);
 
@@ -484,12 +484,12 @@ TEST_F(DamagePlusTest, EffectRedirectsRememberedSourceDamageToItsControllerAndUn
     startGame();
     Server_Card *attacker = put(players[1], "Test Bear", ZoneNames::TABLE);
     attacker->setPT("2/2");
-    game->setActivePlayer(1);
-    game->setActivePhase(5); // declare attackers
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePhase(5); // declare attackers
     GameEventStorage attackers;
     ASSERT_EQ(declare(players[1], attacker, 0, attackers), Response::RespOk);
     ASSERT_EQ(confirm(players[1], attackers), Response::RespOk);
-    game->setActivePhase(6); // declare blockers
+    game->turn().setActivePhase(6); // declare blockers
     GameEventStorage blockers;
     ASSERT_EQ(confirmBlocks(players[0], blockers), Response::RespOk);
 

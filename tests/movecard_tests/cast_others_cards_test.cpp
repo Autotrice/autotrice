@@ -221,9 +221,9 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-        const int active = players[0]->getPlayerId() == game->getActivePlayer()   ? 0
-                           : players[1]->getPlayerId() == game->getActivePlayer() ? 1
-                                                                                  : 2;
+        const int active = players[0]->getPlayerId() == game->turn().getActivePlayer()   ? 0
+                           : players[1]->getPlayerId() == game->turn().getActivePlayer() ? 1
+                                                                                         : 2;
         a = players[active];
         b = players[(active + 1) % kPlayers];
         c = players[(active + 2) % kPlayers];
@@ -376,7 +376,7 @@ protected:
     /// The stack order is exactly the cards on the stacks, under the ids they have now, and clients were told so.
     void expectStackIs(const QList<const Server_Card *> &expected)
     {
-        const QList<StackRef> &order = game->getStackOrder();
+        const QList<StackRef> &order = game->stack().getStackOrder();
         ASSERT_EQ(order.size(), expected.size());
         ASSERT_EQ(uis[0]->lastStack.stack_order_size(), expected.size());
         for (int i = 0; i < expected.size(); ++i) {
@@ -409,7 +409,7 @@ protected:
                 out << QStringLiteral("may %1 %2").arg(player->getPlayerId()).arg(id);
             }
         }
-        for (const StackRef &ref : game->getStackOrder()) {
+        for (const StackRef &ref : game->stack().getStackOrder()) {
             out << QStringLiteral("stack %1 %2").arg(ref.playerId).arg(ref.cardId);
         }
         return out;

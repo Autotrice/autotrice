@@ -101,7 +101,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -239,10 +239,10 @@ protected:
     /// Player 0 attacks with @p name, player 1 blocks it with @p blockers; everything is confirmed.
     Server_Card *blockedAttack(const QString &name, const QList<Server_Card *> &blockers)
     {
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         Server_Card *card = attacker(name);
         EXPECT_EQ(confirm(players[0]), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         for (const Server_Card *blocker : blockers) {
             EXPECT_EQ(block(players[1], blocker, card), Response::RespOk);
         }
@@ -295,7 +295,7 @@ TEST_F(SpawnerRefsTest, ReflexiveDestroyHitsTheAttackedPlayersCreature)
     startGame();
     Server_Card *theirs = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *other = place(players[2], "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Duelist", 1);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);
@@ -314,7 +314,7 @@ TEST_F(SpawnerRefsTest, AnotherPlayersCreatureIsNotALegalTarget)
 {
     startGame();
     Server_Card *other = place(players[2], "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Duelist", 1);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
@@ -329,7 +329,7 @@ TEST_F(SpawnerRefsTest, UndoBringsTheDestroyedCreatureBack)
 {
     startGame();
     Server_Card *theirs = place(players[1], "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Duelist", 1);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
@@ -346,7 +346,7 @@ TEST_F(SpawnerRefsTest, APlainTriggerHasNoSpawnerSoNothingIsDestroyed)
 {
     startGame();
     Server_Card *theirs = place(players[1], "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Loner", 1);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);

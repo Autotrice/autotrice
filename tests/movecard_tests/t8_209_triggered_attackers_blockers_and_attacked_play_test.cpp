@@ -104,7 +104,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -265,10 +265,10 @@ TEST_F(T8_209TriggeredAttackersBlockersTest, BlockersDeclaredSacrificesEveryBloc
     Server_Card *goblin = place(players[0], "Test Attacker", ZoneNames::TABLE);
     Server_Card *bear = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *ogre = place(players[1], "Test Ogre", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], goblin, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(block(players[1], bear, goblin), Response::RespOk);
     ASSERT_EQ(block(players[1], ogre, goblin), Response::RespOk);
     ASSERT_EQ(confirm(players[1], Command_ConfirmCombat::BLOCKERS), Response::RespOk);
@@ -290,7 +290,7 @@ TEST_F(T8_209TriggeredAttackersBlockersTest, AttackersDeclaredSacrificesEveryAtt
     place(players[0], "Test Tide Attack", ZoneNames::TABLE);
     Server_Card *goblin = place(players[0], "Test Attacker", ZoneNames::TABLE);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], goblin, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(declare(players[0], bear, players[2]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
@@ -325,7 +325,7 @@ TEST_F(T8_209TriggeredAttackersBlockersTest, AttackedPlayersAndYouDrawThenDiscar
     const int hand0 = zone(players[0], ZoneNames::HAND)->getCards().size();
     const int hand1 = zone(players[1], ZoneNames::HAND)->getCards().size();
     const int hand2 = zone(players[2], ZoneNames::HAND)->getCards().size();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], devil, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);

@@ -77,7 +77,7 @@ public:
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
         QList<EndOfTurnBuff> ended;
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.goadedBy >= 0 && buff.targetCardId == card->getId() &&
                 buff.targetPlayerId == controller->getPlayerId()) {
                 ended.append(buff);
@@ -86,7 +86,7 @@ public:
         if (ended.isEmpty()) {
             return;
         }
-        game->removeEotBuffs(ended);
+        game->buffs().removeEotBuffs(ended);
         ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
         undoStep.endedBuffs = ended;
         undoSteps.append(undoStep);
@@ -273,13 +273,13 @@ public:
                 return QStringLiteral("the permanent is no longer on that player's battlefield");
             }
             for (const EndOfTurnBuff &ended : step.endedBuffs) {
-                if (game->getEotBuffs().contains(ended)) {
+                if (game->buffs().getEotBuffs().contains(ended)) {
                     return QStringLiteral("a goad ended by this resolve is already back");
                 }
             }
             return {};
         }
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff == step.addedBuffs.value(0)) {
                 return {};
             }
@@ -290,10 +290,10 @@ public:
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
         if (!step.endedBuffs.isEmpty()) {
-            game->addEotBuffs(step.endedBuffs);
+            game->buffs().addEotBuffs(step.endedBuffs);
             return;
         }
-        game->removeEotBuffs(step.addedBuffs);
+        game->buffs().removeEotBuffs(step.addedBuffs);
     }
 };
 

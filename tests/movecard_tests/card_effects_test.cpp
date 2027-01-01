@@ -1790,7 +1790,7 @@ TEST_F(CardEffectsTest, UndoAfterATurnChangeOrAManualMoveSucceedsWithoutTouching
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(titan->getDamage(), 3);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     ASSERT_EQ(titan->getDamage(), 0);
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
@@ -1832,14 +1832,14 @@ TEST_F(CardEffectsTest, ActivePlayerChangeClearsDamageOnlyWhenCardEffectsAreAuto
     startGame();
     Server_Card *titan = put(players[1], "Test Titan", ZoneNames::TABLE);
     titan->setDamage(2);
-    game->setActivePlayer(2);
+    game->turn().setActivePlayer(2);
     EXPECT_EQ(titan->getDamage(), 0);
     delete game;
     game = nullptr;
     startGame(false);
     Server_Card *plain = put(players[1], "Test Titan", ZoneNames::TABLE);
     plain->setDamage(2);
-    game->setActivePlayer(2);
+    game->turn().setActivePlayer(2);
     EXPECT_EQ(plain->getDamage(), 2);
 }
 
@@ -2141,7 +2141,7 @@ TEST_F(CardEffectsTest, ArrowDeletedByAPhaseChangeIsNoTarget)
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Smite", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
-    game->setActivePhase(game->getActivePhase() + 1);
+    game->turn().setActivePhase(game->turn().getActivePhase() + 1);
     ASSERT_TRUE(players[0]->getArrows().isEmpty());
     GameEventStorage ges;
     EXPECT_EQ(resolve(players[0], spell, ges), Response::RespContextError);
@@ -2580,9 +2580,9 @@ TEST_F(CardEffectsTest, UndoCounterspellPutsBothSpellsBackInTheirStackSlots)
     Server_Card *victim = put(players[1], "Test Insight", ZoneNames::STACK);
     Server_Card *middle = put(players[2], "Test Bargain", ZoneNames::STACK);
     Server_Card *counter = put(players[0], "Test Counterspell", ZoneNames::STACK);
-    const int victimSlot = game->globalStackIndexOf(1, victim->getId());
-    const int middleSlot = game->globalStackIndexOf(2, middle->getId());
-    const int counterSlot = game->globalStackIndexOf(0, counter->getId());
+    const int victimSlot = game->stack().globalStackIndexOf(1, victim->getId());
+    const int middleSlot = game->stack().globalStackIndexOf(2, middle->getId());
+    const int counterSlot = game->stack().globalStackIndexOf(0, counter->getId());
     ASSERT_LT(victimSlot, middleSlot);
     ASSERT_LT(middleSlot, counterSlot);
     ASSERT_EQ(arrow(players[0], counter, victim), Response::RespOk);
@@ -2598,9 +2598,9 @@ TEST_F(CardEffectsTest, UndoCounterspellPutsBothSpellsBackInTheirStackSlots)
     EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Counterspell"), 1);
     const Server_Card *restored = zone(players[1], ZoneNames::STACK)->getCards().first();
     const Server_Card *restoredCounter = zone(players[0], ZoneNames::STACK)->getCards().first();
-    EXPECT_EQ(game->globalStackIndexOf(1, restored->getId()), victimSlot);
-    EXPECT_EQ(game->globalStackIndexOf(2, middle->getId()), middleSlot);
-    EXPECT_EQ(game->globalStackIndexOf(0, restoredCounter->getId()), counterSlot);
+    EXPECT_EQ(game->stack().globalStackIndexOf(1, restored->getId()), victimSlot);
+    EXPECT_EQ(game->stack().globalStackIndexOf(2, middle->getId()), middleSlot);
+    EXPECT_EQ(game->stack().globalStackIndexOf(0, restoredCounter->getId()), counterSlot);
 }
 
 TEST_F(CardEffectsTest, UndoCounterspellRefusesWhenTheCounteredCardMovedAgain)
@@ -5667,7 +5667,7 @@ TEST_F(WatcherTriggersTest, OffersAreCreatedInTurnOrderFromTheActivePlayer)
     put(players[0], "Test Artist", ZoneNames::TABLE);
     put(players[1], "Test Artist", ZoneNames::TABLE);
     for (int active : {0, 1}) {
-        game->setActivePlayer(active);
+        game->turn().setActivePlayer(active);
         Server_Card *bear = put(players[2], "Test Bear", ZoneNames::TABLE);
         GameEventStorage ges;
         ASSERT_EQ(moveOne(players[2], bear, ZoneNames::TABLE, ZoneNames::GRAVE, ges), Response::RespOk);

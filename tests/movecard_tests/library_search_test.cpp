@@ -755,7 +755,7 @@ TEST_F(LibrarySearchTest, DefinedPlayerEachPlayerSearchesTheirOwnLibraryInTurn)
 TEST_F(LibrarySearchTest, DefinedPlayerEachPlayerSearchesInApnapOrder)
 {
     startGame();
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     Server_Card *spell = cast(players[0], "Test Each Search");
     GameEventStorage start;
     ASSERT_EQ(resolve(players[0], spell, start), Response::RespOk);

@@ -221,7 +221,7 @@ TEST_F(ChosenAttackTest, OnlyCreaturesAttackingTheChosenPlayerGetThePump)
     Server_Card *wisp = put(players[0], "Test Wisp");
     ASSERT_NE(wisp, nullptr);
     wisp->setChosenPlayerId(players[1]->getPlayerId());
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *chosenBear = attackWith(players[1]->getPlayerId());
     Server_Card *otherBear = attackWith(players[2]->getPlayerId());
     EXPECT_EQ(chosenBear->getPT(), "3/2");
@@ -234,7 +234,7 @@ TEST_F(ChosenAttackTest, ChoosingAgainMovesThePump)
     Server_Card *wisp = put(players[0], "Test Wisp");
     ASSERT_NE(wisp, nullptr);
     wisp->setChosenPlayerId(players[2]->getPlayerId());
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *chosenBear = attackWith(players[2]->getPlayerId());
     Server_Card *otherBear = attackWith(players[1]->getPlayerId());
     EXPECT_EQ(chosenBear->getPT(), "3/2");
@@ -245,7 +245,7 @@ TEST_F(ChosenAttackTest, WithoutAChoiceNobodyGetsThePump)
 {
     startGame();
     ASSERT_NE(put(players[0], "Test Wisp"), nullptr);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *bear = attackWith(players[1]->getPlayerId());
     EXPECT_EQ(bear->getPT(), "2/2");
 }
@@ -256,10 +256,10 @@ TEST_F(ChosenAttackTest, ThePumpEndsWithTheCombat)
     Server_Card *wisp = put(players[0], "Test Wisp");
     ASSERT_NE(wisp, nullptr);
     wisp->setChosenPlayerId(players[1]->getPlayerId());
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *bear = attackWith(players[1]->getPlayerId());
     EXPECT_EQ(bear->getPT(), "3/2");
-    game->setActivePhase(9); // second main phase: CR 506.4 / 511.3
+    game->turn().setActivePhase(9); // second main phase: CR 506.4 / 511.3
     EXPECT_EQ(bear->getPT(), "2/2");
 }
 

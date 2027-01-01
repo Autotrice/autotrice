@@ -294,7 +294,7 @@ TEST_F(T8438cTokenCopyOfEquippedTest, OpponentsTurnAsksNothing)
     put(players[0], "Test Esix");
     put(players[0], "Test Bear");
     put(players[0], "Test Wolf");
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], put(players[0], "Test Two Clues", ZoneNames::STACK), ges), Response::RespOk);
     EXPECT_EQ(promptOf(ges).prompt().options_size(), 0);

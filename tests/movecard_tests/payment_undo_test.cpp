@@ -329,7 +329,7 @@ TEST_F(PaymentUndoTest, UndoingAForetellPaymentWithdrawsTheExileTrigger)
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePlayer(p->getPlayerId());
+    game->turn().setActivePlayer(p->getPlayerId());
     put(p, kSeer);
     Server_Card *card = put(p, QStringLiteral("Test Foreteller"), ZoneNames::HAND);
     setGreen(p, 2);
@@ -418,8 +418,8 @@ TEST_F(PaymentUndoTest, APaidCyclingIsUndoneAndThenThePlayBeforeIt)
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePlayer(p->getPlayerId());
-    game->setActivePhase(3);
+    game->turn().setActivePlayer(p->getPlayerId());
+    game->turn().setActivePhase(3);
     Server_Card *fox = put(p, QStringLiteral("Test Fox"), ZoneNames::HAND);
     Server_Card *cycler = put(p, QStringLiteral("Test Cycler"), ZoneNames::HAND);
     setGreen(p, 1);
@@ -457,8 +457,8 @@ TEST_F(PaymentUndoTest, APaidCyclingIsUndoneOnlyAfterTheManaMadeSince)
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePlayer(p->getPlayerId());
-    game->setActivePhase(3);
+    game->turn().setActivePlayer(p->getPlayerId());
+    game->turn().setActivePhase(3);
     Server_Card *forest = put(p, QStringLiteral("Forest"));
     Server_Card *cycler = put(p, QStringLiteral("Test Cycler"), ZoneNames::HAND);
     setGreen(p, 1);
@@ -486,8 +486,8 @@ TEST_F(PaymentUndoTest, UndoingAPaidCyclingKeepsANewerStuckManaAction)
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePlayer(p->getPlayerId());
-    game->setActivePhase(3);
+    game->turn().setActivePlayer(p->getPlayerId());
+    game->turn().setActivePhase(3);
     GameEventStorage ges;
     GameCommand makeToken;
     auto *token = makeToken.MutableExtension(Command_CreateToken::ext);
@@ -546,8 +546,8 @@ TEST_F(PaymentUndoTest, AnUnearthPaymentIsUndoneSoItsTriggerIsWithdrawn)
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePlayer(p->getPlayerId());
-    game->setActivePhase(3);
+    game->turn().setActivePlayer(p->getPlayerId());
+    game->turn().setActivePhase(3);
     put(p, kMourner);
     Server_Card *phoenix = put(p, QStringLiteral("Test Phoenix"), ZoneNames::GRAVE);
     setGreen(p, 1);

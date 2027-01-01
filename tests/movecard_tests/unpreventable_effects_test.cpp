@@ -223,7 +223,7 @@ protected:
         buff.targetCardId = card ? card->getId() : -1;
         buff.preventAmount = amount;
         buff.sourceName = "Test Ward";
-        game->addEotBuffs({buff});
+        game->buffs().addEotBuffs({buff});
     }
 
     Server_Card *creature(int player, const QString &name, const QString &pt)
@@ -252,7 +252,7 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         Command_ConfirmCombat confirm;
-        game->setActivePhase(5);
+        game->turn().setActivePhase(5);
         for (Server_Card *attacker : attackers) {
             Command_DeclareAttacker attack;
             attack.set_card_id(attacker->getId());
@@ -262,7 +262,7 @@ protected:
         }
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         EXPECT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(6);
+        game->turn().setActivePhase(6);
         if (blocker) {
             Command_DeclareBlocker block;
             block.set_card_id(blocker->getId());
@@ -384,7 +384,7 @@ TEST_F(UnpreventableEffectsTest, NoPreventionKeepsTheShield)
     shield(1, bear, 3);
     ASSERT_EQ(cast("Test No-Prev Zap", bear), Response::RespOk);
     EXPECT_EQ(bear->getDamage(), 2);
-    EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 3) << "the shield was not used";
+    EXPECT_EQ(game->buffs().preventShieldOf(1, bear->getId()), 3) << "the shield was not used";
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(bear->getDamage(), 0);
 }

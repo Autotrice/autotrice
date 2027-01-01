@@ -160,14 +160,14 @@ TEST_F(TokenPumpTest, KeywordsUntilEndOfTurnAreGrantedToEachTokenAndUndone)
     Server_Card *spell = put(players[0], "Test Rush", ZoneNames::STACK);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     ASSERT_EQ(tokenCount(players[0], "g_1_1_saproling"), 2);
-    ASSERT_EQ(game->getEotBuffs().size(), 2);
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 2);
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         EXPECT_EQ(buff.addKeywords, QStringList({"Menace", "Haste"}));
         EXPECT_NE(buff.duration.kind, serverrules::Duration::Kind::Permanent);
     }
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(tokenCount(players[0], "g_1_1_saproling"), 0);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(TokenPumpTest, KeywordsWithoutADurationStay)
@@ -175,8 +175,8 @@ TEST_F(TokenPumpTest, KeywordsWithoutADurationStay)
     startGame();
     Server_Card *spell = put(players[0], "Test Drill", ZoneNames::STACK);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().duration.kind, serverrules::Duration::Kind::Permanent);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().duration.kind, serverrules::Duration::Kind::Permanent);
 }
 
 TEST_F(TokenPumpTest, AmountReadsTheEarlierTargetsManaValue)

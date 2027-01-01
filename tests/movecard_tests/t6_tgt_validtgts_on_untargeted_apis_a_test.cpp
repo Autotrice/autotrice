@@ -164,10 +164,10 @@ TEST_F(ValidTgtsOnUntargetedApisSecondPassTest, GoadTargetedCreatureAndUndoes)
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().goadedBy, 0);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().goadedBy, 0);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(ValidTgtsOnUntargetedApisSecondPassTest, RegenerateTargetedCreatureAndUndoes)
@@ -178,10 +178,10 @@ TEST_F(ValidTgtsOnUntargetedApisSecondPassTest, RegenerateTargetedCreatureAndUnd
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_TRUE(game->getEotBuffs().first().regenShield);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_TRUE(game->buffs().getEotBuffs().first().regenShield);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 } // namespace

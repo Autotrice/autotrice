@@ -248,7 +248,7 @@ TEST_F(T8557FlashForAPriceMayflashcostMayflashsacTest, MayFlashCostIsChargedOnly
 {
     startGame();
     Server_Player *p = players[0];
-    ASSERT_EQ(game->getActivePlayer(), p->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), p->getPlayerId());
     Server_Card *reflex = put(p, "Test Reflexes", ZoneNames::HAND);
     ASSERT_NE(reflex, nullptr);
 

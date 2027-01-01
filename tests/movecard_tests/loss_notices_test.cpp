@@ -245,7 +245,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
         GameEventStorage ges;
         game->setDesignationHolder(Command_SetDesignation::MONARCH, players[0]->getPlayerId(), ges);
         ASSERT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), players[0]->getPlayerId());
@@ -415,7 +415,7 @@ TEST_F(LossNoticesTest, TheMonarchEndStepSaysItOnce)
     startGame();
     leaveInLibrary(players[0], 0);
     uis[0]->all.clear();
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     EXPECT_EQ(emptyNotices(), 1);
 }
 

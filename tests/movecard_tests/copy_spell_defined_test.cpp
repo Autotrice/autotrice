@@ -330,7 +330,7 @@ TEST_F(CopySpellDefinedTest, WithAutomationOffNothingIsMade)
 TEST_F(CopySpellDefinedTest, GogglesManaSpentOnARedInstantOffersACopyAboveItAndResolvingMakesTheCopy)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Card *goggles = put(players[0], "Test Goggles");
     Server_Card *spell = castAndPay("Test Red Inst", {goggles});
     ASSERT_NE(spell, nullptr);
@@ -348,7 +348,7 @@ TEST_F(CopySpellDefinedTest, GogglesManaSpentOnARedInstantOffersACopyAboveItAndR
 TEST_F(CopySpellDefinedTest, GogglesManaSpentOnANonRedSpellOrACreatureOffersNothing)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Card *goggles = put(players[0], "Test Goggles");
     ASSERT_NE(castAndPay("Test Blue Inst", {goggles}), nullptr);
     EXPECT_TRUE(offers().isEmpty()) << "a blue instant";
@@ -357,7 +357,7 @@ TEST_F(CopySpellDefinedTest, GogglesManaSpentOnANonRedSpellOrACreatureOffersNoth
 TEST_F(CopySpellDefinedTest, GogglesManaSpentOnARedCreatureOffersNothing)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Card *goggles = put(players[0], "Test Goggles");
     ASSERT_NE(castAndPay("Test Red Creature", {goggles}), nullptr);
     EXPECT_TRUE(offers().isEmpty());
@@ -366,7 +366,7 @@ TEST_F(CopySpellDefinedTest, GogglesManaSpentOnARedCreatureOffersNothing)
 TEST_F(CopySpellDefinedTest, TwoGogglesBothSpentOffersTwoCopies)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Card *first = put(players[0], "Test Goggles");
     Server_Card *second = put(players[0], "Test Goggles");
     ASSERT_NE(castAndPay("Test Red Sorc", {first, second}), nullptr);
@@ -382,7 +382,7 @@ TEST_F(CopySpellDefinedTest, TwoGogglesBothSpentOffersTwoCopies)
 TEST_F(CopySpellDefinedTest, WellspringManaSpentOnASorceryOffersACopy)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Card *wellspring = put(players[0], "Test Wellspring");
     ASSERT_NE(castAndPay("Test Plain Sorc", {wellspring}), nullptr);
     const QList<Server_Card *> mine = offers();

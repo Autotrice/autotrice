@@ -90,7 +90,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -210,10 +210,10 @@ protected:
     void endStepOf(int player)
     {
         // Starting a turn clears the turn history, so only a different player's turn is started here.
-        if (game->getActivePlayer() != players[player]->getPlayerId()) {
-            game->setActivePlayer(players[player]->getPlayerId());
+        if (game->turn().getActivePlayer() != players[player]->getPlayerId()) {
+            game->turn().setActivePlayer(players[player]->getPlayerId());
         }
-        game->setActivePhase(10);
+        game->turn().setActivePhase(10);
     }
 
     /// Moves @p card to @p to as the owner would by hand; returns the card in its new zone.
@@ -381,7 +381,7 @@ TEST_F(DescendSpentGateTest, OnlyTheWatchersOwnerAndOnlyOnTheirEndStep)
     endStepOf(0);
     EXPECT_EQ(offerCount(players[1]), 0) << "another player's end step";
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
     Server_Card *second = place(players[1], "Test Bear", ZoneNames::HAND);
     ASSERT_NE(second, nullptr);
     ASSERT_NE(moveTo(players[1], second, ZoneNames::GRAVE), nullptr);
@@ -397,7 +397,7 @@ TEST_F(DescendSpentGateTest, NextTurnResetsIt)
     ASSERT_NE(bear, nullptr);
     ASSERT_NE(moveTo(players[1], bear, ZoneNames::GRAVE), nullptr);
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
     endStepOf(1);
     EXPECT_EQ(offerCount(players[1]), 0) << "the card went to the graveyard last turn";
 }

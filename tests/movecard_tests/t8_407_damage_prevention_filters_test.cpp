@@ -224,7 +224,7 @@ TEST_F(DamagePreventionFiltersTest, GatedChosenSourceShieldCoversAnyVictim)
     Server_Card *ward = put(players[0], "Test Gated Ward", ZoneNames::STACK);
     ASSERT_TRUE(bear && boltA && ward);
     chooseSource(game, players[0], ward, boltA);
-    EXPECT_GT(game->preventShieldOf(0, -1, boltA), 0);
+    EXPECT_GT(game->buffs().preventShieldOf(0, -1, boltA), 0);
 
     ASSERT_EQ(arrow(boltA, bear), Response::RespOk);
     GameEventStorage g1;
@@ -257,7 +257,7 @@ TEST_F(DamagePreventionFiltersTest, NoTargetShieldPreventsDamageToAnotherPlayer)
     Server_Card *ward = put(players[0], "Test Any Ward", ZoneNames::STACK);
     ASSERT_TRUE(boltA && boltB && ward);
     chooseSource(game, players[0], ward, boltA);
-    EXPECT_GT(game->preventShieldOf(0, -1, boltA), 0);
+    EXPECT_GT(game->buffs().preventShieldOf(0, -1, boltA), 0);
 
     ASSERT_EQ(arrow(boltA, players[1]), Response::RespOk);
     GameEventStorage g1;
@@ -282,7 +282,7 @@ TEST_F(DamagePreventionFiltersTest, NoTargetShieldPreventsDamageToACreature)
     Server_Card *ward = put(players[0], "Test Any Ward", ZoneNames::STACK);
     ASSERT_TRUE(bear && boltA && boltB && ward);
     chooseSource(game, players[0], ward, boltA);
-    EXPECT_GT(game->preventShieldOf(1, bear->getId(), boltA), 0);
+    EXPECT_GT(game->buffs().preventShieldOf(1, bear->getId(), boltA), 0);
 
     ASSERT_EQ(arrow(boltA, bear), Response::RespOk);
     GameEventStorage g1;
@@ -314,7 +314,7 @@ TEST_F(DamagePreventionFiltersTest, NoTargetShieldUseUndoes)
     GameEventStorage u1;
     ASSERT_EQ(players[1]->cmdUndoResolve(undo, rc, u1), Response::RespOk);
     EXPECT_EQ(life(players[1]), 40);
-    EXPECT_GT(game->preventShieldOf(0, -1, boltA), 0);
+    EXPECT_GT(game->buffs().preventShieldOf(0, -1, boltA), 0);
 }
 
 // The redirect line makes a shield that deals the damage to the source's controller instead.
@@ -325,7 +325,7 @@ TEST_F(DamagePreventionFiltersTest, RedirectLineSendsTheDamageToTheSourcesContro
     Server_Card *reflect = put(players[0], "Test Reflect", ZoneNames::STACK);
     ASSERT_TRUE(boltA && reflect);
     chooseSource(game, players[0], reflect, boltA);
-    EXPECT_GT(game->preventShieldOf(0, -1, boltA, true), 0);
+    EXPECT_GT(game->buffs().preventShieldOf(0, -1, boltA, true), 0);
 
     ASSERT_EQ(arrow(boltA, players[0]), Response::RespOk);
     GameEventStorage g1;

@@ -180,7 +180,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3); // first main phase so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // first main phase so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -580,7 +580,7 @@ struct Table
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         keepAllOpeningHands(game);
-        game->setActivePhase(3);
+        game->turn().setActivePhase(3);
         for (const char *name : {"Test Quiet Host", "Test Quiet Ray", "Test Quiet Echo"}) {
             toHand(caster, name);
         }

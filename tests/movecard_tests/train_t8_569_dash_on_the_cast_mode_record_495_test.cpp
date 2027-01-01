@@ -115,7 +115,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -328,17 +328,17 @@ TEST_F(DashTest, DashedItHasHasteAndIsReturnedToHandAtTheEndStep)
     GameEventStorage ges;
     p->cmdPayCost(cmd, rc, ges);
     EXPECT_EQ(pool(p, "r"), 0) << "{1}{R} charged, not {2}{R}";
-    EXPECT_TRUE(card->isDashed());
+    EXPECT_TRUE(card->castAs().mode == CastMode::Dash);
     EXPECT_TRUE(enter(p, card).isEmpty());
     for (Server_Card *offer : offers(p)) {
         resolveCard(p, offer);
     }
     ASSERT_TRUE(in(p, ZoneNames::TABLE, card));
-    EXPECT_TRUE(card->isDashed()) << "the record survives the stack to the battlefield";
-    game->setActivePhase(kEndStep);
+    EXPECT_TRUE(card->castAs().mode == CastMode::Dash) << "the record survives the stack to the battlefield";
+    game->turn().setActivePhase(kEndStep);
     resolveOnlyOffer(p);
     EXPECT_TRUE(in(p, ZoneNames::HAND, card));
-    EXPECT_FALSE(card->isDashed()) << "cleared when it leaves";
+    EXPECT_FALSE(card->castAs().mode == CastMode::Dash) << "cleared when it leaves";
 }
 
 TEST_F(DashTest, CastNormallyNoHasteNoReturn)
@@ -347,9 +347,9 @@ TEST_F(DashTest, CastNormallyNoHasteNoReturn)
     Server_Player *p = players[0];
     Server_Card *card = castDasher(p, false);
     ASSERT_NE(card, nullptr);
-    EXPECT_FALSE(card->isDashed());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Dash);
     EXPECT_TRUE(offers(p).isEmpty());
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     EXPECT_TRUE(offers(p).isEmpty());
     EXPECT_TRUE(in(p, ZoneNames::TABLE, card));
 }
@@ -361,11 +361,11 @@ TEST_F(DashTest, UndoingThePaymentClearsTheRecord)
     Server_Card *card = put(p, "Test Dasher", ZoneNames::STACK);
     ASSERT_NE(card, nullptr);
     EXPECT_TRUE(pay(p, card, true, 2).paid());
-    ASSERT_TRUE(card->isDashed());
+    ASSERT_TRUE(card->castAs().mode == CastMode::Dash);
     GameCommand command;
     command.MutableExtension(Command_UndoMana::ext);
     EXPECT_EQ(send(p, command), Response::RespOk);
-    EXPECT_FALSE(card->isDashed());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Dash);
 }
 
 TEST_F(DashTest, TwoColourDashCostIsChargedExactly)
@@ -383,7 +383,7 @@ TEST_F(DashTest, TwoColourDashCostIsChargedExactly)
     ResponseContainer rc(0);
     GameEventStorage ges;
     p->cmdPayCost(cmd, rc, ges);
-    EXPECT_TRUE(card->isDashed());
+    EXPECT_TRUE(card->castAs().mode == CastMode::Dash);
     EXPECT_EQ(pool(p, "r") + pool(p, "b"), 0) << "{3}{B}{R} is exactly the five mana in the pool";
 }
 
@@ -404,7 +404,7 @@ TEST_F(DashTest, ADashCostReductionAppliesToTheDashCastOnly)
     ResponseContainer rc(0);
     GameEventStorage ges;
     p->cmdPayCost(cmd, rc, ges);
-    EXPECT_TRUE(card->isDashed());
+    EXPECT_TRUE(card->castAs().mode == CastMode::Dash);
     EXPECT_EQ(pool(p, "r") + pool(p, "b"), 0) << "{3}{B}{R} less {2} is the three mana in the pool";
 }
 
@@ -415,7 +415,7 @@ TEST_F(DashTest, DashBesideAnotherAlternativeCostIsRefused)
     Server_Card *card = put(p, "Test Rival", ZoneNames::STACK);
     ASSERT_NE(card, nullptr);
     EXPECT_FALSE(pay(p, card, true, 2).paid());
-    EXPECT_FALSE(card->isDashed());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Dash);
 }
 
 TEST_F(DashTest, DashedItHasHasteAndOneCastNormallyHasNone)

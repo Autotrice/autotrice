@@ -149,7 +149,7 @@ QString planDamageSource(PlanArmContext &arm,
         bool literal = false;
         linkSpec.numDmg().trimmed().toInt(&literal);
         if (!literal && std::any_of(arm.steps.cbegin(), arm.steps.cend(),
-                                    [](const Step &earlier) { return earlier.kind == Step::Handler; })) {
+                                    [](const Step &earlier) { return earlier.op == stepkind::Handler; })) {
             return QStringLiteral("an earlier step changes the damage source before this damage is "
                                   "counted; deal the damage by hand");
         }
@@ -183,7 +183,7 @@ QString planDamageSource(PlanArmContext &arm,
             bool literal = false;
             linkSpec.numDmg().trimmed().toInt(&literal);
             const bool laterChange = std::any_of(arm.steps.cbegin(), arm.steps.cend(),
-                                                 [](const Step &earlier) { return earlier.kind == Step::Handler; });
+                                                 [](const Step &earlier) { return earlier.op == stepkind::Handler; });
             if (!literal && laterChange) {
                 return QStringLiteral("an earlier step changes the damage source before this damage is "
                                       "counted; deal the damage by hand");
@@ -260,7 +260,7 @@ QString planDyingExile(PlanArmContext &arm, const rules::ScriptAbility &link)
             marked.append({each.card, each.controller});
         }
     }
-    Step step{Step::Pump, {}, 0};
+    Step step{stepkind::Pump, {}, 0};
     for (const auto &[c, controller] : marked) {
         if (arm.dyingExile.contains(c)) {
             continue;
@@ -329,7 +329,7 @@ QString leaveOrExile(PlanArmContext &arm, Server_Card *creature, Server_Player *
     if (!arm.dyingExile.contains(creature)) {
         return arm.leave(creature, battlefield, step);
     }
-    Step exiled{Step::LeaveBattlefield, {}, 0};
+    Step exiled{stepkind::LeaveBattlefield, {}, 0};
     exiled.destination = ZoneNames::EXILE;
     const QString reason = arm.leave(creature, battlefield, exiled);
     if (reason.isEmpty()) {
@@ -493,7 +493,7 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
             if (refilled) {
                 int requested = chainUse.drawn.value(drawer) + libraryLedger.drawnByEffect.value(drawer);
                 for (const Step &each : steps) {
-                    if (each.kind == Step::Draw && each.players.contains(drawer)) {
+                    if (each.op == stepkind::Draw && each.players.contains(drawer)) {
                         requested += each.amount;
                     }
                 }
@@ -818,6 +818,41 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
     ++arm.supportedEffects;
 
     return std::nullopt;
+}
+
+} // namespace resolvearms
+
+namespace resolvearms
+{
+namespace
+{
+
+class DealDamageArmHandler : public ArmHandler
+{
+public:
+    [[nodiscard]] QString family() const override
+    {
+        return QStringLiteral("DealDamageArm");
+    }
+    [[nodiscard]] QStringList apis() const override
+    {
+        return {QStringLiteral("DealDamage"), QStringLiteral("DamageAll")};
+    }
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &) const override
+    {
+        ArmLink &at = *ctx.arm;
+        const std::optional<QString> refused =
+            planDealDamageArm(at.context, link, at.api, at.defined, at.targeted, at.damage, at.skipLink);
+        at.returns = refused.has_value();
+        return refused.value_or(QString());
+    }
+};
+
+} // namespace
+
+std::shared_ptr<const ArmHandler> makeDealDamageArmHandler()
+{
+    return std::make_shared<DealDamageArmHandler>();
 }
 
 } // namespace resolvearms

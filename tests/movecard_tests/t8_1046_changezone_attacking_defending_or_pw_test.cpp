@@ -184,7 +184,7 @@ protected:
     /// Zara (on the battlefield) attacks player 1; the trigger is on the stack afterwards.
     void declareZara(Server_Card *zara)
     {
-        game->setActivePhase(5); // DECLARE_ATTACKERS
+        game->turn().setActivePhase(5); // DECLARE_ATTACKERS
         Command_DeclareAttacker decl;
         decl.set_card_id(zara->getId());
         decl.set_defender_player_id(players[1]->getPlayerId());
@@ -313,7 +313,7 @@ TEST_F(AttackingDefendingOrPwTest, APhasedOutPlaneswalkerCannotBeDeclaredAsAttac
     Server_Card *walker = put(players[1], "Test Walker");
     ASSERT_NE(bear, nullptr);
     ASSERT_NE(walker, nullptr);
-    game->setActivePhase(5); // DECLARE_ATTACKERS
+    game->turn().setActivePhase(5); // DECLARE_ATTACKERS
     Command_DeclareAttacker decl;
     decl.set_card_id(bear->getId());
     decl.set_defender_player_id(players[1]->getPlayerId());
@@ -382,7 +382,7 @@ TEST_F(AttackingDefendingOrPwTest, TheBorrowedCreatureReturnsToItsOwnersHandAtTh
     ASSERT_EQ(answerFirst(ges, picked), Response::RespOk);
     ASSERT_TRUE(onTable(players[0], bear));
 
-    game->setActivePhase(10); // the end step
+    game->turn().setActivePhase(10); // the end step
     Server_Card *ret = offerOf(players[0]);
     ASSERT_NE(ret, nullptr) << "the delayed return is offered at the end step";
     GameEventStorage back;

@@ -178,8 +178,8 @@ TEST_F(ManaEffectTest, PersistentManaStaysAsStepsAndPhasesEnd)
     Server_Card *spell = put(players[0], "Test Lasting", ZoneNames::STACK);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     ASSERT_EQ(pool(players[0], "r"), 2);
-    for (int phase = game->getActivePhase() + 1; phase <= 10; ++phase) {
-        game->setActivePhase(phase);
+    for (int phase = game->turn().getActivePhase() + 1; phase <= 10; ++phase) {
+        game->turn().setActivePhase(phase);
         EXPECT_EQ(pool(players[0], "r"), 2) << "phase " << phase;
     }
 }

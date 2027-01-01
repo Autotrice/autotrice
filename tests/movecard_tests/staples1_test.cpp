@@ -719,8 +719,8 @@ TEST_F(Staples1Test, ArcaneDenialCountersAndDelaysDrawsUntilTheNextUpkeep)
     ASSERT_EQ(resolve(p, denial, again), Response::RespOk) << refusalOf(again).toStdString();
     ASSERT_EQ(game->getEffectStatics().size(), 2);
 
-    game->nextTurn();        // NextTurn$ triggers are armed once the turn ends
-    game->setActivePhase(1); // upkeep
+    game->turn().nextTurn();        // NextTurn$ triggers are armed once the turn ends
+    game->turn().setActivePhase(1); // upkeep
     const QList<Server_Card *> offered = offers(p);
     ASSERT_EQ(offered.size(), 2);
     const int hand = cardsIn(p, ZoneNames::HAND);

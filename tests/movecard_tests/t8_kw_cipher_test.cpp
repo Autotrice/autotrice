@@ -450,7 +450,7 @@ TEST_F(CipherTest, TheEncodedCreatureDealingCombatDamageToAPlayerOffersAFreeCopy
     answerPrompt(players[0], 0); // the creature
     ASSERT_EQ(hauntLinks(game).size(), 1);
 
-    game->setActivePhase(5); // declare attackers
+    game->turn().setActivePhase(5); // declare attackers
     Command_DeclareAttacker attack;
     attack.set_card_id(bear->getId());
     attack.set_defender_player_id(players[1]->getPlayerId());
@@ -461,7 +461,7 @@ TEST_F(CipherTest, TheEncodedCreatureDealingCombatDamageToAPlayerOffersAFreeCopy
     confirm.set_step(Command_ConfirmCombat::ATTACKERS);
     GameEventStorage confirmGes;
     ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, confirmGes), Response::RespOk);
-    game->setActivePhase(6); // declare blockers
+    game->turn().setActivePhase(6); // declare blockers
     Command_ConfirmCombat blocks;
     blocks.set_step(Command_ConfirmCombat::BLOCKERS);
     GameEventStorage blockGes;
@@ -507,9 +507,9 @@ TEST_F(CipherTest, AStolenEncodedCreatureLetsItsNewControllerCastTheCopy)
     attach(players[1], aura, bear);
     ASSERT_EQ(bear->getZone()->getPlayer(), players[1]) << "player 1 now controls the encoded creature";
 
-    game->nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
-    game->setActivePhase(5); // declare attackers
+    game->turn().nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
+    game->turn().setActivePhase(5); // declare attackers
     Command_DeclareAttacker attack;
     attack.set_card_id(bear->getId());
     attack.set_defender_player_id(players[0]->getPlayerId());
@@ -520,7 +520,7 @@ TEST_F(CipherTest, AStolenEncodedCreatureLetsItsNewControllerCastTheCopy)
     confirm.set_step(Command_ConfirmCombat::ATTACKERS);
     GameEventStorage confirmGes;
     ASSERT_EQ(players[1]->cmdConfirmCombat(confirm, rc, confirmGes), Response::RespOk);
-    game->setActivePhase(6); // declare blockers
+    game->turn().setActivePhase(6); // declare blockers
     Command_ConfirmCombat blocks;
     blocks.set_step(Command_ConfirmCombat::BLOCKERS);
     GameEventStorage blockGes;
@@ -581,7 +581,7 @@ TEST_F(CipherTest, AnUnencodedCreatureDealingDamageOffersNothing)
     answerPrompt(players[0], 0); // yes, encode
     answerPrompt(players[0], 0); // the creature
 
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     Command_DeclareAttacker attack;
     attack.set_card_id(other->getId());
     attack.set_defender_player_id(players[1]->getPlayerId());
@@ -592,7 +592,7 @@ TEST_F(CipherTest, AnUnencodedCreatureDealingDamageOffersNothing)
     confirm.set_step(Command_ConfirmCombat::ATTACKERS);
     GameEventStorage confirmGes;
     ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, confirmGes), Response::RespOk);
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     Command_ConfirmCombat blocks;
     blocks.set_step(Command_ConfirmCombat::BLOCKERS);
     GameEventStorage blockGes;

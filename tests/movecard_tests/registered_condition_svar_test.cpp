@@ -305,7 +305,7 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -477,7 +477,7 @@ protected:
     /// Player 0's upkeep begins; returns its one offered trigger.
     Server_Card *upkeepOffer()
     {
-        game->setActivePhase(1);
+        game->turn().setActivePhase(1);
         const QList<Server_Card *> made = offers(players[0]);
         EXPECT_EQ(made.size(), 1);
         return made.value(0);
@@ -742,10 +742,10 @@ TEST_F(RegisteredConditionTest, TheCourtThatBecameACopyKeepsItsUpkeepTrigger)
     ASSERT_EQ(court()->getCopyOf(), QString("Test Relic"));
     // Player 0's next upkeep, now as the monarch: the kept trigger makes a token copy. The crown changes hands in
     // between so that no end step draws for the monarch.
-    game->nextTurn(true);
+    game->turn().nextTurn(true);
     setMonarch(0);
-    game->nextTurn(true);
-    ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    game->turn().nextTurn(true);
+    ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     ASSERT_NO_FATAL_FAILURE(resolveCourt(true));
     EXPECT_TRUE(question().contains("CopyPermanent")) << question().toStdString() << uis[0]->reasons;
     ASSERT_NE(game->getPendingResolve(), nullptr);

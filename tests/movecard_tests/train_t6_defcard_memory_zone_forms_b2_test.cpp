@@ -335,7 +335,7 @@ TEST_F(DefcardMemoryZoneFormsB2Test, AnimateReadsSelfOnlyWhileItIsNotACreature)
     ASSERT_NE(artifact, nullptr);
     const auto animateBuffs = [this, artifact]() {
         int count = 0;
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             count += buff.sourceName == artifact->getName() ? 1 : 0;
         }
         return count;

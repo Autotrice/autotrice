@@ -107,7 +107,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), 0);
+        ASSERT_EQ(game->turn().getActivePlayer(), 0);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -168,7 +168,7 @@ protected:
     /// Player 0's @p attacker attacks player 1, who blocks with @p blocker (when given), and the damage step is run.
     void attackAndBlock(Server_Card *attacker, Server_Card *blocker)
     {
-        game->setActivePhase(5);
+        game->turn().setActivePhase(5);
         GameEventStorage ges;
         Command_DeclareAttacker declare;
         declare.set_card_id(attacker->getId());
@@ -178,7 +178,7 @@ protected:
         Command_ConfirmCombat attackers;
         attackers.set_step(Command_ConfirmCombat::ATTACKERS);
         ASSERT_EQ(players[0]->cmdConfirmCombat(attackers, rc, ges), Response::RespOk);
-        game->setActivePhase(6);
+        game->turn().setActivePhase(6);
         if (blocker) {
             Command_DeclareBlocker block;
             block.set_card_id(blocker->getId());

@@ -103,7 +103,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -192,7 +192,7 @@ protected:
 TEST_F(TrigCombatParamsAttacksTest, FirstAttackIsOfferedOnlyOnTheFirstDeclaration)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *angel = place(players[0], "Test Aurelia", ZoneNames::TABLE);
     ASSERT_EQ(declare(players[0], angel, 1), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
@@ -209,8 +209,8 @@ TEST_F(TrigCombatParamsAttacksTest, FirstAttackIsOfferedOnlyOnTheFirstDeclaratio
         << "a re-declaration in the same combat is still the first attack";
 
     // An additional combat phase this turn makes it attack a second time: no new offer.
-    game->setActivePhase(kMain2);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kMain2);
+    game->turn().setActivePhase(kDeclareAttackers);
     angel->setTapped(false);
     ASSERT_EQ(declare(players[0], angel, 1), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
@@ -224,7 +224,7 @@ TEST_F(TrigCombatParamsAttacksTest, FirstAttackIsOfferedOnlyOnTheFirstDeclaratio
 TEST_F(TrigCombatParamsAttacksTest, RedeclaringAgainstTheSamePlayerIsStillOneAttack)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *angel = place(players[0], "Test Aurelia", ZoneNames::TABLE);
     Server_Card *walker = place(players[1], "Test Walker", ZoneNames::TABLE);
     // Clicking the same defender again replaces the declaration; it is not a second attack.
@@ -239,7 +239,7 @@ TEST_F(TrigCombatParamsAttacksTest, RedeclaringAgainstTheSamePlayerIsStillOneAtt
 TEST_F(TrigCombatParamsAttacksTest, AttackDifferentPlayersNeedsAnotherAttackerOnAnotherPlayer)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *courier = place(players[0], "Test Courier", ZoneNames::TABLE);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
     ASSERT_EQ(declare(players[0], courier, 1), Response::RespOk);
@@ -258,7 +258,7 @@ TEST_F(TrigCombatParamsAttacksTest, DefendingPlayerPoisonedNeedsPoisonOnTheDefen
     // The server keeps a poison counter only under Commander rules (Server_Player::setupZones), as the other poison
     // tests (combat_toxic_test) assume; without one addPoison has nothing to raise.
     startGame(true);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *rat = place(players[0], "Test Rat", ZoneNames::TABLE);
     ASSERT_EQ(declare(players[0], rat, 1), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);

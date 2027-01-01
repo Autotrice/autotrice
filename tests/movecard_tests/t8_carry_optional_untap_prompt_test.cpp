@@ -229,7 +229,7 @@ protected:
 
     Server_Player *activePlayer()
     {
-        return players[game->getActivePlayer()];
+        return players[game->turn().getActivePlayer()];
     }
 
     /// Taps the card, then passes both turns so the active player's untap step comes round again.

@@ -124,7 +124,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -362,8 +362,8 @@ TEST_F(DelayedSpellCastTest, ThisTurnLapsesButWithoutItTheTriggerWaits)
     ASSERT_EQ(moveCmd(players[0], {open}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
     ASSERT_EQ(resolveCmd(players[0], open), Response::RespOk);
     ASSERT_EQ(game->getEffectStatics().size(), 2);
-    game->setActivePlayer(1);
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePlayer(0);
     ASSERT_EQ(game->getEffectStatics().size(), 1) << "the ThisTurn one lapsed, the other waits";
     const int before = offers(players[0]).size(); // Mirror was still live when Open was cast
     Server_Card *bolt = place(players[0], "Test Bolt", ZoneNames::HAND);

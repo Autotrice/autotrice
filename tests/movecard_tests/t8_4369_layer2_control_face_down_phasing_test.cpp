@@ -382,7 +382,7 @@ TEST_F(T8_4369Layer2ControlTest, ControlMagicOnBreezekeeperStaysOnItsControllerA
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
     }
     startGame(2);
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *controller = players[active];
     Server_Player *owner = players[1 - active];
     Server_Card *breezekeeper = put(owner, "Breezekeeper");

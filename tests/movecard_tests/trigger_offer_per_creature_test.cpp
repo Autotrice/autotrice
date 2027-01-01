@@ -452,10 +452,10 @@ TEST_F(TriggerOfferPerCreatureTest, ANumberThatChangesAsTheTurnEndsCostsNoUndoOf
         GameCommand pass;
         pass.MutableExtension(Command_NextTurn::ext);
         EXPECT_EQ(send(players[0], pass), Response::RespOk);
-        EXPECT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+        EXPECT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
         EXPECT_EQ(labels(), expected);
         int undos = 0;
-        while (game->getActivePlayer() != players[0]->getPlayerId() && undos < 20) {
+        while (game->turn().getActivePlayer() != players[0]->getPlayerId() && undos < 20) {
             EXPECT_EQ(undo(players[0]), Response::RespOk);
             ++undos;
         }

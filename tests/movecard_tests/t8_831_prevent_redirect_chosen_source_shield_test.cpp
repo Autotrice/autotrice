@@ -264,7 +264,7 @@ TEST_F(T8831Test, RedirectShieldIsUsedUpByTheFirstDamageEvent)
     ASSERT_EQ(arrow(bolt, players[0]), Response::RespOk);
     GameEventStorage g2;
     ASSERT_EQ(resolve(players[1], bolt, g2), Response::RespOk);
-    EXPECT_EQ(game->preventShieldOf(0, -1, bolt), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(0, -1, bolt), 0);
 }
 
 // CR 615.12: Reflect Damage redirects, it does not prevent, so damage that can't be prevented is still redirected.

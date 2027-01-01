@@ -543,10 +543,10 @@ TEST_F(DelayedTriggerTest, FiresOnceAtTheNamedPhaseAndIsThenGone)
     EXPECT_TRUE(game->getEffectStatics()[0].delayed);
     EXPECT_EQ(offersOn(players[0]), 0);
 
-    game->setActivePhase(1);
+    game->turn().setActivePhase(1);
     ASSERT_EQ(offersOn(players[0]), 1);
     EXPECT_EQ(offersOn(players[1]), 0);
-    game->setActivePhase(1); // the same phase again offers nothing more
+    game->turn().setActivePhase(1); // the same phase again offers nothing more
     EXPECT_EQ(offersOn(players[0]), 1);
 
     const int before = life(players[0]);
@@ -567,9 +567,9 @@ TEST_F(DelayedTriggerTest, SurvivesTheTurnUnlessThisTurnOnlyAndNextTurnWaits)
     ASSERT_EQ(resolve(players[0], put(players[0], "Test Later", ZoneNames::STACK), ges), Response::RespOk);
     ASSERT_EQ(game->getEffectStatics().size(), 3);
     // NextTurn$ does not fire this turn.
-    game->setActivePhase(1);
+    game->turn().setActivePhase(1);
     EXPECT_EQ(offersOn(players[0]), 2) << "Tide and Lull fire; Later is not armed yet";
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     // The ThisTurn one lapsed; Tide's offer is still on the stack so it stays; Later is armed.
     int delayedLeft = 0;
     for (const EffectStatic &entry : game->getEffectStatics()) {
@@ -599,7 +599,7 @@ TEST_F(DelayedTriggerTest, CarriesTheTargetedCardIntoTheTrigger)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     EXPECT_EQ(game->getEffectStatics()[0].remembered.size(), 1);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     ASSERT_EQ(offersOn(players[0]), 1);
     GameEventStorage ges2;
     ASSERT_EQ(resolve(players[0], firstOffer(players[0]), ges2), Response::RespOk) << refusalOf(ges2).toStdString();
@@ -773,7 +773,7 @@ TEST_F(DelayedTriggerTest, AGoodDayToDieLapsesAndIgnoresANewObject)
     ASSERT_EQ(arrow(players[0], spell2, bear2), Response::RespOk);
     GameEventStorage ges2;
     ASSERT_EQ(resolve(players[0], spell2, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     bool anyDelayed = false;
     for (const EffectStatic &entry : game->getEffectStatics()) {
         anyDelayed = anyDelayed || entry.delayed;
@@ -846,7 +846,7 @@ TEST_F(DelayedTriggerTest, ConditionOnTheChainsRememberedCardsRegistersOnlyWhenS
     EXPECT_EQ(game->getEffectStatics()[0].remembered[0].card, bear);
     moveTo(game, players[0], bear, ZoneNames::GRAVE);
     const int graveBefore = cardsIn(players[0], ZoneNames::GRAVE);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     ASSERT_EQ(offersOn(players[0]), 1);
     const int before = life(players[0]);
     GameEventStorage ges2;
@@ -894,11 +894,11 @@ TEST_F(DelayedTriggerTest, DefinedPlayerYouWaitsForYourOwnEndStep)
     ASSERT_EQ(resolve(players[0], put(players[0], "Test Defined Delay", ZoneNames::STACK), ges), Response::RespOk)
         << refusalOf(ges).toStdString();
     ASSERT_EQ(game->getEffectStatics().size(), 1);
-    game->setActivePlayer(1);
-    game->setActivePhase(10);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(offersOn(players[0]), 0) << "the opponent's end step is not yours";
-    game->setActivePlayer(0);
-    game->setActivePhase(10);
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(offersOn(players[0]), 1);
 }
 
@@ -913,11 +913,11 @@ TEST_F(DelayedTriggerTest, DefinedPlayerTargetedWaitsForThatPlayersPhase)
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     ASSERT_TRUE(game->getEffectStatics().first().remembersPlayer) << "the targeted player is carried";
     EXPECT_EQ(game->getEffectStatics().first().rememberedPlayers, QList<int>{players[1]->getPlayerId()});
-    game->setActivePlayer(0);
-    game->setActivePhase(1);
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(1);
     EXPECT_EQ(offersOn(players[0]), 0) << "it waits for the targeted player's upkeep";
-    game->setActivePlayer(1);
-    game->setActivePhase(1);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePhase(1);
     EXPECT_EQ(offersOn(players[0]), 1) << "the delayed trigger belongs to the caster";
 }
 
@@ -933,7 +933,7 @@ TEST_F(DelayedTriggerTest, AConditionTrueAtResolveStillFiresAfterItTurnsFalse)
     ASSERT_EQ(game->getEffectStatics()[0].remembered.size(), 1);
 
     moveTo(game, players[0], wizard, ZoneNames::GRAVE);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     ASSERT_EQ(offersOn(players[0]), 1) << "the condition is not judged again when the trigger is offered";
     const int before = life(players[0]);
     GameEventStorage ges2;
@@ -951,7 +951,7 @@ TEST_F(DelayedTriggerTest, AConditionFalseAtResolveDoesNotFireWhenItTurnsTrue)
     EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "nothing is registered once the condition fails";
 
     put(players[0], "Test Wizard", ZoneNames::TABLE);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(offersOn(players[0]), 0) << "the trigger is not offered on a later truth";
 }
 
@@ -1056,8 +1056,8 @@ TEST_F(DelayedTriggerTest, AnOpponentTakesTheSourceWhenItsDelayedTriggerResolves
     ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(game->getEffectStatics().size(), 1);
 
-    game->setActivePlayer(0);
-    game->setActivePhase(10);
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(10);
     Server_Card *offer = firstOffer(players[0]);
     ASSERT_NE(offer, nullptr);
     GameEventStorage ges2;
@@ -1100,7 +1100,7 @@ TEST_F(DelayedTriggerTest, ChosenCardCarriesThePickedCardIntoTheTrigger)
     ASSERT_EQ(game->getEffectStatics()[0].remembered.size(), 1);
     EXPECT_EQ(game->getEffectStatics()[0].remembered[0].card, bear);
 
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     ASSERT_EQ(offersOn(players[0]), 1);
     const int before = life(players[0]);
     GameEventStorage done;
@@ -1123,7 +1123,7 @@ TEST_F(DelayedTriggerTest, SacrificedCardsCarriesTheCardPaidAsACost)
     ASSERT_EQ(game->getEffectStatics()[0].remembered.size(), 1);
     EXPECT_EQ(game->getEffectStatics()[0].remembered[0].card, guardian);
 
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     ASSERT_EQ(triggerOffersOn(players[0]), 1);
     const int before = life(players[0]);
     GameEventStorage done;
@@ -1144,7 +1144,7 @@ TEST_F(DelayedTriggerTest, ConditionZoneFailsWhenTheCarriedCardMovedOutOfIt)
     EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::GRAVE)) << "the target moved before the condition ran";
     EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "it is no longer on the battlefield: nothing is registered";
 
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(offersOn(players[0]), 0);
 }
 
@@ -1160,7 +1160,7 @@ TEST_F(DelayedTriggerTest, ConditionZoneHoldsWhenTheCarriedCardMovedIntoIt)
     ASSERT_EQ(game->getEffectStatics()[0].remembered.size(), 1);
     EXPECT_EQ(game->getEffectStatics()[0].remembered[0].card, bear);
 
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     ASSERT_EQ(offersOn(players[0]), 1);
     const int before = life(players[0]);
     GameEventStorage done;
@@ -1186,11 +1186,11 @@ TEST_F(DelayedTriggerTest, CombinedCardAndPlayerPartsAreBothCarried)
     EXPECT_EQ(game->getEffectStatics()[0].remembered[0].card, bear);
     EXPECT_EQ(game->getEffectStatics()[0].rememberedPlayers, QList<int>{players[1]->getPlayerId()});
 
-    game->setActivePlayer(0);
-    game->setActivePhase(1);
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(1);
     EXPECT_EQ(offersOn(players[0]), 0) << "the phase filter waits for the carried owner";
-    game->setActivePlayer(1);
-    game->setActivePhase(1);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePhase(1);
     ASSERT_EQ(offersOn(players[0]), 1);
     const int before = life(players[0]);
     GameEventStorage done;
@@ -1241,7 +1241,7 @@ TEST_F(DelayedTriggerTest, AbilityCastModeFiresOnceAndLapses)
     GameEventStorage again;
     ASSERT_EQ(resolve(players[0], watcherAbility, again), Response::RespOk) << refusalOf(again).toStdString();
     ASSERT_EQ(game->getEffectStatics().size(), 1);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     bool anyDelayed = false;
     for (const EffectStatic &entry : game->getEffectStatics()) {
         anyDelayed = anyDelayed || entry.delayed;
@@ -1259,7 +1259,7 @@ TEST_F(DelayedTriggerTest, AttackersDeclaredModeFiresOnce)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(game->getEffectStatics().size(), 1);
 
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     ASSERT_EQ(declare(players[0], bear, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
     ASSERT_EQ(offersOn(players[0]), 1) << "declaring an attacker sets the delayed trigger off";

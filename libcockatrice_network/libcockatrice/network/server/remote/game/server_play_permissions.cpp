@@ -91,10 +91,10 @@ constexpr int kMaxTurnLookahead = 256;
 int turnsUntilTurnOf(Server_Game *game, int playerId)
 {
     const QMap<int, Server_AbstractPlayer *> players = game->getPlayers();
-    const QList<int> seats = game->seatsFrom(game->getActivePlayer(), game->turnOrderStep());
+    const QList<int> seats = game->seatsFrom(game->turn().getActivePlayer(), game->turnOrderStep());
     QList<int> extras = game->getExtraTurnQueue();
     QHash<int, int> skips;
-    int pos = seats.indexOf(game->getActivePlayer());
+    int pos = seats.indexOf(game->turn().getActivePlayer());
     if (pos < 0) {
         pos = int(seats.size()) - 1;
     }
@@ -236,7 +236,7 @@ int permittedPlayerOf(Server_Game *game,
         case rules::PlayPermissionStatic::Who::CardOwner:
             return cardOwner->getPlayerId();
         case rules::PlayPermissionStatic::Who::ActivePlayer:
-            return game->getActivePlayer();
+            return game->turn().getActivePlayer();
         case rules::PlayPermissionStatic::Who::AnyPlayer:
             return forPlayerId;
         case rules::PlayPermissionStatic::Who::You:
@@ -620,9 +620,9 @@ void addKeywordCasts(Server_Game *game,
     };
 
     if (const Server_CardZone *exile = player->getZones().value(ZoneNames::EXILE, nullptr)) {
-        const bool myMain = game->getActivePlayer() == playerId &&
-                            (game->getActivePhase() == 3 || game->getActivePhase() == 9) &&
-                            game->getStackOrder().isEmpty();
+        const bool myMain = game->turn().getActivePlayer() == playerId &&
+                            (game->turn().getActivePhase() == 3 || game->turn().getActivePhase() == 9) &&
+                            game->stack().getStackOrder().isEmpty();
         for (const Server_Card *card : exile->getCards()) {
             if (listed(ZoneNames::EXILE, card->getId())) {
                 continue;
@@ -872,7 +872,7 @@ void PlayPermissionBook::pruneExpired(Server_Game *game)
             if (g.started) {
                 continue; // the permitted player's turn that began after the grant has ended
             }
-            g.started = game->getActivePlayer() == g.playerId;
+            g.started = game->turn().getActivePlayer() == g.playerId;
         }
         if (g.duration == PlayDuration::UntilYourNextEndStep) {
             // Judged from the turn counter and the phase alone, so a turn nobody read permissions in still counts. A
@@ -881,8 +881,8 @@ void PlayPermissionBook::pruneExpired(Server_Game *game)
                 continue;
             }
             if (epoch == g.lapseEpoch) {
-                if (game->getActivePlayer() == g.playerId) {
-                    if (game->getActivePhase() >= kEndStepPhase) {
+                if (game->turn().getActivePlayer() == g.playerId) {
+                    if (game->turn().getActivePhase() >= kEndStepPhase) {
                         continue;
                     }
                 } else {
@@ -901,8 +901,8 @@ void PlayPermissionBook::pruneExpired(Server_Game *game)
                 continue; // the turn it was to end in has passed (its combat was never read)
             }
             if (epoch == g.lapseEpoch) {
-                if (game->getActivePlayer() == g.playerId) {
-                    if (game->getActivePhase() > combat::LAST_PHASE) {
+                if (game->turn().getActivePlayer() == g.playerId) {
+                    if (game->turn().getActivePhase() > combat::LAST_PHASE) {
                         continue; // the combat of that turn is over
                     }
                 } else {
@@ -919,7 +919,7 @@ void PlayPermissionBook::pruneExpired(Server_Game *game)
             continue;
         }
         if (g.duration == PlayDuration::UntilYourNextTurn && turnBegan && g.epoch != epoch &&
-            game->getActivePlayer() == g.playerId) {
+            game->turn().getActivePlayer() == g.playerId) {
             continue;
         }
         if (!findCard(game, g.cardPlayerId, g.zone, g.cardId)) {
@@ -1383,7 +1383,7 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone, const
     // An Animate's `staticAbilities$` AdjustLandPlays line. The buff is the grant (it ends with its duration, the
     // permanent leaving or the resolve being undone); the line is the animating card's SVar, held by the permanent's
     // controller. A later lose-all-abilities on the permanent drops it.
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.sourceName.isEmpty() || buff.targetCardId < 0) {
             continue;
         }
@@ -1461,7 +1461,7 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone, const
 int endStepEpochFor(Server_Game *game, int playerId)
 {
     const int epoch = game->getTurnHistoryEpoch();
-    if (game->getActivePlayer() == playerId && game->getActivePhase() < kEndStepPhase) {
+    if (game->turn().getActivePlayer() == playerId && game->turn().getActivePhase() < kEndStepPhase) {
         return epoch;
     }
     return epoch + turnsUntilTurnOf(game, playerId); // 0 (nobody left to take it): lapses with this turn
@@ -1471,7 +1471,7 @@ int endOfCombatEpochFor(Server_Game *game, int playerId)
 {
     const int epoch = game->getTurnHistoryEpoch();
     // This turn's combat has not ended yet: its end of combat step ends the permission.
-    if (game->getActivePlayer() == playerId && game->getActivePhase() <= combat::LAST_PHASE) {
+    if (game->turn().getActivePlayer() == playerId && game->turn().getActivePhase() <= combat::LAST_PHASE) {
         return epoch;
     }
     return epoch + turnsUntilTurnOf(game, playerId); // 0 (nobody left to take it): lapses with this turn

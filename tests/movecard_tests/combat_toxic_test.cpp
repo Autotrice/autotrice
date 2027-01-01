@@ -134,7 +134,7 @@ protected:
 
     void attackAndAdvance(const QList<Server_Card *> &attackers)
     {
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         for (Server_Card *card : attackers) {
             Command_DeclareAttacker cmd;
             cmd.set_card_id(card->getId());
@@ -149,7 +149,7 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
     }
 
     Response::ResponseCode block(Server_Player *player, Server_Card *blocker, int attackerCard, GameEventStorage &ges)

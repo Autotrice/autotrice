@@ -233,15 +233,15 @@ TEST_F(AnimateCombatStaticsTest, AnimatedMustAttackIsEnforcedAndUndone)
     Server_Card *other = put(players[0], "Test Bear");
     EXPECT_TRUE(issues({attack(other, 0, 1)}).isEmpty()) << "nothing forces home yet";
     cast("Test Compel", home);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_FALSE(game->getEotBuffs()[0].addStatics.isEmpty());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_FALSE(game->buffs().getEotBuffs()[0].addStatics.isEmpty());
     const auto result = issues({attack(other, 0, 1)});
     ASSERT_EQ(result.size(), 1);
     EXPECT_EQ(result[0].cardId, home->getId());
     EXPECT_TRUE(issues({attack(other, 0, 1), attack(home, 0, 1)}).isEmpty());
     GameEventStorage ges;
     ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(issues({attack(other, 0, 1)}).isEmpty());
 }
 
@@ -253,8 +253,8 @@ TEST_F(AnimateCombatStaticsTest, AnimatedCantBlockByEndsWithTheTurn)
     EXPECT_TRUE(issues({attack(bear, 0, 1, {{1, blocker}})}, true).isEmpty());
     cast("Test Ward", bear);
     EXPECT_EQ(issues({attack(bear, 0, 1, {{1, blocker}})}, true).size(), 1);
-    game->setActivePlayer(1);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    game->turn().setActivePlayer(1);
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(issues({attack(bear, 0, 1, {{1, blocker}})}, true).isEmpty());
 }
 
@@ -312,7 +312,7 @@ TEST_F(AnimateCombatStaticsTest, AutomationOffGrantsNothing)
     ASSERT_EQ(arrow(players[0], card, home), Response::RespOk);
     GameEventStorage ges;
     resolve(players[0], card, ges);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(issues({attack(other, 0, 1)}).isEmpty());
 }
 

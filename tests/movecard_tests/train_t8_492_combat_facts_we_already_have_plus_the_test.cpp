@@ -327,7 +327,7 @@ protected:
 
     void declareAttack(Server_Player *who, Server_Card *card, int defender)
     {
-        game->setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
+        game->turn().setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
         Command_DeclareAttacker declareCmd;
         declareCmd.set_card_id(card->getId());
         declareCmd.set_defender_player_id(defender);

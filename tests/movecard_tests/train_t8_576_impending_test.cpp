@@ -111,7 +111,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -313,10 +313,10 @@ protected:
         for (int i = 0; i < 2; ++i) {
             GameCommand command;
             command.MutableExtension(Command_NextTurn::ext);
-            ASSERT_EQ(send(players[game->getActivePlayer()], command), Response::RespOk);
+            ASSERT_EQ(send(players[game->turn().getActivePlayer()], command), Response::RespOk);
         }
-        ASSERT_EQ(game->getActivePlayer(), player->getPlayerId());
-        game->setActivePhase(3);
+        ASSERT_EQ(game->turn().getActivePlayer(), player->getPlayerId());
+        game->turn().setActivePhase(3);
     }
 
     static int timeCounters(const Server_Card *card)
@@ -368,10 +368,10 @@ TEST_F(ImpendingTest, ImpendedEntersWithFourTimeCountersAndIsNotACreature)
     const Response_PayCost response = pay(p, card, true, 4);
     EXPECT_TRUE(response.paid());
     EXPECT_EQ(pool(p, "w"), 0) << "{2}{W}{W} charged, not {5}{W}{W}";
-    EXPECT_TRUE(card->isImpended());
+    EXPECT_TRUE(card->castAs().mode == CastMode::Impend);
     EXPECT_TRUE(enter(p, card).isEmpty());
     ASSERT_TRUE(in(p, ZoneNames::TABLE, card));
-    EXPECT_TRUE(card->isImpended()) << "the record survives the stack to the battlefield";
+    EXPECT_TRUE(card->castAs().mode == CastMode::Impend) << "the record survives the stack to the battlefield";
     EXPECT_EQ(timeCounters(card), 4);
     EXPECT_FALSE(typesOf(card).contains(QStringLiteral("Creature")));
     EXPECT_TRUE(typesOf(card).contains(QStringLiteral("Enchantment")));
@@ -384,7 +384,7 @@ TEST_F(ImpendingTest, OneTimeCounterIsRemovedEachOwnEndStepAndItBecomesACreature
     Server_Card *card = castOverlord(p, true);
     ASSERT_NE(card, nullptr);
     for (int expected = 3; expected >= 0; --expected) {
-        game->setActivePhase(kEndStep);
+        game->turn().setActivePhase(kEndStep);
         for (Server_Card *offer : offers(p)) {
             resolveCard(p, offer);
         }
@@ -393,7 +393,7 @@ TEST_F(ImpendingTest, OneTimeCounterIsRemovedEachOwnEndStepAndItBecomesACreature
         newTurnOf(p);
     }
     // At zero no more ticks are offered and the record stays.
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     EXPECT_TRUE(offers(p).isEmpty());
     EXPECT_EQ(timeCounters(card), 0);
 }
@@ -404,10 +404,10 @@ TEST_F(ImpendingTest, CastNormallyItIsACreatureWithNoCounters)
     Server_Player *p = players[0];
     Server_Card *card = castOverlord(p, false);
     ASSERT_NE(card, nullptr);
-    EXPECT_FALSE(card->isImpended());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Impend);
     EXPECT_EQ(timeCounters(card), 0);
     EXPECT_TRUE(typesOf(card).contains(QStringLiteral("Creature")));
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     EXPECT_TRUE(offers(p).isEmpty());
 }
 
@@ -428,12 +428,12 @@ TEST_F(ImpendingTest, UndoingThePaymentClearsTheRecord)
     Server_Card *card = put(p, "Test Overlord", ZoneNames::STACK);
     ASSERT_NE(card, nullptr);
     ASSERT_TRUE(pay(p, card, true, 4).paid());
-    ASSERT_TRUE(card->isImpended());
+    ASSERT_TRUE(card->castAs().mode == CastMode::Impend);
     Command_UndoMana undo;
     ResponseContainer rc(0);
     GameEventStorage ges;
     p->cmdUndoMana(undo, rc, ges);
-    EXPECT_FALSE(card->isImpended());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Impend);
 }
 
 TEST_F(ImpendingTest, LeavingTheBattlefieldClearsTheRecord)
@@ -443,7 +443,7 @@ TEST_F(ImpendingTest, LeavingTheBattlefieldClearsTheRecord)
     Server_Card *card = castOverlord(p, true);
     ASSERT_NE(card, nullptr);
     move(p, card, ZoneNames::TABLE, ZoneNames::GRAVE);
-    EXPECT_FALSE(card->isImpended());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Impend);
 }
 
 } // namespace

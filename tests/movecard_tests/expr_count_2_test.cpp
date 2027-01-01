@@ -282,7 +282,7 @@ protected:
     int powerBonusOn(const Server_Card *card) const
     {
         int sum = 0;
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             sum += buff.targetCardId == card->getId() ? buff.addPower : 0;
         }
         return sum;

@@ -244,7 +244,7 @@ protected:
     {
         Server_Card *vampire = put(players[0], "Test Vampire", ZoneNames::TABLE);
         vampire->setPT("2/3");
-        game->setActivePhase(5);
+        game->turn().setActivePhase(5);
         {
             Command_DeclareAttacker cmd;
             cmd.set_card_id(vampire->getId());
@@ -261,7 +261,7 @@ protected:
             GameEventStorage g;
             ASSERT_EQ(players[0]->cmdConfirmCombat(cmd, rc, g), Response::RespOk);
         }
-        game->setActivePhase(6);
+        game->turn().setActivePhase(6);
         {
             Command_ConfirmCombat cmd;
             cmd.set_step(Command_ConfirmCombat::BLOCKERS);

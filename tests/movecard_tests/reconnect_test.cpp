@@ -609,12 +609,12 @@ TEST_F(ReconnectTest, SnapshotCarriesActiveFogAndGoadAcrossReconnectAndClearsOnT
     EXPECT_TRUE(lines.first().contains(QLatin1String("Test Bear")));
     EXPECT_TRUE(lines.first().contains(QLatin1String("goaded")));
 
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     lines = reconnectStatics();
     ASSERT_EQ(lines.size(), 1);
     EXPECT_TRUE(lines.first().contains(QLatin1String("goaded")));
 
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     EXPECT_TRUE(reconnectStatics().isEmpty());
 
     // 3) Goad also clears from reconnect snapshot on undo.

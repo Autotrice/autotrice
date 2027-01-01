@@ -191,7 +191,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -490,7 +490,7 @@ TEST_F(TurnFaceDownTest, AnAttackerStaysInCombatAndDealsTwo)
     Server_Player *p = players[0];
     Server_Card *brute = put(p, "Test Brute");
     brute->setAttribute(AttrSummoningSick, "0", nullptr);
-    game->setActivePhase(5); // declare attackers
+    game->turn().setActivePhase(5); // declare attackers
     Command_DeclareAttacker declare;
     declare.set_card_id(brute->getId());
     declare.set_defender_player_id(players[1]->getPlayerId());
@@ -505,10 +505,10 @@ TEST_F(TurnFaceDownTest, AnAttackerStaysInCombatAndDealsTwo)
     ASSERT_EQ(game->getCombat().getAttacks().size(), 1);
     EXPECT_EQ(game->getCombat().getAttacks().first().attackerCardId, brute->getId());
 
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     confirm.set_step(Command_ConfirmCombat::BLOCKERS);
     ASSERT_EQ(send(players[1], confirm), Response::RespOk);
-    game->setActivePhase(7);
+    game->turn().setActivePhase(7);
     const int life = lifeOf(players[1]);
     uis[1]->clear();
     ASSERT_EQ(send(p, Command_DealCombatDamage()), Response::RespOk);

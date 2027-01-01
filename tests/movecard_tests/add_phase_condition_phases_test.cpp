@@ -186,8 +186,8 @@ TEST_F(ConditionPhasesTest, SupportCheck)
 TEST_F(ConditionPhasesTest, AddsInMainOneAndRunsTheRestOfTheChain)
 {
     startGame();
-    Server_Player *caster = players[game->getActivePlayer()];
-    game->setActivePhase(kMain1);
+    Server_Player *caster = players[game->turn().getActivePlayer()];
+    game->turn().setActivePhase(kMain1);
     const int hand = handSize(caster);
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test Add Main", ZoneNames::STACK), ges), Response::RespOk);
@@ -198,8 +198,8 @@ TEST_F(ConditionPhasesTest, AddsInMainOneAndRunsTheRestOfTheChain)
 TEST_F(ConditionPhasesTest, AddsInMainTwo)
 {
     startGame();
-    Server_Player *caster = players[game->getActivePlayer()];
-    game->setActivePhase(kMain2);
+    Server_Player *caster = players[game->turn().getActivePlayer()];
+    game->turn().setActivePhase(kMain2);
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test Add Main", ZoneNames::STACK), ges), Response::RespOk);
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 1);
@@ -208,8 +208,8 @@ TEST_F(ConditionPhasesTest, AddsInMainTwo)
 TEST_F(ConditionPhasesTest, DoesNothingInCombatButTheChainStillRuns)
 {
     startGame();
-    Server_Player *caster = players[game->getActivePlayer()];
-    game->setActivePhase(kBeginCombat);
+    Server_Player *caster = players[game->turn().getActivePlayer()];
+    game->turn().setActivePhase(kBeginCombat);
     const int hand = handSize(caster);
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test Add Main", ZoneNames::STACK), ges), Response::RespOk);
@@ -220,8 +220,8 @@ TEST_F(ConditionPhasesTest, DoesNothingInCombatButTheChainStillRuns)
 TEST_F(ConditionPhasesTest, UndoRemovesTheQueuedPhase)
 {
     startGame();
-    Server_Player *caster = players[game->getActivePlayer()];
-    game->setActivePhase(kMain1);
+    Server_Player *caster = players[game->turn().getActivePlayer()];
+    game->turn().setActivePhase(kMain1);
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test Add Main", ZoneNames::STACK), ges), Response::RespOk);
     ASSERT_EQ(game->getExtraPhaseQueueSize(), 1);
@@ -232,8 +232,8 @@ TEST_F(ConditionPhasesTest, UndoRemovesTheQueuedPhase)
 TEST_F(ConditionPhasesTest, UnknownPhaseNameStaysManual)
 {
     startGame();
-    Server_Player *caster = players[game->getActivePlayer()];
-    game->setActivePhase(kMain1);
+    Server_Player *caster = players[game->turn().getActivePlayer()];
+    game->turn().setActivePhase(kMain1);
     GameEventStorage ges;
     resolve(caster, put(caster, "Test Add Bad", ZoneNames::STACK), ges);
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
@@ -243,8 +243,8 @@ TEST_F(ConditionPhasesTest, UnknownPhaseNameStaysManual)
 TEST_F(ConditionPhasesTest, PlainMainHoldsInBothMainPhases)
 {
     startGame();
-    Server_Player *caster = players[game->getActivePlayer()];
-    game->setActivePhase(kMain2);
+    Server_Player *caster = players[game->turn().getActivePlayer()];
+    game->turn().setActivePhase(kMain2);
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test Add Plain Main", ZoneNames::STACK), ges), Response::RespOk);
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 1);

@@ -188,26 +188,26 @@ TEST_F(ActivationPhasesRestTest, SpellIsRefusedOutsideItsPhasesAtThePayStep)
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePlayer(p->getPlayerId());
+    game->turn().setActivePlayer(p->getPlayerId());
     Server_Card *ambush = put(p, "Test Ambush", ZoneNames::STACK);
     ASSERT_NE(ambush, nullptr);
     for (int phase : {1, 3, 4, 6, 9}) {
-        game->setActivePhase(phase);
+        game->turn().setActivePhase(phase);
         EXPECT_FALSE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), ambush).isEmpty()) << phase;
     }
     Command_PayCost pay;
     pay.set_card_id(ambush->getId());
     ResponseContainer rc(0);
     GameEventStorage ges;
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     EXPECT_EQ(p->cmdPayCost(pay, rc, ges), Response::RespContextError); // refused; nothing paid
     EXPECT_EQ(zone(p, ZoneNames::STACK)->getCards().size(), 1);
-    game->setActivePhase(5); // declare attackers: allowed, on any player's turn
+    game->turn().setActivePhase(5); // declare attackers: allowed, on any player's turn
     EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), ambush).isEmpty());
     GameEventStorage ges2;
     EXPECT_NE(p->cmdPayCost(pay, rc, ges2), Response::RespContextError);
-    game->setActivePlayer(players[1]->getPlayerId());
-    game->setActivePhase(5);
+    game->turn().setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePhase(5);
     EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), ambush).isEmpty());
 }
 
@@ -215,12 +215,12 @@ TEST_F(ActivationPhasesRestTest, SorcerySpellStillNeedsItsMainPhaseAndItsListedP
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePlayer(p->getPlayerId());
+    game->turn().setActivePlayer(p->getPlayerId());
     Server_Card *slow = put(p, "Test Slow", ZoneNames::STACK);
     ASSERT_NE(slow, nullptr);
-    game->setActivePhase(3); // a main phase, but not the listed one
+    game->turn().setActivePhase(3); // a main phase, but not the listed one
     EXPECT_FALSE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), slow).isEmpty());
-    game->setActivePhase(9);
+    game->turn().setActivePhase(9);
     EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), slow).isEmpty());
 }
 
@@ -228,12 +228,12 @@ TEST_F(ActivationPhasesRestTest, FirstCombatOnlyBlocksAfterAnEarlierAttack)
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePlayer(p->getPlayerId());
+    game->turn().setActivePlayer(p->getPlayerId());
     Server_Card *rush = put(p, "Test Rush", ZoneNames::STACK);
     ASSERT_NE(rush, nullptr);
-    game->setActivePhase(4);
+    game->turn().setActivePhase(4);
     EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), rush).isEmpty());
-    game->setActivePhase(8); // end of combat is outside Upkeep->Declare Blockers
+    game->turn().setActivePhase(8); // end of combat is outside Upkeep->Declare Blockers
     EXPECT_FALSE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), rush).isEmpty());
 }
 
@@ -241,17 +241,17 @@ TEST_F(ActivationPhasesRestTest, FirstCombatRefusesOnceASecondCombatBeginsEvenWi
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePlayer(p->getPlayerId());
+    game->turn().setActivePlayer(p->getPlayerId());
     Server_Card *rush = put(p, "Test Rush", ZoneNames::STACK);
     ASSERT_NE(rush, nullptr);
-    game->setActivePhase(4); // first combat, nobody attacks
-    game->setActivePhase(5);
+    game->turn().setActivePhase(4); // first combat, nobody attacks
+    game->turn().setActivePhase(5);
     EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), rush).isEmpty());
-    game->setActivePhase(8);
-    game->setActivePhase(9);
-    game->setActivePhase(4); // an extra combat begins
+    game->turn().setActivePhase(8);
+    game->turn().setActivePhase(9);
+    game->turn().setActivePhase(4); // an extra combat begins
     EXPECT_FALSE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), rush).isEmpty());
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     EXPECT_FALSE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), rush).isEmpty());
     EXPECT_EQ(game->getTurnHistory()->combatsBegun, 2);
 }
@@ -260,10 +260,10 @@ TEST_F(ActivationPhasesRestTest, AutomationOffNeverRefuses)
 {
     startGame(false, false);
     Server_Player *p = players[0];
-    game->setActivePlayer(p->getPlayerId());
+    game->turn().setActivePlayer(p->getPlayerId());
     Server_Card *ambush = put(p, "Test Ambush", ZoneNames::STACK);
     ASSERT_NE(ambush, nullptr);
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), ambush).isEmpty());
 }
 
@@ -274,7 +274,7 @@ TEST_F(ActivationPhasesRestTest, AfterBlockersNeedsTheBlocksLockedFromDeclareBlo
     // blocks are locked, nor main phase 2 or the end step, counts.
     startGame();
     Server_Player *p = players[0];
-    game->setActivePlayer(p->getPlayerId());
+    game->turn().setActivePlayer(p->getPlayerId());
     Server_Card *trap = put(p, "Test Trap", ZoneNames::STACK);
     ASSERT_NE(trap, nullptr);
     Server_Card *bear = put(p, "Test Bear");
@@ -283,7 +283,7 @@ TEST_F(ActivationPhasesRestTest, AfterBlockersNeedsTheBlocksLockedFromDeclareBlo
         return !serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), trap).isEmpty();
     };
     for (int phase : {3, 5, 6, 7, 8, 9, 10}) {
-        game->setActivePhase(phase);
+        game->turn().setActivePhase(phase);
         EXPECT_TRUE(refused()) << "no combat, phase " << phase;
     }
 
@@ -292,32 +292,32 @@ TEST_F(ActivationPhasesRestTest, AfterBlockersNeedsTheBlocksLockedFromDeclareBlo
     attack.attackerCardId = bear->getId();
     attack.defenderPlayerId = players[1]->getPlayerId();
     // Another player's combat counts too: the trap is cast on players[1]'s turn.
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     CombatState &combat = game->getCombat();
     combat.setAttacks({attack});
     combat.setAttackersConfirmed(true);
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     EXPECT_TRUE(refused()) << "blocks are still being chosen";
 
     combat.setBlockersConfirmed(true);
     for (int phase : {6, 7, 8}) {
-        game->setActivePhase(phase);
+        game->turn().setActivePhase(phase);
         EXPECT_FALSE(refused()) << phase;
     }
     // Every attacker left combat after the blocks: the rest of combat is still after blockers were declared.
     combat.setAttacks({});
-    game->setActivePhase(7);
+    game->turn().setActivePhase(7);
     EXPECT_FALSE(refused());
 
     // A combat played by hand (an attacking flag, no declared attack on record) can't be judged: let through.
     (void)combat.clear();
     bear->setAttacking(true);
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     EXPECT_FALSE(refused());
     // Leaving the combat steps clears that flag too, so a later step into combat with no attack is refused.
-    game->setActivePhase(9);
+    game->turn().setActivePhase(9);
     EXPECT_FALSE(bear->getAttacking());
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     EXPECT_TRUE(refused());
 }
 

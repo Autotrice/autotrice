@@ -226,7 +226,7 @@ TEST_F(T8913dWebSlingingReturnedMvTest, WebSlungSpiderEntersWithCountersEqualToT
     ResponseContainer rc(0);
     GameEventStorage ges;
     ASSERT_EQ(p->cmdPromptResponse(answer, rc, ges), Response::RespOk);
-    EXPECT_TRUE(spell->isWebSlinged());
+    EXPECT_TRUE(spell->castAs().mode == CastMode::WebSling);
     ASSERT_TRUE(spell->getPaidReturned().has_value());
     ASSERT_EQ(spell->getPaidReturned()->size(), 1);
     EXPECT_TRUE(spell->getPaidReturned()->first().cmcKnown);
@@ -260,12 +260,12 @@ TEST_F(T8913dWebSlingingReturnedMvTest, UndoingTheWebSlingingPaymentClearsTheRec
     ResponseContainer rc(0);
     GameEventStorage ges;
     ASSERT_EQ(p->cmdPromptResponse(answer, rc, ges), Response::RespOk);
-    ASSERT_TRUE(spell->isWebSlinged());
+    ASSERT_TRUE(spell->castAs().mode == CastMode::WebSling);
     Command_UndoMana undo;
     ResponseContainer rc2(0);
     GameEventStorage ges2;
     ASSERT_EQ(p->cmdUndoMana(undo, rc2, ges2), Response::RespOk);
-    EXPECT_FALSE(spell->isWebSlinged());
+    EXPECT_FALSE(spell->castAs().mode == CastMode::WebSling);
     EXPECT_FALSE(spell->getPaidReturned().has_value());
 }
 
@@ -276,7 +276,7 @@ TEST_F(T8913dWebSlingingReturnedMvTest, HardCastSpiderEntersWithoutCounters)
     ASSERT_NE(put(p, "Test Spider", ZoneNames::HAND), nullptr);
     Server_Card *spell = put(p, "Test Spider", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
-    EXPECT_FALSE(spell->isWebSlinged());
+    EXPECT_FALSE(spell->castAs().mode == CastMode::WebSling);
     GameEventStorage ges;
     ASSERT_EQ(resolve(p, spell, ges), Response::RespOk);
     Server_Card *spider = onTable(p, "Test Spider");
@@ -302,7 +302,7 @@ TEST_F(T8913dWebSlingingReturnedMvTest, UnrecordedReturnedManaValueRefusesTheCou
     // The refusal changes nothing on the card: no counter of any kind, untapped, no buff.
     EXPECT_TRUE(spider->getCounters().isEmpty());
     EXPECT_FALSE(spider->getTapped());
-    EXPECT_TRUE(game->eotKeywordsOf(p->getPlayerId(), spider->getId()).isEmpty());
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(p->getPlayerId(), spider->getId()).isEmpty());
     bool refused = false;
     for (const GameEventStorageItem *item : ges.getGameEventList()) {
         const GameEvent &event = item->getGameEvent();
@@ -347,7 +347,7 @@ TEST_F(T8913dWebSlingingReturnedMvTest, ZeroReturnedManaValueStillAppliesTheLine
     Server_Card *spider = onTable(p, "Test Hasty Spider");
     ASSERT_NE(spider, nullptr);
     EXPECT_EQ(plusCounters(spider), 0);
-    EXPECT_TRUE(game->eotKeywordsOf(p->getPlayerId(), spider->getId()).contains(QStringLiteral("Haste")));
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(p->getPlayerId(), spider->getId()).contains(QStringLiteral("Haste")));
 }
 
 TEST_F(T8913dWebSlingingReturnedMvTest, OtherCastSAReadsStillRefuse)

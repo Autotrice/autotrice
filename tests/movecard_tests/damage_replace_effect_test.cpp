@@ -240,7 +240,7 @@ protected:
     /// Attacks players[1] with @p attacker and deals combat damage.
     void attackPlayerOne(Server_Card *attacker)
     {
-        game->setActivePhase(5);
+        game->turn().setActivePhase(5);
         Command_DeclareAttacker attack;
         attack.set_card_id(attacker->getId());
         attack.set_defender_player_id(1);
@@ -253,7 +253,7 @@ protected:
             confirm.set_step(Command_ConfirmCombat::ATTACKERS);
             ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
         }
-        game->setActivePhase(6);
+        game->turn().setActivePhase(6);
         {
             ResponseContainer rc(0);
             GameEventStorage ges;
@@ -629,7 +629,7 @@ TEST_F(DamageReplaceEffectTest, OnceOnlyEffectIsRefusedWhenTwoAttackersWouldBoth
     Server_Card *second = put(players[0], "Test Bear");
     first->setPT("2/2");
     second->setPT("2/2");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     ResponseContainer rc(0);
     GameEventStorage ges;
     for (Server_Card *attacker : {first, second}) {
@@ -642,7 +642,7 @@ TEST_F(DamageReplaceEffectTest, OnceOnlyEffectIsRefusedWhenTwoAttackersWouldBoth
     Command_ConfirmCombat confirm;
     confirm.set_step(Command_ConfirmCombat::ATTACKERS);
     ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     Command_ConfirmCombat blockers;
     blockers.set_step(Command_ConfirmCombat::BLOCKERS);
     ASSERT_EQ(players[1]->cmdConfirmCombat(blockers, rc, ges), Response::RespOk);

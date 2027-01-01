@@ -253,9 +253,9 @@ TEST_F(LinkGateConditionResolveTest, ConditionPhasesHoldsOnlyInTheNamedPhases)
 {
     startGame();
     Server_Player *caster = players[0];
-    game->setActivePhase(kBeginCombat);
+    game->turn().setActivePhase(kBeginCombat);
     EXPECT_EQ(resolveGate(caster, "Test Phase Gate"), 0);
-    game->setActivePhase(kMain1);
+    game->turn().setActivePhase(kMain1);
     EXPECT_EQ(resolveGate(caster, "Test Phase Gate"), 2);
 }
 
@@ -263,12 +263,12 @@ TEST_F(LinkGateConditionResolveTest, OpponentTurnIsTheOtherPlayersTurn)
 {
     startGame();
     Server_Player *caster = players[0];
-    game->setActivePlayer(caster->getPlayerId());
+    game->turn().setActivePlayer(caster->getPlayerId());
     EXPECT_EQ(resolveGate(caster, "Test Turn Gate"), 0);
     // No team formats are modelled here, so every other player is an opponent (your team is you).
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     EXPECT_EQ(resolveGate(caster, "Test Turn Gate"), 2);
-    game->setActivePlayer(players[2]->getPlayerId());
+    game->turn().setActivePlayer(players[2]->getPlayerId());
     EXPECT_EQ(resolveGate(caster, "Test Turn Gate"), 2);
 }
 
@@ -386,13 +386,13 @@ TEST_F(LinkGateConditionResolveTest, FirstCombatIsOnlyTheFirstCombat)
 {
     startGame();
     Server_Player *caster = players[0];
-    game->setActivePhase(kMain1);
+    game->turn().setActivePhase(kMain1);
     EXPECT_EQ(resolveGate(caster, "Test First Combat Gate"), 0); // before the first combat
-    game->setActivePhase(kBeginCombat);
+    game->turn().setActivePhase(kBeginCombat);
     EXPECT_EQ(resolveGate(caster, "Test First Combat Gate"), 2); // in it
-    game->setActivePhase(9);                                     // main 2, after it
+    game->turn().setActivePhase(9);                              // main 2, after it
     EXPECT_EQ(resolveGate(caster, "Test First Combat Gate"), 0);
-    game->setActivePhase(kBeginCombat); // an extra combat
+    game->turn().setActivePhase(kBeginCombat); // an extra combat
     EXPECT_EQ(resolveGate(caster, "Test First Combat Gate"), 0);
 }
 

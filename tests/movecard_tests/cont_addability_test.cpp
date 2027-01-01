@@ -108,7 +108,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -275,13 +275,13 @@ TEST_F(ContAddAbilityActivateTest, GrantedPumpActivatesResolvesAndUndoes)
     EXPECT_TRUE(token->isOfferedAbility());
     EXPECT_EQ(token->getOfferedTriggerSource(), other);
     ASSERT_EQ(resolve(players[0], token), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1) << "+1/+0 until end of turn";
-    EXPECT_EQ(game->getEotBuffs().first().addPower, 1);
-    EXPECT_EQ(game->getEotBuffs().first().targetCardId, other->getId());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1) << "+1/+0 until end of turn";
+    EXPECT_EQ(game->buffs().getEotBuffs().first().addPower, 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().targetCardId, other->getId());
     Command_UndoResolve undo;
     GameEventStorage g2;
     ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, g2), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(other->getPT(), before);
     int marked = 0;
     for (Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {

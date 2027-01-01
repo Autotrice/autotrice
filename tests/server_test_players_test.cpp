@@ -661,16 +661,16 @@ TEST_F(TestPlayersTest, ThreePlayerGameWithTwoTestPlayersReachesTurnTwo)
     EXPECT_EQ(drawnCardsSeen(plain), 0);
 
     // Pass turns, each by the seat whose turn it is, until turn 2.
-    for (int guard = 0; guard < 10 && game->getTurnNumber() < 2; ++guard) {
-        const int active = game->getActivePlayer();
+    for (int guard = 0; guard < 10 && game->turn().getTurnNumber() < 2; ++guard) {
+        const int active = game->turn().getActivePlayer();
         GameCommand next;
         next.MutableExtension(Command_NextTurn::ext);
         const int acting = (active < 0 || active == adminSeat) ? -1 : active;
         ASSERT_EQ(gameCommand(admin, game, next, acting), Response::RespOk);
     }
-    EXPECT_GE(game->getTurnNumber(), 2);
-    EXPECT_TRUE(game->getActivePlayer() == adminSeat || game->getActivePlayer() == firstTest ||
-                game->getActivePlayer() == secondTest);
+    EXPECT_GE(game->turn().getTurnNumber(), 2);
+    EXPECT_TRUE(game->turn().getActivePlayer() == adminSeat || game->turn().getActivePlayer() == firstTest ||
+                game->turn().getActivePlayer() == secondTest);
 
     // Test players never reach game history or replay access.
     delete room;
@@ -708,14 +708,14 @@ TEST_F(TestPlayersTest, AdminLeavingOnTheTestPlayersTurnPassesTheTurnOn)
     ASSERT_EQ(keep(plain, game), Response::RespOk);
     ASSERT_EQ(keep(otherAdmin, game), Response::RespOk);
 
-    for (int guard = 0; guard < 10 && game->getActivePlayer() != testId; ++guard) {
-        const int active = game->getActivePlayer();
+    for (int guard = 0; guard < 10 && game->turn().getActivePlayer() != testId; ++guard) {
+        const int active = game->turn().getActivePlayer();
         GameCommand next;
         next.MutableExtension(Command_NextTurn::ext);
         TestHandler &sender = active == plainSeat ? plain : (active == otherSeat ? otherAdmin : admin);
         ASSERT_EQ(gameCommand(sender, game, next), Response::RespOk);
     }
-    ASSERT_EQ(game->getActivePlayer(), testId);
+    ASSERT_EQ(game->turn().getActivePlayer(), testId);
 
     GameCommand leave;
     leave.MutableExtension(Command_LeaveGame::ext);
@@ -723,7 +723,7 @@ TEST_F(TestPlayersTest, AdminLeavingOnTheTestPlayersTurnPassesTheTurnOn)
     EXPECT_EQ(game->getPlayer(testId), nullptr);
     EXPECT_EQ(game->getPlayer(adminSeat), nullptr);
     EXPECT_TRUE(game->getGameStarted());
-    EXPECT_TRUE(game->getActivePlayer() == plainSeat || game->getActivePlayer() == otherSeat);
+    EXPECT_TRUE(game->turn().getActivePlayer() == plainSeat || game->turn().getActivePlayer() == otherSeat);
 }
 
 // Server checks on what a client sends, on a started three-seat game. The game goes on after one seat leaves.
@@ -782,8 +782,8 @@ TEST_F(ServerInputValidationTest, OnlyTheActivePlayerPassesTheTurn)
 {
     Server_Game *game = startThreeSeatGame();
     ASSERT_NE(game, nullptr);
-    const int active = game->getActivePlayer();
-    const int turn = game->getTurnNumber();
+    const int active = game->turn().getActivePlayer();
+    const int turn = game->turn().getTurnNumber();
     GameCommand next;
     next.MutableExtension(Command_NextTurn::ext);
     for (const char *name : {"admin", "plain", "other-admin"}) {
@@ -792,8 +792,8 @@ TEST_F(ServerInputValidationTest, OnlyTheActivePlayerPassesTheTurn)
             continue;
         }
         EXPECT_EQ(gameCommand(handlerFor(game, seat), game, next), Response::RespContextError) << name;
-        EXPECT_EQ(game->getActivePlayer(), active) << name;
-        EXPECT_EQ(game->getTurnNumber(), turn) << name;
+        EXPECT_EQ(game->turn().getActivePlayer(), active) << name;
+        EXPECT_EQ(game->turn().getTurnNumber(), turn) << name;
     }
 
     // A judge still passes it for the active player.
@@ -805,12 +805,12 @@ TEST_F(ServerInputValidationTest, OnlyTheActivePlayerPassesTheTurn)
                                                                  : ownPlayerId(game, "plain"));
     judgeCmd->add_game_command()->MutableExtension(Command_NextTurn::ext);
     EXPECT_EQ(gameCommand(judge, game, wrapped), Response::RespOk);
-    EXPECT_NE(game->getActivePlayer(), active);
+    EXPECT_NE(game->turn().getActivePlayer(), active);
 
     // The active player passes their own.
-    const int nowActive = game->getActivePlayer();
+    const int nowActive = game->turn().getActivePlayer();
     EXPECT_EQ(gameCommand(handlerFor(game, nowActive), game, next), Response::RespOk);
-    EXPECT_NE(game->getActivePlayer(), nowActive);
+    EXPECT_NE(game->turn().getActivePlayer(), nowActive);
 }
 
 // A player who drops keeps their seat with no client; the others can still pass that turn and play on.
@@ -818,8 +818,8 @@ TEST_F(ServerInputValidationTest, AnotherSeatPassesTheTurnOfAPlayerWhoDropped)
 {
     Server_Game *game = startThreeSeatGame();
     ASSERT_NE(game, nullptr);
-    const int active = game->getActivePlayer();
-    const int turn = game->getTurnNumber();
+    const int active = game->turn().getActivePlayer();
+    const int turn = game->turn().getTurnNumber();
     int other = -1;
     for (const char *name : {"admin", "plain", "other-admin"}) {
         if (ownPlayerId(game, name) != active) {
@@ -838,18 +838,18 @@ TEST_F(ServerInputValidationTest, AnotherSeatPassesTheTurnOfAPlayerWhoDropped)
     ASSERT_EQ(game->getParticipants().value(active), dropped); // still seated
 
     EXPECT_EQ(gameCommand(handlerFor(game, other), game, next), Response::RespOk);
-    EXPECT_NE(game->getActivePlayer(), active);
-    EXPECT_GT(game->getTurnNumber(), turn);
+    EXPECT_NE(game->turn().getActivePlayer(), active);
+    EXPECT_GT(game->turn().getTurnNumber(), turn);
 
     // The new active player is connected: the third seat still can't pass for them.
-    const int nowActive = game->getActivePlayer();
+    const int nowActive = game->turn().getActivePlayer();
     for (const char *name : {"admin", "plain", "other-admin"}) {
         const int seat = ownPlayerId(game, name);
         if (seat == active || seat == nowActive) {
             continue;
         }
         EXPECT_EQ(gameCommand(handlerFor(game, seat), game, next), Response::RespContextError) << name;
-        EXPECT_EQ(game->getActivePlayer(), nowActive) << name;
+        EXPECT_EQ(game->turn().getActivePlayer(), nowActive) << name;
     }
 }
 
@@ -1187,13 +1187,13 @@ TEST_F(ServerInputValidationTest, OutOfRangeNumbersAreRefused)
 
     login(judge, "judge");
     ASSERT_EQ(joinGame(judge, game, true, true), Response::RespOk);
-    const int phase = game->getActivePhase();
+    const int phase = game->turn().getActivePhase();
     GameCommand wrapped;
     auto *judgeCmd = wrapped.MutableExtension(Command_Judge::ext);
     judgeCmd->set_target_id(plainSeat);
     judgeCmd->add_game_command()->MutableExtension(Command_SetActivePhase::ext)->set_phase(99);
     gameCommand(judge, game, wrapped);
-    EXPECT_EQ(game->getActivePhase(), phase);
+    EXPECT_EQ(game->turn().getActivePhase(), phase);
 }
 
 TEST_F(ServerInputValidationTest, AHugeMulliganIsRefused)
@@ -1301,7 +1301,7 @@ TEST_F(ServerInputValidationTest, AnotherSeatCannotHandOutDesignations)
 {
     Server_Game *game = startThreeSeatGame(false, true);
     ASSERT_NE(game, nullptr);
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     int other = -1;
     for (const char *name : {"admin", "plain", "other-admin"}) {
         if (ownPlayerId(game, name) != active) {
@@ -1331,7 +1331,7 @@ TEST_F(ServerInputValidationTest, AResolvingCardsControllerTakesADesignation)
 {
     Server_Game *game = startThreeSeatGame(false, true);
     ASSERT_NE(game, nullptr);
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     QList<int> waiting;
     for (const char *name : {"admin", "plain", "other-admin"}) {
         if (ownPlayerId(game, name) != active) {
@@ -1388,7 +1388,7 @@ TEST_F(ServerInputValidationTest, AnotherSeatCannotReverseTheTurnOrder)
 {
     Server_Game *game = startThreeSeatGame(false, true);
     ASSERT_NE(game, nullptr);
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     GameCommand reverse;
     reverse.MutableExtension(Command_ReverseTurn::ext);
     for (const char *name : {"admin", "plain", "other-admin"}) {
@@ -1586,7 +1586,7 @@ TEST_F(TestPlayersTest, GiselaChangesCombatDamageForATestPlayersSeat)
     const auto nextTurn = [&]() {
         GameCommand command;
         command.MutableExtension(Command_NextTurn::ext);
-        return gameCommand(admin, game, command, game->getActivePlayer());
+        return gameCommand(admin, game, command, game->turn().getActivePlayer());
     };
     const auto attack = [&](int id, const Server_Card *card, int defender) {
         GameCommand command;
@@ -1643,10 +1643,10 @@ TEST_F(TestPlayersTest, GiselaChangesCombatDamageForATestPlayersSeat)
     // On to a turn of the test player's that starts with the creatures already there.
     ASSERT_EQ(nextTurn(), Response::RespOk);
     ASSERT_EQ(nextTurn(), Response::RespOk);
-    if (game->getActivePlayer() != test) {
+    if (game->turn().getActivePlayer() != test) {
         ASSERT_EQ(nextTurn(), Response::RespOk);
     }
-    ASSERT_EQ(game->getActivePlayer(), test);
+    ASSERT_EQ(game->turn().getActivePlayer(), test);
 
     // 21:02:23: hand -> stack, paid for, stack -> battlefield with her P/T; never resolved.
     ASSERT_EQ(phase(test, 3), Response::RespOk);
@@ -1686,12 +1686,12 @@ TEST_F(TestPlayersTest, GiselaChangesCombatDamageForATestPlayersSeat)
     ASSERT_EQ(nextTurn(), Response::RespOk);
     ASSERT_EQ(move(test, gisela, ZoneNames::TABLE, ZoneNames::HAND, nullptr), Response::RespOk);
     ASSERT_EQ(nextTurn(), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), test);
+    ASSERT_EQ(game->turn().getActivePlayer(), test);
     ASSERT_EQ(phase(test, 3), Response::RespOk);
     ASSERT_EQ(move(test, gisela, ZoneNames::HAND, ZoneNames::STACK, nullptr), Response::RespOk);
     ASSERT_EQ(move(test, gisela, ZoneNames::STACK, ZoneNames::TABLE, "5/5"), Response::RespOk);
     ASSERT_EQ(nextTurn(), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), me);
+    ASSERT_EQ(game->turn().getActivePlayer(), me);
 
     // 21:12:05: the other player attacks with the 4/7 and the flier, which Gisela blocks.
     ASSERT_EQ(phase(me, 4), Response::RespOk);

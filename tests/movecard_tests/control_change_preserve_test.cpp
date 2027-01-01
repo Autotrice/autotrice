@@ -501,7 +501,7 @@ TEST_F(ControlChangePreserveTest, EotBuffsFollowControlChangeWithoutDepartedTrig
     trigBuff.targetCardId = bear->getId();
     trigBuff.addTriggers = {QStringLiteral("TrigDie")};
     trigBuff.sourceName = QStringLiteral("Test Bear");
-    game->addEotBuffs({trigBuff});
+    game->buffs().addEotBuffs({trigBuff});
 
     // 1. Control change via serverrules::changeController (Control Magic static).
     Server_Card *aura = put(players[0], "Test Mind Aura");
@@ -510,11 +510,11 @@ TEST_F(ControlChangePreserveTest, EotBuffsFollowControlChangeWithoutDepartedTrig
     game->recomputeStatics(attachGes);
     ASSERT_EQ(bear->getZone(), zone(players[0], ZoneNames::TABLE));
     EXPECT_EQ(bear->getPT(), QStringLiteral("5/5"));
-    EXPECT_TRUE(game->getDepartedTriggerBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getDepartedTriggerBuffs().isEmpty());
 
     bool sawGrowthBuffOnP0 = false;
     bool sawTrigBuffOnP0 = false;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.targetPlayerId == players[0]->getPlayerId() && buff.targetCardId == bear->getId()) {
             if (buff.addPower == 3 && buff.addToughness == 3) {
                 sawGrowthBuffOnP0 = true;
@@ -532,18 +532,18 @@ TEST_F(ControlChangePreserveTest, EotBuffsFollowControlChangeWithoutDepartedTrig
     ASSERT_EQ(moveCmd(players[0], aura, players[0], ZoneNames::GRAVE, 0, 0, unattachGes), Response::RespOk);
     ASSERT_EQ(bear->getZone(), zone(players[1], ZoneNames::TABLE));
     EXPECT_EQ(bear->getPT(), QStringLiteral("5/5"));
-    EXPECT_TRUE(game->getDepartedTriggerBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getDepartedTriggerBuffs().isEmpty());
 
     // 3. Manual TABLE -> TABLE move via processMoveCard to player 2.
     GameEventStorage moveGes;
     ASSERT_EQ(moveCmd(players[1], bear, players[2], ZoneNames::TABLE, 0, 0, moveGes), Response::RespOk);
     ASSERT_EQ(bear->getZone(), zone(players[2], ZoneNames::TABLE));
     EXPECT_EQ(bear->getPT(), QStringLiteral("5/5"));
-    EXPECT_TRUE(game->getDepartedTriggerBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getDepartedTriggerBuffs().isEmpty());
 
     bool sawGrowthBuffOnP2 = false;
     bool sawTrigBuffOnP2 = false;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.targetPlayerId == players[2]->getPlayerId() && buff.targetCardId == bear->getId()) {
             if (buff.addPower == 3 && buff.addToughness == 3) {
                 sawGrowthBuffOnP2 = true;

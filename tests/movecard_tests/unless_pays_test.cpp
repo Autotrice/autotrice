@@ -337,7 +337,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -1716,7 +1716,7 @@ TEST_F(UnlessPaysTest, AnyPlayerPayerAllDeclineLetsTheEffectHappen)
 TEST_F(UnlessPaysTest, AnyPlayerPayerWrapsAroundFromANonZeroActivePlayer)
 {
     startGame();
-    LEVY_RESOLVE(0, game->setActivePlayer(players[1]->getPlayerId()));
+    LEVY_RESOLVE(0, game->turn().setActivePlayer(players[1]->getPlayerId()));
     EXPECT_EQ(declineAll(),
               (QList<int>{players[1]->getPlayerId(), players[2]->getPlayerId(), players[0]->getPlayerId()}));
 }
@@ -1724,7 +1724,7 @@ TEST_F(UnlessPaysTest, AnyPlayerPayerWrapsAroundFromANonZeroActivePlayer)
 TEST_F(UnlessPaysTest, AnyPlayerPayerReversedTurnOrderAsksBackwards)
 {
     startGame();
-    LEVY_RESOLVE(0, (game->setActivePlayer(players[1]->getPlayerId()), game->reverseTurnOrder()));
+    LEVY_RESOLVE(0, (game->turn().setActivePlayer(players[1]->getPlayerId()), game->reverseTurnOrder()));
     ASSERT_TRUE(game->isTurnOrderReversed());
     EXPECT_EQ(declineAll(),
               (QList<int>{players[1]->getPlayerId(), players[0]->getPlayerId(), players[2]->getPlayerId()}));
@@ -1734,7 +1734,7 @@ TEST_F(UnlessPaysTest, AnyPlayerPayerFollowsSeatOrderNotPlayerIds)
 {
     startGame();
     LEVY_RESOLVE(0, game->reorderPlayerSeats({QStringLiteral("A"), QStringLiteral("C"), QStringLiteral("B")}));
-    ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     EXPECT_EQ(declineAll(),
               (QList<int>{players[0]->getPlayerId(), players[2]->getPlayerId(), players[1]->getPlayerId()}));
 }
@@ -1743,7 +1743,7 @@ TEST_F(UnlessPaysTest, AnyPlayerPayerSkipsAConcededActivePlayerToTheNextInSeatOr
 {
     startGame();
     LEVY_RESOLVE(1, players[0]->setConceded(true));
-    ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     EXPECT_EQ(declineAll(), (QList<int>{players[1]->getPlayerId(), players[2]->getPlayerId()}))
         << "the conceded active player is skipped and the next live seat is asked first";
 }
@@ -2680,7 +2680,7 @@ protected:
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         Command_ConfirmCombat blocks;
         blocks.set_step(Command_ConfirmCombat::BLOCKERS);
         GameEventStorage g3;
@@ -2716,7 +2716,7 @@ protected:
     DamageOffer damageTrigger(const QString &name)
     {
         startGame();
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         DamageOffer result;
         result.attacker = attack(players[0], name, 1);
         toDamage();

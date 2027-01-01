@@ -218,7 +218,7 @@ TEST_F(ConditionTest, CopyIsSacrificedWithoutBlessing)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 2);
     EXPECT_EQ(game->getEndStepDuties().size(), 1);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
 }
@@ -232,7 +232,7 @@ TEST_F(ConditionTest, CopyStaysWithBlessing)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     game->setCitysBlessing(players[0]->getPlayerId(), true, ges);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 2);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty()); // the duty is spent either way
 }
@@ -258,14 +258,14 @@ TEST_F(ConditionTest, UndoOfTheEndStepBringsBackTheDutyWithItsCondition)
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     GameEventStorage ges2;
     ASSERT_EQ(resolve(players[0], spell, ges2), Response::RespOk);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     ASSERT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk); // the end step's record is the latest
     ASSERT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 2);
     ASSERT_EQ(game->getEndStepDuties().size(), 1);
     GameEventStorage ges3;
     game->setCitysBlessing(players[0]->getPlayerId(), true, ges3);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 2); // the reinstated duty still carries its condition
 }
 
@@ -277,7 +277,7 @@ TEST_F(ConditionTest, TokenIsExiledWithoutBlessing)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(tokens(players[0]), 1);
     EXPECT_EQ(game->getEndStepDuties().size(), 1);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(tokens(players[0]), 0);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
 }
@@ -289,7 +289,7 @@ TEST_F(ConditionTest, TokenStaysWithBlessingAndUndoTakesItBack)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     game->setCitysBlessing(players[0]->getPlayerId(), true, ges);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(tokens(players[0]), 1);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
 
@@ -325,7 +325,7 @@ TEST_F(ConditionTest, CopyIsExiledUnlessTheSourceIsTheRingBearer)
         GameEventStorage ges2;
         ASSERT_EQ(resolve(players[0], ability, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
         ASSERT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 2);
-        game->setActivePhase(10);
+        game->turn().setActivePhase(10);
         EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), bearer ? 2 : 1);
         EXPECT_TRUE(game->getEndStepDuties().isEmpty());
     }
@@ -356,7 +356,7 @@ TEST_F(ConditionTest, CopyIsExiledWhenTheSourceLeftTheBattlefield)
     ASSERT_EQ(players[0]->moveCard(ges3, players[0]->getZones().value(ZoneNames::TABLE), {&move},
                                    players[0]->getZones().value(ZoneNames::GRAVE), 0, 0),
               Response::RespOk);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
 }
@@ -388,7 +388,7 @@ TEST_F(ConditionTest, CopyIsExiledWhenAnOpponentTookTheSourceAndMadeItTheirRingB
     GameEventStorage ges2;
     ASSERT_EQ(resolve(players[0], ability, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
     ASSERT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 2);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
 }
 
@@ -401,7 +401,7 @@ TEST_F(ConditionTest, UndoOfAnEndStepThatOnlyKeptTheCopyBringsBackTheDuty)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     game->setCitysBlessing(players[0]->getPlayerId(), true, ges);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     ASSERT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 2);
     ASSERT_TRUE(game->getEndStepDuties().isEmpty());
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk); // the end step's record

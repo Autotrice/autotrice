@@ -193,7 +193,7 @@ TEST_F(DestroyAndCounterReplacementsTest, SelfRegenerationSavesFromDestroyWithou
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Troll"), 0);
     EXPECT_TRUE(troll->getTapped());
     EXPECT_TRUE(hasNotice(ges, Event_GameLogNotice::REGENERATED));
-    EXPECT_EQ(game->regenShieldsOf(1, troll->getId()), 0);
+    EXPECT_EQ(game->buffs().regenShieldsOf(1, troll->getId()), 0);
 
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_FALSE(troll->getTapped());
@@ -281,14 +281,14 @@ TEST_F(DestroyAndCounterReplacementsTest, AnIntrinsicRegenerationKeepsAShield)
     ASSERT_EQ(arrow(players[0], shield, troll), Response::RespOk);
     GameEventStorage shieldGes;
     ASSERT_EQ(resolve(players[0], shield, shieldGes), Response::RespOk) << refusalOf(shieldGes).toStdString();
-    ASSERT_EQ(game->regenShieldsOf(1, troll->getId()), 1);
+    ASSERT_EQ(game->buffs().regenShieldsOf(1, troll->getId()), 1);
 
     Server_Card *doom = put(players[0], "Test Doom", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], doom, troll), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], doom, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Troll"), 1);
-    EXPECT_EQ(game->regenShieldsOf(1, troll->getId()), 1);
+    EXPECT_EQ(game->buffs().regenShieldsOf(1, troll->getId()), 1);
 }
 
 TEST_F(DestroyAndCounterReplacementsTest, SacrificeDestroyRefusesASelfRegeneratingPermanent)
@@ -319,7 +319,7 @@ TEST_F(DestroyAndCounterReplacementsTest, AtEotDestroyDutyIsSkippedForASelfRegen
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], pump, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(game->getEndStepDuties().size(), 1);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Troll"), 1);
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Troll"), 0);
 }

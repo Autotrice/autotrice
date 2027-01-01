@@ -279,7 +279,7 @@ protected:
         blocker->setPT("5/5");
         ResponseContainer rc(0);
         GameEventStorage ges;
-        game->setActivePhase(5);
+        game->turn().setActivePhase(5);
         Command_DeclareAttacker attack;
         attack.set_card_id(attacker->getId());
         attack.set_defender_player_id(1);
@@ -288,7 +288,7 @@ protected:
         Command_ConfirmCombat confirm;
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         EXPECT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(6);
+        game->turn().setActivePhase(6);
         Command_DeclareBlocker block;
         block.set_card_id(blocker->getId());
         block.set_attacker_player_id(0);
@@ -433,7 +433,7 @@ TEST_F(DamageBecomesCountersTest, IronscaleHydraPutsOneFixedCounterFromCombatDam
     Server_Card *hydra = put(players[1], "Test Ironscale");
     attacker->setPT("2/2");
     hydra->setPT("5/5");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     {
         Command_DeclareAttacker attack;
         attack.set_card_id(attacker->getId());
@@ -446,7 +446,7 @@ TEST_F(DamageBecomesCountersTest, IronscaleHydraPutsOneFixedCounterFromCombatDam
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
     }
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     {
         Command_DeclareBlocker block;
         block.set_card_id(hydra->getId());

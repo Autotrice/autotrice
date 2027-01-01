@@ -267,7 +267,7 @@ TEST_F(EffectRememberedTriggerTest, AttackTriggerSeesOnlyTheRememberedCreature)
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     ResponseContainer rc(0);
     const auto attack = [&](const Server_Card *card) {
         Command_DeclareAttacker cmd;
@@ -297,7 +297,7 @@ TEST_F(EffectRememberedTriggerTest, AttackTriggerChainReadsTheRememberedCreature
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     ResponseContainer rc(0);
     for (Server_Card *card : {bear, other}) {
         Command_DeclareAttacker cmd;

@@ -282,7 +282,7 @@ QList<EffectStaticSource> buildEffectSources(Server_Game *game, const rules::Car
         if (entry.forgetOnCast.isEmpty() == scoped) {
             continue; // a `ForgetOnCast$` effect is read through scopedEffectStaticSources only
         }
-        if (!entry.duration.appliesAt(game->getActivePlayer(), game->getTurnNumber())) {
+        if (!entry.duration.appliesAt(game->turn().getActivePlayer(), game->turn().getTurnNumber())) {
             continue; // waits for its player's next turn ("during that player's next turn")
         }
         const Server_Card *scopedTo = scoped ? boundSpellOf(game, entry) : nullptr;
@@ -804,7 +804,7 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
         lines.append(QStringLiteral("%1: %2").arg(displayName, what));
     }
     // Fog and Goad live as end-of-turn buffs on the game: listed so a reconnecting client sees them still in force.
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         const QString source = buff.sourceName.isEmpty() ? QStringLiteral("(effect)") : buff.sourceName;
         if (buff.combatFog) {
             lines.append(QStringLiteral("%1: all combat damage this turn is prevented").arg(source));
@@ -831,7 +831,7 @@ QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary
             const char *when = duty.when() == EndStepDuty::When::EndOfCombat   ? "at end of combat"
                                : duty.when() == EndStepDuty::When::YourEndStep ? "at your next end step"
                                : duty.when() == EndStepDuty::When::YourUpkeep  ? "at your next upkeep"
-                               : duty.when() == EndStepDuty::When::Cleanup     ? "in the cleanup step"
+                               : duty.when() == EndStepDuty::When::Cleanup ? "in the cleanup step"
                                                                            : "at the beginning of the next end step";
             lines.append(
                 QStringLiteral("%1: %2 (from %3) is %4 %5")

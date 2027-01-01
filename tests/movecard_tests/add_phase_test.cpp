@@ -183,7 +183,7 @@ TEST_F(AddPhaseTest, SupportChecks)
 TEST_F(AddPhaseTest, StaticDelayedTriggerRunsAsTheExtraCombatBegins)
 {
     startGame();
-    game->setActivePhase(kMain1);
+    game->turn().setActivePhase(kMain1);
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Add Static Untap", ZoneNames::STACK);
     ASSERT_NE(bear, nullptr);
@@ -194,98 +194,98 @@ TEST_F(AddPhaseTest, StaticDelayedTriggerRunsAsTheExtraCombatBegins)
     bear->setTapped(true);
     EXPECT_TRUE(bear->getTapped()); // nothing happens until the extra combat begins
 
-    game->setActivePhase(kBeginCombat); // leaving Main1: the inserted combat
+    game->turn().setActivePhase(kBeginCombat); // leaving Main1: the inserted combat
     EXPECT_FALSE(bear->getTapped());
 }
 
 TEST_F(AddPhaseTest, QueuedExtraPhaseRedirectsLeavingAfterPhaseThenResumes)
 {
     startGame();
-    game->setActivePhase(kEndCombat);
+    game->turn().setActivePhase(kEndCombat);
     const int id = game->addExtraPhase(kEndCombat, kUpkeep, kUpkeep, -1, 1);
     EXPECT_FALSE(game->extraPhaseStarted(id));
 
-    game->setActivePhase(kMain2); // leaving EndCombat forward: redirected to the inserted Upkeep
-    EXPECT_EQ(game->getActivePhase(), kUpkeep);
+    game->turn().setActivePhase(kMain2); // leaving EndCombat forward: redirected to the inserted Upkeep
+    EXPECT_EQ(game->turn().getActivePhase(), kUpkeep);
     EXPECT_TRUE(game->extraPhaseStarted(id));
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 1);
 
-    game->setActivePhase(kDraw); // leaving the inserted Upkeep forward: resumes where EndCombat was headed
-    EXPECT_EQ(game->getActivePhase(), kMain2);
+    game->turn().setActivePhase(kDraw); // leaving the inserted Upkeep forward: resumes where EndCombat was headed
+    EXPECT_EQ(game->turn().getActivePhase(), kMain2);
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
 }
 
 TEST_F(AddPhaseTest, NumPhasesInsertsEveryCopyBeforeResuming)
 {
     startGame();
-    game->setActivePhase(kEndCombat);
+    game->turn().setActivePhase(kEndCombat);
     game->addExtraPhase(kEndCombat, kUpkeep, kUpkeep, -1, 2);
 
-    game->setActivePhase(kMain2);
-    EXPECT_EQ(game->getActivePhase(), kUpkeep); // 1st copy
+    game->turn().setActivePhase(kMain2);
+    EXPECT_EQ(game->turn().getActivePhase(), kUpkeep); // 1st copy
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 1);
 
-    game->setActivePhase(kDraw);
-    EXPECT_EQ(game->getActivePhase(), kUpkeep); // 2nd copy
+    game->turn().setActivePhase(kDraw);
+    EXPECT_EQ(game->turn().getActivePhase(), kUpkeep); // 2nd copy
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 1);
 
-    game->setActivePhase(kDraw);
-    EXPECT_EQ(game->getActivePhase(), kMain2); // both used: resume
+    game->turn().setActivePhase(kDraw);
+    EXPECT_EQ(game->turn().getActivePhase(), kMain2); // both used: resume
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
 }
 
 TEST_F(AddPhaseTest, ExtraCombatPhaseCoversDeclareAttackersThroughEndOfCombat)
 {
     startGame();
-    game->setActivePhase(kEndCombat);
+    game->turn().setActivePhase(kEndCombat);
     game->addExtraPhase(kEndCombat, kBeginCombat, kEndCombat, -1, 1);
 
-    game->setActivePhase(kMain2); // leaving EndCombat forward: redirected into the extra combat
-    EXPECT_EQ(game->getActivePhase(), kBeginCombat);
+    game->turn().setActivePhase(kMain2); // leaving EndCombat forward: redirected into the extra combat
+    EXPECT_EQ(game->turn().getActivePhase(), kBeginCombat);
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 1);
 
     // Driving through the extra combat's own steps is ordinary phase advance (no redirect mid-combat).
-    game->setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
-    EXPECT_EQ(game->getActivePhase(), combat::DECLARE_ATTACKERS_PHASE);
-    game->setActivePhase(combat::DECLARE_BLOCKERS_PHASE);
-    EXPECT_EQ(game->getActivePhase(), combat::DECLARE_BLOCKERS_PHASE);
-    game->setActivePhase(kEndCombat - 1);
-    EXPECT_EQ(game->getActivePhase(), kEndCombat - 1);
-    game->setActivePhase(kEndCombat);
-    EXPECT_EQ(game->getActivePhase(), kEndCombat);
+    game->turn().setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
+    EXPECT_EQ(game->turn().getActivePhase(), combat::DECLARE_ATTACKERS_PHASE);
+    game->turn().setActivePhase(combat::DECLARE_BLOCKERS_PHASE);
+    EXPECT_EQ(game->turn().getActivePhase(), combat::DECLARE_BLOCKERS_PHASE);
+    game->turn().setActivePhase(kEndCombat - 1);
+    EXPECT_EQ(game->turn().getActivePhase(), kEndCombat - 1);
+    game->turn().setActivePhase(kEndCombat);
+    EXPECT_EQ(game->turn().getActivePhase(), kEndCombat);
 
-    game->setActivePhase(kMain2); // leaving the extra combat's EndCombat forward: resumes at the original Main2
-    EXPECT_EQ(game->getActivePhase(), kMain2);
+    game->turn().setActivePhase(kMain2); // leaving the extra combat's EndCombat forward: resumes at the original Main2
+    EXPECT_EQ(game->turn().getActivePhase(), kMain2);
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
 }
 
 TEST_F(AddPhaseTest, FollowedByOverridesTheResumePhase)
 {
     startGame();
-    game->setActivePhase(kEndCombat);
+    game->turn().setActivePhase(kEndCombat);
     game->addExtraPhase(kEndCombat, kUpkeep, kUpkeep, kMain1, 1);
 
-    game->setActivePhase(kMain2);
-    EXPECT_EQ(game->getActivePhase(), kUpkeep);
-    game->setActivePhase(kDraw);
-    EXPECT_EQ(game->getActivePhase(), kMain1); // FollowedBy$, not the captured Main2
+    game->turn().setActivePhase(kMain2);
+    EXPECT_EQ(game->turn().getActivePhase(), kUpkeep);
+    game->turn().setActivePhase(kDraw);
+    EXPECT_EQ(game->turn().getActivePhase(), kMain1); // FollowedBy$, not the captured Main2
 }
 
 TEST_F(AddPhaseTest, QueueIsClearedOnTurnChange)
 {
     startGame();
-    game->setActivePhase(kEndCombat);
+    game->turn().setActivePhase(kEndCombat);
     game->addExtraPhase(kEndCombat, kUpkeep, kUpkeep, -1, 1);
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 1);
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
 }
 
 TEST_F(AddPhaseTest, ResolvingAddPhaseQueuesAnEntryAndUndoRemovesIt)
 {
     startGame();
-    game->setActivePhase(kEndCombat);
-    const int first = game->getActivePlayer();
+    game->turn().setActivePhase(kEndCombat);
+    const int first = game->turn().getActivePlayer();
     Server_Player *caster = players[first];
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test Add Upkeep", ZoneNames::STACK), ges), Response::RespOk);
@@ -296,14 +296,14 @@ TEST_F(AddPhaseTest, ResolvingAddPhaseQueuesAnEntryAndUndoRemovesIt)
 
     ASSERT_EQ(resolve(caster, put(caster, "Test Add Upkeep", ZoneNames::STACK), ges), Response::RespOk);
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 1);
-    game->setActivePhase(kMain2);
-    EXPECT_EQ(game->getActivePhase(), kUpkeep);
+    game->turn().setActivePhase(kMain2);
+    EXPECT_EQ(game->turn().getActivePhase(), kUpkeep);
 }
 
 TEST_F(AddPhaseTest, ConditionPlayerTurnGatesOnTheActivePlayer)
 {
     startGame();
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     const int other = (first + 1) % 3;
     GameEventStorage ges;
 
@@ -319,7 +319,7 @@ TEST_F(AddPhaseTest, ConditionPlayerTurnGatesOnTheActivePlayer)
 TEST_F(AddPhaseTest, ExtraPhasesProtocolSyncAndFlushOnQueueAndRedirect)
 {
     startGame();
-    game->setActivePhase(kMain1);
+    game->turn().setActivePhase(kMain1);
     game->addExtraPhase(kMain1, kBeginCombat, kEndCombat, kMain2, 2);
 
     uis[0]->stateEvents.clear();
@@ -335,16 +335,16 @@ TEST_F(AddPhaseTest, ExtraPhasesProtocolSyncAndFlushOnQueueAndRedirect)
     EXPECT_EQ(uis[0]->stateEvents.last().extra_phases_size(), 2);
 
     uis[0]->stateEvents.clear();
-    game->setActivePhase(kMain2); // redirects into copy 1; remaining becomes 1
-    EXPECT_EQ(game->getActivePhase(), kBeginCombat);
+    game->turn().setActivePhase(kMain2); // redirects into copy 1; remaining becomes 1
+    EXPECT_EQ(game->turn().getActivePhase(), kBeginCombat);
     ASSERT_FALSE(uis[0]->stateEvents.isEmpty());
     ASSERT_EQ(uis[0]->stateEvents.last().extra_phases_size(), 1);
     EXPECT_EQ(uis[0]->stateEvents.last().extra_phases(0), kBeginCombat);
 
     uis[0]->stateEvents.clear();
-    game->setActivePhase(kEndCombat);
-    game->setActivePhase(kMain2); // enters copy 2; remaining becomes 0
-    EXPECT_EQ(game->getActivePhase(), kBeginCombat);
+    game->turn().setActivePhase(kEndCombat);
+    game->turn().setActivePhase(kMain2); // enters copy 2; remaining becomes 0
+    EXPECT_EQ(game->turn().getActivePhase(), kBeginCombat);
     ASSERT_FALSE(uis[0]->stateEvents.isEmpty());
     EXPECT_EQ(uis[0]->stateEvents.last().extra_phases_size(), 0);
 }

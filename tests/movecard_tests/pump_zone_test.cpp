@@ -163,7 +163,7 @@ TEST_F(PumpZoneTest, PumpAllHandAndGraveyardResolvesWithNothingRecorded)
     Server_Card *spell = put(players[0], "Zone All", ZoneNames::STACK);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::GRAVE));
 }
 
@@ -177,7 +177,7 @@ TEST_F(PumpZoneTest, PumpAllHandUndoRestoresTheSpell)
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::STACK));
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(PumpZoneTest, StackPumpZoneFollowsTheSpell)
@@ -187,12 +187,12 @@ TEST_F(PumpZoneTest, StackPumpZoneFollowsTheSpell)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
     // A card on the stack is followed until the turn ends, so the +1 is kept for when it becomes a permanent.
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().targetCardId, EndOfTurnBuff::kOffBattlefield);
-    EXPECT_EQ(game->getEotBuffs().first().duration.card.data(), spell);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().targetCardId, EndOfTurnBuff::kOffBattlefield);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().duration.card.data(), spell);
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 // A pump that is not perpetual ends as the card changes zone (CR 400.7), so it records nothing and the spell still
@@ -206,7 +206,7 @@ TEST_F(PumpZoneTest, PermanentOffBattlefieldRecordsNothing)
     Server_Card *spell = put(players[0], "Perm Hand", ZoneNames::STACK);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::GRAVE));
 }
 
@@ -217,7 +217,7 @@ TEST_F(PumpZoneTest, UntilEndOfTurnExileRecordsNothing)
     Server_Card *spell = put(players[0], "Eot Exile", ZoneNames::STACK);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(PumpZoneTest, PerpetualExileFollowsTheCardAndUndoDropsIt)
@@ -228,12 +228,12 @@ TEST_F(PumpZoneTest, PerpetualExileFollowsTheCardAndUndoDropsIt)
     Server_Card *spell = put(players[0], "Perp Exile", ZoneNames::STACK);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().targetCardId, EndOfTurnBuff::kOffBattlefield);
-    EXPECT_EQ(game->getEotBuffs().first().duration.card, bear);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().targetCardId, EndOfTurnBuff::kOffBattlefield);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().duration.card, bear);
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(PumpZoneTest, UntilEndOfTurnLibraryRecordsNothing)
@@ -242,7 +242,7 @@ TEST_F(PumpZoneTest, UntilEndOfTurnLibraryRecordsNothing)
     Server_Card *spell = put(players[0], "Eot Library", ZoneNames::STACK);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(PumpZoneTest, PerpetualLibraryFollowsTheCards)
@@ -251,8 +251,8 @@ TEST_F(PumpZoneTest, PerpetualLibraryFollowsTheCards)
     Server_Card *spell = put(players[0], "Perp Library", ZoneNames::STACK);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
-    ASSERT_FALSE(game->getEotBuffs().isEmpty());
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    ASSERT_FALSE(game->buffs().getEotBuffs().isEmpty());
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         EXPECT_EQ(buff.targetCardId, EndOfTurnBuff::kOffBattlefield);
         auto *card = qobject_cast<Server_Card *>(buff.duration.card);
         ASSERT_NE(card, nullptr);
@@ -271,7 +271,7 @@ TEST_F(PumpZoneTest, CombinedLibraryAndHandPumpsEachZone)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
     bool deck = false;
     bool hand = false;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         auto *card = qobject_cast<Server_Card *>(buff.duration.card);
         ASSERT_NE(card, nullptr);
         deck = deck || card->getZone()->getName() == QString(ZoneNames::DECK);

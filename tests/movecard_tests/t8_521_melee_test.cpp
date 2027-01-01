@@ -85,7 +85,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)

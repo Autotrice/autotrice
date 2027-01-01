@@ -264,7 +264,7 @@ protected:
     QStringList buffKeywords(const Server_Card *card) const
     {
         QStringList keywords;
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.targetCardId == card->getId() &&
                 buff.targetPlayerId == card->getZone()->getPlayer()->getPlayerId()) {
                 keywords << buff.addKeywords;

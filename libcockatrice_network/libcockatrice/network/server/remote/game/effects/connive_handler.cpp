@@ -142,7 +142,7 @@ public:
                 connived.subjectZoneChanges = subject->getZoneChanges();
                 serverrules::applyPublicIdentity(connived, subject);
                 connived.controllerId = controller->getPlayerId();
-                connived.turnPlayerId = game->getActivePlayer();
+                connived.turnPlayerId = game->turn().getActivePlayer();
                 if (scripts) {
                     connived.facts = serverrules::factsOf(*scripts, subject, true);
                 }
@@ -212,7 +212,7 @@ public:
                 return;
             }
         }
-        resolvearms::Step discarding{resolvearms::Step::Discard, {controller}, 0};
+        resolvearms::Step discarding{stepkind::Discard, {controller}, 0};
         discarding.discarded = pickedCards;
         discarding.causeControllerId = controller->getPlayerId();
         QVariantList
@@ -792,16 +792,6 @@ public:
         out.effects.append(std::make_shared<ConniveEffect>(ctx.library, controller, subject, discardIds, drawnDiscards,
                                                            counters, drawPlan.draws, drawPlan.loseLife, tokens, look));
         return {};
-    }
-
-    // The draw, the discard and the counter are ordinary steps, which the resolver undoes itself.
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {};
-    }
-
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
-    {
     }
 };
 

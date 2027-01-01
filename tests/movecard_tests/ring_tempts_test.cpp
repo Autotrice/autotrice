@@ -714,7 +714,7 @@ TEST_F(RingTemptsTest, LevelTwoGrantsTheAttackLoot)
     EXPECT_TRUE(grantedTriggersOf(game, server.library, other).lines.isEmpty());
     EXPECT_EQ(grantedTriggersOf(game, server.library, bear).lines.size(), 1);
 
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declareAttacker(a, bear, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirmAttackers(a), Response::RespOk);
     Server_Card *offer = topOfStack(a);
@@ -751,12 +751,12 @@ TEST_F(RingTemptsTest, LevelThreeGrantsTheBlockSacrifice)
     tempt(a);
     tempt(a);
     ASSERT_EQ(levelOf(a), 3);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declareAttacker(a, bear, b->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirmAttackers(a), Response::RespOk);
     drainOffers(a); // level 2's attack trigger
     EXPECT_EQ(grantedTriggersOf(game, server.library, bear).lines.size(), 2);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(declareBlocker(b, imp, bear, a->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirmBlockers(b), Response::RespOk);
     Server_Card *blockOffer = topOfStack(a);
@@ -779,13 +779,13 @@ TEST_F(RingTemptsTest, LevelFourGrantsTheCombatDamageDrain)
         tempt(a);
     }
     ASSERT_EQ(levelOf(a), 4);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declareAttacker(a, bear, b->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirmAttackers(a), Response::RespOk);
     drainOffers(a); // level 2's attack trigger
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(confirmBlockers(b), Response::RespOk);
-    game->setActivePhase(kCombatDamage);
+    game->turn().setActivePhase(kCombatDamage);
     ASSERT_EQ(dealCombatDamage(a), Response::RespOk);
     Server_Card *offer = topOfStack(a);
     ASSERT_NE(offer, nullptr);

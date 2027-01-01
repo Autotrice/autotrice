@@ -200,12 +200,12 @@ TEST_F(GrantedMayPlayTest, GrantedGraveyardMayPlayAppliesAndUndoes)
     Server_Card *grove = put(players[0], "Test Grove", ZoneNames::GRAVE);
     EXPECT_FALSE(listed(game, server.library, 0, grove));
     cast("Test Officer", bear);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     EXPECT_TRUE(listed(game, server.library, 0, grove)) << "the receiver's own static lets its controller play it";
     EXPECT_FALSE(listed(game, server.library, 1, grove));
     GameEventStorage ges;
     ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_FALSE(listed(game, server.library, 0, grove));
 }
 
@@ -234,7 +234,7 @@ TEST_F(GrantedMayPlayTest, GatedGrantedMayPlayStaysRefused)
     ASSERT_EQ(arrow(players[0], card, bear), Response::RespOk);
     GameEventStorage ges;
     resolve(players[0], card, ges);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty()) << "a gated MayPlay line is not run by the server";
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty()) << "a gated MayPlay line is not run by the server";
 }
 
 TEST_F(GrantedMayPlayTest, KeywordGrantedForYourTurnIsKeptApart)
@@ -246,9 +246,9 @@ TEST_F(GrantedMayPlayTest, KeywordGrantedForYourTurnIsKeptApart)
     GameEventStorage ges;
     resolve(players[0], card, ges);
     // Read: first strike counts on its controller's turn only, so it is not a plain keyword.
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().controllerTurnKeywords, QStringList{QStringLiteral("First Strike")});
-    EXPECT_TRUE(game->getEotBuffs().first().addKeywords.isEmpty());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().controllerTurnKeywords, QStringList{QStringLiteral("First Strike")});
+    EXPECT_TRUE(game->buffs().getEotBuffs().first().addKeywords.isEmpty());
 }
 
 TEST_F(GrantedMayPlayTest, GrantedCantAttackUnlessIsApplied)
@@ -256,7 +256,7 @@ TEST_F(GrantedMayPlayTest, GrantedCantAttackUnlessIsApplied)
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
     cast("Test Whip", bear);
-    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
 }
 
 } // namespace

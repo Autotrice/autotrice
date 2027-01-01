@@ -207,7 +207,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -345,10 +345,10 @@ protected:
     /// Player 0 attacks with @p name, player 1 blocks it with @p blockers; everything is confirmed.
     Server_Card *blockedAttack(const QString &name, const QList<Server_Card *> &blockers)
     {
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         Server_Card *card = attacker(name);
         EXPECT_EQ(confirm(players[0]), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         for (const Server_Card *blocker : blockers) {
             EXPECT_EQ(block(players[1], blocker, card), Response::RespOk);
         }
@@ -409,11 +409,11 @@ TEST_F(DelayedRefsTest, CockatriceDestroysItsOwnBlockerAtEndOfCombatOnce)
     EXPECT_EQ(where(blocker), QString(ZoneNames::TABLE)) << "nothing before the end of combat";
     EXPECT_TRUE(offers(players[0]).isEmpty());
 
-    game->setActivePhase(kEndCombat);
+    game->turn().setActivePhase(kEndCombat);
     resolveOnly(players[0]);
     EXPECT_EQ(where(blocker), QString(ZoneNames::GRAVE));
     EXPECT_EQ(where(other), QString(ZoneNames::TABLE));
-    game->setActivePhase(kEndCombat);
+    game->turn().setActivePhase(kEndCombat);
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "it fires once";
     EXPECT_EQ(delayedCount(), 0);
 }
@@ -426,7 +426,7 @@ TEST_F(DelayedRefsTest, CockatriceBlockingDestroysTheAttackerAndTheTriggerIsTheB
     resolveOnly(players[1]);
     // The creature that made it may be gone by then: the trigger still happens (rule 603.7).
     moveAndOffer(players[1], ZoneNames::TABLE, cockatrice, players[1], ZoneNames::GRAVE);
-    game->setActivePhase(kEndCombat);
+    game->turn().setActivePhase(kEndCombat);
     EXPECT_TRUE(offers(players[0]).isEmpty());
     EXPECT_TRUE(offers(players[2]).isEmpty());
     resolveOnly(players[1]);
@@ -448,7 +448,7 @@ TEST_F(DelayedRefsTest, EachBlockerOfADoubleBlockIsRememberedByItsOwnTrigger)
     for (const EffectStatic &entry : game->getEffectStatics()) {
         EXPECT_EQ(entry.remembered.size(), 1);
     }
-    game->setActivePhase(kEndCombat);
+    game->turn().setActivePhase(kEndCombat);
     ASSERT_EQ(offers(players[0]).size(), 2);
     ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
     EXPECT_NE(where(ogre), where(bear));
@@ -465,7 +465,7 @@ TEST_F(DelayedRefsTest, ABlockerThatLeftAndCameBackIsNotDestroyed)
     resolveOnly(players[0]);
     moveAndOffer(players[1], ZoneNames::TABLE, blocker, players[1], ZoneNames::EXILE);
     moveAndOffer(players[1], ZoneNames::EXILE, blocker, players[1], ZoneNames::TABLE);
-    game->setActivePhase(kEndCombat);
+    game->turn().setActivePhase(kEndCombat);
     resolveOnly(players[0]);
     EXPECT_EQ(where(blocker), QString(ZoneNames::TABLE)) << "rule 400.7: a new object";
 }
@@ -477,7 +477,7 @@ TEST_F(DelayedRefsTest, ABlockerThatLeftForGoodLeavesNothingToDestroy)
     blockedAttack("Test Creature Alpha", {blocker});
     resolveOnly(players[0]);
     moveAndOffer(players[1], ZoneNames::TABLE, blocker, players[1], ZoneNames::HAND);
-    game->setActivePhase(kEndCombat);
+    game->turn().setActivePhase(kEndCombat);
     resolveOnly(players[0]);
     EXPECT_EQ(where(blocker), QString(ZoneNames::HAND));
 }
@@ -491,7 +491,7 @@ TEST_F(DelayedRefsTest, ABlockerThatLeftBeforeTheTriggerWasMadeIsNotRemembered)
     moveAndOffer(players[1], ZoneNames::EXILE, blocker, players[1], ZoneNames::TABLE);
     resolveOnly(players[0]);
     ASSERT_EQ(delayedCount(), 1);
-    game->setActivePhase(kEndCombat);
+    game->turn().setActivePhase(kEndCombat);
     resolveOnly(players[0]);
     EXPECT_EQ(where(blocker), QString(ZoneNames::TABLE));
 }
@@ -503,7 +503,7 @@ TEST_F(DelayedRefsTest, ABlockerUnderAnotherPlayersControlIsStillDestroyed)
     blockedAttack("Test Creature Alpha", {blocker});
     resolveOnly(players[0]);
     moveAndOffer(players[1], ZoneNames::TABLE, blocker, players[2], ZoneNames::TABLE);
-    game->setActivePhase(kEndCombat);
+    game->turn().setActivePhase(kEndCombat);
     resolveOnly(players[0]);
     EXPECT_EQ(where(blocker), QString(ZoneNames::GRAVE)) << "a change of controller is not a new object";
 }
@@ -519,7 +519,7 @@ TEST_F(DelayedRefsTest, UndoTakesBackTheTriggerAndThenTheDestruction)
     resolveOnly(players[0]); // the offer is back
     ASSERT_EQ(delayedCount(), 1);
 
-    game->setActivePhase(kEndCombat);
+    game->turn().setActivePhase(kEndCombat);
     resolveOnly(players[0]);
     ASSERT_EQ(where(blocker), QString(ZoneNames::GRAVE));
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
@@ -532,7 +532,7 @@ TEST_F(DelayedRefsTest, TolarianEntrancerGainsControlOfItsBlocker)
     Server_Card *blocker = place(players[1], "Test Ogre", ZoneNames::TABLE);
     blockedAttack("Test Creature Charlie", {blocker});
     resolveOnly(players[0]);
-    game->setActivePhase(kEndCombat);
+    game->turn().setActivePhase(kEndCombat);
     resolveOnly(players[0]);
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().contains(blocker));
 }
@@ -553,7 +553,7 @@ TEST_F(DelayedRefsTest, TheDamagedCreatureIsDestroyedAtEndOfCombat)
     ges.sendToGame(game);
     ASSERT_EQ(where(blocker), QString(ZoneNames::TABLE));
     resolveOnly(players[0]);
-    game->setActivePhase(kEndCombat);
+    game->turn().setActivePhase(kEndCombat);
     resolveOnly(players[0]);
     EXPECT_EQ(where(blocker), QString(ZoneNames::GRAVE));
 }
@@ -568,7 +568,7 @@ TEST_F(DelayedRefsTest, TheLocustGodReturnsToHandAtTheNextEndStep)
     resolveOnly(players[0]);
     ASSERT_EQ(delayedCount(), 1);
     EXPECT_EQ(where(god), QString(ZoneNames::GRAVE));
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     resolveOnly(players[0]);
     EXPECT_EQ(where(god), QString(ZoneNames::HAND));
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
@@ -583,7 +583,7 @@ TEST_F(DelayedRefsTest, ACardThatLeftTheGraveyardAndCameBackStaysThere)
     resolveOnly(players[0]);
     moveAndOffer(players[0], ZoneNames::GRAVE, god, players[0], ZoneNames::EXILE);
     moveAndOffer(players[0], ZoneNames::EXILE, god, players[0], ZoneNames::GRAVE);
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     for (Server_Card *offer : offers(players[0])) {
         EXPECT_EQ(resolveCmd(players[0], offer), Response::RespOk);
     }
@@ -599,7 +599,7 @@ TEST_F(DelayedRefsTest, NineLivesFamiliarReturnsWithOneFewerRevivalCounter)
     moveAndOffer(players[0], ZoneNames::TABLE, cat, players[0], ZoneNames::GRAVE);
     resolveOnly(players[0]);
     ASSERT_EQ(delayedCount(), 1);
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     resolveOnly(players[0]);
     EXPECT_EQ(where(cat), QString(ZoneNames::TABLE));
     EXPECT_EQ(cat->getCounter(cat->counterIdForType(QStringLiteral("REVIVAL"))), 2);
@@ -612,7 +612,7 @@ TEST_F(DelayedRefsTest, NineLivesFamiliarWithOneCounterReturnsWithNone)
     ASSERT_TRUE(cat->setCounterByType(QStringLiteral("REVIVAL"), 1));
     moveAndOffer(players[0], ZoneNames::TABLE, cat, players[0], ZoneNames::GRAVE);
     resolveOnly(players[0]);
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     resolveOnly(players[0]);
     EXPECT_EQ(where(cat), QString(ZoneNames::TABLE));
     EXPECT_EQ(cat->getCounter(cat->counterIdForType(QStringLiteral("REVIVAL"))), 0);
@@ -683,7 +683,7 @@ TEST_F(DelayedRefsTest, LifelineReturnsEachPlayersCreatureToItsOwner)
     moveAndOffer(players[2], ZoneNames::TABLE, second, players[2], ZoneNames::GRAVE);
     resolveOnly(players[0]);
     ASSERT_EQ(delayedCount(), 2);
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     ASSERT_EQ(offers(players[0]).size(), 2);
     ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
     ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);
@@ -700,7 +700,7 @@ TEST_F(DelayedRefsTest, BroodOfCockroachesLosesLifeEvenWhenTheCardMovedOn)
     resolveOnly(players[0]);
     moveAndOffer(players[0], ZoneNames::GRAVE, brood, players[0], ZoneNames::EXILE);
     EXPECT_EQ(life(players[0]), before);
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     resolveOnly(players[0]);
     EXPECT_EQ(life(players[0]), before - 1);
     EXPECT_EQ(where(brood), QString(ZoneNames::EXILE));

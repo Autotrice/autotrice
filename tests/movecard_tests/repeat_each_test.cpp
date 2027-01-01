@@ -1363,8 +1363,8 @@ TEST_F(RepeatEachTest, SylvanLibraryOrdersTheChosenCardsThenPaysOrPutsBack)
     // One card in hand from before this turn, one drawn earlier this turn through the draw path.
     Server_Card *old = put(p, "Test Bear", ZoneNames::HAND);
     ASSERT_NE(old, nullptr);
-    game->setActivePlayer(p->getPlayerId());
-    game->setActivePhase(2); // draw step
+    game->turn().setActivePlayer(p->getPlayerId());
+    game->turn().setActivePhase(2); // draw step
     GameEventStorage earlyDraw;
     ASSERT_EQ(p->drawCards(earlyDraw, 1), Response::RespOk);
     const int handBefore = handSize(p);
@@ -1445,10 +1445,10 @@ TEST_F(RepeatEachTest, SylvanLibraryCancelledAfterShowingTheDrawStillDraws)
         Server_Player *p = players[0];
         put(p, "Sylvan Library");
         // a card drawn earlier this turn, so there is a choice to ask
-        game->setActivePlayer(p->getPlayerId());
+        game->turn().setActivePlayer(p->getPlayerId());
         GameEventStorage earlyDraw;
         ASSERT_EQ(p->drawCards(earlyDraw, 1), Response::RespOk);
-        game->setActivePhase(2); // draw step
+        game->turn().setActivePhase(2); // draw step
         const int handBefore = handSize(p);
         const QList<Server_Card *> top = zone(p, ZoneNames::DECK)->getCards().mid(0, 2);
         const int topIds[] = {top.at(0)->getId(), top.at(1)->getId()};
@@ -1538,8 +1538,8 @@ TEST_F(RepeatEachTest, SylvanLibraryAtLowLifeOffersOnlyThePaymentLeft)
     put(p, "Sylvan Library");
     GameEventStorage lifeEvents;
     p->changeLife(5 - p->getLifeTotal(), lifeEvents);
-    game->setActivePlayer(p->getPlayerId());
-    game->setActivePhase(2); // draw step
+    game->turn().setActivePlayer(p->getPlayerId());
+    game->turn().setActivePhase(2); // draw step
     GameEventStorage earlyDraw;
     ASSERT_EQ(p->drawCards(earlyDraw, 1), Response::RespOk);
     Server_CardZone *stack = zone(p, ZoneNames::STACK);

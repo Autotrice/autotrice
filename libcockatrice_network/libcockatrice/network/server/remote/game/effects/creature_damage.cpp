@@ -114,7 +114,7 @@ bool cantBeRegenerated(Server_Game *game,
         if (spec.condition.conditional) {
             rules::BoardView board = serverrules::buildBoard(players, library, controller, source,
                                                              serverrules::anyTypeChangingStatic(players, library));
-            board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
+            board.yourTurn = game->turn().getActivePlayer() == controller->getPlayerId();
             if (spec.condition.evaluate(spec.condition.measure(board, face->svars)) != rules::Match::Yes) {
                 return false;
             }
@@ -169,7 +169,7 @@ bool wouldRegenerate(Server_Game *game,
     if (!controller) {
         return false;
     }
-    const bool shield = game->regenShieldsOf(controller->getPlayerId(), card->getId()) > 0;
+    const bool shield = game->buffs().regenShieldsOf(controller->getPlayerId(), card->getId()) > 0;
     return (shield || hasSelfRegeneration(library, card)) && !cantBeRegenerated(game, library, controller, card);
 }
 
@@ -195,7 +195,7 @@ void regenerateCard(Server_Game *game,
     EndOfTurnBuff shield;
     bool found = false;
     if (!intrinsic) {
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.regenShield && buff.targetPlayerId == playerId && buff.targetCardId == card->getId()) {
                 shield = buff;
                 found = true;
@@ -205,7 +205,7 @@ void regenerateCard(Server_Game *game,
         if (!found) {
             return;
         }
-        game->removeEotBuffs({shield});
+        game->buffs().removeEotBuffs({shield});
     }
     // The shield was used (or the card regenerates itself), so this permanent regenerated once more
     // this turn. The resolve's history snapshot puts it back if the resolve is undone.
@@ -476,7 +476,7 @@ DestructionSave destroyOutcome(Server_Game *game,
 /// The step that takes the shield counter off @p card in place of its destruction.
 Step shieldStep(Server_Card *card, Server_Player *controller)
 {
-    Step step{Step::Handler, {}, 0};
+    Step step{stepkind::Handler, {}, 0};
     step.effect = std::make_shared<ShieldCounterEffect>(controller, card);
     return step;
 }
@@ -485,7 +485,7 @@ Step shieldStep(Server_Card *card, Server_Player *controller)
 /// @p aura only removes the damage: the Aura is indestructible, or leaves in the same step as everything else.
 Step umbraStep(Server_Card *card, Server_Player *controller, Server_Card *aura, bool sacrifice)
 {
-    Step step{Step::Umbra, {}, 0};
+    Step step{stepkind::Umbra, {}, 0};
     step.umbraSacrifice = sacrifice;
     step.card = card;
     step.controller = controller;
@@ -643,7 +643,7 @@ void moveDying(GameEventStorage &ges,
                         if (!leavingSet.contains({attOwner, attached->getId()})) {
                             undoStep.detachedAttachments.append({attOwner, attached->getId(),
                                                                  battlefield->getPlayerId(), permanent->getId(),
-                                                                 attached->isBestowed()});
+                                                                 attached->castAs().mode == CastMode::Bestow});
                         }
                     }
                 }
@@ -728,7 +728,7 @@ QString umbraSave(Server_Game *game,
         grant.targetCardId = card->getId();
         grant.addKeywords = {QStringLiteral("Indestructible")};
         grant.sourceName = nameOf(aura);
-        Step pump{Step::Pump, {}, 0};
+        Step pump{stepkind::Pump, {}, 0};
         pump.buffs.append(grant);
         resolvearms::executePumpStep(game, pump, record.steps, ges);
     } else if (card->getDamage() > 0) {
@@ -1245,7 +1245,7 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
             cmd.set_target_zone(ZoneNames::TABLE);
             cmd.set_target_card_id(newParentId);
             if (att.bestowed) {
-                attCard->setBestowed(true);
+                attCard->setCastMode(CastMode::Bestow);
                 serverrules::invalidateActiveEvalCache(game);
             }
             attOwner->cmdAttachCard(cmd, rc, ges);

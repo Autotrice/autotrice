@@ -370,7 +370,7 @@ TEST_F(T81048ExcessDamageTriggerTest, CombatDamageDoesNotTriggerANoncombatWatche
     put(players[0], "Test Furnace");
     Server_Card *brute = put(players[0], "Test Brute");
     Server_Card *wall = put(players[1], "Test Wall");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     Command_DeclareAttacker attack;
     attack.set_card_id(brute->getId());
     attack.set_defender_player_id(players[1]->getPlayerId());
@@ -382,7 +382,7 @@ TEST_F(T81048ExcessDamageTriggerTest, CombatDamageDoesNotTriggerANoncombatWatche
     confirm.set_step(Command_ConfirmCombat::ATTACKERS);
     GameEventStorage g2;
     ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, g2), Response::RespOk);
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     Command_DeclareBlocker block;
     block.set_card_id(wall->getId());
     block.set_attacker_player_id(0);

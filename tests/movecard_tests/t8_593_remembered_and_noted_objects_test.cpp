@@ -259,11 +259,11 @@ TEST_F(T8593Test, GoadsTheTokenTheCopyMade)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     const QList<Server_Card *> mine = players[0]->getZones().value(ZoneNames::TABLE)->getCards();
     ASSERT_EQ(mine.size(), 1) << refusalOf(ges).toStdString();
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().targetCardId, mine.first()->getId());
-    EXPECT_EQ(game->getEotBuffs().first().goadedBy, players[0]->getPlayerId());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().targetCardId, mine.first()->getId());
+    EXPECT_EQ(game->buffs().getEotBuffs().first().goadedBy, players[0]->getPlayerId());
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(players[0]->getZones().value(ZoneNames::TABLE)->getCards().isEmpty());
 }
 
@@ -277,11 +277,11 @@ TEST_F(T8593Test, AnimatesTheTokenTheCopyMade)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     const QList<Server_Card *> mine = players[0]->getZones().value(ZoneNames::TABLE)->getCards();
     ASSERT_EQ(mine.size(), 1) << refusalOf(ges).toStdString();
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().targetCardId, mine.first()->getId());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().targetCardId, mine.first()->getId());
     game->recomputeStatics(ges);
     EXPECT_EQ(mine.first()->getPT(), QString("5/5"));
     EXPECT_NE(bear->getPT(), QString("5/5"));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }

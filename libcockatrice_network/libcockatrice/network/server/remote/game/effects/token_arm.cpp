@@ -257,7 +257,7 @@ QString planTokenArm(PlanArmContext &arm,
                 facts.controllerId = tokenOwner->getPlayerId();
                 plannedTokenFacts.append(facts);
             }
-            Step copyStep{Step::Handler, {}, 0};
+            Step copyStep{stepkind::Handler, {}, 0};
             copyStep.effect = copyEffect;
             steps.append(copyStep);
             continue;
@@ -271,7 +271,7 @@ QString planTokenArm(PlanArmContext &arm,
                 plannedTokenFacts.append(facts);
             }
         }
-        Step step{Step::CreateTokens, {}, 0};
+        Step step{stepkind::CreateTokens, {}, 0};
         step.controller = tokenOwner;
         step.endStepAction = static_cast<int>(perOwnerPlan.atEot);
         step.endStepCondition = static_cast<int>(perOwnerPlan.atEotCondition);
@@ -304,10 +304,10 @@ QString planTokenArm(PlanArmContext &arm,
                                 tokScript->faces[0].types.split(QLatin1Char(' ')).contains(QStringLiteral("Creature")));
         }
         if (perOwnerPlan.attacking != rules::TokenEffect::Attacking::None && anyCreatureToken &&
-            perOwnerPlan.total > 0 && game->getActivePlayer() == tokenOwner->getPlayerId() &&
-            game->getActivePhase() >= combat::FIRST_PHASE && game->getActivePhase() <= combat::LAST_PHASE &&
-            game->getCombat().isActive()) {
-            // Rule 508.4: made during combat, the tokens join it attacking, never declared.
+            perOwnerPlan.total > 0 && game->turn().getActivePlayer() == tokenOwner->getPlayerId() &&
+            game->turn().getActivePhase() >= combat::FIRST_PHASE &&
+            game->turn().getActivePhase() <= combat::LAST_PHASE && game->getCombat().isActive()) {
+            // CR 508.4: tokens made during combat, they join it attacking, never declared.
             using Attacking = rules::TokenEffect::Attacking;
             const CombatState &combatNow = game->getCombat();
             auto attackOf = [&](const Server_Card *attacker) -> const CombatAttack * {
@@ -519,6 +519,47 @@ QString planTokenArm(PlanArmContext &arm,
     }
     tokensPlanned = runningTotal;
     return {};
+}
+
+} // namespace resolvearms
+
+namespace resolvearms
+{
+namespace
+{
+
+class TokenArmHandler : public ArmHandler
+{
+public:
+    [[nodiscard]] QString family() const override
+    {
+        return QStringLiteral("TokenArm");
+    }
+    [[nodiscard]] QStringList apis() const override
+    {
+        return {QStringLiteral("Token")};
+    }
+    [[nodiscard]] bool claims(const rules::ScriptAbility &, const ArmLink &at) const override
+    {
+        return !at.targeted || at.countsTargetedPlayers || at.tokenOwnerReadsTarget;
+    }
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        ArmLink &at = *ctx.arm;
+        ArmOutcome outcome;
+        const QString reason =
+            planTokenArm(at.context, link, at.countsTargetedPlayers, at.token, at.linkIndex, outcome);
+        at.returns = outcome == ArmOutcome::Return;
+        out.counts = !at.returns;
+        return reason;
+    }
+};
+
+} // namespace
+
+std::shared_ptr<const ArmHandler> makeTokenArmHandler()
+{
+    return std::make_shared<TokenArmHandler>();
 }
 
 } // namespace resolvearms

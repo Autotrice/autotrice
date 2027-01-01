@@ -886,7 +886,7 @@ bool setPickKind(const ClassifiedCostPart &cls, AltCostPick &pick)
         case K::Discard:
             pick.kind = AltCostPick::Discard;
             return true;
-        case K::ReturnToHand: // KW-NINJUTSU: `Return<1/Creature.attacking+unblocked>`
+        case K::ReturnToHand: // `Return<1/Creature.attacking+unblocked>`
             pick.kind = AltCostPick::ReturnToHand;
             return true;
         case K::Exile: // a battlefield permanent the payer picks is exiled (`Exile<N/valid>`)

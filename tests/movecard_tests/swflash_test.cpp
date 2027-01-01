@@ -150,7 +150,7 @@ protected:
 TEST_F(SwflashTest, CommandZoneFlashEffectGrantsInstantSpeedUntilUndone)
 {
     startGame();
-    Server_Player *p = players[game->getActivePlayer()];
+    Server_Player *p = players[game->turn().getActivePlayer()];
     Server_Card *refuge = put(p, "Test Refuge", ZoneNames::STACK);
     Server_Card *rock = put(p, "Test Rock", ZoneNames::HAND);
     ASSERT_NE(refuge, nullptr);
@@ -174,8 +174,8 @@ TEST_F(SwflashTest, CommandZoneFlashEffectGrantsInstantSpeedUntilUndone)
 TEST_F(SwflashTest, CommandZoneCardGrantsFlashToItsOwnerOnlyWhileThere)
 {
     startGame(true); // the command zone exists in Commander games
-    Server_Player *p = players[game->getActivePlayer()];
-    Server_Player *other = players[(game->getActivePlayer() + 1) % 3];
+    Server_Player *p = players[game->turn().getActivePlayer()];
+    Server_Player *other = players[(game->turn().getActivePlayer() + 1) % 3];
     Server_Card *rock = put(p, "Test Rock", ZoneNames::HAND);
     Server_Card *theirs = put(other, "Test Rock", ZoneNames::HAND);
     GameCommand command;
@@ -201,8 +201,8 @@ TEST_F(SwflashTest, CommandZoneCardGrantsFlashToItsOwnerOnlyWhileThere)
 TEST_F(SwflashTest, CommandZoneCardStopsTheOpponentsCasts)
 {
     startGame(true); // the command zone exists in Commander games
-    Server_Player *p = players[game->getActivePlayer()];
-    Server_Player *other = players[(game->getActivePlayer() + 1) % 3];
+    Server_Player *p = players[game->turn().getActivePlayer()];
+    Server_Player *other = players[(game->turn().getActivePlayer() + 1) % 3];
     Server_Card *mine = put(p, "Test Rock", ZoneNames::HAND);
     Server_Card *theirs = put(other, "Test Rock", ZoneNames::HAND);
     Server_Card *bear = put(other, "Test Bear", ZoneNames::HAND);
@@ -219,7 +219,7 @@ TEST_F(SwflashTest, CommandZoneCardStopsTheOpponentsCasts)
 TEST_F(SwflashTest, CommandZoneStaticOnAPermanentNeverGrantsFlash)
 {
     startGame();
-    Server_Player *p = players[game->getActivePlayer()];
+    Server_Player *p = players[game->turn().getActivePlayer()];
     Server_Card *inert = put(p, "Test Inert");
     Server_Card *rock = put(p, "Test Rock", ZoneNames::HAND);
     ASSERT_NE(inert, nullptr);

@@ -185,18 +185,18 @@ TEST_F(ManaGateTest, SorcerySpeedManaAbilityIsOnlyUsableInYourMainPhase)
     startGame();
     Server_Card *speedy = put(players[0], QStringLiteral("Test Speedy"));
     const QStringList g{QStringLiteral("G")};
-    game->setActivePhase(3); // first main phase
+    game->turn().setActivePhase(3); // first main phase
     floatMana(1);
     EXPECT_EQ(tap(players[0], speedy, 0, g).code, Response::RespOk);
     speedy->setTapped(false);
-    game->setActivePhase(4); // combat
+    game->turn().setActivePhase(4); // combat
     GameEventStorage unused;
     const Tapped combat = tap(players[0], speedy, 0, g);
     EXPECT_NE(combat.code, Response::RespOk);
     ASSERT_TRUE(combat.hasResponse);
     EXPECT_NE(QString::fromStdString(combat.response.reason()).indexOf("main phase"), -1);
     speedy->setTapped(false);
-    game->setActivePhase(9); // second main phase
+    game->turn().setActivePhase(9); // second main phase
     floatMana(1);
     EXPECT_EQ(tap(players[0], speedy, 0, g).code, Response::RespOk);
 }
@@ -206,8 +206,8 @@ TEST_F(ManaGateTest, SorcerySpeedManaAbilityNeedsYourTurn)
 {
     startGame();
     Server_Card *speedy = put(players[0], QStringLiteral("Test Speedy"));
-    game->nextTurn(); // the opponent's turn
-    game->setActivePhase(3);
+    game->turn().nextTurn(); // the opponent's turn
+    game->turn().setActivePhase(3);
     floatMana(1); // tapped on the opponent's turn, so a pool of their own
     EXPECT_NE(tap(players[0], speedy, 0, {QStringLiteral("G")}).code, Response::RespOk);
     EXPECT_EQ(totalPool(players[0]), 1);
@@ -218,16 +218,16 @@ TEST_F(ManaGateTest, ActivationPhasesManaAbilityIsOnlyUsableInTheNamedPhases)
 {
     startGame();
     Server_Card *cache = put(players[0], QStringLiteral("Test Cache"));
-    game->setActivePhase(1); // upkeep
+    game->turn().setActivePhase(1); // upkeep
     EXPECT_EQ(tap(players[0], cache).code, Response::RespOk);
     cache->setTapped(false);
-    game->setActivePhase(10); // end of turn
+    game->turn().setActivePhase(10); // end of turn
     const Tapped end = tap(players[0], cache);
     EXPECT_NE(end.code, Response::RespOk);
     ASSERT_TRUE(end.hasResponse);
     EXPECT_NE(QString::fromStdString(end.response.reason()).indexOf("phase"), -1);
     EXPECT_FALSE(cache->getTapped());
-    game->setActivePhase(9); // second main phase: the end of the listed range
+    game->turn().setActivePhase(9); // second main phase: the end of the listed range
     EXPECT_EQ(tap(players[0], cache).code, Response::RespOk);
 }
 
@@ -237,7 +237,7 @@ TEST_F(ManaGateTest, PlayerTurnGateBesideALimitIsEnforced)
 {
     startGame();
     Server_Card *vivi = put(players[0], QStringLiteral("Test Vivi"));
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     floatMana(2);
     const QStringList g{QStringLiteral("G")};
     EXPECT_EQ(tap(players[0], vivi, 0, g).code, Response::RespOk);
@@ -248,8 +248,8 @@ TEST_F(ManaGateTest, PlayerTurnGateBesideALimitIsEnforced)
     EXPECT_EQ(totalPool(players[0]), 2); // paid {1} twice, added one
     EXPECT_EQ(vivi->getActivationCount(0, game->getTurnEpoch()), 1);
 
-    game->nextTurn(); // the opponent's turn: mana pools empty
-    game->setActivePhase(3);
+    game->turn().nextTurn(); // the opponent's turn: mana pools empty
+    game->turn().setActivePhase(3);
     floatMana(1); // the Forest itself is ungated, so there is mana to pay with
     const Tapped theirs = tap(players[0], vivi, 0, g);
     EXPECT_NE(theirs.code, Response::RespOk);
@@ -257,8 +257,8 @@ TEST_F(ManaGateTest, PlayerTurnGateBesideALimitIsEnforced)
     EXPECT_NE(QString::fromStdString(theirs.response.reason()).indexOf("condition is not met"), -1);
     EXPECT_EQ(vivi->getActivationCount(0, game->getTurnEpoch()), 0); // a fresh turn counts nothing
 
-    game->nextTurn(); // the controller's turn again: a fresh count
-    game->setActivePhase(3);
+    game->turn().nextTurn(); // the controller's turn again: a fresh count
+    game->turn().setActivePhase(3);
     floatMana(1);
     EXPECT_EQ(tap(players[0], vivi, 0, g).code, Response::RespOk);
 }
@@ -272,7 +272,7 @@ TEST_F(ManaGateTest, TheAutoPayerNeverSpendsAGatedManaAbility)
     Server_Card *cache = put(players[0], QStringLiteral("Test Cache"));
     Server_Card *plain = put(players[0], QStringLiteral("Test Limit"));
     Server_Card *forest = put(players[0], QStringLiteral("Forest"));
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     const QList<ManaSource> before = ManaTapper(game, players[0], server.library).sources();
     bool sawForest = false;
     for (const ManaSource &source : before) {

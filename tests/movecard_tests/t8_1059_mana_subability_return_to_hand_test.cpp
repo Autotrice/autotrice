@@ -140,10 +140,10 @@ Response::ResponseCode tapForMana(Server_Player *p, Server_Card *card)
 
 void toTurnOf(Server_Game *game, int playerId)
 {
-    for (int i = 0; i < 6 && game->getActivePlayer() != playerId; ++i) {
-        game->nextTurn();
+    for (int i = 0; i < 6 && game->turn().getActivePlayer() != playerId; ++i) {
+        game->turn().nextTurn();
     }
-    ASSERT_EQ(game->getActivePlayer(), playerId);
+    ASSERT_EQ(game->turn().getActivePlayer(), playerId);
 }
 
 TEST_F(T81059ManaSubabilityReturnToHandTest, RealScriptTapMarksThenReturnsAtNextUntap)

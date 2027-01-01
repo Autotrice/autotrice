@@ -171,7 +171,7 @@ TEST_F(DamageCounterHistoryTest, DamageIsTalliedPerPlayerAndPerObject)
     EXPECT_EQ(count(game, "Count$TotalDamageReceivedThisTurn", b, a, bear), 1);
     EXPECT_EQ(count(game, "Count$TotalDamageReceivedThisTurn", a, b, giant), 0);
     EXPECT_EQ(count(game, "Count$TotalDamageDoneByThisTurn", a, b), std::nullopt);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(count(game, "Count$MaxOppDamageThisTurn", a, b), 0);
 }
 

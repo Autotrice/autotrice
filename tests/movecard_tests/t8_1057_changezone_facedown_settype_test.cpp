@@ -179,7 +179,7 @@ TEST_F(T81057Test, ReturnsFaceDownAsAForestLandWithNoCreatureType)
     Server_Card *entered = zone(players[0], ZoneNames::TABLE)->getCards().first();
     ASSERT_TRUE(entered->getFaceDown());
     QStringList types{QStringLiteral("Creature")}; // what a face-down permanent starts with
-    EXPECT_TRUE(game->eotApplyTypes(players[0]->getPlayerId(), entered->getId(), types));
+    EXPECT_TRUE(game->buffs().eotApplyTypes(players[0]->getPlayerId(), entered->getId(), types));
     EXPECT_TRUE(types.contains(QStringLiteral("Land")));
     EXPECT_TRUE(types.contains(QStringLiteral("Forest")));
     EXPECT_FALSE(types.contains(QStringLiteral("Creature")));
@@ -212,7 +212,7 @@ TEST_F(T81057Test, UndoRestoresTheGraveyardCard)
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), 0);
     ASSERT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
     EXPECT_FALSE(zone(players[0], ZoneNames::GRAVE)->getCards().first()->getFaceDown());
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         EXPECT_TRUE(buff.addTypes.isEmpty()) << "the type buff is taken back with the move";
     }
 }

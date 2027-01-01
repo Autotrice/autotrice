@@ -269,7 +269,7 @@ TEST_F(T5ReplCountEventsTest, DamageIsADoubledLossToo)
 {
     startGame();
     table(players[0], "Test Bloodletter");
-    game->setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePlayer(players[0]->getPlayerId());
     GameEventStorage ges;
     ASSERT_EQ(run(players[0], "Test Bolt", ges), Response::RespOk);
     EXPECT_EQ(life(players[1]), 30); // damage is life loss: 5 becomes 10 on the holder's turn
@@ -290,12 +290,12 @@ TEST_F(T5ReplCountEventsTest, OpponentLossDoublesOnlyOnTheHoldersTurn)
 {
     startGame();
     table(players[0], "Test Bloodletter");
-    game->setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePlayer(players[0]->getPlayerId());
     GameEventStorage own;
     ASSERT_EQ(run(players[0], "Test Drain", own), Response::RespOk);
     EXPECT_EQ(life(players[1]), 30); // 40 - 5 * 2
 
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     GameEventStorage other;
     ASSERT_EQ(run(players[0], "Test Drain", other), Response::RespOk);
     EXPECT_EQ(life(players[1]), 25); // not the holder's turn: no doubling
@@ -307,7 +307,7 @@ TEST_F(T5ReplCountEventsTest, ADoubledLifePaymentIsUndoneInFull)
     startGame();
     table(players[0], "Test Bloodletter");
     table(players[1], "Test Life Well");
-    game->setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePlayer(players[0]->getPlayerId());
     Server_Card *well = nullptr;
     for (Server_Card *card : zone(players[1], ZoneNames::TABLE)->getCards()) {
         if (card->getName() == QLatin1String("Test Life Well")) {
@@ -329,7 +329,7 @@ TEST_F(T5ReplCountEventsTest, ADoubledLifePaymentIsUndoneInFull)
     EXPECT_EQ(life(players[1]), 40);
 
     // Off the holder's turn the payment is 2, and undo gives back 2.
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     GameEventStorage paid2;
     ASSERT_EQ(players[1]->processGameCommand(command, rc, paid2), Response::RespOk);
     EXPECT_EQ(life(players[1]), 38);
@@ -343,7 +343,7 @@ TEST_F(T5ReplCountEventsTest, ADoubledLifeCostOnASpellIsUndoneInFull)
     // The pay step's life cost doubles on the Bloodletter holder's turn; undo gives back what it cost.
     startGame();
     table(players[0], "Test Bloodletter");
-    game->setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePlayer(players[0]->getPlayerId());
     Server_Card *spell = put(players[1], "Test Life Spell", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
     Command_PayCost pay;
@@ -417,7 +417,7 @@ TEST_F(T5ReplCountEventsTest, BloodletterLeavesItsHoldersOwnLossAlone)
 {
     startGame();
     table(players[0], "Test Bloodletter");
-    game->setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePlayer(players[0]->getPlayerId());
     GameEventStorage ges;
     ASSERT_EQ(run(players[0], "Test Self Drain", ges), Response::RespOk);
     EXPECT_EQ(life(players[0]), 37); // only opponents' losses double
@@ -439,7 +439,7 @@ TEST_F(T5ReplCountEventsTest, AGatedDoublerAppliesOnlyWhileItsGateHolds)
     // The prevent and doubling branches read the line's gate, as the floor does.
     startGame();
     table(players[0], "Test Gated Letter");
-    game->setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePlayer(players[0]->getPlayerId());
     GameEventStorage without;
     ASSERT_EQ(run(players[0], "Test Drain", without), Response::RespOk);
     EXPECT_EQ(life(players[1]), 35); // no creature: no doubling
@@ -457,7 +457,7 @@ TEST_F(T5ReplCountEventsTest, DoublingComesBeforeTheFloor)
     table(players[0], "Test Bloodletter");
     table(players[1], "Test Worship Creature");
     table(players[1], "Test Bear");
-    game->setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePlayer(players[0]->getPlayerId());
     setLife(players[1], 6);
     GameEventStorage ges;
     ASSERT_EQ(run(players[0], "Test Bolt", ges), Response::RespOk);

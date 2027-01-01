@@ -309,8 +309,8 @@ protected:
     {
         startGame();
         put(players[0], "Test Faramir");
-        game->setActivePlayer(0);
-        game->setActivePhase(10);
+        game->turn().setActivePlayer(0);
+        game->turn().setActivePhase(10);
         ASSERT_EQ(offersOn(players[0]), 1);
         GameEventStorage first;
         ASSERT_EQ(resolve(players[0], firstOffer(players[0]), first), Response::RespOk)
@@ -321,12 +321,12 @@ protected:
         ASSERT_EQ(answer(players[0], game->getPendingResolve()->promptId, {0}, pick), Response::RespOk);
         ASSERT_EQ(game->getPendingResolve(), nullptr);
         ASSERT_EQ(game->getEffectStatics().size(), 1) << gaps().join(" | ").toStdString();
-        game->setActivePlayer(1);
-        game->setActivePhase(1);
+        game->turn().setActivePlayer(1);
+        game->turn().setActivePhase(1);
         if (attacked) {
             game->noteAttackedPlayer({1, 0}, players[0]->getPlayerId(), true, players[1]->getPlayerId(), true);
         }
-        game->setActivePhase(10);
+        game->turn().setActivePhase(10);
         ASSERT_EQ(offersOn(players[0]), 1);
         handBefore = handSize(players[0]);
         GameEventStorage second;

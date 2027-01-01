@@ -128,7 +128,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -286,7 +286,7 @@ TEST_F(TokenAttackingTest, WheneverYouAttackMakesOneAttackingTokenPerOpponent)
     NEED_FORGE();
     startGame();
     place(players[0], "Adeline, Resplendent Cathar", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Bear", 1);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);
@@ -318,7 +318,7 @@ TEST_F(TokenAttackingTest, WhenYouAttackWithThisCreatureMakesAGoblinPerOpponent)
 {
     NEED_FORGE();
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Ainok Strike Leader", 2);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);
@@ -338,7 +338,7 @@ TEST_F(TokenAttackingTest, TrueFormAttacksWhatItsSourceAttacksAndDealsDamageAndU
 {
     NEED_FORGE();
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *adept = attacker("Falconer Adept", 2);
     adept->setPT(QStringLiteral("2/3")); // a client sends the printed values; the server does not read them from the script
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
@@ -357,7 +357,7 @@ TEST_F(TokenAttackingTest, TrueFormAttacksWhatItsSourceAttacksAndDealsDamageAndU
     EXPECT_EQ(tokenAttack->defenderPlayerId, players[2]->getPlayerId()) << "the player its source attacks";
 
     // It deals combat damage like a declared attacker.
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(confirmBlockers(players[2]), Response::RespOk);
     const int lifeBefore = players[2]->getLifeTotal();
     {
@@ -384,7 +384,7 @@ TEST_F(TokenAttackingTest, AutomationOffAutomatesNothing)
     NEED_FORGE();
     startGame(false);
     place(players[0], "Adeline, Resplendent Cathar", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     EXPECT_TRUE(offers(players[0]).isEmpty());
     EXPECT_FALSE(game->getCombat().isActive());
 }

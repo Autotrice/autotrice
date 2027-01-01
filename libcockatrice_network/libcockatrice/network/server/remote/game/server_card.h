@@ -24,6 +24,7 @@
 #include "effect_duration.h"
 #include "remembered_object.h"
 #include "server_arrowtarget.h"
+#include "server_cast_choice.h"
 
 #include <QList>
 #include <QMap>
@@ -596,9 +597,11 @@ struct CardRulesState
     /// zone change (the resolve reads it before moving); R: no (server-only); U: yes (whole-struct snapshot; the Play
     /// undo moves the card back, which clears it).
     bool exileInsteadOfGrave = false;
-    /// Server-only: the spell was paid with its Escape cost, so a Harmonize or Jump-start given to the card doesn't
-    /// exile it. Z: cleared on any zone change; R: no (server-only); U: yes (whole-struct snapshot).
-    bool escapeCast = false;
+    /// How the spell was cast (CR 601.2b, 118.9a), server-only: CostPayer sets the mode as it charges the
+    /// cost, and a payment undo puts it back. It decides what the spell and the permanent it becomes do (evoke
+    /// sacrifice, prototype face, warp exile and so on). Z: cleared with the cast payment, Escape on any zone change;
+    /// R: no; U: yes. Read while the card is on the stack or battlefield.
+    CastChoice castAs_;
     /// Server-only: the spell resolved off the stack (not countered or fizzled), set just before the move
     /// off the stack so the ZoneChanged event records it. Z: cleared on any zone change; R: no (server-only); U: yes
     /// (whole-struct snapshot; undoing the resolve restores the pre-resolve false).
@@ -715,43 +718,9 @@ struct CardRulesState
     /// `known` false). Z: any zone change; R: no; U: yes (the resolve record keeps it beside the count).
     QList<VanishedTarget> vanishedFacts;
     bool buybackPaid = false;
-    /// Server-only: CostPayer charged the card's evoke cost (CR 702.74), so its enters trigger sacrifices it.
-    /// Z, R, U as buybackPaid (set by the payment, cleared by its undo); read while the card is on the stack or
-    /// battlefield.
-    bool evoked = false;
-    /// Server-only: CostPayer charged the card's surge cost (CR 702.117), so `Condition$ Surge` links run.
-    /// Z, R, U as evoked.
-    bool surged = false;
-    /// Server-only: CostPayer charged the card's blitz cost (CR 702.152), so its haste, dies-draw and
-    /// end-step sacrifice riders run. Z, R, U as evoked.
-    bool blitzed = false;
     /// Server-only: the cast used `K:MayFlashSac` for its flash (it needed flash and nothing else gave
-    /// it), so the permanent it becomes is sacrificed at the next end step. Z, R, U as evoked.
+    /// it), so the permanent it becomes is sacrificed at the next end step. Z, R, U as castAs_.
     bool mayFlashSacrificed = false;
-    /// Server-only: CostPayer charged the card's prototype cost (CR 702.160), so on the stack and the
-    /// battlefield its mana cost, colour and P/T are the prototype's (CR 718.3b). Z, R, U as evoked.
-    bool prototyped = false;
-    /// Server-only: CostPayer charged the card's dash cost (CR 702.109), so its haste and return to hand
-    /// apply. Z, R, U as evoked.
-    bool dashed = false;
-    /// Server-only: CostPayer charged the card's impending cost (CR 702.176), so it enters with time
-    /// counters and is not a creature while it has one. Z, R, U as evoked; kept on the battlefield.
-    bool impended = false;
-    /// Server-only: CostPayer charged the card's bestow cost (CR 702.103), so it is an Aura spell with
-    /// enchant creature and, once attached, an Aura permanent. Cleared when it is unattached (it is a creature again)
-    /// and when it leaves the stack or battlefield. Z, R, U as evoked.
-    bool bestowed = false;
-    /// Server-only: CostPayer charged the card's warp cost (CR 702.185), so it is exiled at the next end step.
-    /// Z, R, U as evoked.
-    bool warped = false;
-    /// Server-only: CostPayer charged the card's web-slinging cost. Z, R, U as evoked.
-    bool webSlinged = false;
-    /// Server-only: CostPayer charged the card's overload cost (CR 702.96), so it resolves its "each"
-    /// text. Z, R, U as evoked.
-    bool overloaded = false;
-    /// Server-only: CostPayer charged the card's mutate cost (CR 702.140), so it merges with its target
-    /// as it resolves. Z, R, U as evoked.
-    bool mutateCast = false;
     /// Server-only, on an ability token: the permanents its cost sacrificed and the cards it discarded,
     /// as they were when the cost was paid (`Sacrificed$CardPower`, `Discarded$CardManaCost`). Empty/unset: the server
     /// did not pay that part. Z: same as xPaid (a new stack entry, or a move to any zone but the stack and the
@@ -1700,14 +1669,6 @@ public:
     {
         return rules.suspendCastBy;
     }
-    bool getEscapeCast() const
-    {
-        return rules.escapeCast;
-    }
-    void setEscapeCast(bool value)
-    {
-        rules.escapeCast = value;
-    }
     bool getExileInsteadOfGrave() const
     {
         return rules.exileInsteadOfGrave;
@@ -1959,77 +1920,25 @@ public:
     {
         return rules.buybackPaid;
     }
-    bool isEvoked() const
+    const CastChoice &castAs() const
     {
-        return rules.evoked;
+        return rules.castAs_;
     }
-    void setEvoked(bool value)
+    void setCastAs(const CastChoice &choice)
     {
-        rules.evoked = value;
+        rules.castAs_ = choice;
     }
-    bool isSurged() const
+    /// Sets the mode and leaves the options; a later mode replaces an earlier one.
+    void setCastMode(CastMode mode)
     {
-        return rules.surged;
+        rules.castAs_.mode = mode;
     }
-    void setSurged(bool value)
+    /// Back to Normal, only if the spell was cast in @p mode.
+    void clearCastMode(CastMode mode)
     {
-        rules.surged = value;
-    }
-    bool isBlitzed() const
-    {
-        return rules.blitzed;
-    }
-    bool isPrototyped() const
-    {
-        return rules.prototyped;
-    }
-    void setPrototyped(bool value)
-    {
-        rules.prototyped = value;
-    }
-    bool isDashed() const
-    {
-        return rules.dashed;
-    }
-    bool isBestowed() const
-    {
-        return rules.bestowed;
-    }
-    void setBestowed(bool value)
-    {
-        rules.bestowed = value;
-    }
-    void setDashed(bool value)
-    {
-        rules.dashed = value;
-    }
-    bool isImpended() const
-    {
-        return rules.impended;
-    }
-    void setImpended(bool value)
-    {
-        rules.impended = value;
-    }
-    bool isWarped() const
-    {
-        return rules.warped;
-    }
-    void setWarped(bool value)
-    {
-        rules.warped = value;
-    }
-    bool isWebSlinged() const
-    {
-        return rules.webSlinged;
-    }
-    void setWebSlinged(bool value)
-    {
-        rules.webSlinged = value;
-    }
-    void setBlitzed(bool value)
-    {
-        rules.blitzed = value;
+        if (rules.castAs_.mode == mode) {
+            rules.castAs_.mode = CastMode::Normal;
+        }
     }
     bool isMayFlashSacrificed() const
     {
@@ -2038,22 +1947,6 @@ public:
     void setMayFlashSacrificed(bool value)
     {
         rules.mayFlashSacrificed = value;
-    }
-    bool isMutateCast() const
-    {
-        return rules.mutateCast;
-    }
-    void setMutateCast(bool value)
-    {
-        rules.mutateCast = value;
-    }
-    bool isOverloaded() const
-    {
-        return rules.overloaded;
-    }
-    void setOverloaded(bool value)
-    {
-        rules.overloaded = value;
     }
     const std::optional<QList<rules::CardFacts>> &getPaidSacrificed() const
     {

@@ -143,7 +143,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(const Server_Player *player, const char *name)
@@ -248,7 +248,7 @@ protected:
     /// Player 0's @p attacker deals unblocked combat damage to @p defender; returns the offered triggers of @p host.
     QList<Server_Card *> combatDamage(Server_Card *attacker, Server_Player *defender, Server_Player *host)
     {
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         Command_DeclareAttacker declare;
         declare.set_card_id(attacker->getId());
         declare.set_defender_player_id(defender->getPlayerId());
@@ -258,7 +258,7 @@ protected:
         Command_ConfirmCombat confirm;
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         EXPECT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         confirm.set_step(Command_ConfirmCombat::BLOCKERS);
         EXPECT_EQ(defender->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
         Command_DealCombatDamage deal;
@@ -342,8 +342,8 @@ TEST_F(T8DigExilerTest, MindMeldsOpponentCastsTheCastersExiledCard)
     ASSERT_EQ(zone(players[0], ZoneNames::EXILE)->getCards().size(), 1);
     const Server_Card *exiled = zone(players[0], ZoneNames::EXILE)->getCards().first();
     // Its controller's main phase: the exiled card may be a creature or a land.
-    game->setActivePlayer(players[1]->getPlayerId());
-    game->setActivePhase(3);
+    game->turn().setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePhase(3);
     EXPECT_NE(cast(players[2], players[0], exiled), Response::RespOk);
     EXPECT_EQ(cast(players[1], players[0], exiled), Response::RespOk);
     ASSERT_EQ(zone(players[1], ZoneNames::STACK)->getCards().size(), 1);

@@ -412,9 +412,9 @@ TEST_F(IssueSweepScenario, AeridActivationMakesAHeartwoodAndIsNotAManaAbility)
     for (Server_Card *each : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
         artifacts += each->getName() == QLatin1String("Heartwood") ? 1 : 0;
     }
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().addPower, artifacts);
-    EXPECT_EQ(game->getEotBuffs().first().targetCardId, aerid->getId());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().addPower, artifacts);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().targetCardId, aerid->getId());
     Response_CardSupport support;
     ASSERT_TRUE(serverrules::describeCardSupport(&server.library, "Aerid Konstrari", QString(), support));
     for (const auto &ability : support.abilities()) {
@@ -462,9 +462,9 @@ protected:
         for (Server_Card *each : zone(players[0], ZoneNames::TABLE)->getCards()) {
             artifacts += each->getName() == QLatin1String("Heartwood") ? 1 : 0;
         }
-        ASSERT_EQ(game->getEotBuffs().size(), 1);
-        EXPECT_EQ(game->getEotBuffs().first().addPower, artifacts);
-        EXPECT_EQ(game->getEotBuffs().first().targetCardId, aerid->getId());
+        ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+        EXPECT_EQ(game->buffs().getEotBuffs().first().addPower, artifacts);
+        EXPECT_EQ(game->buffs().getEotBuffs().first().targetCardId, aerid->getId());
         // Nothing treats the ability as a creature entering. (Offers for tokens an effect makes, here Fireweaver's
         // for the Heartwood, are a separate gap: effect-made tokens do not offer enters triggers yet.)
         for (Server_Card *offer : offersOf(players[0])) {
@@ -503,7 +503,7 @@ TEST_F(AeridLiveScenario, MovingTheAbilityAwayDeclinesItAndOffersNothing)
     EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().isEmpty());
     EXPECT_EQ(countNamed(players[0], ZoneNames::GRAVE, "Aerid Konstrari"), 0);
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Heartwood"), heartwoodsBefore);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(IssueSweepScenario, AeridEntersAndDiesTriggersMakeHeartwoodTokens)
@@ -545,7 +545,7 @@ TEST_F(IssueSweepScenario, AeridActivationCreatesHeartwoodEvenWhenPumpCountUnkno
     ASSERT_EQ(offersOf(players[0]).size(), 1);
     EXPECT_EQ(resolveOffer(players[0], offersOf(players[0])[0]), Response::RespOk) << refusalText().toStdString();
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Heartwood"), before + 1);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     const QList<Event_GameLogNotice> partial = noticesOf(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
     ASSERT_EQ(partial.size(), 1);
     EXPECT_TRUE(QString::fromStdString(partial.first().reason()).contains("Pump")) << partial.first().reason();
@@ -571,8 +571,8 @@ TEST_F(AeridLiveScenario, ManualHeartwoodCarriesArtifactTypesSoActivationCompute
     ASSERT_EQ(resolveOffer(players[0], abilityToken), Response::RespOk) << refusalText().toStdString();
     expectTheAbilityRan();
     // All Heartwoods on table (including the manual one and the newly created one) count as artifacts cleanly.
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().addPower, heartwoodsBefore + 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().addPower, heartwoodsBefore + 1);
     EXPECT_TRUE(noticesOf(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED).isEmpty());
 }
 

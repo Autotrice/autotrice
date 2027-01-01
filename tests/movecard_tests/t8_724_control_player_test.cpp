@@ -319,7 +319,7 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-        const int first = game->getActivePlayer();
+        const int first = game->turn().getActivePlayer();
         QList<int> ids;
         for (Server_AbstractParticipant *participant : game->getParticipants()) {
             ids.append(participant->getPlayerId());
@@ -505,13 +505,13 @@ TEST_F(ControlPlayerTest, ControllerRunsTheTargetsNextTurn)
     const int bobSeat = players[1]->getPlayerId();
     castWorstFears();
     // Nothing changes before bob's turn begins.
-    EXPECT_EQ(game->turnControllerOf(bobSeat), -1);
+    EXPECT_EQ(game->turn().turnControllerOf(bobSeat), -1);
     EXPECT_EQ(command(alice, draw(), bobSeat), Response::RespFunctionNotAllowed);
     EXPECT_FALSE(sees(players[0], players[1], ZoneNames::HAND));
 
     ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), bobSeat);
-    EXPECT_EQ(game->turnControllerOf(bobSeat), aliceSeat);
+    ASSERT_EQ(game->turn().getActivePlayer(), bobSeat);
+    EXPECT_EQ(game->turn().turnControllerOf(bobSeat), aliceSeat);
     ServerInfo_PlayerProperties props;
     players[1]->getProperties(props, false);
     EXPECT_EQ(props.turn_controller_id(), aliceSeat);
@@ -531,8 +531,8 @@ TEST_F(ControlPlayerTest, ControllerRunsTheTargetsNextTurn)
 
     // The control ends with the turn.
     ASSERT_EQ(command(alice, nextTurn(), bobSeat), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), aliceSeat);
-    EXPECT_EQ(game->turnControllerOf(bobSeat), -1);
+    ASSERT_EQ(game->turn().getActivePlayer(), aliceSeat);
+    EXPECT_EQ(game->turn().turnControllerOf(bobSeat), -1);
     EXPECT_FALSE(sees(players[0], players[1], ZoneNames::HAND));
     EXPECT_EQ(command(alice, draw(), bobSeat), Response::RespFunctionNotAllowed);
     EXPECT_EQ(command(bob, draw()), Response::RespOk);
@@ -547,8 +547,8 @@ TEST_F(ControlPlayerTest, UndoTakesTheControlBack)
     undo.MutableExtension(Command_UndoResolve::ext);
     ASSERT_EQ(command(alice, undo), Response::RespOk);
     ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), bobSeat);
-    EXPECT_EQ(game->turnControllerOf(bobSeat), -1);
+    ASSERT_EQ(game->turn().getActivePlayer(), bobSeat);
+    EXPECT_EQ(game->turn().turnControllerOf(bobSeat), -1);
     EXPECT_EQ(command(bob, draw()), Response::RespOk);
 }
 
@@ -563,7 +563,7 @@ TEST_F(ControlPlayerTest, NothingIsControlledOnceTheControllerConcedes)
     ASSERT_EQ(command(alice, concede), Response::RespOk);
     // The only opponent left, so the game is over: nothing is controlled between games.
     EXPECT_FALSE(game->getGameStarted());
-    EXPECT_EQ(game->turnControllerOf(bobSeat), -1);
+    EXPECT_EQ(game->turn().turnControllerOf(bobSeat), -1);
 }
 
 TEST_F(ControlPlayerTest, ControllerCannotMakeOutOfGameChoicesForTheControlledPlayer)
@@ -572,7 +572,7 @@ TEST_F(ControlPlayerTest, ControllerCannotMakeOutOfGameChoicesForTheControlledPl
     const int bobSeat = players[1]->getPlayerId();
     castWorstFears();
     ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
-    ASSERT_EQ(game->turnControllerOf(bobSeat), players[0]->getPlayerId());
+    ASSERT_EQ(game->turn().turnControllerOf(bobSeat), players[0]->getPlayerId());
     // A match game, where a draw can be offered and accepted.
     game->setMatchResultStrategy(new Server_PrereleaseMatchResult({}, "alice", "bob"));
     ASSERT_EQ(command(alice, offerDraw()), Response::RespOk); // alice's own offer
@@ -613,7 +613,7 @@ TEST_F(ControlPlayerTest, ControllerSeesWhatTheControlledPlayerMayLookAt)
     EXPECT_FALSE(sees(players[0], players[1], ZoneNames::EXILE)); // not yet: alice does not control bob's turn
     EXPECT_TRUE(sees(players[1], players[1], ZoneNames::EXILE));
     ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
-    ASSERT_EQ(game->turnControllerOf(bobSeat), players[0]->getPlayerId());
+    ASSERT_EQ(game->turn().turnControllerOf(bobSeat), players[0]->getPlayerId());
     EXPECT_TRUE(sees(players[0], players[1], ZoneNames::EXILE)); // CR 722.2: all bob could see
     ASSERT_EQ(command(alice, nextTurn(), bobSeat), Response::RespOk);
     EXPECT_FALSE(sees(players[0], players[1], ZoneNames::EXILE));
@@ -626,8 +626,8 @@ TEST_F(ControlPlayerTest, ConcedingEndsTheControlInAThreePlayerGame)
     const int bobSeat = players[1]->getPlayerId();
     castWorstFears();
     ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), bobSeat);
-    ASSERT_EQ(game->turnControllerOf(bobSeat), aliceSeat);
+    ASSERT_EQ(game->turn().getActivePlayer(), bobSeat);
+    ASSERT_EQ(game->turn().turnControllerOf(bobSeat), aliceSeat);
 
     // The controller concedes mid-turn: the others are told at once, and conceding back does not bring it back.
     bob.gameEvents.clear();
@@ -640,7 +640,7 @@ TEST_F(ControlPlayerTest, ConcedingEndsTheControlInAThreePlayerGame)
     GameCommand unconcede;
     unconcede.MutableExtension(Command_Unconcede::ext);
     ASSERT_EQ(command(alice, unconcede), Response::RespOk);
-    EXPECT_EQ(game->turnControllerOf(bobSeat), -1);
+    EXPECT_EQ(game->turn().turnControllerOf(bobSeat), -1);
     EXPECT_EQ(command(alice, draw(), bobSeat), Response::RespFunctionNotAllowed);
     EXPECT_EQ(command(bob, draw()), Response::RespOk);
 }
@@ -655,8 +655,8 @@ TEST_F(ControlPlayerTest, ConcedingBeforeTheTurnCancelsThePendingControl)
     ASSERT_EQ(command(alice, concedeCmd()), Response::RespOk);
     ASSERT_EQ(command(alice, unconcede), Response::RespOk);
     // The effect's controller left: bob takes the turn himself, even after alice came back.
-    ASSERT_EQ(game->getActivePlayer(), bobSeat);
-    EXPECT_EQ(game->turnControllerOf(bobSeat), -1);
+    ASSERT_EQ(game->turn().getActivePlayer(), bobSeat);
+    EXPECT_EQ(game->turn().turnControllerOf(bobSeat), -1);
     EXPECT_EQ(command(bob, draw()), Response::RespOk);
 }
 
@@ -721,14 +721,14 @@ TEST_F(ControlPlayerTest, MindslaverActivatedThroughItsScriptControlsTheNextTurn
     GameCommand resolve;
     resolve.MutableExtension(Command_ResolveCard::ext)->set_card_id(abilityId);
     ASSERT_EQ(command(alice, resolve), Response::RespOk);
-    EXPECT_EQ(game->turnControllerOf(bobSeat), -1); // not before bob's turn begins
+    EXPECT_EQ(game->turn().turnControllerOf(bobSeat), -1); // not before bob's turn begins
     ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), bobSeat);
-    EXPECT_EQ(game->turnControllerOf(bobSeat), aliceSeat);
+    ASSERT_EQ(game->turn().getActivePlayer(), bobSeat);
+    EXPECT_EQ(game->turn().turnControllerOf(bobSeat), aliceSeat);
     EXPECT_EQ(command(bob, draw()), Response::RespFunctionNotAllowed);
     EXPECT_EQ(command(alice, draw(), bobSeat), Response::RespOk);
     ASSERT_EQ(command(alice, nextTurn(), bobSeat), Response::RespOk);
-    EXPECT_EQ(game->turnControllerOf(bobSeat), -1);
+    EXPECT_EQ(game->turn().turnControllerOf(bobSeat), -1);
 }
 
 TEST_F(ControlPlayerTest, ControllerSeesWhatTheControlledPlayerMayLookAtInAnotherZone)
@@ -749,7 +749,7 @@ TEST_F(ControlPlayerTest, ControllerSeesWhatTheControlledPlayerMayLookAtInAnothe
     exiled->addMayLookFaceDown(bobSeat);
     EXPECT_FALSE(sees(players[0], players[2], ZoneNames::EXILE));
     ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
-    ASSERT_EQ(game->turnControllerOf(bobSeat), players[0]->getPlayerId());
+    ASSERT_EQ(game->turn().turnControllerOf(bobSeat), players[0]->getPlayerId());
     EXPECT_TRUE(sees(players[0], players[2], ZoneNames::EXILE));
     EXPECT_FALSE(sees(players[1], players[2], ZoneNames::HAND)); // bob's own view of a hand is unchanged
     ASSERT_EQ(command(alice, nextTurn(), bobSeat), Response::RespOk);
@@ -770,7 +770,7 @@ TEST_F(ControlPlayerTest, ControllerDoesNotSeeWhatOnlyAnotherPlayerMayLookAt)
     exiled->setFaceDown(true);
     exiled->addMayLookFaceDown(carolSeat);
     ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
-    ASSERT_EQ(game->turnControllerOf(players[1]->getPlayerId()), players[0]->getPlayerId());
+    ASSERT_EQ(game->turn().turnControllerOf(players[1]->getPlayerId()), players[0]->getPlayerId());
     EXPECT_FALSE(sees(players[0], players[2], ZoneNames::EXILE)); // carol's permission is not bob's
 }
 
@@ -780,7 +780,7 @@ TEST_F(ControlPlayerTest, ControllerCannotReachTheControlledPlayersSideboard)
     const int bobSeat = players[1]->getPlayerId();
     castWorstFears();
     ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
-    ASSERT_EQ(game->turnControllerOf(bobSeat), players[0]->getPlayerId());
+    ASSERT_EQ(game->turn().turnControllerOf(bobSeat), players[0]->getPlayerId());
     const int sideboardBefore = zone(players[1], ZoneNames::SIDEBOARD)->getCards().size();
     ASSERT_GT(sideboardBefore, 0);
 
@@ -837,8 +837,8 @@ TEST_F(ControlPlayerTest, ControllerLeavingResyncsTheOthers)
     const int bobSeat = players[1]->getPlayerId();
     castWorstFears();
     ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), bobSeat);
-    ASSERT_EQ(game->turnControllerOf(bobSeat), players[0]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), bobSeat);
+    ASSERT_EQ(game->turn().turnControllerOf(bobSeat), players[0]->getPlayerId());
     const auto stateEvents = [](const TestHandler &h) {
         int count = 0;
         for (const GameEventContainer &container : h.gameEvents) {
@@ -853,7 +853,7 @@ TEST_F(ControlPlayerTest, ControllerLeavingResyncsTheOthers)
     GameCommand leave;
     leave.MutableExtension(Command_LeaveGame::ext);
     ASSERT_EQ(command(alice, leave), Response::RespOk);
-    EXPECT_EQ(game->turnControllerOf(bobSeat), -1);
+    EXPECT_EQ(game->turn().turnControllerOf(bobSeat), -1);
     // The control ended with the controller: bob and carol each get their state again.
     EXPECT_GE(stateEvents(bob), 1);
     EXPECT_GE(stateEvents(carol), 1);
@@ -901,10 +901,10 @@ TEST_F(ControlPlayerTest, SorinMarkovUltimateControlsTheNextTurn)
     GameCommand resolve;
     resolve.MutableExtension(Command_ResolveCard::ext)->set_card_id(abilityId);
     ASSERT_EQ(command(alice, resolve), Response::RespOk);
-    EXPECT_EQ(game->turnControllerOf(bobSeat), -1); // not before bob's turn begins
+    EXPECT_EQ(game->turn().turnControllerOf(bobSeat), -1); // not before bob's turn begins
     ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), bobSeat);
-    EXPECT_EQ(game->turnControllerOf(bobSeat), aliceSeat);
+    ASSERT_EQ(game->turn().getActivePlayer(), bobSeat);
+    EXPECT_EQ(game->turn().turnControllerOf(bobSeat), aliceSeat);
     EXPECT_EQ(command(bob, draw()), Response::RespFunctionNotAllowed);
     EXPECT_EQ(command(alice, draw(), bobSeat), Response::RespOk);
 }
@@ -925,17 +925,17 @@ protected:
         startGame(2, true);
         const int aliceSeat = players[0]->getPlayerId();
         const int bobSeat = players[1]->getPlayerId();
-        game->setPendingTurnControl(bobSeat, aliceSeat);
+        game->turn().setPendingTurnControl(bobSeat, aliceSeat);
         ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
-        ASSERT_EQ(game->getActivePlayer(), bobSeat);
-        ASSERT_EQ(game->turnControllerOf(bobSeat), aliceSeat);
+        ASSERT_EQ(game->turn().getActivePlayer(), bobSeat);
+        ASSERT_EQ(game->turn().turnControllerOf(bobSeat), aliceSeat);
         GameEventStorage ges;
         players[1]->drawCards(ges, 9 - handSize());
         ASSERT_EQ(handSize(), 9);
         ASSERT_EQ(command(alice, nextTurn(), bobSeat), Response::RespOk);
-        ASSERT_EQ(game->getActivePlayer(), bobSeat) << "the hand is over its limit";
+        ASSERT_EQ(game->turn().getActivePlayer(), bobSeat) << "the hand is over its limit";
         ASSERT_EQ(game->handSizeHeldPlayer(), bobSeat);
-        ASSERT_EQ(game->turnControllerOf(bobSeat), aliceSeat);
+        ASSERT_EQ(game->turn().turnControllerOf(bobSeat), aliceSeat);
     }
 
     int handSize() const
@@ -945,9 +945,9 @@ protected:
 
     void expectTheTurnWentOn()
     {
-        EXPECT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        EXPECT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
         EXPECT_EQ(game->handSizeHeldPlayer(), -1);
-        EXPECT_EQ(game->turnControllerOf(players[1]->getPlayerId()), -1);
+        EXPECT_EQ(game->turn().turnControllerOf(players[1]->getPlayerId()), -1);
     }
 };
 
@@ -958,7 +958,7 @@ TEST_F(ControlledTurnHandSizeTest, ControllerKeepsTheHandAndTheTurnGoesOn)
     // Not bob's to decide, and alice's own seat holds nothing: only the controller, for bob's seat.
     EXPECT_EQ(command(bob, keepHandSize()), Response::RespFunctionNotAllowed);
     EXPECT_EQ(command(alice, keepHandSize()), Response::RespContextError);
-    ASSERT_EQ(game->getActivePlayer(), bobSeat);
+    ASSERT_EQ(game->turn().getActivePlayer(), bobSeat);
     EXPECT_EQ(command(alice, keepHandSize(), bobSeat), Response::RespOk);
     EXPECT_EQ(handSize(), 9);
     expectTheTurnWentOn();
@@ -969,7 +969,7 @@ TEST_F(ControlledTurnHandSizeTest, ControllerDiscardsToTheLimitAndTheTurnGoesOn)
     ASSERT_NO_FATAL_FAILURE(holdTheControlledTurn());
     const int bobSeat = players[1]->getPlayerId();
     for (int left = 8; left >= 7; --left) {
-        ASSERT_EQ(game->getActivePlayer(), bobSeat);
+        ASSERT_EQ(game->turn().getActivePlayer(), bobSeat);
         GameCommand discard;
         auto *move = discard.MutableExtension(Command_MoveCard::ext);
         move->set_start_player_id(bobSeat);
@@ -1011,15 +1011,15 @@ TEST_F(ControlPlayerTest, CombatOnlyControlStartsAtBeginCombatAndEndsWithTheComb
     startGame();
     const int aliceSeat = players[0]->getPlayerId();
     const int bobSeat = players[1]->getPlayerId();
-    game->setPendingTurnControl(bobSeat, aliceSeat, true);
+    game->turn().setPendingTurnControl(bobSeat, aliceSeat, true);
     ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), bobSeat);
+    ASSERT_EQ(game->turn().getActivePlayer(), bobSeat);
     // The turn itself is bob's own.
-    EXPECT_EQ(game->turnControllerOf(bobSeat), -1);
+    EXPECT_EQ(game->turn().turnControllerOf(bobSeat), -1);
     EXPECT_EQ(command(bob, draw()), Response::RespOk);
 
-    game->setActivePhase(4);
-    EXPECT_EQ(game->turnControllerOf(bobSeat), aliceSeat);
+    game->turn().setActivePhase(4);
+    EXPECT_EQ(game->turn().turnControllerOf(bobSeat), aliceSeat);
     ServerInfo_PlayerProperties props;
     players[1]->getProperties(props, false);
     EXPECT_EQ(props.turn_controller_id(), aliceSeat);
@@ -1027,10 +1027,10 @@ TEST_F(ControlPlayerTest, CombatOnlyControlStartsAtBeginCombatAndEndsWithTheComb
     EXPECT_EQ(command(bob, draw()), Response::RespFunctionNotAllowed);
     EXPECT_EQ(command(alice, draw(), bobSeat), Response::RespOk);
 
-    game->setActivePhase(6);
-    EXPECT_EQ(game->turnControllerOf(bobSeat), aliceSeat);
-    game->setActivePhase(9);
-    EXPECT_EQ(game->turnControllerOf(bobSeat), -1);
+    game->turn().setActivePhase(6);
+    EXPECT_EQ(game->turn().turnControllerOf(bobSeat), aliceSeat);
+    game->turn().setActivePhase(9);
+    EXPECT_EQ(game->turn().turnControllerOf(bobSeat), -1);
     ServerInfo_PlayerProperties after;
     players[1]->getProperties(after, false);
     EXPECT_FALSE(after.has_turn_controller_id());
@@ -1043,19 +1043,19 @@ TEST_F(ControlPlayerTest, CombatOnlyControlWaitsForTheTargetsOwnCombat)
     startGame();
     const int aliceSeat = players[0]->getPlayerId();
     const int bobSeat = players[1]->getPlayerId();
-    game->setPendingTurnControl(bobSeat, aliceSeat, true);
+    game->turn().setPendingTurnControl(bobSeat, aliceSeat, true);
     // Alice's combat is not bob's.
-    game->setActivePhase(4);
-    EXPECT_EQ(game->turnControllerOf(bobSeat), -1);
+    game->turn().setActivePhase(4);
+    EXPECT_EQ(game->turn().turnControllerOf(bobSeat), -1);
     ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), bobSeat);
-    EXPECT_EQ(game->pendingTurnController(bobSeat), aliceSeat);
-    EXPECT_TRUE(game->pendingTurnControlCombatOnly(bobSeat));
-    game->setActivePhase(4);
-    EXPECT_EQ(game->turnControllerOf(bobSeat), aliceSeat);
+    ASSERT_EQ(game->turn().getActivePlayer(), bobSeat);
+    EXPECT_EQ(game->turn().pendingTurnController(bobSeat), aliceSeat);
+    EXPECT_TRUE(game->turn().pendingTurnControlCombatOnly(bobSeat));
+    game->turn().setActivePhase(4);
+    EXPECT_EQ(game->turn().turnControllerOf(bobSeat), aliceSeat);
     // A turn passed on inside the combat phase ends the control with it.
     ASSERT_EQ(command(alice, nextTurn(), bobSeat), Response::RespOk);
-    EXPECT_EQ(game->turnControllerOf(bobSeat), -1);
+    EXPECT_EQ(game->turn().turnControllerOf(bobSeat), -1);
 }
 
 TEST_F(ControlPlayerTest, CombatOnlyControlStartsWhenBeginCombatIsSkipped)
@@ -1063,12 +1063,12 @@ TEST_F(ControlPlayerTest, CombatOnlyControlStartsWhenBeginCombatIsSkipped)
     startGame();
     const int aliceSeat = players[0]->getPlayerId();
     const int bobSeat = players[1]->getPlayerId();
-    game->setPendingTurnControl(bobSeat, aliceSeat, true);
+    game->turn().setPendingTurnControl(bobSeat, aliceSeat, true);
     ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
-    game->setActivePhase(5); // straight into the declare attackers step
-    EXPECT_EQ(game->turnControllerOf(bobSeat), aliceSeat);
-    game->setActivePhase(9);
-    EXPECT_EQ(game->turnControllerOf(bobSeat), -1);
+    game->turn().setActivePhase(5); // straight into the declare attackers step
+    EXPECT_EQ(game->turn().turnControllerOf(bobSeat), aliceSeat);
+    game->turn().setActivePhase(9);
+    EXPECT_EQ(game->turn().turnControllerOf(bobSeat), -1);
 }
 
 TEST_F(ControlPlayerTest, CombatOnlyControlEndsBeforeAnExtraCombatPhase)
@@ -1076,14 +1076,14 @@ TEST_F(ControlPlayerTest, CombatOnlyControlEndsBeforeAnExtraCombatPhase)
     startGame();
     const int aliceSeat = players[0]->getPlayerId();
     const int bobSeat = players[1]->getPlayerId();
-    game->setPendingTurnControl(bobSeat, aliceSeat, true);
+    game->turn().setPendingTurnControl(bobSeat, aliceSeat, true);
     ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
-    game->setActivePhase(4);
-    EXPECT_EQ(game->turnControllerOf(bobSeat), aliceSeat);
+    game->turn().setActivePhase(4);
+    EXPECT_EQ(game->turn().turnControllerOf(bobSeat), aliceSeat);
     // An extra combat phase straight after the end of combat is not covered by that control.
-    game->setActivePhase(8);
-    game->setActivePhase(4);
-    EXPECT_EQ(game->turnControllerOf(bobSeat), -1);
+    game->turn().setActivePhase(8);
+    game->turn().setActivePhase(4);
+    EXPECT_EQ(game->turn().turnControllerOf(bobSeat), -1);
 }
 
 TEST_F(ControlPlayerTest, CombatOnlyControlDoesNotReplaceAWholeTurnControl)
@@ -1091,12 +1091,12 @@ TEST_F(ControlPlayerTest, CombatOnlyControlDoesNotReplaceAWholeTurnControl)
     startGame();
     const int aliceSeat = players[0]->getPlayerId();
     const int bobSeat = players[1]->getPlayerId();
-    game->setPendingTurnControl(bobSeat, aliceSeat, false);
-    game->setPendingTurnControl(bobSeat, aliceSeat, true);
-    EXPECT_FALSE(game->pendingTurnControlCombatOnly(bobSeat));
+    game->turn().setPendingTurnControl(bobSeat, aliceSeat, false);
+    game->turn().setPendingTurnControl(bobSeat, aliceSeat, true);
+    EXPECT_FALSE(game->turn().pendingTurnControlCombatOnly(bobSeat));
     ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
-    EXPECT_EQ(game->turnControllerOf(bobSeat), aliceSeat);
-    EXPECT_FALSE(game->turnControlIsCombatOnly(bobSeat));
+    EXPECT_EQ(game->turn().turnControllerOf(bobSeat), aliceSeat);
+    EXPECT_FALSE(game->turn().turnControlIsCombatOnly(bobSeat));
 }
 
 TEST_F(ControlPlayerTest, SecretOfBloodbendingPaidControlsTheWholeTurn)
@@ -1106,8 +1106,8 @@ TEST_F(ControlPlayerTest, SecretOfBloodbendingPaidControlsTheWholeTurn)
     const int bobSeat = players[1]->getPlayerId();
     const ControlPlayerSwitchedOn switchedOn;
     castSpellAtBob("Secret of Bloodbending", 1);
-    EXPECT_EQ(game->pendingTurnController(bobSeat), aliceSeat);
-    EXPECT_FALSE(game->pendingTurnControlCombatOnly(bobSeat));
+    EXPECT_EQ(game->turn().pendingTurnController(bobSeat), aliceSeat);
+    EXPECT_FALSE(game->turn().pendingTurnControlCombatOnly(bobSeat));
 }
 
 TEST_F(ControlPlayerTest, SecretOfBloodbendingUnpaidControlsOnlyTheCombat)
@@ -1117,8 +1117,8 @@ TEST_F(ControlPlayerTest, SecretOfBloodbendingUnpaidControlsOnlyTheCombat)
     const int bobSeat = players[1]->getPlayerId();
     const ControlPlayerSwitchedOn switchedOn;
     castSpellAtBob("Secret of Bloodbending", 0);
-    EXPECT_EQ(game->pendingTurnController(bobSeat), aliceSeat);
-    EXPECT_TRUE(game->pendingTurnControlCombatOnly(bobSeat));
+    EXPECT_EQ(game->turn().pendingTurnController(bobSeat), aliceSeat);
+    EXPECT_TRUE(game->turn().pendingTurnControlCombatOnly(bobSeat));
 }
 
 /// CR 722.2, 701.19: Opposition Agent's static makes its controller answer an opponent's searches.
@@ -1256,10 +1256,10 @@ TEST_F(SearchControlTest, TheControllerOfTheAgentsControllerSeesAndAnswersTheCon
     const int carolSeat = players[2]->getPlayerId(); // controls Ann's turn
     ASSERT_NE(moveTo(players[1], "Test Agent", ZoneNames::TABLE), nullptr);
     ASSERT_NE(moveTo(players[0], "Forest", ZoneNames::HAND), nullptr);
-    game->setPendingTurnControl(annSeat, carolSeat);
+    game->turn().setPendingTurnControl(annSeat, carolSeat);
     ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), annSeat);
-    ASSERT_EQ(game->turnControllerOf(annSeat), carolSeat);
+    ASSERT_EQ(game->turn().getActivePlayer(), annSeat);
+    ASSERT_EQ(game->turn().turnControllerOf(annSeat), carolSeat);
 
     Server_Card *spell = moveTo(players[0], "Test Self Seek", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);

@@ -159,7 +159,7 @@ TEST_F(EtbTappedGlobalTest, HolderTappedMakesOthersEnterTapped)
 TEST_F(EtbTappedGlobalTest, NotYourTurnLandEntersTappedOnlyOffTurn)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     for (Server_Player *player : players) {
         Server_Card *land = put(player, "Test Nightland");
         ASSERT_NE(land, nullptr);

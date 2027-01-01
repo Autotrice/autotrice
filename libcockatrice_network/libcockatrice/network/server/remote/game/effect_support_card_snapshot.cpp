@@ -367,7 +367,7 @@ void restoreMovedCardId(Server_Game *game, Server_Card *card, const Server_CardZ
     card->setId(fromId);
     if (game) {
         if (origin->getName() == QLatin1String(ZoneNames::STACK) && origin->getPlayer()) {
-            game->renameStackCard(origin->getPlayer()->getPlayerId(), movedId, fromId);
+            game->stack().renameStackCard(origin->getPlayer()->getPlayerId(), movedId, fromId);
         }
         game->markRewindResync();
     }

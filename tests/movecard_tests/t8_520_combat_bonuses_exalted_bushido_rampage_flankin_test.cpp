@@ -230,10 +230,10 @@ protected:
     void blockedGiant(int count, Server_Card *&giant, QList<Server_Card *> &blockers)
     {
         startGame();
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         giant = attack("Test Rampage Giant");
         ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         for (int i = 0; i < count; ++i) {
             blockers.append(put(players[1], "Test Bear"));
             ASSERT_EQ(block(players[1], blockers.last(), giant), Response::RespOk);
@@ -303,7 +303,7 @@ TEST_F(CombatBonusesTest, ExaltedPumpsTheLoneAttackerUntilEndOfTurn)
     startGame();
     Server_Card *squire = put(players[0], "Test Exalted Squire");
     ASSERT_NE(squire, nullptr);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], squire, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);
@@ -313,8 +313,8 @@ TEST_F(CombatBonusesTest, ExaltedPumpsTheLoneAttackerUntilEndOfTurn)
     EXPECT_EQ(ptOf(squire), "1/1") << "the pump is one undo unit";
     ASSERT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(resolveOffer(players[0], offers(players[0]).first()), Response::RespOk);
-    game->setActivePlayer(players[1]->getPlayerId());
-    EXPECT_TRUE(game->getEotBuffs().isEmpty()) << "the pump is until end of turn";
+    game->turn().setActivePlayer(players[1]->getPlayerId());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty()) << "the pump is until end of turn";
     EXPECT_EQ(ptOf(squire), "1/1");
 }
 
@@ -322,7 +322,7 @@ TEST_F(CombatBonusesTest, ExaltedDoesNotTriggerWhenAnotherCreatureAlsoAttacks)
 {
     startGame();
     ASSERT_NE(put(players[0], "Test Exalted Squire"), nullptr);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attack("Test Bear");
     attack("Test Bear");
     ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
@@ -334,10 +334,10 @@ TEST_F(CombatBonusesTest, BushidoPumpsTheCreatureWhenItBlocks)
     startGame();
     Server_Card *bushido = put(players[1], "Test Bushido Warrior");
     ASSERT_NE(bushido, nullptr);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *bear = attack("Test Bear");
     ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(block(players[1], bushido, bear), Response::RespOk);
     ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
     ASSERT_EQ(offers(players[1]).size(), 1) << "Bushido triggers once for blocking";
@@ -348,10 +348,10 @@ TEST_F(CombatBonusesTest, BushidoPumpsTheCreatureWhenItBlocks)
 TEST_F(CombatBonusesTest, BushidoTriggersOnceHoweverManyBlockers)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *bushido = attack("Test Bushido Warrior");
     ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     Server_Card *first = put(players[1], "Test Bear");
     Server_Card *second = put(players[1], "Test Bear");
     ASSERT_EQ(block(players[1], first, bushido), Response::RespOk);
@@ -367,10 +367,10 @@ TEST_F(CombatBonusesTest, BushidoTriggersOnceHoweverManyBlockers)
 TEST_F(CombatBonusesTest, RampageCountsTheBlockersBeyondTheFirst)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *rampager = attack("Test Rampager");
     ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     for (int i = 0; i < 3; ++i) {
         ASSERT_EQ(block(players[1], put(players[1], "Test Bear"), rampager), Response::RespOk);
     }
@@ -383,10 +383,10 @@ TEST_F(CombatBonusesTest, RampageCountsTheBlockersBeyondTheFirst)
 TEST_F(CombatBonusesTest, RampageWithOneBlockerChangesNothing)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *rampager = attack("Test Rampager");
     ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(block(players[1], put(players[1], "Test Bear"), rampager), Response::RespOk);
     ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);
@@ -432,10 +432,10 @@ TEST_F(CombatBonusesTest, RampageWithItsOnlyBlockerGoneGivesNothing)
 TEST_F(CombatBonusesTest, BushidoStillPumpsWhenTheBlockerIsGone)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *bushido = attack("Test Bushido Warrior");
     ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     Server_Card *bear = put(players[1], "Test Bear");
     ASSERT_EQ(block(players[1], bear, bushido), Response::RespOk);
     ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
@@ -448,10 +448,10 @@ TEST_F(CombatBonusesTest, BushidoStillPumpsWhenTheBlockerIsGone)
 TEST_F(CombatBonusesTest, FlankingShrinksANonFlankingBlocker)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *flanker = attack("Test Flanker");
     ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     Server_Card *bear = put(players[1], "Test Bear");
     ASSERT_EQ(block(players[1], bear, flanker), Response::RespOk);
     ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
@@ -464,10 +464,10 @@ TEST_F(CombatBonusesTest, FlankingShrinksANonFlankingBlocker)
 TEST_F(CombatBonusesTest, FlankingIgnoresABlockerWithFlanking)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *flanker = attack("Test Flanker");
     ASSERT_EQ(confirmAttackers(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(block(players[1], put(players[1], "Test Flanker Two"), flanker), Response::RespOk);
     ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "a flanking blocker is not a creature without flanking";
@@ -477,7 +477,7 @@ TEST_F(CombatBonusesTest, AutomationOffOffersNothing)
 {
     startGame(false);
     ASSERT_NE(put(players[0], "Test Exalted Squire"), nullptr);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 

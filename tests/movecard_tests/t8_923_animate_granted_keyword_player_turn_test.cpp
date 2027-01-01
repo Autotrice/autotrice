@@ -250,7 +250,7 @@ TEST_F(T8923PlayerTurnKeywordTest, PlayerTurnKeywordParsesAndOtherConditionsStay
 TEST_F(T8923PlayerTurnKeywordTest, PlayerTurnKeywordOnlyOnTheControllersTurnAndUndoes)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     ASSERT_GE(active, 0);
     const int other = (active + 1) % 3;
     Server_Card *mine = put(players[active], "Test Bear");
@@ -262,23 +262,25 @@ TEST_F(T8923PlayerTurnKeywordTest, PlayerTurnKeywordOnlyOnTheControllersTurnAndU
         GameEventStorage ges;
         ASSERT_EQ(resolve(players[0], card, ges), Response::RespOk) << noticeText(ges).toStdString();
     }
-    EXPECT_TRUE(game->eotKeywordsOf(active, mine->getId()).contains("First Strike")) << "its controller's turn";
-    EXPECT_FALSE(game->eotKeywordsOf(other, theirs->getId()).contains("First Strike")) << "the opponent's turn";
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(active, mine->getId()).contains("First Strike")) << "its controller's turn";
+    EXPECT_FALSE(game->buffs().eotKeywordsOf(other, theirs->getId()).contains("First Strike")) << "the opponent's turn";
     for (auto [pid, card] : {std::pair<int, Server_Card *>{active, mine}, {other, theirs}}) {
-        ASSERT_TRUE(game->eotSetPtOf(pid, card->getId(), power, toughness)) << "the base P/T holds on both turns";
+        ASSERT_TRUE(game->buffs().eotSetPtOf(pid, card->getId(), power, toughness))
+            << "the base P/T holds on both turns";
         EXPECT_EQ(power, 5);
         EXPECT_EQ(toughness, 1);
     }
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
-    EXPECT_FALSE(game->eotSetPtOf(other, theirs->getId(), power, toughness));
-    EXPECT_TRUE(game->eotKeywordsOf(active, mine->getId()).contains("First Strike")) << "the first animation stays";
+    EXPECT_FALSE(game->buffs().eotSetPtOf(other, theirs->getId(), power, toughness));
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(active, mine->getId()).contains("First Strike"))
+        << "the first animation stays";
 }
 
 TEST_F(T8923PlayerTurnKeywordTest, PlayerTurnKeywordReachesCombatKeywordsOnlyOnTheControllersTurn)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     ASSERT_GE(active, 0);
     const int other = (active + 1) % 3;
     Server_Card *mine = put(players[active], "Test Bear");
@@ -300,7 +302,7 @@ TEST_F(T8923PlayerTurnKeywordTest, PlayerTurnKeywordReachesCombatKeywordsOnlyOnT
 TEST_F(T8923PlayerTurnKeywordTest, PlayerTurnKeywordSurvivesALaterLoseAllAbilitiesInFactsAndKeywordStatics)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     ASSERT_GE(active, 0);
     const int other = (active + 1) % 3;
     Server_Card *mine = put(players[active], "Test Bear");

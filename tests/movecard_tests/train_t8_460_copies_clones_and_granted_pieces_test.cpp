@@ -258,7 +258,7 @@ TEST_F(CopiesRemoveKeywordsTest, CopyTokenLosesTheKeywordsAndUndoRemovesIt)
 TEST_F(CopiesRemoveKeywordsTest, TriggeredAttackedTargetTokenAttacksThatPlayer)
 {
     startGame();
-    game->setActivePhase(5); // declare attackers
+    game->turn().setActivePhase(5); // declare attackers
     Server_Card *raider = put(players[0], "Test Raider", ZoneNames::TABLE);
     ASSERT_NE(raider, nullptr);
     {

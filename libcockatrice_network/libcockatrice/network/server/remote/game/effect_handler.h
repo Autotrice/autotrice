@@ -209,6 +209,12 @@ struct RememberedCards
     QHash<QString, QSet<int>> notedPlanned;
 };
 
+namespace resolvearms
+{
+struct ArmLink;
+class ArmHandler;
+} // namespace resolvearms
+
 struct EffectPlanContext
 {
     Server_Game *game = nullptr;
@@ -326,6 +332,15 @@ struct EffectPlanContext
     /// Forgets a leaving mark: an earlier link returned the card, so it is a new object (CR 400.7) later links may
     /// move.
     std::function<void(const Server_Card *)> unmarkLeaving;
+    /// A permanent an earlier link of this resolve sends away and brings back: later links mean the card that returns.
+    std::function<bool(const Server_Card *)> comesBack;
+    /// @p c as the permanent a step planned now acts on, so the step can follow it through a control change
+    /// (battlefieldHolder). Not recorded when it is no permanent now, or when the resolve itself brings it back.
+    RememberedObject plannedPermanent(Server_Card *c) const
+    {
+        const bool permanent = c && c->getZone() && c->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+        return permanent && !(comesBack && comesBack(c)) ? recordObject(c) : RememberedObject{};
+    }
     std::function<void(const Server_Card *, const QString &destination)>
         markLeaving; ///< records that this link does so
     /// A card an earlier link of this resolve exiles from a graveyard. Kept apart from isLeaving: such a card may still
@@ -454,6 +469,7 @@ struct EffectPlanContext
     QString sourceLabel() const;
     /// sourceLabel(), or @p fallback when that is empty (for text that must read as a sentence).
     QString sourceLabelOr(const QString &fallback) const;
+    resolvearms::ArmLink *arm = nullptr; ///< set only while an arm handler plans a built-in link
 };
 
 /// One board change a handler planned. Runs after every link of the chain has been planned.
@@ -571,9 +587,15 @@ public:
                               const Server_Card *spell,
                               Response_ValidTargets &out) const;
     /// Undo, phase 1: the reason @p step can't be undone now, or an empty string. Changes nothing.
-    virtual QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const = 0;
+    /// Being removed: the state delta undoes a resolve (docs/undo-authority.md).
+    virtual QString checkUndo(Server_Game * /*game*/, const ResolveUndoStep & /*step*/) const
+    {
+        return {};
+    }
     /// Undo, phase 2: reverses @p step. Only called after checkUndo() passed for every step of the record.
-    virtual void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const = 0;
+    virtual void undo(Server_Game * /*game*/, const ResolveUndoStep & /*step*/, GameEventStorage & /*ges*/) const
+    {
+    }
 };
 
 /**
@@ -589,6 +611,8 @@ public:
 
     [[nodiscard]] const EffectHandler *find(const QString &api) const;
     [[nodiscard]] const EffectHandler *findFamily(const QString &family) const;
+    /// The plan arm for @p api: asked for a link no registered handler covers (find() is null or handles() says no).
+    [[nodiscard]] const resolvearms::ArmHandler *findArm(const QString &api) const;
     /// Every API a handler is registered for (what a guard test must cover).
     [[nodiscard]] QStringList apis() const;
 
@@ -601,6 +625,8 @@ private:
     void remove(const QString &family);
     QHash<QString, std::shared_ptr<const EffectHandler>> byApi;
     QHash<QString, std::shared_ptr<const EffectHandler>> byFamily;
+    void addArm(const std::shared_ptr<const resolvearms::ArmHandler> &arm);
+    QHash<QString, std::shared_ptr<const resolvearms::ArmHandler>> armByApi;
 };
 
 /// Helpers handler files share with the resolver.

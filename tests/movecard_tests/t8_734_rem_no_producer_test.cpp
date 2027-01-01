@@ -258,8 +258,8 @@ protected:
     /// Begins player 0's upkeep and resolves the trigger Sin Prodder offers. Returns the resolve command's response.
     Response::ResponseCode startProdderUpkeep(GameEventStorage &ges)
     {
-        game->setActivePlayer(0);
-        game->setActivePhase(1); // upkeep
+        game->turn().setActivePlayer(0);
+        game->turn().setActivePhase(1); // upkeep
         Server_CardZone *stack = zone(players[0], ZoneNames::STACK);
         EXPECT_EQ(stack->getCards().size(), 1);
         if (stack->getCards().isEmpty()) {
@@ -421,8 +421,8 @@ TEST_F(RemNoProducerTest, LivingLoreSacrificesItselfToCastTheExiledCard)
     ASSERT_NE(fromLibrary(players[0], "Test Ogre", ZoneNames::GRAVE), nullptr);
     Server_Card *lore = playFromLibrary("Test Lore");
     ASSERT_NE(lore, nullptr);
-    game->setActivePlayer(0);
-    game->setActivePhase(5); // declare attackers
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(5); // declare attackers
     ResponseContainer rc(0);
     {
         Command_DeclareAttacker cmd;
@@ -434,7 +434,7 @@ TEST_F(RemNoProducerTest, LivingLoreSacrificesItselfToCastTheExiledCard)
         Command_ConfirmCombat attackers;
         attackers.set_step(Command_ConfirmCombat::ATTACKERS);
         ASSERT_EQ(players[0]->cmdConfirmCombat(attackers, rc, ges), Response::RespOk);
-        game->setActivePhase(6);
+        game->turn().setActivePhase(6);
         Command_ConfirmCombat blockers;
         blockers.set_step(Command_ConfirmCombat::BLOCKERS);
         ASSERT_EQ(players[1]->cmdConfirmCombat(blockers, rc, ges), Response::RespOk);
@@ -466,8 +466,8 @@ TEST_F(RemNoProducerTest, UndoingTheFreeCastKeepsLivingLoresMemoryOfTheExiledCar
     ASSERT_NE(fromLibrary(players[0], "Test Ogre", ZoneNames::GRAVE), nullptr);
     Server_Card *lore = playFromLibrary("Test Lore");
     ASSERT_NE(lore, nullptr);
-    game->setActivePlayer(0);
-    game->setActivePhase(5); // declare attackers
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(5); // declare attackers
     ResponseContainer rc(0);
     {
         Command_DeclareAttacker cmd;
@@ -479,7 +479,7 @@ TEST_F(RemNoProducerTest, UndoingTheFreeCastKeepsLivingLoresMemoryOfTheExiledCar
         Command_ConfirmCombat attackers;
         attackers.set_step(Command_ConfirmCombat::ATTACKERS);
         ASSERT_EQ(players[0]->cmdConfirmCombat(attackers, rc, ges), Response::RespOk);
-        game->setActivePhase(6);
+        game->turn().setActivePhase(6);
         Command_ConfirmCombat blockers;
         blockers.set_step(Command_ConfirmCombat::BLOCKERS);
         ASSERT_EQ(players[1]->cmdConfirmCombat(blockers, rc, ges), Response::RespOk);

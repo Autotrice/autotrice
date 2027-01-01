@@ -380,11 +380,11 @@ TEST_F(ChooseAnyColorTest, TwoColoursChosenThenAnimated)
     EXPECT_EQ(source->getChosenColor(), QString("White,Red"));
     game->recomputeStatics(ges);
     EXPECT_EQ(sorted(serverrules::factsOf(server.library, target, true).colors), (QStringList{"Red", "White"}));
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
 
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(source->getChosenColor().isEmpty());
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(serverrules::factsOf(server.library, target, true).colors.isEmpty());
 }
 
@@ -447,7 +447,7 @@ TEST_F(ChooseAnyColorTest, AnimateSplitsTheStoredValueAndRefusesAnUnreadableOne)
         source->setChosenColor(bad);
         GameEventStorage ges;
         activateAndTarget(players[0], source, 3, target, ges); // the Animate on its own
-        EXPECT_TRUE(game->getEotBuffs().isEmpty()) << bad;
+        EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty()) << bad;
         EXPECT_TRUE(serverrules::factsOf(server.library, target, true).colors.isEmpty()) << bad;
     }
     source->setChosenColor(" blue , GREEN,blue");

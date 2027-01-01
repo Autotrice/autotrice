@@ -273,7 +273,7 @@ TEST_F(T8842Game, StackCardCostRaiseAppliesToSpellsTargetingIt)
 TEST_F(T8842Game, AThisSpellCostLineLeavesOtherSpellsAlone)
 {
     startGame();
-    Server_Player *active = game->getActivePlayer() == players[0]->getPlayerId() ? players[0] : players[1];
+    Server_Player *active = game->turn().getActivePlayer() == players[0]->getPlayerId() ? players[0] : players[1];
     Server_Player *other = active == players[0] ? players[1] : players[0];
     Server_Card *own = put(other, "Hurkyl's Final Meditation", ZoneNames::STACK);
     EXPECT_EQ(price(other, own), "7 U U U") << "not its caster's turn";

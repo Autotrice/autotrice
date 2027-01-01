@@ -299,7 +299,7 @@ TEST_F(ClassTest, SorceryTimingIsAdvisory)
     startGame();
     Server_Card *card = put(players[0], QStringLiteral("Test Class"));
     ASSERT_NE(card, nullptr);
-    game->setActivePhase(1); // upkeep
+    game->turn().setActivePhase(1); // upkeep
     GameEventStorage ges;
     EXPECT_EQ(activate(card, 0, ges), Response::RespOk); // the ability is on the stack either way
 }

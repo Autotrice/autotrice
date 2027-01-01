@@ -216,8 +216,8 @@ class PlotZoneTest : public T81056PlotzoneLibraryTopTest
 protected:
     void mainPhase()
     {
-        game->setActivePlayer(0);
-        game->setActivePhase(3);
+        game->turn().setActivePlayer(0);
+        game->turn().setActivePhase(3);
     }
 
     /// Fblthp on the battlefield, @p top on top of the library, the pool set to {2}{R}.
@@ -318,7 +318,7 @@ TEST_F(PlotZoneTest, OnlyTheTopCardCanBePlotted)
 TEST_F(PlotZoneTest, OutsideTheMainPhaseIsNotAPlot)
 {
     ASSERT_NE(setUpTop(QStringLiteral("Test Sorcery")), nullptr);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     GameEventStorage ges;
     Server_Card *card = plotTop(ges, /*expectOk=*/false);
     ASSERT_NE(card, nullptr);
@@ -349,9 +349,9 @@ TEST_F(PlotZoneTest, PlottedTopCardIsCastFreeOnALaterTurn)
     GameEventStorage ges;
     Server_Card *card = plotTop(ges);
     ASSERT_NE(card, nullptr);
-    game->setActivePlayer(1);
-    game->setActivePlayer(0);
-    game->setActivePhase(3);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(3);
     CardToMove move;
     move.set_card_id(card->getId());
     GameEventStorage castGes;

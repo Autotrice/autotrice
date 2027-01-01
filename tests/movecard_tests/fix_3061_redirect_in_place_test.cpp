@@ -415,7 +415,7 @@ TEST_F(RedirectInPlaceTest, AStolenCardTheEndStepPutsIntoItsOwnersLibraryComesBa
     ASSERT_EQ(count(players[0], ZoneNames::TABLE, "Test Zombie"), 1);
     before = snapshot();
     const int stolenId = zombie->getId();
-    game->setActivePhase(10); // the end step
+    game->turn().setActivePhase(10); // the end step
     EXPECT_NE(zombie->getId(), stolenId);
     EXPECT_EQ(names(players[0], ZoneNames::TABLE), QStringList{"Test Bear"});
     EXPECT_EQ(names(players[1], ZoneNames::DECK).value(0), QString("Test Zombie"));

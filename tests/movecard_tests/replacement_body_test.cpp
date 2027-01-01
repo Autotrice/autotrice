@@ -1347,8 +1347,8 @@ TEST_F(OtherPlayerDrawTest, TwoThievesWithDifferentControllersFinishWithoutLoopi
 TEST_F(OtherPlayerDrawTest, TheFirstCardOfTheDrawStepIsNotReplaced)
 {
     put(players[1], "Test Thief");
-    game->setActivePlayer(0);
-    game->setActivePhase(2);
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(2);
     const auto p = plan(0, 2);
     ASSERT_EQ(p.refusedBy, nullptr);
     ASSERT_EQ(p.outcomes.size(), 2);
@@ -1365,7 +1365,7 @@ TEST_F(OtherPlayerDrawTest, TheFirstCardOfTheDrawStepIsNotReplaced)
     uncertain.assumeUnknownDrawStep = true;
     EXPECT_NE(plan(0, 1, uncertain).refusedBy, nullptr);
     // Outside the draw step every card is replaced.
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     EXPECT_EQ(sum(plan(0, 1), players[1]), 1);
 }
 

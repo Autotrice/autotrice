@@ -140,7 +140,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -458,7 +458,7 @@ TEST_F(XPaidTest, GameFactsFillStartingPlayerTurnsAndNight)
     };
 
     EXPECT_EQ(resolveActivated("Test Opener"), game->getStartingPlayer() == me ? 2 : 0);
-    const int turns = game->getTurnsTaken(me);
+    const int turns = game->turn().getTurnsTaken(me);
     EXPECT_GT(turns, 0);
     EXPECT_EQ(resolveActivated("Test Turnkeeper"), turns);
 
@@ -467,8 +467,8 @@ TEST_F(XPaidTest, GameFactsFillStartingPlayerTurnsAndNight)
     game->setDayTime(Server_Game::DayTime::Day);
     EXPECT_EQ(resolveActivated("Test Night Owl"), 0);
 
-    const int phase = game->getActivePhase();
-    const bool ownMain = game->getActivePlayer() == me && (phase == 3 || phase == 9);
+    const int phase = game->turn().getActivePhase();
+    const bool ownMain = game->turn().getActivePlayer() == me && (phase == 3 || phase == 9);
     EXPECT_EQ(resolveActivated("Test Dawnbringer"), ownMain ? 1 : 0);
 }
 

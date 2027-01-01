@@ -808,7 +808,7 @@ void offerTriggers(Server_Game *game,
                     championed.subjectZoneChanges = champion->getZoneChanges();
                     serverrules::applyPublicIdentity(championed, champion);
                     championed.controllerId = player->getPlayerId();
-                    championed.turnPlayerId = game->getActivePlayer();
+                    championed.turnPlayerId = game->turn().getActivePlayer();
                     championed.facts = serverrules::factsOf(*library, champion, true);
                     championed.exploredCard = const_cast<Server_Card *>(exiled);
                     championed.exploredFacts = e.facts;
@@ -865,7 +865,7 @@ void offerTriggers(Server_Game *game,
         }
         static const char *turnKey = "phaseTallyTurn";
         static const char *countsKey = "phaseTallyCounts";
-        const int turn = game->getTurnNumber();
+        const int turn = game->turn().getTurnNumber();
         QVariantList tally = game->property(countsKey).toList();
         if (game->property(turnKey).toInt() != turn || tally.size() != 16) {
             tally.clear();
@@ -909,7 +909,7 @@ void offerTriggers(Server_Game *game,
                                 {source->getSerial(), source->getZoneChanges()});
         }
     }
-    const QList<int> seats = game->seatsFrom(game->getActivePlayer(), game->turnOrderStep());
+    const QList<int> seats = game->seatsFrom(game->turn().getActivePlayer(), game->turnOrderStep());
     auto rankOf = [&seats](int playerId) -> int {
         const qsizetype at = seats.indexOf(playerId);
         return at < 0 ? 0 : int(at);
@@ -1051,7 +1051,7 @@ void offerTriggers(Server_Game *game,
         }
     }
     // Triggers an Animate granted to a permanent for as long as its buff lasts. One watcher per buff.
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.sourceName.isEmpty()) {
             continue;
         }
@@ -1231,7 +1231,7 @@ void offerTriggers(Server_Game *game,
                 }
                 // A trigger an Animate granted to the card while it is kept in a zone
                 // (exile) watches from there too, like a printed one, and is named after the granting card.
-                for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+                for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
                     if (buff.keptOnZoneChanges < 0 || buff.targetCardId != card->getId() ||
                         buff.targetPlayerId != player->getPlayerId()) {
                         continue;
@@ -1483,7 +1483,7 @@ void offerTriggers(Server_Game *game,
                 }
                 watchers.append(watcher);
             }
-            for (const auto &departed : game->getDepartedTriggerBuffs()) {
+            for (const auto &departed : game->buffs().getDepartedTriggerBuffs()) {
                 const EndOfTurnBuff &buff = departed.second;
                 if (departed.first != event.subjectKey || buff.targetPlayerId != event.controllerId) {
                     continue;
@@ -1940,7 +1940,7 @@ void offerTriggers(Server_Game *game,
                 // its controller; a Taps / Untaps event carries it as the source controller.
                 const int tapper = event.kind == rules::TriggerSpec::Event::TapsForMana ? event.controllerId
                                                                                         : event.sourceControllerId;
-                const int turnPlayer = event.turnPlayerId >= 0 ? event.turnPlayerId : game->getActivePlayer();
+                const int turnPlayer = event.turnPlayerId >= 0 ? event.turnPlayerId : game->turn().getActivePlayer();
                 context.sourceKnown = tapper >= 0;
                 context.sourceIsController = tapper == watcher.controller->getPlayerId();
                 // `Player.Active` / `Player.!Active`: the tapper has, or does not have, the turn.
@@ -2185,7 +2185,7 @@ void offerTriggers(Server_Game *game,
                 // FirstUpkeepThisGame$: the first upkeep the game ever offered is turn 1's first upkeep (an
                 // extra turn never comes before turn 1, and an extra upkeep is the second of its turn).
                 context.firstUpkeepThisGame = event.kind == rules::TriggerSpec::Event::Phase && event.phase == 1 &&
-                                              context.phaseCount == 1 && game->getTurnNumber() == 1;
+                                              context.phaseCount == 1 && game->turn().getTurnNumber() == 1;
                 context.turnPlayerIsMonarch =
                     event.turnPlayerId >= 0 &&
                     game->getDesignationHolder(Command_SetDesignation::MONARCH) == event.turnPlayerId;
@@ -2473,7 +2473,7 @@ void offerTriggers(Server_Game *game,
                                                            qobject_cast<const Server_Card *>(event.damagedCard.data()),
                                                            QString());
                     }
-                    context.controllerIsTurnPlayer = watcherId == game->getActivePlayer();
+                    context.controllerIsTurnPlayer = watcherId == game->turn().getActivePlayer();
                 }
                 if (event.kind != rules::TriggerSpec::Event::CounterAddedOnce &&
                     event.kind != rules::TriggerSpec::Event::CounterAdded) {
@@ -2754,7 +2754,7 @@ void offerTriggers(Server_Game *game,
                 // the phase itself, including the phases a jump passes through (offerPhaseTriggers), so it is judged
                 // by that phase: the game has already moved on to the end of the jump.
                 const int judgedPhase =
-                    event.kind == rules::TriggerSpec::Event::Phase ? event.phase : game->getActivePhase();
+                    event.kind == rules::TriggerSpec::Event::Phase ? event.phase : game->turn().getActivePhase();
                 if (spec.matches(event.kind) && !spec.eventPhases.isEmpty() &&
                     !spec.eventPhases.contains(judgedPhase)) {
                     continue;
@@ -4052,7 +4052,7 @@ void offerTriggers(Server_Game *game,
             serverrules::applyPublicIdentity(own, watcher.card.data());
             own.token = watcher.card->getDestroyOnZoneChange();
             own.controllerId = controller->getPlayerId();
-            own.turnPlayerId = game->getActivePlayer();
+            own.turnPlayerId = game->turn().getActivePlayer();
             own.abilityToken = offer;
             own.facts = serverrules::factsOf(*library, watcher.card.data(), true);
             own.activationKinds = {event.kind == rules::TriggerSpec::Event::Entered ? QStringLiteral("ChangesZone")
@@ -4221,7 +4221,7 @@ bool offeredByAutomation(const TriggerEvent &event)
         Event::Championed,
         // A manifest dread and a library search are performed by their handler during a resolve.
         Event::ManifestDread, Event::SearchedLibrary,
-        // A counterspell resolved by an effect (Step::Counter in the resolver).
+        // A counterspell resolved by an effect (stepkind::Counter in the resolver).
         Event::Countered,
         // ETB: a token an effect created, or a card an effect moved there, entered the battlefield.
         Event::Entered};

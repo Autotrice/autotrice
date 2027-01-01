@@ -252,8 +252,8 @@ TEST_F(ShapeshifterTest, UpkeepChoiceReplacesTheEnteringOneAndUndoGivesItBack)
     recomputePtStatics(game, server.library, first);
     EXPECT_EQ(shape->getPT(), QStringLiteral("2/5"));
 
-    game->setActivePlayer(players[0]->getPlayerId());
-    game->setActivePhase(1); // upkeep
+    game->turn().setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePhase(1); // upkeep
     const QList<Server_Card *> offered = offers(players[0]);
     ASSERT_EQ(offered.size(), 1) << "no upkeep trigger offered";
     ASSERT_EQ(resolveCmd(players[0], offered.first()), Response::RespOk);
@@ -279,8 +279,8 @@ TEST_F(ShapeshifterTest, ThePermanentLeavingBeforeTheTriggerResolvesKeepsNothing
     // The entering choice of a face with a second ChooseNumber stays manual, so the number named on entering is set
     // by hand here, as the player would.
     shape->setChosenNumber(2, false);
-    game->setActivePlayer(players[0]->getPlayerId());
-    game->setActivePhase(1);
+    game->turn().setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePhase(1);
     const QList<Server_Card *> offered = offers(players[0]);
     ASSERT_EQ(offered.size(), 1) << "no upkeep trigger offered";
     ASSERT_EQ(moveCmd(players[0], shape, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);

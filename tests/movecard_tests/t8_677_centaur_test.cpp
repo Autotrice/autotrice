@@ -175,7 +175,7 @@ protected:
     /// Moves to beginning of combat and starts the reroll trigger.
     void beginCombat(const QList<int> &rolls)
     {
-        game->setActivePhase(4);
+        game->turn().setActivePhase(4);
         const QList<Server_Card *> mine = offers(players[0]);
         ASSERT_EQ(mine.size(), 1);
         testRng.queue = rolls;

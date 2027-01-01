@@ -171,7 +171,7 @@ TEST_F(RegenerateRememberTest, PlainRegenerateStillGrantsAShield)
     GameEventStorage ges;
     Server_Card *bear = castAtBear("Test Shield", ges);
     EXPECT_FALSE(refused(ges));
-    EXPECT_EQ(game->regenShieldsOf(1, bear->getId()), 1);
+    EXPECT_EQ(game->buffs().regenShieldsOf(1, bear->getId()), 1);
 }
 
 TEST_F(RegenerateRememberTest, RegenerationAbilityGrantsTheShield)
@@ -180,7 +180,7 @@ TEST_F(RegenerateRememberTest, RegenerationAbilityGrantsTheShield)
     GameEventStorage ges;
     Server_Card *bear = castAtBear("Test Shield Sub", ges);
     EXPECT_FALSE(refused(ges));
-    EXPECT_EQ(game->regenShieldsOf(1, bear->getId()), 1);
+    EXPECT_EQ(game->buffs().regenShieldsOf(1, bear->getId()), 1);
 }
 
 TEST_F(RegenerateRememberTest, RememberObjectsIsRefusedAndGrantsNothing)
@@ -189,7 +189,7 @@ TEST_F(RegenerateRememberTest, RememberObjectsIsRefusedAndGrantsNothing)
     GameEventStorage ges;
     Server_Card *bear = castAtBear("Test Shield Remember", ges);
     EXPECT_TRUE(refused(ges));
-    EXPECT_EQ(game->regenShieldsOf(1, bear->getId()), 0);
+    EXPECT_EQ(game->buffs().regenShieldsOf(1, bear->getId()), 0);
 }
 
 } // namespace

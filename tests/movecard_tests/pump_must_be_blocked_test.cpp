@@ -291,9 +291,9 @@ TEST_F(PumpMustBeBlockedTest, TokenIsAnEndOfTurnKeywordThatLapses)
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     castOk("Test Lure", bear);
-    EXPECT_TRUE(game->eotKeywordsOf(0, bear->getId()).contains(QString::fromLatin1(rules::kPumpMustBeBlocked)));
-    game->setActivePlayer(1);
-    EXPECT_TRUE(game->eotKeywordsOf(0, bear->getId()).isEmpty());
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, bear->getId()).contains(QString::fromLatin1(rules::kPumpMustBeBlocked)));
+    game->turn().setActivePlayer(1);
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, bear->getId()).isEmpty());
 }
 
 TEST_F(PumpMustBeBlockedTest, MustBeBlockedIsFlaggedUntilOneAbleBlockerBlocks)

@@ -138,7 +138,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), 0);
+        ASSERT_EQ(game->turn().getActivePlayer(), 0);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -237,13 +237,13 @@ protected:
     /// Declares @p attacker (player 0) at player 1, confirms the attackers and moves to declare blockers.
     void attackAndAdvance(const QList<Server_Card *> &attackers)
     {
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         for (Server_Card *card : attackers) {
             declareOk(card);
         }
         GameEventStorage ges;
         ASSERT_EQ(confirm(players[0], ges), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         ASSERT_TRUE(game->getCombat().isActive());
     }
 
@@ -389,7 +389,7 @@ TEST_F(BlockCountTest, PumpBuffAddsOneBlockedAttackerThisTurn)
     buff.targetPlayerId = 1;
     buff.targetCardId = plain->getId();
     buff.canBlockExtra = 1;
-    game->addEotBuffs({buff});
+    game->buffs().addEotBuffs({buff});
     attackAndAdvance({bear, ogre, other});
     GameEventStorage b;
     ASSERT_EQ(block(players[1], plain, 0, bear->getId(), b), Response::RespOk);

@@ -258,7 +258,7 @@ TEST_F(DamageToCounters, CombatDamageBecomesCountersAndUndoRemovesThem)
     Server_Card *hydra = put(players[1], "Test Grow Hydra", ZoneNames::TABLE);
     bear->setPT("2/2");
     hydra->setPT("3/3");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     {
         Command_DeclareAttacker attack;
         attack.set_card_id(bear->getId());
@@ -271,7 +271,7 @@ TEST_F(DamageToCounters, CombatDamageBecomesCountersAndUndoRemovesThem)
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
     }
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     {
         Command_DeclareBlocker block;
         block.set_card_id(hydra->getId());

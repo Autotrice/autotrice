@@ -226,10 +226,10 @@ TEST_F(ActivationWordGateTest, PlayerTurnRefusedOnOpponentsTurnAllowedOnYours)
     startGame();
     Server_Card *card = put(players[0], "Test Turn Draw", ZoneNames::TABLE);
     ASSERT_NE(card, nullptr);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(activate(players[0], card), Response::RespContextError);
     EXPECT_EQ(count(players[0], ZoneNames::STACK), 0);
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     EXPECT_EQ(activate(players[0], card), Response::RespOk);
     EXPECT_EQ(count(players[0], ZoneNames::STACK), 1);
 }
@@ -239,9 +239,9 @@ TEST_F(ActivationWordGateTest, OpponentTurnRefusedOnYoursAllowedOnTheirs)
     startGame();
     Server_Card *card = put(players[0], "Test Foe Draw", ZoneNames::TABLE);
     ASSERT_NE(card, nullptr);
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     EXPECT_EQ(activate(players[0], card), Response::RespContextError);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(activate(players[0], card), Response::RespOk);
 }
 
@@ -320,9 +320,9 @@ TEST_F(ActivationWordGateTest, PlayerTurnAndActivationLimitBothApply)
     startGame();
     Server_Card *card = put(players[0], "Test Limit Draw", ZoneNames::TABLE);
     ASSERT_NE(card, nullptr);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(activate(players[0], card), Response::RespContextError);
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     EXPECT_EQ(activate(players[0], card), Response::RespOk);
     EXPECT_EQ(activate(players[0], card), Response::RespContextError);
 }

@@ -126,7 +126,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3); // first main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // first main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -217,7 +217,7 @@ TEST_F(DigFaceDownTest, CybershipShapeTakesTheOpponentsCardsFaceDownAsThreeFour)
         EXPECT_EQ(c->getPT(), "3/4");
         EXPECT_TRUE(c->getPtOverride());
         QStringList types{QStringLiteral("Creature")};
-        EXPECT_TRUE(game->eotApplyTypes(p->getPlayerId(), c->getId(), types));
+        EXPECT_TRUE(game->buffs().eotApplyTypes(p->getPlayerId(), c->getId(), types));
         EXPECT_TRUE(types.contains(QStringLiteral("Artifact")));
         EXPECT_TRUE(types.contains(QStringLiteral("Cyberman")));
     }
@@ -241,7 +241,7 @@ TEST_F(DigFaceDownTest, UndoTakesTheCardsBackToTheLibrary)
     ASSERT_EQ(undo(p), Response::RespOk);
     EXPECT_EQ(zone(opp, ZoneNames::DECK)->getCards().size(), libBefore);
     EXPECT_TRUE(zone(p, ZoneNames::TABLE)->getCards().isEmpty());
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(DigFaceDownTest, PlainFaceDownDigKeepsTheDefaultTwoTwo)

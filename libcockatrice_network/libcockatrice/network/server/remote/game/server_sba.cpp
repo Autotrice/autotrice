@@ -964,7 +964,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                 const QString local = QStringLiteral("%1:%2").arg(finding.playerId).arg(finding.cardIds.value(0));
                 // CR 702.103f: a bestowed Aura that isn't attached stops being bestowed: it is a creature
                 // again (its face is the printed one) and stays on the battlefield.
-                if (card && card->isBestowed() && card->getParentCard()) {
+                if (card && card->castAs().mode == CastMode::Bestow && card->getParentCard()) {
                     // The host is still there but can't be enchanted any more: unattach, and undo can put it back.
                     const Server_Card *host = card->getParentCard();
                     ResolveUndoStep step =
@@ -981,12 +981,12 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                 }
                 // A bestowed mark left on a permanent with nothing attached ends the same way (CR 702.103f); undo
                 // puts the mark back (no host to re-attach to).
-                if (card && card->isBestowed() && !card->getParentCard()) {
+                if (card && card->castAs().mode == CastMode::Bestow && !card->getParentCard()) {
                     ResolveUndoStep step =
                         effecthandlers::handlerStep(QStringLiteral("Attach"), finding.playerId, card->getId());
                     step.data.insert(QStringLiteral("mode"), QStringLiteral("unattach"));
                     step.data.insert(QStringLiteral("bestowed"), true);
-                    card->setBestowed(false);
+                    card->clearCastMode(CastMode::Bestow);
                     unbestowController = finding.playerId;
                     serverrules::invalidateActiveEvalCache(game);
                     record.steps.append(step);
@@ -1017,7 +1017,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                     for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
                         const Server_Card *host = card->getParentCard();
                         if (!host || card->getFaceDown() || !serverrules::exists(card) || !serverrules::exists(host) ||
-                            card->isBestowed()) {
+                            card->castAs().mode == CastMode::Bestow) {
                             continue;
                         }
                         const rules::CardFacts own =
@@ -1108,7 +1108,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         if (!lethal.isEmpty()) {
             serverrules::invalidateActiveEvalCache(game);
             const QList<QPair<int, int>> died =
-                creaturedamage::applyLethal(game, library, lethal, record, ges, game->getActivePlayer());
+                creaturedamage::applyLethal(game, library, lethal, record, ges, game->turn().getActivePlayer());
             if (!died.isEmpty()) {
                 lethalController = died.first().first;
                 movedAny = true;

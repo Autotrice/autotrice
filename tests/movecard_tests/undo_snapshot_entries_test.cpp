@@ -235,7 +235,7 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-        game->setActivePhase(3); // the first main phase, where lands are played
+        game->turn().setActivePhase(3); // the first main phase, where lands are played
     }
 
     void TearDown() override
@@ -425,7 +425,7 @@ protected:
     /// The player whose turn it is (the one whose commands the manual-play checks allow).
     Server_Player *active() const
     {
-        return players[game->getActivePlayer()];
+        return players[game->turn().getActivePlayer()];
     }
 };
 
@@ -570,7 +570,7 @@ TEST_F(UndoSnapshotEntriesTest, ATokenMadeAgainByAnUndoIsRemovedWhenItsCreationI
 
 TEST_F(UndoSnapshotEntriesTest, TheUntapStepAndTheTurnDrawEachRecordAnEntryAndEachUndoes)
 {
-    Server_Player *next = players[1 - game->getActivePlayer()]; // the player the turn passes to
+    Server_Player *next = players[1 - game->turn().getActivePlayer()]; // the player the turn passes to
     Server_Card *land = put(next, "Test Meadow", ZoneNames::TABLE);
     GameEventStorage tapEvents;
     ASSERT_EQ(next->setCardAttrHelper(tapEvents, next->getPlayerId(), ZoneNames::TABLE, land->getId(), AttrTapped,
@@ -579,8 +579,8 @@ TEST_F(UndoSnapshotEntriesTest, TheUntapStepAndTheTurnDrawEachRecordAnEntryAndEa
     ASSERT_TRUE(land->getTapped());
     const int entriesBefore = entries();
 
-    game->nextTurn(); // untap step, outside any command
-    ASSERT_EQ(game->getActivePlayer(), next->getPlayerId());
+    game->turn().nextTurn(); // untap step, outside any command
+    ASSERT_EQ(game->turn().getActivePlayer(), next->getPlayerId());
     EXPECT_FALSE(land->getTapped());
     ASSERT_EQ(entries(), entriesBefore + 1);
     EXPECT_EQ(newest().spellName, QStringLiteral("Untap step"));
@@ -676,21 +676,21 @@ TEST_F(UndoSnapshotEntriesTest, UndoAcrossAPhaseChangeRestoresThePhase)
         }
     }
     ASSERT_NE(judge, nullptr);
-    const int phase = game->getActivePhase();
+    const int phase = game->turn().getActivePhase();
     const int entriesBefore = entries();
 
     GameCommand command;
     command.MutableExtension(Command_SetActivePhase::ext)->set_phase(phase + 2);
     GameEventStorage ges;
     ASSERT_EQ(judge->processGameCommand(command, rc, ges), Response::RespOk);
-    ASSERT_EQ(game->getActivePhase(), phase + 2);
+    ASSERT_EQ(game->turn().getActivePhase(), phase + 2);
     ASSERT_GT(entries(), entriesBefore);
 
     // A judge's entry is the judge's to undo (a spectator has no undo command), so apply the entry directly.
     EXPECT_EQ(newest().kind, ResolveRecord::Snapshot);
     ASSERT_TRUE(undoentries::undoEntry(game, newest()).isEmpty());
     game->popResolveRecord();
-    EXPECT_EQ(game->getActivePhase(), phase);
+    EXPECT_EQ(game->turn().getActivePhase(), phase);
     EXPECT_EQ(entries(), entriesBefore);
 }
 
@@ -699,15 +699,15 @@ TEST_F(UndoSnapshotEntriesTest, UndoOfACastRestoresTheStackAndItsSlots)
     Server_Player *p = active();
     Server_Card *spell = put(p, "Test Gain1", ZoneNames::HAND);
     const QStringList before = dump();
-    const int stackBefore = game->getStackOrder().size();
+    const int stackBefore = game->stack().getStackOrder().size();
     const int entriesBefore = entries();
 
     ASSERT_EQ(run(p, moveCommand(p, ZoneNames::HAND, ZoneNames::STACK, spell)), Response::RespOk);
     ASSERT_GT(entries(), entriesBefore);
-    EXPECT_EQ(game->getStackOrder().size(), stackBefore + 1);
+    EXPECT_EQ(game->stack().getStackOrder().size(), stackBefore + 1);
 
     ASSERT_EQ(undo(p), Response::RespOk);
-    EXPECT_EQ(game->getStackOrder().size(), stackBefore);
+    EXPECT_EQ(game->stack().getStackOrder().size(), stackBefore);
     EXPECT_EQ(entries(), entriesBefore);
     expectSame(before);
 }
@@ -732,11 +732,11 @@ TEST_F(UndoSnapshotEntriesTest, UndoPastAnUntilEndOfTurnPumpRemovesTheEffect)
     GameEventStorage ges;
     ASSERT_EQ(p->cmdCreateArrow(arrowCmd, rc, ges), Response::RespOk);
     ASSERT_EQ(run(p, resolveCommand(rush)), Response::RespOk); // a record, with the pump's effect
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     ASSERT_EQ(run(p, tokenCommand("Soldier")), Response::RespOk); // Snapshot
 
     ASSERT_EQ(undo(p, firstId), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(entries(), entriesBefore);
 }
 
@@ -984,7 +984,7 @@ TEST_F(UndoSnapshotEntriesTest, UndoOfALandKeepsACreatureReturnedByUndoMana)
 TEST_F(UndoSnapshotEntriesTest, UndoOfACastKeepsALaterPaidAbilityInTheStackOrder)
 {
     Server_Player *p = active();
-    Server_Player *other = players[1 - game->getActivePlayer()];
+    Server_Player *other = players[1 - game->turn().getActivePlayer()];
     Server_Card *spell = put(p, "Test Gain1", ZoneNames::HAND);
     Server_Card *horn = put(other, "Test Horn", ZoneNames::TABLE);
     ASSERT_EQ(run(p, moveCommand(p, ZoneNames::HAND, ZoneNames::STACK, spell)), Response::RespOk);
@@ -995,9 +995,9 @@ TEST_F(UndoSnapshotEntriesTest, UndoOfACastKeepsALaterPaidAbilityInTheStackOrder
     ASSERT_EQ(undo(p), Response::RespOk);
     EXPECT_EQ(stackSize(p), 0);
     EXPECT_EQ(stackSize(other), 1);
-    EXPECT_EQ(game->getStackOrder().size(), 1);
-    EXPECT_EQ(game->getStackOrder().first().playerId, other->getPlayerId());
-    EXPECT_EQ(game->getStackOrder().first().cardId, ability->getId());
+    EXPECT_EQ(game->stack().getStackOrder().size(), 1);
+    EXPECT_EQ(game->stack().getStackOrder().first().playerId, other->getPlayerId());
+    EXPECT_EQ(game->stack().getStackOrder().first().cardId, ability->getId());
 }
 
 /// A card unattached to pay a cost, when neither it nor its host is in the older entry: the kept card
@@ -1107,7 +1107,7 @@ TEST_F(UndoSnapshotEntriesTest, UndoOfACastIsRefusedWhileAPaidAbilityWaitsAboveI
 TEST_F(UndoSnapshotEntriesTest, UndoOfACastKeepsThePaidAbilityOfAnotherPlayer)
 {
     Server_Player *p = active();
-    Server_Player *other = players[1 - game->getActivePlayer()];
+    Server_Player *other = players[1 - game->turn().getActivePlayer()];
     Server_Card *horn = put(other, "Test Horn", ZoneNames::TABLE);
     Server_Card *spell = put(p, "Test Gain1", ZoneNames::HAND);
     ASSERT_EQ(run(p, moveCommand(p, ZoneNames::HAND, ZoneNames::STACK, spell)), Response::RespOk);
@@ -1181,7 +1181,7 @@ TEST_F(UndoSnapshotEntriesTest, ARewindOverAnArrowFromAPaidAbilityNamesTheRightO
 TEST_F(UndoSnapshotEntriesTest, ARewindToAKeyframeIsRefusedWhileAnotherPlayersPaidAbilityWaits)
 {
     Server_Player *p = active();
-    Server_Player *other = players[1 - game->getActivePlayer()];
+    Server_Player *other = players[1 - game->turn().getActivePlayer()];
     Server_Card *horn = put(other, "Test Horn", ZoneNames::TABLE);
     undoentries::captureKeyframe(game);
     const QStringList before = dump();
@@ -1203,7 +1203,7 @@ TEST_F(UndoSnapshotEntriesTest, ARewindToAKeyframeIsRefusedWhileAnotherPlayersPa
 TEST_F(UndoSnapshotEntriesTest, ARewindWithoutAKeyframeKeepsThePaidAbilityOfAnotherPlayer)
 {
     Server_Player *p = active();
-    Server_Player *other = players[1 - game->getActivePlayer()];
+    Server_Player *other = players[1 - game->turn().getActivePlayer()];
     Server_Card *horn = put(other, "Test Horn", ZoneNames::TABLE);
     ASSERT_EQ(run(p, tokenCommand("Goblin")), Response::RespOk);
     ASSERT_EQ(run(p, tokenCommand("Goblin")), Response::RespOk);
@@ -1241,22 +1241,22 @@ TEST_F(UndoSnapshotEntriesTest, UndoOfATapIsRefusedWhileTheCreatureIsSacrificedF
 
 TEST_F(UndoSnapshotEntriesTest, UndoingTheTurnDrawRestoresTheCardAndTheDrawStepAndNothingRedraws)
 {
-    Server_Player *next = players[1 - game->getActivePlayer()];
+    Server_Player *next = players[1 - game->turn().getActivePlayer()];
     Server_CardZone *hand = next->getZones().value(ZoneNames::HAND);
     Server_CardZone *deck = next->getZones().value(ZoneNames::DECK);
-    game->nextTurn();
+    game->turn().nextTurn();
     const int handBefore = hand->getCards().size();
     const int deckBefore = deck->getCards().size();
     Server_Card *top = deck->getCards().first();
     GameEventStorage ges;
     game->autoPassSteps(ges, false, false, true);
-    ASSERT_EQ(game->getActivePhase(), 3);
+    ASSERT_EQ(game->turn().getActivePhase(), 3);
     ASSERT_EQ(hand->getCards().size(), handBefore + 1);
     EXPECT_EQ(newest().spellName, QStringLiteral("Turn draw"));
     EXPECT_TRUE(newest().casterPlayerId == undoentries::SYSTEM_ACTOR);
 
     ASSERT_EQ(undo(next), Response::RespOk);
-    EXPECT_EQ(game->getActivePhase(), 2); // the step the draw began in, not the one the server advanced to
+    EXPECT_EQ(game->turn().getActivePhase(), 2); // the step the draw began in, not the one the server advanced to
     EXPECT_EQ(hand->getCards().size(), handBefore);
     EXPECT_EQ(deck->getCards().size(), deckBefore);
     EXPECT_EQ(deck->getCards().first(), top);
@@ -1264,18 +1264,18 @@ TEST_F(UndoSnapshotEntriesTest, UndoingTheTurnDrawRestoresTheCardAndTheDrawStepA
     GameEventStorage later;
     game->autoPassSteps(later, false, false, false); // nothing redraws and nothing advances after a rewind
     EXPECT_EQ(hand->getCards().size(), handBefore);
-    EXPECT_EQ(game->getActivePhase(), 2);
+    EXPECT_EQ(game->turn().getActivePhase(), 2);
 }
 
 TEST_F(UndoSnapshotEntriesTest, UndoingTheUntapStepRestoresTheTappedStateAndThePhase)
 {
-    Server_Player *next = players[1 - game->getActivePlayer()];
+    Server_Player *next = players[1 - game->turn().getActivePlayer()];
     Server_Card *land = put(next, "Test Meadow", ZoneNames::TABLE);
     GameEventStorage tapEvents;
     ASSERT_EQ(next->setCardAttrHelper(tapEvents, next->getPlayerId(), ZoneNames::TABLE, land->getId(), AttrTapped,
                                       QStringLiteral("1")),
               Response::RespOk);
-    game->nextTurn();
+    game->turn().nextTurn();
     ASSERT_FALSE(land->getTapped());
     int untapId = -1;
     for (int i = 0; i < entries(); ++i) {
@@ -1294,9 +1294,9 @@ TEST_F(UndoSnapshotEntriesTest, UndoingTheUntapStepRestoresTheTappedStateAndTheP
 
 TEST_F(UndoSnapshotEntriesTest, AfterARewindAutoAdvanceResumesOnlyWhenTheActivePlayerActs)
 {
-    Server_Player *next = players[1 - game->getActivePlayer()];
+    Server_Player *next = players[1 - game->turn().getActivePlayer()];
     Server_CardZone *hand = next->getZones().value(ZoneNames::HAND);
-    game->nextTurn();
+    game->turn().nextTurn();
     GameEventStorage ges;
     game->autoPassSteps(ges, false, false, true);
     const int handBefore = hand->getCards().size() - 1;
@@ -1309,35 +1309,35 @@ TEST_F(UndoSnapshotEntriesTest, AfterARewindAutoAdvanceResumesOnlyWhenTheActiveP
         }
     }
     ASSERT_GE(upkeepId, 0);
-    Server_Player *other = players[game->getActivePlayer() == 0 ? 1 : 0];
+    Server_Player *other = players[game->turn().getActivePlayer() == 0 ? 1 : 0];
     ASSERT_EQ(undo(other, upkeepId), Response::RespOk); // the server's steps need nobody's approval
-    EXPECT_EQ(game->getActivePhase(), 1);
+    EXPECT_EQ(game->turn().getActivePhase(), 1);
     EXPECT_EQ(hand->getCards().size(), handBefore);
 
     GameEventStorage idle;
     game->autoPassSteps(idle, false, false, false);
-    EXPECT_EQ(game->getActivePhase(), 1);
+    EXPECT_EQ(game->turn().getActivePhase(), 1);
     EXPECT_EQ(hand->getCards().size(), handBefore);
 
     ASSERT_EQ(run(next, setPhaseCommand(2)), Response::RespOk); // the player passes: the server draws and carries on
     EXPECT_EQ(hand->getCards().size(), handBefore + 1);
-    EXPECT_EQ(game->getActivePhase(), 3);
+    EXPECT_EQ(game->turn().getActivePhase(), 3);
 }
 
 TEST_F(UndoSnapshotEntriesTest, AutoPassingStepsWithNoActionsMakesOnlyStepEntriesAndTheyAreNotCounted)
 {
-    game->setActivePhase(0); // turn 1 of two players: no draw, nothing to untap
+    game->turn().setActivePhase(0); // turn 1 of two players: no draw, nothing to untap
     const int before = entries();
     GameEventStorage ges;
     game->autoPassSteps(ges, false, false, true);
-    ASSERT_EQ(game->getActivePhase(), 3);
+    ASSERT_EQ(game->turn().getActivePhase(), 3);
     ASSERT_EQ(entries(), before + 3); // untap, upkeep and draw
     for (int i = before; i < entries(); ++i) {
         const ResolveRecord &entry = game->resolveRecordAt(i);
         EXPECT_TRUE(entry.step);
         EXPECT_EQ(entry.casterPlayerId, undoentries::SYSTEM_ACTOR);
-        EXPECT_EQ(entry.activePlayerId, game->getActivePlayer());
-        EXPECT_TRUE(entry.spellName.startsWith(QStringLiteral("T%1 ").arg(game->getTurnNumber())));
+        EXPECT_EQ(entry.activePlayerId, game->turn().getActivePlayer());
+        EXPECT_TRUE(entry.spellName.startsWith(QStringLiteral("T%1 ").arg(game->turn().getTurnNumber())));
     }
     // Fifty actions fit beside the step entries; the 51st pushes out step entries first.
     Server_Player *p = active();
@@ -1599,9 +1599,9 @@ TEST_F(PhasedOutTurnTest, APhasedOutPermanentLeavesExtraTurnsAndUnspentManaAlone
     Server_Counter *pool = mine->getCounters().value(ManaTapper::counterIdFor(mine, QLatin1Char('G')), nullptr);
     ASSERT_NE(pool, nullptr);
     const auto leftAfterAStep = [&] {
-        game->setActivePhase(3);
+        game->turn().setActivePhase(3);
         EXPECT_TRUE(pool->setCount(2) || pool->getCount() == 2);
-        game->setActivePhase(4);
+        game->turn().setActivePhase(4);
         return pool->getCount();
     };
     EXPECT_EQ(leftAfterAStep(), 2);
@@ -1619,14 +1619,14 @@ TEST_F(PhasedOutTurnTest, APhasedOutLineTheServerCantReadDoesNotHoldASkipBack)
 {
     Server_Player *mine = active();
     Server_Card *odd = make(mine, QStringLiteral("Test Odd Step"));
-    game->addPhaseSkip(mine->getPlayerId(), 1 << 2, Server_Game::PhaseSkipSpan::NextOne);
-    game->setActivePhase(1);
-    game->setActivePhase(2);
-    EXPECT_EQ(game->getActivePhase(), 2) << "a line it can't read leaves the steps to the players";
+    game->addPhaseSkip(mine->getPlayerId(), 1 << 2, PhaseSkipSpan::NextOne);
+    game->turn().setActivePhase(1);
+    game->turn().setActivePhase(2);
+    EXPECT_EQ(game->turn().getActivePhase(), 2) << "a line it can't read leaves the steps to the players";
     setAttr(odd, AttrPhasedOut, true);
-    game->setActivePhase(1);
-    game->setActivePhase(2);
-    EXPECT_EQ(game->getActivePhase(), 3);
+    game->turn().setActivePhase(1);
+    game->turn().setActivePhase(2);
+    EXPECT_EQ(game->turn().getActivePhase(), 3);
 }
 
 // Each of these read the phased-out permanent's line as if it were there.

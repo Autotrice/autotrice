@@ -99,7 +99,7 @@ public:
             TriggerEvent discovered;
             discovered.kind = rules::TriggerSpec::Event::Discover;
             discovered.controllerId = player->getPlayerId();
-            discovered.turnPlayerId = game->getActivePlayer();
+            discovered.turnPlayerId = game->turn().getActivePlayer();
             discovered.eventAmount = result.amount; // TriggerCount$Amount: the N discovered for
             game->noteTriggerEvent(discovered);
         }

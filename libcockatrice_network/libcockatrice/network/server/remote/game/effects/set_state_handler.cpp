@@ -299,7 +299,7 @@ public:
         // Always kept, zero too, so undo puts back exactly what the card had.
         undoStep.data.insert(kManualPower, card->getManualPowerDelta());
         undoStep.data.insert(kManualToughness, card->getManualToughnessDelta());
-        for (const EndOfTurnBuff &buff : controller->getGame()->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : controller->getGame()->buffs().getEotBuffs()) {
             if (buff.whileFaceDown && buff.targetPlayerId == undoStep.playerId &&
                 buff.targetCardId == undoStep.cardId) {
                 undoStep.endedBuffs.append(buff); // the flip ends it; undo gives it back
@@ -428,7 +428,7 @@ public:
                 if (attached->getZone() && attached->getZone()->getPlayer()) {
                     leave.detachedAttachments.append({attached->getZone()->getPlayer()->getPlayerId(),
                                                       attached->getId(), playerId, half->getId(),
-                                                      attached->isBestowed()});
+                                                      attached->castAs().mode == CastMode::Bestow});
                 }
             }
         }
@@ -1469,7 +1469,7 @@ private:
                 buff.targetPlayerId = step.playerId;
                 buff.targetCardId = card->getId();
             }
-            p->getGame()->addEotBuffs(back);
+            p->getGame()->buffs().addEotBuffs(back);
         }
         Event_FlipCard event;
         event.set_zone_name(ZoneNames::TABLE);

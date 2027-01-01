@@ -48,7 +48,7 @@ TEST(DerivedFaceCacheTest, ABestowedOrFusedFaceDoesNotKeepItsScript)
     Server_CardZone table(nullptr, ZoneNames::TABLE, true, ServerInfo_Zone::PublicZone);
     Server_Card eidolon({"Test Eidolon", ""}, 1, 0, 0);
     eidolon.setZone(&table);
-    eidolon.setBestowed(true);
+    eidolon.setCastMode(CastMode::Bestow);
     std::weak_ptr<const rules::CardScript> bestowSource;
     std::weak_ptr<const rules::CardScript> fuseSource;
     {
@@ -84,7 +84,7 @@ TEST(DerivedFaceCacheTest, PrototypeAndGrantedFacesGoWithTheirLibrary)
 {
     const std::size_t before = serverrules::derivedFaceCountForTest();
     Server_Card proxy({"Test Proxy", ""}, 1, 0, 0);
-    proxy.setPrototyped(true);
+    proxy.setCastMode(CastMode::Prototype);
     Server_Card copy({"Test Copy", ""}, 2, 0, 0);
     copy.setCopyOf(QStringLiteral("Test Proxy"));
     CardRulesState::CopyMods mods = copy.getCopyMods();

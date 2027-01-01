@@ -219,22 +219,22 @@ TEST_F(ChoosesourcePreventionTest, ChosenSourceDamagePreventedOnceOnlyAndUndone)
     ASSERT_EQ(pick(game, players[0], boltA, done), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     // The shield belongs to the chosen source only.
-    EXPECT_GT(game->preventShieldOf(0, -1, boltA), 0);
-    EXPECT_EQ(game->preventShieldOf(0, -1, boltB), 0);
+    EXPECT_GT(game->buffs().preventShieldOf(0, -1, boltA), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(0, -1, boltB), 0);
 
     // Another source is not stopped and leaves the shield alone.
     ASSERT_EQ(arrow(boltB, players[0]), Response::RespOk);
     GameEventStorage g2;
     ASSERT_EQ(resolve(players[1], boltB, g2), Response::RespOk);
     EXPECT_EQ(life(players[0]), 37);
-    EXPECT_GT(game->preventShieldOf(0, -1, boltA), 0);
+    EXPECT_GT(game->buffs().preventShieldOf(0, -1, boltA), 0);
 
     // The chosen source is prevented, and the shield is gone afterwards.
     ASSERT_EQ(arrow(boltA, players[0]), Response::RespOk);
     GameEventStorage g3;
     ASSERT_EQ(resolve(players[1], boltA, g3), Response::RespOk);
     EXPECT_EQ(life(players[0]), 37);
-    EXPECT_EQ(game->preventShieldOf(0, -1, boltA), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(0, -1, boltA), 0);
 
     // Undo the prevented bolt: the damage and the whole shield are back; undo the other bolt, then the sentinel.
     Command_UndoResolve undo;
@@ -242,13 +242,13 @@ TEST_F(ChoosesourcePreventionTest, ChosenSourceDamagePreventedOnceOnlyAndUndone)
     GameEventStorage u1;
     ASSERT_EQ(players[1]->cmdUndoResolve(undo, rc, u1), Response::RespOk);
     EXPECT_EQ(life(players[0]), 37);
-    EXPECT_GT(game->preventShieldOf(0, -1, boltA), 0);
+    EXPECT_GT(game->buffs().preventShieldOf(0, -1, boltA), 0);
     GameEventStorage u2;
     ASSERT_EQ(players[1]->cmdUndoResolve(undo, rc, u2), Response::RespOk);
     EXPECT_EQ(life(players[0]), 40);
     GameEventStorage u3;
     ASSERT_EQ(players[0]->cmdUndoResolve(undo, rc, u3), Response::RespOk);
-    EXPECT_EQ(game->preventShieldOf(0, -1, nullptr), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(0, -1, nullptr), 0);
 }
 
 // The chooser may pick another player's face-down creature, but isn't told which card it is.
@@ -286,7 +286,7 @@ TEST_F(ChoosesourcePreventionTest, AnotherPlayersFaceDownCreatureIsOfferedWithou
     EXPECT_EQ(myLabel.toStdString(), "Test Bear") << "you may look at your own";
     GameEventStorage done;
     ASSERT_EQ(pick(game, players[0], theirs, done), Response::RespOk);
-    EXPECT_GT(game->preventShieldOf(0, -1, theirs), 0);
+    EXPECT_GT(game->buffs().preventShieldOf(0, -1, theirs), 0);
 }
 
 TEST_F(ChoosesourcePreventionTest, ReflectingShieldDealsThePreventedDamageToTheSourcesControllerAndUndoes)
@@ -300,14 +300,14 @@ TEST_F(ChoosesourcePreventionTest, ReflectingShieldDealsThePreventedDamageToTheS
     ASSERT_NE(game->getPendingResolve(), nullptr);
     GameEventStorage done;
     ASSERT_EQ(pick(game, players[0], bolt, done), Response::RespOk);
-    ASSERT_GT(game->preventShieldOf(0, -1, bolt), 0);
+    ASSERT_GT(game->buffs().preventShieldOf(0, -1, bolt), 0);
 
     ASSERT_EQ(arrow(bolt, players[0]), Response::RespOk);
     GameEventStorage g2;
     ASSERT_EQ(resolve(players[1], bolt, g2), Response::RespOk);
     EXPECT_EQ(life(players[0]), 40); // prevented
     EXPECT_EQ(life(players[1]), 37); // the bolt's controller takes that much
-    EXPECT_EQ(game->preventShieldOf(0, -1, bolt), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(0, -1, bolt), 0);
 
     Command_UndoResolve undo;
     ResponseContainer rc(0);
@@ -315,7 +315,7 @@ TEST_F(ChoosesourcePreventionTest, ReflectingShieldDealsThePreventedDamageToTheS
     ASSERT_EQ(players[1]->cmdUndoResolve(undo, rc, u1), Response::RespOk);
     EXPECT_EQ(life(players[0]), 40);
     EXPECT_EQ(life(players[1]), 40);
-    EXPECT_GT(game->preventShieldOf(0, -1, bolt), 0);
+    EXPECT_GT(game->buffs().preventShieldOf(0, -1, bolt), 0);
 }
 
 // The reflected damage is damage: a LifeReduced damage floor (Worship) on the source's controller limits it.
@@ -352,13 +352,13 @@ TEST_F(ChoosesourcePreventionTest, ChosenSourceThatMovedIsAnotherObject)
     if (game->getPendingResolve()) {
         ASSERT_EQ(pick(game, players[0], boltA, done), Response::RespOk);
     }
-    ASSERT_GT(game->preventShieldOf(0, -1, boltA), 0);
+    ASSERT_GT(game->buffs().preventShieldOf(0, -1, boltA), 0);
     // A card that left the stack and came back is a new object: the shield no longer names it.
-    EndOfTurnBuff shield = game->getEotBuffs().first();
-    EXPECT_TRUE(Server_Game::preventShieldFrom(shield, boltA));
+    EndOfTurnBuff shield = game->buffs().getEotBuffs().first();
+    EXPECT_TRUE(BuffStore::preventShieldFrom(shield, boltA));
     shield.preventSourceZoneChanges += 1;
-    EXPECT_FALSE(Server_Game::preventShieldFrom(shield, boltA));
-    EXPECT_FALSE(Server_Game::preventShieldFrom(shield, nullptr));
+    EXPECT_FALSE(BuffStore::preventShieldFrom(shield, boltA));
+    EXPECT_FALSE(BuffStore::preventShieldFrom(shield, nullptr));
 }
 
 TEST_F(ChoosesourcePreventionTest, StalePickChangesNothing)
@@ -376,8 +376,8 @@ TEST_F(ChoosesourcePreventionTest, StalePickChangesNothing)
     ResponseContainer rc(0);
     GameEventStorage done;
     players[0]->cmdPromptResponse(cmd, rc, done);
-    EXPECT_EQ(game->preventShieldOf(0, -1, boltA), 0);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_EQ(game->buffs().preventShieldOf(0, -1, boltA), 0);
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 // "A red source of your choice": a red pick gets a shield, a blue pick gets none (judged when it is made).
@@ -393,9 +393,9 @@ TEST_F(ChoosesourcePreventionTest, ColourNarrowedSourceShieldsOnlyMatchingPick)
     ASSERT_NE(game->getPendingResolve(), nullptr);
     GameEventStorage done;
     ASSERT_EQ(pick(game, players[0], blue, done), Response::RespOk);
-    EXPECT_EQ(game->preventShieldOf(0, -1, blue), 0);
-    EXPECT_EQ(game->preventShieldOf(0, -1, red), 0);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_EQ(game->buffs().preventShieldOf(0, -1, blue), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(0, -1, red), 0);
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(ChoosesourcePreventionTest, ColourNarrowedSourceShieldsMatchingPickOnce)
@@ -409,12 +409,12 @@ TEST_F(ChoosesourcePreventionTest, ColourNarrowedSourceShieldsMatchingPickOnce)
     ASSERT_NE(game->getPendingResolve(), nullptr);
     GameEventStorage done;
     ASSERT_EQ(pick(game, players[0], red, done), Response::RespOk);
-    EXPECT_GT(game->preventShieldOf(0, -1, red), 0);
+    EXPECT_GT(game->buffs().preventShieldOf(0, -1, red), 0);
     ASSERT_EQ(arrow(red, players[0]), Response::RespOk);
     GameEventStorage g2;
     ASSERT_EQ(resolve(players[1], red, g2), Response::RespOk);
     EXPECT_EQ(life(players[0]), 40);
-    EXPECT_EQ(game->preventShieldOf(0, -1, red), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(0, -1, red), 0);
 }
 
 // Prevent$ True without the exile body is not once only: the shield stays after it has stopped damage.
@@ -429,15 +429,15 @@ TEST_F(ChoosesourcePreventionTest, PlainPreventShieldIsNotConsumed)
     ASSERT_NE(game->getPendingResolve(), nullptr);
     GameEventStorage done;
     ASSERT_EQ(pick(game, players[0], bolt, done), Response::RespOk);
-    EXPECT_GT(game->preventShieldOf(0, -1, bolt), 0);
+    EXPECT_GT(game->buffs().preventShieldOf(0, -1, bolt), 0);
     ASSERT_EQ(arrow(bolt, players[0]), Response::RespOk);
     GameEventStorage g2;
     ASSERT_EQ(resolve(players[1], bolt, g2), Response::RespOk);
     EXPECT_EQ(life(players[0]), 40);
     // The bolt left the stack (a new object), but the shield itself is still there, not consumed.
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_GT(game->getEotBuffs().first().preventAmount, 0);
-    EXPECT_FALSE(game->getEotBuffs().first().preventOnce);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_GT(game->buffs().getEotBuffs().first().preventAmount, 0);
+    EXPECT_FALSE(game->buffs().getEotBuffs().first().preventOnce);
 }
 
 TEST_F(ChoosesourcePreventionTest, AutomationOffMakesNoShield)
@@ -448,7 +448,7 @@ TEST_F(ChoosesourcePreventionTest, AutomationOffMakesNoShield)
     ASSERT_TRUE(boltA && sentinel);
     GameEventStorage ges;
     resolve(players[0], sentinel, ges);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 } // namespace

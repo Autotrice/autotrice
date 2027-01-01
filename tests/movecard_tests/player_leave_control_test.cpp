@@ -314,7 +314,7 @@ TEST_F(PlayerLeaveControlTest, LeavingPlayersControlEffectEndsSoEarlierAuraOrDef
     EXPECT_EQ(controllerOf(bear), 0);
 
     // Make P1 the active player so P0 conceding does not end the turn and expire EOT effects yet.
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
 
     // P0 also steals elk permanently, then P2 casts Threaten on elk (T4 > T3).
     ASSERT_EQ(castAt(players[0], "Test Steal", elk), Response::RespOk);
@@ -330,7 +330,7 @@ TEST_F(PlayerLeaveControlTest, LeavingPlayersControlEffectEndsSoEarlierAuraOrDef
     EXPECT_EQ(controllerOf(elk), 2);
 
     // Turn ends: P2's Threaten expires -> elk returns straight to P1 (defaultControllerId), NOT P0.
-    game->setActivePlayer(2);
+    game->turn().setActivePlayer(2);
     EXPECT_EQ(controllerOf(elk), 1);
     EXPECT_EQ(controllerOf(bear), 2);
 }
@@ -378,7 +378,7 @@ TEST_F(PlayerLeaveControlTest, ReanimatedPermanentStolenByThirdPlayerExilesWhenC
     ASSERT_EQ(castAt(players[0], "Test Reanimate", elk), Response::RespOk);
 
     // Make P1 active so P0 conceding does not end the turn and expire Threaten immediately.
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
 
     // P2 steals bear with Test Mind Aura and steals P2's own elk with Test Threaten.
     Server_Card *aura = put(players[2], "Test Mind Aura");
@@ -399,7 +399,7 @@ TEST_F(PlayerLeaveControlTest, ReanimatedPermanentStolenByThirdPlayerExilesWhenC
     EXPECT_EQ(countNamed(players[1], ZoneNames::EXILE, "Test Bear"), 1);
 
     // 2) Turn ends -> Threaten expires on elk, defaultControllerId (0) is gone -> CR 800.4c exiles to P2.
-    game->setActivePlayer(2);
+    game->turn().setActivePlayer(2);
     EXPECT_EQ(countNamed(players[2], ZoneNames::TABLE, "Test Elk"), 0);
     EXPECT_EQ(countNamed(players[2], ZoneNames::EXILE, "Test Elk"), 1);
 }

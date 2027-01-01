@@ -128,7 +128,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -323,7 +323,7 @@ TEST_F(TriggerWordGateTest, AttacksWithDeliriumNeedsFourTypesInTheGraveyard)
 {
     startGame();
     place(players[0], "Test Delirium Attacker", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     place(players[0], "Test Bear", ZoneNames::GRAVE);
     place(players[0], "Test Relic", ZoneNames::GRAVE);
     place(players[0], "Test Bolt", ZoneNames::GRAVE);
@@ -335,7 +335,7 @@ TEST_F(TriggerWordGateTest, AttacksWithDeliriumOffersWithFourTypes)
 {
     startGame();
     place(players[0], "Test Delirium Attacker", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     for (const char *name : {"Test Bear", "Test Relic", "Test Bolt", "Test Cantrip"}) {
         place(players[0], name, ZoneNames::GRAVE);
     }
@@ -351,7 +351,7 @@ TEST_F(TriggerWordGateTest, LifeGainedPlayerTurnIsYourTurnOnly)
     EXPECT_EQ(offers(players[0]).size(), 1) << "an opponent gained life on my turn";
 
     ASSERT_EQ(nextTurnCmd(players[0]), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
     const int before = int(offers(players[0]).size());
     ASSERT_EQ(lifeCmd(players[1], 2), Response::RespOk);
     EXPECT_EQ(int(offers(players[0]).size()), before) << "on the opponent's turn the gate is closed";

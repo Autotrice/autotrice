@@ -179,7 +179,7 @@ protected:
     Server_Card *attackWatcher(int defender)
     {
         put(players[0], "Test Watcher", ZoneNames::TABLE);
-        game->setActivePhase(5);
+        game->turn().setActivePhase(5);
         Server_Card *attacker = put(players[0], "Test Bear", ZoneNames::TABLE);
         Command_DeclareAttacker declare;
         declare.set_card_id(attacker->getId());

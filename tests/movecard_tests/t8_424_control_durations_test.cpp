@@ -304,8 +304,8 @@ TEST_F(T8424ControlDurationsTest, MassTakeWhileSourceEndsWhenTheSourceLeavesTheB
     ASSERT_EQ(activateAndResolve(players[0], wretch), Response::RespOk);
     EXPECT_TRUE(controls(players[0], taken));
     // Not tied to a turn: two turn ends later it is still taken.
-    game->setActivePlayer(1);
-    game->setActivePlayer(2);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePlayer(2);
     EXPECT_TRUE(controls(players[0], taken));
     moveByCommand(players[0], wretch, ZoneNames::GRAVE);
     EXPECT_TRUE(controls(players[1], taken));
@@ -389,9 +389,9 @@ TEST_F(T8424ControlDurationsTest, EndOfCombatTriggerTakesTheBlockerWhileTheSourc
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
     ASSERT_NE(wretch, nullptr);
     ASSERT_NE(bear, nullptr);
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     setCombat(game, wretch, bear);
-    game->setActivePhase(combat::LAST_PHASE);
+    game->turn().setActivePhase(combat::LAST_PHASE);
     Server_Card *trigger = offerOn(players[0]);
     ASSERT_NE(trigger, nullptr);
     GameEventStorage ges;
@@ -416,9 +416,9 @@ TEST_F(T8424ControlDurationsTest, EndOfCombatTakeWithoutSettledBlocksChangesNoth
     attack.defenderPlayerId = players[1]->getPlayerId();
     attack.blockers.append({players[1]->getPlayerId(), bear->getId()});
     attack.blocked = true;
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     game->getCombat().setAttacks({attack}); // blocks are still being chosen
-    game->setActivePhase(combat::LAST_PHASE);
+    game->turn().setActivePhase(combat::LAST_PHASE);
     Server_Card *trigger = offerOn(players[0]);
     ASSERT_NE(trigger, nullptr);
     GameEventStorage ges;

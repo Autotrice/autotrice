@@ -963,9 +963,9 @@ TEST_F(GrantedManaTest, KeywordManaGivesTheCreatureSpellHasteUntilEOTAndUndoTake
     QString why;
     ASSERT_EQ(payWith(players[0], imp, glory, ges, &why), Response::RespOk) << why.toStdString();
     EXPECT_TRUE(glory->getTapped());
-    EXPECT_EQ(game->eotKeywordsOf(players[0]->getPlayerId(), imp->getId()), QStringList{"Haste"});
+    EXPECT_EQ(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), imp->getId()), QStringList{"Haste"});
     bool endOfTurn = false;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.targetCardId == imp->getId() && buff.addKeywords.contains(QStringLiteral("Haste"))) {
             endOfTurn = buff.duration.kind == serverrules::Duration::Kind::EndOfTurn;
         }
@@ -973,7 +973,7 @@ TEST_F(GrantedManaTest, KeywordManaGivesTheCreatureSpellHasteUntilEOTAndUndoTake
     EXPECT_TRUE(endOfTurn) << "AddsKeywordsUntil$ UntilEOT";
     GameEventStorage undo;
     ASSERT_EQ(undoMana(players[0], undo), Response::RespOk);
-    EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), imp->getId()).isEmpty());
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), imp->getId()).isEmpty());
     EXPECT_FALSE(glory->getTapped());
 }
 
@@ -991,7 +991,7 @@ TEST_F(GrantedManaTest, KeywordManaStaysOnThePermanentWhenTheSpellEnters)
     ASSERT_EQ(players[0]->moveCard(enters, zone(players[0], ZoneNames::STACK), {&move},
                                    zone(players[0], ZoneNames::TABLE), 0, 0),
               Response::RespOk);
-    EXPECT_EQ(game->eotKeywordsOf(players[0]->getPlayerId(), imp->getId()), QStringList{"Haste"})
+    EXPECT_EQ(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), imp->getId()), QStringList{"Haste"})
         << "the buff follows the card onto the battlefield";
 }
 
@@ -1005,7 +1005,7 @@ TEST_F(GrantedManaTest, KeywordManaWithoutUntilStaysAndOnlyOnMatchingSpells)
     GameEventStorage ges;
     ASSERT_EQ(payWith(players[0], imp, bandit, ges), Response::RespOk);
     bool permanent = false;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.targetCardId == imp->getId() && buff.addKeywords.contains(QStringLiteral("Haste"))) {
             permanent = buff.duration.kind == serverrules::Duration::Kind::Permanent;
         }
@@ -1022,7 +1022,7 @@ TEST_F(GrantedManaTest, KeywordManaWithoutUntilStaysAndOnlyOnMatchingSpells)
     EXPECT_TRUE(runeFacts.onStackZone);
     EXPECT_FALSE(runeFacts.types.contains(QStringLiteral("Creature")));
     EXPECT_EQ(rules::ValidSelector::parse(QStringLiteral("Spell.Creature")).matches(runeFacts), rules::Match::No);
-    EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), rune->getId()).isEmpty());
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), rune->getId()).isEmpty());
 }
 
 TEST_F(GrantedManaTest, TapsForManaChosenBonusFollowsTheChosenColourAndUndoRestores)

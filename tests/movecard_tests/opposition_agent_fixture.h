@@ -264,9 +264,9 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-        const int active = players[0]->getPlayerId() == game->getActivePlayer()   ? 0
-                           : players[1]->getPlayerId() == game->getActivePlayer() ? 1
-                                                                                  : 2;
+        const int active = players[0]->getPlayerId() == game->turn().getActivePlayer()   ? 0
+                           : players[1]->getPlayerId() == game->turn().getActivePlayer() ? 1
+                                                                                         : 2;
         a = players[active];
         b = players[(active + 1) % kPlayers];
         c = players[(active + 2) % kPlayers];

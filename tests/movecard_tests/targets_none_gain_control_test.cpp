@@ -148,8 +148,8 @@ TEST_F(TargetsNoneGainControlTest, UntargetedGainControlMovesTheSourceAndUndoGiv
 {
     startGame();
     put(players[0], "Test Envy");
-    game->setActivePlayer(1);
-    game->setActivePhase(1);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePhase(1);
     Server_Card *offer = offerOf(players[0]);
     ASSERT_NE(offer, nullptr) << "the upkeep trigger is offered to the artifact's controller";
     GameEventStorage ges;
@@ -166,8 +166,8 @@ TEST_F(TargetsNoneGainControlTest, AutomationOffOffersNothing)
 {
     startGame(false, false);
     put(players[0], "Test Envy");
-    game->setActivePlayer(1);
-    game->setActivePhase(1);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePhase(1);
     EXPECT_EQ(offerOf(players[0]), nullptr);
     EXPECT_NE(onTable(players[0], "Test Envy"), nullptr);
 }

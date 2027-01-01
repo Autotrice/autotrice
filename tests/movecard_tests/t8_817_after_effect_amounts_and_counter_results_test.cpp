@@ -268,7 +268,7 @@ protected:
     Server_Player *active() const
     {
         for (Server_Player *player : players) {
-            if (player->getPlayerId() == game->getActivePlayer()) {
+            if (player->getPlayerId() == game->turn().getActivePlayer()) {
                 return player;
             }
         }

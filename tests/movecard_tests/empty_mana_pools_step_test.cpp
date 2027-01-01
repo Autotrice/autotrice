@@ -244,7 +244,7 @@ protected:
 TEST_F(EmptyManaPoolsStepTest, EmptiesAllManaAtStepPhaseAndTurnTransitions)
 {
     startGame();
-    game->setActivePhase(3); // main 1
+    game->turn().setActivePhase(3); // main 1
     Server_Card *forest = put(players[0], "Forest");
     Server_Card *mountain = put(players[0], "Mountain");
     ASSERT_EQ(tap(players[0], forest), Response::RespOk);
@@ -256,34 +256,34 @@ TEST_F(EmptyManaPoolsStepTest, EmptiesAllManaAtStepPhaseAndTurnTransitions)
     ASSERT_EQ(pool(players[1], "w"), 2);
 
     // Same-phase call does not empty.
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     EXPECT_EQ(pool(players[0], "g"), 1);
     EXPECT_EQ(pool(players[0], "r"), 4);
     EXPECT_EQ(pool(players[1], "w"), 2);
 
     // Step/phase transition empties all players' unspent mana.
-    game->setActivePhase(4);
+    game->turn().setActivePhase(4);
     EXPECT_EQ(totalPool(players[0]), 0);
     EXPECT_EQ(totalPool(players[1]), 0);
 
     // Turn transition empties even when activePhase is already 0 (untap -> next player's untap).
-    game->setActivePhase(0);
+    game->turn().setActivePhase(0);
     ASSERT_EQ(incCounter(players[0], "u", 2), Response::RespOk);
     ASSERT_EQ(pool(players[0], "u"), 2);
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_EQ(totalPool(players[0]), 0);
 }
 
 TEST_F(EmptyManaPoolsStepTest, AutomationOffDoesNotEmptyManaPools)
 {
     startGame(false, false);
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     ASSERT_EQ(incCounter(players[0], "g", 3), Response::RespOk);
     ASSERT_EQ(incCounter(players[1], "r", 2), Response::RespOk);
 
-    game->setActivePhase(4);
-    game->setActivePhase(9);
-    game->nextTurn();
+    game->turn().setActivePhase(4);
+    game->turn().setActivePhase(9);
+    game->turn().nextTurn();
 
     EXPECT_EQ(pool(players[0], "g"), 3);
     EXPECT_EQ(pool(players[1], "r"), 2);
@@ -292,7 +292,7 @@ TEST_F(EmptyManaPoolsStepTest, AutomationOffDoesNotEmptyManaPools)
 TEST_F(EmptyManaPoolsStepTest, UnspentManaStaticRetainsAllOrSpecificColor)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
 
     // ValidPlayer$ You: only controller retains all mana.
     Server_Card *keepYou = put(players[0], "Test Keep You");
@@ -300,19 +300,19 @@ TEST_F(EmptyManaPoolsStepTest, UnspentManaStaticRetainsAllOrSpecificColor)
     ASSERT_EQ(incCounter(players[0], "r", 1), Response::RespOk);
     ASSERT_EQ(incCounter(players[1], "g", 2), Response::RespOk);
 
-    game->setActivePhase(4);
+    game->turn().setActivePhase(4);
     EXPECT_EQ(pool(players[0], "g"), 2);
     EXPECT_EQ(pool(players[0], "r"), 1);
     EXPECT_EQ(totalPool(players[1]), 0);
 
     // Phased out or face down retention static does not retain mana.
     keepYou->setFaceDown(true);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     EXPECT_EQ(totalPool(players[0]), 0);
     keepYou->setFaceDown(false);
     keepYou->setPhasedOut(true);
     ASSERT_EQ(incCounter(players[0], "g", 1), Response::RespOk);
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     EXPECT_EQ(totalPool(players[0]), 0);
     // Remove keepYou before next check.
     CardToMove toGrave;
@@ -326,7 +326,7 @@ TEST_F(EmptyManaPoolsStepTest, UnspentManaStaticRetainsAllOrSpecificColor)
     Server_Card *keepRed = put(players[0], "Test Keep Red");
     ASSERT_EQ(incCounter(players[0], "r", 2), Response::RespOk);
     ASSERT_EQ(incCounter(players[0], "g", 1), Response::RespOk);
-    game->setActivePhase(7);
+    game->turn().setActivePhase(7);
     EXPECT_EQ(pool(players[0], "r"), 2);
     EXPECT_EQ(pool(players[0], "g"), 0);
     toGrave.set_card_id(keepRed->getId());
@@ -338,7 +338,7 @@ TEST_F(EmptyManaPoolsStepTest, UnspentManaStaticRetainsAllOrSpecificColor)
     Server_Card *keepAll = put(players[0], "Test Keep All");
     ASSERT_EQ(incCounter(players[0], "u", 1), Response::RespOk);
     ASSERT_EQ(incCounter(players[1], "b", 1), Response::RespOk);
-    game->setActivePhase(8);
+    game->turn().setActivePhase(8);
     EXPECT_EQ(pool(players[0], "u"), 1);
     EXPECT_EQ(pool(players[1], "b"), 1);
     toGrave.set_card_id(keepAll->getId());
@@ -349,7 +349,7 @@ TEST_F(EmptyManaPoolsStepTest, UnspentManaStaticRetainsAllOrSpecificColor)
     // ValidPlayer$ Player | ManaType$ Green: every player keeps green, loses other colours.
     put(players[0], "Test Keep Green All");
     ASSERT_EQ(incCounter(players[1], "g", 2), Response::RespOk);
-    game->setActivePhase(9);
+    game->turn().setActivePhase(9);
     EXPECT_EQ(pool(players[0], "u"), 0);
     EXPECT_EQ(pool(players[1], "b"), 0);
     EXPECT_EQ(pool(players[1], "g"), 2);
@@ -358,12 +358,12 @@ TEST_F(EmptyManaPoolsStepTest, UnspentManaStaticRetainsAllOrSpecificColor)
 TEST_F(EmptyManaPoolsStepTest, UnsupportedUnspentManaStaticRecordsGapAndSkipsPlayer)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     put(players[0], "Test Keep Conditional");
     ASSERT_EQ(incCounter(players[0], "g", 2), Response::RespOk);
     ASSERT_EQ(incCounter(players[1], "g", 2), Response::RespOk);
 
-    game->setActivePhase(4);
+    game->turn().setActivePhase(4);
     EXPECT_EQ(pool(players[0], "g"), 2) << "unsupported static skips auto-emptying for controller";
     EXPECT_EQ(pool(players[1], "g"), 0) << "ValidPlayer$ You only applies to controller, so opponent still empties";
 
@@ -381,12 +381,12 @@ TEST_F(EmptyManaPoolsStepTest, UnsupportedUnspentManaStaticRecordsGapAndSkipsPla
 TEST_F(EmptyManaPoolsStepTest, UnsupportedOpponentUnspentManaSkipsOpponentOnly)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     put(players[0], "Test Keep Opponent");
     ASSERT_EQ(incCounter(players[0], "r", 2), Response::RespOk);
     ASSERT_EQ(incCounter(players[1], "r", 2), Response::RespOk);
 
-    game->setActivePhase(4);
+    game->turn().setActivePhase(4);
     EXPECT_EQ(pool(players[0], "r"), 0) << "controller is not an opponent, so controller empties";
     EXPECT_EQ(pool(players[1], "r"), 2) << "opponent is covered by unsupported static, so opponent skips";
     EXPECT_FALSE(game->gapRecorder().empty());
@@ -395,7 +395,7 @@ TEST_F(EmptyManaPoolsStepTest, UnsupportedOpponentUnspentManaSkipsOpponentOnly)
 TEST_F(EmptyManaPoolsStepTest, PersistentManaStaysAcrossStepsUntilEndOfTurnAndUndoesSymmetrically)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Card *lasting = put(players[0], "Test Lasting", ZoneNames::STACK);
     ASSERT_EQ(resolve(players[0], lasting), Response::RespOk);
     ASSERT_EQ(pool(players[0], "r"), 2);
@@ -404,7 +404,7 @@ TEST_F(EmptyManaPoolsStepTest, PersistentManaStaysAcrossStepsUntilEndOfTurnAndUn
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(pool(players[0], "r"), 0);
     ASSERT_EQ(incCounter(players[0], "r", 1), Response::RespOk);
-    game->setActivePhase(4);
+    game->turn().setActivePhase(4);
     EXPECT_EQ(pool(players[0], "r"), 0) << "undone persistent mana did not linger";
 
     // Re-resolve Test Lasting alongside a regular Mountain tap.
@@ -415,7 +415,7 @@ TEST_F(EmptyManaPoolsStepTest, PersistentManaStaysAcrossStepsUntilEndOfTurnAndUn
     ASSERT_EQ(pool(players[0], "r"), 3);
 
     // Step change drops only the 1 non-persistent red mana; 2 persistent red remain.
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     EXPECT_EQ(pool(players[0], "r"), 2);
 
     // Spend 1 persistent red, then undoMana: persistent tracking stays intact through another step change.
@@ -425,18 +425,18 @@ TEST_F(EmptyManaPoolsStepTest, PersistentManaStaysAcrossStepsUntilEndOfTurnAndUn
     GameEventStorage undoPay;
     ASSERT_EQ(undoMana(players[0], undoPay), Response::RespOk);
     EXPECT_EQ(pool(players[0], "r"), 2);
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     EXPECT_EQ(pool(players[0], "r"), 2);
 
     // PersistentMana$ True is "until end of turn": turn change expires it and empties the pool.
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_EQ(pool(players[0], "r"), 0);
 }
 
 TEST_F(EmptyManaPoolsStepTest, UndoSymmetryAfterPoolEmptiedRestoresCountersAndRestrictedLots)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Card *forest = put(players[0], "Forest");
     Server_Card *restricted = put(players[0], "Test Creature Land");
     ASSERT_EQ(tap(players[0], forest), Response::RespOk);
@@ -445,7 +445,7 @@ TEST_F(EmptyManaPoolsStepTest, UndoSymmetryAfterPoolEmptiedRestoresCountersAndRe
     ASSERT_EQ(players[0]->restrictedMana().total(rules::ManaPool::indexOf(QLatin1Char('G'))), 1);
 
     // Step transition empties both free and restricted mana.
-    game->setActivePhase(4);
+    game->turn().setActivePhase(4);
     EXPECT_EQ(pool(players[0], "g"), 0);
     EXPECT_EQ(players[0]->restrictedMana().total(rules::ManaPool::indexOf(QLatin1Char('G'))), 0);
 
@@ -471,9 +471,9 @@ TEST_F(EmptyManaPoolsStepTest, UndoSymmetryAfterPoolEmptiedRestoresCountersAndRe
 TEST_F(EmptyManaPoolsStepTest, UndoPoolEmptiedRefusesCleanlyIfCounterDeleted)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     ASSERT_EQ(incCounter(players[0], "g", 1), Response::RespOk);
-    game->setActivePhase(4);
+    game->turn().setActivePhase(4);
     ASSERT_EQ(pool(players[0], "g"), 0);
 
     const int gId = ManaTapper::counterIdFor(players[0], QLatin1Char('G'));
@@ -491,18 +491,18 @@ TEST_F(EmptyManaPoolsStepTest, UndoPoolEmptiedRefusesCleanlyIfCounterDeleted)
 TEST_F(EmptyManaPoolsStepTest, ManaBurnLosesLifeForEachManaEmptied)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     ASSERT_EQ(incCounter(players[1], "g", 2), Response::RespOk);
     ASSERT_EQ(incCounter(players[1], "r", 1), Response::RespOk);
     const int before = players[1]->getLifeTotal();
-    game->setActivePhase(4);
+    game->turn().setActivePhase(4);
     EXPECT_EQ(players[1]->getLifeTotal(), before);
 
     Server_Card *burn = put(players[0], "Test Burn");
     ASSERT_NE(burn, nullptr);
     ASSERT_EQ(incCounter(players[1], "g", 2), Response::RespOk);
     ASSERT_EQ(incCounter(players[1], "r", 1), Response::RespOk);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     EXPECT_EQ(totalPool(players[1]), 0);
     EXPECT_EQ(players[1]->getLifeTotal(), before - 3);
 }
@@ -510,16 +510,16 @@ TEST_F(EmptyManaPoolsStepTest, ManaBurnLosesLifeForEachManaEmptied)
 TEST_F(EmptyManaPoolsStepTest, ManaBurnSkipsRetainedManaAndEmptyPools)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     ASSERT_NE(put(players[0], "Test Burn"), nullptr);
     ASSERT_NE(put(players[0], "Test Keep Red"), nullptr);
     const int before = players[0]->getLifeTotal();
-    game->setActivePhase(4); // empty pools: no life change
+    game->turn().setActivePhase(4); // empty pools: no life change
     EXPECT_EQ(players[0]->getLifeTotal(), before);
 
     ASSERT_EQ(incCounter(players[0], "g", 2), Response::RespOk);
     ASSERT_EQ(incCounter(players[0], "r", 1), Response::RespOk);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     EXPECT_EQ(pool(players[0], "r"), 1) << "retained red stays";
     EXPECT_EQ(players[0]->getLifeTotal(), before - 2) << "only the emptied green costs life";
 }
@@ -527,12 +527,12 @@ TEST_F(EmptyManaPoolsStepTest, ManaBurnSkipsRetainedManaAndEmptyPools)
 TEST_F(EmptyManaPoolsStepTest, ManaBurnLifeLossUndoesWithPoolEmptied)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     ASSERT_NE(put(players[0], "Test Burn"), nullptr);
     ASSERT_EQ(incCounter(players[1], "g", 2), Response::RespOk);
     ASSERT_EQ(incCounter(players[1], "r", 1), Response::RespOk);
     const int before = players[1]->getLifeTotal();
-    game->setActivePhase(4);
+    game->turn().setActivePhase(4);
     ASSERT_EQ(players[1]->getLifeTotal(), before - 3);
 
     GameEventStorage undoGes;
@@ -546,13 +546,13 @@ TEST_F(EmptyManaPoolsStepTest, DoubledManaBurnUndoesInFull)
 {
     // The burn record keeps what the loss really took, so a doubler's extra is given back too.
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     ASSERT_NE(put(players[0], "Test Burn"), nullptr);
     ASSERT_NE(put(players[0], "Test Bloodletter"), nullptr);
-    game->setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePlayer(players[0]->getPlayerId());
     ASSERT_EQ(incCounter(players[1], "g", 2), Response::RespOk);
     const int before = players[1]->getLifeTotal();
-    game->setActivePhase(4);
+    game->turn().setActivePhase(4);
     ASSERT_EQ(players[1]->getLifeTotal(), before - 4); // 2 mana burned, doubled
 
     GameEventStorage undoGes;
@@ -564,11 +564,11 @@ TEST_F(EmptyManaPoolsStepTest, DoubledManaBurnUndoesInFull)
 TEST_F(EmptyManaPoolsStepTest, ManaBurnWithExtraParamStaysManual)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     ASSERT_NE(put(players[0], "Test Burn Bad"), nullptr);
     ASSERT_EQ(incCounter(players[1], "g", 2), Response::RespOk);
     const int before = players[1]->getLifeTotal();
-    game->setActivePhase(4);
+    game->turn().setActivePhase(4);
     EXPECT_EQ(pool(players[1], "g"), 2) << "unreadable ManaBurn leaves the pool alone";
     EXPECT_EQ(players[1]->getLifeTotal(), before);
 }
@@ -576,13 +576,13 @@ TEST_F(EmptyManaPoolsStepTest, ManaBurnWithExtraParamStaysManual)
 TEST_F(EmptyManaPoolsStepTest, LoseManaReplacementConvertsUnspentManaToColorless)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     ASSERT_NE(put(players[0], "Test Lose Colorless"), nullptr);
     ASSERT_EQ(incCounter(players[0], "r", 2), Response::RespOk);
     ASSERT_EQ(incCounter(players[0], "g", 1), Response::RespOk);
     ASSERT_EQ(incCounter(players[1], "u", 2), Response::RespOk);
 
-    game->setActivePhase(4);
+    game->turn().setActivePhase(4);
     EXPECT_EQ(pool(players[0], "x"), 3);
     EXPECT_EQ(totalPool(players[0]), 3);
     EXPECT_EQ(pool(players[0], "r"), 0);
@@ -592,11 +592,11 @@ TEST_F(EmptyManaPoolsStepTest, LoseManaReplacementConvertsUnspentManaToColorless
 TEST_F(EmptyManaPoolsStepTest, LoseManaReplacementConvertsUnspentManaToBlack)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     ASSERT_NE(put(players[0], "Test Lose Black"), nullptr);
     ASSERT_EQ(incCounter(players[0], "g", 2), Response::RespOk);
 
-    game->setActivePhase(4);
+    game->turn().setActivePhase(4);
     EXPECT_EQ(pool(players[0], "b"), 2);
     EXPECT_EQ(pool(players[0], "g"), 0);
 }
@@ -604,12 +604,12 @@ TEST_F(EmptyManaPoolsStepTest, LoseManaReplacementConvertsUnspentManaToBlack)
 TEST_F(EmptyManaPoolsStepTest, SeveralLoseManaReplacementsRecordAGapWithoutThePlayersName)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     ASSERT_NE(put(players[0], "Test Lose Colorless"), nullptr);
     ASSERT_NE(put(players[0], "Test Lose Black"), nullptr);
     ASSERT_EQ(incCounter(players[0], "g", 2), Response::RespOk);
 
-    game->setActivePhase(4);
+    game->turn().setActivePhase(4);
     EXPECT_EQ(pool(players[0], "g"), 2) << "the player chooses, so the mana stays";
     int found = 0;
     const auto gaps = game->gapRecorder().snapshot().gaps;
@@ -628,11 +628,11 @@ TEST_F(EmptyManaPoolsStepTest, SeveralLoseManaReplacementsRecordAGapWithoutThePl
 TEST_F(EmptyManaPoolsStepTest, LoseManaReplacementReadsReplacementResult)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     ASSERT_NE(put(players[0], "Test Lose Colorless Replaced"), nullptr);
     ASSERT_EQ(incCounter(players[0], "r", 2), Response::RespOk);
 
-    game->setActivePhase(4);
+    game->turn().setActivePhase(4);
     EXPECT_EQ(pool(players[0], "x"), 2) << "ReplacementResult$ Replaced is not a reason to leave it manual";
     EXPECT_EQ(pool(players[0], "r"), 0);
 }
@@ -640,7 +640,7 @@ TEST_F(EmptyManaPoolsStepTest, LoseManaReplacementReadsReplacementResult)
 TEST_F(EmptyManaPoolsStepTest, LoseManaConversionMovesRestrictedManaAndUndoesExactly)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     ASSERT_NE(put(players[0], "Test Lose Colorless"), nullptr);
     Server_Card *forest = put(players[0], "Forest");
     Server_Card *restricted = put(players[0], "Test Creature Land");
@@ -651,7 +651,7 @@ TEST_F(EmptyManaPoolsStepTest, LoseManaConversionMovesRestrictedManaAndUndoesExa
     ASSERT_EQ(pool(players[0], "g"), 2);
     ASSERT_EQ(players[0]->restrictedMana().total(g), 1);
 
-    game->setActivePhase(4);
+    game->turn().setActivePhase(4);
     EXPECT_EQ(pool(players[0], "g"), 0);
     EXPECT_EQ(pool(players[0], "x"), 2);
     EXPECT_EQ(players[0]->restrictedMana().total(g), 0);
@@ -668,13 +668,13 @@ TEST_F(EmptyManaPoolsStepTest, LoseManaConversionMovesRestrictedManaAndUndoesExa
 TEST_F(EmptyManaPoolsStepTest, LoseManaConversionCausesNoManaBurn)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     ASSERT_NE(put(players[0], "Test Burn"), nullptr);
     ASSERT_NE(put(players[0], "Test Lose Colorless"), nullptr);
     const int before = players[0]->getLifeTotal();
     ASSERT_EQ(incCounter(players[0], "g", 2), Response::RespOk);
 
-    game->setActivePhase(4);
+    game->turn().setActivePhase(4);
     EXPECT_EQ(pool(players[0], "x"), 2);
     EXPECT_EQ(players[0]->getLifeTotal(), before) << "converted mana is not lost, so it does not burn";
 }

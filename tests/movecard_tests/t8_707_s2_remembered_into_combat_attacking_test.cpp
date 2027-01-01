@@ -338,7 +338,7 @@ protected:
     /// Declares @p attacker an attacker against player 1 and confirms the attackers; returns the response.
     Response::ResponseCode declare(Server_Card *attacker)
     {
-        game->setActivePhase(5);
+        game->turn().setActivePhase(5);
         ResponseContainer rc(0);
         Command_DeclareAttacker cmd;
         cmd.set_card_id(attacker->getId());

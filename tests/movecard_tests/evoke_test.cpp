@@ -148,7 +148,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -389,7 +389,7 @@ TEST_F(EvokeTest, EvokedCreaturePaysTheEvokeCostAndIsMarked)
     const Paid paid = pay(p, spell, ges, Pay{.alt = true});
     ASSERT_TRUE(paid.response.paid());
     EXPECT_TRUE(paid.response.alt_cost_paid());
-    EXPECT_TRUE(spell->isEvoked());
+    EXPECT_TRUE(spell->castAs().mode == CastMode::Evoke);
     EXPECT_EQ(pool(p, "u") + pool(p, "g"), 0) << "3 mana, not the 5 of the mana cost";
 }
 
@@ -439,7 +439,7 @@ TEST_F(EvokeTest, HardCastCreatureStaysOnTheBattlefield)
     setPool(p, "g", 4);
     GameEventStorage ges;
     ASSERT_TRUE(pay(p, spell, ges).response.paid());
-    EXPECT_FALSE(spell->isEvoked());
+    EXPECT_FALSE(spell->castAs().mode == CastMode::Evoke);
     const int hand = handSize(p);
     enterByCommand(p, spell);
     resolveOffers(p);
@@ -466,10 +466,10 @@ TEST_F(EvokeTest, UndoOfThePaymentClearsTheMark)
     Server_Player *p = players[0];
     CAST(spell, "Test Evoker", p);
     PAY_EVOKE(spell, p);
-    ASSERT_TRUE(spell->isEvoked());
+    ASSERT_TRUE(spell->castAs().mode == CastMode::Evoke);
     GameEventStorage ges;
     EXPECT_EQ(undoMana(p, ges), Response::RespOk);
-    EXPECT_FALSE(spell->isEvoked());
+    EXPECT_FALSE(spell->castAs().mode == CastMode::Evoke);
     EXPECT_EQ(pool(p, "u"), 1);
     EXPECT_EQ(pool(p, "g"), 2);
 }
@@ -481,11 +481,11 @@ TEST_F(EvokeTest, TheMarkIsForgottenOnZoneChange)
     CAST(spell, "Test Evoker", p);
     PAY_EVOKE(spell, p);
     move(p, spell, ZoneNames::STACK, ZoneNames::TABLE);
-    EXPECT_TRUE(spell->isEvoked()) << "still evoked on the battlefield: its trigger reads it";
+    EXPECT_TRUE(spell->castAs().mode == CastMode::Evoke) << "still evoked on the battlefield: its trigger reads it";
     move(p, spell, ZoneNames::TABLE, ZoneNames::GRAVE);
-    EXPECT_FALSE(spell->isEvoked());
+    EXPECT_FALSE(spell->castAs().mode == CastMode::Evoke);
     move(p, spell, ZoneNames::GRAVE, ZoneNames::STACK);
-    EXPECT_FALSE(spell->isEvoked()) << "a new cast starts unmarked";
+    EXPECT_FALSE(spell->castAs().mode == CastMode::Evoke) << "a new cast starts unmarked";
 }
 
 TEST_F(EvokeTest, TheMarkIsServerOnlyStateSoAReconnectNeedsNoSerialization)
@@ -498,7 +498,7 @@ TEST_F(EvokeTest, TheMarkIsServerOnlyStateSoAReconnectNeedsNoSerialization)
     // it.
     // Nothing is serialized, so there is nothing to lose: the card is still in the same zone and still marked.
     EXPECT_NE(zone(p, ZoneNames::STACK)->getCard(spell->getId()), nullptr);
-    EXPECT_TRUE(spell->isEvoked());
+    EXPECT_TRUE(spell->castAs().mode == CastMode::Evoke);
 }
 
 TEST_F(EvokeTest, AutomationOffRefusesAndMarksNothing)
@@ -510,7 +510,7 @@ TEST_F(EvokeTest, AutomationOffRefusesAndMarksNothing)
     setPool(p, "g", 2);
     GameEventStorage ges;
     EXPECT_EQ(pay(p, spell, ges, Pay{.alt = true}).code, Response::RespFunctionNotAllowed);
-    EXPECT_FALSE(spell->isEvoked());
+    EXPECT_FALSE(spell->castAs().mode == CastMode::Evoke);
     enterByCommand(p, spell);
     EXPECT_TRUE(offers(p).isEmpty()) << "manual play: nothing is offered or sacrificed for you";
     EXPECT_NE(zone(p, ZoneNames::TABLE)->getCard(spell->getId()), nullptr);
@@ -543,7 +543,7 @@ TEST_F(EvokeTest, SolitudeEvokedExilesAWhiteCardFromHandAndHasItsOtherTrigger)
     EXPECT_FALSE(asked.response.paid());
     ASSERT_NE(game->getPendingResolve(), nullptr);
     answer(p, 0);
-    EXPECT_TRUE(spell->isEvoked());
+    EXPECT_TRUE(spell->castAs().mode == CastMode::Evoke);
     EXPECT_NE(zone(p, ZoneNames::EXILE)->getCard(white->getId()), nullptr);
     enterByCommand(p, spell);
     EXPECT_EQ(offers(p).size(), 2) << "the exile trigger and the evoke sacrifice";

@@ -252,7 +252,7 @@ inline int replacedLifeLoss(const rules::CardScriptLibrary &library,
             // "If an opponent would lose life during your turn": the holder is not the loser and it is their turn.
             const Server_Game *game = loser->getGame();
             if (holder == loser ||
-                (spec.lifeReduced.yourTurn && (!game || game->getActivePlayer() != holder->getPlayerId()))) {
+                (spec.lifeReduced.yourTurn && (!game || game->turn().getActivePlayer() != holder->getPlayerId()))) {
                 return;
             }
             const rules::Match condition =

@@ -766,10 +766,10 @@ TEST_F(DefinedResolverTest, SelfPumpBuffsTheSourceAndUndoRemovesIt)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(pumper->getPT(), "4/4");
-    EXPECT_EQ(game->eotKeywordsOf(players[0]->getPlayerId(), pumper->getId()), QStringList{"Trample"});
+    EXPECT_EQ(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), pumper->getId()), QStringList{"Trample"});
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(pumper->getPT(), "2/2");
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(DefinedResolverTest, ValidSelectorPumpsEveryMatchingPermanentOfTheCaster)
@@ -1186,7 +1186,7 @@ TEST_F(DefinedResolverTest, ACardThatLeavesInAnEarlierLinkIsNotPumpedAfterwards)
     GameEventStorage ges;
     EXPECT_EQ(resolve(players[0], token, ges), Response::RespContextError); // refused as a whole
     EXPECT_TRUE(inZone(players[1], ZoneNames::TABLE, "Test Bear"));
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 // `Defined$ Targeted` on Draw reads the player an earlier link targeted; undo gives the cards back.
@@ -1308,7 +1308,7 @@ TEST_F(DefinedResolverTest, ParentTargetNamingACardRefusesAndChangesNothing)
     GameEventStorage ges;
     EXPECT_NE(resolve(players[0], token, ges), Response::RespOk);
     EXPECT_EQ(lifeOf(players[1]), before);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 // Player-valued Targeted / ParentTarget / TargetedController on the shared player APIs.
@@ -1567,7 +1567,7 @@ TEST_F(DefinedResolverTest, AFormTheServerCannotReadChangesNothing)
     // an ability the server cannot read stays manual: no ability token is put on the stack
     players[0]->cmdActivateAbility(cmd, rc, ges);
     EXPECT_EQ(card->getPT(), "2/2");
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 } // namespace
@@ -1706,7 +1706,7 @@ TEST_F(DefinedResolverTest, ResolvePlayersReadsTheActivePlayerAndRefusesAnUnknow
     ctx.game = game;
     ctx.caster = players[0];
     ctx.players = {players[0], players[1], players[2]};
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     for (const char *form : {"Player.Active", "Player.ActivePlayer"}) {
         QList<Server_Player *> out;
         EXPECT_TRUE(definedresolver::resolvePlayers(rules::PlayerSpec::parse(form), ctx, out).isEmpty()) << form;
@@ -1729,7 +1729,7 @@ TEST_F(DefinedResolverTest, ResolvePlayersNamesTheActivePlayer)
     ctx.caster = players[0];
     ctx.players = {players[0], players[1], players[2]};
     for (int active = 0; active < 3; ++active) {
-        game->setActivePlayer(players[active]->getPlayerId());
+        game->turn().setActivePlayer(players[active]->getPlayerId());
         QList<Server_Player *> out;
         EXPECT_TRUE(definedresolver::resolvePlayers(rules::PlayerSpec::parse("Player.Active"), ctx, out).isEmpty());
         EXPECT_EQ(out, (QList<Server_Player *>{players[active]})) << active;

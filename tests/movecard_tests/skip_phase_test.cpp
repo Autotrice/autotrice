@@ -122,7 +122,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -176,13 +176,13 @@ protected:
     static constexpr int kDeclareAttackers = 5;
     static constexpr int kEndCombat = 8;
     static constexpr int kMain2 = 9;
-    using Span = Server_Game::PhaseSkipSpan;
+    using Span = PhaseSkipSpan;
 
     /// The phase the game is in after a client asks for @p phase.
     int go(int phase)
     {
-        game->setActivePhase(phase);
-        return game->getActivePhase();
+        game->turn().setActivePhase(phase);
+        return game->turn().getActivePhase();
     }
 
     int skips(int player) const
@@ -258,8 +258,8 @@ TEST_F(SkipPhaseTest, ATargetSkipsTheirNextDrawStepOnce)
     EXPECT_EQ(go(kUpkeep), kUpkeep);
     EXPECT_EQ(go(kDraw), kDraw) << "another player's draw step is not skipped";
 
-    game->nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), 1);
+    game->turn().nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), 1);
     EXPECT_EQ(go(kUpkeep), kUpkeep);
     const int hand = zone(players[1], ZoneNames::HAND)->getCards().size();
     EXPECT_EQ(go(kDraw), kMain1);
@@ -267,9 +267,9 @@ TEST_F(SkipPhaseTest, ATargetSkipsTheirNextDrawStepOnce)
     EXPECT_EQ(skips(1), 0);
 
     for (int i = 0; i < 3; ++i) {
-        game->nextTurn();
+        game->turn().nextTurn();
     }
-    ASSERT_EQ(game->getActivePlayer(), 1);
+    ASSERT_EQ(game->turn().getActivePlayer(), 1);
     EXPECT_EQ(go(kDraw), kDraw) << "only one draw step";
 }
 
@@ -279,13 +279,13 @@ TEST_F(SkipPhaseTest, YouSkipYourNextCombatAcrossTheOpponentsTurns)
     go(kMain2);
     ASSERT_EQ(cast("Test Rest"), Response::RespOk);
     for (int other : {1, 2}) {
-        game->nextTurn();
-        ASSERT_EQ(game->getActivePlayer(), other);
+        game->turn().nextTurn();
+        ASSERT_EQ(game->turn().getActivePlayer(), other);
         EXPECT_EQ(go(kMain1), kMain1);
         EXPECT_EQ(go(kBeginCombat), kBeginCombat);
     }
-    game->nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), 0);
+    game->turn().nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), 0);
     EXPECT_EQ(go(kMain1), kMain1);
     EXPECT_EQ(go(kBeginCombat), kMain2);
     EXPECT_EQ(skips(0), 0);
@@ -330,7 +330,7 @@ TEST_F(SkipPhaseTest, TwoSkipsTakeTheNextTwoCombats)
         EXPECT_EQ(go(kBeginCombat), kMain2);
         EXPECT_EQ(skips(0), left);
         for (int i = 0; i < 3; ++i) {
-            game->nextTurn();
+            game->turn().nextTurn();
         }
     }
     go(kMain1);
@@ -344,7 +344,7 @@ TEST_F(SkipPhaseTest, ThisTurnSpansEndWithTheTurn)
     ASSERT_EQ(cast("Test Silence", 1), Response::RespOk); // never gets a combat this turn
     game->addPhaseSkip(0, kDraw, kDraw, Span::WholeTurn);
     EXPECT_EQ(skips(0), 2);
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_EQ(skips(0), 0);
     EXPECT_EQ(skips(1), 0);
     go(kMain1);
@@ -372,20 +372,20 @@ TEST_F(SkipPhaseTest, TheNextTurnSpanWaitsForThatTurnAndEndsWithIt)
     ASSERT_EQ(cast("Test Peace", 1), Response::RespOk);
     go(kMain1);
     EXPECT_EQ(go(kBeginCombat), kBeginCombat);
-    game->nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), 1);
+    game->turn().nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), 1);
     go(kMain1);
     EXPECT_EQ(go(kBeginCombat), kMain2);
     game->addExtraPhase(kMain2, kBeginCombat, kEndCombat, -1, 1);
     EXPECT_EQ(go(10), 10);
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_EQ(skips(1), 0);
     EXPECT_EQ(skips(0), 1);
-    game->nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), 0);
+    game->turn().nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), 0);
     go(kMain1);
     EXPECT_EQ(go(kBeginCombat), kMain2);
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_EQ(skips(0), 0);
 }
 
@@ -413,7 +413,7 @@ TEST_F(SkipPhaseTest, AnExtraCombatBeforeTheRegularOneIsSkippedFirst)
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
 
     for (int i = 0; i < 3; ++i) {
-        game->nextTurn();
+        game->turn().nextTurn();
     }
     go(kMain1);
     game->addExtraPhase(kMain1, kBeginCombat, kEndCombat, -1, 1);
@@ -448,7 +448,7 @@ TEST_F(SkipPhaseTest, NothingTriggersOrStopsInASkippedCombat)
     EXPECT_FALSE(uis[1]->notices.contains(int(Event_GameLogNotice::PHASE_STOP)));
 
     for (int i = 0; i < 3; ++i) {
-        game->nextTurn();
+        game->turn().nextTurn();
     }
     go(kMain1);
     go(kBeginCombat);
@@ -463,15 +463,15 @@ TEST_F(SkipPhaseTest, APassedTurnHaltsOnlyAtAStopThatIsNotSkipped)
     game->setPhaseStops(1, 1u << kBeginCombat);
     game->addPhaseSkip(0, kBeginCombat, kEndCombat, Span::NextOne);
     EXPECT_FALSE(game->passTurn());
-    EXPECT_EQ(game->getActivePlayer(), 1);
+    EXPECT_EQ(game->turn().getActivePlayer(), 1);
 
-    game->nextTurn();
-    game->nextTurn();
+    game->turn().nextTurn();
+    game->turn().nextTurn();
     go(kMain1);
     game->setPhaseStops(1, (1u << kBeginCombat) | (1u << kMain2));
     game->addPhaseSkip(0, kBeginCombat, kEndCombat, Span::NextOne);
     EXPECT_TRUE(game->passTurn());
-    EXPECT_EQ(game->getActivePhase(), kMain2);
+    EXPECT_EQ(game->turn().getActivePhase(), kMain2);
     EXPECT_FALSE(game->passTurn());
 }
 
@@ -487,7 +487,7 @@ TEST_F(SkipPhaseTest, UndoTakesTheSkipBackUntilItWasUsed)
     ASSERT_EQ(cast("Test Rest"), Response::RespOk);
     EXPECT_EQ(go(kBeginCombat), kMain2);
     EXPECT_NE(undo(), Response::RespOk);
-    EXPECT_EQ(game->getActivePhase(), kMain2);
+    EXPECT_EQ(game->turn().getActivePhase(), kMain2);
 }
 
 TEST_F(SkipPhaseTest, ALeavingPlayersSkipsAreDropped)

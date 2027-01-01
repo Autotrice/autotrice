@@ -114,7 +114,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -205,7 +205,7 @@ TEST_F(GoadStaticTest, EnchantedCreatureMustAttack)
     Server_Card *other = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *aura = place(players[0], "Test Goad Aura", ZoneNames::TABLE);
     attach(players[0], aura, bear);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(issuesOf(game, server.library, bear, other, -1).contains("is goaded and must attack if able"));
     EXPECT_FALSE(issuesOf(game, server.library, bear, other, 2).contains("goaded")); // attacking: nothing to report
 }
@@ -216,7 +216,7 @@ TEST_F(GoadStaticTest, AttackingTheAurasControllerIsReported)
     Server_Card *bear = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *aura = place(players[0], "Test Goad Aura", ZoneNames::TABLE);
     attach(players[0], aura, bear);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(issuesOf(game, server.library, bear, nullptr, 0).contains("other than its goader"));
     EXPECT_FALSE(issuesOf(game, server.library, bear, nullptr, 2).contains("goaded"));
 }
@@ -228,7 +228,7 @@ TEST_F(GoadStaticTest, GoadEndsWhenTheAuraLeaves)
     Server_Card *other = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *aura = place(players[0], "Test Goad Aura", ZoneNames::TABLE);
     attach(players[0], aura, bear);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     ASSERT_TRUE(issuesOf(game, server.library, bear, other, 0).contains("goaded"));
     CardToMove move;
     move.set_card_id(aura->getId());
@@ -247,7 +247,7 @@ TEST_F(GoadStaticTest, TwoGoadersCoveringEveryOpponentAllowEither)
     Server_Card *other = place(players[1], "Test Bear", ZoneNames::TABLE);
     attach(players[0], place(players[0], "Test Goad Aura", ZoneNames::TABLE), bear);
     attach(players[2], place(players[2], "Test Goad Aura", ZoneNames::TABLE), bear);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(issuesOf(game, server.library, bear, other, -1).contains("goaded and must attack if able"));
     // Both opponents goaded it, so there is no non-goader left to attack instead: either goader is allowed.
     EXPECT_FALSE(issuesOf(game, server.library, bear, nullptr, 0).contains("other than its goader"));
@@ -261,7 +261,7 @@ TEST_F(GoadStaticTest, ALineTheServerCannotReadGoadsNothing)
     Server_Card *other = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *aura = place(players[0], "Test Odd Aura", ZoneNames::TABLE);
     attach(players[0], aura, bear);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_FALSE(issuesOf(game, server.library, bear, other, -1).contains("goaded"));
     EXPECT_FALSE(issuesOf(game, server.library, bear, other, 0).contains("goaded"));
 }

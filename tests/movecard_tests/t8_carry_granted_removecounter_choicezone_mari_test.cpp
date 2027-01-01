@@ -304,7 +304,7 @@ TEST_F(T8CarryMariRuntime, GrantedCombatTriggerRemovesHitDrawsAndMakesTreasures)
     ASSERT_TRUE(exiled->setCounterWithType(hit, QStringLiteral("HIT"), 1));
     Server_Card *mari = put(players[0], "Test Mari", ZoneNames::TABLE);
     ASSERT_NE(mari, nullptr);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     ResponseContainer rc(0);
     {
         Command_DeclareAttacker cmd;
@@ -319,7 +319,7 @@ TEST_F(T8CarryMariRuntime, GrantedCombatTriggerRemovesHitDrawsAndMakesTreasures)
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(6);
+        game->turn().setActivePhase(6);
         Command_ConfirmCombat blocks;
         blocks.set_step(Command_ConfirmCombat::BLOCKERS);
         GameEventStorage g2;

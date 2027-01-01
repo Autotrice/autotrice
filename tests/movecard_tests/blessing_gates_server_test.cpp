@@ -205,8 +205,8 @@ TEST_F(BlessingGatesServerTest, TriggerBlessingTrueOffersOnlyWithBlessingAndRech
     // Re-grant and verify Phase$ Upkeep | Blessing$ True offers on upkeep and draws when resolved.
     put(players[0], "Test Blessing Prophet", ZoneNames::TABLE);
     ASSERT_EQ(setBlessing(players[0], 0), Response::RespOk);
-    game->setActivePlayer(0);
-    game->setActivePhase(1); // Upkeep
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(1); // Upkeep
     ASSERT_EQ(count(players[0], ZoneNames::STACK), 1);
     Server_Card *upkeepOffer = players[0]->getZones().value(ZoneNames::STACK)->getCards().last();
     ASSERT_EQ(resolve(players[0], upkeepOffer), Response::RespOk);

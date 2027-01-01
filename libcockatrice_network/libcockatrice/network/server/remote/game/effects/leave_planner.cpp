@@ -72,7 +72,7 @@ QString LeavePlanner::leave(Server_Card *permanent, Server_Player *battlefield, 
             const std::pair<QString, int> key{verdict.zone, verdict.libraryPosition};
             auto it = redirectedSteps.find(key);
             if (it == redirectedSteps.end()) {
-                Step redirected{Step::LeaveBattlefield, {}, 0};
+                Step redirected{stepkind::LeaveBattlefield, {}, 0};
                 redirected.destination = verdict.zone;
                 redirected.x = verdict.libraryPosition;
                 redirected.shuffle = verdict.shuffle;

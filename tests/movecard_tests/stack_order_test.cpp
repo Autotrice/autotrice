@@ -215,7 +215,7 @@ protected:
 static QList<std::pair<int, int>> orderOf(const Server_Game *game)
 {
     QList<std::pair<int, int>> result;
-    for (const StackRef &ref : game->getStackOrder()) {
+    for (const StackRef &ref : game->stack().getStackOrder()) {
         result.append({ref.playerId, ref.cardId});
     }
     return result;
@@ -242,7 +242,7 @@ static const Event_StackChanged *stackChangedIn(const GameEventStorage &ges)
 TEST_F(StackOrderTest, OrderInterleavesPlayersByArrival)
 {
     startGame();
-    EXPECT_TRUE(game->getStackOrder().isEmpty());
+    EXPECT_TRUE(game->stack().getStackOrder().isEmpty());
     Server_Card *a = put(players[0], "Test Insight", ZoneNames::STACK);
     Server_Card *b = put(players[1], "Test Bear", ZoneNames::STACK);
     Server_Card *c = put(players[0], "Test Golem", ZoneNames::STACK);
@@ -340,8 +340,8 @@ TEST_F(StackOrderTest, ReorderingInsideOneZoneKeepsTheGlobalSlot)
                                    1, 0),
               Response::RespOk);
     // Never jumps to the top: the moved card keeps its place among the other players' cards.
-    EXPECT_EQ(game->globalStackIndexOf(players[0]->getPlayerId(), a->getId()), 0);
-    EXPECT_EQ(game->getStackOrder().size(), 3);
+    EXPECT_EQ(game->stack().globalStackIndexOf(players[0]->getPlayerId(), a->getId()), 0);
+    EXPECT_EQ(game->stack().getStackOrder().size(), 3);
 }
 
 TEST_F(StackOrderTest, ConcedingClearsThatPlayersEntries)
@@ -384,19 +384,19 @@ TEST_F(StackOrderTest, UndoRestoresTheSpellToItsGlobalSlot)
     const int spellId = spell->getId();
     const int otherId = other->getId();
     const int topId = top->getId();
-    ASSERT_EQ(game->globalStackIndexOf(players[0]->getPlayerId(), spellId), 0);
+    ASSERT_EQ(game->stack().globalStackIndexOf(players[0]->getPlayerId(), spellId), 0);
 
     GameEventStorage resolveGes;
     ASSERT_EQ(resolve(players[0], spell, resolveGes), Response::RespOk);
-    EXPECT_EQ(game->globalStackIndexOf(players[0]->getPlayerId(), spellId), -1);
-    EXPECT_EQ(game->getStackOrder().size(), 2);
+    EXPECT_EQ(game->stack().globalStackIndexOf(players[0]->getPlayerId(), spellId), -1);
+    EXPECT_EQ(game->stack().getStackOrder().size(), 2);
 
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     // Back at the bottom, not on top: the other players' cards are still above it.
-    EXPECT_EQ(game->globalStackIndexOf(players[0]->getPlayerId(), spellId), 0);
-    EXPECT_EQ(game->globalStackIndexOf(players[1]->getPlayerId(), otherId), 1);
-    EXPECT_EQ(game->globalStackIndexOf(players[2]->getPlayerId(), topId), 2);
+    EXPECT_EQ(game->stack().globalStackIndexOf(players[0]->getPlayerId(), spellId), 0);
+    EXPECT_EQ(game->stack().globalStackIndexOf(players[1]->getPlayerId(), otherId), 1);
+    EXPECT_EQ(game->stack().globalStackIndexOf(players[2]->getPlayerId(), topId), 2);
 }
 
 } // namespace

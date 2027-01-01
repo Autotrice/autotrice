@@ -280,7 +280,7 @@ Response::ResponseCode fight(Server_Game *game,
 {
     ResponseContainer rc(0);
     Command_ConfirmCombat confirm;
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     for (Server_Card *card : attackers) {
         Command_DeclareAttacker attack;
         attack.set_card_id(card->getId());
@@ -290,7 +290,7 @@ Response::ResponseCode fight(Server_Game *game,
     }
     confirm.set_step(Command_ConfirmCombat::ATTACKERS);
     EXPECT_EQ(attacker->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     confirm.set_step(Command_ConfirmCombat::BLOCKERS);
     EXPECT_EQ(defender->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
     Command_DealCombatDamage deal;

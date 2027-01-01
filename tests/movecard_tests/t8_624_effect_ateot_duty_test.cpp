@@ -174,7 +174,7 @@ TEST_F(EffectAteotDutyTest, PlainEffectArmsASacrificeDutyForTheActivator)
     EXPECT_EQ(duty.cardId, maze->getId());
     EXPECT_EQ(duty.playerId, players[0]->getPlayerId());
     EXPECT_EQ(duty.creatorId, players[0]->getPlayerId());
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::GRAVE)->getCards().size(), 1);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
@@ -186,7 +186,7 @@ TEST_F(EffectAteotDutyTest, PlainEffectExilesAtTheEndStep)
     Server_Card *crusader = put(players[0], "Test Crusader", ZoneNames::TABLE);
     resolveAbility(activate(crusader));
     ASSERT_EQ(game->getEndStepDuties().size(), 1);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::EXILE)->getCards().size(), 1);
 }

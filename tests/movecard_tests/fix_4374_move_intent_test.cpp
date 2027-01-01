@@ -132,8 +132,8 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
-        game->setActivePlayer(0);
-        game->setActivePhase(3);
+        game->turn().setActivePlayer(0);
+        game->turn().setActivePhase(3);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -466,7 +466,7 @@ TEST_F(MoveIntentTest, PlotOutsideMainPhaseIsRefusedBeforeMoving)
     startGame();
     Server_Card *card = put(players[0], QStringLiteral("Test Plotter"), ZoneNames::HAND);
     ASSERT_NE(card, nullptr);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     GameEventStorage ges;
     EXPECT_NE(sendIntentMove(players[0], zone(players[0], ZoneNames::HAND), zone(players[0], ZoneNames::EXILE),
                              card->getId(), Command_MoveCard::INTENT_PLOT, ges),

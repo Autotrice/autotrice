@@ -269,7 +269,7 @@ TEST_F(T5GrantsAnimateTest, AnimatedManaAbilityEndsWithTheTurn)
     ASSERT_NE(bear, nullptr);
     castAndResolve(players[0], "Test Boon", bear);
     ASSERT_EQ(grantedManaOf(game, server.library, bear).lines.size(), 1);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(grantedManaOf(game, server.library, bear).lines.isEmpty());
 }
 

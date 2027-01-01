@@ -365,7 +365,7 @@ TEST_F(DefcardMemoryZoneFormsBTest, DebuffReadsARememberedCreature)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     bool removedFlying = false;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         removedFlying = removedFlying || buff.removeKeywords.contains("Flying");
     }
     EXPECT_TRUE(removedFlying) << refusalOf(ges).toStdString();

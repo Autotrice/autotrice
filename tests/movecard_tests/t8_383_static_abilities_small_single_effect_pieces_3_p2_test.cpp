@@ -221,7 +221,7 @@ TEST_F(MonarchPiecesTest, MonarchLeavingDoesNotPassToAPlayerTheStaticNames)
 {
     startGame();
     GameEventStorage ges;
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *keeper = players[active == players[0]->getPlayerId() ? 0 : 1];
     Server_Player *leaver = players[active == players[0]->getPlayerId() ? 1 : 0];
     put(keeper, "Test Monarch Lock");
@@ -237,12 +237,12 @@ TEST_F(MonarchPiecesTest, PendingMonarchIsNotClaimedByANamedNextActivePlayer)
     GameEventStorage ges;
     put(players[0], "Test Monarch Lock");
     put(players[1], "Test Monarch Lock");
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *leaver = players[active == players[0]->getPlayerId() ? 1 : 0];
     game->setDesignationHolder(Command_SetDesignation::MONARCH, leaver->getPlayerId(), ges);
     game->passDesignationsFrom(leaver->getPlayerId(), ges);
     EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), -1);
-    game->nextTurn(true);
+    game->turn().nextTurn(true);
     EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), -1);
 }
 

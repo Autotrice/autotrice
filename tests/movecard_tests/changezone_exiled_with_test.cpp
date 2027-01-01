@@ -491,7 +491,7 @@ TEST_F(ChangeZoneExiledWithTest, ASpellsExileAllIsRecordedForItsDelayedReturn)
     }
     EXPECT_EQ(records, 2);
 
-    game->setActivePhase(10); // the end step
+    game->turn().setActivePhase(10); // the end step
     Server_Card *offer = offerOn(players[0]);
     ASSERT_NE(offer, nullptr);
     ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
@@ -520,7 +520,7 @@ TEST_F(ChangeZoneExiledWithTest, DestroyedTokenSpellCopyStillReturnsExiledCards)
     ASSERT_EQ(count(1, ZoneNames::EXILE), 1);
     ASSERT_EQ(count(2, ZoneNames::EXILE), 1);
 
-    game->setActivePhase(10); // the end step
+    game->turn().setActivePhase(10); // the end step
     Server_Card *offer = offerOn(players[0]);
     ASSERT_NE(offer, nullptr);
 

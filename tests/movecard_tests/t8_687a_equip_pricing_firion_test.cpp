@@ -355,7 +355,7 @@ TEST_F(EquipPricingTest, AYourTurnStaticIsFreeOnlyOnItsControllersTurn)
     ASSERT_NE(put(players[0], "Test Anew"), nullptr);
     Server_Card *plain = put(players[0], "Test Plain Blade");
     ASSERT_NE(plain, nullptr);
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     EXPECT_EQ(previewActivation(players[0], plain, 0).cost(), "3");
 }
 
@@ -365,6 +365,6 @@ TEST_F(EquipPricingTest, AYourTurnStaticIsFreeOnItsControllersTurn)
     ASSERT_NE(put(players[0], "Test Anew"), nullptr);
     Server_Card *plain = put(players[0], "Test Plain Blade");
     ASSERT_NE(plain, nullptr);
-    game->setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePlayer(players[0]->getPlayerId());
     EXPECT_EQ(previewActivation(players[0], plain, 0).cost(), "0");
 }

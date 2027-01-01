@@ -66,7 +66,7 @@ Legality playerTargetLegality(const rules::TargetSpec &spec,
         reason = QStringLiteral("this spell targets an opponent, not you");
         return Legality::Illegal;
     }
-    if (spec.activeOnly && player->getPlayerId() != player->getGame()->getActivePlayer()) {
+    if (spec.activeOnly && player->getPlayerId() != player->getGame()->turn().getActivePlayer()) {
         reason = QStringLiteral("this spell targets the opponent whose turn it is");
         return Legality::Illegal;
     }

@@ -3,6 +3,7 @@
 #include "effects/bid_life_expand.h"
 #include "effects/choice_handlers.h"
 #include "effects/minigame_expand.h"
+#include "effects/resolve_arms.h"
 #include "server_card.h"
 #include "server_game.h"
 #include "server_player.h"
@@ -159,6 +160,15 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(std::make_shared<bidlifeexpand::BidLifeHandler>());
     add(std::make_shared<minigames::ClashHandler>());
     add(std::make_shared<minigames::TwoPilesHandler>());
+    // The plan arms, asked for what the handlers above leave.
+    addArm(resolvearms::makeMillArmHandler());
+    addArm(resolvearms::makeLifeArmHandler());
+    addArm(resolvearms::makeDestroyArmHandler());
+    addArm(resolvearms::makeCounterSpellArmHandler());
+    addArm(resolvearms::makeDealDamageArmHandler());
+    addArm(resolvearms::makeTokenArmHandler());
+    addArm(resolvearms::makeDiscardSacrificeArmHandler());
+    addArm(resolvearms::makePumpArmHandler());
 }
 
 const EffectHandlerRegistry &EffectHandlerRegistry::instance()
@@ -166,6 +176,18 @@ const EffectHandlerRegistry &EffectHandlerRegistry::instance()
     // Not const itself: the tests' access changes it.
     static EffectHandlerRegistry registry;
     return registry;
+}
+
+const resolvearms::ArmHandler *EffectHandlerRegistry::findArm(const QString &api) const
+{
+    return armByApi.value(api).get();
+}
+
+void EffectHandlerRegistry::addArm(const std::shared_ptr<const resolvearms::ArmHandler> &arm)
+{
+    for (const QString &api : arm->apis()) {
+        armByApi.insert(api, arm);
+    }
 }
 
 void EffectHandlerRegistry::add(const std::shared_ptr<const EffectHandler> &handler)
@@ -245,7 +267,7 @@ ResolveUndoStep &addEotBuffsWithUndo(Server_Game *game,
                                      ResolveUndoStep::Kind kind,
                                      const QString &family)
 {
-    game->addEotBuffs(buffs);
+    game->buffs().addEotBuffs(buffs);
     ResolveUndoStep step = handlerStep(family, buffs.first().targetPlayerId, buffs.first().targetCardId);
     step.kind = kind;
     step.addedBuffs = buffs;

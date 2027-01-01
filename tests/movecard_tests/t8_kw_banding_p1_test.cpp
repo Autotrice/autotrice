@@ -157,7 +157,7 @@ static Response::ResponseCode dealDamage(Server_Player *player)
 /// Player 0 attacks player 1 with @p attacker and player 1 blocks it with @p blocker.
 static void runBlock(Server_Game *game, Server_Player *const *players, Server_Card *attacker, Server_Card *blocker)
 {
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     {
         Command_DeclareAttacker cmd;
         cmd.set_card_id(attacker->getId());
@@ -170,7 +170,7 @@ static void runBlock(Server_Game *game, Server_Player *const *players, Server_Ca
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
     }
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     Command_DeclareBlocker cmd;
     cmd.set_card_id(blocker->getId());
     cmd.set_attacker_player_id(0);
@@ -208,7 +208,7 @@ TEST_F(BandingP1Test, TwoBandingAttackersFormABand)
     Server_Card *a = put(players[0], "Test Banded");
     Server_Card *b = put(players[0], "Test Banded Two");
     Server_Card *bear = put(players[0], "Test Bear");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     declare(players[0], a);
     EXPECT_EQ(bandOf(game, a), 0) << "a lone banding creature is no band";
     declare(players[0], b);
@@ -223,7 +223,7 @@ TEST_F(BandingP1Test, UndeclaringBreaksTheBand)
     startGame();
     Server_Card *a = put(players[0], "Test Banded");
     Server_Card *b = put(players[0], "Test Banded Two");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     declare(players[0], a);
     declare(players[0], b);
     ASSERT_NE(bandOf(game, a), 0);
@@ -237,7 +237,7 @@ TEST_F(BandingP1Test, BandsWithOtherBandsWithAKnight)
     Server_Card *knight = put(players[0], "Test Knight");
     Server_Card *other = put(players[0], "Test Knight Two");
     Server_Card *bear = put(players[0], "Test Bear");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     declare(players[0], knight);
     declare(players[0], bear);
     EXPECT_EQ(bandOf(game, knight), 0);
@@ -253,7 +253,7 @@ TEST_F(BandingP1Test, BlockingOneMemberBlocksTheWholeBand)
     Server_Card *a = put(players[0], "Test Banded");
     Server_Card *b = put(players[0], "Test Banded Two");
     Server_Card *spider = put(players[1], "Test Spider");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     declare(players[0], a);
     declare(players[0], b);
     Command_ConfirmCombat confirm;
@@ -261,7 +261,7 @@ TEST_F(BandingP1Test, BlockingOneMemberBlocksTheWholeBand)
     ResponseContainer rc(0);
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     Command_DeclareBlocker cmd;
     cmd.set_card_id(spider->getId());
     cmd.set_attacker_player_id(0);
@@ -280,7 +280,7 @@ TEST_F(BandingP1Test, BandsWithOtherReadsAForgeSelectorAndTakesEveryPartner)
     Server_Card *legend = put(players[0], "Test Legend");
     Server_Card *legend2 = put(players[0], "Test Legend Two");
     Server_Card *bear = put(players[0], "Test Bear");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     declare(players[0], captain);
     declare(players[0], bear);
     declare(players[0], legend);
@@ -297,7 +297,7 @@ TEST_F(BandingP1Test, TakingBackABlockLeavesTheWholeBand)
     Server_Card *a = put(players[0], "Test Banded");
     Server_Card *b = put(players[0], "Test Banded Two");
     Server_Card *spider = put(players[1], "Test Spider");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     declare(players[0], a);
     declare(players[0], b);
     CombatState &combat = game->getCombat();
@@ -316,7 +316,7 @@ TEST_F(BandingP1Test, ASurvivorOfAnEmptiedBandKeepsNoBandId)
     Server_Card *b = put(players[0], "Test Banded Two");
     Server_Card *c = put(players[0], "Test Captain");
     Server_Card *legend = put(players[0], "Test Legend");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     declare(players[0], a);
     declare(players[0], b);
     declare(players[0], c);
@@ -334,7 +334,7 @@ TEST_F(BandingP1Test, TwoBandingAttackersCanChooseNotToBand)
     startGame();
     Server_Card *a = put(players[0], "Test Banded");
     Server_Card *b = put(players[0], "Test Banded Two");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     declare(players[0], a, false, true);
     declare(players[0], b, false, true);
     EXPECT_EQ(bandOf(game, a), 0);
@@ -346,7 +346,7 @@ TEST_F(BandingP1Test, OneBandingAttackerCanDeclineTheBandOfAnother)
     startGame();
     Server_Card *a = put(players[0], "Test Banded");
     Server_Card *b = put(players[0], "Test Banded Two");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     declare(players[0], a, false, true);
     declare(players[0], b);
     EXPECT_EQ(bandOf(game, a), 0);
@@ -359,7 +359,7 @@ TEST_F(BandingP1Test, SingleBlockerOnANonMenaceBandMemberIsLegal)
     Server_Card *menace = put(players[0], "Test Banded Menace");
     Server_Card *plain = put(players[0], "Test Banded");
     Server_Card *spider = put(players[1], "Test Spider");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     declare(players[0], menace);
     declare(players[0], plain);
     ASSERT_NE(bandOf(game, menace), 0);
@@ -371,7 +371,7 @@ TEST_F(BandingP1Test, SingleBlockerOnANonMenaceBandMemberIsLegal)
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
     }
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     {
         ResponseContainer rc(0);
         GameEventStorage ges;
@@ -394,7 +394,7 @@ TEST_F(BandingP1Test, SingleBlockerOnTheMenaceBandMemberIsStillRefused)
     Server_Card *menace = put(players[0], "Test Banded Menace");
     Server_Card *plain = put(players[0], "Test Banded");
     Server_Card *spider = put(players[1], "Test Spider");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     declare(players[0], menace);
     declare(players[0], plain);
     ASSERT_EQ(bandOf(game, menace), bandOf(game, plain));
@@ -406,7 +406,7 @@ TEST_F(BandingP1Test, SingleBlockerOnTheMenaceBandMemberIsStillRefused)
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
     }
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     {
         ResponseContainer rc(0);
         GameEventStorage ges;
@@ -429,7 +429,7 @@ TEST_F(BandingP1Test, ABandUsesOneBlockOfACreatureThatCanBlockTwo)
     Server_Card *b = put(players[0], "Test Banded Two");
     Server_Card *bear = put(players[0], "Test Bear");
     Server_Card *ox = put(players[1], "Test Ox");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     declare(players[0], a);
     declare(players[0], b);
     declare(players[0], bear);
@@ -440,7 +440,7 @@ TEST_F(BandingP1Test, ABandUsesOneBlockOfACreatureThatCanBlockTwo)
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
     }
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     ASSERT_NE(bandOf(game, a), 0);
     ASSERT_EQ(bandOf(game, a), bandOf(game, b));
     {
@@ -464,7 +464,7 @@ TEST_F(BandingP1Test, BandsWithOtherNeedsTheQualityOnTheCreature)
     startGame();
     Server_Card *captain = put(players[0], "Test False Captain");
     Server_Card *legend = put(players[0], "Test Legend");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     declare(players[0], captain);
     declare(players[0], legend);
     EXPECT_EQ(bandOf(game, captain), 0);
@@ -477,7 +477,7 @@ TEST_F(BandingP1Test, ABandsWithOtherBandDoesNotMergeWithABandingBand)
     Server_Card *a = put(players[0], "Test Banded Knight");
     Server_Card *b = put(players[0], "Test Banded Knight Two");
     Server_Card *knight = put(players[0], "Test Knight");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     declare(players[0], a);
     declare(players[0], b);
     declare(players[0], knight);

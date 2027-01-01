@@ -229,11 +229,11 @@ TEST_F(PumpDurationsTest, UntilUntapsSurvivesTheTurnAndEndsOnUntap)
     Server_Card *charm = put(players[0], "Test Charm", ZoneNames::TABLE);
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     activateAt(charm, bear);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    game->setActivePlayer(1);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    game->turn().setActivePlayer(1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     untap(charm);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(PumpDurationsTest, UntilUntapsDoesNothingIfUntappedBeforeResolving)
@@ -242,7 +242,7 @@ TEST_F(PumpDurationsTest, UntilUntapsDoesNothingIfUntappedBeforeResolving)
     Server_Card *charm = put(players[0], "Test Charm", ZoneNames::TABLE);
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     activateAt(charm, bear, true);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(PumpDurationsTest, AsLongAsControlEndsWhenTheSourceLeavesAndUndoRemovesIt)
@@ -251,11 +251,11 @@ TEST_F(PumpDurationsTest, AsLongAsControlEndsWhenTheSourceLeavesAndUndoRemovesIt
     Server_Card *seal = put(players[0], "Test Seal", ZoneNames::TABLE);
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     activateAt(seal, bear);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     activateAt(seal, bear);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     CardToMove move;
     move.set_card_id(seal->getId());
     GameEventStorage ges;
@@ -263,23 +263,23 @@ TEST_F(PumpDurationsTest, AsLongAsControlEndsWhenTheSourceLeavesAndUndoRemovesIt
                                    players[0]->getZones().value(ZoneNames::GRAVE), 0, 0),
               Response::RespOk);
     game->recomputeStatics(ges);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(PumpDurationsTest, UntilEndOfCombatEndsWithCombat)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     Server_Card *spell = put(players[0], "Test Charge", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    game->setActivePhase(7);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    game->setActivePhase(9);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    game->turn().setActivePhase(7);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    game->turn().setActivePhase(9);
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(PumpDurationsTest, UntilHostLeavesPlayOrEotEndsOnLeaveOrTurnEndAndUndoes)
@@ -288,12 +288,12 @@ TEST_F(PumpDurationsTest, UntilHostLeavesPlayOrEotEndsOnLeaveOrTurnEndAndUndoes)
     Server_Card *host = put(players[0], "Test Host EOT", ZoneNames::TABLE);
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     activateAt(host, bear);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 
     activateAt(host, bear);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     CardToMove move;
     move.set_card_id(host->getId());
     GameEventStorage ges;
@@ -301,30 +301,30 @@ TEST_F(PumpDurationsTest, UntilHostLeavesPlayOrEotEndsOnLeaveOrTurnEndAndUndoes)
                                    players[0]->getZones().value(ZoneNames::GRAVE), 0, 0),
               Response::RespOk);
     game->recomputeStatics(ges);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 
     Server_Card *host2 = put(players[0], "Test Host EOT", ZoneNames::TABLE);
     activateAt(host2, bear);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    game->setActivePlayer(1);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    game->turn().setActivePlayer(1);
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(PumpDurationsTest, UntilYourNextUpkeepSurvivesOpponentTurnAndLapsesOnOwnNextTurn)
 {
     startGame();
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Upkeep", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
 
-    game->setActivePlayer(1);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    game->setActivePlayer(0);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    game->turn().setActivePlayer(1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    game->turn().setActivePlayer(0);
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(PumpDurationsTest, PumpAllDoubleAppliesPerCreatureAndUndoes)
@@ -336,8 +336,8 @@ TEST_F(PumpDurationsTest, PumpAllDoubleAppliesPerCreatureAndUndoes)
     Server_Card *dbl = put(players[0], "Test PumpAll Double", ZoneNames::STACK);
     GameEventStorage dblGes;
     ASSERT_EQ(resolve(players[0], dbl, dblGes), Response::RespOk) << refusalOf(dblGes).toStdString();
-    ASSERT_EQ(game->getEotBuffs().size(), 2);
-    for (const EndOfTurnBuff &b : game->getEotBuffs()) {
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 2);
+    for (const EndOfTurnBuff &b : game->buffs().getEotBuffs()) {
         if (b.targetCardId == bear->getId()) {
             EXPECT_EQ(b.addPower, 2);
             EXPECT_EQ(b.addToughness, 2);
@@ -347,7 +347,7 @@ TEST_F(PumpDurationsTest, PumpAllDoubleAppliesPerCreatureAndUndoes)
         }
     }
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(PumpDurationsTest, PumpAllKwChoiceAsksAppliesPerCreatureAndUndoes)
@@ -369,8 +369,8 @@ TEST_F(PumpDurationsTest, PumpAllKwChoiceAsksAppliesPerCreatureAndUndoes)
         GameEventStorage pges;
         ASSERT_EQ(players[0]->cmdPromptResponse(ans, rc, pges), Response::RespOk);
     }
-    EXPECT_TRUE(game->eotKeywordsOf(0, bear->getId()).contains(QStringLiteral("Trample")));
-    EXPECT_TRUE(game->eotKeywordsOf(0, beast->getId()).contains(QStringLiteral("Trample")));
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, bear->getId()).contains(QStringLiteral("Trample")));
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, beast->getId()).contains(QStringLiteral("Trample")));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }

@@ -163,12 +163,12 @@ protected:
     /// Moves the game to @p phase, unless the server's own step advance already did.
     void goTo(int phase)
     {
-        if (game->getActivePhase() != phase) {
+        if (game->turn().getActivePhase() != phase) {
             GameCommand command;
             command.MutableExtension(Command_SetActivePhase::ext)->set_phase(phase);
             ASSERT_EQ(send(players[0], command), Response::RespOk);
         }
-        ASSERT_EQ(game->getActivePhase(), phase);
+        ASSERT_EQ(game->turn().getActivePhase(), phase);
     }
 
     Response::ResponseCode attack(const Server_Card *card, int defender = 1, int defenderCard = -1)
@@ -741,7 +741,7 @@ TEST_F(UndoRemovedAttackerTest, AttackerIsNotAttackingOnceThatCombatIsOver)
     ASSERT_EQ(attack(squirrel), Response::RespOk);
     ASSERT_EQ(confirm(players[0], false), Response::RespOk);
     ASSERT_EQ(resolve(players[1], cast(players[1], "Test Doom", bear, players[0])), Response::RespOk);
-    game->setActivePhase(kMainTwo);
+    game->turn().setActivePhase(kMainTwo);
     ASSERT_EQ(undo(players[1]), Response::RespOk);
     ASSERT_EQ(onTableCalled(players[0], "Test Bear"), bear);
     EXPECT_FALSE(bear->getAttacking());
@@ -763,9 +763,9 @@ TEST_F(UndoRemovedAttackerTest, AttackersOfTheFirstCombatDoNotJoinTheSecond)
     ASSERT_EQ(confirm(players[0], false), Response::RespOk);
     ASSERT_EQ(sacrificeForMana(altar, bear), Response::RespOk);
     ASSERT_EQ(sacrificeForMana(altar, giant), Response::RespOk);
-    game->setActivePhase(kMainTwo);
-    game->setActivePhase(kDeclareAttackers - 1);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kMainTwo);
+    game->turn().setActivePhase(kDeclareAttackers - 1);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(attack(squirrel), Response::RespOk);
     // The mana is gone with the step; its undo is then the first one.
     for (int i = 0; i < 4 && onTableCalled(players[0], "Test Bear") != bear; ++i) {
@@ -790,7 +790,7 @@ TEST_F(UndoRemovedAttackerTest, CombatBegunAgainAfterAnUndoHasANewNumber)
     const int first = game->getCombatSerial();
     EXPECT_NE(first, before);
     ASSERT_EQ(undo(players[0]), Response::RespOk);
-    ASSERT_EQ(game->getActivePhase(), kDeclareAttackers - 2);
+    ASSERT_EQ(game->turn().getActivePhase(), kDeclareAttackers - 2);
     EXPECT_EQ(game->getCombatSerial(), before);
     goTo(kDeclareAttackers - 1);
     EXPECT_NE(game->getCombatSerial(), before);
@@ -1014,13 +1014,13 @@ TEST_F(UndoAfterAPlayerIsOutTest, SpellOfAPlayerWhoLeftStaysOffTheStack)
     cmd->set_y(0);
     cmd->mutable_cards_to_move()->add_card()->set_card_id(put(players[0], "Test Doom", ZoneNames::HAND)->getId());
     ASSERT_EQ(send(players[0], move), Response::RespOk);
-    ASSERT_EQ(game->getStackOrder().size(), 2);
+    ASSERT_EQ(game->stack().getStackOrder().size(), 2);
     GameCommand leave;
     leave.MutableExtension(Command_LeaveGame::ext);
     const int left = players[1]->getPlayerId();
     ASSERT_EQ(send(players[1], leave), Response::RespOk);
     undo(players[0]);
-    for (const StackRef &ref : game->getStackOrder()) {
+    for (const StackRef &ref : game->stack().getStackOrder()) {
         EXPECT_NE(ref.playerId, left);
     }
 }

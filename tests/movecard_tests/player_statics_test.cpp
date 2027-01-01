@@ -171,11 +171,11 @@ TEST_F(PlayerStaticsTest, UntapAdjustHoldsTappedArtifactsBeyondTheLimit)
     for (Server_Card *card : {a, b, bear}) {
         card->setTapped(true);
     }
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(a->getDoesntUntap());
     EXPECT_TRUE(b->getDoesntUntap());
     EXPECT_FALSE(bear->getDoesntUntap()) << "creatures are not artifacts";
-    game->setActivePhase(1); // the untap step is over
+    game->turn().setActivePhase(1); // the untap step is over
     EXPECT_FALSE(a->getDoesntUntap());
     EXPECT_FALSE(b->getDoesntUntap());
 }
@@ -187,7 +187,7 @@ TEST_F(PlayerStaticsTest, UntapAdjustHoldsNothingWithinTheLimit)
     Server_Card *a = put(players[1], "Test Rock");
     ASSERT_NE(a, nullptr);
     a->setTapped(true);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_FALSE(a->getDoesntUntap());
 }
 
@@ -203,11 +203,11 @@ TEST_F(PlayerStaticsTest, UntapAdjustOpponentsOnlyLeavesItsControllerAlone)
     for (Server_Card *card : {a, b, c, d}) {
         card->setTapped(true);
     }
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     EXPECT_FALSE(a->getDoesntUntap());
     EXPECT_FALSE(b->getDoesntUntap());
-    game->setActivePhase(1);
-    game->setActivePlayer(1);
+    game->turn().setActivePhase(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(c->getDoesntUntap());
     EXPECT_TRUE(d->getDoesntUntap());
 }
@@ -221,7 +221,7 @@ TEST_F(PlayerStaticsTest, UntapAdjustDoesNothingWithAutomationOff)
     ASSERT_TRUE(a && b);
     a->setTapped(true);
     b->setTapped(true);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_FALSE(a->getDoesntUntap());
     EXPECT_FALSE(b->getDoesntUntap());
 }

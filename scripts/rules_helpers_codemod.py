@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Move the rules tests' copies of the script-reading helpers onto tests/rules/test_helpers.h (#4655 slice 5).
+"""Move the rules tests' copies of the script-reading helpers onto tests/rules/test_helpers.h.
 
 A copy is replaced by a `using` when it is the same as the shared one apart from comments, white space and the names
 of its local variables. A `supported()` that reads its script through a helper of its own (supportOf(), check())

@@ -1607,7 +1607,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
                                 ? effectsupport::replacedCounterCount(library, players, permanent, battlefield, type,
                                                                       shareSigned, placer ? placer : caster)
                                 : shareSigned;
-        Step step{Step::NamedCounter, {}, landing};
+        Step step{stepkind::NamedCounter, {}, landing};
         step.card = permanent;
         step.controller = battlefield;
         step.counterType = type;
@@ -1647,7 +1647,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
         }
         // The kinds are read now, so an earlier link of this resolve that plans counters would be missed.
         for (const Step &earlier : plannedSteps) {
-            if (earlier.kind == Step::NamedCounter) {
+            if (earlier.op == stepkind::NamedCounter) {
                 return QStringLiteral("an earlier link puts counters on; resolve this by hand");
             }
         }
@@ -1993,7 +1993,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
                 for (int group : remembered.pendingTokenGroups) {
                     int made = -1;
                     for (const Step &earlier : plannedSteps) {
-                        if (earlier.kind == Step::CreateTokens && earlier.tokenGroup == group) {
+                        if (earlier.op == stepkind::CreateTokens && earlier.tokenGroup == group) {
                             made = 0;
                             for (const auto &each : earlier.tokens) {
                                 made += each.second;
@@ -2020,7 +2020,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
                         if (!ask(pick, keys)) {
                             return QString(); // the resolver reports the question it holds, or the stale answer
                         }
-                        Step step{Step::NamedCounter, {}, signedCount};
+                        Step step{stepkind::NamedCounter, {}, signedCount};
                         step.tokenGroup = group;
                         step.x = -1 - n;
                         step.placerId = placerId;
@@ -2031,7 +2031,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
                 return std::nullopt;
             }
             for (int group : remembered.pendingTokenGroups) {
-                Step step{Step::NamedCounter, {}, signedCount};
+                Step step{stepkind::NamedCounter, {}, signedCount};
                 step.tokenGroup = group;
                 step.placerId = placerId;
                 step.counterType = type;

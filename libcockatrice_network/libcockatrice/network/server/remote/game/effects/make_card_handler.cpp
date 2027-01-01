@@ -351,7 +351,7 @@ public:
         }
         quint64 seed = ctx.game ? ctx.game->getDraftSecret() : 0;
         for (const int part :
-             {ctx.game ? ctx.game->getGameId() : 0, ctx.game ? ctx.game->getTurnNumber() : 0,
+             {ctx.game ? ctx.game->getGameId() : 0, ctx.game ? ctx.game->turn().getTurnNumber() : 0,
               ctx.spell ? ctx.spell->getId() : 0, ctx.caster->getPlayerId(), int(hand->getCards().size()),
               int(ctx.caster->getZones().value(ZoneNames::GRAVE)
                       ? ctx.caster->getZones().value(ZoneNames::GRAVE)->getCards().size()

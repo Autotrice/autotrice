@@ -142,7 +142,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -378,7 +378,7 @@ TEST_F(PlayerHexproofTest, ProtectionFromEverythingUntilEndOfTurn)
     EndOfTurnBuff buff;
     buff.targetPlayerId = players[1]->getPlayerId();
     buff.addKeywords = {QString::fromLatin1(rules::kPlayerProtectionKeyword)};
-    game->addEotBuffs({buff});
+    game->buffs().addEotBuffs({buff});
     EXPECT_FALSE(serverrules::cantTargetPlayerRefusal(game, server.library, players[0], shock, players[1]).isEmpty());
     EXPECT_TRUE(serverrules::cantTargetPlayerRefusal(game, server.library, players[0], shock, players[2]).isEmpty());
 }

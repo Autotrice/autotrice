@@ -142,7 +142,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -311,9 +311,9 @@ TEST_F(PlayerHexproofEffectTest, HexproofStopsOpponentsNotTheOwner)
     Server_Card *cloak = place(players[0], "Test Hex Cloak", ZoneNames::STACK);
     ASSERT_NE(cloak, nullptr);
     ASSERT_EQ(resolveCmd(players[0], cloak), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs()[0].targetPlayerId, players[0]->getPlayerId());
-    EXPECT_EQ(game->getEotBuffs()[0].targetCardId, -1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs()[0].targetPlayerId, players[0]->getPlayerId());
+    EXPECT_EQ(game->buffs().getEotBuffs()[0].targetCardId, -1);
     Server_Card *own = place(players[0], "Shock", ZoneNames::STACK);
     ASSERT_NE(own, nullptr);
     EXPECT_TRUE(serverrules::cantTargetPlayerRefusal(game, server.library, players[0], own, players[0]).isEmpty());
@@ -378,9 +378,9 @@ TEST_F(PlayerHexproofEffectTest, TheBuffEndsWithTheTurn)
     Server_Card *cloak = place(players[0], "Test Hex Cloak", ZoneNames::STACK);
     ASSERT_NE(cloak, nullptr);
     ASSERT_EQ(resolveCmd(players[0], cloak), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    game->setActivePlayer(1);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    game->turn().setActivePlayer(1);
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     Server_Card *shock = place(players[1], "Shock", ZoneNames::STACK);
     ASSERT_NE(shock, nullptr);
     EXPECT_TRUE(serverrules::cantTargetPlayerRefusal(game, server.library, players[1], shock, players[0]).isEmpty());
@@ -392,16 +392,16 @@ TEST_F(PlayerHexproofEffectTest, UntilYourNextTurnSurvivesTheEndOfTheTurnAndSays
     Server_Card *cloak = place(players[0], "Test Long Hex", ZoneNames::STACK);
     ASSERT_NE(cloak, nullptr);
     ASSERT_EQ(resolveCmd(players[0], cloak), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    game->setActivePlayer(1);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    game->turn().setActivePlayer(1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     Server_Card *shock = place(players[1], "Shock", ZoneNames::STACK);
     ASSERT_NE(shock, nullptr);
     const QString refusal = serverrules::cantTargetPlayerRefusal(game, server.library, players[1], shock, players[0]);
     EXPECT_FALSE(refusal.isEmpty());
     EXPECT_EQ(refusal.indexOf("this turn"), -1) << refusal.toStdString();
-    game->setActivePlayer(0);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    game->turn().setActivePlayer(0);
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(serverrules::cantTargetPlayerRefusal(game, server.library, players[1], shock, players[0]).isEmpty());
 }
 
@@ -417,7 +417,7 @@ TEST_F(PlayerHexproofEffectTest, YouAndYourPermanentsGainItAndOneUndoRemovesBoth
     ASSERT_EQ(resolveCmd(players[0], cloak), Response::RespOk);
     int onPlayer = 0;
     int onBear = 0;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         onPlayer += buff.targetPlayerId == players[0]->getPlayerId() && buff.targetCardId == -1;
         onBear += buff.targetPlayerId == players[0]->getPlayerId() && buff.targetCardId == bear->getId();
         EXPECT_NE(buff.targetPlayerId, players[1]->getPlayerId()) << "only your own things";
@@ -430,7 +430,7 @@ TEST_F(PlayerHexproofEffectTest, YouAndYourPermanentsGainItAndOneUndoRemovesBoth
     GameCommand undoCommand;
     undoCommand.MutableExtension(Command_UndoResolve::ext);
     EXPECT_EQ(send(players[0], undoCommand), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty()) << "one undo removes the player's and the permanents' buffs";
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty()) << "one undo removes the player's and the permanents' buffs";
     EXPECT_TRUE(serverrules::cantTargetPlayerRefusal(game, server.library, players[1], shock, players[0]).isEmpty());
 }
 
@@ -440,7 +440,7 @@ TEST_F(PlayerHexproofEffectTest, PlayersGainHexproofGivesEveryLivingPlayerOne)
     Server_Card *cloak = place(players[0], "Test All Hex", ZoneNames::STACK);
     ASSERT_NE(cloak, nullptr);
     ASSERT_EQ(resolveCmd(players[0], cloak), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 3);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 3);
     Server_Card *shock = place(players[1], "Shock", ZoneNames::STACK);
     ASSERT_NE(shock, nullptr);
     EXPECT_FALSE(serverrules::cantTargetPlayerRefusal(game, server.library, players[1], shock, players[2]).isEmpty());
@@ -453,8 +453,8 @@ TEST_F(PlayerHexproofEffectTest, QualityHexproofStopsOnlyThatQuality)
     Server_Card *quality = place(players[0], "Test Quality Hex", ZoneNames::STACK);
     ASSERT_NE(quality, nullptr);
     ASSERT_EQ(resolveCmd(players[0], quality), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs()[0].addKeywords, (QStringList{"Hexproof:Card.Black:black"}));
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs()[0].addKeywords, (QStringList{"Hexproof:Card.Black:black"}));
     Server_Card *black = place(players[1], "Test Black Bolt", ZoneNames::STACK);
     ASSERT_NE(black, nullptr);
     EXPECT_FALSE(serverrules::cantTargetPlayerRefusal(game, server.library, players[1], black, players[0]).isEmpty());
@@ -469,7 +469,7 @@ TEST_F(PlayerHexproofEffectTest, AutomationOffAutomatesNothing)
     Server_Card *cloak = place(players[0], "Test Hex Cloak", ZoneNames::STACK);
     ASSERT_NE(cloak, nullptr);
     resolveCmd(players[0], cloak);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 } // namespace

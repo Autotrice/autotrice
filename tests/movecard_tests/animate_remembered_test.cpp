@@ -201,14 +201,14 @@ TEST_F(AnimateRememberedTest, AnimatesTheCardTheEarlierLinkReturnsAndUndoTakesBo
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(bear->getZone()->getName(), QString(ZoneNames::TABLE)) << refusalOf(ges).toStdString();
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().targetCardId, bear->getId());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().targetCardId, bear->getId());
     game->recomputeStatics(ges);
     EXPECT_EQ(bear->getPT(), QString("4/3"));
     EXPECT_NE(other->getPT(), QString("4/3"));
 
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
 }
 

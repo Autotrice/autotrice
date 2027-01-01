@@ -135,7 +135,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -343,7 +343,7 @@ TEST_F(TransformLinesTest, ATurnThatBringsDayAsksBeforeItsUpkeep)
     ASSERT_EQ(nextTurnCmd(players[0]), Response::RespOk);
     ASSERT_EQ(game->getDayTime(), Server_Game::DayTime::Day);
     ASSERT_EQ(faceName(curse), "Curse of Leeches");
-    ASSERT_EQ(game->getActivePhase(), 0) << "the turn waits for the answer";
+    ASSERT_EQ(game->turn().getActivePhase(), 0) << "the turn waits for the answer";
     answer(players[0], players[1]);
     EXPECT_EQ(curse->getEnchantedPlayerId(), players[1]->getPlayerId());
     EXPECT_TRUE(onTable(players[0], curse));

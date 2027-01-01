@@ -430,7 +430,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
         const QList<Server_Player *> live = serverrules::livePlayers(game);
         rules::BoardView board =
             serverrules::buildBoard(live, library, p, holder, serverrules::anyTypeChangingStatic(live, library));
-        board.yourTurn = game->getActivePlayer() == p->getPlayerId();
+        board.yourTurn = game->turn().getActivePlayer() == p->getPlayerId();
         board.turnHistory = serverrules::turnHistoryFor(game);
         board.viewerId = p->getPlayerId();
         for (const Server_Player *other : live) {
@@ -461,7 +461,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                 if (spec.kind != rules::ReplacementSpec::TokenAmountLine || spec.tokenAmount.controllerYou ||
                     (spec.tokenAmount.playerYou && owner != p) || (spec.tokenAmount.playerOpponent && owner == p) ||
                     (spec.tokenAmount.holderSolved && !holder->isSolved()) ||
-                    (spec.tokenAmount.playerTurn && p->getGame()->getActivePlayer() != p->getPlayerId())) {
+                    (spec.tokenAmount.playerTurn && p->getGame()->turn().getActivePlayer() != p->getPlayerId())) {
                     continue;
                 }
                 const auto &gated = spec.tokenAmount;

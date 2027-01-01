@@ -174,8 +174,8 @@ TEST_F(T8380TriggerParametersGameLongCounterP2Test, BoonWithAmountOffersThreeTim
     const int before = life(players[0]);
     for (int use = 0; use < 3; ++use) {
         // A new turn offers its upkeep again (a phase is offered once a turn).
-        game->nextTurn();
-        game->setActivePhase(1);
+        game->turn().nextTurn();
+        game->turn().setActivePhase(1);
         Server_Card *offer = offerOnStack(players[0]);
         ASSERT_NE(offer, nullptr) << "no offer for use " << use;
         GameEventStorage g;

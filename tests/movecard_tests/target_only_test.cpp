@@ -453,7 +453,7 @@ TEST_F(TargetOnlyTest, ActivePlayerCtrlTargetsOnlyTheTurnPlayersPermanents)
     ASSERT_NE(valid, nullptr);
     ASSERT_EQ(valid->legal_cards_size(), 1); // only the active player's Bear
     int active = 0;
-    while (active < 3 && players[active]->getPlayerId() != game->getActivePlayer()) {
+    while (active < 3 && players[active]->getPlayerId() != game->turn().getActivePlayer()) {
         ++active;
     }
     ASSERT_LT(active, 3);

@@ -428,8 +428,8 @@ TEST_F(GuardedEffectTest, RememberedSizeGateTransformsAtThreeAndUndoes)
     ASSERT_NE(coffin, nullptr);
     ASSERT_TRUE(coffin->setCounterByType(QStringLiteral("BLOODLINE"), 2));
     const int bloodline = coffin->counterIdForType(QStringLiteral("BLOODLINE"));
-    game->setActivePlayer(0);
-    game->setActivePhase(1); // Upkeep
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(1); // Upkeep
     Server_Card *offer = offerOn(players[0]);
     ASSERT_NE(offer, nullptr);
     ASSERT_EQ(resolve(players[0], offer), Response::RespOk);

@@ -55,12 +55,12 @@ namespace effectsupport
 {
 void retireSpentPreventShields(Server_Game *game, ResolveRecord &record)
 {
-    const QList<EndOfTurnBuff> buffs = game->getEotBuffs(); // a copy: the loop removes from the live list
+    const QList<EndOfTurnBuff> buffs = game->buffs().getEotBuffs(); // a copy: the loop removes from the live list
     for (const EndOfTurnBuff &buff : buffs) {
         if (!buff.preventSpent) {
             continue;
         }
-        game->removeEotBuffs({buff});
+        game->buffs().removeEotBuffs({buff});
         ResolveUndoStep undoStep =
             effecthandlers::handlerStep(QStringLiteral("PreventDamage"), buff.targetPlayerId, buff.targetCardId);
         undoStep.delta = 0; // nothing was left over to take back: undo only puts the spent shield back
@@ -95,7 +95,7 @@ int usePreventShields(Server_Game *game,
     QStringList sources;
     // A shield already spent by this damage event covers the event's other victims first (CR 615.7): taking it out and
     // re-adding it moves it to the back of the list, so walk the spent ones ahead of the rest.
-    QList<EndOfTurnBuff> buffs = game->getEotBuffs();
+    QList<EndOfTurnBuff> buffs = game->buffs().getEotBuffs();
     std::stable_partition(buffs.begin(), buffs.end(), [](const EndOfTurnBuff &b) { return b.preventSpent; });
     for (const EndOfTurnBuff &buff : buffs) {
         if (remaining <= 0) {
@@ -110,7 +110,7 @@ int usePreventShields(Server_Game *game,
             continue;
         }
         // A shield tied to a chosen source stops only that source's damage.
-        if (buff.preventsOnlyFromSource() && (!damageSource || !Server_Game::preventShieldFrom(buff, damageSource))) {
+        if (buff.preventsOnlyFromSource() && (!damageSource || !BuffStore::preventShieldFrom(buff, damageSource))) {
             continue;
         }
         const int taken = qMin(remaining, buff.preventAmount);
@@ -120,12 +120,12 @@ int usePreventShields(Server_Game *game,
         // spent until the event ends, and the caller retires it then.
         const bool spends = buff.preventOnce && buff.preventAnyVictim;
         const int left = spends ? buff.preventAmount : (buff.preventOnce ? 0 : buff.preventAmount - taken);
-        game->removeEotBuffs({buff});
+        game->buffs().removeEotBuffs({buff});
         if (left > 0) {
             EndOfTurnBuff rest = buff;
             rest.preventSpent = spends;
             rest.preventAmount = left >= EndOfTurnBuff::kPreventAll ? EndOfTurnBuff::kPreventAll : left;
-            game->addEotBuffs({rest});
+            game->buffs().addEotBuffs({rest});
         }
         ResolveUndoStep undoStep = effecthandlers::handlerStep(QStringLiteral("PreventDamage"), playerId, cardId);
         undoStep.delta = left; // what the shield had left; the step's buff is the shield as it was
@@ -168,7 +168,7 @@ int usePreventShields(Server_Game *game,
                         sourceKeywordsUnread = sourceKeywordsUnread || name == QLatin1String("Toxic");
                     }
                 }
-                for (const EndOfTurnBuff &other : game->getEotBuffs()) {
+                for (const EndOfTurnBuff &other : game->buffs().getEotBuffs()) {
                     if (other.preventSpent) {
                         continue; // already used by this damage event (it may be the shield being used now)
                     }
@@ -477,9 +477,9 @@ bool effectPreventsDamage(Server_Game *game,
             const QString combatOnly =
                 QStringLiteral("Prevent all combat damage that would be dealt ") + QLatin1String(suffix);
             bool granted = false;
-            for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
                 if (buff.targetPlayerId != owner->getPlayerId() || buff.targetCardId != card->getId() ||
-                    (buff.duration.tiedToSource() && !game->buffSourceHolds(buff))) {
+                    (buff.duration.tiedToSource() && !game->buffs().buffSourceHolds(buff))) {
                     continue;
                 }
                 // A Debuff's loss wins over every grant, as it does in combatKeywordsOf.
@@ -514,7 +514,7 @@ bool effectPreventsDamage(Server_Game *game,
     // A player who gained protection from everything (Pump `Defined$ You`) takes no damage, and one
     // who gained protection from a colour (ProtectionAll `ValidPlayers$ You`) takes none from a source of that colour.
     if (!victimCard) {
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.targetPlayerId == victim->getPlayerId() && buff.targetCardId == -1 &&
                 buff.addKeywords.contains(QString::fromLatin1(rules::kPlayerProtectionKeyword))) {
                 if (effectName) {
@@ -539,7 +539,7 @@ bool effectPreventsDamage(Server_Game *game,
     const auto lineHits = [&](const rules::ReplacementSpec::Prevention &p, const Server_Card *holder, int holderId,
                               const QString &holderColor = {}, const QString &holderName = {}) {
         return damageLineHits(library, p, holder, holderId, source, sourceControllerId, victim, victimCard, combat,
-                              amount, game->getActivePlayer(), game->getCombat(), holderColor, holderName);
+                              amount, game->turn().getActivePlayer(), game->getCombat(), holderColor, holderName);
     };
     // A once-only line is only the answer when nothing else prevents the damage; it is used up by the caller.
     int retiringId = -1;
@@ -612,8 +612,9 @@ bool effectPreventsDamage(Server_Game *game,
     if (retiringHits > 0) {
         by->effectId = retiringId;
         by->gainLifePlayerId = retiringGainer;
-        by->contested = retiringHits > 1 ||
-                        game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, source) > 0;
+        by->contested =
+            retiringHits > 1 ||
+            game->buffs().preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, source) > 0;
         if (effectName) {
             *effectName = retiringName;
         }
@@ -665,7 +666,7 @@ DamageTokenPrevention tokenPreventionLine(Server_Game *game,
                 !heldSetsHold(entry, i, source, sourceControllerId, victimCard, victim) ||
                 // An Effect's line reads `Self` / `EffectSource` against its source card.
                 !damageLineHits(library, spec.prevention, entry.card, entry.controller->getPlayerId(), source,
-                                sourceControllerId, victim, victimCard, true, amount, game->getActivePlayer(),
+                                sourceControllerId, victim, victimCard, true, amount, game->turn().getActivePlayer(),
                                 game->getCombat(), entry.chosenColor, entry.chosenName)) {
                 continue;
             }
@@ -720,7 +721,7 @@ const Server_Card *unreadPreventionExtra(Server_Game *game,
         if (!preventsIntoCounters(spec, line) || !countersEvenIfUnpreventable(line) ||
             spec.damageAmount.counterType != QLatin1String("+1/+1") ||
             !damageLineHits(library, spec.damageAmount.filter, victimCard, victim->getPlayerId(), source,
-                            sourceControllerId, victim, victimCard, true, amount, game->getActivePlayer(),
+                            sourceControllerId, victim, victimCard, true, amount, game->turn().getActivePlayer(),
                             game->getCombat())) {
             continue;
         }
@@ -789,8 +790,8 @@ int replacedDamageAmount(Server_Game *game,
         forceUnpreventable || damageCantBePrevented(game, library, source, sourceControllerId, combat, victimCard);
     if (unpreventable) {
         // A redirecting shield (Reflect Damage, CR 614.9) is not prevention: it still applies (CR 615.12).
-        shield = qMin(
-            shield, game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, source, true));
+        shield = qMin(shield, game->buffs().preventShieldOf(victim->getPlayerId(),
+                                                            victimCard ? victimCard->getId() : -1, source, true));
     }
     // CR 122.1c: a shield counter prevents the damage and comes off (usePreventShields). It is prevention, so
     // damage that can't be prevented goes through it.
@@ -843,7 +844,7 @@ int replacedDamageAmount(Server_Game *game,
             const QList<Server_Player *> live = serverrules::livePlayers(game);
             rules::BoardView board = serverrules::buildBoard(live, library, holderPlayer, holder,
                                                              serverrules::anyTypeChangingStatic(live, library));
-            board.yourTurn = game->getActivePlayer() == holderPlayer->getPlayerId();
+            board.yourTurn = game->turn().getActivePlayer() == holderPlayer->getPlayerId();
             board.chosenNumber =
                 chosenNumber; // an Effect's `SetChosenNumber$`, read by `Plus.Y` with Y:Count$ChosenNumber
             const rules::StaticCondition &gate = spec.damageAmount.filter.condition;
@@ -964,8 +965,8 @@ int replacedDamageAmount(Server_Game *game,
                     if (spec.kind != rules::ReplacementSpec::DamageAmountLine ||
                         spec.damageAmount.filter.retiresEffect ||
                         !damageLineHits(library, spec.damageAmount.filter, holder, holderPlayer->getPlayerId(), source,
-                                        sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
-                                        game->getCombat())) {
+                                        sourceControllerId, victim, victimCard, combat, amount,
+                                        game->turn().getActivePlayer(), game->getCombat())) {
                         continue;
                     }
                     applyLine(*face, holder, holderPlayer, line, spec);
@@ -990,7 +991,7 @@ int replacedDamageAmount(Server_Game *game,
                                    spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::PreventAllButN)) ||
                 !heldSetsHold(entry, i, source, sourceControllerId, victimCard, victim) ||
                 !damageLineHits(library, spec.damageAmount.filter, entry.card, entry.controller->getPlayerId(), source,
-                                sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
+                                sourceControllerId, victim, victimCard, combat, amount, game->turn().getActivePlayer(),
                                 game->getCombat(), entry.chosenColor, entry.chosenName)) {
                 continue;
             }
@@ -1316,7 +1317,7 @@ DamageRedirect damageRedirect(Server_Game *game,
             if (!heldSetsHold(entry, i, source, sourceControllerId, victimCard, victim) ||
                 // An Effect's line reads `Self` / `EffectSource` against its source card.
                 !damageLineHits(library, spec.prevention, entry.card, entry.controller->getPlayerId(), source,
-                                sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
+                                sourceControllerId, victim, victimCard, combat, amount, game->turn().getActivePlayer(),
                                 game->getCombat(), entry.chosenColor, entry.chosenName)) {
                 continue;
             }
@@ -1354,8 +1355,8 @@ DamageRedirect damageRedirect(Server_Game *game,
                 }
                 if (spec.kind != rules::ReplacementSpec::DamageRedirectLine ||
                     !damageLineHits(library, spec.damageRedirect.filter, holder, holderPlayer->getPlayerId(), source,
-                                    sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
-                                    game->getCombat())) {
+                                    sourceControllerId, victim, victimCard, combat, amount,
+                                    game->turn().getActivePlayer(), game->getCombat())) {
                     continue;
                 }
                 ++hits;
@@ -1394,7 +1395,8 @@ DamageRedirect damageRedirect(Server_Game *game,
     // damaged player (CR 616.1), so the server only redirects damage nothing else would change.
     int stopped = 0;
     int shieldUsed = 0;
-    const int shield = game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, source);
+    const int shield =
+        game->buffs().preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, source);
     if (effectPreventsDamage(game, library, source, sourceControllerId, victim, victimCard, amount, combat, nullptr) ||
         replacedDamageAmount(game, library, source, sourceControllerId, victim, victimCard, amount, combat, &stopped,
                              nullptr, nullptr, nullptr, shield, &shieldUsed) != amount ||
@@ -1412,7 +1414,7 @@ DamageRedirect damageRedirect(Server_Game *game,
     if (out.player) {
         int destStopped = 0;
         int destShieldUsed = 0;
-        const int destShield = game->preventShieldOf(out.player->getPlayerId(), -1, source);
+        const int destShield = game->buffs().preventShieldOf(out.player->getPlayerId(), -1, source);
         if (effectPreventsDamage(game, library, source, sourceControllerId, out.player, nullptr, amount, combat,
                                  nullptr) ||
             replacedDamageAmount(game, library, source, sourceControllerId, out.player, nullptr, amount, combat,
@@ -1475,8 +1477,8 @@ DamageBodyHit damageBody(Server_Game *game,
                 }
                 if (spec.kind != rules::ReplacementSpec::DamageBodyLine ||
                     !damageLineHits(library, spec.damageBody.filter, holder, holderPlayer->getPlayerId(), source,
-                                    sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
-                                    game->getCombat())) {
+                                    sourceControllerId, victim, victimCard, combat, amount,
+                                    game->turn().getActivePlayer(), game->getCombat())) {
                     continue;
                 }
                 ++hits;
@@ -1491,7 +1493,7 @@ DamageBodyHit damageBody(Server_Game *game,
     // A DamageBodyLine an Animate granted until end of turn (Sokrates): judged like the permanent's own line,
     // read from the animating card's face where its SVars live. The shared accessor drops a line a later ability loss
     // took away; if the loss order can't be told, the damage is left to the players.
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.sourceName.isEmpty()) {
             continue;
         }
@@ -1519,8 +1521,8 @@ DamageBodyHit damageBody(Server_Game *game,
                     rules::cachedReplacementSpec(grantor, rules::ScriptAbility::parse(grantor.svars.value(name)));
                 if (spec.kind != rules::ReplacementSpec::DamageBodyLine ||
                     !damageLineHits(library, spec.damageBody.filter, holder, holderPlayer->getPlayerId(), source,
-                                    sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
-                                    game->getCombat())) {
+                                    sourceControllerId, victim, victimCard, combat, amount,
+                                    game->turn().getActivePlayer(), game->getCombat())) {
                     continue;
                 }
                 if (!granted.certain) {
@@ -1567,7 +1569,7 @@ DamageBodyHit damageBody(Server_Game *game,
             if (spec.kind != rules::ReplacementSpec::DamageBodyLine || !inSlice || holderGone ||
                 !heldSetsHold(entry, i, source, sourceControllerId, victimCard, victim) ||
                 !damageLineHits(library, spec.damageBody.filter, entry.card, entry.controller->getPlayerId(), source,
-                                sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
+                                sourceControllerId, victim, victimCard, combat, amount, game->turn().getActivePlayer(),
                                 game->getCombat(), entry.chosenColor, entry.chosenName)) {
                 continue;
             }
@@ -1615,7 +1617,8 @@ DamageBodyHit damageBody(Server_Game *game,
     // would change gets the body, and then the body takes all of it.
     int stopped = 0;
     int shieldUsed = 0;
-    const int shield = game->preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, source);
+    const int shield =
+        game->buffs().preventShieldOf(victim->getPlayerId(), victimCard ? victimCard->getId() : -1, source);
     if (effectPreventsDamage(game, library, source, sourceControllerId, victim, victimCard, amount, combat, nullptr) ||
         replacedDamageAmount(game, library, source, sourceControllerId, victim, victimCard, amount, combat, &stopped,
                              nullptr, nullptr, nullptr, shield, &shieldUsed) != amount ||

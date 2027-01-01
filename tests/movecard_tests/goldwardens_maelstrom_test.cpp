@@ -108,7 +108,8 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-class GoldwardensMaelstromTest : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>
+class GoldwardensMaelstromTest
+    : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>
 {
 protected:
     void SetUp() override
@@ -130,7 +131,7 @@ protected:
         }
         MoveCardTestBase::SetUp();
         startSeatedGame({.deck = makeDeck()});
-        game->setActivePhase(3);
+        game->turn().setActivePhase(3);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -157,7 +158,8 @@ protected:
                         m.set_active_face(face);
                     }
                     GameEventStorage ges;
-                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&m}, zone(player, to), 0, 0), Response::RespOk);
+                    EXPECT_EQ(player->moveCard(ges, zone(player, from), {&m}, zone(player, to), 0, 0),
+                              Response::RespOk);
                     for (Server_Card *moved : zone(player, to)->getCards()) {
                         if (!before.contains(moved)) {
                             return moved;
@@ -217,9 +219,9 @@ protected:
             response.set_prompt_id(pending->promptId);
             if (pending->spec.kind == PromptSpec::PickAmounts || pending->spec.kind == PromptSpec::Divide) {
                 for (int i = 0; i < pending->spec.options.size(); ++i) {
-                    response.add_amount(i == 0 ? (pending->spec.kind == PromptSpec::Divide ? pending->spec.total
-                                                                                            : pending->spec.max)
-                                               : 0);
+                    response.add_amount(
+                        i == 0 ? (pending->spec.kind == PromptSpec::Divide ? pending->spec.total : pending->spec.max)
+                               : 0);
                 }
             } else {
                 response.add_option(0);
@@ -309,8 +311,10 @@ TEST_F(GoldwardensMaelstromTest, AwakenTheMaelstromResolvesEveryStep)
     ASSERT_EQ(resolveAll(spell, notice, trail), Response::RespOk) << notice << " | " << trail;
     EXPECT_EQ(notice, "") << trail;
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand + 1) << "two cards drawn, one artifact put onto the table: " << trail;
-    EXPECT_EQ(relic->getZone()->getName(), QString(ZoneNames::TABLE)) << "the artifact was put onto the battlefield: " << trail;
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand + 1)
+        << "two cards drawn, one artifact put onto the table: " << trail;
+    EXPECT_EQ(relic->getZone()->getName(), QString(ZoneNames::TABLE))
+        << "the artifact was put onto the battlefield: " << trail;
     int copies = 0;
     for (const Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
         const bool original = card == bear || card == relic;

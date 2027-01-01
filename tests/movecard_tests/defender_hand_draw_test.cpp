@@ -126,7 +126,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -257,7 +257,7 @@ TEST_F(DefenderHandDrawTest, FullySupported)
 TEST_F(DefenderHandDrawTest, DrawsTheDifferenceAndSkipsThePut)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Counting Fox", 2);
     while (handSize(players[2]) < handSize(players[0]) + 3) {
         place(players[2], "Forest", ZoneNames::HAND);
@@ -276,7 +276,7 @@ TEST_F(DefenderHandDrawTest, DrawsTheDifferenceAndSkipsThePut)
 TEST_F(DefenderHandDrawTest, DrawingNothingOffersACreatureFromHand)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Counting Fox", 2);
     ASSERT_NE(place(players[0], "Test Bear", ZoneNames::HAND), nullptr);
     while (handSize(players[0]) < handSize(players[2]) + 2) {

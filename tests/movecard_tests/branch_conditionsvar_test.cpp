@@ -135,8 +135,8 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePlayer(players[0]->getPlayerId());
-        game->setActivePhase(3); // the first main phase: sorcery-speed casts and activations are allowed
+        game->turn().setActivePlayer(players[0]->getPlayerId());
+        game->turn().setActivePhase(3); // the first main phase: sorcery-speed casts and activations are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)

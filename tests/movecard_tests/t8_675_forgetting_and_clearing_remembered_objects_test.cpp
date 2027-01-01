@@ -134,7 +134,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -255,7 +255,7 @@ protected:
             ASSERT_NE(discarded[i], nullptr);
         }
         place(players[0], "Test Dread", ZoneNames::TABLE);
-        game->setActivePhase(1); // upkeep
+        game->turn().setActivePhase(1); // upkeep
         ASSERT_EQ(offers(players[0]).size(), 1);
         ASSERT_EQ(resolve(players[0], offers(players[0]).first()), Response::RespOk);
         for (int asked = 0; asked < 3 && game->getPendingResolve(); ++asked) {

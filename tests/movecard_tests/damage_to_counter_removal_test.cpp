@@ -237,7 +237,7 @@ protected:
         buff.targetCardId = card ? card->getId() : -1;
         buff.preventAmount = amount;
         buff.sourceName = "Test Ward";
-        game->addEotBuffs({buff});
+        game->buffs().addEotBuffs({buff});
     }
 
     /// Pay No Heed: prevents all damage @p source would deal this turn, to anyone.
@@ -252,7 +252,7 @@ protected:
         buff.preventSourceCardId = source->getId();
         buff.preventSourceZoneChanges = source->getZoneChanges();
         buff.sourceName = "Test Heed";
-        game->addEotBuffs({buff});
+        game->buffs().addEotBuffs({buff});
     }
 
     /// A 2/2 with @p counters +1/+1 counters.
@@ -304,7 +304,7 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         Command_ConfirmCombat confirm;
-        game->setActivePhase(5);
+        game->turn().setActivePhase(5);
         for (const Attack &attack : attacks) {
             Command_DeclareAttacker cmd;
             cmd.set_card_id(attack.attacker->getId());
@@ -314,7 +314,7 @@ protected:
         }
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(6);
+        game->turn().setActivePhase(6);
         QSet<int> defenders;
         for (const Attack &attack : attacks) {
             defenders.insert(attack.defender);
@@ -397,7 +397,7 @@ protected:
 
     int shieldOn(const Server_Card *card)
     {
-        return game->preventShieldOf(card->getZone()->getPlayer()->getPlayerId(), card->getId());
+        return game->buffs().preventShieldOf(card->getZone()->getPlayer()->getPlayerId(), card->getId());
     }
 };
 } // namespace
@@ -547,10 +547,10 @@ TEST_F(DamageToCounterRemovalTest, CombatOnlyShieldStillAnswersTheQuestion)
     startGame();
     Server_Card *ghost = creature(1, "Test Ghost", 2);
     shield(1, ghost, 3);
-    EndOfTurnBuff combatOnly = game->getEotBuffs().first();
-    game->removeEotBuffs({combatOnly});
+    EndOfTurnBuff combatOnly = game->buffs().getEotBuffs().first();
+    game->buffs().removeEotBuffs({combatOnly});
     combatOnly.preventCombatOnly = true; // a `CombatDamage$ True` shield counts only while combat damage is dealt
-    game->addEotBuffs({combatOnly});
+    game->buffs().addEotBuffs({combatOnly});
     declare({{creature(0, "Test Bear"), 1, {ghost}}});
     EXPECT_NE(deal(), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr); // asked: the shield is in play during the combat damage step
@@ -558,8 +558,8 @@ TEST_F(DamageToCounterRemovalTest, CombatOnlyShieldStillAnswersTheQuestion)
     ASSERT_EQ(answer(1, "shield", done), Response::RespOk) << refusalOf(done).toStdString();
     EXPECT_TRUE(hasNotice(done, Event_GameLogNotice::COMBAT_DAMAGE_DEALT));
     EXPECT_EQ(plus(ghost), 2);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().preventAmount, 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().preventAmount, 1);
 }
 
 TEST_F(DamageToCounterRemovalTest, CombatCounterInsteadOfTheShield)

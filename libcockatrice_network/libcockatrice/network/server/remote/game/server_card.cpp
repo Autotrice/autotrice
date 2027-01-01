@@ -30,6 +30,7 @@
 #include "server_exile_by.h"
 #include "server_game.h"
 #include "server_keyword_statics.h"
+#include "server_player.h"
 #include "server_rules_support.h"
 #include "server_trigger_offers.h"
 
@@ -401,18 +402,8 @@ void CardRulesState::clearCastPayment()
     teamwork = -1;
     giftPromisedTo = -2;
     buybackPaid = false;
-    evoked = false;
-    surged = false;
-    blitzed = false;
+    castAs_ = {};
     mayFlashSacrificed = false;
-    dashed = false;
-    impended = false;
-    bestowed = false;
-    warped = false;
-    webSlinged = false;
-    prototyped = false;
-    overloaded = false;
-    mutateCast = false;
     paidSacrificed.reset();
     paidDiscarded.reset();
     paidExiled.reset();
@@ -478,7 +469,9 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     // Only lasts while the spell is on the stack.
     if (fromZone != toZone) {
         exileInsteadOfGrave = false;
-        escapeCast = false;
+        if (castAs_.mode == CastMode::Escape) {
+            castAs_.mode = CastMode::Normal;
+        }
         spellResolved = false;
     }
     // What a permanent was cast from survives the resolve (castFromZone is cleared just below).
@@ -781,6 +774,14 @@ RememberedObject recordObject(Server_Card *card)
     out.recorded = true;
     out.serial = card->getSerial();
     return out;
+}
+
+Server_Player *battlefieldHolder(const RememberedObject &object)
+{
+    const Server_Card *card = sameObject(object);
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    return zone && zone->getName() == QLatin1String(ZoneNames::TABLE) ? qobject_cast<Server_Player *>(zone->getPlayer())
+                                                                      : nullptr;
 }
 
 QList<Server_Card *> Server_Card::getChosenCards() const
@@ -1221,7 +1222,7 @@ void Server_Card::setParentCard(Server_Card *_parentCard)
             Server_CardZone *hostZone = parentCard->getZone();
             event.attachedToControllerId =
                 hostZone && hostZone->getPlayer() ? hostZone->getPlayer()->getPlayerId() : -1;
-            event.turnPlayerId = game->getActivePlayer();
+            event.turnPlayerId = game->turn().getActivePlayer();
             if (library) {
                 event.facts = serverrules::factsOf(*library, this, true);
                 event.attachedToFacts = serverrules::factsOf(*library, parentCard, false);
@@ -1337,7 +1338,7 @@ void Server_Card::getInfo(ServerInfo_Card *info, bool revealFaceDown, bool knows
 
     if (zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE) {
         if (Server_Game *game = zone->getPlayer()->getGame()) {
-            const QString eot = game->eotSummaryOf(zone->getPlayer()->getPlayerId(), id);
+            const QString eot = game->buffs().eotSummaryOf(zone->getPlayer()->getPlayerId(), id);
             if (!eot.isEmpty()) {
                 info->set_eot_buffs(eot.toStdString());
             }

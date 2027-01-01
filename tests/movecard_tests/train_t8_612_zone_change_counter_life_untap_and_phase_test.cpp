@@ -193,7 +193,7 @@ TEST_F(T8_612StunTest, UntapStepSpendsAStunCounterWithoutAWarden)
     Server_Card *bear = put(players[1], "Test Bear");
     stunTapped(bear);
     game->markCommandStart();
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(stunOn(bear), 0);
     EXPECT_TRUE(bear->getTapped());
 }
@@ -205,7 +205,7 @@ TEST_F(T8_612StunTest, AnOpponentsWardenKeepsTheStunCounter)
     Server_Card *bear = put(players[1], "Test Bear");
     stunTapped(bear);
     game->markCommandStart();
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(stunOn(bear), 1);
     EXPECT_TRUE(bear->getTapped());
 }
@@ -217,7 +217,7 @@ TEST_F(T8_612StunTest, TheWardensOwnControllerStillSpendsStunCounters)
     Server_Card *bear = put(players[0], "Test Bear");
     stunTapped(bear);
     game->markCommandStart();
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     EXPECT_EQ(stunOn(bear), 0);
 }
 

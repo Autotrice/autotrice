@@ -126,7 +126,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     /// A new game with the same two people, for a test that runs once per case.
@@ -253,7 +253,7 @@ protected:
     /// @p attacker attacks, so its own attack trigger is on the stack.
     Server_Card *attackTrigger(Server_Card *attacker)
     {
-        game->setActivePhase(5);
+        game->turn().setActivePhase(5);
         EXPECT_EQ(declareAttacker(players[0], attacker, players[1]->getPlayerId()), Response::RespOk);
         EXPECT_EQ(confirmAttackers(), Response::RespOk);
         const QList<Server_Card *> waiting = offers(players[0]);
@@ -286,10 +286,10 @@ protected:
             return;
         }
         if (name == QLatin1String("Test Oracle")) {
-            game->setActivePlayer(players[0]->getPlayerId());
-            game->setActivePhase(1);
+            game->turn().setActivePlayer(players[0]->getPlayerId());
+            game->turn().setActivePhase(1);
         } else {
-            game->setActivePhase(10);
+            game->turn().setActivePhase(10);
         }
         const QList<Server_Card *> waiting = offers(players[0]);
         ASSERT_EQ(waiting.size(), 1);
@@ -301,7 +301,7 @@ protected:
     /// The end step comes: resolves the one delayed trigger it sets off.
     void resolveEndStepTrigger()
     {
-        game->setActivePhase(10);
+        game->turn().setActivePhase(10);
         const QList<Server_Card *> waiting = offers(players[0]);
         ASSERT_EQ(waiting.size(), 1);
         ASSERT_EQ(resolve(players[0], waiting.first()), Response::RespOk);
@@ -353,7 +353,7 @@ protected:
 TEST_F(ObjectGoneResolutionTest, ASourceThatLeftIsNotTheTrainingPermanent)
 {
     startGame();
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     Server_Card *trainer = put(players[0], QStringLiteral("Test Trainer"));
     ASSERT_NE(trainer, nullptr);
     ASSERT_EQ(declareAttacker(players[0], trainer, players[1]->getPlayerId()), Response::RespOk);
@@ -368,7 +368,7 @@ TEST_F(ObjectGoneResolutionTest, ASourceThatLeftIsNotTheTrainingPermanent)
 TEST_F(ObjectGoneResolutionTest, ABlinkedSourceIsANewObjectAndIsNotGivenTheCounter)
 {
     startGame();
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     Server_Card *trainer = put(players[0], QStringLiteral("Test Trainer"));
     ASSERT_NE(trainer, nullptr);
     ASSERT_EQ(declareAttacker(players[0], trainer, players[1]->getPlayerId()), Response::RespOk);
@@ -497,7 +497,7 @@ TEST_F(ObjectGoneResolutionTest, ADelayedTriggerLeavesTheNewObjectItsSourceBecam
         if (!backBeforeItResolves) {
             ASSERT_EQ(moveTo(martyr, ZoneNames::TABLE), Response::RespOk);
         }
-        game->setActivePhase(10);
+        game->turn().setActivePhase(10);
         ASSERT_EQ(offers(players[0]).size(), 1);
         ASSERT_EQ(resolve(players[0], offers(players[0]).first()), Response::RespOk);
         EXPECT_EQ(martyr->getZone()->getName(), QString(ZoneNames::TABLE));
@@ -518,7 +518,7 @@ TEST_F(ObjectGoneResolutionTest, ADelayedTriggerLeavesAReturnedGraveyardSourceAl
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     ASSERT_EQ(moveTo(phoenix, ZoneNames::EXILE), Response::RespOk);
     ASSERT_EQ(moveTo(phoenix, ZoneNames::GRAVE), Response::RespOk);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     const QList<Server_Card *> waiting = offers(players[0]);
     ASSERT_EQ(waiting.size(), 1);
     Command_ResolveCard cmd;

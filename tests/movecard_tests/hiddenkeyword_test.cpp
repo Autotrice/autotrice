@@ -228,10 +228,10 @@ protected:
     }
     void toTurnOf(int playerId)
     {
-        for (int i = 0; i < 6 && game->getActivePlayer() != playerId; ++i) {
-            game->nextTurn();
+        for (int i = 0; i < 6 && game->turn().getActivePlayer() != playerId; ++i) {
+            game->turn().nextTurn();
         }
-        ASSERT_EQ(game->getActivePlayer(), playerId);
+        ASSERT_EQ(game->turn().getActivePlayer(), playerId);
     }
 };
 
@@ -245,8 +245,8 @@ TEST_F(ReturnAtUntapTest, TappedLandReturnsToHandAtItsControllersNextUntapStep)
     EXPECT_TRUE(land->getTapped());
     EXPECT_TRUE(land->getReturnAtUntap());
     const int id = land->getId();
-    game->nextTurn(); // an opponent's untap step does not fire it
-    ASSERT_NE(game->getActivePlayer(), 0);
+    game->turn().nextTurn(); // an opponent's untap step does not fire it
+    ASSERT_NE(game->turn().getActivePlayer(), 0);
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(id), land);
     EXPECT_TRUE(land->getReturnAtUntap());
     toTurnOf(0);
@@ -275,7 +275,7 @@ TEST_F(ReturnAtUntapTest, ALandAnotherPlayerOwnsReturnsToThatPlayersHand)
         }
         return n;
     };
-    game->nextTurn();
+    game->turn().nextTurn();
     toTurnOf(0);
     ASSERT_EQ(zone(players[1], ZoneNames::TABLE)->getCard(id), land) << "the owner's untap step does not fire it";
     const int ownersBefore = inHand(players[0]);
@@ -296,13 +296,13 @@ TEST_F(ReturnAtUntapTest, ALandThatIsStillPhasedOutStaysAndKeepsItsMark)
     const int id = land->getId();
     land->setPhasedOut(true);
     land->setPhasedOutHeld(true); // an effect holds it out: the untap step doesn't phase it in
-    game->nextTurn();
+    game->turn().nextTurn();
     toTurnOf(0);
     ASSERT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(id), land) << "phased out, so it doesn't exist (CR 702.26)";
     EXPECT_TRUE(land->getPhasedOut());
     EXPECT_TRUE(land->getReturnAtUntap());
     land->setPhasedOut(false);
-    game->nextTurn();
+    game->turn().nextTurn();
     toTurnOf(0);
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(id), nullptr) << "back in play, it returns";
 }
@@ -324,7 +324,7 @@ TEST_F(ReturnAtUntapTest, UndoOfTheTurnChangePutsTheLandBackWithItsMark)
         return players[2]->processGameCommand(command, passRc, ges);
     };
     ASSERT_EQ(passTurn(), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), 0);
+    ASSERT_EQ(game->turn().getActivePlayer(), 0);
     ASSERT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(id), nullptr);
 
     int turnEntry = -1;
@@ -339,14 +339,14 @@ TEST_F(ReturnAtUntapTest, UndoOfTheTurnChangePutsTheLandBackWithItsMark)
     ResponseContainer undoRc(0);
     GameEventStorage undoGes;
     ASSERT_EQ(players[2]->cmdUndoResolve(undo, undoRc, undoGes), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), 2);
+    ASSERT_EQ(game->turn().getActivePlayer(), 2);
     const Server_Card *back = zone(players[0], ZoneNames::TABLE)->getCard(id);
     ASSERT_NE(back, nullptr);
     EXPECT_TRUE(back->getTapped());
     EXPECT_TRUE(back->getReturnAtUntap());
 
     ASSERT_EQ(passTurn(), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), 0);
+    ASSERT_EQ(game->turn().getActivePlayer(), 0);
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCard(id), nullptr) << "the same turn change returns it again";
 }
 

@@ -271,7 +271,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         const QList<Server_Player *> group = definedPlayers(spec);
         Server_Player *active = nullptr;
         for (Server_Player *candidate : serverrules::livePlayers(handlerContext.game)) {
-            if (candidate->getPlayerId() == handlerContext.game->getActivePlayer()) {
+            if (candidate->getPlayerId() == handlerContext.game->turn().getActivePlayer()) {
                 active = candidate;
             }
         }
@@ -570,9 +570,8 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                 } else if (optionalPick) {
                     const PromptSpec confirm =
                         twoOptionPrompt(PromptSpec::Confirm, p->getPlayerId(),
-                                        QStringLiteral("Sacrifice %1 permanent(s)?").arg(amount),
-                                        QStringLiteral("yes"), QStringLiteral("no"), QStringLiteral("Sacrifice"),
-                                        QStringLiteral("Don't"));
+                                        QStringLiteral("Sacrifice %1 permanent(s)?").arg(amount), QStringLiteral("yes"),
+                                        QStringLiteral("no"), QStringLiteral("Sacrifice"), QStringLiteral("Don't"));
                     QStringList answer;
                     if (!ask(confirm, answer)) {
                         return prompts.refusal; // empty when cursor->needed holds the question to ask
@@ -586,10 +585,9 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                 // Each player in the group (turn order from the active player) is asked whether to discard their
                 // hand; a no keeps it. A player with nothing to discard is asked too, so the prompts do not
                 // show who holds cards.
-                const PromptSpec confirm =
-                    twoOptionPrompt(PromptSpec::Confirm, p->getPlayerId(), QStringLiteral("Discard your hand?"),
-                                    QStringLiteral("yes"), QStringLiteral("no"), QStringLiteral("Discard"),
-                                    QStringLiteral("Don't"));
+                const PromptSpec confirm = twoOptionPrompt(
+                    PromptSpec::Confirm, p->getPlayerId(), QStringLiteral("Discard your hand?"), QStringLiteral("yes"),
+                    QStringLiteral("no"), QStringLiteral("Discard"), QStringLiteral("Don't"));
                 QStringList answer;
                 if (!ask(confirm, answer)) {
                     return prompts.refusal; // empty when cursor->needed holds the question to ask
@@ -684,7 +682,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
             }
         }
         if (showsHand && !asked && !nothingToShow && (revealsHand || p != caster)) {
-            Step show{Step::Handler};
+            Step show{stepkind::Handler};
             show.effect = std::make_shared<ShowHandEffect>(p, shownIds, revealsHand, caster->getPlayerId());
             steps.append(show);
         }
@@ -715,7 +713,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         }
         if (discard) {
             if (!chosen.isEmpty()) {
-                Step step{Step::Discard, {p}, 0};
+                Step step{stepkind::Discard, {p}, 0};
                 step.discarded = chosen;
                 step.causeControllerId = caster->getPlayerId(); // ValidCause$: this link's spell or ability
                 // a card two replacement lines move differently (madness against exile, exile against hand):
@@ -734,8 +732,8 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                         // declined to, are fine.
                         bool refuse = false;
                         for (const Step &earlier : steps) {
-                            refuse = refuse || (earlier.kind != Step::Draw && earlier.kind != Step::Life &&
-                                                earlier.kind != Step::Discard);
+                            refuse = refuse || (earlier.op != stepkind::Draw && earlier.op != stepkind::Life &&
+                                                earlier.op != stepkind::Discard);
                         }
                         for (const effectsupport::MoveChoice &option : verdict.choices) {
                             const bool exile = option.zone == QLatin1String(ZoneNames::EXILE);
@@ -780,7 +778,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                 steps.append(step);
             }
         } else {
-            Step step{Step::LeaveBattlefield, {}, 0};
+            Step step{stepkind::LeaveBattlefield, {}, 0};
             step.sacrificed = !destroy;
             step.destroyed = destroy;
             step.causerId = caster ? caster->getPlayerId() : -1;
@@ -853,7 +851,7 @@ void noteExploited(Server_Game *game,
     serverrules::applyPublicIdentity(event, sacrificed);
     event.token = sacrificed->getDestroyOnZoneChange();
     event.controllerId = controllerId;
-    event.turnPlayerId = game->getActivePlayer();
+    event.turnPlayerId = game->turn().getActivePlayer();
     event.facts = factsOf(library, sacrificed, true, false);
     event.blockerCard = exploiter; // TriggerEventRule::subjectHasBlocker: the second party, judged by ValidSource$
     event.blockerControllerId = exploiter->getZone()->getPlayer()->getPlayerId();
@@ -1047,6 +1045,54 @@ void undoDiscardStep(Server_Game *game, const ResolveUndoStep &step, GameEventSt
         Server_CardZone *from = grave->getCard(step.discardedCardIds.at(k)) ? grave : exile; // Exiled instead
         mutators::moveCard(p, ges, from, {&ret}, hand, -1, 0, false);
     }
+}
+
+} // namespace resolvearms
+
+namespace resolvearms
+{
+namespace
+{
+
+class DiscardSacrificeArmHandler : public ArmHandler
+{
+public:
+    [[nodiscard]] QString family() const override
+    {
+        return QStringLiteral("DiscardSacrificeArm");
+    }
+    [[nodiscard]] QStringList apis() const override
+    {
+        return {QStringLiteral("Discard"), QStringLiteral("Sacrifice")};
+    }
+    [[nodiscard]] bool claims(const rules::ScriptAbility &, const ArmLink &at) const override
+    {
+        return !at.targeted || at.context.target.player;
+    }
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        ArmLink &at = *ctx.arm;
+        ArmOutcome outcome;
+        const QString reason = planDiscardSacrificeArm(at.context, link, at.api, at.defined, at.targeted, outcome);
+        if (outcome == ArmOutcome::Return) {
+            at.returns = true;
+            return reason;
+        }
+        for (int i = at.stepsBeforeLink; i < int(at.context.steps.size()); ++i) {
+            for (const Server_Card *each : at.context.steps.at(i).discarded) {
+                at.plannedDiscarded.insert(each);
+            }
+        }
+        out.endsChain = outcome == ArmOutcome::Break;
+        return reason;
+    }
+};
+
+} // namespace
+
+std::shared_ptr<const ArmHandler> makeDiscardSacrificeArmHandler()
+{
+    return std::make_shared<DiscardSacrificeArmHandler>();
 }
 
 } // namespace resolvearms

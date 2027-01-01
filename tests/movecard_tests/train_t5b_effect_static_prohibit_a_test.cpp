@@ -172,7 +172,7 @@ TEST_F(EffectStaticProhibitATest, EffectHostedCantRegenerateStopsTheShield)
     startGame();
     Server_Card *bear = put(players[1], "Test Bear");
     castAndResolve(players[0], "Test Shield", bear); // the shield is on, no static yet
-    ASSERT_EQ(game->regenShieldsOf(1, bear->getId()), 1);
+    ASSERT_EQ(game->buffs().regenShieldsOf(1, bear->getId()), 1);
     castAndResolve(players[0], "Test No Regen", bear);
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     castAndResolve(players[0], "Test Doom", bear);

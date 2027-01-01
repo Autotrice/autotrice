@@ -156,7 +156,7 @@ protected:
     /// Attacks player 1 with @p attacker (player 0) and moves to declare blockers.
     void attackAndAdvance(Server_Card *attacker)
     {
-        game->setActivePhase(5);
+        game->turn().setActivePhase(5);
         Command_DeclareAttacker cmd;
         cmd.set_card_id(attacker->getId());
         cmd.set_defender_player_id(1);
@@ -168,7 +168,7 @@ protected:
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         GameEventStorage confirmed;
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, confirmed), Response::RespOk);
-        game->setActivePhase(6);
+        game->turn().setActivePhase(6);
         ASSERT_TRUE(game->getCombat().isActive());
     }
 

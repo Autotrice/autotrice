@@ -112,16 +112,6 @@ public:
         }
         return {};
     }
-
-    // No undo step is ever recorded: the note is a trigger event, and an undone resolve drops the offers it made.
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {};
-    }
-
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
-    {
-    }
 };
 
 } // namespace

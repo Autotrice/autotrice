@@ -115,7 +115,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -264,7 +264,7 @@ protected:
     {
         startGame();
         place(players[0], "Test Seeker", ZoneNames::TABLE);
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         attacker("Test Finch");
         attacker("Test Finch");
         attacker("Test Bear");
@@ -319,7 +319,7 @@ TEST_F(AttackerCountDigTest, OneBirdTakenLeavesNothingForTheSecondDig)
 {
     startGame();
     place(players[0], "Test Seeker", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Finch");
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     const QList<int> before = ids(ZoneNames::DECK, players[0]);

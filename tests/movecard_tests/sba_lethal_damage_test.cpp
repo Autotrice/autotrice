@@ -410,7 +410,7 @@ TEST_F(LethalTest, UntilEndOfTurnPumpEndingWithTheDamageDoesNotKill)
     ASSERT_EQ(cast(players[0], "Test Giant", bear, ges), Response::RespOk);
     ASSERT_EQ(pt(bear), "5/5");
     setDamage(players[0], bear, 4);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(pt(bear), "2/2");
     EXPECT_EQ(bear->getDamage(), 0);
     GameEventStorage later;
@@ -560,7 +560,7 @@ TEST_F(LethalTest, CombatDamageKillsTheLordAndTheCreatureItWasKeepingAliveInTheS
     ASSERT_EQ(pt(bear), "3/3");
     const int bruteId = brute->getId();
     const int bearId = bear->getId();
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     {
         Command_DeclareAttacker cmd;
         cmd.set_card_id(bruteId);
@@ -573,7 +573,7 @@ TEST_F(LethalTest, CombatDamageKillsTheLordAndTheCreatureItWasKeepingAliveInTheS
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, arc, ges), Response::RespOk);
     }
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     {
         GameEventStorage ges;
         ResponseContainer brc(0);

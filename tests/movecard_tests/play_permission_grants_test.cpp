@@ -233,7 +233,7 @@ protected:
 
     Server_Player *activePlayer()
     {
-        return players[game->getActivePlayer()];
+        return players[game->turn().getActivePlayer()];
     }
 
     /// Aims @p spell (on player 0's stack) at @p target, as a client's arrow does.
@@ -310,7 +310,7 @@ protected:
 
     Server_Player *opponent()
     {
-        return players[1 - game->getActivePlayer()];
+        return players[1 - game->turn().getActivePlayer()];
     }
 };
 

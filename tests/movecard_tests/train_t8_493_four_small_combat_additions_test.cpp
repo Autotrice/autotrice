@@ -174,7 +174,7 @@ protected:
     /// Declares @p card against the player @p defender or their permanent @p defenderCardId and confirms.
     void declareAttack(Server_Player *who, Server_Card *card, int defender, int defenderCardId = -1)
     {
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         Command_DeclareAttacker declareCmd;
         declareCmd.set_card_id(card->getId());
         declareCmd.set_defender_player_id(defender);
@@ -324,11 +324,11 @@ TEST_F(FourCombatAdditionsTest, DelayedTriggerSeedsItsEffectWithTheRememberedCar
         return n;
     };
     ASSERT_EQ(delayedCount(), 1) << "registered";
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     EXPECT_EQ(delayedCount(), 1) << "after the first turn change";
-    game->setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePlayer(players[0]->getPlayerId());
     EXPECT_EQ(delayedCount(), 1) << "after the second turn change";
-    game->setActivePhase(kBeginCombat);
+    game->turn().setActivePhase(kBeginCombat);
     // Static$ True: the delayed trigger runs itself as the phase begins, with no offer to resolve.
     bool cantAttack = false;
     bool remembers = false;
@@ -355,19 +355,19 @@ TEST_F(FourCombatAdditionsTest, CombatDamageSinceLastTurnGatesTheUpkeepTrigger)
     startGame();
     Server_Card *monarch = put(players[0], "Test Monarch");
     ASSERT_NE(monarch, nullptr);
-    game->setActivePhase(kUpkeep);
+    game->turn().setActivePhase(kUpkeep);
     ASSERT_EQ(offersOn(players[0]), 1) << "no combat damage yet";
     // Clear the offer by resolving it, then take combat damage: the gate fails.
     Server_Card *first = firstOffer(players[0]);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], first, ges), Response::RespOk);
     game->notePlayerDamage(players[0]->getPlayerId(), 3, true);
-    game->setActivePhase(kUpkeep + 1);
-    game->setActivePhase(kUpkeep);
+    game->turn().setActivePhase(kUpkeep + 1);
+    game->turn().setActivePhase(kUpkeep);
     EXPECT_EQ(offersOn(players[0]), 0) << "combat damage since the last turn blocks the trigger";
     // Their own turn ends: the mark is cleared and the trigger is offered again.
-    game->setActivePlayer(players[1]->getPlayerId());
-    game->setActivePlayer(players[0]->getPlayerId());
-    game->setActivePhase(kUpkeep);
+    game->turn().setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePhase(kUpkeep);
     EXPECT_EQ(offersOn(players[0]), 1);
 }

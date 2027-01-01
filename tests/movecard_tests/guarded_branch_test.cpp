@@ -159,7 +159,7 @@ public:
     }
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        resolvearms::Step step{resolvearms::Step::Life, {ctx.caster}, link.param(QStringLiteral("LifeAmount")).toInt()};
+        resolvearms::Step step{stepkind::Life, {ctx.caster}, link.param(QStringLiteral("LifeAmount")).toInt()};
         out.steps.append(step);
         return {};
     }

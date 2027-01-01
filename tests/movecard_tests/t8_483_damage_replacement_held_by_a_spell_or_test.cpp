@@ -214,8 +214,8 @@ protected:
     /// Attacks @p defender with @p attacker and deals the combat damage.
     void attack(int attackerIndex, Server_Card *attacker, int defenderIndex)
     {
-        game->setActivePlayer(players[attackerIndex]->getPlayerId());
-        game->setActivePhase(5); // declare attackers
+        game->turn().setActivePlayer(players[attackerIndex]->getPlayerId());
+        game->turn().setActivePhase(5); // declare attackers
         Command_DeclareAttacker declare;
         declare.set_card_id(attacker->getId());
         declare.set_defender_player_id(defenderIndex);
@@ -228,7 +228,7 @@ protected:
             confirm.set_step(Command_ConfirmCombat::ATTACKERS);
             ASSERT_EQ(players[attackerIndex]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
         }
-        game->setActivePhase(6); // declare blockers
+        game->turn().setActivePhase(6); // declare blockers
         {
             ResponseContainer rc(0);
             GameEventStorage ges;
@@ -251,8 +251,8 @@ protected:
             return nullptr;
         }
         EXPECT_TRUE(ward->setCounterByType(QStringLiteral("ECHO"), echo));
-        game->setActivePlayer(player->getPlayerId());
-        game->setActivePhase(1); // upkeep: the ward's trigger is offered
+        game->turn().setActivePlayer(player->getPlayerId());
+        game->turn().setActivePhase(1); // upkeep: the ward's trigger is offered
         Server_CardZone *stack = zone(player, ZoneNames::STACK);
         if (!stack || stack->getCards().isEmpty()) {
             ADD_FAILURE() << "no upkeep trigger offered";
@@ -449,8 +449,8 @@ TEST_F(DamageReplacementHeldTest, SplitRedirectEffectLapsesAtEndOfTurn)
     ASSERT_NE(crusader, nullptr);
     ASSERT_EQ(aimCrusader(players[0], crusader, players[1]), Response::RespOk);
     ASSERT_EQ(game->getEffectStatics().size(), 1);
-    game->setActivePlayer(players[1]->getPlayerId());
-    game->setActivePhase(0);
+    game->turn().setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePhase(0);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
     GameEventStorage ges;
     ASSERT_EQ(bolt(players[2], crusader, ges), Response::RespOk) << noticeText(ges).toStdString();
@@ -467,8 +467,8 @@ TEST_F(DamageReplacementHeldTest, SplitRedirectRefusesCombatDamageInsteadOfDropp
     Server_Card *bear = put(players[0], "Test Bear");
     ASSERT_NE(crusader, nullptr);
     ASSERT_NE(bear, nullptr);
-    game->setActivePlayer(players[0]->getPlayerId());
-    game->setActivePhase(5);
+    game->turn().setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePhase(5);
     ASSERT_EQ(aimCrusader(players[1], crusader, players[2]), Response::RespOk);
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     ResponseContainer rc(0);
@@ -481,7 +481,7 @@ TEST_F(DamageReplacementHeldTest, SplitRedirectRefusesCombatDamageInsteadOfDropp
     Command_ConfirmCombat confirmAtk;
     confirmAtk.set_step(Command_ConfirmCombat::ATTACKERS);
     ASSERT_EQ(players[0]->cmdConfirmCombat(confirmAtk, rc, ges), Response::RespOk);
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     Command_DeclareBlocker block;
     block.set_card_id(crusader->getId());
     block.set_attacker_player_id(0);

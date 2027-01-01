@@ -111,7 +111,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -291,7 +291,7 @@ protected:
             return nullptr;
         }
         EXPECT_TRUE(pay(player, card, true, 2).paid());
-        EXPECT_TRUE(card->isWarped());
+        EXPECT_TRUE(card->castAs().mode == CastMode::Warp);
         EXPECT_TRUE(enter(player, card).isEmpty());
         for (Server_Card *offer : offers(player)) {
             resolveCard(player, offer);
@@ -313,17 +313,17 @@ TEST_F(WarpTest, WarpCastCostsTheWarpCostAndIsExiledAtTheEndStep)
     ASSERT_NE(card, nullptr);
     EXPECT_TRUE(pay(p, card, true, 2).paid());
     EXPECT_EQ(pool(p, "w"), 0) << "{1}{W} charged, not {3}{W}";
-    EXPECT_TRUE(card->isWarped());
+    EXPECT_TRUE(card->castAs().mode == CastMode::Warp);
     EXPECT_TRUE(enter(p, card).isEmpty());
     for (Server_Card *offer : offers(p)) {
         resolveCard(p, offer);
     }
     ASSERT_TRUE(in(p, ZoneNames::TABLE, card));
-    EXPECT_TRUE(card->isWarped());
-    game->setActivePhase(kEndStep);
+    EXPECT_TRUE(card->castAs().mode == CastMode::Warp);
+    game->turn().setActivePhase(kEndStep);
     resolveOnlyOffer(p);
     EXPECT_TRUE(in(p, ZoneNames::EXILE, card));
-    EXPECT_FALSE(card->isWarped());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Warp);
 }
 
 TEST_F(WarpTest, ItMayBeCastFromExileOnALaterTurnNotTheSame)
@@ -332,20 +332,20 @@ TEST_F(WarpTest, ItMayBeCastFromExileOnALaterTurnNotTheSame)
     Server_Player *p = players[0];
     Server_Card *card = warpStalker(p);
     ASSERT_NE(card, nullptr);
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     resolveOnlyOffer(p);
     ASSERT_TRUE(in(p, ZoneNames::EXILE, card));
     EXPECT_FALSE(mayCastFromExile(p, card)) << "not the turn it was exiled";
-    game->nextTurn(true);
-    game->nextTurn(true);
+    game->turn().nextTurn(true);
+    game->turn().nextTurn(true);
     ASSERT_TRUE(in(p, ZoneNames::EXILE, card));
     EXPECT_TRUE(mayCastFromExile(p, card)) << "a later turn";
 
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     move(p, card, ZoneNames::EXILE, ZoneNames::STACK);
     EXPECT_TRUE(pay(p, card, false, 4).paid());
     EXPECT_EQ(pool(p, "w"), 0) << "the normal {3}{W}";
-    EXPECT_FALSE(card->isWarped());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Warp);
     GameCommand undo;
     undo.MutableExtension(Command_UndoMana::ext);
     EXPECT_EQ(send(p, undo), Response::RespOk);
@@ -353,7 +353,7 @@ TEST_F(WarpTest, ItMayBeCastFromExileOnALaterTurnNotTheSame)
     EXPECT_TRUE(pay(p, card, false, 4).paid());
     EXPECT_TRUE(enter(p, card).isEmpty()) << "not told it may have been warped";
     EXPECT_TRUE(in(p, ZoneNames::TABLE, card));
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     EXPECT_TRUE(offers(p).isEmpty()) << "cast normally, so it stays";
 }
 
@@ -383,7 +383,7 @@ TEST_F(WarpTest, ACopyOfAWarpedSpellIsWarped)
         }
     }
     ASSERT_NE(copy, nullptr);
-    EXPECT_TRUE(copy->isWarped());
+    EXPECT_TRUE(copy->castAs().mode == CastMode::Warp);
 }
 
 TEST_F(WarpTest, ThePermissionEndsWhenTheCardLeavesExile)
@@ -392,10 +392,10 @@ TEST_F(WarpTest, ThePermissionEndsWhenTheCardLeavesExile)
     Server_Player *p = players[0];
     Server_Card *card = warpStalker(p);
     ASSERT_NE(card, nullptr);
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     resolveOnlyOffer(p);
-    game->nextTurn(true);
-    game->nextTurn(true);
+    game->turn().nextTurn(true);
+    game->turn().nextTurn(true);
     ASSERT_TRUE(mayCastFromExile(p, card));
     move(p, card, ZoneNames::EXILE, ZoneNames::HAND);
     EXPECT_FALSE(mayCastFromExile(p, card));
@@ -410,14 +410,14 @@ TEST_F(WarpTest, CastNormallyIsNotExiledAndAnotherEffectsExileGivesNoPermission)
     Server_Card *card = put(p, "Test Stalker", ZoneNames::STACK);
     ASSERT_NE(card, nullptr);
     EXPECT_TRUE(pay(p, card, false, 4).paid());
-    EXPECT_FALSE(card->isWarped());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Warp);
     EXPECT_TRUE(enter(p, card).isEmpty());
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     EXPECT_TRUE(offers(p).isEmpty());
     EXPECT_TRUE(in(p, ZoneNames::TABLE, card));
     move(p, card, ZoneNames::TABLE, ZoneNames::EXILE);
-    game->nextTurn(true);
-    game->nextTurn(true);
+    game->turn().nextTurn(true);
+    game->turn().nextTurn(true);
     EXPECT_FALSE(mayCastFromExile(p, card));
 }
 
@@ -427,12 +427,12 @@ TEST_F(WarpTest, AWarpCardPaidByHandIsToldTheExileWillNotHappen)
     Server_Player *p = players[0];
     Server_Card *card = put(p, "Test Stalker", ZoneNames::STACK);
     ASSERT_NE(card, nullptr);
-    EXPECT_FALSE(card->isWarped());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Warp);
     const QStringList notices = enter(p, card);
     ASSERT_EQ(notices.size(), 1);
     EXPECT_TRUE(notices.first().contains(QStringLiteral("warp cost")));
     EXPECT_TRUE(in(p, ZoneNames::TABLE, card));
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     EXPECT_TRUE(offers(p).isEmpty());
     EXPECT_TRUE(in(p, ZoneNames::TABLE, card));
 }
@@ -444,12 +444,12 @@ TEST_F(WarpTest, AWarpedPermanentExiledByAnotherEffectBeforeTheEndStepGivesNoPer
     Server_Card *card = warpStalker(p);
     ASSERT_NE(card, nullptr);
     move(p, card, ZoneNames::TABLE, ZoneNames::EXILE);
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     if (!offers(p).isEmpty()) {
         resolveOnlyOffer(p);
     }
-    game->nextTurn(true);
-    game->nextTurn(true);
+    game->turn().nextTurn(true);
+    game->turn().nextTurn(true);
     EXPECT_FALSE(mayCastFromExile(p, card)) << "only the warp exile grants the later-turn cast";
 }
 
@@ -460,8 +460,8 @@ TEST_F(WarpTest, ALeavingWarpedPermanentIsNotExiledAgain)
     Server_Card *card = warpStalker(p);
     ASSERT_NE(card, nullptr);
     move(p, card, ZoneNames::TABLE, ZoneNames::HAND);
-    EXPECT_FALSE(card->isWarped());
-    game->setActivePhase(kEndStep);
+    EXPECT_FALSE(card->castAs().mode == CastMode::Warp);
+    game->turn().setActivePhase(kEndStep);
     EXPECT_TRUE(in(p, ZoneNames::HAND, card));
     EXPECT_FALSE(mayCastFromExile(p, card));
 }
@@ -473,11 +473,11 @@ TEST_F(WarpTest, UndoingThePaymentClearsTheRecord)
     Server_Card *card = put(p, "Test Stalker", ZoneNames::STACK);
     ASSERT_NE(card, nullptr);
     EXPECT_TRUE(pay(p, card, true, 2).paid());
-    ASSERT_TRUE(card->isWarped());
+    ASSERT_TRUE(card->castAs().mode == CastMode::Warp);
     GameCommand command;
     command.MutableExtension(Command_UndoMana::ext);
     EXPECT_EQ(send(p, command), Response::RespOk);
-    EXPECT_FALSE(card->isWarped());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Warp);
 }
 
 TEST_F(WarpTest, XInTheWarpCostIsPaid)
@@ -487,7 +487,7 @@ TEST_F(WarpTest, XInTheWarpCostIsPaid)
     Server_Card *card = put(p, "Test Elite", ZoneNames::STACK);
     ASSERT_NE(card, nullptr);
     EXPECT_TRUE(pay(p, card, true, 0, 4, 3).paid());
-    EXPECT_TRUE(card->isWarped());
+    EXPECT_TRUE(card->castAs().mode == CastMode::Warp);
     EXPECT_EQ(pool(p, "g"), 0) << "{3}{G}: X is three";
 }
 

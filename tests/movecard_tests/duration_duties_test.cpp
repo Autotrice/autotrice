@@ -114,7 +114,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), 0);
+        ASSERT_EQ(game->turn().getActivePlayer(), 0);
     }
 
     static Server_Card *put(Server_Player *player, const QString &name, const char *zone)
@@ -196,7 +196,7 @@ protected:
     void advance(int turns)
     {
         for (int i = 0; i < turns; ++i) {
-            game->nextTurn();
+            game->turn().nextTurn();
         }
     }
     /// Moves @p card from its table to @p to's table (a control change that keeps the object).
@@ -217,9 +217,9 @@ TEST_F(DurationDutiesTest, TheEndStepFormStillRunsInTheEndStep)
 {
     startGame();
     ASSERT_NE(cast(players[0], "Test Eot"), nullptr);
-    game->setActivePhase(9);
+    game->turn().setActivePhase(9);
     EXPECT_EQ(tokenCount(players[0]), 1);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(tokenCount(players[0]), 0);
     EXPECT_EQ(duties(), 0);
 }
@@ -227,12 +227,12 @@ TEST_F(DurationDutiesTest, TheEndStepFormStillRunsInTheEndStep)
 TEST_F(DurationDutiesTest, ACombatDutyRunsAtTheBeginningOfTheEndOfCombatStep)
 {
     startGame();
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     ASSERT_NE(cast(players[0], "Test CombatX"), nullptr);
     ASSERT_NE(cast(players[0], "Test CombatS"), nullptr);
-    game->setActivePhase(7);
+    game->turn().setActivePhase(7);
     EXPECT_EQ(tokenCount(players[0]), 2);
-    game->setActivePhase(8);
+    game->turn().setActivePhase(8);
     EXPECT_EQ(tokenCount(players[0]), 0);
     EXPECT_EQ(duties(), 0);
 }
@@ -240,9 +240,9 @@ TEST_F(DurationDutiesTest, ACombatDutyRunsAtTheBeginningOfTheEndOfCombatStep)
 TEST_F(DurationDutiesTest, ACombatDutyRunsWhenTheCombatIsLeftWithoutTheEndOfCombatStep)
 {
     startGame();
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     ASSERT_NE(cast(players[0], "Test CombatX"), nullptr);
-    game->setActivePhase(9); // skips phase 8
+    game->turn().setActivePhase(9); // skips phase 8
     EXPECT_EQ(tokenCount(players[0]), 0);
     EXPECT_EQ(duties(), 0);
 }
@@ -250,12 +250,12 @@ TEST_F(DurationDutiesTest, ACombatDutyRunsWhenTheCombatIsLeftWithoutTheEndOfComb
 TEST_F(DurationDutiesTest, ACombatDutyMadeOutsideCombatWaitsForTheNextEndOfCombat)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     ASSERT_NE(cast(players[0], "Test CombatX"), nullptr);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(tokenCount(players[0]), 1) << "the end step is not the end of combat";
     advance(1);
-    game->setActivePhase(8);
+    game->turn().setActivePhase(8);
     EXPECT_EQ(tokenCount(players[0]), 0) << "it runs at the next end of combat, whoever's turn it is";
     EXPECT_EQ(duties(), 0);
 }
@@ -263,13 +263,13 @@ TEST_F(DurationDutiesTest, ACombatDutyMadeOutsideCombatWaitsForTheNextEndOfComba
 TEST_F(DurationDutiesTest, ADutyMadeInTheEndStepWaitsForTheNextOneButCombatDutiesAreNotDelayed)
 {
     startGame();
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     ASSERT_NE(cast(players[0], "Test Eot"), nullptr);
     EXPECT_EQ(tokenCount(players[0]), 1);
-    game->setActivePhase(10); // still this end step
+    game->turn().setActivePhase(10); // still this end step
     EXPECT_EQ(tokenCount(players[0]), 1);
     advance(1);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(tokenCount(players[0]), 0) << "the next end step";
 }
 
@@ -277,7 +277,7 @@ TEST_F(DurationDutiesTest, AnSkippedEndStepStillRunsTheDutyOnce)
 {
     startGame();
     ASSERT_NE(cast(players[0], "Test Eot"), nullptr);
-    game->setActivePhase(9);
+    game->turn().setActivePhase(9);
     advance(1); // the turn ends without the end step
     EXPECT_EQ(tokenCount(players[0]), 0);
     EXPECT_EQ(duties(), 0);
@@ -288,7 +288,7 @@ TEST_F(DurationDutiesTest, YourDutyMadeInYourOwnTurnRunsInThatEndStep)
     startGame();
     ASSERT_NE(cast(players[0], "Test YourSac"), nullptr);
     ASSERT_NE(cast(players[0], "Test YourX"), nullptr);
-    game->setActivePhase(10); // made in the main phase, so this is its own end step
+    game->turn().setActivePhase(10); // made in the main phase, so this is its own end step
     EXPECT_EQ(tokenCount(players[0]), 0) << "this turn's end step is the creator's own";
     EXPECT_EQ(duties(), 0);
 }
@@ -297,19 +297,19 @@ TEST_F(DurationDutiesTest, YourDutyMadeOnAnOpponentsTurnWaitsForTheCreatorsEndSt
 {
     startGame();
     advance(1); // player 1
-    ASSERT_EQ(game->getActivePlayer(), 1);
+    ASSERT_EQ(game->turn().getActivePlayer(), 1);
     ASSERT_NE(cast(players[0], "Test YourSac"), nullptr);
     ASSERT_NE(cast(players[0], "Test YourX"), nullptr);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(tokenCount(players[0]), 2) << "not player 1's end step";
     advance(1); // player 2
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(tokenCount(players[0]), 2);
     advance(1); // player 0
-    ASSERT_EQ(game->getActivePlayer(), 0);
-    game->setActivePhase(9);
+    ASSERT_EQ(game->turn().getActivePlayer(), 0);
+    game->turn().setActivePhase(9);
     EXPECT_EQ(tokenCount(players[0]), 2);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(tokenCount(players[0]), 0);
     EXPECT_EQ(duties(), 0);
 }
@@ -318,13 +318,13 @@ TEST_F(DurationDutiesTest, YourUpkeepDutyRunsInTheCreatorsNextUpkeep)
 {
     startGame();
     ASSERT_NE(cast(players[0], "Test Upkeep"), nullptr);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     advance(1);
-    game->setActivePhase(1);
+    game->turn().setActivePhase(1);
     EXPECT_EQ(tokenCount(players[0]), 1) << "player 1's upkeep";
     advance(2);
-    ASSERT_EQ(game->getActivePlayer(), 0);
-    game->setActivePhase(1);
+    ASSERT_EQ(game->turn().getActivePlayer(), 0);
+    game->turn().setActivePhase(1);
     EXPECT_EQ(tokenCount(players[0]), 0);
     EXPECT_EQ(duties(), 0);
 }
@@ -338,7 +338,7 @@ TEST_F(DurationDutiesTest, ADepartedPlayersDutyNeverRuns)
     ASSERT_NE(cast(players[1], "Test YourSac"), nullptr);
     game->removeParticipant(players[1], Event_Leave::OTHER);
     EXPECT_EQ(duties(), 0) << "dropped with the player, nothing left to run";
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     SUCCEED();
 }
 
@@ -349,7 +349,7 @@ TEST_F(DurationDutiesTest, UndoRemovesTheDutyAndTheTokenAndARunDutyIsBroughtBack
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(duties(), 0);
     ASSERT_NE(cast(players[0], "Test Eot"), nullptr);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     ASSERT_EQ(tokenCount(players[0]), 0);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk) << "the end step's own record";
     EXPECT_EQ(tokenCount(players[0]), 1);
@@ -368,7 +368,7 @@ TEST_F(DurationDutiesTest, ASacrificeIsLeftAloneAfterAControlChangeButAnExileIsN
     giveTo(sac, players[1]);
     giveTo(exile, players[1]);
     ASSERT_EQ(tokenCount(players[1]), 2);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(tokenCount(players[1]), 1) << "only the exile happened (CR 701.21a: you sacrifice what you control)";
     EXPECT_EQ(tokenCount(players[0]), 0);
     EXPECT_EQ(duties(), 0);
@@ -385,7 +385,7 @@ TEST_F(DurationDutiesTest, ATokenThatLeftTheBattlefieldIsLeftAlone)
     GameEventStorage ges;
     ASSERT_EQ(players[0]->moveCard(ges, table, {&move}, players[0]->getZones().value(ZoneNames::HAND), 0, 0),
               Response::RespOk);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(duties(), 0);
 }
 
@@ -416,7 +416,7 @@ TEST_F(DurationDutiesTest, ChangeZoneAtEotArmsADutyOnTheEnteredPermanent)
     ASSERT_EQ(duties(), 1);
     EXPECT_EQ(game->getEndStepDuties().first().cardId, bear->getId());
     // ...and the end step exiles it.
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(duties(), 0);
     EXPECT_NE(players[0]->getZones().value(ZoneNames::EXILE)->getCard(bear->getId()), nullptr);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCard(bear->getId()), nullptr);
@@ -432,7 +432,7 @@ TEST_F(DurationDutiesTest, ChangeZoneAtEotHandReturnsThePermanentToItsOwner)
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     ASSERT_EQ(duties(), 1);
     // The end step returns it to its owner's hand instead of exiling it.
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(duties(), 0);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCard(bear->getId()), nullptr);
     EXPECT_NE(players[0]->getZones().value(ZoneNames::HAND)->getCard(bear->getId()), nullptr);
@@ -446,7 +446,7 @@ TEST_F(DurationDutiesTest, ChangeZoneStaticEffectAppliesRemoveAllAbilities)
     Server_Card *spell = put(players[0], "Test Skeletonize", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     // The animation's "loses all abilities" is part of the buff, not only its type change.
-    EXPECT_TRUE(game->getEotBuffs().first().removeAllAbilities);
+    EXPECT_TRUE(game->buffs().getEotBuffs().first().removeAllAbilities);
 }

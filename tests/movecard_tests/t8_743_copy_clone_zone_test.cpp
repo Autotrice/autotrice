@@ -117,7 +117,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -170,7 +170,7 @@ protected:
     Server_Card *attack(const QString &name)
     {
         Server_Card *card = place(players[0], name, ZoneNames::TABLE);
-        game->setActivePhase(5); // declare attackers
+        game->turn().setActivePhase(5); // declare attackers
         Command_DeclareAttacker cmd;
         cmd.set_card_id(card->getId());
         cmd.set_defender_player_id(players[1]->getPlayerId());
@@ -195,7 +195,7 @@ protected:
         mass = attack("Permeating Mass");
         blocker = place(players[1], blockerName, ZoneNames::TABLE);
         confirmAttackers();
-        game->setActivePhase(6); // declare blockers
+        game->turn().setActivePhase(6); // declare blockers
         Command_DeclareBlocker block;
         block.set_card_id(blocker->getId());
         block.set_attacker_player_id(0);

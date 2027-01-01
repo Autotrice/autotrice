@@ -182,9 +182,9 @@ TEST_F(T8782Test, SupportCheck)
 TEST_F(T8782Test, QueuesAfterMainTwoFromMainOneAndMainTwo)
 {
     startGame();
-    Server_Player *caster = players[game->getActivePlayer()];
+    Server_Player *caster = players[game->turn().getActivePlayer()];
     for (int phase : {kMain1, kMain2}) {
-        game->setActivePhase(phase);
+        game->turn().setActivePhase(phase);
         GameEventStorage ges;
         const int before = game->getExtraPhaseQueueSize();
         ASSERT_EQ(resolve(caster, put(caster, "Test World War", ZoneNames::STACK), ges), Response::RespOk);
@@ -195,8 +195,8 @@ TEST_F(T8782Test, QueuesAfterMainTwoFromMainOneAndMainTwo)
 TEST_F(T8782Test, DoesNothingAfterMainTwoHasEnded)
 {
     startGame();
-    Server_Player *caster = players[game->getActivePlayer()];
-    game->setActivePhase(10);
+    Server_Player *caster = players[game->turn().getActivePlayer()];
+    game->turn().setActivePhase(10);
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test World War", ZoneNames::STACK), ges), Response::RespOk);
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
@@ -205,8 +205,8 @@ TEST_F(T8782Test, DoesNothingAfterMainTwoHasEnded)
 TEST_F(T8782Test, UndoRemovesTheQueuedPhase)
 {
     startGame();
-    Server_Player *caster = players[game->getActivePlayer()];
-    game->setActivePhase(kMain1);
+    Server_Player *caster = players[game->turn().getActivePlayer()];
+    game->turn().setActivePhase(kMain1);
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test World War", ZoneNames::STACK), ges), Response::RespOk);
     ASSERT_EQ(game->getExtraPhaseQueueSize(), 1);
@@ -217,9 +217,9 @@ TEST_F(T8782Test, UndoRemovesTheQueuedPhase)
 TEST_F(T8782Test, DoesNothingInExtraCombatAfterMainTwoEnded)
 {
     startGame();
-    Server_Player *caster = players[game->getActivePlayer()];
-    game->setActivePhase(kMain2);
-    game->setActivePhase(kBeginCombat); // an extra combat after the first postcombat main phase ended
+    Server_Player *caster = players[game->turn().getActivePlayer()];
+    game->turn().setActivePhase(kMain2);
+    game->turn().setActivePhase(kBeginCombat); // an extra combat after the first postcombat main phase ended
     ASSERT_TRUE(game->hasMainTwoEndedThisTurn());
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test World War", ZoneNames::STACK), ges), Response::RespOk);
@@ -230,87 +230,87 @@ TEST_F(T8782Test, DoesNothingInExtraCombatAfterMainTwoEnded)
 TEST_F(T8782Test, ExtraEndStepRunsBeforeTheTurnChanges)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *caster = players[active];
-    const int turn = game->getTurnNumber();
-    game->setActivePhase(10);
+    const int turn = game->turn().getTurnNumber();
+    game->turn().setActivePhase(10);
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test Extra End", ZoneNames::STACK), ges), Response::RespOk);
     ASSERT_EQ(game->getExtraPhaseQueueSize(), 1);
     game->passTurn(); // the first end step ends: the extra one begins instead of the next turn
-    EXPECT_EQ(game->getTurnNumber(), turn);
-    EXPECT_EQ(game->getActivePlayer(), active);
-    EXPECT_EQ(game->getActivePhase(), 10);
+    EXPECT_EQ(game->turn().getTurnNumber(), turn);
+    EXPECT_EQ(game->turn().getActivePlayer(), active);
+    EXPECT_EQ(game->turn().getActivePhase(), 10);
     game->passTurn(); // the extra end step ends: the turn changes
-    EXPECT_EQ(game->getTurnNumber(), turn + 1);
+    EXPECT_EQ(game->turn().getTurnNumber(), turn + 1);
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
 }
 
 TEST_F(T8782Test, ExtraEndStepViaPassTurn)
 {
     startGame();
-    Server_Player *caster = players[game->getActivePlayer()];
-    const int turn = game->getTurnNumber();
-    game->setActivePhase(10);
+    Server_Player *caster = players[game->turn().getActivePlayer()];
+    const int turn = game->turn().getTurnNumber();
+    game->turn().setActivePhase(10);
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test Extra End", ZoneNames::STACK), ges), Response::RespOk);
     game->passTurn();
-    EXPECT_EQ(game->getTurnNumber(), turn);
-    EXPECT_EQ(game->getActivePhase(), 10);
+    EXPECT_EQ(game->turn().getTurnNumber(), turn);
+    EXPECT_EQ(game->turn().getActivePhase(), 10);
     game->passTurn();
-    EXPECT_EQ(game->getTurnNumber(), turn + 1);
+    EXPECT_EQ(game->turn().getTurnNumber(), turn + 1);
 }
 
 TEST_F(T8782Test, UndoTakesBackTheExtraEndStep)
 {
     startGame();
-    Server_Player *caster = players[game->getActivePlayer()];
-    const int turn = game->getTurnNumber();
-    game->setActivePhase(10);
+    Server_Player *caster = players[game->turn().getActivePlayer()];
+    const int turn = game->turn().getTurnNumber();
+    game->turn().setActivePhase(10);
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test Extra End", ZoneNames::STACK), ges), Response::RespOk);
     ASSERT_EQ(undoResolve(caster), Response::RespOk);
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
     game->passTurn();
-    EXPECT_EQ(game->getTurnNumber(), turn + 1);
+    EXPECT_EQ(game->turn().getTurnNumber(), turn + 1);
 }
 
 TEST_F(T8782Test, OnlyTheFirstEndStepAddsAnother)
 {
     startGame();
-    Server_Player *caster = players[game->getActivePlayer()];
-    const int turn = game->getTurnNumber();
-    game->setActivePhase(10);
+    Server_Player *caster = players[game->turn().getActivePlayer()];
+    const int turn = game->turn().getTurnNumber();
+    game->turn().setActivePhase(10);
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test First End", ZoneNames::STACK), ges), Response::RespOk);
     ASSERT_EQ(game->getExtraPhaseQueueSize(), 1);
     game->passTurn();
-    ASSERT_EQ(game->getTurnNumber(), turn);
+    ASSERT_EQ(game->turn().getTurnNumber(), turn);
     // In the extra end step the count is 1: the same text adds nothing.
     ASSERT_EQ(resolve(caster, put(caster, "Test First End", ZoneNames::STACK), ges), Response::RespOk);
     game->passTurn();
-    EXPECT_EQ(game->getTurnNumber(), turn + 1);
+    EXPECT_EQ(game->turn().getTurnNumber(), turn + 1);
 }
 
 // A copied Y'shtola Rhul trigger queues two extra end steps: both run before the turn changes.
 TEST_F(T8782Test, TwoQueuedExtraEndStepsBothRun)
 {
     startGame();
-    Server_Player *caster = players[game->getActivePlayer()];
-    const int turn = game->getTurnNumber();
-    game->setActivePhase(10);
+    Server_Player *caster = players[game->turn().getActivePlayer()];
+    const int turn = game->turn().getTurnNumber();
+    game->turn().setActivePhase(10);
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test Extra End", ZoneNames::STACK), ges), Response::RespOk);
     ASSERT_EQ(resolve(caster, put(caster, "Test Extra End", ZoneNames::STACK), ges), Response::RespOk);
     ASSERT_EQ(game->getExtraPhaseQueueSize(), 2);
     game->passTurn(); // the first extra end step
-    ASSERT_EQ(game->getTurnNumber(), turn);
-    EXPECT_EQ(game->getActivePhase(), 10);
+    ASSERT_EQ(game->turn().getTurnNumber(), turn);
+    EXPECT_EQ(game->turn().getActivePhase(), 10);
     game->passTurn(); // the second extra end step
-    EXPECT_EQ(game->getTurnNumber(), turn);
-    EXPECT_EQ(game->getActivePhase(), 10);
+    EXPECT_EQ(game->turn().getTurnNumber(), turn);
+    EXPECT_EQ(game->turn().getActivePhase(), 10);
     game->passTurn();
-    EXPECT_EQ(game->getTurnNumber(), turn + 1);
+    EXPECT_EQ(game->turn().getTurnNumber(), turn + 1);
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
 }
 
@@ -318,18 +318,18 @@ TEST_F(T8782Test, TwoQueuedExtraEndStepsBothRun)
 TEST_F(T8782Test, NoExtraEndStepForAConcededActivePlayer)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *caster = players[active];
-    const int turn = game->getTurnNumber();
-    game->setActivePhase(10);
+    const int turn = game->turn().getTurnNumber();
+    game->turn().setActivePhase(10);
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test Extra End", ZoneNames::STACK), ges), Response::RespOk);
     ASSERT_EQ(game->getExtraPhaseQueueSize(), 1);
     ResponseContainer rc(0);
     ASSERT_EQ(caster->cmdConcede(Command_Concede(), rc, ges), Response::RespOk);
-    EXPECT_EQ(game->getTurnNumber(), turn + 1);
-    EXPECT_NE(game->getActivePlayer(), active);
-    EXPECT_NE(game->getActivePhase(), 11);
+    EXPECT_EQ(game->turn().getTurnNumber(), turn + 1);
+    EXPECT_NE(game->turn().getActivePlayer(), active);
+    EXPECT_NE(game->turn().getActivePhase(), 11);
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
 }
 
@@ -337,10 +337,10 @@ TEST_F(T8782Test, NoExtraEndStepForAConcededActivePlayer)
 TEST_F(T8782Test, ManaEmptiesBetweenTheEndSteps)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *caster = players[active];
-    const int turn = game->getTurnNumber();
-    game->setActivePhase(10);
+    const int turn = game->turn().getTurnNumber();
+    game->turn().setActivePhase(10);
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test Extra End", ZoneNames::STACK), ges), Response::RespOk);
     ASSERT_EQ(resolve(caster, put(caster, "Test Extra End", ZoneNames::STACK), ges), Response::RespOk);
@@ -349,12 +349,12 @@ TEST_F(T8782Test, ManaEmptiesBetweenTheEndSteps)
     const auto pool = [&] { return caster->getCounters().value(green)->getCount(); };
     ASSERT_TRUE(caster->getCounters().value(green)->setCount(3));
     game->passTurn(); // first end step -> extra end step
-    ASSERT_EQ(game->getTurnNumber(), turn);
+    ASSERT_EQ(game->turn().getTurnNumber(), turn);
     EXPECT_EQ(pool(), 0);
     ASSERT_TRUE(caster->getCounters().value(green)->setCount(2));
     game->passTurn(); // extra end step -> second extra end step
-    ASSERT_EQ(game->getTurnNumber(), turn);
-    EXPECT_EQ(game->getActivePhase(), 10);
+    ASSERT_EQ(game->turn().getTurnNumber(), turn);
+    EXPECT_EQ(game->turn().getActivePhase(), 10);
     EXPECT_EQ(pool(), 0);
 }
 
@@ -363,34 +363,34 @@ TEST_F(T8782Test, ManaEmptiesBetweenTheEndSteps)
 TEST_F(T8782Test, TwoQueuedExtraCombatsKeepTheirFollowingMain)
 {
     startGame();
-    Server_Player *caster = players[game->getActivePlayer()];
-    game->setActivePhase(kMain2);
+    Server_Player *caster = players[game->turn().getActivePlayer()];
+    game->turn().setActivePhase(kMain2);
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test World War", ZoneNames::STACK), ges), Response::RespOk);
     ASSERT_EQ(resolve(caster, put(caster, "Test World War", ZoneNames::STACK), ges), Response::RespOk);
     ASSERT_EQ(game->getExtraPhaseQueueSize(), 2);
-    game->setActivePhase(kMain2 + 1); // leaving Main 2: the first extra combat begins
-    EXPECT_EQ(game->getActivePhase(), kBeginCombat);
-    game->setActivePhase(8 + 1); // leaving its end of combat: the main phase that follows, not the second combat
-    EXPECT_EQ(game->getActivePhase(), kMain2);
-    game->setActivePhase(kMain2 + 1); // leaving that main phase: the second extra combat
-    EXPECT_EQ(game->getActivePhase(), kBeginCombat);
+    game->turn().setActivePhase(kMain2 + 1); // leaving Main 2: the first extra combat begins
+    EXPECT_EQ(game->turn().getActivePhase(), kBeginCombat);
+    game->turn().setActivePhase(8 + 1); // leaving its end of combat: the main phase that follows, not the second combat
+    EXPECT_EQ(game->turn().getActivePhase(), kMain2);
+    game->turn().setActivePhase(kMain2 + 1); // leaving that main phase: the second extra combat
+    EXPECT_EQ(game->turn().getActivePhase(), kBeginCombat);
 }
 
 // EndTurn (CR 723) during the end step goes to cleanup: no extra end step, and the queued one is dropped.
 TEST_F(T8782Test, EndTurnDuringTheEndStepGivesNoExtraEndStep)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *caster = players[active];
-    const int turn = game->getTurnNumber();
-    game->setActivePhase(10);
+    const int turn = game->turn().getTurnNumber();
+    game->turn().setActivePhase(10);
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test Extra End", ZoneNames::STACK), ges), Response::RespOk);
     ASSERT_EQ(game->getExtraPhaseQueueSize(), 1);
     game->endTurnToCleanup();
-    EXPECT_EQ(game->getTurnNumber(), turn + 1);
-    EXPECT_NE(game->getActivePlayer(), active);
+    EXPECT_EQ(game->turn().getTurnNumber(), turn + 1);
+    EXPECT_NE(game->turn().getActivePlayer(), active);
     EXPECT_EQ(game->getExtraPhaseQueueSize(), 0);
 }
 
@@ -399,10 +399,10 @@ TEST_F(T8782Test, EndTurnDuringTheEndStepGivesNoExtraEndStep)
 TEST_F(T8782Test, DutyMadeInTheFirstEndStepWaitsForTheExtraOne)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *caster = players[active];
-    const int turn = game->getTurnNumber();
-    game->setActivePhase(10);
+    const int turn = game->turn().getTurnNumber();
+    game->turn().setActivePhase(10);
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test Extra End", ZoneNames::STACK), ges), Response::RespOk);
     EndStepDuty duty;
@@ -412,7 +412,7 @@ TEST_F(T8782Test, DutyMadeInTheFirstEndStepWaitsForTheExtraOne)
     ASSERT_EQ(game->getEndStepDuties().size(), 1);
     ASSERT_TRUE(game->getEndStepDuties().first().madeInEndStep);
     game->passTurn();
-    ASSERT_EQ(game->getTurnNumber(), turn);
+    ASSERT_EQ(game->turn().getTurnNumber(), turn);
     // The extra end step began: the duty was due in it and has run.
     EXPECT_EQ(game->getEndStepDuties().size(), 0);
 }
@@ -422,18 +422,18 @@ TEST_F(T8782Test, DutyMadeInTheFirstEndStepWaitsForTheExtraOne)
 TEST_F(T8782Test, SkippedExtraEndStepKeepsTheFirstEndStepsDuty)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *caster = players[active];
-    const int turn = game->getTurnNumber();
-    game->setActivePhase(10);
+    const int turn = game->turn().getTurnNumber();
+    game->turn().setActivePhase(10);
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test Extra End", ZoneNames::STACK), ges), Response::RespOk);
     EndStepDuty duty;
     duty.playerId = active;
     duty.creatorId = active;
     game->addEndStepDuty(duty);
-    game->addPhaseSkip(active, 10, 10, Server_Game::PhaseSkipSpan::NextOneThisTurn);
+    game->addPhaseSkip(active, 10, 10, PhaseSkipSpan::NextOneThisTurn);
     game->passTurn();
-    EXPECT_EQ(game->getTurnNumber(), turn + 1);
+    EXPECT_EQ(game->turn().getTurnNumber(), turn + 1);
     EXPECT_EQ(game->getEndStepDuties().size(), 1);
 }

@@ -366,7 +366,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -984,7 +984,7 @@ TEST_F(SagaChaptersTest, DrawingIntoTheMainPhaseAddsTheLoreCounterAndOffersTheCh
     GameEventStorage ges;
     ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
     ges.sendToGame(game);
-    ASSERT_EQ(game->getActivePhase(), 3);
+    ASSERT_EQ(game->turn().getActivePhase(), 3);
     EXPECT_EQ(lore(saga), 2);
     EXPECT_EQ(indexes(players[0]), (QList<int>{rules::kChapterOfferBase + 1}));
 }

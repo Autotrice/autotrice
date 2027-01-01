@@ -284,24 +284,24 @@ TEST_F(ReplaceMoved2Test, StunCountersEnterTappedAndHoldThePermanentThroughOneUn
     EXPECT_TRUE(golem->getTapped());
     EXPECT_EQ(golem->getCounter(stun), 2);
 
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(golem->getCounter(stun), 2); // not its controller's untap step
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     EXPECT_TRUE(golem->getDoesntUntap());
     EXPECT_EQ(golem->getCounter(stun), 1);
-    game->setActivePhase(1);
+    game->turn().setActivePhase(1);
     EXPECT_FALSE(golem->getDoesntUntap()); // the hold lasts only through the untap step
     EXPECT_TRUE(golem->getTapped());
 
-    game->setActivePlayer(1);
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePlayer(0);
     EXPECT_TRUE(golem->getDoesntUntap());
     EXPECT_EQ(golem->getCounter(stun), 0);
-    game->setActivePhase(1);
+    game->turn().setActivePhase(1);
 
     // No stun counter left: the third untap step is the ordinary one.
-    game->setActivePlayer(1);
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePlayer(0);
     EXPECT_FALSE(golem->getDoesntUntap());
     EXPECT_EQ(golem->getCounter(stun), 0);
 }
@@ -314,8 +314,8 @@ TEST_F(ReplaceMoved2Test, StunCountersDoNothingWithAutomationOff)
     ASSERT_NE(golem, nullptr);
     golem->setTapped(true);
     golem->setCounter(stun, 2);
-    game->setActivePlayer(1);
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePlayer(0);
     EXPECT_FALSE(golem->getDoesntUntap());
     EXPECT_EQ(golem->getCounter(stun), 2);
 }
@@ -325,30 +325,30 @@ TEST_F(ReplaceMoved2Test, AStandingUpkeepSkipSkipsTheStep)
 {
     startGame();
     put(players[0], "Test Slow");
-    game->setActivePlayer(0);
-    game->setActivePhase(0);
-    game->setActivePhase(1);
-    EXPECT_EQ(game->getActivePhase(), 2);
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(0);
+    game->turn().setActivePhase(1);
+    EXPECT_EQ(game->turn().getActivePhase(), 2);
 }
 
 TEST_F(ReplaceMoved2Test, AGlobalUpkeepSkipAppliesToAnyPlayersStep)
 {
     startGame();
     put(players[1], "Test Hub");
-    game->setActivePlayer(0);
-    game->setActivePhase(0);
-    game->setActivePhase(1);
-    EXPECT_EQ(game->getActivePhase(), 2);
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(0);
+    game->turn().setActivePhase(1);
+    EXPECT_EQ(game->turn().getActivePhase(), 2);
 }
 
 TEST_F(ReplaceMoved2Test, ASkipOfAnotherStepLeavesThisOne)
 {
     startGame();
     put(players[0], "Test Slow");
-    game->setActivePlayer(0);
-    game->setActivePhase(0);
-    game->setActivePhase(3);
-    EXPECT_EQ(game->getActivePhase(), 3);
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(0);
+    game->turn().setActivePhase(3);
+    EXPECT_EQ(game->turn().getActivePhase(), 3);
 }
 
 TEST_F(ReplaceMoved2Test, AnUntapStepSkipLeavesPermanentsTapped)
@@ -358,8 +358,8 @@ TEST_F(ReplaceMoved2Test, AnUntapStepSkipLeavesPermanentsTapped)
     ASSERT_NE(bear, nullptr);
     bear->setTapped(true);
     put(players[0], "Test Stasis");
-    game->setActivePlayer(1);
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePlayer(0);
     EXPECT_TRUE(bear->getTapped());
 }
 

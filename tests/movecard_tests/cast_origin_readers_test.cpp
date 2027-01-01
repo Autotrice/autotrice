@@ -199,40 +199,40 @@ TEST_F(CastOriginReadersTest, CountFromYourLibraryIsTheElseBranchFromHand)
 TEST_F(CastOriginReadersTest, CastPhaseReadsTheTurnAndPhaseAtTheCast)
 {
     startGame();
-    game->setActivePlayer(0);
-    game->setActivePhase(3); // first main phase
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(3); // first main phase
     EXPECT_EQ(castAndResolve("Test Phase Count", ZoneNames::HAND), 4);
 }
 
 TEST_F(CastOriginReadersTest, CastPhaseSecondMainCounts)
 {
     startGame();
-    game->setActivePlayer(0);
-    game->setActivePhase(9);
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(9);
     EXPECT_EQ(castAndResolve("Test Phase Count", ZoneNames::HAND), 4);
 }
 
 TEST_F(CastOriginReadersTest, CastPhaseOutsideMainPhaseTakesTheElseBranch)
 {
     startGame();
-    game->setActivePlayer(0);
-    game->setActivePhase(4); // beginning of combat
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(4); // beginning of combat
     EXPECT_EQ(castAndResolve("Test Phase Count", ZoneNames::HAND), 2);
 }
 
 TEST_F(CastOriginReadersTest, CastPhaseOnAnotherPlayersMainPhaseTakesTheElseBranch)
 {
     startGame();
-    game->setActivePlayer(1);
-    game->setActivePhase(3);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePhase(3);
     EXPECT_EQ(castAndResolve("Test Phase Count", ZoneNames::HAND), 2);
 }
 
 TEST_F(CastOriginReadersTest, CastPhaseFactIsRecordedUndoneAndCleared)
 {
     startGame();
-    game->setActivePlayer(0);
-    game->setActivePhase(3);
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(3);
     Server_Card *card = take(players[0], "Test Phase Count", ZoneNames::HAND);
     ASSERT_NE(card, nullptr);
     EXPECT_EQ(card->getCastInOwnMainPhase(), -1); // never cast

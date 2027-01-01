@@ -153,7 +153,7 @@ TEST_F(PhasevalidplayerTest, PlayerActiveOffersInEachPlayersTurn)
     ResponseContainer rc(0);
     passAsJudge(next, ges);
     ASSERT_EQ(players[0]->processGameCommand(next, rc, ges), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
     ASSERT_EQ(goTo(players[1], 2), Response::RespOk);
     EXPECT_EQ(offers(players[0]), 2) << "an opponent's draw step too";
 }

@@ -399,9 +399,9 @@ TEST_F(ActivateTest, TokenThenCountedPumpCountsTheNewToken)
     ASSERT_EQ(resolve(token, ges2), Response::RespOk);
     EXPECT_TRUE(noticesOf(ges2, Event_GameLogNotice::RESOLVE_REFUSED).isEmpty());
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().size(), tableBefore + 1);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().addPower, 1);
-    EXPECT_EQ(game->getEotBuffs().first().targetCardId, elder->getId());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().addPower, 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().targetCardId, elder->getId());
 }
 
 TEST_F(ActivateTest, UndoingAResolveBringsTheAbilityTokenBackMarked)
@@ -940,7 +940,7 @@ TEST_F(LimitTest, LimitRefusesTheThirdActivationAndResetsNextTurn)
     EXPECT_EQ(activate(card, 1, other), Response::RespOk);
     finish(stackTop());
     // A new turn clears the count.
-    game->nextTurn();
+    game->turn().nextTurn();
     GameEventStorage again;
     EXPECT_EQ(activate(card, 0, again), Response::RespOk);
 }
@@ -997,13 +997,13 @@ TEST_F(LimitTest, SorcerySpeedIsAdvisoryOutsideYourMainPhase)
 {
     startGame();
     Server_Card *card = limiter();
-    game->setActivePlayer(0);
-    game->setActivePhase(4); // combat
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(4); // combat
     GameEventStorage late;
     ASSERT_EQ(activate(card, 1, late), Response::RespOk);
     EXPECT_NE(reasonOf(late, Event_GameLogNotice::ABILITY_ACTIVATED).indexOf(QStringLiteral("sorcery speed")), -1);
     finish(stackTop());
-    game->setActivePhase(3); // first main phase, empty stack
+    game->turn().setActivePhase(3); // first main phase, empty stack
     GameEventStorage ok;
     ASSERT_EQ(activate(card, 1, ok), Response::RespOk);
     EXPECT_EQ(reasonOf(ok, Event_GameLogNotice::ABILITY_ACTIVATED).indexOf(QStringLiteral("sorcery speed")), -1);

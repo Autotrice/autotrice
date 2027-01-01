@@ -564,7 +564,7 @@ TEST_F(EffectStaticTest, BoonTriggerResolvesOnceAndTheEffectIsRemovedWithUndo)
         << refusalOf(ges).toStdString();
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     EXPECT_TRUE(game->getEffectStatics()[0].boon);
-    game->setActivePhase(1);
+    game->turn().setActivePhase(1);
     Server_Card *offer = nullptr;
     for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
         offer = card->isOfferedTrigger() ? card : offer;
@@ -638,7 +638,7 @@ TEST_F(EffectStaticTest, ExileOnMovedWithNothingRememberedWatchesTheEffectSource
 {
     startGame();
     Server_Card *anchor = put(players[0], "Test Anchor", ZoneNames::TABLE);
-    game->setActivePhase(1);
+    game->turn().setActivePhase(1);
     Server_Card *offer = nullptr;
     for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
         offer = card->isOfferedTrigger() ? card : offer;
@@ -891,7 +891,7 @@ TEST_F(EffectStaticTest, EffectTriggerIsOfferedWhileItLastsAndStopsWhenTheTurnEn
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     EXPECT_FALSE(serverrules::effectDescriptions(game, server.library).isEmpty());
 
-    game->setActivePhase(1);
+    game->turn().setActivePhase(1);
     QList<Server_Card *> offers;
     for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
         if (card->isOfferedTrigger()) {
@@ -910,10 +910,10 @@ TEST_F(EffectStaticTest, EffectTriggerIsOfferedWhileItLastsAndStopsWhenTheTurnEn
     EXPECT_EQ(life(players[0]), before + 2);
 
     // The turn ends: the effect is gone and the next upkeep of the same player offers nothing.
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
-    game->setActivePlayer(0);
-    game->setActivePhase(1);
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(1);
     for (const Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
         EXPECT_FALSE(card->isOfferedTrigger()) << "an ended effect offered a trigger";
     }
@@ -924,13 +924,13 @@ TEST_F(EffectStaticTest, AnOfferLeftOnTheStackAfterTheEffectEndedIsRefused)
     startGame();
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], put(players[0], "Test Vow", ZoneNames::STACK), ges), Response::RespOk);
-    game->setActivePhase(1);
+    game->turn().setActivePhase(1);
     Server_Card *offer = nullptr;
     for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
         offer = card->isOfferedTrigger() ? card : offer;
     }
     ASSERT_NE(offer, nullptr);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     const int before = life(players[0]);
     GameEventStorage ges2;
     EXPECT_NE(resolve(players[0], offer, ges2), Response::RespOk);
@@ -946,10 +946,10 @@ TEST_F(EffectStaticTest, EmblemKeepsOfferingAndUndoTakesItBack)
         << refusalOf(ges).toStdString();
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     EXPECT_TRUE(game->getEffectStatics()[0].isPermanent());
-    game->setActivePlayer(1);
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePlayer(0);
     EXPECT_EQ(game->getEffectStatics().size(), 1) << "an emblem outlasts the turn";
-    game->setActivePhase(1);
+    game->turn().setActivePhase(1);
     int offers = 0;
     for (const Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
         offers += card->isOfferedTrigger() ? 1 : 0;
@@ -993,7 +993,7 @@ TEST_F(EffectStaticTest, AnAdditionalLandPlayLastsUntilTheTurnEnds)
         << refusalOf(ges).toStdString();
     EXPECT_EQ(serverrules::maxLandPlays(game, me), 2);
     EXPECT_EQ(serverrules::maxLandPlays(game, players[1]->getPlayerId()), 1);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(serverrules::maxLandPlays(game, me), 1);
 }
 
@@ -1015,7 +1015,7 @@ TEST_F(EffectStaticTest, PumpsMyCreaturesUntilTheTurnEndsAndUndoTakesItBack)
     Server_Card *late = put(players[0], "Test Bear", ZoneNames::TABLE);
     game->recomputeStatics(ges2);
     EXPECT_EQ(late->getPT(), QString("3/3"));
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
     EXPECT_EQ(mine->getPT(), QString("2/2"));
 
@@ -1039,11 +1039,11 @@ TEST_F(EffectStaticTest, UntilYourNextTurnSurvivesTheTurnEndsAndLapsesAtYourNext
         << refusalOf(ges).toStdString();
     game->recomputeStatics(ges);
     EXPECT_EQ(mine->getPT(), QString("3/3"));
-    game->setActivePlayer(1); // the opponent's turn: the pump is still there
+    game->turn().setActivePlayer(1); // the opponent's turn: the pump is still there
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     game->recomputeStatics(ges);
     EXPECT_EQ(mine->getPT(), QString("3/3"));
-    game->setActivePlayer(0); // their next turn begins: it lapses
+    game->turn().setActivePlayer(0); // their next turn begins: it lapses
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
     EXPECT_EQ(mine->getPT(), QString("2/2"));
 
@@ -1064,7 +1064,7 @@ TEST_F(EffectStaticTest, PermanentStaticNeverLapses)
     ASSERT_EQ(resolve(players[0], put(players[0], "Test Charter", ZoneNames::STACK), ges), Response::RespOk)
         << refusalOf(ges).toStdString();
     for (int turn : {1, 0, 1, 0}) {
-        game->setActivePlayer(turn);
+        game->turn().setActivePlayer(turn);
     }
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     game->recomputeStatics(ges);
@@ -1088,7 +1088,7 @@ TEST_F(EffectStaticTest, GrantsKeywordsAndRestrictsCombat)
     attack.attackerCardId = mine->getId();
     attack.blockers.append({1, blocker->getId()});
     EXPECT_FALSE(combatRestrictionIssues(game, library, {attack}, true).isEmpty());
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_FALSE(grantedKeywordsOf(game, library, mine).keywords.contains("Trample"));
     EXPECT_TRUE(combatRestrictionIssues(game, library, {attack}, true).isEmpty());
 }
@@ -1199,7 +1199,7 @@ TEST_F(EffectStaticTest, ImpulseThisTurnGrantsAdvisoryPermissionsThatEndWithTheT
     GameEventStorage ges2;
     ASSERT_EQ(resolve(players[0], put(players[0], "Act on Impulse", ZoneNames::STACK), ges2), Response::RespOk);
     EXPECT_EQ(permissions(me).size(), 3);
-    game->setActivePlayer(1); // the turn ends
+    game->turn().setActivePlayer(1); // the turn ends
     EXPECT_TRUE(permissions(me).isEmpty());
 }
 
@@ -1215,9 +1215,9 @@ TEST_F(EffectStaticTest, ImpulseUntilEndOfYourNextTurnLastsThroughThatTurn)
         << refusalOf(ges).toStdString();
     ASSERT_EQ(permissions(me).size(), 2);
     EXPECT_EQ(permissions(me)[0].duration, serverrules::PlayDuration::UntilEndOfYourNextTurn);
-    game->setActivePlayer(1); // this turn ends: still there
+    game->turn().setActivePlayer(1); // this turn ends: still there
     EXPECT_EQ(permissions(me).size(), 2);
-    game->setActivePlayer(0); // your next turn begins: still there
+    game->turn().setActivePlayer(0); // your next turn begins: still there
     EXPECT_EQ(permissions(me).size(), 2);
     // A card that leaves exile takes only its own permission.
     Server_CardZone *exile = players[0]->getZones().value(ZoneNames::EXILE);
@@ -1227,7 +1227,7 @@ TEST_F(EffectStaticTest, ImpulseUntilEndOfYourNextTurnLastsThroughThatTurn)
     ASSERT_EQ(players[0]->moveCard(moveGes, exile, {&move}, players[0]->getZones().value(ZoneNames::GRAVE), 0, 0),
               Response::RespOk);
     EXPECT_EQ(permissions(me).size(), 1);
-    game->setActivePlayer(1); // your next turn ends
+    game->turn().setActivePlayer(1); // your next turn ends
     EXPECT_TRUE(permissions(me).isEmpty());
 }
 
@@ -1717,7 +1717,7 @@ TEST_F(EffectStaticTest, AnAddTypeEffectChangesMyLandsUntilTheTurnEndsAndUndoTak
     GameEventStorage ges2;
     ASSERT_EQ(resolve(players[0], spell2, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
     EXPECT_TRUE(typesOf(mine).contains("Swamp"));
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
     EXPECT_TRUE(typesOf(mine).contains("Forest"));
     EXPECT_FALSE(typesOf(mine).contains("Swamp"));
@@ -1812,7 +1812,7 @@ TEST_F(EffectStaticTest, AnEffectGoadsTheTargetedCreatureAndUndoTakesItBack)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(game->getEffectStatics().size(), 1);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     // Only the bystander attacks: the goaded creature should have, and the report says so.
     auto report = [&]() {
         CombatAttack attack;

@@ -130,7 +130,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -235,7 +235,7 @@ protected:
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         if (blocker) {
             Command_DeclareBlocker block;
             block.set_card_id(blocker->getId());
@@ -299,7 +299,7 @@ TEST_F(AnimateTriggersTest, SupportCheck)
 TEST_F(AnimateTriggersTest, GrantedTriggerIsOfferedOnCombatDamageAndTrampleIsGranted)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *bear = attack("Test Bear");
     Server_Card *spell = place(players[0], "Test Boon", ZoneNames::STACK);
     ASSERT_EQ(aim(players[0], spell, bear), Response::RespOk);
@@ -309,8 +309,8 @@ TEST_F(AnimateTriggersTest, GrantedTriggerIsOfferedOnCombatDamageAndTrampleIsGra
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
     }
-    EXPECT_TRUE(game->eotKeywordsOf(0, bear->getId()).contains("Trample"));
-    ASSERT_EQ(game->getEotBuffs().size(), 2);
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, bear->getId()).contains("Trample"));
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 2);
     toDamage();
     ASSERT_EQ(deal(), Response::RespOk);
     const QList<Server_Card *> mine = offers(players[0]);
@@ -322,7 +322,7 @@ TEST_F(AnimateTriggersTest, GrantedTriggerIsOfferedOnCombatDamageAndTrampleIsGra
 TEST_F(AnimateTriggersTest, GrantedTriggerEndsWithTheTurnAndOfferedNothingAfter)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *bear = attack("Test Bear");
     Server_Card *spell = place(players[0], "Test Boon", ZoneNames::STACK);
     ASSERT_EQ(aim(players[0], spell, bear), Response::RespOk);
@@ -330,8 +330,8 @@ TEST_F(AnimateTriggersTest, GrantedTriggerEndsWithTheTurnAndOfferedNothingAfter)
     cmd.set_card_id(spell->getId());
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
-    game->setActivePlayer(1);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    game->turn().setActivePlayer(1);
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(AnimateTriggersTest, UndoRemovesTheGrantAndTheCardLeavingDropsIt)
@@ -344,9 +344,9 @@ TEST_F(AnimateTriggersTest, UndoRemovesTheGrantAndTheCardLeavingDropsIt)
     cmd.set_card_id(spell->getId());
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 2);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 2);
     ASSERT_EQ(undo(), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     // again, then the creature leaves
     Server_Card *spell2 = place(players[0], "Test Boon", ZoneNames::STACK);
     ASSERT_EQ(aim(players[0], spell2, bear), Response::RespOk);
@@ -356,7 +356,7 @@ TEST_F(AnimateTriggersTest, UndoRemovesTheGrantAndTheCardLeavingDropsIt)
     ASSERT_EQ(players[0]->cmdResolveCard(cmd2, rc, ges2), Response::RespOk);
     ASSERT_EQ(moveCmd(players[0], bear, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
     game->recomputeStatics(ges2);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(AnimateTriggersTest, GrantedDiesTriggerIsOfferedWhenTheCreatureDies)
@@ -369,13 +369,13 @@ TEST_F(AnimateTriggersTest, GrantedDiesTriggerIsOfferedWhenTheCreatureDies)
     cmd.set_card_id(spell->getId());
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     EXPECT_TRUE(offers(players[0]).isEmpty());
     ASSERT_EQ(moveCmd(players[0], bear, ZoneNames::TABLE, ZoneNames::GRAVE), Response::RespOk);
     const QList<Server_Card *> mine = offers(players[0]);
     ASSERT_EQ(mine.size(), 1);
     EXPECT_EQ(mine[0]->getName(), "Test Last Gasp");
-    EXPECT_TRUE(game->getDepartedTriggerBuffs().isEmpty()) << "kept for one command only";
+    EXPECT_TRUE(game->buffs().getDepartedTriggerBuffs().isEmpty()) << "kept for one command only";
 }
 
 TEST_F(AnimateTriggersTest, GrantedDiesTriggerIsNotOfferedForAnotherCreature)
@@ -396,7 +396,7 @@ TEST_F(AnimateTriggersTest, GrantedDiesTriggerIsNotOfferedForAnotherCreature)
 TEST_F(AnimateTriggersTest, GrantedTriggerThatTargetsResolvesOnTheChosenCreature)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *bear = attack("Test Bear");
     Server_Card *ogre = place(players[0], "Test Ogre", ZoneNames::TABLE);
     Server_Card *spell = place(players[0], "Test Mark", ZoneNames::STACK);
@@ -412,15 +412,15 @@ TEST_F(AnimateTriggersTest, GrantedTriggerThatTargetsResolvesOnTheChosenCreature
     const QList<Server_Card *> mine = offers(players[0]);
     ASSERT_EQ(mine.size(), 1);
     EXPECT_EQ(mine[0]->getOfferedTriggerSource(), bear);
-    EXPECT_FALSE(game->eotKeywordsOf(0, ogre->getId()).contains("Flying"));
+    EXPECT_FALSE(game->buffs().eotKeywordsOf(0, ogre->getId()).contains("Flying"));
     ASSERT_EQ(aim(players[0], mine[0], ogre), Response::RespOk);
     Command_ResolveCard cmd;
     cmd.set_card_id(mine[0]->getId());
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
-    EXPECT_TRUE(game->eotKeywordsOf(0, ogre->getId()).contains("Flying"));
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, ogre->getId()).contains("Flying"));
     ASSERT_EQ(undo(), Response::RespOk);
-    EXPECT_FALSE(game->eotKeywordsOf(0, ogre->getId()).contains("Flying"));
+    EXPECT_FALSE(game->buffs().eotKeywordsOf(0, ogre->getId()).contains("Flying"));
 }
 
 } // namespace

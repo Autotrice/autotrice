@@ -336,7 +336,7 @@ protected:
     /// Declares @p token an attacker against player 1 and deals combat damage; returns the response.
     Response::ResponseCode attackAndDeal(Server_Card *token)
     {
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         ResponseContainer rc(0);
         Command_DeclareAttacker cmd;
         cmd.set_card_id(token->getId());
@@ -348,7 +348,7 @@ protected:
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         GameEventStorage g1;
         EXPECT_EQ(players[0]->cmdConfirmCombat(confirm, rc, g1), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         Command_ConfirmCombat blocks;
         blocks.set_step(Command_ConfirmCombat::BLOCKERS);
         GameEventStorage g3;
@@ -492,9 +492,9 @@ TEST_F(AnimateImprintedTriggerTest, EachResolveGrantsOnlyItsOwnTokenTheTrigger)
 
     // Advance to player 0's next turn so the second token can attack in a fresh combat.
     for (int i = 0; i < 3; ++i) {
-        game->nextTurn();
+        game->turn().nextTurn();
     }
-    ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     ASSERT_EQ(attackAndDeal(second), Response::RespOk);
     QList<Server_Card *> secondTriggers = offers(players[0]);
     ASSERT_EQ(secondTriggers.size(), 1) << "the second token got the granted trigger once";

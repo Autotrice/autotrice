@@ -136,7 +136,7 @@ protected:
     QList<Server_Card *> endStepOffers()
     {
         const QList<Server_Card *> before = offers(players[0]);
-        game->setActivePhase(10); // End/Cleanup
+        game->turn().setActivePhase(10); // End/Cleanup
         QList<Server_Card *> after;
         for (Server_Card *card : offers(players[0])) {
             if (!before.contains(card)) {

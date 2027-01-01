@@ -127,7 +127,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -233,7 +233,7 @@ protected:
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         if (blocker) {
             Command_DeclareBlocker block;
             block.set_card_id(blocker->getId());
@@ -276,7 +276,7 @@ TEST_F(DamageDealtOnceTest, SelfTriggerOffersOnceWithTheDamageDealt)
 {
     NEED_FORGE();
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *angel = attack("Exalted Angel");
     toDamage();
     EXPECT_TRUE(offers(players[0]).isEmpty());
@@ -298,7 +298,7 @@ TEST_F(DamageDealtOnceTest, OneOfferPerSourceForAWatcherOfAllYourCreatures)
     NEED_FORGE();
     startGame();
     place(players[0], "Noble Purpose", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attack("Test Bear");
     attack("Test Ogre");
     toDamage();
@@ -335,7 +335,7 @@ TEST_F(DamageDealtOnceTest, UndoRemovesTheOffersAndRestoresLife)
     NEED_FORGE();
     startGame();
     place(players[0], "Noble Purpose", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attack("Test Ogre");
     toDamage();
     ASSERT_EQ(deal(), Response::RespOk);
@@ -351,7 +351,7 @@ TEST_F(DamageDealtOnceTest, PlayerTurnOnlyOffersOnYourOwnTurn)
     place(players[0], "Test Turn Watch", ZoneNames::TABLE);
     place(players[1], "Test Turn Watch", ZoneNames::TABLE);
     Server_Card *blocker = place(players[1], "Test Ogre", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *bear = attack("Test Bear");
     toDamage(bear, blocker);
     ASSERT_EQ(deal(), Response::RespOk);
@@ -364,7 +364,7 @@ TEST_F(DamageDealtOnceTest, UnknownParamsStayManual)
 {
     startGame();
     place(players[0], "Test Odd Watch", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attack("Test Ogre");
     toDamage();
     ASSERT_EQ(deal(), Response::RespOk);

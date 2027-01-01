@@ -233,10 +233,10 @@ void runCase(T8905ServerTest &t, const char *spellName)
         << T8905ServerTest::refusalOf(ges).toStdString();
     ASSERT_EQ(t.game->getEffectStatics().size(), 1);
     t.game->markCommandStart();
-    t.game->setActivePlayer(t.players[0]->getPlayerId());
+    t.game->turn().setActivePlayer(t.players[0]->getPlayerId());
     EXPECT_EQ(t.game->getEffectStatics().size(), 1) << "the effect owner's untap does not end it";
     t.game->markCommandStart();
-    t.game->setActivePlayer(t.players[1]->getPlayerId());
+    t.game->turn().setActivePlayer(t.players[1]->getPlayerId());
     EXPECT_TRUE(t.game->getEffectStatics().isEmpty()) << "the bear controller's untap ends it";
     ASSERT_TRUE(t.game->hasResolveHistory());
     GameEventStorage undo;
@@ -266,11 +266,11 @@ TEST_F(T8905ServerTest, CombatChainRunsOnlyAtTheRememberedCreaturesControllersCo
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     game->markCommandStart();
-    game->setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePlayer(players[0]->getPlayerId());
     ASSERT_EQ(phaseCmd(players[0], 4), Response::RespOk);
     EXPECT_EQ(game->getEffectStatics().size(), 1) << "the effect owner's combat is not the bear controller's";
     game->markCommandStart();
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     ASSERT_EQ(phaseCmd(players[1], 4), Response::RespOk);
     EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "the bear controller's combat runs the chain, which ends it";
 }
@@ -285,7 +285,7 @@ TEST_F(T8905ServerTest, NoEndOnceTheRememberedCardLeft)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     moveTo(game, players[0], bear, ZoneNames::GRAVE);
     game->markCommandStart();
-    game->setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePlayer(players[0]->getPlayerId());
     EXPECT_EQ(game->getEffectStatics().size(), 1) << "nobody controls the remembered card any more";
 }
 

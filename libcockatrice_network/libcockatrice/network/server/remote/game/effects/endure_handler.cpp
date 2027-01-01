@@ -188,16 +188,6 @@ public:
         }
         return {};
     }
-
-    // The counters and the token are recorded as ordinary steps, which the resolver undoes itself.
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {};
-    }
-
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
-    {
-    }
 };
 
 } // namespace

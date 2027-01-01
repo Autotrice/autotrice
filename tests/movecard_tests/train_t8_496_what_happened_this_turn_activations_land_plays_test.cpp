@@ -342,14 +342,14 @@ protected:
     /// Takes entries back, each by the player it belongs to, until @p player's turn is the current one again.
     void rewindToTurnOf(const Server_Player *player)
     {
-        for (int i = 0; i < 40 && game->getActivePlayer() != player->getPlayerId(); ++i) {
+        for (int i = 0; i < 40 && game->turn().getActivePlayer() != player->getPlayerId(); ++i) {
             ASSERT_GT(game->resolveRecordCount(), 0);
             const int owner = game->resolveRecordAt(game->resolveRecordCount() - 1).casterPlayerId;
             GameCommand command;
             command.MutableExtension(Command_UndoResolve::ext);
             ASSERT_EQ(send(owner == players[1]->getPlayerId() ? players[1] : players[0], command), Response::RespOk);
         }
-        ASSERT_EQ(game->getActivePlayer(), player->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), player->getPlayerId());
     }
 
     Response::ResponseCode activate(Server_Player *player,
@@ -750,7 +750,7 @@ TEST_F(WhatHappenedThisTurnTest, CastsSinceYourLastTurnSpanEveryOtherPlayersTurn
     EXPECT_EQ(castsSinceLastTurn(players[0]), 2) << "player 1's turn ending drops nothing for player 0";
     cast(players[2], "Test Gain");
     ASSERT_EQ(nextTurn(players[2]), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     EXPECT_EQ(castsSinceLastTurn(players[0]), 3);
     EXPECT_EQ(castsSinceLastTurn(players[1]), 2);
     EXPECT_EQ(castsSinceLastTurn(players[2]), 1);
@@ -785,12 +785,12 @@ TEST_F(WhatHappenedThisTurnTest, AnExtraTurnIsYourLastTurnOnceItEnds)
     cast(players[0], "Test Gain");
     game->addExtraTurns(players[0]->getPlayerId(), 1);
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     EXPECT_EQ(castsSinceLastTurn(players[0]), 2) << "the turn before the extra turn";
     cast(players[0], "Test Gain");
     EXPECT_EQ(castsSinceLastTurn(players[0]), 3);
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
     EXPECT_EQ(castsSinceLastTurn(players[0]), 1) << "the extra turn";
     EXPECT_EQ(castsSinceLastTurn(players[1]), 3);
 }

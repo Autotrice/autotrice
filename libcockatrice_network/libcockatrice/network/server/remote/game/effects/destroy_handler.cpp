@@ -92,7 +92,7 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
     }
     const QString noRegenValid = linkSpec.noRegenValid().trimmed();
     const rules::ValidSelector noRegenSelector = rules::ValidSelector::parse(noRegenValid);
-    Step step{Step::LeaveBattlefield, {}, 0};
+    Step step{stepkind::LeaveBattlefield, {}, 0};
     step.destroyed = true; // DestroyAll destroys
     step.causerId = caster ? caster->getPlayerId() : -1;
     // RememberDestroyed$ / RememberAllObjects$: the permanents this sweep destroys stay remembered.
@@ -106,7 +106,7 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
     // Players who must choose a replacement are asked in turn order from the active player (CR 616.1).
     Server_Player *activeSeat = nullptr;
     for (Server_Player *p : players) {
-        activeSeat = p->getPlayerId() == game->getActivePlayer() ? p : activeSeat;
+        activeSeat = p->getPlayerId() == game->turn().getActivePlayer() ? p : activeSeat;
     }
     for (Server_Player *p : activeSeat ? effectsupport::inTurnOrderFrom(game, players, activeSeat, false) : players) {
         if (onlyPlayer && p != onlyPlayer) {
@@ -239,7 +239,7 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
                     } else if (save.kind == DestroySave::Shield) {
                         steps.append(deps.shield(permanent, p));
                     } else {
-                        Step regen{Step::Regenerate, {}, 0};
+                        Step regen{stepkind::Regenerate, {}, 0};
                         regen.card = permanent;
                         regen.controller = p;
                         steps.append(regen);
@@ -325,7 +325,7 @@ QString planDestroyArm(PlanArmContext &arm,
                 .arg(std::max(limit, 0));
         }
     }
-    Step step{Step::LeaveBattlefield, {}, 0};
+    Step step{stepkind::LeaveBattlefield, {}, 0};
     step.destroyed = api == QLatin1String("Destroy");
     step.causerId = caster ? caster->getPlayerId() : -1;
     bool anyLeaves = false;
@@ -394,7 +394,7 @@ QString planDestroyArm(PlanArmContext &arm,
                 } else if (save.kind == DestroySave::Shield) {
                     steps.append(deps.shield(each.card, each.controller));
                 } else {
-                    Step regen{Step::Regenerate, {}, 0};
+                    Step regen{stepkind::Regenerate, {}, 0};
                     regen.card = each.card;
                     regen.controller = each.controller;
                     steps.append(regen);
@@ -431,6 +431,42 @@ QString planDestroyArm(PlanArmContext &arm,
     }
     ++supportedEffects;
     return {};
+}
+
+} // namespace resolvearms
+
+namespace resolvearms
+{
+namespace
+{
+
+class DestroyArmHandler : public ArmHandler
+{
+public:
+    [[nodiscard]] QString family() const override
+    {
+        return QStringLiteral("DestroyArm");
+    }
+    [[nodiscard]] QStringList apis() const override
+    {
+        return {QStringLiteral("DestroyAll"), QStringLiteral("Destroy")};
+    }
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &) const override
+    {
+        ArmLink &at = *ctx.arm;
+        const QString reason = at.api == QLatin1String("DestroyAll")
+                                   ? planDestroyAllArm(at.context, link, at.targeted, at.destroy)
+                                   : planDestroyArm(at.context, link, at.api, at.defined, at.targeted, at.destroy);
+        at.returns = !reason.isEmpty() || at.halted;
+        return reason;
+    }
+};
+
+} // namespace
+
+std::shared_ptr<const ArmHandler> makeDestroyArmHandler()
+{
+    return std::make_shared<DestroyArmHandler>();
 }
 
 } // namespace resolvearms

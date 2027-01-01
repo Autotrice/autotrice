@@ -232,8 +232,8 @@ TEST_F(PendingRestartTest, AnObjectLeftOnTheStackGoesWithTheOldGame)
     EXPECT_FALSE(game->hasPendingRestart());
     EXPECT_EQ(cardsIn(players[1], "stack"), 0);
     EXPECT_FALSE(game->hasResolveHistory());
-    EXPECT_EQ(game->getActivePlayer(), 2);
-    EXPECT_EQ(game->getTurnNumber(), 1);
+    EXPECT_EQ(game->turn().getActivePlayer(), 2);
+    EXPECT_EQ(game->turn().getTurnNumber(), 1);
 }
 
 // An open question neither holds the restart up nor is still there in the new game; the clients are told it is closed.
@@ -255,7 +255,7 @@ TEST_F(PendingRestartTest, AnOpenQuestionGoesWithTheOldGame)
 
     EXPECT_FALSE(game->hasPendingRestart());
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_EQ(game->getActivePlayer(), 2);
+    EXPECT_EQ(game->turn().getActivePlayer(), 2);
     for (const auto *ui : uis) {
         EXPECT_EQ(ui->closedPrompts, QList<int>{question.promptId});
     }
@@ -298,7 +298,7 @@ TEST_F(PendingRestartTest, RestartRunsOnceAndRebuildsTheBoard)
 
     ASSERT_NE(players[1]->getCounters().value(0), nullptr);
     EXPECT_EQ(players[1]->getCounters().value(0)->getCount(), startingLife);
-    EXPECT_EQ(game->getActivePlayer(), 0);
+    EXPECT_EQ(game->turn().getActivePlayer(), 0);
 
     (void)players[1]->getCounters().value(0)->setCount(3);
     epilogue();
@@ -314,11 +314,11 @@ TEST_F(PendingRestartTest, RestartClearsStackUndoAndLingeringState)
     epilogue();
 
     EXPECT_FALSE(game->hasResolveHistory());
-    EXPECT_EQ(game->getStackOrder().size(), 0);
+    EXPECT_EQ(game->stack().getStackOrder().size(), 0);
     for (auto *p : players) {
         EXPECT_EQ(cardsIn(p, "stack"), 0);
     }
-    EXPECT_EQ(game->getActivePlayer(), 3);
+    EXPECT_EQ(game->turn().getActivePlayer(), 3);
 }
 
 TEST_F(PendingRestartTest, RequestKeepsItsKeptCardsUntilTheEpilogueRuns)

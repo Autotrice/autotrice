@@ -274,25 +274,25 @@ TEST(T8792ContinuousGatesSupport, AGatedGraveyardHiddenKeywordStaysRefused)
 TEST_F(T8792ContinuousGatesTest, DeliriumShrinksAnOpponentsMaximumHandSize)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *hand = players[active == players[0]->getPlayerId() ? 0 : 1];
     Server_Player *owner = players[active == players[0]->getPlayerId() ? 1 : 0];
     moveTo(owner, QStringLiteral("Winter, Misanthropic Guide"), ZoneNames::TABLE);
     bury(owner, {"Test Bear", "Test Bolt", "Forest"});
     GameEventStorage ges;
     hand->drawCards(ges, 9 - zone(hand, ZoneNames::HAND)->getCards().size());
-    game->nextTurn();
+    game->turn().nextTurn();
     ASSERT_EQ(game->handSizeHeldPlayer(), active);
     EXPECT_EQ(uis[0]->lastLimit, 7) << "three card types: no delirium";
     bury(owner, {"Test Relic"});
-    game->nextTurn(); // held again: the limit is read and announced again
+    game->turn().nextTurn(); // held again: the limit is read and announced again
     EXPECT_EQ(uis[0]->lastLimit, 3) << "seven minus four card types";
 }
 
 TEST_F(T8792ContinuousGatesTest, SixGrantsRetraceOnlyDuringItsControllersTurn)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *mine = players[active == players[0]->getPlayerId() ? 0 : 1];
     Server_Player *theirs = players[active == players[0]->getPlayerId() ? 1 : 0];
     moveTo(mine, QStringLiteral("Six"), ZoneNames::TABLE);
@@ -308,25 +308,25 @@ TEST_F(T8792ContinuousGatesTest, SixGrantsRetraceOnlyDuringItsControllersTurn)
 TEST_F(T8792ContinuousGatesTest, ScottyGrantsBeamMeUpOnlyInItsControllersMainPhases)
 {
     startGame();
-    Server_Player *mine = players[game->getActivePlayer() == players[0]->getPlayerId() ? 0 : 1];
+    Server_Player *mine = players[game->turn().getActivePlayer() == players[0]->getPlayerId() ? 0 : 1];
     moveTo(mine, QStringLiteral("Scotty, Miracle Worker"), ZoneNames::TABLE);
     const Server_Card *bolt = moveTo(mine, QStringLiteral("Test Bolt"), ZoneNames::GRAVE);
     const auto beams = [&] {
         return grantedGraveyardKeywordsOf(game, server.library, bolt).keywords.contains(QStringLiteral("Beam me up"));
     };
-    game->setActivePhase(1); // upkeep
+    game->turn().setActivePhase(1); // upkeep
     EXPECT_FALSE(beams());
-    game->setActivePhase(3); // first main phase
+    game->turn().setActivePhase(3); // first main phase
     EXPECT_TRUE(beams());
 }
 
 TEST_F(T8792ContinuousGatesTest, AGrantedRetraceCastDiscardsALandAndUndoes)
 {
     startGame();
-    Server_Player *mine = players[game->getActivePlayer() == players[0]->getPlayerId() ? 0 : 1];
+    Server_Player *mine = players[game->turn().getActivePlayer() == players[0]->getPlayerId() ? 0 : 1];
     moveTo(mine, QStringLiteral("Six"), ZoneNames::TABLE);
     moveTo(mine, QStringLiteral("Forest"), ZoneNames::HAND);
-    game->setActivePhase(3); // a main phase: a creature spell is sorcery speed
+    game->turn().setActivePhase(3); // a main phase: a creature spell is sorcery speed
     const int lands = zone(mine, ZoneNames::HAND)->getCards().size();
     Server_Card *spell = castFromGrave(mine, moveTo(mine, QStringLiteral("Test Bear"), ZoneNames::GRAVE));
     ASSERT_NE(spell, nullptr);

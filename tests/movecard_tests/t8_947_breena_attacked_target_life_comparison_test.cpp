@@ -264,8 +264,8 @@ protected:
     /// Returns the offers A has after the declaration.
     QList<Server_Card *> attack(int attackerIndex, int defenderIndex, Server_Card *&attackerBear, int defenderCard = -1)
     {
-        game->setActivePlayer(players[attackerIndex]->getPlayerId());
-        game->setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
+        game->turn().setActivePlayer(players[attackerIndex]->getPlayerId());
+        game->turn().setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
         attackerBear = put(players[attackerIndex], "Test Bear");
         if (!attackerBear) {
             return {};
@@ -523,8 +523,8 @@ TEST_F(T8947BreenaTest, TwoAttackersOnOnePlayerMakeOneOffer)
     ASSERT_NE(put(players[0], "Test Breena"), nullptr);
     setLife(players[1], 20);
     setLife(players[2], 10);
-    game->setActivePlayer(players[2]->getPlayerId());
-    game->setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
+    game->turn().setActivePlayer(players[2]->getPlayerId());
+    game->turn().setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
     for (int i = 0; i < 2; ++i) {
         Server_Card *attacker = put(players[2], "Test Bear");
         ASSERT_NE(attacker, nullptr);

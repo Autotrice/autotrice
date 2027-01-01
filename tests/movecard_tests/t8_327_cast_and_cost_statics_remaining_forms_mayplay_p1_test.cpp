@@ -144,7 +144,7 @@ TEST_F(MayplayP1Test, SideboardZoneIsListed)
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     put(p, "Test Holodeck");
     Server_Card *outside = put(p, "Test Giant", ZoneNames::SIDEBOARD);
     Server_Card *inGrave = put(p, "Test Giant", ZoneNames::GRAVE);
@@ -162,7 +162,7 @@ TEST_F(MayplayP1Test, OpponentSideboardIsNotLeaked)
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     put(p, "Test Frontier");
     Server_Card *theirs = put(players[1], "Test Giant", ZoneNames::SIDEBOARD);
     Server_Card *mine = put(p, "Test Giant", ZoneNames::SIDEBOARD);
@@ -176,7 +176,7 @@ TEST_F(MayplayP1Test, OpponentSurveilledCardIsNotLeaked)
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     put(p, "Test Eye");
     Server_Card *theirs = put(players[1], "Test Giant", ZoneNames::GRAVE);
     ASSERT_NE(theirs, nullptr);
@@ -189,7 +189,7 @@ TEST_F(MayplayP1Test, ExiledByYouNeedsTheExilersRecord)
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     put(p, "Test Evelyn");
     game->setResolvingControllerId(p->getPlayerId());
     Server_Card *byYou = put(p, "Test Giant", ZoneNames::EXILE);
@@ -216,7 +216,7 @@ TEST_F(MayplayP1Test, SurveilledThisTurnIsListedForTheTurn)
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     put(p, "Test Eye");
     Server_Card *surveilled = put(p, "Test Giant", ZoneNames::GRAVE);
     Server_Card *plain = put(p, "Test Giant", ZoneNames::GRAVE);
@@ -233,7 +233,7 @@ TEST_F(MayplayP1Test, SideboardCastSourcesNotedByPosition)
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Card *holodeck = put(p, "Test Holodeck");
     put(p, "Test Giant", ZoneNames::SIDEBOARD);
     Server_Card *outside = put(p, "Test Giant", ZoneNames::SIDEBOARD);

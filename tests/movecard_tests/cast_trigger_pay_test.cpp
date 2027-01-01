@@ -218,9 +218,9 @@ void setPool(Server_Player *me, const QString &name, int value)
 TEST_F(CastTriggerPayTest, ItsOwnCastTriggerDoesNotBlockPayment)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Player *me = players[0];
-    ASSERT_EQ(game->getActivePlayer(), me->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), me->getPlayerId());
     ASSERT_NE(put(me, "Test Cast Watcher"), nullptr);
     Server_Card *bear = put(me, "Test Bear", ZoneNames::HAND);
     ASSERT_NE(bear, nullptr);
@@ -235,9 +235,9 @@ TEST_F(CastTriggerPayTest, ItsOwnCastTriggerDoesNotBlockPayment)
 TEST_F(CastTriggerPayTest, AnEarlierSpellsTriggerStillBlocksPayment)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Player *me = players[0];
-    ASSERT_EQ(game->getActivePlayer(), me->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), me->getPlayerId());
     ASSERT_NE(put(me, "Test Cast Watcher"), nullptr);
     Server_Card *first = put(me, "Test Bear", ZoneNames::HAND);
     Server_Card *second = put(me, "Test Bear", ZoneNames::HAND);

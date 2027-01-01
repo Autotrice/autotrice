@@ -406,7 +406,7 @@ TEST_F(ReduceCostAmountTest, YourTurnsIsReadAtPricing)
 {
     startGame();
     Server_Player *p = players[0];
-    const int taken = game->getTurnsTaken(p->getPlayerId());
+    const int taken = game->turn().getTurnsTaken(p->getPlayerId());
     ASSERT_LE(taken, 4);
     EXPECT_EQ(priced(p, put(p, "Test Veteran", ZoneNames::STACK)),
               taken == 4 ? std::string("R") : std::to_string(4 - taken) + " R");
@@ -425,15 +425,15 @@ TEST_F(ReduceCostAmountTest, NightIsReadAtPricing)
 TEST_F(ReduceCostAmountTest, OwnMainPhaseIsReadAtPricing)
 {
     startGame();
-    Server_Player *active = game->getActivePlayer() == players[0]->getPlayerId() ? players[0] : players[1];
+    Server_Player *active = game->turn().getActivePlayer() == players[0]->getPlayerId() ? players[0] : players[1];
     Server_Player *other = active == players[0] ? players[1] : players[0];
     for (const int phase : {3, 9}) { // both main phases
-        game->setActivePhase(phase);
+        game->turn().setActivePhase(phase);
         EXPECT_EQ(priced(active, put(active, "Test Zenith", ZoneNames::STACK)), "2 R") << "phase " << phase;
     }
-    game->setActivePhase(5); // declare attackers: not a main phase
+    game->turn().setActivePhase(5); // declare attackers: not a main phase
     EXPECT_EQ(priced(active, put(active, "Test Zenith", ZoneNames::STACK)), "4 R");
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     EXPECT_EQ(priced(other, put(other, "Test Zenith", ZoneNames::STACK)), "4 R"); // not their turn
 }
 
@@ -464,7 +464,7 @@ TEST_F(ReduceCostAmountTest, ACommandersOwnEarlierCastsDoNotCountTheCurrentOne)
 TEST_F(ReduceCostAmountTest, LiesaSelfDefinedXStaysManualAndIsNotThePayerX)
 {
     startGame(true, true, QStringLiteral("Test Liesa"));
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Player *p = players[0];
     ASSERT_EQ(p->getCommanders().size(), 1);
     auto *liesa = const_cast<Server_Card *>(p->getCommanders().first());
@@ -485,7 +485,7 @@ TEST_F(ReduceCostAmountTest, LiesaSelfDefinedXStaysManualAndIsNotThePayerX)
 TEST_F(ReduceCostAmountTest, TectonicSplitLandCountXStaysManualAndIsNotThePayerX)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Player *p = players[0];
     put(p, "Forest");
     put(p, "Forest");
@@ -587,7 +587,7 @@ TEST_F(ReduceCostAmountTest, OpponentsAttackedCountsDistinctAndSurvivesAttackerL
     Server_Card *bear1 = put(p, "Test Bear");
     Server_Card *bear2 = put(p, "Test Bear");
     ASSERT_TRUE(bear1 && bear2);
-    game->setActivePhase(5); // DECLARE_ATTACKERS_PHASE
+    game->turn().setActivePhase(5); // DECLARE_ATTACKERS_PHASE
     for (Server_Card *attacker : {bear1, bear2}) {
         Command_DeclareAttacker decl;
         decl.set_card_id(attacker->getId());

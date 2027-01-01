@@ -195,7 +195,7 @@ protected:
 
     Server_Player *activeWithHand(int cards)
     {
-        Server_Player *active = players[game->getActivePlayer()];
+        Server_Player *active = players[game->turn().getActivePlayer()];
         GameEventStorage ges;
         active->drawCards(ges, qMax(0, cards - zone(active, ZoneNames::HAND)->getCards().size()));
         return active;
@@ -226,13 +226,13 @@ protected:
 TEST_F(HandSizeAmountServerTest, TheCleanupLimitIsTheSourcesCounterCount)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *player = players[active];
     Server_Card *hourglass = put(player, QStringLiteral("Test Hourglass"), ZoneNames::TABLE);
     ASSERT_NE(hourglass, nullptr);
     ASSERT_TRUE(hourglass->setCounterByType(QStringLiteral("HOUR"), 3));
     activeWithHand(9);
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_EQ(game->handSizeHeldPlayer(), active);
     EXPECT_EQ(uis[0]->lastLimit, 3);
     EXPECT_EQ(uis[0]->lastValue, 9);
@@ -242,11 +242,11 @@ TEST_F(HandSizeAmountServerTest, TheCleanupLimitIsTheSourcesCounterCount)
 TEST_F(HandSizeAmountServerTest, NoCountersMeansAZeroLimit)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *player = players[active];
     ASSERT_NE(put(player, QStringLiteral("Test Hourglass"), ZoneNames::TABLE), nullptr);
     activeWithHand(9);
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_EQ(game->handSizeHeldPlayer(), active);
     EXPECT_EQ(uis[0]->lastLimit, 0);
 }
@@ -255,17 +255,17 @@ TEST_F(HandSizeAmountServerTest, NoCountersMeansAZeroLimit)
 TEST_F(HandSizeAmountServerTest, RaisingTheCountersReleasesTheHold)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *player = players[active];
     Server_Card *hourglass = put(player, QStringLiteral("Test Hourglass"), ZoneNames::TABLE);
     ASSERT_NE(hourglass, nullptr);
     ASSERT_TRUE(hourglass->setCounterByType(QStringLiteral("HOUR"), 3));
     activeWithHand(9);
-    game->nextTurn();
+    game->turn().nextTurn();
     ASSERT_EQ(game->handSizeHeldPlayer(), active);
     ASSERT_TRUE(hourglass->setCounterByType(QStringLiteral("HOUR"), 8));
     EXPECT_EQ(discard(player), Response::RespOk); // 8 cards, limit 8: fits
-    EXPECT_NE(game->getActivePlayer(), active);
+    EXPECT_NE(game->turn().getActivePlayer(), active);
     EXPECT_EQ(game->handSizeHeldPlayer(), -1);
 }
 

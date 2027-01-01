@@ -165,7 +165,7 @@ protected:
     /// Draws until the active player holds @p cards.
     Server_Player *activeWithHand(int cards)
     {
-        Server_Player *active = players[game->getActivePlayer()];
+        Server_Player *active = players[game->turn().getActivePlayer()];
         GameEventStorage ges;
         active->drawCards(ges, qMax(0, cards - zone(active, ZoneNames::HAND)->getCards().size()));
         return active;
@@ -174,7 +174,7 @@ protected:
     /// Resolves a delayed Phase$ Cleanup trigger onto the current turn, from the active player's hand.
     Server_Player *armDelayedCleanup()
     {
-        Server_Player *active = players[game->getActivePlayer()];
+        Server_Player *active = players[game->turn().getActivePlayer()];
         EXPECT_EQ(resolve(active, put(active, "Test Linger", ZoneNames::STACK)), Response::RespOk);
         return active;
     }
@@ -204,32 +204,32 @@ TEST(CleanupPhaseSpec, OrdinaryCleanupLineIsReadNow)
 TEST_F(CleanupTriggerTest, ACleanupTriggerHoldsTheTurnUntilItIsResolved)
 {
     startGame(/*commanderRules=*/false); // the hold does not need Commander rules
-    const int activeId = game->getActivePlayer();
+    const int activeId = game->turn().getActivePlayer();
     Server_Player *active = armDelayedCleanup();
     ASSERT_EQ(active->getLifeTotal(), 40);
 
     game->endTurnToCleanup();
-    EXPECT_EQ(game->getActivePlayer(), activeId) << "the turn waits in cleanup for its trigger";
+    EXPECT_EQ(game->turn().getActivePlayer(), activeId) << "the turn waits in cleanup for its trigger";
     ASSERT_EQ(offersOn(active), 1);
     EXPECT_EQ(active->getLifeTotal(), 40) << "nothing ran yet";
 
     ASSERT_EQ(resolve(active, firstOffer(active)), Response::RespOk);
     EXPECT_EQ(active->getLifeTotal(), 42);
-    EXPECT_NE(game->getActivePlayer(), activeId) << "the turn goes on once the trigger is dealt with";
+    EXPECT_NE(game->turn().getActivePlayer(), activeId) << "the turn goes on once the trigger is dealt with";
     EXPECT_EQ(offersOn(active), 0);
 }
 
 TEST_F(CleanupTriggerTest, TheHoldDoesNotOfferTheSameTriggerAgain)
 {
     startGame(/*commanderRules=*/false);
-    const int activeId = game->getActivePlayer();
+    const int activeId = game->turn().getActivePlayer();
     Server_Player *active = armDelayedCleanup();
     game->endTurnToCleanup();
     ASSERT_EQ(offersOn(active), 1);
 
     // Passing while it is offered is refused, never a second offer.
     ASSERT_EQ(pass(active), Response::RespContextError);
-    EXPECT_EQ(game->getActivePlayer(), activeId);
+    EXPECT_EQ(game->turn().getActivePlayer(), activeId);
     EXPECT_EQ(offersOn(active), 1);
     EXPECT_EQ(active->getLifeTotal(), 40);
 }
@@ -237,13 +237,13 @@ TEST_F(CleanupTriggerTest, TheHoldDoesNotOfferTheSameTriggerAgain)
 TEST_F(CleanupTriggerTest, AForcedPassGoesOn)
 {
     startGame(/*commanderRules=*/false);
-    const int activeId = game->getActivePlayer();
+    const int activeId = game->turn().getActivePlayer();
     Server_Player *active = armDelayedCleanup();
     game->endTurnToCleanup();
     ASSERT_EQ(offersOn(active), 1);
 
     EXPECT_FALSE(game->passTurn(/*force=*/true));
-    EXPECT_NE(game->getActivePlayer(), activeId);
+    EXPECT_NE(game->turn().getActivePlayer(), activeId);
     EXPECT_EQ(offersOn(active), 1) << "the forced pass leaves the offer where it was";
 }
 
@@ -266,7 +266,7 @@ TEST_F(CleanupTriggerTest, TheCleanupTriggerResolveIsOneUndoableUnit)
 TEST_F(CleanupTriggerTest, CommanderHandSizeHoldsAfterTheTriggerResolves)
 {
     startGame(/*commanderRules=*/true);
-    const int activeId = game->getActivePlayer();
+    const int activeId = game->turn().getActivePlayer();
     Server_Player *active = activeWithHand(9);
     EXPECT_EQ(resolve(active, put(active, "Test Linger", ZoneNames::STACK)), Response::RespOk);
 
@@ -275,19 +275,19 @@ TEST_F(CleanupTriggerTest, CommanderHandSizeHoldsAfterTheTriggerResolves)
     EXPECT_EQ(game->handSizeHeldPlayer(), -1) << "the trigger is dealt with first";
 
     ASSERT_EQ(resolve(active, firstOffer(active)), Response::RespOk);
-    EXPECT_EQ(game->getActivePlayer(), activeId) << "the oversized hand still holds the turn";
+    EXPECT_EQ(game->turn().getActivePlayer(), activeId) << "the oversized hand still holds the turn";
     EXPECT_EQ(game->handSizeHeldPlayer(), activeId);
 }
 
 TEST_F(CleanupTriggerTest, AStaticCleanupLineRunsAndDoesNotHold)
 {
     startGame(/*commanderRules=*/false);
-    const int activeId = game->getActivePlayer();
+    const int activeId = game->turn().getActivePlayer();
     Server_Player *active = players[activeId];
     Server_Card *statue = put(active, "Test Statue", ZoneNames::TABLE);
 
     game->endTurnToCleanup();
-    EXPECT_NE(game->getActivePlayer(), activeId);
+    EXPECT_NE(game->turn().getActivePlayer(), activeId);
     EXPECT_EQ(counters(statue), 1);
     EXPECT_EQ(offersOn(active), 0);
 }

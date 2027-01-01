@@ -213,7 +213,7 @@ protected:
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         GameEventStorage ges2;
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges2), Response::RespOk);
-        game->setActivePhase(6);
+        game->turn().setActivePhase(6);
         if (blocker) {
             Command_DeclareBlocker block;
             block.set_card_id(blocker->getId());
@@ -487,11 +487,11 @@ TEST_F(EffectStaticRememberPlayerTest, PhaseTriggerOffersOnlyAtTheRememberedPlay
     Server_Card *source = put(players[0], "Test Source", ZoneNames::TABLE);
     addPlayerEffect(game, source, {"Untap"}, 1);
 
-    game->setActivePhase(1);
+    game->turn().setActivePhase(1);
     EXPECT_EQ(offers(players[0]).size(), 0) << "the effect's own upkeep: it remembers the other player";
-    game->setActivePlayer(1);
-    game->setActivePhase(2);
-    game->setActivePhase(1);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePhase(2);
+    game->turn().setActivePhase(1);
     EXPECT_EQ(offers(players[0]).size(), 1) << "the remembered player's upkeep, offered to the effect's controller";
 }
 
@@ -500,9 +500,9 @@ TEST_F(EffectStaticRememberPlayerTest, PhaseTriggerWithoutARememberedPlayerNever
     startGame();
     Server_Card *source = put(players[0], "Test Source", ZoneNames::TABLE);
     addTriggerEffect(game, source, {"Untap"}, put(players[0], "Test Bear", ZoneNames::TABLE));
-    game->setActivePlayer(1);
-    game->setActivePhase(2);
-    game->setActivePhase(1);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePhase(2);
+    game->turn().setActivePhase(1);
     EXPECT_EQ(offers(players[0]).size(), 0) << "an effect that remembers a card has no player to watch";
 }
 
@@ -524,11 +524,11 @@ TEST_F(EffectStaticRememberPlayerTest, ATargetedPlayerIsRememberedAndTheirUpkeep
     EXPECT_TRUE(game->getEffectStatics().first().remembersPlayer);
     EXPECT_EQ(game->getEffectStatics().first().rememberedPlayers, QList<int>{1});
 
-    game->setActivePhase(1);
+    game->turn().setActivePhase(1);
     EXPECT_EQ(offers(players[0]).size(), 0);
-    game->setActivePlayer(1);
-    game->setActivePhase(2);
-    game->setActivePhase(1);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePhase(2);
+    game->turn().setActivePhase(1);
     EXPECT_EQ(offers(players[0]).size(), 1);
 
     Command_UndoResolve undoCmd;
@@ -555,7 +555,7 @@ constexpr int kDeclareAttackers = 5;
 TEST_F(EffectStaticRememberPlayerTest, DamageDoneOffersOnlyForTheRememberedSource)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *source = put(players[0], "Test Source", ZoneNames::TABLE);
     Server_Card *kept = put(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *other = put(players[0], "Test Bear", ZoneNames::TABLE);
@@ -569,7 +569,7 @@ TEST_F(EffectStaticRememberPlayerTest, DamageDoneOffersOnlyForTheRememberedSourc
 TEST_F(EffectStaticRememberPlayerTest, DamageDoneOffersForTheRememberedSource)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *source = put(players[0], "Test Source", ZoneNames::TABLE);
     Server_Card *kept = put(players[0], "Test Bear", ZoneNames::TABLE);
     kept->setPT("2/2");
@@ -581,7 +581,7 @@ TEST_F(EffectStaticRememberPlayerTest, DamageDoneOffersForTheRememberedSource)
 TEST_F(EffectStaticRememberPlayerTest, DamageDoneOffersWhenARememberedTargetIsDamaged)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *source = put(players[0], "Test Source", ZoneNames::TABLE);
     Server_Card *attacker = put(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *kept = put(players[1], "Test Bear", ZoneNames::TABLE);
@@ -595,7 +595,7 @@ TEST_F(EffectStaticRememberPlayerTest, DamageDoneOffersWhenARememberedTargetIsDa
 TEST_F(EffectStaticRememberPlayerTest, DamageDoneIgnoresAnUnrememberedTarget)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *source = put(players[0], "Test Source", ZoneNames::TABLE);
     Server_Card *attacker = put(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *kept = put(players[0], "Test Land", ZoneNames::TABLE);
@@ -662,7 +662,7 @@ TEST_F(EffectStaticRememberPlayerTest, DelayedTriggerCarriesTheEnteringCardAndUn
     GameEventStorage ges2;
     ASSERT_EQ(resolve(players[0], offers(players[0]).first(), ges2), Response::RespOk);
     ASSERT_EQ(game->getEffectStatics().size(), 1);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     ASSERT_EQ(offers(players[0]).size(), 1);
     GameEventStorage ges3;
     ASSERT_EQ(resolve(players[0], offers(players[0]).first(), ges3), Response::RespOk);
@@ -686,7 +686,7 @@ TEST_F(EffectStaticRememberPlayerTest, DelayedTriggerFollowsTheDyingCardToTheGra
     ASSERT_EQ(game->getEffectStatics().first().remembered.size(), 1)
         << "the card in the graveyard is the one the trigger was about";
 
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     ASSERT_EQ(offers(players[0]).size(), 1);
     GameEventStorage ges2;
     ASSERT_EQ(resolve(players[0], offers(players[0]).first(), ges2), Response::RespOk);
@@ -712,7 +712,7 @@ TEST_F(EffectStaticRememberPlayerTest, ImprintedCardIsCarriedAndReturnedAtEndOfT
     ASSERT_EQ(game->getEffectStatics().first().remembered.size(), 1)
         << "the exiled card the source imprinted is what the trigger carries";
 
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     ASSERT_EQ(offers(players[0]).size(), 1);
     GameEventStorage ges2;
     ASSERT_EQ(resolve(players[0], offers(players[0]).first(), ges2), Response::RespOk);

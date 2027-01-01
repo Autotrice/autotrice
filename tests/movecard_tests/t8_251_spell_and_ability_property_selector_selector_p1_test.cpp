@@ -191,7 +191,7 @@ TEST_F(T8251SpellAndAbilityPropertySelectorSelectorP1Test, TheSharedSelectorRead
 TEST_F(T8251SpellAndAbilityPropertySelectorSelectorP1Test, XCostIsJudgedWithTheAnnouncedX)
 {
     startGame();
-    Server_Player *caster = players[game->getActivePlayer()];
+    Server_Player *caster = players[game->turn().getActivePlayer()];
     setPhase(caster, 4); // combat: a sorcery needs flash
     Server_Card *scrutiny = put(caster, "Test Scrutiny", ZoneNames::STACK);
     ASSERT_NE(scrutiny, nullptr);
@@ -203,7 +203,7 @@ TEST_F(T8251SpellAndAbilityPropertySelectorSelectorP1Test, XCostIsJudgedWithTheA
 TEST_F(T8251SpellAndAbilityPropertySelectorSelectorP1Test, IsTargetingIsJudgedWithTheArrows)
 {
     startGame();
-    Server_Player *caster = players[game->getActivePlayer()];
+    Server_Player *caster = players[game->turn().getActivePlayer()];
     Server_Player *other = caster == players[0] ? players[1] : players[0];
     setPhase(caster, 4); // combat
     Server_Card *photo = put(caster, "Test Photo", ZoneNames::STACK);

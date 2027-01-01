@@ -125,11 +125,11 @@ TEST_F(CdaConditionTest, PlayerTurnSwitchesCdaBasePt)
     ASSERT_NE(mob, nullptr);
     ASSERT_NE(put(players[1], "Test Swamp", ZoneNames::TABLE), nullptr);
 
-    game->setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePlayer(players[0]->getPlayerId());
     recompute();
     EXPECT_EQ(mob->getPT(), "3/3"); // PlayerTurn: X is one opponent Swamp plus 2
 
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     recompute();
     EXPECT_EQ(mob->getPT(), "2/2"); // NotPlayerTurn: the flat 2/2 line, whatever X would be
 }

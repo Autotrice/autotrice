@@ -1,5 +1,5 @@
-// Counter a spell: the plan of a Counter link, the resolve side of Step::Counter (the spell leaves the stack for its
-// destination zone) and the check and undo of the ResolveUndoStep::CounterSpell it records. The support side is in
+// Counter a spell: the plan of a Counter link, the resolve side of stepkind::Counter (the spell leaves the stack for
+// its destination zone) and the check and undo of the ResolveUndoStep::CounterSpell it records. The support side is in
 // libcockatrice/rules.
 
 #include "../defined_resolver.h"
@@ -19,6 +19,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/link_specs/counter_spell_link_spec.h>
+#include <libcockatrice/rules/link_specs/resolve_segment_link_spec.h>
 #include <libcockatrice/rules/trigger_mode.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -313,7 +314,7 @@ QString planCounterSpellArm(PlanArmContext &arm,
             destination = QStringLiteral("Library");
             destinationX = -1;
         }
-        Step step{Step::Counter, {}, 0};
+        Step step{stepkind::Counter, {}, 0};
         if (linkSpec.rememberCounteredCMC().trimmed() == QLatin1String("True")) {
             // The countered spell's mana value, read while it is still on the stack, for
             // `Count$RememberedNumber`. An ability on the stack has none, so the number stays unrecorded and a
@@ -419,7 +420,7 @@ void executeCounterStep(Server_Game *game,
         serverrules::applyPublicIdentity(counteredEvent, countered);
         counteredEvent.controllerId = step.controller->getPlayerId();
         counteredEvent.sourceControllerId = caster->getPlayerId();
-        counteredEvent.turnPlayerId = game->getActivePlayer();
+        counteredEvent.turnPlayerId = game->turn().getActivePlayer();
         counteredEvent.spell = serverrules::spellFactsOf(library, countered, true);
         counteredEvent.facts = counteredEvent.spell.card;
         game->noteTriggerEvent(counteredEvent);
@@ -429,7 +430,7 @@ void executeCounterStep(Server_Game *game,
     undoStep.playerId = holder->getPlayerId();
     undoStep.countered = snapshotCard(countered, holder->getPlayerId(), owner->getPlayerId(), step.destination, step.x);
     undoStep.counteredStackIndex = qMax(0, int(holderStack->getCards().indexOf(countered)));
-    undoStep.counteredGlobalIndex = game->globalStackIndexOf(holder->getPlayerId(), countered->getId());
+    undoStep.counteredGlobalIndex = game->stack().globalStackIndexOf(holder->getPlayerId(), countered->getId());
     // The move deletes the arrows at the countered spell's targets; undo draws them again.
     snapshotArrowsOf(game, countered, undoStep.counteredArrows);
     Event_GameLogNotice notice;
@@ -538,9 +539,47 @@ Server_Card *undoCounterSpellStep(Server_Game *game, const ResolveUndoStep &step
     }
     if (restored) {
         restoreCardState(holder, ZoneNames::STACK, restored, snap, ges);
-        game->setStackSlot(holder->getPlayerId(), restored->getId(), step.counteredGlobalIndex);
+        game->stack().setStackSlot(holder->getPlayerId(), restored->getId(), step.counteredGlobalIndex);
     }
     return restored;
+}
+
+} // namespace resolvearms
+
+namespace resolvearms
+{
+namespace
+{
+
+class CounterSpellArmHandler : public ArmHandler
+{
+public:
+    [[nodiscard]] QString family() const override
+    {
+        return QStringLiteral("CounterSpellArm");
+    }
+    [[nodiscard]] QStringList apis() const override
+    {
+        return {QStringLiteral("Counter")};
+    }
+    [[nodiscard]] bool claims(const rules::ScriptAbility &link, const ArmLink &at) const override
+    {
+        return at.targeted || rules::ResolveSegmentLinkSpec(link).hasDefined();
+    }
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &) const override
+    {
+        ArmLink &at = *ctx.arm;
+        const QString reason = planCounterSpellArm(at.context, link, at.api, at.defined, at.targeted, at.skipLink);
+        at.returns = !reason.isEmpty();
+        return reason;
+    }
+};
+
+} // namespace
+
+std::shared_ptr<const ArmHandler> makeCounterSpellArmHandler()
+{
+    return std::make_shared<CounterSpellArmHandler>();
 }
 
 } // namespace resolvearms

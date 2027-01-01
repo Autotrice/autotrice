@@ -133,7 +133,7 @@ protected:
     /// Declares @p card against @p defender, confirms attackers and has the defender confirm no blocks.
     void attack(Server_Card *card, int defender)
     {
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         Command_DeclareAttacker declareCmd;
         declareCmd.set_card_id(card->getId());
         declareCmd.set_defender_player_id(defender);
@@ -147,7 +147,7 @@ protected:
         GameEventStorage confirmed;
         EXPECT_EQ(players[0]->cmdConfirmCombat(confirmCmd, rc, confirmed), Response::RespOk);
         confirmed.sendToGame(game);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         Command_ConfirmCombat blocks;
         blocks.set_step(Command_ConfirmCombat::BLOCKERS);
         GameEventStorage blocked;
@@ -303,7 +303,7 @@ TEST_F(CastAndDamageKeywordsTest, IncrementCountersWhenTheSpellCostMoreThanItsPo
     startGame();
     Server_Card *incrementer = put(players[0], "Test Incrementer");
     ASSERT_NE(incrementer, nullptr);
-    game->setActivePhase(3); // main phase: the spell can be cast
+    game->turn().setActivePhase(3); // main phase: the spell can be cast
     addMana(players[0], QLatin1Char('C'), 2);
     Server_Card *spell = castFromHand("Test Bolt");
     ASSERT_NE(spell, nullptr);
@@ -323,7 +323,7 @@ TEST_F(CastAndDamageKeywordsTest, IncrementPutsNoCounterWhenTheSpellCostNoMore)
     startGame();
     Server_Card *incrementer = put(players[0], "Test Incrementer");
     ASSERT_NE(incrementer, nullptr);
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     addMana(players[0], QLatin1Char('C'), 1);
     Server_Card *spell = castFromHand("Test Cheap");
     ASSERT_NE(spell, nullptr);

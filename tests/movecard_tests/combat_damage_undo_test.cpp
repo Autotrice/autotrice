@@ -167,7 +167,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), 0);
+        ASSERT_EQ(game->turn().getActivePlayer(), 0);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -259,13 +259,13 @@ protected:
     /// Declares @p attacker (player 0) at player 1, confirms the attackers and moves to declare blockers.
     void attackAndAdvance(const QList<Server_Card *> &attackers)
     {
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         for (Server_Card *card : attackers) {
             declareOk(card);
         }
         GameEventStorage ges;
         ASSERT_EQ(confirm(players[0], ges), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         ASSERT_TRUE(game->getCombat().isActive());
     }
 
@@ -320,7 +320,7 @@ protected:
     /// One bear attacks player 1; attackers confirmed by command. Leaves the game in declare blockers.
     void attackWith(const QString &name = "Test Bear")
     {
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         declareOk(put(players[0], name));
         ASSERT_EQ(confirmCmd(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
     }
@@ -334,7 +334,7 @@ protected:
 
     int phase() const
     {
-        return game->getActivePhase();
+        return game->turn().getActivePhase();
     }
 };
 
@@ -465,7 +465,7 @@ TEST_F(CombatDamageUndo, ManualPhaseChangeAfterwardsRefuses)
 {
     startGame();
     damageDealt();
-    game->setActivePhase(kMain2 + 1);
+    game->turn().setActivePhase(kMain2 + 1);
     EXPECT_NE(undo(players[0]), Response::RespOk);
     EXPECT_EQ(players[1]->getLifeTotal(), 38);
 }
@@ -475,7 +475,7 @@ TEST_F(CombatDamageUndo, NewTurnDropsTheSnapshot)
     startGame();
     damageDealt();
     ASSERT_EQ(passCmd(players[0]), Response::RespOk);
-    game->setActivePhase(kMain1Phase);
+    game->turn().setActivePhase(kMain1Phase);
     EXPECT_NE(undo(players[0]), Response::RespOk);
     EXPECT_EQ(players[1]->getLifeTotal(), 38);
 }
@@ -528,28 +528,28 @@ TEST_F(CombatUndoSpells, UntilEndOfCombatPumpAndEffectAreBackAndExpireAgain)
     ASSERT_NE(bear, nullptr);
     cast("Test Charge", bear);
     cast("Test Rally", bear);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     EXPECT_TRUE(game->getEffectStatics().first().duration.kind == serverrules::Duration::Kind::EndOfCombat);
     const QStringList staticsBefore = game->getEffectStatics().first().statics;
-    const auto pumpBefore = game->getEotBuffs().first().duration;
+    const auto pumpBefore = game->buffs().getEotBuffs().first().duration;
     ASSERT_EQ(confirmCmd(players[1], Command_ConfirmCombat::BLOCKERS), Response::RespOk);
     ASSERT_EQ(dealCmd(), Response::RespOk);
     ASSERT_EQ(phase(), kMain2);
     EXPECT_EQ(players[1]->getLifeTotal(), 35); // 2 + 3
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     EXPECT_TRUE(game->getEffectStatics().first().duration.kind == serverrules::Duration::Kind::EndOfCombat);
     EXPECT_EQ(game->getEffectStatics().first().statics, staticsBefore);
-    EXPECT_TRUE(game->getEotBuffs().first().duration == pumpBefore);
+    EXPECT_TRUE(game->buffs().getEotBuffs().first().duration == pumpBefore);
     ASSERT_EQ(dealCmd(), Response::RespOk);
     EXPECT_EQ(phase(), kMain2);
     EXPECT_EQ(players[1]->getLifeTotal(), 35);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
@@ -582,7 +582,7 @@ TEST_F(CombatUndoSpells, AttackerAndBlockerThatDiedComeBackInCombat)
 TEST_F(CombatUndoSpells, DiesTriggerOfferMadeByTheDealIsWithdrawn)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(put(players[0], "Test Phoenix"));
     ASSERT_EQ(confirmCmd(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
     Server_Card *blocker = put(players[1], "Test Bear");
@@ -631,7 +631,7 @@ TEST_F(CombatUndoSpells, AttackTriggerResolveUndoRestoresDeclareAttackers)
     startGame();
     QStringList seen;
     uis[2]->log = &seen;
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(put(players[0], "Test Raider"));
     ASSERT_EQ(confirmCmd(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
     ASSERT_EQ(phase(), kDeclareAttackers);
@@ -671,7 +671,7 @@ TEST_F(CombatUndoSpells, AttackTriggerResolveUndoRestoresDeclareAttackers)
 TEST_F(CombatUndoSpells, AttackTriggerResolveUndoRefusedAfterLaterBoardChange)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(put(players[0], "Test Raider"));
     ASSERT_EQ(confirmCmd(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
     Server_Card *trigger = zone(players[0], ZoneNames::STACK)->getCards().first();
@@ -689,7 +689,7 @@ TEST_F(CombatUndoSpells, AttackTriggerResolveUndoRefusedAfterLaterBoardChange)
 TEST_F(CombatUndoSpells, ConfirmAfterEarlierSpellDoesNotAttachAdvanceToSpell)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *bear = put(players[0], "Test Bear");
     Server_Card *spell = put(players[0], "Test Insight", ZoneNames::STACK);
     const int handBefore = zone(players[0], ZoneNames::HAND)->getCards().size();

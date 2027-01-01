@@ -102,7 +102,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -193,7 +193,7 @@ protected:
 TEST_F(CopyAttackingTest, CopyOfSourceEntersAttackingWhatItsSourceAttacksAndUndoes)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *copier = attacker("Test Copier", 2);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);
@@ -225,7 +225,7 @@ TEST_F(CopyAttackingTest, AutomationOffAutomatesNothing)
 {
     startGame(false);
     place(players[0], "Test Copier", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     EXPECT_TRUE(offers(players[0]).isEmpty());
     EXPECT_FALSE(game->getCombat().isActive());
 }
@@ -251,7 +251,7 @@ TEST_F(CopyAttackingTest, NonActivePlayerResolvingInOpponentsCombatEntersWithout
 {
     startGame();
     place(players[1], "Test Watcher", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Bear", 2);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     ASSERT_EQ(offers(players[1]).size(), 1);
@@ -271,7 +271,7 @@ TEST_F(CopyAttackingTest, ActivePlayerCopyOfNonAttackerAsksWhichOpponentToAttack
 {
     startGame();
     place(players[0], "Test Scout", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Bear", 1);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);
@@ -313,7 +313,7 @@ TEST_F(CopyAttackingTest, SingleOpponentLeftIsTheDefenderWithoutAsking)
     ASSERT_EQ(players[2]->cmdConcede(concede, rc, concedeGes), Response::RespOk);
     concedeGes.sendToGame(game);
     place(players[0], "Test Scout", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Bear", 1);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);

@@ -159,7 +159,7 @@ void runLeaveStep(Server_Game *game,
                   QList<Event_GameLogNotice> &notices,
                   const std::function<bool(int controllerId, int cardId)> &forget = {});
 
-/// The Step::Discard execute case, the ResolveUndoStep::Discard check and undo cases.
+/// The stepkind::Discard execute case, the ResolveUndoStep::Discard check and undo cases.
 void executeDiscardStep(Server_Game *game,
                         const Step &step,
                         GameEventStorage &ges,
@@ -207,8 +207,8 @@ QString planDestroyArm(PlanArmContext &arm,
                        bool targeted,
                        const DestroyDeps &deps);
 
-/// GainLife and LoseLife links (effects/life_handler.cpp), the Step::Life execute case, and the ResolveUndoStep::Life
-/// check and undo cases. @p noteDamage hears a damage step's life loss (step, victim, amount).
+/// GainLife and LoseLife links (effects/life_handler.cpp), the stepkind::Life execute case, and the
+/// ResolveUndoStep::Life check and undo cases. @p noteDamage hears a damage step's life loss (step, victim, amount).
 QString planLifeArm(PlanArmContext &arm,
                     const rules::ScriptAbility &link,
                     const QString &api,
@@ -268,7 +268,7 @@ QString planPumpArm(PlanArmContext &arm,
                     const QString &api,
                     bool targeted,
                     ArmOutcome &outcome);
-/// The Step::Pump execute case and the ResolveUndoStep::EotBuff undo case.
+/// The stepkind::Pump execute case and the ResolveUndoStep::EotBuff undo case.
 void executePumpStep(Server_Game *game, const Step &step, QList<ResolveUndoStep> &recordSteps, GameEventStorage &ges);
 void undoPumpStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
 
@@ -276,7 +276,7 @@ void undoPumpStep(Server_Game *game, const ResolveUndoStep &step, GameEventStora
 using RedirectNoticeFn = std::function<
     Event_GameLogNotice(const Server_Card *redirector, const QString &zone, const QList<ResolveSnapshotCard> &)>;
 
-/// The Step::Counter execute case, the ResolveUndoStep::CounterSpell check and undo cases
+/// The stepkind::Counter execute case, the ResolveUndoStep::CounterSpell check and undo cases
 /// (effects/counter_spell_handler.cpp). undoCounterSpellStep returns the spell it put back on the stack (null when
 /// none), for the caller to restore arrows.
 /// Plans a Counter link on a spell or ability on a stack. @p skipLink: the link is done and does nothing more.
@@ -297,7 +297,7 @@ void executeCounterStep(Server_Game *game,
 QString checkCounterSpellUndo(Server_Game *game, const QList<ResolveUndoStep> &recordSteps, int stepIndex);
 Server_Card *undoCounterSpellStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
 
-/// The Step::Mill execute case, and the ResolveUndoStep::Mill and MillExile check and undo cases
+/// The stepkind::Mill execute case, and the ResolveUndoStep::Mill and MillExile check and undo cases
 /// (effects/mill_handler.cpp). milledZone is where a Mill or MillExile step's cards are; milledCardRef is where the
 /// milled card @p id sits in @p holder as a move addresses it (its id, or its position in a library; -1 gone).
 /// The resolver's bookkeeping a Mill plan reads and writes, beyond PlanArmContext.
@@ -325,6 +325,58 @@ void executeMillStep(Server_Game *game,
                      const RedirectNoticeFn &redirectNotice);
 QString checkMillUndo(Server_Game *game, const ResolveUndoStep &step);
 void undoMillStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
+
+struct TokenArmState; // resolve_internal.h
+
+/// The built-in link an arm handler is asked to plan (EffectPlanContext::arm): the resolver's facts about it, what the
+/// arm takes beyond PlanArmContext, and what the resolver does next.
+struct ArmLink
+{
+    PlanArmContext &context;
+    Server_Game *game;
+    const QString &api;
+    const QString &defined;
+    bool targeted;
+    bool countsTargetedPlayers;
+    bool tokenOwnerReadsTarget; ///< only worked out for a Token link
+    int linkIndex;
+    int startLinkIndex;
+    int stepsBeforeLink;
+    const QList<rules::ScriptAbility> &supportedLinks;
+    const QMap<QString, QString> &svars;
+    QString cardName;
+    const bool &halted;
+    // What the arms take from the resolver.
+    const MillDeps &mill;
+    const DestroyDeps &destroy;
+    const DealDamageDeps &damage;
+    TokenArmState &token;
+    QSet<const Server_Card *> &plannedDiscarded;
+    // What the arm decided.
+    bool returns = false;  ///< the resolver returns plan()'s string (empty: a question is waiting)
+    bool skipLink = false; ///< the link is done: on to the next one
+};
+
+/// A plan arm behind the effect handler registry (EffectHandlerRegistry::findArm()). plan() reads ctx.arm, appends to
+/// its context's steps and sets EffectPlan::counts and EffectPlan::endsChain.
+class ArmHandler : public EffectHandler
+{
+public:
+    /// Whether this arm resolves @p link here; when it does not, the resolver refuses the link.
+    [[nodiscard]] virtual bool claims(const rules::ScriptAbility &, const ArmLink &) const
+    {
+        return true;
+    }
+};
+
+std::shared_ptr<const ArmHandler> makeMillArmHandler();
+std::shared_ptr<const ArmHandler> makeLifeArmHandler();
+std::shared_ptr<const ArmHandler> makeDestroyArmHandler();
+std::shared_ptr<const ArmHandler> makeCounterSpellArmHandler();
+std::shared_ptr<const ArmHandler> makeDealDamageArmHandler();
+std::shared_ptr<const ArmHandler> makeTokenArmHandler();
+std::shared_ptr<const ArmHandler> makeDiscardSacrificeArmHandler();
+std::shared_ptr<const ArmHandler> makePumpArmHandler();
 
 } // namespace resolvearms
 

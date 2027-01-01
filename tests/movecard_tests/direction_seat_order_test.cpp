@@ -279,11 +279,11 @@ TEST_F(DirectionSeatOrderTest, LeftIsTheNextPlayerInTurnOrder)
     giveEachABear();
     resolveChoosing("Test Wall", "Left");
     for (int turn = 0; turn < 4; ++turn) {
-        const int from = indexOf(game->getActivePlayer());
+        const int from = indexOf(game->turn().getActivePlayer());
         ASSERT_GE(from, 0);
         const QList<int> allowed = mayAttack(from);
-        game->nextTurn(true);
-        EXPECT_EQ(allowed, QList<int>{indexOf(game->getActivePlayer())}) << "from player " << from;
+        game->turn().nextTurn(true);
+        EXPECT_EQ(allowed, QList<int>{indexOf(game->turn().getActivePlayer())}) << "from player " << from;
     }
 }
 

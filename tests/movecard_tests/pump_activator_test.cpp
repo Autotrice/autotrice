@@ -174,12 +174,12 @@ TEST_F(PumpActivatorTest, AnotherPlayerActivatesAndPumpsTheSource)
     ASSERT_NE(token, nullptr);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[1], token, ges), Response::RespOk) << noticeText(ges).toStdString();
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().addPower, 2);
-    EXPECT_EQ(game->getEotBuffs().first().targetCardId, ogre->getId());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().addPower, 2);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().targetCardId, ogre->getId());
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[1], undoGes), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(PumpActivatorTest, TheControllerStillActivates)
@@ -192,8 +192,8 @@ TEST_F(PumpActivatorTest, TheControllerStillActivates)
     ASSERT_NE(token, nullptr);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().targetCardId, ogre->getId());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().targetCardId, ogre->getId());
 }
 
 // A plain pump (no Activator$) can't be activated by another player; Activator$ Opponent can.
@@ -210,7 +210,7 @@ TEST_F(PumpActivatorTest, OtherAbilitiesRefuseAnotherPlayer)
     EXPECT_NE(activate(players[0], foe), Response::RespOk);
     EXPECT_NE(stackTop(players[1]), nullptr);
     EXPECT_EQ(stackTop(players[0]), nullptr);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     // The controller still activates a plain pump.
     EXPECT_EQ(activate(players[0], mine), Response::RespOk);
 }

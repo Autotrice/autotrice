@@ -167,7 +167,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -425,7 +425,7 @@ protected:
     {
         GameEventStorage ges;
         ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS, ges), Response::RespOk);
-        game->setActivePhase(6);
+        game->turn().setActivePhase(6);
     }
 
     void declareBlocker(Server_Card *blocker, Server_Card *attacker)
@@ -449,7 +449,7 @@ protected:
     /// Player 0 attacks player 1 with @p attacker; @p blocker (player 1's) blocks it when given; blocks confirmed.
     void attack(Server_Card *attacker, Server_Card *blocker = nullptr)
     {
-        game->setActivePhase(5);
+        game->turn().setActivePhase(5);
         declareAttacker(attacker);
         confirmAttackers();
         if (blocker) {

@@ -129,7 +129,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -294,9 +294,9 @@ protected:
     void toNextUpkeepOfPlayerZero()
     {
         for (int i = 0; i < 3; ++i) {
-            ASSERT_EQ(nextTurnCmd(players[game->getActivePlayer()]), Response::RespOk);
+            ASSERT_EQ(nextTurnCmd(players[game->turn().getActivePlayer()]), Response::RespOk);
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
         ASSERT_EQ(phaseCmd(players[0], 1), Response::RespOk);
     }
 
@@ -527,7 +527,7 @@ TEST_F(CumulativeUpkeepTest, OnlyTheControllersUpkeepTriggers)
     ASSERT_EQ(phaseCmd(players[0], 3), Response::RespOk);
     Server_Card *wall = put(players[0], "Test Aging Wall");
     ASSERT_EQ(nextTurnCmd(players[0]), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
     ASSERT_EQ(phaseCmd(players[1], 1), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
     EXPECT_TRUE(offers(players[1]).isEmpty());

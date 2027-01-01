@@ -330,7 +330,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -727,7 +727,7 @@ TEST_F(SpellCastTriggersTest, SecondSpellTriggerFiresOnlyOnSecondCastAndResetsNe
     EXPECT_EQ(offers(players[0]).size(), 1) << "third spell does not trigger EQ2 again";
 
     // Next turn clears per-player cast counts so the second spell of the new turn offers again.
-    game->nextTurn();
+    game->turn().nextTurn();
     ASSERT_EQ(cast(players[0], "Test Rock"), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(cast(players[0], "Test Bear"), Response::RespOk);
@@ -1009,7 +1009,7 @@ TEST_F(SpellCastTriggersTest, SpellCastOrCopyMatchesACopiedSpell)
 TEST_F(SpellCastTriggersTest, SpentManaOfAMana6SpellOffersTheDrawTriggerAboveTheSpellAndDrawsACard)
 {
     startGame();
-    game->setActivePhase(3); // first main phase: sorcery-speed spells may be cast
+    game->turn().setActivePhase(3); // first main phase: sorcery-speed spells may be cast
     Server_Card *source = place(players[0], "Test Spent Draw", ZoneNames::TABLE);
     ASSERT_NE(source, nullptr);
     Server_Card *spell = castAndPay("Test Big Spell", source, 5);
@@ -1028,7 +1028,7 @@ TEST_F(SpellCastTriggersTest, SpentManaOfAMana6SpellOffersTheDrawTriggerAboveThe
 TEST_F(SpellCastTriggersTest, SpentManaOfAMana5SpellOffersNothing)
 {
     startGame();
-    game->setActivePhase(3); // first main phase: sorcery-speed spells may be cast
+    game->turn().setActivePhase(3); // first main phase: sorcery-speed spells may be cast
     Server_Card *source = place(players[0], "Test Spent Draw", ZoneNames::TABLE);
     ASSERT_NE(castAndPay("Test Mid Spell", source, 4), nullptr);
     EXPECT_TRUE(source->getTapped());
@@ -1038,7 +1038,7 @@ TEST_F(SpellCastTriggersTest, SpentManaOfAMana5SpellOffersNothing)
 TEST_F(SpellCastTriggersTest, SpentManaOfADragonSpellGainsLifeAndANonDragonOffersNothing)
 {
     startGame();
-    game->setActivePhase(3); // first main phase: sorcery-speed spells may be cast
+    game->turn().setActivePhase(3); // first main phase: sorcery-speed spells may be cast
     Server_Card *source = place(players[0], "Test Spent Life", ZoneNames::TABLE);
     ASSERT_NE(castAndPay("Test Dragon", source, 1), nullptr);
     const QList<Server_Card *> mine = offers(players[0]);
@@ -1051,7 +1051,7 @@ TEST_F(SpellCastTriggersTest, SpentManaOfADragonSpellGainsLifeAndANonDragonOffer
 TEST_F(SpellCastTriggersTest, SpentManaOfANonDragonSpellOffersNothing)
 {
     startGame();
-    game->setActivePhase(3); // first main phase: sorcery-speed spells may be cast
+    game->turn().setActivePhase(3); // first main phase: sorcery-speed spells may be cast
     Server_Card *source = place(players[0], "Test Spent Life", ZoneNames::TABLE);
     ASSERT_NE(castAndPay("Test Bear", source, 1), nullptr);
     EXPECT_TRUE(source->getTapped());
@@ -1061,7 +1061,7 @@ TEST_F(SpellCastTriggersTest, SpentManaOfANonDragonSpellOffersNothing)
 TEST_F(SpellCastTriggersTest, SpentManaOfADragonSpellOffersTheScryTrigger)
 {
     startGame();
-    game->setActivePhase(3); // first main phase: sorcery-speed spells may be cast
+    game->turn().setActivePhase(3); // first main phase: sorcery-speed spells may be cast
     Server_Card *source = place(players[0], "Test Spent Scry", ZoneNames::TABLE);
     ASSERT_NE(castAndPay("Test Dragon", source, 1), nullptr);
     EXPECT_EQ(offers(players[0]).size(), 1);
@@ -1070,7 +1070,7 @@ TEST_F(SpellCastTriggersTest, SpentManaOfADragonSpellOffersTheScryTrigger)
 TEST_F(SpellCastTriggersTest, TwoTaggedSourcesOfOneSpellOfferTwoTriggers)
 {
     startGame();
-    game->setActivePhase(3); // first main phase: sorcery-speed spells may be cast
+    game->turn().setActivePhase(3); // first main phase: sorcery-speed spells may be cast
     Server_Card *first = place(players[0], "Test Spent Life", ZoneNames::TABLE);
     Server_Card *second = place(players[0], "Test Spent Scry", ZoneNames::TABLE);
     first->setSummoningSick(false);
@@ -1085,7 +1085,7 @@ TEST_F(SpellCastTriggersTest, TwoTaggedSourcesOfOneSpellOfferTwoTriggers)
 TEST_F(SpellCastTriggersTest, ManaSpentByHandOnACastSpellOffersNothing)
 {
     startGame();
-    game->setActivePhase(3); // first main phase: sorcery-speed spells may be cast
+    game->turn().setActivePhase(3); // first main phase: sorcery-speed spells may be cast
     place(players[0], "Test Spent Draw", ZoneNames::TABLE);
     ASSERT_EQ(cast(players[0], "Test Big Spell"), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
@@ -1094,7 +1094,7 @@ TEST_F(SpellCastTriggersTest, ManaSpentByHandOnACastSpellOffersNothing)
 TEST_F(SpellCastTriggersTest, SpentManaTappedBeforeThePaymentOffersItsTriggerAndUndoWithdrawsIt)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Player *me = players[0];
     Server_Card *source = place(me, "Test Spent Draw", ZoneNames::TABLE);
     ASSERT_NE(source, nullptr);
@@ -1136,7 +1136,7 @@ TEST_F(SpellCastTriggersTest, SpentManaTappedBeforeThePaymentOffersItsTriggerAnd
 TEST_F(SpellCastTriggersTest, SpentManaTapFirstThenPayEntirelyFromThePoolOffersItsTrigger)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Player *me = players[0];
     Server_Card *source = place(me, "Test Spent Draw", ZoneNames::TABLE);
     ASSERT_NE(source, nullptr);
@@ -1182,7 +1182,7 @@ TEST_F(SpellCastTriggersTest, SpentManaTapFirstThenPayEntirelyFromThePoolOffersI
 TEST_F(SpellCastTriggersTest, MixedFloatingPoolLogsANoticeNamingTheSourceAndOffersNothing)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Player *me = players[0];
     Server_Card *source = place(me, "Test Spent Life", ZoneNames::TABLE);
     ASSERT_NE(source, nullptr);
@@ -1228,7 +1228,7 @@ TEST_F(SpellCastTriggersTest, MixedFloatingPoolLogsANoticeNamingTheSourceAndOffe
 TEST_F(SpellCastTriggersTest, FloatingTaggedManaLeftUnspentOffersNothing)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Player *me = players[0];
     Server_Card *source = place(me, "Test Spent Draw", ZoneNames::TABLE);
     ASSERT_NE(source, nullptr);
@@ -1416,7 +1416,7 @@ TEST(SpentTriggerCoverage, SunkenPalaceNoLongerReportsTheSpentTriggerTag)
 TEST_F(SpellCastTriggersTest, SpentManaOnACreatureSpellAnimatesItToABase4By3)
 {
     startGame();
-    game->setActivePhase(3); // first main phase
+    game->turn().setActivePhase(3); // first main phase
     Server_Card *source = place(players[0], "Test Spent Animate", ZoneNames::TABLE);
     ASSERT_NE(source, nullptr);
     Server_Card *spell = castAndPay("Test Bear", source, 1);
@@ -1438,7 +1438,7 @@ TEST_F(SpellCastTriggersTest, SpentManaOnACreatureSpellAnimatesItToABase4By3)
 TEST_F(SpellCastTriggersTest, SpentManaOnANoncreatureSpellOffersNoAnimate)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Card *source = place(players[0], "Test Spent Animate", ZoneNames::TABLE);
     ASSERT_NE(castAndPay("Test Rock", source, 1), nullptr);
     EXPECT_TRUE(offers(players[0]).isEmpty());
@@ -1447,7 +1447,7 @@ TEST_F(SpellCastTriggersTest, SpentManaOnANoncreatureSpellOffersNoAnimate)
 TEST_F(SpellCastTriggersTest, SpentManaOnAnAuraSpellCreatesAGremlinAndANonAuraOffersNothing)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Card *source = place(players[0], "Test Spent Token", ZoneNames::TABLE);
     ASSERT_NE(castAndPay("Test Aura Spell", source, 1), nullptr);
     const QList<Server_Card *> mine = offers(players[0]);
@@ -1466,7 +1466,7 @@ TEST_F(SpellCastTriggersTest, SpentManaOnAnAuraSpellCreatesAGremlinAndANonAuraOf
 TEST_F(SpellCastTriggersTest, SpentManaOnANonAuraSpellOffersNoGremlin)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Card *source = place(players[0], "Test Spent Token", ZoneNames::TABLE);
     ASSERT_NE(castAndPay("Test Bear", source, 1), nullptr);
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "a Bear is not an Aura";

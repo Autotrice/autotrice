@@ -107,7 +107,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), 0);
+        ASSERT_EQ(game->turn().getActivePlayer(), 0);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -184,7 +184,7 @@ protected:
         buff.targetPlayerId = owner;
         buff.targetCardId = card->getId();
         buff.goadedBy = goader;
-        game->addEotBuffs({buff});
+        game->buffs().addEotBuffs({buff});
     }
 };
 

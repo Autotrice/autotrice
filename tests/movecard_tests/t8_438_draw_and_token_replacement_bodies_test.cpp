@@ -328,7 +328,7 @@ TEST_F(T8438DrawAndTokenReplacementBodiesTest, TheCaseAddsAClueOnlyOnceSolved)
 /// Puts a Test Bear into the combat of player A's declare attackers step, attacking player B.
 void declareBear(Server_Game *game, Server_Player *attacker, Server_Card *bear, int defender)
 {
-    game->setActivePhase(5); // declare attackers
+    game->turn().setActivePhase(5); // declare attackers
     Command_DeclareAttacker declare;
     declare.set_card_id(bear->getId());
     declare.set_defender_player_id(defender);

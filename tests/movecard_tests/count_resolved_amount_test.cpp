@@ -224,7 +224,7 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -409,7 +409,7 @@ TEST_F(CountResolvedAmountTest, ResolvedThisTurnCountsThisResolutionAndResetsEac
     resolveOnlyOffer(2);
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     resolveOnlyOffer(2); // the undone resolution does not count
-    game->nextTurn();
+    game->turn().nextTurn();
     bearEnters();
     resolveOnlyOffer(1);
 }

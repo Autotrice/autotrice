@@ -293,7 +293,7 @@ TEST_F(RememberedEffectTest, TheShieldEndsWithTheTurn)
     ASSERT_NO_FATAL_FAILURE(fireBolt("Test Bolt", players[1]));
     EXPECT_EQ(life(players[1]), 40);
 
-    game->nextTurn();
+    game->turn().nextTurn();
     ASSERT_NO_FATAL_FAILURE(fireBolt("Test Bolt", players[1]));
     EXPECT_EQ(life(players[1]), 37) << "the Effect lapsed with the turn";
 }
@@ -338,7 +338,7 @@ TEST_F(RememberedEffectTest, TheChosenNameBansCastingOnlyThatName)
         serverrules::castRestriction(game, server.library, players[1]->getPlayerId(), other, ZoneNames::HAND).isEmpty())
         << "another name is not";
 
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_TRUE(
         serverrules::castRestriction(game, server.library, players[1]->getPlayerId(), named, ZoneNames::HAND).isEmpty())
         << "the Effect lapsed with the turn";

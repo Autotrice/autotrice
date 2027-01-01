@@ -914,7 +914,7 @@ TEST_F(FightKeywordsTest, EachDamageAsksEachLineAboutTheDamageItDeals)
     }
 }
 
-// #4840, CR 708.2a: being face down takes a permanent's own abilities, not the keywords an Equipment gives it.
+// CR 708.2a: being face down takes a permanent's own abilities, not the keywords an Equipment gives it.
 TEST_F(FightKeywordsTest, AFaceDownFighterKeepsTheKeywordsItsEquipmentGives)
 {
     startGame();

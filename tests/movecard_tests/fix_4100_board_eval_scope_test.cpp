@@ -118,7 +118,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -237,7 +237,7 @@ TEST_F(BoardEvalScopeTest, TurnStartPowerSurgeCountBuildsOneScopedIndex)
         game->recomputeStatics(ges);
     }
     const Counts before = indexCounts();
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     const Counts used = deltaSince(before);
     EXPECT_EQ(game->getTurnHistory()->untappedLandsAtTurnStart.value(players[1]->getPlayerId()), 18);
     EXPECT_EQ(used.unscoped, 0U) << "turn start built " << used.builds << " indexes, " << used.unscoped
@@ -257,7 +257,7 @@ TEST_F(BoardEvalScopeTest, DeclareAttackersCommandAndRestrictionChecksShareScope
         }
     }
     ASSERT_NE(attacker, nullptr);
-    game->setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
+    game->turn().setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
 
     const Counts before = indexCounts();
     ASSERT_EQ(declareAttackersCommand(players[0], attacker, players[1]->getPlayerId()), Response::RespOk);
@@ -317,10 +317,10 @@ TEST_F(BoardEvalScopeTest, CombatDamagePlanningAndKeywordDivisionBuildOneScopedI
         GameEventStorage ges;
         game->recomputeStatics(ges);
     }
-    game->setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
+    game->turn().setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
     ASSERT_EQ(declareAttackersCommand(players[0], orgg, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirmCombatCommand(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
-    game->setActivePhase(combat::DECLARE_BLOCKERS_PHASE);
+    game->turn().setActivePhase(combat::DECLARE_BLOCKERS_PHASE);
     ASSERT_EQ(confirmCombatCommand(players[1], Command_ConfirmCombat::BLOCKERS), Response::RespOk);
 
     // The division keyword asks the attacking player how the Orgg splits its damage among the defender's creatures:

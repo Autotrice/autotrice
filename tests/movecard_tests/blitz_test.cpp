@@ -136,7 +136,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -314,7 +314,7 @@ protected:
     /// Player 0 attacks player 1 with @p attacker, which @p blocker blocks, and combat damage is dealt.
     void fight(const Server_Card *attacker, const Server_Card *blocker)
     {
-        game->setActivePhase(5);
+        game->turn().setActivePhase(5);
         GameCommand declare;
         auto *attack = declare.MutableExtension(Command_DeclareAttacker::ext);
         attack->set_card_id(attacker->getId());
@@ -323,7 +323,7 @@ protected:
         GameCommand attackers;
         attackers.MutableExtension(Command_ConfirmCombat::ext)->set_step(Command_ConfirmCombat::ATTACKERS);
         ASSERT_EQ(send(players[0], attackers), Response::RespOk);
-        game->setActivePhase(6);
+        game->turn().setActivePhase(6);
         GameCommand block;
         auto *declared = block.MutableExtension(Command_DeclareBlocker::ext);
         declared->set_card_id(blocker->getId());
@@ -333,7 +333,7 @@ protected:
         GameCommand blockers;
         blockers.MutableExtension(Command_ConfirmCombat::ext)->set_step(Command_ConfirmCombat::BLOCKERS);
         ASSERT_EQ(send(players[1], blockers), Response::RespOk);
-        game->setActivePhase(7);
+        game->turn().setActivePhase(7);
         GameCommand damage;
         damage.MutableExtension(Command_DealCombatDamage::ext);
         ASSERT_EQ(send(players[0], damage), Response::RespOk);
@@ -441,7 +441,7 @@ TEST_F(BlitzTest, SacrificedAtTheEndStepItDrawsACard)
     Server_Card *card = castBlitzer(p, true);
     ASSERT_NE(card, nullptr);
     const int hand = handSize(p);
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     resolveOnlyOffer(p);
     ASSERT_TRUE(in(p, ZoneNames::GRAVE, card)) << "sacrificed";
     EXPECT_EQ(handSize(p), hand);
@@ -455,7 +455,7 @@ TEST_F(BlitzTest, CastNormallyItStaysAndDrawsNothing)
     Server_Player *p = players[0];
     Server_Card *card = castBlitzer(p, false);
     ASSERT_NE(card, nullptr);
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     EXPECT_TRUE(offers(p).isEmpty());
     ASSERT_TRUE(in(p, ZoneNames::TABLE, card));
     castAt(players[1], "Test Kill", card);
@@ -474,7 +474,7 @@ TEST_F(BlitzTest, DestroyedItDrawsACardAndTheEndStepDoesNothingMore)
     ASSERT_TRUE(in(p, ZoneNames::GRAVE, card));
     resolveOnlyOffer(p);
     EXPECT_EQ(handSize(p), hand + 1);
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     resolveOnlyOffer(p);
     EXPECT_TRUE(in(p, ZoneNames::GRAVE, card));
     EXPECT_EQ(handSize(p), hand + 1);
@@ -548,7 +548,7 @@ TEST_F(BlitzTest, ItsControllerAsItDiedDrawsTheCard)
     castAt(thief, "Test Steal", card);
     ASSERT_TRUE(in(thief, ZoneNames::TABLE, card));
     const int hand = handSize(p);
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     resolveOnlyOffer(p);
     EXPECT_TRUE(in(thief, ZoneNames::TABLE, card)) << "a player can't sacrifice what they don't control";
     const int thiefHand = handSize(thief);
@@ -641,7 +641,7 @@ TEST_F(BlitzTest, BlinkedItIsANewCreatureThatStays)
     ASSERT_NE(card, nullptr);
     move(p, card, ZoneNames::TABLE, ZoneNames::EXILE);
     move(p, card, ZoneNames::EXILE, ZoneNames::TABLE);
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     resolveOnlyOffer(p);
     EXPECT_TRUE(in(p, ZoneNames::TABLE, card));
 }
@@ -673,7 +673,7 @@ TEST_P(StolenTokenTest, ItsRemovalIsSentForThePlayerWhoHadIt)
         castAt(p, way, token);
         if (way == "Test Doom") {
             ASSERT_TRUE(in(thief, ZoneNames::TABLE, token));
-            game->setActivePhase(kEndStep);
+            game->turn().setActivePhase(kEndStep);
         }
     }
     EXPECT_EQ(tokenOn(thief, ZoneNames::TABLE), nullptr);
@@ -755,7 +755,7 @@ TEST_F(BlitzTest, AStolenCreatureDestroyedAtTheEndStepIsItsLastControllers)
     steal(omen);
     castAt(p, "Test Doom", omen);
     ASSERT_TRUE(in(thief, ZoneNames::TABLE, omen));
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     ASSERT_TRUE(in(p, ZoneNames::GRAVE, omen));
     EXPECT_TRUE(offers(p).isEmpty());
     EXPECT_EQ(offers(thief).size(), 1);
@@ -872,7 +872,7 @@ TEST_F(BlitzTest, ACopyOfTheSpellWasBlitzedToo)
     ASSERT_NE(token, nullptr);
     resolveOnlyOffer(p); // haste and the end step sacrifice
     const int hand = handSize(p);
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     resolveOnlyOffer(p);
     ASSERT_EQ(tokenOn(p, ZoneNames::TABLE), nullptr) << "sacrificed";
     resolveOnlyOffer(p);
@@ -885,14 +885,14 @@ TEST_F(BlitzTest, UndoingTheSacrificeKeepsItBlitzed)
     Server_Player *p = players[0];
     Server_Card *card = castBlitzer(p, true);
     ASSERT_NE(card, nullptr);
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     resolveOnlyOffer(p);
     ASSERT_TRUE(in(p, ZoneNames::GRAVE, card));
     GameCommand undo;
     undo.MutableExtension(Command_UndoResolve::ext);
     ASSERT_EQ(send(p, undo), Response::RespOk);
     ASSERT_TRUE(in(p, ZoneNames::TABLE, card));
-    EXPECT_TRUE(card->isBlitzed());
+    EXPECT_TRUE(card->castAs().mode == CastMode::Blitz);
 }
 
 TEST_F(BlitzTest, ABlitzPaidByHandIsLeftToThePlayer)
@@ -940,7 +940,7 @@ TEST_F(BlitzTest, ABlitzGivenForGoodInHandIsLeftToThePlayer)
     buff.targetCardId = EndOfTurnBuff::kOffBattlefield;
     buff.duration = serverrules::Duration::perpetualOn(ogre);
     buff.addKeywords = {"Blitz:CardManaCost:Spell.Creature"};
-    game->addEotBuffs({buff});
+    game->buffs().addEotBuffs({buff});
     const Response_PayCost refused = pay(p, ogre, true, 4);
     EXPECT_FALSE(refused.paid());
     ASSERT_GT(refused.issues_size(), 0);

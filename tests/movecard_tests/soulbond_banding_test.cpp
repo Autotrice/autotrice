@@ -129,7 +129,7 @@ static Response::ResponseCode dealDamage(Server_Player *player)
 /// Player 0 attacks player 1 with @p attacker and player 1 blocks it with @p blocker.
 static void runBlock(Server_Game *game, Server_Player *const *players, Server_Card *attacker, Server_Card *blocker)
 {
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     {
         Command_DeclareAttacker cmd;
         cmd.set_card_id(attacker->getId());
@@ -142,7 +142,7 @@ static void runBlock(Server_Game *game, Server_Player *const *players, Server_Ca
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
     }
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     Command_DeclareBlocker cmd;
     cmd.set_card_id(blocker->getId());
     cmd.set_attacker_player_id(0);

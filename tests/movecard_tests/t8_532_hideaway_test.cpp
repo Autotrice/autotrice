@@ -397,7 +397,7 @@ TEST_F(T8HideawayTest, APlainDigExilesAreRecordedForTheSpellsExiledWithLine)
     EXPECT_EQ(records.first().second.first(), exiled);
 
     // The spell's delayed ExiledWith line finds the record once the end step comes.
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     Server_Card *offer = offerOn(players[0]);
     ASSERT_NE(offer, nullptr);
     GameEventStorage retGes;

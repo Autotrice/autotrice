@@ -445,7 +445,7 @@ TEST_F(DoubledTriggersMutateTest, PanharmoniconAttacksDoublesAttackersDeclaredAn
     put(players[0], "Test Decl One Tgt");
     Server_Card *bear = put(players[0], "Test Bear");
 
-    game->setActivePhase(5); // Declare Attackers
+    game->turn().setActivePhase(5); // Declare Attackers
     {
         Command_DeclareAttacker cmd;
         cmd.set_card_id(bear->getId());
@@ -497,7 +497,7 @@ TEST_F(DoubledTriggersMutateTest, PanharmoniconAnyDoublesWardAndDamageDoneOnceWi
     // Combat damage from two creatures to one opponent in one batch sums DamageAmount for BOTH doubled DamageDoneOnce
     // offers.
     Server_Card *bear = put(players[0], "Test Bear");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     for (Server_Card *attacker : {warder, bear}) {
         Command_DeclareAttacker cmd;
         cmd.set_card_id(attacker->getId());
@@ -511,7 +511,7 @@ TEST_F(DoubledTriggersMutateTest, PanharmoniconAnyDoublesWardAndDamageDoneOnceWi
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(6);
+        game->turn().setActivePhase(6);
         Command_ConfirmCombat blocks;
         blocks.set_step(Command_ConfirmCombat::BLOCKERS);
         GameEventStorage g2;

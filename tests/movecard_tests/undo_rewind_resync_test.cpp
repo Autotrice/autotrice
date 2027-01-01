@@ -213,7 +213,7 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-        game->setActivePhase(3); // the first main phase, where lands are played
+        game->turn().setActivePhase(3); // the first main phase, where lands are played
         clearReceived(uis);
     }
 
@@ -365,7 +365,7 @@ protected:
     /// The player whose turn it is (the one whose commands the manual-play checks allow).
     Server_Player *active() const
     {
-        return players[game->getActivePlayer()];
+        return players[game->turn().getActivePlayer()];
     }
 };
 
@@ -424,26 +424,26 @@ TEST_F(UndoRewindResyncTest, AStepByStepRewindOfMixedEntriesAlsoSendsOneResync)
 TEST_F(UndoRewindResyncTest, TheResyncMatchesTheRestoredServerState)
 {
     Server_Player *p = active();
-    const int phaseBefore = game->getActivePhase();
+    const int phaseBefore = game->turn().getActivePhase();
     Server_Card *land = put(p, "Test Meadow", ZoneNames::HAND);
     ASSERT_EQ(run(p, moveCommand(p, ZoneNames::HAND, ZoneNames::TABLE, land)), Response::RespOk);
     GameCommand phase;
     phase.MutableExtension(Command_SetActivePhase::ext)->set_phase(phaseBefore + 1);
     ASSERT_EQ(run(p, phase), Response::RespOk);
-    ASSERT_EQ(game->getActivePhase(), phaseBefore + 1);
+    ASSERT_EQ(game->turn().getActivePhase(), phaseBefore + 1);
     ASSERT_EQ(newest().kind, ResolveRecord::Snapshot);
     clearReceived(uis);
 
     ASSERT_EQ(undo(p), Response::RespOk); // takes back the phase change
-    ASSERT_EQ(game->getActivePhase(), phaseBefore);
+    ASSERT_EQ(game->turn().getActivePhase(), phaseBefore);
     ASSERT_EQ(undo(p), Response::RespOk); // takes back the land
     EXPECT_EQ(land->getZone()->getName(), QString(ZoneNames::HAND));
 
     const Seen s = seen(uis[p->getPlayerId()]);
     ASSERT_EQ(s.states.size(), 2); // one per undo command
     const Event_GameStateChanged &state = s.states.last();
-    EXPECT_EQ(int(state.active_phase()), game->getActivePhase());
-    EXPECT_EQ(int(state.active_player_id()), game->getActivePlayer());
+    EXPECT_EQ(int(state.active_phase()), game->turn().getActivePhase());
+    EXPECT_EQ(int(state.active_player_id()), game->turn().getActivePlayer());
     const ServerInfo_Zone *table = zoneOf(state, p->getPlayerId(), ZoneNames::TABLE);
     const ServerInfo_Zone *hand = zoneOf(state, p->getPlayerId(), ZoneNames::HAND);
     ASSERT_NE(table, nullptr);

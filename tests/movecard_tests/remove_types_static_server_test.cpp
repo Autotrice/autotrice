@@ -537,12 +537,12 @@ TEST_F(RemoveTypesStaticTest, PlaneswalkerIsANinjaCreatureOnItsControllersTurn)
 {
     startGame();
     Server_Card *walker = put(players[0], "Test Walker", ZoneNames::TABLE);
-    game->setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePlayer(players[0]->getPlayerId());
     EXPECT_EQ(typesOf(walker), (QStringList{"Legendary", "Creature", "Ninja"})); // Kaito is no creature type
     EXPECT_FALSE(recompute().contains(walker));
     EXPECT_EQ(walker->getPT(), QString("3/4"));
     EXPECT_EQ(kw(walker).keywords, (QStringList{"Hexproof"}));
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     EXPECT_EQ(typesOf(walker), (QStringList{"Legendary", "Planeswalker", "Kaito"}));
     recompute();
     EXPECT_TRUE(walker->getPT().isEmpty());

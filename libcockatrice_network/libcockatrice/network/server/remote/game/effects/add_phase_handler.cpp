@@ -136,7 +136,7 @@ public:
         if (rules::AddPhaseLinkSpec(link).hasConditionPlayerTurn()) {
             const bool wantsOwnTurn =
                 rules::AddPhaseLinkSpec(link).conditionPlayerTurn().trimmed() == QLatin1String("True");
-            const bool isOwnTurn = ctx.caster && ctx.game->getActivePlayer() == ctx.caster->getPlayerId();
+            const bool isOwnTurn = ctx.caster && ctx.game->turn().getActivePlayer() == ctx.caster->getPlayerId();
             if (wantsOwnTurn != isOwnTurn) {
                 return {}; // the condition failed: this link does nothing, like any other Condition*.
             }
@@ -147,14 +147,14 @@ public:
                 return QStringLiteral("%1 has a ConditionPhases$ the server does not know; resolve it by hand")
                     .arg(link.api);
             }
-            if (!phases.contains(ctx.game->getActivePhase())) {
+            if (!phases.contains(ctx.game->turn().getActivePhase())) {
                 return {}; // the condition failed: this link does nothing and the rest of the chain runs.
             }
         }
         // BeforeFirstPostCombatMainEnd$ True: past the second main phase (end step) it is too late to add the phase
         // after it, so the link does nothing.
         if (rules::AddPhaseLinkSpec(link).beforeFirstPostCombatMainEnd().trimmed() == QLatin1String("True") &&
-            (ctx.game->hasMainTwoEndedThisTurn() || ctx.game->getActivePhase() > 9)) {
+            (ctx.game->hasMainTwoEndedThisTurn() || ctx.game->turn().getActivePhase() > 9)) {
             return {};
         }
         int startPhase = -1;
@@ -163,9 +163,10 @@ public:
         }
         const QString extraPhaseName = rules::AddPhaseLinkSpec(link).extraPhase();
         const int exitPhase = rules::addphase::extraPhaseExit(extraPhaseName, startPhase);
-        int afterPhase = ctx.game->getActivePhase();
+        int afterPhase = ctx.game->turn().getActivePhase();
         if (rules::AddPhaseLinkSpec(link).hasAfterPhase()) {
-            afterPhase = afterPhaseNumber(rules::AddPhaseLinkSpec(link).afterPhase(), ctx.game->getActivePhase());
+            afterPhase =
+                afterPhaseNumber(rules::AddPhaseLinkSpec(link).afterPhase(), ctx.game->turn().getActivePhase());
             if (afterPhase == -1) {
                 return QStringLiteral("%1 has no AfterPhase$ the server knows; resolve it by hand").arg(link.api);
             }
@@ -189,7 +190,7 @@ public:
         if (ctx.library) {
             // The extra steps come in this turn, so they are the active player's.
             effectsupport::EventSubject begins;
-            begins.player = qobject_cast<Server_Player *>(ctx.game->getPlayer(ctx.game->getActivePlayer()));
+            begins.player = qobject_cast<Server_Player *>(ctx.game->getPlayer(ctx.game->turn().getActivePlayer()));
             for (int phase = startPhase; phase <= exitPhase; ++phase) {
                 begins.phases.append(phase);
             }
@@ -220,7 +221,7 @@ public:
             onStart = [game = ctx.game, library = ctx.library, controllerId = ctx.caster->getPlayerId(), source,
                        vars = *svars, next = rules::AddPhaseLinkSpec(link).extraPhaseDelayedTriggerExecute().trimmed(),
                        ownCombatOnly] {
-                if (ownCombatOnly && game->getActivePlayer() != controllerId) {
+                if (ownCombatOnly && game->turn().getActivePlayer() != controllerId) {
                     return;
                 }
                 runDelayedExecute(game, library, controllerId, source, vars, next);

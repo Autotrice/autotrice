@@ -303,9 +303,9 @@ TEST_F(CloneGainAbilityTest, RealVolrathActivatedTwiceInTheWindowRevertsToVolrat
         planClone(*this, QString(line).remove(QStringLiteral("Duration$ UntilYourNextTurn | ")), volrath, forest, other)
             .contains(QStringLiteral("is already a temporary copy; copy by hand")));
     const int mine = players[0]->getPlayerId();
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     EXPECT_EQ(volrath->getCopyOf(), QString("Test Plains"));
-    game->setActivePlayer(mine);
+    game->turn().setActivePlayer(mine);
     EXPECT_FALSE(volrath->isTempCopy());
     EXPECT_TRUE(volrath->getCopyOf().isEmpty());
     EXPECT_TRUE(volrath->getCopyMods().isEmpty());

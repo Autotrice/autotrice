@@ -405,8 +405,8 @@ TEST_F(EquipEffectTest, SorcerySpeedIsAdvisoryNeverABlock)
     EXPECT_TRUE(off.first().contains(QStringLiteral("sorcery speed")));
 
     // In the controller's main phase with nothing else on the stack there is nothing to say.
-    game->setActivePlayer(players[0]->getPlayerId());
-    game->setActivePhase(3);
+    game->turn().setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePhase(3);
     GameEventStorage clean;
     Server_Card *second = put(players[0], "Test Banner", ZoneNames::TABLE);
     // The first token is still on the stack, so the advisory fires again; clear it by moving it away.

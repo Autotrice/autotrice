@@ -304,7 +304,7 @@ TEST_F(LimitTest, TheCountStartsOverNextTurn)
     GameEventStorage ges;
     ASSERT_EQ(tapAny(bloom, ges), Response::RespOk);
     ASSERT_NE(tapAny(bloom, ges), Response::RespOk);
-    game->nextTurn();
+    game->turn().nextTurn();
     // Whatever the pool held is gone or not, a fresh Forest tap makes sure there is mana to pay with.
     Server_Card *forest = put(players[0], QStringLiteral("Forest"));
     ASSERT_EQ(tap(players[0], forest, ges).code, Response::RespOk);

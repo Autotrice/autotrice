@@ -332,7 +332,7 @@ protected:
 
     Server_Player *activePlayer() const
     {
-        return qobject_cast<Server_Player *>(game->getPlayers().value(game->getActivePlayer()));
+        return qobject_cast<Server_Player *>(game->getPlayers().value(game->turn().getActivePlayer()));
     }
 
     static Response::ResponseCode incCounter(Server_Player *player, int counterId, int delta, GameEventStorage &ges)
@@ -771,25 +771,25 @@ TEST_F(CommanderRulesTest, MonarchDrawsOnceAtOwnEndStep)
     EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), monarch->getPlayerId());
 
     const int before = handSize(monarch);
-    game->setActivePhase(9);
+    game->turn().setActivePhase(9);
     EXPECT_EQ(handSize(monarch), before);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(handSize(monarch), before + 1);
     // Toggling back into the end step, then ending the turn, draws nothing more.
-    game->setActivePhase(9);
-    game->setActivePhase(10);
-    game->nextTurn();
+    game->turn().setActivePhase(9);
+    game->turn().setActivePhase(10);
+    game->turn().nextTurn();
     EXPECT_EQ(handSize(monarch), before + 1);
 
     // Other players' end steps don't draw for the monarch.
-    game->setActivePhase(10);
-    game->nextTurn();
-    game->nextTurn();
+    game->turn().setActivePhase(10);
+    game->turn().nextTurn();
+    game->turn().nextTurn();
     EXPECT_EQ(handSize(monarch), before + 1);
 
     // Back on the monarch's turn, skipping straight to the next turn still draws once.
     ASSERT_EQ(activePlayer(), monarch);
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_EQ(handSize(monarch), before + 2);
 }
 
@@ -809,7 +809,7 @@ TEST_F(CommanderRulesTest, DesignationsAreExclusiveAndPassOnWhenHolderConcedes)
     ASSERT_EQ(active->cmdConcede(Command_Concede(), rc, ges), Response::RespOk);
     ASSERT_TRUE(game->getGameStarted());
     ASSERT_NE(activePlayer(), active);
-    EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), game->getActivePlayer());
+    EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), game->turn().getActivePlayer());
 
     // A non-active holder conceding hands it to the active player.
     Server_Player *holder = playerC == activePlayer() ? playerB : playerC;
@@ -827,14 +827,14 @@ TEST_F(CommanderRulesTest, HandSizeNoticeWhenTurnEndsAboveSeven)
     player->drawCards(ges, 8);
     ASSERT_EQ(handSize(player), 8);
     uiA->notices.clear();
-    game->nextTurn(true); // kept: the notice is what these tests check, the hold has its own test
+    game->turn().nextTurn(true); // kept: the notice is what these tests check, the hold has its own test
     EXPECT_EQ(uiA->notices.count(Event_GameLogNotice::HAND_SIZE_EXCEEDED), 1);
 
     // Seven is fine.
     Server_Player *next = activePlayer();
     next->drawCards(ges, 7);
     uiA->notices.clear();
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_EQ(uiA->notices.count(Event_GameLogNotice::HAND_SIZE_EXCEEDED), 0);
 }
 
@@ -1018,14 +1018,14 @@ TEST_F(CommanderRulesTest, MonarchWithEmptyLibraryEmitsEmptyLibraryDrawNotice)
     ASSERT_TRUE(zone(monarch, ZoneNames::DECK)->getCards().isEmpty());
 
     uiA->notices.clear();
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(uiA->notices.count(Event_GameLogNotice::MONARCH_DRAW), 0);
     EXPECT_EQ(uiA->notices.count(Event_GameLogNotice::EMPTY_LIBRARY_DRAW), 1);
 
     // Re-entering the end step or ending the turn does not emit a duplicate notice.
-    game->setActivePhase(9);
-    game->setActivePhase(10);
-    game->nextTurn();
+    game->turn().setActivePhase(9);
+    game->turn().setActivePhase(10);
+    game->turn().nextTurn();
     EXPECT_EQ(uiA->notices.count(Event_GameLogNotice::EMPTY_LIBRARY_DRAW), 1);
 }
 
@@ -1041,7 +1041,7 @@ TEST_F(CommanderRulesTest, ActiveMonarchConcedingClearsBeforeAssigningNextPlayer
     ASSERT_EQ(active->cmdConcede(Command_Concede(), rc, ges), Response::RespOk);
     ASSERT_GE(uiB->monarchChanges.size(), 2);
     EXPECT_EQ(uiB->monarchChanges[0], (QPair<int, bool>{active->getPlayerId(), false}));
-    EXPECT_EQ(uiB->monarchChanges[1], (QPair<int, bool>{game->getActivePlayer(), true}));
+    EXPECT_EQ(uiB->monarchChanges[1], (QPair<int, bool>{game->turn().getActivePlayer(), true}));
 }
 
 TEST_F(CommanderRulesTest, HighestD20RollTakesTheFirstTurn)
@@ -1051,7 +1051,7 @@ TEST_F(CommanderRulesTest, HighestD20RollTakesTheFirstTurn)
     rng = &d20Rng;
     startGame(true, 3);
 
-    EXPECT_EQ(game->getActivePlayer(), playerB->getPlayerId());
+    EXPECT_EQ(game->turn().getActivePlayer(), playerB->getPlayerId());
     const QList<QPair<int, int>> expected = {
         {playerA->getPlayerId(), 7}, {playerB->getPlayerId(), 15}, {playerC->getPlayerId(), 12}};
     EXPECT_EQ(uiA->rolls, expected);
@@ -1065,7 +1065,7 @@ TEST_F(CommanderRulesTest, TiedHighestRollsRollAgain)
     rng = &d20Rng;
     startGame(true, 3);
 
-    EXPECT_EQ(game->getActivePlayer(), playerC->getPlayerId());
+    EXPECT_EQ(game->turn().getActivePlayer(), playerC->getPlayerId());
     ASSERT_EQ(uiB->rolls.size(), 5);
     EXPECT_EQ(uiB->rolls.at(3), qMakePair(playerA->getPlayerId(), 9));
     EXPECT_EQ(uiB->rolls.at(4), qMakePair(playerC->getPlayerId(), 16));

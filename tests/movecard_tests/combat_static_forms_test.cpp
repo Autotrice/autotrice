@@ -188,7 +188,7 @@ protected:
     /// Declares @p attacker at player 1, then blocks it with @p blocker and moves to the damage step.
     void blockedCombat(Server_Card *attacker, Server_Card *blocker)
     {
-        game->setActivePhase(5);
+        game->turn().setActivePhase(5);
         GameEventStorage ges;
         ResponseContainer rc(0);
         Command_DeclareAttacker declare;
@@ -199,7 +199,7 @@ protected:
         Command_ConfirmCombat confirm;
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(6);
+        game->turn().setActivePhase(6);
         Command_DeclareBlocker blockCmd;
         blockCmd.set_card_id(blocker->getId());
         blockCmd.set_attacker_player_id(0);
@@ -408,7 +408,7 @@ TEST_F(CombatStaticFormsTest, OptionalAssignUnblockedIsNotAskedWhenUnblocked)
 {
     startGame();
     Server_Card *thorn = put(players[0], "Test Thorn");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     GameEventStorage ges;
     ResponseContainer rc(0);
     Command_DeclareAttacker declare;
@@ -419,7 +419,7 @@ TEST_F(CombatStaticFormsTest, OptionalAssignUnblockedIsNotAskedWhenUnblocked)
     Command_ConfirmCombat confirm;
     confirm.set_step(Command_ConfirmCombat::ATTACKERS);
     ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     Command_ConfirmCombat confirmBlocks;
     confirmBlocks.set_step(Command_ConfirmCombat::BLOCKERS);
     ASSERT_EQ(players[1]->cmdConfirmCombat(confirmBlocks, rc, ges), Response::RespOk);
@@ -541,7 +541,7 @@ TEST_F(CombatStaticFormsTest, TargetedPlayersCreaturesMustAttackThisTurn)
     home->setTapped(false);
     out->setTapped(false);
     put(players[0], "Test Bear"); // the caster's own creature is not named
-    game->setActivePlayer(1);     // their turn: the creatures they control must attack
+    game->turn().setActivePlayer(1); // their turn: the creatures they control must attack
     ASSERT_TRUE(castAtPlayer("Test Incite", 1));
     const auto bad = issues({attack(out, 1, 0)});
     ASSERT_EQ(bad.size(), 1);
