@@ -4607,15 +4607,9 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
             if (before != Server_Game::DayTime::Neither) {
                 continue;
             }
-            game->setDayTime(enter.value == rules::ReplacementSpec::EnterDayTime::Day ? Server_Game::DayTime::Day
-                                                                                      : Server_Game::DayTime::Night);
-            game->noteDayTimeChanged(before, game->getDayTime(), controller->getPlayerId()); // Mode$ DayTimeChanges
-            if (undoSteps) {
-                ResolveUndoStep step;
-                step.kind = ResolveUndoStep::DayTime;
-                step.dayTimeBefore = int(before);
-                undoSteps->append(step);
-            }
+            game->changeDayTime(enter.value == rules::ReplacementSpec::EnterDayTime::Day ? Server_Game::DayTime::Day
+                                                                                         : Server_Game::DayTime::Night,
+                                controller->getPlayerId(), ges, undoSteps, false);
         }
 
         // An enter line that makes the controller lose life as the card enters (Lich: its whole life total).
@@ -5900,13 +5894,6 @@ void EnterBatch::commitPreMove(Server_Game *game,
             const auto moves =
                 creaturedamage::moveZeroToughness(game, library, leaving, devourRecord, ges, controller->getPlayerId());
             undoSteps.append(devourRecord.steps);
-            if (recordOut) {
-                for (int pid : devourRecord.citysBlessingGrantedTo) {
-                    if (!recordOut->citysBlessingGrantedTo.contains(pid)) {
-                        recordOut->citysBlessingGrantedTo.append(pid);
-                    }
-                }
-            }
             int devoured = 0;
             QList<rules::CardFacts> devouredFacts = card->getDevoured().value_or(QList<rules::CardFacts>{});
             for (int i = 0; i < moves.size(); ++i) {
@@ -5954,13 +5941,6 @@ void EnterBatch::commitPreMove(Server_Game *game,
                     ResolveRecord sacrifices;
                     sacrificeAllAsEntering(game, library, flip, controller, card, sacrifices, ges);
                     undoSteps.append(sacrifices.steps);
-                    if (recordOut) {
-                        for (int pid : sacrifices.citysBlessingGrantedTo) {
-                            if (!recordOut->citysBlessingGrantedTo.contains(pid)) {
-                                recordOut->citysBlessingGrantedTo.append(pid);
-                            }
-                        }
-                    }
                 }
                 if (plan.coinFlipPending && flip.coinFlip) {
                     enterAsFlippedForm(game, library, *finalFace, flip, controller, card, undoSteps, ges);

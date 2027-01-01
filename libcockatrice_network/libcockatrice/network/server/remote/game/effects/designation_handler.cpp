@@ -334,18 +334,10 @@ public:
         if (!game || !holder || !serverrules::canBecomeMonarch(holder)) {
             return;
         }
-        const int previous = game->getDesignationHolder(Command_SetDesignation::MONARCH);
-        if (previous == holder->getPlayerId()) {
+        if (!game->grantDesignation(Command_SetDesignation::MONARCH, holder->getPlayerId(), ges, &undoSteps)) {
             return;
         }
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Designation;
-        undoStep.playerId = holder->getPlayerId();
-        undoStep.designation = int(Command_SetDesignation::MONARCH);
-        undoStep.previousHolder = previous;
-        game->setDesignationHolder(Command_SetDesignation::MONARCH, holder->getPlayerId(), ges);
         game->notePlayerEvent(rules::TriggerSpec::Event::BecomeMonarch, holder->getPlayerId());
-        undoSteps.append(undoStep);
     }
 
 private:
@@ -365,17 +357,7 @@ public:
         if (!game || !holder) {
             return;
         }
-        const int previous = game->getDesignationHolder(Command_SetDesignation::INITIATIVE);
-        if (previous == holder->getPlayerId()) {
-            return;
-        }
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Designation;
-        undoStep.playerId = holder->getPlayerId();
-        undoStep.designation = int(Command_SetDesignation::INITIATIVE);
-        undoStep.previousHolder = previous;
-        game->setDesignationHolder(Command_SetDesignation::INITIATIVE, holder->getPlayerId(), ges);
-        undoSteps.append(undoStep);
+        game->grantDesignation(Command_SetDesignation::INITIATIVE, holder->getPlayerId(), ges, &undoSteps);
     }
 
 private:

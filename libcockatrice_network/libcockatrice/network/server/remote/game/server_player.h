@@ -256,6 +256,9 @@ public:
         return getSpeed() >= MAX_SPEED;
     }
     void setSpeed(int value, GameEventStorage &ges);
+    /// setSpeed for a rise the rules cause by themselves (start your engines, an opponent losing life): recorded as
+    /// an undo step of the resolve it happens in.
+    void raiseSpeed(int value, GameEventStorage &ges);
     /// "Start your engines!" entering: a player with no speed gets speed 1.
     void startYourEngines(GameEventStorage &ges);
     /// A life loss for this player: notes the trigger event and raises the turn player's speed (once per turn).

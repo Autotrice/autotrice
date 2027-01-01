@@ -1,6 +1,8 @@
 #include "../effect_support_offer_lifecycle.h"
 #include "resolve_internal.h"
 
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
+
 using namespace resolveinternal;
 
 QString CardEffectResolver::checkCounterStep(Server_Game *game, const ResolveUndoStep &step)
@@ -502,7 +504,10 @@ QString CardEffectResolver::checkUndo(Server_Game *game, const ResolveRecord &re
             case ResolveUndoStep::Damage:
                 break; // damage that is gone (turn change, card moved by hand) is skipped, not a refusal
             case ResolveUndoStep::DayTime:
-                break; // the day/night state is always there to put back
+                if (int(game->getDayTime()) != step.dayTimeAfter) {
+                    return QStringLiteral("the time of day has changed since the resolve");
+                }
+                break;
             case ResolveUndoStep::CardCounter: {
                 Server_Player *p = findLivePlayer(game, step.playerId);
                 if (!step.counterZone.isEmpty()) {
@@ -578,6 +583,12 @@ QString CardEffectResolver::checkUndo(Server_Game *game, const ResolveRecord &re
                 break;
             }
             case ResolveUndoStep::Designation: {
+                if (step.designation == Command_SetDesignation::CITYS_BLESSING) {
+                    if (!findLivePlayer(game, step.playerId) || !game->hasCitysBlessing(step.playerId)) {
+                        return QStringLiteral("the city's blessing changed since the resolve");
+                    }
+                    break;
+                }
                 if (game->getDesignationHolder(step.designation) != step.playerId) {
                     return QStringLiteral("the monarch or initiative has changed hands since the resolve");
                 }
@@ -606,11 +617,6 @@ QString CardEffectResolver::checkUndo(Server_Game *game, const ResolveRecord &re
             }
         }
     }
-    for (int pid : record.citysBlessingGrantedTo) {
-        if (!findLivePlayer(game, pid) || !game->hasCitysBlessing(pid)) {
-            return QStringLiteral("the city's blessing changed since the resolve");
-        }
-    }
     return {};
 }
 
@@ -637,9 +643,6 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
         combatadvance::apply(game, *record.advance, ges);
     }
     effectsupport::withdrawOffers(game, record.offeredTokens, ges);
-    for (int pid : record.citysBlessingGrantedTo) {
-        game->setCitysBlessing(pid, false, ges);
-    }
     for (const ResolvedLimitUse &use : record.resolvedLimitUses) {
         Server_Player *holder = findLivePlayer(game, use.playerId);
         Server_CardZone *zone = holder ? holder->getZones().value(use.zone) : nullptr;
@@ -871,10 +874,11 @@ QString CardEffectResolver::undo(Server_Game *game, const ResolveRecord &record,
                 undoCounterStep(game, step, ges);
                 break;
             case ResolveUndoStep::Designation:
-                game->setDesignationHolder(step.designation, step.previousHolder, ges);
+                game->revertDesignation(step, ges);
                 break;
             case ResolveUndoStep::DayTime:
                 game->setDayTime(Server_Game::DayTime(step.dayTimeBefore));
+                game->showDayNightBoundFaces(ges, false); // the faces come back with the state, no Transformed events
                 break;
             case ResolveUndoStep::Damage:
                 creaturedamage::undoDamageStep(game, step, ges);

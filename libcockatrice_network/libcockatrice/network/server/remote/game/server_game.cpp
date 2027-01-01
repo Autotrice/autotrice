@@ -3314,13 +3314,31 @@ void Server_Game::showDayNightBoundFaces(GameEventStorage &ges, bool noteEvents)
 
 void Server_Game::setDayTimeAndTransform(DayTime after, int controllerId, GameEventStorage &ges)
 {
+    changeDayTime(after, controllerId, ges, nullptr, true);
+}
+
+bool Server_Game::changeDayTime(
+    DayTime after, int controllerId, GameEventStorage &ges, QList<ResolveUndoStep> *undoSteps, bool transform)
+{
     const DayTime before = dayTime;
     if (before == after) {
-        return;
+        return false;
     }
     dayTime = after;
     noteDayTimeChanged(before, after, controllerId); // Mode$ DayTimeChanges
-    showDayNightBoundFaces(ges);
+    if (transform) {
+        showDayNightBoundFaces(ges);
+    }
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::DayTime;
+    step.dayTimeBefore = int(before);
+    step.dayTimeAfter = int(after);
+    if (undoSteps) {
+        undoSteps->append(step);
+    } else {
+        recordUndoStep(step);
+    }
+    return true;
 }
 
 void Server_Game::noteManaSpentToCastSpell(int playerId, int amount)
@@ -7973,6 +7991,53 @@ void Server_Game::setDesignationHolder(int designation, int playerId, GameEventS
     }
 }
 
+bool Server_Game::recordUndoStep(const ResolveUndoStep &step)
+{
+    if (!activeUndoSteps) {
+        return false;
+    }
+    activeUndoSteps->append(step);
+    return true;
+}
+
+bool Server_Game::grantDesignation(int designation,
+                                   int playerId,
+                                   GameEventStorage &ges,
+                                   QList<ResolveUndoStep> *undoSteps)
+{
+    QMutexLocker locker(&gameMutex);
+    const bool blessing = designation == Command_SetDesignation::CITYS_BLESSING;
+    const int previous = blessing ? -1 : getDesignationHolder(designation);
+    if (blessing ? rules->citysBlessingHolders.contains(playerId) : previous == playerId) {
+        return false;
+    }
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::Designation;
+    step.playerId = playerId;
+    step.designation = designation;
+    step.previousHolder = previous;
+    if (blessing) {
+        setCitysBlessing(playerId, true, ges);
+    } else {
+        setDesignationHolder(designation, playerId, ges);
+    }
+    if (undoSteps) {
+        undoSteps->append(step);
+    } else {
+        recordUndoStep(step);
+    }
+    return true;
+}
+
+void Server_Game::revertDesignation(const ResolveUndoStep &step, GameEventStorage &ges)
+{
+    if (step.designation == Command_SetDesignation::CITYS_BLESSING) {
+        setCitysBlessing(step.playerId, false, ges);
+    } else {
+        setDesignationHolder(step.designation, step.previousHolder, ges);
+    }
+}
+
 void Server_Game::passDesignationsFrom(int playerId, GameEventStorage &ges)
 {
     QMutexLocker locker(&gameMutex);
@@ -11003,7 +11068,7 @@ namespace
 bool enterWorkEmpty(const ResolveRecord &work)
 {
     return work.steps.isEmpty() && work.endedEffects.empty() && work.droppedObjects.isEmpty() &&
-           work.offeredTokens.isEmpty() && work.resolvedLimitUses.isEmpty() && work.citysBlessingGrantedTo.isEmpty();
+           work.offeredTokens.isEmpty() && work.resolvedLimitUses.isEmpty();
 }
 
 void appendEnterWork(ResolveRecord &into, const ResolveRecord &work)
@@ -11013,7 +11078,6 @@ void appendEnterWork(ResolveRecord &into, const ResolveRecord &work)
     into.droppedObjects.append(work.droppedObjects);
     into.offeredTokens.append(work.offeredTokens);
     into.resolvedLimitUses.append(work.resolvedLimitUses);
-    into.citysBlessingGrantedTo.append(work.citysBlessingGrantedTo);
 }
 
 void prependEnterWork(ResolveRecord &into, const ResolveRecord &work)
@@ -11029,7 +11093,6 @@ void prependEnterWork(ResolveRecord &into, const ResolveRecord &work)
     into.droppedObjects.append(work.droppedObjects);
     into.offeredTokens.append(work.offeredTokens);
     into.resolvedLimitUses.append(work.resolvedLimitUses);
-    into.citysBlessingGrantedTo.append(work.citysBlessingGrantedTo);
 }
 } // namespace
 
@@ -11287,7 +11350,6 @@ void Server_Game::joinToLastResolve(const ResolveRecord &extra)
     last.droppedObjects.append(extra.droppedObjects);
     last.offeredTokens.append(extra.offeredTokens);
     last.resolvedLimitUses.append(extra.resolvedLimitUses);
-    last.citysBlessingGrantedTo.append(extra.citysBlessingGrantedTo);
 }
 
 int Server_Game::getResolveDepth() const
