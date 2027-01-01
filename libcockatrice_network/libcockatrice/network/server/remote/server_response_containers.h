@@ -32,6 +32,9 @@ struct NoticeSpells
     /// Smallest resolve/snapshot entry id the command emitting this notice could push (game->nextUndoEntryId() when
     /// enqueued); lets NoticeState avoid blaming an older unrelated entry when no entry is pushed.
     int minRecordId = -1;
+    /// Owner's library shuffle count when a hidden commander-zone-change notice was queued; lets NoticeState detect a
+    /// shuffle that ran later in the same command before sendToGame() recorded the notice.
+    int shuffleCount = -1;
 };
 
 class GameEventStorageItem
@@ -141,6 +144,8 @@ public:
     void enqueuePrivateAside(const ::google::protobuf::Message &event, int playerId, int recipientId);
     /// Enqueues a log notice and records @p minRecordId (game->nextUndoEntryId() at enqueue time) on its NoticeSpells.
     void enqueueNoticeEvent(const Event_GameLogNotice &notice, int playerId, int minRecordId);
+    /// Stamps @p shuffleCount (game->libraryShuffleCount(ownerId)) onto the notice just enqueued.
+    void setLastNoticeShuffleCount(int shuffleCount);
     /// Sends the queued events in order. A container has one private recipient, so a new pair of containers starts
     /// whenever the recipient changes; otherwise the last one would get every player's hidden cards.
     void sendToGame(Server_Game *game);

@@ -32,6 +32,12 @@ protected:
         addScript(QStringLiteral("Name:Test Short Saga\nManaCost:W\nTypes:Enchantment Saga\n"
                                  "K:Chapter:1:DBOne\nSVar:DBOne:DB$ GainLife | LifeAmount$ 1\n"));
         addScript(QStringLiteral("Name:Test Commander\nManaCost:W\nTypes:Legendary Creature Human\nPT:2/2\n"));
+        addScript(QStringLiteral("Name:Test Tuck Shuffle\nManaCost:2 R\nTypes:Instant\n"
+                                 "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Library "
+                                 "| ValidTgts$ Permanent | Shuffle$ True\n"));
+        addScript(QStringLiteral("Name:Test Tuck\nManaCost:2 W\nTypes:Instant\n"
+                                 "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Library "
+                                 "| LibraryPosition$ 0 | ValidTgts$ Permanent\n"));
         NoticeStateTestBase::SetUp();
     }
 
@@ -207,6 +213,42 @@ TEST_F(NoticeStateSnapshotTest, AShuffledLibraryCommanderReturnOmitsPosition)
     for (const int other : {pid(1), watcherId, judgeId}) {
         EXPECT_EQ(joined(other).commander_returns_size(), 0) << other;
     }
+}
+
+TEST_F(NoticeStateSnapshotTest, ASingleSpellMoveAndShuffleOmitsCommanderReturnPosition)
+{
+    startGame(true);
+    Server_Card *card = commander();
+    Server_Card *spell = put(players[1], QStringLiteral("Test Tuck Shuffle"), ZoneNames::STACK);
+    arrow(players[1], spell, card);
+    ASSERT_EQ(resolve(players[1], spell), Response::RespOk);
+
+    // The commander moved into the library and the same resolve shuffled it before sendToGame() recorded the notice.
+    const Event_GameStateChanged own = joinedAs(0);
+    ASSERT_EQ(own.commander_returns_size(), 1);
+    EXPECT_EQ(own.commander_returns(0).card_id(), card->getId());
+    EXPECT_EQ(own.commander_returns(0).zone_name(), ZoneNames::DECK);
+    EXPECT_EQ(own.commander_returns(0).card_name(), "Test Commander");
+    EXPECT_FALSE(own.commander_returns(0).has_position());
+    EXPECT_EQ(own.commander_returns(0).position(), -1);
+    for (const int other : {pid(1), watcherId, judgeId}) {
+        EXPECT_EQ(joined(other).commander_returns_size(), 0) << other;
+    }
+}
+
+TEST_F(NoticeStateSnapshotTest, ASingleSpellUnshuffledTuckKeepsCommanderReturnPosition)
+{
+    startGame(true);
+    Server_Card *card = commander();
+    Server_Card *spell = put(players[1], QStringLiteral("Test Tuck"), ZoneNames::STACK);
+    arrow(players[1], spell, card);
+    ASSERT_EQ(resolve(players[1], spell), Response::RespOk);
+
+    const Event_GameStateChanged own = joinedAs(0);
+    ASSERT_EQ(own.commander_returns_size(), 1);
+    ASSERT_TRUE(own.commander_returns(0).has_position());
+    EXPECT_EQ(own.commander_returns(0).position(),
+              players[0]->getZones().value(ZoneNames::DECK)->getCards().indexOf(card));
 }
 
 TEST_F(NoticeStateSnapshotTest, AnUnansweredCommanderReturnLapsesWhenItsOwnersNextTurnStarts)

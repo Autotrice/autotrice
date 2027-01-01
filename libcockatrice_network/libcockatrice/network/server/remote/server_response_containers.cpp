@@ -112,6 +112,16 @@ void GameEventStorage::enqueueNoticeEvent(const Event_GameLogNotice &notice, int
     gameEventList.last()->setSpells(spells);
 }
 
+void GameEventStorage::setLastNoticeShuffleCount(int shuffleCount)
+{
+    if (gameEventList.isEmpty()) {
+        return;
+    }
+    NoticeSpells spells = gameEventList.last()->getSpells();
+    spells.shuffleCount = shuffleCount;
+    gameEventList.last()->setSpells(spells);
+}
+
 void GameEventStorage::noteResolvingCard(const Event_GameLogNotice *notice)
 {
     if (!notice) {

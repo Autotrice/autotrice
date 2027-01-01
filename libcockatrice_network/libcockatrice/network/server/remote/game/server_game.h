@@ -834,6 +834,11 @@ public:
     {
         noticeState.clearPlayer(playerId);
     }
+    /// web#856: current monotonic shuffle count for @p playerId's library.
+    int libraryShuffleCount(int playerId) const
+    {
+        return noticeState.libraryShuffleCount(playerId);
+    }
     /// web#856: marks open library commander-return offers for @p playerId as having an unknown position.
     void noteLibraryShuffled(int playerId)
     {

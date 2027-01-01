@@ -978,6 +978,9 @@ void Server_Player::notifyCommanderZoneChange(const Server_Card *card,
         eventPrivate.set_card_id(card->getId());
         eventPrivate.set_value(position);
         ges.enqueueGameEvent(eventPrivate, playerId, GameEventStorageItem::SendToPrivate, playerId);
+        if (targetzone->getName() == QLatin1String(ZoneNames::DECK)) {
+            ges.setLastNoticeShuffleCount(game->libraryShuffleCount(playerId));
+        }
         ges.enqueueGameEvent(event, playerId, GameEventStorageItem::SendToOthers);
     }
 }

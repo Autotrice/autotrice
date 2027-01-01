@@ -36,7 +36,9 @@ public:
     /// A turn began: the partial-resolve reminder was for the turn before, and @p playerId's unanswered commander
     /// returns lapse.
     void turnStarted(int playerId);
-    /// @p playerId's library was shuffled: open library commander-return offers no longer expose a position.
+    /// Monotonic count of shuffles of @p playerId's library in this game.
+    int libraryShuffleCount(int playerId) const;
+    /// @p playerId's library was shuffled: bump its shuffle count and hide positions on open library commander offers.
     void libraryShuffled(int playerId);
     /// @p playerId undid a draw: any open empty-library alert for them is cleared.
     void drawUndone(int playerId);
@@ -126,6 +128,7 @@ private:
     QList<Refusal> refusedSpells;
     std::optional<Partial> partial;
     QMap<int, QList<Offer>> commanderReturns; ///< by owner
+    QMap<int, int> shuffleCounts;             ///< by library owner; monotonic within a game
     QMap<int, QList<Offer>> sagaSacrifices;   ///< by controller
     QList<EmptyLibrary> emptyLibrary;
     QSet<QPair<int, int>> lethal; ///< player id and LethalAlert::Reason

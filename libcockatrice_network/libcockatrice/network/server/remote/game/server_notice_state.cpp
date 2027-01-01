@@ -238,10 +238,12 @@ void NoticeState::record(const Server_Game &game,
             if (!card) {
                 break;
             }
+            const QString zoneName = QString::fromStdString(notice.zone_name());
+            const bool shuffledSinceQueued = zoneName == QLatin1String(ZoneNames::DECK) && spells.shuffleCount >= 0 &&
+                                             spells.shuffleCount != shuffleCounts.value(playerId, 0);
             QList<Offer> &offers = commanderReturns[playerId];
             offers.removeIf([&](const Offer &o) { return o.cardId == notice.card_id(); });
-            offers.append(
-                {notice.card_id(), QString::fromStdString(notice.zone_name()), cardName, card->getName(), 0, true});
+            offers.append({notice.card_id(), zoneName, cardName, card->getName(), 0, !shuffledSinceQueued});
             break;
         }
         case Event_GameLogNotice::SBA_SAGA_SACRIFICE: {
@@ -302,8 +304,14 @@ void NoticeState::turnStarted(int playerId)
     commanderReturns.remove(playerId);
 }
 
+int NoticeState::libraryShuffleCount(int playerId) const
+{
+    return shuffleCounts.value(playerId, 0);
+}
+
 void NoticeState::libraryShuffled(int playerId)
 {
+    shuffleCounts[playerId] = shuffleCounts.value(playerId, 0) + 1;
     auto it = commanderReturns.find(playerId);
     if (it == commanderReturns.end()) {
         return;
