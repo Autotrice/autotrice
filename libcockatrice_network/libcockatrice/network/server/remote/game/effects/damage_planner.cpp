@@ -16,10 +16,12 @@
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_keyword_statics.h"
+#include "../server_life_statics.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "damage_counter_removal.h"
+#include "life_replace.h"
 #include "replacement_body.h"
 
 #include <QHash>
@@ -106,6 +108,7 @@ struct PreparedDamageHit
     int amount = 0;
     QString counterKind;     ///< a planeswalker's or battle's counters the damage takes off
     bool isCreature = false; ///< for infect and wither: true when the types can't be read, too
+    bool usesUp = false;     ///< a shield or a once-only Effect line changes this hit and is used up by it
 };
 
 struct PendingLifelink
@@ -186,13 +189,30 @@ bool damagedAsCreature(const rules::CardScriptLibrary &library, const Server_Car
     return facts.types.isEmpty() || facts.types.contains(QStringLiteral("Creature"));
 }
 
+/// The shield used up after @p shieldUsed more of it: a once-only shield is gone after one event whatever it had left,
+/// and which shield took the damage isn't told here, so then none is counted on any more.
+int useShieldOf(const Server_Game *game, int before, int shieldUsed)
+{
+    if (shieldUsed <= 0) {
+        return before;
+    }
+    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        if (buff.preventOnce && buff.preventAmount > 0) {
+            return EndOfTurnBuff::kPreventAll;
+        }
+    }
+    return qMin(before, EndOfTurnBuff::kPreventAll - shieldUsed) + shieldUsed;
+}
+
 QString preflightDamageEvent(Server_Game *game,
                              const rules::CardScriptLibrary &library,
                              const QList<DamageEventHit> &hits,
                              const DamageEventOptions &options,
                              QList<PreparedDamageHit> &prepared,
-                             bool noteGap)
+                             bool noteGap,
+                             DamageForecastUse *use = nullptr)
 {
+    // @p use: a forecast of events that follow each other; what the earlier ones used up is gone for this one.
     for (int i = 0; i < hits.size() && i < prepared.size(); ++i) {
         if (!prepared.at(i).active) {
             continue;
@@ -216,6 +236,9 @@ QString preflightDamageEvent(Server_Game *game,
         if (!hit.unpreventable && !reflectFirst) {
             QString by;
             effectsupport::PreventingEffect once;
+            if (use) {
+                once.spent = use->effects;
+            }
             if (effectsupport::effectPreventsDamage(game, library, hit.source, controllerId, hit.victim, hit.victimCard,
                                                     hit.amount, hit.combat, &by, &once)) {
                 if (once.contested) {
@@ -227,6 +250,10 @@ QString preflightDamageEvent(Server_Game *game,
                     return QStringLiteral("%1 and another prevention would both stop this damage; resolve it by hand")
                         .arg(by);
                 }
+                prepared[i].usesUp = once.effectId >= 0;
+                if (use && once.effectId >= 0) {
+                    use->effects.append(once.effectId);
+                }
                 continue;
             }
         }
@@ -235,14 +262,16 @@ QString preflightDamageEvent(Server_Game *game,
         if (options.removal) {
             options.removal(victimId, cardId, applies, useShield);
         }
-        const int shield = (applies && !useShield) ? 0 : game->preventShieldOf(victimId, cardId, hit.source);
+        const int shield = (applies && !useShield)
+                               ? 0
+                               : qMax(0, game->preventShieldOf(victimId, cardId, hit.source) - (use ? use->shield : 0));
         int stopped = 0;
         QString by;
         int counters = 0;
         QString counterType;
         int shieldUsed = 0;
         QString refusal;
-        QList<int> retire;
+        QList<int> retire = use ? use->effects : QList<int>();
         const int amount = effectsupport::replacedDamageAmount(
             game, library, hit.source, controllerId, hit.victim, hit.victimCard, hit.amount, hit.combat, &stopped, &by,
             applies ? nullptr : &counters, &counterType, shield, &shieldUsed, hit.unpreventable, &refusal, &retire);
@@ -252,6 +281,11 @@ QString preflightDamageEvent(Server_Game *game,
         prepared[i].judged = !applies && !reflectFirst && shield == 0 && shieldUsed == 0 && stopped == 0 &&
                              counters == 0 && retire.isEmpty() && hit.retireEffectId < 0;
         prepared[i].amount = amount;
+        prepared[i].usesUp = shieldUsed > 0 || retire.size() > (use ? use->effects.size() : 0);
+        if (use) {
+            use->effects = retire;
+            use->shield = useShieldOf(game, use->shield, shieldUsed);
+        }
         if (prepared.at(i).judged && hit.victimCard) {
             bool kindKnown = false;
             prepared[i].counterKind = serverrules::damageCounterKind(library, hit.victimCard, kindKnown);
@@ -293,7 +327,8 @@ QString preflightDamageEvent(Server_Game *game,
 QString immediateRefusal(Server_Game *game,
                          const rules::CardScriptLibrary &library,
                          const QList<DamageEventHit> &hits,
-                         const QList<PreparedDamageHit> &prepared)
+                         const QList<PreparedDamageHit> &prepared,
+                         const QList<int> &spent = {})
 {
     for (int i = 0; i < hits.size() && i < prepared.size(); ++i) {
         if (!prepared.at(i).active) {
@@ -308,7 +343,7 @@ QString immediateRefusal(Server_Game *game,
             return QStringLiteral("%1 changes how damage is dealt; tap it by hand").arg(replacer->getName());
         }
         const effectsupport::DamageRedirect redirect = effectsupport::damageRedirect(
-            game, library, hit.source, controllerId, hit.victim, hit.victimCard, hit.amount, hit.combat);
+            game, library, hit.source, controllerId, hit.victim, hit.victimCard, hit.amount, hit.combat, spent);
         if (!redirect.refusal.isEmpty()) {
             return redirect.refusal;
         }
@@ -317,7 +352,7 @@ QString immediateRefusal(Server_Game *game,
                 .arg(redirect.holder ? redirect.holder->getName() : redirect.name);
         }
         const effectsupport::DamageBodyHit body = effectsupport::damageBody(
-            game, library, hit.source, controllerId, hit.victim, hit.victimCard, hit.amount, hit.combat);
+            game, library, hit.source, controllerId, hit.victim, hit.victimCard, hit.amount, hit.combat, spent);
         if (!body.refusal.isEmpty()) {
             return body.refusal;
         }
@@ -821,6 +856,44 @@ QString immediateDamageRefusal(Server_Game *game, const rules::CardScriptLibrary
     return checkDamageEvent(game, library, {hit}, options);
 }
 
+DamageForecast forecastImmediateDamage(Server_Game *game,
+                                       const rules::CardScriptLibrary &library,
+                                       const DamageEventHit &hit,
+                                       DamageForecastUse *use)
+{
+    const serverrules::BoardEvalScope evalScope(game, library);
+    // Only a question: what the lines refuse is no gap until the damage is really dealt.
+    const gaplog::QuietProbe quiet;
+    const gaplog::ResolveRefusalScope unrecorded(game);
+    DamageForecastUse own;
+    DamageForecastUse &used = use ? *use : own;
+    DamageForecast out;
+    QList<PreparedDamageHit> prepared;
+    out.refusal = prepareDamageHits(game, library, {hit}, prepared);
+    if (out.refusal.isEmpty()) {
+        out.refusal = immediateRefusal(game, library, {hit}, prepared, used.effects);
+    }
+    if (out.refusal.isEmpty()) {
+        out.refusal = preflightDamageEvent(game, library, {hit}, {}, prepared, false, &used);
+    }
+    if (!out.refusal.isEmpty() || !hit.victim || hit.victimCard ||
+        game->preventShieldOf(hit.victim->getPlayerId(), -1, hit.source, true) > 0) {
+        return out; // a reflecting shield deals the damage again, to a player this does not judge
+    }
+    out.known = true;
+    out.dealt = prepared.first().amount;
+    out.usesUp = prepared.first().usesUp;
+    out.lifeLost = out.dealt;
+    if (out.dealt > 0 && !prepared.first().poison) { // poison counters are no life, but they aren't free either
+        const Server_Card *unreadable = nullptr;
+        out.lifeLost = serverrules::canLoseLife(hit.victim)
+                           ? qMax(out.dealt, effectsupport::replacedLifeLoss(library, serverrules::livePlayers(game),
+                                                                             out.dealt, hit.victim, true, &unreadable))
+                           : 0;
+    }
+    return out;
+}
+
 QString dealImmediateDamage(Server_Game *game,
                             const rules::CardScriptLibrary &library,
                             GameEventStorage &ges,
@@ -829,12 +902,14 @@ QString dealImmediateDamage(Server_Game *game,
 {
     DamageEventOptions options;
     options.ges = &ges;
-    options.undoSteps = &outcome.steps;
+    ResolveRecord record; // keeps the steps even if the event stops halfway, so undo can take back what was done
+    options.record = &record;
     options.damageEvents = &outcome.events;
     options.noticePlayerId = hit.victim ? hit.victim->getPlayerId() : -1;
     options.retireSpentShields = true;
     QList<DamageEventResult> results;
     const QString refusal = applyDamageEvent(game, library, {hit}, options, &results);
+    outcome.steps += record.steps;
     if (refusal.isEmpty() && !results.isEmpty()) {
         outcome.dealt = results.first().dealt;
     }
