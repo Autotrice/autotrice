@@ -9,7 +9,7 @@ syntax = "proto2";
 message ServerInfo_CardMana {
     enum Refusal {
         NONE = 0;            // activatable now (ignoring whether the card is tapped, and the pool: see mana_cost)
-        SUMMONING_SICK = 1;  // {T} ability on a creature without haste that came under control this turn
+        SUMMONING_SICK = 1;  // {T} or {Q} ability on a creature without haste that came under control this turn
         CONDITION_FALSE = 2; // the ability's condition does not hold (e.g. "Activate only if you control ...")
         CANNOT_PAY = 3;      // the non-tap part of the cost can't be paid now (no sacrifice candidate, not enough life,
                              // ...)
@@ -39,6 +39,7 @@ message ServerInfo_CardMana {
         // than `amount`. A replacement that fixes the color leaves one letter in `produces`; the tap still asks for
         // different ones.
         optional bool different_colors = 17;
+        optional bool untaps = 18; // the cost includes {Q}
     }
     repeated Ability abilities = 1;
     optional bool unmodelled = 2; // the card has a mana ability the server does not model; play it by hand
