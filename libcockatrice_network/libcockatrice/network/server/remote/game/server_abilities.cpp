@@ -129,7 +129,7 @@ bool attackedByHandOnly(const Server_Game *game, int phase)
     if (phase < combat::DECLARE_BLOCKERS_PHASE || phase > combat::LAST_PHASE || game->getCombat().isActive()) {
         return false;
     }
-    for (Server_AbstractPlayer *each : game->getPlayers()) {
+    for (const Server_Player *each : serverrules::livePlayers(game)) {
         const Server_CardZone *table = each->getZones().value(ZoneNames::TABLE);
         if (!table) {
             continue;
