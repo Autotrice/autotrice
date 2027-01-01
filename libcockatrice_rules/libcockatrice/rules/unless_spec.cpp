@@ -145,7 +145,7 @@ const CostPartKind kCostPartKinds[] = {
     // Known shapes nothing pays yet. The missing piece is what a later slice of this mechanism adds.
     // t8-838: a trigger's own `Forage` is paid (paymentLinks takes the payer's choice of the two payments).
     {"Forage", ""},
-    {"Exile", "a pick of the remembered card from the battlefield"},
+    {"Exile", ""}, // CR 118.3: the payer exiles N permanents they control (`Exile<1/Creature>`)
 };
 
 const CostPartKind *costPartKind(const QString &kind)
@@ -384,7 +384,8 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
         return true;
     }
     if (part.kind != QLatin1String("Discard") && part.kind != QLatin1String("Sac") &&
-        part.kind != QLatin1String("Return") && part.kind != QLatin1String("ExileFromGrave")) {
+        part.kind != QLatin1String("Return") && part.kind != QLatin1String("ExileFromGrave") &&
+        part.kind != QLatin1String("Exile")) {
         return false;
     }
     if ((part.kind == QLatin1String("Return") || part.kind == QLatin1String("ExileFromGrave")) &&
@@ -397,8 +398,11 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
     if (part.selector.isEmpty() || part.targetsSelf()) {
         return false;
     }
+    if (part.kind == QLatin1String("Exile") && (isSourceSelector(part.selector) || isTriggeredSourceSelector(part.selector))) {
+        return false; // the source itself or the event's object stays manual
+    }
     if (part.kind == QLatin1String("Return") || part.kind == QLatin1String("ExileFromGrave") ||
-        part.kind == QLatin1String("Sac")) {
+        part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Exile")) {
         // The cost words alternatives with `;`, a ChangeType$ or SacValid$ with `,`; every alternative must be one the
         // server reads (L1c: Sac<1/Artifact;Creature>).
         for (const QString &each : part.selector.split(QLatin1Char(';'))) {
@@ -438,7 +442,7 @@ bool payerPaysOwnParts(const QList<CostPart> &parts)
         // The payer's own cards are named through paymentLinks(payerId): a sacrifice, a return or an
         // exile from their graveyard.
         return (each.kind == QLatin1String("Sac") || each.kind == QLatin1String("Return") ||
-                each.kind == QLatin1String("ExileFromGrave")) &&
+                each.kind == QLatin1String("ExileFromGrave") || each.kind == QLatin1String("Exile")) &&
                !isSourceSelector(each.selector);
     });
 }
@@ -653,7 +657,7 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
         partsPayable = partsPayable && payablePart(each, svars) && !kinds.contains(each.kind);
         kinds.append(each.kind);
         pickers += each.kind == QLatin1String("Sac") || each.kind == QLatin1String("Return") ||
-                           each.kind == QLatin1String("Blight")
+                           each.kind == QLatin1String("Exile") || each.kind == QLatin1String("Blight")
                        ? 1
                        : 0;
     }
@@ -1103,14 +1107,16 @@ ScriptAbility linkOf(const CostPart &part, const QString &payerText)
         text = QStringLiteral("DB$ ChangeZone | Defined$ Self | Origin$ %1 | Destination$ %2")
                    .arg(back ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"),
                         back ? QStringLiteral("Hand") : QStringLiteral("Exile"));
-    } else if (part.kind == QLatin1String("Return") || part.kind == QLatin1String("ExileFromGrave")) {
+    } else if (part.kind == QLatin1String("Return") || part.kind == QLatin1String("ExileFromGrave") ||
+               part.kind == QLatin1String("Exile")) {
         // The payer picks exactly N of their own cards (Mandatory$ keeps the pick from being short).
         const bool back = part.kind == QLatin1String("Return");
+        const bool fromBattlefield = back || part.kind == QLatin1String("Exile");
         QString type = part.selector;
         type.replace(QLatin1Char(';'), QLatin1Char(','));
         text = QStringLiteral("DB$ ChangeZone | Origin$ %1 | Destination$ %2 | Hidden$ True | Mandatory$ True | "
                               "ChangeType$ %3 | ChangeNum$ %4 | DefinedPlayer$ %5")
-                   .arg(back ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"),
+                   .arg(fromBattlefield ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"),
                         back ? QStringLiteral("Hand") : QStringLiteral("Exile"), type, amount, who);
     } else if (part.selector == QLatin1String("Hand")) {
         text = QStringLiteral("DB$ Discard | Defined$ %1 | Mode$ Hand").arg(who);
@@ -1346,6 +1352,9 @@ QString textOf(const CostPart &part)
     }
     if (part.kind == QLatin1String("ExileFromGrave")) {
         return QStringLiteral("exile %1 %2 from your graveyard").arg(number).arg(what);
+    }
+    if (part.kind == QLatin1String("Exile")) {
+        return QStringLiteral("exile %1 %2 you control").arg(number).arg(what);
     }
     if (part.selector == QLatin1String("Hand")) {
         return QStringLiteral("discard your hand");

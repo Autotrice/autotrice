@@ -437,7 +437,8 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         const int id = sourcePermanent->counterIdForType(part.selector);
         return id >= 0 && sourcePermanent->getCounter(id) >= part.amount;
     }
-    if (part.kind == QLatin1String("Return") || part.kind == QLatin1String("ExileFromGrave")) {
+    if (part.kind == QLatin1String("Return") || part.kind == QLatin1String("ExileFromGrave") ||
+        part.kind == QLatin1String("Exile")) {
         // UNLESS-W24-6: the payer picks N of their OWN permanents or graveyard cards; a card the server can't judge
         // counts, and the ChangeZone link then refuses with its own reason.
         const bool grave = part.kind == QLatin1String("ExileFromGrave");
