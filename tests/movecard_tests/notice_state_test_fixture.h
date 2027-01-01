@@ -20,6 +20,7 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
+#include <libcockatrice/protocol/pb/command_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_counter.pb.h>
@@ -35,6 +36,10 @@ namespace notice_state_test
 {
 
 inline const char *const kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
+
+/// A goad of every opposing creature, for runs with no FORGE_CARDSFOLDER (CI).
+inline const char *const kRiot =
+    "Name:Test Riot\nManaCost:2 R\nTypes:Sorcery\nA:SP$ Goad | Defined$ Valid Creature.YouDontCtrl\n";
 
 /// The text of a real Forge script under FORGE_CARDSFOLDER; empty when it is not there.
 inline QString forgeScript(const char *path)
@@ -242,6 +247,18 @@ protected:
         move->set_x(0);
         move->set_y(0);
         EXPECT_EQ(command(player, cmd), Response::RespOk);
+    }
+
+    /// Command_FlipCard turning a permanent face down, as a client sends it.
+    void turnFaceDown(Server_Player *player, const Server_Card *card)
+    {
+        GameCommand cmd;
+        auto *flip = cmd.MutableExtension(Command_FlipCard::ext);
+        flip->set_zone(ZoneNames::TABLE);
+        flip->set_card_id(card->getId());
+        flip->set_face_down(true);
+        EXPECT_EQ(command(player, cmd), Response::RespOk);
+        EXPECT_TRUE(card->getFaceDown());
     }
 
     static void arrow(Server_Player *player, const Server_Card *spell, const Server_Card *target)

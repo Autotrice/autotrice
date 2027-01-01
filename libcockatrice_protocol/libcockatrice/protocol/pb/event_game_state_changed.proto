@@ -45,6 +45,7 @@ message OpenResolveRefusal {
     optional sint32 card_id = 1 [default = -1];
     optional string card_name = 2;
     optional string reason = 3;
+    optional sint32 player_id = 4 [default = -1]; // whose spell: card ids are only unique per player
 }
 
 message CommanderReturnOffer {

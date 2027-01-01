@@ -22,7 +22,7 @@ class NoticeState
 {
 public:
     /// Notes one copy of @p notice as it is sent: @p playerId is the event's player, @p privatePlayerId who gets the
-    /// private copy. @p refusedCardId: the stack card of a refused resolve whose notice carries no card id.
+    /// private copy. @p refusedCardId: the stack card of the resolve being refused, done in part or undone.
     void record(const Server_Game &game,
                 const Event_GameLogNotice &notice,
                 int playerId,
@@ -48,6 +48,7 @@ private:
     struct Refusal
     {
         int ownerId = -1; ///< whose stack holds the spell
+        int actorId = -1; ///< who was refused; the redacted copy carries this player
         int cardId = -1;
         QString stackName; ///< the card's name when refused
         /// The copy the actor (and whoever sees their private events) got, and the one everybody else got (absent:
@@ -58,9 +59,17 @@ private:
     };
     struct Partial
     {
-        QString cardName;
+        struct Text
+        {
+            QString cardName;
+            QString warning;
+        };
         int playerId = -1;
-        QString warning;
+        int cardId = -1; ///< the spell on the stack
+        /// The copy the caster got, and the one everybody else got, as for Refusal.
+        Text full;
+        std::optional<Text> others;
+        int audienceId = -1;
     };
     struct Offer
     {
@@ -83,6 +92,11 @@ private:
                        GameEventStorageItem::EventRecipients recipients,
                        int privatePlayerId,
                        int refusedCardId);
+    void recordPartial(const Event_GameLogNotice &notice,
+                       int playerId,
+                       GameEventStorageItem::EventRecipients recipients,
+                       int privatePlayerId,
+                       int resolvingCardId);
 
     QList<Refusal> refusedSpells;
     std::optional<Partial> partial;

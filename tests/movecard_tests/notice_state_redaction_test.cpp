@@ -19,20 +19,15 @@ protected:
                                  "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"));
         addScript(QStringLiteral("Name:Test Gain\nManaCost:W\nTypes:Sorcery\nA:SP$ GainLife | LifeAmount$ 1\n"));
         addScript(QStringLiteral("Name:Test Jailer\nManaCost:1 W\nTypes:Creature Human\nPT:2/2\n"));
+        addScript(QStringLiteral("Name:Test Probe\nManaCost:U\nTypes:Sorcery\nA:SP$ Draw | Defined$ Test Jailer\n"));
         NoticeStateTestBase::SetUp();
     }
 
-    /// A refusal whose reason names a card, as the resolve path sends it.
-    void refuse(int seat, const Server_Card *spell, const char *reason)
+    /// Resolves a spell of @p seat whose script names a player the server does not know; the reason quotes the words.
+    void refusedProbe(int seat)
     {
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::RESOLVE_REFUSED);
-        notice.set_card_id(spell->getId());
-        notice.set_card_name(spell->getName().toStdString());
-        notice.set_reason(reason);
-        GameEventStorage ges;
-        game->enqueueRefusal(notice, pid(seat), nullptr, ges, Server_Game::RefusalAbout::Resolve);
-        ges.sendToGame(game);
+        Server_Card *spell = put(players[seat], QStringLiteral("Test Probe"), ZoneNames::STACK);
+        ASSERT_NE(resolve(players[seat], spell), Response::RespOk);
     }
 
     bool reasonNames(int participantId, const char *name)
@@ -61,10 +56,10 @@ protected:
 TEST_F(NoticeStateRedactionTest, ACardHiddenInAnOpponentsHandIsNamedToNobodyInAMirrorMatch)
 {
     startGame();
-    Server_Card *spell = put(players[0], QStringLiteral("Test Kill"), ZoneNames::STACK);
     ASSERT_NE(put(players[1], QStringLiteral("Test Jailer"), ZoneNames::HAND), nullptr);
-    refuse(0, spell, "can't read Test Jailer"); // the actor's own copies are all in the library
-    for (const int id : {pid(0), pid(1), watcherId}) {
+    refusedProbe(0); // the actor's own copies are all in the library
+    // The actor has not seen the card, so their copy is redacted too, and a judge reads the actor's copy.
+    for (const int id : everyone()) {
         EXPECT_FALSE(reasonNames(id, "Test Jailer")) << id;
     }
 }
@@ -72,9 +67,8 @@ TEST_F(NoticeStateRedactionTest, ACardHiddenInAnOpponentsHandIsNamedToNobodyInAM
 TEST_F(NoticeStateRedactionTest, ARefusalNamingTheActorsHandCardIsReadByTheActorAlone)
 {
     startGame();
-    Server_Card *spell = put(players[0], QStringLiteral("Test Kill"), ZoneNames::STACK);
     ASSERT_NE(put(players[0], QStringLiteral("Test Jailer"), ZoneNames::HAND), nullptr);
-    refuse(0, spell, "can't read Test Jailer");
+    refusedProbe(0);
     EXPECT_TRUE(reasonNames(pid(0), "Test Jailer"));
     EXPECT_FALSE(reasonNames(pid(1), "Test Jailer"));
     EXPECT_FALSE(reasonNames(watcherId, "Test Jailer"));
@@ -89,7 +83,10 @@ TEST_F(NoticeStateRedactionTest, RefusalsOfTwoPlayersWithTheSameCardIdAreKeptApa
     ASSERT_EQ(mine->getId(), theirs->getId());
     EXPECT_NE(resolve(players[0], mine), Response::RespOk); // the server can't work out X: refused
     EXPECT_NE(resolve(players[1], theirs), Response::RespOk);
-    EXPECT_EQ(joinedAs(0).resolve_refusals_size(), 2);
+    const Event_GameStateChanged both = joinedAs(0);
+    ASSERT_EQ(both.resolve_refusals_size(), 2);
+    EXPECT_EQ(both.resolve_refusals(0).player_id(), pid(0));
+    EXPECT_EQ(both.resolve_refusals(1).player_id(), pid(1));
 
     move(players[0], mine, ZoneNames::STACK, ZoneNames::GRAVE);
     EXPECT_EQ(joinedAs(0).resolve_refusals_size(), 1);
@@ -100,9 +97,11 @@ TEST_F(NoticeStateRedactionTest, RefusalsOfTwoPlayersWithTheSameCardIdAreKeptApa
 TEST_F(NoticeStateRedactionTest, ARefusalIsDroppedOnceTheSpellResolves)
 {
     startGame();
-    Server_Card *spell = put(players[0], QStringLiteral("Test Gain"), ZoneNames::STACK);
-    refuse(0, spell, "not yet");
+    Server_Card *spell = put(players[0], QStringLiteral("Test Kill"), ZoneNames::STACK);
+    ASSERT_NE(resolve(players[0], spell), Response::RespOk); // no target yet
     ASSERT_EQ(joinedAs(0).resolve_refusals_size(), 1);
+    Server_Card *bear = put(players[1], QStringLiteral("Test Bear"), ZoneNames::TABLE);
+    arrow(players[0], spell, bear);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     EXPECT_EQ(joinedAs(0).resolve_refusals_size(), 0);
 }
@@ -110,12 +109,22 @@ TEST_F(NoticeStateRedactionTest, ARefusalIsDroppedOnceTheSpellResolves)
 TEST_F(NoticeStateRedactionTest, AMoveNoticeLeavesNoRefusalOpen)
 {
     startGame();
-    Server_Card *spell = put(players[0], QStringLiteral("Test Kill"), ZoneNames::STACK);
-    uis[1]->seen.clear();
-    refuse(0, spell, "foretold");
+    Server_Card *card = put(players[0], QStringLiteral("Test Kill"), ZoneNames::HAND);
+    uis[0]->seen.clear();
+    GameCommand cmd;
+    auto *foretell = cmd.MutableExtension(Command_MoveCard::ext);
+    foretell->set_start_player_id(pid(0));
+    foretell->set_start_zone(ZoneNames::HAND);
+    CardToMove *one = foretell->mutable_cards_to_move()->add_card();
+    one->set_card_id(card->getId());
+    one->set_face_down(true);
+    foretell->set_target_player_id(pid(0));
+    foretell->set_target_zone(ZoneNames::EXILE);
+    foretell->set_intent(Command_MoveCard::INTENT_FORETELL);
+    EXPECT_NE(command(players[0], cmd), Response::RespOk);
     EXPECT_EQ(joinedAs(0).resolve_refusals_size(), 0);
     bool flagged = false;
-    for (const GameEvent &event : uis[1]->seen) {
+    for (const GameEvent &event : uis[0]->seen) {
         if (event.HasExtension(Event_GameLogNotice::ext)) {
             flagged = flagged || event.GetExtension(Event_GameLogNotice::ext).move_notice();
         }
@@ -124,6 +133,18 @@ TEST_F(NoticeStateRedactionTest, AMoveNoticeLeavesNoRefusalOpen)
 }
 
 TEST_F(NoticeStateRedactionTest, AGoadedFaceDownCreatureIsNamedNowhere)
+{
+    addScript(notice_state_test::kRiot);
+    startGame();
+    Server_Card *morph = put(players[1], QStringLiteral("Test Jailer"), ZoneNames::HAND);
+    move(players[1], morph, ZoneNames::HAND, ZoneNames::TABLE, true);
+    ASSERT_TRUE(morph->getFaceDown());
+    cast(players[0], QStringLiteral("Test Riot"));
+    ASSERT_GT(joinedAs(0).effect_static_details_size(), 0);
+    expectUnnamed("Test Jailer");
+}
+
+TEST_F(NoticeStateRedactionTest, AGoadedFaceDownCreatureIsNamedNowhereByTheForgeScript)
 {
     if (!addForge("d/disrupt_decorum.txt")) {
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";

@@ -856,6 +856,8 @@ void Server_Game::closeSpliceOffer(int promptId, int reason, const QString &why,
     closed.set_reason(static_cast<Event_PromptClosed::Reason>(reason));
     ges.enqueuePrivateAside(closed, offer.casterId, offer.responderId);
     if (!why.isEmpty()) {
+        const GameEventStorage::ResolvedByScope aboutSpell(ges, -1, -1);
+        ges.setResolvingCard(offer.cardId);
         const Event_GameLogNotice offerNotice = gaplog::resolveRefusedNotice(-1, offer.cardName, {}, why, true);
         ges.enqueuePrivateAside(offerNotice, offer.casterId, offer.responderId);
     }

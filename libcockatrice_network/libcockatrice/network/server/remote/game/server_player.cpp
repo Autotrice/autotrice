@@ -4161,6 +4161,7 @@ void Server_Player::drawThenManual(const PendingResolve &pending, const QString 
         return;
     }
     const GameEventStorage::ResolvedByScope resolvedBy(ges, playerId, pending.resolvedById);
+    ges.setResolvingCard(pending.cardId);
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
     Server_CardZone *stack = zones.value(ZoneNames::STACK);
     Server_Card *card = stack ? stack->getCard(pending.cardId) : nullptr;
@@ -4227,6 +4228,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
                                                      int resolvedById)
 {
     const GameEventStorage::ResolvedByScope resolvedBy(ges, playerId, resolvedById);
+    ges.setResolvingCard(card->getId());
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
     if (!library) {
         return Response::RespFunctionNotAllowed;
@@ -4533,6 +4535,8 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
     // #2088: a face-down spell is named only to its controller and a judge (CR 708.6); everyone else gets the
     // placeholder, and the named copy never leaves the private event.
     const auto enqueueNotice = [&](const Event_GameLogNotice &event, const ResolveRecord &record, bool maySeeName) {
+        const GameEventStorage::ResolvedByScope aboutSpell(ges, -1, -1);
+        ges.setResolvingCard(record.spellCardId);
         game->enqueueRefusal(event, playerId, nullptr, ges, Server_Game::RefusalAbout::Resolve,
                              record.spellNameHidden && maySeeName ? QStringLiteral("a face-down spell") : QString());
     };
@@ -4605,6 +4609,8 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
             Event_GameLogNotice event;
             event.set_notice_type(Event_GameLogNotice::RESOLVE_UNDONE);
             event.set_card_name(game->resolveRecordAt(index).spellName.toStdString());
+            const GameEventStorage::ResolvedByScope aboutSpell(ges, -1, -1);
+            ges.setResolvingCard(game->resolveRecordAt(index).spellCardId);
             for (int done = 0; done < count; ++done) {
                 game->popResolveRecord();
             }

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <libcockatrice/protocol/pb/server_message.pb.h>
 
+class Event_GameLogNotice;
 class GameEvent;
 
 namespace google
@@ -60,7 +61,8 @@ public:
     {
         return aside;
     }
-    /// web#856: for a RESOLVE_REFUSED notice sent without a card id, the stack card whose resolve was refused.
+    /// web#856: for the notices the recorder keys by spell (a refusal without a card id, a partial resolve, an undo),
+    /// the stack card being resolved.
     [[nodiscard]] int getRefusedCardId() const
     {
         return refusedCardId;
@@ -166,6 +168,10 @@ public:
     {
         resolvingCardId = cardId;
     }
+
+private:
+    /// Stamps the resolving card on the item just added, when @p notice needs it to be recorded.
+    void noteResolvingCard(const Event_GameLogNotice *notice);
 };
 
 class ResponseContainer
