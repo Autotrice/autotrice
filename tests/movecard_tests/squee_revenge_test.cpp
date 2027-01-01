@@ -372,4 +372,18 @@ TEST_F(SqueeGame, PickingZeroFlipsNothingAndDrawsNothing)
     EXPECT_EQ(testRng.queued.size(), 2); // no flip happened
 }
 
+TEST_F(SqueeGame, LosingTheFirstFlipStopsTheFlipsAndDrawsNothing)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Squee's Revenge", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int hand = handSize(players[0]);
+    testRng.queued = {2, 1, 1};
+    std::string notice;
+    ASSERT_EQ(runWithPick(*this, spell, 3, notice), Response::RespOk) << notice;
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(handSize(players[0]), hand);
+    EXPECT_EQ(testRng.queued.size(), 2); // the later flips never happened
+}
+
 } // namespace
