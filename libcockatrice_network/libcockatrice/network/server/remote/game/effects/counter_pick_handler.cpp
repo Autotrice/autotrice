@@ -85,7 +85,8 @@ bool changeCounter(Server_AbstractPlayer *controller,
         return false;
     }
     if (delta < 0) {
-        // A removal has one chokepoint (it also records the undo step, with the zone for a card outside the battlefield).
+        // A removal has one chokepoint (it also records the undo step, with the zone for a card outside the
+        // battlefield).
         effecthandlers::removeCounters(ges, controller, table, card, type, -delta, &undoSteps);
         return true;
     }
