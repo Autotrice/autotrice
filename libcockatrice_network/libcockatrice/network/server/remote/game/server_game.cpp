@@ -6693,7 +6693,7 @@ void Server_Game::holdUntapRestricted()
                         continue;
                     }
                     if (spec.condition.conditional) {
-                        if (!spec.condition.isSupported() || !spec.condition.unmeasurable(face->svars).isEmpty()) {
+                        if (!spec.condition.measurable(face->svars)) {
                             continue;
                         }
                         rules::BoardView board =
