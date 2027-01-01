@@ -384,6 +384,32 @@ bool putsOnPlayers(const rules::ScriptAbility &link)
            who.kind == rules::PlayerSpec::Kind::TriggeredTargets;
 }
 
+/// The PutCounter forms this family plans as effects of its own; a plain put (and the two forms that read tokens an
+/// earlier link makes) is planned as NamedCounter steps instead.
+bool ownEffectForm(const rules::ScriptAbility &link)
+{
+    // CounterTypePerDefined$ picks a kind for each token an earlier link makes: the token-group plan reads it.
+    if (rules::CounterDefinedLinkSpec(link).hasCounterTypePerDefined() ||
+        rules::CounterDefinedLinkSpec(link).hasSpecifyCounter()) {
+        return false;
+    }
+    return putsOnPlayers(link) || rules::CounterDefinedLinkSpec(link).hasAdapt() ||
+           rules::CounterDefinedLinkSpec(link).hasMonstrosity() || rules::CounterDefinedLinkSpec(link).hasBolster() ||
+           rules::CounterDefinedLinkSpec(link).hasChoices() || rules::CounterDefinedLinkSpec(link).hasCounterTypes() ||
+           rules::CounterDefinedLinkSpec(link).hasEachFromSource() ||
+           rules::CounterDefinedLinkSpec(link).hasTriggeredCounterMap() ||
+           rules::CounterDefinedLinkSpec(link).hasRememberCards() ||
+           rules::CounterDefinedLinkSpec(link).hasRememberPut() ||
+           rules::CounterDefinedLinkSpec(link).hasRememberAmount() ||
+           rules::CounterDefinedLinkSpec(link).hasRememberCostMana() || rules::CounterDefinedLinkSpec(link).hasUpTo() ||
+           rules::CounterDefinedLinkSpec(link).hasMaxFromEffect() ||
+           rules::CounterDefinedLinkSpec(link).hasEachExistingCounter() ||
+           rules::CounterDefinedLinkSpec(link).counterType().trimmed() == QLatin1String("ExistingCounter") ||
+           rules::CounterDefinedLinkSpec(link).hasRandomType() ||
+           rules::CounterDefinedLinkSpec(link).hasCounterNumPerDefined() ||
+           rules::CounterDefinedLinkSpec(link).counterType().contains(QLatin1Char(','));
+}
+
 class CounterDefinedHandler : public EffectHandler
 {
 public:
@@ -397,33 +423,11 @@ public:
         return {QStringLiteral("PutCounter"), QStringLiteral("PutCounterAll"), QStringLiteral("RemoveCounterAll")};
     }
 
-    bool handles(const rules::ScriptAbility &link) const override
+    bool handles(const rules::ScriptAbility &) const override
     {
-        if (link.api == QLatin1String("PutCounterAll")) {
-            return true; // the counter set on every matching permanent
-        }
-        // CounterTypePerDefined$ picks a kind for each token an earlier link makes: the token-group arm reads it.
-        if (rules::CounterDefinedLinkSpec(link).hasCounterTypePerDefined() ||
-            rules::CounterDefinedLinkSpec(link).hasSpecifyCounter()) {
-            return false;
-        }
-        return link.api == QLatin1String("RemoveCounterAll") || putsOnPlayers(link) ||
-               rules::CounterDefinedLinkSpec(link).hasAdapt() || rules::CounterDefinedLinkSpec(link).hasMonstrosity() ||
-               rules::CounterDefinedLinkSpec(link).hasBolster() || rules::CounterDefinedLinkSpec(link).hasChoices() ||
-               rules::CounterDefinedLinkSpec(link).hasCounterTypes() ||
-               rules::CounterDefinedLinkSpec(link).hasEachFromSource() ||
-               rules::CounterDefinedLinkSpec(link).hasTriggeredCounterMap() ||
-               rules::CounterDefinedLinkSpec(link).hasRememberCards() ||
-               rules::CounterDefinedLinkSpec(link).hasRememberPut() ||
-               rules::CounterDefinedLinkSpec(link).hasRememberAmount() ||
-               rules::CounterDefinedLinkSpec(link).hasRememberCostMana() ||
-               rules::CounterDefinedLinkSpec(link).hasUpTo() ||
-               rules::CounterDefinedLinkSpec(link).hasMaxFromEffect() ||
-               rules::CounterDefinedLinkSpec(link).hasEachExistingCounter() ||
-               rules::CounterDefinedLinkSpec(link).counterType().trimmed() == QLatin1String("ExistingCounter") ||
-               rules::CounterDefinedLinkSpec(link).hasRandomType() ||
-               rules::CounterDefinedLinkSpec(link).hasCounterNumPerDefined() ||
-               rules::CounterDefinedLinkSpec(link).counterType().contains(QLatin1Char(','));
+        // Every form of the three APIs: the forms below that this family has no effect for are planned as the plain
+        // NamedCounter steps (planPlainCounter).
+        return true;
     }
 
     bool multipleTargets() const override
@@ -910,12 +914,10 @@ public:
             return planRemoveAll(link, ctx, out);
         }
         if (link.api == QLatin1String("PutCounterAll")) {
-            if (!ctx.plannedSteps || !ctx.remembered) {
-                // Only the resolver's own plan has the steps so far; a replacement body can't run this.
-                return QStringLiteral("PutCounterAll can't run here; resolve it by hand");
-            }
-            const std::optional<QString> refused = resolvearms::planCounterArm(link, link.api, ctx, out.steps);
-            return refused ? *refused : QString(); // empty with a question pending: the resolver holds it
+            return effecthandlers::planPlainCounter(link, ctx, out);
+        }
+        if (link.api == QLatin1String("PutCounter") && !ownEffectForm(link)) {
+            return effecthandlers::planPlainCounter(link, ctx, out);
         }
         if (putsOnPlayers(link)) {
             return planPlayers(link, ctx, out);
@@ -1491,9 +1493,27 @@ std::shared_ptr<const EffectHandler> effecthandlers::makeCounterDefinedHandler()
     return std::make_shared<CounterDefinedHandler>();
 }
 
-// The built-in PutCounter / RemoveCounter / PutCounterAll plan arm: it plans NamedCounter steps for the forms the
-// registered handlers above don't take (a plain put or removal, a counter set on every matching permanent, a divided
-// put, counters on tokens an earlier link makes). The resolver's own code moved here as is.
+bool effecthandlers::plainCounterForm(const rules::ScriptAbility &link)
+{
+    if (link.api == QLatin1String("PutCounter")) {
+        return !ownEffectForm(link);
+    }
+    return link.api == QLatin1String("RemoveCounter") && !effecthandlers::counterPickForm(link);
+}
+
+QString effecthandlers::planPlainCounter(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out)
+{
+    if (!ctx.plannedSteps || !ctx.remembered) {
+        // Only the resolver's own plan has the steps so far; a replacement body can't run this.
+        return QStringLiteral("%1 can't run here; resolve it by hand").arg(link.api);
+    }
+    const std::optional<QString> refused = resolvearms::planCounterArm(link, link.api, ctx, out.steps);
+    return refused ? *refused : QString(); // empty with a question pending: the resolver holds it
+}
+
+// The PutCounter / RemoveCounter / PutCounterAll plan: it plans NamedCounter steps for the forms the effects above
+// don't take (a plain put or removal, a counter set on every matching permanent, a divided put, counters on tokens an
+// earlier link makes). Reached only through planPlainCounter, from the two counter handlers' plan().
 namespace resolvearms
 {
 std::optional<QString> planCounterArm(const rules::ScriptAbility &link,

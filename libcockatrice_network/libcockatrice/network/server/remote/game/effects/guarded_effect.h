@@ -81,6 +81,9 @@ inline bool hasHandler(const rules::ScriptAbility &link)
     if (guardNotOffered(link.api)) {
         return false;
     }
+    if (effecthandlers::plainCounterForm(link)) {
+        return false; // the counter plan's NamedCounter steps: a built-in guard wraps them (canGuardBuiltIn)
+    }
     const EffectHandler *handler = EffectHandlerRegistry::instance().find(link.api);
     return handler && handler->handles(link);
 }
@@ -270,9 +273,7 @@ inline bool canGuardArm(const rules::ScriptAbility &link,
     if (link.api == QLatin1String("ChangeZone") && (linkSpec.hasChooser() || linkSpec.hasChangeNum())) {
         return false;
     }
-    const bool plainFormOutsideHandler = link.api == QLatin1String("PutCounter") ||
-                                         link.api == QLatin1String("RemoveCounter") ||
-                                         link.api == QLatin1String("Token") || link.api == QLatin1String("Draw");
+    const bool plainFormOutsideHandler = link.api == QLatin1String("Token") || link.api == QLatin1String("Draw");
     return canGuardBuiltIn(link, svars, false, false, memoryReadable, true) || canGuardArmForm(link) ||
            (hasHandler(link) && !plainFormOutsideHandler && !linkSpec.hasValidTgts() && !linkSpec.hasOptional() &&
             !linkSpec.hasUnlessCost() && !rules::branchArmAsks(link, svars) &&

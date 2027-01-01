@@ -2822,8 +2822,7 @@ QString runResolveSegment(SegmentContext &seg,
             if (!amountText.isEmpty() && !literal && guardedeffect::earlierLinkWrites(supportedLinks, linkIndex)) {
                 // The amount counts something an earlier link changes: work it out when the step is reached.
                 const bool lateOk = api == QLatin1String("Draw") || api == QLatin1String("GainLife") ||
-                                    api == QLatin1String("LoseLife") || api == QLatin1String("Mill") ||
-                                    api == QLatin1String("PutCounter");
+                                    api == QLatin1String("LoseLife") || api == QLatin1String("Mill");
                 if (!lateOk) {
                     return QStringLiteral("%1 counts something an earlier effect changes (amount:after-%2); resolve "
                                           "it by hand")
@@ -3117,17 +3116,6 @@ QString runResolveSegment(SegmentContext &seg,
             if (skipLink) {
                 continue;
             }
-        } else if (api == QLatin1String("PutCounter") || api == QLatin1String("RemoveCounter") ||
-                   api == QLatin1String("PutCounterAll")) {
-            QList<Step> counterSteps;
-            const std::optional<QString> refused = resolvearms::planCounterArm(link, api, handlerContext, counterSteps);
-            if (refused) {
-                return refused->isEmpty() ? prompts.refusal : *refused; // empty when cursor->needed holds the question
-            }
-            for (const Step &step : std::as_const(counterSteps)) {
-                steps.append(step);
-            }
-            ++supportedEffects;
         } else if (api == QLatin1String("Token") &&
                    (!targeted || countsTargetedPlayers || tokenOwnerReadsTarget(link, handlerContext.svars))) {
             const std::function<bool(int)> onlyMakesTokensFn = onlyMakesTokens;

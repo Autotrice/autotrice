@@ -283,8 +283,10 @@ TEST_F(CounterRemoveUpToTest, HandlerTakesUpToOnlyAndOnlyWhenSet)
         handler->handles(ScriptAbility::parse("SP$ RemoveCounter | CounterType$ CHARGE | CounterNum$ 4 | UpTo$ True")));
     EXPECT_TRUE(
         handler->handles(ScriptAbility::parse("SP$ RemoveCounter | CounterType$ Any | CounterNum$ 4 | UpTo$ True")));
-    EXPECT_FALSE(handler->handles(ScriptAbility::parse("SP$ RemoveCounter | CounterType$ CHARGE | CounterNum$ 4")));
-    EXPECT_FALSE(handler->handles(
+    EXPECT_TRUE(effecthandlers::counterPickForm(
+        ScriptAbility::parse("SP$ RemoveCounter | CounterType$ CHARGE | CounterNum$ 4 | UpTo$ True")));
+    EXPECT_FALSE(effecthandlers::counterPickForm(ScriptAbility::parse("SP$ RemoveCounter | CounterType$ CHARGE | CounterNum$ 4")));
+    EXPECT_FALSE(effecthandlers::counterPickForm(
         ScriptAbility::parse("SP$ RemoveCounter | CounterType$ CHARGE | CounterNum$ 4 | UpTo$ False")));
 }
 

@@ -1,7 +1,8 @@
 /** @file counter_put_all_plan_test.cpp
- *  @brief PutCounterAll plans through the counter handler: only inside the resolver's own plan, a guard may wrap it,
- *         and a targeted set names exactly one player. The plain PutCounter and RemoveCounter forms stay out of the
- *         handler (three places depend on that: replacement-body routing, the guard check, the late-amount refusal).
+ *  @brief The counter handlers plan PutCounterAll and the plain PutCounter / RemoveCounter forms: only inside the
+ *         resolver's own plan, and a targeted set names exactly one player. The plain forms are the handlers' too
+ *         (handles() is true), but plainCounterForm() keeps them out of the guard check and the replacement-body
+ *         routing, which run the families' own effects only.
  *  @ingroup Tests
  */
 
@@ -36,7 +37,7 @@ TEST(CounterPutAllPlanTest, OnlyPutCounterAllIsOnTheHandlerPath)
     const EffectHandler *handler = EffectHandlerRegistry::instance().find("PutCounterAll");
     ASSERT_NE(handler, nullptr);
     EXPECT_TRUE(handler->handles(linkOf("PutCounterAll", kPutAll)));
-    // The plain forms still resolve in the resolver: handles() must keep refusing them.
+    // The plain forms are planned by the counter handlers, yet a guard reads them through the built-in rule.
     const QList<QPair<QString, QString>> plain = {{"Defined", "Self"}, {"CounterType", "P1P1"}, {"CounterNum", "1"}};
     EXPECT_FALSE(guardedeffect::hasHandler(linkOf("PutCounter", plain)));
     EXPECT_FALSE(guardedeffect::hasHandler(linkOf("RemoveCounter", plain)));
@@ -68,6 +69,26 @@ TEST(CounterPutAllPlanTest, ABodyWithoutTheResolversPlanRefusesIt)
     const QString refusal = handler->plan(linkOf("PutCounterAll", kPutAll), ctx, out);
     EXPECT_FALSE(refusal.isEmpty());
     EXPECT_TRUE(out.steps.isEmpty());
+}
+
+TEST(CounterPutAllPlanTest, PlainPutAndRemoveAreTheHandlersAndRefuseWithoutTheResolversPlan)
+{
+    const QList<QPair<QString, QString>> plain = {{"Defined", "Self"}, {"CounterType", "P1P1"}, {"CounterNum", "1"}};
+    for (const char *api : {"PutCounter", "RemoveCounter"}) {
+        const rules::ScriptAbility link = linkOf(QString::fromLatin1(api), plain);
+        const EffectHandler *handler = EffectHandlerRegistry::instance().find(QString::fromLatin1(api));
+        ASSERT_NE(handler, nullptr) << api;
+        EXPECT_TRUE(handler->handles(link)) << api;
+        EXPECT_TRUE(effecthandlers::plainCounterForm(link)) << api;
+        EffectPlanContext ctx; // a replacement body's context: no planned steps, no remembered set
+        EffectPlan out;
+        EXPECT_FALSE(handler->plan(link, ctx, out).isEmpty()) << api;
+        EXPECT_TRUE(out.steps.isEmpty()) << api;
+    }
+    // The forms the families plan as effects of their own are not plain.
+    EXPECT_FALSE(effecthandlers::plainCounterForm(linkOf("PutCounter", {{"Defined", "Self"}, {"Adapt", "True"}})));
+    EXPECT_FALSE(effecthandlers::plainCounterForm(
+        linkOf("RemoveCounter", {{"Defined", "Self"}, {"CounterType", "Any"}, {"CounterNum", "1"}})));
 }
 
 } // namespace
