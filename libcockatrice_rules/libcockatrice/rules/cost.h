@@ -104,11 +104,55 @@ struct CostPart
     [[nodiscard]] bool isRollDice() const;
     [[nodiscard]] int rollSides() const;
 
-    [[nodiscard]] bool targetsSelf() const
-    {
-        return selector == QLatin1String("CARDNAME");
-    }
+    /// The part names its own source (`CARDNAME`, or `NICKNAME` for a short name: CR 201.4), not a card to pick.
+    [[nodiscard]] bool targetsSelf() const;
 };
+
+/// Whether @p name is how a script refers to the ability's own source in a cost selector (`CARDNAME`, `NICKNAME`).
+[[nodiscard]] bool isSourceName(const QString &name);
+
+/// What a cost part asks for, independent of any one caller. Each caller keeps only its own acceptance policy (which
+/// of these kinds its context can pay) and reads the parameters from here.
+enum class CostPartKind
+{
+    Other,        ///< not a kind the callers share (`Draw`, `Forage`, `Blight`, ...): read `CostPart::kind`
+    PayLife,      ///< `PayLife<N>`
+    PayEnergy,    ///< `PayEnergy<N>`
+    GainLife,     ///< `GainLife<N/Player.Opponent>`: another player gains the life
+    Sacrifice,    ///< `Sac<N/Valid>`
+    Discard,      ///< `Discard<N/Valid>`; `wholeHand` and `random` name the forms that pick nothing
+    ReturnToHand, ///< `Return<N/Valid>`: a battlefield permanent goes to hand
+    Exile,        ///< `Exile<N/Valid>`: a battlefield permanent goes to exile
+    ExileFromGrave,
+    ExileFromHand,
+    TapType,    ///< `tapXType<N/Valid>`
+    UntapType,  ///< `untapYType<N/Valid>`
+    Reveal,     ///< `Reveal<N/Valid>`: matching hand cards are shown, and stay
+    RevealHand, ///< `Reveal<N/Hand>`: the whole hand is shown; nothing to pick or pay (CR 118.3)
+    Behold,     ///< `Behold<N/Valid>`
+    Unattach,   ///< `Unattach<Valid/text>`: takes something off the ability's own permanent
+    AddCounter,
+    SubCounter,
+    Mill,
+    Exert,
+};
+
+/// One cost part, classified. The parameters are the ones every caller needs; anything else is in `part`.
+struct ClassifiedCostPart
+{
+    CostPartKind kind = CostPartKind::Other;
+    bool amountLiteral = false; ///< the first argument is an integer (read in `amount`)
+    int amount = 0;
+    bool amountIsX = false;
+    QString selector;            ///< the type or zone argument, trimmed (for `Unattach`, its first argument)
+    bool refersToSource = false; ///< the selector is `CARDNAME` or `NICKNAME`
+    bool wholeHand = false;      ///< the selector is `Hand`
+    bool random = false;         ///< the selector is `Random`
+    bool originalHost = false;   ///< `Unattach<OriginalHost...>`: the granting card comes off
+};
+
+/// The one place a cost part's kind string is turned into a meaning (CR 118, 601.2f).
+[[nodiscard]] ClassifiedCostPart classifyCostPart(const CostPart &part);
 
 /// An ability cost or spell cost: a mana part, `T`/`Q`, and `Name<args>` parts.
 struct Cost

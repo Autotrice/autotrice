@@ -98,7 +98,8 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
                                  int plannedEnergy = 0,
                                  int graveCommitted = 0)
 {
-    if (part.kind == QLatin1String("PayLife")) {
+    const rules::ClassifiedCostPart cls = rules::classifyCostPart(part);
+    if (cls.kind == rules::CostPartKind::PayLife) {
         // CR 119.4/119.8: a life payment needs life that can change; not a cast/activate cost, so Angel of Jubilation
         // style locks don't apply.
         return payer->hasLifeCounter() && serverrules::payableLife(payer, rules::LifePayment::NotACost) >= part.amount;
@@ -107,7 +108,7 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         // t8-317: half your life rounded up is always payable while you have a life total.
         return payer->hasLifeCounter();
     }
-    if (part.kind == QLatin1String("GainLife")) {
+    if (cls.kind == rules::CostPartKind::GainLife) {
         // t8-317: the payer picks an opponent to gain the life; without one there is no pick.
         // CR 800.4a: a player who has left the game is no opponent to pick.
         Server_Game *game = payer->getGame();
@@ -121,7 +122,7 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         // #2092: the trigger event's source, paid only while it is still there, the same object, under the payer.
         return unlessTriggeredSourceReason(part, payer, triggerEvent).isEmpty();
     }
-    if (part.kind == QLatin1String("PayEnergy")) {
+    if (cls.kind == rules::CostPartKind::PayEnergy) {
         // G9b: a player who never had energy has none to pay.
         for (const Server_Counter *counter : payer->getCounters()) {
             if (counter->getName().compare(QLatin1String("energy"), Qt::CaseInsensitive) == 0) {

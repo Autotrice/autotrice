@@ -72,7 +72,7 @@ bool isDefinedPayer(const QString &payer)
 /// G9b: `CARDNAME` / `NICKNAME`, the source of the ability.
 bool isSourceSelector(const QString &selector)
 {
-    return selector == QLatin1String("CARDNAME") || selector == QLatin1String("NICKNAME");
+    return isSourceName(selector);
 }
 
 /// The plural `Card.TriggeredSources`: every source of a damage batch, not the one object `Card.TriggeredSource` names.
@@ -194,11 +194,12 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
             !CountExpr::parseAmount(part.amountText, *svars).isSupported()) {
             return false;
         }
-        const bool takesAmount = part.kind == QLatin1String("PayLife") || part.kind == QLatin1String("PayEnergy") ||
-                                 part.kind == QLatin1String("DamageYou") || part.kind == QLatin1String("Discard") ||
-                                 part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Draw") ||
-                                 part.kind == QLatin1String("Reveal") || part.kind == QLatin1String("tapXType") ||
-                                 part.kind == QLatin1String("SubCounter") ||
+        using K = rules::CostPartKind;
+        const K amountKind = classifyCostPart(part).kind;
+        const bool takesAmount = amountKind == K::PayLife || amountKind == K::PayEnergy ||
+                                 part.kind == QLatin1String("DamageYou") || amountKind == K::Discard ||
+                                 amountKind == K::Sacrifice || part.kind == QLatin1String("Draw") ||
+                                 amountKind == K::Reveal || amountKind == K::TapType || amountKind == K::SubCounter ||
                                  part.kind == QLatin1String("CollectEvidence"); // t8-967: `CollectEvidence<X>`
         if (!takesAmount || isSourceSelector(part.selector) || part.selector == QLatin1String("Hand") ||
             part.selector == QLatin1String("Random")) {

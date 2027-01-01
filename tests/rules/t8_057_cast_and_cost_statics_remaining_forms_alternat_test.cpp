@@ -40,7 +40,8 @@ BoardView boardWithHistory(const std::shared_ptr<TurnHistory> &history)
 } // namespace
 
 // Reveal<1/Hand> shows the whole hand and moves nothing: it is a no-op payment, so Land Grant's alternative cost is
-// readable. A Reveal that still needs the payer to choose cards stays manual.
+// readable. A typed Reveal is a pick like any other card cost (see classify_cost_part_test); "two cards that share a
+// color" is no card filter and stays manual.
 TEST(T8_057AlternativeCost, WholeHandRevealIsANoOpPayment)
 {
     const char *line = "Mode$ AlternativeCost | ValidSA$ Spell | ValidCard$ Card.Self | ValidPlayer$ You | "
@@ -53,7 +54,7 @@ TEST(T8_057AlternativeCost, WholeHandRevealIsANoOpPayment)
     EXPECT_TRUE(parsed.cost.parts.isEmpty());
 
     const AlternativeCostStatic typed =
-        alt("Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ Reveal<1/Creature>");
+        alt("Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ Reveal<2/SameColor>");
     EXPECT_FALSE(typed.isSupported());
 }
 

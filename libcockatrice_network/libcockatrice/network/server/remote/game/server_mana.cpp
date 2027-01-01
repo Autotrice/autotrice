@@ -9227,8 +9227,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 if (part.kind != QLatin1String("Sac")) {
                     continue;
                 }
-                if (part.amountText.trimmed() == QLatin1String("1") &&
-                    part.selector.trimmed() == QLatin1String("CARDNAME")) {
+                if (part.amountText.trimmed() == QLatin1String("1") && rules::classifyCostPart(part).refersToSource) {
                     if (selfIndex < 0) {
                         selfIndex = i;
                     }
