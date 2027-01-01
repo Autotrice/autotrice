@@ -795,11 +795,7 @@ void offerTriggers(Server_Game *game,
                 e.destinationZone != ZoneNames::EXILE) {
                 continue;
             }
-            for (Server_AbstractPlayer *abstractPlayer : game->getPlayers().values()) {
-                const auto *player = qobject_cast<const Server_Player *>(abstractPlayer);
-                if (!player) {
-                    continue;
-                }
+            for (const Server_Player *player : serverrules::livePlayers(game)) {
                 for (Server_Card *champion : serverrules::permanentsOf(player)) {
                     const rules::CardFace *face = serverrules::printedFaceOf(*library, champion);
                     if (champion == exiled || !face || !face->svars.contains(rules::keywordSVar(u"ChampionExile")) ||
@@ -1021,10 +1017,9 @@ void offerTriggers(Server_Game *game,
     // Every candidate watcher: face-up, scripted permanents of players still in the game, then the cards that left
     // in this command. Offers are ordered by seat afterwards, so only the order within one player matters.
     QList<Watcher> watchers;
-    for (Server_AbstractPlayer *abstractPlayer : game->getPlayers()) {
-        auto *player = qobject_cast<Server_Player *>(abstractPlayer);
-        Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-        if (!table || player->getConceded()) {
+    for (Server_Player *player : serverrules::livePlayers(game)) {
+        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
+        if (!table) {
             continue;
         }
         for (Server_Card *card : table->getCards()) {
@@ -1191,11 +1186,7 @@ void offerTriggers(Server_Game *game,
     // in hand, in its library or on the stack (a static trigger that works while the card is there, e.g. "whenever you
     // cast another instant or sorcery" on a card in hand). Cards whose face names none of them are skipped before
     // they are prepared. A face-down exiled card (foretold, hideaway) has no abilities (KW-SUSPEND).
-    for (Server_AbstractPlayer *abstractPlayer : game->getPlayers()) {
-        auto *player = qobject_cast<Server_Player *>(abstractPlayer);
-        if (!player || player->getConceded()) {
-            continue;
-        }
+    for (Server_Player *player : serverrules::livePlayers(game)) {
         for (const auto &[zoneName, forgeZone] :
              {std::pair{ZoneNames::GRAVE, QStringLiteral("Graveyard")},
               std::pair{ZoneNames::COMMAND, QStringLiteral("Command")},
@@ -1537,7 +1528,7 @@ void offerTriggers(Server_Game *game,
                           : watcher.granted     ? rules::kGrantedTriggerOffer
                                                 : i;
         const Server_Card *source = watcher.effectId >= 0 ? nullptr : watcher.card.data();
-        for (Server_AbstractPlayer *player : game->getPlayers()) {
+        for (const Server_Player *player : serverrules::livePlayers(game)) {
             const Server_CardZone *stack = player->getZones().value(ZoneNames::STACK);
             for (int c = 0; stack && c < stack->getCards().size(); ++c) {
                 const Server_Card *card = stack->getCards()[c];
@@ -2528,15 +2519,7 @@ void offerTriggers(Server_Game *game,
                             defender && defender->getLifeTotal() > watcher.controller->getLifeTotal();
                         into.attackedHasMostLife = false;
                         if (defender) {
-                            bool most = true;
-                            for (Server_AbstractPlayer *abstract : game->getPlayers()) {
-                                auto *other = qobject_cast<Server_Player *>(abstract);
-                                if (!other || other == defender || other->getConceded()) {
-                                    continue;
-                                }
-                                most = most && other->getLifeTotal() <= defender->getLifeTotal();
-                            }
-                            into.attackedHasMostLife = most;
+                            into.attackedHasMostLife = serverrules::hasMostLife(game, defender);
                         }
                         into.attackedEnchantedByYou =
                             watcher.card && defenderId >= 0 && watcher.card->getEnchantedPlayerId() == defenderId;

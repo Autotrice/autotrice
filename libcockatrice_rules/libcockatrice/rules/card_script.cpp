@@ -4140,7 +4140,7 @@ CardScript CardScript::parse(const QString &text)
         }
         // REPEAT-TARGETED: the loop's own targets become a TargetOnly link ahead of the RepeatEach.
         for (int i = 0; i < face.abilities.size(); ++i) {
-            const QString eachName = QStringLiteral("__RepeatEachTargets%1").arg(i);
+            const QString eachName = keywordSVar(u"RepeatEachTargets") + QString::number(i);
             ScriptAbility line = face.abilities[i];
             const QString each = splitRepeatTargets(line, eachName);
             if (!each.isEmpty()) {
@@ -4150,7 +4150,7 @@ CardScript CardScript::parse(const QString &text)
         }
         for (const QString &name : names) {
             ScriptAbility line = ScriptAbility::parse(face.svars.value(name));
-            const QString eachName = name + QStringLiteral("__RepeatEachTargets");
+            const QString eachName = keywordSVar(u"RepeatEachTargets_") + name;
             const QString each = line.isValid() ? splitRepeatTargets(line, eachName) : QString();
             if (!each.isEmpty()) {
                 face.svars.insert(eachName, each);

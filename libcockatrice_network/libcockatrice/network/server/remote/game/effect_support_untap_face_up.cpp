@@ -56,11 +56,7 @@ untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library,
         return out;
     }
     serverrules::BoardEvalScope evalScope(game, library);
-    for (Server_AbstractPlayer *each : game->getPlayers()) {
-        auto *holderPlayer = qobject_cast<Server_Player *>(each);
-        if (!holderPlayer || holderPlayer->getConceded()) {
-            continue;
-        }
+    for (Server_Player *holderPlayer : serverrules::livePlayers(game)) {
         for (const Server_Card *holder : serverrules::permanentsOf(holderPlayer)) {
             if (holder->getFaceDown() || holder->isOfferedTrigger()) {
                 continue;
@@ -188,11 +184,7 @@ untapCounterTakes(Server_Game *game, const rules::CardScriptLibrary &library, in
             }
         }
     };
-    for (Server_AbstractPlayer *each : game->getPlayers()) {
-        auto *holderPlayer = qobject_cast<Server_Player *>(each);
-        if (!holderPlayer || holderPlayer->getConceded()) {
-            continue;
-        }
+    for (Server_Player *holderPlayer : serverrules::livePlayers(game)) {
         for (const Server_Card *holder : serverrules::permanentsOf(holderPlayer)) {
             if (holder->getFaceDown() || holder->isOfferedTrigger()) {
                 continue;

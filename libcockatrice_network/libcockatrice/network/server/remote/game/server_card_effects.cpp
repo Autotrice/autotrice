@@ -1153,15 +1153,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             const auto *defender = qobject_cast<const Server_Player *>(
                                 game->getPlayers().value(ev.defendingPlayer, nullptr));
                             if (defender) {
-                                bool most = true;
-                                for (const Server_AbstractPlayer *abstract : game->getPlayers()) {
-                                    const auto *other = qobject_cast<const Server_Player *>(abstract);
-                                    if (!other || other == defender || other->getConceded()) {
-                                        continue;
-                                    }
-                                    most = most && other->getLifeTotal() <= defender->getLifeTotal();
-                                }
-                                attacked.attackedHasMostLife = most;
+                                attacked.attackedHasMostLife = serverrules::hasMostLife(game, defender);
                             }
                         }
                         hasAttacked = true;

@@ -192,7 +192,7 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         // P3d1: N face-up cards in the other players' exile (a face-down one can't be judged; the pick refuses it).
         const Server_Game *game = payer->getGame();
         int cards = 0;
-        for (const Server_AbstractPlayer *other : game ? game->getPlayers() : QMap<int, Server_AbstractPlayer *>()) {
+        for (const Server_Player *other : game ? serverrules::livePlayers(game) : QList<Server_Player *>()) {
             const Server_CardZone *exile =
                 other == payer ? nullptr : other->getZones().value(ZoneNames::EXILE, nullptr);
             cards += exile ? int(exile->getCards().size()) : 0;
@@ -233,8 +233,8 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         const bool anyController = where.contains(QLatin1String("OppCtrl"));
         QList<const Server_Player *> owners;
         if (anyController && payer->getGame()) {
-            for (const Server_AbstractPlayer *each : payer->getGame()->getPlayers()) {
-                owners.append(static_cast<const Server_Player *>(each));
+            for (const Server_Player *each : serverrules::livePlayers(payer->getGame())) {
+                owners.append(each);
             }
         } else {
             owners.append(payer);
@@ -269,8 +269,8 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         }
         const rules::ValidSelector selector = rules::ValidSelector::parse(part.selector);
         int matching = 0;
-        for (const Server_AbstractPlayer *each : payer->getGame()->getPlayers()) {
-            for (const Server_Card *card : serverrules::permanentsOf(qobject_cast<const Server_Player *>(each))) {
+        for (const Server_Player *each : serverrules::livePlayers(payer->getGame())) {
+            for (const Server_Card *card : serverrules::permanentsOf(each)) {
                 if (selector.matches(serverrules::factsOf(library, card, each == payer,
                                                           sourcePermanent && card == sourcePermanent)) !=
                     rules::Match::No) {
@@ -389,8 +389,7 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         };
         if (sameGrave) {
             const Server_Game *game = payer->getGame();
-            for (const Server_AbstractPlayer *other :
-                 game ? game->getPlayers() : QMap<int, Server_AbstractPlayer *>()) {
+            for (const Server_Player *other : game ? serverrules::livePlayers(game) : QList<Server_Player *>()) {
                 if (enough(other->getZones().value(ZoneNames::GRAVE, nullptr))) {
                     return true;
                 }

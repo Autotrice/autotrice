@@ -1509,10 +1509,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         int permCount = 0;
         int gyCount = 0;
         int exileCount = 0;
-        for (const Server_AbstractPlayer *pl : g->getPlayers()) {
-            if (!pl || pl->getConceded()) {
-                continue;
-            }
+        for (const Server_Player *pl : serverrules::livePlayers(g)) {
             if (const auto *z = pl->getZones().value(ZoneNames::TABLE, nullptr)) {
                 permCount += static_cast<int>(z->getCards().size());
             }
