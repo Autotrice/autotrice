@@ -217,7 +217,7 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
                 out.append(ctx.remembered->cards);
                 return {};
             }
-            // F3-5: no earlier link of this resolve remembered: the source permanent's stored cards, when it is on the
+            // No earlier link of this resolve remembered: the source permanent's stored cards, when it is on the
             // battlefield and its memory is known.
             if (ctx.sourcePermanent && ctx.sourcePermanent->getZone() &&
                 ctx.sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE) && ctx.library) {
@@ -252,7 +252,7 @@ definedCards(const rules::LinkGate &gate, const EffectPlanContext &ctx, QList<Se
             return manual;
         }
         case Kind::TopOfLibrary: {
-            // ZO1: the top card of the caster's library as the link resolves; none when it is empty (the count is 0).
+            // The top card of the caster's library as the link resolves; none when it is empty (the count is 0).
             Server_CardZone *deck = ctx.caster ? ctx.caster->getZones().value(ZoneNames::DECK) : nullptr;
             if (!deck) {
                 return manual;
@@ -606,7 +606,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
     if (reads.facts.types && writes.any && serverrules::anyTypeChangingStatic(ctx.players, *ctx.library)) {
         reads.facts = rules::linkfacts::Facts::everything();
     }
-    // H8: a trigger that hands over only the card's last-known facts and controller (a counter put on a creature that
+    // A trigger that hands over only the card's last-known facts and controller (a counter put on a creature that
     // may be dead by now): the gate judges that record, which no earlier link can change.
     const std::optional<rules::CardFacts> *recorded = nullptr;
     if (gate.defined.kind == rules::DefinedSpec::Kind::Triggered && !gate.parentTarget && !ctx.triggeredCard &&
@@ -896,7 +896,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
                 }
             }
         } else if (!gate.zone.isEmpty()) {
-            // H8: `ConditionZone$ Graveyard|Hand|Exile|Library|Stack`: the matching cards of every player's zone. The
+            // `ConditionZone$ Graveyard|Hand|Exile|Library|Stack`: the matching cards of every player's zone. The
             // resolving spell is itself on the stack and is not counted; a `Self` test over any zone list that
             // includes the stack is left to the players.
             const QStringList zones = gate.zone.split(QLatin1Char(','));
@@ -1093,7 +1093,7 @@ bool typeGrantsReadable(const EffectPlanContext &ctx)
 
 QString measureNow(const QList<rules::ScriptAbility> &links, int index, const EffectPlanContext &ctx)
 {
-    // F1-5: a gate on the spell's own target, behind a link that may have moved it, can't be read at step time: the
+    // A gate on the spell's own target, behind a link that may have moved it, can't be read at step time: the
     // guard would see the card where it is now (a destroyed tapped creature, untapped in the graveyard), not as it was
     // when it left (CR 608.2h). It stays with the players.
     if (const rules::LinkGate gate = rules::LinkGate::parse(links.at(index));
@@ -1131,7 +1131,7 @@ QString measureNow(const QList<rules::ScriptAbility> &links, int index, const Ef
             }
         }
     }
-    // F1-5: the guard reads types at step time, which is only right when the statics that give them can be read.
+    // The guard reads types at step time, which is only right when the statics that give them can be read.
     if (rules::LinkConditionGateLinkSpec(links.at(index)).hasConditionPresent() && !typeGrantsReadable(ctx)) {
         return manual;
     }

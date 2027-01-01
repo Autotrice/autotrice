@@ -1141,7 +1141,7 @@ QString runResolveSegment(SegmentContext &seg,
                 steps.append(step);
                 ++supportedEffects;
             }
-            remembered.imprinted.clear(); // RP1: a Repeat pass that starts clean
+            remembered.imprinted.clear(); // A Repeat pass that starts clean
             remembered.imprintedProduced = false;
         }
     };
@@ -1613,8 +1613,7 @@ QString runResolveSegment(SegmentContext &seg,
                 // The choosers are asked once the reveal before this link has run.
                 shouldPause = true;
             } else if (api == QLatin1String("Connive") && rules::ResolveSegmentLinkSpec(link).hasConniveStage()) {
-                shouldPause =
-                    true; // CY3: the discard half of a connive whose draw was replaced, asked on the live hand
+                shouldPause = true; // The discard half of a connive whose draw was replaced, asked on the live hand
             } else if (api == QLatin1String("SetState") && rules::ResolveSegmentLinkSpec(link).hasTurnUpStage()) {
                 shouldPause = true; // the revealed card is shown before the caster is asked to turn it up
             } else if ((api == QLatin1String("Discard") || api == QLatin1String("Sacrifice")) &&
@@ -2018,13 +2017,9 @@ QString runResolveSegment(SegmentContext &seg,
             if (!rememberAll.isEmpty()) {
                 const QString zoneWord = rules::ResolveSegmentLinkSpec(link).rememberZone().trimmed();
                 const bool battlefield = zoneWord.isEmpty() || zoneWord == QLatin1String("Battlefield");
-                const QString zoneName = battlefield ? QString::fromLatin1(ZoneNames::TABLE)
-                                         : zoneWord == QLatin1String("Graveyard")
-                                             ? QString::fromLatin1(ZoneNames::GRAVE)
-                                         : zoneWord == QLatin1String("Exile")   ? QString::fromLatin1(ZoneNames::EXILE)
-                                         : zoneWord == QLatin1String("Hand")    ? QString::fromLatin1(ZoneNames::HAND)
-                                         : zoneWord == QLatin1String("Library") ? QString::fromLatin1(ZoneNames::DECK)
-                                                                                : QString();
+                const QString zoneName =
+                    battlefield ? QString::fromLatin1(ZoneNames::TABLE)
+                                : rules::forgeZoneToServerZoneIn(zoneWord, {"Graveyard", "Exile", "Hand", "Library"});
                 rules::DefinedSpec spec;
                 spec.form = QStringLiteral("RememberAll$ ") + rememberAll;
                 spec.kind = battlefield ? rules::DefinedSpec::ValidCards : rules::DefinedSpec::ValidZone;
@@ -2821,8 +2816,7 @@ QString runResolveSegment(SegmentContext &seg,
             if (!amountText.isEmpty() && !literal && guardedeffect::earlierLinkWrites(supportedLinks, linkIndex)) {
                 // The amount counts something an earlier link changes: work it out when the step is reached.
                 const bool lateOk = api == QLatin1String("Draw") || api == QLatin1String("GainLife") ||
-                                    api == QLatin1String("LoseLife") || api == QLatin1String("Mill") ||
-                                    api == QLatin1String("PutCounter");
+                                    api == QLatin1String("LoseLife") || api == QLatin1String("Mill");
                 if (!lateOk) {
                     return QStringLiteral("%1 counts something an earlier effect changes (amount:after-%2); resolve "
                                           "it by hand")
@@ -2951,6 +2945,11 @@ QString runResolveSegment(SegmentContext &seg,
                 rules::effectStopsAllPrevention(link, *handlerContext.svars)) {
                 planPreventionStopped = true;
             }
+            if (plan.effects.isEmpty() && !plan.steps.isEmpty() && (guardCheckSvar || guardGate) && !armGuard &&
+                sharedMeasured && guardedeffect::remembersCards(link)) {
+                // A handler that plans only steps (a plain counter) binds like a built-in step does.
+                rememberBound = sharedMeasured;
+            }
             if (!plan.effects.isEmpty() && (guardCheckSvar || guardGate)) {
                 const QString what = QStringLiteral("the %1 step").arg(api);
                 // A remembering step notes whether it ran, for the reflexive trigger bound to it.
@@ -3028,7 +3027,7 @@ QString runResolveSegment(SegmentContext &seg,
                 break;
             }
             if (plan.continuation) {
-                // CY3: the handler's second half becomes the next link; the loop pauses before it. `link` is not read
+                // The handler's second half becomes the next link; the loop pauses before it. `link` is not read
                 // again, so the list may move.
                 const int at = linkIndex + 1;
                 const rules::ScriptAbility next = *plan.continuation;
@@ -3116,17 +3115,6 @@ QString runResolveSegment(SegmentContext &seg,
             if (skipLink) {
                 continue;
             }
-        } else if (api == QLatin1String("PutCounter") || api == QLatin1String("RemoveCounter") ||
-                   api == QLatin1String("PutCounterAll")) {
-            QList<Step> counterSteps;
-            const std::optional<QString> refused = resolvearms::planCounterArm(link, api, handlerContext, counterSteps);
-            if (refused) {
-                return refused->isEmpty() ? prompts.refusal : *refused; // empty when cursor->needed holds the question
-            }
-            for (const Step &step : std::as_const(counterSteps)) {
-                steps.append(step);
-            }
-            ++supportedEffects;
         } else if (api == QLatin1String("Token") &&
                    (!targeted || countsTargetedPlayers || tokenOwnerReadsTarget(link, handlerContext.svars))) {
             const std::function<bool(int)> onlyMakesTokensFn = onlyMakesTokens;
@@ -3962,27 +3950,13 @@ QString runResolveSegment(SegmentContext &seg,
             }
             case Step::CardCounter: {
                 const int before = step.card->getCounter(step.counterId);
-                const QString typeBefore = step.card->getCounterType(step.counterId);
-                Command_SetCardCounter cmd;
-                cmd.set_zone(ZoneNames::TABLE);
-                cmd.set_card_id(step.card->getId());
-                cmd.set_counter_id(step.counterId);
-                cmd.set_counter_value(qMax(0, before - step.amount));
-                ResponseContainer rc(0);
-                step.controller->cmdSetCardCounter(cmd, rc, ges);
+                if (serverrules::onBattlefield(step.card)) {
+                    effecthandlers::removeCounters(ges, step.controller, step.card->getZone(), step.card,
+                                                   step.counterId, step.amount, &record.steps);
+                }
                 const int delta = step.card->getCounter(step.counterId) - before;
                 if (delta < 0 && step.dealsDamage) {
                     noteDamage(step, step.controller, step.card, -delta);
-                }
-                if (delta != 0) {
-                    ResolveUndoStep undoStep;
-                    undoStep.kind = ResolveUndoStep::CardCounter;
-                    undoStep.playerId = step.controller->getPlayerId();
-                    undoStep.cardId = step.card->getId();
-                    undoStep.counterId = step.counterId;
-                    undoStep.counterType = typeBefore;
-                    undoStep.delta = delta;
-                    record.steps.append(undoStep);
                 }
                 if (before > 0 && step.card->getCounter(step.counterId) == 0) {
                     Event_GameLogNotice notice;
@@ -4036,6 +4010,15 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 const int counterId = step.card->counterIdForType(step.counterType);
                 const int before = step.card->getCounter(counterId);
+                if (step.amount < 0) {
+                    // A removal has one chokepoint, on the battlefield or in exile / a graveyard alike.
+                    Server_CardZone *cardZone = step.card->getZone();
+                    if (cardZone && cardZone->getPlayer() == step.controller) {
+                        effecthandlers::removeCounters(ges, step.controller, cardZone, step.card, step.counterType,
+                                                       -step.amount, &record.steps);
+                    }
+                    break;
+                }
                 if (Server_CardZone *cardZone = step.card->getZone();
                     cardZone && cardZone->getName() != QLatin1String(ZoneNames::TABLE)) {
                     // Suspend: a card in exile or a graveyard (no coordinates, so no client command): set it
@@ -4059,14 +4042,16 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                     break;
                 }
-                Command_SetCardCounter cmd;
-                cmd.set_zone(ZoneNames::TABLE);
-                cmd.set_card_id(step.card->getId());
-                cmd.set_counter_type(step.counterType.toStdString());
-                cmd.set_counter_value(qMax(0, before + step.amount));
-                ResponseContainer rc(0);
                 const int placerBefore = step.placerId >= 0 ? game->setCounterActor(step.placerId) : -1;
-                step.controller->cmdSetCardCounter(cmd, rc, ges);
+                // ALREADY REPLACED: the plan ran the counter replacements on step.amount (it shows, remembers and
+                // divides that number), so addCounters must not apply them again.
+                // A card that is no longer on this player's battlefield (it changed hands or left) gets nothing.
+                Server_CardZone *controllerTable = step.controller->getZones().value(ZoneNames::TABLE);
+                if (step.card->getZone() == controllerTable) {
+                    effecthandlers::addCounters(
+                        ges, step.controller, controllerTable, step.card, step.counterType, step.amount, nullptr,
+                        step.placerId >= 0 ? findLivePlayer(game, step.placerId) : nullptr, false, false, true);
+                }
                 if (step.placerId >= 0) {
                     game->setCounterActor(placerBefore);
                 }
@@ -4264,13 +4249,8 @@ QString runResolveSegment(SegmentContext &seg,
                         // token is checked for lethal damage, so a 0/0 token with +1/+1 counters survives, and undo
                         // removes them with the token.
                         if (!step.tokenCounterType.isEmpty() && step.tokenCounterAmount > 0) {
-                            const int counters = effectsupport::replacedCounterCount(
-                                library, players, token, owner, step.tokenCounterType, step.tokenCounterAmount, owner,
-                                enteringWith(game, token));
-                            if (counters > 0) {
-                                (void)mutators::setCardCounterByType(ges, owner->getPlayerId(), table, token,
-                                                                     step.tokenCounterType, counters);
-                            }
+                            (void)effecthandlers::addCounters(ges, owner, table, token, step.tokenCounterType,
+                                                              step.tokenCounterAmount);
                         }
                         undoStep.createdTokenIds.append(token->getId());
                         if (!step.tokenGainedTriggers.isEmpty()) {

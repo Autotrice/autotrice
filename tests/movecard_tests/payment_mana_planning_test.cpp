@@ -521,7 +521,7 @@ TEST_F(PaymentManaPlanningTest, ReplacementOrBonusThatNeedsAChoiceLeavesTheSourc
     fertile->setParentCard(nullptr);
 
     // Mirari's Wake with an ability whose own colour is still a choice: either pick settles to that colour, so the
-    // source stays offered (as on develop).
+    // source stays offered.
     Server_Card *wake = put(p, "Mirari's Wake");
     ASSERT_NE(wake, nullptr);
     Server_Card *tower = put(p, "Test Tower");

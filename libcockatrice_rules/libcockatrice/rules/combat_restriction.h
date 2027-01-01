@@ -71,7 +71,7 @@ struct AttackRequirement
 /**
  * What one combat `S:` line restricts (Mode$ CantBlockBy, CantAttack, CantBlock, MustAttack,
  * CantAttackUnless, CantBlockUnless, MinMaxBlocker, CanAttackDefender, CombatDamageToughness). Parser only: the server
- * reports these as advisory combat issues in a later slice.
+ * reports these as advisory combat issues.
  *
  * Statics with a condition (IsPresent$, CheckSVar$, Condition$ ...), a defender filter the server can't
  * evaluate (Target$, UnlessDefender$), or any parameter this parser doesn't know keep their kind but are

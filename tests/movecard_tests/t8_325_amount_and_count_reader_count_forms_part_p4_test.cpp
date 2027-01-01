@@ -319,7 +319,7 @@ TEST(RealScripts, FaridehParsesFully)
     EXPECT_TRUE(reasons->isEmpty()) << reasons->join(',').toStdString();
 }
 
-// Still manual: what blocks each of the slice's other cards today.
+// Still manual: what blocks each of the other cards today.
 TEST(RealScripts, TheOtherSliceCardsStayManual)
 {
     for (const char *path : {"f/firestorm.txt", "v/volo_itinerant_scholar.txt", "t/the_celestial_toymaker.txt",

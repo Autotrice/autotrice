@@ -1,4 +1,4 @@
-// F1-5: built-in effects and Branch arms behind an earlier effect are measured when their step runs. The support check
+// Built-in effects and Branch arms behind an earlier effect are measured when their step runs. The support check
 // accepts exactly the forms the resolver can guard (docs/forge-rules.md, "Guarded effects"). Fixtures are made-up
 // scripts in Forge's syntax.
 

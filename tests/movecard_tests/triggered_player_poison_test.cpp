@@ -377,7 +377,7 @@ TEST_F(TriggeredPlayerPoisonTest, CombatDamageRevealsTheDamagedPlayersHand)
         << qPrintable(uis[0]->reasons.join(" | "));
 }
 
-// DR2e: LosesGame names the damaged player; only that player is asked whether to concede.
+// LosesGame names the damaged player; only that player is asked whether to concede.
 TEST_F(TriggeredPlayerPoisonTest, CombatDamageMakesTheDamagedPlayerTheOneAskedToLose)
 {
     startGame();

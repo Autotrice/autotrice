@@ -102,7 +102,7 @@ const char *kScripts[][2] = {
     COST_WATCHER_X("xlife", "Test Xlife", "PayLife<X>", "Count$xPaid"),
     COST_WATCHER_X("xdisc", "Test Xdisc", "Discard<X/Card>", "Count$xPaid"),
     COST_WATCHER_X("xmana", "Test Xmana", "X", "Count$xPaid"),
-    // t6-cost-trigger: the announced X beside a coloured shard, whose generic part several pool types may pay.
+    // The announced X beside a coloured shard, whose generic part several pool types may pay.
     COST_WATCHER_X("xrmana", "Test Xrmana", "X R", "Count$xPaid"),
     COST_WATCHER_X("xmand", "Test Xmand", "Mandatory Discard<X/Card>", "Count$xPaid"),
     COST_WATCHER_X("clife", "Test Clife", "PayLife<X>", "Number$2"),
@@ -110,7 +110,7 @@ const char *kScripts[][2] = {
     COST_WATCHER("mdisc", "Test Mdisc", "1 Discard<1/Card>", ""),
     COST_WATCHER("mtwo", "Test Mtwo", "PayLife<2> Sac<1/Creature/creature>", ""),
     COST_WATCHER("mdd", "Test Mdd", "Discard<1/Card> Discard<1/Card>", ""),
-    // P3d1: the cost parts the Unless payment learned: the event card out of a graveyard, an opponent's exiled card
+    // The cost parts the Unless payment learned: the event card out of a graveyard, an opponent's exiled card
     // into its owner's graveyard, and a drawn-X cost.
     COST_WATCHER_X("xdraw", "Test Xdraw", "Draw<X/You>", "Count$xPaid"),
     COST_WATCHER("mover", "Test Mover", "ExiledMoveToGrave<1/Card.OppOwn/card an opponent owns>", ""),
@@ -1422,7 +1422,7 @@ TEST_F(TriggerCostTest, AnotherPayerWithACardInHandAndNoUntappedSourceIsAsked)
 
 TEST_F(TriggerCostTest, PaidXBesideAColouredShardIsOfferedFromASurplusPool)
 {
-    // t6-cost-trigger: `X R` with a pool of four: the generic part has several payers, but X = 3 is payable.
+    // `X R` with a pool of four: the generic part has several payers, but X = 3 is payable.
     startGame();
     watcher(QStringLiteral("Test Xrmana"));
     const QList<int> mana = giveMana(players[0], QStringLiteral("WURG"));

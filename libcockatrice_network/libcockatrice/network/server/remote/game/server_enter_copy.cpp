@@ -312,9 +312,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
                 const QString type =
                     Server_Card::normalizeCounterType(rules::EnterCopyLinkSpec(branch).counterType().trimmed());
                 int amount = rules::EnterCopyLinkSpec(branch).counterNum().trimmed().toInt();
-                // Counters already on the battlefield (Hardened Scales) change how many land.
-                amount = effectsupport::replacedCounterCount(*library, serverrules::livePlayers(game), card, controller,
-                                                             type, amount, controller, enteringWith(game, card));
+                // addCounters applies the counters already on the battlefield (Hardened Scales).
                 if (amount > 0) {
                     const int counterId = card->counterIdForType(type);
                     const int before = card->getCounter(counterId);
@@ -375,7 +373,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
     const QStringList creatureTypes = library->creatureTypes();
     const QStringList landTypes = library->landTypes();
     const rules::ChooseSpec choose = rules::ChooseSpec::parse(spec.link, &creatureTypes, nullptr, &landTypes);
-    // N3: a typed name was checked against the library and the filter when the answer was taken; check it again.
+    // A typed name was checked against the library and the filter when the answer was taken; check it again.
     const bool nameOk =
         !choose.open || keys.isEmpty() ||
         rules::resolveTypedCardName(*library, keys.first(), choose.validCards).status == rules::NamedCardResult::Ok;
@@ -568,7 +566,7 @@ discardCandidates(const rules::CardScriptLibrary &library, const QString &select
     return candidates;
 }
 
-/// T6: the face's sacrifice-or-graveyard enter question (Lotus Vale family); @p several is set when it has more than
+/// The face's sacrifice-or-graveyard enter question (Lotus Vale family); @p several is set when it has more than
 /// one, and @p unreadable gets the reasons of one the server can't read.
 rules::ReplacementSpec::EnterPrompt payBeforeOf(const rules::CardFace &face, QStringList &unreadable, bool &several)
 {
@@ -592,7 +590,7 @@ rules::ReplacementSpec::EnterPrompt payBeforeOf(const rules::CardFace &face, QSt
     return found;
 }
 
-/// T6: sacrifices @p chosen for @p controller into @p record; returns how many really left.
+/// Sacrifices @p chosen for @p controller into @p record; returns how many really left.
 int sacrificeChosen(Server_Game *game,
                     const rules::CardScriptLibrary &library,
                     Server_Player *controller,
@@ -613,7 +611,7 @@ int sacrificeChosen(Server_Game *game,
     return moved;
 }
 
-/// T6: applies the answer to a sacrifice-or-graveyard question: the card stays only if exactly @p amount permanents
+/// Applies the answer to a sacrifice-or-graveyard question: the card stays only if exactly @p amount permanents
 /// were sacrificed, else it goes to its owner's graveyard ("if you don't, put it into its owner's graveyard"). A
 /// partial answer sacrifices nothing: the line keeps the card only when all of it was paid, never half. Returns
 /// whether the card stayed.
@@ -791,9 +789,7 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
         record.casterPlayerId = controller->getPlayerId();
         Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
         const QString type = QStringLiteral("+1/+1");
-        const int amount = effectsupport::replacedCounterCount(*library, serverrules::livePlayers(game), card,
-                                                               controller, type, chosen.size() * devour.perCreature,
-                                                               controller, enteringWith(game, card));
+        const int amount = chosen.size() * devour.perCreature;
         if (amount > 0 && table) {
             effecthandlers::addCounters(ges, controller, table, card, type, amount, &record.steps);
         }
@@ -823,7 +819,7 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
             if (move.moved) {
                 ++devoured;
                 devouredFacts.append(devouredCards[i].second);
-                // T5b keyword actions: each card that really was sacrificed to the Devour question.
+                // Keyword actions: each card that really was sacrificed to the Devour question.
                 Server_Card *cardMoved = devouredCards[i].first.data();
                 TriggerEvent event;
                 event.kind = rules::TriggerSpec::Event::Devoured;
@@ -848,9 +844,7 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
         card->setDevoured(devouredFacts);
         Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
         const QString type = QStringLiteral("+1/+1");
-        const int amount =
-            effectsupport::replacedCounterCount(*library, serverrules::livePlayers(game), card, controller, type,
-                                                devoured * devour.perCreature, controller, enteringWith(game, card));
+        const int amount = devoured * devour.perCreature;
         if (amount > 0 && table) {
             effecthandlers::addCounters(ges, controller, table, card, type, amount, &record.steps);
         }
@@ -869,7 +863,7 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
     return Response::RespOk;
 }
 
-/// T6: applies the answer to a sacrifice-or-graveyard question (Lotus Vale family): the chosen permanents are
+/// Applies the answer to a sacrifice-or-graveyard question (Lotus Vale family): the chosen permanents are
 /// sacrificed, and the card stays only if enough of them left; otherwise it goes to its owner's graveyard.
 Response::ResponseCode answerEnterPayBefore(Server_Game *game,
                                             const rules::CardScriptLibrary *library,
@@ -2208,7 +2202,7 @@ void EnterPromptQueue::closed(Server_Game *game, const PendingResolve &pending, 
         return;
     }
     if (pending.enterPayBefore) {
-        // T6: an unanswered sacrifice question takes the "if you don't" branch: the card goes to the graveyard, and
+        // An unanswered sacrifice question takes the "if you don't" branch: the card goes to the graveyard, and
         // since it never entered, its held Entered event is not offered.
         if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
             if (!finishPayBefore(game, *library, controller, card, {}, 1, ges)) {
@@ -2403,8 +2397,8 @@ void EnterPromptQueue::finishEntry(Server_Game *game, Entry &entry, GameEventSto
             if (!rules::checkSupport(*face).etbVetoed && !entry.plan.manualFallback) {
                 card->setEtbReplacementApplied(true);
             }
-            EnterBatch::applyNonInteractive(game, *library, controller, card, entry.plan, enteringWith(game, card),
-                                            ges);
+            EnterBatch::applyNonInteractive(game, *library, controller, card, entry.plan, enteringWith(game, card), ges,
+                                            nullptr, &steps);
             if (event.token) {
                 EnterBatch::refreshTokenHistory(game, *library, card);
             }

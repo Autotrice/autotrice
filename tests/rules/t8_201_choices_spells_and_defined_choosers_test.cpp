@@ -49,7 +49,7 @@ TEST(T8_201Choices, ChooseTypeByTheIterationPlayerIsRead)
 }
 
 // Every other named chooser still needs a prompt for someone else, and a colour or name choice is not widened: its
-// value is stored differently and no card in this slice reads it that way.
+// value is stored differently and no card here reads it that way.
 TEST(T8_201Choices, ChooseTypeByOtherPlayersAndColourOrNameStaysManual)
 {
     for (const char *defined : {"Opponent", "Targeted", "TriggeredPlayer", "Player"}) {

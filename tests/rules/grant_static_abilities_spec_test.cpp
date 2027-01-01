@@ -1,5 +1,5 @@
 // Animate staticAbilities$: a Continuous static that gives the animated permanent itself keywords is taken as
-// Keywords$; AG2: a combat-mode or CantRegenerate line is kept by name (AnimateSpec::statics); every other granted
+// Keywords$; a combat-mode or CantRegenerate line is kept by name (AnimateSpec::statics); every other granted
 // static stays manual as grants:staticAbilities[.<Mode>]. Scripts are made-up cards.
 
 #include <gtest/gtest.h>

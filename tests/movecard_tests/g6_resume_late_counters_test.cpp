@@ -1,5 +1,5 @@
 /** @file g6_resume_late_counters_test.cpp
- *  @brief review-G6-L2: a link the plan expands late (a late vote, a late unless, a late Repeat pass) carries on
+ *  @brief A link the plan expands late (a late vote, a late unless, a late Repeat pass) carries on
  *         from the counters the segment holds (linkexpand::resumeLate / commitLate): a die it rolls is a new die, not
  *         a replay of an earlier one, and a question it asks is an answer the segment used. Uses made-up scripts
  *         only.

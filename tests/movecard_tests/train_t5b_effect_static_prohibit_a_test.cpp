@@ -1,5 +1,5 @@
 /** @file train_t5b_effect_static_prohibit_a_test.cpp
- *  @brief T5b Effect-hosted "can't" statics at runtime: CantRegenerate stops a shield, CantBeActivated refuses an
+ *  @brief Effect-hosted "can't" statics at runtime: CantRegenerate stops a shield, CantBeActivated refuses an
  *         activation and NumLoyaltyAct raises the loyalty limit. Made-up cards.
  *  @ingroup Tests
  */

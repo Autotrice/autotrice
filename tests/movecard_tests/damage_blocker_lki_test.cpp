@@ -278,7 +278,7 @@ TEST_F(DamageBlockerLkiTest, DamagesOnlyTheRecordedBlockerAndUndoRestoresIt)
     Server_Card *first = place(players[1], "Test Wall", ZoneNames::TABLE);
     Server_Card *second = place(players[1], "Test Wall", ZoneNames::TABLE);
     blockedAttack("Test Acolyte", {first, second});
-    // G1a: the two blocks' identical triggers share one token; each Resolve takes one member.
+    // The two blocks' identical triggers share one token; each Resolve takes one member.
     ASSERT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(offers(players[0]).first()->getOfferCount(), 2);
     Server_Card *hit = static_cast<Server_Card *>(offers(players[0]).first()->getOfferedEvent().blocker.data());

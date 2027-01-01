@@ -1,5 +1,5 @@
 /** @file train_t5a_gate_svar_compare_b_test.cpp
- *  @brief T5a gate SVar compare B: a spell's CheckSVar$ / SVarCompare$ is measured when the spell is cast.
+ *  @brief Gate SVar compare B: a spell's CheckSVar$ / SVarCompare$ is measured when the spell is cast.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

@@ -6,6 +6,7 @@
 #include "../server_exiled_with.h"
 #include "resolve_internal.h"
 
+#include <libcockatrice/rules/effect_limits.h>
 #include <libcockatrice/rules/link_specs/resolve_segment_support_link_spec.h>
 #include <libcockatrice/rules/rules_primitives.h>
 
@@ -183,11 +184,7 @@ QStringList targetZonesOf(const rules::ScriptAbility &link)
 {
     QStringList zones;
     for (const QString &zone : rules::targetZoneNames(link)) {
-        zones.append(zone == QLatin1String("Battlefield") ? QString::fromLatin1(ZoneNames::TABLE)
-                     : zone == QLatin1String("Graveyard") ? QString::fromLatin1(ZoneNames::GRAVE)
-                     : zone == QLatin1String("Exile")     ? QString::fromLatin1(ZoneNames::EXILE)
-                     : zone == QLatin1String("Stack")     ? QString::fromLatin1(ZoneNames::STACK)
-                                                          : QString());
+        zones.append(rules::forgeZoneToServerZoneIn(zone, {"Battlefield", "Graveyard", "Exile", "Stack"}));
     }
     zones.removeAll(QString());
     if (!zones.isEmpty()) {
@@ -292,7 +289,7 @@ bool branchPausableAt(const rules::CardFace &face,
 {
     QList<rules::ScriptAbility> after;
     QString next = rules::ResolveSegmentSupportLinkSpec(branch).subAbility().trimmed();
-    for (int hops = 0; hops < 16 && !next.isEmpty(); ++hops) {
+    for (int hops = 0; hops < rules::kMaxSubAbilityHops && !next.isEmpty(); ++hops) {
         const rules::ScriptAbility later = rules::ScriptAbility::parse(face.svars.value(next));
         if (!later.isValid()) {
             break;
@@ -324,7 +321,7 @@ bool pausableChain(const rules::CardFace &face,
                    const QList<resolvesegment::LateLink> &lateLinks,
                    const QHash<int, std::pair<int, int>> &repeatPass)
 {
-    // CY3: a handler's continuation links (a connive's draw and discard stages) are inserted after the script's own
+    // A handler's continuation links (a connive's draw and discard stages) are inserted after the script's own
     // chain by the resolver, so they are not part of it.
     QList<rules::ScriptAbility> links;
     QList<bool> voteLate; // Per link of links, a vote that waits for an earlier question

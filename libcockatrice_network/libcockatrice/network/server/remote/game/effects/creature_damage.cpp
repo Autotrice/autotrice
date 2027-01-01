@@ -24,17 +24,7 @@ public:
         if (!table || table->getCard(card->getId()) != card) {
             return;
         }
-        const QString type = QStringLiteral("shield");
-        const int before = card->getCounter(card->counterIdForType(type));
-        if (before <= 0) {
-            return;
-        }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::CardCounter;
-        step.playerId = controller->getPlayerId();
-        if (mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, type, before - 1, &step)) {
-            undoSteps.append(step);
-        }
+        effecthandlers::removeCounters(ges, controller, table, card, QStringLiteral("shield"), 1, &undoSteps);
     }
 
 private:
@@ -131,7 +121,7 @@ bool cantBeRegenerated(Server_Game *game,
         }
         return true;
     };
-    // AG2: an Animate's `staticAbilities$` can give a permanent a CantRegenerate line; its SVars are the grantor's.
+    // An Animate's `staticAbilities$` can give a permanent a CantRegenerate line; its SVars are the grantor's.
     const StaticGrants grantedStatics(game, library, false, true);
     for (Server_Player *controller : players) {
         for (const Server_Card *source : serverrules::permanentsOf(controller)) {
@@ -554,7 +544,7 @@ struct DyingGroups
     {
         const Server_Card *redirector = nullptr;
         DyingMap cards;
-        /// S2a1: the follow-up links of the Moved replacement that sent these cards elsewhere (one per card).
+        /// The follow-up links of the Moved replacement that sent these cards elsewhere (one per card).
         QList<std::shared_ptr<PlannedEffect>> followUps;
     };
     QMap<std::pair<QString, int>, Redirected> redirected;
@@ -676,7 +666,7 @@ void moveDying(GameEventStorage &ges,
     if (!undoStep.leftBattlefield.isEmpty()) {
         record.steps.append(undoStep);
     }
-    // S2a1: the links after each redirect's move (their undo steps follow the move's, so undo takes them back first).
+    // The links after each redirect's move (their undo steps follow the move's, so undo takes them back first).
     for (auto it = groups.redirected.cbegin(); it != groups.redirected.cend(); ++it) {
         for (const auto &effect : it.value().followUps) {
             effect->execute(ges, record.steps);
@@ -1292,7 +1282,7 @@ creaturedamage::undoLeaveStep(Server_Game *game, const ResolveUndoStep &step, Ga
         }
     }
     game->restoreLeftEffects(back);
-    // D4: a permanent put back by an end-step duty gets its duty back, so ending the step does it again. The same goes
+    // A permanent put back by an end-step duty gets its duty back, so ending the step does it again. The same goes
     // for a permanent that left before that moment and is put back later.
     if (const int moment = step.data.value(QStringLiteral("moment"), -1).toInt(); moment >= 0) {
         game->takeDutyMomentBack(moment);

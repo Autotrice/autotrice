@@ -102,7 +102,7 @@ TEST(KeywordGrantsRestSpecTest, UnimplementedAndUnsupportedFormsStayExplicitlyRe
         const FaceSupport s =
             supportFor(QStringLiteral("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ %1")
                            .arg(QString::fromLatin1(k)));
-        // Continuous AddKeyword reads these forms since J2a, protection from opponents, protection
+        // Continuous AddKeyword reads these forms, protection from opponents, protection
         // from the holder's own colours and from the colours you control.
         const bool readNow = QStringList{"Protection:Player.Opponent:opponents",
                                          "Protection from cardColors",

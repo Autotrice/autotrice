@@ -1,4 +1,4 @@
-// CE6: effects end when a remembered card moves or a step begins (25 cards).
+// Effects end when a remembered card moves or a step begins (25 cards).
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

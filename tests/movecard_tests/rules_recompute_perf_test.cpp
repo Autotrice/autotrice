@@ -237,7 +237,7 @@ const char *kScripts[][2] = {
                           "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | "
                           "TriggerZones$ Battlefield | Execute$ TrigGain\n"
                           "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
-    // C1-1: made-up replacement carriers the server can't apply (a draw body and a move body, on a card or an Effect).
+    // Made-up replacement carriers the server can't apply (a draw body and a move body, on a card or an Effect).
     {"test_draw_stopper", "Name:Test Draw Stopper\nManaCost:2 U\nTypes:Enchantment\n"
                           "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ Mystery\n"
                           "SVar:Mystery:DB$ Dig | DigNum$ 1\n"},
@@ -1947,7 +1947,7 @@ QStringList replacementReaders(Server_Game *game, const rules::CardScriptLibrary
 }
 } // namespace
 
-// C1-1: the replacement index only skips scans that find nothing, so cached and uncached readers agree for a
+// The replacement index only skips scans that find nothing, so cached and uncached readers agree for a
 // replacement on the battlefield, in the command zone (which no reader looks at) and from an Effect.
 TEST_F(RulesRecomputePerfTest, ReplacementIndexParity)
 {
@@ -2056,7 +2056,7 @@ TEST_F(RulesRecomputePerfTest, CounterLinesParity)
     }
 }
 
-// AG2: combat statics granted by a Continuous `AddStaticAbility$` and by an Animate's `staticAbilities$` are read the
+// Combat statics granted by a Continuous `AddStaticAbility$` and by an Animate's `staticAbilities$` are read the
 // same with the evaluation cache on and off.
 TEST_F(RulesRecomputePerfTest, GrantedCombatStaticsParity)
 {
@@ -2114,7 +2114,7 @@ TEST_F(RulesRecomputePerfTest, GrantedCombatStaticsParity)
     }
 }
 
-// C1-1: a replacement permanent entering and leaving inside one scope reads the same cached or not (the real enter and
+// A replacement permanent entering and leaving inside one scope reads the same cached or not (the real enter and
 // leave paths must drop the cache themselves; the test never invalidates by hand).
 TEST_F(RulesRecomputePerfTest, ReplacementIndexParityAcrossEnterAndLeave)
 {
@@ -2171,7 +2171,7 @@ double readerLatencyMs(Server_Game *game, const rules::CardScriptLibrary &librar
 }
 } // namespace
 
-// C1-1: on a large four-player board with no draw replacement the readers' scans are skipped; with a single
+// On a large four-player board with no draw replacement the readers' scans are skipped; with a single
 // replacement they still find it.
 TEST_F(RulesRecomputePerfTest, ReplacementIndexLatency)
 {

@@ -1,5 +1,5 @@
 /** @file graveyard_keyword_grant_test.cpp
- *  @brief D5: Keywords granted to cards in graveyards: D5: Keywords granted to cards in graveyards
+ *  @brief Keywords granted to cards in graveyards
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

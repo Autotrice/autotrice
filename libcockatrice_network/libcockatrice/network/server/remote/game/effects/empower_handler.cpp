@@ -63,31 +63,9 @@ public:
             created = true;
         }
         const QString type = QStringLiteral("loyalty");
-        const int counterId = walker->counterIdForType(type);
-        const int before = walker->getCounter(counterId);
-        const int counters =
-            library ? effectsupport::replacedCounterCount(*library, players, walker, caster, type, amount, caster)
-                    : amount;
-        if (counters > 0) {
-            Command_SetCardCounter cmd;
-            cmd.set_zone(ZoneNames::TABLE);
-            cmd.set_card_id(walker->getId());
-            cmd.set_counter_type(type.toStdString());
-            cmd.set_counter_value(before + counters);
-            ResponseContainer rc(0);
-            caster->cmdSetCardCounter(cmd, rc, ges);
-        }
-        const int change = walker->getCounter(walker->counterIdForType(type)) - before;
-        if (change != 0 && !created) { // a created token's counters go with the token
-            ResolveUndoStep step;
-            step.kind = ResolveUndoStep::CardCounter;
-            step.playerId = caster->getPlayerId();
-            step.cardId = walker->getId();
-            step.counterId = walker->counterIdForType(type);
-            step.counterType = Server_Card::normalizeCounterType(type);
-            step.delta = change;
-            undoSteps.append(step);
-        }
+        // addCounters applies the counter lines; a created token's counters go with the token (no undo step).
+        effecthandlers::addCounters(ges, caster, table, walker, type, amount, created ? nullptr : &undoSteps, caster,
+                                    false);
     }
 
 private:

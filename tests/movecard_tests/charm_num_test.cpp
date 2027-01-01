@@ -24,15 +24,15 @@
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_closed.pb.h>
 #include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -40,7 +40,6 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -59,13 +58,15 @@ const char *kScripts[][2] = {
     {"deadend", "Name:Test Dead End\nManaCost:1 R\nTypes:Sorcery\n"
                 "A:SP$ Charm | Choices$ DBKill,DBSmite\n"
                 "SVar:DBKill:DB$ Destroy | ValidTgts$ Creature | SpellDescription$ Destroy target creature.\n"
-                "SVar:DBSmite:DB$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | SpellDescription$ Two damage to target creature.\n"},
+                "SVar:DBSmite:DB$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | SpellDescription$ Two damage to "
+                "target creature.\n"},
     {"upto", "Name:Test Upto\nManaCost:1 U\nTypes:Sorcery\n"
              "A:SP$ Charm | MinCharmNum$ 0 | CharmNum$ X | Choices$ DBDraw,DBGain\n"
              "SVar:X:Count$Valid Creature.YouCtrl\n"
              "SVar:DBDraw:DB$ Draw | NumCards$ 1 | SpellDescription$ Draw a card.\n"
              "SVar:DBGain:DB$ GainLife | LifeAmount$ 4 | SpellDescription$ Gain 4 life.\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
+    {"golem", "Name:Test Golem\nManaCost:5\nTypes:Artifact Creature Golem\nPT:4/4\n"},
     {"noopcharm", "Name:Test NoOp Charm\nManaCost:U\nTypes:Instant\n"
                   "A:SP$ Charm | Choices$ DBNothing,DBDraw | CharmNum$ 1\n"
                   "SVar:DBNothing:DB$ Nothing | SpellDescription$ Do nothing.\n"
@@ -82,7 +83,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Twin", "Test Dead End", "Test Upto", "Akroma's Will", "Inscription of Abundance"}) {
+    for (const char *name : {"Test Twin", "Test Dead End", "Test Upto", "Akroma's Will", "Inscription of Abundance",
+                             "Austere Command", "Test Golem"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -126,7 +128,7 @@ protected:
         for (const auto &script : kScripts) {
             server.library.addScript(script[0], script[1]);
         }
-        for (const char *file : {"a/akromas_will.txt", "i/inscription_of_abundance.txt"}) {
+        for (const char *file : {"a/akromas_will.txt", "i/inscription_of_abundance.txt", "a/austere_command.txt"}) {
             QFile f(QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER") + "/" + file);
             if (f.open(QIODevice::ReadOnly)) {
                 server.library.addScript(file, QString::fromUtf8(f.readAll()));
@@ -181,10 +183,8 @@ protected:
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
-    static Response::ResponseCode answer(Server_Player *player,
-                                         unsigned promptId,
-                                         std::initializer_list<unsigned> options,
-                                         GameEventStorage &ges)
+    static Response::ResponseCode
+    answer(Server_Player *player, unsigned promptId, std::initializer_list<unsigned> options, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -282,10 +282,8 @@ protected:
         return zone(player, ZoneNames::STACK)->getCards().last();
     }
 
-    static Response::ResponseCode answerAmounts(Server_Player *player,
-                                                unsigned promptId,
-                                                std::initializer_list<int> amounts,
-                                                GameEventStorage &ges)
+    static Response::ResponseCode
+    answerAmounts(Server_Player *player, unsigned promptId, std::initializer_list<int> amounts, GameEventStorage &ges)
     {
         Command_PromptResponse cmd;
         cmd.set_prompt_id(promptId);
@@ -302,13 +300,10 @@ protected:
     }
 };
 
-
-
-
 } // namespace
 
 #define NEED_FORGE()                                                                                                   \
-    if (QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER").isEmpty()) {                                                                   \
+    if (QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER").isEmpty()) {                               \
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";                                                                   \
     }
 
@@ -317,9 +312,12 @@ TEST_F(CharmNumTest, SupportCheckAcceptsComputedCharmCounts)
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
     const QMap<QString, QString> svars{{"X", "Count$Kicked.0.1"}, {"DBA", "DB$ GainLife | LifeAmount$ 1"}};
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Charm | MinCharmNum$ X | CharmNum$ 3 | Choices$ DBA"), false, &svars), QStringList{});
-    EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Charm | CharmNum$ Count$Bogus | Choices$ DBA"), false, &svars)
-                    .contains("count:Bogus"));
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Charm | MinCharmNum$ X | CharmNum$ 3 | Choices$ DBA"), false,
+                               &svars),
+              QStringList{});
+    EXPECT_TRUE(
+        checkAbilityLink(ScriptAbility::parse("SP$ Charm | CharmNum$ Count$Bogus | Choices$ DBA"), false, &svars)
+            .contains("count:Bogus"));
 }
 
 TEST_F(CharmNumTest, UpToCountComesFromTheBoardAndAllowsNone)
@@ -352,7 +350,8 @@ TEST_F(CharmNumTest, MultiModeRunsEveryChosenModeAndUndoRestoresIt)
     EXPECT_EQ(ask.prompt().min(), 2u);
     EXPECT_EQ(ask.prompt().max(), 2u);
     GameEventStorage ges2;
-    ASSERT_EQ(answer(players[0], ask.prompt().prompt_id(), {1, 0}, ges2), Response::RespOk); // any order: printed order runs
+    ASSERT_EQ(answer(players[0], ask.prompt().prompt_id(), {1, 0}, ges2),
+              Response::RespOk); // any order: printed order runs
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand + 1);
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
@@ -403,6 +402,29 @@ TEST_F(CharmNumTest, RealChooseOneUnlessCommanderLetsBothThroughAndUndoes)
     EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
 }
 
+TEST_F(CharmNumTest, RealTwoSweepModesDestroyAPermanentBothMatchOnce)
+{
+    NEED_FORGE();
+    startGame();
+    ASSERT_NE(put(players[1], "Test Golem", ZoneNames::TABLE), nullptr);
+    ASSERT_NE(put(players[1], "Test Bear", ZoneNames::TABLE), nullptr);
+    Server_Card *spell = put(players[0], "Austere Command", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    const Event_PromptRequest ask = requestOf(ges);
+    ASSERT_EQ(ask.prompt().kind(), ServerInfo_Prompt::PICK_MODE);
+    GameEventStorage ges2; // all artifacts, and all creatures with mana value 4 or greater
+    ASSERT_EQ(answer(players[0], ask.prompt().prompt_id(), {0, 3}, ges2), Response::RespOk)
+        << refusalOf(ges2).toStdString();
+    ASSERT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 1) << refusalOf(ges2).toStdString();
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().first()->getName(), "Test Golem");
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 2);
+    EXPECT_EQ(zone(players[1], ZoneNames::GRAVE)->getCards().size(), 0);
+}
+
 TEST_F(CharmNumTest, RealKickerEscalationOffersAnyNumberWhenKicked)
 {
     NEED_FORGE();
@@ -427,7 +449,8 @@ TEST_F(CharmNumTest, RealKickerEscalationOffersAnyNumberWhenKicked)
     EXPECT_EQ(ask.prompt().min(), 0u); // kicked: any number
     EXPECT_EQ(ask.prompt().max(), 3u);
     GameEventStorage ges2;
-    ASSERT_EQ(answer(players[0], ask.prompt().prompt_id(), {0}, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    ASSERT_EQ(answer(players[0], ask.prompt().prompt_id(), {0}, ges2), Response::RespOk)
+        << refusalOf(ges2).toStdString();
     EXPECT_EQ(countOf(bear, "P1P1"), 2);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(countOf(bear, "P1P1"), 0);
@@ -445,7 +468,8 @@ TEST_F(CharmNumTest, ChoosingNothingModeResolvesToNoOpAndUndoes)
     EXPECT_EQ(ask.prompt().options_size(), 2);
 
     GameEventStorage ges2;
-    ASSERT_EQ(answer(players[0], ask.prompt().prompt_id(), {0}, ges2), Response::RespOk) << refusalOf(ges2).toStdString();
+    ASSERT_EQ(answer(players[0], ask.prompt().prompt_id(), {0}, ges2), Response::RespOk)
+        << refusalOf(ges2).toStdString();
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 1);
     EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);

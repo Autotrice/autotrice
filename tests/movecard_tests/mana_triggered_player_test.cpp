@@ -145,7 +145,7 @@ TEST(ManaTriggeredPlayerSupport, OtherTriggeredFormsStayRefused)
 }
 
 /// The real scripts (read straight from FORGE_CARDSFOLDER; skipped when it is unset): the plain ones are supported,
-/// the computed-amount ones only when their amount is computable, which is not this slice's business.
+/// the computed-amount ones only when their amount is computable, which is not tested here.
 TEST(ManaTriggeredPlayerSupport, RealScripts)
 {
     const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");

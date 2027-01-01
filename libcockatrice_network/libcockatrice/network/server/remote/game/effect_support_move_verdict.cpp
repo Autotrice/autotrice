@@ -41,6 +41,7 @@
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
 
@@ -194,7 +195,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         }
     }
     // Every line that would send the card somewhere (CR 616.1: all in class 5, each applies to the move and
-    // replaces it, so each gives one result); equal results count once. A Moved body (S2a1) applies to any move its
+    // Replaces it, so each gives one result); equal results count once. A Moved body applies to any move its
     // line matches, a graveyard redirect only to a move to a graveyard.
     QList<MoveChoice> results;
     auto addResult = [&results, &verdict](
@@ -353,10 +354,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             verdict.blocker = holder;
             return true;
         }
-        const QString zone = dest == QLatin1String("Exile")     ? QString::fromLatin1(ZoneNames::EXILE)
-                             : dest == QLatin1String("Hand")    ? QString::fromLatin1(ZoneNames::HAND)
-                             : dest == QLatin1String("Library") ? QString::fromLatin1(ZoneNames::DECK)
-                                                                : QString();
+        const QString zone = rules::forgeZoneToServerZoneIn(dest, {"Exile", "Hand", "Library"});
         if (zone.isEmpty()) {
             verdict.blocker = holder; // a destination the server can't send the card to
             return true;

@@ -1,5 +1,5 @@
 /** @file replacement_beginphase_test.cpp
- *  @brief BeginPhase replacement: skip a step: BeginPhase replacement: skip a step
+ *  @brief BeginPhase replacement: skip a step
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

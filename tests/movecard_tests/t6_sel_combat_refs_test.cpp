@@ -1,5 +1,5 @@
 /** @file t6_sel_combat_refs_test.cpp
- *  @brief t6-sel-combat-refs: the remaining combat references. The forms still missing after the
+ *  @brief The remaining combat references. The forms still missing after the
  *         first pass (`blockingSelf`, `blockingCreatureYouCtrl`, `blockingEnchanted`,
  *         `blockingEquipped`, `isBlockedByRemembered`, `blockedValidThisTurn <sel>`) are named,
  *         accepted only where the call site sets allowCombatRefs, and matched from the facts the

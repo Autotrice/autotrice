@@ -340,7 +340,7 @@ static bool answerLabel(Server_Player *player,
     return false;
 }
 
-/// P1b: Connive draws first, so its discard is a paused question; answers it choosing the option for card @p cardId.
+/// Connive draws first, so its discard is a paused question; answers it choosing the option for card @p cardId.
 static bool
 answerPendingCard(Server_Game *game, Server_Player *player, ResponseContainer &rc, int cardId, int *options = nullptr)
 {

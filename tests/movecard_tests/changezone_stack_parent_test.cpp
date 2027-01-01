@@ -1,5 +1,5 @@
 /** @file changezone_stack_parent_test.cpp
- *  @brief B4: ChangeZone Origin.Stack, Defined Parent, Origin.Command/Exile: B4: ChangeZone Origin.Stack, Defined
+ *  @brief ChangeZone Origin.Stack, Defined
  * Parent, Origin.Command/Exile Uses made-up scripts only.
  *  @ingroup Tests
  */

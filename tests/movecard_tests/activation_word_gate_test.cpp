@@ -170,7 +170,7 @@ TEST(ActivationWordGateSupport, TurnAndWordKeysAreSupportedOnActivatedAbilities)
 
 TEST(ActivationWordGateSupport, LinesWhoseGateDoesNotFullyParseStayRefused)
 {
-    // t6-gate-activation-restrictions-b: an activation key with an interpreted value never blocks a
+    // An activation key with an interpreted value never blocks a
     // registered family; the gate is still what the server measures, and it skips a gate it can't hold
     // (the resolver's ConditionCheckSVar$, or two named conditions). What stays refused is a value this
     // engine cannot interpret, or two turn words one gate cannot hold together.

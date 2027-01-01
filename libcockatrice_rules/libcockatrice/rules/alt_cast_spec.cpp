@@ -56,7 +56,8 @@ QStringList extraCostOptionProblems(const Cost &cost)
             problems.append(QStringLiteral("cost:unknown"));
             continue;
         }
-        if (part.kind == QLatin1String("PayLife") && !part.amountIsX && part.amountText.toInt() > 0) {
+        const ClassifiedCostPart cls = classifyCostPart(part);
+        if (cls.kind == CostPartKind::PayLife && !cls.amountIsX && cls.amountLiteral && cls.amount > 0) {
             continue; // paid from life like any PayLife
         }
         AltCostPick pick;
@@ -256,7 +257,7 @@ AltCastSpec AltCastSpec::parse(const QString &keyword)
         spec.reasons.append(QStringLiteral("plot:cost:") + spec.cost.parts.first().kind);
     }
 
-    // SPLICE: this slice charges a mana cost; a non-mana splice cost (pay life, discard, ...) stays manual until the
+    // SPLICE: a mana cost is charged; a non-mana splice cost (pay life, discard, ...) stays manual until the
     // shared non-mana cost pick handles it.
     if (spec.kind == Splice && !spec.cost.parts.isEmpty()) {
         spec.reasons.append(QStringLiteral("splice:cost:") + spec.cost.parts.first().kind);
@@ -824,16 +825,16 @@ bool readPickBody(const CostPart &part, AltCostPick &pick, QStringList &reasons,
         (pick.kind == AltCostPick::Sacrifice || pick.kind == AltCostPick::Discard ||
          pick.kind == AltCostPick::ExileFromGrave ||
          (pick.kind == AltCostPick::ReturnToHand && pick.exileDestination)) &&
-        selector == QLatin1String("CARDNAME")) {
+        isSourceName(selector)) {
         pick.self = true;
         return true;
     }
-    // R6a: `Sac<1/OriginalHost/...>`: the card that granted the ability pays, not the permanent that received it.
+    // `Sac<1/OriginalHost/...>`: the card that granted the ability pays, not the permanent that received it.
     if (allowSelf && pick.kind == AltCostPick::Sacrifice && selector.startsWith(QLatin1String("OriginalHost"))) {
         pick.originalHost = true;
         return true;
     }
-    if (selector.isEmpty() || selector == QLatin1String("CARDNAME") || hasUnescapedComma(selector)) {
+    if (selector.isEmpty() || isSourceName(selector) || hasUnescapedComma(selector)) {
         reasons.append(tag + QStringLiteral(":") + (selector.isEmpty() ? QStringLiteral("selector") : selector));
         return false;
     }
@@ -874,41 +875,65 @@ bool readPickBody(const CostPart &part, AltCostPick &pick, QStringList &reasons,
     return pick.selector.isSupported();
 }
 
+/// Sets @p pick's kind from a classified cost part; false when the part is not a pick of any kind.
+bool setPickKind(const ClassifiedCostPart &cls, AltCostPick &pick)
+{
+    using K = CostPartKind;
+    switch (cls.kind) {
+        case K::Sacrifice:
+            pick.kind = AltCostPick::Sacrifice;
+            return true;
+        case K::Discard:
+            pick.kind = AltCostPick::Discard;
+            return true;
+        case K::ReturnToHand: // KW-NINJUTSU: `Return<1/Creature.attacking+unblocked>`
+            pick.kind = AltCostPick::ReturnToHand;
+            return true;
+        case K::Exile: // a battlefield permanent the payer picks is exiled (`Exile<N/valid>`)
+            pick.kind = AltCostPick::ReturnToHand;
+            pick.exileDestination = true;
+            return true;
+        case K::ExileFromGrave: // `ExileFromGrave<1/Creature>`: the exiled card feeds `Exiled$Card*`
+            pick.kind = AltCostPick::ExileFromGrave;
+            return true;
+        case K::ExileFromHand:
+            pick.kind = AltCostPick::ExileFromHand;
+            return true;
+        case K::TapType: // `tapXType<N/Valid>`: tap N untapped permanents the payer controls
+            pick.kind = AltCostPick::Tap;
+            return true;
+        case K::Reveal: // `Reveal<N/Valid>`: show N matching cards from the payer's hand; they stay there
+            pick.kind = AltCostPick::Reveal;
+            return true;
+        case K::Behold: // `Behold<N/Valid>`: a matching hand card or a matching permanent the payer controls
+            pick.kind = AltCostPick::Behold;
+            return true;
+        case K::GainLife: // `GainLife<N/Player.Opponent>`: an opponent gains the life (CR 118.1: any action can be a
+                          // cost)
+            pick.kind = AltCostPick::OpponentGainsLife;
+            return true;
+        default:
+            return false;
+    }
+}
+
 /// Moves the pick parts of @p out.cost into @p out.picks; what it can't read goes to the reasons.
+/// Policy of an alternative cost: no source to pay with (`allowSelf` false), no `Unattach` (a spell being cast is not
+/// a permanent with something attached, CR 301.5), and a pick part that names no card (`Discard<Hand>`) stays manual.
 void readPicks(AlternativeCostStatic &out)
 {
     QList<CostPart> rest;
     for (const CostPart &part : out.cost.parts) {
         AltCostPick pick;
-        if (part.kind == QLatin1String("ExileFromHand")) {
-            pick.kind = AltCostPick::ExileFromHand;
-        } else if (part.kind == QLatin1String("Sac")) {
-            pick.kind = AltCostPick::Sacrifice;
-        } else if (part.kind == QLatin1String("Return")) {
-            pick.kind = AltCostPick::ReturnToHand;
-        } else if (part.kind == QLatin1String("Exile")) {
-            pick.kind = AltCostPick::ReturnToHand;
-            pick.exileDestination = true;
-        } else if (part.kind == QLatin1String("GainLife")) {
-            pick.kind = AltCostPick::OpponentGainsLife;
-        } else if (part.kind == QLatin1String("Discard")) {
-            pick.kind = AltCostPick::Discard;
-            // Not cards the payer picks: the whole hand, or cards chosen at random.
-            const QString what = part.selector.trimmed();
-            if (what == QLatin1String("Hand") || what == QLatin1String("Random")) {
-                out.reasons.append(QStringLiteral("cost:Discard:") + what);
-                continue;
-            }
-        } else if (part.kind == QLatin1String("ExileFromGrave")) {
-            pick.kind = AltCostPick::ExileFromGrave;
-        } else if (part.kind == QLatin1String("tapXType")) {
-            pick.kind = AltCostPick::Tap;
-        } else if (part.kind == QLatin1String("Reveal") && part.selector.trimmed() == QLatin1String("Hand")) {
-            // `Reveal<1/Hand>`: the whole hand is shown and nothing moves, so there is nothing to pick or pay
-            // (Land Grant). A typed Reveal still needs a choice and stays manual below.
-            continue;
-        } else {
+        const ClassifiedCostPart cls = classifyCostPart(part);
+        if (cls.kind == CostPartKind::Unattach || (cls.kind == CostPartKind::Reveal && cls.selector == "SameColor") ||
+            !setPickKind(cls, pick)) {
             rest.append(part);
+            continue;
+        }
+        if (cls.kind == CostPartKind::Discard && (cls.wholeHand || cls.random)) {
+            // Not cards the payer picks: the whole hand, or cards chosen at random.
+            out.reasons.append(QStringLiteral("cost:Discard:") + cls.selector);
             continue;
         }
         if (!readPickBody(part, pick, out.reasons, false)) {
@@ -1381,33 +1406,19 @@ namespace rules
 {
 bool AltCostPick::fromAbilityCostPart(const CostPart &part, AltCostPick &out, QStringList &reasons)
 {
-    if (part.kind == QLatin1String("Sac")) {
-        out.kind = Sacrifice;
-    } else if (part.kind == QLatin1String("Discard")) {
-        out.kind = Discard;
-    } else if (part.kind == QLatin1String("Return")) {
-        out.kind = ReturnToHand; // `Return<1/Creature.attacking+unblocked>`
-    } else if (part.kind == QLatin1String("Exile")) {
-        out.kind = ReturnToHand; // a battlefield permanent the payer picks is exiled (`Exile<N/valid>`)
-        out.exileDestination = true;
-    } else if (part.kind == QLatin1String("ExileFromGrave")) {
-        out.kind = ExileFromGrave; // P2b: `ExileFromGrave<1/Creature>`: the exiled card feeds `Exiled$Card*`
-    } else if (part.kind == QLatin1String("ExileFromHand")) {
-        out.kind = ExileFromHand;
-    } else if (part.kind == QLatin1String("tapXType")) {
-        out.kind = Tap; // `tapXType<N/Valid>`: tap N untapped permanents the payer controls
-    } else if (part.kind == QLatin1String("Reveal")) {
-        out.kind = Reveal; // `Reveal<N/Valid>`: show N matching cards from the payer's hand; they stay there
-        const QString selector = part.selector.trimmed();
-        if (selector == QLatin1String("Hand") || selector == QLatin1String("SameColor")) {
-            // "Reveal your hand" / "two cards that share a color": not a card filter; the player reveals them.
-            reasons.append(QStringLiteral("cost:Reveal:") + selector);
-            return false;
-        }
-    } else if (part.kind == QLatin1String("Behold")) {
-        out.kind = Behold; // `Behold<N/Valid>`: a matching hand card or a matching permanent the payer controls
-    } else if (part.kind == QLatin1String("Unattach") &&
-               !part.amountText.trimmed().startsWith(QLatin1String("OriginalHost"))) {
+    const ClassifiedCostPart cls = classifyCostPart(part);
+    if (cls.kind == CostPartKind::RevealHand) {
+        return false; // no pick; `Cost::unsupportedReasons` refuses it (nothing shows the hand, CR 701.20a)
+    }
+    if (cls.kind == CostPartKind::Reveal && cls.selector == QLatin1String("SameColor")) {
+        // "two cards that share a color": not a card filter; the player reveals them.
+        reasons.append(QStringLiteral("cost:Reveal:SameColor"));
+        return false;
+    }
+    if (cls.kind != CostPartKind::Unattach) {
+        return setPickKind(cls, out) && readPickBody(part, out, reasons, true);
+    }
+    if (!cls.originalHost) {
         // `Unattach<Equipment.Attached+cmcEQX/text>`: the first field is the selector (the `Attached`
         // word means attached to the ability's own permanent); the payer picks one such permanent to take off.
         out.kind = Unattach;
@@ -1441,10 +1452,8 @@ bool AltCostPick::fromAbilityCostPart(const CostPart &part, AltCostPick &out, QS
             reasons.append(QStringLiteral("valid:") + bad);
         }
         return out.selector.isSupported();
-    } else {
-        return false;
     }
-    return readPickBody(part, out, reasons, true);
+    return false;
 }
 namespace
 {

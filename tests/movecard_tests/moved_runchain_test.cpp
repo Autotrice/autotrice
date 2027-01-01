@@ -1,5 +1,5 @@
 /** @file moved_runchain_test.cpp
- *  @brief C2a: Event$ Moved RunChain: C2a: Event$ Moved RunChain
+ *  @brief Event$ Moved RunChain
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -66,7 +66,7 @@ const char *kScripts[][2] = {
      "| ValidCause$ Spell\nSVar:Exile:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ "
      "ReplacedCard\n"},
     {"field", "Name:Test Field\nTypes:Land\n"},
-    // S2a1: the named Moved bodies. Every script is made up.
+    // The named Moved bodies. Every script is made up.
     {"colossus",
      "Name:Test Colossus\nManaCost:8\nTypes:Artifact Creature Golem\nPT:11/11\n"
      "R:Event$ Moved | Destination$ Graveyard | ValidCard$ Card.Self | ReplaceWith$ DBShuffle\n"
@@ -103,7 +103,7 @@ const char *kScripts[][2] = {
               "R:Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | ExcludeDestination$ Exile | "
               "ValidCard$ Card.Self | ReplaceWith$ ExileR\n"
               "SVar:ExileR:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | Defined$ ReplacedCard\n"},
-    // S2a1: a Moved body with a follow-up link: the exile, then a token / a delayed return.
+    // A Moved body with a follow-up link: the exile, then a token / a delayed return.
     {"jailer", "Name:Test Jailer\nManaCost:2 B\nTypes:Creature Vampire\nPT:2/2\n"
                "R:Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | Destination$ Graveyard | "
                "ValidLKI$ Creature.Other | ReplaceWith$ Exile\n"
@@ -325,7 +325,7 @@ TEST_F(MovedRunchainTest, UnparsedEnterLineBlocksOnlyTheCardsItNames)
     EXPECT_EQ(blocker(land), nullptr); // A land is no creature, whatever the cause is
 }
 
-// S2a1: a Moved replacement that sends the card elsewhere also applies to a move made by hand.
+// A Moved replacement that sends the card elsewhere also applies to a move made by hand.
 
 TEST_F(MovedRunchainTest, ManualMoveOfASelfShufflerGoesToItsLibrary)
 {
@@ -464,7 +464,7 @@ TEST_F(MovedRunchainTest, AnExcludedDestinationIsNoRedirect)
     EXPECT_EQ(verdict.redirector, nullptr);
 }
 
-// S2a1: a Moved body with a follow-up link runs the second link with its own undo.
+// A Moved body with a follow-up link runs the second link with its own undo.
 
 TEST_F(MovedRunchainTest, AFollowUpTokenRunsAfterTheExileAndUndoRemovesBoth)
 {

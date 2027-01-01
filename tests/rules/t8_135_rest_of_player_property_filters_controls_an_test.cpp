@@ -1,5 +1,5 @@
 // Player property filters (controls an Island, more lands, at most 3 lands, corrupted, enchanted by,
-// not the card's owner, active player, lowest life). One test per coverage reason this slice is measured on.
+// not the card's owner, active player, lowest life). One test per coverage reason.
 // Scripts are made-up cards in Forge's syntax; no card names are branched on.
 
 #include <QMap>

@@ -132,7 +132,7 @@ struct CostModifier
     /// `IsPresent$` / `CheckSVar$` (and the named `Condition$`s), measured by the server when it prices the
     /// cost, against the board of the static's source. Not conditional when none of those parameters is written.
     StaticCondition condition;
-    /// CS5: `OnlyFirstSpell$ True`: applies only while the activator has cast no earlier spell this turn that matches
+    /// `OnlyFirstSpell$ True`: applies only while the activator has cast no earlier spell this turn that matches
     /// `ValidCard$`. The server counts them from the turn's cast history; truncated history vetoes automatic pricing.
     bool onlyFirstSpell = false;
     /// `Relative$ True`: the amount is read against the spell being priced (its controller, its targets, what was paid

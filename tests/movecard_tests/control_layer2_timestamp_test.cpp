@@ -1,5 +1,5 @@
 /** @file control_layer2_timestamp_test.cpp
- *  @brief S5-3: Unified Layer 2 ControlEffect stack ordered by timestamps.
+ *  @brief Unified Layer 2 ControlEffect stack ordered by timestamps.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -265,7 +265,7 @@ TEST_F(ControlLayer2TimestampTest, EotStealThenControlMagicLayersByTimestampAndR
     Server_Card *bear = put(players[1], "Test Bear");
     ASSERT_EQ(bear->getDefaultControllerId(), 1);
 
-    // 1. P0 casts Test Borrow (EOT, T1).
+    // 1. P0 casts Test Borrow (EOT).
     ASSERT_EQ(castAt(players[0], "Test Borrow", bear), Response::RespOk);
     EXPECT_EQ(controllerOf(bear), 0);
 
@@ -274,7 +274,7 @@ TEST_F(ControlLayer2TimestampTest, EotStealThenControlMagicLayersByTimestampAndR
     ASSERT_EQ(attachCmd(players[2], aura, bear), Response::RespOk);
     EXPECT_EQ(controllerOf(bear), 2);
 
-    // 3. Test Mind Aura leaves before EOT: P0's EOT effect is still active (T1), so bear goes to P0, NOT P1.
+    // 3. Test Mind Aura leaves before EOT: P0's EOT effect is still active, so bear goes to P0, NOT P1.
     ASSERT_EQ(moveCmd(players[2], aura, players[2], ZoneNames::GRAVE), Response::RespOk);
     EXPECT_EQ(controllerOf(bear), 0);
 
@@ -503,7 +503,7 @@ TEST_F(ControlLayer2TimestampTest, WhileSourceOverridingPermanentStealOnAuraLeav
     Server_Card *aura = put(players[1], "Test Mind Aura");
     ASSERT_EQ(attachCmd(players[1], aura, bear), Response::RespOk);
 
-    // P2 steals P1's Test Mind Aura permanently (T1) -> P2 controls both aura and bear.
+    // P2 steals P1's Test Mind Aura permanently -> P2 controls both aura and bear.
     ASSERT_EQ(castAt(players[2], "Test Steal Perm", aura), Response::RespOk);
     EXPECT_EQ(controllerOf(aura), 2);
     EXPECT_EQ(controllerOf(bear), 2);

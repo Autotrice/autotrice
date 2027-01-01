@@ -287,7 +287,7 @@ TEST_F(PhaseTriggeredPlayerGateTest, MoreLandsThanEachOtherPlayerThenDomainGain)
     EXPECT_EQ(life(players[0]), before + 1) << "one basic land type";
 }
 
-// DR2e: GenericChoice Defined$ TriggeredPlayer asks the player whose upkeep began, not the controller.
+// GenericChoice Defined$ TriggeredPlayer asks the player whose upkeep began, not the controller.
 TEST_F(PhaseTriggeredPlayerGateTest, GenericChoiceIsAskedOfTheTriggeredPlayerAndUndoRestoresIt)
 {
     startGame();

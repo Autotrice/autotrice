@@ -347,7 +347,7 @@ TEST_F(AttachedByStaticTest, BladeOnAVampireAddsTwo)
     EXPECT_EQ(counters(vampire), 0);
 }
 
-/// R5c: `AffectedDefined$ AttachedBy Self` is the card the source is attached to, in P/T, keyword and lose-ability
+/// `AffectedDefined$ AttachedBy Self` is the card the source is attached to, in P/T, keyword and lose-ability
 /// readers alike. Made-up scripts, so this does not need the Forge checkout.
 TEST_F(AttachedByStaticTest, AttachedBySelfPumpsItsHostOnly)
 {

@@ -1,4 +1,4 @@
-// t5b-static-mayplay: the look part of a MayPlay line, and the ValidSA$ restriction, are read without
+// The look part of a MayPlay line, and the ValidSA$ restriction, are read without
 // turning the whole play permission manual. Scripts are made-up cards; the shapes are the ones Forge
 // cards use (a typed top-of-library selector, a self-referential host, an exiled card, a cast mode).
 //

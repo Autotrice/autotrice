@@ -1,5 +1,5 @@
 /** @file cast_origin_readers_test.cpp
- *  @brief CS4: cast origin readers and cast phase (23 cards): CS4: cast origin readers and cast phase (23 cards)
+ *  @brief Cast origin readers and cast phase (23 cards)
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

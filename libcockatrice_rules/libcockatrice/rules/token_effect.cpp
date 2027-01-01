@@ -567,7 +567,7 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
                 refuse(QStringLiteral("token-param:") + key);
             }
         } else if (key == QLatin1String("Secondary") || key == QLatin1String("LockInText")) {
-            // AG1/Z6: text markers (the line's text is printed elsewhere); they change nothing about the token.
+            // Text markers (the line's text is printed elsewhere); they change nothing about the token.
             if (value != QLatin1String("True")) {
                 refuse(QStringLiteral("token-param:") + key);
             }

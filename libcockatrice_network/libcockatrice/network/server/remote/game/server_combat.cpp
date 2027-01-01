@@ -172,24 +172,27 @@ bool keywordRemovalWalkActive()
     return keywordRemovalWalk;
 }
 
-QStringList faceDownBaseKeywords(const rules::CardScriptLibrary &library, const Server_Card *card)
+bool hasDisguise(const rules::CardScriptLibrary &library, const Server_Card *card)
+{
+    const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card);
+    if (!chosen.script) {
+        return false;
+    }
+    const QStringList &keywords = chosen.script->faces[qMax(0, chosen.face)].keywords;
+    return std::any_of(keywords.cbegin(), keywords.cend(), [](const QString &line) {
+        return rules::AltCastSpec::parse(line).kind == rules::AltCastSpec::Disguise;
+    });
+}
+
+QStringList faceDownBaseKeywords(const Server_Card *card)
 {
     const Server_CardZone *zone = card->getZone();
     if (!card->getFaceDown() || !zone || zone->getName() != ZoneNames::TABLE) {
         return {};
     }
-    // CR 702.168a: a face-down Disguise permanent has ward {2}; CR 701.58a: a cloaked one too.
-    if (card->isCloaked()) {
-        return {QStringLiteral("Ward:2")};
-    }
-    if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
-        for (const QString &line : chosen.script->faces[qMax(0, chosen.face)].keywords) {
-            if (rules::AltCastSpec::parse(line).kind == rules::AltCastSpec::Disguise) {
-                return {QStringLiteral("Ward:2")};
-            }
-        }
-    }
-    return {};
+    // Ward {2} comes from how it was put face down, never from the hidden card: cast for its disguise cost
+    // (CR 702.168a) or cloaked (CR 701.58a).
+    return card->getFaceDownBy() == FaceDownBy::Other ? QStringList() : QStringList{QStringLiteral("Ward:2")};
 }
 
 QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
@@ -249,7 +252,7 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
     const bool faceDown = card->getFaceDown();
     QStringList faceDownBase;
     if (faceDown && loss.kind == AbilityLossKind::None) {
-        faceDownBase = faceDownBaseKeywords(library, card);
+        faceDownBase = faceDownBaseKeywords(card);
     }
     QStringList keywords = faceDownBase;
     // Printed keywords are removed in layer 6 when a removal applies (or withheld as unknown).
@@ -3559,7 +3562,7 @@ void makeOwedTokens(Server_Game *game,
         summary += QStringLiteral("; %1").arg(reason); // the damage stays prevented
         return;
     }
-    // B7: the tokens are made by the shared helper; the deal records them as one CreateTokens step.
+    // The tokens are made by the shared helper; the deal records them as one CreateTokens step.
     ResolveUndoStep step;
     step.kind = ResolveUndoStep::CreateTokens;
     step.playerId = owner->getPlayerId();
@@ -3590,7 +3593,7 @@ QString refusalOf(const Plan &plan)
     return QStringLiteral("combat damage can't be dealt");
 }
 
-/// F2-7: true when something ahead of the permanents' lines stops all of this damage, as deal() applies it: an Effect
+/// True when something ahead of the permanents' lines stops all of this damage, as deal() applies it: an Effect
 /// that makes tokens instead, Fog, or an Effect that prevents it.
 bool stoppedOutright(Server_Game *game,
                      const rules::CardScriptLibrary &library,
@@ -3617,7 +3620,7 @@ bool stoppedOutright(Server_Game *game,
 
 using Removals = QMap<QPair<int, int>, damagecounters::Outcome>;
 
-/// F2-7: what "prevent that damage and remove a +1/+1 counter" lines do to this deal, one outcome per creature: all the
+/// What "prevent that damage and remove a +1/+1 counter" lines do to this deal, one outcome per creature: all the
 /// damage of the step is one event (CR 510.2), so each line applies once to all of it. Choices go through @p cursor,
 /// the active player's first (CR 101.4). Changes nothing. Returns why the damage can't be dealt, or an empty string;
 /// with cursor.needed.valid there is a question to ask first.
@@ -4212,7 +4215,7 @@ QString CombatResolver::deal(Server_Player *dealer,
     if (const QString problem = refusalOf(plan); !problem.isEmpty()) {
         return problem;
     }
-    // F2-7: every choice is made before the first change.
+    // Every choice is made before the first change.
     PromptCursor cursor(answers);
     Removals removals;
     QString problem = askUnblocked(cmd, cursor);
@@ -4263,7 +4266,7 @@ QString CombatResolver::deal(Server_Player *dealer,
             .arg(chooser ? chooser->getPlayerName() : QStringLiteral("a player"));
     }
 
-    // C3a: assignments whose damage a permanent redirects to itself, found before anything changes (19a: the checks
+    // Assignments whose damage a permanent redirects to itself, found before anything changes (19a: the checks
     // live in the DamagePlanner).
     QMap<int, effectsupport::DamageRedirect> redirects;
     {
@@ -4350,7 +4353,7 @@ QString CombatResolver::deal(Server_Player *dealer,
         }
     }
 
-    // RX1: a once-only Effect line is used up by the damage it prevents. All the damage of the step is one event, so a
+    // A once-only Effect line is used up by the damage it prevents. All the damage of the step is one event, so a
     // line that two assignments would both hit, or one that competes with another prevention, is the player's to
     // order: refused before anything changes.
     {
@@ -4374,7 +4377,7 @@ QString CombatResolver::deal(Server_Player *dealer,
         }
     }
 
-    // C3b: assignments whose damage a `ReplaceWith$ Mill/GainLife` line replaces ("that many cards"), planned
+    // Assignments whose damage a `ReplaceWith$ Mill/GainLife` line replaces ("that many cards"), planned
     // before anything changes: the players the body works on are fixed here and any cards it would mill must go
     // to the graveyard unhindered.
     struct BodyPlan
@@ -4382,19 +4385,19 @@ QString CombatResolver::deal(Server_Player *dealer,
         effectsupport::DamageBodyHit hit;
         QList<Server_Player *> targets;
         int amount = 0;
-        /// S5b: a redirect body's planned effects: the damage is sent elsewhere instead of being dealt here.
+        /// A redirect body's planned effects: the damage is sent elsewhere instead of being dealt here.
         QList<std::shared_ptr<PlannedEffect>> effects;
         bool redirect = false;
-        /// t5b: a run-chain body's planned effects (the damage is replaced, not dealt).
+        /// A run-chain body's planned effects (the damage is replaced, not dealt).
         bool chain = false;
-        /// C3a/redirect: where a Redirect body sends the hit, for the shared damage event.
+        /// Where a Redirect body sends the hit, for the shared damage event.
         Server_Player *redirectPlayer = nullptr;
         Server_Card *redirectCard = nullptr;
         bool unpreventable = false;
     };
     QMap<int, BodyPlan> bodies;
     {
-        LibraryLedger libraryLedger;              // R6: what the bodies planned so far mill from each library
+        LibraryLedger libraryLedger;              // What the bodies planned so far mill from each library
         effecthandlers::ChainLibraryUse chainUse; // What the run-chain bodies planned so far draw and mill
         QSet<const Server_Card *> chainHolders;   // permanents with counters whose chain body is already planned
         bool fogged = false;
@@ -4437,7 +4440,7 @@ QString CombatResolver::deal(Server_Player *dealer,
                     }
                     chainHolders.insert(hit.holder);
                 }
-                // S5b: a redirect sends the damage elsewhere: its body is planned as ordinary effects. A split
+                // A redirect sends the damage elsewhere: its body is planned as ordinary effects. A split
                 // redirect also deals the rest here, which this path doesn't plan.
                 if (!chain && hit.body.split > 0) {
                     return refuse(QStringLiteral("%1 would send only part of this damage; send the damage by hand")
@@ -4822,31 +4825,18 @@ QString CombatResolver::deal(Server_Player *dealer,
                                           QStringLiteral("refused:combat-damage"), QStringLiteral("combat"));
                     summary += QStringLiteral("; ") + why;
                 } else {
-                    const int landing = effectsupport::replacedCounterCount(library, livePlayers, hero, controller,
-                                                                            kind, renown, controller);
-                    const int before = hero->getCounter(hero->counterIdForType(kind));
-                    ResolveUndoStep counterStep;
-                    counterStep.kind = ResolveUndoStep::CardCounter;
-                    counterStep.playerId = controller->getPlayerId();
-                    bool becomesRenowned = true;
-                    if (landing > 0) {
-                        if (mutators::setCardCounterByType(ges, controller->getPlayerId(), heroTable, hero, kind,
-                                                           before + landing, &counterStep)) {
-                            record.steps.append(counterStep);
-                        } else {
-                            becomesRenowned = false;
-                        }
-                    }
-                    if (becomesRenowned) {
-                        hero->setRenowned(true);
-                        ResolveUndoStep renownStep;
-                        renownStep.kind = ResolveUndoStep::Renowned;
-                        renownStep.playerId = controller->getPlayerId();
-                        renownStep.cardId = hero->getId();
-                        record.steps.append(renownStep);
-                        game->noteCardEvent(rules::TriggerSpec::Event::BecomeRenowned, hero);
-                        summary += QStringLiteral("; %1 becomes renowned").arg(nameOf(hero));
-                    }
+                    // addCounters applies the counter replacements. The creature becomes renowned whether or not
+                    // any counters land: both are the same ability's instructions (CR 702.112a).
+                    effecthandlers::addCounters(ges, controller, heroTable, hero, kind, renown, &record.steps,
+                                                controller, false);
+                    hero->setRenowned(true);
+                    ResolveUndoStep renownStep;
+                    renownStep.kind = ResolveUndoStep::Renowned;
+                    renownStep.playerId = controller->getPlayerId();
+                    renownStep.cardId = hero->getId();
+                    record.steps.append(renownStep);
+                    game->noteCardEvent(rules::TriggerSpec::Event::BecomeRenowned, hero);
+                    summary += QStringLiteral("; %1 becomes renowned").arg(nameOf(hero));
                 }
             }
         }
@@ -4876,13 +4866,8 @@ QString CombatResolver::deal(Server_Player *dealer,
             continue;
         }
         if (it.value().removed > 0) {
-            ResolveUndoStep off;
-            off.kind = ResolveUndoStep::CardCounter;
-            off.playerId = holder->getPlayerId();
-            const int before = card->getCounter(card->counterIdForType(it.value().counterType));
-            if (mutators::setCardCounterByType(ges, holder->getPlayerId(), holder->getZones().value(ZoneNames::TABLE),
-                                               card, it.value().counterType, before - it.value().removed, &off)) {
-                record.steps.append(off);
+            if (effecthandlers::removeCounters(ges, holder, holder->getZones().value(ZoneNames::TABLE), card,
+                                               it.value().counterType, it.value().removed, &record.steps) > 0) {
                 countersWent = true;
                 summary += QStringLiteral("; %1 lost %2 %3 counter(s)")
                                .arg(nameOf(card), QString::number(it.value().removed), it.value().counterType);
@@ -5557,7 +5542,7 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
             }
         }
         if (step.kind == ResolveUndoStep::Mill || step.kind == ResolveUndoStep::MillExile) {
-            // C3b/t5b: cards a replaced damage milled must still be where the step put them.
+            // Cards a replaced damage milled must still be where the step put them.
             Server_Player *p = findLivePlayer(game, step.playerId);
             const QString zoneName = resolvearms::milledZone(step);
             Server_CardZone *holder = p ? p->getZones().value(zoneName) : nullptr;
@@ -5576,7 +5561,7 @@ QString CombatResolver::undo(Server_Game *game, const ResolveRecord &record, Gam
             }
         }
         if (step.kind == ResolveUndoStep::Draw) {
-            // t5b: cards a replaced damage drew must still be in hand.
+            // Cards a replaced damage drew must still be in hand.
             Server_Player *p = findLivePlayer(game, step.playerId);
             Server_CardZone *hand = p ? p->getZones().value(ZoneNames::HAND) : nullptr;
             if (!hand || !p->getZones().value(ZoneNames::DECK)) {

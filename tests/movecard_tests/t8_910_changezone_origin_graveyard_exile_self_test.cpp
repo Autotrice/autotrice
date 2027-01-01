@@ -1,5 +1,5 @@
 /** @file t8_910_changezone_origin_graveyard_exile_self_test.cpp
- *  @brief Focused slice tests
+ *  @brief Focused tests
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

@@ -1,5 +1,5 @@
 /** @file train_t8_588_damage_replacement_bodies_test.cpp
- *  @brief Focused slice tests
+ *  @brief Focused tests
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

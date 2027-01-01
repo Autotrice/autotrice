@@ -1,5 +1,5 @@
 /** @file t6_flow_condition_after_test.cpp
- *  @brief T6: a link condition behind an earlier board change is re-read when its step runs. A guard is allowed
+ *  @brief A link condition behind an earlier board change is re-read when its step runs. A guard is allowed
  *         when the earlier link cannot change what the condition reads, or when it reads only what survives the
  *         change; the later step is then measured against the live board. Uses made-up scripts only.
  *  @ingroup Tests

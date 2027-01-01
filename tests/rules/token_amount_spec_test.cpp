@@ -74,7 +74,7 @@ TEST(TokenAmountSpecTest, YouDescendedCountsPermanentCardsPutIntoYourGraveyard)
     EXPECT_EQ(expr.evaluate(board), std::nullopt); // no history: stays manual
 }
 
-// S4b1: RememberTokens$ with a sweep of "each other" permanents, and TokenPower$/TokenToughness$ from a count of the
+// RememberTokens$ with a sweep of "each other" permanents, and TokenPower$/TokenToughness$ from a count of the
 // target an earlier link took. Made-up faces.
 TEST(TokenAmountSpecTest, RememberedTokensSpareThemselvesInACounterSweep)
 {

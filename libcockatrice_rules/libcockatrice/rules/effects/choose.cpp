@@ -146,8 +146,8 @@ ChooseSpec ChooseSpec::parse(const ScriptAbility &link,
     const rules::ChooseLinkSpec linkSpec{link};
     ChooseSpec spec;
     if (link.api == QLatin1String("NameCard")) {
-        // E6: only a fixed list of names can go through the prompt protocol. Free naming (`ValidCards$`), a random
-        // pick, a pick from remembered cards, excluding earlier names and a chain that reads the name (the next slice)
+        // Only a fixed list of names can go through the prompt protocol. Free naming (`ValidCards$`), a random
+        // pick, a pick from remembered cards, excluding earlier names and a chain that reads the name (not built yet)
         // stay manual.
         spec.kind = Name;
         spec.options = splitTrimmed(linkSpec.chooseFromList(), QLatin1Char(','));
@@ -156,10 +156,10 @@ ChooseSpec ChooseSpec::parse(const ScriptAbility &link,
         for (QString &option : spec.options) {
             option.replace(QLatin1Char(';'), QLatin1Char(','));
         }
-        // N1: `ValidCards$` with no list is typed by the player; the filter must be one nameFilterMatches reads.
-        // N3: with neither (Pithing Needle: "choose a card name") any card may be named.
+        // `ValidCards$` with no list is typed by the player; the filter must be one nameFilterMatches reads.
+        // With neither (Pithing Needle: "choose a card name") any card may be named.
         spec.open = !linkSpec.hasChooseFromList();
-        // Q3c: `AtRandom$ True` picks the name with the game's RNG: from the list, or (no list) from the card
+        // `AtRandom$ True` picks the name with the game's RNG: from the list, or (no list) from the card
         // scripts whose face passes `ValidCards$`, which then also reads a mana value test.
         spec.random = linkSpec.atRandom().trimmed() == QLatin1String("True");
         for (const QString &key :
@@ -209,8 +209,8 @@ ChooseSpec ChooseSpec::parse(const ScriptAbility &link,
         }
         if (svars) {
             for (const QString &text : *svars) {
-                // `Card.NamedCard` selectors read the stored name (E7); `ChosenName` as a value stays manual, except
-                // for a MakeCard that conjures that name (Q3c). `CopyFromChosenName$` is not a ChosenName value: the
+                // `Card.NamedCard` selectors read the stored name; `ChosenName` as a value stays manual, except
+                // for a MakeCard that conjures that name. `CopyFromChosenName$` is not a ChosenName value: the
                 // Play handler reads the name itself.
                 QString read = text;
                 read.remove(QLatin1String("CopyFromChosenName"));
@@ -359,9 +359,9 @@ QStringList chosenTypeSpellReaderReasons(const ScriptAbility &choose, const QMap
 {
     // The type or colour a spell chooses lasts for its resolve and is read by the links planned
     // after it. A type goes to the mass move, the mass pump and the amounts of the life and card links; a colour
-    // also to ProtectionAll (`Gains$ ChosenColor`). J8: the mass destroy reads it too (its planner applies the
+    // also to ProtectionAll (`Gains$ ChosenColor`). The mass destroy reads it too (its planner applies the
     // spell's choice to each permanent's facts, like the mass move).
-    // Q3a: the library dig, the dig-until, the discard pick and the animation build their facts through
+    // The library dig, the dig-until, the discard pick and the animation build their facts through
     // applySpellChosenType too (an animation takes the planned type or colour into its buff).
     // 473: the mass damage reads the colour; the mass tap/untap and the mass control take read the type.
     // 504: an Effect keeps the colour for the lines it hosts (`Effect | ReplacementEffects$` reading `ChosenColor`).
@@ -432,11 +432,11 @@ QStringList chosenTypeSpellReaderReasons(const ScriptAbility &choose, const QMap
 
 QStringList chosenNameSpellReaderReasons(const ScriptAbility &choose, const QMap<QString, QString> *svars)
 {
-    // N2: the name a spell chooses lasts for its resolve (RememberedCards::plannedChosenName). Only the links that are
+    // The name a spell chooses lasts for its resolve (RememberedCards::plannedChosenName). Only the links that are
     // handed it while planned can read `NamedCard`: the mass destroy, mass move, mass pump and the hidden-zone move
     // (hand, graveyard, library, battlefield pick).
-    // Q3c: a Cleanup | ClearNamedCard$ True only forgets the name (the stored name ends with the resolve anyway).
-    // Q3a: the dig, the dig-until, the discard pick and the draw amount read it too.
+    // A Cleanup | ClearNamedCard$ True only forgets the name (the stored name ends with the resolve anyway).
+    // The dig, the dig-until, the discard pick and the draw amount read it too.
     static const QSet<QString> readers = {"DestroyAll",    "ChangeZoneAll", "PumpAll",  "ChangeZone", "Cleanup",
                                           "MakeCard",      "Dig",           "DigUntil", "Discard",    "Draw",
                                           "CopyPermanent", "Clone",         "Play",     "Effect"};
@@ -532,7 +532,7 @@ QStringList checkChoose(const ScriptAbility &ability, bool playerChosen, const Q
     }
     reasons.append(ChooseSpec::parse(ability, nullptr, svars).reasons);
     if (name && ability.kind == QLatin1String("SP")) {
-        // N2: a spell has no permanent to keep the name on; it lasts for the resolve and only some links are given it.
+        // A spell has no permanent to keep the name on; it lasts for the resolve and only some links are given it.
         reasons.append(chosenNameSpellReaderReasons(ability, svars));
     }
     if (!name && ability.kind == QLatin1String("SP")) {
@@ -566,14 +566,14 @@ QStringList filterTokens(const QString &alternative)
 namespace
 {
 
-/// Q3c: a subtype word of a name filter (`Planeswalker.Nissa`): capitalised letters, not a type word.
+/// A subtype word of a name filter (`Planeswalker.Nissa`): capitalised letters, not a type word.
 bool isSubtypeWord(const QString &word)
 {
     static const QRegularExpression pattern(QStringLiteral("^[A-Z][A-Za-z']*$"));
     return !isFilterWord(word) && pattern.match(word).hasMatch();
 }
 
-/// Q3c: `cmcEQX` / `cmcLE3`: the comparison and its operand (a number or an SVar name).
+/// `cmcEQX` / `cmcLE3`: the comparison and its operand (a number or an SVar name).
 bool parseCmcToken(const QString &token, QString &op, QString &operand)
 {
     static const QRegularExpression pattern(QStringLiteral("^cmc(EQ|NE|LE|GE|LT|GT)([A-Za-z0-9_]+)$"));
@@ -1088,7 +1088,7 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
     if (rules::ChooseLinkSpec(link).random().trimmed() == QLatin1String("True")) {
         out.unsupported.append(QStringLiteral("etbchoose:color-random"));
     }
-    // N3: a NameCard line is read with the face's SVars, so a `ChosenName` value reader is refused like elsewhere.
+    // A NameCard line is read with the face's SVars, so a `ChosenName` value reader is refused like elsewhere.
     for (const QString &reason : checkChoose(link, false, &face.svars)) {
         out.unsupported.append(QStringLiteral("etbchoose:%1").arg(reason));
     }
@@ -1215,7 +1215,7 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
         // can't supply is still named by checkParams (param:ChooseCard.Defined), which knows the trigger; here only
         // a form the parser doesn't know at all stays manual.
         if (defined == QLatin1String("ParentTarget")) {
-            // H10a: the chain's targeted player, read by the handler from the parent link's arrows.
+            // The chain's targeted player, read by the handler from the parent link's arrows.
             spec.chooserDefined = defined;
         } else if (PlayerSpec::parse(defined).kind != PlayerSpec::Kind::Unsupported) {
             spec.chooserDefined = defined;
@@ -1223,7 +1223,7 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
             spec.reasons.append(QStringLiteral("choosecard:defined"));
         }
     }
-    // Q3b2: `DefinedCards$ Targeted` chooses among the cards the link (or its parent) targeted; no `Choices$` is read.
+    // `DefinedCards$ Targeted` chooses among the cards the link (or its parent) targeted; no `Choices$` is read.
     if (linkSpec.hasDefinedCards()) {
         const QString cards = linkSpec.definedCards().trimmed();
         const DefinedSpec defined = DefinedSpec::parse(cards);
@@ -1261,7 +1261,7 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
             spec.reasons.append(QStringLiteral("choosecard:validtgts"));
         }
     } else if (linkSpec.hasValidTgts()) {
-        // J6a: "target opponent chooses ...": the targeted player is asked. A chooser form that names the target
+        // "target opponent chooses ...": the targeted player is asked. A chooser form that names the target
         // (`Defined$ TargetedAndYou`: you and that player each choose) is read too, since the shared player
         // resolver names those players. A target count and a second, unrelated chooser stay manual.
         const TargetSpec target = TargetSpec::parse(linkSpec.validTgts());
@@ -1339,10 +1339,10 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
             spec.zones.append(zone);
         }
     }
-    // M3-1: a random pick may read the whole library (the selector's `YouOwn` etc. narrows it); nobody is shown a
+    // A random pick may read the whole library (the selector's `YouOwn` etc. narrows it); nobody is shown a
     // list.
     const bool randomPick = linkSpec.atRandom().trimmed() == QLatin1String("True");
-    // Q3b1: the caster choosing for themselves (no `Defined$` other than You, no `ChoiceController$`) may read their
+    // The caster choosing for themselves (no `Defined$` other than You, no `ChoiceController$`) may read their
     // own library: the selector (`YouOwn`, `RememberedPlayerCtrl`, ...) narrows the pool.
     const bool casterChooses = spec.chooserId < 0 && spec.chooserDefined.isEmpty() && !spec.targetedChooser &&
                                of.isEmpty() && !linkSpec.hasValidTgts();
@@ -1352,7 +1352,7 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
     spec.graveyard = spec.zones.contains(QLatin1String("Graveyard"));
     spec.hand = spec.zones.contains(QLatin1String("Hand"));
     spec.command = spec.zones.contains(QLatin1String("Command"));
-    // Q3b1: the caster's own library, only for the cards an earlier link remembered (every alternative says
+    // The caster's own library, only for the cards an earlier link remembered (every alternative says
     // `IsRemembered`) or, with `AtRandom$`, for the caster's own cards. The pool is shown to the chooser only.
     // The chooser may be a targeted opponent ("target opponent chooses one of those cards"), who is asked about
     // the caster's library.
@@ -1381,7 +1381,7 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
             spec.reasons.append(QStringLiteral("choosecard:definedcards-shape"));
         }
     } else if (!spec.choices.isEmpty()) {
-        // Q1a: `cmcEQX` and kin read an SVar X the resolve can compute (xPaid, the source's power, ...).
+        // `cmcEQX` and kin read an SVar X the resolve can compute (xPaid, the source's power, ...).
         for (const QString &part : ValidSelector::unsupportedWithSVars(spec.choices, svars)) {
             spec.reasons.append(QStringLiteral("valid:") + part);
         }
@@ -1466,7 +1466,7 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
     }
     spec.forgetOthers = linkSpec.forgetOtherRemembered().trimmed() == QLatin1String("True");
     if (linkSpec.hasAtRandom()) {
-        // M3-1: the server draws the pick; a chooser-per-player pick and the each/greatest forms keep a prompt shape.
+        // The server draws the pick; a chooser-per-player pick and the each/greatest forms keep a prompt shape.
         spec.random = randomPick;
         if (!spec.random || !spec.each.isEmpty() || !spec.greatest.isEmpty()) {
             spec.reasons.append(QStringLiteral("choosecard:atrandom"));
@@ -1477,7 +1477,7 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
         const QString text = linkSpec.amount().trimmed();
         spec.amount = text.toInt(&ok);
         if (!ok && svars) {
-            // J6a: a count worked out when the choice is made, like ChooseNumber's bounds. A count reading the
+            // A count worked out when the choice is made, like ChooseNumber's bounds. A count reading the
             // link's target (`TargetedPlayer$CreaturesInPlay`) is read too: the handler evaluates it at resolve,
             // where the chain's target is known, and refuses when it can't.
             const CountExpr expr = CountExpr::parseAmount(text, *svars);
@@ -1786,7 +1786,7 @@ ChooseNumberSpec ChooseNumberSpec::parse(const ScriptAbility &link, const QMap<Q
             spec.reasons.append(QStringLiteral("param:ChooseNumber.Random"));
         }
     }
-    // J3: a bound that is not an integer is an expression the server reads when the choice is made.
+    // A bound that is not an integer is an expression the server reads when the choice is made.
     const auto computed = [&](const QString &text) {
         if (!svars || text.isEmpty()) {
             return false;
@@ -1817,7 +1817,7 @@ ChooseNumberSpec ChooseNumberSpec::parse(const ScriptAbility &link, const QMap<Q
             computedBound = true;
         }
     }
-    // Q3b2: no bounds at all (`ChooseAnyNumber$ True`, or neither `Min$` nor `Max$`): any non-negative whole number,
+    // No bounds at all (`ChooseAnyNumber$ True`, or neither `Min$` nor `Max$`): any non-negative whole number,
     // asked as a free number. A lone `Min$` ("choose a number greater than 0") is the same with a floor; a range with
     // `ChooseAnyNumber$` stays manual.
     const bool anyNumber = linkSpec.chooseAnyNumber().trimmed() == QLatin1String("True");

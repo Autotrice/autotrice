@@ -1,5 +1,5 @@
 /** @file t8_525_provoke_test.cpp
- *  @brief Provoke keyword slice: K:Provoke expands into the attack trigger that untaps one creature
+ *  @brief Provoke keyword: K:Provoke expands into the attack trigger that untaps one creature
  *         defending player controls and makes it block. Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -49,7 +49,7 @@ using movecard_test::QuietUserInterface;
 
 using movecard_test::ScriptedServer;
 
-// Made-up cards in Forge syntax: the keyword line is exactly what the slice expands.
+// Made-up cards in Forge syntax: the keyword line is exactly what gets expanded.
 const char *kScripts[][2] = {
     {"provoker", "Name:Test Provoker\nManaCost:1 R\nTypes:Creature Human Warrior\nPT:2/2\nK:Provoke\n"},
     {"bogus", "Name:Test Bogus Provoker\nManaCost:1 R\nTypes:Creature Human Warrior\nPT:2/2\nK:Provoke:1\n"},

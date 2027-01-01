@@ -456,7 +456,7 @@ protected:
         return result;
     }
 
-    /// G1a: how many triggers @p player's offers stand for (identical ones from one event share a token).
+    /// How many triggers @p player's offers stand for (identical ones from one event share a token).
     static int memberCount(Server_Player *player)
     {
         int members = 0;
@@ -884,7 +884,7 @@ TEST_F(EventTriggersTest, LifeLostOffersOnManualAndResolvedLossMillsByAmountAndU
     const int offersBefore = offers(players[0]).size();
     Server_Card *hurt = place(players[0], "Test Hurt", ZoneNames::STACK);
     ASSERT_EQ(resolveCmd(players[0], hurt), Response::RespOk);
-    // G1a: one watcher's offers for the same trigger and event kind share a token, so the 2 opponents x 2 watchers
+    // One watcher's offers for the same trigger and event kind share a token, so the 2 opponents x 2 watchers
     // are 4 members in 2 new tokens, not 4 tokens.
     const QList<Server_Card *> hurtOffers = offers(players[0]);
     EXPECT_EQ(hurtOffers.size(), offersBefore + 2);
@@ -1581,7 +1581,7 @@ TEST_F(EventTriggersTest, DrawSpellOffersDrawnWatchersPerCardAndUndoWithdrawsThe
     auto count = [&](const char *name) {
         int n = 0;
         for (Server_Card *offer : offers(players[0])) {
-            // G1a: identical offers from one event share a token; count the triggers it stands for.
+            // Identical offers from one event share a token; count the triggers it stands for.
             n += offer->getName() == name ? offer->getOfferCount() : 0;
         }
         return n;

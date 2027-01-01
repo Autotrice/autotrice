@@ -223,7 +223,7 @@ struct EndOfTurnBuff
     /// A once-only shield with no victim filter has stopped damage in the damage event under way: it covers the rest of
     /// that event's victims and is retired when the event ends (effectsupport::retireSpentPreventShields).
     bool preventSpent = false;
-    /// RX2: "you gain life equal to the damage prevented this way": the player who gains it (-1: nobody).
+    /// "you gain life equal to the damage prevented this way": the player who gains it (-1: nobody).
     int preventGainLifePlayerId = -1;
     /// Deflecting Palm: the damage the shield prevents is dealt to the controller of the damage's source instead.
     bool preventReflect = false;
@@ -314,7 +314,7 @@ struct EndOfTurnBuff
     /// An Animate with `Abilities$`: the SVars of the activated lines (held by the face named
     /// `sourceName`) the permanent has until the buff ends; grantedAbilitiesOf reads them while the buff stands.
     QStringList addAbilities;
-    /// AG2: an Animate with a combat-mode or CantRegenerate `staticAbilities$` line: the SVars (held by the face named
+    /// An Animate with a combat-mode or CantRegenerate `staticAbilities$` line: the SVars (held by the face named
     /// `sourceName`) of the statics the permanent has until the buff ends. The combat readers take them through
     /// StaticGrants::of, so undoing the resolve (which removes the buff) removes them too.
     QStringList addStatics;
@@ -449,6 +449,7 @@ struct ResolveUndoStep
     int lifeDelta = 0;
     int cardId = -1;     ///< Damage, CardCounter, Tap: the permanent on playerId's battlefield
     int counterId = 0;   ///< CardCounter, Counter
+    bool counterIdExact = false; ///< CardCounter: undo restores under counterId itself, not the id the name resolves to
     QString counterType; ///< CardCounter: the name the counter had, empty for an unnamed one
     /// CardCounter: suspend: the zone of a card that is not a permanent (a suspended card in exile); empty is the
     /// battlefield.

@@ -299,7 +299,7 @@ TEST_F(AnimateTest, SupportCheck)
         reasons("AB$ Animate | Defined$ Self | Power$ 2 | Toughness$ 2 | Types$ Creature,Golem | Keywords$ Flying")
             .isEmpty());
     EXPECT_TRUE(reasons("SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Duration$ Permanent").isEmpty());
-    // R1: UntilHostLeavesPlay is a source-tied duration now; an unknown duration is still refused
+    // UntilHostLeavesPlay is a source-tied duration now; an unknown duration is still refused
     EXPECT_TRUE(
         reasons("SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Duration$ UntilHostLeavesPlay").isEmpty());
     EXPECT_FALSE(reasons("SP$ Animate | ValidTgts$ Land | Power$ 3 | Toughness$ 3 | Duration$ Perpetual").isEmpty());
@@ -316,7 +316,7 @@ TEST_F(AnimateTest, SupportCheck)
     EXPECT_FALSE(reasons("SP$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3 | Abilities$ Foo").isEmpty());
     EXPECT_TRUE(reasons("SP$ Animate | Defined$ Self | Power$ 3 | Toughness$ 3 | RemoveCreatureTypes$ True").isEmpty());
     EXPECT_TRUE(reasons("SP$ Animate | Defined$ Self | Types$ Artifact | RemoveCardTypes$ True").isEmpty());
-    // M5c: a Licid's animation into an Aura, with the ability it removes and the cost to end it.
+    // A Licid's animation into an Aura, with the ability it removes and the cost to end it.
     EXPECT_TRUE(reasons("AB$ Animate | Cost$ G T | Defined$ Self | RemoveThisAbility$ True | Duration$ Permanent | "
                         "RevertCost$ G | Keywords$ Enchant:Creature | Types$ Enchantment,Aura | "
                         "RemoveCardTypes$ True | RemoveEnchantmentTypes$ True")

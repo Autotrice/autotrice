@@ -1,5 +1,5 @@
 /** @file counter_defined_target_test.cpp
- *  @brief A2: Counter.Defined and Counter.TargetType: a SpellCast trigger counters the spell it is about, and
+ *  @brief Counter.Defined and Counter.TargetType: a SpellCast trigger counters the spell it is about, and
  *         TargetType$ words with controller / card limits. Uses made-up scripts only.
  *  @ingroup Tests
  */

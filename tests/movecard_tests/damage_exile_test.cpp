@@ -342,7 +342,7 @@ TEST_F(ExileTest, RememberDamagedFillsTheRememberedList)
         }
         return reasons;
     };
-    // DR2g: RememberDamaged$ True fills the Remembered list, so it needs no ReplaceDyingDefined$ and a later link
+    // RememberDamaged$ True fills the Remembered list, so it needs no ReplaceDyingDefined$ and a later link
     // may read it.
     EXPECT_TRUE(reasonsFor("A:SP$ DamageAll | ValidCards$ Creature | NumDmg$ 1 | RememberDamaged$ True\n").isEmpty());
     EXPECT_TRUE(reasonsFor("A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 1 | RememberDamaged$ True | "

@@ -259,7 +259,7 @@ TEST_F(T81042TargetedManaMillCostTest, EmptyLibraryRefusesTheActivation)
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), grave);
 }
 
-// Pin (review-G5): the stack path pays Mill<2> with the top two cards, in order, and undoing the payment puts both
+// The stack path pays Mill<2> with the top two cards, in order, and undoing the payment puts both
 // back on top in the same order.
 TEST_F(T81042TargetedManaMillCostTest, MillTwoTakesTheTopTwoAndUndoingThePaymentPutsThemBack)
 {
@@ -283,7 +283,7 @@ TEST_F(T81042TargetedManaMillCostTest, MillTwoTakesTheTopTwoAndUndoingThePayment
     EXPECT_EQ(topIds(players[0], 2), top) << "the milled cards are back on top, in order";
 }
 
-// Pin (review-G5): a short library refuses a Mill<2> activation and nothing changes.
+// A short library refuses a Mill<2> activation and nothing changes.
 TEST_F(T81042TargetedManaMillCostTest, ALibraryShortOfTheMillRefusesAndNothingChanges)
 {
     startGame();
@@ -306,7 +306,7 @@ TEST_F(T81042TargetedManaMillCostTest, ALibraryShortOfTheMillRefusesAndNothingCh
     EXPECT_FALSE(abilityOnStack(players[0]));
 }
 
-// Pin (review-G5): a replacement that sends the milled cards elsewhere (a graveyard-to-exile line) leaves the
+// A replacement that sends the milled cards elsewhere (a graveyard-to-exile line) leaves the
 // stack-path cost to the player: the ability goes on the stack unpaid and nothing is milled, exiled or tapped.
 TEST_F(T81042TargetedManaMillCostTest, AReplacementOnTheMilledCardsLeavesTheCostUnpaid)
 {
@@ -326,7 +326,7 @@ TEST_F(T81042TargetedManaMillCostTest, AReplacementOnTheMilledCardsLeavesTheCost
     EXPECT_TRUE(abilityOnStack(players[0])) << "the ability waits for the player to pay by hand";
 }
 
-// Pin (review-G5): a `Mill<X>` cost is never a fixed mill cost: the shared reader skips it, so no path pays it.
+// A `Mill<X>` cost is never a fixed mill cost: the shared reader skips it, so no path pays it.
 TEST(MillCostReaderTest, MillXIsNotAFixedMillCost)
 {
     const rules::Cost cost = rules::Cost::parse(QStringLiteral("T Mill<X>"));
@@ -337,7 +337,7 @@ TEST(MillCostReaderTest, MillXIsNotAFixedMillCost)
     EXPECT_EQ(serverrules::millCostOf(rules::Cost::parse(QStringLiteral("T Mill<2>"))), 2);
 }
 
-// Pin (review-G5): an ability whose cost is `Mill<X>` is refused as not automated yet (the mana-cost reader has no
+// An ability whose cost is `Mill<X>` is refused as not automated yet (the mana-cost reader has no
 // fixed mill to pay), so nothing is milled, tapped or put on the stack; the player plays it by hand.
 TEST_F(T81042TargetedManaMillCostTest, AMillXCostIsRefusedAndNothingIsMilled)
 {

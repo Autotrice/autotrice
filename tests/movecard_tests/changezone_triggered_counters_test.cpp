@@ -52,7 +52,7 @@ const char *kMoth = "Name:Test Moth\nManaCost:1 G\nTypes:Creature Insect\nPT:1/1
                     "SVar:TrigReturn:DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | "
                     "Defined$ TriggeredNewCardLKICopy | WithCountersType$ Flying\n";
 
-// DR2d: a creature you control entering is read as TriggeredCardLKICopy by the greeter's counter / animate effect.
+// A creature you control entering is read as TriggeredCardLKICopy by the greeter's counter / animate effect.
 const char *kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
 const char *kCounterGreeter =
     "Name:Test Counter Greeter\nManaCost:2 G\nTypes:Creature Elf\nPT:1/1\n"

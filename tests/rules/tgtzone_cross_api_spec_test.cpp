@@ -1,4 +1,4 @@
-// S1a1: TargetOnly with TgtZone$ Stack / Exile is read by the shared TargetZones reader.
+// TargetOnly with TgtZone$ Stack / Exile is read by the shared TargetZones reader.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

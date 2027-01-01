@@ -10,6 +10,7 @@
 
 #include "../check_context.h"
 #include "../count_expr.h"
+#include "../effect_limits.h"
 #include "../effect_registry.h"
 #include "../player_spec.h"
 #include "../target_spec.h"
@@ -20,9 +21,6 @@ namespace rules
 
 namespace
 {
-
-/// The most cards one look may cover (design approach, principle 8); a larger N stays manual.
-constexpr int kMaxPeek = 20;
 
 QStringList checkPeekAndReveal(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {

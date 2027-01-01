@@ -14,7 +14,7 @@ namespace
 {
 ValidSelector::PlayerWord playerWord(const QString &text)
 {
-    // review-G1: the player-word reader shares PlayerSpec, so every every-opponent spelling (including
+    // The player-word reader shares PlayerSpec, so every every-opponent spelling (including
     // Player.Other) reads alike and a property on the base stays None.
     const PlayerSpec spec = PlayerSpec::parse(text);
     if (spec.kind == PlayerSpec::Kind::You) {

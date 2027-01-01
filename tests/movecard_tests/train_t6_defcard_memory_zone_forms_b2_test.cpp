@@ -1,5 +1,5 @@
 /** @file train_t6_defcard_memory_zone_forms_b2_test.cpp
- *  @brief t6-defcard-memory-zone-forms-b2: memory tokens outside their allow lists, second pass. `Self.<selector>`
+ *  @brief Memory tokens outside their allow lists, second pass. `Self.<selector>`
  *         and `Card.Self` are the effect's own card, filtered; Animate names its subject with any card form the
  *         shared reader resolves (`Targeted.<selector>`, `Self.<selector>`, `RememberedLKI`, `Valid <selector>`);
  *         and TapOrUntap reads the memory forms (ChosenCard, Equipped) through the shared resolver. Made-up scripts.

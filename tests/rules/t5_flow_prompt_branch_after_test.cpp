@@ -1,4 +1,4 @@
-// T5b flow: a Prompt or Branch whose inputs come from an earlier link of the same resolve (changezone, discard,
+// Flow: a Prompt or Branch whose inputs come from an earlier link of the same resolve (changezone, discard,
 // token, sacrifice, draw ...). A pick that asks nobody, or one the resolver can ask when its step is reached, stands
 // after an earlier change; a Branch count no earlier link writes stands too. Made-up scripts only.
 

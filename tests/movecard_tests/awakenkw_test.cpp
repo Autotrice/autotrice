@@ -1,5 +1,5 @@
 /** @file awakenkw_test.cpp
- *  @brief Awaken keyword: Awaken keyword
+ *  @brief Awaken keyword
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

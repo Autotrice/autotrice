@@ -521,7 +521,7 @@ inline void appendSelectorReasons(const ValidSelector &selector, QStringList &ou
 /// A card selector the server can judge: supported, and not about the trigger's own attachments.
 inline ValidSelector cardSelector(const QString &text, TriggerSpec &spec, const QString &key)
 {
-    Q_UNUSED(key); // the failing property is what the reason names now; naming the parameter is its own slice
+    Q_UNUSED(key); // the failing property is what the reason names now; naming the parameter is not done here
     // a trigger's card selector reads the combat-reference forms the facts can answer
     // (gotBlockedThisTurn, blockingSource, ...). A form no server fact fills yet (IsGoaded, enlisted,
     // hadToAttackThisCombat) keeps its reason through appendSelectorReasons, so the trigger is reported manual.

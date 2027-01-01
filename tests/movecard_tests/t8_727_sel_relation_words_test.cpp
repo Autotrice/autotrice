@@ -60,7 +60,7 @@ const char *kScripts[][2] = {
                        "IsPresent$ Creature.YouOwn+DirectlyAbove | PresentZone$ Graveyard | PresentCompare$ EQ1 | "
                        "Execute$ TrigGain\n"
                        "SVar:TrigGain:DB$ GainLife | LifeAmount$ 1\n"},
-    // The real Forge scripts of the two cards this slice exists for.
+    // The real Forge scripts of two cards that use these words.
     {"death_spark",
      "Name:Death Spark\n"
      "ManaCost:R\n"

@@ -214,7 +214,7 @@ public:
                                                     ctx.remembered ? &remembered : nullptr);
                 }
                 if (ctx.caster && ctx.caster->getGame()) {
-                    // Q1c: `blockingSource` / `blockedBySource` read the source's combat entry.
+                    // `blockingSource` / `blockedBySource` read the source's combat entry.
                     serverrules::fillCombatRelations(facts, permanent, ctx.sourcePermanent, nullptr,
                                                      ctx.caster->getGame()->getCombat(), ctx.caster,
                                                      ctx.remembered ? &ctx.remembered->cards : nullptr);

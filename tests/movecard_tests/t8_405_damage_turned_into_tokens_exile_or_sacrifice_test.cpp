@@ -1,5 +1,5 @@
 /** @file t8_405_damage_turned_into_tokens_exile_or_sacrifice_test.cpp
- *  @brief Damage turned into tokens, exile or sacrifice. This slice's card-clearing shape: a DamageDone run
+ *  @brief Damage turned into tokens, exile or sacrifice. The card-clearing shape: a DamageDone run
  *         chain whose Dig link names the replaced target (Crumbling Sanctuary exiles that many cards of the damaged
  *         player's library). Uses made-up scripts only.
  *  @ingroup Tests

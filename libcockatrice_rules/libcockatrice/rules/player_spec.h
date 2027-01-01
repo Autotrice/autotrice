@@ -51,7 +51,7 @@ struct PlayerSpec
         /// (an earlier link of this resolve, or what the permanent kept from an earlier one).
         ImprintedController,
         ImprintedOwner,
-        /// R3b2: `RememberedOwner` / `RememberedController`: the owner, or the controller, of the cards this chain
+        /// `RememberedOwner` / `RememberedController`: the owner, or the controller, of the cards this chain
         /// remembered (one player each; several remembered cards must agree). `NonRememberedController` /
         /// `OppNonRememberedController` are the complement (every player, or every opponent, not among them).
         RememberedOwner,
@@ -107,12 +107,12 @@ struct PlayerSpec
         EnchantedPlayer,
         EnchantedController, ///< the controller of the permanent the source (an Aura) is attached to
         EnchantedOwner,      ///< the owner of the permanent the source (an Aura) is attached to
-        /// `OriginalHostController`: the controller of the card the ability was originally printed on (R6a's
+        /// `OriginalHostController`: the controller of the card the ability was originally printed on (the
         /// OriginalHost, read from the granted ability token's grantor).
         OriginalHostController,
         EquippedController, ///< the controller of the permanent the source (an Equipment) is attached to
         EquippedOwner,      ///< the owner of the permanent the source (an Equipment) is attached to
-        /// D4: `Player.lifeEQX` read with SVar X = `PlayerCountPlayers$HighestLifeTotal`: every player tied for the
+        /// `Player.lifeEQX` read with SVar X = `PlayerCountPlayers$HighestLifeTotal`: every player tied for the
         /// highest life total. The parser can't see the SVar, so script_support accepts the form only for the APIs and
         /// X values the server resolves this way; anywhere else it stays refused.
         HighestLife,
@@ -176,7 +176,7 @@ struct PlayerSpec
         /// when the form carries `_GE1` / `_EQ0` / `_LE2`).
         HandCount,
         /// `A & B`: every player the parts name, in order, once. Parsed only when each part is `You` or a
-        /// Triggered* form, so a chain-target combination (`Targeted & You`) keeps its own slice.
+        /// Triggered* form, so a chain-target combination (`Targeted & You`) is read elsewhere.
         Combined
     };
 
@@ -257,17 +257,17 @@ struct PlayerSpec
     {
         return compareCount != CompareCount::None;
     }
-    /// review-G1: the parts of an `A & B` player value (Forge's joiner, as `parse` reads it into Combined), each
+    /// The parts of an `A & B` player value (Forge's joiner, as `parse` reads it into Combined), each
     /// trimmed. Empty when the value has no joiner or one side is empty. A reader whose parts are not PlayerSpec words
     /// (the replacement-only `Replaced*` words) splits through this so there is one joiner.
     static QStringList joinedParts(const QString &value);
-    /// review-G1: true for the plain "every opponent" words (`Opponent`, `Player.Opponent`, `Player.Other`). A
+    /// True for the plain "every opponent" words (`Opponent`, `Player.Opponent`, `Player.Other`). A
     /// property on an opponent base (`Opponent.withMoreLandsThanYou`) names some opponents only, so it is false.
     bool isOpponentsOnly() const
     {
         return kind == Kind::Opponents;
     }
-    /// review-G1: true for a form built on the opponents and narrowed by a property
+    /// True for a form built on the opponents and narrowed by a property
     /// (`Opponent.withMoreLandsThanYou`, `Opponent.IsCorrupted`, `OppNonRememberedController`), not the plain
     /// every-opponent words: the chooser gates and the server's chooser reader both refuse it.
     bool isNarrowedOpponents() const

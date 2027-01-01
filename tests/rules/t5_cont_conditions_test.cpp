@@ -1,4 +1,4 @@
-// t5b-cont-conditions: the gate parameters of a Continuous static (Condition$, CheckSVar$/SVarCompare$,
+// The gate parameters of a Continuous static (Condition$, CheckSVar$/SVarCompare$,
 // IsPresent$/PresentCompare$/PresentZone$) are owned by StaticCondition. A gate the condition parser can measure is
 // not the line's blocker just because another part of the same line is refused, and a gate it cannot measure still
 // names itself. Scripts are made-up cards; the shapes are the ones Forge cards use.

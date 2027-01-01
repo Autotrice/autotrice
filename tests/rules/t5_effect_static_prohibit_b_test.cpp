@@ -1,5 +1,5 @@
 /** @file t5_effect_static_prohibit_b_test.cpp
- *  @brief T5b Effect-hosted restriction statics: CantTarget, CantSacrifice, CantPutCounter, IgnoreLegendRule and
+ *  @brief Effect-hosted restriction statics: CantTarget, CantSacrifice, CantPutCounter, IgnoreLegendRule and
  *         UnspentMana are read (the modes the server has no reader for stay manual). Made-up SVars.
  *  @ingroup Tests
  */

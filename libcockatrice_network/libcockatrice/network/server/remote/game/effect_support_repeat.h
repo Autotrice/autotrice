@@ -30,7 +30,7 @@ void repeatPasses(const rules::ScriptAbility &link,
                   const std::function<void(const rules::ScriptAbility &pass)> &pass,
                   bool *lazy = nullptr);
 
-/// RP1: a Repeat with a stop param (RepeatCheckSVar$, RepeatDefined$, RepeatPresent$). repeatPasses plans its first
+/// A Repeat with a stop param (RepeatCheckSVar$, RepeatDefined$, RepeatPresent$). repeatPasses plans its first
 /// pass and the resolver keeps the link as a marker; at the marker repeatVerdict measures the planned state.
 bool hasRepeatStop(const rules::ScriptAbility &link);
 
@@ -47,7 +47,7 @@ enum class RepeatVerdict
     Refuse, ///< @p why is the gap key
 };
 
-/// RP1: whether the marker's loop plans another pass, after @p passes passes, with @p ctx reading the planned state.
+/// Whether the marker's loop plans another pass, after @p passes passes, with @p ctx reading the planned state.
 /// @p live says the pass has run and nothing is planned ahead of the marker (a resumed segment opens on it), so
 /// a set is counted in the zones its cards really are in, not the ones the pass is planned to leave them in.
 RepeatVerdict

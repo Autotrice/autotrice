@@ -358,7 +358,7 @@ TEST_F(HandManaTest, GraveyardAbilityPaysItsManaCostExilesTheCardAndUndoes)
     EXPECT_TRUE(inZone(ZoneNames::GRAVE, QStringLiteral("Test Lantern")));
 }
 
-/// The real scripts this slice clears (skipped without FORGE_CARDSFOLDER).
+/// The real scripts that clear (skipped without FORGE_CARDSFOLDER).
 TEST(ZoneParametersRealCards, HandAndGraveyardManaAbilitiesParse)
 {
     const QString folder = QProcessEnvironment::systemEnvironment().value("FORGE_CARDSFOLDER");

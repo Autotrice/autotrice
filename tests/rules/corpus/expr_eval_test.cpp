@@ -537,7 +537,7 @@ TEST(ExprEval, WasCastFromHand)
     EXPECT_EQ(eval("A", svars, board), std::nullopt);
 }
 
-// CS4: the two-way cast-origin counts, each answering from its own board fact and staying unknown without it.
+// The two-way cast-origin counts, each answering from its own board fact and staying unknown without it.
 TEST(ExprEval, CastOriginCounts)
 {
     const QMap<QString, QString> svars = {{"E", "Count$wasCastFromExile.3.1"},

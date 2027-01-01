@@ -2010,7 +2010,7 @@ void fillGateBoardStats(rules::BoardView &board, const QList<Server_Player *> &p
 }
 
 /// Layer 5. Applies CR 613.3a characteristic-defining `SetColor$` abilities first, then non-CDA
-/// `SetColor$` / standalone `AddColor$` statics and `Animate` color buffs ordered by F3 PR 4 timestamps (CR 613.7);
+/// `SetColor$` / standalone `AddColor$` statics and `Animate` color buffs ordered by layer timestamps (CR 613.7);
 /// ties or missing stamps stay manual (`colorsKnown = false`) when results differ. A line applies only in the zones
 /// its `AffectedZone$` names (Battlefield by default): `All` reaches cards in every zone, read on the card's facts.
 void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Card *card, rules::CardFacts &facts)

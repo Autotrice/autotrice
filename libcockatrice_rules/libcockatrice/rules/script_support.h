@@ -376,7 +376,7 @@ bool isComputedAmount(const ScriptAbility &ability, const QString &key, const QM
 /// parser can pass every reason it emits through this.
 QString attributedParamReason(const QString &api, const QString &reason);
 
-/// DR2h: a GenericChoice with `TempRemember$ Chooser` remembers the chooser for the picked branch. The branch's
+/// A GenericChoice with `TempRemember$ Chooser` remembers the chooser for the picked branch. The branch's
 /// `Defined$` / `UnlessPayer$` `Remembered` (or `Player.IsRemembered`) become that player (the RepeatEach player word,
 /// with @p playerId when it is known; -1 for the support check). Nothing else in the branch changes.
 /// `Player.IsRemembered` always names the chooser (the branch runs for it); a bare `Remembered` only does with

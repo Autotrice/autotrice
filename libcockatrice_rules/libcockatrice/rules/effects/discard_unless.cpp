@@ -53,7 +53,7 @@ void registerDiscardUnlessChecks(EffectRegistry &registry)
     };
     check.check = listCheck(checkDiscardUnless);
     check.definedNamesPlayers = true; // Defined$ names players; a damaged permanent is no player
-    // Prompts, slice S2: the affected player picks the cards to discard from their hand (Mode$ TgtChoose
+    // The affected player picks the cards to discard from their hand (Mode$ TgtChoose
     // only) or the permanents to sacrifice. Sacrifice needs an explicit SacValid$ (Forge's default is Self).
     // Mode$ Defined discards exactly the cards Defined / DefinedCards names, nobody picks.
     check.linkParams =

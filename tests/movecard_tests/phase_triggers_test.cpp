@@ -159,7 +159,7 @@ const char *kScripts[][2] = {
                "SVar:Combat:Mode$ Phase | Phase$ BeginCombat | ValidPlayer$ You | TriggerZones$ Command | "
                "Execute$ Heal\nSVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
-    // P5c: NotThisAbility$ -- the permanent this trigger returns must not set it off again.
+    // NotThisAbility$ -- the permanent this trigger returns must not set it off again.
     {"phoenix", "Name:Test Phoenix\nManaCost:3 R\nTypes:Creature Phoenix\nPT:2/2\n"
                 "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Permanent.YouCtrl | "
                 "NotThisAbility$ True | TriggerZones$ Battlefield | Execute$ TrigLeave\n"
@@ -912,7 +912,7 @@ TEST_F(PhaseTriggersTest, TriggeredPlayerIsTheTurnPlayerOfTheDrawStep)
 {
     startGame();
     put(players[0], "Test Anvil");
-    ASSERT_EQ(nextTurn(players[0]), Response::RespOk); // halts at the draw step (G3)
+    ASSERT_EQ(nextTurn(players[0]), Response::RespOk); // halts at the draw step
     ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
     ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
@@ -1039,7 +1039,7 @@ TEST_F(PhaseTriggersTest, PuzzleBoxTurnsTheTurnPlayersHandOver)
     }
 }
 
-// P5c: NotThisAbility$ -- only `True` is read; anything else keeps the trigger manual.
+// NotThisAbility$ -- only `True` is read; anything else keeps the trigger manual.
 TEST_F(PhaseTriggersTest, NotThisAbilityOnlyAcceptsTrue)
 {
     const rules::TriggerSpec spec = rules::TriggerSpec::parse(rules::ScriptAbility::parse(

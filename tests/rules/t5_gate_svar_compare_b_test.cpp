@@ -1,4 +1,4 @@
-// T5a gate SVar compare B: CheckSVar$ / SVarCompare$ are read outside the plain activated-ability
+// Gate SVar compare B: CheckSVar$ / SVarCompare$ are read outside the plain activated-ability
 // activation path too. A registered family's activated ability is gated by the activation command, a
 // spell's by the cast timing check, and a Branch's BranchConditionSVar$ is the condition it plans on;
 // a chained link has no such reader and stays manual. Scripts are made-up cards.

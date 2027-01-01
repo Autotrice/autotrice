@@ -1,5 +1,5 @@
 /** @file t8_468_counts_over_hands_libraries_and_remembered_per_test.cpp
- *  @brief Focused slice tests.
+ *  @brief Focused tests.
  *         `PlayerCountOpponents$HasPropertycontrolsPermanent.IsRemembered` counts the opponents controlling a
  *         permanent an earlier link of the resolve remembered, and `OriginalHost$...` counts the card that
  *         granted the resolving ability. Uses made-up scripts only.

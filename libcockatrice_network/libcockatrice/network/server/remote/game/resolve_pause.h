@@ -62,7 +62,7 @@ struct SavedRemembered
     std::optional<int> amount;
     bool produced = false;
     int highestDiscarded = -1;
-    bool cleared = false; // F3-4: a `ClearRemembered$ True` Cleanup ran earlier in this chain
+    bool cleared = false; // A `ClearRemembered$ True` Cleanup ran earlier in this chain
     QList<SavedCardRef> movedFromLibrary;
     bool revealed = false;
     QList<SavedCardRef> chosen;
@@ -141,7 +141,7 @@ struct PauseResumeState
     int rollsPlanned = 0;
     int offersPlanned = 0;
     int randomCharmsPlanned = 0;
-    /// review-G6-L3: which of the links the plan expands late (by index into links).
+    /// Which of the links the plan expands late (by index into links).
     QList<resolvesegment::LateLink> lateLinks;
 };
 
@@ -181,7 +181,7 @@ struct PausedResolve
     bool redirected = false;          ///< the pick failed because a replacement redirects the discard
     bool undone = false;              ///< undoPausedResolve took the executed segments back
     bool finished = false;
-    /// F2-7: set when the question is asked before combat damage is dealt: the command to run again with the answers.
+    /// Set when the question is asked before combat damage is dealt: the command to run again with the answers.
     /// Nothing has changed yet, so every other way out has nothing to finish or take back.
     std::shared_ptr<const Command_DealCombatDamage> combatDeal;
     /// Level 3 continuation state stored as value/ID snapshots; always cleared by finishPausedResolve().

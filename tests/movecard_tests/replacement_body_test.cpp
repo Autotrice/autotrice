@@ -1,5 +1,5 @@
 /** @file replacement_body_test.cpp
- *  @brief C1-3: runchain-body-planner: C1-3: runchain-body-planner
+ *  @brief Runchain-body-planner
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -448,7 +448,7 @@ TEST_F(ReplacementBodyPlanTest, MovedBodyCountersLandOnTheExiledCard)
     EXPECT_EQ(undoSteps[0].counterZone, QString::fromLatin1(ZoneNames::EXILE));
 }
 
-// C1-6: Dig bodies. The planner reads the real top of the library, so it must be the library the draw would take from.
+// Dig bodies. The planner reads the real top of the library, so it must be the library the draw would take from.
 class DigBodyTest : public ReplacementBodyPlanTest
 {
 protected:
@@ -588,7 +588,7 @@ TEST_F(DigBodyTest, ADigAfterAnotherLibraryChangeOrBeforeALaterOneIsRefused)
     EXPECT_EQ(effecthandlers::planReplacementBody(request, effects), QString());
 }
 
-// C1-8: a GenericChoice body asks the controller for one branch, then plans only that branch (Abundance).
+// A GenericChoice body asks the controller for one branch, then plans only that branch (Abundance).
 class ChoiceBodyTest : public DigBodyTest
 {
 protected:
@@ -732,7 +732,7 @@ TEST_F(ReplacementBodyPlanTest, ContextNamesTheControllerSourceAndReplacedPlayer
 
 TEST_F(ReplacementBodyPlanTest, MovedFollowUpRunsASecondLinkAndItsUndoRemovesIt)
 {
-    // S2a1: the follow-up links of a Moved replacement's body are planned as an ordinary chain, with the card the
+    // The follow-up links of a Moved replacement's body are planned as an ordinary chain, with the card the
     // replacement already moved seeded as Remembered.
     source = put(players[0], "Test Anchor");
     ASSERT_NE(source, nullptr);
@@ -1030,7 +1030,7 @@ TEST_F(DrawOutcomeTest, ABodyThatDrawsDoesNotTriggerItself)
     EXPECT_EQ(done.draws, 1);
 }
 
-// C1-6: an earlier link of the same chain that changes the library is only planned, not run, when a replaced draw's
+// An earlier link of the same chain that changes the library is only planned, not run, when a replaced draw's
 // Dig body is planned, so the body must be refused rather than planned from the old top cards.
 class ChainDigTest : public ReplacementBodyTest
 {
@@ -1098,7 +1098,7 @@ TEST_F(ChainDigTest, AHarmlessEarlierLinkStillRunsTheDigBody)
     EXPECT_NE(libraryIds(), before);
 }
 
-// C1-7: `Optional$ True` on a body line: the decider is asked once per replaced draw; "no" is a normal draw.
+// `Optional$ True` on a body line: the decider is asked once per replaced draw; "no" is a normal draw.
 class OptionalDrawTest : public ChainDigTest
 {
 protected:
@@ -1213,7 +1213,7 @@ TEST_F(OptionalDrawTest, YesRunsTheBodyInsteadOfTheDraw)
     EXPECT_EQ(hand(), handWithSpell);
 }
 
-// C1-8: a replaced draw whose body is a GenericChoice asks "may", then which branch, then runs only that branch.
+// A replaced draw whose body is a GenericChoice asks "may", then which branch, then runs only that branch.
 TEST_F(OptionalDrawTest, ChoiceBodyAsksMayThenWhichBranchAndRunsOnlyThatOne)
 {
     put(players[0], "Test Choice Body");
@@ -1271,7 +1271,7 @@ TEST_F(OptionalDrawTest, ChoiceBodyDeclinedDrawsNormally)
     EXPECT_EQ(libraryIds(), before.mid(1));
 }
 
-// C1-9: a replaced draw whose body is a draw by another player (the thief's controller, or both players).
+// A replaced draw whose body is a draw by another player (the thief's controller, or both players).
 class OtherPlayerDrawTest : public ReplacementBodyTest
 {
 protected:
@@ -1450,7 +1450,7 @@ TEST_F(OtherPlayerDrawTest, ResolvingASpellMakesTheThiefsControllerDrawAndUndoPu
 namespace
 {
 
-// C1-10: learn's rummage and a Draw taken by the life/end handler plan a replaced draw as separate effects.
+// learn's rummage and a Draw taken by the life/end handler plan a replaced draw as separate effects.
 class DrawCallerTest : public OptionalDrawTest
 {
 protected:
@@ -1692,7 +1692,7 @@ TEST_F(DrawCallerTest, ARememberedDrawWithNoReplacementStillDraws)
     EXPECT_EQ(hand(), handBefore + 1);
 }
 
-// C1-10: declining an optional body draws what the replaced draw would have drawn, not a fixed one card.
+// Declining an optional body draws what the replaced draw would have drawn, not a fixed one card.
 TEST_F(DrawCallerTest, DecliningAnOptionalBodyOnAWholeDrawCardsInstructionDrawsAllItsCards)
 {
     put(players[0], "Test Optional Cards");

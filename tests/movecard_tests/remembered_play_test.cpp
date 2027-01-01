@@ -677,7 +677,7 @@ TEST_F(RememberedPlayTest, RememberPlayedGatesTheFollowUpAndUndoes)
     EXPECT_EQ(hand->getCards().size(), 2);
 }
 
-// --- R7b: Play links, ValidSA SVars, PlayCost, ShowCards and CopyFromChosenName ---
+// --- Play links, ValidSA SVars, PlayCost, ShowCards and CopyFromChosenName ---
 
 TEST(RememberedPlaySupport, PlayCostCopiesAndShowCards)
 {

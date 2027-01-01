@@ -28,7 +28,7 @@ struct ChooseSpec
     {
         Type,
         Color,
-        Name ///< E6: `NameCard` from a fixed `ChooseFromList$`; the name is kept on the source as `chosenName`
+        Name ///< `NameCard` from a fixed `ChooseFromList$`; the name is kept on the source as `chosenName`
     };
     Kind kind = Type;
     QStringList options;    ///< the values on offer, in display order
@@ -42,11 +42,11 @@ struct ChooseSpec
     /// options. Only read on a fixed list of an activated ability (the permanent keeps the list); a spell, a
     /// sub-ability chain, a typed name and a random pick stay `choose:name-excludechosen`.
     bool excludeChosen = false;
-    /// N1: `NameCard` with `ValidCards$` and no list: the player types the name (PICK_TEXT, no options).
+    /// `NameCard` with `ValidCards$` and no list: the player types the name (PICK_TEXT, no options).
     bool open = false;
-    QString validCards;       ///< N1: the `ValidCards$` filter the typed name's card must pass (checkNameFilter)
-    QString promptText;       ///< N1: `SelectPrompt$`; empty for the default text
-    QString validDescription; ///< N1: `ValidDescription$`, shown after the default text
+    QString validCards;       ///< The `ValidCards$` filter the typed name's card must pass (checkNameFilter)
+    QString promptText;       ///< `SelectPrompt$`; empty for the default text
+    QString validDescription; ///< `ValidDescription$`, shown after the default text
     /// a `ChooseType` whose `Defined$` is the player a RepeatEach pass is on
     /// (`Player.IsRemembered`, written `RepeatEachPlayer[:<id>]` in the chain) is answered by that player.
     /// @ref chooserId is -1 for the caster, or for the bare form before a pass writes the id in.
@@ -142,7 +142,7 @@ struct ChooseCardSpec
     /// `AtRandom$ True`: the server picks the cards itself from the candidates and nobody is asked (the pick is kept on
     /// the resolve, like ChangeZone's AtRandom). Not with `ChooseEach$` or a greatest-value filter.
     bool random = false;
-    /// Q3b2: `DefinedCards$ Targeted|TargetedCard|ParentTarget|ExiledWith`: the pool is the cards the link (@ref
+    /// `DefinedCards$ Targeted|TargetedCard|ParentTarget|ExiledWith`: the pool is the cards the link (@ref
     /// ownTargets) or its parent targeted, or the cards exiled with the source, not `Choices$`. `Targeted`,
     /// `ParentTarget` or `ExiledWith`; empty otherwise.
     QString definedCards;
@@ -194,7 +194,7 @@ struct ChooseDirectionSpec
 /**
  * `ChooseNumber`: the player who controls the source picks one whole number from `Min$` (default 0) to `Max$`.
  * The number lasts for the rest of the resolve, where a later link reads it as `Count$ChosenNumber` (the SVar `X`).
- * Both bounds are integers or (J3) expressions read when the choice is made, and the range is short enough to list in a
+ * Both bounds are integers or expressions read when the choice is made, and the range is short enough to list in a
  * prompt; a lone `Min$` is asked as one free number from it up. `ChooseAnyNumber$`, `ExcludeNumbers$`, another player
  * choosing and a number that no later link reads leave @ref reasons filled, except the player of a RepeatEach pass
  * (`Defined$ Player.IsRemembered`), who answers the prompt. `Random$ True` is read: the server draws the
@@ -205,11 +205,11 @@ struct ChooseNumberSpec
     static constexpr int kMaxOptions = 50; ///< most numbers one prompt lists
     int min = 0;
     int max = 0;
-    /// J3: a bound that is an SVar, a `Count$...` or X rather than an integer; the server reads it when the choice is
+    /// A bound that is an SVar, a `Count$...` or X rather than an integer; the server reads it when the choice is
     /// made. Empty when the bound is an integer (then @ref min / @ref max hold it).
     QString minExpr;
     QString maxExpr;
-    /// Q3b2: no `Min$` / `Max$` (any non-negative number, up to kMaxFree): asked as a free number, not a list.
+    /// No `Min$` / `Max$` (any non-negative number, up to kMaxFree): asked as a free number, not a list.
     bool unbounded = false;
     /// `Random$ True`; the server picks the number with its RNG, nobody is asked.
     bool random = false;
@@ -242,38 +242,38 @@ QMap<QString, QString> secretNumberSvars(const QMap<QString, QString> &svars, in
 
 class CardScriptLibrary;
 
-/// Q3c: true when @p link is a `MakeCard | Name$ ChosenName | Conjure$ True` into a zone: the one reader of a
+/// True when @p link is a `MakeCard | Name$ ChosenName | Conjure$ True` into a zone: the one reader of a
 /// NameCard's name that needs no stored name (it takes the name the same resolve chose).
 bool conjuresChosenName(const ScriptAbility &link);
 
-/// N1: true when @p filter is made only of type words and `non` type words joined by `.`, `+` and `,`
+/// True when @p filter is made only of type words and `non` type words joined by `.`, `+` and `,`
 /// (`Card.nonLand`, `Creature`, `Card.nonBasic+nonLand`). Anything else (`cmcEQX`) is not read here.
 bool nameFilterSupported(const QString &filter);
 
-/// N1: true when a face with the type line @p types passes @p filter (see nameFilterSupported). A mana value test
+/// True when a face with the type line @p types passes @p filter (see nameFilterSupported). A mana value test
 /// (`cmcEQX`) is not read here and fails.
 bool nameFilterMatches(const QString &filter, const QString &types);
 
-/// Q3c: like nameFilterSupported(), and a mana value test `cmc<EQ|NE|LE|GE|LT|GT><n|Var>` is read too, for a name the
+/// Like nameFilterSupported(), and a mana value test `cmc<EQ|NE|LE|GE|LT|GT><n|Var>` is read too, for a name the
 /// game picks at random (nobody types it, so the server holds each candidate face). A `Var` must be an SVar of @p
 /// svars that is a computable amount expression (`X` / `M`); without SVars a test with a variable is not read.
 bool nameFilterSupportedAtRandom(const QString &filter, const QMap<QString, QString> *svars);
 
-/// Q3c: the names of the SVars @p filter's mana value tests read (`cmcEQX` gives X), each once.
+/// The names of the SVars @p filter's mana value tests read (`cmcEQX` gives X), each once.
 QStringList nameFilterVariables(const QString &filter);
 
-/// Q3c: true when a face with the type line @p types and mana value @p manaValue passes @p filter. @p variables gives
+/// True when a face with the type line @p types and mana value @p manaValue passes @p filter. @p variables gives
 /// each SVar a test reads (nameFilterVariables()); a test whose variable is missing fails.
 bool nameFilterMatchesFace(const QString &filter,
                            const QString &types,
                            int manaValue,
                            const QHash<QString, int> &variables);
 
-/// Q3c: the card names in @p library whose front face passes @p filter, sorted (the candidates of a random name).
+/// The card names in @p library whose front face passes @p filter, sorted (the candidates of a random name).
 QStringList
 randomNameCandidates(const CardScriptLibrary &library, const QString &filter, const QHash<QString, int> &variables);
 
-/// N1: what a typed card name turned into.
+/// What a typed card name turned into.
 struct NamedCardResult
 {
     enum Status
@@ -285,7 +285,7 @@ struct NamedCardResult
     QString name; ///< the face's own name, set when Ok
 };
 
-/// N1: looks @p typed up in @p library (case and accents folded), takes the matching face's own name (one half of a
+/// Looks @p typed up in @p library (case and accents folded), takes the matching face's own name (one half of a
 /// split card, either face of a double-faced card) and checks @p filter against that face's types.
 NamedCardResult resolveTypedCardName(const CardScriptLibrary &library, const QString &typed, const QString &filter);
 
@@ -297,13 +297,13 @@ QStringList checkChooseLink(const ScriptAbility &link);
 /// spell's choice to.
 QStringList chosenTypeSpellReaderReasons(const ScriptAbility &choose, const QMap<QString, QString> *svars);
 
-/// N2: for a `SP$ NameCard`, `choose:spell-reader` for each later link of its chain that reads `NamedCard` where the
+/// For a `SP$ NameCard`, `choose:spell-reader` for each later link of its chain that reads `NamedCard` where the
 /// server can't hand it the name (it lasts for the resolve only). Empty for anything else, or without SVars.
 QStringList chosenNameSpellReaderReasons(const ScriptAbility &choose, const QMap<QString, QString> *svars);
 
 /**
  * "As CARDNAME enters, choose a creature type / a color": `K:ETBReplacement:Other:<SVar>` where the SVar
- * is a plain `DB$ ChooseType`, `DB$ ChooseColor` or (N3) `DB$ NameCard` that @ref ChooseSpec reads, or one of the
+ * is a plain `DB$ ChooseType`, `DB$ ChooseColor` or `DB$ NameCard` that @ref ChooseSpec reads, or one of the
  * forms with a field of its own below (a player, a number, odd or even, a direction, a named mode). Every
  * `ETBReplacement:Other` line that needs a player's decision is an enter choice, whatever its link (`Attach |
  * Choices$`, `Optional$ True`, ...), so @ref present is true even when the server cannot ask it (@ref unsupported then

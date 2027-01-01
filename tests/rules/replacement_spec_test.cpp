@@ -1216,7 +1216,7 @@ TEST(ReplacementRunChain, UnreadableDrawBodiesStayRefused)
     EXPECT_FALSE(parse(number).bodySupported(number));
 }
 
-// S2a2: an enter-tapped line held by an Effect (no ActiveZones$) or active from the command zone.
+// An enter-tapped line held by an Effect (no ActiveZones$) or active from the command zone.
 TEST(ReplacementEnterTappedStructural, EffectHeldAndCommandZoneLines)
 {
     const ReplacementSpec due =
@@ -1280,7 +1280,7 @@ TEST(ReplacementEnterTappedStructural, EffectHeldAndCommandZoneLines)
     EXPECT_EQ(heldSpec.replacements, QStringList{"ETBCreat"});
 }
 
-// S2a2: counter bodies on entering, held by an Effect that remembers a card, is the card's own source, or just
+// Counter bodies on entering, held by an Effect that remembers a card, is the card's own source, or just
 // controls it, with amounts the count expressions read.
 TEST(ReplacementEnterCounters, EffectHeldSubjectsAndComputedAmounts)
 {
@@ -1362,7 +1362,7 @@ TEST(ReplacementEnterCounters, EffectHeldSubjectsAndComputedAmounts)
     EXPECT_FALSE(support.vetoed) << support.vetoReasons.join(";").toStdString();
 }
 
-// S2a2: `DayTime$ Neither` enter lines become day (or night) as the card enters.
+// `DayTime$ Neither` enter lines become day (or night) as the card enters.
 TEST(ReplacementEnterDayTime, NeitherBecomesDayOrNight)
 {
     const QString line = "Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | DayTime$ Neither | "
@@ -1394,7 +1394,7 @@ TEST(ReplacementEnterDayTime, NeitherBecomesDayOrNight)
     EXPECT_EQ(parse(face(line)).kind, ReplacementSpec::Unsupported);
 }
 
-// S2a2: `SetChosenNumber$` read by the Effect's own replacement (an enter-with-counters body).
+// `SetChosenNumber$` read by the Effect's own replacement (an enter-with-counters body).
 TEST(ReplacementEnterCounters, EffectChosenNumberIsReadByItsReplacement)
 {
     const QMap<QString, QString> svars{
@@ -1431,7 +1431,7 @@ TEST(ReplacementEnterCounters, EffectChosenNumberIsReadByItsReplacement)
                      .supported());
 }
 
-// S2a2: starting-player / turn-count enter-tapped conditions (Captivating Crossroads, Desert Cenote).
+// starting-player / turn-count enter-tapped conditions (Captivating Crossroads, Desert Cenote).
 TEST(ReplacementEnterTapped, StartingPlayerAndTurnCountConditions)
 {
     const QString line = "Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ LandTapped | "

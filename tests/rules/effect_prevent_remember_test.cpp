@@ -40,7 +40,7 @@ TEST(EffectPreventRememberTest, OtherRememberedShapesStayManual)
 {
     // A mixed player/card selector is not stripped (one alternative names no held set).
     EXPECT_TRUE(parse("Mixed").reasons.contains("replacement:remembered"));
-    // S5b: a remembered player is read too; the server matches it against the Effect's remembered players.
+    // A remembered player is read too; the server matches it against the Effect's remembered players.
     const EffectReplacementLine who = effectReplacementLine(kSvars.value("Who"));
     EXPECT_TRUE(who.targetRemembered);
     EXPECT_EQ(who.line.param("ValidTarget"), QString("Player"));
@@ -52,7 +52,7 @@ TEST(EffectPreventRememberTest, OtherRememberedShapesStayManual)
     EXPECT_TRUE(parse("By", QString()).reasons.contains("replacement:remembered")) << "nothing is remembered";
 }
 
-// R1: an Effect that holds a selector of the owner's permanents tapped through its owner's next untap step.
+// An Effect that holds a selector of the owner's permanents tapped through its owner's next untap step.
 TEST(EffectPreventRememberTest, SelectorUntapHoldNeedsNoRememberedCards)
 {
     const QMap<QString, QString> svars{

@@ -1540,6 +1540,15 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         bool sourceHiddenToOthers = card->getFaceDown() || (startzone->getType() != ServerInfo_Zone::PublicZone);
 
         card->setFaceDown(faceDown);
+        if (faceDown && startzone->getName() == ZoneNames::STACK && targetzone->getName() == ZoneNames::TABLE) {
+            // CR 702.168a: a face-down spell of a card with Disguise was cast for its disguise cost. A card put on the
+            // battlefield any other way was not, and is not asked.
+            const rules::CardScriptLibrary *library =
+                game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+            if (library && hasDisguise(*library, card)) {
+                card->setFaceDownBy(FaceDownBy::Disguise);
+            }
+        }
 
         enqueueMoveCardEvents(ges, playerId, startzone, targetzone, card, oldCardId, position, sourceBeingLookedAt,
                               sourceKnownToPlayer, targetHiddenToOthers, sourceHiddenToOthers, newX, yCoord, faceDown);
@@ -2272,7 +2281,7 @@ Response::ResponseCode Server_AbstractPlayer::playBorrowedCard(const Command_Mov
                 return same && object.cardId == card->getId() && object.zone == startZone->getName();
             });
         };
-        if (holdsCard(entry.remembered) || holdsCard(entry.imprinted)) { // CE5: the imprinted set too
+        if (holdsCard(entry.remembered) || holdsCard(entry.imprinted)) { // The imprinted set too
             cast->effects.append(entry);
         }
     }
@@ -2377,7 +2386,7 @@ Response::ResponseCode Server_AbstractPlayer::takeBackBorrowedCast(const QShared
     if (cast->land) {
         game->forgetLandPlayed(playerId);
     } else {
-        serverrules::unbindForgetOnCast(game, card); // CS6: the cast is forgotten, so the effects it bound wait again
+        serverrules::unbindForgetOnCast(game, card); // The cast is forgotten, so the effects it bound wait again
         if (recorded) {
             game->forgetLastCast(playerId);
         }
@@ -2448,7 +2457,7 @@ Response::ResponseCode Server_AbstractPlayer::takeBackBorrowedCast(const QShared
 Response::ResponseCode
 Server_AbstractPlayer::cmdMoveCard(const Command_MoveCard &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
 {
-    const serverrules::ForgetOnCastSweep sweepSpentBindings(game); // CS6: a spell moved off the stack by hand is spent
+    const serverrules::ForgetOnCastSweep sweepSpentBindings(game); // A spell moved off the stack by hand is spent
     if (!game->getGameStarted()) {
         return Response::RespGameNotStarted;
     }
@@ -2523,7 +2532,7 @@ Server_AbstractPlayer::cmdMoveCard(const Command_MoveCard &cmd, ResponseContaine
         }
     });
 
-    // B6: dragging a card with madness from your hand to your graveyard is a discard (CR 702.35a): it is exiled
+    // Dragging a card with madness from your hand to your graveyard is a discard (CR 702.35a): it is exiled
     // instead, noted as discarded, and its owner is asked whether to cast it. Other manual moves are untouched.
     if (game->getAutomateCardEffects() && startPlayer == this && targetPlayer == this &&
         startZone->getName() == ZoneNames::HAND && targetZone->getName() == ZoneNames::GRAVE) {
@@ -2571,7 +2580,7 @@ Server_AbstractPlayer::cmdMoveCard(const Command_MoveCard &cmd, ResponseContaine
         }
     }
 
-    // S2a1: a Moved replacement that sends the card to another zone applies to a move made by hand too (a card that
+    // A Moved replacement that sends the card to another zone applies to a move made by hand too (a card that
     // would die shuffled into its library, a resolving spell exiled instead of the graveyard, and the like). Only an
     // unambiguous redirect changes the move; a move the server can't judge goes ahead exactly as before.
     if (game->getAutomateCardEffects() && startPlayer == this && targetPlayer == this) {
@@ -2696,8 +2705,6 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
     card->setFaceDown(faceDown);
     if (!faceDown) {
         card->setPtOverride(false);
-    } else {
-        card->setCloaked(false); // Turned face down by hand, it is not cloaked (no ward {2}, CR 701.58)
     }
     card->setManualPtDelta(0, 0); // A hand adjustment belonged to the face that was showing
     if (faceDown && card->isTempCopy()) {
@@ -2930,7 +2937,7 @@ Server_Card *Server_AbstractPlayer::createTokenCard(Server_CardZone *zone,
     // Marked before the create event goes out, so clients see an ability and not a copy of its source.
     if (mark.abilityIndex >= 0) {
         card->setOfferedAbility(mark.abilityIndex, mark.source);
-        card->setOriginalHost(mark.originalHost); // R6a: `OriginalHost` of a granted ability
+        card->setOriginalHost(mark.originalHost); // `OriginalHost` of a granted ability
     } else if (mark.triggerIndex >= 0) {
         card->setOfferedTrigger(mark.triggerIndex, mark.source);
     }

@@ -1,5 +1,5 @@
 /** @file regenerate_remember_test.cpp
- *  @brief Regenerate RememberObjects$ and RegenerationAbility$: Regenerate RememberObjects$ and RegenerationAbility$
+ *  @brief Regenerate RememberObjects$ and RegenerationAbility$
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

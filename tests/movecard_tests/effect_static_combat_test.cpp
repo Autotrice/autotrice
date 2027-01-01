@@ -83,7 +83,7 @@ const char *kScripts[][2] = {
                "SVar:Fog:Mode$ CantAttack | ValidCard$ Creature.OppCtrl | UnlessDefender$ controlsForest\n"
                "SVar:Quiet:Mode$ CantAttack | ValidCard$ Creature.OppCtrl | IsPresent$ Creature.YouCtrl | "
                "PresentCompare$ GE3\n"},
-    // R5a: Effect-hosted `AffectedZone$ Stack` grants and an untap hold.
+    // Effect-hosted `AffectedZone$ Stack` grants and an untap hold.
     {"cascader", "Name:Test Cascader\nManaCost:1\nTypes:Instant\nA:SP$ Effect | StaticAbilities$ GrantCascade | "
                  "Duration$ EOT\nSVar:GrantCascade:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | "
                  "AddKeyword$ Cascade\n"},
@@ -419,7 +419,7 @@ TEST_F(EffectStaticCombatTest, BothStaticsOfAnEndOfCombatEffectLapseWithTheComba
     }
 }
 
-// R5a: Effect-hosted `AffectedZone$ Stack` grants and the untap hold of `AddHiddenKeyword$ This card doesn't untap`.
+// Effect-hosted `AffectedZone$ Stack` grants and the untap hold of `AddHiddenKeyword$ This card doesn't untap`.
 
 TEST_F(EffectStaticCombatTest, EffectHostedStackAndUntapHoldSupportCheck)
 {

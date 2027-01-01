@@ -1,5 +1,5 @@
 /** @file train_t6_effect_static_prohibit_b_test.cpp
- *  @brief T6 Effect-hosted restriction statics, second pass: `Mode$ CantPlayLand | Player$ Player.IsRemembered` is
+ *  @brief Effect-hosted restriction statics: `Mode$ CantPlayLand | Player$ Player.IsRemembered` is
  *         read from the players the Effect remembered (and only from an Effect that remembered one). Made-up cards.
  *  @ingroup Tests
  */

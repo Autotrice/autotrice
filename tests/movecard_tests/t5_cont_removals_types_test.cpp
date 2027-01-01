@@ -1,4 +1,4 @@
-// t5b-cont-removals-types: a Continuous static's type/ability removals and its type, colour, keyword,
+// A Continuous static's type/ability removals and its type, colour, keyword,
 // hand-size and zone parameters are read by the server's layer walk. Each reader owns its keys, so a line it can
 // run reports no veto reason for them. Scripts are made-up cards; the shapes are the ones Forge cards use.
 

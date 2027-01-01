@@ -366,7 +366,7 @@ public:
         if (!selector.isSupported()) {
             return manual;
         }
-        // Q1a: `cmcEQX` style tests read X from the ability's SVar when the dig resolves.
+        // `cmcEQX` style tests read X from the ability's SVar when the dig resolves.
         if (!effectsupport::bindSelectorX(selector, valid, ctx).isEmpty()) {
             return manual;
         }
@@ -473,7 +473,7 @@ public:
             rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, mine, false);
             facts.ownerKnown = true; // a library is its owner's
             facts.youOwn = mine;
-            effectsupport::applySpellChosenType(facts, ctx.remembered); // Q3a: a spell's chosen type/colour/name
+            effectsupport::applySpellChosenType(facts, ctx.remembered); // A spell's chosen type/colour/name
             rules::Match m = selector.matches(facts);
             if (m == rules::Match::Unknown) {
                 // The server can't read this card: it is revealed anyway, so its player says whether it is the one.

@@ -278,7 +278,7 @@ DefinedSpec DefinedSpec::parse(const QString &value)
     } else if (v == QLatin1String("TopOfLibrary")) {
         spec.kind = TopOfLibrary;
     } else if (v == QLatin1String("BottomOfLibrary")) {
-        // ZO1: the other end of the same named library card; ChangeZone reads it where it reads TopOfLibrary.
+        // The other end of the same named library card; ChangeZone reads it where it reads TopOfLibrary.
         spec.kind = BottomOfLibrary;
     } else if (v == QLatin1String("Imprinted") || v == QLatin1String("Imprinted.ExiledWithSource")) {
         // Imprinted is the cards exiled with the source; ExiledWithSource names that same record

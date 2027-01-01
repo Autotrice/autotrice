@@ -82,7 +82,7 @@ TEST(RegisteredConditionSvar, AnUnreadableCountIsRefused)
 
 TEST(RegisteredConditionSvar, ACountAnEarlierLinkMayChangeIsReadWhenTheStepRuns)
 {
-    // F1-3: the resolver guards the link and reads the count again when the step runs, so it stands after any link.
+    // The resolver guards the link and reads the count again when the step runs, so it stands after any link.
     for (const auto &[api, link] : kApis) {
         EXPECT_EQ(chain(kDraw, link, "Count$ValidHand Card.YouOwn"), QStringList{}) << api;
         EXPECT_EQ(chain(kDraw, link, "Count$LifeYouGainedThisTurn"), QStringList{}) << api;
@@ -96,7 +96,7 @@ TEST(RegisteredConditionSvar, ACountAnEarlierLinkMayChangeIsReadWhenTheStepRuns)
 
 TEST(RegisteredConditionSvar, APlainCounterLinkIsGuardedSinceF15)
 {
-    // F1-5: the resolver wraps a plain PutCounter / RemoveCounter with a fixed counter type in a guard, so the
+    // The resolver wraps a plain PutCounter / RemoveCounter with a fixed counter type in a guard, so the
     // gate is read when the step is reached. link_facts_resolve_test (PlainCounterBehindACounter...) resolves it.
     CardFace face;
     face.svars.insert("Gate", "DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | "
@@ -117,7 +117,7 @@ TEST(RegisteredConditionSvar, ARememberedCountIsRefusedUnlessItIsAProducersSize)
 {
     const QString rememberDraw = "AB$ Draw | RememberDrawn$ True | SubAbility$ Gate";
     for (const auto &[api, link] : kApis) {
-        // F1: the size of what an earlier link remembered is measured when the link is planned.
+        // The size of what an earlier link remembered is measured when the link is planned.
         EXPECT_FALSE(hasReason(chain(rememberDraw, link, "Count$RememberedSize"), "condition:Remembered")) << api;
         // A selector over the resolve's remembered references is not handed to the guard, so it stays manual.
         EXPECT_TRUE(hasReason(chain(rememberDraw, link, "Count$Valid Card.IsRemembered"), "condition:Remembered"))

@@ -1,4 +1,4 @@
-// t5b-cost-trigger: the trigger root `Cost$` shapes the Unless payment can make (UnlessSpec::fromTriggerCost).
+// The trigger root `Cost$` shapes the Unless payment can make (UnlessSpec::fromTriggerCost).
 // Scripts are made-up cards in Forge syntax.
 
 #include <gtest/gtest.h>

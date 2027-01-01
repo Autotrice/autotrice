@@ -1,4 +1,4 @@
-// t5b-static-cost-mod: the ReduceCost / RaiseCost shapes the static cost check reads on its own, and the ones that
+// The ReduceCost / RaiseCost shapes the static cost check reads on its own, and the ones that
 // still need a fact only the pricing seam (server_mana.cpp) can carry. Lines are `S:` values as in Forge scripts;
 // the cards are not copied.
 

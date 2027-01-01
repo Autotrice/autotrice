@@ -306,7 +306,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
         chosenMode.clear();
         chosenPlayerId = -1;
     }
-    // F3-6: a leaves-the-battlefield trigger reads what the permanent knew as it left; keep it before it is cleared.
+    // A leaves-the-battlefield trigger reads what the permanent knew as it left; keep it before it is cleared.
     if (rememberedKnown || !rememberedCards.isEmpty() || !rememberedPlayers.isEmpty() || !imprintedCards.isEmpty()) {
         constexpr int kKeptDepartures = 4;
         departedMemory.append({zoneChanges, rememberedCards, imprintedCards, rememberedPlayers, rememberedKnown});
@@ -315,13 +315,13 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
         }
     }
     chosenCards.clear();             // A new object as far as the rules are concerned
-    pairedWith = RememberedObject{}; // E3: a new object is paired with nothing
+    pairedWith = RememberedObject{}; // A new object is paired with nothing
     charmPicks.clear();
     imprintedCards.clear();
-    rememberedCards.clear(); // F3-3
+    rememberedCards.clear(); //
     rememberedPlayers.clear();
     rememberedKnown = false;
-    rememberedMissed = false;       // F3-4
+    rememberedMissed = false; //
     notedCards.clear();
     mayLookFaceDownPlayers.clear(); // A new object is shown to nobody
     summoningSick = false;
@@ -367,10 +367,10 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     pendingCrewCount = 0;
     suspected = false;
     prepared = false;
-    solved = false;    // t5b-attribute-flags: a new object is not solved
-    plotted = false;   // nor plotted
-    harnessed = false; // nor harnessed
-    cloaked = false;   // A new object is not cloaked; a turn-face-up keeps it so undo restores the ward
+    solved = false;                 // A new object is not solved
+    plotted = false;                // nor plotted
+    harnessed = false;              // nor harnessed
+    faceDownBy = FaceDownBy::Other; // a new object was not cloaked or cast for its disguise cost
     unlockedDoors.clear();
     pendingEnterDraw.reset();
     offeredSourceFacts.reset();
@@ -530,7 +530,7 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
         pendingCrewCount = 0;  // and has no crew waiting to resolve
         suspected = false;     // A new object is not suspected
         prepared = false;      // Nor prepared
-        solved = false;        // t5b-attribute-flags: nor solved
+        solved = false;        // Nor solved
         plotted = false;       // nor plotted (a plotted card that leaves exile is no longer plotted)
         harnessed = false;     // nor harnessed
         unlockedDoors.clear(); // A new Room object has no unlocked door
@@ -790,7 +790,7 @@ QList<Server_Card *> Server_Card::getChosenCards() const
 
 QList<Server_Card *> Server_Card::getImprintedCards() const
 {
-    return sameCards(rules.imprintedCards); // F3-1: a card that moved since is a new object
+    return sameCards(rules.imprintedCards); // A card that moved since is a new object
 }
 
 void Server_Card::setChosenCards(const QList<Server_Card *> &cards)
@@ -1179,6 +1179,7 @@ void Server_Card::setFaceDown(bool _facedown)
         return;
     }
     facedown = _facedown;
+    rules.faceDownBy = FaceDownBy::Other; // whoever turned it face down says how, after this
     if (facedown) {
         rules.mayLookFaceDownPlayers.clear(); // A newly hidden card is shown to nobody yet
     }

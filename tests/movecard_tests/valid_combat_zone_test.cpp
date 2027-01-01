@@ -1,5 +1,5 @@
 /** @file valid_combat_zone_test.cpp
- *  @brief Q1c: source-relative combat and zone qualifiers in selectors (43 cards): Q1c: source-relative combat and zone
+ *  @brief Source-relative combat and zone
  * qualifiers in selectors (43 cards) Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -53,7 +53,7 @@ using movecard_test::ScriptedServer;
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"giant", "Name:Test Giant\nManaCost:3 G\nTypes:Creature Giant\nPT:3/3\n"},
-    // Q1c: made-up sources whose group abilities read the combat relation to the source.
+    // Made-up sources whose group abilities read the combat relation to the source.
     {"warden", "Name:Test Warden\nManaCost:3 W\nTypes:Creature Warden\nPT:3/3\n"
                "A:AB$ TapAll | Cost$ 0 | ValidCards$ Creature.blockingSource | SpellDescription$ Tap blockers.\n"},
     {"hexer", "Name:Test Hexer\nManaCost:3 R\nTypes:Creature Hexer\nPT:3/3\n"

@@ -102,7 +102,7 @@ private:
 
 const QString kModeFamily = QStringLiteral("ChosenModeRecord");
 
-/// E3: sets the source's chosen mode; undo puts the old one back.
+/// Sets the source's chosen mode; undo puts the old one back.
 class ChosenModeEffect : public PlannedEffect
 {
 public:

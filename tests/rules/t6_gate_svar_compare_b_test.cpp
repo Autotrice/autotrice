@@ -1,4 +1,4 @@
-// T6 gate SVar compare B: the shared gate reads the board count real spell and activation gates use
+// Gate SVar compare B: the shared gate reads the board count real spell and activation gates use
 // (PlayerCountPropertyYou$HasPropertyBeenAttackedThisCombat) for every API whose CheckSVar$ used to stay manual, and
 // the combat count answers exactly only while this is the turn's first combat. Scripts are made-up cards.
 

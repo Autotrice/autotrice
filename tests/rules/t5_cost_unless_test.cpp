@@ -1,4 +1,4 @@
-// t5b-cost-unless: the UnlessCost shapes an ordinary (non-trigger) unless link can pay: one mana cost with one
+// The UnlessCost shapes an ordinary (non-trigger) unless link can pay: one mana cost with one
 // non-mana part, Draw<N/Player.X>, PutCardToLibFromHand, and SVar amounts. Scripts are made-up cards in Forge syntax.
 
 #include <gtest/gtest.h>

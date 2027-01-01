@@ -50,6 +50,7 @@
 #include <libcockatrice/rules/target_spec.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -632,12 +633,7 @@ public:
                 mutators::setCardTapped(caster, ges, token->getId(), true, false);
             }
             if (game && library && !countersType.isEmpty() && countersAmount > 0) {
-                const int counters = effectsupport::replacedCounterCount(
-                    *library, players, token, caster, countersType, countersAmount, caster, enteringWith(game, token));
-                if (counters > 0) {
-                    (void)mutators::setCardCounterByType(ges, caster->getPlayerId(), table, token, countersType,
-                                                         counters);
-                }
+                (void)effecthandlers::addCounters(ges, caster, table, token, countersType, countersAmount);
             }
             undoStep.createdTokenIds.append(token->getId());
             made.append(token);
@@ -901,7 +897,7 @@ QString makeCloneEffectOf(const rules::CardScriptLibrary &library,
 
 QString rememberedBlock(const rules::CardScriptLibrary &library, const Server_Card *card, CopyOrigin *origin = nullptr);
 
-/// Q5a: the card a Clone with `Defined$ <card>` (no target, no `Choices$`) copies: `Self`, the trigger's card (its
+/// The card a Clone with `Defined$ <card>` (no target, no `Choices$`) copies: `Self`, the trigger's card (its
 /// last-known copiable values once it has left), or the one card an earlier link remembered, imprinted or chose.
 /// @p origin stays empty when nothing is named (nothing happens) or when an `Optional$` "you may" was declined or is
 /// waiting on the answer.
@@ -1023,7 +1019,7 @@ bool cloneTargetIsSupported(const rules::CopySpec &spec)
         return true;
     }
     if (spec.api == rules::CopySpec::Api::Clone && spec.clonesDefinedCard()) {
-        return true; // Q5a: `CloneTarget$ Self` beside a `Defined$` card
+        return true; // `CloneTarget$ Self` beside a `Defined$` card
     }
     if (spec.api != rules::CopySpec::Api::Clone) {
         return false;
@@ -1448,10 +1444,7 @@ QStringList copyTargetZones(const rules::ScriptAbility &link)
     }
     QStringList zones;
     for (const QString &zone : read.zones) {
-        zones.append(QString::fromLatin1(zone == QLatin1String("Graveyard") ? ZoneNames::GRAVE
-                                         : zone == QLatin1String("Exile")   ? ZoneNames::EXILE
-                                         : zone == QLatin1String("Stack")   ? ZoneNames::STACK
-                                                                            : ZoneNames::TABLE));
+        zones.append(rules::serverZoneOfForgeWordOr(zone, ZoneNames::TABLE)); // TargetZones reads only these four
     }
     return zones;
 }
@@ -1491,7 +1484,7 @@ QString planTriggeredCardsCopy(const rules::CopySpec &spec, const EffectPlanCont
     return planCopiesOfCards(spec, ctx, out, cards, false);
 }
 
-/// P4b: `Defined$ Valid <selector>` (battlefield), `ValidGraveyard <selector>` and the other zone-scoped
+/// `Defined$ Valid <selector>` (battlefield), `ValidGraveyard <selector>` and the other zone-scoped
 /// `Valid<Zone>` forms: one token copy of every card the selector names in its zone when the link resolves (none
 /// matching is no copies, not a refusal). A card outside the battlefield is copied as a remembered public-zone card.
 QString planValidCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, EffectPlan &out)
@@ -1501,10 +1494,7 @@ QString planValidCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx,
     if (defined.kind == rules::DefinedSpec::ValidGraveyard) {
         zone = QString::fromLatin1(ZoneNames::GRAVE);
     } else if (defined.kind == rules::DefinedSpec::ValidZone) {
-        zone = defined.zone == QLatin1String("Exile")     ? QString::fromLatin1(ZoneNames::EXILE)
-               : defined.zone == QLatin1String("Hand")    ? QString::fromLatin1(ZoneNames::HAND)
-               : defined.zone == QLatin1String("Library") ? QString::fromLatin1(ZoneNames::DECK)
-                                                          : QString();
+        zone = rules::forgeZoneToServerZoneIn(defined.zone, {"Exile", "Hand", "Library"});
         if (zone.isEmpty()) {
             return QStringLiteral("this %1 is not read; copy it by hand").arg(spec.defined);
         }
@@ -2430,7 +2420,7 @@ public:
         if (!reason.isEmpty() || (!rememberTokens && !imprintTokens) || !ctx.remembered || !ctx.nextTokenGroup) {
             return reason;
         }
-        // Q5b: a later link puts counters on the tokens (CopySpec::tokensReadLater): file them under a token group the
+        // A later link puts counters on the tokens (CopySpec::tokensReadLater): file them under a token group the
         // later links find, as a Token link's tokens are. With no such link nothing reads them. An ImprintTokens$ link
         // files its group too, so a later Imprinted reader waits for the tokens and sees only this resolve's ones.
         const rules::CardFace *spellFace =
@@ -2571,7 +2561,7 @@ public:
                         triggers.append(QStringLiteral("T:") + textOf(trigger));
                     }
                 }
-                // Q5a: the line is the sub-ability of one of the host's activated abilities (Dimir Doppelganger).
+                // The line is the sub-ability of one of the host's activated abilities (Dimir Doppelganger).
                 for (const rules::ScriptAbility &ability : host->abilities) {
                     if (rules::CopyPermanentLinkSpec(ability).subAbility().trimmed() == spec.grantedSelfSvar) {
                         triggers.append(textOf(ability));
@@ -2788,7 +2778,7 @@ public:
                 return QStringLiteral("the attacker to copy has left the battlefield; copy it by hand");
             }
         } else if (spec.clonesDefinedCard()) {
-            // Q5a: the permanent the ability names becomes what the source copies.
+            // The permanent the ability names becomes what the source copies.
             if (spec.optional && !source) {
                 return QStringLiteral("the permanent that becomes a copy is not on the battlefield; copy it by hand");
             }

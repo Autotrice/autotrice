@@ -91,7 +91,7 @@ Response::ResponseCode setCardDamage(Server_AbstractPlayer *player,
 
 /// Changes a player's life by @p delta (negative loses life); @p undoSteps, when given, gets the Life step and any
 /// Draw steps a gain replaced by drawing (Nefarious Lich) produced. @p isDamage says the loss is damage, which
-/// `LifeReduced` lines that name `IsDamage$ True` replace (S5c).
+/// `LifeReduced` lines that name `IsDamage$ True` replace.
 void changeLife(Server_Player *player,
                 GameEventStorage &ges,
                 int delta,

@@ -137,7 +137,7 @@ QStringList BranchPlan::check(const ScriptAbility &ability,
     QStringList reasons = plan.reasons;
     if (reasons.isEmpty()) {
         const bool targeted = hasTarget || ability.has(QStringLiteral("ValidTgts"));
-        // P1c: a ChoosePlayer inside an arm names the player for the arm's later links (as in a plain chain).
+        // A ChoosePlayer inside an arm names the player for the arm's later links (as in a plain chain).
         bool chosen = playerChosen;
         QString chosenSide;
         for (const ScriptAbility &link : plan.links) {

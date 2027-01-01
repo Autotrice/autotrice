@@ -229,7 +229,7 @@ TEST_F(DrawParamsTest, SupportCoversCountReadersOnly)
 {
     EXPECT_EQ(reasonsFor(server.library, "Test Remember Draw"), QStringList());
     EXPECT_EQ(reasonsFor(server.library, "Test Gated Tome"), QStringList());
-    // S4c2: a plain discard after the remembered draw is asked against the hand as the draw leaves it.
+    // A plain discard after the remembered draw is asked against the hand as the draw leaves it.
     EXPECT_EQ(reasonsFor(server.library, "Test Remember Loot"), QStringList());
     EXPECT_EQ(reasonsFor(server.library, "Test Sift Drawn"), QStringList());
     EXPECT_EQ(reasonsFor(server.library, "Test Excavate"), QStringList());

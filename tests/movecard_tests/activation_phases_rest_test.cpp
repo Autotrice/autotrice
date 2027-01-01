@@ -1,5 +1,5 @@
 /** @file activation_phases_rest_test.cpp
- *  @brief H4c: ActivationPhases (55 cards): H4c: ActivationPhases (55 cards)
+ *  @brief ActivationPhases (55 cards)
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -156,7 +156,7 @@ TEST(ActivationPhasesSpellSupport, ReadableSpellPhasesAreAutomated)
           "A:SP$ GainLife | LifeAmount$ 1 | ActivationPhases$ Main2,End of Turn",
           // Forge's Cleanup follows the end step; the server has no separate phase for it, so it maps to the end step.
           "A:SP$ GainLife | LifeAmount$ 1 | ActivationPhases$ Main2->Cleanup",
-          // A spell's turn word is cast timing, not an effect restriction (t6-gate-activation-restrictions-b);
+          // A spell's turn word is cast timing, not an effect restriction;
           // its phase list is still judged at the cast step.
           "A:SP$ GainLife | LifeAmount$ 1 | OpponentTurn$ True | ActivationPhases$ Upkeep",
           "A:SP$ Effect | StaticAbilities$ STCant | ActivationPhases$ Declare Attackers\n"

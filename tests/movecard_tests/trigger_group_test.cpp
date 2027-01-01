@@ -1,5 +1,5 @@
 /** @file trigger_group_test.cpp
- *  @brief G1a: grouped trigger offers, one member per resolve: G1a: grouped trigger offers, one member per resolve
+ *  @brief Grouped trigger offers, one member per resolve
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

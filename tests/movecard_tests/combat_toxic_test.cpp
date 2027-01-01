@@ -1,5 +1,5 @@
 /** @file combat_toxic_test.cpp
- *  @brief Combat damage from a creature with Toxic: Combat damage from a creature with Toxic
+ *  @brief Combat damage from a creature with Toxic
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

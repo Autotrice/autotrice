@@ -143,14 +143,14 @@ const char *kScripts[][2] = {
     // No choice of its own: it must not read the one an earlier spell made.
     {"leech", "Name:Test Leech\nManaCost:2\nTypes:Sorcery\n"
               "A:SP$ ChangeZoneAll | ChangeType$ Creature.IsNotChosenType | Origin$ Battlefield | Destination$ Hand\n"},
-    // J8: the mass destroy reads the type (kept apart from the refused ones below).
+    // The mass destroy reads the type (kept apart from the refused ones below).
     {"purge", "Name:Test Purge\nManaCost:2\nTypes:Sorcery\n"
               "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
               "SVar:DBNext:DB$ DestroyAll | ValidCards$ Creature.IsNotChosenType\n"},
     {"cull", "Name:Test Cull\nManaCost:2\nTypes:Sorcery\n"
              "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
              "SVar:DBNext:DB$ DestroyAll | ValidCards$ Creature.ChosenType\n"},
-    // Q3a: the dig-until, the discard pick and the animation read the type too.
+    // The dig-until, the discard pick and the animation read the type too.
     {"delve", "Name:Test Delve\nManaCost:2\nTypes:Sorcery\n"
               "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
               "SVar:DBNext:DB$ DigUntil | Valid$ Creature.ChosenType | ValidDescription$ creature | "

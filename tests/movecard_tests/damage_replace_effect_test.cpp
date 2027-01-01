@@ -1,5 +1,5 @@
 /** @file damage_replace_effect_test.cpp
- *  @brief C3a: DamageDone DB$ ReplaceEffect: C3a: DamageDone DB$ ReplaceEffect
+ *  @brief DamageDone DB$ ReplaceEffect
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -62,7 +62,7 @@ const char *kScripts[][2] = {
                "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You,Permanent.Other+YouCtrl | "
                "ReplaceWith$ DmgSelf | DamageTarget$ Self\n"
                "SVar:DmgSelf:DB$ ReplaceEffect | VarName$ Affected | VarValue$ Self | VarType$ Card\n"},
-    // L8c: a permanent's own `Prevent$ True` line gated by IsPresent$ / CheckSVar$.
+    // A permanent's own `Prevent$ True` line gated by IsPresent$ / CheckSVar$.
     {"ward",
      "Name:Test Ward\nManaCost:2 W\nTypes:Enchantment\n"
      "R:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ You | "
@@ -77,26 +77,26 @@ const char *kScripts[][2] = {
              "R:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ You | CheckSVar$ X | "
              "SVarCompare$ GE2 | Description$ Prevent all damage to you while you control two creatures.\n"
              "SVar:X:Count$Valid Creature.YouCtrl\n"},
-    // L8c-DBReplace: "prevent X of that damage" where X is counted from the holder's side of the table.
+    // "Prevent X of that damage" where X is counted from the holder's side of the table.
     {"shieldx", "Name:Test Shieldx\nManaCost:2 W\nTypes:Enchantment\n"
                 "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ DBReplace | "
                 "PreventionEffect$ True | Description$ Prevent X of that damage.\n"
                 "SVar:DBReplace:DB$ ReplaceDamage | Amount$ X\n"
                 "SVar:X:Count$Valid Creature.YouCtrl\n"},
-    // L8c-DBReplace: an amount-form line gated by `IsPresent$` (only while the holder is untapped).
+    // An amount-form line gated by `IsPresent$` (only while the holder is untapped).
     {"staff", "Name:Test Staff\nManaCost:2\nTypes:Artifact\n"
               "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidSource$ Creature | ValidTarget$ You | "
               "IsCombat$ True | ReplaceWith$ DBReplace | PreventionEffect$ True | IsPresent$ Card.Self+untapped | "
               "Description$ While untapped, prevent 1 of that combat damage.\n"
               "SVar:DBReplace:DB$ ReplaceDamage | Amount$ 1\n"},
-    // S2b: `IsCombat$` lines see redirected combat damage as combat (and noncombat damage as noncombat).
+    // `IsCombat$` lines see redirected combat damage as combat (and noncombat damage as noncombat).
     {"combatward", "Name:Test Combatward\nManaCost:2 W\nTypes:Enchantment\n"
                    "R:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ Creature.YouCtrl | "
                    "IsCombat$ True | Description$ Prevent all combat damage to creatures you control.\n"},
     {"peaceward", "Name:Test Peaceward\nManaCost:2 W\nTypes:Enchantment\n"
                   "R:Event$ DamageDone | ActiveZones$ Battlefield | Prevent$ True | ValidTarget$ Creature.YouCtrl | "
                   "IsCombat$ False | Description$ Prevent all noncombat damage to creatures you control.\n"},
-    // S2b/RX2: a once-only prevention of the redirected damage that also gains the prevented life.
+    // A once-only prevention of the redirected damage that also gains the prevented life.
     {"lifeshield", "Name:Test Lifeshield\nManaCost:W\nTypes:Instant\n"
                    "A:SP$ Effect | Name$ Test Lifeshield Shield | ReplacementEffects$ RPrevent\n"
                    "SVar:RPrevent:Event$ DamageDone | ValidTarget$ Creature.YouCtrl | ReplaceWith$ Gain | "
@@ -104,7 +104,7 @@ const char *kScripts[][2] = {
                    "SVar:Gain:DB$ GainLife | Defined$ You | LifeAmount$ X | SubAbility$ Exile\n"
                    "SVar:Exile:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"
                    "SVar:X:ReplaceCount$DamageAmount\n"},
-    // RX3: once-only Effect: "the next time an instant or sorcery would deal damage to you this turn, that damage is
+    // Once-only Effect: "the next time an instant or sorcery would deal damage to you this turn, that damage is
     // dealt to that source's controller instead."
     {"mirror", "Name:Test Mirror\nManaCost:W\nTypes:Instant\n"
                "A:SP$ Effect | Name$ Test Mirror Shield | ReplacementEffects$ RMirror\n"
@@ -113,7 +113,7 @@ const char *kScripts[][2] = {
                "SVar:Redir:DB$ ReplaceEffect | VarName$ Affected | VarValue$ ReplacedSourceController | "
                "VarType$ Player | SubAbility$ Exile\n"
                "SVar:Exile:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
-    // RX3: the same for a creature's damage, combat included.
+    // The same for a creature's damage, combat included.
     {"turner", "Name:Test Turner\nManaCost:W\nTypes:Instant\n"
                "A:SP$ Effect | Name$ Test Turner Shield | ReplacementEffects$ RTurn\n"
                "SVar:RTurn:Event$ DamageDone | ValidSource$ Creature | ValidTarget$ You | "
@@ -295,7 +295,7 @@ TEST_F(DamageReplaceEffectTest, BoltAtThePlayerLandsOnTheHolderAndUndoRestores)
     EXPECT_EQ(guard->getDamage(), 0);
 }
 
-// S2b: prevention applies to the redirected damage too (it is an ordinary damage event).
+// Prevention applies to the redirected damage too (it is an ordinary damage event).
 TEST_F(DamageReplaceEffectTest, PreventionAppliesToTheRedirectedDamage)
 {
     startGame();
@@ -308,7 +308,7 @@ TEST_F(DamageReplaceEffectTest, PreventionAppliesToTheRedirectedDamage)
     EXPECT_EQ(guard->getDamage(), 0) << "the aegis prevents it";
 }
 
-// S2b: the redirected damage notes a DamageDone event, so "whenever a creature is dealt damage" triggers see it.
+// The redirected damage notes a DamageDone event, so "whenever a creature is dealt damage" triggers see it.
 TEST_F(DamageReplaceEffectTest, RedirectedDamageNotesDamageDoneTriggers)
 {
     startGame();
@@ -325,7 +325,7 @@ TEST_F(DamageReplaceEffectTest, RedirectedDamageNotesDamageDoneTriggers)
     EXPECT_EQ(offers, 1) << "the redirected damage must offer the DamageDone trigger";
 }
 
-// S2b: redirected combat damage is still combat for `IsCombat$ True` prevention lines.
+// Redirected combat damage is still combat for `IsCombat$ True` prevention lines.
 TEST_F(DamageReplaceEffectTest, RedirectedCombatDamageIsPreventedByACombatOnlyLine)
 {
     startGame();
@@ -338,7 +338,7 @@ TEST_F(DamageReplaceEffectTest, RedirectedCombatDamageIsPreventedByACombatOnlyLi
     EXPECT_EQ(life(players[1]), 40);
 }
 
-// S2b: and a `IsCombat$ False` line does not stop it.
+// And a `IsCombat$ False` line does not stop it.
 TEST_F(DamageReplaceEffectTest, RedirectedCombatDamageIsNotStoppedByANonCombatLine)
 {
     startGame();
@@ -351,7 +351,7 @@ TEST_F(DamageReplaceEffectTest, RedirectedCombatDamageIsNotStoppedByANonCombatLi
     EXPECT_EQ(life(players[1]), 40);
 }
 
-// S2b/RX2: a once-only prevention of the redirected damage also gains its prevented life, and undo takes it back.
+// A once-only prevention of the redirected damage also gains its prevented life, and undo takes it back.
 TEST_F(DamageReplaceEffectTest, OnceOnlyPreventionOfRedirectedDamageGainsLifeAndUndoes)
 {
     startGame();
@@ -521,7 +521,7 @@ TEST_F(DamageReplaceEffectTest, GatedPreventNIsOffWhileTheHolderIsTapped)
     EXPECT_EQ(life(players[1]), 38);
 }
 
-// RX3: casts @p name for @p caster and resolves it (an Effect that has no target).
+// Casts @p name for @p caster and resolves it (an Effect that has no target).
 #define CAST_EFFECT(caster, name)                                                                                      \
     do {                                                                                                               \
         Server_Card *effectCard_ = put(caster, name, ZoneNames::STACK);                                                \
@@ -529,7 +529,7 @@ TEST_F(DamageReplaceEffectTest, GatedPreventNIsOffWhileTheHolderIsTapped)
         ASSERT_EQ(resolve(caster, effectCard_, effectEvents_), Response::RespOk);                                      \
     } while (0)
 
-// RX3: a resolved once-only Effect sends the next instant's damage to its source's controller, is used up, and undo
+// A resolved once-only Effect sends the next instant's damage to its source's controller, is used up, and undo
 // brings back the same Effect and the damage to the player.
 TEST_F(DamageReplaceEffectTest, OnceOnlyEffectSendsTheDamageToTheSourceControllerThenEndsAndUndoRestores)
 {

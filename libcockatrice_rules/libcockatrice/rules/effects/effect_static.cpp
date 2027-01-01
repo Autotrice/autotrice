@@ -502,7 +502,7 @@ bool isImprintReplacedBody(const QString &svarValue)
 
 namespace
 {
-/// RX2: whether @p svarName is `DB$ GainLife | Defined$ You | LifeAmount$ X [| SubAbility$ <self-exile tail>]` with X
+/// Whether @p svarName is `DB$ GainLife | Defined$ You | LifeAmount$ X [| SubAbility$ <self-exile tail>]` with X
 /// the prevented damage (`ReplaceCount$DamageAmount`): "you gain life equal to the damage prevented this way".
 /// The tail is optional (Chant of Vitu-Ghazi's shield lasts the turn); @p retires says whether it is there.
 bool isGainLifeBody(const QString &svarName, const QMap<QString, QString> &svars, bool &retires)
@@ -547,7 +547,7 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
 {
     EffectReplacementLine out;
     out.line = ScriptAbility::parse(svarValue);
-    // RX2: "prevent that damage. You gain life equal to the damage prevented this way"; the self-exile tail is
+    // "prevent that damage. You gain life equal to the damage prevented this way"; the self-exile tail is
     // optional (without it the shield lasts the turn, as Chant of Vitu-Ghazi's does).
     bool retires = false;
     if (out.line.api == QLatin1String("DamageDone") &&
@@ -565,7 +565,7 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
         }
         out.gainsLife = true;
     }
-    // RX3: "the next time ... that damage is dealt to <player> instead", then the self-exile tail. The line is judged
+    // "the next time ... that damage is dealt to <player> instead", then the self-exile tail. The line is judged
     // as a once-only prevention that carries where the damage goes; the server redirects instead of preventing.
     if (out.line.api == QLatin1String("DamageDone") && !out.line.has(QStringLiteral("Prevent")) &&
         !out.line.has(QStringLiteral("PreventionEffect")) && out.line.has(QStringLiteral("ReplaceWith"))) {
@@ -600,7 +600,7 @@ EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap
             out.retiresEffect = true;
         }
     }
-    // RX1: "the next time ... prevent that damage": the tail only ends the Effect. Judge the line without it, as a
+    // "the next time ... prevent that damage": the tail only ends the Effect. Judge the line without it, as a
     // plain prevention that retires its Effect once it prevented something.
     if (out.line.api == QLatin1String("DamageDone") &&
         out.line.param(QStringLiteral("PreventionEffect")).trimmed() == QLatin1String("True") &&
@@ -1677,7 +1677,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
         }
     }
     // `ForgetOnCast$ False` is Forge's default (the effect is not dropped when a spell is cast). A selector asks for a
-    // "next spell you cast" effect: it binds to the first spell its controller casts that the selector matches (CS6).
+    // "next spell you cast" effect: it binds to the first spell its controller casts that the selector matches.
     if (linkSpec.hasForgetOnCast() && linkSpec.forgetOnCast().trimmed() != QLatin1String("False")) {
         const QString selectorText = linkSpec.forgetOnCast().trimmed();
         const ValidSelector selector = ValidSelector::parse(selectorText);
@@ -1950,7 +1950,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
     } else if (linkSpec.hasValidTgts() && !linkSpec.hasEffectOwner()) {
         spec.reasons.append(QStringLiteral("param:Effect.ValidTgts")); // a target nothing reads
     }
-    // CE7: `EffectOwner$` is a player reference (PlayerSpec), resolved by the server with
+    // `EffectOwner$` is a player reference (PlayerSpec), resolved by the server with
     // definedresolver::resolvePlayers. `Targeted` / `TargetedPlayer`: the one targeted player is the effect's "you".
     // The word's own player is the controller, so "until your next turn" reads for that player.
     if (linkSpec.hasEffectOwner() && !ownerYou) {
@@ -2116,7 +2116,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
 
     // `SetChosenNumber$ X`: the number is worked out when the link resolves and stamped on the entry; only a reader
     // the server can run reads it back: a cost modifier an effect hosts (`Amount$ Count$ChosenNumber`) or one of the
-    // Effect's own replacement lines (an enter-with-counters body, S2a2), or the chain of a trigger it hosts. Any other
+    // Effect's own replacement lines (an enter-with-counters body), or the chain of a trigger it hosts. Any other
     // static that reads the number stays manual, as does a number the server cannot compute.
     if (linkSpec.hasSetChosenNumber()) {
         spec.chosenNumber = linkSpec.setChosenNumber().trimmed();
@@ -2270,7 +2270,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                     monarchGateEnds.append(triggerName);
                     continue;
                 }
-                // CE6: "when the remembered / imprinted card leaves the battlefield, exile this Effect" is a lapse
+                // "when the remembered / imprinted card leaves the battlefield, exile this Effect" is a lapse
                 // condition of the entry (the set is watched like `ExileOnMoved$`), not a trigger the server offers.
                 // Anything the watch can't read (a Self set, a player, a set the link keeps none of) is judged below
                 // as an ordinary trigger, which refuses it.
@@ -2647,7 +2647,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                     spec.reasons.append(QStringLiteral("replacement:") + parsed.prevention.reasons.first());
                     continue;
                 }
-                // RX1: a chosen-source shield on a card victim reads only the cards the link imprinted. Or
+                // A chosen-source shield on a card victim reads only the cards the link imprinted. Or
                 // the one target the link remembers (`RememberObjects$ Targeted`), where the shield then sits.
                 const bool onTarget = read.targetRemembered && !read.targetImprinted &&
                                       linkSpec.rememberObjects().trimmed() == QLatin1String("Targeted") &&

@@ -329,7 +329,7 @@ TEST_F(AlterRepeatTest, UndoPutsEverythingBack)
 TEST_F(AlterRepeatTest, ConditionalAndTargetedShapesStayManual)
 {
     startGame();
-    // RP1: with a creature out, Test Check's count never changes (LoseLife doesn't touch it), so the loop would run
+    // With a creature out, Test Check's count never changes (LoseLife doesn't touch it), so the loop would run
     // for ever and the planner refuses it at the link cap; Test Inner stays manual outright.
     ASSERT_NE(put(players[0], "Test Bear"), nullptr);
     for (const char *name : {"Test Check", "Test Inner"}) {
@@ -386,7 +386,7 @@ TEST_F(AlterRepeatTest, OptionalRepeatAsksBetweenPasses)
 
 TEST_F(AlterRepeatTest, ALiveCheckThatFailsAtOnceRunsTheFirstPassOnly)
 {
-    // RP1: the check counts creatures; with none out it fails after the first (always-run) pass.
+    // The check counts creatures; with none out it fails after the first (always-run) pass.
     startGame();
     CAST(spell, "Test Check", players[0]);
     GameEventStorage ges;

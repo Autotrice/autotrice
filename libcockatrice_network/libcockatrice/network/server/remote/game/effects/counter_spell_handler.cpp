@@ -53,7 +53,7 @@ QString planCounterSpellArm(PlanArmContext &arm,
     RememberedCards &remembered = arm.remembered;
     QList<Step> &steps = arm.steps;
     int &supportedEffects = arm.supportedEffects;
-    // S1b: every arrow of a `TargetMax$` above 1 is countered; one that became illegal was dropped when the
+    // Every arrow of a `TargetMax$` above 1 is countered; one that became illegal was dropped when the
     // targets were read (CR 608.2b).
     // RememberSplicedOntoCounteredSpell$ True (Minamo's Meddling): the cards spliced onto the spell, filled in
     // below. Set before any target is judged: with nothing spliced the set is a known empty one, so a later
@@ -209,7 +209,7 @@ QString planCounterSpellArm(PlanArmContext &arm,
                 return {}; // nothing on the stack is counterable: the counter resolves and does nothing
             }
         } else {
-            // A2: `Defined$ TriggeredSpellAbility` counters the spell the SpellCast trigger is about;
+            // `Defined$ TriggeredSpellAbility` counters the spell the SpellCast trigger is about;
             // `TriggeredSourceSA` the source spell ability of the trigger's event. No arrow.
             Server_Card *named = defined == QLatin1String("TriggeredSourceSA") ? handlerContext.triggeredSourceSa
                                                                                : handlerContext.triggeredSpell;

@@ -58,7 +58,7 @@ using movecard_test::ScriptedServer;
               "SVar:DBMore:DB$ GainLife | LifeAmount$ 2\n"                                                             \
     }
 
-/// G9c: like COST_WATCHER, but the cost's amount is the SVar X (@p expr) and the first link gains X life.
+/// Like COST_WATCHER, but the cost's amount is the SVar X (@p expr) and the first link gains X life.
 #define COST_WATCHER_X(path, name, cost, expr)                                                                         \
     {                                                                                                                  \
         path, "Name:" name "\nManaCost:3 W\nTypes:Artifact\n"                                                          \

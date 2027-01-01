@@ -180,7 +180,7 @@ TEST(DigDefinedPlayerSpecTest, UnsupportedPlayerFormsStayManual)
     }
 }
 
-// DR2f: the reveal family and Dig read the player an earlier targeting link chose, by the same player-API table as the
+// The reveal family and Dig read the player an earlier targeting link chose, by the same player-API table as the
 // other player effects.
 TEST(DigDefinedPlayerSpecTest, RevealFamilyReadsTheChainsTargetedPlayer)
 {

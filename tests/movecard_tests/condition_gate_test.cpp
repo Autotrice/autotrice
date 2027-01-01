@@ -118,31 +118,31 @@ const char *kScripts[][2] = {
                "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Hand | "
                "SubAbility$ DBDraw\n"
                "SVar:DBDraw:DB$ Draw | ConditionDefined$ Targeted | ConditionPresent$ Creature.powerLE1\n"},
-    // H8, the Wings of the Cosmos form: "untap it" names the target and gates nothing.
+    // The Wings of the Cosmos form: "untap it" names the target and gates nothing.
     {"rouse", "Name:Test Rouse\nManaCost:G\nTypes:Instant\n"
               "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +1 | NumDef$ +1 | SubAbility$ DBUntap\n"
               "SVar:DBUntap:DB$ Untap | Defined$ Targeted | ConditionDefined$ Targeted\n"},
-    // H8, the Shackle Slinger form: a tap that runs only when the target is untapped.
+    // The Shackle Slinger form: a tap that runs only when the target is untapped.
     {"chill",
      "Name:Test Chill\nManaCost:U\nTypes:Instant\n"
      "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +1 | SubAbility$ DBTap\n"
      "SVar:DBTap:DB$ Tap | Defined$ Targeted | ConditionDefined$ Targeted | ConditionPresent$ Creature.untapped\n"},
-    // H8, the Helldozer form: untap only if the destroyed land was nonbasic (the condition reads the target's types).
+    // The Helldozer form: untap only if the destroyed land was nonbasic (the condition reads the target's types).
     {"dozer", "Name:Test Dozer\nManaCost:B\nTypes:Creature Imp\nPT:1/1\n"
               "A:AB$ Destroy | Cost$ T | ValidTgts$ Land | SubAbility$ DBUntap\n"
               "SVar:DBUntap:DB$ Untap | Defined$ Self | ConditionDefined$ Targeted | ConditionPresent$ Land.nonBasic | "
               "ConditionCompare$ EQ1\n"},
-    // H8, the Animist's Awakening form: a count of your own instants and sorceries in your graveyard.
+    // The Animist's Awakening form: a count of your own instants and sorceries in your graveyard.
     {"recall", "Name:Test Recall\nManaCost:1 U\nTypes:Sorcery\n"
                "A:SP$ Draw | Defined$ You | NumCards$ 1 | ConditionPresent$ Instant.YouOwn,Sorcery.YouOwn | "
                "ConditionZone$ Graveyard | ConditionCompare$ GE2\n"},
-    // H8, the Kes form: a counter, a draw, then a sacrifice once the counter count reaches two.
+    // The Kes form: a counter, a draw, then a sacrifice once the counter count reaches two.
     {"timer", "Name:Test Timer\nManaCost:2\nTypes:Creature Imp\nPT:1/1\n"
               "A:AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ TIME | CounterNum$ 1 | SubAbility$ DBDraw\n"
               "SVar:DBDraw:DB$ Draw | NumCards$ 1 | SubAbility$ DBSac\n"
               "SVar:DBSac:DB$ Sacrifice | SacValid$ Self | ConditionDefined$ Self | "
               "ConditionPresent$ Card.counters_GE2_TIME\n"},
-    // H8, the Weatherlight Compleated form: a counter, then two links gated on opposite counter counts.
+    // The Weatherlight Compleated form: a counter, then two links gated on opposite counter counts.
     {"phyr", "Name:Test Phyr\nManaCost:2\nTypes:Creature Imp\nPT:1/1\n"
              "A:AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ PHYRESIS | CounterNum$ 1 | "
              "SubAbility$ DBDraw\n"
@@ -662,7 +662,7 @@ TEST_F(ConditionGateTest, UntapAndTapLinksNoLongerRefuseTheConditionKeys)
     }
 }
 
-// H8, Auntie Ool: a counter-put trigger judges the creature it was about with the controller it last had, even when
+// Auntie Ool: a counter-put trigger judges the creature it was about with the controller it last had, even when
 // the counters killed it. The watcher is made up; the shrinker puts a -1/-1 counter on itself.
 TEST_F(ConditionGateTest, AuntieOoolFormIsAutomated)
 {
@@ -853,7 +853,7 @@ TEST_F(ConditionGateTest, ACounterThenLinksGatedOnTheCounterCountAreAutomated)
 {
     EXPECT_TRUE(reasonsOf(server.library, "Test Phyr").isEmpty())
         << reasonsOf(server.library, "Test Phyr").join(' ').toStdString();
-    // P6a: a sacrifice gated on the counter count is guarded too (the test below resolves it).
+    // A sacrifice gated on the counter count is guarded too (the test below resolves it).
     EXPECT_TRUE(reasonsOf(server.library, "Test Timer").isEmpty())
         << reasonsOf(server.library, "Test Timer").join(' ').toStdString();
 }
@@ -874,7 +874,7 @@ TEST_F(ConditionGateTest, TheCounterCountPicksWhichGatedLinkRunsAndUndoes)
     EXPECT_EQ(handSize(players[0]), hand);
 }
 
-// P6a: Dermoplasm cheats a creature from hand onto the battlefield, then bounces itself back "if a creature was put
+// Dermoplasm cheats a creature from hand onto the battlefield, then bounces itself back "if a creature was put
 // there": the remembered cards are on the battlefield where the gate reads them, whatever zone they came from.
 TEST_F(ConditionGateTest, DermoplasmsRememberedGateAfterAHandCheatIsAutomated)
 {
@@ -883,7 +883,7 @@ TEST_F(ConditionGateTest, DermoplasmsRememberedGateAfterAHandCheatIsAutomated)
         << reasonsOf(server.library, "Dermoplasm").join(' ').toStdString();
 }
 
-// P6a: the sacrifice asks nobody, so its gate is read when the step is reached: false with one counter, true with two.
+// The sacrifice asks nobody, so its gate is read when the step is reached: false with one counter, true with two.
 TEST_F(ConditionGateTest, ASacrificeGatedOnTheCounterCountWaitsForTheStepAndUndoes)
 {
     startGame();

@@ -47,7 +47,7 @@ TEST(T8731SelTriggerEventReferences, SawSacrificeCostSupported)
                               "K:Equip:2\n"));
 }
 
-// The other words of the slice need facts the server does not keep yet (a battle's protector, the sacrificed card's
+// The other words need facts the server does not keep yet (a battle's protector, the sacrificed card's
 // colours, the first target while the second is chosen): the scripts stay manual rather than run wrongly.
 TEST(T8731SelTriggerEventReferences, UnmodelledEventWordsStayManual)
 {

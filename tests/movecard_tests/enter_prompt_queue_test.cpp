@@ -1,5 +1,5 @@
 /** @file enter_prompt_queue_test.cpp
- *  @brief S4-2: the questions permanents ask as they enter the battlefield wait in one queue. They are asked one at a
+ *  @brief The questions permanents ask as they enter the battlefield wait in one queue. They are asked one at a
  *         time, the active player's first and then in turn order (CR 616.1); a card's enters triggers wait for its
  *         answer and fire once; a question nobody answers has a fixed outcome. Scripts are made-up cards.
  *  @ingroup Tests
@@ -316,7 +316,7 @@ protected:
         return found;
     }
 
-    /// G1a: how many triggers @p player's offers stand for (identical ones from one event share a token).
+    /// How many triggers @p player's offers stand for (identical ones from one event share a token).
     static int memberCount(Server_Player *player)
     {
         int members = 0;

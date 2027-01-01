@@ -1,4 +1,4 @@
-// S1-I: Retire legacy ignored-replacements list (Counter, LoseMana, BeginPhase, BeginTurn are no longer inert;
+// Retire legacy ignored-replacements list (Counter, LoseMana, BeginPhase, BeginTurn are no longer inert;
 // only GameLoss and GameWin stay inert).
 // Scripts are made-up cards.
 

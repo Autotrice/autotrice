@@ -51,7 +51,7 @@ TEST(PumpZoneSpecTest, PerpetualAndDurationsStillSupported)
 
 TEST(PumpZoneSpecTest, StackIsReadAndUnknownZonesStayManual)
 {
-    // M5c: a Pump on a spell reads Stack; the command zone is not a pump zone.
+    // A Pump on a spell reads Stack; the command zone is not a pump zone.
     EXPECT_TRUE(supported("Pump | Defined$ Self | NumAtt$ 1 | PumpZone$ Stack"));
     EXPECT_TRUE(supported("Pump | Defined$ Self | NumAtt$ 1 | PumpZone$ Hand,Stack"));
     EXPECT_FALSE(supported("PumpAll | ValidCards$ Creature | NumAtt$ 1 | PumpZone$ Command"));

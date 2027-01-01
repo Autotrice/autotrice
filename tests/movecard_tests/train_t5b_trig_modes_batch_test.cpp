@@ -1,6 +1,6 @@
 /**
  * @file train_t5b_trig_modes_batch_test.cpp
- * @brief T5b trigger modes batch: the Once/All variants of modes that already exist (BecomesTargetOnce,
+ * @brief Trigger modes: the Once/All variants of modes that already exist (BecomesTargetOnce,
  *        CounterAddedAll, CounterTypeAddedAll, Milled / MilledOnce / MilledAll, LifeLostAll, SacrificedOnce, TapAll,
  *        UntapAll, AttackerBlockedOnce).
  *        Made-up cards in Forge syntax only.

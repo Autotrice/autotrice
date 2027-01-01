@@ -145,7 +145,7 @@ private:
     int *runs;
 };
 
-/// B2: a handler that plans a shared Life step instead of an effect; the resolver gives it the link's guard.
+/// A handler that plans a shared Life step instead of an effect; the resolver gives it the link's guard.
 class StepHandler : public EffectHandler
 {
 public:
@@ -378,7 +378,7 @@ TEST_F(GuardedBranchTest, UndoRevertsTakenArmOnly)
     EXPECT_EQ(snakesOn(players[0]), 0);
 }
 
-/// P1c: the Branch counts what the PutCounter before it made, so the true arm (damage to its caster) runs.
+/// The Branch counts what the PutCounter before it made, so the true arm (damage to its caster) runs.
 TEST_F(GuardedBranchTest, BranchAfterPutCounterMeasuresTheNewCounter)
 {
     startGame();

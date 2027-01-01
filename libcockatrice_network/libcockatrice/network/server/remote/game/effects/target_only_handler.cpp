@@ -66,7 +66,7 @@ public:
         return {QStringLiteral("TargetOnly")};
     }
 
-    /// TGTZONE / S1a1: `TgtZone$` (Battlefield, Graveyard, Exile, Stack, comma separated) picks the target in those
+    /// `TgtZone$` (Battlefield, Graveyard, Exile, Stack, comma separated) picks the target in those
     /// zones instead of only on a battlefield.
     QStringList targetZonesFor(const rules::ScriptAbility &link) const override
     {
@@ -82,7 +82,7 @@ public:
     {
         QList<EffectTarget> named = ctx.targets;
         if (!ctx.targeted) {
-            // A1: no ValidTgts$: `Defined$` Self / Targeted / Remembered / TriggeredCard (the forms the parser accepts)
+            // No ValidTgts$: `Defined$` Self / Targeted / Remembered / TriggeredCard (the forms the parser accepts)
             // name the cards; a bare `You` names a player and has nothing to remember.
             const QString text = rules::TargetOnlyLinkSpec(link).defined().trimmed();
             const rules::DefinedSpec defined = rules::DefinedSpec::parse(text);

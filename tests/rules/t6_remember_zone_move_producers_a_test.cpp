@@ -1,5 +1,5 @@
-// t6-remember-zone-move-producers-a: the second pass over link-memory producers on ChangeZone(All) and Play.
-// The first pass (t5a) read the plain shapes; these build on it: a spell that remembers itself as it leaves the
+// The second pass over link-memory producers on ChangeZone(All) and Play.
+// The plain shapes are read elsewhere; these build on it: a spell that remembers itself as it leaves the
 // stack, `RememberSearcher$` on a search, a caster-chosen search that imprints, an exile pick that imprints, a
 // spell off the stack that imprints, and a hand pick of a targeted player's card that forgets the older memories.
 // Scripts are made-up cards.

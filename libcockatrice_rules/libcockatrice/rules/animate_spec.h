@@ -19,7 +19,7 @@ namespace rules
 /**
  * What one `AB$/SP$/DB$ Animate` or `AnimateAll` line does, as far as the server understands it: the
  * affected permanents become something else (usually a creature with a power and toughness) for a duration.
- * Parser only; applying it is the server half, a later slice.
+ * Parser only; applying it is the server half.
  *
  * `Animate` names its permanent with `Defined$` (`Self` or `Targeted`) or `ValidTgts$`; `AnimateAll` names
  * them with `ValidCards$`. Power and Toughness are integers, or an SVar name that CountExpr can evaluate.
@@ -181,7 +181,7 @@ struct AnimateSpec
     /// `Abilities$`: the SVars of the activated `AB$` lines the permanent gets for the duration (the
     /// server derives them like a static's AddAbility$: each must be one the activate path pays and runs).
     QStringList abilities;
-    /// AG2, `staticAbilities$`: the SVars of the combat-mode (or CantRegenerate) lines the permanent has for the
+    /// `staticAbilities$`: the SVars of the combat-mode (or CantRegenerate) lines the permanent has for the
     /// duration. The server keeps them on the buff (EndOfTurnBuff::addStatics) and the combat readers take them from
     /// the grantor's face; "Self" in the line is the permanent. The self keyword/P/T lines fold into the buff instead.
     QStringList statics;

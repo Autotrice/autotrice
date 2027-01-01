@@ -308,7 +308,7 @@ TEST(SerialIdentityGuard, NoRecordHeldAcrossCommandsKeepsARawCardPointer)
 }
 
 // SbaState is kept by Server_Game between commands. Its card memory is keyed by Server_Card::getSerial(), never
-// by address. ptUncertain is the one address set left: recomputeStatics refills it on every pass (see the PR notes).
+// by address. ptUncertain is the one address set left: recomputeStatics refills it on every pass.
 TEST(SerialIdentityGuard, SbaStateKeysItsCardMemoryBySerial)
 {
     const QStringList body = structBody(QStringLiteral("server_sba.h"), QStringLiteral("SbaState"));

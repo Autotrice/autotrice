@@ -331,7 +331,7 @@ TEST_F(TokenCreatedExpendTest, TokenCreatedFiresPerTokenAndUndoesCleanly)
     GameEventStorage ges;
     ASSERT_EQ(resolve(p0, spell, ges), Response::RespOk);
     const QList<Server_Card *> offers = offersOnStack(p0);
-    // G1a: the three identical triggers share one token; each resolve takes one member.
+    // The three identical triggers share one token; each resolve takes one member.
     ASSERT_EQ(offers.size(), 1);
     ASSERT_EQ(offers.first()->getOfferCount(), 3) << "TokenCreated triggers once per created token";
 
@@ -426,7 +426,7 @@ TEST_F(TokenCreatedExpendTest, TokenCreatedOnceFiresOncePerBatchAndPerLinkBatch)
     ASSERT_NE(twoBatches, nullptr);
     GameEventStorage sb;
     ASSERT_EQ(resolve(p0, twoBatches, sb), Response::RespOk);
-    // G1a: the two batches' identical triggers share one token.
+    // The two batches' identical triggers share one token.
     ASSERT_EQ(offersOnStack(p0).size(), 1);
     EXPECT_EQ(offersOnStack(p0).first()->getOfferCount(), 2);
 }

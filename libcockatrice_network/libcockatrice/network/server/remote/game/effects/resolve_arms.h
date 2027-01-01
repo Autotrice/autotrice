@@ -113,7 +113,7 @@ QString planDamageSource(PlanArmContext &arm,
                          const DamageSourceInput &in,
                          const rules::ScriptAbility &link,
                          DamageSourcePlan &plan);
-/// DR2g (effects/deal_damage_handler.cpp): `RememberDamaged$ True` on a DealDamage / DamageAll link appends the
+/// effects/deal_damage_handler.cpp: `RememberDamaged$ True` on a DealDamage / DamageAll link appends the
 /// permanents the link damaged (@p damaged, in damage order) and the players it damaged (@p damagedPlayers) to the
 /// chain's Remembered list.
 void rememberDamaged(PlanArmContext &arm,

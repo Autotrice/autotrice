@@ -127,7 +127,7 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         "RemoveAllAbilities", "RemoveCardTypes", "RemoveArtifactTypes", "RemoveCreatureTypes", "RemoveLandTypes",
         "RemoveType"}; // the Add* / Set* of other grants are judged by theirs
     for (const auto &param : ability.params) {
-        // AG1: `Secondary$ True` on the outer line only says its text is printed elsewhere; `LockInText$ True` says
+        // `Secondary$ True` on the outer line only says its text is printed elsewhere; `LockInText$ True` says
         // the same about a modal line's text (Mirrodin Besieged).
         if ((param.first == QLatin1String("Secondary") || param.first == QLatin1String("LockInText")) &&
             param.second.trimmed() == QLatin1String("True")) {
@@ -197,7 +197,7 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         if (bad) {
             abilityReasons.append(QStringLiteral("static-param:Continuous.AddAbility") +
                                   (line.isValid() ? QStringLiteral(".") + line.api : QString()));
-            // AG1: the reasons the granted line itself fails with, so coverage names the real blocker.
+            // The reasons the granted line itself fails with, so coverage names the real blocker.
             for (const QString &why : inner) {
                 abilityReasons.append(QStringLiteral("granted:") + why);
             }
@@ -258,7 +258,7 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
             const QStringList inner = checkStaticLine(grantorFace, line);
             if (!inner.isEmpty()) {
                 result.unsupported.append(QStringLiteral("static-param:Continuous.AddStaticAbility"));
-                // AG1 for statics: the granted line's own reasons, so coverage names the real blocker (its reader's
+                // For statics: the granted line's own reasons, so coverage names the real blocker (its reader's
                 // family) instead of only the grant.
                 for (const QString &why : inner) {
                     result.unsupported.append(QStringLiteral("granted:") + why);
@@ -286,13 +286,13 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         result.replacementStatics = result.replacementStatics && applied;
         if (!applied) {
             result.unsupported.append(QStringLiteral("static-param:Continuous.AddReplacementEffect"));
-            // AG1 for replacements: the replacement reader's own label, so coverage names its family.
+            // For replacements: the replacement reader's own label, so coverage names its family.
             if (line.isValid()) {
                 result.unsupported.append(QStringLiteral("granted:") + spec.reason());
             }
         }
     }
-    // AG1: AddSVar$ never refuses on its own. A name the grantor face lacks, or one whose value is no ability or
+    // AddSVar$ never refuses on its own. A name the grantor face lacks, or one whose value is no ability or
     // trigger line, is an AI hint the server never reads.
     result.addSvars = namesOf(ability, QStringLiteral("AddSVar"));
     result.unsupported.removeDuplicates();

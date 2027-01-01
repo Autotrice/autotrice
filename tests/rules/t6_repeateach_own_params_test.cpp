@@ -1,4 +1,4 @@
-// t6-repeateach-own-params (second pass): RepeatEach header shapes the resolver can plan once the
+// RepeatEach header shapes the resolver can plan once the
 // earlier link's state is known, and the ones that still name a loop the rules layer can't hand it.
 // Scripts are made-up cards unless they are the real shapes quoted from Forge.
 

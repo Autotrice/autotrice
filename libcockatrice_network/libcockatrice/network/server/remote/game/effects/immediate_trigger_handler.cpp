@@ -153,7 +153,7 @@ public:
             offer->setActiveFace(activeFace);
         }
         offer->setOfferedTriggerSvar(executeSvar);
-        // The reflexive trigger sees the same players as the trigger that made it (S2: one field per Triggered* name).
+        // The reflexive trigger sees the same players as the trigger that made it (one field per Triggered* name).
         TriggerEventRecord record = eventPlayers;
         record.cmc = eventCmc;
         // TriggerAmount$: the number the setting-up chain remembered, read by Execute$ as `TriggerCount$Amount`.
@@ -254,12 +254,7 @@ public:
             return QStringLiteral("this reflexive trigger's effect (%1) is missing from the card").arg(execute);
         }
         const auto zoneKey = [](const QString &zoneName) -> QString {
-            return zoneName == QLatin1String("Graveyard") ? QString::fromLatin1(ZoneNames::GRAVE)
-                   : zoneName == QLatin1String("Exile")   ? QString::fromLatin1(ZoneNames::EXILE)
-                   : zoneName == QLatin1String("Stack")   ? QString::fromLatin1(ZoneNames::STACK)
-                   : zoneName == QLatin1String("Hand")    ? QString::fromLatin1(ZoneNames::HAND)
-                   : zoneName == QLatin1String("Library") ? QString::fromLatin1(ZoneNames::DECK)
-                                                          : QString::fromLatin1(ZoneNames::TABLE);
+            return rules::serverZoneOfForgeWordOr(zoneName, ZoneNames::TABLE);
         };
         // One presence gate: the shared Condition* spelling or Forge's IsPresent* one. 1 = holds, 0 = fails (no
         // reflexive trigger), -1 = can't be read (*reason set).
@@ -268,7 +263,7 @@ public:
             const rules::DefinedSpec defined = rules::DefinedSpec::parse(definedForm);
             // No ConditionDefined$: Forge counts the permanents on the battlefield. Self: the source permanent.
             // Remembered (and its LKI spellings): the cards an earlier link remembered, else the source's stored
-            // memory (F3-5). ChosenCard, Imprinted and Sacrificed (the cards the cost sacrificed): the cards they
+            // memory. ChosenCard, Imprinted and Sacrificed (the cards the cost sacrificed): the cards they
             // name. Any other form is left to the players: the resolver never runs it wrongly.
             const bool overBattlefield = definedForm.isEmpty();
             const bool overSelf = !overBattlefield && defined.kind == rules::DefinedSpec::Kind::Self;
@@ -591,7 +586,7 @@ public:
         QList<QPointer<Server_ArrowTarget>> carriedChosen;
         bool carriesCards = false;
         bool carriesPlayers = false;
-        // DR2j: the objects RememberObjects$ names are copied into the offer; it re-checks each card by zone-change
+        // The objects RememberObjects$ names are copied into the offer; it re-checks each card by zone-change
         // count when it is read (CR 400.7). The support check (rules/effects/immediate_trigger.cpp) vets the same
         // forms; keep the two in step.
         const auto refuse = [&](const QString &why) {
@@ -625,7 +620,7 @@ public:
                     }
                     carriedGroups = ctx.remembered->pendingTokenGroups; // filled in when the plan runs
                 } else if (ctx.remembered && ctx.remembered->produced) {
-                    // The cards this resolve remembered, else the source permanent's stored memory (F3-5).
+                    // The cards this resolve remembered, else the source permanent's stored memory.
                     cards = ctx.remembered->cards;
                     if (ctx.remembered->playersProduced) {
                         for (const Server_Player *p : ctx.remembered->players) {

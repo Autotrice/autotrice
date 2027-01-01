@@ -35,7 +35,7 @@ QStringList checkFight(const ScriptAbility &ability, bool playerChosen)
     }
     const bool hasTgts = ability.has(QStringLiteral("ValidTgts"));
     const bool hasDefined = ability.has(QStringLiteral("Defined"));
-    // A1: with neither, Forge's Defined$ defaults to Self, like every other no-subject effect; the server reads the
+    // With neither, Forge's Defined$ defaults to Self, like every other no-subject effect; the server reads the
     // same default and refuses the resolve when that leaves fewer than two creatures.
     if (hasDefined) {
         const DefinedSpec defined = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));

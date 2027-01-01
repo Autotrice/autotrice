@@ -78,6 +78,11 @@ const char *kScripts[][2] = {
             "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Return<1/Creature/creature> | UnlessPayer$ "
             "TriggeredCardController\n"},
+    // CR 118.3: exiling a permanent you control is a cost like returning one.
+    {"expay", "Name:Test Expay\nManaCost:3 W\nTypes:Enchantment\n"
+              "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
+              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Exile<1/Creature/creature> | UnlessPayer$ "
+              "TriggeredCardController\n"},
     {"exi", "Name:Test Exi\nManaCost:3 W\nTypes:Enchantment\n"
             "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ ExileFromGrave<2/Card/cards> | UnlessPayer$ "
@@ -89,29 +94,29 @@ const char *kScripts[][2] = {
             "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ AddCounter<1/OIL/CARDNAME> | UnlessPayer$ "
             "TriggeredCardController | UnlessSwitched$ True\n"},
-    // L1a: UnlessPayer$ Opponent: each opponent of the controller is asked in turn order until one pays.
+    // UnlessPayer$ Opponent: each opponent of the controller is asked in turn order until one pays.
     {"opp", "Name:Test Opp\nManaCost:3 W\nTypes:Enchantment\n"
             "T:Mode$ Drawn | ValidCard$ Card.YouOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Return<1/Creature/creature> | UnlessPayer$ "
             "Opponent\n"},
-    // t5b-cost-unless: the activator (the controller of this link) draws when another player pays (Shakedown Heavy,
+    // The activator (the controller of this link) draws when another player pays (Shakedown Heavy,
     // Development), so the payer's own hand and library are not used.
     {"dra", "Name:Test Dra\nManaCost:3 W\nTypes:Enchantment\n"
             "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Draw<1/Player.Activator> | UnlessPayer$ "
             "Opponent\n"},
-    // L1a: Remembered names players an earlier discard saw; none were remembered, so it can't be resolved.
+    // Remembered names players an earlier discard saw; none were remembered, so it can't be resolved.
     {"rem", "Name:Test Rem\nManaCost:3 W\nTypes:Enchantment\n"
             "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
             "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Return<1/Creature/creature> | UnlessPayer$ "
             "Remembered\n"},
-    // L1a: RepeatEach over cards: each card's own controller is the payer for the link that hits them.
+    // RepeatEach over cards: each card's own controller is the payer for the link that hits them.
     {"rec", "Name:Test Rec\nManaCost:3 W\nTypes:Enchantment\n"
             "T:Mode$ Drawn | ValidCard$ Card.YouOwn | TriggerZones$ Battlefield | Execute$ TrigEach\n"
             "SVar:TrigEach:DB$ RepeatEach | RepeatCards$ Creature | RepeatSubAbility$ DBHit\n"
             "SVar:DBHit:DB$ LoseLife | Defined$ RememberedController | LifeAmount$ 3 | UnlessCost$ PayLife<1> | "
             "UnlessPayer$ RememberedController\n"},
-    // L1b: PayEnergy<X> with the amount counted from an SVar, and Mandatory PayEnergy<N>, on an ordinary link.
+    // PayEnergy<X> with the amount counted from an SVar, and Mandatory PayEnergy<N>, on an ordinary link.
     {"nvar", "Name:Test Nvar\nManaCost:3 W\nTypes:Enchantment\n"
              "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ PayEnergy<X> | UnlessPayer$ You | "
@@ -121,13 +126,13 @@ const char *kScripts[][2] = {
              "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Mandatory PayEnergy<2> | UnlessPayer$ You | "
              "UnlessSwitched$ True\n"},
-    // L1c: UnlessPayer$ Player with a sacrifice: each player in turn, the payer sacrifices from their own cards, and
+    // UnlessPayer$ Player with a sacrifice: each player in turn, the payer sacrifices from their own cards, and
     // `;` alternatives name either kind.
     {"pany", "Name:Test Pany\nManaCost:3 W\nTypes:Enchantment\n"
              "T:Mode$ Drawn | ValidCard$ Card.YouOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Sac<1/Creature;Land/creature or land> | "
              "UnlessPayer$ Player\n"},
-    // L1d: UnlessCost$ DamageYou<N> asked of every player in turn: the source deals the damage to whoever pays.
+    // UnlessCost$ DamageYou<N> asked of every player in turn: the source deals the damage to whoever pays.
     {"dany", "Name:Test Dany\nManaCost:3 W\nTypes:Enchantment\n"
              "T:Mode$ Drawn | ValidCard$ Card.YouOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ DamageYou<4> | UnlessPayer$ Player\n"},
@@ -154,8 +159,8 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Ret", "Test Exi", "Test Cog", "Test Add", "Test Opp", "Test Dra", "Test Rem", "Test Rec", "Test Nvar",
-          "Test Nman", "Test Pany", "Test Dany", "Test Pown", "Test Gown", "Test Approach"}) {
+         {"Test Ret", "Test Expay", "Test Exi", "Test Cog", "Test Add", "Test Opp", "Test Dra", "Test Rem", "Test Rec",
+          "Test Nvar", "Test Nman", "Test Pany", "Test Dany", "Test Pown", "Test Gown", "Test Approach"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -499,7 +504,7 @@ TEST(UnlessNonManaSupportTest, EveryPartKindCanBePaidByOneNamedPayer)
 
 TEST(UnlessNonManaSupportTest, PayerFormsThePlayerSpecDoesNotReadStayUnsupported)
 {
-    // S3a1: DefendingPlayer and ThisTargetedController are read now (see unless_payer_spec_test).
+    // DefendingPlayer and ThisTargetedController are read now (see unless_payer_spec_test).
     for (const char *payer : {"Nobody"}) {
         const UnlessSpec spec =
             parseUnless((std::string("DB$ Tap | UnlessCost$ Return<1/Land> | UnlessPayer$ ") + payer).c_str());
@@ -527,7 +532,7 @@ TEST(UnlessNonManaSupportTest, ADefinedPayerTheTriggerDoesNotRecordIsRefused)
 
 TEST(UnlessNonManaSupportTest, DamageYouIsReadForEveryPayerAndAmount)
 {
-    // L1d: DamageYou<N> (N a number or an SVar) for You, a targeted payer and every player in turn.
+    // DamageYou<N> (N a number or an SVar) for You, a targeted payer and every player in turn.
     const QMap<QString, QString> svars{{QStringLiteral("X"), QStringLiteral("Count$Valid Creature.YouCtrl")}};
     for (const char *payer : {"You", "Targeted", "TargetedController", "Player", "Opponent"}) {
         for (const char *amount : {"2", "4", "6", "X"}) {
@@ -551,7 +556,7 @@ TEST(UnlessNonManaSupportTest, DamageYouIsReadForEveryPayerAndAmount)
 
 TEST(UnlessNonManaSupportTest, TargetedAndAnyPayersPayTheirOwnPicks)
 {
-    // L1c: a Return or graveyard exile is picked from the payer's own cards, whoever is asked, so these are paid;
+    // A Return or graveyard exile is picked from the payer's own cards, whoever is asked, so these are paid;
     // the source's own counters are not a resource a targeted or any player pays.
     for (const char *payer : {"Targeted", "TargetedController", "Player"}) {
         for (const char *cost : {"Return<1/Land>", "ExileFromGrave<1/Card>"}) {
@@ -603,6 +608,44 @@ TEST_F(UnlessNonManaTest, PayingReturnsTheOpponentsOwnPickAndSkipsTheEffect)
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 2);
     EXPECT_EQ(count(players[1], ZoneNames::HAND, "Test Bear"), inHand);
     EXPECT_EQ(lifeOf(players[0]), life);
+}
+
+TEST_F(UnlessNonManaTest, PayingExileExilesTheOpponentsOwnPickAndSkipsTheEffect)
+{
+    startGame();
+    place(players[0], "Test Expay", ZoneNames::TABLE);
+    place(players[0], "Test Bear", ZoneNames::TABLE); // the watcher's own creature is never offered
+    place(players[1], "Test Bear", ZoneNames::TABLE);
+    place(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    ASSERT_EQ(offers(players[0]).size(), 1);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(answer({0}), Response::RespOk); // pay
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->spec.options.size(), 2) << "only the payer's own creatures";
+    ASSERT_EQ(answer({0}), Response::RespOk);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life) << "paid: the effect does not happen";
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
+}
+
+TEST_F(UnlessNonManaTest, DecliningExileLetsTheEffectHappenAndExilesNothing)
+{
+    startGame();
+    place(players[0], "Test Expay", ZoneNames::TABLE);
+    place(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(drawCmd(players[1], 1), Response::RespOk);
+    const int life = lifeOf(players[0]);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0])[0]), Response::RespOk);
+    ASSERT_EQ(answer({1}), Response::RespOk); // decline
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(lifeOf(players[0]), life + 3);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE, "Test Bear"), 0);
 }
 
 TEST_F(UnlessNonManaTest, DrawPaidByAnotherPlayerDrawsForTheActivator)
@@ -1168,7 +1211,7 @@ TEST_F(UnlessNonManaTest, ARememberedPayerNobodyRememberedIsRefusedNotSkipped)
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
 }
 
-// ---- L1b: energy unless costs ---------------------------------------------------------------------------------
+// ---- Energy unless costs ---------------------------------------------------------------------------------
 
 namespace
 {
@@ -1220,7 +1263,7 @@ TEST(UnlessEnergySupportTest, UnreadableEnergyAmountsKeepTheirReason)
     EXPECT_EQ(reasons("PayEnergy<P>"), QStringList{QStringLiteral("unless:cost:PayEnergy<P>")});
     EXPECT_EQ(reasons("Mandatory PayEnergy<P>"), QStringList{QStringLiteral("unless:cost:Mandatory PayEnergy<P>")});
     EXPECT_FALSE(reasons("PayEnergy<X> PayLife<2>").isEmpty());
-    // t5b-cost-unless: one energy part plus mana is one whole cost, like any single part.
+    // One energy part plus mana is one whole cost, like any single part.
     EXPECT_TRUE(reasons("1 PayEnergy<X>").isEmpty());
     // Mandatory on a lone payable part is paid without a question, whatever its kind.
     EXPECT_TRUE(reasons("Mandatory PayLife<2>").isEmpty());

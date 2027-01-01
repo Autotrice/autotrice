@@ -102,7 +102,7 @@ void fillNameRefFromFacts(const rules::CardFacts &src, rules::CardFacts::NameRef
 /// Fills a ZoneBatchCard's identity fields through publicIdentityOf.
 void applyPublicIdentity(ZoneBatchCard &entry, const Server_Card *card, bool forceFaceDown = false);
 
-/// E5: the creature @p card is soulbond-paired with, or nullptr. A recorded pair still counts only while both are
+/// The creature @p card is soulbond-paired with, or nullptr. A recorded pair still counts only while both are
 /// creatures on the same player's battlefield (CR 702.95e: the pair ends when either leaves, changes controller or
 /// stops being a creature). A partner whose creature-ness can't be told keeps the pair.
 Server_Card *livePartnerOf(const rules::CardScriptLibrary &library, const Server_Card *card);
@@ -174,7 +174,7 @@ FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Ca
 /// transforming or already-merged spell; a repeated name; an SVar clash). Empty when it can be merged.
 QString mergeBlock(const rules::CardScriptLibrary &library, const Server_Card *host, const Server_Card *spell);
 
-/// Whether a merged card leaves the battlefield with its host (slice 34b). False until then, and the
+/// Whether a merged card leaves the battlefield with its host. False until then, and the
 /// mutate cost is refused at payment so a merged card can't be lost; tests turn it on to drive payment and undo.
 bool mutateLeavingSupported();
 void setMutateLeavingSupportedForTest(bool supported);
@@ -343,10 +343,10 @@ typeGrantOf(const rules::ScriptAbility &ability, const QMap<QString, QString> &s
 rules::TypeGrant
 typeGrantOf(const rules::CardFace &face, const rules::ScriptAbility &ability, bool *removesLandTypes = nullptr);
 
-/// E3: names the card an effect targets and/or the card that set a trigger off, for the duration of a resolve, so
+/// Names the card an effect targets and/or the card that set a trigger off, for the duration of a resolve, so
 /// `sharesNameWith Targeted|TriggeredCard` (and the creature/card type forms) read them in factsOf. Without a scope the
 /// references stay unknown. A null card with the matching `has` flag set means "none": nothing shares with nothing.
-/// Q1b adds the resolve's memory: the cards an earlier link remembered or exiled and the facts of the cards its cost
+/// Adds the resolve's memory: the cards an earlier link remembered or exiled and the facts of the cards its cost
 /// sacrificed or discarded, so `shares...With Remembered|Exiled|Sacrificed|Discarded` read them too.
 class RefCardsScope
 {
@@ -381,7 +381,7 @@ private:
     const RefCardsScope *previous;
 };
 
-/// Q1b: the offered trigger's objects for the selector properties `TriggeredCard`, `TriggeredAttacker`,
+/// The offered trigger's objects for the selector properties `TriggeredCard`, `TriggeredAttacker`,
 /// `TriggeredNewCard` and `TriggeredTarget`, for the duration of that trigger's resolve (and its target query).
 /// The server opens it around an offer's resolve; buildFacts then marks every candidate card that is one of them
 /// (the BoardView's facts too), and the turn history overlays them on its stored move snapshots.
@@ -426,7 +426,7 @@ public:
     /// `TriggeredProduced`: the mana letters the triggering tap produced, known only for a mana event.
     QString producedMana;
     bool producedKnown = false;
-    /// Q1b: the shares-<Attr> reference sets, the same for every judged card of this resolve. factsOf builds them
+    /// The shares-<Attr> reference sets, the same for every judged card of this resolve. factsOf builds them
     /// on first use (mutable: the scope is read through a const pointer).
     mutable bool refsBuilt = false;
     mutable rules::CardFacts::CardSetRef triggeredCardRefCache;

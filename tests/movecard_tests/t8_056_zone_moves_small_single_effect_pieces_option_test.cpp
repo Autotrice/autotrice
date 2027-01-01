@@ -353,7 +353,7 @@ TEST_F(T8056ZoneMovesSmallSingleEffectPiecesOptionTest, SearchAttachedToEnchante
     EXPECT_TRUE(supportedLine(
         QStringLiteral("DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Aura.Curse | "
                        "ChangeNum$ 1 | AttachedToPlayer$ EnchantedPlayer")));
-    // A player host this slice does not read stays manual.
+    // A player host that is not read stays manual.
     EXPECT_FALSE(supportedLine(
         QStringLiteral("DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Aura.Curse | "
                        "ChangeNum$ 1 | AttachedToPlayer$ You")));
@@ -390,7 +390,7 @@ TEST_F(T8056ZoneMovesSmallSingleEffectPiecesOptionTest, TransformedGraveyardRetu
         << players[1]->getPlayerId() << " parent card " << (grace->getParentCard() ? "set" : "none");
 }
 
-// The pieces this slice leaves manual stay refused.
+// The pieces left manual stay refused.
 TEST_F(T8056ZoneMovesSmallSingleEffectPiecesOptionTest, UnhandledMoveOptionsStayManual)
 {
     // AttachAfter$: one found card is attached after it enters; the host of each of several isn't asked for.

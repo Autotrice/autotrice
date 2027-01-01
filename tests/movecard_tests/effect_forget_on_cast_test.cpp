@@ -1,5 +1,5 @@
 /** @file effect_forget_on_cast_test.cpp
- *  @brief CS6: ForgetOnCast effects (27 cards): CS6: ForgetOnCast effects (27 cards)
+ *  @brief ForgetOnCast effects (27 cards)
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

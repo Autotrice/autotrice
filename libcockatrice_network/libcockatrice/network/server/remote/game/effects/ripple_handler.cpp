@@ -121,7 +121,7 @@ public:
             }
             cast.append(card->getId());
             castNames.append(result.castNames.value(i));
-            // CS3: the free cast pays nothing, so the paid event fires now with zero mana spent.
+            // The free cast pays nothing, so the paid event fires now with zero mana spent.
             card->setManaSpent(QList<int>(6, 0));
             card->setConvoked(0);
             if (Server_Game *game = player->getGame()) {

@@ -99,7 +99,7 @@ const char *kScripts[][2] = {
     {"guard", "Name:Test Guard Post\nManaCost:2\nTypes:Artifact\n"
               "T:Mode$ Attacks | ValidCard$ Creature.OppCtrl | Attacked$ You | TriggerZones$ Battlefield | "
               "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
-    // P5f: Attacked$ property forms, judged from what the server knows about the attacked player.
+    // Attacked$ property forms, judged from what the server knows about the attacked player.
     {"crown_guard", "Name:Test Crown Guard\nManaCost:2\nTypes:Artifact\n"
                     "T:Mode$ Attacks | ValidCard$ Creature | Attacked$ Player.isMonarch | TriggerZones$ Battlefield | "
                     "Execute$ TrigLife\nSVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},

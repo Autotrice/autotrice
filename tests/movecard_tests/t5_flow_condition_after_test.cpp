@@ -1,5 +1,5 @@
 /** @file t5_flow_condition_after_test.cpp
- *  @brief T5b: a link condition after an earlier board change is read when its step runs, from the planned
+ *  @brief A link condition after an earlier board change is read when its step runs, from the planned
  *         remembered cards. Uses made-up scripts only.
  *  @ingroup Tests
  */

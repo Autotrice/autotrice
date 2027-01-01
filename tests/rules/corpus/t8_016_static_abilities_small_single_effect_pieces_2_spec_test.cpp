@@ -1,5 +1,5 @@
 // Static abilities, small single-effect pieces (2 of 4). Scripts are the real Forge cards named by the
-// slice's reason tags (the tests skip without FORGE_CARDSFOLDER); the synthetic forms are made up.
+// reason tags (the tests skip without FORGE_CARDSFOLDER); the synthetic forms are made up.
 
 #include <QFile>
 #include <gtest/gtest.h>
@@ -105,7 +105,7 @@ TEST_F(RealScriptsTest, UntapOtherPlayerEmblemIsRead)
     expectNoReason(QStringLiteral("t/teferi_who_slows_the_sunset.txt"), QStringLiteral("static:mode.UntapOtherPlayer"));
 }
 
-// Forms of the slice's tags already accepted on develop, pinned here so they stay accepted.
+// Forms that are already accepted, pinned here so they stay accepted.
 TEST_F(RealScriptsTest, EffectHostedCantBeCastFormsStayRead)
 {
     for (const char *file :

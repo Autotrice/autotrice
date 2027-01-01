@@ -1,4 +1,4 @@
-// Banding combat damage stays manual. (Soulbond pairing is automated by E5: soulbond_spec_test.)
+// Banding combat damage stays manual. (Soulbond pairing is automated: soulbond_spec_test.)
 // Scripts are made-up cards.
 
 #include "test_helpers.h"
@@ -16,14 +16,14 @@ using rules_test::supported;
 
 TEST(SoulbondBandingSpecTest, PairedSelectorReadsTheRecordedPair)
 {
-    // E3: the selectors parse; the server answers Unknown (manual) unless it recorded the pair.
+    // The selectors parse; the server answers Unknown (manual) unless it recorded the pair.
     EXPECT_TRUE(supported("Destroy | ValidTgts$ Creature.Paired"));
     EXPECT_TRUE(supported("DestroyAll | ValidCards$ Creature.PairedWith"));
 }
 
 TEST(SoulbondBandingSpecTest, GrantingBandingStaysManual)
 {
-    // Pump KW$ Banding is supported since L7.
+    // Pump KW$ Banding is supported.
     EXPECT_TRUE(supported("Pump | ValidTgts$ Creature | KW$ Banding"));
 }
 

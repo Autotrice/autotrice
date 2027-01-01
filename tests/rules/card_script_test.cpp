@@ -1518,7 +1518,7 @@ TEST(TokenEffectParse, ComputedPowerAndToughness)
     EXPECT_EQ(xx.toughnessExpr, QStringLiteral("X"));
     EXPECT_EQ(parse("SP$ Token | TokenPower$ Y | TokenToughness$ X | TokenScript$ a").unsupported,
               QStringList{"token-param:Token.TokenPower"});
-    // S4b1: a count of the target parses (one amount for every token); support checks an earlier link took a target.
+    // A count of the target parses (one amount for every token); support checks an earlier link took a target.
     EXPECT_TRUE(
         parse("SP$ Token | TokenPower$ Targeted$CardPower | TokenToughness$ 1 | TokenScript$ a").unsupported.isEmpty());
 }
@@ -2387,7 +2387,7 @@ TEST(ReplacementClassTest, SelfEnterStateLinesAreSupportedAndOthersAreNot)
               ReplacementSpec::EnterTapped::UnlessRevealOrControl);
     EXPECT_FALSE(checkSupport(behold).vetoed);
     EXPECT_TRUE(ReplacementSpec::parse(tapped, tapped.replacements[0]).isApplied());
-    // S2a2: a global enter-tapped line is applied from the battlefield (or an Effect) with or without ActiveZones$.
+    // A global enter-tapped line is applied from the battlefield (or an Effect) with or without ActiveZones$.
     CardFace global =
         face("Event$ Moved | ValidCard$ Creature.OppCtrl | Destination$ Battlefield | ReplaceWith$ ETBTapped",
              "DB$ Tap | Defined$ ReplacedCard | ETB$ True");

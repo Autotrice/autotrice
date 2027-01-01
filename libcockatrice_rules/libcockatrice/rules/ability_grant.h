@@ -67,7 +67,7 @@ struct AbilityGrant
     /// from the battlefield. The server prices spells and abilities with it as the receiver's own cost static ("Self"
     /// is the receiver). Never set together with otherStatics: the keyword and P/T readers do not see these lines.
     bool costStatics = false;
-    /// AG2: every AddStaticAbility$ line is a combat mode (`isGrantedCombatMode`) on a line without `Station$`, from
+    /// Every AddStaticAbility$ line is a combat mode (`isGrantedCombatMode`) on a line without `Station$`, from
     /// the battlefield. The combat readers see it as the receiver's own static ("Self" is the receiver). Never set
     /// together with otherStatics or costStatics: the keyword, P/T and cost readers do not see these lines.
     bool combatStatics = false;
@@ -96,7 +96,7 @@ struct AbilityGrant
     static AbilityGrant parse(const ScriptAbility &ability, const CardFace &grantorFace);
 };
 
-/// AG2: the combat modes a granted static (an Animate's `staticAbilities$` or a Continuous `AddStaticAbility$`) may
+/// The combat modes a granted static (an Animate's `staticAbilities$` or a Continuous `AddStaticAbility$`) may
 /// have, each read by the combat restriction holders for the receiver.
 bool isGrantedCombatMode(const QString &mode);
 

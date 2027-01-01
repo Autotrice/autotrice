@@ -12,12 +12,12 @@
 
 namespace effecthandlers
 {
-// Declared here, not in effect_handler.h, so this slice doesn't touch the header other slices edit.
+// Declared here, not in effect_handler.h, which this file does not need to change.
 std::shared_ptr<const EffectHandler> makeSeekHandler();
 std::shared_ptr<const EffectHandler> makeMakeCardHandler();
 std::shared_ptr<const EffectHandler> makeDesignationHandler();
 std::shared_ptr<const EffectHandler> makeRingTemptsHandler();
-// W11: defined in effects/animate_handler.cpp
+// Defined in effects/animate_handler.cpp
 std::shared_ptr<const EffectHandler> makePermanentCreatureHandler();
 // Defined in effects/add_phase_handler.cpp
 std::shared_ptr<const EffectHandler> makeAddPhaseHandler();
@@ -148,7 +148,7 @@ EffectHandlerRegistry::EffectHandlerRegistry()
     add(effecthandlers::makeCombatBlockHandler());
     add(effecthandlers::makeLearnHandler());
     add(effecthandlers::makeConniveHandler());
-    add(effecthandlers::makeSoulbondHandler());      // E5
+    add(effecthandlers::makeSoulbondHandler()); //
     add(effecthandlers::makeDetainHandler());
     add(effecthandlers::makeEndureHandler());
     add(effecthandlers::makeProtectionAllHandler());

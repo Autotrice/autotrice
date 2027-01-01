@@ -61,6 +61,7 @@ const QString kTurnUpCtrl = QStringLiteral("TurnUpCtrl");
 const QString kTurnedDown = QStringLiteral("turnedDown");
 const QString kTurnedUp = QStringLiteral("turnedUp");
 const QString kExileTurnedUp = QStringLiteral("exileTurnedUp");
+const QString kFaceDownBy = QStringLiteral("faceDownBy"); // how the permanent turned up had come to be face down
 const QString kTurnUpCounters = QStringLiteral("turnUpCounters");
 const QString kPtOverride = QStringLiteral("ptOverride");
 const QString kManualPower = QStringLiteral("manualPowerDelta");
@@ -291,6 +292,7 @@ public:
         }
         ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), card->getId());
         undoStep.data.insert(kTurnedUp, true);
+        undoStep.data.insert(kFaceDownBy, int(card->getFaceDownBy()));
         if (card->getPtOverride()) {
             undoStep.data.insert(kPtOverride, card->getPT());
         }
@@ -1460,6 +1462,7 @@ private:
                                            qMax(0, card->getCounter(id) - amount));
         }
         card->setFaceDown(true);
+        card->setFaceDownBy(FaceDownBy(step.data.value(kFaceDownBy).toInt()));
         if (!step.endedBuffs.isEmpty()) {
             QList<EndOfTurnBuff> back = step.endedBuffs; // they keep their timestamps
             for (EndOfTurnBuff &buff : back) {

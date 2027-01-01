@@ -190,7 +190,7 @@ struct TriggerEventRecord
     /// TriggeredSource*). Z: n/a (on the offer token); R: no; U: yes (whole record).
     QPointer<Server_ArrowTarget> damageSource;
     int damageSourceZoneChanges = -1;
-    /// DR2b: who controlled the source when it dealt the damage (DamageDone) or controlled the targeting spell or
+    /// Who controlled the source when it dealt the damage (DamageDone) or controlled the targeting spell or
     /// ability (BecomesTarget): last known, kept after the source leaves or changes hands (CR 608.2h); -1 unknown.
     /// Defined$ TriggeredSourceController. Z: n/a (on the offer token); R: no; U: yes (whole record).
     int damageSourceController = -1;
@@ -269,6 +269,14 @@ struct CombatBlockSnapshot
     CardRef source;
     QList<CardRef> blockersOfSource; ///< the cards blocking the source (`blockingSource`)
     QList<CardRef> blockedBySource;  ///< the attackers the source blocks (`blockedBySource`)
+};
+
+/// How a face-down permanent came to be face down, where the rules give it something for that.
+enum class FaceDownBy
+{
+    Other,    ///< morph, manifest, an effect that turned it face down, or by hand: nothing more than a 2/2 creature
+    Disguise, ///< cast face down for its disguise cost (CR 702.168a): ward {2}
+    Cloak,    ///< cloaked (CR 701.58a): ward {2}
 };
 
 /// Per-card rules state: everything the rules engine tracks on a Server_Card beyond its board attributes (tapped,
@@ -528,7 +536,7 @@ struct CardRulesState
     /// Z: on any move to a zone other than the stack; R: no; U: yes.
     QString castFromZone;
     int castTaxOwed = 0;
-    /// CS4: whether the spell was cast during its caster's own main phase (`Count$IfCastInOwnMainPhase`): 1 yes, 0 no,
+    /// Whether the spell was cast during its caster's own main phase (`Count$IfCastInOwnMainPhase`): 1 yes, 0 no,
     /// -1 not recorded (never cast through the server). Set beside castFromZone at the cast site. Z: same as
     /// castFromZone (cleared on any move off the stack, reset on a new cast); R: no (server-only); U: yes
     /// (whole-struct snapshot).
@@ -563,12 +571,12 @@ struct CardRulesState
     /// exile: on a later turn it is cast without paying its mana cost. Z: cleared on any zone change except exile ->
     /// stack (the spell stays plotted while it is cast); R: no; U: yes (whole-struct snapshot).
     int plottedEpoch = -1;
-    /// CR 701.58, server-only: this card was put onto the battlefield face down by `DB$ Cloak`, so it is a
-    /// 2/2 creature and its controller may turn it face up for its mana cost if it is a creature card. Its ward {2}
-    /// is read where a face-down permanent's keywords are. A manual face-down flip clears it. Read only while
-    /// the card is face down; a turn-face-up leaves it set so undoing that flip brings the state back. Z: any reset (a
-    /// new object is not cloaked); R: no (the face-down card is all a client sees); U: yes (whole-struct snapshot).
-    bool cloaked = false;
+    /// Server-only: how this permanent came to be face down. Its ward {2} (CR 701.58a, 702.168a)
+    /// and a cloaked creature's turn-up for its mana cost follow from this, never from the hidden card.
+    /// Server_Card::setFaceDown clears it on every flip, so whoever turns the card face down sets it afterwards, and an
+    /// undo that hides the card again puts the old one back. Z: any reset; R: no (the face-down card is all a client
+    /// sees); U: yes (whole-struct snapshot).
+    FaceDownBy faceDownBy = FaceDownBy::Other;
     /// Server-only: the id of the player who cast this card with suspend (CR 702.62e: the creature has
     /// haste while that player controls it), -1 otherwise. Set by the suspend Play once the card is on the stack. Z:
     /// cleared on any zone change except stack -> battlefield; R: no (server-only; grantedKeywordsOf recomputes haste
@@ -650,10 +658,10 @@ struct CardRulesState
     /// alternative cost), so Count$xColorPaid may split X by colour. Undoing the PayCost clears it. Z: as manaSpent
     /// (clearCastPayment).
     bool spendMatchesPrintedCost = false;
-    /// CS8, server-only: where the mana CostPayer spent came from (Treasure, creature, ...) as a range per fact. Z, R,
+    /// Server-only: where the mana CostPayer spent came from (Treasure, creature, ...) as a range per fact. Z, R,
     /// U: as manaSpent.
     rules::SpentProvenance spentFrom;
-    /// CS3, server-only: whether CostPayer charged the spell's alternative cost (`Count$AltCost.A.B`): -1 unknown (a
+    /// Server-only: whether CostPayer charged the spell's alternative cost (`Count$AltCost.A.B`): -1 unknown (a
     /// manual cast), 0 the printed cost was paid, 1 an alternative cost was. Z, R as xPaid; U: yes (whole-struct
     /// snapshot, and undoing the PayCost clears it).
     int altCostPaid = -1;
@@ -772,7 +780,7 @@ struct CardRulesState
     /// The same creatures as objects: the tap leaves them on the battlefield, so `Tapped$CardPower` reads their power
     /// as the ability resolves (CR 608.2h), and the facts above only when one has left. Z, R, U: as paidSacrificed.
     QList<RememberedObject> paidTappedObjects;
-    /// DR2j: the same cards as objects, so a reflexive trigger's `RememberObjects$ Sacrificed|Discarded` can carry
+    /// The same cards as objects, so a reflexive trigger's `RememberObjects$ Sacrificed|Discarded` can carry
     /// them. Recorded after the cost moved them. Z, R, U: as paidSacrificed.
     QList<RememberedObject> paidSacrificedObjects;
     QList<RememberedObject> paidDiscardedObjects;
@@ -1674,15 +1682,19 @@ public:
     {
         rules.foretoldGrantedCost = cost;
     }
-    /// This face-down permanent was cloaked (CR 701.58); it has ward {2} while face down and may be turned
-    /// face up for its mana cost if it is a creature card.
+    FaceDownBy getFaceDownBy() const
+    {
+        return rules.faceDownBy;
+    }
+    void setFaceDownBy(FaceDownBy by)
+    {
+        rules.faceDownBy = by;
+    }
+    /// This face-down permanent was cloaked (CR 701.58); it may be turned face up for its mana cost if it is
+    /// a creature card.
     bool isCloaked() const
     {
-        return rules.cloaked;
-    }
-    void setCloaked(bool value)
-    {
-        rules.cloaked = value;
+        return rules.faceDownBy == FaceDownBy::Cloak;
     }
     int getSuspendCastBy() const
     {
@@ -2228,7 +2240,7 @@ public:
     {
         return rules.castFromZone;
     }
-    /// CS4: -1 when the cast phase was not recorded, else 0 / 1.
+    /// -1 when the cast phase was not recorded, else 0 / 1.
     int getCastInOwnMainPhase() const
     {
         return rules.castInOwnMainPhase;

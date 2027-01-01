@@ -1,5 +1,5 @@
 /** @file draw_replace_test.cpp
- *  @brief F2-8: Draw replacements for every server-made draw and Dredge refusal.
+ *  @brief Draw replacements for every server-made draw and Dredge refusal.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -713,7 +713,7 @@ TEST_F(DrawReplaceTest, CyclingWithDredgeLeavesTheDrawManual)
     EXPECT_NE(QString::fromStdString(cycled[0].reason()).indexOf(QLatin1String("Test Dredger")), -1);
 }
 
-// C1-4: every caller still passes DrawBodies::Refuse, so a `ReplaceWith$ <DB$>` body leaves the draw manual.
+// Every caller still passes DrawBodies::Refuse, so a `ReplaceWith$ <DB$>` body leaves the draw manual.
 TEST_F(DrawReplaceTest, BodyLineStillRefusesADrawEffect)
 {
     startGame();
@@ -1043,7 +1043,7 @@ TEST_F(DrawReplaceTest, EmptyLibraryWithThoughtReflectionStillAnnouncesLoss)
 
 } // namespace
 
-// C1-5: a supported `ReplaceWith$ <DB$ WinsGame>` line on an empty library applies to the draws an effect makes.
+// A supported `ReplaceWith$ <DB$ WinsGame>` line on an empty library applies to the draws an effect makes.
 // Manual draws and the draw step never go through the draw gate, so they stay literal.
 namespace
 {

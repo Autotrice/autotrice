@@ -1,5 +1,5 @@
 /** @file changezone_chooser_player_test.cpp
- *  @brief B2: ChangeZone Chooser and DefinedPlayer: B2: ChangeZone Chooser and DefinedPlayer
+ *  @brief ChangeZone Chooser and DefinedPlayer: B2: ChangeZone Chooser and DefinedPlayer
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -282,7 +282,7 @@ TEST_F(ChangezoneChooserPlayerTest, AutomationOffMovesNothing)
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
 }
 
-// B2: the caster (`Chooser$ You`) searches each opponent's library and picks what goes to that opponent's exile.
+// The caster (`Chooser$ You`) searches each opponent's library and picks what goes to that opponent's exile.
 TEST_F(ChangezoneChooserPlayerTest, CasterSearchesEachOpponentsLibraryAndOnlyTheCasterIsAsked)
 {
     startGame();
@@ -327,7 +327,7 @@ TEST_F(ChangezoneChooserPlayerTest, CasterSearchesEachOpponentsLibraryAndOnlyThe
     EXPECT_EQ(libraryIds(players[2]), beforeC) << "the order the shuffle replaced is back";
 }
 
-// B2: `Chooser$ Opponent` with two opponents: the caster picks which one, then only that opponent searches.
+// `Chooser$ Opponent` with two opponents: the caster picks which one, then only that opponent searches.
 TEST_F(ChangezoneChooserPlayerTest, CasterPicksWhichOpponentSearchesTheCastersLibrary)
 {
     startGame();
@@ -406,7 +406,7 @@ TEST_F(ChangezoneChooserPlayerTest, PlayerOtherChooserIsReadLikeOpponent)
     EXPECT_EQ(libraryIds(players[0]), beforeA);
 }
 
-// B2: the caster picks two cards from each opponent's library and orders them on top of that library.
+// The caster picks two cards from each opponent's library and orders them on top of that library.
 TEST_F(ChangezoneChooserPlayerTest, CasterPicksAndOrdersCardsOnTopOfEachOpponentsLibrary)
 {
     startGame();
@@ -438,7 +438,7 @@ TEST_F(ChangezoneChooserPlayerTest, CasterPicksAndOrdersCardsOnTopOfEachOpponent
     EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 0);
 }
 
-// B2: the caster picks a creature from each opponent's library; it enters that opponent's battlefield, not the
+// The caster picks a creature from each opponent's library; it enters that opponent's battlefield, not the
 // caster's.
 TEST_F(ChangezoneChooserPlayerTest, CasterPicksACreatureOntoEachOpponentsBattlefield)
 {
@@ -480,7 +480,7 @@ static Server_Card *elfInHand(Server_Player *player)
     return nullptr;
 }
 
-// J4c: inside a RepeatEach over players, `DefinedPlayer$ Player.IsRemembered` is the iteration's player: each player
+// Inside a RepeatEach over players, `DefinedPlayer$ Player.IsRemembered` is the iteration's player: each player
 // puts a creature from their own hand onto the battlefield, and one undo takes it all back.
 TEST_F(ChangezoneChooserPlayerTest, EachPlayerPutsACreatureFromTheirOwnHandAndUndoes)
 {
@@ -507,7 +507,7 @@ TEST_F(ChangezoneChooserPlayerTest, EachPlayerPutsACreatureFromTheirOwnHandAndUn
     }
 }
 
-// J4c: `DefinedPlayer$ ChosenPlayer` is the opponent the ChoosePlayer link picked: the caster takes a creature out of
+// `DefinedPlayer$ ChosenPlayer` is the opponent the ChoosePlayer link picked: the caster takes a creature out of
 // that player's graveyard.
 TEST_F(ChangezoneChooserPlayerTest, TheChosenPlayersGraveyardIsTheOneSearched)
 {

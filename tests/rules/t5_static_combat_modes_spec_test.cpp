@@ -1,4 +1,4 @@
-// t5b-static-combat-modes: printed combat statics (Plan 5 long tail). Scripts are made-up cards in Forge syntax,
+// Printed combat statics (Plan 5 long tail). Scripts are made-up cards in Forge syntax,
 // copied from the real card lines named in each test.
 
 #include <gtest/gtest.h>
@@ -23,7 +23,7 @@ void expectSupported(const QString &staticLine, const QString &extra = {})
     EXPECT_EQ(reasons.join(QLatin1Char(' ')).toStdString(), std::string()) << staticLine.toStdString();
 }
 
-/// A form the slice leaves manual: it must keep a veto reason (never be silently accepted).
+/// A form left manual: it must keep a veto reason (never be silently accepted).
 void expectManual(const QString &staticLine, const QString &extra = {})
 {
     EXPECT_FALSE(vetoReasons(staticLine, extra).isEmpty()) << staticLine.toStdString();

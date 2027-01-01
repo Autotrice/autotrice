@@ -80,7 +80,7 @@ const char *kScripts[][2] = {
      "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ TrigGain\n"
      "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ X\n"
      "SVar:X:Count$ValidExile Card.ExiledWithSource$CardPower\n"},
-    // J4d: the same exile, but the return is a hidden pick that takes control of what it brings back.
+    // The same exile, but the return is a hidden pick that takes control of what it brings back.
     {"thief",
      "Name:Test Thief\nManaCost:1 W\nTypes:Creature Human\nPT:2/2\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigExile\n"

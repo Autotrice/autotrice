@@ -1,5 +1,5 @@
 /** @file t8_kw_banding_p1_test.cpp
- *  @brief T8 Banding p1: attackers with banding form a band when declared; blocking one member blocks the band
+ *  @brief Banding: attackers with banding form a band when declared; blocking one member blocks the band
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

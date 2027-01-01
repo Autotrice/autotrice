@@ -1,4 +1,4 @@
-// t6-cost-trigger: the second pass over trigger root `Cost$` shapes (UnlessSpec::fromTriggerCost): X mana the payer
+// The second pass over trigger root `Cost$` shapes (UnlessSpec::fromTriggerCost): X mana the payer
 // announces, a variable counter amount, and the plural triggered-source sacrifice. Scripts are made-up cards in
 // Forge syntax unless a comment names the real shape.
 

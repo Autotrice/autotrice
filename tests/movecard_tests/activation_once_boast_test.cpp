@@ -269,7 +269,7 @@ TEST(ActivationRestrictionSupport, UnreadableValuesStayManual)
 
 TEST(ActivationRestrictionSupport, SpellsTriggersAndGrantedLinesStayManual)
 {
-    // ActivationPhases$ on a spell is judged at the cast step (H4c); the once-per-game and boast words are not.
+    // ActivationPhases$ on a spell is judged at the cast step; the once-per-game and boast words are not.
     EXPECT_FALSE(supportOf("A:SP$ GainLife | LifeAmount$ 1 | Boast$ True\n").abilities[0].supported);
     EXPECT_FALSE(supportOf("A:SP$ GainLife | LifeAmount$ 1 | GameActivationLimit$ 1\n").abilities[0].supported);
     // The server reads a trigger's whole-number GameActivationLimit$ (offered N times a game); other values stay

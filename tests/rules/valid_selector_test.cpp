@@ -570,7 +570,7 @@ TEST(ValidSelectorTargeted, TargetedPlayerOwnReadsTheOwner)
     EXPECT_EQ(test("Creature.TargetedPlayerOwn", bear), Match::Yes);
 }
 
-// J5b: X / Y comparisons read through one value lookup; an unknown value is never read as 0.
+// X / Y comparisons read through one value lookup; an unknown value is never read as 0.
 TEST(ValidSelectorXY, YAndPowerXMatchOnceBound)
 {
     const QMap<QString, QString> svars{{"Y", "Count$xPaid"}};
@@ -597,7 +597,7 @@ TEST(ValidSelectorXY, YAndPowerXMatchOnceBound)
     EXPECT_FALSE(ValidSelector::parse("Creature.cmcEQY", {.allowX = true}).isSupported());
 }
 
-// J5c: the combat references are opt-in through every selector entry point, so a caller that cannot fill them refuses.
+// The combat references are opt-in through every selector entry point, so a caller that cannot fill them refuses.
 TEST(ValidSelectorCombatRefs, TargetSpecAndSVarParsersForwardTheOptIn)
 {
     for (const char *ref : {"Creature.blockingSource", "Creature.blockedBySource", "Creature.Green+blockingSource"}) {
@@ -620,7 +620,7 @@ TEST(ValidSelectorCombatRefs, TargetSpecAndSVarParsersForwardTheOptIn)
     EXPECT_EQ(TargetSpec::parse("Creature.Green+blockingSource", false, true).cards.matches(c), Match::No);
 }
 
-// J5d: chosen-card, zone, colour and keyword selectors.
+// Chosen-card, zone, colour and keyword selectors.
 TEST(ValidSelectorJ5d, NonChosenCardIsTheNegatedChosenCard)
 {
     for (const char *sel : {"Creature.nonChosenCard", "Permanent.nonLand+OppCtrl+nonChosenCard",
@@ -706,7 +706,7 @@ TEST(ValidSelectorJ5d, DrawnThisTurnReadsTheTurnHistoryFact)
     EXPECT_EQ(test("Card.YouOwn+DrawnThisTurn", c), Match::No);
 }
 
-// J5e: `Spell` and `Any` as bases. Cards are made up.
+// `Spell` and `Any` as bases. Cards are made up.
 namespace
 {
 /// Matches @p selector the way a link's ConditionPresent$ gate reads it.

@@ -234,11 +234,7 @@ void parseGate(const ScriptAbility &trigger, TriggerSpec &spec)
     if ((selector == QLatin1String("Card.Self") || selector == QLatin1String("Card.StrictlySelf")) &&
         !trigger.has(QStringLiteral("PresentCompare")) && !trigger.has(QStringLiteral("PresentPlayer")) &&
         !trigger.has(QStringLiteral("PresentDefined"))) {
-        if (zone == QLatin1String("Command")) {
-            spec.selfZone = QStringLiteral("command");
-        } else if (zone == QLatin1String("Exile")) {
-            spec.selfZone = QStringLiteral("rfg");
-        }
+        spec.selfZone = forgeZoneToServerZoneIn(zone, {"Command", "Exile"});
     }
     for (const auto &param : trigger.params) {
         if (!spec.selfZone.isEmpty() &&
@@ -537,7 +533,7 @@ TriggerSpec TriggerSpec::parse(const ScriptAbility &trigger)
         if (spec.staticCleanup) {
             switch (spec.event) {
                 case TriggerSpec::Event::Phase:
-                    spec.staticRuns = spec.phase >= 0; // Untap 0 and Cleanup 11 included (M1-3)
+                    spec.staticRuns = spec.phase >= 0; // Untap 0 and Cleanup 11 included
                     break;
                 case TriggerSpec::Event::TurnBegin:
                 case TriggerSpec::Event::SpellCast:

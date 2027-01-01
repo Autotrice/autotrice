@@ -4,7 +4,7 @@
 // The caster conjures Amount (default 1) copies of the card `Name$` names into their hand, graveyard, exile or
 // battlefield. The name is a literal (the server needs its script to know the card exists). `DefinedName$` (a chosen or
 // triggering card), `Spellbook$` and `Booster$` stay manual. `Name$ ChosenName` conjures the name a NameCard link of
-// the same resolve chose (Q3c; ChooseSpec::parse accepts it as the only reader of that name). `Zone$ Battlefield` puts
+// the same resolve chose (ChooseSpec::parse accepts it as the only reader of that name). `Zone$ Battlefield` puts
 // the card onto the caster's battlefield; `Zone$ Library` puts it into their library at a random place
 // (`LibraryPosition$ 0`: on top). `Tapped$ True` makes those battlefield cards enter tapped.
 
@@ -23,8 +23,9 @@ QString makeCardZone(const QString &forgeZone)
 {
     // The zones a conjured card can be made in, named by the shared zone-word reader (ZoneMoveSpec): the server's
     // make_card_handler knows these five and nothing else.
-    static const QStringList conjurable = {QStringLiteral("hand"), QStringLiteral("grave"), QStringLiteral("rfg"),
-                                           QStringLiteral("table"), QStringLiteral("deck")};
+    static const QStringList conjurable = {QString::fromLatin1(ZoneNames::HAND), QString::fromLatin1(ZoneNames::GRAVE),
+                                           QString::fromLatin1(ZoneNames::EXILE), QString::fromLatin1(ZoneNames::TABLE),
+                                           QString::fromLatin1(ZoneNames::DECK)};
     const QString zone = ZoneMoveSpec::serverZoneName(forgeZone);
     return conjurable.contains(zone) ? zone : QString();
 }
@@ -60,7 +61,7 @@ QStringList checkMakeCard(const ScriptAbility &ability,
         reasons.append(QStringLiteral("makecard:player"));
     }
     const QString name = ability.param(QStringLiteral("Name")).trimmed();
-    // Q3c: `Name$ ChosenName` conjures the name a NameCard link of the same face chose (ChooseSpec stops the name
+    // `Name$ ChosenName` conjures the name a NameCard link of the same face chose (ChooseSpec stops the name
     // being read in any other way); the server refuses at resolve when no such link ran first.
     bool namedByLink = false;
     if (name == QLatin1String("ChosenName") && svars) {
@@ -118,7 +119,7 @@ QStringList checkMakeCard(const ScriptAbility &ability,
     // so only the battlefield form is read; the handler taps the cards it makes there.
     const QString tapped = ability.param(QStringLiteral("Tapped")).trimmed();
     if (tapped == QLatin1String("True")) {
-        if (makeCardZone(ability.param(QStringLiteral("Zone")).trimmed()) != QLatin1String("table")) {
+        if (makeCardZone(ability.param(QStringLiteral("Zone")).trimmed()) != QLatin1String(ZoneNames::TABLE)) {
             reasons.append(QStringLiteral("param:MakeCard.Tapped"));
         }
     } else if (!tapped.isEmpty() && tapped != QLatin1String("False")) {
@@ -246,7 +247,7 @@ bool makeCardEntersAttacking(const ScriptAbility &make, const QMap<QString, QStr
     if (!make.isValid() || make.api != QLatin1String("MakeCard") ||
         make.param(QStringLiteral("RememberMade")).trimmed() != QLatin1String("True") ||
         make.param(QStringLiteral("Conjure")).trimmed() != QLatin1String("True") ||
-        makeCardZone(make.param(QStringLiteral("Zone")).trimmed()) != QLatin1String("table") ||
+        makeCardZone(make.param(QStringLiteral("Zone")).trimmed()) != QLatin1String(ZoneNames::TABLE) ||
         (make.has(QStringLiteral("Amount")) && make.param(QStringLiteral("Amount")).trimmed() != QLatin1String("1")) ||
         make.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You") ||
         make.has(QStringLiteral("ValidTgts")) || make.has(QStringLiteral("DefinedName")) ||
@@ -288,7 +289,7 @@ bool makeCardDuplicatesSelf(const ScriptAbility &make, const QMap<QString, QStri
         make.param(QStringLiteral("DefinedName")).trimmed() != QLatin1String("Self") ||
         make.param(QStringLiteral("RememberMade")).trimmed() != QLatin1String("True") ||
         make.param(QStringLiteral("Conjure")).trimmed() != QLatin1String("True") ||
-        makeCardZone(make.param(QStringLiteral("Zone")).trimmed()) != QLatin1String("hand") ||
+        makeCardZone(make.param(QStringLiteral("Zone")).trimmed()) != QLatin1String(ZoneNames::HAND) ||
         (make.has(QStringLiteral("Amount")) && make.param(QStringLiteral("Amount")).trimmed() != QLatin1String("1")) ||
         make.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed() != QLatin1String("You") ||
         make.has(QStringLiteral("ValidTgts")) || make.has(QStringLiteral("Name"))) {

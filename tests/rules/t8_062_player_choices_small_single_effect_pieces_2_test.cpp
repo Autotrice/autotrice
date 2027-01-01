@@ -54,7 +54,7 @@ TEST(T8PlayerChoicesPieces2, ADrawThatRemembersAndRevealsIsRead)
               QString());
 }
 
-// The pieces this slice cannot run yet stay manual with their own reason, so a later slice sees them.
+// The pieces that cannot run yet stay manual with their own reason.
 
 TEST(T8PlayerChoicesPieces2, DrawRememberedWithADefinedDiscardIsRead)
 {

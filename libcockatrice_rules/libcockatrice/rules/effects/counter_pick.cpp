@@ -25,7 +25,7 @@
 namespace rules
 {
 
-/// E1: `RemoveCounter | ValidTgts$ Player` takes a player counter (or every counter, `CounterType$ All`) off the
+/// `RemoveCounter | ValidTgts$ Player` takes a player counter (or every counter, `CounterType$ All`) off the
 /// targeted player. The support check and the resolve handler both read this.
 bool removesPlayerCounters(const ScriptAbility &ability)
 {
@@ -114,7 +114,7 @@ bool removesFromPermanentOrPlayer(const ScriptAbility &ability)
     return spec.players != TargetSpec::None && spec.hasCards && spec.isSupported();
 }
 
-/// E1: the player-counter removal (removesPlayerCounters). `CounterNum$ N` is a positive number; `All` (or no
+/// The player-counter removal (removesPlayerCounters). `CounterNum$ N` is a positive number; `All` (or no
 /// number) with a kind takes all of that kind, and with `CounterType$ All` every counter.
 QStringList
 checkRemoveCounterFromPlayer(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)

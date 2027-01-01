@@ -1,5 +1,5 @@
 /** @file combat_damage_test.cpp
- *  @brief Tests for combat slices S3 and S4: Command_DealCombatDamage to players and creatures (plan, deal, undo).
+ *  @brief Tests: Command_DealCombatDamage to players and creatures (plan, deal, undo).
  * Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -96,19 +96,19 @@ const char *kScripts[][2] = {
              "Creature.ChosenType | ValidStepTurnToController$ You | Layer$ CantHappen\n"},
     {"mire", "Name:Test Mire\nManaCost:2\nTypes:Enchantment\nR:Event$ Untap | ActiveZones$ Battlefield | ValidCard$ "
              "Creature.Bear | Layer$ CantHappen\n"},
-    // S5a: an Effect's prevention line filtered by Card.EffectSource (the card holding the Effect).
+    // An Effect's prevention line filtered by Card.EffectSource (the card holding the Effect).
     {"warden", "Name:Test Warden\nManaCost:2 W\nTypes:Creature Warden\nPT:1/4\nA:AB$ Effect | Cost$ 0 | "
                "ReplacementEffects$ RGuard | Duration$ UntilHostLeavesPlayOrEOT\n"
                "SVar:RGuard:Event$ DamageDone | ValidTarget$ Card.EffectSource | Prevent$ True\n"},
-    // S5a: a CheckSVar$ / SVarCompare$ gate on a CantPreventDamage static.
+    // A CheckSVar$ / SVarCompare$ gate on a CantPreventDamage static.
     {"gated", "Name:Test Gated\nManaCost:1 R\nTypes:Creature Gated\nPT:2/2\n"
               "S:Mode$ CantPreventDamage | ValidSource$ Card.Self | CheckSVar$ X | SVarCompare$ GE40\n"
               "SVar:X:Count$YourLifeTotal\n"},
-    // S5a: a spell's own line, active only while it is on the stack (EffectZone$ Stack).
+    // A spell's own line, active only while it is on the stack (EffectZone$ Stack).
     {"stacker", "Name:Test Stacker\nManaCost:1 R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"
                 "S:Mode$ CantPreventDamage | ValidSource$ Spell.Self | EffectZone$ Stack | CheckSVar$ X | "
                 "SVarCompare$ EQ0\nSVar:X:Count$ValidExile Card.YouOwn\n"},
-    // S5a: PreventDamage shields that run a follow-up on the damage they prevented.
+    // PreventDamage shields that run a follow-up on the damage they prevented.
     {"glow", "Name:Test Glow\nManaCost:1 W\nTypes:Instant\nA:SP$ PreventDamage | ValidTgts$ Any | Amount$ 3 | "
              "PreventionSubAbility$ GlowGain | ShieldEffectTarget$ You\n"
              "SVar:GlowGain:DB$ GainLife | Defined$ ShieldEffectTarget | LifeAmount$ PreventedDamage\n"},
@@ -596,7 +596,7 @@ TEST_F(CombatDamageTest, AnUntapLineReadsTheHoldersChosenType)
     EXPECT_FALSE(bear->getDoesntUntap());
 }
 
-// S5a: an Effect's `ValidTarget$ Card.EffectSource` line shields the card that holds the Effect, and undo takes the
+// An Effect's `ValidTarget$ Card.EffectSource` line shields the card that holds the Effect, and undo takes the
 // Effect (and so the shield) back.
 TEST_F(CombatDamageTest, AnEffectShieldOnItsEffectSourcePreventsDamageToItAndUndoes)
 {
@@ -623,7 +623,7 @@ TEST_F(CombatDamageTest, AnEffectShieldOnItsEffectSourcePreventsDamageToItAndUnd
         effectsupport::effectPreventsDamage(game, server.library, bear, 1, players[1], warden, 2, false, nullptr));
 }
 
-// S5a: a CheckSVar$ / SVarCompare$ gate on a CantPreventDamage static decides when it applies.
+// A CheckSVar$ / SVarCompare$ gate on a CantPreventDamage static decides when it applies.
 TEST_F(CombatDamageTest, ACantPreventStaticGateFollowsTheBoard)
 {
     startGame();
@@ -643,7 +643,7 @@ TEST_F(CombatDamageTest, ACantPreventStaticGateFollowsTheBoard)
     EXPECT_EQ(used, 2) << "life 39: the gate fails, so prevention applies again";
 }
 
-// S5a: a spell's own `ValidSource$ Spell.Self | EffectZone$ Stack` line applies only while it is on the stack.
+// A spell's own `ValidSource$ Spell.Self | EffectZone$ Stack` line applies only while it is on the stack.
 TEST_F(CombatDamageTest, ASpellsOwnStackCantPreventLineAppliesOnlyOnTheStack)
 {
     startGame();
@@ -668,7 +668,7 @@ TEST_F(CombatDamageTest, ASpellsOwnStackCantPreventLineAppliesOnlyOnTheStack)
     EXPECT_EQ(used, 2) << "off the stack: prevention applies again";
 }
 
-// S5a: a shield follow-up that is not a body the server can run stays manual.
+// A shield follow-up that is not a body the server can run stays manual.
 TEST_F(CombatDamageTest, PreventionSubAbilityWithAnUnreadBodyStaysManual)
 {
     using rules::ScriptAbility;
@@ -683,7 +683,7 @@ TEST_F(CombatDamageTest, PreventionSubAbilityWithAnUnreadBodyStaysManual)
         << reasons.join(QLatin1Char(',')).toStdString();
 }
 
-// S5a: the GainLife follow-up of a shield gets the damage it prevented, and undo takes it back with the shield.
+// The GainLife follow-up of a shield gets the damage it prevented, and undo takes it back with the shield.
 TEST_F(CombatDamageTest, APreventionShieldFollowUpGainsLifeAndUndoes)
 {
     startGame();
@@ -709,7 +709,7 @@ TEST_F(CombatDamageTest, APreventionShieldFollowUpGainsLifeAndUndoes)
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
 
-// S5a: the PutCounter follow-up puts the prevented damage as +1/+1 counters on the shield's target; undo takes them
+// The PutCounter follow-up puts the prevented damage as +1/+1 counters on the shield's target; undo takes them
 // back with the shield.
 TEST_F(CombatDamageTest, APreventionShieldFollowUpPutsCountersAndUndoes)
 {

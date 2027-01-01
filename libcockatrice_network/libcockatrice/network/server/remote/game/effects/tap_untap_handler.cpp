@@ -20,6 +20,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effect_limits.h>
 #include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/link_condition.h>
 #include <libcockatrice/rules/link_specs/tap_untap_link_spec.h>
@@ -223,7 +224,7 @@ public:
         undoStep.data.insert(QStringLiteral("saddledNow"), epoch);
         card->setSaddledEpoch(epoch);
         undoSteps.append(undoStep);
-        // T5b keyword actions: Mode$ BecomesSaddled sees the Mount that just became saddled. Reaching here is the
+        // Keyword actions: Mode$ BecomesSaddled sees the Mount that just became saddled. Reaching here is the
         // first saddle of the turn (an already-saddled Mount returned above), which FirstTimeSaddled$ asks for.
         Server_CardZone *zone = card->getZone();
         if (zone && zone->getName() == QLatin1String(ZoneNames::TABLE) && !card->isOfferedTrigger()) {
@@ -244,7 +245,7 @@ private:
     Server_Player *controller;
 };
 
-/// T5b keyword actions: a creature stationed a Spacecraft (CR 702.184). Noted when the station ability resolves,
+/// Keyword actions: a creature stationed a Spacecraft (CR 702.184). Noted when the station ability resolves,
 /// after the creature was tapped; Mode$ Stationed judges the Spacecraft (subject) and the creature (ValidCrew$).
 class StationedEffect : public PlannedEffect
 {
@@ -306,7 +307,7 @@ public:
             card->setCrewedEpoch(epoch);
             undoSteps.append(undoStep);
         }
-        // P5d: the Vehicle became crewed (again): Mode$ BecomesCrewed triggers see it as the subject, with the number
+        // The Vehicle became crewed (again): Mode$ BecomesCrewed triggers see it as the subject, with the number
         // of crewers kept from the paid cost and whether this was its first crew of the turn.
         Server_CardZone *zone = card->getZone();
         if (zone && zone->getName() == QLatin1String(ZoneNames::TABLE) && !card->isOfferedTrigger()) {
@@ -517,7 +518,7 @@ public:
         if (candidates.isEmpty()) {
             return QStringLiteral("you control no other untapped creature to station with");
         }
-        if (candidates.size() > 100) {
+        if (candidates.size() > rules::kMaxListedCandidates) {
             return QStringLiteral("too many creatures to list; station by hand");
         }
         PromptSpec prompt;
@@ -551,7 +552,7 @@ public:
             return QStringLiteral("no creature was chosen to station with");
         }
         out.effects.append(std::make_shared<TapEffect>(chosen, ctx.caster, true));
-        // T5b keyword actions: Mode$ Stationed sees the Spacecraft and the creature that stationed it, whether or
+        // Keyword actions: Mode$ Stationed sees the Spacecraft and the creature that stationed it, whether or
         // not its power was more than zero.
         out.effects.append(std::make_shared<StationedEffect>(spacecraft, ctx.caster, chosen,
                                                              serverrules::factsOf(*ctx.library, chosen, true, false)));
@@ -644,7 +645,7 @@ public:
                 }
                 continue;
             }
-            if (candidates.size() > 100) {
+            if (candidates.size() > rules::kMaxListedCandidates) {
                 return QStringLiteral("too many permanents to list; untap by hand");
             }
             PromptSpec prompt;
@@ -740,7 +741,7 @@ public:
         if (candidates.isEmpty()) {
             return {};
         }
-        if (candidates.size() > 100) {
+        if (candidates.size() > rules::kMaxListedCandidates) {
             return QStringLiteral("too many permanents to list; tap by hand");
         }
         int most = candidates.size();

@@ -110,7 +110,7 @@ bool eventCard(const TriggerEventRecord &event, rules::DelayedTriggerSpec::Trigg
             card = event.newCardPtr();
             return event.newCardZoneChanges >= 0;
         case Object::Card:
-            // F3-8: `TriggeredCardLKICopy`, the card that set the outer trigger off. Still the same object: the
+            // `TriggeredCardLKICopy`, the card that set the outer trigger off. Still the same object: the
             // event's own card. Already moved once (a dies or sacrifice trigger): the object it became, which is
             // what a copy of its last known information names.
             card = event.cardPtr();
@@ -275,7 +275,7 @@ public:
                     }
                 }
             } else if (form == QLatin1String("Imprinted") || form == QLatin1String("ImprintedLKI")) {
-                // F3-8: the cards imprinted on the link's source (by `Imprint$ True`, `ImprintTokens$` or
+                // The cards imprinted on the link's source (by `Imprint$ True`, `ImprintTokens$` or
                 // `ImprintCards$`), carried so the trigger can return or sacrifice them later. A same-resolve imprint
                 // (including tokens its ImprintTokens$ link made) is read from the resolve's own set; a later resolve
                 // gets the source permanent's full set.

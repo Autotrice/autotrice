@@ -202,7 +202,7 @@ void changeLife(Server_Player *player,
     }
     // A gain (also SetLife / ExchangeLife upwards, CR 119.5) goes through the "plus N" and "twice"
     // lines; 0 and a locked gain were settled above and stay 0. The undo step keeps what really came.
-    // S5c: a loss goes through the `LifeReduced` lines that limit it (Worship and the like), when it is damage.
+    // A loss goes through the `LifeReduced` lines that limit it (Worship and the like), when it is damage.
     Server_Game *game = player->getGame();
     if (delta != 0 && game && game->getAutomateCardEffects() && game->getRoom() && game->getRoom()->getServer()) {
         if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {

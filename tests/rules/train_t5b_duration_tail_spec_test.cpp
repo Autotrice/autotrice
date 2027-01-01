@@ -1,4 +1,4 @@
-// t5b-duration-tail: Durations: Clone, UntilUnattached, UntilHostLeavesPlay, UntilTargetedUntaps, next-turn forms;
+// Durations: Clone, UntilUnattached, UntilHostLeavesPlay, UntilTargetedUntaps, next-turn forms;
 // loseControl:*. After the coverage re-check only `duration:UntilEndOfCombatYourNextTurn` was still refused (Brazen
 // Cannonade: an Effect that only grants a MayPlay permission), so that is the form read here. Scripts are made-up
 // cards.
@@ -25,7 +25,7 @@ const QString kDuration = QStringLiteral(" | Duration$ UntilEndOfCombatYourNextT
 
 TEST(TrainT5bDurationTail, EndOfCombatOnYourNextTurnRunsAPlayPermission)
 {
-    // The one remaining reason of the slice: the permission lasts through the combat of the permitted player's
+    // The one remaining reason: the permission lasts through the combat of the permitted player's
     // next turn, not to the end of the turn.
     const QStringList reasons =
         effectReasons(QStringLiteral("DB$ Effect | StaticAbilities$ Play | RememberObjects$ Remembered") + kDuration,

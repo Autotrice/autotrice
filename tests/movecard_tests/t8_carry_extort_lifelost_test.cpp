@@ -53,7 +53,7 @@ using movecard_test::QuietUserInterface;
 
 using movecard_test::ScriptedServer;
 
-// Made-up cards in Forge syntax: the keyword line is exactly what the slice expands. `Test Bolt` costs two mana
+// Made-up cards in Forge syntax: the keyword line is exactly what gets expanded. `Test Bolt` costs two mana
 // and `Test Cheap` one, so a cast of each says what the Increment gate sees.
 const char *kScripts[][2] = {
     {"extorter", "Name:Test Extorter\nManaCost:1 W/B\nTypes:Creature Human Cleric\nPT:1/2\nK:Extort\n"},

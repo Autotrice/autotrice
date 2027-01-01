@@ -197,7 +197,7 @@ TEST_F(FightTest, SupportCheck)
             .isEmpty());
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("DB$ Fight | Defined$ Targeted | ValidTgts$ Creature")).isEmpty());
-    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Fight")), QStringList{}); // A1: reads Defined$ Self
+    EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Fight")), QStringList{}); // Reads Defined$ Self
     // Rivals' Duel's TargetsWithoutSameCreatureType$ True is checked against the drawn targets; only the True
     // flag is read.
     EXPECT_EQ(
@@ -378,7 +378,7 @@ TEST_F(FightTest, PlannedCounterAndPumpAreCountedOnceInTheDamage)
 
 TEST(FightPlanContext, LeavingIsFalseWhenTheContextHasNoIsLeaving)
 {
-    // A4: a context built without isLeaving (a replacement body's) must answer false, not throw bad_function_call.
+    // A context built without isLeaving (a replacement body's) must answer false, not throw bad_function_call.
     EffectPlanContext bare;
     EXPECT_FALSE(bare.leaving(nullptr));
     EffectPlanContext marked;

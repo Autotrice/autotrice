@@ -43,8 +43,11 @@ bool keywordRemovalWalkActive();
 /// is about: each may or may not be there, listed or not. A caller that asks about one keyword reads this instead of
 /// @p unknown, so a doubt about another keyword doesn't stop it.
 /// The keywords a face-down permanent has before anything is granted to it (CR 708.2a): none of its hidden face's,
-/// only the ward {2} of a cloaked or Disguise permanent (CR 701.58a, 702.168a). Empty off the battlefield.
-QStringList faceDownBaseKeywords(const rules::CardScriptLibrary &library, const Server_Card *card);
+/// only the ward {2} of one cloaked or cast for its disguise cost (CR 701.58a, 702.168a). Empty off the battlefield.
+QStringList faceDownBaseKeywords(const Server_Card *card);
+/// Whether @p card's own face has Disguise, hidden or not. Asked once, as a face-down spell becomes a permanent; what
+/// it says is hidden, so nothing else may read it from a face-down permanent.
+bool hasDisguise(const rules::CardScriptLibrary &library, const Server_Card *card);
 
 QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
                              const Server_Card *card,
@@ -91,7 +94,7 @@ struct BlockChange
     int attackerCardId = -1;
     int blockerPlayerId = -1;
     int blockerCardId = -1;
-    /// Offer AttackerBlocked too: the attacker was not blocked before this change.
+    /// Offer AttackerBlocked too: when the attacker was not blocked before.
     bool becomesBlocked = true;
 };
 

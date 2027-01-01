@@ -54,7 +54,7 @@ namespace effectsupport
 {
 namespace
 {
-/// S5a: whether the `CheckSVar$` / `SVarCompare$` gate of a CantPreventDamage static holds now, measured from
+/// Whether the `CheckSVar$` / `SVarCompare$` gate of a CantPreventDamage static holds now, measured from
 /// @p holder's side of the table (the spell itself for an `EffectZone$ Stack` line). An undecidable gate does not
 /// apply the static: prevention stays on.
 bool cantPreventConditionHolds(Server_Game *game,
@@ -115,7 +115,7 @@ bool anyCantPrevent(Server_Game *game, const rules::CardScriptLibrary &library, 
             return true;
         }
     }
-    // S5a: a spell's own line on the stack (`ValidSource$ Spell.Self | EffectZone$ Stack`): its damage can't be
+    // A spell's own line on the stack (`ValidSource$ Spell.Self | EffectZone$ Stack`): its damage can't be
     // prevented while it resolves.
     for (Server_Player *player : serverrules::livePlayers(game)) {
         const Server_CardZone *stack = player->getZones().value(ZoneNames::STACK);
@@ -434,7 +434,7 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                               const QString &holderZone) {
         return filtersRuleOut(library, spec, p, holder, holderZone, affected, moves, subject);
     };
-    // C1-1: with a scope active, no replacement line anywhere in these events means neither scan below can block.
+    // With a scope active, no replacement line anywhere in these events means neither scan below can block.
     // The check on `affected` above reads a card that may be off the battlefield, so it stays in front; the finality
     // check at the end stays behind.
     bool noReplacementForEvents = false;
@@ -485,7 +485,7 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                                               spec.kind == rules::ReplacementSpec::DamageRedirectLine ||
                                               (spec.kind == rules::ReplacementSpec::DamageCounterRemovalLine &&
                                                !subject.appliesCounterRemoval))) ||
-                    // C3b: only combat damage runs the body (damageBody); every other damage path refuses.
+                    // Only combat damage runs the body (damageBody); every other damage path refuses.
                     spec.kind == rules::ReplacementSpec::DamageBodyLine ||
                     (redirectsBlock &&
                      (spec.kind == rules::ReplacementSpec::GraveyardRedirect ||
@@ -526,7 +526,7 @@ const Server_Card *firstBlocker(const rules::CardScriptLibrary &library,
                 // planning), CounterAmountLine (applied by forEachCounterLine) and Inert lines can avoid blocking from
                 // an Effect; every other kind (amounts, tokens, draws, counters, ETB tap/untap, unsupported) is never
                 // applied from an Effect and must refuse rather than being silently ignored.
-                // RX3: a once-only line that sends the damage to a player is applied by damageRedirect, which the
+                // A once-only line that sends the damage to a player is applied by damageRedirect, which the
                 // callers that apply amount lines also run.
                 // A DamageDone amount line an Effect holds (ActiveZones$ Command) is applied by
                 // replacedDamageAmount, which the callers that set appliesDamageAmount run; a "put counters instead"

@@ -8,13 +8,13 @@
 #include <QList>
 
 /**
- * CS8: where floating and spent mana came from (Treasure, creature, ...). Pure types with no dependencies beyond
+ * Where floating and spent mana came from (Treasure, creature, ...). Pure types with no dependencies beyond
  * ValidSelector's Match, so SpellFacts can carry them. The ledger itself is RestrictedMana (restricted_mana.h).
  */
 namespace rules
 {
 
-/// CS8: what kind of permanent a tap came from (bit mask in ProvenanceLot::facts).
+/// What kind of permanent a tap came from (bit mask in ProvenanceLot::facts).
 struct ManaOrigin
 {
     enum Fact
@@ -34,7 +34,7 @@ struct ManaOrigin
     }
 };
 
-/// CS8: mana of one type floating in the pool and where it came from (the tapped permanent: its facts when tapped,
+/// Mana of one type floating in the pool and where it came from (the tapped permanent: its facts when tapped,
 /// and its id + zoneChanges). Every tap adds one, restricted or not, beside the restricted lots.
 struct ProvenanceLot
 {
@@ -59,7 +59,7 @@ struct ProvenanceLot
     }
 };
 
-/// CS8: the mana spent on one spell, as a count range per fact. Mana tapped during the payment is counted exactly; mana
+/// The mana spent on one spell, as a count range per fact. Mana tapped during the payment is counted exactly; mana
 /// that was already floating counts as low (all other mana went first) to high (all mana of the fact went first).
 /// Mana of an unknown origin (not tapped) may have any fact, so it only widens high.
 struct SpentProvenance

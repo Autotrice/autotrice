@@ -1,4 +1,4 @@
-// StoreSVar Calculate/CountSVar forms and conditions: StoreSVar Calculate/CountSVar forms and conditions
+// StoreSVar Calculate/CountSVar forms and conditions
 // Scripts are made-up cards.
 
 #include "test_helpers.h"

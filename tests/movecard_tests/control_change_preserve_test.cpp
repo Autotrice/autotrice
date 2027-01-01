@@ -1,5 +1,5 @@
 /** @file control_change_preserve_test.cpp
- *  @brief S5-2: Non-zone-move control change (preserve buffs, arrows, attachments).
+ *  @brief Non-zone-move control change (preserve buffs, arrows, attachments).
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

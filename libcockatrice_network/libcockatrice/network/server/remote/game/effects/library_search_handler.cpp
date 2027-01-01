@@ -288,12 +288,8 @@ public:
                     // `WithCountersType$`: like Tapped$, state of this battlefield visit: undo moves the card back
                     // and that clears the counters, so the step needs no counter undo of its own.
                     for (const QString &eachType : rules::splitTrimmed(counterType, QLatin1Char(','))) {
-                        const int landing = effecthandlers::enterCounterCount(receiver->getGame(), entered, receiver,
-                                                                              eachType, counterAmount);
-                        if (landing > 0) {
-                            (void)mutators::setCardCounterByType(ges, receiver->getPlayerId(), to,
-                                                                 const_cast<Server_Card *>(entered), eachType, landing);
-                        }
+                        effecthandlers::addCounters(ges, receiver, to, const_cast<Server_Card *>(entered), eachType,
+                                                    counterAmount);
                     }
                 }
                 if (entered && attachHost) {
@@ -418,7 +414,7 @@ private:
     Search search = Search::None; ///< See setSearch
 };
 
-/// ZO1: one named library card (`Defined$ TopOfLibrary`) goes to the hand, graveyard or exile (face down on request),
+/// One named library card (`Defined$ TopOfLibrary`) goes to the hand, graveyard or exile (face down on request),
 /// or to the bottom of the library. No shuffle, so the undo records where the card lay and puts it back there.
 class NamedLibraryMoveEffect : public PlannedEffect
 {
@@ -1500,7 +1496,7 @@ QString effecthandlers::planLibraryRemembered(const rules::ScriptAbility &link,
 {
     const QString manual = QStringLiteral("this move of remembered library cards is not resolved by the server yet");
     using Zone = rules::ZoneMoveSpec::Zone;
-    // ZO1: `Defined$ TopOfLibrary` names the caster's top card as the line resolves, so nothing earlier has to
+    // `Defined$ TopOfLibrary` names the caster's top card as the line resolves, so nothing earlier has to
     // remember it (only a `ConditionDefined$ Remembered` gate reads the earlier link's cards).
     const bool fromBottom = spec.defined == QLatin1String("BottomOfLibrary");
     const bool top = spec.defined == QLatin1String("TopOfLibrary") || fromBottom;

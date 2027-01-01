@@ -66,10 +66,10 @@ class StaticGrants
 public:
     /// With @p costLines the grantors are the `AddStaticAbility$` lines of cost modes (`costStatics`),
     /// read only by the cost reader; otherwise the keyword and P/T ones (`otherStatics`).
-    /// AG2: with @p combatLines the grantors are the combat-mode ones (`combatStatics`), and `of` also returns the
+    /// With @p combatLines the grantors are the combat-mode ones (`combatStatics`), and `of` also returns the
     /// receiver's live Animate `staticAbilities$` lines (an `EndOfTurnBuff::addStatics`, read only for combat modes and
     /// CantRegenerate).
-    /// R6a: @p playLines reads the `MayPlay$` ones, @p panharmoniconLines the `Panharmonicon` ones, and
+    /// @p playLines reads the `MayPlay$` ones, @p panharmoniconLines the `Panharmonicon` ones, and
     /// @p replacementLines the `AddReplacementEffect$` ones (an `Event$` line each).
     /// With @p onlyKey only grantors that may grant a line with that parameter count (rules::staticMayCarry).
     StaticGrants(Server_Game *game,
@@ -269,7 +269,7 @@ GrantedAbilityLine grantedAbilityLineOf(const rules::CardScriptLibrary &library,
 /// The text a granted-ability token keeps in `offeredTriggerSvar`.
 QString grantedAbilityToken(const rules::CardFace &face, const QString &svar);
 
-/// D2: the `Server_Card::addActivation` key that counts `ActivationLimit$` uses of one granted ability on the
+/// The `Server_Card::addActivation` key that counts `ActivationLimit$` uses of one granted ability on the
 /// permanent that has it: one count per grantor face and SVar, read from the token text @p grantToken.
 int grantedAbilityLimitKey(const QString &grantToken);
 

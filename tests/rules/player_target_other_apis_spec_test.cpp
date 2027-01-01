@@ -1,4 +1,4 @@
-// M2-2: player targets on GainControl (mass take from a targeted player, `Player.!CardOwner`), CopyPermanent and other
+// Player targets on GainControl (mass take from a targeted player, `Player.!CardOwner`), CopyPermanent and other
 // apis. Scripts are made-up cards.
 
 #include <gtest/gtest.h>

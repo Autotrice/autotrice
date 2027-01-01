@@ -1,4 +1,4 @@
-// A1: targets:none in gain_control.cpp: A1: targets:none in gain_control.cpp
+// Targets:none in gain_control.cpp
 // Scripts are made-up cards.
 
 #include "test_helpers.h"

@@ -1,5 +1,5 @@
 /** @file card_eot_buffs_test.cpp
- *  @brief Tests for until-end-of-turn buffs from Pump and PumpAll (named counters plan, S3).
+ *  @brief Tests for until-end-of-turn buffs from Pump and PumpAll (named counters plan).
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */

@@ -1,5 +1,5 @@
 /** @file t6_repl_dmg_redirect_test.cpp
- *  @brief t6-repl-dmg-redirect: a DamageDone redirect whose damage goes to the permanent an aura or equipment is
+ *  @brief A DamageDone redirect whose damage goes to the permanent an aura or equipment is
  *         attached to, and a permanent's own redirect gated by `IsPresent$` ("as long as CARDNAME is untapped").
  *         Uses made-up scripts in the shapes the Forge cards use.
  *  @ingroup Tests

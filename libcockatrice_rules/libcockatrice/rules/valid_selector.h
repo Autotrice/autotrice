@@ -462,11 +462,11 @@ struct CardFacts
     /// activations are their loyalty abilities (recorded per turn epoch); activatedKnown is false elsewhere.
     bool activatedKnown = false;
     bool activatedThisTurn = false;
-    /// CS3: the mana spent to cast the card, per type in `WUBRGC` order (a ChangesZone `ManaSpent$ <colour>` reads it
+    /// The mana spent to cast the card, per type in `WUBRGC` order (a ChangesZone `ManaSpent$ <colour>` reads it
     /// on the entering permanent); empty when the server did not record a payment, which leaves the question
     /// unanswered.
     QList<int> manaSpent;
-    /// CS8: where the mana spent to cast the card came from, as low/high counts for the facts a selector reads
+    /// Where the mana spent to cast the card came from, as low/high counts for the facts a selector reads
     /// (`ManaFromTreasure`, `ManaFromArtifact`, `ManaFromCreature`, in that order). spentFromKnown is false when the
     /// server recorded no payment, which leaves the question unanswered.
     bool spentFromKnown = false;

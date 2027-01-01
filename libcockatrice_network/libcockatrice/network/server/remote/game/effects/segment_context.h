@@ -117,7 +117,7 @@ struct SegmentContext
     bool nonDrawStepPlanned = false;
     int nextTokenGroup = 0;
     bool spellSelfExile = false;
-    bool retireOfferedEffect = false; ///< P3b: the static chain of an Effect trigger exiles the Effect itself
+    bool retireOfferedEffect = false; ///< The static chain of an Effect trigger exiles the Effect itself
     rules::ZoneMoveSpec exileCounters;
     RememberedCards remembered;
     /// SPLICE: the SVars of the cards spliced onto the spell, under their final (per-card) names.
@@ -156,7 +156,7 @@ struct SegmentContext
     int rollsPlanned = 0;
     int offersPlanned = 0;
     int randomCharmsPlanned = 0;
-    /// review-G6-L3: the supportedLinks the plan expands late when it reaches them (late_link.h), by index.
+    /// The supportedLinks the plan expands late when it reaches them (late_link.h), by index.
     QList<LateLink> lateLinks;
 };
 

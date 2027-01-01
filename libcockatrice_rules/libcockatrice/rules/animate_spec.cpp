@@ -330,7 +330,7 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
             continue;
         }
         const ScriptAbility line = ScriptAbility::parse(svars.value(name));
-        // AG2: a combat mode, or CantRegenerate, is the receiver's own static for the animation's duration: the
+        // A combat mode, or CantRegenerate, is the receiver's own static for the animation's duration: the
         // server keeps the SVar name on the buff and the combat readers take the line from the grantor's face.
         if (line.isValid() && line.kind == QLatin1String("Mode") &&
             (isGrantedCombatMode(line.api) || line.api == QLatin1String("CantRegenerate") ||
@@ -421,7 +421,7 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
             }
             continue;
         }
-        // AG3: `Mode$ Continuous | Affected$ You | AdjustLandPlays$ N` is a land-play static of the animated
+        // `Mode$ Continuous | Affected$ You | AdjustLandPlays$ N` is a land-play static of the animated
         // permanent's controller for the animation's duration. The server reads it from the buff (maxLandPlays), so
         // it ends with the buff; a gated, off-battlefield or otherwise unreadable line stays manual.
         if (line.isValid() && line.kind == QLatin1String("Mode") && line.api == QLatin1String("Continuous") &&
@@ -439,7 +439,7 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
             }
             continue;
         }
-        // AG4: a cost static (`Mode$ ReduceCost` / `RaiseCost`, ValidCard self) is priced for the animated
+        // A cost static (`Mode$ ReduceCost` / `RaiseCost`, ValidCard self) is priced for the animated
         // permanent like a Continuous `AddStaticAbility$` one: the cost readers read the buff's statics and
         // "Self" in the line is the receiver. A gated line or one affecting other permanents stays manual.
         if (line.isValid() && CostModifier::isCostModifier(line) &&
@@ -560,7 +560,7 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
         // A characteristic-defining line has no Affected$: it is the permanent's own.
         namesSelf = namesSelf || (cda && !anyAffected);
         if (!selfKeywordsOnly || !namesSelf) {
-            // AG2: a mode no reader takes names itself, so the coverage dump shows what is left per mode.
+            // A mode no reader takes names itself, so the coverage dump shows what is left per mode.
             refuse(spec, line.isValid() && line.kind == QLatin1String("Mode") && line.api != QLatin1String("Continuous")
                              ? QStringLiteral("grants:staticAbilities.") + line.api
                              : QStringLiteral("grants:staticAbilities"));

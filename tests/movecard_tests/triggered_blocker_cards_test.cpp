@@ -269,7 +269,7 @@ protected:
         return found;
     }
 
-    /// G1a: the two blockers' identical triggers share one token; this is the blocker its current member recorded (the
+    /// The two blockers' identical triggers share one token; this is the blocker its current member recorded (the
     /// one a Resolve acts on next).
     static Server_Card *currentBlocker(Server_Player *player)
     {
@@ -291,7 +291,7 @@ TEST_F(TriggeredBlockerCardsTest, ADoubleBlockGivesTwoTriggersEachDestroyingItsO
     Server_Card *first = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *second = place(players[1], "Test Bear", ZoneNames::TABLE);
     blockedAttack("Test Destroyer", {first, second});
-    // G1a: one token standing for both triggers; each Resolve takes one member and destroys that member's blocker.
+    // One token standing for both triggers; each Resolve takes one member and destroys that member's blocker.
     ASSERT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(offers(players[0]).first()->getOfferCount(), 2);
     const Server_Card *firstHit = currentBlocker(players[0]);
@@ -312,7 +312,7 @@ TEST_F(TriggeredBlockerCardsTest, ADoubleBlockPumpsAndCountersEachOwnBlocker)
     Server_Card *first = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *second = place(players[1], "Test Bear", ZoneNames::TABLE);
     blockedAttack("Test Pumper", {first, second});
-    // G1a: one token for both triggers; the Resolve acts on the current member's blocker only.
+    // One token for both triggers; the Resolve acts on the current member's blocker only.
     ASSERT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(offers(players[0]).first()->getOfferCount(), 2);
     const Server_Card *hit = currentBlocker(players[0]);
@@ -330,7 +330,7 @@ TEST_F(TriggeredBlockerCardsTest, PutCounterGoesOnTheBlockerAndUndoTakesItOff)
     Server_Card *first = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *second = place(players[1], "Test Bear", ZoneNames::TABLE);
     blockedAttack("Test Grower", {first, second});
-    // G1a: one token for both triggers; the Resolve acts on the current member's blocker only.
+    // One token for both triggers; the Resolve acts on the current member's blocker only.
     ASSERT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(offers(players[0]).first()->getOfferCount(), 2);
     Server_Card *hit = currentBlocker(players[0]);

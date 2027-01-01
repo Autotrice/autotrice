@@ -1,5 +1,5 @@
 /** @file phase_triggers_test.cpp
- *  @brief Phase triggers offered when the turn reaches a phase (trigger-types slice 3).
+ *  @brief Phase triggers offered when the turn reaches a phase.
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */

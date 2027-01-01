@@ -1,5 +1,5 @@
 /** @file t5_static_cast_restrict_test.cpp
- *  @brief t5b-static-cast-restrict: the Caster$ / Activator$ suffixes that name a player relative to the static's
+ *  @brief The Caster$ / Activator$ suffixes that name a player relative to the static's
  *         source (`Player.EnchantedBy`, `Player.EnchantedController`, `Player.attackedBySourceThisCombat`).
  *         Made-up cards in Forge syntax.
  *  @ingroup Tests

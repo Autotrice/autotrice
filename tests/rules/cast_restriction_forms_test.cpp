@@ -1,5 +1,5 @@
 /** @file cast_restriction_forms_test.cpp
- *  @brief The CantBeCast / CantBeActivated / ReduceCost forms read since this slice. Lines are `S:` values as
+ *  @brief The CantBeCast / CantBeActivated / ReduceCost forms that are read. Lines are `S:` values as
  *         they appear in Forge scripts (CR 101.2, 601.3, 602.5, 601.2f).
  *  @ingroup Tests
  */

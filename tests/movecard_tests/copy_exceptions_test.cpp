@@ -324,7 +324,7 @@ TEST_F(CopyExceptionsTest, EachOpponentGetsTheirOwnTokenWithThreePlayersAndUndoR
 
 TEST_F(CopyExceptionsTest, ALinkThatPutsCountersOnTheTokensReadsThemThroughATokenGroup)
 {
-    // Q5b: counters on the remembered tokens are acted on (the tokens are filed under a token group), no longer manual.
+    // Counters on the remembered tokens are acted on (the tokens are filed under a token group), no longer manual.
     Server_Card *bear = put(players[0], "Test Bear");
     ASSERT_EQ(cast(players[1], "Test Reader", bear), Response::RespOk) << refusal().toStdString();
     ASSERT_EQ(tokensOf(players[1]), 1);
@@ -401,7 +401,7 @@ TEST_F(CopyExceptionsTest, NearMissesStayManual)
     put(players[0], "Test Bear");
     Server_Card *shell = put(players[0], "Test Shell");
     for (const char *line : {"DB$ Clone | Choices$ Creature.Other | NewName$ X | GainThisAbility$ True",
-                             // Duration$ UntilYourNextTurn is supported since J7.
+                             // Duration$ UntilYourNextTurn is supported.
                              "DB$ Clone | Choices$ Creature.Other | NewName$ ChosenName"}) {
         EffectPlan plan;
         EXPECT_FALSE(planClone(line, shell, plan).isEmpty()) << line;

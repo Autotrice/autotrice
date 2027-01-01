@@ -145,7 +145,7 @@ TEST(DamageRunchainSpecTest, PutCounterUnsupportedForms)
               ReplacementSpec::Unsupported);
 }
 
-// RX2: an Effect's once-only line with a GainLife body then the self-exile tail is judged as a plain prevention.
+// An Effect's once-only line with a GainLife body then the self-exile tail is judged as a plain prevention.
 namespace
 {
 const QString kOnceLine =

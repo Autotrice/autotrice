@@ -1,5 +1,5 @@
 /** @file t5_repl_prevent_filters_test.cpp
- *  @brief t5b-repl-prevent-filters: the filter words a `Event$ DamageDone` prevention line may carry
+ *  @brief The filter words a `Event$ DamageDone` prevention line may carry
  *         (`ActiveZones$` and the `NamedCard` source / target form) and the `ReplaceDamage` shield bodies
  *         whose amount is a named SVar. Made-up scripts only.
  *  @ingroup Tests

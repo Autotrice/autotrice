@@ -193,7 +193,7 @@ TEST(T8_228TriggerPlayers, PhaseCheckDefinedPlayerOtherConditionsStayManual)
 }
 
 // ---------------------------------------------------------------- Carried reasons that stay manual
-// Each is documented in the PR's Still manual section with the exact thing that is missing.
+// Each lacks a specific piece, named below.
 
 TEST(T8_228TriggerPlayers, BecomeMonarchValidPlayerOfRememberedPlayerStaysManual)
 {

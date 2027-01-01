@@ -173,7 +173,7 @@ QStringList reasonsOf(const QString &file)
     return out;
 }
 
-/// A target card of the slice and the reasons that still keep it manual ("" once it parses fully).
+/// A target card and the reasons that still keep it manual ("" once it parses fully).
 struct SliceCard
 {
     const char *file;

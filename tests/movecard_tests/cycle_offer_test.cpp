@@ -383,7 +383,7 @@ TEST_F(CycleOfferTest, ASpectatorWithAnIdGetsTheByNameAnswer)
 TEST_F(CycleOfferTest, ATypeCyclingGrantListsOneNumberedEntryAndNoPlainOne)
 {
     startGame();
-    // R2b: a TypeCycling grant is its own line (index 1, after the printed ones), not plain Cycling at index 0.
+    // A TypeCycling grant is its own line (index 1, after the printed ones), not plain Cycling at index 0.
     ASSERT_NE(put(players[0], QStringLiteral("Test Type Grant")), nullptr);
     Server_Card *card = inHand(players[0], QStringLiteral("Test Plain"));
     ASSERT_NE(card, nullptr);

@@ -106,7 +106,7 @@ Types:Enchantment
 S:Mode$ Continuous | Affected$ Creature.Sliver | AddStaticAbility$ FlyST
 SVar:FlyST:Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying
 )";
-// J2c: the max-speed shape: a gated self grant whose inner line carries `Secondary$ True` (a repeated text line).
+// The max-speed shape: a gated self grant whose inner line carries `Secondary$ True` (a repeated text line).
 const char *kMarkedHive =
     R"(Name:Test Marked Hive
 ManaCost:2
@@ -115,7 +115,7 @@ S:Mode$ Continuous | Affected$ Creature.Sliver | IsPresent$ Creature.YouCtrl | P
 SVar:MarkedST:Mode$ Continuous | Secondary$ True | AffectedDefined$ Self | AddPower$ 1 | AddToughness$ 2
 SVar:MarkedKW:Mode$ Continuous | Secondary$ True | AffectedDefined$ Self | AddKeyword$ Deathtouch
 )";
-// AG1: `Secondary$ True` on the outer line and an AI-hint AddSVar$ beside the grant: both are inert, the grant runs.
+// `Secondary$ True` on the outer line and an AI-hint AddSVar$ beside the grant: both are inert, the grant runs.
 const char *kOuterMarkedHive =
     R"(Name:Test Outer Marked Hive
 ManaCost:2

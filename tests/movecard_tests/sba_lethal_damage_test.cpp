@@ -737,7 +737,7 @@ TEST_F(LethalTest, LethalVerdictIsTheOneDecisionBehindTheLadderAndTheSbaFinder)
     EXPECT_EQ(creaturedamage::lethalVerdict(lib, bear, 2, 3, 2, false), LethalVerdict::Survives);
     // Deathtouch is lethal with any damage, or none (-1/-1 counters).
     EXPECT_EQ(creaturedamage::lethalVerdict(lib, bear, 0, 3, 0, true), LethalVerdict::Lethal);
-    // The verdict keeps develop's `damage >= toughness`: a creature with no toughness and damage is lethal (the
+    // The verdict keeps `damage >= toughness`: a creature with no toughness and damage is lethal (the
     // ladder guards "nothing marked" itself; the SBA finder uses lethalLeft, which skips toughness <= 0).
     EXPECT_EQ(creaturedamage::lethalVerdict(lib, bear, 1, 0, 1, false), LethalVerdict::Lethal);
     EXPECT_EQ(creaturedamage::lethalVerdict(lib, bear, 1, -1, 1, false), LethalVerdict::Lethal);

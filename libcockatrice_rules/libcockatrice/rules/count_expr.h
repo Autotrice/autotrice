@@ -128,7 +128,7 @@ struct BoardView
     /// Whether the spell being resolved was cast from exile after being foretold
     /// (`Condition$ Foretold`, CR 702.143); unset when the server has no record, so it stays manual.
     std::optional<bool> foretold;
-    /// CS3: whether the spell being resolved was cast for an alternative cost (`Count$AltCost.A.B`: A if so, else B);
+    /// Whether the spell being resolved was cast for an alternative cost (`Count$AltCost.A.B`: A if so, else B);
     /// unset when the server did not charge the cost (a manual cast), so the amount stays manual.
     std::optional<bool> altCostPaid;
     /// Whether the spell being resolved was cast for its madness cost (`Count$Madness.A.B`: A if so, else B); unset
@@ -144,7 +144,7 @@ struct BoardView
     /// `Count$xColorPaid <C>`: how much of X was paid with each type of mana (`WUBRGC` order). Set only when the
     /// server could settle the split from the mana spent and the printed cost; unset keeps the amount manual.
     std::optional<QList<int>> xColorPaid;
-    /// CS9: the mana spent on the spell or permanent being resolved, by where it came from
+    /// The mana spent on the spell or permanent being resolved, by where it came from
     /// (`Count$CastTotalManaSpent Snow`); unset when the server has no record, so the amount stays manual.
     std::optional<SpentProvenance> spentFrom;
     /// The total mana spent to cast the spell that set a SpellCast trigger off (`TriggeredCard$CastTotalManaSpent`);
@@ -169,7 +169,7 @@ struct BoardView
     std::optional<bool> castFromHand;
     /// Whether it was cast from a graveyard (`Count$wasCastFromGraveyard.A.B`); unset like castFromHand.
     std::optional<bool> castFromGraveyard;
-    /// CS4: cast from exile (`Count$wasCastFromExile.A.B`), from the controller's library
+    /// Cast from exile (`Count$wasCastFromExile.A.B`), from the controller's library
     /// (`Count$wasCastFromYourLibrary.A.B`), and cast during its controller's own main phase
     /// (`Count$IfCastInOwnMainPhase.A.B`); unset like castFromHand.
     std::optional<bool> castFromExile;
@@ -245,7 +245,7 @@ struct BoardView
     /// `CardManaCost`, the same for `Equipped$`; EffectPlanContext::sourcePermanent's getParentCard()); unset when
     /// the source isn't attached to anything.
     std::optional<CardFacts> attachedHostCard;
-    /// R6a: the card a granted ability was printed on (`OriginalHost$CardPower`, `$CardCounters.ALL`), read from
+    /// The card a granted ability was printed on (`OriginalHost$CardPower`, `$CardCounters.ALL`), read from
     /// the resolving ability token's grantor; unset when the ability was printed or the grantor is gone.
     std::optional<CardFacts> originalHostCard;
     /// The cards an earlier link of this resolve remembered (`Remembered$Amount`, `Remembered$CardPower`,
@@ -539,7 +539,7 @@ public:
     /// `Number$3`), or the name of an SVar holding one. A leading `-` negates it (`NumAtt$ -X`) and a leading `+`
     /// is ignored (`+X`). Plain integers are the caller's business.
     static CountExpr parseAmount(const QString &text, const QMap<QString, QString> &svars);
-    /// CS3: `Count$AltCost.A.B`'s chosen result, A when @p altCostPaid else B. Unset when @p text is not that count.
+    /// `Count$AltCost.A.B`'s chosen result, A when @p altCostPaid else B. Unset when @p text is not that count.
     /// For callers that hold the alternative-cost fact outside a BoardView (the resolving spell's cost record).
     static std::optional<QString> altCostResult(const QString &text, bool altCostPaid);
     /// `PlayerCountOpponents$HasPropertyIsCorrupted` (CR 601.2c: the count of targets is fixed as the spell is cast):

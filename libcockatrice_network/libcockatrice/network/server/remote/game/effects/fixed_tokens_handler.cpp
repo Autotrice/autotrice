@@ -106,7 +106,7 @@ public:
             return QStringLiteral("%1 is not resolved by the server yet").arg(link.api);
         }
         const QString defined = rules::FixedTokensLinkSpec(link).defined().trimmed();
-        // DR2c: Defined$ Targeted / ParentTarget / TargetedController names the player who makes the tokens.
+        // Defined$ Targeted / ParentTarget / TargetedController names the player who makes the tokens.
         // ValidTgts$ names that player directly ("target player investigates").
         QList<Server_Player *> makers{ctx.caster};
         if (ctx.targeted) {

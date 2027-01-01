@@ -1,4 +1,4 @@
-// T6 flow, second pass: a Prompt or Branch whose inputs come from an earlier link of the same resolve
+// Flow: a Prompt or Branch whose inputs come from an earlier link of the same resolve
 // (changezone, discard, token, sacrifice, draw ...). A vote, dice roll or clash is spliced into the chain, and the
 // server only pauses a chain it can follow link by link (pausableChain), so a pick inside a branch after an earlier
 // change stays manual; the modes of a Charm that opens the chain can be followed; a sacrifice of the

@@ -1,5 +1,5 @@
 /** @file t8_482_damage_to_a_creature_replaced_by_other_test.cpp
- *  @brief Focused slice tests
+ *  @brief Focused tests
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

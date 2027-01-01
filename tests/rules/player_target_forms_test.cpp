@@ -74,7 +74,7 @@ TEST(PlayerTargetFormsTest, ChoosePlayerAcceptsEverySpellingOfOpponents)
     EXPECT_EQ(check("DB$ ChoosePlayer | Defined$ You | Choices$ Player.Active"), QStringList{});
 }
 
-// S1a2: `TargetingPlayer$` names who picks the target; `TargetingPlayerControls$ True` limits the pick to what that
+// `TargetingPlayer$` names who picks the target; `TargetingPlayerControls$ True` limits the pick to what that
 // player controls. The rules side accepts the forms the server can read and refuses the rest.
 TEST(PlayerTargetFormsTest, TargetingPlayerOpponentIsReadOnTheTargetedApis)
 {

@@ -64,7 +64,7 @@ using movecard_test::ScriptedServer;
 
 const char *kGiant = "Name:Test Giant\nManaCost:3 G\nTypes:Creature Giant\nPT:3/3\n";
 const char *kBear = "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n";
-// J5c: made-up sources whose abilities read the combat relation to the source.
+// Made-up sources whose abilities read the combat relation to the source.
 const char *kReaper =
     "Name:Test Reaper\nManaCost:3 B\nTypes:Creature Reaper\nPT:3/3\n"
     "A:AB$ Destroy | Cost$ 0 | ValidTgts$ Creature.blockingSource | SpellDescription$ Kill a blocker.\n";
@@ -267,7 +267,7 @@ TEST(BlockingSourceSupport, TargetsAndDestroyAllOfTheSourcesBlockersAreAutomated
     // source's combat relations (automated through the combat IsPresent parse).
     EXPECT_TRUE(
         reasons("AB$ Pump | Cost$ R | Defined$ Self | NumAtt$ +2 | IsPresent$ Creature.blockingSource").isEmpty());
-    // Q1c: the group APIs that fill combat relations now accept them (a source that sacrifices itself still refuses).
+    // The group APIs that fill combat relations now accept them (a source that sacrifices itself still refuses).
     EXPECT_TRUE(reasons("DB$ TapAll | ValidCards$ Creature.blockingSource").isEmpty());
     EXPECT_TRUE(reasons("SP$ PumpAll | ValidCards$ Creature.blockedBySource | NumAtt$ -1").isEmpty());
     EXPECT_FALSE(reasons("AB$ TapAll | Cost$ Sac<1/CARDNAME> | ValidCards$ Creature.blockingSource").isEmpty());

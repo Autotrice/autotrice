@@ -367,7 +367,7 @@ TEST(T8817AfterEffect, ANonPlainCountingLinkWithALinkAfterItStaysManual)
         << reasonsOf(script).join(',').toStdString();
 }
 
-// The other cards of this slice stay refused with the reason they raise today.
+// The other cards stay refused with the reason they raise today.
 TEST(T8817AfterEffect, TheRestStayManual)
 {
     EXPECT_EQ(reasonsOf(kIronMan).join(',').toStdString(), "prompt:after-token");

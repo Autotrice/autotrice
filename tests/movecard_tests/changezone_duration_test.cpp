@@ -47,7 +47,7 @@ using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // R1b made-up faces: a ChangeZoneAll exile until the host leaves, and a Defined$ self exile.
+    // Made-up faces: a ChangeZoneAll exile until the host leaves, and a Defined$ self exile.
     {"sweeper",
      "Name:Test Sweeper\nManaCost:3 W\nTypes:Creature Cleric\nPT:2/2\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigSweep | "

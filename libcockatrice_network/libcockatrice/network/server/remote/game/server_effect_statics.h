@@ -81,10 +81,10 @@ struct EffectStatic
     /// `BoonAmount$ N`: the boon's remaining offers (0 when not a boon). Each offer spends one; the effect is
     /// removed when the last one resolves (server_card_effects BOON).
     int boonRemaining = 0;
-    /// CE6: the effect ends when an imprinted card leaves the zone it was imprinted in (an end trigger on
+    /// The effect ends when an imprinted card leaves the zone it was imprinted in (an end trigger on
     /// `IsImprinted`; `exileOnMoved` is the same for the remembered set).
     bool exileOnImprintedMoved = false;
-    /// CS6: `ForgetOnCast$ <selector>`: the effect waits for the next spell its controller casts that the selector
+    /// `ForgetOnCast$ <selector>`: the effect waits for the next spell its controller casts that the selector
     /// matches, then is bound to it (@ref boundSpell): its statics apply to that spell only, and it ends when the spell
     /// leaves the stack. Unbound, its statics apply to nothing.
     QString forgetOnCast;
@@ -271,7 +271,7 @@ struct EffectStaticSource
     QString chosenColor;               ///< the spell's chosen colour, read by a line as `ChosenColor`
     QString chosenName;                ///< the spell's chosen name, read by a line as `NamedCard`
     std::optional<int> chosenPlayerId; ///< the player a `ChoosePlayer` link picked, read as `ChosenPlayer`
-    /// CS6: a `ForgetOnCast$` effect bound to a spell: its statics apply to that card only (null for any other effect).
+    /// a `ForgetOnCast$` effect bound to a spell: its statics apply to that card only (null for any other effect).
     const Server_Card *scopedTo = nullptr;
     bool imprints = false;                     ///< The static reads `IsImprinted` from @ref imprinted
     QList<const Server_Card *> imprinted = {}; ///< The imprinted cards still in their zones
@@ -283,27 +283,27 @@ struct EffectStaticSource
     QStringList rememberedNames = {}; ///< from EffectStatic::rememberedNames
 };
 
-/// CS6: the sources of the `ForgetOnCast$` effects that are bound to a spell on the stack (effectStaticSources leaves
+/// The sources of the `ForgetOnCast$` effects that are bound to a spell on the stack (effectStaticSources leaves
 /// every `ForgetOnCast$` effect out). Each has @ref EffectStaticSource::scopedTo set; a reader applies it to that card
 /// only. An effect still waiting for its spell has no source.
 QList<EffectStaticSource> scopedEffectStaticSources(Server_Game *game, const rules::CardScriptLibrary &library);
 
-/// CS6: binds each unbound `ForgetOnCast$` effect that @p caster controls and whose selector matches @p spell (just put
+/// Binds each unbound `ForgetOnCast$` effect that @p caster controls and whose selector matches @p spell (just put
 /// on the stack by @p caster) to it.
 void bindForgetOnCast(Server_Game *game,
                       const rules::CardScriptLibrary &library,
                       const Server_Player *caster,
                       Server_Card *spell);
 
-/// CS6: unbinds the effects bound to @p spell (a borrowed cast taken back): they wait for the next spell again.
+/// Unbinds the effects bound to @p spell (a borrowed cast taken back): they wait for the next spell again.
 void unbindForgetOnCast(Server_Game *game, const Server_Card *spell);
 
-/// CS6: ends every bound `ForgetOnCast$` effect whose spell has left the stack. When this command recorded a resolve,
+/// Ends every bound `ForgetOnCast$` effect whose spell has left the stack. When this command recorded a resolve,
 /// the ending is a step of that resolve's undo unit (undoResolve brings the effect back, bound to the spell once it is
 /// on the stack again).
 void endSpentForgetOnCast(Server_Game *game);
 
-/// CS6: runs endSpentForgetOnCast when the command that made it returns (after the resolve record is pushed).
+/// Runs endSpentForgetOnCast when the command that made it returns (after the resolve record is pushed).
 struct ForgetOnCastSweep
 {
     explicit ForgetOnCastSweep(Server_Game *_game) : game(_game)
@@ -427,11 +427,11 @@ struct EffectReplacementSource
     std::optional<int> chosenNumber; ///< `SetChosenNumber$`: read by a line as `Count$ChosenNumber`
     QString chosenColor;             ///< the spell's chosen colour, read by a line as `ChosenColor`
     QString chosenName;              ///< the spell's chosen name, read by a line as `NamedCard`
-    int effectId = -1;               ///< RX1: the EffectStatic this came from (what a once-only line retires)
-    /// RX1: parallel to @ref lines: a once-only prevention line (`ReplaceWith` ending in the self-exile tail): the
+    int effectId = -1;               ///< The EffectStatic this came from (what a once-only line retires)
+    /// Parallel to @ref lines: a once-only prevention line (`ReplaceWith` ending in the self-exile tail): the
     /// effect is used up when the line prevents damage.
     QList<bool> retiresEffect;
-    /// RX2: parallel to @ref lines: the once-only line also gives its controller life equal to the damage prevented.
+    /// Parallel to @ref lines: the once-only line also gives its controller life equal to the damage prevented.
     QList<bool> gainsLife;
     /// Parallel to @ref lines: a `GainLife` prevention that applies only to the players in @ref rememberedPlayers.
     QList<bool> needsRememberedPlayer;

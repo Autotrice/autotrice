@@ -1,5 +1,5 @@
 /** @file t6_effect_static_continuous_test.cpp
- *  @brief T6 Effect-hosted Continuous statics, second pass: an informational keyword a zone grant carries, and a
+ *  @brief Effect-hosted Continuous statics: an informational keyword a zone grant carries, and a
  *         type-changing P/T static whose selector tests no type. The prevention sentences the damage path knows are
  *         read from a battlefield grant; any other sentence stays manual.
  *         Made-up SVars.

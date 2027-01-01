@@ -1072,7 +1072,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
             break;
         case TriggerSpec::Event::TapsForMana:
             scope.hasTriggeredCardFacts = true;
-            scope.hasTriggeredCard = true;      // DR2d: the permanent tapped for mana (the offer's record.card)
+            scope.hasTriggeredCard = true;      // The permanent tapped for mana (the offer's record.card)
             scope.hasTriggeredActivator = true; // the player who tapped it
             scope.hasTriggeredCardController = true;
             break;
@@ -1269,7 +1269,7 @@ TriggerScope triggerScopeForEvent(TriggerSpec::Event event)
         scope.hasTriggeredCard || event == TriggerSpec::Event::Fight || event == TriggerSpec::Event::FightOnce;
     // The card in its new zone. For an entering permanent that is the permanent itself; for a card
     // leaving the battlefield (or another zone) it is the object it became where it went, one zone change later.
-    // A discarded or sacrificed card is in its owner's graveyard by the time the trigger is offered (DR2a).
+    // A discarded or sacrificed card is in its owner's graveyard by the time the trigger is offered.
     scope.hasTriggeredNewCard = scope.hasTriggeredCard || event == TriggerSpec::Event::Dies ||
                                 event == TriggerSpec::Event::ZoneChanged || event == TriggerSpec::Event::Discarded ||
                                 event == TriggerSpec::Event::Sacrificed;
@@ -1903,10 +1903,7 @@ bool costPickFillsX(const Cost &cost)
     bool fillsX = false;
     for (const CostPart &part : cost.parts) {
         const QString &kind = part.kind;
-        if (kind == QLatin1String("Sac") || kind == QLatin1String("Discard") || kind == QLatin1String("Return") ||
-            kind == QLatin1String("ExileFromGrave") || kind == QLatin1String("ExileFromHand") ||
-            kind == QLatin1String("tapXType") || kind == QLatin1String("Reveal") || kind == QLatin1String("Behold") ||
-            kind == QLatin1String("Unattach")) {
+        if (isPickCostKind(classifyCostPart(part).kind)) {
             ++picks;
             fillsX = (kind == QLatin1String("Sac") || kind == QLatin1String("Discard") ||
                       kind == QLatin1String("ExileFromGrave") || kind == QLatin1String("ExileFromHand")) &&
@@ -2529,7 +2526,7 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (ability.api == QLatin1String("GenericChoice") && key == QLatin1String("TempRemember")) {
-            // DR2h: only the chooser is remembered (for the picked branch's `Defined$ Remembered`).
+            // Only the chooser is remembered (for the picked branch's `Defined$ Remembered`).
             if (value.trimmed() != QLatin1String("Chooser")) {
                 reasons.append(QStringLiteral("param:GenericChoice.TempRemember"));
             }
@@ -2549,7 +2546,7 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (ability.api == QLatin1String("GenericChoice") && key == QLatin1String("FallbackAbility")) {
-            // DR2h: the fallback runs when no choice can be done; it is checked as a chain where the choices are
+            // The fallback runs when no choice can be done; it is checked as a chain where the choices are
             // (checkChain). With TempRemember$ Chooser its branch also reads the chooser as `Remembered`; without it
             // the branch is simply run unbound (the chain check refuses a `Remembered` it has no producer for).
             continue;
@@ -2841,7 +2838,7 @@ void checkParams(const ScriptAbility &ability,
             (DefinedSpec::parse(value).plural ? triggerScope.hasTriggeredSources : triggerScope.hasTriggeredSource)) {
             continue;
         }
-        // DR2d: the permanent whose entering (or tapping for mana) set the trigger off. The four effects read it from
+        // The permanent whose entering (or tapping for mana) set the trigger off. The four effects read it from
         // the offer's record through definedresolver, so only a trigger whose event fills that record names it.
         const DefinedSpec triggerSubject = DefinedSpec::parse(value);
         const bool triggerObjectForm = triggerSubject.kind == DefinedSpec::Triggered ||
@@ -2979,7 +2976,7 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (ability.api == QLatin1String("GenericChoice") && key == QLatin1String("Defined")) {
-            // DR2e: the chooser may also be the player the trigger names (TriggeredPlayer, TriggeredTarget, ...), read
+            // The chooser may also be the player the trigger names (TriggeredPlayer, TriggeredTarget, ...), read
             // by the resolver from the offer's record, or the target this link or an earlier one took (the choice is
             // planned with that target in hand).
             if (!definedPlayerSupported(value.trimmed(), triggerScope) &&
@@ -3661,7 +3658,7 @@ void checkParams(const ScriptAbility &ability,
             continue;
         }
         if (key == QLatin1String("RememberDamaged") && allowed.contains(key)) {
-            // DR2g: the damage arm appends each damaged permanent to the chain's Remembered list, so a later link
+            // The damage arm appends each damaged permanent to the chain's Remembered list, so a later link
             // reads it (Defined$ Remembered, ConditionDefined$ Remembered, ReplaceDyingDefined$ Remembered).
             if (value.trimmed() != QLatin1String("True")) {
                 reasons.append(QStringLiteral("param:%1.%2").arg(ability.api, key));
@@ -4498,7 +4495,7 @@ struct ChainFlow
     /// An earlier Token link imprints tokens that remember the cards its cost exiled
     /// (`TokenRemembered$ ExiledCards` + `ImprintTokens$ True`), the list a trigger granted to them reads.
     bool tokensRememberImprinted = false;
-    /// DR2g: an earlier `RememberDamaged$ True` link can damage a player. The Remembered list holds permanents only,
+    /// An earlier `RememberDamaged$ True` link can damage a player. The Remembered list holds permanents only,
     /// so its size (`Remembered$Amount`) would miss them.
     bool rememberedMayMissPlayers = false;
     /// SVars an earlier link computes and stores (ExcessSVar$), so later links may read them as
@@ -4578,7 +4575,7 @@ static bool plansImprintedCards(const ScriptAbility &ability)
     return false;
 }
 
-/// DR2g: whether a DealDamage / DamageAll link can damage a player (its list of damaged permanents then omits them).
+/// Whether a DealDamage / DamageAll link can damage a player (its list of damaged permanents then omits them).
 static bool damageMayHitPlayers(const ScriptAbility &ability)
 {
     if (ability.api == QLatin1String("DamageAll")) {
@@ -4632,8 +4629,7 @@ static bool costRecordsPick(const ScriptAbility &ability, const QString &kind)
     const CostPart *named = nullptr;
     const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")).trimmed());
     for (const CostPart &part : cost.parts) {
-        if (part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Discard") ||
-            part.kind == QLatin1String("Return")) {
+        if (isPickCostKind(classifyCostPart(part).kind)) {
             ++picks;
             named = part.kind == kind ? &part : nullptr;
         }
@@ -4686,16 +4682,14 @@ static bool costRecordsSacrificeWithSelf(const ScriptAbility &ability, const QMa
     bool self = false;
     const CostPart *xPart = nullptr;
     for (const CostPart &part : cost.parts) {
-        if (part.kind == QLatin1String("Discard") || part.kind == QLatin1String("Return") ||
-            part.kind == QLatin1String("ExileFromGrave") || part.kind == QLatin1String("ExileFromHand") ||
-            part.kind == QLatin1String("tapXType") || part.kind == QLatin1String("Unattach") ||
-            part.kind == QLatin1String("Reveal") || part.kind == QLatin1String("Behold")) {
+        const CostPartKind partKind = classifyCostPart(part).kind;
+        if (partKind != CostPartKind::Sacrifice && isPickCostKind(partKind)) {
             return false;
         }
-        if (part.kind != QLatin1String("Sac")) {
+        if (partKind != CostPartKind::Sacrifice) {
             continue;
         }
-        if (part.amountText.trimmed() == QLatin1String("1") && part.selector.trimmed() == QLatin1String("CARDNAME")) {
+        if (part.amountText.trimmed() == QLatin1String("1") && part.targetsSelf()) {
             if (self) {
                 return false;
             }
@@ -4741,8 +4735,8 @@ static bool costRecordsTap(const ScriptAbility &ability)
     int taps = 0;
     const Cost cost = Cost::parse(ability.param(QStringLiteral("Cost")).trimmed());
     for (const CostPart &part : cost.parts) {
-        if (part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Discard") ||
-            part.kind == QLatin1String("Return")) {
+        const CostPartKind partKind = classifyCostPart(part).kind;
+        if (partKind != CostPartKind::TapType && isPickCostKind(partKind)) {
             return false;
         }
         if (part.kind == QLatin1String("tapXType")) {
@@ -6166,7 +6160,7 @@ void checkChain(const CardFace &face,
         }
     }
     if (ability.api == QLatin1String("GenericChoice") && ability.has(QStringLiteral("FallbackAbility"))) {
-        // DR2h: the fallback is one more branch, run when no choice can be done. The chooser is the player the
+        // The fallback is one more branch, run when no choice can be done. The chooser is the player the
         // branch runs for, so `Player.IsRemembered` in it names them (a bare `Remembered` only with TempRemember$).
         const QString fallback = ability.param(QStringLiteral("FallbackAbility")).trimmed();
         if (!face.svars.contains(fallback)) {
@@ -6288,7 +6282,7 @@ void checkChain(const CardFace &face,
             refFlow.rememberedPending = flow.rememberedPending;
             refFlow.rememberedMayMissPlayers = flow.rememberedMayMissPlayers;
             // The reflexive trigger carries the remembered cards themselves (checkImmediateTrigger vets the chain).
-            // DR2j: so does the parent link's target (Targeted), the attacker that set the trigger off, the card
+            // So does the parent link's target (Targeted), the attacker that set the trigger off, the card
             // chosen earlier (ChosenCard), the sacrificed / discarded cards and the named players; each needs the
             // object to exist where this link runs, else the chain's reads of it stay refused.
             const QString carried = ability.param(QStringLiteral("RememberObjects")).trimmed();

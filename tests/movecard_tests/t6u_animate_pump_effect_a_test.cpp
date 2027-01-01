@@ -1,5 +1,5 @@
 /** @file t6u_animate_pump_effect_a_test.cpp
- *  @brief t6u-animate-pump-effect-a: Animate TgtZone stack targets, RemoveAllAbilities with same-line grants, Optional
+ *  @brief Animate TgtZone stack targets, RemoveAllAbilities with same-line grants, Optional
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

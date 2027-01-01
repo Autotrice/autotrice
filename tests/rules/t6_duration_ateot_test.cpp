@@ -1,4 +1,4 @@
-// t6-duration-ateot: AtEOT duties on ChangeZone and CopyPermanent, StaticEffect animations on
+// AtEOT duties on ChangeZone and CopyPermanent, StaticEffect animations on
 // ChangeZone moves, LeaveBattlefield$ Exile on an entering permanent, and ReplaceDyingDefined forms.
 // Scripts are made-up cards.
 

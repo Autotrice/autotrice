@@ -264,7 +264,7 @@ PtStatic PtStatic::parse(const ScriptAbility &ability, const QMap<QString, QStri
     for (const auto &[key, value] : ability.params) {
         // AddStaticAbility$ is AbilityGrant's to judge (never on a defining static).
         const bool stationGrant = key == QLatin1String("AddStaticAbility") && !result.defining;
-        // AG1: `Secondary$ True` is a text marker on any P/T static.
+        // `Secondary$ True` is a text marker on any P/T static.
         const bool marker = key == QLatin1String("Secondary") && value.trimmed() == QLatin1String("True");
         // A defining static may also carry a `Condition$` gate, read the same as an additive one.
         const bool gate = StaticCondition::isGateKey(key, ability);

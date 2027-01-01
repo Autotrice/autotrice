@@ -264,7 +264,7 @@ TEST_F(MayplayP1Test, SideboardCastSourcesNotedByPosition)
 
 } // namespace
 
-// The undo comparison sees the two card-state fields this slice adds: a state that differs only in one of them is not
+// The undo comparison sees the two card-state fields involved: a state that differs only in one of them is not
 // the same state, so the difference is kept in the undo data.
 TEST_F(MayplayP1Test, UndoComparisonSeesExiledByAndSurveilledEpoch)
 {

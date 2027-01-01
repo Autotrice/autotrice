@@ -1,5 +1,5 @@
 /** @file t5_repl_dmg_body_a_test.cpp
- *  @brief t5b-repl-dmg-body-a: a DamageDone run chain binds `ReplaceCount$DamageAmount` as X, names
+ *  @brief A DamageDone run chain binds `ReplaceCount$DamageAmount` as X, names
  *         `ReplacedTarget` / `ReplacedSourceController` and runs PutCounter/GainLife/Draw/Token/Dig/Mill bodies.
  *         Uses made-up scripts only.
  *  @ingroup Tests

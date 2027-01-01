@@ -1,4 +1,4 @@
-// Manifest for other players and RememberManifested: Manifest for other players and RememberManifested
+// Manifest for other players and RememberManifested
 // Scripts are made-up cards.
 
 #include "test_helpers.h"

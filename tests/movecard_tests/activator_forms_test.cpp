@@ -1,5 +1,5 @@
 /** @file activator_forms_test.cpp
- *  @brief I6: Activator (43 cards): I6: Activator (43 cards)
+ *  @brief Activator (43 cards)
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

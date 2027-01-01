@@ -1,7 +1,7 @@
 /** @file imprint_effect_test.cpp
  *  @brief IsImprinted selector facts read from the source's imprinted cards.
- *         Scope: this slice covers the selector property only; effect owner selectors on statics/effects
- *         are deferred to a follow-up slice.
+ *         Scope: this file covers the selector property only; effect owner selectors on statics/effects
+ *         are not covered.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

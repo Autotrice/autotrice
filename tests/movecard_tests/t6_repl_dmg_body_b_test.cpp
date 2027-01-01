@@ -1,5 +1,5 @@
 /** @file t6_repl_dmg_body_b_test.cpp
- *  @brief t6-repl-dmg-body-b: a DamageDone run chain's ChangeZone link reads `DefinedPlayer$ ReplacedTarget` and a
+ *  @brief A DamageDone run chain's ChangeZone link reads `DefinedPlayer$ ReplacedTarget` and a
  *         count bound to `ReplaceCount$DamageAmount`, with undo. Further body shapes of the same chain stay manual.
  *         Uses made-up scripts only.
  *  @ingroup Tests

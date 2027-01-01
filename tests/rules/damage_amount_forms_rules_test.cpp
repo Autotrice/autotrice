@@ -90,7 +90,7 @@ TEST(DamageAmountForms, AllButNKeepsN)
 
 TEST(DamageAmountForms, OtherShapesStayManual)
 {
-    // HalfDown is a prevention too (t5b-repl-prevent-filters); a count the SVars resolve is read; a literal is.
+    // HalfDown is a prevention too; a count the SVars resolve is read; a literal is.
     const ReplacementSpec halfDown = replaceDamage("X", "ReplaceCount$DamageAmount/HalfDown");
     ASSERT_EQ(halfDown.kind, ReplacementSpec::DamageAmountLine);
     EXPECT_EQ(halfDown.damageAmount.mode, Mode::HalfDown);

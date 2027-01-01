@@ -1,5 +1,5 @@
 /** @file shortcut_test.cpp
- *  @brief L1: command journal and single-command repeat (docs/forge-rules.md, "Shortcuts")
+ *  @brief Command journal and single-command repeat (docs/forge-rules.md, "Shortcuts")
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

@@ -1,6 +1,6 @@
 // The remaining single options of the Still manual list. Scripts are made-up cards; each form is the shape a
 // real card raises. A form the server reads has its behavioural test here; a form it does not is pinned to its exact
-// reason so the gap cannot change silently (the reason and what is missing are named in the PR's Still manual).
+// reason so the gap cannot change silently.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

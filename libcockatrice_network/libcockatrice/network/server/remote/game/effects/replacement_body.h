@@ -1,5 +1,5 @@
-// C1-3: plans the `ReplaceWith$ <DB$ ...>` body of a replacement effect (a rules::ReplacementSpec::runChain) as an
-// ordinary handler chain. There is no caller yet: later C1 slices add the APIs to the allow-list and call this from the
+// Plans the `ReplaceWith$ <DB$ ...>` body of a replacement effect (a rules::ReplacementSpec::runChain) as an
+// ordinary handler chain. There is no caller yet: later work adds the APIs to the allow-list and call this from the
 // draw gate.
 
 #ifndef REPLACEMENT_BODY_H
@@ -82,12 +82,12 @@ struct ReplacementBodyRequest
     /// Production code leaves this true: only APIs ReplacementSpec::bodySupported allows run. Tests that exercise the
     /// planner before any API is enabled switch it off.
     bool enforceAllowList = true;
-    /// C1-6: an earlier link of this resolve already draws from or mills this library, or replaced another draw with
+    /// An earlier link of this resolve already draws from or mills this library, or replaced another draw with
     /// a body that reads it. A Dig body would then look at the wrong top cards, so it is refused.
     bool libraryChangedBefore = false;
-    /// C1-6: a later link of the outer chain reads, draws from or changes a library. A Dig body is refused then.
+    /// A later link of the outer chain reads, draws from or changes a library. A Dig body is refused then.
     bool libraryTouchedLater = false;
-    /// S2a1: cards an earlier step of this resolve already remembered (a Moved replacement's exiled card, named
+    /// Cards an earlier step of this resolve already remembered (a Moved replacement's exiled card, named
     /// `Remembered` by its follow-up links). They count as produced, so a link may read them.
     QList<Server_Card *> seededRemembered;
     /// The number an earlier part of the replacement remembered (the counters a damage-removal line took
@@ -99,16 +99,16 @@ struct ReplacementBodyRequest
     /// The caller retires the Effect holding the line after the body, so the body's own self-exile tail
     /// link is not planned.
     bool effectRetiredByCaller = false;
-    /// S2b: the damage a DamageBodyLine replaces, and the controller of its source (a redirect body sends it
+    /// The damage a DamageBodyLine replaces, and the controller of its source (a redirect body sends it
     /// elsewhere).
     int replacedAmount = 0;
     int replacedSourceControllerId = -1;
-    /// S2b: the replaced damage is combat damage, so the redirected damage stays combat for `IsCombat$` lines and
+    /// The replaced damage is combat damage, so the redirected damage stays combat for `IsCombat$` lines and
     /// `Mode$ DamageDone | IsCombat$ True` watchers.
     bool combat = false;
-    /// S6: the replaced damage can't be prevented (CR 615.12), so its redirect stays unpreventable.
+    /// The replaced damage can't be prevented (CR 615.12), so its redirect stays unpreventable.
     bool unpreventable = false;
-    /// S2b: the damage's source card, so the redirected damage can be prevented, note DamageDone triggers and be
+    /// The damage's source card, so the redirected damage can be prevented, note DamageDone triggers and be
     /// judged for infect or commander damage.
     Server_Card *replacedSourceCard = nullptr;
     /// Combat's redirect routing: name the destination instead of planning a RedirectDamageEffect.
@@ -116,7 +116,7 @@ struct ReplacementBodyRequest
     Server_Player **redirectPlayerOut = nullptr;
     Server_Card **redirectCardOut = nullptr;
     int *redirectAmountOut = nullptr;
-    /// S5b: what a replacing Effect remembers, when the line is held by an Effect (@ref hasRemembered). A permanent's
+    /// What a replacing Effect remembers, when the line is held by an Effect (@ref hasRemembered). A permanent's
     /// own line leaves it false and its memory is read from the card.
     QList<Server_Card *> rememberedCards;
     QList<int> rememberedPlayers;
@@ -134,7 +134,7 @@ struct ReplacementBodyRequest
 /// Every returned effect clears the active evaluation cache around its run.
 QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::shared_ptr<PlannedEffect>> &out);
 
-/// C1-10: turns the outcomes of a replaced draw (planDrawReplacement with DrawBodies::Allow) into planned effects, for
+/// Turns the outcomes of a replaced draw (planDrawReplacement with DrawBodies::Allow) into planned effects, for
 /// a handler that plans its own draw. A plain outcome becomes @p makeDraw(who, amount); a body outcome asks "may" first
 /// when its line is optional, then plans the body. Bodies run in outcome order. Changes nothing. Returns the refusal
 /// (the gap is recorded), or an empty string with @p out filled; when a question is not answered yet it returns an
@@ -151,7 +151,7 @@ QString planDrawOutcomes(const EffectPlanContext &ctx,
                          QList<std::shared_ptr<PlannedEffect>> &out,
                          const std::function<void(Server_Player *who, int amount)> &noteDraw = {});
 
-/// S2b: what the DamageBodyLine of one damage event did when planned by planDamageRedirectBody.
+/// What the DamageBodyLine of one damage event did when planned by planDamageRedirectBody.
 struct DamageRedirectBodyPlan
 {
     bool applied = false; ///< a body replaces the damage (its effects are in @ref effects)
@@ -164,15 +164,15 @@ struct DamageRedirectBodyPlan
     bool chain = false; ///< the body is a chain of links, which may read or move cards
     QString refusal;    ///< why the damage stays manual (already in the gap log)
     QList<std::shared_ptr<PlannedEffect>> effects;
-    /// S2b: where a Redirect body sends the damage, when planDamageRedirectBody was asked to capture it.
+    /// Where a Redirect body sends the damage, when planDamageRedirectBody was asked to capture it.
     Server_Player *redirectPlayer = nullptr;
     Server_Card *redirectCard = nullptr;
 };
 
-/// S2b: plans the `ReplaceEffect | VarName$ Affected` or `ReplaceSplitDamage` body of the permanent-hosted
-/// DamageBodyLine that applies to this damage to a player, through planReplacementBody. t5b also plans a run-chain
+/// Plans the `ReplaceEffect | VarName$ Affected` or `ReplaceSplitDamage` body of the permanent-hosted
+/// DamageBodyLine that applies to this damage to a player, through planReplacementBody. This also plans a run-chain
 /// body (`DamageBody::Chain`) here, with the damage bound as `ReplaceCount$DamageAmount`. A plain redirect to the
-/// holder (C3a) and the Mill/GainLife/PutCounter bodies (C3b) are not planned here: they keep their own paths.
+/// holder and the Mill/GainLife/PutCounter bodies are not planned here: they keep their own paths.
 /// @p combat: the damage is combat damage (the line's `IsCombat$` filter).
 /// @p damageSource: the card that deals the damage, when it is not @p source (an Effect-held line's holder is the
 /// Effect's card, not the damage's source): the held-set selectors are matched against it.
@@ -192,11 +192,11 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
                                               bool unpreventable = false,
                                               bool captureRedirect = false);
 
-/// S2b: true when a permanent holds a redirect DamageBodyLine (and no Effect holds one, which stays manual). Callers
+/// True when a permanent holds a redirect DamageBodyLine (and no Effect holds one, which stays manual). Callers
 /// use it to decide whether the damage gate may let the event through to planDamageRedirectBody.
 bool hasDamageRedirectBody(Server_Game *game, const rules::CardScriptLibrary &library);
 
-/// S2a1: plans the follow-up links of a Moved replacement body (see effectsupport::MoveFollowUp) as an ordinary
+/// Plans the follow-up links of a Moved replacement body (see effectsupport::MoveFollowUp) as an ordinary
 /// chain, with the moved card seeded as `Remembered` and the face's `ReplacedCard` references rewritten to it.
 /// @p controller: the replacing line's controller ("You" for the body); @p replacedPlayer: the player whose card
 /// moved. Returns the refusal, or an empty string with @p out filled.
@@ -209,7 +209,7 @@ QString planMoveBodyFollowUp(Server_Game *game,
                              Server_Player *replacedPlayer,
                              QList<std::shared_ptr<PlannedEffect>> &out);
 
-/// C3b/B1: runs the Mill / GainLife / PutCounter body of a `DamageDone | ReplaceWith$` line (CR 614.1, 615): the
+/// Runs the Mill / GainLife / PutCounter body of a `DamageDone | ReplaceWith$` line (CR 614.1, 615): the
 /// damage is not dealt and the body works on @p targets with @p amount. Each change is recorded in @p steps for undo.
 /// Returns what happened, one phrase per target ("X gains 3 life"), for the deal's notice. The caller has already
 /// planned that nothing replaces the body's own moves, life gain or counters.

@@ -1,4 +1,4 @@
-// t5a-sel-controller-owner-refs: ControlledBy / OwnedBy / EnteredUnder <player spec> and the *PlayerCtrl /
+// ControlledBy / OwnedBy / EnteredUnder <player spec> and the *PlayerCtrl /
 // *PlayerOwn shorthands, resolved through PlayerSpec.
 
 #include <gtest/gtest.h>

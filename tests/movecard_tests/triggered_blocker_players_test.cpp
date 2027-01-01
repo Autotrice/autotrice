@@ -277,7 +277,7 @@ TEST_F(TriggeredBlockerPlayersTest, ADoubleBlockGivesTwoTriggersEachLosingLifeFo
     Server_Card *first = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *second = place(players[1], "Test Bear", ZoneNames::TABLE);
     blockedAttack("Test Stinger", {first, second});
-    // G1a: the two triggers share one token; each Resolve takes one member.
+    // The two triggers share one token; each Resolve takes one member.
     ASSERT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(offers(players[0]).first()->getOfferCount(), 2);
     // The second blocker changes controller before anything resolves; its trigger still names the block-time one.

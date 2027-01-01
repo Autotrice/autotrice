@@ -366,7 +366,7 @@ void withdrawOffers(Server_Game *game, const QList<QPair<int, int>> &offers, Gam
         if (!keepUse && card->isActivationCounted()) {
             // An offer that never resolved or was undone did not happen, so its use goes back.
             giveBackUse(card, card->getOfferedTriggerSource());
-            // G1a: every other member of a grouped offer counted a use on its own watcher too.
+            // Every other member of a grouped offer counted a use on its own watcher too.
             for (const OfferedMember &member : card->getOfferedQueue()) {
                 giveBackUse(card, qobject_cast<Server_Card *>(member.source.data()));
             }

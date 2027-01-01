@@ -91,7 +91,7 @@ QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen, con
         }
     }
     if (!ability.has(QStringLiteral("ValidTgts"))) {
-        // A1: with no ValidTgts$ the link names its cards by `Defined$`, read as the server's definedresolver does:
+        // With no ValidTgts$ the link names its cards by `Defined$`, read as the server's definedresolver does:
         // Self, Targeted (an earlier link's card), Remembered or TriggeredCard. A bare `You` names a player: nothing to
         // pick or remember, so it is a no-op. Any other form stays manual.
         if (!ability.has(QStringLiteral("Defined"))) {
@@ -118,7 +118,7 @@ QStringList checkTargetOnly(const ScriptAbility &ability, bool playerChosen, con
             reasons.append(QStringLiteral("targets:TargetOnly.Origin"));
         }
     }
-    // TGTZONE / S1a1: the target is chosen in the zones the shared TgtZone$ reader knows (Battlefield, Graveyard,
+    // The target is chosen in the zones the shared TgtZone$ reader knows (Battlefield, Graveyard,
     // Exile, Stack); any other zone stays manual.
     if (ability.has(QStringLiteral("TgtZone")) && !targetZonesSupported(ability)) {
         reasons.append(QStringLiteral("targets:TargetOnly.TgtZone"));

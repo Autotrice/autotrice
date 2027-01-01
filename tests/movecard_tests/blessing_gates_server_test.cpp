@@ -1,5 +1,5 @@
 /** @file blessing_gates_server_test.cpp
- *  @brief Server integration tests for Slice 2 City's Blessing gates:
+ *  @brief Server integration tests for City's Blessing gates:
  *         `T:... | Blessing$ True`, `A:AB$ ... | Activation$ Blessing`, and `DB$ ... | Condition$ Blessing`
  *         (including ascending mid-chain after Token creation and full Command_UndoResolve).
  *  @ingroup Tests

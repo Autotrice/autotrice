@@ -422,7 +422,7 @@ TEST_F(ContGrants2ActivateTest, AutomationOffChangesNothing)
 
 // ---------------------------------------------------------------------------
 // Continuous AddType / AddColor / AddKeyword with AffectedZone$ All
-// (Pillar 03 / R5b). The grant is worked out from the live battlefield for a
+// The grant is worked out from the live battlefield for a
 // card in any zone, and ends the moment its host leaves.
 // ---------------------------------------------------------------------------
 

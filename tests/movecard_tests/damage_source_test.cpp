@@ -65,7 +65,7 @@ const char *kScripts[][2] = {
                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
                "TriggerZones$ Battlefield | Execute$ TrigDmg\n"
                "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | DamageSource$ TriggeredCard\n"},
-    // J5e: `Any.!<Type>` keeps the players and filters the cards.
+    // `Any.!<Type>` keeps the players and filters the cards.
     {"anypinger", "Name:Test Any Pinger\nManaCost:2\nTypes:Artifact\n"
                   "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
                   "TriggerZones$ Battlefield | Execute$ TrigDmg\n"

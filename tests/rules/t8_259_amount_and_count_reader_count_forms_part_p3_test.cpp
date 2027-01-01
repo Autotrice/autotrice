@@ -1,4 +1,4 @@
-// Focused slice tests
+// Focused tests
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/turn_history.h>

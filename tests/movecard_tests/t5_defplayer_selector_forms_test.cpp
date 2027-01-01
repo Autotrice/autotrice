@@ -1,4 +1,4 @@
-// t5a-defplayer-selector-forms: the Player.<property> player words and ChosenPlayer / ChoosingPlayer /
+// The Player.<property> player words and ChosenPlayer / ChoosingPlayer /
 // SourceController / CardOwner / NextPlayerToYourRight across Defined$, NewController$ and TokenOwner$.
 // Fixtures are made-up cards written in Forge's script syntax.
 

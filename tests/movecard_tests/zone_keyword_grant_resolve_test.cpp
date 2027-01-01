@@ -402,7 +402,7 @@ TEST_F(CyclingTest, OpponentsCardsAreNotGrantedCycling)
 TEST_F(CyclingTest, UnreadableGrantsStayManual)
 {
     startGame();
-    // The TypeCycling grant is read since R2b; the gated Cycling grant is not.
+    // The TypeCycling grant is read; the gated Cycling grant is not.
     ASSERT_NE(put(players[0], QStringLiteral("Test Gated Grant")), nullptr);
     Server_Card *card = inHand(QStringLiteral("Test Plain"));
     ASSERT_NE(card, nullptr);

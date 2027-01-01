@@ -55,7 +55,7 @@ TEST(SetStateSpec, CostWithTapAndSacrifice)
     EXPECT_TRUE(s.cost.tap);
     ASSERT_NE(s.cost.part("Sac"), nullptr);
     EXPECT_TRUE(s.isSupported());
-    EXPECT_FALSE(s.cost.isSupported()); // paying a Sac cost is a later slice; the spec itself is fine
+    EXPECT_FALSE(s.cost.isSupported()); // paying a Sac cost is not handled here; the spec itself is fine
 }
 
 TEST(SetStateSpec, DefinedDefaultsToSelf)

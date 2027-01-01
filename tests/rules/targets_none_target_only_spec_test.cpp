@@ -1,4 +1,4 @@
-// A1: targets:none in target_only.cpp: A1: targets:none in target_only.cpp
+// Targets:none in target_only.cpp
 // Scripts are made-up cards.
 
 #include "test_helpers.h"

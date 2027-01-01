@@ -40,7 +40,7 @@ const QString kFamily = QStringLiteral("AlterAttribute");
 const QString kAttrKey = QStringLiteral("attribute");
 const QString kBeforeKey = QStringLiteral("before");
 const QString kPrepared = QStringLiteral("Prepared");
-/// t5b-attribute-flags: the per-card attributes this family sets besides Suspected and Prepared.
+/// The per-card attributes this family sets besides Suspected and Prepared.
 const QString kCommander = QStringLiteral("Commander");
 const QString kSolved = QStringLiteral("Solved");
 const QString kPlotted = QStringLiteral("Plotted");
@@ -147,7 +147,7 @@ private:
     Server_Card *card;
 };
 
-/// t5b-attribute-flags: the boolean designations this family sets on a card. Commander designation is not one of
+/// The boolean designations this family sets on a card. Commander designation is not one of
 /// them yet: it also changes the player's commander list, its tax counter and its damage counters.
 bool isFlagAttribute(const QString &attribute)
 {
@@ -212,7 +212,7 @@ Server_Card *commanderOf(Server_Player *player, int cardId)
     return nullptr;
 }
 
-/// t5b-attribute-flags: gives one card a boolean designation (Solved, Plotted, Harnessed). Nothing changes (and
+/// Gives one card a boolean designation (Solved, Plotted, Harnessed). Nothing changes (and
 /// nothing is undone) for one that already has it.
 class AttributeFlagEffect : public PlannedEffect
 {
@@ -248,7 +248,7 @@ private:
     int epoch;
 };
 
-/// t5b-attribute-flags: saddles one Mount until end of turn (Server_Card::saddledEpoch). Undo puts back the epoch it
+/// Saddles one Mount until end of turn (Server_Card::saddledEpoch). Undo puts back the epoch it
 /// had before.
 class SaddleAttributeEffect : public PlannedEffect
 {

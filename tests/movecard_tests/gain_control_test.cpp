@@ -290,7 +290,7 @@ TEST_F(GainControlTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "AB$ GainControl | ValidTgts$ Creature | LoseControl$ UntilTheEndOfYourNextTurn | AddKWs$ Haste")),
               QStringList{});
-    // automated (S1a2): a player target with no Defined$ hands the effect's own permanent (Defined$ Self) to
+    // automated: a player target with no Defined$ hands the effect's own permanent (Defined$ Self) to
     // that player, as Forge does. A player target beside another new controller still stays manual.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ GainControl | ValidTgts$ Opponent")), QStringList{});
     EXPECT_FALSE(
@@ -302,7 +302,7 @@ TEST_F(GainControlTest, SupportCheck)
             << form;
     }
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ GainControl | Defined$ TriggeredCard")).isEmpty());
-    // automated (A1): with neither ValidTgts$ nor Defined$ the link acts on its own permanent (Defined$ Self).
+    // automated: with neither ValidTgts$ nor Defined$ the link acts on its own permanent (Defined$ Self).
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ GainControl")), QStringList{});
     // automated: an opponent of the controller gains control.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | NewController$ Opponent")),

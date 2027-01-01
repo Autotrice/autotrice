@@ -50,7 +50,7 @@ using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // I10: an UnlessCost$ is paid from the pool; a ManaConvert on the board or in an Effect applies to it too.
+    // An UnlessCost$ is paid from the pool; a ManaConvert on the board or in an Effect applies to it too.
     {"tithe", "Name:Test Tithe\nManaCost:1\nTypes:Sorcery\nA:SP$ GainLife | LifeAmount$ 5 | UnlessCost$ R | "
               "UnlessSwitched$ True\n"},
     {"lens", "Name:Test Lens\nManaCost:2\nTypes:Artifact\nS:Mode$ ManaConvert | ValidPlayer$ You | ManaConversion$ "

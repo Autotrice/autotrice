@@ -480,7 +480,7 @@ TEST_F(SquallTest, EachAttackedOpponentWithAMatchingAttackerGetsItsOwnTrigger)
     const int before1 = life(players[1]);
     const int before2 = life(players[2]);
     const QList<Server_Card *> offered = attack({{"Test Two Three", 1}, {"Test Three Two", 2}, {"Test Four Four", 2}});
-    // One token stands for both attacked opponents' triggers (G1a grouping); each resolve takes the next one.
+    // One token stands for both attacked opponents' triggers (grouping); each resolve takes the next one.
     ASSERT_EQ(offered.size(), 1) << gaps().join(QLatin1Char('\n')).toStdString();
     for (int i = 0; i < 2 && !offers().isEmpty(); ++i) {
         GameEventStorage ges;

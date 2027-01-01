@@ -1,4 +1,4 @@
-// t5a-defcard-memory-zone-forms-a: zone-scoped `Valid<Zone> <selector>` forms, combat references in `Valid`,
+// Zone-scoped `Valid<Zone> <selector>` forms, combat references in `Valid`,
 // filtered `Remembered.<selector>`, and `X & Y` combined values (each part judged for the API that reads it).
 // Scripts are made-up cards.
 

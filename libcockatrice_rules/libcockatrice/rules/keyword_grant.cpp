@@ -500,7 +500,7 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
     for (const auto &param : ability.params) {
         // AddStaticAbility$ is AbilityGrant's to judge.
         const bool staticGrant = param.first == QLatin1String("AddStaticAbility");
-        // AG1: `Secondary$ True` on the outer line is a text marker.
+        // `Secondary$ True` on the outer line is a text marker.
         const bool marker =
             param.first == QLatin1String("Secondary") && param.second.trimmed() == QLatin1String("True");
         // The Remove keys are TypeGrant's; a line it refuses grants no keyword either.

@@ -391,7 +391,7 @@ TEST(CumulativeUpkeepParse, ExpandsToAnUpkeepTriggerWithAgeCounterThenSacrificeU
     EXPECT_TRUE(support.keywordLines[0].parsed);
     EXPECT_TRUE(support.keywordLines[1].parsed);
     EXPECT_FALSE(support.keywordLines[2].parsed);
-    // Both triggers are supported: S3a1 owes a life cost once for each age counter (PayLife<N> x counters).
+    // Both triggers are supported: an unless cost owes a life cost once for each age counter (PayLife<N> x counters).
     QList<rules::AbilitySupport> triggerSupport;
     for (const rules::AbilitySupport &ability : support.abilities) {
         if (ability.source.startsWith(QStringLiteral("T:"))) {

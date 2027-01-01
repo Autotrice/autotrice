@@ -2762,7 +2762,7 @@ void Server_Game::noteSpellCostPaid(Server_Card *spell, GameEventStorage *freeCa
         }
     }
     event.spell.timesKicked = std::max(0, spell->getTimesKicked());
-    event.spell.spentFrom = spell->getSpentFrom(); // CS8: ManaFromTreasure and kin
+    event.spell.spentFrom = spell->getSpentFrom(); // ManaFromTreasure and kin
     event.eventCmc = event.spell.card.cmcKnown ? event.spell.card.cmc : -1;
     noteTriggerEvent(event);
 }
@@ -2860,7 +2860,7 @@ void Server_Game::noteTappedForMana(QObject *card, int playerId, const QString &
     TriggerEvent event;
     event.kind = rules::TriggerSpec::Event::TapsForMana;
     event.subject = card;
-    event.subjectZoneChanges = c->getZoneChanges(); // DR2d: Defined$ TriggeredCard is this object while it stays put
+    event.subjectZoneChanges = c->getZoneChanges(); // Defined$ TriggeredCard is this object while it stays put
     serverrules::applyPublicIdentity(event, c);
     event.controllerId = playerId;
     event.produced = nonManaAbility ? produced + QLatin1Char('*') : produced;
@@ -3972,7 +3972,7 @@ void Server_Game::pruneEffectStatics(GameEventStorage &ges)
                 continue;
             }
         }
-        // CE6: an imprinted card that left ends the effect as well (a returned card is a new object: its zone-change
+        // An imprinted card that left ends the effect as well (a returned card is a new object: its zone-change
         // count no longer matches).
         if (!ended && entry.exileOnImprintedMoved &&
             std::any_of(entry.imprinted.cbegin(), entry.imprinted.cend(), [&](const RememberedObject &object) {
@@ -6573,8 +6573,7 @@ void Server_Game::holdUntapRestricted()
             if (stunRemovalBlocked(this, *library, card, active)) {
                 continue; // the stun counter can't be removed: the permanent stays tapped and keeps it
             }
-            (void)mutators::setCardCounterByType(ges, activePlayer, activeTable, card, QStringLiteral("stun"),
-                                                 stun - 1);
+            (void)effecthandlers::removeCounters(ges, active, activeTable, card, QStringLiteral("stun"), 1);
         }
     }
     for (const auto &[ownerId, cardId] : effectsupport::untapRestrictedCards(this, *library, activePlayer)) {
@@ -6661,8 +6660,7 @@ void Server_Game::holdUntapRestricted()
             const int have = counterId >= 0 ? card->getCounter(counterId) : 0;
             const int removed = take.amount == 0 ? have : qMin(have, take.amount);
             if (removed > 0) {
-                (void)mutators::setCardCounterByType(ges, activePlayer, activeTable, card, take.counterType,
-                                                     have - removed);
+                (void)effecthandlers::removeCounters(ges, active, activeTable, card, take.counterType, removed);
             }
             if (take.untapIfRemoved && removed > 0) {
                 continue;
@@ -8787,7 +8785,7 @@ void Server_Game::runEndStepHooks()
         return;
     }
     GameEventStorage ges;
-    // F2-8 / CR 121.6, 614.11, 726: the monarch's end-step draw goes through the shared draw replacement check.
+    // CR 121.6, 614.11, 726: the monarch's end-step draw goes through the shared draw replacement check.
     int draws = 1;
     int loseLife = 0;
     if (automateCardEffects) {
@@ -8803,7 +8801,7 @@ void Server_Game::runEndStepHooks()
                 return;
             }
             if (plan.kind == effectsupport::OutsideDraw::OnStack) {
-                // CY2: a replacement body changes the draw, so it waits on the stack and resolves through the Draw arm.
+                // A replacement body changes the draw, so it waits on the stack and resolves through the Draw arm.
                 effecthandlers::offerMonarchEndStepDraw(this, monarch, ges);
                 ges.sendToGame(this);
                 return;

@@ -295,7 +295,7 @@ private:
         }
     };
 
-    /// Plans @p drawer's replaced draw (C1-10): its outcomes in order, each drawer's cards, then its life loss. Sets
+    /// Plans @p drawer's replaced draw: its outcomes in order, each drawer's cards, then its life loss. Sets
     /// @p pending when a question is still open.
     static QString
     planReplaced(DrawState &st, Drawer &drawer, const effectsupport::DrawReplacementPlan &drawPlan, bool &pending)
@@ -369,7 +369,7 @@ private:
             result = st.refuse(QStringLiteral("this draw is up to a player the server can't ask; draw by hand"));
             return false;
         }
-        // S4c2: OptionalDecider$ True / Opponent: each drawer answers its own "may draw", one answer per player.
+        // OptionalDecider$ True / Opponent: each drawer answers its own "may draw", one answer per player.
         if (askMay && !decider.isEmpty()) {
             if (decider == QLatin1String("Opponent") && p == ctx.caster) {
                 result = st.refuse(QStringLiteral("this draw is up to an opponent, but you would draw; draw by hand"));

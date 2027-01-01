@@ -78,12 +78,12 @@ const char *kScripts[][2] = {
                      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
                      "IsPresent$ Enchantment.YouCtrl | Execute$ TrigLife\n"
                      "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3\n"},
-    // P5f: ManaNotSpent$ is the inverse of ManaSpent$: the trigger waits when that colour was not spent.
+    // ManaNotSpent$ is the inverse of ManaSpent$: the trigger waits when that colour was not spent.
     {"mana_not_w", "Name:Test Mana Not W\nManaCost:W\nTypes:Creature Spirit\nPT:1/1\n"
                    "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
                    "ManaNotSpent$ W | Execute$ TrigLife\n"
                    "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3\n"},
-    // P5f: FirstCardInDrawStep$ narrows a Drawn trigger to (or away from) the draw step's first card.
+    // FirstCardInDrawStep$ narrows a Drawn trigger to (or away from) the draw step's first card.
     {"first_draw", "Name:Test First Draw\nManaCost:1\nTypes:Enchantment\n"
                    "T:Mode$ Drawn | ValidPlayer$ You | FirstCardInDrawStep$ True | Execute$ TrigLife\n"
                    "SVar:TrigLife:DB$ GainLife | LifeAmount$ 2\n"},

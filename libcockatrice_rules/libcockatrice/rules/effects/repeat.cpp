@@ -5,7 +5,7 @@
 //
 // "Do this N times" (`DB$ Repeat | RepeatSubAbility$ DBX | MaxRepeat$ N`): the RepeatSubAbility$ chain runs N times
 // in a row, N worked out once when the spell resolves (a literal, X paid, or a Count$ the server computes). The
-// stop forms (RepeatCheckSVar$, RepeatPresent$, RepeatDefined$) are measured at plan time (RP1): the resolver plans
+// stop forms (RepeatCheckSVar$, RepeatPresent$, RepeatDefined$) are measured at plan time: the resolver plans
 // one pass, measures the stop condition against the planned state, and plans another pass or stops. They are
 // supported when the condition can be read there. RepeatOptional$ (a pass, then "again?") is supported when every
 // link of the pass runs straight through: the resolver runs the pass, pauses, and asks on what the pass did.
@@ -79,7 +79,7 @@ bool plainInt(const QString &text)
 }
 
 /// A pass link whose stop-condition read can't be modelled by planned splicing: the pass is spliced raw, so anything
-/// that needs an answer, a roll or its own loop is left to RP2.
+/// that needs an answer, a roll or its own loop is not handled here.
 bool splicedPassBlocker(const ScriptAbility &link, bool lateAnswers = false)
 {
     const rules::RepeatLinkSpec linkSpec{link};
@@ -293,7 +293,7 @@ CheckShape classifyBody(const QString &body, const CheckRead &read, QString &why
         return CheckShape::Set;
     }
     linkfacts::Reads reads;
-    // Q8a: a literal math suffix doesn't change what the count under it reads.
+    // A literal math suffix doesn't change what the count under it reads.
     if (!linkfacts::svarReads(text, reads) && !linkfacts::svarReads(withoutMathSuffix(text), reads)) {
         why = QStringLiteral("unreadable");
         return CheckShape::Refused;
@@ -458,7 +458,7 @@ QStringList checkRepeat(const ScriptAbility &ability,
                                           "RepeatDefined", "RepeatPresent", "RepeatCompare",
                                           // A pass, then "repeat?" between passes
                                           "RepeatOptional",
-                                          // the plan loop's marker carries its pass count (RP1)
+                                          // the plan loop's marker carries its pass count
                                           "__RepeatPass", "__RepeatLinks"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     const QString head = ability.param(QStringLiteral("RepeatSubAbility")).trimmed();

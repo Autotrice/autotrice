@@ -805,9 +805,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     bool &delayedVotedAll = expansion.delayedVotedAll; // A RememberVotedObjects$ vote ran (maybe 0 votes)
     // Votes per player id (playerVote), this plan pass
     // a VotePlayer$ vote ran (maybe 0 votes)
-    QList<int> delayedPlayers;          // DR2j: the players a reflexive trigger carries
+    QList<int> delayedPlayers;          // The players a reflexive trigger carries
     bool castRemembersPlayers = false;  // the spell's cast trigger stored its players (maybe none)
-    QList<Server_Card *> delayedChosen; // DR2j: the `RememberObjects$ ChosenCard` cards a reflexive trigger carries
+    QList<Server_Card *> delayedChosen; // The `RememberObjects$ ChosenCard` cards a reflexive trigger carries
     std::optional<int> delayedAmount;   // RememberNumber$: the number a delayed trigger carries
     // The number a resolved Effect stamped with `SetChosenNumber$`: an Effect's own trigger reads it back as
     // `Count$ChosenNumber`.
@@ -3305,7 +3305,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             seg.remembered.amount = 0;
         }
     }
-    // DR2j: the players and chosen cards a reflexive trigger carried, read by later links as `Remembered` /
+    // The players and chosen cards a reflexive trigger carried, read by later links as `Remembered` /
     // `ChosenCard`.
     for (const int id : std::as_const(delayedPlayers)) {
         if (Server_Player *p = effecthandlers::findLivePlayer(game, id)) {

@@ -1,5 +1,5 @@
 /** @file t8_1055_cant_sacrifice_exile_valid_cause_test.cpp
- *  @brief Focused slice tests
+ *  @brief Focused tests
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -508,7 +508,7 @@ TEST_F(T81055CantSacrificeExileValidCauseTest, ACostSacrificeIsNotStopped)
     EXPECT_TRUE(serverrules::canExile(token, players[0], /*causeTriggered=*/false));
 }
 
-// review-G4: canSacrifice and canExile share one check (serverrules::canLeave); each reads only its own mode.
+// canSacrifice and canExile share one check (serverrules::canLeave); each reads only its own mode.
 TEST_F(T81055CantSacrificeExileValidCauseTest, EachModeStopsOnlyItsOwnAction)
 {
     startGame();

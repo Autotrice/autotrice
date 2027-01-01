@@ -68,7 +68,7 @@ CantPreventStatic CantPreventStatic::parse(const ScriptAbility &ability, const Q
             out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:Affected")));
         }
     }
-    // S5a: `EffectZone$ Stack` is a spell's own line (Banefire, Demonfire): it works while the card is on the stack.
+    // `EffectZone$ Stack` is a spell's own line (Banefire, Demonfire): it works while the card is on the stack.
     const QString effectZone = ability.param(QStringLiteral("EffectZone")).trimmed();
     if (!effectZone.isEmpty()) {
         if (effectZone == QLatin1String("Stack")) {
@@ -77,7 +77,7 @@ CantPreventStatic CantPreventStatic::parse(const ScriptAbility &ability, const Q
             out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:EffectZone")));
         }
     }
-    // S5a: `CheckSVar$` with `SVarCompare$` gates the line ("if X is 5 or more"). Measured when the damage is dealt.
+    // `CheckSVar$` with `SVarCompare$` gates the line ("if X is 5 or more"). Measured when the damage is dealt.
     out.condition = StaticCondition::parseParams(ability);
     if (out.condition.conditional) {
         if (!out.condition.isSupported()) {

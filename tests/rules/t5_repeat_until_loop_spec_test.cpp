@@ -1,4 +1,4 @@
-// t5a-repeat-until-loop: Repeat (until) loops: spliced-pass, check shapes, MaxRepeat, RepeatOptional
+// Repeat (until) loops: spliced-pass, check shapes, MaxRepeat, RepeatOptional
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

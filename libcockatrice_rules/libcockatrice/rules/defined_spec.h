@@ -116,10 +116,10 @@ struct DefinedSpec
         /// TriggeredBlocker / TriggeredBlocker(SLKICopy): the creature(s) whose block set this
         /// AttackerBlocked(ByCreature) trigger off. Every API reads the offer's record.
         TriggeredBlocker,
-        /// ZO1: the top card of the source controller's library when the line resolves (none if empty). Only
+        /// The top card of the source controller's library when the line resolves (none if empty). Only
         /// `ChangeZone | Origin$ Library` reads it (checkChangeZone); reasons() refuses it for every other API.
         TopOfLibrary,
-        /// ZO1: the bottom card of the caster's library when the line resolves (none if empty). Only
+        /// The bottom card of the caster's library when the line resolves (none if empty). Only
         /// `ChangeZone | Origin$ Library` reads it; reasons() refuses it for every other API.
         BottomOfLibrary,
         /// `ValidGraveyard <selector>`: every card in any player's graveyard matching the selector when the link
@@ -132,7 +132,7 @@ struct DefinedSpec
         /// `DiscardedCards`: the cards the activated ability's discard cost paid, as the objects they
         /// became. Only ChangeZone reads it (reasons() refuses it for every other API).
         DiscardedCards,
-        /// R6a: `OriginalHost`: the card the ability was originally printed on. For a granted ability that is the
+        /// `OriginalHost`: the card the ability was originally printed on. For a granted ability that is the
         /// grantor (the static's source); for a printed one it is the ability's own source.
         OriginalHost,
         /// `Sacrificed`: the cards an activated ability's cost sacrificed, or the cards an earlier

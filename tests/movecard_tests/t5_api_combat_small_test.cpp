@@ -1,5 +1,5 @@
 /** @file t5_api_combat_small_test.cpp
- *  @brief t5b-api-combat-small: BecomesBlocked, Block and SwitchBlock, and what AssignGroup reads.
+ *  @brief BecomesBlocked, Block and SwitchBlock, and what AssignGroup reads.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

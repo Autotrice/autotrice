@@ -120,7 +120,7 @@ const char *kScripts[][2] = {
                  "A:AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
-    // P5e: trigger modes batch B.
+    // Trigger modes batch B.
     {"dawn", "Name:Test Dawn\nManaCost:2\nTypes:Artifact\n"
              "T:Mode$ TurnBegin | ValidPlayer$ Player | Execute$ TrigLife | TriggerZones$ Battlefield\n"
              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 1\n"},
@@ -379,7 +379,7 @@ protected:
         return result;
     }
 
-    /// G1a: how many triggers @p player's offers stand for (identical ones from one event share a token).
+    /// How many triggers @p player's offers stand for (identical ones from one event share a token).
     static int memberCount(Server_Player *player)
     {
         int members = 0;
@@ -637,7 +637,7 @@ TEST_F(TriggerModes5Test, RealBlightreaperThallidOffersWhenItTransforms)
     EXPECT_EQ(offers(players[0]).size(), 1);
 }
 
-// P5e: Mode$ TurnBegin is offered when a turn begins.
+// Mode$ TurnBegin is offered when a turn begins.
 TEST_F(TriggerModes5Test, TurnBeginOffersForAnyTurnPlayer)
 {
     startGame();
@@ -672,7 +672,7 @@ TEST_F(TriggerModes5Test, TurnBeginValidPlayerNamesWhoseTurnItIs)
     EXPECT_EQ(ownTurn[0]->getName(), "Test Dawn You");
 }
 
-// P5e: Mode$ Shuffled is offered for the player who shuffles.
+// Mode$ Shuffled is offered for the player who shuffles.
 TEST_F(TriggerModes5Test, ShuffledOffersForYourOwnShuffle)
 {
     startGame();
@@ -689,7 +689,7 @@ TEST_F(TriggerModes5Test, ShuffledDoesNotOfferForAnOpponentsShuffle)
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
-// P5e: a shuffle an effect makes (DB$ Shuffle, a search, a fetchland) offers Mode$ Shuffled too, not only a hand-made
+// A shuffle an effect makes (DB$ Shuffle, a search, a fetchland) offers Mode$ Shuffled too, not only a hand-made
 // SHUFFLE: the event must survive offerZoneBatches at the end of the resolve.
 TEST_F(TriggerModes5Test, ShuffledOffersForAShuffleAnEffectMakes)
 {
@@ -701,7 +701,7 @@ TEST_F(TriggerModes5Test, ShuffledOffersForAShuffleAnEffectMakes)
     EXPECT_EQ(offers(players[0]).size(), 1);
 }
 
-// P5e: Mode$ DayTimeChanges is offered when it becomes day, and only on a real change.
+// Mode$ DayTimeChanges is offered when it becomes day, and only on a real change.
 TEST_F(TriggerModes5Test, DayTimeChangesOffersWhenDayBegins)
 {
     startGame();
@@ -718,7 +718,7 @@ TEST_F(TriggerModes5Test, DayTimeChangesOffersWhenDayBegins)
     EXPECT_EQ(offers(players[0]).size(), 1);
 }
 
-// P5e: Mode$ ChangesController is offered for the card's own trigger when it loses its controller.
+// Mode$ ChangesController is offered for the card's own trigger when it loses its controller.
 TEST_F(TriggerModes5Test, ChangesControllerOffersForTheCardsOwnTrigger)
 {
     startGame();
@@ -732,7 +732,7 @@ TEST_F(TriggerModes5Test, ChangesControllerOffersForTheCardsOwnTrigger)
     EXPECT_EQ(offers(players[0]).size(), 1);
 }
 
-// P5e: Mode$ LosesGame is offered for a player who lost the game.
+// Mode$ LosesGame is offered for a player who lost the game.
 TEST_F(TriggerModes5Test, LosesGameOffersWhenAnOpponentLoses)
 {
     startGame();
@@ -743,7 +743,7 @@ TEST_F(TriggerModes5Test, LosesGameOffersWhenAnOpponentLoses)
     EXPECT_EQ(offers(players[0]).size(), 1) << "players[1] conceded";
 }
 
-// P5e: Mode$ FacesDilemma is offered to the player who chooses a mode for a spell or ability.
+// Mode$ FacesDilemma is offered to the player who chooses a mode for a spell or ability.
 TEST_F(TriggerModes5Test, FacesDilemmaOffersWhenAModeIsChosen)
 {
     startGame();

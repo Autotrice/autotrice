@@ -1,5 +1,5 @@
 /** @file removekeyword_test.cpp
- *  @brief Continuous RemoveKeyword$: Continuous RemoveKeyword$
+ *  @brief Continuous RemoveKeyword$
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

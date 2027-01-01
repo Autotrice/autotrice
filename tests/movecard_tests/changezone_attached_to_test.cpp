@@ -195,7 +195,7 @@ TEST_F(ChangeZoneAttachedToTest, SupportCheck)
     EXPECT_FALSE(reasons("DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | Destination$ Battlefield | "
                          "AttachedTo$ TriggeredCardLKICopy")
                      .contains(attachedTo));
-    // Q2d: a card chosen earlier, and a targeted return attached to the source, are read too.
+    // A card chosen earlier, and a targeted return attached to the source, are read too.
     EXPECT_FALSE(reasons("DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | Destination$ Battlefield | "
                          "AttachedTo$ ChosenCard")
                      .contains(attachedTo));

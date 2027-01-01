@@ -1,5 +1,5 @@
 /** @file effect_once_shield_test.cpp
- *  @brief RX1: once-only Effect prevention shields (13 cards): once-only Effect lines prevent one event, then end.
+ *  @brief Once-only Effect prevention shields (13 cards): once-only Effect lines prevent one event, then end.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

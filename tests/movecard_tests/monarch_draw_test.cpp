@@ -350,7 +350,7 @@ TEST_F(MonarchDrawTest, EmptyLibraryWithLaboratoryManiacOffersTheDrawInsteadOfAn
     emptyLibrary(players[0]);
     uis[0]->all.clear();
     game->setActivePhase(kEndStep);
-    // CY2: the Win body replaces the draw, so the draw is offered on the stack and no loss is announced.
+    // The Win body replaces the draw, so the draw is offered on the stack and no loss is announced.
     EXPECT_EQ(uis[0]->count(Event_GameLogNotice::EMPTY_LIBRARY_DRAW), 0);
     EXPECT_EQ(uis[0]->count(Event_GameLogNotice::MONARCH_DRAW), 0);
     EXPECT_EQ(refusals(), 0);

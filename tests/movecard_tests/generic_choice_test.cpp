@@ -416,7 +416,7 @@ TEST_F(GenericChoiceTest, CardTargetIsReadByThePickedChoice)
     EXPECT_EQ(theirs->getZone()->getName(), QString(ZoneNames::TABLE));
 }
 
-// P4a: a choice behind an earlier targeted link reads that link's target as `Defined$ Targeted`.
+// A choice behind an earlier targeted link reads that link's target as `Defined$ Targeted`.
 TEST_F(GenericChoiceTest, ChoiceReadsTheTargetOfAnEarlierLink)
 {
     startGame();
@@ -436,7 +436,7 @@ TEST_F(GenericChoiceTest, ChoiceReadsTheTargetOfAnEarlierLink)
     EXPECT_EQ(theirs->getZone()->getName(), QString(ZoneNames::TABLE));
 }
 
-// DR2h: TempRemember$ Chooser reads the chooser as `Remembered` in the picked branch; FallbackAbility$ runs for them
+// TempRemember$ Chooser reads the chooser as `Remembered` in the picked branch; FallbackAbility$ runs for them
 // when no branch can be paid.
 TEST_F(GenericChoiceTest, FallbackRunsForTheChooserWhenNoBranchCanBePaid)
 {

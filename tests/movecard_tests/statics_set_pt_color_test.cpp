@@ -522,7 +522,7 @@ TEST_F(StaticsSetPtColorTest, CdaCounterAndPartialSetPtAndAutomationOff)
 
 } // namespace
 
-// J2d: one line removes creature types, sets a color, adds a type and grants a keyword and P/T.
+// One line removes creature types, sets a color, adds a type and grants a keyword and P/T.
 TEST_F(StaticsSetPtColorTest, TypeRemovingLineWithSetColorKeywordAndPtRunsAndUndoes)
 {
     startGame();
@@ -544,7 +544,7 @@ TEST_F(StaticsSetPtColorTest, TypeRemovingLineWithSetColorKeywordAndPtRunsAndUnd
     EXPECT_TRUE(grantedKeywordsOf(game, server.library, bear).keywords.isEmpty());
 }
 
-// J2d: a grant on a `RemoveAllAbilities$` line survives its own line's removal (Toxicrene), but not a later removal.
+// A grant on a `RemoveAllAbilities$` line survives its own line's removal (Toxicrene), but not a later removal.
 TEST_F(StaticsSetPtColorTest, SameLineAddAbilitySurvivesOwnRemovalAndNotALaterOne)
 {
     startGame();

@@ -115,7 +115,7 @@ TEST(StaticsSetPtColorSpecTest, StandaloneAddColorFormsSupportedAndRefused)
               QStringList{});
 }
 
-// J2d: a type-removing line that also sets a color and grants keywords/P-T runs as a whole.
+// A type-removing line that also sets a color and grants keywords/P-T runs as a whole.
 TEST(StaticsSetPtColorSpecTest, TypeRemovalLineWithSetColorAndKeywordsIsSupported)
 {
     EXPECT_TRUE(continuousReasons(QStringLiteral("Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | "
@@ -132,7 +132,7 @@ TEST(StaticsSetPtColorSpecTest, TypeRemovalLineWithSetColorAndKeywordsIsSupporte
             .isEmpty());
 }
 
-// J2d: `RemoveAllAbilities$ True` beside a same-line `AddAbility$` (Toxicrene, Imprisoned in the Moon): the grant
+// `RemoveAllAbilities$ True` beside a same-line `AddAbility$` (Toxicrene, Imprisoned in the Moon): the grant
 // survives its own line's removal, so the line runs when the granted ability is one the server reads.
 TEST(StaticsSetPtColorSpecTest, RemoveAllAbilitiesWithSameLineAddAbilityIsSupported)
 {

@@ -276,7 +276,7 @@ protected:
 
     int total() const
     {
-        // G1a: identical offers from one event share a token; count the triggers each token stands for.
+        // Identical offers from one event share a token; count the triggers each token stands for.
         int members = 0;
         for (Server_Player *player : {players[0], players[1], players[2]}) {
             for (const Server_Card *offer : offers(player)) {

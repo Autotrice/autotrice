@@ -1,4 +1,4 @@
-// T5a gate activation restrictions: an activation key (PlayerTurn, OpponentTurn, ActivationZone, Activator,
+// Gate activation restrictions: an activation key (PlayerTurn, OpponentTurn, ActivationZone, Activator,
 // ActivationLimit, SorcerySpeed, GameActivationLimit, Activation, ActivationPhases) describes how an ability
 // is activated, never what an effect does. An activated ability's family check defers to the activation gate
 // that the server runs; a link that is never activated or cast ignores the key. Scripts are made-up cards.
@@ -103,7 +103,7 @@ TEST(T5GateActivationRestrictionsB, ManaAbilitiesKeepLimitsTheManaPathCannotEnfo
 TEST(T5GateActivationRestrictionsB, SpellTurnGateIsNotAnEffectRestriction)
 {
     // A spell is cast, not activated. The turn word is a cast-timing rule, not something the effect does;
-    // t6-gate-activation-restrictions-b stops treating it as a blocker (the cast phase check still runs).
+    // the gate stops treating it as a blocker (the cast phase check still runs).
     expectSupported("A:SP$ Draw | Cost$ 1 | NumCards$ 1 | PlayerTurn$ True");
     expectSupported("A:SP$ Draw | Cost$ 1 | NumCards$ 1 | OpponentTurn$ True");
 }
@@ -139,7 +139,7 @@ TEST(T5GateActivationRestrictionsB, GateWithACountedConditionIsJudgedAsAWhole)
     expectManual("A:AB$ Draw | Cost$ 1 | NumCards$ 1 | PlayerTurn$ True | CheckSVar$ X | SVarCompare$ GE3\n"
                  "SVar:X:Count$NoSuchThing");
     // ConditionCheckSVar$ is the resolver's gate, not the activation's: the turn gate is read on its own
-    // (t6-gate-activation-restrictions-b) and the resolver measures the condition when the link resolves.
+    // and the resolver measures the condition when the link resolves.
     expectSupported("A:AB$ Draw | Cost$ 1 | NumCards$ 1 | PlayerTurn$ True | ConditionCheckSVar$ X | "
                     "ConditionSVarCompare$ GE3\nSVar:X:Count$Valid Creature.YouCtrl");
 }

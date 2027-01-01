@@ -1,5 +1,5 @@
 /** @file player_leave_control_test.cpp
- *  @brief S5-4: CR 800.4a and 800.4c clean-up when a player leaves.
+ *  @brief CR 800.4a and 800.4c clean-up when a player leaves.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -307,7 +307,7 @@ TEST_F(PlayerLeaveControlTest, LeavingPlayersControlEffectEndsSoEarlierAuraOrDef
     Server_Card *bear = put(players[1], "Test Bear");
     Server_Card *elk = put(players[1], "Test Elk");
 
-    // P2 attaches Test Mind Aura (T1) to bear; then P0 steals bear with Threaten (T2 > T1).
+    // P2 attaches Test Mind Aura to bear; then P0 steals bear with Threaten (T2 > T1).
     Server_Card *aura = put(players[2], "Test Mind Aura");
     ASSERT_EQ(attachCmd(players[2], aura, bear), Response::RespOk);
     ASSERT_EQ(castAt(players[0], "Test Threaten", bear), Response::RespOk);
@@ -316,7 +316,7 @@ TEST_F(PlayerLeaveControlTest, LeavingPlayersControlEffectEndsSoEarlierAuraOrDef
     // Make P1 the active player so P0 conceding does not end the turn and expire EOT effects yet.
     game->setActivePlayer(1);
 
-    // P0 also steals elk permanently (T3), then P2 casts Threaten on elk (T4 > T3).
+    // P0 also steals elk permanently, then P2 casts Threaten on elk (T4 > T3).
     ASSERT_EQ(castAt(players[0], "Test Steal", elk), Response::RespOk);
     ASSERT_EQ(castAt(players[2], "Test Threaten", elk), Response::RespOk);
     EXPECT_EQ(controllerOf(elk), 2);

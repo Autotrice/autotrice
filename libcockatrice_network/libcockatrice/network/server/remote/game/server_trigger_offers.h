@@ -114,7 +114,7 @@ struct TriggerEvent
     /// AbilityActivated: the second note, made when the cards the cost tapped (`tapXType`) are known. Only a static
     /// line that remembers them (`TriggeredSpellAbility>TappedCards`) is told of it.
     bool tappedCostPaid = false;
-    rules::CardFacts facts;  ///< last-known facts (for watchers, later slices)
+    rules::CardFacts facts;   ///< last-known facts (for watchers)
     CopyOriginPtr copyOrigin; ///< Dies / Sacrificed / ZoneChanged from a battlefield: what the card could be copied as
                               ///< (CR 608.2h)
     rules::SpellFacts spell; ///< SpellCast events: the spell as cast; controllerId is the caster

@@ -124,7 +124,7 @@ const char *kScripts[][2] = {
     {"ahead", "Name:Test Ahead\nManaCost:W\nTypes:Enchantment Saga\nK:Read ahead\nK:Chapter:2:DBOne,DBTwo\n"
               "SVar:DBOne:DB$ GainLife | LifeAmount$ 1\nSVar:DBTwo:DB$ GainLife | LifeAmount$ 1\n"},
     {"leaf", "Name:Test Leaf\nManaCost:1\nTypes:Artifact\n"},
-    // F3-4: clears what it remembers, asks what to sacrifice, then remembers what it destroys; a second ability reads
+    // Clears what it remembers, asks what to sacrifice, then remembers what it destroys; a second ability reads
     // it.
     {"archive", "Name:Test Archive\nManaCost:1\nTypes:Artifact\n"
                 "A:AB$ Token | Cost$ 0 | TokenAmount$ 1 | TokenScript$ g_1_1_snake_test | TokenOwner$ You | "
@@ -516,7 +516,7 @@ TEST_F(ResolvePauseTest, BounceThenOwnerDiscardsTheBouncedCard)
 }
 
 /// With one card in hand there is nothing to choose: the whole spell resolves at once.
-/// F3-4: the Cleanup ran before the question, so the old memory is gone when the chain remembers after the answer.
+/// The Cleanup ran before the question, so the old memory is gone when the chain remembers after the answer.
 TEST_F(ResolvePauseTest, DeathtouchDamageStillKillsACreatureAfterAPause)
 {
     startGame();

@@ -197,7 +197,7 @@ TEST(TriggerAttacks, SelfStateIsLiftedOutOfASingleAlternative)
     EXPECT_FALSE(cast.matches(facts));
 }
 
-// G2: every life comparison reads through LifeComparison. The general reader takes all six operators and any operand;
+// Every life comparison reads through LifeComparison. The general reader takes all six operators and any operand;
 // AttackedTarget$ keeps today's narrower set (an ordering against an SVar name), and the server's answer compares the
 // attacked player's life the same way the count tests do.
 TEST(TriggerAttacks, LifeComparisonIsOneSharedReader)

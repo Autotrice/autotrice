@@ -127,7 +127,7 @@ TEST(CasterQualifierParser, ReadsPlayerWordQualifiersAndRefusesComplexOnes)
     EXPECT_TRUE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Player.Other").isEmpty());
     EXPECT_TRUE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Player.EnchantedBy").isEmpty());
     EXPECT_FALSE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Player.IsRemembered").isEmpty());
-    // I1: read now (the server checks the caster's declared attacks this turn); not for activations or Player.
+    // Read now (the server checks the caster's declared attacks this turn); not for activations or Player.
     EXPECT_TRUE(
         reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | Caster$ You.attackedWithCreaturesThisTurn").isEmpty());
     // Read now (the server compares the caster's creatures with the controller's).

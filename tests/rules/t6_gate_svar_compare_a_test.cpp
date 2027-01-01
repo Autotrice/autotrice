@@ -1,4 +1,4 @@
-// T6 gate SVar compare A: a registered family's ConditionCheckSVar$ gate is judged with the context the resolver
+// Gate SVar compare A: a registered family's ConditionCheckSVar$ gate is judged with the context the resolver
 // reads it in (the link's own target included), an activated ChangeZone is gated by the resolve like any other link,
 // and the legacy SVar forms the count reader can't work out stay manual. Scripts are made-up cards.
 
@@ -111,7 +111,7 @@ TEST(T6GateSvarCompareA, BranchReadsAReadableCount)
 TEST(T6GateSvarCompareA, BranchLegacyCountFormsStayManual)
 {
     // The dotless legacy SVar forms (a count head with no dot, a list head followed by `Valid`) are not read by
-    // CountExpr yet: they need the count-expression / selector seams, not the gate. Listed in the PR's Still manual.
+    // CountExpr yet: they need the count-expression / selector seams, not the gate.
     for (const char *body :
          {"Count$ChosenSize", "Count$Intensity",
           "PlayerCountDefinedTriggeredPlayer$HasPropertyattackedYouTheirCurrentTurn",

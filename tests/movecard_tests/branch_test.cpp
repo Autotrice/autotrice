@@ -526,7 +526,7 @@ TEST_F(BranchTest, NestingStaysManual)
     EXPECT_EQ(bear->getZone()->getName(), ZoneNames::TABLE);
 }
 
-// F1-5: a Branch behind an earlier effect now reads its count when it is reached (CR 608.2c). The wipe kills the only
+// A Branch behind an earlier effect now reads its count when it is reached (CR 608.2c). The wipe kills the only
 // creature first, so the count is 0, the condition fails and the hit does not happen. It used to stay manual.
 TEST_F(BranchTest, ConditionAnEarlierEffectChangesIsMeasuredAfterIt)
 {

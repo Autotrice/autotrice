@@ -266,7 +266,7 @@ TEST_F(DelayedReturnTest, ACardInTheGraveyardReturnsAtTheEndStep)
 
 TEST_F(DelayedReturnTest, ACardExiledAfterItDiedIsAnotherObjectAndStaysPut)
 {
-    // Known gap (listed under Next in the PR): Forge's Guardian of Forever text would also return a creature that
+    // Known gap: Forge's Guardian of Forever text would also return a creature that
     // went graveyard -> exile before the end step. This pins the current CR 400.7 behaviour: the delayed set drops a
     // card that moved off the battlefield again (delayed_trigger_handler.cpp). Change both together if that is built.
     startGame();

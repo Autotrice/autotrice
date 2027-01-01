@@ -297,7 +297,7 @@ TEST_F(TargetOnlyTest, SupportCheck)
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Artifact | TgtZone$ Battlefield")),
               QStringList{});
-    // S1a1: Stack and Exile are read by the shared TgtZone$ reader; other zones stay manual.
+    // Stack and Exile are read by the shared TgtZone$ reader; other zones stay manual.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ TargetOnly | ValidTgts$ Creature | TgtZone$ Stack")),
               QStringList{});
     EXPECT_FALSE(

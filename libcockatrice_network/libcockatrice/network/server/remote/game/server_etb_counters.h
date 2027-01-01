@@ -42,7 +42,12 @@ QSet<const Server_Card *> enteringWith(const Server_Game *game, const Server_Car
  */
 [[nodiscard]] int compleatedLoyaltyReduction(const Server_Card *card, const rules::CardFace &face);
 
-/** @p enteringSet is enteringWith(@p card): amounts do not count them and their counter lines do not apply. */
+/**
+ * @p enteringSet is enteringWith(@p card): amounts do not count them and their counter lines do not apply. @p undoSteps
+ * records everything the enter changes. A caller that records the counters, tap and prepared state some other way
+ * passes @p buffUndoSteps instead: only the base power and toughness buff of an "as it enters, roll dice" line lands
+ * there (it has no other record), so nothing else is recorded twice.
+ */
 void applyEtbCounters(Server_Game *game,
                       const rules::CardScriptLibrary &library,
                       Server_Player *controller,
@@ -50,7 +55,8 @@ void applyEtbCounters(Server_Game *game,
                       const rules::CardFace &face,
                       GameEventStorage &ges,
                       const QSet<const Server_Card *> &enteringSet,
-                      QList<ResolveUndoStep> *undoSteps = nullptr);
+                      QList<ResolveUndoStep> *undoSteps = nullptr,
+                      QList<ResolveUndoStep> *buffUndoSteps = nullptr);
 
 /**
  * Whether @p card, a planeswalker or battle that entered without being cast, is known to enter with no loyalty at all:
@@ -91,7 +97,7 @@ void applyBackupCounters(Server_Game *game,
 
 namespace effecthandlers
 {
-/// B7: creates @p count tokens of @p script, looking like @p look, on @p table (@p owner's battlefield), each in the
+/// Creates @p count tokens of @p script, looking like @p look, on @p table (@p owner's battlefield), each in the
 /// next free grid column of its row, and returns them. All of them are recorded as one CreateTokens step in
 /// @p undoSteps when given (none when no token was made), the step the resolver undoes by removing them. @p color and
 /// @p pt override the look's when not empty (a token whose size the effect sets). Nothing happens for @p count <= 0

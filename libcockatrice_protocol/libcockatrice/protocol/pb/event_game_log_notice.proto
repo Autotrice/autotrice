@@ -174,15 +174,15 @@ message Event_GameLogNotice {
         // Automated card effects: a spell was cast that a static says can't be cast (CantBeCast). card_id /
         // card_name is the spell; reason says which static and why. Advisory only: the spell stays on the stack.
         CAST_RESTRICTED = 72;
-        // Automated card effects (G1b): a Command_ResolveCard with a count stopped before it was done.
+        // Automated card effects: a Command_ResolveCard with a count stopped before it was done.
         // card_id/card_name is the grouped offer; value is how many members resolved, remaining how many are still
         // grouped on the token, and reason why it stopped (a refusal, a prompt, a new offer, the token left).
         OFFER_GROUP_STOPPED = 73;
-        // Automated card effects (L1): a shortcut run (Command_ProposeShortcut) ended. value is how many iterations
+        // Automated card effects: a shortcut run (Command_ProposeShortcut) ended. value is how many iterations
         // ran, card_name the repeated command's card, reason the stop cause and a before/after summary of life, hand,
         // library, graveyard and permanents. One Command_UndoResolve takes the whole run back.
         SHORTCUT_DONE = 74;
-        // Automated card effects (L1): a shortcut was refused before it ran; reason says why and nothing changed.
+        // Automated card effects: a shortcut was refused before it ran; reason says why and nothing changed.
         SHORTCUT_REFUSED = 75;
         // Automated card effects: a Command_ResolveCard with merge took other offers of the same trigger into
         // one group. card_id/card_name is the surviving token; value is how many tokens were taken in, remaining how

@@ -470,7 +470,7 @@ TEST_F(SacrificedLinkGateTest, MissingDiscardFactsLeaveTheLinkManual)
     EXPECT_EQ(handSize(p), hand) << "a refusal changes nothing";
 }
 
-// DR2a: Defined$ TriggeredCard on a Sacrificed trigger is the card in the graveyard it was sacrificed to.
+// Defined$ TriggeredCard on a Sacrificed trigger is the card in the graveyard it was sacrificed to.
 TEST_F(SacrificedLinkGateTest, TriggeredCardIsTheSacrificedCardInTheGraveyard)
 {
     startGame();

@@ -86,7 +86,7 @@ struct ExpansionState
 
     // What the expansion produces.
     QList<rules::ScriptAbility> chain = {};
-    /// review-G6-L3: the chain links the plan expands late, when it reaches them (an unless, a vote, a Repeat pass).
+    /// The chain links the plan expands late, when it reaches them (an unless, a vote, a Repeat pass).
     QList<resolvesegment::LateLink> lateLinks = {};
     QList<std::tuple<int, int, int>> unlessSubRanges = {};
     QStringList skippedWarnings = {};
@@ -194,7 +194,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
 /// planned late starts from resumeLate instead, which carries the counters on).
 ExpansionState resumeExpansion(const resolvesegment::SegmentContext &seg, PromptCursor &prompts, GameEventStorage &ges);
 
-/// review-G6-L2: the counters a link the plan expands late (a late link record: a vote, an unless, a Repeat pass)
+/// The counters a link the plan expands late (a late link record: a vote, an unless, a Repeat pass)
 /// carries on from: the roll, offer and random-pick numbering (the card keeps each roll, offer and
 /// pick under its number, so a fresh state would read the first ones again) and what the unless questions planned so
 /// far left. A new counter of this kind belongs here, read by copyLateCounters and written back by commitLate.
@@ -208,7 +208,7 @@ inline void copyLateCounters(const resolvesegment::SegmentContext &seg, Expansio
     state.unlessQuestions = seg.unlessQuestions;
 }
 
-/// review-G6-L2: counts the answers the late expansion @p state took as answers @p seg used (a resumed segment's
+/// Counts the answers the late expansion @p state took as answers @p seg used (a resumed segment's
 /// replan checks it used every stored answer, also when the expansion stopped at the next open question), and, unless
 /// it halted, writes what it left of those counters back to @p seg. Call it right after the expansion.
 inline void commitLate(resolvesegment::SegmentContext &seg, const ExpansionState &state)
@@ -226,7 +226,7 @@ inline void commitLate(resolvesegment::SegmentContext &seg, const ExpansionState
     seg.unlessQuestions = state.unlessQuestions;
 }
 
-/// review-G6-L2: the state to expand one link the plan reaches late with: resumeExpansion's, carrying on from the
+/// The state to expand one link the plan reaches late with: resumeExpansion's, carrying on from the
 /// segment's counters (copyLateCounters), the cards the plan remembers so far (@p remembered) and the caster's energy
 /// the steps planned so far hold (@p plannedEnergyBase). Hand it to commitLate once the link is expanded.
 ExpansionState resumeLate(const resolvesegment::SegmentContext &seg,

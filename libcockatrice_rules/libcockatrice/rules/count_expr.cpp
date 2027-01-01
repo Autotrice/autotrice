@@ -79,7 +79,7 @@ struct CountExpr::Node
         TimesMutated,      ///< Count$TimesMutated: cards merged into the source permanent
         ManaSpentColors,
         ManaSpentTotal,
-        ManaSpentFrom, ///< CS9: Count$CastTotalManaSpent <Snow|Treasure|...>: `number` is the ManaOrigin fact index
+        ManaSpentFrom, ///< Count$CastTotalManaSpent <Snow|Treasure|...>: `number` is the ManaOrigin fact index
         TriggeredSpellManaSpent,  ///< TriggeredCard$CastTotalManaSpent: mana spent on the triggering spell
         TriggeredSpellManaColors, ///< TriggeredCard$Converge: colours of mana spent on the triggering spell
         UnrecordedCount,          ///< a count form the server records nothing for yet: always unknown (manual)
@@ -5437,7 +5437,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         return node;
     }
     if (keyword.startsWith(QLatin1String("AltCost.")) && arg.isEmpty()) {
-        // CS3: Count$AltCost.<if an alternative cost was paid>.<if not>
+        // Count$AltCost.<if an alternative cost was paid>.<if not>
         if (!parseResults(keyword.mid(8).split(QLatin1Char('.')), "AltCost", svars, depth, reasons, *node)) {
             return nullptr;
         }
@@ -5453,7 +5453,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         return node;
     }
     if (keyword.startsWith(QLatin1String("EachSpentToCast.")) && arg.isEmpty()) {
-        // CS3: Count$EachSpentToCast.<W|U|B|R|G|C>: how much mana of that type was spent to cast it
+        // Count$EachSpentToCast.<W|U|B|R|G|C>: how much mana of that type was spent to cast it
         const int color = rules::wubrgColorlessLetters().indexOf(keyword.mid(16));
         if (keyword.mid(16).size() != 1 || color < 0) {
             reasons.append(QStringLiteral("count:EachSpentToCast"));
@@ -5464,12 +5464,12 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         return node;
     }
     if (keyword == QLatin1String("ManaColorsPaid") && arg.isEmpty()) {
-        node->kind = Node::ManaSpentColors; // CS3: how many colours of mana were spent, as Converge counts them
+        node->kind = Node::ManaSpentColors; // How many colours of mana were spent, as Converge counts them
         return node;
     }
     if ((keyword == QLatin1String("CastTotalManaSpent") || keyword == QLatin1String("TotalManaSpent")) &&
         !arg.isEmpty()) {
-        // CS9: the mana of one source kind spent to cast it, read from the provenance record (CS8).
+        // The mana of one source kind spent to cast it, read from the provenance record.
         static const QStringList kinds = {"Treasure", "Artifact", "Creature", "Snow", "Cave", "Desert"};
         const int fact = kinds.indexOf(arg);
         if (fact < 0) {
@@ -5970,7 +5970,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         node->kind = Node::CastFromGraveyard;
         return node;
     }
-    // CS4: the same two-way count for the other cast facts.
+    // The same two-way count for the other cast facts.
     for (const auto &[name, kind] : {std::pair{"wasCastFromExile", Node::CastFromExile},
                                      std::pair{"wasCastFromYourLibrary", Node::CastFromLibrary},
                                      std::pair{"IfCastInOwnMainPhase", Node::CastOwnMainPhase}}) {

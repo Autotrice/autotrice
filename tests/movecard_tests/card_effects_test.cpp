@@ -2012,7 +2012,7 @@ TEST_F(CardEffectsTest, OpponentOnlyRedirectLeavesTheReplacersOwnCardsAlone)
 
 TEST_F(CardEffectsTest, TwoEqualRedirectsApplyOnce)
 {
-    // F2-2: both lines send the card to the same place, so there is nothing for the player to choose.
+    // Both lines send the card to the same place, so there is nothing for the player to choose.
     startGame();
     put(players[1], "Test Bear", ZoneNames::TABLE);
     put(players[1], "Test Voidstone", ZoneNames::TABLE);

@@ -1,5 +1,5 @@
 /** @file t5_effect_static_prohibit_a_test.cpp
- *  @brief T5b Effect-hosted "can't" statics: CantRegenerate, CantBeActivated, NumLoyaltyAct are read (and CantCrew
+ *  @brief Effect-hosted "can't" statics: CantRegenerate, CantBeActivated, NumLoyaltyAct are read (and CantCrew
  *         stays manual). Made-up SVars.
  *  @ingroup Tests
  */

@@ -1,4 +1,4 @@
-// t5a-repeateach-remembered-values-a: an inner link of a RepeatEach over cards whose Defined/ValidCards/Choices/
+// An inner link of a RepeatEach over cards whose Defined/ValidCards/Choices/
 // ChangeType read Remembered reads the iteration card (the pass frames it as the remembered one). Made-up scripts.
 
 #include "test_helpers.h"

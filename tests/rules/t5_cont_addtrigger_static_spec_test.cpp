@@ -1,5 +1,5 @@
-// t5b-cont-addtrigger-static: a Continuous static that grants an ability is judged by the reader that runs the
-// granted line. When that line is manual, its own reasons are named beside the grant's (AG1's `granted:` tags), for
+// A Continuous static that grants an ability is judged by the reader that runs the
+// granted line. When that line is manual, its own reasons are named beside the grant's (the `granted:` tags), for
 // AddTrigger, AddStaticAbility and AddReplacementEffect alike. Scripts are made-up cards.
 
 #include <gtest/gtest.h>

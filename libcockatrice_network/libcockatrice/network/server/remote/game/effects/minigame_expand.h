@@ -568,9 +568,7 @@ private:
         bool fromPiles = false; // DefinedPiles$: the piles are already made
         if (fromTargets) {
             // The cards an earlier targeted link chose, still in the zone Zone$ names.
-            const QString zoneName = linkSpec.zone().trimmed() == QLatin1String("Graveyard")
-                                         ? QString::fromLatin1(ZoneNames::GRAVE)
-                                         : QString::fromLatin1(ZoneNames::TABLE);
+            const QString zoneName = rules::serverZoneOfForgeWordOr(linkSpec.zone().trimmed(), ZoneNames::TABLE);
             QList<Server_Card *> cards;
             for (const EffectTarget &t : ctx.parentTargets) {
                 if (t.card && t.card->getZone() && t.card->getZone()->getName() == zoneName &&
@@ -600,10 +598,8 @@ private:
             // RepeatEach frames its player as the remembered one, so `RememberedPlayerCtrl` reads that player's cards.
             const QString zoneWord = linkSpec.zone().trimmed();
             const rules::ValidSelector selector = rules::ValidSelector::parse(linkSpec.validCards().trimmed());
-            const char *zoneName = zoneWord == QLatin1String("Graveyard")     ? ZoneNames::GRAVE
-                                   : zoneWord == QLatin1String("Battlefield") ? ZoneNames::TABLE
-                                                                              : nullptr;
-            if (!zoneName || !selector.isSupported() || !ctx.library) {
+            const QString zoneName = rules::forgeZoneToServerZoneIn(zoneWord, {"Graveyard", "Battlefield"});
+            if (zoneName.isEmpty() || !selector.isSupported() || !ctx.library) {
                 return QStringLiteral("the cards to separate can't be picked by the server; resolve it by hand");
             }
             // The piles are made of the cards of the player Defined$ names (Fight or Flight, Death or Glory). A
@@ -619,7 +615,7 @@ private:
             }
             QList<Server_Card *> cards;
             for (Server_Player *player : std::as_const(holders)) {
-                Server_CardZone *zone = player->getZones().value(QString::fromLatin1(zoneName));
+                Server_CardZone *zone = player->getZones().value(zoneName);
                 for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
                     // CR 702.26b: a phased-out permanent is treated as though it doesn't exist.
                     if (!serverrules::exists(card) || card->isOfferedTrigger() || ctx.leaving(card)) {

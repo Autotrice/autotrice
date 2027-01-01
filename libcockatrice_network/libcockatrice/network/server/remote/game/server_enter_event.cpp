@@ -664,8 +664,7 @@ bool holderZoneActive(const rules::ReplacementSpec &spec, const Server_Card *hol
     const Server_CardZone *zone = holder ? holder->getZone() : nullptr;
     const QString name = zone ? zone->getName() : QString();
     for (const QString &forge : spec.activeZones) {
-        if ((forge == QLatin1String("Battlefield") && name == QLatin1String(ZoneNames::TABLE)) ||
-            (forge == QLatin1String("Command") && name == QLatin1String(ZoneNames::COMMAND))) {
+        if (!name.isEmpty() && rules::forgeZoneToServerZoneIn(forge, {"Battlefield", "Command"}) == name) {
             return true;
         }
     }
@@ -4054,7 +4053,8 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                                      EnterPlan &plan,
                                      const QSet<const Server_Card *> &enteringSet,
                                      GameEventStorage &ges,
-                                     QList<ResolveUndoStep> *undoSteps)
+                                     QList<ResolveUndoStep> *undoSteps,
+                                     QList<ResolveUndoStep> *buffUndoSteps)
 {
     Server_CardZone *table = controller ? controller->getZones().value(ZoneNames::TABLE) : nullptr;
     if (!controller || !table || controller->getConceded() || !table->getCards().contains(card) ||
@@ -4123,12 +4123,9 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
         const int startLoyalty = qMax(0, printedLoyalty - compleatedLoyaltyReduction(card, *face));
         if (loyaltyOk && printedLoyalty > 0) {
             plan.usedLines.insert(loyaltyKey);
-            const int landing = effectsupport::replacedCounterCount(
-                library, live, card, controller, enteringBattle ? QStringLiteral("defense") : QStringLiteral("loyalty"),
-                startLoyalty, controller, enteringSet);
             effecthandlers::addCounters(ges, controller, table, card,
-                                        enteringBattle ? QStringLiteral("defense") : QStringLiteral("loyalty"), landing,
-                                        undoSteps);
+                                        enteringBattle ? QStringLiteral("defense") : QStringLiteral("loyalty"),
+                                        startLoyalty, undoSteps);
         }
     }
 
@@ -4144,7 +4141,8 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                     {lookahead.uncertaintyReason, QStringLiteral("enters with counters"), QStringLiteral("enter-copy")},
                     ges);
             }
-            applyEtbCounters(game, library, controller, card, effectiveSelfFace, ges, enteringSet, undoSteps);
+            applyEtbCounters(game, library, controller, card, effectiveSelfFace, ges, enteringSet, undoSteps,
+                             buffUndoSteps);
         }
 
         // RememberedEntersWithCounters adds per replacement source (CR 614.5 usedLines).
@@ -4345,9 +4343,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                         continue;
                     }
                     plan.usedLines.insert(key);
-                    const int amount = effectsupport::replacedCounterCount(library, live, card, controller, counterType,
-                                                                           baseAmount, controller, enteringSet);
-                    effecthandlers::addCounters(ges, controller, table, card, counterType, amount, undoSteps);
+                    effecthandlers::addCounters(ges, controller, table, card, counterType, baseAmount, undoSteps);
                     applied = true;
                 }
                 if (applied) {
@@ -4403,11 +4399,8 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                                        ges);
                     continue;
                 }
-                const int amount =
-                    effectsupport::replacedCounterCount(library, live, card, controller, spec.enterTapped.counterType,
-                                                        spec.enterTapped.counterCount, controller, enteringSet);
-                effecthandlers::addCounters(ges, controller, table, card, spec.enterTapped.counterType, amount,
-                                            undoSteps);
+                effecthandlers::addCounters(ges, controller, table, card, spec.enterTapped.counterType,
+                                            spec.enterTapped.counterCount, undoSteps);
             }
         }
 
@@ -4500,9 +4493,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 }
             }
             for (const QString &counterType : read.counterTypes) {
-                const int amount = effectsupport::replacedCounterCount(library, live, card, controller, counterType,
-                                                                       baseAmount, controller, enteringSet);
-                effecthandlers::addCounters(ges, controller, table, card, counterType, amount, undoSteps);
+                effecthandlers::addCounters(ges, controller, table, card, counterType, baseAmount, undoSteps);
             }
             applyEnterAnimate(game, controller, card, read.animateKeywords, read.animateStatics, undoSteps);
             QList<ResolveUndoStep> discarded;
@@ -5846,10 +5837,9 @@ void EnterBatch::commitPreMove(Server_Game *game,
                     }
                     const QString type =
                         Server_Card::normalizeCounterType(rules::EnterEventLinkSpec(branch).counterType().trimmed());
-                    const int amount = effectsupport::replacedCounterCount(
-                        library, serverrules::livePlayers(game), card, controller, type,
-                        rules::EnterEventLinkSpec(branch).counterNum().trimmed().toInt(), controller, enteringSet);
-                    effecthandlers::addCounters(ges, controller, table, card, type, amount, &undoSteps);
+                    effecthandlers::addCounters(ges, controller, table, card, type,
+                                                rules::EnterEventLinkSpec(branch).counterNum().trimmed().toInt(),
+                                                &undoSteps);
                 }
             }
         }
@@ -5865,10 +5855,8 @@ void EnterBatch::commitPreMove(Server_Game *game,
         for (const EnterPlan::DevourChoice &dev : plan.devourChoices) {
             if (dev.reveal) {
                 const QString type = QStringLiteral("+1/+1");
-                const int amount = effectsupport::replacedCounterCount(
-                    library, serverrules::livePlayers(game), card, controller, type,
-                    revealFromHand(dev.targets) * dev.perCreature, controller, enteringSet);
-                effecthandlers::addCounters(ges, controller, table, card, type, amount, &undoSteps);
+                effecthandlers::addCounters(ges, controller, table, card, type,
+                                            revealFromHand(dev.targets) * dev.perCreature, &undoSteps);
                 continue;
             }
             QList<QPair<Server_Player *, Server_Card *>> leaving;
@@ -5923,10 +5911,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
             }
             card->setDevoured(devouredFacts);
             const QString type = QStringLiteral("+1/+1");
-            const int amount =
-                effectsupport::replacedCounterCount(library, serverrules::livePlayers(game), card, controller, type,
-                                                    devoured * dev.perCreature, controller, enteringSet);
-            effecthandlers::addCounters(ges, controller, table, card, type, amount, &undoSteps);
+            effecthandlers::addCounters(ges, controller, table, card, type, devoured * dev.perCreature, &undoSteps);
         }
 
         applyNonInteractive(game, library, controller, card, plan, enteringSet, ges, &undoSteps);
@@ -6143,16 +6128,23 @@ void EnterBatch::run(Server_Game *game, GameEventStorage &ges, bool copiesOnly)
                                              promptsStayFresh && item->prompt.has_value());
         }
 
+        ResolveRecord rollBuffs; // the die-roll base P/T buffs: the one enter change the card's move does not undo
+        rollBuffs.noSpell = true;
+        rollBuffs.spellName = QStringLiteral("Enter battlefield");
         for (PendingItem *item : ready) {
             const rules::CardFace *face = serverrules::printedFaceOf(*library, item->card);
             if (!face) {
                 continue;
             }
             applyNonInteractive(game, *library, item->controller, item->card, item->plan,
-                                enteringWith(game, item->card), ges);
+                                enteringWith(game, item->card), ges, nullptr, &rollBuffs.steps);
             if (!rules::checkSupport(*face).etbVetoed && !item->plan.manualFallback) {
                 item->card->setEtbReplacementApplied(true);
             }
+        }
+        if (!rollBuffs.steps.isEmpty()) {
+            rollBuffs.casterPlayerId = ready.first()->controller->getPlayerId();
+            game->recordEnterWork(rollBuffs);
         }
     }
 

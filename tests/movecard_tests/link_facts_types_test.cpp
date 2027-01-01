@@ -230,7 +230,7 @@ TEST_F(LinkFactsTypesTest, CreatureCountOnAnOrdinaryBoardStaysAutomatic)
     EXPECT_EQ(players[1]->getLifeTotal(), 40);
 }
 
-// F1-5: a plain LoseLife behind the GainLife is guarded, so "Creature.YouCtrl" is counted when that step is
+// A plain LoseLife behind the GainLife is guarded, so "Creature.YouCtrl" is counted when that step is
 // reached. For a static the server can read (creature from three counters) that read is the right one, so these two
 // resolve. The boards have no creature besides the ship: only a correct late read gets the answer.
 TEST_F(LinkFactsTypesTest, AStaticTiedToCountersIsReadWhenTheStepRuns)

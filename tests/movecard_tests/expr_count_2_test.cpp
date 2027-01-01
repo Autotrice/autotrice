@@ -65,7 +65,7 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"wall", "Name:Test Wall\nManaCost:2 W\nTypes:Creature Wall\nPT:0/5\n"},
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:3/4\n"},
-    // P7a: every amount below is a count expression over the board, worked out when the link resolves.
+    // Every amount below is a count expression over the board, worked out when the link resolves.
     {"searchx", "Name:Test Search X\nManaCost:1 G\nTypes:Sorcery\n"
                 "A:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | ChangeNum$ X\n"
                 "SVar:X:Count$Valid Creature.YouCtrl\n"},
@@ -368,7 +368,7 @@ TEST_F(ExprCount2Test, AutomationOffLeavesBothManual)
     EXPECT_TRUE(spirits(players[0]).isEmpty());
 }
 
-// P7a: the seven amount sites all read the shared expression evaluator when the link resolves, not a literal.
+// The seven amount sites all read the shared expression evaluator when the link resolves, not a literal.
 TEST_F(ExprCount2Test, ChangeZoneChangeNumIsACountExpression)
 {
     startGame();

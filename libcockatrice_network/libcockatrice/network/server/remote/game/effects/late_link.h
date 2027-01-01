@@ -1,7 +1,7 @@
 #ifndef SERVER_LATE_LINK_H
 #define SERVER_LATE_LINK_H
 
-// review-G6-L3: the links of a planned chain that the plan expands late, when it reaches them, kept beside the chain
+// The links of a planned chain that the plan expands late, when it reaches them, kept beside the chain
 // instead of as marker params on the links. The link itself stays in the chain as written; the record says why it
 // waits. Every place that moves the chain's indexes (a splice, an insert, a pause) moves the records with them.
 

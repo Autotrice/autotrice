@@ -118,15 +118,15 @@ const char *kScripts[][2] = {
      "SVar:DBDelayedTrigger:DB$ DelayedTrigger | Mode$ ChangesZone | RememberObjects$ Targeted | ValidCard$ "
      "Card.IsTriggerRemembered | Origin$ Exile | Destination$ Hand | ThisTurn$ True | Execute$ TrigDraw\n"
      "SVar:TrigDraw:DB$ Draw\n"},
-    // P3c: the condition reads the cards the chain remembered; the trigger itself carries none.
-    // P3c: the watched card is the link's own source ("when this leaves the battlefield, destroy that creature").
+    // The condition reads the cards the chain remembered; the trigger itself carries none.
+    // The watched card is the link's own source ("when this leaves the battlefield, destroy that creature").
     {"leash",
      "Name:Test Leash\nManaCost:2 B\nTypes:Sorcery\n"
      "A:SP$ Tap | ValidTgts$ Creature | SubAbility$ Delay\n"
      "SVar:Delay:DB$ DelayedTrigger | Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Graveyard | Destination$ "
      "Any | Execute$ Kill | RememberObjects$ Targeted | ThisTurn$ True\n"
      "SVar:Kill:DB$ Destroy | Defined$ DelayTriggerRememberedLKI\n"},
-    // P5f: DelayedTriggerDefinedPlayer$ makes the Phase trigger wait for a named player's phase.
+    // DelayedTriggerDefinedPlayer$ makes the Phase trigger wait for a named player's phase.
     {"defined delay", "Name:Test Defined Delay\nManaCost:1 W\nTypes:Sorcery\n"
                       "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ Delay\n"
                       "SVar:Delay:DB$ DelayedTrigger | DelayedTriggerDefinedPlayer$ You | Mode$ Phase | Phase$ End of "
@@ -886,7 +886,7 @@ TEST_F(DelayedTriggerTest, TheSourceLeavingTheBattlefieldSetsOffTheCarryingTrigg
     ASSERT_EQ(offersOn(players[0]), 1) << "the source left the zone it was watched in";
 }
 
-// P5f: DelayedTriggerDefinedPlayer$ You keeps the delayed Phase trigger to your own end step.
+// DelayedTriggerDefinedPlayer$ You keeps the delayed Phase trigger to your own end step.
 TEST_F(DelayedTriggerTest, DefinedPlayerYouWaitsForYourOwnEndStep)
 {
     startGame();
@@ -902,7 +902,7 @@ TEST_F(DelayedTriggerTest, DefinedPlayerYouWaitsForYourOwnEndStep)
     EXPECT_EQ(offersOn(players[0]), 1);
 }
 
-// P5f: DelayedTriggerDefinedPlayer$ Targeted waits for the phase of the player the link targeted.
+// DelayedTriggerDefinedPlayer$ Targeted waits for the phase of the player the link targeted.
 TEST_F(DelayedTriggerTest, DefinedPlayerTargetedWaitsForThatPlayersPhase)
 {
     startGame();

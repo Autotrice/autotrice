@@ -1,5 +1,5 @@
 /** @file continuous_addability_test.cpp
- *  @brief D2: Continuous AddAbility and grants:staticAbilities: D2: Continuous AddAbility and grants:staticAbilities
+ *  @brief Continuous AddAbility and grants:staticAbilities
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -310,7 +310,7 @@ TEST_F(ContinuousAddabilityTest, AutomationOffChangesNothing)
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
 
-// R2c1: a loyalty ability handed to a planeswalker.
+// A loyalty ability handed to a planeswalker.
 namespace
 {
 int loyaltyOf(const Server_Card *card)

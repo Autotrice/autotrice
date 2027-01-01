@@ -108,7 +108,7 @@ struct ManaRecord
     /// spent. Undo puts `lotsSpent` back, then removes `lotsAdded`, with the counters, as one unit.
     QList<rules::ManaLot> lotsAdded;
     QList<rules::ManaLot> lotsSpent;
-    /// CS8: the origin of that mana (which permanent it was tapped from) made floating by this action, and spent by it.
+    /// The origin of that mana (which permanent it was tapped from) made floating by this action, and spent by it.
     QList<rules::ProvenanceLot> provAdded;
     QList<rules::ProvenanceLot> provSpent;
     /// Keyword grants this payment made to the spell from the mana it spent (a `Mana.AddsKeywords`
@@ -223,6 +223,7 @@ struct ManaRecord
     /// PayCost: the payment turned permanent `cardId` on the payer's battlefield face up (Command_FlipCard
     /// pay_cost); undoing it turns the permanent face down again, while it is still face up there.
     bool turnedUpRecorded = false;
+    FaceDownBy faceDownByBefore = FaceDownBy::Other; ///< how it had come to be face down, for that undo
     /// PayCost: the payment unlocked `unlockedDoor` of Room `cardId`; undoing it locks only that door
     /// again (keeping doors unlocked later) and restores the resulting face, while the door is still open.
     bool unlockedRecorded = false;
@@ -237,7 +238,7 @@ struct ManaRecord
     QList<std::pair<QString, int>> turnUpCounters;
     bool manaSpentRecorded =
         false; ///< PayCost: the payment recorded the mana spent on the spell; undoing it forgets it
-    /// CS3: the payment recorded whether the alternative cost was the one paid (`Count$AltCost`); undoing it forgets
+    /// the payment recorded whether the alternative cost was the one paid (`Count$AltCost`); undoing it forgets
     /// it.
     bool altCostRecorded = false;
     bool cleaveLine = false; ///< PayCost: the card has a cleave line, so paying either cost rejudges its arrows

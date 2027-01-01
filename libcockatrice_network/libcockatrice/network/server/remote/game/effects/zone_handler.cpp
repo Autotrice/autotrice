@@ -62,6 +62,7 @@
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/craft_spec.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effect_limits.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/etb_counter.h>
@@ -82,7 +83,6 @@
 #include <optional>
 #include <utility>
 
-using effecthandlers::enterCounterCount;
 using effecthandlers::findLivePlayer;
 using effecthandlers::nameOf;
 using effectsupport::findOwner;
@@ -757,8 +757,7 @@ public:
             // visit, so undo needs no step of its own: moving the card back to the graveyard clears them.
             // A comma list puts the amount of each named type.
             for (const QString &eachType : rules::splitTrimmed(counterType, QLatin1Char(','))) {
-                effecthandlers::addCounters(ges, enterer, to, card, eachType,
-                                            enterCounterCount(game, card, enterer, eachType, counterAmount));
+                effecthandlers::addCounters(ges, enterer, to, card, eachType, counterAmount);
             }
         } else if (destination == QLatin1String(ZoneNames::EXILE)) {
             // A card exiled with counters keeps them in exile.
@@ -953,8 +952,7 @@ public:
             // visit, so undo needs no step of its own: moving the card back to the hand clears them with the rest of
             // its state. A comma list puts the amount of each named type.
             for (const QString &eachType : rules::splitTrimmed(counterType, QLatin1Char(','))) {
-                effecthandlers::addCounters(ges, enterer, to, card, eachType,
-                                            enterCounterCount(game, card, enterer, eachType, counterAmount));
+                effecthandlers::addCounters(ges, enterer, to, card, eachType, counterAmount);
             }
         } else if (destination == QLatin1String(ZoneNames::EXILE)) {
             // A card exiled with counters keeps them in exile.
@@ -1337,8 +1335,7 @@ public:
             // of its own: moving the card back clears them.
             // A comma list puts the amount of each named type.
             for (const QString &eachType : rules::splitTrimmed(counterType, QLatin1Char(','))) {
-                effecthandlers::addCounters(ges, enterer, to, card, eachType,
-                                            enterCounterCount(game, card, enterer, eachType, counterAmount));
+                effecthandlers::addCounters(ges, enterer, to, card, eachType, counterAmount);
             }
         } else if (destination == QLatin1String(ZoneNames::EXILE)) {
             // A card exiled with counters keeps them in exile.
@@ -1428,10 +1425,11 @@ QStringList stackLinkZones(const rules::ScriptAbility &link)
         if (name == QLatin1String("Stack")) {
             sawStack = true;
             zones.append(ZoneNames::STACK);
-        } else if (name == QLatin1String("Battlefield")) {
-            zones.append(ZoneNames::TABLE);
-        } else if (name == QLatin1String("Graveyard")) {
-            zones.append(ZoneNames::GRAVE);
+        } else {
+            const QString zone = rules::forgeZoneToServerZoneIn(name, {"Battlefield", "Graveyard"});
+            if (!zone.isEmpty()) {
+                zones.append(zone);
+            }
         }
     }
     return sawStack ? zones : QStringList();
@@ -2314,7 +2312,7 @@ public:
             if (int(candidates.size()) < least) {
                 return QStringLiteral("not enough materials for Craft; craft by hand");
             }
-            if (candidates.size() > 100) {
+            if (candidates.size() > rules::kMaxListedCandidates) {
                 return QStringLiteral("too many materials to list; craft by hand");
             }
             PromptSpec prompt;
@@ -4369,7 +4367,7 @@ private:
         }
     }
 
-    /// ZO1: the card a `Defined$ TopOfLibrary` move took (its id there, or the last card of the library for a move to
+    /// The card a `Defined$ TopOfLibrary` move took (its id there, or the last card of the library for a move to
     /// the bottom) must still be where the move left it.
     static Server_Card *libMoved(Server_Game *game, const ResolveUndoStep &step)
     {
@@ -6792,26 +6790,6 @@ private:
 
 } // namespace
 
-/// How many counters of @p type a permanent that just entered under @p enterer really gets when the
-/// effect puts @p amount on it, after the board's counter lines (the card is on the battlefield by now, so lines
-/// about the permanent itself apply too). Card effects off or no library: @p amount unchanged.
-int effecthandlers::enterCounterCount(Server_Game *game,
-                                      const Server_Card *card,
-                                      const Server_Player *enterer,
-                                      const QString &type,
-                                      int amount)
-{
-    const rules::CardScriptLibrary *library = game && game->getRoom() && game->getRoom()->getServer()
-                                                  ? game->getRoom()->getServer()->getCardScriptLibrary()
-                                                  : nullptr;
-    if (!library || !game->getAutomateCardEffects()) {
-        return amount;
-    }
-    const QList<Server_Player *> players = serverrules::livePlayers(game);
-    return effectsupport::replacedCounterCount(*library, players, card, enterer, type, amount, enterer,
-                                               enteringWith(game, card));
-}
-
 QString effecthandlers::planStaticEffectBuff(const rules::ZoneMoveSpec &spec,
                                              const EffectPlanContext &ctx,
                                              const QList<Server_Card *> &cards,
@@ -7141,21 +7119,18 @@ static bool exilesUnrecorded(const rules::CardFace *face, bool costExilesRecorde
 
 int effecthandlers::costPickParts(const rules::Cost &paid)
 {
+    using K = rules::CostPartKind;
     int count = 0;
     for (const rules::CostPart &part : paid.parts) {
-        if (part.kind == QLatin1String("Reveal") || part.kind == QLatin1String("Behold")) {
+        const K kind = rules::classifyCostPart(part).kind;
+        if (kind == K::Reveal || kind == K::Behold) {
             // Only one the server can ask for; another (`Reveal<X/Card.White>`) is left to the player.
             rules::AltCostPick readable;
             QStringList unread;
             count += rules::AltCostPick::fromAbilityCostPart(part, readable, unread) ? 1 : 0;
             continue;
         }
-        count += (part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Discard") ||
-                  part.kind == QLatin1String("Return") || part.kind == QLatin1String("Exile") ||
-                  part.kind == QLatin1String("ExileFromGrave") || part.kind == QLatin1String("ExileFromHand") ||
-                  part.kind == QLatin1String("tapXType") || part.kind == QLatin1String("Unattach"))
-                     ? 1
-                     : 0;
+        count += rules::isPickCostKind(kind) ? 1 : 0;
     }
     return count;
 }

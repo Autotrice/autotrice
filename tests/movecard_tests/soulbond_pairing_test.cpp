@@ -1,5 +1,5 @@
 /** @file soulbond_pairing_test.cpp
- *  @brief E5: Soulbond pairing: E5: Soulbond pairing
+ *  @brief Soulbond pairing
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

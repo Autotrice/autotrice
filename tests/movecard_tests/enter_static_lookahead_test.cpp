@@ -1,5 +1,5 @@
 /** @file enter_static_lookahead_test.cpp
- *  @brief S4-5: CR 614.12 static lookahead during ETB planning.
+ *  @brief CR 614.12 static lookahead during ETB planning.
  *         Projects existing battlefield continuous statics (Blood Moon / Urborg / Mycosynth Lattice /
  *         RemoveAllAbilities / SetColor / AddColor) and the entering permanent's own static abilities onto EnterPlan
  *         before choosing ETB replacements, ignoring simultaneous newcomers, and leaving Unknown static interactions

@@ -20,6 +20,7 @@
 #include "../check_context.h"
 #include "../count_expr.h"
 #include "../defined_spec.h"
+#include "../effect_limits.h"
 #include "../effect_registry.h"
 #include "../refusal_reason.h"
 #include "../target_spec.h"
@@ -30,9 +31,6 @@ namespace rules
 
 namespace
 {
-
-/// The most cards one look may cover (design approach, principle 8); a larger N stays manual.
-constexpr int kMaxRearrange = 20;
 
 QStringList checkRearrange(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
@@ -50,7 +48,7 @@ QStringList checkRearrange(const ScriptAbility &ability, bool playerChosen, cons
     } else if (n > kMaxRearrange) {
         reasons.append(QStringLiteral("cap:RearrangeTopOfLibrary.NumCards"));
     }
-    // A1: with neither ValidTgts$ nor Defined$ the player is Defined$ You, as the resolver reads it.
+    // With neither ValidTgts$ nor Defined$ the player is Defined$ You, as the resolver reads it.
     const QString shuffle = ability.param(QStringLiteral("MayShuffle")).trimmed();
     if (ability.has(QStringLiteral("MayShuffle")) && shuffle != QLatin1String("True") &&
         shuffle != QLatin1String("False")) {
@@ -72,7 +70,7 @@ QStringList checkRevealHand(const ScriptAbility &ability, bool playerChosen)
                                           "RememberRevealedPlayer",
                                           "ImprintRevealed"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-    // A1: with neither ValidTgts$ nor Defined$ the player is Defined$ You, as the resolver reads it.
+    // With neither ValidTgts$ nor Defined$ the player is Defined$ You, as the resolver reads it.
     for (const char *key : {"Look", "RememberRevealed", "IsCurse", "Optional", "RememberTargets",
                             "RememberRevealedPlayer", "ImprintRevealed"}) {
         const QString v = ability.param(QLatin1String(key)).trimmed();

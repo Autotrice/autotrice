@@ -1539,7 +1539,7 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                 card->setCastOption(QStringLiteral("normal"));
             }
         }
-        // CS6: a `ForgetOnCast$` effect this player runs binds to the first spell it matches, before any cost is
+        // A `ForgetOnCast$` effect this player runs binds to the first spell it matches, before any cost is
         // priced.
         if (game->getAutomateCardEffects() && !restoringSpell && targetzone->getPlayer() == this &&
             !card->getFaceDown() && !card->getDestroyOnZoneChange() && !card->isOfferedTrigger() &&
@@ -1548,7 +1548,7 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                 serverrules::bindForgetOnCast(game, *library, this, card);
             }
         }
-        // CS4: main phases are 3 and 9; the caster is the player whose stack it lands on.
+        // Main phases are 3 and 9; the caster is the player whose stack it lands on.
         card->setCastInOwnMainPhase(game->getActivePlayer() == getPlayerId() &&
                                     (game->getActivePhase() == 3 || game->getActivePhase() == 9));
         // Automated card effects: a card cast from its owner's hand, command zone, graveyard, library or exile may set
@@ -3293,7 +3293,7 @@ bool Server_Player::changeCounter(int counterId, int delta, GameEventStorage &ge
 Response::ResponseCode
 Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer & /*rc*/, GameEventStorage &ges)
 {
-    const serverrules::ForgetOnCastSweep sweepSpentBindings(game); // CS6: a spell this resolve moved off the stack
+    const serverrules::ForgetOnCastSweep sweepSpentBindings(game); // A spell this resolve moved off the stack
     const int pressedBy = std::exchange(resolvePressedBy, -1);
     const GameEventStorage::ResolvedByScope resolvedBy(ges, playerId, pressedBy);
     if (!game->getAutomateCardEffects()) {
@@ -4795,7 +4795,7 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
 
     QStringList cyclingKinds = activationKindsOfCost(check.cost);
     cyclingKinds.append(QStringLiteral("Cycling"));
-    noteAbilityActivated(this, *library, card, nullptr, cyclingKinds); // CS10: AbilityCast
+    noteAbilityActivated(this, *library, card, nullptr, cyclingKinds); // AbilityCast
     // What a "when you cycle" trigger needs is read now: the card is a new object in the graveyard afterwards.
     TriggerEvent cycled;
     cycled.kind = rules::TriggerSpec::Event::Cycled;
@@ -4876,7 +4876,7 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
                 issues << drawPlan.reason;
                 draws = 0;
             } else if (drawPlan.kind == effectsupport::OutsideDraw::OnStack) {
-                // CY1: a replacement body changes this draw, so it waits on the stack as the ability's own effect
+                // A replacement body changes this draw, so it waits on the stack as the ability's own effect
                 // (CR 702.29a) and resolves through the ordinary Draw arm, where the body is run and undone.
                 draws = 0;
                 Server_CardZone *stack = zones.value(ZoneNames::STACK);
@@ -5022,7 +5022,7 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
         issues << QStringLiteral("cost not checked or paid; pay it by hand or send pay_cost");
     }
 
-    noteAbilityActivated(this, *library, card, nullptr, activationKindsOfCost(spec.cost)); // CS10: AbilityCast
+    noteAbilityActivated(this, *library, card, nullptr, activationKindsOfCost(spec.cost)); // AbilityCast
     effectsupport::moveCards(ges, this, grave, {card}, table, 0);
     if (table->getCard(card->getId()) != card) {
         return Response::RespContextError;

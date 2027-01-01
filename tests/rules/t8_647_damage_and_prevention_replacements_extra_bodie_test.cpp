@@ -237,7 +237,7 @@ TEST(T8_647Damage, DesperateGambitOnceOnlyDoubleAndPreventAreSupported)
     EXPECT_EQ(reasonsOf(kDesperateGambit).toStdString(), "");
 }
 
-// Still manual: each of these needs server work the slice did not reach (named reasons pinned so a change shows).
+// Still manual: each of these needs server work that is not there (named reasons pinned so a change shows).
 TEST(T8_647Damage, BattletideAlchemistPreventXStaysManual)
 {
     const QString reasons = reasonsOf(kBattletideAlchemist);

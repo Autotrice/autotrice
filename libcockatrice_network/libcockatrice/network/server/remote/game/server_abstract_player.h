@@ -23,7 +23,7 @@ struct AbilityTokenMark
     Server_Card *source = nullptr;
     int abilityIndex = -1;
     int triggerIndex = -1;
-    /// R6a: the card that granted the ability, for a token made from a Continuous `AddAbility$` (`OriginalHost`).
+    /// The card that granted the ability, for a token made from a Continuous `AddAbility$` (`OriginalHost`).
     Server_Card *originalHost = nullptr;
     /// A copy of an ability on the stack: the original's offeredSourceZoneChanges (LKI, CR 400.7 / 707.10), kept
     /// instead of the source's count now. -2 = read the source's current count.

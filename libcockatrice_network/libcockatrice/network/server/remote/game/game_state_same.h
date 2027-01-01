@@ -179,7 +179,7 @@ inline bool same(const CardRulesState &a, const CardRulesState &b)
            same(a.castOptionExilesOnLeave, b.castOptionExilesOnLeave) &&
            same(a.castOptionLeaveReason, b.castOptionLeaveReason) && same(a.madness, b.madness) &&
            same(a.foretoldEpoch, b.foretoldEpoch) && same(a.foretoldGrantedCost, b.foretoldGrantedCost) &&
-           same(a.plottedEpoch, b.plottedEpoch) && same(a.cloaked, b.cloaked) &&
+           same(a.plottedEpoch, b.plottedEpoch) && same(a.faceDownBy, b.faceDownBy) &&
            same(a.suspendCastBy, b.suspendCastBy) && same(a.exileInsteadOfGrave, b.exileInsteadOfGrave) &&
            same(a.escapeCast, b.escapeCast) && same(a.spellResolved, b.spellResolved) &&
            same(a.enteredCastFrom, b.enteredCastFrom) && same(a.enteredAnnouncedCounts, b.enteredAnnouncedCounts) &&

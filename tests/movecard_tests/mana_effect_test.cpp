@@ -434,7 +434,7 @@ QStringList reasonsOf(const QString &script)
 
 } // namespace
 
-// H7: `Count$TriggerRememberAmount` is the number a DelayedTrigger | RememberNumber$ True chain carries (Mana Drain).
+// `Count$TriggerRememberAmount` is the number a DelayedTrigger | RememberNumber$ True chain carries (Mana Drain).
 TEST(ManaAmountExprTest, TriggerRememberAmountIsTheDelayedTriggersNumber)
 {
     EXPECT_EQ(reasonsOf(QStringLiteral(
@@ -455,7 +455,7 @@ TEST(ManaAmountExprTest, TriggerRememberAmountIsTheDelayedTriggersNumber)
     EXPECT_EQ(expr.evaluate(board), 4);
 }
 
-// H7: `Minus.Remembered$Amount`: an operand that is an expression rather than an SVar name (Cruel Grimnarch).
+// `Minus.Remembered$Amount`: an operand that is an expression rather than an SVar name (Cruel Grimnarch).
 TEST(ManaAmountExprTest, MathOperandMayBeAnExpression)
 {
     rules::BoardView board;
@@ -489,7 +489,7 @@ TEST(ManaAmountExprTest, GainLifeAndDrawReadTheRememberedDiscards)
               QStringList{});
 }
 
-// H7: "that much damage" off a DiscardedAll trigger reads the batch's size.
+// "that much damage" off a DiscardedAll trigger reads the batch's size.
 TEST(ManaAmountExprTest, DiscardedAllAmountFeedsDamage)
 {
     const QString trigger =
@@ -503,7 +503,7 @@ TEST(ManaAmountExprTest, DiscardedAllAmountFeedsDamage)
     EXPECT_TRUE(reasonsOf(single).contains(QStringLiteral("expr:DealDamage.NumDmg")));
 }
 
-// The counters a cost removed and the mana spent to cast a spell (CS9) are both recorded by the payment, so both
+// The counters a cost removed and the mana spent to cast a spell are both recorded by the payment, so both
 // counts are read (at resolve they are unknown after a payment by hand, which the resolver refuses then).
 TEST(ManaAmountExprTest, CostCountersRemovedAndSnowManaAreCounted)
 {

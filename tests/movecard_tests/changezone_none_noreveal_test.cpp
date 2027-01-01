@@ -1,5 +1,5 @@
 /** @file changezone_none_noreveal_test.cpp
- *  @brief B1: ChangeZone targets:none, NoReveal and UnlessCost: B1: ChangeZone targets:none, NoReveal and UnlessCost
+ *  @brief ChangeZone targets:none, NoReveal and UnlessCost: B1: ChangeZone targets:none, NoReveal and UnlessCost
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -72,10 +72,10 @@ const char *kScripts[][2] = {
                   "Destination$ Exile | ChangeType$ Creature | ChangeNum$ 2 | Hidden$ True | RememberChanged$ True | "
                   "SubAbility$ DBPick\nSVar:DBPick:DB$ ChangeZone | Hidden$ True | Origin$ Exile | Destination$ Hand | "
                   "ChangeType$ Creature.IsRemembered | ChangeNum$ 1 | Mandatory$ True | ForgetChanged$ True\n"},
-    // B1: an exile pick that is not among remembered cards: "return a creature card you own from exile to your hand".
+    // An exile pick that is not among remembered cards: "return a creature card you own from exile to your hand".
     {"exileback", "Name:Test Exile Back\nManaCost:1 W\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Exile | "
                   "Destination$ Hand | ChangeType$ Creature.YouOwn | ChangeNum$ 1\n"},
-    // B1: an untargeted pick among the caster's commanders in the command zone.
+    // An untargeted pick among the caster's commanders in the command zone.
     {"cmdback", "Name:Test Command Back\nManaCost:1 W\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Command | "
                 "Destination$ Hand | ChangeType$ Creature.YouOwn | ChangeNum$ 1\n"},
     {"cmdfield", "Name:Test Command Field\nManaCost:2 W\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Command | "

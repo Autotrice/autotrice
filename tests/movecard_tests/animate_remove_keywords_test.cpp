@@ -1,5 +1,5 @@
 /** @file animate_remove_keywords_test.cpp
- *  @brief Animate RemoveKeywords for non-combat keywords: Animate RemoveKeywords for non-combat keywords
+ *  @brief Animate RemoveKeywords for non-combat keywords
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

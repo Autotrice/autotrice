@@ -60,7 +60,7 @@ const char *kScripts[][2] = {
               "SVar:DBGain:DB$ GainLife | LifeAmount$ 3 | Defined$ You | ConditionDefined$ Targeted | "
               "ConditionPresent$ Card.tapped\n"},
     {"shield", "Name:Test Shield\nManaCost:G\nTypes:Instant\nA:SP$ Regenerate | ValidTgts$ Creature\n"},
-    // F1-5: a plain PutCounter behind another counter reads its gate when it is reached (the first counter counts).
+    // A plain PutCounter behind another counter reads its gate when it is reached (the first counter counts).
     {"rally", "Name:Test Rally\nManaCost:G\nTypes:Sorcery\n"
               "A:SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1 | SubAbility$ DBMore\n"
               "SVar:DBMore:DB$ PutCounter | Defined$ Targeted | CounterType$ P1P1 | CounterNum$ 2 | "

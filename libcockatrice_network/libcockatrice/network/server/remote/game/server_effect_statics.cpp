@@ -450,7 +450,7 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
             sources.append(source);
         }
     }
-    // R6a: replacement lines Continuous statics grant to other permanents (`AddReplacementEffect$`). The receiver is
+    // Replacement lines Continuous statics grant to other permanents (`AddReplacementEffect$`). The receiver is
     // the card the line is read for; the grantor's face holds its SVars. Only applied kinds are kept (the rules
     // report the rest as manual).
     const bool mayGrant = [&]() {

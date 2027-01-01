@@ -469,7 +469,7 @@ inline bool asksPickAtResolve(const ScriptAbility &link)
 
 /// CR 608.2c: whether a plain Choices$ vote later in the chain must wait for @p earlier, because @p earlier
 /// may ask its question when the chain runs (asksPickAtResolve). The vote waits for every link but one whose API is
-/// audited quiet (apiQuietAtResolve) with no modifier and no chosen pick. This replaced L1's hard-coded
+/// audited quiet (apiQuietAtResolve) with no modifier and no chosen pick. This replaces a hard-coded
 /// seven-API list with the same answers. asks_at_resolve_test (DifferencesFromPlainBeforePauseArePinned) pins the list
 /// of 39 exceptions to plainBeforePause, and asks_pick_test's table pins each one's vote answer, bare and with each
 /// modifier; a new API is decided in apiQuietAtResolve, not here.

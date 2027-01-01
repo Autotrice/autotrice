@@ -14,7 +14,7 @@ namespace earliertargets
 {
 
 /// True for the forms this helper reads. Only valid on a link without its own ValidTgts$ (the rules check refuses the
-/// rest). H10a: `ParentTarget` is the same record when the parent is the lone targeting link right before this one
+/// rest). `ParentTarget` is the same record when the parent is the lone targeting link right before this one
 /// (checkChain refuses the other shapes).
 inline bool names(const QString &defined)
 {

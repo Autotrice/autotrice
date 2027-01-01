@@ -355,7 +355,7 @@ TEST_F(TargetsManyTest, AnAmountThatWorksOutToZeroTargetsDoesNothingAndIsNotAFiz
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
 }
 
-// L6b: "up to two target players each discard their hand": one arrow per player, one undo.
+// "up to two target players each discard their hand": one arrow per player, one undo.
 TEST_F(TargetsManyTest, DiscardTakesSeveralTargetPlayersAndUndoes)
 {
     startGame();

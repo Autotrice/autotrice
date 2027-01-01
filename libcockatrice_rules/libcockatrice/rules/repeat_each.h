@@ -298,7 +298,7 @@ inline bool imprintedPoolSplicable(const QList<ScriptAbility> &links,
                     continue;
                 }
                 if (peek && key == QLatin1String("ImprintRevealed")) {
-                    if (!zones.isEmpty() && !zones.contains(QStringLiteral("deck"))) {
+                    if (!zones.isEmpty() && !zones.contains(QString::fromLatin1(ZoneNames::DECK))) {
                         return false;
                     }
                     produced = true;

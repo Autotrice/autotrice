@@ -692,7 +692,7 @@ bool extraGatesHold(Context &ctx, const rules::CombatRestriction &restriction, c
     if (gate.zone.isEmpty()) {
         return true;
     }
-    const QString zoneName = gate.zone == QLatin1String("Hand") ? ZoneNames::HAND : ZoneNames::EXILE;
+    const QString zoneName = rules::serverZoneOfForgeWordOr(gate.zone, ZoneNames::EXILE);
     int count = 0;
     if (gate.ownOnly) {
         count = zoneSize(controller, zoneName);
@@ -1177,7 +1177,7 @@ struct Holder
     QList<rules::ScriptAbility> statics;
     bool fromEffect;
     const serverrules::EffectStaticSource *effect = nullptr; ///< What `IsRemembered` reads
-    /// AG2: the face whose SVars the lines name. A granted line holds its grantor's, not the receiver's.
+    /// the face whose SVars the lines name. A granted line holds its grantor's, not the receiver's.
     const rules::CardFace *face = nullptr;
 };
 
@@ -1188,7 +1188,7 @@ QList<Holder> combatHolders(Server_Game *game,
                             QList<serverrules::EffectStaticSource> &effectSources)
 {
     QList<Holder> holders;
-    // AG2: combat statics granted to a permanent (Continuous `AddStaticAbility$`, an Animate's `staticAbilities$`).
+    // Combat statics granted to a permanent (Continuous `AddStaticAbility$`, an Animate's `staticAbilities$`).
     const StaticGrants grantedStatics(game, library, false, true);
     for (Server_Player *controller : livePlayers) {
         for (const Server_Card *source : serverrules::permanentsOf(controller)) {
@@ -2945,7 +2945,7 @@ bool staticAppliesTo(Server_Game *game,
             if (!printed) {
                 continue;
             }
-            // AG2: the printed lines, then those granted to this permanent (with their grantor's SVars).
+            // The printed lines, then those granted to this permanent (with their grantor's SVars).
             struct Line
             {
                 const rules::ScriptAbility *ability;

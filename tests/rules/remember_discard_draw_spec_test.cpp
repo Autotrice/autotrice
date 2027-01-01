@@ -74,7 +74,7 @@ TEST(RememberDiscardDrawSpecTest, DestroyRememberDestroyedOnlyTrueIsRead)
     EXPECT_FALSE(supported("A:SP$ Destroy | ValidTgts$ Creature | TgtPrompt$ x | RememberDestroyed$ Bananas\n"));
 }
 
-// S4c2: Draw RememberDrawn$ followed by a Discard of the drawn cards.
+// Draw RememberDrawn$ followed by a Discard of the drawn cards.
 namespace
 {
 QStringList reasonsOf(const char *abilities)

@@ -15,7 +15,7 @@
 /**
  * Restricted mana (`RestrictValid$` on a Mana effect): the parsed restriction, and a pure ledger of floating lots.
  * Pure (no server types). allows() answers No only when sure: anything unreadable, unknown or doubtful is Unknown,
- * because a later slice blocks a payment on No.
+ * because a payment is meant to be blocked on No.
  */
 namespace rules
 {
@@ -188,7 +188,7 @@ public:
     }
     [[nodiscard]] int total(int type) const;
 
-    /// CS8 provenance (kept in step with the lots: clamp() and clear() cover it too).
+    /// Mana provenance (kept in step with the lots: clamp() and clear() cover it too).
     void addProvenance(const ProvenanceLot &lot); ///< merges with an identical lot
     /// Undo of a tap or a spend: removes these lots as far as they are there (the counters win; never refuses).
     void removeProvenance(const QList<ProvenanceLot> &lots);

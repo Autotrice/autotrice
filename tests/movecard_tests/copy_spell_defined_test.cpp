@@ -1,6 +1,6 @@
 /** @file copy_spell_defined_test.cpp
- *  @brief Q5b: CopySpellAbility of a Defined spell, CopyPermanent RememberTokens readers, named token copies (33
- * cards): Q5b: CopySpellAbility of a Defined spell, CopyPermanent RememberTokens readers, named token copies (33 cards)
+ *  @brief CopySpellAbility of a Defined spell, CopyPermanent RememberTokens readers, named token copies (33
+ * cards): CopySpellAbility of a Defined spell, CopyPermanent RememberTokens readers, named token copies (33 cards)
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -52,7 +52,7 @@ using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // Q5b: tokens a later link reads. Counters on the new tokens are read; a Tap on them stays manual.
+    // Tokens a later link reads. Counters on the new tokens are read; a Tap on them stays manual.
     {"geometry",
      "Name:Test Geometry\nManaCost:1 U\nTypes:Instant\n"
      "A:SP$ CopyPermanent | ValidTgts$ Creature | AddTypes$ Fractal | RememberTokens$ True | SubAbility$ DBPut\n"

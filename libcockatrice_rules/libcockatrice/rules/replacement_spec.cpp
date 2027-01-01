@@ -2642,18 +2642,18 @@ parsePrevention(const ScriptAbility &r, bool amountForm = false, bool allowGate 
         }
         reasons.append(QStringLiteral("prevent:RelativeToSource")); // an Effect's line has no such check
     }
-    // RX1: effectReplacementLine marks an Effect line whose self-exile tail it dropped.
+    // effectReplacementLine marks an Effect line whose self-exile tail it dropped.
     out.retiresEffect = r.param(QStringLiteral("RetiresEffect")).trimmed() == QLatin1String("True");
     if (out.retiresEffect) {
         perm.append(QStringLiteral("prevent:RetiresEffect")); // only an Effect's line retires anything
     }
     out.gainsLife = r.param(QStringLiteral("GainsLife")).trimmed() == QLatin1String("True");
-    // RX2: a once-only Effect line gains life and retires; a turn-long one (no tail) gains life on every
+    // A once-only Effect line gains life and retires; a turn-long one (no tail) gains life on every
     // prevented amount and stays. Both are read; a permanent's own line never gains life.
     if (out.gainsLife && !out.retiresEffect) {
         perm.append(QStringLiteral("prevent:GainsLife"));
     }
-    // RX3: effectReplacementLine marks an Effect line that deals the damage to a player instead.
+    // effectReplacementLine marks an Effect line that deals the damage to a player instead.
     out.redirectTo = r.param(QStringLiteral("RedirectTo")).trimmed();
     if (!out.redirectTo.isEmpty()) {
         if (!out.retiresEffect || out.gainsLife ||
@@ -3024,7 +3024,7 @@ static ReplacementSpec::Prevention parsePreventionNextFromChosen(const CardFace 
     }
     // The server keeps this as a shield on the line's controller (tied to the chosen source). It reads only damage to
     // "You" with no further filter: any other shape stays manual.
-    // RX1: a once-only shield also reads damage to anything (no ValidTarget$) and to a card the Effect holds (the
+    // A once-only shield also reads damage to anything (no ValidTarget$) and to a card the Effect holds (the
     // caller's effectReplacementLine stripped `.IsImprinted`; the server checks the held set). Neither is read for a
     // shield that lasts the turn.
     const bool reflectsSourceController =

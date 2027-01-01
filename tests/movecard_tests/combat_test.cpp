@@ -315,7 +315,7 @@ TEST_F(CombatTest, SagaCreaturesAttackAndBlock)
     EXPECT_TRUE(noticesOf(blockEges, Event_GameLogNotice::COMBAT_REFUSED).isEmpty());
 }
 
-/// I9: attacking and blocking read the current types, so a land another permanent made a creature may attack and
+/// Attacking and blocking read the current types, so a land another permanent made a creature may attack and
 /// block, and an ordinary land still may not.
 TEST_F(CombatTest, AnAnimatedLandMayAttackAndBlock)
 {

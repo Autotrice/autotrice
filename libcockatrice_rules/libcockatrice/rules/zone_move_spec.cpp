@@ -4,6 +4,7 @@
 
 #include "player_spec.h"
 #include "script_support.h"
+#include "zone_words.h"
 
 #include <QSet>
 
@@ -41,34 +42,7 @@ bool ZoneMoveSpec::zoneFromName(const QString &name, Zone &out)
 
 QString ZoneMoveSpec::serverZoneName(const QString &forgeZone)
 {
-    Zone zone;
-    if (!zoneFromName(forgeZone.trimmed(), zone)) {
-        return {};
-    }
-    // The zone names of the protocol (ZoneNames): the rules library has no dependency on the utility library, so
-    // they are spelled here once instead of in each effect's if-chain.
-    switch (zone) {
-        case Zone::Battlefield:
-            return QStringLiteral("table");
-        case Zone::Hand:
-            return QStringLiteral("hand");
-        case Zone::Graveyard:
-            return QStringLiteral("grave");
-        case Zone::Library:
-            return QStringLiteral("deck");
-        case Zone::Exile:
-            return QStringLiteral("rfg");
-        case Zone::Stack:
-            return QStringLiteral("stack");
-        case Zone::Command:
-            return QStringLiteral("command");
-        case Zone::Sideboard:
-            return QStringLiteral("sb");
-        case Zone::Ante:
-        case Zone::Any: // `Any` / `All`: no single server zone
-            return {};
-    }
-    return {};
+    return serverZoneOfForgeWord(forgeZone.trimmed());
 }
 
 bool ZoneMoveSpec::serverZoneNames(const QString &forgeZones, QStringList &out)

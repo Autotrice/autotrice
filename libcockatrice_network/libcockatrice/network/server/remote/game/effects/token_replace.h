@@ -40,7 +40,7 @@ bool replacedTokenCount(const rules::CardScriptLibrary &library,
 /// tokens plus an additional Food token") can't be applied, so it refuses with a reason and the effect stays manual.
 
 /// Applies every TokenAmountLine (a permanent's, or an Effect's) to the whole creation event of @p plan (made by
-/// planTokens under @p owner). F2-1: every order of the lines is tried (replacement_order.h) and each line applies at
+/// planTokens under @p owner). Every order of the lines is tried (replacement_order.h) and each line applies at
 /// most once. A multiplier scales the matching kinds; a `Type$ AddToken` line adds one batch of its own token
 /// (`Amount$`, or "that many" of the matching tokens when omitted). When one order gives at least as many of each kind
 /// as every other it is used; otherwise (MTG 616.1: the creating player picks) the effect stays manual. @p plan.total

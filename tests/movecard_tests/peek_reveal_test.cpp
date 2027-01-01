@@ -228,7 +228,7 @@ TEST_F(PeekRevealTest, SupportCheck)
         QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | RevealValid$ Card.sharesCreatureTypeWith")),
               QStringList{});
-    // sharesCreatureTypeWith Targeted is a readable selector since E3.
+    // sharesCreatureTypeWith Targeted is a readable selector.
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | RevealValid$ Card.sharesCreatureTypeWith Targeted"))
             .isEmpty());

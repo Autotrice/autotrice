@@ -1,5 +1,5 @@
 /** @file phasevalidplayer_test.cpp
- *  @brief Phase trigger ValidPlayer$: Phase trigger ValidPlayer$
+ *  @brief Phase trigger ValidPlayer$
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

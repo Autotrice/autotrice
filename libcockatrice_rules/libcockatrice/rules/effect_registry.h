@@ -118,7 +118,7 @@ QStringList checkTriggerLine(const CardFace &face,
                              const ScriptAbility &trigger,
                              bool remembers = false,
                              bool remembersPlayers = false);
-/// P3b: the same check for a trigger an Effect hosts (a `Triggers$` SVar of a `DB$ Effect` line). A `Static$ True` line
+/// The same check for a trigger an Effect hosts (a `Triggers$` SVar of a `DB$ Effect` line). A `Static$ True` line
 /// whose chain asks nothing is accepted: the server runs it at the end of the causing command. @p remembers says the
 /// Effect keeps cards its trigger and chain read as `Remembered`. @p delayed says a DelayedTrigger link makes it, so
 /// its chain can read the trigger that made it (`Spawner>`).
@@ -126,7 +126,7 @@ QStringList checkEffectTriggerLine(const CardFace &face,
                                    const ScriptAbility &trigger,
                                    bool remembers = false,
                                    bool delayed = false);
-/// P3b: whether an Effect-hosted `Static$ True` line is one the runner resolves (not a no-op, its chain supported and
+/// Whether an Effect-hosted `Static$ True` line is one the runner resolves (not a no-op, its chain supported and
 /// asking nothing). The offer then lifts the static refusal and queues it.
 bool effectStaticTriggerRuns(const CardFace &face, const ScriptAbility &trigger, bool remembers);
 /// Why an ability line (an `AB$` / `SP$` / `DB$` SVar, with its SubAbility$ chain read from @p face's SVars) can't be
@@ -165,7 +165,7 @@ QStringList checkChangeNum(const ScriptAbility &ability, const QMap<QString, QSt
 /// (needs the face's @p svars). Empty when neither parameter is given or the shape is one the server runs.
 QStringList destAltSVarReasons(const ScriptAbility &ability, const QMap<QString, QString> *svars);
 
-/// E1: `RemoveCounter | ValidTgts$ Player` with a player counter kind (or `CounterType$ All`): the counters come off
+/// `RemoveCounter | ValidTgts$ Player` with a player counter kind (or `CounterType$ All`): the counters come off
 /// the targeted player. The support check (effects/counter_pick.cpp) and the resolve handler both read this.
 bool removesPlayerCounters(const ScriptAbility &ability);
 
@@ -206,7 +206,7 @@ bool rememberedGainControlPick(const ScriptAbility &ability);
 /// `ChangeType$` at all, unless `GainControl$` is there, which only another player's card needs. @p svars are the
 /// face's SVars. The server's planChosen reads its pool with this.
 bool picksFromEveryGraveyard(const ScriptAbility &ability, const QMap<QString, QString> *svars);
-/// M374: an `Optional$ True` Scry/Surveil that names other players (`Defined$ Player`, `Opponent`): each of them is
+/// An `Optional$ True` Scry/Surveil that names other players (`Defined$ Player`, `Opponent`): each of them is
 /// asked their own "may" by the handler, not the caster by the generic prompt.
 bool scryAsksEachPlayer(const ScriptAbility &ability);
 /// A Dig that exiles every card it looks at ("all but the bottom N"). Nothing is offered for a choice, so the

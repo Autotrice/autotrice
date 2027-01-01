@@ -23,7 +23,7 @@ struct CardScript;
 namespace serverrules
 {
 
-/// Bit positions of ServerInfo_Game.rules_capabilities. A bit is only ever set by the slice that ships the
+/// Bit positions of ServerInfo_Game.rules_capabilities. A bit is only ever set by the change that ships the
 /// feature, so older servers simply leave it clear. Never renumber.
 enum RulesCapability : int
 {

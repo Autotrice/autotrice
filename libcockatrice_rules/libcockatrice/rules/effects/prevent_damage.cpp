@@ -30,7 +30,7 @@ QStringList checkPreventDamage(const ScriptAbility &ability, bool playerChosen, 
     rest.params.removeIf([](const QPair<QString, QString> &pair) {
         return pair.first == QLatin1String("Defined") || pair.first == QLatin1String("Amount");
     });
-    // S5a: a shield follow-up (`PreventionSubAbility$` with `ShieldEffectTarget$`) runs when the shield prevents
+    // A shield follow-up (`PreventionSubAbility$` with `ShieldEffectTarget$`) runs when the shield prevents
     // damage. Only bodies the server can run are read; the rest keep the shield manual, under their own reason.
     if (ability.has(QStringLiteral("PreventionSubAbility")) || ability.has(QStringLiteral("ShieldEffectTarget"))) {
         ReplacementSpec::ShieldFollowUp followUp;

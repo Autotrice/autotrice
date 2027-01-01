@@ -1,4 +1,4 @@
-// t5a-defcard-target-interplay: `Defined$` target forms next to `ValidTgts$`, `Targeted`/`ParentTarget` read from the
+// `Defined$` target forms next to `ValidTgts$`, `Targeted`/`ParentTarget` read from the
 // chain, and filtered target lists (`Targeted.<selector>`, `ParentTarget.<selector>`). Scripts are made-up cards.
 
 #include <gtest/gtest.h>

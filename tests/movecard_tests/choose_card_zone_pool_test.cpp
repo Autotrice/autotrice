@@ -1,5 +1,5 @@
 /** @file choose_card_zone_pool_test.cpp
- *  @brief Q3b1: ChooseCard from the chooser's library or graveyard (37 cards).
+ *  @brief ChooseCard from the chooser's library or graveyard (37 cards).
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

@@ -87,7 +87,7 @@ TEST(T8CostPartsManaCost, FixedCounterFromTheSourceNamedByNicknameIsRun)
 
 TEST(T8CostPartsManaCost, OtherPartsStillNameTheirReason)
 {
-    // The pack's other keys stay manual until a later slice of the mechanism pays them.
+    // The other keys stay manual until the mechanism pays them.
     EXPECT_EQ(reasonsOf("AB$ Mana | Cost$ T CollectEvidence<X> | Produced$ Any"),
               QStringList{QStringLiteral("mana-cost:CollectEvidence<X>")});
     EXPECT_EQ(reasonsOf("AB$ Mana | Cost$ T CollectEvidence<3> | Produced$ Any"),

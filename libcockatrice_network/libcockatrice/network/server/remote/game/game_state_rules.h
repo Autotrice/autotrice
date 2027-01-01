@@ -1,13 +1,13 @@
 #ifndef GAME_STATE_RULES_H
 #define GAME_STATE_RULES_H
 
-/// Capture, comparison and restore of the game-wide rules state (Server_Game::RulesState) for undo (S2).
+/// Capture, comparison and restore of the game-wide rules state (Server_Game::RulesState) for undo.
 ///
 /// Internal to the snapshot code: include game_state_snapshot.h for the API. The fields of RulesState are listed in
 /// seven groups below, so a delta keeps only the groups that changed. What nearly every command changes (marks, by
 /// sagaLoreWatchOpen alone) is apart from the effects and the moments: undoing one that left those alone, such as an
 /// arrow, must not put back what they were then. Left OUT on purpose:
-///   resolveHistory, nextResolveRecordId, publishedResolveIds, resolvesRecorded (S3 decides how they interact),
+///   resolveHistory, nextResolveRecordId, publishedResolveIds, resolvesRecorded,
 ///   publishedStackResolvers (what clients were last told, not what is so),
 ///   nextMomentId, lastCombatSerial, commandSerial, nextTimestamp, nextChoiceSequence (what a rewind leaves alone, such
 ///   as a kept mana record or a control effect an undo made again, has its number, so a number must not come twice),
@@ -530,18 +530,18 @@ inline bool rsame(const ManaRecord &a, const ManaRecord &b)
               optionalCostRecorded, giftRecorded, mutateRecorded, overloadRecorded, evokeRecorded, surgeRecorded,
               impendRecorded, bestowRecorded, webSlingRecorded, warpRecorded, prototypeRecorded, dashRecorded,
               blitzRecorded, faceRecorded, faceBefore, escapeRecorded, exileRecorded, castOptionRecorded,
-              castOptionBefore, castExilesBefore, castLeaveReasonBefore, turnedUpRecorded, unlockedRecorded,
-              unlockedDoor, doorsBefore, doorFaceBefore, ignoredControllerId, turnUpCounters, manaSpentRecorded,
-              altCostRecorded, cleaveLine, foretoldRecorded, plotRecorded, plotFromLibrary, companionRecorded,
-              kickRecorded, tappedNoted, tappedNoteResolveId, paidRecorded, saddlersBefore, crewRecorded, ninjaRecorded,
-              ninjaCardId, ninjaDefenderPlayer, ninjaDefenderCard, ninjaEnteredAttacking, xRecorded, loyaltyRecorded,
-              loyaltySourceId, loyaltySourceName, loyaltyDelta, loyaltyBefore, loyaltyPrevEpoch, counterAllRecorded,
-              counterAllSourceId, counterAllType, counterAllRemoved, rollRecorded, selfCostSourceId, selfUntapped,
-              selfCounterType, selfCounterRemoved, selfCounterBefore, xCounter, xRemoved, xBefore, riderSvar,
-              riderRecord, bonusRiders, riderFace, riderAsks, riderTokenId, riderAsked, notTapped, untappedSource,
-              sacrificed, leftTo, sacrificedCardId, sacrificedCardIds, xPaid, paidSacrificed, paidDiscarded, paidExiled,
-              paidReturned, paidTapped, leftStep, turnHistoryBefore, turnHistoryEpoch, offeredTokens, unearthTurnEpoch,
-              unearthZoneChanges, unearthHaste, serial] = x;
+              castOptionBefore, castExilesBefore, castLeaveReasonBefore, turnedUpRecorded, faceDownByBefore,
+              unlockedRecorded, unlockedDoor, doorsBefore, doorFaceBefore, ignoredControllerId, turnUpCounters,
+              manaSpentRecorded, altCostRecorded, cleaveLine, foretoldRecorded, plotRecorded, plotFromLibrary,
+              companionRecorded, kickRecorded, tappedNoted, tappedNoteResolveId, paidRecorded, saddlersBefore,
+              crewRecorded, ninjaRecorded, ninjaCardId, ninjaDefenderPlayer, ninjaDefenderCard, ninjaEnteredAttacking,
+              xRecorded, loyaltyRecorded, loyaltySourceId, loyaltySourceName, loyaltyDelta, loyaltyBefore,
+              loyaltyPrevEpoch, counterAllRecorded, counterAllSourceId, counterAllType, counterAllRemoved, rollRecorded,
+              selfCostSourceId, selfUntapped, selfCounterType, selfCounterRemoved, selfCounterBefore, xCounter,
+              xRemoved, xBefore, riderSvar, riderRecord, bonusRiders, riderFace, riderAsks, riderTokenId, riderAsked,
+              notTapped, untappedSource, sacrificed, leftTo, sacrificedCardId, sacrificedCardIds, xPaid, paidSacrificed,
+              paidDiscarded, paidExiled, paidReturned, paidTapped, leftStep, turnHistoryBefore, turnHistoryEpoch,
+              offeredTokens, unearthTurnEpoch, unearthZoneChanges, unearthHaste, serial] = x;
         return std::tie(
             kind, cardId, cardZoneChanges, cardName, payers, lotsAdded, lotsSpent, provAdded, provSpent, keywordBuffs,
             exhaustKey, exhaustZoneChanges, exertSet, exertZoneChanges, returnMarkSet, returnMarkZoneChanges,
@@ -550,18 +550,18 @@ inline bool rsame(const ManaRecord &a, const ManaRecord &b)
             optionalCostRecorded, giftRecorded, mutateRecorded, overloadRecorded, evokeRecorded, surgeRecorded,
             impendRecorded, bestowRecorded, webSlingRecorded, warpRecorded, prototypeRecorded, dashRecorded,
             blitzRecorded, faceRecorded, faceBefore, escapeRecorded, exileRecorded, castOptionRecorded,
-            castOptionBefore, castExilesBefore, castLeaveReasonBefore, turnedUpRecorded, unlockedRecorded, unlockedDoor,
-            doorsBefore, doorFaceBefore, ignoredControllerId, turnUpCounters, manaSpentRecorded, altCostRecorded,
-            cleaveLine, foretoldRecorded, plotRecorded, plotFromLibrary, companionRecorded, kickRecorded, tappedNoted,
-            tappedNoteResolveId, paidRecorded, saddlersBefore, crewRecorded, ninjaRecorded, ninjaCardId,
-            ninjaDefenderPlayer, ninjaDefenderCard, ninjaEnteredAttacking, xRecorded, loyaltyRecorded, loyaltySourceId,
-            loyaltySourceName, loyaltyDelta, loyaltyBefore, loyaltyPrevEpoch, counterAllRecorded, counterAllSourceId,
-            counterAllType, counterAllRemoved, rollRecorded, selfCostSourceId, selfUntapped, selfCounterType,
-            selfCounterRemoved, selfCounterBefore, xCounter, xRemoved, xBefore, riderSvar, riderRecord, bonusRiders,
-            riderFace, riderAsks, riderTokenId, notTapped, untappedSource, sacrificed, leftTo, sacrificedCardId,
-            sacrificedCardIds, xPaid, paidSacrificed, paidDiscarded, paidExiled, paidReturned, paidTapped,
-            turnHistoryBefore, turnHistoryEpoch, offeredTokens, unearthTurnEpoch, unearthZoneChanges, unearthHaste,
-            serial);
+            castOptionBefore, castExilesBefore, castLeaveReasonBefore, turnedUpRecorded, faceDownByBefore,
+            unlockedRecorded, unlockedDoor, doorsBefore, doorFaceBefore, ignoredControllerId, turnUpCounters,
+            manaSpentRecorded, altCostRecorded, cleaveLine, foretoldRecorded, plotRecorded, plotFromLibrary,
+            companionRecorded, kickRecorded, tappedNoted, tappedNoteResolveId, paidRecorded, saddlersBefore,
+            crewRecorded, ninjaRecorded, ninjaCardId, ninjaDefenderPlayer, ninjaDefenderCard, ninjaEnteredAttacking,
+            xRecorded, loyaltyRecorded, loyaltySourceId, loyaltySourceName, loyaltyDelta, loyaltyBefore,
+            loyaltyPrevEpoch, counterAllRecorded, counterAllSourceId, counterAllType, counterAllRemoved, rollRecorded,
+            selfCostSourceId, selfUntapped, selfCounterType, selfCounterRemoved, selfCounterBefore, xCounter, xRemoved,
+            xBefore, riderSvar, riderRecord, bonusRiders, riderFace, riderAsks, riderTokenId, notTapped, untappedSource,
+            sacrificed, leftTo, sacrificedCardId, sacrificedCardIds, xPaid, paidSacrificed, paidDiscarded, paidExiled,
+            paidReturned, paidTapped, turnHistoryBefore, turnHistoryEpoch, offeredTokens, unearthTurnEpoch,
+            unearthZoneChanges, unearthHaste, serial);
     };
     return rsame(fields(a), fields(b));
 }

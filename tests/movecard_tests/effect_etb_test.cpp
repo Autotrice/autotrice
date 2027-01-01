@@ -141,7 +141,7 @@ const char *kScripts[][2] = {
                     "S:Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Permanent.YouCtrl | "
                     "ValidCause$ Land | Destination$ Battlefield | IsPresent$ Creature.YouCtrl | "
                     "PresentCompare$ GE2 | Description$ doubles while you control two creatures\n"},
-    // R6a: a Panharmonicon static another permanent grants to a creature.
+    // A Panharmonicon static another permanent grants to a creature.
     {"panha_donor", "Name:Test Panha Donor\nManaCost:4\nTypes:Artifact\n"
                     "S:Mode$ Continuous | Affected$ Human.YouCtrl | AddStaticAbility$ GrantedPanha\n"
                     "SVar:GrantedPanha:Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Permanent.YouCtrl | "
@@ -305,7 +305,7 @@ protected:
         return result;
     }
 
-    /// G1a: identical offers from one event share a token; this counts the triggers they stand for.
+    /// Identical offers from one event share a token; this counts the triggers they stand for.
     static int offerCount(Server_Player *player)
     {
         int count = 0;

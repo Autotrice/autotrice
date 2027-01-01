@@ -483,7 +483,7 @@ void checkContinuous(const CardFace &face,
                              key == QLatin1String("EffectZone") || StaticCondition::isGateKey(key, ability))) {
             continue; // PlayerUntapAdjust has read these
         }
-        // AG1: `Secondary$ True` on the outer line is a text marker; AddSVar$ is an AI hint that never refuses a line.
+        // `Secondary$ True` on the outer line is a text marker; AddSVar$ is an AI hint that never refuses a line.
         // `LockInText$ True` is the same kind of marker for a modal line's text.
         if (((key == QLatin1String("Secondary") || key == QLatin1String("LockInText")) &&
              value.trimmed() == QLatin1String("True")) ||
@@ -821,7 +821,7 @@ void checkContinuous(const CardFace &face,
         reasons.append(voteStatic.reasons);
     }
     reasons.append(pt.reasons);
-    // AG1: a refused granted trigger or ability keeps its legacy reason and adds what its own line fails with.
+    // A refused granted trigger or ability keeps its legacy reason and adds what its own line fails with.
     for (const QString &why : abilityGrant.unsupported) {
         if (why.startsWith(QLatin1String("granted:")) && !reasons.contains(why)) {
             reasons.append(why);

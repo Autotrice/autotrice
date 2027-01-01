@@ -278,7 +278,7 @@ TEST_F(DiscardTriggerTest, ManualMoveIsNotADiscard)
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
-// DR2a: Defined$ TriggeredCard on a Discarded trigger is the card in the graveyard it was discarded to.
+// Defined$ TriggeredCard on a Discarded trigger is the card in the graveyard it was discarded to.
 TEST_F(DiscardTriggerTest, TriggeredCardIsTheDiscardedCardInTheGraveyard)
 {
     startGame();

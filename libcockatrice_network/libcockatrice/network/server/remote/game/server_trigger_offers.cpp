@@ -500,7 +500,7 @@ TriggerEventRecord wardEventRecordFor(const TriggerEvent &event)
     return record;
 }
 
-/// CS7: whether @p watcher's own play permission is the one @p subject was played through. @p sources are every
+/// Whether @p watcher's own play permission is the one @p subject was played through. @p sources are every
 /// permanent whose permission covered the play: the watcher among several is Unknown (sourceKnown unset).
 void setThroughSource(rules::SpellFacts &spell,
                       const Server_Card *subject,
@@ -998,7 +998,7 @@ void offerTriggers(Server_Game *game,
         return prepared.insert(key, entry).value();
     };
 
-    // AU1: a permanent that became a copy is watched as the card it copies, the face serverrules::faceOf reads, and
+    // A permanent that became a copy is watched as the card it copies, the face serverrules::faceOf reads, and
     // its offers carry that name (the resolver finds the trigger line by the offer's name). Triggers the copy effect
     // added are not on that card; grantedTriggersOf gives them. A script token is still looked up by its own
     // name: the resolver finds an offer's line by name, so a token offer would not resolve (still manual).
@@ -1997,7 +1997,7 @@ void offerTriggers(Server_Game *game,
                     context.spell.card.chosenEvenOdd = watcher.card->getChosenParity() == QLatin1String("Even");
                 }
                 // `MayPlaySource` asks whether this watcher's own permission let the spell be cast.
-                // CS7: two permissions covering the cast leave the answer Unknown for each of them (CR 601.2: the
+                // Two permissions covering the cast leave the answer Unknown for each of them (CR 601.2: the
                 // player picks); `castSources` lists them, so a watcher not in it is a plain No.
                 setThroughSource(context.spell, subject, castSources, watcher.card.data());
                 // `CastSaSource`: the cast card is the watcher itself (an Otter spell that is Alania), or costs
@@ -2009,7 +2009,7 @@ void offerTriggers(Server_Game *game,
                     context.spell.card.manaCostKnown && prep.face != nullptr && !prep.face->manaCost.isEmpty();
                 context.spell.card.castSaSourceManaCost =
                     context.spell.card.castSaSourceManaCostKnown && context.spell.card.manaCost == prep.face->manaCost;
-                // CS8: `ManaFromCard.StrictlySelf` asks about the watcher's own permanent.
+                // `ManaFromCard.StrictlySelf` asks about the watcher's own permanent.
                 context.spell.hostKnown = watcher.card && watcher.effectId < 0;
                 context.spell.hostId = watcher.card ? watcher.card->getId() : -1;
                 context.spell.hostZoneChanges = watcher.card ? watcher.card->getZoneChanges() : 0;
@@ -2390,7 +2390,7 @@ void offerTriggers(Server_Game *game,
                 }
                 if (event.kind == rules::TriggerSpec::Event::LandPlayed) {
                     context.originZone = event.originZone; // the zone the land was played from
-                    // CS7: `ValidSA$ SpellAbility.MayPlaySource`: the permission the land was played through.
+                    // `ValidSA$ SpellAbility.MayPlaySource`: the permission the land was played through.
                     setThroughSource(context.spell, subject, castSources, watcher.card.data());
                 }
                 if (event.kind == rules::TriggerSpec::Event::ZoneChanged) {
@@ -4225,7 +4225,7 @@ bool offeredByAutomation(const TriggerEvent &event)
         Event::Countered,
         // ETB: a token an effect created, or a card an effect moved there, entered the battlefield.
         Event::Entered};
-    // CS3: the cost-paid event of a free cast an effect made (`Spell.ManaSpent EQ0`). The cast event itself stays
+    // The cost-paid event of a free cast an effect made (`Spell.ManaSpent EQ0`). The cast event itself stays
     // manual here: only the paid event is raised by the resolve.
     if (event.kind == Event::SpellCast && event.spellPaidEvent) {
         return true;

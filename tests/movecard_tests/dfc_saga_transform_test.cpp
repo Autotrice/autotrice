@@ -1,5 +1,5 @@
 /** @file dfc_saga_transform_test.cpp
- *  @brief T5: Double-faced Saga Transformed$ return edges (stolen, counters, hosts): the final chapter of a
+ *  @brief Double-faced Saga Transformed$ return edges (stolen, counters, hosts): the final chapter of a
  *         double-faced Saga exiles it and returns it transformed, including a Saga whose owner is not its controller,
  *         a back face that enters with counters, and a back face that enters attached to a host. Undo is one unit.
  *         Uses made-up scripts only.

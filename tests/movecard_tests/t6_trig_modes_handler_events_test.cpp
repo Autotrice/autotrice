@@ -1,6 +1,6 @@
 /**
  * @file t6_trig_modes_handler_events_test.cpp
- * @brief T6 handler events: Destroyed, ManifestDread and SearchedLibrary are noted by the handler that already
+ * @brief Handler events: Destroyed, ManifestDread and SearchedLibrary are noted by the handler that already
  *        performs the action, so the mode is offered when it happens. Made-up cards in Forge syntax.
  * @ingroup Tests
  */

@@ -228,7 +228,7 @@ TEST(ConditionXGateSupportTest, TheChainIsSupportedAndAnXAnEarlierEffectMayChang
         }
         EXPECT_FALSE(support.abilities.isEmpty());
     }
-    // F1-5: a built-in Draw behind the counter is guarded, so X is read when the Draw is reached (after the counter)
+    // A built-in Draw behind the counter is guarded, so X is read when the Draw is reached (after the counter)
     // and the form no longer needs a hand-resolve reason.
     EXPECT_FALSE(reasons("Test Late").contains("condition:after-putcounter"))
         << reasons("Test Late").join(' ').toStdString();
@@ -236,7 +236,7 @@ TEST(ConditionXGateSupportTest, TheChainIsSupportedAndAnXAnEarlierEffectMayChang
 
 TEST(ConditionXGateSupportTest, CastFixedCountsDoNotChangeAfterLinks)
 {
-    // P6a: the paid X, an optional additional cost's answer and the kick count are fixed when the spell was cast.
+    // The paid X, an optional additional cost's answer and the kick count are fixed when the spell was cast.
     const rules::linkfacts::Writes none;
     for (const char *count : {"Count$xPaid", "Count$OptionalGenericCostPaid.1.0", "Count$TimesKicked"}) {
         EXPECT_TRUE(rules::LinkGate::xStableAfter(QString::fromLatin1(count), false, none)) << count;

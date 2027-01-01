@@ -95,7 +95,7 @@ TEST(DealDamageDefinedTest, RememberedNeedsAnEarlierProducerInTheSameChain)
 
 TEST(DealDamageDefinedTest, RememberDamagedIsAProducerForDefinedRemembered)
 {
-    // DR2g: Defined$ Remembered after a RememberDamaged$ True link reads the damaged permanents.
+    // Defined$ Remembered after a RememberDamaged$ True link reads the damaged permanents.
     EXPECT_TRUE(reasonsForChain("A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | RememberDamaged$ True | "
                                 "SubAbility$ B\nSVar:B:DB$ Pump | Defined$ Remembered | NumAtt$ 1 | SubAbility$ C\n"
                                 "SVar:C:DB$ Cleanup | ClearRemembered$ True\n")

@@ -1,5 +1,5 @@
 /** @file each_damage_players_test.cpp
- *  @brief EachDamage with player recipients: EachDamage with player recipients
+ *  @brief EachDamage with player recipients
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

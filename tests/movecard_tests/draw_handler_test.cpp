@@ -414,7 +414,7 @@ TEST_F(DrawBodyTest, EachDrawerIsAskedMayThenHowManyBeforeTheNextDrawer)
     }
 }
 
-// A RememberDrawn$ draw keeps develop's order: every drawer's "may draw" first, then every "how many".
+// A RememberDrawn$ draw keeps this order: every drawer's "may draw" first, then every "how many".
 TEST_F(DrawBodyTest, RememberedDrawAsksEveryMayThenEveryHowMany)
 {
     startGame();

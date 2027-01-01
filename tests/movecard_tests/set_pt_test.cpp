@@ -293,7 +293,7 @@ TEST_F(SetPtTest, AutomationOffSetsNothing)
     EXPECT_NE(bear->getPT(), "10/10");
 }
 
-// R5c: layer-7b setters and ability removal, with made-up scripts only (no FORGE_CARDSFOLDER needed).
+// Layer-7b setters and ability removal, with made-up scripts only (no FORGE_CARDSFOLDER needed).
 const char *kSyntheticScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"big", "Name:Test Big\nManaCost:3 G G\nTypes:Creature Beast\nPT:1/1\nK:Vigilance\n"},

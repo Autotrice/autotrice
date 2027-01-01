@@ -1,5 +1,5 @@
 /** @file enter_premove_resolve_test.cpp
- *  @brief S4-4: Pre-move automated entry planning and single-step undo.
+ *  @brief Pre-move automated entry planning and single-step undo.
  *         Automated resolves (permanent spells, zone_handler / Reanimate, token creation, flicker) plan EnterBatch
  *         and ask required entry prompts through PendingResolve BEFORE moving any card to TABLE, committing everything
  *         in one GameEventStorage container and one ResolveRecord so cancel aborts cleanly and undo reverts in one

@@ -1,5 +1,5 @@
 /** @file cantregenerate_test.cpp
- *  @brief Static CantRegenerate: Static CantRegenerate
+ *  @brief Static CantRegenerate
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

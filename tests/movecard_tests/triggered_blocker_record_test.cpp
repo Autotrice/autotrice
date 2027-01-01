@@ -271,7 +271,7 @@ protected:
         return found;
     }
 
-    /// G1a: identical triggers share one token, so the records are per member: each token's current member, then the
+    /// Identical triggers share one token, so the records are per member: each token's current member, then the
     /// ones queued behind it, in the order they resolve.
     static QList<const TriggerEventRecord *> memberRecords(Server_Player *player)
     {
@@ -313,7 +313,7 @@ TEST_F(TriggeredBlockerRecordTest, EachOfTwoBlockersHasItsOwnTrigger)
     Server_Card *first = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *second = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *biter = blockedAttack("Test Biter", {first, second});
-    // G1a: the two triggers share one token with two members, each recording its own blocker.
+    // The two triggers share one token with two members, each recording its own blocker.
     ASSERT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(offers(players[0]).first()->getOfferCount(), 2);
     for (Server_Card *blocker : {first, second}) {
@@ -334,7 +334,7 @@ TEST_F(TriggeredBlockerRecordTest, ABlockerThatLeftAndReturnedIsAnotherObject)
     Server_Card *first = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *second = place(players[1], "Test Bear", ZoneNames::TABLE);
     blockedAttack("Test Biter", {first, second});
-    // G1a: one token, two members; the records are the members' (they stay put while the blockers move).
+    // One token, two members; the records are the members' (they stay put while the blockers move).
     ASSERT_EQ(offers(players[0]).size(), 1);
     const TriggerEventRecord *offer = recordAbout(players[0], first);
     const TriggerEventRecord *other = recordAbout(players[0], second);
@@ -369,7 +369,7 @@ TEST_F(TriggeredBlockerRecordTest, UndoKeepsEachTriggersOwnBlocker)
     Server_Card *first = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *second = place(players[1], "Test Bear", ZoneNames::TABLE);
     blockedAttack("Test Biter", {first, second});
-    // G1a: one token, two members; a Resolve takes the current member and the other becomes current.
+    // One token, two members; a Resolve takes the current member and the other becomes current.
     ASSERT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(offers(players[0]).first()->getOfferCount(), 2);
     const TriggerEventRecord &head = offers(players[0]).first()->getOfferedEvent();
@@ -400,7 +400,7 @@ TEST_F(TriggeredBlockerRecordTest, ACopiedTriggerKeepsTheOriginalsBlocker)
     Server_Card *first = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *second = place(players[1], "Test Bear", ZoneNames::TABLE);
     blockedAttack("Test Biter", {first, second});
-    // G1a: one token for both triggers; its current member is the one that gets copied.
+    // One token for both triggers; its current member is the one that gets copied.
     ASSERT_EQ(offers(players[0]).size(), 1);
     Server_Card *original = offers(players[0]).first();
     Server_Card *copied = static_cast<Server_Card *>(original->getOfferedEvent().blocker.data());

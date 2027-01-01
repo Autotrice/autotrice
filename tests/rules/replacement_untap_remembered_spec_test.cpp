@@ -1,4 +1,4 @@
-// C4: replacement:Untap and replacement:remembered
+// replacement:Untap and replacement:remembered
 // An Effect's `Event$ Untap` line that reads the cards the Effect remembers. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -43,13 +43,13 @@ TEST(ReplacementUntapRememberedSpecTest, TheUntapDurationBelongsToAnUntapHoldAlo
 {
     EXPECT_FALSE(supported(kHold + QStringLiteral("StaticAbilities$ Stay | Duration$ UntilTheEndOfYourNextUntap"),
                            QStringLiteral("Mode$ Continuous | Affected$ Card.IsRemembered | AddPower$ 1")));
-    // Duration$ UntilUntaps is read since I7c.
+    // Duration$ UntilUntaps is read.
     EXPECT_TRUE(supported(kHold + QStringLiteral("Duration$ UntilUntaps"), kYou)); // not read yet
 }
 
 TEST(ReplacementUntapRememberedSpecTest, OnlyTheCardsASetRemembersAreRead)
 {
-    // S5c: a remembered player's step is read (Blinding Beam); a line with no remembered cards, and an effect that
+    // A remembered player's step is read (Blinding Beam); a line with no remembered cards, and an effect that
     // remembers none, stay manual.
     EXPECT_TRUE(supported(kHold + QStringLiteral("Duration$ Permanent"),
                           QStringLiteral("Event$ Untap | ValidCard$ Creature | ValidStepTurnToController$ "

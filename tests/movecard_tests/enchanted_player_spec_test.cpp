@@ -1,5 +1,5 @@
 /** @file enchanted_player_spec_test.cpp
- *  @brief S3 (player-spec-enchanted): the player-valued Defined$ forms an Aura/Curse/Equipment names
+ *  @brief The player-valued Defined$ forms an Aura/Curse/Equipment names
  *         through its own attachment (defined_resolver.cpp's resolvePlayers): `EnchantedPlayer` (a Curse's own
  *         enchantedPlayerId), `EnchantedController`/`EnchantedOwner` (the host permanent an Aura is
  *         attached to) and the symmetric `EquippedController`/`EquippedOwner` for Equipment. Unattached names

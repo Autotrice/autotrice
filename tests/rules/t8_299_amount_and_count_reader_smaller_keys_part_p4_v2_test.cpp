@@ -1,4 +1,4 @@
-// Focused slice tests
+// Focused tests
 // Scripts are made-up cards.
 
 #include "test_helpers.h"

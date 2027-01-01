@@ -1,5 +1,5 @@
 /** @file landwalkkw_test.cpp
- *  @brief Landwalk keyword forms: Landwalk keyword forms
+ *  @brief Landwalk keyword forms
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

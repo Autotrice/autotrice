@@ -56,7 +56,7 @@ TEST(RemovekeywordSpecTest, ParameterisedKeywordsStayManual)
 
 TEST(RemovekeywordSpecTest, UnknownKeywordStaysManual)
 {
-    // Banding is a known keyword since L7.
+    // Banding is a known keyword.
     EXPECT_FALSE(vetoed("Mode$ Continuous | Affected$ Creature.OppCtrl | RemoveKeyword$ Banding"));
 }
 

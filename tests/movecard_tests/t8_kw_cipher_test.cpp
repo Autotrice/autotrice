@@ -1,5 +1,5 @@
 /** @file t8_kw_cipher_test.cpp
- *  @brief Cipher keyword slice: K:Cipher on a spell expands into the encode trigger (the Haunt link to a creature the
+ *  @brief Cipher keyword: K:Cipher on a spell expands into the encode trigger (the Haunt link to a creature the
  *         caster controls) and the combat-damage trigger the exiled card runs. Made-up scripts only.
  *  @ingroup Tests
  */

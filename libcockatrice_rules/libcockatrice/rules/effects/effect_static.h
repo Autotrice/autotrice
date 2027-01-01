@@ -52,11 +52,11 @@ constexpr int kGrantedTriggerOffer = 92001;
 /// `DB$ ChangeZone | Origin$ Command | Destination$ Exile` (the Effect exiling itself). A match ends the Effect in the
 /// same command, with nothing offered or put on the stack.
 [[nodiscard]] bool effectTriggerEndsEffect(const QMap<QString, QString> &svars, const QString &name);
-/// P3b: whether @p link is "the Effect exiles itself": a `ChangeZone` out of the command zone into exile that acts on
+/// Whether @p link is "the Effect exiles itself": a `ChangeZone` out of the command zone into exile that acts on
 /// the Effect itself (no `Defined$`, or `Defined$ Self`). The server retires the Effect for it instead of moving a
 /// card.
 [[nodiscard]] bool effectExileLink(const ScriptAbility &link);
-/// CE6: which sets an Effect's end trigger watches leaving the battlefield (`Mode$ ChangesZone | Origin$ Battlefield |
+/// Which sets an Effect's end trigger watches leaving the battlefield (`Mode$ ChangesZone | Origin$ Battlefield |
 /// Destination$ Any | ValidCard$ <Type>.IsRemembered / <Type>.IsImprinted | Static$ True` whose chain is the Effect
 /// exiling itself). Both false when @p name is not such a line. It is a lapse condition, like `ExileOnMoved$`: nothing
 /// is offered, the Effect ends in the command that moved the card.
@@ -178,7 +178,7 @@ struct EffectReplacementLine
     ScriptAbility line;
     bool sourceRemembered = false;
     bool targetRemembered = false;
-    /// CE5: the same for `IsImprinted` (alone or beside `IsRemembered`): the cards the effect imprints.
+    /// The same for `IsImprinted` (alone or beside `IsRemembered`): the cards the effect imprints.
     bool sourceImprinted = false;
     bool targetImprinted = false;
     /// A redirect line whose `ValidSource$` was `Card.ChosenCardStrict,Emblem.ChosenCard`: the filter is
@@ -186,12 +186,12 @@ struct EffectReplacementLine
     /// fills with the card the link's ChooseSource picked.
     bool sourceChosen = false;
     bool cardRemembered = false; ///< `Event$ Moved`'s `ValidCard$` reads the remembered set as `IsRemembered`.
-    /// RX1: a `PreventionEffect$ True` line whose `ReplaceWith$` is exactly the self-exile tail (`DB$ ChangeZone |
+    /// A `PreventionEffect$ True` line whose `ReplaceWith$` is exactly the self-exile tail (`DB$ ChangeZone |
     /// Defined$ Self | Origin$ Command | Destination$ Exile`). @ref line is then the line without the tail: a plain
     /// `Prevent$ True` with `RetiresEffect$ True`, judged like any prevention (the Effect is used up once it
     /// prevented).
     bool retiresEffect = false;
-    /// RX2: the body before the tail was `DB$ GainLife | Defined$ You | LifeAmount$ <ReplaceCount$DamageAmount>`: the
+    /// The body before the tail was `DB$ GainLife | Defined$ You | LifeAmount$ <ReplaceCount$DamageAmount>`: the
     /// line is the same plain prevention with `GainsLife$ True`, and its controller gains the prevented amount. The
     /// tail may be absent: then @ref retiresEffect stays false and the shield lasts.
     bool gainsLife = false;
@@ -208,7 +208,7 @@ struct EffectReplacementLine
     /// the damaged permanent's controller, to be a player the Effect remembered.
     bool targetOrControllerRemembered = false;
 };
-/// @p svars lets the line's `ReplaceWith$` body be read (RX1); without it only the plain `Prevent$ True` form is.
+/// @p svars lets the line's `ReplaceWith$` body be read; without it only the plain `Prevent$ True` form is.
 EffectReplacementLine effectReplacementLine(const QString &svarValue, const QMap<QString, QString> &svars = {});
 
 /// `Event$ Counter | ValidSA$ Spell[.<props>] | Layer$ CantHappen` held by an Effect: "spells you control can't be
@@ -219,7 +219,7 @@ ValidSelector counterShieldSelector(const ScriptAbility &line);
 
 struct ZoneKeywordGrant;
 
-/// R5a: true when @p grant is an Effect-hosted `AffectedZone$ Stack` keyword grant the server carries. The stack
+/// True when @p grant is an Effect-hosted `AffectedZone$ Stack` keyword grant the server carries. The stack
 /// readers run the keywords they know (Cascade, Convoke, Affinity, Lifelink: a granted cost keyword only keeps the
 /// cost manual); a keyword with no reader is applied by the player, like a keyword on a printed static,
 /// so it is not a refusal here. Any other reason (an unreadable selector, gate or parameter) refuses.
@@ -237,7 +237,7 @@ struct EffectStaticSpec
     /// controller is still active makes no second copy.
     bool stackable = true;
     bool ownedByTarget = false; ///< `EffectOwner$ Targeted`: the targeted player controls the effect
-    /// CE7: any other `EffectOwner$` word the server reads as a player reference (rules::PlayerSpec: `TargetedOwner`,
+    /// any other `EffectOwner$` word the server reads as a player reference (rules::PlayerSpec: `TargetedOwner`,
     /// `TargetedController`, `Opponent` / `Player.Opponent` (one entry per opponent), the `Triggered*` players); empty
     /// otherwise.
     QString ownerWord;
@@ -276,7 +276,7 @@ struct EffectStaticSpec
     /// `NextTurnForEachPlayer$` pass: the player whose next turn the effect lasts through (it does nothing before
     /// that turn begins and ends with it); -1 for none.
     int startsOnTurnOf = -1;
-    /// R1: `Duration$ UntilYourNextUpkeep`: lapses as its owner's next upkeep begins (a stored permission lapses with
+    /// `Duration$ UntilYourNextUpkeep`: lapses as its owner's next upkeep begins (a stored permission lapses with
     /// the turn's start instead, which is the same moment: no player has priority in the untap step).
     bool untilNextUpkeep = false;
     /// `Duration$ ThisTurnAndNextTurn`: lasts until the end of the turn after this one (any player's).
@@ -284,7 +284,7 @@ struct EffectStaticSpec
     /// `Duration$ UntilTargetedUntaps`: a remembered card is forgotten once it is untapped, and the effect ends
     /// with the last one.
     bool untilTargetedUntaps = false;
-    /// C4: `Duration$ UntilTheEndOfYourNextUntap`, read only for an Effect whose replacements are all Untap holds:
+    /// `Duration$ UntilTheEndOfYourNextUntap`, read only for an Effect whose replacements are all Untap holds:
     /// lasts through its controller's next untap step.
     bool untilEndOfNextUntap = false;
     /// IMPULSE: the `MayPlay$` statics among @ref statics. They are not run as statics: each becomes a stored play
@@ -322,7 +322,7 @@ struct EffectStaticSpec
     /// `RememberObjects$ Targeted` with no ValidTgts: the effect keeps the parent link's targets, so it is supported
     /// only behind a targeted link (the chain check adds `targets:none` when there is none).
     bool remembersParentTarget = false;
-    /// F3-9: `ImprintCards$` (Self, Targeted, Imprinted; `ThisTargetedCard` and a `ParentTarget` with no ValidTgts of
+    /// `ImprintCards$` (Self, Targeted, Imprinted; `ThisTargetedCard` and a `ParentTarget` with no ValidTgts of
     /// its own read as Targeted): the cards the effect's statics and triggers read as `IsImprinted`. Empty when the
     /// link imprints nothing.
     QString imprintObjects;
@@ -345,7 +345,7 @@ struct EffectStaticSpec
     /// A trigger fires as a remembered card leaves the battlefield, so the set is not pruned by
     /// moves.
     bool watchesLeaving = false;
-    /// CE6: an end trigger (see effectTriggerEndsOnLeave) names the remembered and/or imprinted cards leaving the
+    /// An end trigger (see effectTriggerEndsOnLeave) names the remembered and/or imprinted cards leaving the
     /// battlefield: the effect ends when one does, as `ExileOnMoved$ Battlefield` does for the remembered set.
     bool endsWhenRememberedLeave = false;
     bool endsWhenImprintedLeave = false;
@@ -367,7 +367,7 @@ struct EffectStaticSpec
     /// (normalized name). Needs `RememberObjects$` cards; empty when absent.
     QString forgetCounter;
     /// `ForgetOnCast$ <selector>`: the effect binds to the next spell its controller casts that the selector matches,
-    /// applies to that spell only, and ends when the spell leaves the stack (CS6). Empty when absent or `False`.
+    /// applies to that spell only, and ends when the spell leaves the stack. Empty when absent or `False`.
     QString forgetOnCast;
     /// `SetChosenNumber$ X`: the amount (an integer, an SVar name or a `Count$` expression) the server works out when
     /// the link resolves and keeps on the entry, where an effect-hosted cost modifier reads `Count$ChosenNumber`.

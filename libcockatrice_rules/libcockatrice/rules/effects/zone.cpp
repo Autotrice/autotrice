@@ -2028,7 +2028,7 @@ QStringList faceDownReasons(const ScriptAbility &ability, const QString &origin,
     return reasons;
 }
 
-/// ZO1: `Defined$ TopOfLibrary | Origin$ Library` moves the top card of the caster's library (none if empty) to the
+/// `Defined$ TopOfLibrary | Origin$ Library` moves the top card of the caster's library (none if empty) to the
 /// hand, the graveyard, exile (`ExileFaceDown$ True` for face down) or back to the bottom of the library
 /// (`LibraryPosition$ -1`). `Optional$ True` asks first; `ConditionDefined$ Remembered` gates it on the cards an
 /// earlier link remembered. `Destination$ Ante` and every other shape stay manual.
@@ -2486,7 +2486,7 @@ checkChangeZoneWithSvars(const ScriptAbility &ability, bool playerChosen, const 
 {
     QStringList reasons =
         isSelfExile(ability) ? checkSelfExile(ability, playerChosen) : checkChangeZone(ability, playerChosen, svars);
-    // `Secondary$ True` / `LockInText$ True` only say a line's text is printed elsewhere (ability_grant.cpp AG1):
+    // `Secondary$ True` / `LockInText$ True` only say a line's text is printed elsewhere (ability_grant.cpp):
     // whichever shape's allowed set doesn't list them, the marker changes no move. Another value still refuses.
     for (const char *key : {"Secondary", "LockInText"}) {
         const QString name = QLatin1String(key);

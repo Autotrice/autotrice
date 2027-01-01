@@ -1,4 +1,4 @@
-// Condition gates after an earlier link of the same chain (parts 6 and 7 of the mechanism slice).
+// Condition gates after an earlier link of the same chain.
 // The made-up scripts pin the shared reader changes; the real-card tests (FORGE_CARDSFOLDER) pin the cards the
 // coverage dump listed for this part.
 

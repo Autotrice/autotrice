@@ -157,7 +157,7 @@ const char *kScripts[][2] = {
     {"freechooser", "Name:Test Freechooser\nManaCost:2\nTypes:Artifact\n"
                     "A:AB$ ChooseNumber | Random$ True | SubAbility$ DBGain\n"
                     "SVar:DBGain:DB$ GainLife | LifeAmount$ Count$ChosenNumber\n"},
-    // M3-1: the server draws the pick (AtRandom$); nobody is asked.
+    // The server draws the pick (AtRandom$); nobody is asked.
     {"dicer", "Name:Test Dicer\nManaCost:2\nTypes:Artifact\n"
               "A:AB$ ChooseCard | Cost$ T | Choices$ Creature.YouCtrl | AtRandom$ True | SubAbility$ DBDestroy\n"
               "SVar:DBDestroy:DB$ Destroy | Defined$ ChosenCard\n"},
@@ -191,7 +191,7 @@ const char *kScripts[][2] = {
     {"bouncer", "Name:Test Bouncer\nManaCost:2\nTypes:Artifact\n"
                 "A:AB$ ChooseCard | Cost$ T | Choices$ Creature.YouCtrl | Mandatory$ True | SubAbility$ DBBounce\n"
                 "SVar:DBBounce:DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | Defined$ ChosenCard\n"},
-    // J6a: every player (or every opponent) chooses among their own creatures; the rest are sacrificed.
+    // Every player (or every opponent) chooses among their own creatures; the rest are sacrificed.
     {"sweep", "Name:Test Sweep\nManaCost:2\nTypes:Artifact\n"
               "A:AB$ ChooseCard | Cost$ T | Defined$ Player | Choices$ Creature | ControlledByPlayer$ Chooser | "
               "Mandatory$ True | SubAbility$ DBSac\n"
@@ -200,13 +200,13 @@ const char *kScripts[][2] = {
               "A:AB$ ChooseCard | Cost$ T | Defined$ Opponent | Choices$ Creature | ControlledByPlayer$ Chooser | "
               "Mandatory$ True | SubAbility$ DBSac\n"
               "SVar:DBSac:DB$ SacrificeAll | ValidCards$ Creature.nonChosenCard+OppCtrl\n"},
-    // J6a: how many to choose is counted when it resolves (the opponents' creatures).
+    // How many to choose is counted when it resolves (the opponents' creatures).
     {"culler", "Name:Test Culler\nManaCost:2\nTypes:Artifact\n"
                "A:AB$ ChooseCard | Cost$ T | Choices$ Creature.YouCtrl | Amount$ X | Mandatory$ True | "
                "SubAbility$ DBSac\n"
                "SVar:DBSac:DB$ SacrificeAll | ValidCards$ Creature.YouCtrl+nonChosenCard\n"
                "SVar:X:Count$Valid Creature.OppCtrl\n"},
-    // J6a: "target opponent chooses a creature they control" and "target player chooses a card in their hand".
+    // "target opponent chooses a creature they control" and "target player chooses a card in their hand".
     {"tgtpurge", "Name:Test Tgtpurge\nManaCost:2\nTypes:Artifact\n"
                  "A:AB$ ChooseCard | Cost$ T | ValidTgts$ Opponent | Choices$ Creature.TargetedPlayerCtrl | "
                  "Mandatory$ True | SubAbility$ DBSac\n"
@@ -218,11 +218,11 @@ const char *kScripts[][2] = {
     {"banner", "Name:Test Banner\nManaCost:2\nTypes:Artifact\n"
                "A:AB$ ChooseColor | Cost$ T | Defined$ You\n"
                "S:Mode$ Continuous | Affected$ Creature.ChosenColor+YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
-    // Q8b: ChooseCard with no Choices$ takes the whole zone as its pool.
+    // ChooseCard with no Choices$ takes the whole zone as its pool.
     {"barepicker", "Name:Test Barepicker\nManaCost:2\nTypes:Artifact\n"
                    "A:AB$ ChooseCard | Cost$ T | ChoiceZone$ Graveyard | Mandatory$ True | SubAbility$ DBLife\n"
                    "SVar:DBLife:DB$ GainLife | Defined$ You | LifeAmount$ 1\n"},
-    // Q8b: ChooseCard over the cards an earlier link remembered.
+    // ChooseCard over the cards an earlier link remembered.
     {"digpicker", "Name:Test Digpicker\nManaCost:2\nTypes:Artifact\n"
                   "A:AB$ Dig | Cost$ T | DigNum$ 2 | ChangeNum$ All | DestinationZone$ Exile | RememberChanged$ True | "
                   "SubAbility$ DBPick\n"
@@ -1136,7 +1136,7 @@ TEST_F(ChosenStateTest, RulesReadTheNewForms)
         checkAbilityLink(
             ScriptAbility::parse("DB$ ChooseCard | Choices$ Creature | ChoiceZone$ Hand | ChoiceController$ Opponent"))
             .isEmpty());
-    // J6a: every player (or opponent) may choose in turn; other player words stay manual
+    // Every player (or opponent) may choose in turn; other player words stay manual
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | Defined$ Player | Choices$ Creature")).isEmpty());
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChooseCard | Defined$ Opponent | Choices$ Creature | "

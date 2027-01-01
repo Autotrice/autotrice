@@ -7,8 +7,8 @@
 // until it leaves the battlefield. `Attributes$ Suspected` on the source itself, an enchanted permanent, a remembered
 // or targeted permanent. Un-suspecting (`Activate$ False`) stays manual.
 //
-// t5b-attribute-flags: `Attributes$ Solved`, `Plotted`, `Saddled` and `Harnessed` are the one-way per-card
-// designations the resolve side sets (the shape check accepts them; what reads them is other slices).
+// `Attributes$ Solved`, `Plotted`, `Saddled` and `Harnessed` are the one-way per-card
+// designations the resolve side sets (the shape check accepts them; what reads them lives elsewhere).
 //
 // `Attributes$ Commander` (no `Activate`) makes the card its owner's commander (the commander list, its tax
 // counter and its damage counters, in a Commander game; `IncludeAllComponentCards$` only matters for a double-faced
@@ -46,7 +46,7 @@ QStringList checkAlterAttribute(const ScriptAbility &ability, bool playerChosen)
     const bool validSuspectActivate = !ability.has(QStringLiteral("Activate")) ||
                                       activateValue.compare(QLatin1String("True"), Qt::CaseInsensitive) == 0 ||
                                       activateValue.compare(QLatin1String("False"), Qt::CaseInsensitive) == 0;
-    // t5b-attribute-flags: one-way per-card designations. `Activate$ False` (un-solving, un-plotting...) is not a rule
+    // One-way per-card designations. `Activate$ False` (un-solving, un-plotting...) is not a rule
     // of the game, so such a line keeps its attribute reason and its unknown `Activate` parameter.
     const bool oneWay = attributes == QLatin1String("Solved") || attributes == QLatin1String("Plotted") ||
                         attributes == QLatin1String("Saddled") || attributes == QLatin1String("Harnessed");

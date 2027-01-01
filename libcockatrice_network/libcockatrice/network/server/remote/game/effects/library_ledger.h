@@ -1,4 +1,4 @@
-// B4 LibraryLedger: what the links planned so far take off each library and put into each hand.
+// LibraryLedger: what the links planned so far take off each library and put into each hand.
 //
 // One resolve plans its links one after the other while nothing has moved yet, so a later Draw, Discard or Mill must
 // know what the earlier ones will take. The ledger owns that state (the cards drawn per player in draw order, how many
@@ -31,7 +31,7 @@ public:
     /// The draws asked for by Draw links that run as effects, not as the resolver's own Draw steps, however many
     /// cards the library holds. plannedDrawn has their cards too.
     QHash<const Server_Player *, int> drawnByEffect;
-    /// C1-6: players whose draw an earlier body replaced.
+    /// Players whose draw an earlier body replaced.
     QSet<const Server_Player *> libraryBodyRan;
     /// Libraries a replacement body may have changed, so their tops can't be remembered.
     QSet<const Server_Player *> libraryTouched;
@@ -99,7 +99,7 @@ public:
 
 namespace effectsupport
 {
-/// R7: how a draw outside a resolve (the monarch's, a cycling card's) goes after the draw replacements are read.
+/// How a draw outside a resolve (the monarch's, a cycling card's) goes after the draw replacements are read.
 struct OutsideDraw
 {
     enum Kind

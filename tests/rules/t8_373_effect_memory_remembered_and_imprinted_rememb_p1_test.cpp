@@ -171,7 +171,7 @@ TEST(T8373EffectMemoryRememberedAndImprintedRemembP1, AnUnreadablePartStaysManua
 }
 
 // Agyrem / Lucius the Eternal: `TriggeredCard` outside a SpellCast chain remembers no spell the server carries.
-// Still manual (documented in the PR).
+// Still manual.
 TEST(T8373EffectMemoryRememberedAndImprintedRemembP1, TriggeredCardOutsideSpellCastStaysManual)
 {
     const QStringList reasons = chainReasons(

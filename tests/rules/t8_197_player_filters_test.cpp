@@ -60,8 +60,8 @@ TEST(T8_197PlayerFilters, ControllerTargetedPlayerIsSupported)
 }
 
 // Still manual: a PutCounter aimed at a player (Animation Module), and the player-affecting keyword statics
-// (Aven Mindcensor's LimitSearchLibrary, K'rrik's pay-life-for-mana). The engine pieces for those are not in this
-// slice.
+// (Aven Mindcensor's LimitSearchLibrary, K'rrik's pay-life-for-mana). The engine pieces for those are not built
+// yet.
 TEST(T8_197PlayerFilters, PutCounterOnPlayerStaysManual)
 {
     const QStringList reasons =

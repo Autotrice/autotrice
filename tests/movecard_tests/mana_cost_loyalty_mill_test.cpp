@@ -567,7 +567,7 @@ TEST_F(ManaCostLoyaltyMillTest, MillIsRefusedWithAShortLibraryAndNothingChanges)
     EXPECT_EQ(pool(players[0], "u"), 0);
 }
 
-// Pin (review-G5): a replacement that sends the milled cards elsewhere (a graveyard-to-exile line) refuses the tap,
+// A replacement that sends the milled cards elsewhere (a graveyard-to-exile line) refuses the tap,
 // and nothing is milled, tapped or added.
 TEST_F(ManaCostLoyaltyMillTest, MillIsRefusedWhenAReplacementChangesWhereTheCardsGo)
 {

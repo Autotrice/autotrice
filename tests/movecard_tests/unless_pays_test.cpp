@@ -139,7 +139,7 @@ const char *kScripts[][2] = {
               "A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3 | SubAbility$ DBCopy\n"
               "SVar:DBCopy:DB$ CopySpellAbility | Defined$ Parent | Controller$ TargetedOrController | UnlessPayer$ "
               "TargetedOrController | UnlessCost$ R R | UnlessSwitched$ True | MayChooseTarget$ True\n"},
-    // T5b: the parent link takes the target; the sub-link's payer is that target's controller.
+    // The parent link takes the target; the sub-link's payer is that target's controller.
     {"parent", "Name:Test Parent\nManaCost:1 G\nTypes:Sorcery\n"
                "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBDrain\n"
                "SVar:DBDrain:DB$ GainLife | Defined$ You | LifeAmount$ 2 | UnlessCost$ 1 | UnlessPayer$ "
@@ -154,12 +154,12 @@ const char *kScripts[][2] = {
                      "Targeted\n"},
     {"snub", "Name:Test Snub\nManaCost:1 U\nTypes:Instant\n"
              "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 3 | UnlessPayer$ Targeted\n"},
-    // L1c: the targeted spell's controller sacrifices from their own permanents instead of paying mana.
+    // The targeted spell's controller sacrifices from their own permanents instead of paying mana.
     {"snubsac",
      "Name:Test Snubsac\nManaCost:1 U\nTypes:Instant\n"
      "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ Sac<1/Creature;Land/creature or land> "
      "| UnlessPayer$ Targeted\n"},
-    // L1d: the targeted spell's controller takes damage from the source instead of paying mana; X is counted.
+    // The targeted spell's controller takes damage from the source instead of paying mana; X is counted.
     {"snubdmg",
      "Name:Test Snubdmg\nManaCost:1 U\nTypes:Instant\n"
      "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ DamageYou<4> | UnlessPayer$ Targeted\n"},
@@ -178,7 +178,7 @@ const char *kScripts[][2] = {
              "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ Y | UnlessPayer$ You\nSVar:Y:Count$ChosenNumber\n"},
     {"energy", "Name:Test Energy\nManaCost:1\nTypes:Sorcery\n"
                "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ PayEnergy<X> | UnlessPayer$ You\n"},
-    // S3a2: UnlessResolveSubs$ gates the SubAbility$ chain on the payer's answer.
+    // UnlessResolveSubs$ gates the SubAbility$ chain on the payer's answer.
     {"subsa", "Name:Test Subsa\nManaCost:1\nTypes:Sorcery\n"
               "A:SP$ GainLife | LifeAmount$ 2 | UnlessCost$ 1 W | UnlessPayer$ You | UnlessResolveSubs$ WhenNotPaid | "
               "SubAbility$ DBGain\nSVar:DBGain:DB$ GainLife | LifeAmount$ 5\n"},
@@ -191,7 +191,7 @@ const char *kScripts[][2] = {
     {"subsd", "Name:Test Subsd\nManaCost:1 U\nTypes:Instant\n"
               "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 3 | UnlessPayer$ Targeted | "
               "UnlessResolveSubs$ WhenPaid | SubAbility$ DBGain\nSVar:DBGain:DB$ GainLife | LifeAmount$ 4\n"},
-    // V3b: the remaining UnlessCost$ parts pay through ordinary effect links.
+    // The remaining UnlessCost$ parts pay through ordinary effect links.
     {"revunless", "Name:Test Revunless\nManaCost:3 W\nTypes:Enchantment\n"
                   "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
                   "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Reveal<1/Bear> | UnlessPayer$ You\n"},
@@ -616,12 +616,12 @@ TEST(UnlessSpecTest, ParsesWhatTheServerCanAsk)
     EXPECT_TRUE(parse("DB$ GainLife | UnlessCost$ Sac<1/CARDNAME> | UnlessPayer$ TriggeredPlayer").isSupported());
     EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ Sac<1/CARDNAME> | UnlessPayer$ Player.Opponent").isSupported());
     EXPECT_FALSE(parse("DB$ GainLife | UnlessCost$ PayLife<X> | UnlessPayer$ You").isSupported());
-    // t5b-cost-unless: one part plus mana is one whole cost too: the mana from the pool and the life through its link.
+    // One part plus mana is one whole cost too: the mana from the pool and the life through its link.
     spec = parse("DB$ GainLife | UnlessCost$ 1 PayLife<2> | UnlessPayer$ You");
     EXPECT_TRUE(spec.isSupported());
     EXPECT_TRUE(spec.hasMana);
     EXPECT_EQ(spec.partText(), QStringLiteral("2 life"));
-    // L1c: own-pick sacrifices are paid by a targeted payer or by every player in turn; `;` alternatives need each
+    // Own-pick sacrifices are paid by a targeted payer or by every player in turn; `;` alternatives need each
     // kind.
     spec = parse("DB$ LoseLife | ValidTgts$ Opponent | UnlessCost$ Sac<1/Permanent.nonLand/nonland permanent> | "
                  "UnlessPayer$ Targeted");
@@ -661,7 +661,7 @@ TEST(UnlessSpecTest, ParsesWhatTheServerCanAsk)
     EXPECT_TRUE(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ Player").isSupported());
     EXPECT_TRUE(parse("DB$ GainLife | UnlessCost$ PayLife<3> | UnlessPayer$ Player").isSupported())
         << "the one who pays loses their own life";
-    // L1a: the opponents are a Defined payer now (asked in turn order); a form the player resolver doesn't read isn't.
+    // The opponents are a Defined payer now (asked in turn order); a form the player resolver doesn't read isn't.
     EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ Player.Opponent").payer, UnlessSpec::Payer::Defined);
     EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ 2 | UnlessPayer$ Nobody").unsupported,
               QStringList{QStringLiteral("unless:payer:Nobody")});
@@ -2207,7 +2207,7 @@ TEST_F(CryptLurkerTest, DecliningSacrificesNothingAndDrawsNothing)
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), hand);
 }
 
-// S3a2: UnlessResolveSubs$ keeps or drops the SubAbility$ chain by the payer's answer.
+// UnlessResolveSubs$ keeps or drops the SubAbility$ chain by the payer's answer.
 TEST_F(UnlessPaysTest, ResolveSubsWhenNotPaidRunsTheSubsWhenDeclined)
 {
     startGame();
@@ -2308,7 +2308,7 @@ TEST_F(UnlessPaysTest, ResolveSubsWhenPaidOnCounterRunsTheSubsOnlyWhenPaid)
     EXPECT_EQ(lifeOf(players[0]), life + 4) << "paid: WhenPaid subs run";
 }
 
-// V3b: the remaining cost parts and payer spellings are read.
+// The remaining cost parts and payer spellings are read.
 TEST(UnlessSpecTest, V3bReadsTheRemainingCostPartsAndPayers)
 {
     using rules::UnlessSpec;

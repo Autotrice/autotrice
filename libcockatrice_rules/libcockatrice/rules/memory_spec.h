@@ -20,7 +20,7 @@ struct RememberObjectPart
 /// part PlayerSpec reads is a player form. A part neither reader knows comes back unsupported.
 QList<RememberObjectPart> rememberObjectParts(const QString &value);
 
-/// F3-4: whether a permanent has to keep what it remembers between resolves.
+/// Whether a permanent has to keep what it remembers between resolves.
 struct MemoryUse
 {
     /// One ability chain of the face remembers (`RememberObjects$`, `RememberChanged$`, `RememberTargets$`, ...) and a
@@ -53,7 +53,7 @@ struct CachedMemoryUse
 /// checkSupport, which asks again); see memoryProbeActive.
 MemoryUse memoryUseOf(const CardFace &face);
 
-/// F3-5: whether a chain of @p face may read `Remembered` that no earlier link of its own resolve produced: another
+/// Whether a chain of @p face may read `Remembered` that no earlier link of its own resolve produced: another
 /// ability of the face remembers it onto the permanent and every such writer is automated, so the permanent's stored
 /// cards stand for it. The server still refuses when the permanent's memory is unknown.
 bool readsStoredMemory(const CardFace &face);

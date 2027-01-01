@@ -1,5 +1,5 @@
 /** @file phase_triggers_test.cpp
- *  @brief Phase triggers offered when the turn reaches a phase (trigger-types slice 3).
+ *  @brief Phase triggers offered when the turn reaches a phase.
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -106,14 +106,14 @@ protected:
                                  "SVar:T:Mode$ Taps | ValidCard$ Card.Self | Execute$ A | ActivationLimit$ 1\n"
                                  "SVar:A:DB$ GainLife | Defined$ You | LifeAmount$ 1\n");
         server.library.addScript("bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n");
-        // R6b: a granted trigger whose intervening-if compares two counts, one of them an inline count expression.
+        // A granted trigger whose intervening-if compares two counts, one of them an inline count expression.
         server.library.addScript("gate_enchant",
                                  "Name:Test Gate Enchant\nManaCost:2\nTypes:Enchantment\n"
                                  "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddTrigger$ GateTrig\n"
                                  "SVar:GateTrig:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | CheckSVar$ "
                                  "Count$YourLifeTotal | SVarCompare$ GECount$OppGreatestLifeTotal | Execute$ GateGain\n"
                                  "SVar:GateGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n");
-        // R6b: `Count$MaxSpeed.A.B` in a granted trigger's gate.
+        // `Count$MaxSpeed.A.B` in a granted trigger's gate.
         server.library.addScript("speed_core",
                                  "Name:Test Speed Core\nManaCost:1\nTypes:Artifact\n"
                                  "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddTrigger$ SpeedTrig\n"
@@ -121,14 +121,14 @@ protected:
                                  "SVarCompare$ GE2 | Execute$ SpeedGain\n"
                                  "SVar:SpeedX:Count$MaxSpeed.2.1\n"
                                  "SVar:SpeedGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n");
-        // R6b: `LockInText$ True` is a text marker on the granting line, like `Secondary$ True`.
+        // `LockInText$ True` is a text marker on the granting line, like `Secondary$ True`.
         server.library.addScript("lock_enchant",
                                  "Name:Test Lock Enchant\nManaCost:2\nTypes:Enchantment\n"
                                  "S:Mode$ Continuous | Affected$ Creature.YouCtrl | LockInText$ True | AddTrigger$ "
                                  "LockTrig\n"
                                  "SVar:LockTrig:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | Execute$ LockGain\n"
                                  "SVar:LockGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n");
-        // R6b: the Paired selectors on a granting line (the real form is a creature granting to itself and its
+        // The Paired selectors on a granting line (the real form is a creature granting to itself and its
         // partner).
         server.library.addScript("pair_lord",
                                  "Name:Test Pair Lord\nManaCost:2\nTypes:Creature Human\nPT:1/1\n"
@@ -136,21 +136,21 @@ protected:
                                  "AddTrigger$ PairTrig\n"
                                  "SVar:PairTrig:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | Execute$ PairGain\n"
                                  "SVar:PairGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n");
-        // R6b: the ChosenMode selector on a granting line.
+        // The ChosenMode selector on a granting line.
         server.library.addScript("mode_enchant",
                                  "Name:Test Mode Enchant\nManaCost:2\nTypes:Enchantment\n"
                                  "S:Mode$ Continuous | AffectedDefined$ Self | Affected$ Card.ChosenModeMirran | "
                                  "AddTrigger$ ModeTrig\n"
                                  "SVar:ModeTrig:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | Execute$ ModeGain\n"
                                  "SVar:ModeGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n");
-        // R6b: a presence gate measured from the live board.
+        // A presence gate measured from the live board.
         server.library.addScript("present_enchant",
                                  "Name:Test Present Enchant\nManaCost:2\nTypes:Enchantment\n"
                                  "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddTrigger$ PresentTrig\n"
                                  "SVar:PresentTrig:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | IsPresent$ "
                                  "Artifact.YouCtrl | PresentCompare$ GE2 | Execute$ PresentGain\n"
                                  "SVar:PresentGain:DB$ GainLife | Defined$ You | LifeAmount$ 1\n");
-        // R6b: `PlayerCountOpponents$LowestValid` in the granted trigger's gate.
+        // `PlayerCountOpponents$LowestValid` in the granted trigger's gate.
         server.library.addScript(
             "lowest_enchant", "Name:Test Lowest Enchant\nManaCost:2\nTypes:Enchantment\n"
                               "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddTrigger$ LowestTrig | AddSVar$ "
@@ -372,7 +372,7 @@ TEST_F(ContAddTriggerTest, AutomationOffChangesNothing)
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
-// R6b: a granted trigger's gate compares your life with an inline count expression operand
+// A granted trigger's gate compares your life with an inline count expression operand
 // (`SVarCompare$ GECount$OppGreatestLifeTotal`).
 TEST_F(ContAddTriggerTest, CountCompareOperandGateOffersWhenItHolds)
 {
@@ -405,7 +405,7 @@ TEST_F(ContAddTriggerTest, CountCompareOperandGateRefusesWhenYouHaveLessLife)
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
-// R6b: `Count$MaxSpeed.A.B` in a granted trigger's gate: at max speed the count is 2.
+// `Count$MaxSpeed.A.B` in a granted trigger's gate: at max speed the count is 2.
 TEST_F(ContAddTriggerTest, MaxSpeedCountInAGrantedGateReadsTheLiveSpeed)
 {
     startGame();
@@ -435,7 +435,7 @@ TEST_F(ContAddTriggerTest, MaxSpeedCountBelowMaxSpeedFailsTheGate)
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
-// R6b: `LockInText$ True` only says the line's text is printed elsewhere; the grant still runs.
+// `LockInText$ True` only says the line's text is printed elsewhere; the grant still runs.
 TEST_F(ContAddTriggerTest, LockInTextMarkerDoesNotBlockTheGrant)
 {
     startGame();
@@ -445,7 +445,7 @@ TEST_F(ContAddTriggerTest, LockInTextMarkerDoesNotBlockTheGrant)
     EXPECT_EQ(offers(players[0]).size(), 1);
 }
 
-// R6b: the Paired selectors on the granting line follow the live pair state.
+// The Paired selectors on the granting line follow the live pair state.
 TEST_F(ContAddTriggerTest, PairedSelectorRefusesWhenNobodyIsPaired)
 {
     startGame();
@@ -470,7 +470,7 @@ TEST_F(ContAddTriggerTest, PairedSelectorGrantsToThePairedCreatures)
     }
 }
 
-// R6b: the ChosenMode selector on the granting line follows the source's chosen mode.
+// The ChosenMode selector on the granting line follows the source's chosen mode.
 TEST_F(ContAddTriggerTest, ChosenModeSelectorGrantsOnlyForTheChosenMode)
 {
     startGame();
@@ -491,7 +491,7 @@ TEST_F(ContAddTriggerTest, ChosenModeSelectorRefusesAnotherMode)
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
-// R6b: IsPresent$ / PresentCompare$ on a granted trigger is measured from the live board.
+// IsPresent$ / PresentCompare$ on a granted trigger is measured from the live board.
 TEST_F(ContAddTriggerTest, PresenceGateOnAGrantedTriggerRefusesBelowTheCount)
 {
     startGame();
@@ -512,7 +512,7 @@ TEST_F(ContAddTriggerTest, PresenceGateOnAGrantedTriggerCountsTheBoard)
     EXPECT_EQ(offers(players[0]).size(), 1);
 }
 
-// R6b: `PlayerCountOpponents$LowestValid` in a granted trigger's gate.
+// `PlayerCountOpponents$LowestValid` in a granted trigger's gate.
 TEST_F(ContAddTriggerTest, LowestOpponentCountHoldsWhenOpponentsControlNothing)
 {
     startGame();

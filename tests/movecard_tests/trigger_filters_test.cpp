@@ -490,7 +490,7 @@ TEST(TriggerFiltersParse, CostPropsWaitForThePaidEvent)
         EXPECT_TRUE(spec.needsCostFacts) << sa;
     }
     EXPECT_FALSE(specOf("Mode$ SpellCast | ValidCard$ Card | ValidSA$ Spell.Creature | Execute$ X").needsCostFacts);
-    // CS3: a compare that 0 satisfies is a free cast, which Play / cascade / discover now report with zero spent.
+    // A compare that 0 satisfies is a free cast, which Play / cascade / discover now report with zero spent.
     for (const char *sa : {"Spell.ManaSpent EQ0", "Spell.ManaSpent LE2", "Spell.ManaSpent GE0", "Spell.ManaSpent NE1",
                            "Spell.ManaSpent LT3", "Spell.Kicked+ManaSpent GE0", "Spell.ManaSpent GTX"}) {
         const rules::TriggerSpec spec =
@@ -503,7 +503,7 @@ TEST(TriggerFiltersParse, CostPropsWaitForThePaidEvent)
             specOf(QStringLiteral("Mode$ SpellCast | ValidCard$ Card | ValidSA$ %1 | Execute$ X").arg(sa));
         EXPECT_TRUE(spec.unsupported.contains("trigger-param:SpellCast.ValidSA")) << sa;
     }
-    // CS8: where the mana came from is judged on the paid event, like the amount spent.
+    // Where the mana came from is judged on the paid event, like the amount spent.
     for (const char *sa : {"Spell.ManaFromTreasure", "Spell.ManaFromArtifact", "Spell.ManaFromCreature_2",
                            "Spell.ManaFromCard.StrictlySelf", "Spell.ManaFromTreasure+ManaSpent GE2"}) {
         const rules::TriggerSpec spec =

@@ -1,5 +1,5 @@
 /** @file player_statics_test.cpp
- *  @brief M2-3: player keywords from statics with You/Player subjects (17 cards): M2-3: player keywords from statics
+ *  @brief Player keywords from statics
  * with You/Player subjects (17 cards) Uses made-up scripts only.
  *  @ingroup Tests
  */

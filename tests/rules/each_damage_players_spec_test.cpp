@@ -1,4 +1,4 @@
-// EachDamage with player recipients: EachDamage with player recipients
+// EachDamage with player recipients
 // Scripts are made-up cards.
 
 #include "test_helpers.h"

@@ -1,4 +1,4 @@
-// Pump Activator$ Player: any player may activate: Pump Activator$ Player: any player may activate
+// Pump Activator$ Player: any player may activate
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -31,7 +31,7 @@ TEST(PumpActivatorSpecTest, AnyPlayerMayActivate)
 
 TEST(PumpActivatorSpecTest, OtherActivatorsStayManual)
 {
-    // Activator$ Opponent/You/Player is read on every effect since I6.
+    // Activator$ Opponent/You/Player is read on every effect.
     EXPECT_TRUE(supported("Pump | Cost$ 1 R | Defined$ Self | NumAtt$ +2 | Activator$ Opponent"));
         EXPECT_TRUE(supported("Pump | Cost$ 1 R | Defined$ Self | NumAtt$ +2 | Activator$ You"));
     EXPECT_FALSE(supported("Pump | Cost$ 1 R | Defined$ Self | NumAtt$ +2 | Activator$ Player.Active"));

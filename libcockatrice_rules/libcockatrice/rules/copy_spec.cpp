@@ -1141,7 +1141,7 @@ bool CopySpec::isSubjectForm(const QString &value)
         case DefinedSpec::ValidZone:
             return true;
         // The trigger's event object and the triggering spell's targets. The live Triggered* forms stay with the
-        // trigger-context slices here; cloneTarget() reads them too, since a CloneTarget$ names a permanent.
+        // trigger-context readers here; cloneTarget() reads them too, since a CloneTarget$ names a permanent.
         case DefinedSpec::Triggered:
         case DefinedSpec::TriggeredNew:
         case DefinedSpec::TriggeredAttacker:

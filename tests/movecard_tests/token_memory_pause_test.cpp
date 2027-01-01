@@ -472,7 +472,7 @@ TEST_F(TokenMemoryPauseTest, ACopyBecomesACopyAgainOnLaterResolves)
             EXPECT_EQ(card == treasure, card->getCopyOf().isEmpty()) << turn;
         }
     }
-    // The newest resolve is taken back with its token. A second undo is refused on develop as well, with or without
+    // The newest resolve is taken back with its token. A second undo is refused as well, with or without
     // a copy of a copy ("a token this entry made is gone"): a paused resolve leaves a record naming the token the
     // first undo removed. That is left open.
     ASSERT_EQ(undoByCommand(players[0]), Response::RespOk);

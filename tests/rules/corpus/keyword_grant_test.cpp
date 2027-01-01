@@ -290,7 +290,7 @@ TEST(KeywordGrantRealCards, ProtectionFromColorsOutsideTheCommanderIdentityIsRea
     EXPECT_FALSE(support.vetoed) << support.vetoReasons.join(QLatin1Char(',')).toStdString();
 }
 
-// J2a: made-up faces. Plain and parameterised keywords the server only shows (or keeps manual) are now grantable.
+// Made-up faces. Plain and parameterised keywords the server only shows (or keeps manual) are now grantable.
 namespace
 {
 QStringList j2aReasons(const char *line)
@@ -348,7 +348,7 @@ TEST(KeywordGrantJ2a, ShownKeywordsAreGrantableAndManualFamiliesReportTheirReaso
     }
 }
 
-// L7: Pump KW$ grants the server reads from the granted list (made-up lines).
+// Pump KW$ grants the server reads from the granted list (made-up lines).
 TEST(KeywordGrantL7, PumpGrantsOfColourProtectionBandingAndDamagePreventionAreRead)
 {
     for (const char *kw :

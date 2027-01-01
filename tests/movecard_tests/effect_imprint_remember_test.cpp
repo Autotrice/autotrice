@@ -1,5 +1,5 @@
 /** @file effect_imprint_remember_test.cpp
- *  @brief CE5: ImprintCards together with RememberObjects on one Effect.
+ *  @brief ImprintCards together with RememberObjects on one Effect.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -50,7 +50,7 @@ using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // CE5: remembers its target and itself, imprints itself; the source is exiled from hand by hand (its cost).
+    // Remembers its target and itself, imprints itself; the source is exiled from hand by hand (its cost).
     {"outlaw", "Name:Test Outlaw\nManaCost:3\nTypes:Creature Test\nPT:1/1\n"
                "A:AB$ Effect | Cost$ ExileFromHand<1/CARDNAME> | ActivationZone$ Hand | ValidTgts$ Creature | "
                "RememberObjects$ Targeted & Self | StaticAbilities$ Pump,Play | ImprintCards$ Self | "
@@ -59,17 +59,17 @@ const char *kScripts[][2] = {
                "AddPower$ 2\n"
                "SVar:Play:Mode$ Continuous | MayPlay$ True | Affected$ Card.IsImprinted+IsRemembered | "
                "AffectedZone$ Exile | Secondary$ True\n"},
-    // CE5: both sets from one target; each static reads its own.
+    // Both sets from one target; each static reads its own.
     {"mark", "Name:Test Mark\nManaCost:1\nTypes:Instant\n"
              "A:SP$ Effect | ValidTgts$ Creature | RememberObjects$ Targeted | ImprintCards$ ThisTargetedCard | "
              "StaticAbilities$ Both | Duration$ Permanent\n"
              "SVar:Both:Mode$ Continuous | Affected$ Card.IsImprinted+IsRemembered | AddPower$ 3\n"},
-    // CE5: imprints a creature of its own that the target doesn't share.
+    // Imprints a creature of its own that the target doesn't share.
     {"brand", "Name:Test Brand\nManaCost:1\nTypes:Instant\n"
               "A:SP$ Effect | ValidTgts$ Creature | ImprintCards$ ThisTargetedCard | StaticAbilities$ Imp | "
               "Duration$ Permanent\n"
               "SVar:Imp:Mode$ Continuous | Affected$ Card.IsImprinted | AddPower$ 1\n"},
-    // CE5: a Prevent$ True line reading the imprinted creature (alone, then beside a remembered source).
+    // A Prevent$ True line reading the imprinted creature (alone, then beside a remembered source).
     {"ward", "Name:Test Ward\nManaCost:1\nTypes:Instant\n"
              "A:SP$ Effect | ValidTgts$ Creature | ImprintCards$ ThisTargetedCard | ReplacementEffects$ Guard\n"
              "SVar:Guard:Event$ DamageDone | Prevent$ True | ValidTarget$ Card.IsImprinted\n"},

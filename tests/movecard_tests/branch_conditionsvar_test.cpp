@@ -1,5 +1,5 @@
 /** @file branch_conditionsvar_test.cpp
- *  @brief Branch: BranchConditionSVar and compare forms: Branch: BranchConditionSVar and compare forms
+ *  @brief Branch: BranchConditionSVar and compare forms
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

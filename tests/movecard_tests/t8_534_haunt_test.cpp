@@ -1,5 +1,5 @@
 /** @file t8_534_haunt_test.cpp
- *  @brief Haunt keyword slice: K:Haunt:<SVar> expands into the enters trigger, the dies trigger that exiles
+ *  @brief Haunt keyword: K:Haunt:<SVar> expands into the enters trigger, the dies trigger that exiles
  *         the card haunting a target creature, and the trigger the haunting card runs while it sits in exile when
  *         the haunted creature dies. Made-up scripts only.
  *  @ingroup Tests
@@ -51,7 +51,7 @@ using movecard_test::QuietUserInterface;
 
 using movecard_test::ScriptedServer;
 
-// Made-up cards in Forge syntax: the keyword line is exactly what the slice expands.
+// Made-up cards in Forge syntax: the keyword line is exactly what gets expanded.
 const char *kScripts[][2] = {
     {"haunter", "Name:Test Haunter\nManaCost:1 B\nTypes:Creature Spirit\nPT:2/2\nK:Haunt:TrigPing\n"
                 "SVar:TrigPing:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},

@@ -370,7 +370,7 @@ public:
         return true;
     }
 
-    /// L6c: a link with `TgtZone$ Stack` may pick a spell on the stack ("target spell or permanent becomes red");
+    /// A link with `TgtZone$ Stack` may pick a spell on the stack ("target spell or permanent becomes red");
     /// every other Animate link targets permanents only.
     QStringList targetZonesFor(const rules::ScriptAbility &link) const override
     {
@@ -512,7 +512,7 @@ public:
                     return {}; // a filtered form (`Self.nonCreature`) matched nothing: nothing to animate
                 }
             } else if (spec.defineTriggered) {
-                // DR2d: the permanent whose entering or tap for mana set the trigger off, from the offer's record.
+                // The permanent whose entering or tap for mana set the trigger off, from the offer's record.
                 const QString form =
                     spec.defineTriggeredForm.isEmpty() ? QStringLiteral("TriggeredCard") : spec.defineTriggeredForm;
                 // A spell-cast trigger's card is the spell on the stack: the buff is kept on it and follows it onto
@@ -604,13 +604,13 @@ public:
         }
         buff.removeCardTypes = spec.removeCardTypes;
         buff.removeSubTypes = spec.removeSubTypes;
-        // M5c: RemoveEnchantmentTypes$ drops the enchantment subtypes; the animation's added ones come after it.
+        // RemoveEnchantmentTypes$ drops the enchantment subtypes; the animation's added ones come after it.
         buff.removeSubTypes = buff.removeSubTypes || spec.removeEnchantmentTypes;
         buff.removeCreatureTypes = spec.removeCreatureTypes;
         buff.removeLandTypes = spec.removeLandTypes;
         buff.removeTypes = spec.removeTypes;
         buff.allCreatureTypes = spec.addAllCreatureTypes;
-        // Q3a: an instant or sorcery keeps its choice for the resolve (RememberedCards), so the type and colour are
+        // An instant or sorcery keeps its choice for the resolve (RememberedCards), so the type and colour are
         // known while planned and go straight into the buff; a permanent's choice is read as the effect runs.
         const bool spellType =
             spec.chosenType && !ctx.sourcePermanent && ctx.remembered && ctx.remembered->spellChosenType;
@@ -698,7 +698,7 @@ public:
             }
         }
         if (spec.removeThisAbility) {
-            // M5c: the activated ability that made this animation stops being usable while it stands. Only an
+            // The activated ability that made this animation stops being usable while it stands. Only an
             // activated ability has an index to hide; a trigger has none.
             const int index = ctx.spell ? ctx.spell->getOfferedAbility() : -1;
             if (!ctx.sourcePermanent || !ctx.spell || index < 0) {
@@ -716,8 +716,8 @@ public:
                     "this Animate grants abilities from a card the server can't name; apply it by hand");
             }
             buff.addTriggers = spec.triggers;
-            buff.addAbilities = spec.abilities; // grantedAbilitiesOf derives them from the buff
-            buff.addStatics = spec.statics;     // AG2: StaticGrants::of reads the combat lines from the buff
+            buff.addAbilities = spec.abilities;                // grantedAbilitiesOf derives them from the buff
+            buff.addStatics = spec.statics;                    // StaticGrants::of reads the combat lines from the buff
             buff.addDamageLines = spec.damageDrawReplacements; // effectsupport::damageBody reads them
             buff.grantProviderId = ctx.spell->getProviderId();
         }
@@ -750,7 +750,7 @@ public:
                     }
                 }
             }
-            // A static's count (A6) is kept as the expression and read on every recompute; only the Animate line's
+            // A static's count is kept as the expression and read on every recompute; only the Animate line's
             // own `Power$ X` is worked out here, once.
             if ((spec.powerIsExpr && !spec.livePower &&
                  !effectsupport::evalAmount(rules::AnimateLinkSpec(link).power(), ctx, &power)) ||
@@ -799,7 +799,7 @@ public:
         }
         QList<EndOfTurnBuff> buffs;
         if (ctx.remembered && ctx.library) {
-            // M5c: a later link of this chain (the Licid's Attach) judges the animated card before the buff exists.
+            // A later link of this chain (the Licid's Attach) judges the animated card before the buff exists.
             for (const auto &entry : chosen) {
                 QStringList types = serverrules::factsOf(*ctx.library, entry.second, entry.first == ctx.caster).types;
                 rules::applyTypeChange(types, buff.removeCardTypes, buff.removeSubTypes, buff.removeCreatureTypes,

@@ -61,7 +61,8 @@ void retireSpentPreventShields(Server_Game *game, ResolveRecord &record)
             continue;
         }
         game->removeEotBuffs({buff});
-        ResolveUndoStep undoStep = effecthandlers::handlerStep(QStringLiteral("PreventDamage"), buff.targetPlayerId, buff.targetCardId);
+        ResolveUndoStep undoStep =
+            effecthandlers::handlerStep(QStringLiteral("PreventDamage"), buff.targetPlayerId, buff.targetCardId);
         undoStep.delta = 0; // nothing was left over to take back: undo only puts the spent shield back
         undoStep.addedBuffs = {buff};
         record.steps.append(undoStep);
@@ -130,7 +131,7 @@ int usePreventShields(Server_Game *game,
         undoStep.delta = left; // what the shield had left; the step's buff is the shield as it was
         undoStep.addedBuffs = {buff};
         record.steps.append(undoStep);
-        // RX2: "you gain life equal to the damage prevented this way".
+        // "you gain life equal to the damage prevented this way".
         if (buff.preventGainLifePlayerId >= 0 && taken > 0) {
             if (auto *gainer = qobject_cast<Server_Player *>(game->getPlayers().value(buff.preventGainLifePlayerId))) {
                 mutators::changeLife(gainer, ges, taken, &record.steps);
@@ -200,7 +201,7 @@ int usePreventShields(Server_Game *game,
                 }
             }
         }
-        // S5a: the shield's own follow-up (`PreventionSubAbility$`), with the damage it prevented as its amount. The
+        // The shield's own follow-up (`PreventionSubAbility$`), with the damage it prevented as its amount. The
         // steps are recorded after the shield's, so undo takes them back before restoring the shield.
         if (taken > 0 && buff.preventFollowUpPlayerId >= 0) {
             if (buff.preventFollowUpGainLife) {
@@ -214,12 +215,8 @@ int usePreventShields(Server_Game *game,
                 auto *battlefield = table ? qobject_cast<Server_Player *>(table->getPlayer()) : nullptr;
                 if (battlefield && table->getName() == QLatin1String(ZoneNames::TABLE)) {
                     // CR 614.5: "that many plus one" and kin apply to these counters too.
-                    const int landing =
-                        library ? replacedCounterCount(*library, serverrules::livePlayers(game), target, battlefield,
-                                                       buff.preventFollowUpCounterType, taken, controller)
-                                : taken;
-                    effecthandlers::addCounters(ges, battlefield, table, target, buff.preventFollowUpCounterType,
-                                                landing, &record.steps, controller, false);
+                    effecthandlers::addCounters(ges, battlefield, table, target, buff.preventFollowUpCounterType, taken,
+                                                &record.steps, controller, false);
                 }
             }
         }
@@ -234,12 +231,7 @@ int usePreventShields(Server_Game *game,
         auto *target = const_cast<Server_Card *>(card);
         Server_CardZone *table = target->getZone();
         const QString type = QStringLiteral("shield");
-        ResolveUndoStep counterStep;
-        counterStep.kind = ResolveUndoStep::CardCounter;
-        counterStep.playerId = playerId;
-        if (mutators::setCardCounterByType(ges, playerId, table, target, type,
-                                           target->getCounter(target->counterIdForType(type)) - 1, &counterStep)) {
-            record.steps.append(counterStep);
+        if (effecthandlers::removeCounters(ges, controller, table, target, type, 1, &record.steps) > 0) {
             remaining = 0;
             sources.append(QStringLiteral("shield counter"));
         }
@@ -401,7 +393,7 @@ bool damageLineHits(const rules::CardScriptLibrary &library,
     return true;
 }
 
-/// S5b: whether the held-set filters of Effect line @p i hold for this damage: the source / damaged card is one the
+/// Whether the held-set filters of Effect line @p i hold for this damage: the source / damaged card is one the
 /// Effect remembers or imprints, or the damaged player is one it remembers. A card victim reads the remembered cards,
 /// a player victim the remembered players.
 bool heldSetsHold(const serverrules::EffectReplacementSource &entry,
@@ -549,7 +541,7 @@ bool effectPreventsDamage(Server_Game *game,
         return damageLineHits(library, p, holder, holderId, source, sourceControllerId, victim, victimCard, combat,
                               amount, game->getActivePlayer(), game->getCombat(), holderColor, holderName);
     };
-    // RX1: a once-only line is only the answer when nothing else prevents the damage; it is used up by the caller.
+    // A once-only line is only the answer when nothing else prevents the damage; it is used up by the caller.
     int retiringId = -1;
     int retiringHits = 0;
     QString retiringName;
@@ -559,8 +551,8 @@ bool effectPreventsDamage(Server_Game *game,
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, entry.lines[i]);
             if (!heldSetsHold(entry, i, source, sourceControllerId, victimCard, victim) ||
                 !spec.prevention.supported() ||
-                !spec.prevention.redirectTo.isEmpty() || // RX3: sends the damage on (damageRedirect), prevents none
-                // S5a: an Effect's line reads `Self` / `EffectSource` against its source card.
+                !spec.prevention.redirectTo.isEmpty() || // Sends the damage on (damageRedirect), prevents none
+                // an Effect's line reads `Self` / `EffectSource` against its source card.
                 !lineHits(spec.prevention, entry.card, entry.controller->getPlayerId(), entry.chosenColor,
                           entry.chosenName)) {
                 continue;
@@ -671,7 +663,7 @@ DamageTokenPrevention tokenPreventionLine(Server_Game *game,
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, entry.lines[i]);
             if (spec.prevention.tokenScript.isEmpty() || !spec.prevention.supported() ||
                 !heldSetsHold(entry, i, source, sourceControllerId, victimCard, victim) ||
-                // S5a: an Effect's line reads `Self` / `EffectSource` against its source card.
+                // An Effect's line reads `Self` / `EffectSource` against its source card.
                 !damageLineHits(library, spec.prevention, entry.card, entry.controller->getPlayerId(), source,
                                 sourceControllerId, victim, victimCard, true, amount, game->getActivePlayer(),
                                 game->getCombat(), entry.chosenColor, entry.chosenName)) {
@@ -1310,7 +1302,7 @@ DamageRedirect damageRedirect(Server_Game *game,
         out.refusal = reason;
     };
     int hits = 0;
-    // RX3: a resolved Effect's once-only line that sends the damage to a player ("the next time ... that damage is
+    // A resolved Effect's once-only line that sends the damage to a player ("the next time ... that damage is
     // dealt to you / to that source's controller instead"). Used up by the caller, once it deals the damage there.
     QString effectName;
     for (const serverrules::EffectReplacementSource &entry : serverrules::effectReplacementSources(game, library)) {
@@ -1322,7 +1314,7 @@ DamageRedirect damageRedirect(Server_Game *game,
                 continue;
             }
             if (!heldSetsHold(entry, i, source, sourceControllerId, victimCard, victim) ||
-                // S5a: an Effect's line reads `Self` / `EffectSource` against its source card.
+                // An Effect's line reads `Self` / `EffectSource` against its source card.
                 !damageLineHits(library, spec.prevention, entry.card, entry.controller->getPlayerId(), source,
                                 sourceControllerId, victim, victimCard, combat, amount, game->getActivePlayer(),
                                 game->getCombat(), entry.chosenColor, entry.chosenName)) {
@@ -1354,7 +1346,7 @@ DamageRedirect damageRedirect(Server_Game *game,
             const rules::CardFace *face = faceOf(library, holder);
             for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
-                // t6-repl-dmg-redirect: "as long as CARDNAME is untapped": the gate is measured from the holder.
+                // "as long as CARDNAME is untapped": the gate is measured from the holder.
                 const rules::StaticCondition &gate = spec.damageRedirect.filter.condition;
                 if (gate.conditional && serverrules::gateConditionHolds(game, library, gate, *face, holderPlayer,
                                                                         holder) != rules::Match::Yes) {
@@ -1415,7 +1407,7 @@ DamageRedirect damageRedirect(Server_Game *game,
                            .arg(name));
         return out;
     }
-    // RX3: the damage is dealt to the other player as a fresh event: what would change it there is the player's to
+    // The damage is dealt to the other player as a fresh event: what would change it there is the player's to
     // order, so anything on that player stops the redirect.
     if (out.player) {
         int destStopped = 0;
@@ -1475,7 +1467,7 @@ DamageBodyHit damageBody(Server_Game *game,
             const rules::CardFace *face = faceOf(library, holder);
             for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
-                // t6-repl-dmg-redirect: a permanent's own line may be gated ("while equipped"): measure it here.
+                // A permanent's own line may be gated ("while equipped"): measure it here.
                 const rules::StaticCondition &gate = spec.damageBody.filter.condition;
                 if (gate.conditional && serverrules::gateConditionHolds(game, library, gate, *face, holderPlayer,
                                                                         holder) != rules::Match::Yes) {
@@ -1546,8 +1538,8 @@ DamageBodyHit damageBody(Server_Game *game,
             }
         }
     }
-    // S5b: a resolved Effect's DamageBodyLine, judged with the Effect's card as the line's holder and the held sets
-    // it remembers read by its source / target selectors. Only the lines this slice reads: a remembered selector, or
+    // A resolved Effect's DamageBodyLine, judged with the Effect's card as the line's holder and the held sets
+    // it remembers read by its source / target selectors. Only the lines read here: a remembered selector, or
     // a body that sends the damage to what the Effect remembers.
     for (const serverrules::EffectReplacementSource &entry : serverrules::effectReplacementSources(game, library)) {
         if (spent.contains(entry.effectId)) {

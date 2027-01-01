@@ -175,7 +175,7 @@ TEST(ReplacementMovedExile, AnEffectHeldLineFromTheCommandZoneIsRead)
 
 TEST(ReplacementMovedExile, AFollowUpLinkIsReadWithTheMovedCardAsRemembered)
 {
-    // S2a1: the body's second link runs after the move; ReplacedCard is the moved card (Remembered) there.
+    // The body's second link runs after the move; ReplacedCard is the moved card (Remembered) there.
     CardFace f;
     f.replacements.append(
         ScriptAbility::parse("Event$ Moved | Destination$ Graveyard | ValidCard$ Card.Self | ReplaceWith$ X"));

@@ -393,7 +393,7 @@ TEST_F(ChangeZoneChooserTest, SupportCheck)
               QStringList{});
     EXPECT_EQ(reasons("DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Card | Chooser$ You"),
               QStringList{});
-    // B2: an opponent choosing, and a search the caster makes for another player into that player's zones, are read.
+    // An opponent choosing, and a search the caster makes for another player into that player's zones, are read.
     EXPECT_EQ(reasons("DB$ ChangeZone | Origin$ Hand | Destination$ Exile | Chooser$ Opponent"), QStringList{});
     EXPECT_EQ(reasons("DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Card | Chooser$ You | "
                       "DefinedPlayer$ TargetedController"),

@@ -1,4 +1,4 @@
-// t6u-counters: PutCounterAll's second counter set (CounterType2$/ValidCards2$/CounterNum2$). The first set still
+// PutCounterAll's second counter set (CounterType2$/ValidCards2$/CounterNum2$). The first set still
 // needs ValidCards$ and CounterType$; the second set puts another kind of counter on another (or the same) set of
 // permanents. Scripts are made-up cards.
 

@@ -1,5 +1,5 @@
 /** @file damage_runchain_test.cpp
- *  @brief C3b: combat damage replaced by a `ReplaceWith$ Mill/GainLife` body that reads the damage amount.
+ *  @brief Combat damage replaced by a `ReplaceWith$ Mill/GainLife` body that reads the damage amount.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -91,35 +91,46 @@ const char *kScripts[][2] = {
                      "SVar:X:ReplaceCount$DamageAmount\n"},
     {"nocounters", "Name:Test No Counters\nManaCost:1\nTypes:Enchantment\n"
                    "S:Mode$ CantPutCounter | ValidCard$ Enchantment | CounterType$ DEPLETION | Description$ x\n"},
+    // An AddCounter replacement whose body the server can't apply.
+    {"oddity", "Name:Test Oddity\nManaCost:1\nTypes:Enchantment\n"
+               "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Enchantment | ReplaceWith$ Mystery | "
+               "Description$ x\n"
+               "SVar:Mystery:DB$ Draw | NumCards$ 1\n"},
+    // Test Bubble with a further link, so its body is planned as a chain.
+    {"bubblechain", "Name:Test Bubble Chain\nManaCost:1\nTypes:Enchantment\n"
+                    "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ Hit\n"
+                    "SVar:Hit:DB$ PutCounter | Defined$ Self | CounterType$ DEPLETION | CounterNum$ X | "
+                    "SubAbility$ Next\n"
+                    "SVar:X:ReplaceCount$DamageAmount\nSVar:Next:DB$ Draw | Defined$ You | NumCards$ 1\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
-    // S2b: damage to you is dealt to the card this permanent remembers instead.
+    // Damage to you is dealt to the card this permanent remembers instead.
     {"redirector", "Name:Test Redirector\nManaCost:1 W\nTypes:Creature Human\nPT:1/6\n"
                    "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ Send | "
                    "DamageTarget$ Remembered\n"
                    "SVar:Send:DB$ ReplaceEffect | VarName$ Affected | VarValue$ Remembered | VarType$ Card\n"},
-    // S2b: damage to any player is dealt to this permanent's controller instead.
+    // Damage to any player is dealt to this permanent's controller instead.
     {"mirror", "Name:Test Mirror\nManaCost:1 W\nTypes:Creature Human\nPT:1/6\n"
                "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player | ReplaceWith$ Send | "
                "DamageTarget$ You\n"
                "SVar:Send:DB$ ReplaceEffect | VarName$ Affected | VarValue$ You | VarType$ Player\n"},
-    // S2b: damage to you is dealt to the controller of the damage's source instead.
+    // Damage to you is dealt to the controller of the damage's source instead.
     {"backlash", "Name:Test Backlash\nManaCost:1 W\nTypes:Creature Human\nPT:1/6\n"
                  "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ Send | "
                  "DamageTarget$ ReplacedSourceController\n"
                  "SVar:Send:DB$ ReplaceEffect | VarName$ Affected | VarValue$ ReplacedSourceController | "
                  "VarType$ Player\n"},
-    // S2b: the next 1 damage to you is dealt to the card this permanent remembers instead.
+    // The next 1 damage to you is dealt to the card this permanent remembers instead.
     {"splitter", "Name:Test Splitter\nManaCost:1 W\nTypes:Creature Human\nPT:1/6\n"
                  "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ Send | "
                  "DamageTarget$ Remembered | Amount$ 1\n"
                  "SVar:Send:DB$ ReplaceSplitDamage | DamageTarget$ Remembered\n"},
     {"sponge", "Name:Test Sponge\nManaCost:1\nTypes:Creature Wall\nPT:0/20\n"},
-    // The doubling body already runs as a DamageAmountLine (F2-3).
+    // The doubling body already runs as a DamageAmountLine.
     {"doubler", "Name:Test Doubler\nManaCost:1 R\nTypes:Creature Goblin\nPT:1/1\n"
                 "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ DmgTwice\n"
                 "SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
                 "SVar:X:ReplaceCount$DamageAmount/Twice\n"},
-    // S2b: the same body with `ValidTarget$ Permanent,Player` (Furnace of Rath): any victim is doubled.
+    // The same body with `ValidTarget$ Permanent,Player` (Furnace of Rath): any victim is doubled.
     {"doublerall", "Name:Test Doubler All\nManaCost:1 R\nTypes:Creature Goblin\nPT:1/1\n"
                    "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidSource$ Card,Emblem | "
                    "ValidTarget$ Permanent,Player | ReplaceWith$ DmgTwice\n"
@@ -130,10 +141,11 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Mind", "Test Soother", "Test Chain", "Test Bubble", "Test Lives", "Test Bolt",
-                             "Test Bolt", "Test Redirector", "Test Mirror", "Test Backlash", "Test Splitter",
-                             "Test Sponge", "Test Doubler", "Test Doubler All", "Test Voidstone", "Test Leech Gain",
-                             "Test Leech Counter", "Test No Counters"}) {
+    for (const char *name :
+         {"Test Mind",       "Test Soother",       "Test Chain",       "Test Bubble",      "Test Lives",
+          "Test Bolt",       "Test Bolt",          "Test Redirector",  "Test Mirror",      "Test Backlash",
+          "Test Splitter",   "Test Sponge",        "Test Doubler",     "Test Doubler All", "Test Voidstone",
+          "Test Leech Gain", "Test Leech Counter", "Test No Counters", "Test Oddity",      "Test Bubble Chain"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 22; ++i) {
@@ -239,6 +251,19 @@ protected:
             const GameEvent &event = item->getGameEvent();
             if (event.HasExtension(Event_GameLogNotice::ext) &&
                 event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+                return QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
+            }
+        }
+        return {};
+    }
+
+    /// Why the combat damage was refused; empty when it was not.
+    static QString combatRefusal(const GameEventStorage &ges)
+    {
+        for (const auto *item : ges.getGameEventList()) {
+            const GameEvent &event = item->getGameEvent();
+            if (event.HasExtension(Event_GameLogNotice::ext) &&
+                event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::COMBAT_REFUSED) {
                 return QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
             }
         }
@@ -395,7 +420,8 @@ TEST_F(DamageRunchainTest, PutCounterBodyLandsOnTheHolderOfTheAttackersSide)
     EXPECT_EQ(countersOn(leech, QStringLiteral("depletion")), 0);
 }
 
-TEST_F(DamageRunchainTest, AnAddCounterGateStopsTheCountersOfTheBody)
+/// The static stops the counters, not the replacement: the damage is still not dealt.
+TEST_F(DamageRunchainTest, ACantPutCounterStaticStopsTheCountersOfTheBody)
 {
     startGame();
     Server_Card *bubble = put(players[1], "Test Bubble");
@@ -403,8 +429,44 @@ TEST_F(DamageRunchainTest, AnAddCounterGateStopsTheCountersOfTheBody)
     Server_Card *bear = put(players[0], "Test Bear");
     typePt(bear, "3/3");
     GameEventStorage ges;
-    fight(game, players[0], players[1], {bear}, ges);
+    const int before = lifeOf(players[1]);
+    ASSERT_EQ(fight(game, players[0], players[1], {bear}, ges), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[1]), before);
     EXPECT_EQ(countersOn(bubble, QStringLiteral("depletion")), 0);
+}
+
+/// A body that only puts counters is checked by combat itself (combatCounterRefusal).
+TEST_F(DamageRunchainTest, AnAddCounterLineTheServerCantApplyRefusesTheCounterBody)
+{
+    startGame();
+    Server_Card *bubble = put(players[1], "Test Bubble");
+    put(players[0], "Test Oddity");
+    Server_Card *bear = put(players[0], "Test Bear");
+    typePt(bear, "3/3");
+    const int before = lifeOf(players[1]);
+    GameEventStorage ges;
+    EXPECT_EQ(fight(game, players[0], players[1], {bear}, ges), Response::RespContextError);
+    EXPECT_EQ(combatRefusal(ges), QStringLiteral("Test Oddity changes how counters are put; send the damage by hand"));
+    EXPECT_EQ(lifeOf(players[1]), before);
+    EXPECT_EQ(countersOn(bubble, QStringLiteral("depletion")), 0);
+}
+
+/// A body with further links is checked when the chain is planned (counterGate): no link of it runs.
+TEST_F(DamageRunchainTest, AnAddCounterLineTheServerCantApplyRefusesTheWholeChain)
+{
+    startGame();
+    Server_Card *bubble = put(players[1], "Test Bubble Chain");
+    put(players[0], "Test Oddity");
+    Server_Card *bear = put(players[0], "Test Bear");
+    typePt(bear, "3/3");
+    const int before = lifeOf(players[1]);
+    const int hand = size(players[1], ZoneNames::HAND);
+    GameEventStorage ges;
+    EXPECT_EQ(fight(game, players[0], players[1], {bear}, ges), Response::RespContextError);
+    EXPECT_EQ(combatRefusal(ges), QStringLiteral("Test Oddity changes how this happens; resolve it by hand"));
+    EXPECT_EQ(lifeOf(players[1]), before);
+    EXPECT_EQ(countersOn(bubble, QStringLiteral("depletion")), 0);
+    EXPECT_EQ(size(players[1], ZoneNames::HAND), hand);
 }
 
 TEST_F(DamageRunchainTest, OneCounterPerSourceNoMatterTheDamage)
@@ -455,7 +517,7 @@ TEST_F(DamageRunchainTest, AutomationOffLeavesTheDamageToThePlayers)
     EXPECT_EQ(size(players[1], ZoneNames::DECK), deck1);
 }
 
-// S2b: a permanent-held `ReplaceEffect | Affected Remembered Card` body sends the damage to that card instead.
+// A permanent-held `ReplaceEffect | Affected Remembered Card` body sends the damage to that card instead.
 TEST_F(DamageRunchainTest, RedirectToARememberedCardTakesTheDamageAndUndoes)
 {
     startGame();
@@ -473,7 +535,7 @@ TEST_F(DamageRunchainTest, RedirectToARememberedCardTakesTheDamageAndUndoes)
     EXPECT_EQ(sponge->getDamage(), 0);
 }
 
-// S2b: `VarValue$ You | VarType$ Player` sends any player's damage to the line's controller.
+// `VarValue$ You | VarType$ Player` sends any player's damage to the line's controller.
 TEST_F(DamageRunchainTest, RedirectToTheHolderControllerAndUndo)
 {
     startGame();
@@ -490,7 +552,7 @@ TEST_F(DamageRunchainTest, RedirectToTheHolderControllerAndUndo)
     EXPECT_EQ(lifeOf(players[1]), before1);
 }
 
-// S2b: `VarValue$ ReplacedSourceController` sends the damage to whoever controlled its source.
+// `VarValue$ ReplacedSourceController` sends the damage to whoever controlled its source.
 TEST_F(DamageRunchainTest, RedirectToTheSourceControllerAndUndo)
 {
     startGame();
@@ -507,7 +569,7 @@ TEST_F(DamageRunchainTest, RedirectToTheSourceControllerAndUndo)
     EXPECT_EQ(lifeOf(players[1]), before1);
 }
 
-// S2b: `ReplaceSplitDamage` sends only the next 1 damage; the rest is dealt normally. Undo takes back both halves.
+// `ReplaceSplitDamage` sends only the next 1 damage; the rest is dealt normally. Undo takes back both halves.
 TEST_F(DamageRunchainTest, SplitRedirectSendsOneAndDealsTheRestAndUndoes)
 {
     startGame();
@@ -525,7 +587,7 @@ TEST_F(DamageRunchainTest, SplitRedirectSendsOneAndDealsTheRestAndUndoes)
     EXPECT_EQ(sponge->getDamage(), 0);
 }
 
-// The DmgTwice body already runs as a DamageAmountLine (F2-3): the damage is doubled and undo restores it.
+// The DmgTwice body already runs as a DamageAmountLine: the damage is doubled and undo restores it.
 TEST_F(DamageRunchainTest, DoublingBodyDoublesTheDamageAndUndoes)
 {
     startGame();
@@ -539,7 +601,7 @@ TEST_F(DamageRunchainTest, DoublingBodyDoublesTheDamageAndUndoes)
     EXPECT_EQ(lifeOf(players[1]), before);
 }
 
-// S2b: `ValidTarget$ Permanent,Player` doubles damage to a permanent and to a player, and undo takes it back.
+// `ValidTarget$ Permanent,Player` doubles damage to a permanent and to a player, and undo takes it back.
 TEST_F(DamageRunchainTest, DoublingFromAPermanentAppliesToAPermanentAndAPlayerAndUndoes)
 {
     startGame();
@@ -561,7 +623,7 @@ TEST_F(DamageRunchainTest, DoublingFromAPermanentAppliesToAPermanentAndAPlayerAn
     EXPECT_EQ(lifeOf(players[1]), before);
 }
 
-// S2b: a redirect that does not match the damaged player replaces nothing: the damage is dealt normally.
+// A redirect that does not match the damaged player replaces nothing: the damage is dealt normally.
 TEST_F(DamageRunchainTest, RedirectorThatDoesNotMatchLeavesThePlayerDamageAndUndoes)
 {
     startGame();
@@ -578,7 +640,7 @@ TEST_F(DamageRunchainTest, RedirectorThatDoesNotMatchLeavesThePlayerDamageAndUnd
     EXPECT_EQ(lifeOf(players[1]), before1);
 }
 
-// S2b: the same non-matching redirect does not touch damage to a permanent either.
+// The same non-matching redirect does not touch damage to a permanent either.
 TEST_F(DamageRunchainTest, RedirectorThatDoesNotMatchLeavesPermanentDamageAndUndoes)
 {
     startGame();

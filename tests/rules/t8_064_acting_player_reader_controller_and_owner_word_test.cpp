@@ -143,8 +143,8 @@ TEST(T8ActingPlayerReader, ControlsAlternativesAreAnOrOfProperties)
 
 TEST(T8ActingPlayerReader, NewControllerUnreadFormsStayManual)
 {
-    // NewController$ goes through the same player table, but its accepting table (ControlSpec) is another slice's
-    // file, so these forms stay manual here with their own reason for a later slice.
+    // NewController$ goes through the same player table, but its accepting table (ControlSpec) is in another
+    // file, so these forms stay manual here with their own reason.
     for (const char *who : {"RememberedController", "NonsenseController"}) {
         EXPECT_TRUE(
             faceReasons(

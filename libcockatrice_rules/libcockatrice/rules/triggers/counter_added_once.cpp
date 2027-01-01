@@ -247,7 +247,9 @@ void parseCounterRemoved(const ScriptAbility &trigger, TriggerSpec &spec)
 /// The counters left (context.counterTotal, CounterRemoved only) are tested against NewCounterAmount$.
 bool counterRemovedMatches(const TriggerSpec &spec, const TriggerContext &context)
 {
-    if (!spec.counterType.isEmpty() && spec.counterType != context.counterType) {
+    // One event may name several kinds, joined with commas (a +1/+1 and a -1/-1 counter cancelled together).
+    if (!spec.counterType.isEmpty() &&
+        !context.counterType.split(QLatin1Char(','), Qt::SkipEmptyParts).contains(spec.counterType)) {
         return false;
     }
     if (spec.hasCounterAmount && !spec.counterAmount.test(context.counterTotal, spec.counterAmount.value)) {

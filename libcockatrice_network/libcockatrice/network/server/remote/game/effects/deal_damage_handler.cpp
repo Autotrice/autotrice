@@ -393,7 +393,7 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
     // their one loyalty or defense counter. Nothing in the chain moves the damaged cards before the end.
     // @p source: the permanent a link's DamageSource$ names, whose own keywords change the damage (null: the
     // spell/ability).
-    // S2b: a redirect DamageBodyLine is planned by planDamageRedirectBody instead of the gate (which blocks every
+    // A redirect DamageBodyLine is planned by planDamageRedirectBody instead of the gate (which blocks every
     // DamageBodyLine). An Effect-held one is planned too when it sends the damage to the remembered set or to
     // the damage source's controller (hasDamageRedirectBody reads those).
     // Damage a resolved Effect prevents is not planned; its notices go out when the steps run.
@@ -567,7 +567,7 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
             damage.flushLifelink(); // each source's hits are one damage event
         }
     } else if (api == QLatin1String("DamageAll")) {
-        // L6a: "each <card> target player controls": the one targeted player's permanents only.
+        // "each <card> target player controls": the one targeted player's permanents only.
         Server_Player *onlyPlayer = nullptr;
         if (targeted) {
             if (allTargets.size() != 1 || !allTargets.first().player || allTargets.first().card) {
@@ -613,7 +613,7 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
                     effectsupport::applySpellChosenType(permanentFacts,
                                                         &remembered); // the colour this spell chose
                     if (caster && caster->getGame()) {
-                        // Q1c: `blockingSource` / `blockedBySource` read the source's combat entry.
+                        // `blockingSource` / `blockedBySource` read the source's combat entry.
                         serverrules::fillCombatRelations(permanentFacts, permanent, sourcePermanent, nullptr,
                                                          caster->getGame()->getCombat(), caster, &remembered.cards);
                     }

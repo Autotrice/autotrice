@@ -78,7 +78,7 @@ void applyCurrentName(rules::CardFacts &facts, const rules::CardScriptLibrary &l
 /// plain words, without the script text.
 QString sweepUnknownReason(const Server_Card *card, const QString &valid);
 
-/// The current names (currentNameOf) of @p cards for a `sharesNameWith <ref>` test (Q2a: Forge's `sameName` is relative
+/// The current names (currentNameOf) of @p cards for a `sharesNameWith <ref>` test (Forge's `sameName` is relative
 /// to the base word the script writes, such as `TargetedCard.sameName`). A face-down card adds none. Known only when
 /// every face-up card's name is.
 rules::CardFacts::NameRef
@@ -104,7 +104,7 @@ std::optional<QList<rules::CardFacts>>
 spellTargetFacts(const rules::CardScriptLibrary &library, const Server_Card *spell, const Server_Player *caster);
 
 /// Reads the integer parameter @p key of @p link (@p fallback when absent). Returns false, with *out set to 0,
-/// when it is not a plain integer. The one place a handler or the resolver reads an amount, so later slices can
+/// when it is not a plain integer. The one place a handler or the resolver reads an amount, so later work can
 /// resolve X and SVar amounts here through @p ctx.
 bool amountOf(const rules::ScriptAbility &link,
               const QString &key,

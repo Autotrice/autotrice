@@ -1,4 +1,4 @@
-// t6u-valid-b: selector properties that had no parser yet (Plan 6 wave 2, ungrouped).
+// Selector properties that had no parser yet (Plan 6 wave 2, ungrouped).
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

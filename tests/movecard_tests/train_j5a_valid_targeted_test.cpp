@@ -1,5 +1,5 @@
 /** @file train_j5a_valid_targeted_test.cpp
- *  @brief J5a: selectors relative to the effect's target (NotDefinedTargeted, TargetedOrController, a Targeted base)
+ *  @brief Selectors relative to the effect's target (NotDefinedTargeted, TargetedOrController, a Targeted base)
  *         are answered when the effect resolves, so the amount counts the right permanents. Made-up cards.
  *  @ingroup Tests
  */

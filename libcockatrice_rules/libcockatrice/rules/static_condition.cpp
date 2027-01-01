@@ -116,7 +116,7 @@ bool holds(const ConditionCompare &cmp,
     return true;
 }
 
-/// R6b: @p name followed through plain SVar names to the expression a condition reads, without a `Count$` prefix.
+/// @p name followed through plain SVar names to the expression a condition reads, without a `Count$` prefix.
 QString conditionCountForm(const QString &name, const QMap<QString, QString> &svars)
 {
     QString text = name.trimmed();
@@ -135,7 +135,7 @@ bool isHandExtremeForm(const QString &form)
            form == QLatin1String("PlayerCountPlayers$HighestValidHand Card.YouOwn");
 }
 
-/// R6b: the counts a few Forge conditions read that have no CountExpr node yet (another slice owns that file):
+/// The counts a few Forge conditions read that have no CountExpr node yet (that lives in another file):
 /// the greatest opponent life total, max speed, the fewest permanents one opponent controls and the hand
 /// extreme of a `CantAttack,CantBlock` gate.
 bool localConditionCount(const QString &form)
@@ -147,7 +147,7 @@ bool localConditionCount(const QString &form)
 
 std::optional<int> evalSVar(const QString &name, const BoardView &board, const QMap<QString, QString> &svars)
 {
-    // R6b: the counts above are read here, where a condition is evaluated. Everything else is the shared
+    // The counts above are read here, where a condition is evaluated. Everything else is the shared
     // evaluator's, including ordinary SVar names.
     const QString form = conditionCountForm(name, svars);
     if (form == QLatin1String("OppGreatestLifeTotal")) {

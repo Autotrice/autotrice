@@ -154,9 +154,7 @@ void listAbilities(const rules::CardFace &face, Response_CardSupport &out)
         // A mana ability paid by exiling the card from hand or graveyard is used from that zone.
         const QString from =
             refusal.mana ? rules::RulesCapabilitiesLinkSpec(ability).activationZone().trimmed() : QString();
-        entry->set_zone(from == QLatin1String("Hand")        ? ZoneNames::HAND
-                        : from == QLatin1String("Graveyard") ? ZoneNames::GRAVE
-                                                             : ZoneNames::TABLE);
+        entry->set_zone(rules::serverZoneOfForgeWordOr(from, ZoneNames::TABLE).toStdString());
         entry->set_text(abilityText(ability, face.name).left(MAX_TEXT_LENGTH).toStdString());
         entry->set_cost(cost.left(MAX_TEXT_LENGTH).toStdString());
         entry->set_is_mana_ability(refusal.mana);

@@ -29,7 +29,7 @@ bool validLiteralCompare(const QString &text)
     return shape.match(text.trimmed()).hasMatch();
 }
 
-/// DR2j: what the server carries into the reflexive trigger for a RememberObjects$ value, split on '&'.
+/// What the server carries into the reflexive trigger for a RememberObjects$ value, split on '&'.
 /// The resolve side (game/effects/immediate_trigger_handler.cpp) reads the same forms; keep the two in step.
 struct CarriedObjects
 {
@@ -379,7 +379,7 @@ ImmediateTriggerCheck checkImmediateTriggerInContextImpl(const ScriptAbility &ab
     if (ability.has(QStringLiteral("RememberObjects")) || carriesDiscarded) {
         const QString rem = ability.param(QStringLiteral("RememberObjects")).trimmed();
         // TriggeredCardLKICopy carries the spell's mana value. Any other value is accepted only when the chain never
-        // reads what would be carried, or when the server carries the named objects itself (DR2j): the remembered
+        // reads what would be carried, or when the server carries the named objects itself: the remembered
         // cards (Remembered, RememberedCard, RememberedLKI), the parent link's target (Targeted, ParentTarget), the
         // attacker that set the trigger off (TriggeredAttacker, TriggeredAttackerLKICopy), the card chosen earlier
         // (ChosenCard), the sacrificed / discarded cards and the named players (TargetedPlayer, TriggeredPlayer,

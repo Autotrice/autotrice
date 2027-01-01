@@ -309,9 +309,7 @@ private:
                 // that clears the counters, so the step needs no counter undo of its own.
                 for (const QString &eachType : rules::splitTrimmed(counterType, QLatin1Char(','))) {
                     // Now that the card is there, a line that may be about it leaves the counters to the players.
-                    effecthandlers::addCounters(
-                        ges, destPlayer, to, m.card, eachType,
-                        effecthandlers::enterCounterCount(game, m.card, destPlayer, eachType, counterAmount));
+                    effecthandlers::addCounters(ges, destPlayer, to, m.card, eachType, counterAmount);
                 }
             }
             if (origin != QLatin1String(ZoneNames::EXILE)) {

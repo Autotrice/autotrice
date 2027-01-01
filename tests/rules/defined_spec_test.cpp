@@ -149,7 +149,7 @@ TEST(DefinedSpecTest, DrawUptoIsSupported)
         reasonsOf("Draw | Defined$ You | NumCards$ 4 | Upto$ Maybe").contains(QStringLiteral("param:Draw.Upto")));
 }
 
-// DR2a: TriggeredCard on a Discarded / Sacrificed trigger names the card in its new zone (the graveyard).
+// TriggeredCard on a Discarded / Sacrificed trigger names the card in its new zone (the graveyard).
 namespace
 {
 QStringList triggerReasons(const char *trigger, const char *svar)
@@ -217,7 +217,7 @@ TEST(DefinedSpecTest, DiscardedAndSacrificedCardReadersBeyondExile)
                     .isEmpty());
 }
 
-// DR2c: the player APIs of playerDefinedApis read Targeted / ParentTarget / TargetedController the same way.
+// The player APIs of playerDefinedApis read Targeted / ParentTarget / TargetedController the same way.
 namespace
 {
 struct PlayerApi
@@ -297,7 +297,7 @@ TEST(DefinedSpecTest, PlayerFormsOnOtherEffectsStayManualWithAReason)
                     .contains(QStringLiteral("defined:Mana.Targeted")));
 }
 
-// DR2d: Defined$ TriggeredCard[LKICopy] on an Entered / TapsForMana trigger.
+// Defined$ TriggeredCard[LKICopy] on an Entered / TapsForMana trigger.
 namespace
 {
 const char *kEntered = "Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.YouCtrl";
@@ -363,7 +363,7 @@ TEST(DefinedSpecTest, TriggeredCardReasonNamesTheForm)
     EXPECT_TRUE(reasons.join(",").contains(QStringLiteral("TriggeredCardLKICopy"))) << reasons.join(",").toStdString();
 }
 
-// DR2e: trigger player forms on GenericChoice, LosesGame and the reveal APIs.
+// Trigger player forms on GenericChoice, LosesGame and the reveal APIs.
 namespace
 {
 const char *kUpkeep = "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Player";
@@ -431,7 +431,7 @@ TEST(DefinedSpecTest, RevealApisNameTheTriggeredPlayer)
     }
 }
 
-// DR2h: GenericChoice TempRemember$ Chooser hands the chooser to the picked branch as `Defined$ Remembered`, and
+// GenericChoice TempRemember$ Chooser hands the chooser to the picked branch as `Defined$ Remembered`, and
 // FallbackAbility$ runs when no branch can be paid.
 namespace
 {
@@ -486,7 +486,7 @@ TEST(DefinedSpecTest, FallbackAbilityNeedsARealSVarAndOnlyBindsAChooserWithTempR
                            "SVar:Fall:DB$ LoseLife | Defined$ Remembered | LifeAmount$ 3\n"));
 }
 
-// DR2j: the reflexive trigger of an ImmediateTrigger carries the objects RememberObjects$ names, so a chain that reads
+// The reflexive trigger of an ImmediateTrigger carries the objects RememberObjects$ names, so a chain that reads
 // them as Remembered is supported where those objects exist. Scripts are made-up cards.
 namespace
 {
@@ -515,7 +515,7 @@ TEST(DefinedSpecTest, ReflexiveTriggerCarriesTheTriggeringAttacker)
     EXPECT_FALSE(reflexiveSupported("TriggeredAttackerLKICopy", kEnterTrigger, "DB$ ImmediateTrigger"));
 }
 
-// DR2j: the reflexive trigger also carries named players (TargetedPlayer, TriggeredPlayer, ChosenPlayer) and the
+// The reflexive trigger also carries named players (TargetedPlayer, TriggeredPlayer, ChosenPlayer) and the
 // card an earlier link chose (ChosenCard), read back as `Remembered` / `ChosenCard`.
 namespace
 {

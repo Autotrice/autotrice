@@ -1,5 +1,5 @@
 /** @file train_t5a_defcard_memory_zone_forms_b_test.cpp
- *  @brief t5a-defcard-memory-zone-forms-b: memory tokens outside their allow lists. `AttachedTo` reads the host,
+ *  @brief Memory tokens outside their allow lists. `AttachedTo` reads the host,
  *         `RememberedLKI` the card an earlier link remembered after it moved, `ExiledWithSource` what the source
  *         exiled, and Debuff reads every card-valued memory form the shared resolver knows. Made-up scripts.
  *  @ingroup Tests

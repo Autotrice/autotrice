@@ -6,6 +6,7 @@
 #include "../effect_support_utils.h"
 #include "resolve_internal.h"
 
+#include <libcockatrice/rules/effect_limits.h>
 #include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/link_specs/guarded_effect_link_spec.h>
 #include <libcockatrice/rules/link_specs/link_expand_link_spec.h>
@@ -365,14 +366,14 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             return false;
         }
         const QString zoneWord = linkSpec.zone().trimmed();
-        const char *zoneName = zoneWord.isEmpty() || zoneWord == QLatin1String("Battlefield") ? ZoneNames::TABLE
-                               : zoneWord == QLatin1String("Graveyard")                       ? ZoneNames::GRAVE
-                                                                                              : nullptr;
-        if (!zoneName) {
+        const QString zoneName = zoneWord.isEmpty()
+                                     ? QString::fromLatin1(ZoneNames::TABLE)
+                                     : rules::forgeZoneToServerZoneIn(zoneWord, {"Battlefield", "Graveyard"});
+        if (zoneName.isEmpty()) {
             why = QStringLiteral("this vote reads cards from a zone the server does not read; resolve it by hand");
             return false;
         }
-        const bool battlefield = QString::fromLatin1(zoneName) == QLatin1String(ZoneNames::TABLE);
+        const bool battlefield = zoneName == QLatin1String(ZoneNames::TABLE);
         for (Server_Player *player : std::as_const(players)) {
             Server_CardZone *zone = player->getZones().value(zoneName);
             const bool yours = player == caster;
@@ -1325,7 +1326,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 return rules::ExpandLinkSpec(one).hasOptional() || rules::ExpandLinkSpec(one).hasUnlessCost();
             });
         if (lazy && !halted && (chain.size() > passStart || askingPass)) {
-            // RP1: later passes are spliced raw from the SVars, so the first must have expanded as written (no
+            // Later passes are spliced raw from the SVars, so the first must have expanded as written (no
             // pick, confirm, branch or gate rewrote it).
             const qsizetype lead = rules::ExpandLinkSpec(link).hasValidTgts() ? 1 : 0;
             bool same = chain.size() - passStart == lead + raw.size();
@@ -1444,7 +1445,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             guardedBranch = guardedBranch && guardedeffect::canGuardArm(sideLink, &linkSvars, memoryReadable);
         }
         QString nextName = rules::ExpandLinkSpec(link).subAbility().trimmed();
-        for (int hops = 0; hops < 16 && guardedBranch && !nextName.isEmpty(); ++hops) {
+        for (int hops = 0; hops < rules::kMaxSubAbilityHops && guardedBranch && !nextName.isEmpty(); ++hops) {
             const rules::ScriptAbility later = rules::ScriptAbility::parse(expandFace->svars.value(nextName));
             guardedBranch = later.isValid() && (rules::linkfacts::Writes::isNeutral(later.api) ||
                                                 rules::linkfacts::Writes::isImprintedRest(later));
@@ -1456,7 +1457,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             if (!guardedBranch) {
                 QList<rules::ScriptAbility> after;
                 QString afterName = rules::ExpandLinkSpec(link).subAbility().trimmed();
-                for (int hops = 0; hops < 16 && !afterName.isEmpty(); ++hops) {
+                for (int hops = 0; hops < rules::kMaxSubAbilityHops && !afterName.isEmpty(); ++hops) {
                     const rules::ScriptAbility later = rules::ScriptAbility::parse(expandFace->svars.value(afterName));
                     if (!later.isValid()) {
                         break;
@@ -1899,7 +1900,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             chain.append(carrier.build());
             expandedHasTarget = true;
         }
-        // DR2h: TempRemember$ Chooser: the picked branch (and the fallback) read the chooser as `Remembered`. The
+        // TempRemember$ Chooser: the picked branch (and the fallback) read the chooser as `Remembered`. The
         // binding is written into the spliced link, so it lives and is undone with the chain. `Player.IsRemembered`
         // in a branch always names the chooser (it runs for them); a bare `Remembered` only with TempRemember$.
         const bool tempRemember = rules::ExpandLinkSpec(link).hasTempRemember();

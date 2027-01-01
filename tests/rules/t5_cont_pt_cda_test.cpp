@@ -1,4 +1,4 @@
-// t5b-cont-pt-cda: Continuous lines that set power/toughness beside other layers, characteristic-defining
+// Continuous lines that set power/toughness beside other layers, characteristic-defining
 // forms, and two CDA lines on one card. A CDA functions in every zone (CR 604.3), so its keyword/type grant is
 // read off the battlefield too; a gated CDA line sets nothing while its gate fails, so two mutually exclusive
 // lines are not a duplicate. Scripts are made-up cards.

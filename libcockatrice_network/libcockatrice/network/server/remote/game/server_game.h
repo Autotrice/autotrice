@@ -1740,7 +1740,7 @@ public:
     /// opening-hand effects itself.
     bool keepOpeningHand(int playerId, GameEventStorage &ges);
     /// Legacy clients do not send Command_KeepHand; the first step change or turn pass fixes the
-    /// hands (including empty ones) and starting player so opening-hand effects are asked then, as on develop, while
+    /// hands (including empty ones) and starting player so opening-hand effects are asked then, while
     /// unkept players can still mulligan until their own keep or first action.
     void fixOpeningHandsAtStepOrTurn();
     /// Removes @p playerId's pending opening-hand question and snapshot before a mulligan moves

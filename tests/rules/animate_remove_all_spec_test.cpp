@@ -1,4 +1,4 @@
-// Animate RemoveAllAbilities$ True: Animate RemoveAllAbilities$ True
+// Animate RemoveAllAbilities$ True
 // Scripts are made-up cards.
 
 #include "test_helpers.h"

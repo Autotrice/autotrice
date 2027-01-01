@@ -1,5 +1,5 @@
 /** @file t6_gate_activation_restrictions_b_test.cpp
- *  @brief T6 gate activation restrictions B: a key that only shapes how an ability is activated (PlayerTurn,
+ *  @brief Gate activation restrictions B: a key that only shapes how an ability is activated (PlayerTurn,
  *         OpponentTurn, ActivationZone, Activator, ActivationLimit, SorcerySpeed, GameActivationLimit,
  *         Activation, Activate) never blocks a link that is not an activated ability, nor a registered
  *         family's activated ability whose value the engine interprets. A value it cannot interpret stays
@@ -69,7 +69,7 @@ TEST(T6GateActivationRestrictionsB, SpellTurnWordsAreCastTimingNotEffectRestrict
 
 TEST(T6GateActivationRestrictionsB, SpellKeepsTheKeysThatShapeAnActivationItDoesNotHave)
 {
-    // These shape an activation a cast does not have; with no value to read they stay manual (t5a).
+    // These shape an activation a cast does not have; with no value to read they stay manual.
     expectReason("A:SP$ Draw | NumCards$ 1 | ActivationLimit$ 1", "param:Draw.ActivationLimit");
     expectReason("A:SP$ Draw | NumCards$ 1 | SorcerySpeed$ True", "param:Draw.SorcerySpeed");
 }

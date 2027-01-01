@@ -109,8 +109,22 @@ public:
             if (after == before) {
                 continue;
             }
-            (void)mutators::setCardCounterByType(ges, total.holder->getPlayerId(), zone, card, kTime, after);
-            done << total.holder->getPlayerId() << total.zoneName << card->getId() << (after - before) << after;
+            if (after < before) {
+                (void)effecthandlers::removeCounters(ges, total.holder, zone, card, kTime, before - after);
+            } else if (total.zoneName == QLatin1String(ZoneNames::TABLE)) {
+                // The plan already ran the counter replacements on the delta (a put it shows and nets against the
+                // removals), so addCounters must not apply them again.
+                (void)effecthandlers::addCounters(ges, total.holder, zone, card, kTime, after - before, nullptr, caster,
+                                                  false, false, true);
+            } else {
+                // A suspended card is not a permanent: the counter lines do not read it (CR 614.1), so it gets one.
+                (void)mutators::setCardCounterByType(ges, total.holder->getPlayerId(), zone, card, kTime, after);
+            }
+            const int landed = timeCounters(card);
+            if (landed == before) {
+                continue;
+            }
+            done << total.holder->getPlayerId() << total.zoneName << card->getId() << (landed - before) << landed;
         }
         if (done.isEmpty()) {
             return;

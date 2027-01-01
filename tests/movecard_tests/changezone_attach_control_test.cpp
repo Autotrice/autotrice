@@ -1,5 +1,5 @@
 /** @file changezone_attach_control_test.cpp
- *  @brief Q2d: ChangeZone AttachedTo, GainControl from hidden zones, counters on exiled cards.
+ *  @brief ChangeZone AttachedTo, GainControl from hidden zones, counters on exiled cards.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

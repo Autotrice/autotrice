@@ -64,7 +64,7 @@ void withdrawOffers(Server_Game *game,
                     GameEventStorage &ges,
                     bool keepUse = false);
 
-/// G1a: shows how many triggers a grouped offer token (@p offer on @p owner's stack) stands for: its annotation ends
+/// Shows how many triggers a grouped offer token (@p offer on @p owner's stack) stands for: its annotation ends
 /// " xN" while it holds more than one, and has no count once it holds one.
 void refreshOfferGroupText(Server_AbstractPlayer *owner, Server_Card *offer, GameEventStorage &ges);
 
@@ -92,7 +92,7 @@ int mergeOffers(Server_Player *owner,
                 GameEventStorage &ges,
                 const std::function<bool(const Server_Card *)> &keepApart = {});
 
-/// R9: puts an ability offer on @p stack as a token of @p ref marked with @p mark (the face and offered SVar are set
+/// Puts an ability offer on @p stack as a token of @p ref marked with @p mark (the face and offered SVar are set
 /// by the caller, which differs per site). The token goes on top of the stack and is removed when it changes zone.
 Server_Card *createAbilityOffer(Server_AbstractPlayer *player,
                                 Server_CardZone *stack,

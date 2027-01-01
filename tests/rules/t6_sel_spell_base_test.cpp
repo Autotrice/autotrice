@@ -1,4 +1,4 @@
-// t6-sel-spell-base: the `Spell` base at every call site, and the parameter named for a refused target.
+// The `Spell` base at every call site, and the parameter named for a refused target.
 //
 // `Spell` used to need a stack-aware caller. A card spell on the stack is judged exactly by the facts
 // (`onStackZone` / `abilityOnStack`), and away from the stack Forge writes `Spell` for an instant or sorcery card

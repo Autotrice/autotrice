@@ -228,7 +228,7 @@ TEST_F(PeekRevealTargetTest, TargetedRevealNamesTheTargetsTopCardAndMovesNothing
     EXPECT_EQ(library(players[1]), before);
 }
 
-// DR2f: the reveal family reads the player an earlier targeting link chose (the shared player-API table).
+// The reveal family reads the player an earlier targeting link chose (the shared player-API table).
 struct Revealed
 {
     bool sawNotice = false;

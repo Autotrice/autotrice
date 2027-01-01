@@ -88,7 +88,7 @@ public:
             return;
         }
         Server_Card *top = deck->getCards().isEmpty() ? nullptr : deck->getCards().first();
-        // P5d: the revealed card's facts for Mode$ Explores (ValidExplored$), taken before it leaves the library.
+        // The revealed card's facts for Mode$ Explores (ValidExplored$), taken before it leaves the library.
         rules::CardFacts exploredFacts;
         bool exploredKnown = false;
         if (top && topCardId >= 0 && top->getId() == topCardId) {
@@ -139,25 +139,9 @@ public:
         }
         const bool onTable = subject && table && table->getCard(subject->getId()) == subject;
         if (destination != Hand && counters > 0 && onTable) {
-            const int counterId = subject->counterIdForType(kPlusCounter);
-            const int before = subject->getCounter(counterId);
-            Command_SetCardCounter cmd;
-            cmd.set_zone(ZoneNames::TABLE);
-            cmd.set_card_id(subject->getId());
-            cmd.set_counter_type(kPlusCounter.toStdString());
-            cmd.set_counter_value(before + counters);
-            ResponseContainer rc(0);
-            controller->cmdSetCardCounter(cmd, rc, ges);
-            const int delta = subject->getCounter(counterId) - before;
-            if (delta != 0) {
-                ResolveUndoStep counterStep;
-                counterStep.kind = ResolveUndoStep::CardCounter;
-                counterStep.playerId = controller->getPlayerId();
-                counterStep.cardId = subject->getId();
-                counterStep.counterId = counterId;
-                counterStep.counterType = Server_Card::normalizeCounterType(kPlusCounter);
-                counterStep.delta = delta;
-                undoSteps.append(counterStep);
+            // addCounters applies the counter replacements (CR 614.1) to the one counter.
+            if (effecthandlers::addCounters(ges, controller, table, subject, kPlusCounter, counters, &undoSteps,
+                                            controller, false) > 0) {
                 what += QStringLiteral(", +1/+1 counter");
             }
         }
@@ -181,7 +165,7 @@ public:
         notice.set_value(top ? 1 : 0);
         notice.set_reason(what.toStdString());
         ges.enqueueGameEvent(notice, controller->getPlayerId());
-        // P5d: Mode$ Explores triggers see the exploring creature (the subject) and the revealed card
+        // Mode$ Explores triggers see the exploring creature (the subject) and the revealed card
         // (ValidExplored$), noted once the explore is done.
         if (subject) {
             TriggerEvent event;
@@ -228,7 +212,7 @@ public:
             rules::ExploreLinkSpec(link).hasDefined() ? rules::ExploreLinkSpec(link).defined() : QStringLiteral("Self");
         QList<EffectTarget> named;
         if (rules::ExploreLinkSpec(link).hasValidTgts()) {
-            // W23: "target creature you control explores". A target that has gone leaves nothing to explore.
+            // "target creature you control explores". A target that has gone leaves nothing to explore.
             if (!ctx.targeted) {
                 return {};
             }
@@ -337,8 +321,7 @@ public:
                                                           subject, controller, kPlusCounter, controller, ctx.spell))) {
                     return QStringLiteral("%1 changes how this happens; resolve it by hand").arg(nameOf(replacer));
                 }
-                counters = effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject, controller,
-                                                               kPlusCounter, 1, controller);
+                counters = 1; // the replacements apply as it is put (ExploreEffect::execute)
             }
             ExploreEffect::Destination destination = ExploreEffect::None;
             if (isLand) {

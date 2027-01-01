@@ -18,7 +18,7 @@ TEST(PumpProtectEachColor, KeywordIsAccepted)
 TEST(PumpProtectEachColor, OtherProtectionStaysManual)
 {
     QStringList bad;
-    // Colour protection is a known pump keyword since L7.
+    // Colour protection is a known pump keyword.
     EXPECT_FALSE(pumpKeywords(QStringLiteral("Protection from red"), &bad).isEmpty());
     EXPECT_TRUE(bad.isEmpty());
 }

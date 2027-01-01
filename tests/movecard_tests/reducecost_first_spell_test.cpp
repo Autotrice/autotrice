@@ -1,5 +1,5 @@
 /** @file reducecost_first_spell_test.cpp
- *  @brief CS5: first spell each turn (13 cards): CS5: first spell each turn (13 cards)
+ *  @brief First spell each turn (13 cards)
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

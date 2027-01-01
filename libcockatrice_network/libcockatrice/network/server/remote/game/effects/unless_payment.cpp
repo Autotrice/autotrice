@@ -344,7 +344,7 @@ bool unlessOwed(const rules::UnlessSpec &unless,
             free = times <= 0;
         }
         if (unless.manaX) {
-            // t6-cost-trigger: an X shard in the trigger's own cost is the announced X, stored on the card by the
+            // An X shard in the trigger's own cost is the announced X, stored on the card by the
             // X prompt above; price the mana with it.
             cost = cost.withX(ctx.spell ? qMax(0, ctx.spell->getXPaid()) : 0);
         }
@@ -452,7 +452,7 @@ bool unlessOwed(const rules::UnlessSpec &unless,
         }
         text = literalText;
         if (unless.hasPart) {
-            // G9c: the mana (when the cost has some) and every part, as one cost.
+            // The mana (when the cost has some) and every part, as one cost.
             QStringList pieces;
             const QList<rules::ManaShard> shards =
                 ownManaCost || unless.hasMana ? cost.mana.shards : QList<rules::ManaShard>();

@@ -177,7 +177,7 @@ Response::ResponseCode Server_AbstractParticipant::cmdLeaveGame(const Command_Le
                                                                 GameEventStorage & /*ges*/)
 {
     Server_Game *const g = game;
-    resolvepause::playerLeaving(g, this); // F1-6
+    resolvepause::playerLeaving(g, this); //
     g->removeParticipant(this, Event_Leave::USER_LEFT);
     GameEventStorage closing;
     resolvepause::closeIfGameEnded(g, closing);
@@ -195,7 +195,7 @@ Response::ResponseCode Server_AbstractParticipant::cmdKickFromGame(const Command
 
     Server_Game *const g = game; // kicking yourself is possible
     if (Server_AbstractParticipant *kicked = g->getParticipants().value(cmd.player_id(), nullptr)) {
-        resolvepause::playerLeaving(g, kicked); // F1-6
+        resolvepause::playerLeaving(g, kicked); //
     }
     if (!g->kickParticipant(cmd.player_id())) {
         return Response::RespNameNotFound;
@@ -950,7 +950,7 @@ bool commandOffersTriggers(GameCommand::GameCommandType type)
     return type == GameCommand::MOVE_CARD || type == GameCommand::DRAW_CARDS || type == GameCommand::SET_CARD_ATTR ||
            type == GameCommand::INC_COUNTER || type == GameCommand::SET_COUNTER || type == GameCommand::CREATE_ARROW ||
            type == GameCommand::FLIP_CARD || type == GameCommand::ATTACH_CARD ||
-           type == GameCommand::SHUFFLE; // P5e: Mode$ Shuffled
+           type == GameCommand::SHUFFLE; // Mode$ Shuffled
 }
 
 /// Commands whose automated moves offer ChangesZoneAll triggers (and nothing else): a resolve, an ability's effect,
@@ -960,7 +960,7 @@ bool commandOffersZoneBatches(GameCommand::GameCommandType type)
     return type == GameCommand::RESOLVE_CARD || type == GameCommand::ACTIVATE_ABILITY ||
            type == GameCommand::PROMPT_RESPONSE || type == GameCommand::PAY_COST || type == GameCommand::TAP_FOR_MANA ||
            type == GameCommand::DEAL_COMBAT_DAMAGE || type == GameCommand::CREATE_TOKEN ||
-           type == GameCommand::SET_DESIGNATION; // P5d: a judge-set monarch sets BecomeMonarch off
+           type == GameCommand::SET_DESIGNATION; // A judge-set monarch sets BecomeMonarch off
 }
 
 bool isReadOnlyOrUiPrefCommand(GameCommand::GameCommandType type, const GameCommand &command)
@@ -1246,7 +1246,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
             }
         }
         // Legacy clients never send Command_KeepHand. The first step change or turn pass fixes the hands (empty hands
-        // included) and asks opening-hand effects then, as on develop; unkept players may still mulligan until their
+        // included) and asks opening-hand effects then; unkept players may still mulligan until their
         // own keep or first action.
         if (!game->isPregameComplete() && (type == GameCommand::SET_ACTIVE_PHASE || type == GameCommand::NEXT_TURN)) {
             game->fixOpeningHandsAtStepOrTurn();
@@ -1307,7 +1307,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     const bool recordedMove = g->getResolvesRecorded() > resolvesBefore;
     const qint64 dispatchNs = stageTimer.nsecsElapsed();
     stageTimer.restart();
-    resolvepause::closeIfGameEnded(g, ges); // F1-6: the last opponent conceded
+    resolvepause::closeIfGameEnded(g, ges); // The last opponent conceded
     if (response == Response::RespOk && type == GameCommand::MOVE_CARD) {
         serverrules::finishManualPlay(g, getPlayerId(), playCheck,
                                       ges); // lands played, before triggers clear the entered list
@@ -1320,7 +1320,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     }
     const bool justPaused = response == Response::RespOk && resolvepause::justPaused(g);
     if (justPaused) {
-        // F1-6: the resolve stopped for its last pick. What entered gets its enters replacements now; what triggered
+        // The resolve stopped for its last pick. What entered gets its enters replacements now; what triggered
         // waits until the resolve has finished.
         g->takeResolveEntered();
         g->applyEnterReplacements(ges);
@@ -1372,7 +1372,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     } else if (!sagaOffers.isEmpty() && getManaActionsRecorded() > manaBefore) {
         addOffersToLastMana(sagaOffers);
     }
-    // M1-2: `Static$ True` offers resolve now, with this command's own resolve record when it made one
+    // `Static$ True` offers resolve now, with this command's own resolve record when it made one
     if (response == Response::RespOk && !justPaused) {
         g->runStaticOffers(ges, g->getResolvesRecorded() > resolvesBefore);
     }
@@ -1496,7 +1496,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         g->flushRulesState(ges);
     }
     if (response == Response::RespOk && journaled.gated && g->getGameStarted()) {
-        g->getJournal().record(g, getPlayerId(), command, journaled); // L1: after this command's own offers and prompts
+        g->getJournal().record(g, getPlayerId(), command, journaled); // After this command's own offers and prompts
     }
     g->flushRewindResync(ges); // After every event this command queued
     if (!isUndo) {

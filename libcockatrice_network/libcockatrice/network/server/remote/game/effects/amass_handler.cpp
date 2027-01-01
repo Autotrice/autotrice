@@ -84,32 +84,10 @@ public:
             made = army;
         }
         const QString type = QStringLiteral("+1/+1");
-        const int counterId = army->counterIdForType(type);
-        const int before = army->getCounter(counterId);
-        // The counter lines of the battlefield change how many counters really land.
-        const int counters =
-            library ? effectsupport::replacedCounterCount(*library, players, army, caster, type, amount, caster)
-                    : amount;
-        if (counters > 0) { // "amass 0" still makes or types the Army, with no counters
-            Command_SetCardCounter cmd;
-            cmd.set_zone(ZoneNames::TABLE);
-            cmd.set_card_id(army->getId());
-            cmd.set_counter_type(type.toStdString());
-            cmd.set_counter_value(before + counters);
-            ResponseContainer rc(0);
-            caster->cmdSetCardCounter(cmd, rc, ges);
-        }
-        const int change = army->getCounter(counterId) - before;
-        if (change != 0 && !created) { // a created token's counters go with the token
-            ResolveUndoStep step;
-            step.kind = ResolveUndoStep::CardCounter;
-            step.playerId = caster->getPlayerId();
-            step.cardId = army->getId();
-            step.counterId = counterId;
-            step.counterType = Server_Card::normalizeCounterType(type);
-            step.delta = change;
-            undoSteps.append(step);
-        }
+        // AddCounters applies the counter lines of the battlefield. "amass 0" still makes or types
+        // the Army, with no counters; a created token's counters go with the token (no undo step).
+        effecthandlers::addCounters(ges, caster, table, army, type, amount, created ? nullptr : &undoSteps, caster,
+                                    false);
         if (!addType.isEmpty()) {
             EndOfTurnBuff buff;
             buff.targetPlayerId = caster->getPlayerId();
@@ -120,7 +98,7 @@ public:
         }
     }
 
-    /// Q5b: the Army token this effect made (none when it amassed an Army already on the board), so a
+    /// The Army token this effect made (none when it amassed an Army already on the board), so a
     /// `RememberAmass$ True` link's later `Defined$ Remembered` finds it.
     [[nodiscard]] QList<Server_Card *> madeTokens() const override
     {
@@ -168,25 +146,11 @@ public:
             if (!card) {
                 continue; // it left since the question was asked: skip, never refuse
             }
-            const int id = card->counterIdForType(type);
-            if (id < 0) {
+            if (card->counterIdForType(type) < 0) {
                 continue;
             }
-            // Each creature's controller's counter lines change what lands on it.
-            const int counters = library ? effectsupport::replacedCounterCount(*library, players, card, pick.player,
-                                                                               type, amount, caster)
-                                         : amount;
-            if (counters <= 0) {
-                continue;
-            }
-            ResolveUndoStep step;
-            step.kind = ResolveUndoStep::CardCounter;
-            step.playerId = pick.player->getPlayerId();
-            if (mutators::setCardCounterByType(ges, pick.player->getPlayerId(), table, card, type,
-                                               card->getCounter(id) + counters, &step) &&
-                step.delta != 0) {
-                undoSteps.append(step);
-            }
+            // AddCounters applies each creature's counter lines (its controller's, put by the caster).
+            effecthandlers::addCounters(ges, pick.player, table, card, type, amount, &undoSteps, caster, false);
         }
     }
 

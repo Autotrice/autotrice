@@ -109,7 +109,7 @@ const char *kFlickerCounters = "Name:Test Flicker Counters\nManaCost:2 W\nTypes:
                                "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ "
                                "Battlefield | WithCountersType$ P1P1 | WithCountersAmount$ 2 | SubAbility$ "
                                "DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n";
-// J4d: the same return with Origin$ All (the card may be anywhere), one counter by default.
+// The same return with Origin$ All (the card may be anywhere), one counter by default.
 const char *kFlickerAllCounters = "Name:Test Flicker All Counters\nManaCost:2 W\nTypes:Instant\n"
                                   "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | "
                                   "RememberChanged$ True | SubAbility$ DBReturn\n"
@@ -765,7 +765,7 @@ TEST_F(ZoneEffectTest, HandOriginSupportCheck)
         checkAbilityLink(ScriptAbility::parse(
                              "DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature.cmcLEX"))
             .isEmpty());
-    // Q2b made this a pick across two of the caster's own zones, so it is read now.
+    // A pick across two of the caster's own zones is read.
     EXPECT_TRUE(
         checkAbilityLink(
             ScriptAbility::parse(
@@ -1047,7 +1047,7 @@ TEST_F(ZoneEffectTest, RememberedWithCountersSupportCheck)
                      .isEmpty());
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ Remembered | Origin$ All | "
                                                     "Destination$ Battlefield | WithCountersType$ P1P1")),
-              QStringList{}); // J4d: the resolver finds each card's zone
+              QStringList{}); // The resolver finds each card's zone
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Defined$ ExiledWith | Origin$ Exile | "
                                                        "Destination$ Graveyard | WithCountersType$ FINALITY"))
                      .isEmpty());
@@ -1101,7 +1101,7 @@ TEST_F(ZoneEffectTest, FlickerReturnsTheRememberedCardWithCountersAndUndoes)
     ASSERT_EQ(int(zone(players[0], ZoneNames::STACK)->getCards().size()), 1);
 }
 
-// J4d: Origin$ All finds the remembered card wherever it went and still grants the counters.
+// Origin$ All finds the remembered card wherever it went and still grants the counters.
 TEST_F(ZoneEffectTest, FlickerFromAnyOriginReturnsWithCountersAndUndoes)
 {
     startGame();
@@ -1187,11 +1187,11 @@ TEST_F(ZoneEffectTest, HiddenGraveyardPickSupportCheck)
     EXPECT_TRUE(checkAbilityLink(
                     ScriptAbility::parse(
                         "DB$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ Hand | Chooser$ Opponent"))
-                    .isEmpty()); // B2: the opponent chooses
+                    .isEmpty()); // The opponent chooses
     EXPECT_FALSE(checkAbilityLink(
                      ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ Graveyard"))
                      .isEmpty());
-    // B1: with no ValidTgts$ and no Defined$ the pick is hidden even when Hidden$ is left out.
+    // With no ValidTgts$ and no Defined$ the pick is hidden even when Hidden$ is left out.
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
                                      "DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature"))
                     .isEmpty());
@@ -1273,7 +1273,7 @@ TEST_F(ZoneEffectTest, BattlefieldPickSupportCheck)
         checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Battlefield | "
                                               "Destination$ Hand | ChangeType$ Creature | Chooser$ Remembered"))
             .isEmpty());
-    // B1: no ValidTgts$ and no Defined$ is a hidden pick without Hidden$ too.
+    // No ValidTgts$ and no Defined$ is a hidden pick without Hidden$ too.
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
                                      "DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ChangeType$ Creature"))
                     .isEmpty());
@@ -1480,7 +1480,7 @@ TEST_F(ZoneEffectTest, ChangeZoneV2SupportCheck)
     for (const char *name : {"Test Instant Echo", "Test Sorcery Delta"}) {
         EXPECT_EQ(checkAbilityLink(face(name).abilities.first()), QStringList{}) << name;
     }
-    // Q6c reads LibraryPosition$ N, not only the top and second from the top; a conditional alternative stays manual.
+    // LibraryPosition$ N is read, not only the top and second from the top; a conditional alternative stays manual.
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | ValidTgts$ Permanent.nonLand | AlternativeDecider$ "
                                               "TargetedOwner | Origin$ Battlefield | "

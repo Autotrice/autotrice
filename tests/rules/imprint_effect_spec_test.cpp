@@ -27,7 +27,7 @@ EffectStaticSpec parseLink(const char *text, const QMap<QString, QString> &svars
     return EffectStaticSpec::parse(ScriptAbility::parse(text), svars);
 }
 
-/// CE5: made-up scripts shaped like an effect that remembers a land and imprints its own source.
+/// Made-up scripts shaped like an effect that remembers a land and imprints its own source.
 const QMap<QString, QString> kSvars = {
     {"Land", "Mode$ Continuous | AffectedZone$ Battlefield | Affected$ Card.IsRemembered+!IsImprinted | AddPower$ 1"},
     {"Play", "Mode$ Continuous | MayPlay$ True | Affected$ Card.IsImprinted+IsRemembered | AffectedZone$ Exile | "

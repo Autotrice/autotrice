@@ -1,6 +1,6 @@
 // Trigger event objects (scope table), the smaller keys, part 1. Each trigger mode says in one table
 // (triggerScopeForEvent) which TriggerEventRecord fields it fills; these tests read that table for the modes this
-// slice adds and then the API forms that depend on it. Scripts are made-up cards.
+// adds and then the API forms that depend on it. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

@@ -242,7 +242,7 @@ public:
     {
         return 50;
     }
-    /// G1a: how many triggers one grouped offer holds; past it the rest are omitted like a flood-capped offer.
+    /// How many triggers one grouped offer holds; past it the rest are omitted like a flood-capped offer.
     virtual int getTriggerOfferMemberLimit() const
     {
         return 1000;
@@ -253,7 +253,7 @@ public:
     {
         return false;
     }
-    /// L1: the most repeats one Command_ProposeShortcut may run.
+    /// The most repeats one Command_ProposeShortcut may run.
     virtual int getShortcutIterationLimit() const
     {
         return 1000;

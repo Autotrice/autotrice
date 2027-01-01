@@ -313,7 +313,7 @@ public:
             }
             ids.append(copy->getId());
             copies.append(copy);
-            // P5d: Mode$ SpellCopy triggers see the copied spell (a copy is made, not cast). A copied ability is
+            // Mode$ SpellCopy triggers see the copied spell (a copy is made, not cast). A copied ability is
             // not a spell, so only a spell original is noted.
             if (!original->isOfferedTrigger() && !original->isOfferedAbility()) {
                 TriggerEvent event;

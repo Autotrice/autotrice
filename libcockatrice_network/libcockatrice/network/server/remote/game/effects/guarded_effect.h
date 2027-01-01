@@ -81,6 +81,9 @@ inline bool hasHandler(const rules::ScriptAbility &link)
     if (guardNotOffered(link.api)) {
         return false;
     }
+    if (effecthandlers::plainCounterForm(link)) {
+        return false; // the counter plan's NamedCounter steps: a built-in guard wraps them (canGuardBuiltIn)
+    }
     const EffectHandler *handler = EffectHandlerRegistry::instance().find(link.api);
     return handler && handler->handles(link);
 }
@@ -270,9 +273,11 @@ inline bool canGuardArm(const rules::ScriptAbility &link,
     if (link.api == QLatin1String("ChangeZone") && (linkSpec.hasChooser() || linkSpec.hasChangeNum())) {
         return false;
     }
-    const bool plainFormOutsideHandler = link.api == QLatin1String("PutCounter") ||
-                                         link.api == QLatin1String("RemoveCounter") ||
-                                         link.api == QLatin1String("Token") || link.api == QLatin1String("Draw");
+    // Plain counter forms now run on the counter handlers, but the branch-arm guard still admits them only through
+    // canGuardBuiltIn (the parser's armGuardable excludes both APIs), so own-effect and pick forms stay out.
+    const bool plainFormOutsideHandler = link.api == QLatin1String("Token") || link.api == QLatin1String("Draw") ||
+                                         link.api == QLatin1String("PutCounter") ||
+                                         link.api == QLatin1String("RemoveCounter");
     return canGuardBuiltIn(link, svars, false, false, memoryReadable, true) || canGuardArmForm(link) ||
            (hasHandler(link) && !plainFormOutsideHandler && !linkSpec.hasValidTgts() && !linkSpec.hasOptional() &&
             !linkSpec.hasUnlessCost() && !rules::branchArmAsks(link, svars) &&
@@ -727,7 +732,7 @@ inline bool readsPowerOrToughness(const QString &text, const QMap<QString, QStri
 }
 
 /// The count a `ConditionCheckSVar$` gate names. Cost-paid facts the BoardView does not carry are read from the
-/// resolving spell's record: a `Count$AltCost.A.B` condition is answered from `altCostPaid` (CS3).
+/// resolving spell's record: a `Count$AltCost.A.B` condition is answered from `altCostPaid`.
 inline bool conditionAmount(const rules::ScriptAbility &link, const EffectPlanContext &ctx, int *out)
 {
     const rules::GuardedEffectLinkSpec linkSpec{link};

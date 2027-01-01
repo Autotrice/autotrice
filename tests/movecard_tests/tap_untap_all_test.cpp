@@ -136,7 +136,7 @@ TEST_F(TapUntapAllTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ UntapAll | ValidCards$ Land.YouCtrl")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ TapAll")),
               QStringList{QStringLiteral("valid:TapAll.nothing-valid")});
-    // W20: "all <valid> target player controls" is supported; a card target is not.
+    // "all <valid> target player controls" is supported; a card target is not.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ TapAll | ValidCards$ Creature | ValidTgts$ Player")),
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ TapAll | ValidCards$ Land | ValidTgts$ Opponent")),

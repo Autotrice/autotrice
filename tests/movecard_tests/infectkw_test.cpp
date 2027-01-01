@@ -1,5 +1,5 @@
 /** @file infectkw_test.cpp
- *  @brief Infect keyword forms: Infect keyword forms
+ *  @brief Infect keyword forms
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -270,7 +270,7 @@ TEST_F(InfectkwTest, WithoutTheStaticABearDealsPlainDamage)
     EXPECT_EQ(poisonOf(players[1]), 0);
 }
 
-/// I9: infect damage from a commander poisons the player and counts as commander damage, without costing life;
+/// Infect damage from a commander poisons the player and counts as commander damage, without costing life;
 /// undoing it restores both counters and the life total.
 TEST_F(InfectkwTest, CommanderWithInfectPoisonsAndRecordsCommanderDamage)
 {

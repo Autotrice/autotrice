@@ -403,7 +403,7 @@ TEST(RestrictedManaFacts, LeftUnreadable)
     }
 }
 
-// CS8: mana provenance.
+// Mana provenance.
 namespace
 {
 ProvenanceLot lotOf(int type, int count, int facts, int id)

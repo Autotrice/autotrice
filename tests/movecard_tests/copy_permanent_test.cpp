@@ -212,7 +212,7 @@ TEST_F(CopyTest, SupportCheck)
     EXPECT_TRUE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | PumpKeywords$ Haste").isEmpty());
     EXPECT_FALSE(reasons("SP$ CopyPermanent | ValidTgts$ Creature | NumCopies$ X").isEmpty());
     EXPECT_FALSE(reasons("SP$ CopyPermanent | Defined$ TriggeredCard").isEmpty());
-    // P4b: Defined$ Valid <selector> with ValidTgts$ names two subjects (the arrows and the selector's cards), so the
+    // Defined$ Valid <selector> with ValidTgts$ names two subjects (the arrows and the selector's cards), so the
     // copy link stays manual; without a target the selector's cards are copied.
     const QStringList tokenSubjectReasons =
         reasons("SP$ CopyPermanent | ValidTgts$ Creature | Defined$ Valid Creature.YouCtrl+token | TokenTapped$ True");
@@ -282,7 +282,7 @@ TEST_F(CopyTest, UncopyableSubjectIsRefusedWithAReason)
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
 }
 
-// P4b: `Defined$ Valid <selector>` copies every matching battlefield permanent, once each, and undo removes them.
+// `Defined$ Valid <selector>` copies every matching battlefield permanent, once each, and undo removes them.
 TEST_F(CopyTest, ValidSelectorCopiesEveryMatchingPermanentAndUndoRemovesThem)
 {
     startGame();
@@ -658,10 +658,10 @@ TEST_F(CopyTest, CloneTargetFormsSupportCheck)
     EXPECT_FALSE(reasons("DB$ Clone | Defined$ Targeted | CloneTarget$ Valid Land.Bogus+YouCtrl | ValidTgts$ Creature")
                      .isEmpty());
     EXPECT_FALSE(reasons("DB$ Clone | Defined$ ReplacedCard | CloneTarget$ ReplacedCard").isEmpty());
-    // Enchanted is a shared subject form since T5A/T6; the handler still refuses at resolve when it can't name the
+    // Enchanted is a shared subject form; the handler still refuses at resolve when it can't name the
     // card (this shape has no target to become the copy).
     EXPECT_TRUE(reasons("DB$ Clone | CloneTarget$ Enchanted | Defined$ ParentTarget").isEmpty());
-    // Q5a: a Defined card with no target is the plain form; with a target the Defined$ is not what is copied.
+    // A Defined card with no target is the plain form; with a target the Defined$ is not what is copied.
     EXPECT_TRUE(reasons("DB$ Clone | CloneTarget$ Self | Defined$ Remembered").isEmpty());
     EXPECT_FALSE(reasons("DB$ Clone | CloneTarget$ Self | Defined$ Remembered | ValidTgts$ Creature").isEmpty());
     // Exiled is a subject form; a card form outside the copy vocabulary still stays manual.

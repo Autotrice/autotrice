@@ -1,4 +1,4 @@
-// P3d1: trigger costs the Unless payment can make: ExileAnyGrave<1/Card.TriggeredNewCard>, Draw<X/You> and
+// Trigger costs the Unless payment can make: ExileAnyGrave<1/Card.TriggeredNewCard>, Draw<X/You> and
 // ExiledMoveToGrave<N/Card.OppOwn>. The rest stay refused. Scripts are made-up cards.
 
 #include <gtest/gtest.h>

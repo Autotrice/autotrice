@@ -1,5 +1,5 @@
 /** @file valid_chosen_card_server_test.cpp
- *  @brief Valid selector property ChosenCard: Valid selector property ChosenCard
+ *  @brief Valid selector property ChosenCard
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

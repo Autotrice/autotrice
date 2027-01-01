@@ -1,4 +1,4 @@
-// t5a-remember-other-producers-a: RememberAmount on the counter APIs, RememberPumped on Pump/PumpAll and the
+// RememberAmount on the counter APIs, RememberPumped on Pump/PumpAll and the
 // RememberTokens tail of CopyPermanent. The remembered memory is read by later links (Count$RememberedNumber,
 // Count$RememberedSize, Defined$ Remembered).
 // Scripts are made-up cards.

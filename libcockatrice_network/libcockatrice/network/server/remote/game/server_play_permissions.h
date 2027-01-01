@@ -253,7 +253,7 @@ public:
     /// Whether @p spell was cast by @p playerId through a play permission from its origin zone (or is currently
     /// offered one while still in that zone, for a cost preview). Read like castAltManaOf.
     [[nodiscard]] bool castPermittedOf(int playerId, const Server_Card *spell) const;
-    /// M1-4: the permanents whose play permission let a card be put on a stack (judged before it moved, when a
+    /// The permanents whose play permission let a card be put on a stack (judged before it moved, when a
     /// once-per-turn or exiled-with-source permission can still be read). Replaces an earlier note for @p card, which
     /// must be the card as it sat in its zone: the spell is exactly one zone change later.
     void noteCastSources(const Server_Card *card,

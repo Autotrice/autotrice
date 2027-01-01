@@ -140,7 +140,7 @@ TEST(ChoosesourcePreventionSpec, ChoicesReadColourTypeAndChosenColorWords)
     EXPECT_TRUE(chooseReasons(QStringLiteral("Player")).contains(QStringLiteral("choosesource:choices")));
 }
 
-// ---- RX1: once-only Effect prevention shields (the Effect path: EffectStaticSpec::parse) ----
+// ---- Once-only Effect prevention shields (the Effect path: EffectStaticSpec::parse) ----
 
 #include <libcockatrice/rules/effects/effect_static.h>
 
@@ -241,7 +241,7 @@ TEST(EffectOnceShieldSpec, ChosenTypeSourceStaysRefused)
 
 TEST(EffectOnceShieldSpec, PlainOnceLineWithoutTailIsNotRetiring)
 {
-    // A `PreventionEffect$ True` line with some other body is RX2, not this slice.
+    // A `PreventionEffect$ True` line with some other body is covered elsewhere.
     const EffectStaticSpec spec = effectSpec("", onceLine("Card.IsRemembered", "You"), "DB$ GainLife | LifeAmount$ 1");
     EXPECT_FALSE(spec.supported());
 }

@@ -1,4 +1,4 @@
-// S3a1: UnlessCost paid by other players (the target's controller, the defending player) and a life cost per counter.
+// UnlessCost paid by other players (the target's controller, the defending player) and a life cost per counter.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

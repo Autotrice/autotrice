@@ -1,4 +1,4 @@
-// F1-2: a later link's condition is disturbed by an earlier link only when that link can write something the
+// A later link's condition is disturbed by an earlier link only when that link can write something the
 // condition reads. Fixtures are made-up scripts in Forge's syntax.
 
 #include <QMap>
@@ -32,7 +32,7 @@ bool afterReason(const QStringList &reasons)
     return false;
 }
 
-// F1-5: a plain Draw behind a writer is now guarded at step time, so the probe asks (Optional$), which keeps it manual
+// A plain Draw behind a writer is now guarded at step time, so the probe asks (Optional$), which keeps it manual
 // and shows whether the fact conflicts.
 const QString kDraw = QStringLiteral("DB$ Draw | Optional$ True | ConditionPresent$ %1 | ConditionCompare$ GE1");
 } // namespace
@@ -173,7 +173,7 @@ TEST(LinkFacts, BranchCountIsReadAgainstWhatEarlierLinksWrite)
     }())));
 }
 
-// P1a: a pausing link's gate on the chain's target is read when the pause is planned, before the earlier link has moved
+// A pausing link's gate on the chain's target is read when the pause is planned, before the earlier link has moved
 // the target, so it is no longer "after" that move. What the earlier link writes can still disturb the read.
 TEST(LinkFacts, PausingGateOnAMovedTargetIsReadBeforeTheMove)
 {
@@ -208,7 +208,7 @@ TEST(LinkFacts, PausingGateOnADestroyedTargetIsReadBeforeTheDestroy)
                                         "Card.tapped")}})));
 }
 
-// P1a: a registered link's ConditionCheckSVar count is read when the link is planned, before the earlier links have
+// A registered link's ConditionCheckSVar count is read when the link is planned, before the earlier links have
 // run. It stands when no earlier link writes a fact the count reads (link_facts.h svarReads), whatever the earlier link
 // is. The ungated draw behind it touches the library the Dig writes, which keeps the step from being guarded (a tail
 // that reads nothing of it would not), so the count has to stand on its own. Made-up scripts.
@@ -313,7 +313,7 @@ TEST(LinkFacts, ForgePresenceIsOwnedEverywhereButOnASpellLine)
     EXPECT_TRUE(LinkGate::ownsForgePresence(link("Mode$ ChangesZone | IsPresent$ Creature.YouCtrl")));
 }
 
-// G7: the Self-gate refusal label (script_support.cpp) used to skip a hand-coded list of APIs before asking
+// The Self-gate refusal label (script_support.cpp) used to skip a hand-coded list of APIs before asking
 // which earlier link's own writes conflict: Token and the five neutral APIs. disturbsBesidesTokens() asks the write
 // table instead. Every API of the old list is passed over, and every other link gets the old answer (its own writes).
 TEST(LinkFacts, DisturbsBesidesTokensPassesOverTheOldSkipList)

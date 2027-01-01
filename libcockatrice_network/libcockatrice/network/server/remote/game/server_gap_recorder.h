@@ -51,7 +51,7 @@ struct GapReport
 };
 
 /// Where a finished game's aggregate goes. FileGapSink writes JSON; a queue sink can later submit the same
-/// report as a new item kind (see the PR body).
+/// report as a new item kind.
 class GapSink
 {
 public:
@@ -176,7 +176,7 @@ private:
     Impl *impl;
 };
 
-/// B1: records a refusal as a gap and hands @p reason back, so a resolver site can `return refuseResolve(...)`. @p kind
+/// Records a refusal as a gap and hands @p reason back, so a resolver site can `return refuseResolve(...)`. @p kind
 /// is the gap code (`refused:resolve`, `refused:mana`, ...) and @p where the hook tag.
 inline QString refuseResolve(const Server_Game *game,
                              const QString &cardName,

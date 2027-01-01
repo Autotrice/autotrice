@@ -692,7 +692,7 @@ TEST(T8673AnnouncedChoicesParse, RealTargetCardsParseFully)
     }
 }
 
-// Still manual: each needs a variable-count additional cost this slice does not build.
+// Still manual: each needs a variable-count additional cost that is not built.
 TEST(T8673AnnouncedChoicesParse, RealCardsThatStayManualNameWhy)
 {
     for (const auto &[file, reason] : {std::pair{"e/explosive_singularity.txt", "param:DealDamage.Announce"},

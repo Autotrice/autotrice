@@ -623,16 +623,13 @@ QString applyDamageEvent(Server_Game *game,
                 return QStringLiteral("%1 changes how counters are put; resolve it by hand").arg(nameOf(replacer));
             }
             Server_CardZone *victimTable = victim->getZones().value(ZoneNames::TABLE);
-            ResolveUndoStep counterStep;
-            counterStep.kind = ResolveUndoStep::CardCounter;
-            counterStep.playerId = victimId;
-            const int before = victimCard->getCounter(victimCard->counterIdForType(counterKind));
-            const int landing = effectsupport::replacedCounterCount(library, serverrules::livePlayers(game), victimCard,
-                                                                    victim, counterKind, countersOwed, controller);
-            if (victimTable && landing > 0 &&
-                mutators::setCardCounterByType(ges, victimId, victimTable, victimCard, counterKind, before + landing,
-                                               &counterStep)) {
-                appendStep(counterStep);
+            // Damage dealt as counters (CR 120.3d, Wither/infect) is a put: addCounters applies the replacements.
+            QList<ResolveUndoStep> counterSteps;
+            if (victimTable &&
+                effecthandlers::addCounters(ges, victim, victimTable, victimCard, counterKind, countersOwed,
+                                            &counterSteps, controller, false) > 0 &&
+                !counterSteps.isEmpty()) {
+                appendStep(counterSteps.first());
             }
         }
         if (stoppedByLines > 0) {
@@ -668,13 +665,11 @@ QString applyDamageEvent(Server_Game *game,
                 Server_CardZone *victimTable = victim->getZones().value(ZoneNames::TABLE);
                 const int held = victimCard->getCounter(victimCard->counterIdForType(counterKindForTarget));
                 const int taken = qMin(held, amount);
+                QList<ResolveUndoStep> offSteps;
                 if (taken > 0 && victimTable) {
-                    ResolveUndoStep off;
-                    off.kind = ResolveUndoStep::CardCounter;
-                    off.playerId = victimId;
-                    if (mutators::setCardCounterByType(ges, victimId, victimTable, victimCard, counterKindForTarget,
-                                                       held - taken, &off)) {
-                        appendStep(off);
+                    if (effecthandlers::removeCounters(ges, victim, victimTable, victimCard, counterKindForTarget,
+                                                       taken, &offSteps) > 0) {
+                        appendStep(offSteps.first());
                         if (options.summary) {
                             *options.summary +=
                                 QStringLiteral("; %1 lost %2 %3 counter(s)")
@@ -699,17 +694,14 @@ QString applyDamageEvent(Server_Game *game,
                         return QStringLiteral("%1 changes how counters are put; resolve it by hand")
                             .arg(nameOf(replacer));
                     }
-                    const int landing = effectsupport::replacedCounterCount(
-                        library, serverrules::livePlayers(game), victimCard, victim, counterType, amount, controller);
-                    const int before = victimCard->getCounter(victimCard->counterIdForType(counterType));
                     Server_CardZone *victimTable = victim->getZones().value(ZoneNames::TABLE);
-                    ResolveUndoStep counterStep;
-                    counterStep.kind = ResolveUndoStep::CardCounter;
-                    counterStep.playerId = victimId;
-                    if (victimTable && landing > 0 &&
-                        mutators::setCardCounterByType(ges, victimId, victimTable, victimCard, counterType,
-                                                       before + landing, &counterStep)) {
-                        appendStep(counterStep);
+                    QList<ResolveUndoStep> counterSteps;
+                    const int landing =
+                        victimTable ? effecthandlers::addCounters(ges, victim, victimTable, victimCard, counterType,
+                                                                  amount, &counterSteps, controller, false)
+                                    : 0;
+                    if (landing > 0 && !counterSteps.isEmpty()) {
+                        appendStep(counterSteps.first());
                         if (options.summary) {
                             *options.summary +=
                                 QStringLiteral("; %1 gets %2 -1/-1 counter(s)").arg(nameOf(victimCard)).arg(landing);
@@ -1301,7 +1293,7 @@ bool DamagePlanner::preventedByEffect(Server_Player *victim, Server_Card *victim
             retire.effect = std::make_shared<RetireEffectEffect>(game, once.effectId);
             steps.append(retire);
         }
-        // RX2: "you gain life equal to the damage prevented this way". A turn-long shield has no Effect
+        // "you gain life equal to the damage prevented this way". A turn-long shield has no Effect
         // to retire but still gains the life.
         if (once.gainLifePlayerId >= 0) {
             Step gain{Step::Handler, {}, 0};
@@ -1523,7 +1515,7 @@ QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *b
     if (amount > 0 && preventedByEffect(battlefield, permanent, amount)) {
         return effectRefusal;
     }
-    // F2-7: "prevent that damage and remove a +1/+1 counter". Each link is its own damage event.
+    // "prevent that damage and remove a +1/+1 counter". Each link is its own damage event.
     damagecounters::Outcome removal;
     if (amount > 0) {
         auto *pending = &eventRemoval;
@@ -1891,7 +1883,7 @@ QString DamagePlanner::damagePlayers(const QList<Server_Player *> &to, int amoun
             return refused;
         }
         if (bodyFirst) {
-            // S2b: the permanent-held redirect body replaces this damage (the gate was skipped for it).
+            // The permanent-held redirect body replaces this damage (the gate was skipped for it).
             bool bodyAsking = false;
             std::optional<EffectPlanContext> own;
             if (!context) {
@@ -2029,13 +2021,13 @@ planCombatRedirects(Server_Game *game,
                     const std::function<QString(const CombatHit &, const effectsupport::DamageRedirect &)> &onRedirect,
                     QMap<int, effectsupport::DamageRedirect> &redirects)
 {
-    QList<int> redirectingEffects; // RX3: once-only Effect lines that send one assignment's damage elsewhere
+    QList<int> redirectingEffects; // Once-only Effect lines that send one assignment's damage elsewhere
     for (const CombatHit &hit : hits) {
         effectsupport::DamageRedirect redirect = effectsupport::damageRedirect(
             game, library, hit.source, hit.controller->getPlayerId(), hit.victim, hit.victimCard, hit.amount, true);
         QString refused = redirect.refusal;
         if (refused.isEmpty() && redirect.effectId >= 0) {
-            // RX3: all the damage of the step is one event, so a once-only line two assignments would both hit is the
+            // All the damage of the step is one event, so a once-only line two assignments would both hit is the
             // player's to order.
             if (redirectingEffects.contains(redirect.effectId)) {
                 refused = QStringLiteral("%1 would redirect the damage of more than one source at once; "

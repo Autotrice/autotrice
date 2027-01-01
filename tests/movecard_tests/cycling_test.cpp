@@ -552,7 +552,7 @@ TEST_F(CyclingTest, CardSupportListsCyclingWithTheIndexActivationExpects)
     EXPECT_EQ(plain.abilities_size(), 0);
 }
 
-// CY1: a replacement body on the draw puts the cycling draw on the stack instead of drawing at once.
+// A replacement body on the draw puts the cycling draw on the stack instead of drawing at once.
 class CyclingDrawOfferTest : public CyclingTest
 {
 protected:

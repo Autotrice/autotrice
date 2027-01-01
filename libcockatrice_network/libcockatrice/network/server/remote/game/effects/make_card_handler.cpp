@@ -162,7 +162,7 @@ public:
         QString name = rules::MakeCardLinkSpec(link).name().trimmed();
         bool noNameLeft = false;
         if (name == QLatin1String("ChosenName")) {
-            // Q3c: the name a NameCard link earlier in this resolve chose (kept for the resolve, not read from the
+            // The name a NameCard link earlier in this resolve chose (kept for the resolve, not read from the
             // source permanent, which may hold an older choice).
             if (!ctx.remembered || !ctx.remembered->plannedChosenName) {
                 const QString reason = QStringLiteral("no card name was chosen for this MakeCard; make it by hand");

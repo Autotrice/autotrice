@@ -22,7 +22,7 @@ bool hostStays(const Server_Game *game, const EffectStatic &link);
 /// returned cards' enter triggers. Does nothing unless the game automates card effects. Called after each command.
 void returnOrphaned(Server_Game *game, GameEventStorage &ges);
 
-/// R1b: a planned step that, once @p card has reached exile, links it to @p host so it returns when the host leaves the
+/// A planned step that, once @p card has reached exile, links it to @p host so it returns when the host leaves the
 /// battlefield (the same link a targeted exile makes). Skipped at execute time when the card is not in exile or the
 /// host has left; its undo drops the link. Used by every move that carries `Duration$ UntilHostLeavesPlay`.
 /// MELD: once a melded permanent has left the battlefield, moves the other half it was melded with out of

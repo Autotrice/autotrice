@@ -1,4 +1,4 @@
-// t5b-cont-addability: a Continuous `AddAbility$` grant reports the reason of the granted line's own reader, not a
+// A Continuous `AddAbility$` grant reports the reason of the granted line's own reader, not a
 // blanket "the server does not run abilities a static grants": a granted line the mana or activate path runs is not
 // the line's blocker, and a granted mana line names the mana path's refusal.
 // Scripts are made-up cards; the shapes are the ones Forge cards use.

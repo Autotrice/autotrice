@@ -1,5 +1,5 @@
 /** @file continuous_keyword_zones_test.cpp
- *  @brief D3: Continuous AddKeyword, AffectedZone Stack and Graveyard: D3: Continuous AddKeyword, AffectedZone Stack
+ *  @brief Continuous AddKeyword, AffectedZone Stack
  * and Graveyard Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -72,7 +72,7 @@ const char *kLifelinkScripts[][2] = {
      "Name:Test Gate Torch\nManaCost:1\nTypes:Enchantment\n"
      "S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | CheckSVar$ X | SVarCompare$ EQ0 | "
      "AddKeyword$ Cascade\nSVar:X:Count$Valid Artifact.YouCtrl\n"},
-    // R2b: a TypeCycling the battlefield gives to cards in hand.
+    // A TypeCycling the battlefield gives to cards in hand.
     {"typebanner",
      "Name:Test Typecycling Banner\nManaCost:1\nTypes:Enchantment\n"
      "S:Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Hand | AddKeyword$ TypeCycling:Plains:2\n"},
@@ -303,7 +303,7 @@ static int cascadeOffers(Server_Player *player, const QString &grantor)
 {
     int n = 0;
     for (const Server_Card *card : player->getZones().value(ZoneNames::STACK)->getCards()) {
-        // G1a: identical offers share a token; count the triggers it stands for.
+        // Identical offers share a token; count the triggers it stands for.
         n += card->isOfferedTrigger() && card->getName() == grantor ? card->getOfferCount() : 0;
     }
     return n;

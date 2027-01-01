@@ -1,6 +1,6 @@
 /** @file train_t8_620_choice_values_read_from_defined_objects_test.cpp
  *  @brief Choice values read from defined objects. Pins that the choose-number / choose-type / choose-colour
- *         chains and the `SetChosenNumber$` effects of the slice's cards raise no support reason, that an unless
+ *         chains and the `SetChosenNumber$` effects of these cards raise no support reason, that an unless
  *         cost of the chosen number stays manual, and that a dies trigger notes the power the card died with.
  *         Made-up cards written in Forge's script syntax.
  *  @ingroup Tests

@@ -1,5 +1,5 @@
 /** @file t5_repl_draw_bodies_test.cpp
- *  @brief t5b-repl-draw-bodies: Draw run-chain bodies (prevent, counters, tokens, zone moves, dig) and the
+ *  @brief Draw run-chain bodies (prevent, counters, tokens, zone moves, dig) and the
  *         `Defined$` player words a replacement body names. Uses made-up scripts only.
  *  @ingroup Tests
  */

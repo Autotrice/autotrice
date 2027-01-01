@@ -183,7 +183,7 @@ TEST(ChangezoneChangenumExprSpecTest, TestCounterAndSameNameExile)
         "SVar:NumInHand:TargetedController$CardsInHand\n"
         "SVar:NumInLib:TargetedController$CardsInLibrary\n");
     ASSERT_EQ(s.abilities.size(), 1);
-    // Q2a: the ChangeZoneAll `Defined$ TargetedController` link is read now, so the whole chain is supported.
+    // The ChangeZoneAll `Defined$ TargetedController` link is read now, so the whole chain is supported.
     EXPECT_TRUE(s.abilities[0].supported);
     // The ChangeNum$ amounts are read, and nothing refuses the ChangeZoneAll link.
     const QStringList all = allReasons(s);
@@ -198,7 +198,7 @@ TEST(ChangezoneChangenumExprSpecTest, OutOfScopeShapesStayManual)
         supported("ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Hand | ChangeNum$ X", kX));
 }
 
-// P2a: TargetOnly's TargetMax$/TargetMin$ as a computed amount (the server reads it when the spell resolves).
+// TargetOnly's TargetMax$/TargetMin$ as a computed amount (the server reads it when the spell resolves).
 TEST(ChangezoneChangenumExprSpecTest, TargetOnlyComputedBounds)
 {
     EXPECT_TRUE(
@@ -220,7 +220,7 @@ TEST(ChangezoneChangenumExprSpecTest, TargetOnlyComputedBounds)
             .contains(QStringLiteral("expr:TargetOnly.TargetMax")));
 }
 
-// P2a: DigNum$ X where X is the total mana value of the caster's exiled cards.
+// DigNum$ X where X is the total mana value of the caster's exiled cards.
 TEST(ChangezoneChangenumExprSpecTest, DigNumExileManaValue)
 {
     EXPECT_TRUE(supported("Dig | Defined$ You | DigNum$ X | ChangeNum$ All | DestinationZone$ Exile",
@@ -245,7 +245,7 @@ TEST(ChangezoneChangenumExprSpecTest, DigNumExileManaValue)
     EXPECT_EQ(expr.evaluate(board), 7);
 }
 
-// P2a: the pick on the targeted player's own zone sized by that player's zone (Cranial Extraction's hand and library).
+// The pick on the targeted player's own zone sized by that player's zone (Cranial Extraction's hand and library).
 TEST(ChangezoneChangenumExprSpecTest, TargetedPlayerZoneSizedPick)
 {
     const char *target = "SP$ TargetOnly | ValidTgts$ Player | SubAbility$ Pick\n";
@@ -279,7 +279,7 @@ CountExpr term(const QString &text)
     return CountExpr::parseAmount(QStringLiteral("X"), {{QStringLiteral("X"), text}});
 }
 
-// P2a: `TargetedController$CardsIn<Zone>` counts the zone of the controller of the card an earlier link targeted.
+// `TargetedController$CardsIn<Zone>` counts the zone of the controller of the card an earlier link targeted.
 TEST(ChangezoneChangenumExprSpecTest, TargetedControllerZoneCounts)
 {
     for (const char *zone : {"Hand", "Library", "Graveyard"}) {

@@ -1,5 +1,5 @@
 /** @file train_t5a_sel_combat_refs_test.cpp
- *  @brief t5a-sel-combat-refs: the combat-reference selector forms (`attacking <player spec>`, `IsGoaded`,
+ *  @brief The combat-reference selector forms (`attacking <player spec>`, `IsGoaded`,
  *         `enlisted`, `attackingAlone`, `blockingAlone`, ...) are accepted only where the call site sets
  *         allowCombatRefs, and the server fills the attack's defender and the alone facts they read.
  *         Made-up cards only.

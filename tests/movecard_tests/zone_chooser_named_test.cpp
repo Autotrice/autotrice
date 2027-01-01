@@ -301,7 +301,7 @@ TEST_F(ZoneChooserNamedTest, SupportCheck)
                          "Permanent.ControlledBy TriggeredTarget | ChangeNum$ 1 | Chooser$ TriggeredTarget | "
                          "Mandatory$ True")
                      .contains(QStringLiteral("param:ChangeZone.ChangeType")));
-    // Another player picking in the same chain keeps working; B2: so does the caster's opponent (one, or the one
+    // Another player picking in the same chain keeps working; so does the caster's opponent (one, or the one
     // picked).
     EXPECT_FALSE(reasons("DB$ ChangeZone | Origin$ Hand | Destination$ Exile | Chooser$ Opponent")
                      .contains(QStringLiteral("param:ChangeZone.Chooser")));

@@ -1,5 +1,5 @@
 /** @file host_identity_test.cpp
- *  @brief AU3: `Defined$ ExiledWith` reads the cards an earlier object of the host exiled only while the host is
+ *  @brief `Defined$ ExiledWith` reads the cards an earlier object of the host exiled only while the host is
  *         still that object (rule 400.7), across a blink, a control change and a leaves trigger.
  *  @ingroup Tests
  */

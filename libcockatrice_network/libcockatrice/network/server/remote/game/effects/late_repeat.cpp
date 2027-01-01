@@ -42,7 +42,7 @@ std::optional<QString> planMarker(Context &ctx, int linkIndex, bool *paused)
                                   int group) { ctx.spliceAt(marker, spliced, passOf, group); };
     const auto &addPayment = ctx.addPayment;
     *paused = false;
-    // RP1: the marker of a Repeat with a stop param. The first pass is planned ahead of it, so the planned
+    // The marker of a Repeat with a stop param. The first pass is planned ahead of it, so the planned
     // state is measured now: another pass (and the marker again) is spliced in, or the marker is dropped.
     const rules::ScriptAbility markerLink = supportedLinks.at(linkIndex);
     const int passes = rules::LateRepeatLinkSpec(markerLink).__RepeatPass().toInt();

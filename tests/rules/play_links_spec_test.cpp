@@ -1,4 +1,4 @@
-// R3b2: Play effect Controller$, Valid$ IsImprinted and Defined$ Remembered + Valid$ forms.
+// Play effect Controller$, Valid$ IsImprinted and Defined$ Remembered + Valid$ forms.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -152,7 +152,7 @@ TEST(PlayLinksSpecTest, RememberedWithAFilterThatIgnoresRememberingStaysRefused)
                         "param:Play.source"));
 }
 
-// --- Controller$: the owner/controller of the remembered cards, and targeted casters (R3b2 rest) ----------------
+// --- Controller$: the owner/controller of the remembered cards, and targeted casters ----------------
 
 TEST(PlayLinksSpecTest, RememberedOwnerAndControllerCastTheRememberedCards)
 {
@@ -216,7 +216,7 @@ TEST(PlayLinksSpecTest, CopyCastByAnotherPlayerIsAccepted)
                       "Controller$ TriggeredCardController | CopyCard$ True | WithoutManaCost$ True\n"));
 }
 
-// --- Valid$ pools: other zones and other players (R3b2 rest) -------------------------------------------------------
+// --- Valid$ pools: other zones and other players -------------------------------------------------------
 
 TEST(PlayLinksSpecTest, CommandZonePoolIsAccepted)
 {

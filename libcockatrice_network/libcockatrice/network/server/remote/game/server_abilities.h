@@ -36,7 +36,7 @@ AbilityRefusal checkAbility(const rules::CardFace &face, int abilityIndex);
 /// empty when it may. Shares the phase check of activateAbility.
 QString spellPhaseRefusal(const Server_Game *game, const rules::CardFace &face, const QString &cardName);
 
-/// CS10: the activation kinds @p cost shows before it is paid: "TapCost", "SacrificedToPay", "CountersRemovedToPayGE2".
+/// The activation kinds @p cost shows before it is paid: "TapCost", "SacrificedToPay", "CountersRemovedToPayGE2".
 QStringList activationKindsOfCost(const rules::Cost &cost);
 
 /// Mode$ AbilityCast: @p player put an ability of @p source on a stack (@p token, null for a keyword activation that

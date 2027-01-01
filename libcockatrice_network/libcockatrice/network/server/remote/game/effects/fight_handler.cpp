@@ -199,16 +199,8 @@ private:
         if (!table || !serverrules::onBattlefield(fighter.card) || fighter.card->getZone() != table) {
             return;
         }
-        const int counterId = fighter.card->counterIdForType(fighter.counterType);
-        const int before = fighter.card->getCounter(counterId);
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::CardCounter;
-        step.playerId = fighter.controller->getPlayerId();
-        if (before > 0 &&
-            mutators::setCardCounter(ges, fighter.controller->getPlayerId(), table, fighter.card, counterId,
-                                     fighter.counterType, before - fighter.countersRemoved, &step)) {
-            undoSteps.append(step);
-        }
+        effecthandlers::removeCounters(ges, fighter.controller, table, fighter.card, fighter.counterType,
+                                       fighter.countersRemoved, &undoSteps);
     }
 
     static void putCounters(const Fighter &fighter, GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps)
@@ -571,7 +563,7 @@ public:
             }
             fighterTargets.append({nullptr, ctx.parentTargetCard, ctx.parentTargetController});
         } else if (rules::FightLinkSpec(link).hasDefined() || !ctx.targeted) {
-            // A1: with neither Defined$ nor a target the fighter is Defined$ Self, as the support side reads it.
+            // With neither Defined$ nor a target the fighter is Defined$ Self, as the support side reads it.
             const rules::DefinedSpec defined =
                 rules::DefinedSpec::parse(rules::FightLinkSpec(link).hasDefined() ? rules::FightLinkSpec(link).defined()
                                                                                   : QStringLiteral("Self"));

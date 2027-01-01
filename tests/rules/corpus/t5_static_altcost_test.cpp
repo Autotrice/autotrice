@@ -1,5 +1,5 @@
 /** @file t5_static_altcost_test.cpp
- *  @brief T5b: the AlternativeCost shapes the server reads: per-player history counts (the Trap cycle), tapXType
+ *  @brief The AlternativeCost shapes the server reads: per-player history counts (the Trap cycle), tapXType
  *         picks and casts from a graveyard. Shapes that need another subsystem stay manual with their reason.
  *  @ingroup Tests
  */

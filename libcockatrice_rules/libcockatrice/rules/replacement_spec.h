@@ -636,14 +636,14 @@ struct ReplacementSpec
         bool narrowsSource = false;
         /// `PreventionEffect$ True | ReplaceWith$ <exile the Effect>`: prevents one damage event, then the Effect ends.
         bool nextOnly = false;
-        /// RX1: the Effect's line ended with the self-exile tail (`effectReplacementLine` dropped it): the Effect is
+        /// The Effect's line ended with the self-exile tail (`effectReplacementLine` dropped it): the Effect is
         /// used up once the line prevented a damage event. For a chosen-source shield it only means @ref nextOnly.
         bool retiresEffect = false;
-        /// RX2: the Effect's controller also gains life equal to the damage prevented. With @ref retiresEffect the
+        /// The Effect's controller also gains life equal to the damage prevented. With @ref retiresEffect the
         /// life is gained once and the Effect ends; without it the shield lasts and each prevented amount
         /// gains life.
         bool gainsLife = false;
-        /// RX3: with @ref retiresEffect: the damage is not prevented but dealt to this player instead: `You` (the
+        /// With @ref retiresEffect: the damage is not prevented but dealt to this player instead: `You` (the
         /// Effect's controller) or `ReplacedSourceController` (the controller of the damage's source). Empty for a
         /// plain prevention. A line with it never counts as a prevention.
         QString redirectTo;

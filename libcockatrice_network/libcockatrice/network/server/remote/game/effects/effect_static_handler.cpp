@@ -48,19 +48,7 @@ const QString kFamily = QStringLiteral("EffectStatic");
 /// The server zone a Forge zone name an `ExileOnMoved$` / `ForgetOnMoved$` names stands for; empty for none.
 QString zoneNameOf(const QString &forgeZone)
 {
-    if (forgeZone == QLatin1String("Battlefield")) {
-        return ZoneNames::TABLE;
-    }
-    if (forgeZone == QLatin1String("Exile")) {
-        return ZoneNames::EXILE;
-    }
-    if (forgeZone == QLatin1String("Graveyard")) {
-        return ZoneNames::GRAVE;
-    }
-    if (forgeZone == QLatin1String("Stack")) {
-        return ZoneNames::STACK;
-    }
-    return {};
+    return rules::forgeZoneToServerZoneIn(forgeZone, {"Battlefield", "Exile", "Graveyard", "Stack"});
 }
 
 /// The server zones a comma list of Forge zone names stands for (`ExileOnMoved$ Graveyard,Stack`), in order, without
@@ -100,7 +88,7 @@ bool sameMemory(const EffectStatic &a, const EffectStatic &b)
     return sameObjects(a.remembered, b.remembered) && sameObjects(a.imprinted, b.imprinted);
 }
 
-/// CE7: the players an `EffectOwner$` word names (a rules::PlayerSpec), conceded players dropped. A word that names
+/// The players an `EffectOwner$` word names (a rules::PlayerSpec), conceded players dropped. A word that names
 /// nobody here (no target, no trigger event, nobody left) is a refusal with a gap record; nothing has changed.
 QString resolveOwners(const QString &word,
                       const EffectPlanContext &ctx,
@@ -199,13 +187,13 @@ public:
         castKeywords = _castKeywords;
     }
 
-    /// CE5: the cards of `ImprintCards$`, kept beside the remembered ones (a card may be in both).
+    /// The cards of `ImprintCards$`, kept beside the remembered ones (a card may be in both).
     void setImprinted(const QList<Server_Card *> &_imprinted)
     {
         imprinted = _imprinted;
     }
 
-    /// K3: an emblem (`Duration$ Permanent`) is shown as a display-only card in its controller's command zone.
+    /// An emblem (`Duration$ Permanent`) is shown as a display-only card in its controller's command zone.
     void setEmblemCard(const QString &_name, const QString &_text)
     {
         emblemName = _name;
@@ -233,7 +221,7 @@ public:
         }
         for (const Server_Card *card : cards) {
             const Server_CardZone *zone = card->getZone();
-            // CE5: with an imprinted set beside it the remembered cards keep to the zone they were taken in (the
+            // With an imprinted set beside it the remembered cards keep to the zone they were taken in (the
             // land stays remembered on the battlefield while ForgetOnMoved watches the exiled source).
             if (!zone || (!watchedZones.isEmpty() && !entry.imprints && !watchedZones.contains(zone->getName()))) {
                 continue;
@@ -513,7 +501,7 @@ public:
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
         EndOfTurnBuff shield;
-        // RX1: a shield on the caster, on the one card the effect imprinted ("damage dealt to that creature"), or an
+        // A shield on the caster, on the one card the effect imprinted ("damage dealt to that creature"), or an
         // amount shield's target (a player has no victim card, only victimController).
         shield.targetPlayerId = (victimController ? victimController : player)->getPlayerId();
         shield.targetCardId = victim ? victim->getId() : -1;
@@ -522,7 +510,7 @@ public:
         shield.sourceName = name;
         shield.preventAmount = amount > 0 ? amount : EndOfTurnBuff::kPreventAll;
         shield.preventOnce = once;
-        shield.preventGainLifePlayerId = gainsLife ? player->getPlayerId() : -1; // RX2
+        shield.preventGainLifePlayerId = gainsLife ? player->getPlayerId() : -1; //
         shield.preventReflect = reflect;
         shield.preventSourcePlayerId = source->getZone() ? source->getZone()->getPlayer()->getPlayerId() : -1;
         shield.preventSourceCardId = source->getId();
@@ -574,7 +562,7 @@ public:
         if (!svars) {
             return QStringLiteral("this effect's script is not known; apply it by hand");
         }
-        // H4a: ConditionCheckSVar$ / ConditionSVarCompare$ were measured by the resolver's generic gate before this
+        // ConditionCheckSVar$ / ConditionSVarCompare$ were measured by the resolver's generic gate before this
         // plan.
         rules::ScriptAbility gated = link;
         gated.params.erase(std::remove_if(gated.params.begin(), gated.params.end(),
@@ -623,7 +611,7 @@ public:
                         return {};
                     }
                 }
-                // RX1: "damage dealt to that creature": the one card the link imprinted from its targets.
+                // "damage dealt to that creature": the one card the link imprinted from its targets.
                 Server_Card *victim = nullptr;
                 Server_Player *victimController = nullptr;
                 // A shield on the link's own target (an amount shield, or `RememberObjects$ Targeted`).
@@ -869,7 +857,7 @@ public:
         }
         QList<Server_Player *> owners;
         entry.controllerId = ctx.caster->getPlayerId();
-        entry.forgetOnCast = spec.forgetOnCast; // CS6: bound to the next spell cast (bindForgetOnCast)
+        entry.forgetOnCast = spec.forgetOnCast; // Bound to the next spell cast (bindForgetOnCast)
         if (!spec.chosenNumber.isEmpty()) {
             // `SetChosenNumber$ X`: worked out now, from the spell or ability that made the effect (its paid X).
             int chosen = 0;
@@ -920,7 +908,7 @@ public:
                              [&](const Server_Player *p) { return p && p != ctx.caster && !p->getConceded(); })) {
                 return {};
             }
-            // CE7: the owner word is a player reference; one entry per player it names (`Opponent`: each opponent).
+            // The owner word is a player reference; one entry per player it names (`Opponent`: each opponent).
             const QString refuse = resolveOwners(spec.ownerWord, ctx, link, owners);
             if (!refuse.isEmpty()) {
                 return refuse;
@@ -1065,21 +1053,21 @@ public:
             } else if (spec.untilNextUpkeep && !permissionsOnly) {
                 e.duration = serverrules::Duration::untilUpkeepOf(yourPlayer(e), ctx.game->getTurnNumber());
             } else if (spec.untilEndOfNextTurn && !permissionsOnly) {
-                // R1: "until the end of your next turn": its owner's turn, later than the one this was made in.
+                // "until the end of your next turn": its owner's turn, later than the one this was made in.
                 e.duration = serverrules::Duration::untilEndOfTurnOf(yourPlayer(e), ctx.game->getTurnNumber());
             } else if (spec.thisTurnAndNextTurn) {
                 e.duration = serverrules::Duration::thisAndNextTurn(ctx.game->getTurnNumber());
             } else if (spec.untilEndOfCombat) {
                 e.duration = serverrules::Duration::endOfCombat();
             } else if (spec.untilEndOfNextUntap) {
-                // C4: an Untap hold only matters in the untap step, so ending with that turn is the same as ending with
+                // An Untap hold only matters in the untap step, so ending with that turn is the same as ending with
                 // the step.
                 e.duration = serverrules::Duration::untilEndOfTurnOf(e.controllerId, ctx.game->getTurnNumber());
             }
         };
         applyDuration(entry);
         entry.oneOffTriggers = spec.oneOffTriggers;
-        // F3-9/CE5: `ImprintCards$` keeps its cards in the imprinted set, read as `IsImprinted`, beside the remembered
+        // `ImprintCards$` keeps its cards in the imprinted set, read as `IsImprinted`, beside the remembered
         // set `RememberObjects$` makes (a link may do both).
         const QString form = spec.rememberObjects;
         const QString imprintForm = spec.imprintObjects;
@@ -1122,7 +1110,7 @@ public:
             armEndStep(plain);
             plain->setEmblemCard(emblemName, emblemText);
             out.effects.append(plain);
-            // CE7: one entry per further player the owner word names; each is its own effect, so undo takes all.
+            // One entry per further player the owner word names; each is its own effect, so undo takes all.
             for (int i = 1; i < owners.size(); ++i) {
                 EffectStatic other = entry;
                 other.controllerId = owners[i]->getPlayerId();
@@ -1134,9 +1122,9 @@ public:
             }
             return {};
         }
-        // M2-1: `ValidTgts$ Any` + `RememberObjects$ Targeted` remembers a targeted player as it would for a
+        // `ValidTgts$ Any` + `RememberObjects$ Targeted` remembers a targeted player as it would for a
         // player-only target; a targeted card takes the card path below. A `&` value may name both kinds: each goes
-        // into the one remembered set (cards and players). F3-10: a `ValidTgts$ Player` link (spec.remembersPlayer)
+        // into the one remembered set (cards and players). A `ValidTgts$ Player` link (spec.remembersPlayer)
         // takes the same player path: the shared Defined reader would read `Targeted` as a card form.
         // A link with no ValidTgts of its own remembers its parent's targets (Will Kenrith: the Draw's player).
         const QList<EffectTarget> &rememberedTargets =
@@ -1174,7 +1162,7 @@ public:
         QList<int> playerIds;
         for (const QString &who : playerForms) {
             if (who == QLatin1String("Targeted")) {
-                // F3-10: the players the link targets.
+                // The players the link targets.
                 for (const EffectTarget &target : rememberedTargets) {
                     if (target.player && !target.card && !playerIds.contains(target.player->getPlayerId())) {
                         playerIds.append(target.player->getPlayerId());
@@ -1216,12 +1204,12 @@ public:
             return zoneName == QLatin1String(ZoneNames::TABLE) ||
                    (fromAbility && zoneName == QLatin1String(ZoneNames::EXILE));
         };
-        // Which cards the effect remembers (CE5: and which it imprints, by the same forms).
+        // Which cards the effect remembers (and which it imprints, by the same forms).
         const PlannedEffect *lateSource = nullptr; // A card not made yet
         const auto gather = [&](const QString &form, bool forRemember, QList<Server_Card *> &cards) -> QString {
             const rules::DefinedSpec defined = rules::DefinedSpec::parse(form);
             if (form == QLatin1String("Targeted")) {
-                // No ValidTgts of its own: the parent link's targets (F1).
+                // No ValidTgts of its own: the parent link's targets.
                 const QList<EffectTarget> &named =
                     rules::EffectStaticLinkSpec(link).hasValidTgts() ? ctx.targets : ctx.parentTargets;
                 if (named.isEmpty() && rules::EffectStaticLinkSpec(link).hasValidTgts() &&
@@ -1421,7 +1409,7 @@ public:
         // pruned; the zone-change count keeps a card that came back from counting.
         entry.exileOnMoved = !spec.watchesEffectSource &&
                              ((!spec.exileOnMoved.isEmpty() && !spec.watchesLeaving) || spec.endsWhenRememberedLeave);
-        // CE6: an end trigger on `IsImprinted` cards leaving the battlefield: the imprinted set is watched too.
+        // An end trigger on `IsImprinted` cards leaving the battlefield: the imprinted set is watched too.
         entry.exileOnImprintedMoved = spec.endsWhenImprintedLeave;
         entry.forgetOnMoved = !spec.forgetOnMoved.isEmpty() && !spec.watchesLeaving && !spec.watchesEffectSource;
         QString moved = !spec.exileOnMoved.isEmpty() ? spec.exileOnMoved : spec.forgetOnMoved;
@@ -1724,7 +1712,7 @@ public:
                 return QStringLiteral("which graveyard cards gain flashback is not known; apply it by hand");
             }
         } else if (!rules::EffectStaticLinkSpec(link).hasValidTgts()) {
-            // A1: `Defined$` Self / Targeted / Remembered / TriggeredCard, the forms the parser accepts.
+            // `Defined$` Self / Targeted / Remembered / TriggeredCard, the forms the parser accepts.
             const rules::DefinedSpec defined = rules::DefinedSpec::parse(rules::EffectStaticLinkSpec(link).defined());
             using Kind = rules::DefinedSpec::Kind;
             QString reason;

@@ -74,7 +74,7 @@ TEST(AbilityGrant, UnreadableAbilityNamesItsApi)
                             "SVar:Weird:AB$ NoSuchApi | Cost$ T\n");
     const AbilityGrant g = grantOf(f);
     EXPECT_FALSE(g.supported());
-    // AG1: the legacy reason stays first; the inner reasons follow with the `granted:` prefix.
+    // The legacy reason stays first; the inner reasons follow with the `granted:` prefix.
     ASSERT_GE(g.unsupported.size(), 2);
     EXPECT_EQ(g.unsupported.first(), "static-param:Continuous.AddAbility.NoSuchApi");
     for (qsizetype i = 1; i < g.unsupported.size(); ++i) {
@@ -100,7 +100,7 @@ TEST(AbilityGrant, AddSvarNeedsTheGrantorsSvar)
                             "SVar:Trig:Mode$ Taps | ValidCard$ Card.Self | Execute$ D\n"
                             "SVar:D:DB$ Draw | Defined$ You | NumCards$ 1\n");
     const AbilityGrant g = grantOf(f);
-    // AG1: a name the grantor lacks is an inert AI hint, not a refusal.
+    // A name the grantor lacks is an inert AI hint, not a refusal.
     EXPECT_FALSE(g.unsupported.contains("svar-missing:Gone"));
     EXPECT_TRUE(g.supported()) << g.unsupported.join(",").toStdString();
     EXPECT_TRUE(checkStaticLine(f, f.statics.value(0)).isEmpty());
@@ -213,7 +213,7 @@ TEST(AbilityGrant, HintSvarsAloneChangeNothing)
     EXPECT_TRUE(grantOf(hint).hintOnly);
     EXPECT_FALSE(grantOf(hint).runs);
     EXPECT_TRUE(checkStaticLine(hint, hint.statics.value(0)).isEmpty());
-    // AG1: a name that is no SVar on the face, or an SVar that is no ability line, is an inert hint too.
+    // A name that is no SVar on the face, or an SVar that is no ability line, is an inert hint too.
     const CardFace missing = lord("S:Mode$ Continuous | Affected$ Creature | AddSVar$ Nope\n");
     EXPECT_TRUE(grantOf(missing).hintOnly);
     EXPECT_TRUE(checkStaticLine(missing, missing.statics.value(0)).isEmpty());
@@ -223,7 +223,7 @@ TEST(AbilityGrant, HintSvarsAloneChangeNothing)
     EXPECT_TRUE(checkStaticLine(count, count.statics.value(0)).isEmpty());
 }
 
-// AG1: AddSVar$ never adds a reason of its own beside other keys; the line's reasons come from those keys.
+// AddSVar$ never adds a reason of its own beside other keys; the line's reasons come from those keys.
 TEST(AbilityGrant, AddSvarBesideOtherKeysNeverRefusesAlone)
 {
     const CardFace pt = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddSVar$ Nope\n");
@@ -239,7 +239,7 @@ TEST(AbilityGrant, AddSvarBesideOtherKeysNeverRefusesAlone)
     EXPECT_FALSE(reasons.contains("static-param:Continuous.AddSVar")) << reasons.join(",").toStdString();
 }
 
-// AG1: `Secondary$ True` on the outer Continuous line is a text marker in every reader of the line.
+// `Secondary$ True` on the outer Continuous line is a text marker in every reader of the line.
 TEST(AbilityGrant, SecondaryMarkerOnTheOuterLineIsIgnored)
 {
     const CardFace pt = lord("S:Mode$ Continuous | Secondary$ True | Affected$ Creature.YouCtrl | AddPower$ 1\n");
@@ -261,7 +261,7 @@ TEST(AbilityGrant, SecondaryMarkerOnTheOuterLineIsIgnored)
     EXPECT_FALSE(checkStaticLine(odd, odd.statics.value(0)).isEmpty());
 }
 
-// AG1: a refused granted line keeps the legacy reason and adds its own reasons with the `granted:` prefix.
+// A refused granted line keeps the legacy reason and adds its own reasons with the `granted:` prefix.
 TEST(AbilityGrant, RefusedGrantedLinesAddInnerReasons)
 {
     const CardFace trig = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddTrigger$ T\n"

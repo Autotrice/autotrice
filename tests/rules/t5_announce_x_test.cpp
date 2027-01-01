@@ -1,4 +1,4 @@
-// t5a-announce-x: the cost-announce parameters (Announce$, AnnounceType$, XMin$/XMax$, XColor$) and the
+// The cost-announce parameters (Announce$, AnnounceType$, XMin$/XMax$, XColor$) and the
 // LockInText text marker. The server charges the cost and records the paid X (Count$xPaid); it never asks
 // the player to announce anything, so one of these only blocks an effect when the effect reads a value
 // the server can't work out. Scripts are made-up cards.

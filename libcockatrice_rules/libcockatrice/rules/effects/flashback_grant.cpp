@@ -41,7 +41,7 @@ QStringList checkFlashbackPump(const ScriptAbility &ability, bool playerChosen, 
             out.append(QStringLiteral("param:PumpAll.ValidCards"));
         }
     } else if (!ability.has(QStringLiteral("ValidTgts"))) {
-        // A1: no ValidTgts$: the card comes from `Defined$`, read as the server's definedresolver does: Self, Targeted
+        // No ValidTgts$: the card comes from `Defined$`, read as the server's definedresolver does: Self, Targeted
         // (an earlier link's card), Remembered or TriggeredCard. Any other form stays manual.
         if (!ability.has(QStringLiteral("Defined"))) {
             out.append(QStringLiteral("targets:none"));

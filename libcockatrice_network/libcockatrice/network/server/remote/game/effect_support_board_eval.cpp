@@ -1158,7 +1158,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
         board.costCountersRemoved = ctx.spell->getCostCountersRemoved(); // the server paid `SubCounter<All/TYPE>`
     }
     if (ctx.spell && ctx.spell->getAltCostPaid() >= 0) {
-        board.altCostPaid = ctx.spell->getAltCostPaid() > 0; // CS3: recorded by CostPayer; manual leaves it unknown
+        board.altCostPaid = ctx.spell->getAltCostPaid() > 0; // Recorded by CostPayer; manual leaves it unknown
     }
     if (ctx.spell && !ctx.spell->getManaSpent().isEmpty()) {
         board.manaSpent = ctx.spell->getManaSpent(); // recorded by CostPayer; a manual cast leaves it unknown
@@ -1184,7 +1184,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
         }
     }
     if (ctx.spell && ctx.spell->getSpentFrom().known) {
-        board.spentFrom = ctx.spell->getSpentFrom(); // CS8 ledger: read at resolve and on enter
+        board.spentFrom = ctx.spell->getSpentFrom(); // Spent-mana ledger: read at resolve and on enter
     } else if (castRecord && castRecord->getSpentFrom().known) {
         board.spentFrom = castRecord->getSpentFrom();
     } else if (board.manaSpent && ctx.spell && !ctx.spell->isOfferedTrigger() && !ctx.spell->isOfferedAbility() &&

@@ -12,7 +12,7 @@ namespace rules
 namespace
 {
 /// `A & B`: every player the parts name. Only `You` and the Triggered* forms combine here - the chain-target
-/// words (`Targeted & You`) belong to their own slice - and a part no reader knows refuses the whole value.
+/// words (`Targeted & You`) are read elsewhere - and a part no reader knows refuses the whole value.
 bool parseCombinedForm(const QString &form, PlayerSpec &spec)
 {
     const QStringList pieces = PlayerSpec::joinedParts(form);

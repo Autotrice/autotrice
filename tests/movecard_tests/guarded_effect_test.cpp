@@ -102,7 +102,7 @@ const char *kScripts[][2] = {
                "SVar:X:Count$ValidHand Card.YouOwn\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"trinket", "Name:Test Trinket\nManaCost:1\nTypes:Artifact\n"},
-    // H6: a move that leaves the battlefield alone, then a step gated on the battlefield.
+    // A move that leaves the battlefield alone, then a step gated on the battlefield.
     {"recall", "Name:Test Recall\nManaCost:1 B\nTypes:Sorcery\n"
                "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Creature.YouOwn | "
                "SubAbility$ DBDraw | SpellDescription$ Return target creature card from your graveyard to your hand. "
@@ -115,7 +115,7 @@ const char *kScripts[][2] = {
               "battlefield. If you control an artifact, you may draw a card.\n"
               "SVar:DBDraw:DB$ Draw | NumCards$ 1 | Optional$ True | ConditionPresent$ Artifact.YouCtrl | "
               "ConditionCompare$ GE1\n"},
-    // H6: the gate reads the cards the move remembered, where the move left them (on the battlefield).
+    // The gate reads the cards the move remembered, where the move left them (on the battlefield).
     {"revive",
      "Name:Test Revive\nManaCost:1 B\nTypes:Sorcery\n"
      "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature.YouOwn | "
@@ -464,7 +464,7 @@ TEST_F(GuardedEffectTest, ARegisteredFamilyConditionIsNotReadBeforeTheEarlierSte
     EXPECT_EQ(clues, 1);
 }
 
-/// H6: the support check no longer calls the gate "after-changezone" when the earlier move stays off the battlefield.
+/// The support check no longer calls the gate "after-changezone" when the earlier move stays off the battlefield.
 TEST_F(GuardedEffectTest, AMoveOffTheBattlefieldDoesNotDisturbABattlefieldGate)
 {
     const auto reasonsOf = [&](const char *key) {
@@ -510,7 +510,7 @@ TEST_F(GuardedEffectTest, AGraveyardReturnThenAFailingBoardGateStillReturnsTheCa
     EXPECT_EQ(int(hand->getCards().size()), before);
 }
 
-/// H6: a gate on the cards the earlier move remembered onto the battlefield is no longer refused as "after-changezone".
+/// A gate on the cards the earlier move remembered onto the battlefield is no longer refused as "after-changezone".
 TEST_F(GuardedEffectTest, AGateOnCardsTheMoveRememberedOntoTheBattlefieldIsSupported)
 {
     const auto reasonsOf = [&](const char *key) {

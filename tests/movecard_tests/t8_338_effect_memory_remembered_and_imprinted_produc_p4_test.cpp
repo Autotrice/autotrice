@@ -1,5 +1,5 @@
 /** @file t8_338_effect_memory_remembered_and_imprinted_produc_p4_test.cpp
- *  @brief Focused slice tests
+ *  @brief Focused tests
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

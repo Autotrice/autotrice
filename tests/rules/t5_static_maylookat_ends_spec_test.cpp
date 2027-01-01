@@ -1,4 +1,4 @@
-// t5b-static-maylookat-ends: the look part of a MayLookAt static beyond the plain top-of-library form
+// The look part of a MayLookAt static beyond the plain top-of-library form
 // (a host in the command zone, a condition on the host, a zone list, a standalone exile look), and an
 // Effect whose own trigger ends it while its MayPlay grants are stored. Scripts are made-up cards in
 // Forge's syntax; the shapes are the ones Forge cards use.

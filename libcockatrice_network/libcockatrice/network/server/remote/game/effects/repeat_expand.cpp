@@ -47,7 +47,7 @@ void repeatPasses(const rules::ScriptAbility &link,
         ctx.svars ? rules::ScriptAbility::parse(ctx.svars->value(head)) : rules::ScriptAbility();
     int times = 0;
     if (stops && first.isValid() && !linkSpec.hasMaxRepeat()) {
-        times = 1; // RP1: do-while, the first pass always runs; the marker measures whether another follows
+        times = 1; // Do-while, the first pass always runs; the marker measures whether another follows
     } else if (!first.isValid() || !amountOf(link, QStringLiteral("MaxRepeat"), ctx, &times)) {
         *halted = true;
         *refusal = QStringLiteral("can't work out how many times to repeat (MaxRepeat$ %1); resolve it by hand")

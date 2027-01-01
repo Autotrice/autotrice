@@ -89,7 +89,7 @@ const char *kScripts[][2] = {
                 "SVar:PayBeforeETB:DB$ Sacrifice | SacValid$ Forest | Defined$ You | RememberSacrificed$ True | "
                 "SubAbility$ MoveToGraveyard\n"
                 "SVar:MoveToGraveyard:DB$ ChangeZone | Defined$ Self | Origin$ Stack | Destination$ Graveyard\n"},
-    // S5c: standing BeginPhase skips.
+    // Standing BeginPhase skips.
     {"slow", "Name:Test Slow\nManaCost:2\nTypes:Enchantment\n"
              "R:Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Upkeep | Skip$ True | "
              "Description$ Skip your upkeep step.\n"},
@@ -320,7 +320,7 @@ TEST_F(ReplaceMoved2Test, StunCountersDoNothingWithAutomationOff)
     EXPECT_EQ(golem->getCounter(stun), 2);
 }
 
-// S5c: a standing BeginPhase skip is applied for any step, by the line's controller or for every player.
+// A standing BeginPhase skip is applied for any step, by the line's controller or for every player.
 TEST_F(ReplaceMoved2Test, AStandingUpkeepSkipSkipsTheStep)
 {
     startGame();
@@ -426,7 +426,7 @@ TEST_F(ReplaceMoved2Test, TheEnchantedPlayersDyingCardsGoToTheLibraryBottom)
     EXPECT_TRUE(untouched.zone.isEmpty());
 }
 
-// The two forms below are backlog (8 cards each by body, under the ten that earns a slice): they must stay refused.
+// The two forms below are rare: they must stay refused.
 TEST_F(ReplaceMoved2Test, PayBeforeEtbStaysManual)
 {
     const auto lookup = server.library.find(QStringLiteral("Test Outpost"));

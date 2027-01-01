@@ -1,5 +1,5 @@
 /** @file clone_gain_ability_test.cpp
- *  @brief Clone GainThisAbility: Clone GainThisAbility
+ *  @brief Clone GainThisAbility
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -322,7 +322,7 @@ TEST_F(CloneGainAbilityTest, OtherFormsAreRefusedAndChangeNothing)
         EXPECT_FALSE(planClone(*this, QString::fromLatin1(line), sub, forest, plan).isEmpty()) << line;
         EXPECT_TRUE(plan.effects.isEmpty()) << line;
     }
-    // Q5a: the sub-ability form (the card's own DBCopy link, run as SubAbility$ of its root ability) is read: the
+    // The sub-ability form (the card's own DBCopy link, run as SubAbility$ of its root ability) is read: the
     // copy keeps the root ability and the SVar. A line no SVar holds is still refused (loop above).
     const rules::CardFace *face = serverrules::printedFaceOf(server.library, sub);
     ASSERT_NE(face, nullptr);

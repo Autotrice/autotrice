@@ -130,19 +130,8 @@ int turnsUntilTurnOf(Server_Game *game, int playerId)
 
 QString zoneNameFor(const QString &affectedZone)
 {
-    if (affectedZone == QLatin1String("Graveyard")) {
-        return ZoneNames::GRAVE;
-    }
-    if (affectedZone == QLatin1String("Exile")) {
-        return ZoneNames::EXILE;
-    }
-    if (affectedZone == QLatin1String("Sideboard")) {
-        return ZoneNames::SIDEBOARD; // "outside the game"
-    }
-    if (affectedZone == QLatin1String("Hand")) {
-        return ZoneNames::HAND;
-    }
-    return ZoneNames::DECK;
+    // Sideboard is "outside the game"; an AffectedZone$ that names no zone is the library, Forge's default.
+    return rules::serverZoneOfForgeWordOr(affectedZone, ZoneNames::DECK);
 }
 
 /// Whether a permission's AffectedZone$ (one word or a list) covers @p zoneName, the zone a card is cast from.
@@ -384,7 +373,7 @@ void addStaticPermissions(Server_Game *game,
         return;
     }
     PlayPermissionBook &book = game->getPlayBook();
-    // R6a: MayPlay statics other permanents grant (`AddStaticAbility$`), read for each receiver as its own.
+    // MayPlay statics other permanents grant (`AddStaticAbility$`), read for each receiver as its own.
     const StaticGrants playGrants(game, library, false, false, true);
     // A static grants to the controller of its host (the player whose battlefield it is on, else the owner), unless
     // `MayPlayPlayer$` names someone else: then the hosts of every player are read.
@@ -426,7 +415,7 @@ void addStaticPermissions(Server_Game *game,
                     }
                     return *board;
                 };
-                // R6a: @p svarFace holds the line's SVars (the host's own face, or the grantor's for a granted line);
+                // @p svarFace holds the line's SVars (the host's own face, or the grantor's for a granted line);
                 // @p grantSvar names the granted line, empty for a printed one.
                 auto handleStatic = [&](const rules::CardFace &svarFace, const rules::ScriptAbility &ability, int si,
                                         const QString &grantSvar) {
@@ -485,14 +474,14 @@ void addStaticPermissions(Server_Game *game,
                         out.append(book.liveLimitOffers(group, freshForGroup));
                     }
                 };
-                // R6a: liveStaticsOf adds a Station line's grants while its threshold holds (Exploration Broodship);
+                // liveStaticsOf adds a Station line's grants while its threshold holds (Exploration Broodship);
                 // a Station permanent is on the battlefield, so the other zones keep the plain printed list.
                 const bool onTable = hostZoneName == ZoneNames::TABLE;
                 const QList<rules::ScriptAbility> live = onTable ? liveStaticsOf(source, *face) : face->statics;
                 for (int si = 0; si < live.size(); ++si) {
                     handleStatic(*face, live[si], si, {});
                 }
-                // R6a: AddStaticAbility$ MayPlay lines other permanents grant this one, and the
+                // AddStaticAbility$ MayPlay lines other permanents grant this one, and the
                 // `staticAbilities$` MayPlay line an Animate gave a card kept in exile (Monk Class).
                 if ((onTable || hostZoneName == ZoneNames::EXILE) && !playGrants.empty()) {
                     for (const GrantedStatic &granted : playGrants.of(source)) {
@@ -1143,9 +1132,7 @@ bool castFlashThroughPriceOnlyStatic(Server_Game *game,
             if (!spec.zone.isEmpty() && !originZone.isEmpty()) {
                 bool covered = false;
                 for (const QString &trimmed : rules::splitTrimmed(spec.zone, QLatin1Char(','))) {
-                    const QString name = trimmed == QLatin1String("Hand")      ? QString(ZoneNames::HAND)
-                                         : trimmed == QLatin1String("Command") ? QString(ZoneNames::COMMAND)
-                                                                               : zoneNameFor(trimmed);
+                    const QString name = zoneNameFor(trimmed);
                     covered = covered || name == originZone;
                 }
                 if (!covered) {
@@ -1393,7 +1380,7 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone, const
             }
         }
     }
-    // AG3: an Animate's `staticAbilities$` AdjustLandPlays line. The buff is the grant (it ends with its duration, the
+    // An Animate's `staticAbilities$` AdjustLandPlays line. The buff is the grant (it ends with its duration, the
     // permanent leaving or the resolve being undone); the line is the animating card's SVar, held by the permanent's
     // controller. A later lose-all-abilities on the permanent drops it.
     for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
@@ -2048,7 +2035,7 @@ void fillPlayState(Server_Game *game, int playerId, ServerInfo_PlayerProperties 
 
 namespace
 {
-/// M1-4: notes, for each card of @p move, the permanents whose permission lets @p playerId play it from where it is.
+/// Notes, for each card of @p move, the permanents whose permission lets @p playerId play it from where it is.
 void noteCastThroughSources(Server_Game *game,
                             const rules::CardScriptLibrary &library,
                             int playerId,
@@ -2099,7 +2086,7 @@ PlayCheck beginManualPlay(Server_Game *game, int playerId, const GameCommand &co
     }
     const Command_MoveCard &move = command.GetExtension(Command_MoveCard::ext);
     const int startId = move.has_start_player_id() ? move.start_player_id() : playerId;
-    // M1-4: a card put on the caster's stack from a zone it may be cast from through a permission. The permitting
+    // A card put on the caster's stack from a zone it may be cast from through a permission. The permitting
     // sources are noted now: "exiled with this" and a spent once-per-turn permission cannot be read after the move.
     if (move.target_zone() == ZoneNames::STACK && move.target_player_id() == playerId &&
         (move.start_zone() == ZoneNames::GRAVE || move.start_zone() == ZoneNames::EXILE ||
@@ -2120,7 +2107,7 @@ PlayCheck beginManualPlay(Server_Game *game, int playerId, const GameCommand &co
         }
     }
     check.startZone = QString::fromStdString(move.start_zone());
-    // CS7: a land played through a permission notes its sources like a spell cast through one (the move is one zone
+    // A land played through a permission notes its sources like a spell cast through one (the move is one zone
     // change; finishManualPlay raises LandPlayed once it has happened).
     if (move.start_zone() == ZoneNames::GRAVE || move.start_zone() == ZoneNames::EXILE ||
         move.start_zone() == ZoneNames::DECK || move.start_zone() == ZoneNames::SIDEBOARD) {

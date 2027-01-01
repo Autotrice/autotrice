@@ -1,6 +1,6 @@
 /** @file t8_503_six_one_card_casting_and_cost_pieces_test.cpp
  *  @brief Six one-card casting and cost pieces.
- *         Slice 503's first card, Wall of Shadows: a `SourceCanOnlyTarget$ Wall` CantTarget static refuses a spell
+ *         Wall of Shadows: a `SourceCanOnlyTarget$ Wall` CantTarget static refuses a spell
  *         or ability whose own target line can target only Walls, and nothing else.
  *         Uses made-up scripts only.
  *  @ingroup Tests

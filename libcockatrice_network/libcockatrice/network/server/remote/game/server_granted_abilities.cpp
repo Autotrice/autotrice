@@ -28,6 +28,7 @@
 #include <libcockatrice/rules/link_specs/granted_abilities_link_spec.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <map>
 #include <memory>
@@ -43,7 +44,7 @@ struct GrantedOnBoard
     GrantedStatic line;
 };
 
-/// J2d: the grant sits on a `RemoveAllAbilities$` line, which removes first and grants after ("loses all abilities and
+/// The grant sits on a `RemoveAllAbilities$` line, which removes first and grants after ("loses all abilities and
 /// has ..."), so the grant outlives that line's own removal.
 bool lineRemovesAbilities(const ContinuousStatic &line)
 {
@@ -198,7 +199,7 @@ StaticGrants::StaticGrants(Server_Game *_game,
       panharmoniconLines(_panharmoniconLines), replacementLines(_replacementLines)
 {
     if (combatLines || costLines || playLines) {
-        // AG2/AG4: an Animate buff's statics are read by the combat, cost and play-permission readers
+        // An Animate buff's statics are read by the combat, cost and play-permission readers
         // (grantedAbilityLine returns them for the receiver).
         anyAnimated = hasAnyGrantedLines(game, GrantedLineKind::Statics);
     }
@@ -264,7 +265,7 @@ QList<GrantedStatic> StaticGrants::of(const Server_Card *receiver) const
         return result;
     }
     if (anyAnimated && zone->getPlayer()) {
-        // AG2: an Animate's `staticAbilities$`. The buff is the grant (it ends with its duration, the permanent leaving
+        // An Animate's `staticAbilities$`. The buff is the grant (it ends with its duration, the permanent leaving
         // or the resolve being undone); the line and its SVars come from the animating card's face. "Self" is the
         // receiver, so the line is held by the receiver. A later lose-all-abilities drops the line.
         for (const LiveGrantedLine &entry : liveGrantedLines(game, receiver, GrantedLineKind::Statics)) {
@@ -563,7 +564,7 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
     for (const serverrules::EffectStaticSource &effect : effectSources) {
         visit({effect.controller, effect.card, effect.face, &effect.ability, &effect, false, effect.timestamp});
     }
-    // CS6: an effect bound to a spell (`ForgetOnCast$`) applies to that spell only.
+    // An effect bound to a spell (`ForgetOnCast$`) applies to that spell only.
     if (card) {
         const QList<serverrules::EffectStaticSource> scoped = serverrules::scopedEffectStaticSources(game, library);
         for (const serverrules::EffectStaticSource &effect : scoped) {
@@ -951,10 +952,8 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
             for (const QString &zoneWord : gains.zones) {
                 const bool table = zoneWord == QLatin1String("Battlefield");
                 const bool libraryZone = zoneWord == QLatin1String("Library");
-                const Server_CardZone *zone = player->getZones().value(
-                    table         ? ZoneNames::TABLE
-                    : libraryZone ? ZoneNames::DECK
-                                  : (zoneWord == QLatin1String("Graveyard") ? ZoneNames::GRAVE : ZoneNames::EXILE));
+                const Server_CardZone *zone =
+                    player->getZones().value(rules::serverZoneOfForgeWordOr(zoneWord, ZoneNames::EXILE));
                 if (!zone) {
                     continue;
                 }

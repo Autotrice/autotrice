@@ -269,7 +269,7 @@ TEST(T8833DigKeys, ExplosionOfRiches)
 {
     expectNoReasons("e/explosion_of_riches.txt");
 }
-// Still refused: `Count$Freerunning.X.2` has no reader (count_expr.cpp was claimed by another slice), and
+// Still refused: `Count$Freerunning.X.2` has no reader, and
 // `SetChosenPlayer$` needs a chain-level chosen player the Dig handler cannot set.
 TEST(T8833DigKeys, MonasteryRaidStaysRefused)
 {

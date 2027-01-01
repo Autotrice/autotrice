@@ -1,5 +1,5 @@
 // Player choices, small single-effect pieces 1 of 2 (Choose- forms, Random picks, Choose-source
-// forms). One test per coverage reason this slice is measured on: the form the server reads, or the exact
+// forms). One test per coverage reason: the form the server reads, or the exact
 // reason that keeps it manual. Scripts are made-up cards unless the shape is a real card's.
 
 #include <QMap>

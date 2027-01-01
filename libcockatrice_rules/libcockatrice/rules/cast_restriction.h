@@ -79,7 +79,7 @@ struct CastRestrictionStatic
     /// `Caster$ Player.withMostPermanentInPlay` (CantBeCast): the caster must control more permanents than each
     /// other player (a tie names nobody).
     bool casterMostPermanents = false;
-    /// I1: `Caster$ Opponent.attackedWithCreaturesThisTurn` / `You.attackedWithCreaturesThisTurn` (CantBeCast): only a
+    /// `Caster$ Opponent.attackedWithCreaturesThisTurn` / `You.attackedWithCreaturesThisTurn` (CantBeCast): only a
     /// caster who has declared an attack with a creature this turn is restricted.
     bool casterAttackedThisTurn = false;
     /// A `Caster$` suffix that names a player relative to the static's source (CantBeCast): the server works out

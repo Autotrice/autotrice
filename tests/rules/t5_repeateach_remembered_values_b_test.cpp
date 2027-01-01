@@ -1,4 +1,4 @@
-// t5a-repeateach-remembered-values-b: an inner link of a RepeatEach reads the iteration object through
+// An inner link of a RepeatEach reads the iteration object through
 // Remembered/Imprinted on keys other than Defined/ValidCards/Choices/ChangeType (AttachedTo, EffectOwner, Object...).
 // The pass frames the iteration's card as the remembered one, and player-valued keys are rewritten to the
 // iteration's player. Scripts are made-up cards.
@@ -75,9 +75,9 @@ TEST(T5RepeateachRememberedValuesB, ChoiceTitleAppendRememberedIsTextOnly)
 
 TEST(T5RepeateachRememberedValuesB, ChangeZoneChooserAlreadyReadsTheIterationPlayer)
 {
-    // Handled before this slice (J4c): with both the chooser and the zone's player on the iteration, the check's
+    // Also handled: with both the chooser and the zone's player on the iteration, the check's
     // "chooser is the zone's player" holds. A Chooser$ Remembered with no DefinedPlayer stays manual (zone.cpp's
-    // chooser check is owned by another slice).
+    // chooser check lives elsewhere).
     const char *script =
         "SVar:DBA:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | "
         "Chooser$ Remembered | DefinedPlayer$ Remembered | Mandatory$ True\n";
@@ -86,7 +86,7 @@ TEST(T5RepeateachRememberedValuesB, ChangeZoneChooserAlreadyReadsTheIterationPla
 
 TEST(T5RepeateachRememberedValuesB, TokenOwnerAlreadyReadsTheIterationPlayer)
 {
-    // Handled before this slice: a token owned by the iteration's player.
+    // Also handled: a token owned by the iteration's player.
     const char *script = "SVar:DBA:DB$ Token | TokenScript$ role_cursed | TokenOwner$ Remembered\n";
     EXPECT_TRUE(supported(kRepeatPlayers, script)) << reasonsOf(kRepeatPlayers, script).toStdString();
 }

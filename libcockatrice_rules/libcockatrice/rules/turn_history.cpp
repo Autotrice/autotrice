@@ -294,7 +294,7 @@ std::optional<int> TurnHistory::countCasts(const SpellFilter &filter,
                                            const QStringList &distinctTypes,
                                            bool greatestManaValue) const
 {
-    // Q1b: `CastSaSource` compares a cast entry with the resolving source. The source's mana cost is read from its
+    // `CastSaSource` compares a cast entry with the resolving source. The source's mana cost is read from its
     // own cast entry (a resolving spell was cast this turn), so the `$CardManaCost` form needs no board.
     QString sourceManaCost;
     bool sourceManaCostKnown = false;

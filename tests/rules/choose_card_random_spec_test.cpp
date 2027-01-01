@@ -1,4 +1,4 @@
-// M3-1: ChooseCard AtRandom and TgtZone (40 cards): M3-1: ChooseCard AtRandom and TgtZone (40 cards)
+// ChooseCard AtRandom and TgtZone (40 cards)
 // Scripts are made-up cards.
 
 #include "test_helpers.h"
@@ -57,7 +57,7 @@ TEST(ChooseCardRandomSpecTest, TgtZoneReadsTheGraveyardOnly)
     EXPECT_FALSE(supported("ChooseCard | ValidTgts$ Permanent.YouOwn | TgtZone$ Hand | DefinedCards$ Targeted"));
 }
 
-// Q3b1: ChooseCard from the chooser's library or graveyard.
+// ChooseCard from the chooser's library or graveyard.
 TEST(ChooseCardRandomSpecTest, LibraryPoolIsTheCardsAnEarlierLinkRemembered)
 {
     EXPECT_TRUE(supported("ChooseCard | Defined$ You | Amount$ 1 | Choices$ Card.IsRemembered | Mandatory$ True | "
@@ -138,19 +138,19 @@ TEST(ChooseCardRandomSpecTest, GraveyardChooserForms)
 
 TEST(ChooseCardRandomSpecTest, DefinedCardsFromTargetsAreSupported)
 {
-    // Q3b2: the pool is the cards a link (or the parent link) targeted, with no Choices$
+    // The pool is the cards a link (or the parent link) targeted, with no Choices$
     EXPECT_TRUE(supported("ChooseCard | DefinedCards$ Targeted | Mandatory$ True | Amount$ 1"));
     EXPECT_TRUE(supported("ChooseCard | DefinedCards$ ParentTarget | Mandatory$ True"));
     EXPECT_TRUE(supported("ChooseCard | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2 | DefinedCards$ Targeted | "
                           "Mandatory$ True"));
-    // a pool this slice doesn't read, and one that also names Choices$, stay manual
+    // a pool that isn't read, and one that also names Choices$, stay manual
     EXPECT_FALSE(supported("ChooseCard | DefinedCards$ TriggeredCard | Mandatory$ True"));
     EXPECT_FALSE(supported("ChooseCard | DefinedCards$ RememberedLKI.ControlledBy ChosenPlayer"));
     EXPECT_FALSE(supported("ChooseCard | DefinedCards$ Targeted | Choices$ Creature"));
     const ChooseCardSpec spec = ChooseCardSpec::parse(ScriptAbility::parse("DB$ ChooseCard | DefinedCards$ Targeted"));
     EXPECT_EQ(spec.definedCards, QStringLiteral("Targeted"));
     EXPECT_TRUE(spec.reasons.isEmpty());
-    // Q8b: without Choices$ every card in the zone is on offer (Forge's fallback), so a bare ChooseCard is read.
+    // Without Choices$ every card in the zone is on offer (Forge's fallback), so a bare ChooseCard is read.
     EXPECT_TRUE(ChooseCardSpec::parse(ScriptAbility::parse("DB$ ChooseCard | Mandatory$ True")).reasons.isEmpty());
 }
 

@@ -30,12 +30,12 @@
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
-#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_mana.pb.h>
+#include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_flip_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
@@ -48,7 +48,6 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
-
 
 namespace
 {
@@ -379,17 +378,18 @@ protected:
 };
 
 #define NEED_SCRIPTS()                                                                                                 \
-    if (realScript("e/exalted_angel.txt").isEmpty()) {                                                          \
+    if (realScript("e/exalted_angel.txt").isEmpty()) {                                                                 \
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";                                                                   \
     }
 
 /// Casts @p name onto the stack and returns the spell.
-#define CAST(spell, name, p) Server_Card *spell = put(p, name, ZoneNames::STACK); ASSERT_NE(spell, nullptr)
-
+#define CAST(spell, name, p)                                                                                           \
+    Server_Card *spell = put(p, name, ZoneNames::STACK);                                                               \
+    ASSERT_NE(spell, nullptr)
 
 /// Moves @p card between the sender's zones as a client's Command_MoveCard does, face down when asked.
-static Response::ResponseCode moveByCommand(Server_Player *p, Server_Card *card, const char *from, const char *to,
-                                            bool faceDown)
+static Response::ResponseCode
+moveByCommand(Server_Player *p, Server_Card *card, const char *from, const char *to, bool faceDown)
 {
     GameCommand command;
     auto *cmd = command.MutableExtension(Command_MoveCard::ext);
@@ -483,7 +483,7 @@ static QList<Server_Card *> offers(Server_Player *player)
 }
 
 #define NEED_MORPH_SCRIPTS()                                                                                           \
-    if (realScript("e/exalted_angel.txt").isEmpty() || realScript("a/alley_assailant.txt").isEmpty()) {               \
+    if (realScript("e/exalted_angel.txt").isEmpty() || realScript("a/alley_assailant.txt").isEmpty()) {                \
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";                                                                   \
     }
 
@@ -1009,12 +1009,41 @@ TEST_F(MorphTest, RaisedMorphCostLeavesDisguiseAndCloakAlone)
     EXPECT_EQ(pool(p, "x"), 0);
 
     MORPH_ONTO_TABLE(bear, "Test Bear", p);
-    bear->setCloaked(true);
+    bear->setFaceDownBy(FaceDownBy::Cloak);
     setPool(p, "g", 1);
     setPool(p, "x", 1);
     ASSERT_EQ(turnFaceUp(p, bear, true), Response::RespOk);
     EXPECT_FALSE(bear->getFaceDown());
     EXPECT_EQ(pool(p, "x"), 0);
+}
+
+// #4853: undoing the turn-up puts back how the permanent came to be face down, and with it the ward {2}, even after the
+// player turned it down and up by hand in between.
+TEST_F(MorphTest, UndoingADisguiseTurnUpPutsTheWardBack)
+{
+    startGame();
+    Server_Player *p = players[0];
+    MORPH_ONTO_TABLE(elf, "Test Disguise", p);
+    ASSERT_EQ(elf->getFaceDownBy(), FaceDownBy::Disguise);
+    setPool(p, "g", 1);
+    setPool(p, "x", 1);
+    ASSERT_EQ(turnFaceUp(p, elf, true), Response::RespOk);
+    {
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_FlipCard::ext);
+        cmd->set_zone(ZoneNames::TABLE);
+        cmd->set_card_id(elf->getId());
+        cmd->set_face_down(true);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(p->processGameCommand(command, rc, ges), Response::RespOk);
+    }
+    EXPECT_EQ(elf->getFaceDownBy(), FaceDownBy::Other) << "turned face down by hand";
+    ASSERT_EQ(turnFaceUp(p, elf, false), Response::RespOk);
+    GameEventStorage ges;
+    ASSERT_EQ(undoMana(p, ges), Response::RespOk);
+    EXPECT_TRUE(elf->getFaceDown());
+    EXPECT_EQ(elf->getFaceDownBy(), FaceDownBy::Disguise);
 }
 
 // "This doesn't affect the cost to cast creature spells face down", and a face-down source has no abilities, so it

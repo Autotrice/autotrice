@@ -87,7 +87,7 @@ def parse_decklist(text):
 
 
 def split_commanders(text):
-    # " / " (single slash) separates partners in the S1 converter's deck files; "//" is a split or MDFC card.
+    # " / " (single slash) separates partners in the converter's deck files; "//" is a split or MDFC card.
     parts = re.split(r"\s*(?:\n|;|\+| & |(?<!/)\s/\s(?!/))\s*", text.strip())
     return [normalize_name(p) for p in parts if p.strip()]
 

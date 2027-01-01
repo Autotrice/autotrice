@@ -1480,7 +1480,7 @@ TEST_F(LibrarySearchTest, HarmlessOuterLineMarkersAreRead)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    // `Secondary$ True` / `LockInText$ True` only say a line's text is printed elsewhere (ability_grant.cpp AG1).
+    // `Secondary$ True` / `LockInText$ True` only say a line's text is printed elsewhere (ability_grant.cpp).
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | "
                                                     "Secondary$ True")),
               QStringList{});
@@ -1547,7 +1547,7 @@ TEST_F(LibrarySearchTest, AnOptionalBattlefieldPickLetsTheCasterDecline)
     EXPECT_TRUE(players[0]->getZones().value(ZoneNames::TABLE)->getCards().contains(bear)) << "declining moves nothing";
 }
 
-// Z6: `WithMayLook$ True` on a hand card exiled face down keeps it lookable by the chooser; without it the card is
+// `WithMayLook$ True` on a hand card exiled face down keeps it lookable by the chooser; without it the card is
 // hidden like any other face-down exile.
 TEST_F(LibrarySearchTest, AHandCardExiledFaceDownIsLookableOnlyWithWithMayLook)
 {
@@ -1618,7 +1618,7 @@ TEST_F(LibrarySearchTest, WithMayLookNeedsAFaceDownExile)
             .contains(QStringLiteral("param:ChangeZone.WithMayLook")));
 }
 
-// Z6: `Optional$ You` on a targeted move asks the caster after targeting; declining moves nothing.
+// `Optional$ You` on a targeted move asks the caster after targeting; declining moves nothing.
 TEST_F(LibrarySearchTest, AnOptionalTargetedMoveAsksAndMayBeDeclined)
 {
     startGame();

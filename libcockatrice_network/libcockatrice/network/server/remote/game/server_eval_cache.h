@@ -241,7 +241,7 @@ struct BoardEvalCache
     /// Some static or effect has `RemoveKeyword$`, or grants (or may grant) a static that has it.
     bool anyRemoveKeyword = false;
     bool anyStaticGrantor = false;
-    /// R6a: some permanent's static has `AddReplacementEffect$`: granted replacement lines exist to read.
+    /// Some permanent's static has `AddReplacementEffect$`: granted replacement lines exist to read.
     bool anyReplacementGrantor = false;
     bool anyColorEffectOrBuff = false;
     bool anyTriggerGrant = false;

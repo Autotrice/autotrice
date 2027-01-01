@@ -448,7 +448,7 @@ TEST_F(RemoveTypesStaticTest, TypeTestsStayGuardedWhileATypeIsInDoubt)
     EXPECT_TRUE(anyTypeChange());
     move(players[0], unread, ZoneNames::GRAVE);
     EXPECT_FALSE(anyTypeChange());
-    // J2d: an ungated creature-type removal whose selector reads no type is applied in layer order by factsOf, so it
+    // An ungated creature-type removal whose selector reads no type is applied in layer order by factsOf, so it
     // no longer blocks type tests (it did before: a Zombie-making equipment left every creature count unknown).
     put(players[0], "Test Mantle", ZoneNames::TABLE);
     EXPECT_FALSE(anyTypeChange());

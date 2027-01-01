@@ -1,5 +1,5 @@
 /** @file token_mana_amount_test.cpp
- *  @brief A3: Token.TokenAmount and Mana.Amount: A3: Token.TokenAmount and Mana.Amount
+ *  @brief Token.TokenAmount and Mana.Amount
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

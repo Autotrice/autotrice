@@ -199,7 +199,7 @@ inline int replacedLifeGain(const rules::CardScriptLibrary &library,
     return result.state;
 }
 
-/// S5c: the life @p loser really loses when @p amount is lost (damage when @p isDamage): each face-up battlefield
+/// The life @p loser really loses when @p amount is lost (damage when @p isDamage): each face-up battlefield
 /// permanent's or resolved Effect's `LifeReducedLine` about that player applies once (CR 614.5), limiting the loss so
 /// the total does not drop below the highest floor (`Worship`, `Ali from Cairo`, `Elderscale Wurm`, `Angel of Grace`).
 /// When a line the server can't apply could apply, @p amount is returned unchanged and @p unknownReplacer names the
