@@ -211,7 +211,12 @@ TEST_F(AttachEffectTest, ResolvingAnAuraAttachesIt)
     ASSERT_NE(aura, nullptr);
     const int auraId = aura->getId();
     ASSERT_EQ(arrow(players[0], aura, bear), Response::RespOk);
-    ASSERT_EQ(resolve(players[0], aura), Response::RespOk);
+    Command_ResolveCard cmd;
+    cmd.set_card_id(auraId);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
+    EXPECT_TRUE(announced(ges, Event_GameLogNotice::AURA_ATTACHED));
 
     EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 0);
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCards().size(), 0);

@@ -19,11 +19,9 @@
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
-#include "server_response_containers.h"
 
 #include <QMap>
 #include <algorithm>
-#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_limits.h>

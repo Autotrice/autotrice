@@ -67,6 +67,9 @@ const char *kScripts[][2] = {
                 "A:SP$ PutCounter | Choices$ Creature.YouCtrl | CounterType$ P1P1 | CounterNum$ 1\n"},
     {"twokind", "Name:Test Twokind\nManaCost:R\nTypes:Sorcery\n"
                 "A:SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1,CHARGE | CounterNum$ 2\n"},
+    {"sower", "Name:Test Sower\nManaCost:G\nTypes:Sorcery\n"
+              "A:SP$ PutCounter | Defined$ Valid Creature | CounterType$ P1P1 | CounterNumPerDefined$ X\n"
+              "SVar:X:Number$2\n"},
     {"linker", "Name:Test Linker\nManaCost:G\nTypes:Sorcery\n"
                "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ 1 | NumDef$ 1 | SubAbility$ DBPut\n"
                "SVar:DBPut:DB$ PutCounter | Defined$ Targeted | CounterType$ P1P1 | CounterNum$ 2\n"},
@@ -85,6 +88,10 @@ const char *kScripts[][2] = {
                 "SVar:X:ReplaceCount$CounterNum/Twice\n"},
     {"oddity", "Name:Test Oddity\nManaCost:G\nTypes:Enchantment\n"
                "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.YouCtrl | "
+               "ReplaceWith$ Mystery | Description$ something odd\n"
+               "SVar:Mystery:DB$ Draw | NumCards$ 1\n"},
+    {"grudge", "Name:Test Grudge\nManaCost:G\nTypes:Enchantment\n"
+               "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature | ValidSource$ You | "
                "ReplaceWith$ Mystery | Description$ something odd\n"
                "SVar:Mystery:DB$ Draw | NumCards$ 1\n"},
     {"poisoner", "Name:Test Poisoner\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\n"
@@ -143,7 +150,7 @@ std::string makeDeck(const QStringList &extra = {})
     for (const char *name :
          {"Test Adapter", "Test Hued", "Test Monster", "Test Chooser", "Test Chooser", "Test Twokind", "Test Linker",
           "Test Remover", "Test Scales", "Test Doubler", "Test Poisoner", "Test Oddity", "Test Lifehydra",
-          "Test Energizer", "Test Energizer", "Test Venom"}) {
+          "Test Energizer", "Test Energizer", "Test Venom", "Test Grudge", "Test Sower"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 40; ++i) {
@@ -758,6 +765,20 @@ TEST_F(CounterDefinedTest, ALineTheServerCannotReadKeepsTheEffectByHand)
     GameEventStorage ges;
     EXPECT_NE(resolve(players[0], put2, ges), Response::RespOk);
     EXPECT_EQ(countOf(bear, "+1/+1"), 0);
+}
+
+/// The line is about counters its controller puts. The caster puts these, so it must not stop them when they are put,
+/// though the creature's controller is the line's controller.
+TEST_F(CounterDefinedTest, AnUnreadLineAboutAnotherPlayersPutsLetsTheCastersCountersOn)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    put(players[1], "Test Grudge", ZoneNames::TABLE);
+    Server_Card *put2 = put(players[0], "Test Sower", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], put2, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(countOf(bear, "+1/+1"), 2);
+    EXPECT_TRUE(noticesOf(ges, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED).isEmpty());
 }
 
 TEST_F(CounterDefinedTest, AnUnreadLineAboutPoisonLeavesCreaturesAlone)

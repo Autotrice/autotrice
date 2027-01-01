@@ -52,6 +52,7 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"ogre", "Name:Test Ogre\nManaCost:4 G\nTypes:Creature Ogre\nPT:4/4\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
+    {"blank", "Name:Test Blank\nManaCost:1\n"}, // no Types line: whether it is a land is unknown
     {"connive2", "Name:Test Connive Two\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Connive | ValidTgts$ Creature.YouCtrl | "
                  "ConniveNum$ 2\n"},
     {"connive1", "Name:Test Connive One\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Connive | ValidTgts$ Creature.YouCtrl\n"},
@@ -75,6 +76,8 @@ std::string makeDeck()
         deck.addCard("Forest", "main");
     }
     deck.addCard("Test Bear", "main");
+    deck.addCard("Test Blank", "main");
+    deck.addCard("Test Unscripted", "main");
     deck.addCard("Test Dig Body", "main");
     deck.addCard("Test Draw Body", "main");
     deck.addCard("Test Connive Chain", "main");
@@ -584,6 +587,30 @@ TEST_F(ConniveNFlowTest, ReplacedDrawInAChainThatCannotPauseStaysManual)
     EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), deckBefore);
     EXPECT_EQ(plusCounters(bear), 0);
     EXPECT_EQ(players[0]->getLifeTotal(), life);
+}
+
+/// A discarded card whose types are unknown leaves the counter to the player, and says so.
+TEST_F(ConniveNFlowTest, DiscardingACardOfUnknownTypesSaysTheCounterIsByHand)
+{
+    Server_Card *bear = startWithBear();
+    Server_Card *blank = put(players[0], "Test Unscripted", ZoneNames::HAND);
+    Server_Card *spell = stackSpell("Test Connive One");
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    const PendingResolve *pending = pendingQuestion();
+    ASSERT_NE(pending, nullptr);
+    GameEventStorage next;
+    Command_PromptResponse response;
+    response.set_prompt_id(pending->promptId);
+    for (int i = 0; i < pending->spec.options.size(); ++i) {
+        if (pending->spec.options[i].cardId == blank->getId()) {
+            response.add_option(i);
+        }
+    }
+    ASSERT_EQ(response.option_size(), 1);
+    ASSERT_EQ(players[0]->cmdPromptResponse(response, rc, next), Response::RespOk);
+    EXPECT_TRUE(announced(next, Event_GameLogNotice::CARD_PARTIALLY_RESOLVED));
+    EXPECT_EQ(plusCounters(bear), 0);
 }
 
 } // namespace

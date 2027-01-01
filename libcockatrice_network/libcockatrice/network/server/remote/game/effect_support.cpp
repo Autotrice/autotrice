@@ -409,7 +409,8 @@ int addCounters(GameEventStorage &ges,
                 const Server_Player *source,
                 bool asItEnters,
                 bool byGameRule,
-                bool amountReplaced)
+                bool amountReplaced,
+                bool gateJudged)
 {
     if (delta <= 0) {
         return 0;
@@ -426,8 +427,9 @@ int addCounters(GameEventStorage &ges,
             }
             placement.byGameRule = byGameRule;
             const effectsupport::EventGateResult gate =
-                effectsupport::counterGate(game, *library, serverrules::livePlayers(game), placement, card->getName(),
-                                           {}, QStringLiteral("enter"));
+                gateJudged ? effectsupport::EventGateResult{}
+                           : effectsupport::counterGate(game, *library, serverrules::livePlayers(game), placement,
+                                                        card->getName(), {}, QStringLiteral("enter"));
             if (!gate.allowed()) {
                 notice(ges, controller->getPlayerId(), Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, nameOf(card),
                        QStringLiteral("%1 changes how counters are put; put the %2 %3 counter(s) on %4 by hand")

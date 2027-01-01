@@ -31,7 +31,6 @@
 
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_create_counter.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -134,10 +133,11 @@ public:
             const int counterId = subject.card->counterIdForType(type);
             const int before = subject.card->getCounter(counterId);
             {
-                // The plan already ran the counter replacements on subject.count.
+                // The plan already ran the counter replacements on subject.count, and judged the blocker lines with
+                // the placer and the ability that cause the put.
                 const PlacerScope scope(subject.controller->getGame(), placerId);
                 effecthandlers::addCounters(ges, subject.controller, table, subject.card, type, subject.count,
-                                            &undoSteps, nullptr, false, false, true);
+                                            &undoSteps, nullptr, false, false, true, true);
             }
             if (adapt) {
                 // P5d: Mode$ Adapt triggers see the permanent that adapted (the check above says it had no +1/+1

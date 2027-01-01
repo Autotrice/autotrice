@@ -64,6 +64,7 @@
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/turn_history.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <limits>
 
@@ -684,25 +685,8 @@ forgeOriginOf(const Server_Card *card, const rules::CardFacts &facts, const rule
     if (zone.isEmpty() && history && card) {
         zone = history->entered.value(card->getSerial());
     }
-    if (zone == QLatin1String(ZoneNames::STACK)) {
-        return QStringLiteral("Stack");
-    }
-    if (zone == QLatin1String(ZoneNames::HAND)) {
-        return QStringLiteral("Hand");
-    }
-    if (zone == QLatin1String(ZoneNames::GRAVE)) {
-        return QStringLiteral("Graveyard");
-    }
-    if (zone == QLatin1String(ZoneNames::EXILE)) {
-        return QStringLiteral("Exile");
-    }
-    if (zone == QLatin1String(ZoneNames::DECK)) {
-        return QStringLiteral("Library");
-    }
-    if (zone == QLatin1String(ZoneNames::COMMAND)) {
-        return QStringLiteral("Command");
-    }
-    return QString();
+    // A card already on the battlefield has no origin to report.
+    return zone == QLatin1String(ZoneNames::TABLE) ? QString() : rules::forgeWordOf(zone);
 }
 
 /// `Origin$`: the zone the entering card is coming from, as Forge names it. Unknown (a token, or a card already on

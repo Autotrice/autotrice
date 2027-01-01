@@ -1076,7 +1076,8 @@ void completeDungeonIfDone(Server_Game *game,
 /// yet (CR 614.12); false for a permanent that is already there. @p byGameRule: a rule of the game puts them, not an
 /// effect (CounterPlacement::byGameRule). Returns how many were put (0 for @p delta <= 0, a counter that can't be put,
 /// a replacement that left none, or a put left to the players). A change is recorded as one CardCounter step in
-/// @p undoSteps when given.
+/// @p undoSteps when given. @p gateJudged (with @p amountReplaced): the caller's plan already judged the blocker
+/// lines, with the cause it knows; they are not judged again here without it.
 int addCounters(GameEventStorage &ges,
                 Server_Player *controller,
                 Server_CardZone *table,
@@ -1087,7 +1088,8 @@ int addCounters(GameEventStorage &ges,
                 const Server_Player *source = nullptr,
                 bool asItEnters = true,
                 bool byGameRule = false,
-                bool amountReplaced = false);
+                bool amountReplaced = false,
+                bool gateJudged = false);
 
 /// B7: takes @p amount counters of @p counterType off @p card, which is in @p zone (held by @p controller), the
 /// mirror of addCounters. At most what the card holds comes off; returns how many did (0 for @p amount <= 0, a kind

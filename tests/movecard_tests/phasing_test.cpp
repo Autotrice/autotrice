@@ -9,6 +9,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_phasing.h"
 #include "game/server_player.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
@@ -280,6 +281,7 @@ TEST_F(PhasingTest, TargetsPhaseOutWithAttachmentsAndUndo)
     ASSERT_EQ(arrow(players[0], mist, bear), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], mist, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_TRUE(announced(ges, Event_GameLogNotice::PHASED_OUT));
     EXPECT_TRUE(bear->getPhasedOut());
     EXPECT_FALSE(bear->getPhasedOutIndirectly());
     EXPECT_TRUE(cloak->getPhasedOut());
@@ -345,7 +347,11 @@ TEST_F(PhasingTest, PhasesInAtItsControllersTurnStartNotTheOpponents)
     ASSERT_TRUE(cloak->getPhasedOutIndirectly());
     ASSERT_EQ(nextTurnOf(mine), Response::RespOk); // the opponent's turn
     EXPECT_TRUE(bear->getPhasedOut());
-    ASSERT_EQ(nextTurnOf(other), Response::RespOk); // back to the controller
+    GameCommand command;
+    command.MutableExtension(Command_NextTurn::ext);
+    ResponseContainer rc(0);
+    GameEventStorage back;
+    ASSERT_EQ(other->processGameCommand(command, rc, back), Response::RespOk); // back to the controller
     EXPECT_FALSE(bear->getPhasedOut());
     EXPECT_FALSE(cloak->getPhasedOut());
     EXPECT_EQ(cloak->getParentCard(), bear);
@@ -365,6 +371,17 @@ TEST_F(PhasingTest, AutomationOffNothingPhasesInAndManualToggleWorks)
     EXPECT_TRUE(bear->getPhasedOut());
     ASSERT_EQ(setAttr(players[active], bear->getId(), AttrPhasedOut, "0"), Response::RespOk);
     EXPECT_FALSE(bear->getPhasedOut());
+}
+
+/// The turn-start phase-in says which permanents came back.
+TEST_F(PhasingTest, PhaseInForPlayerAnnouncesIt)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(setAttr(players[0], bear->getId(), AttrPhasedOut, "1"), Response::RespOk);
+    GameEventStorage ges;
+    EXPECT_EQ(phasing::phaseInForPlayer(game, players[0], ges), 1);
+    EXPECT_TRUE(announced(ges, Event_GameLogNotice::PHASED_IN));
 }
 
 TEST_F(PhasingTest, PhasingOutClearsArrowsBothWaysAndFromOpponentsEmittingDeleteArrow)
