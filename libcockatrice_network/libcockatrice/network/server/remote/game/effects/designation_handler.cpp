@@ -36,7 +36,9 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/flow_spec.h>
+#include <libcockatrice/rules/link_specs/designation_link_spec.h>
 #include <libcockatrice/rules/panharmonicon_static.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/trigger_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <utility>
@@ -99,20 +101,17 @@ bool parseDungeon(const rules::CardScriptLibrary &library,
     spec.name = face.name;
     spec.isUndercity = types.contains(QStringLiteral("Undercity"));
     spec.restricted = restricted;
-    for (const QString &raw : list.split(',', Qt::SkipEmptyParts)) {
-        const QString room = raw.trimmed();
+    for (const QString &room : rules::splitTrimmed(list, ',')) {
         if (!face.svars.contains(room)) {
             return false;
         }
         const rules::ScriptAbility ability = rules::ScriptAbility::parse(face.svars.value(room));
         spec.rooms.append(room);
-        const QString roomName = ability.param(QStringLiteral("RoomName")).trimmed();
+        const QString roomName = rules::DesignationLinkSpec(ability).roomName().trimmed();
         spec.roomNames.insert(room, roomName.isEmpty() ? room : roomName);
-        spec.roomDescriptions.insert(room, ability.param(QStringLiteral("SpellDescription")).trimmed());
+        spec.roomDescriptions.insert(room, rules::DesignationLinkSpec(ability).spellDescription().trimmed());
         QStringList next;
-        for (const QString &n : ability.param(QStringLiteral("NextRoom")).split(',', Qt::SkipEmptyParts)) {
-            next.append(n.trimmed());
-        }
+        next.append(rules::splitTrimmed(rules::DesignationLinkSpec(ability).nextRoom(), ','));
         spec.nextRooms.insert(room, next);
     }
     if (spec.rooms.isEmpty()) {
@@ -520,7 +519,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+        const QString defined = rules::DesignationLinkSpec(link).defined().trimmed();
         if (!ctx.caster) {
             return QStringLiteral("the caster is unavailable");
         }
@@ -538,7 +537,8 @@ public:
         }
         if (link.api == QLatin1String("TakeInitiative")) {
             QList<Server_Player *> holders;
-            if (defined == QLatin1String("Targeted") || (link.has(QStringLiteral("ValidTgts")) && defined.isEmpty())) {
+            if (defined == QLatin1String("Targeted") ||
+                (rules::DesignationLinkSpec(link).hasValidTgts() && defined.isEmpty())) {
                 if (!ctx.targetPlayer) {
                     return QStringLiteral("TakeInitiative must target a player; resolve it by hand");
                 }
@@ -594,7 +594,7 @@ public:
             }
             venturer = named.first();
         }
-        const bool undercity = link.param(QStringLiteral("Undercity")).trimmed() == QLatin1String("True");
+        const bool undercity = rules::DesignationLinkSpec(link).undercity().trimmed() == QLatin1String("True");
         return planVentureFor(venturer, ctx, undercity, out);
     }
 

@@ -15,6 +15,7 @@
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/cant_action_static.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/link_specs/cant_actions_link_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace serverrules
@@ -306,8 +307,8 @@ bool canCrew(const Server_Card *card)
                   if (!ability.api.split(QLatin1Char(','), Qt::SkipEmptyParts).contains(QLatin1String("CantCrew"))) {
                       return false;
                   }
-                  const rules::ValidSelector selector =
-                      rules::ValidSelector::parse(ability.param(QStringLiteral("ValidCard"), QStringLiteral("Card")));
+                  const rules::ValidSelector selector = rules::ValidSelector::parse(
+                      rules::CantActionsLinkSpec(ability).validCard(QStringLiteral("Card")));
                   if (!selector.unsupported.isEmpty() ||
                       !selectorMatches(selector, *library, card, controller, source, effect)) {
                       return false;
@@ -390,7 +391,7 @@ bool canTransform(const Server_Card *card)
                 return false;
             }
             const rules::ValidSelector selector =
-                rules::ValidSelector::parse(ability.param(QStringLiteral("ValidCard"), QStringLiteral("Card")));
+                rules::ValidSelector::parse(rules::CantActionsLinkSpec(ability).validCard(QStringLiteral("Card")));
             if (!selector.unsupported.isEmpty() ||
                 !selectorMatches(selector, *library, card, controller, source, effect)) {
                 return false;
@@ -521,7 +522,7 @@ bool offeredLineCantCopy(const rules::CardScriptLibrary &library, const Server_C
         line = sourceFace->triggers[card->getOfferedTrigger()];
         found = true;
     }
-    return found && line.param(QStringLiteral("CantCopy")).trimmed() == QLatin1String("True");
+    return found && rules::CantActionsLinkSpec(line).cantCopy().trimmed() == QLatin1String("True");
 }
 
 } // namespace

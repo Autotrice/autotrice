@@ -15,6 +15,7 @@
 #include <libcockatrice/rules/cant_target.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/link_specs/cant_target_link_spec.h>
 #include <libcockatrice/rules/protection_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/target_spec.h>
@@ -146,14 +147,14 @@ QStringList targetLinesOf(const rules::CardScriptLibrary &library, const Server_
             }
             line = face->triggers[index];
         }
-        return line.has(QStringLiteral("ValidTgts")) ? QStringList{line.param(QStringLiteral("ValidTgts"))}
-                                                     : QStringList{};
+        return rules::CantTargetLinkSpec(line).hasValidTgts() ? QStringList{rules::CantTargetLinkSpec(line).validTgts()}
+                                                              : QStringList{};
     }
     const rules::CardFace *face = faceOf(library, targeting);
     QStringList lines;
     for (const rules::ScriptAbility &ability : face ? face->abilities : QList<rules::ScriptAbility>()) {
-        if (ability.kind == QLatin1String("SP") && ability.has(QStringLiteral("ValidTgts"))) {
-            lines.append(ability.param(QStringLiteral("ValidTgts")));
+        if (ability.kind == QLatin1String("SP") && rules::CantTargetLinkSpec(ability).hasValidTgts()) {
+            lines.append(rules::CantTargetLinkSpec(ability).validTgts());
         }
     }
     return lines;

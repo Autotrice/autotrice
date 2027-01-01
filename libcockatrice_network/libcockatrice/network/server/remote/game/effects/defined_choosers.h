@@ -16,6 +16,7 @@
 #include <QList>
 #include <QString>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/link_specs/defined_choosers_link_spec.h>
 #include <libcockatrice/rules/player_spec.h>
 
 namespace effecthandlers
@@ -53,9 +54,10 @@ inline QList<Server_Player *> targetedPlayers(const EffectPlanContext &ctx)
 inline QString
 chooserFor(const rules::ScriptAbility &link, const EffectPlanContext &ctx, Server_Player *owner, Server_Player *&out)
 {
-    const QString who = link.param(QStringLiteral("Chooser")).trimmed();
+    const rules::DefinedChoosersLinkSpec linkSpec{link};
+    const QString who = linkSpec.chooser().trimmed();
     out = owner;
-    if (who.isEmpty() || who == link.param(QStringLiteral("DefinedPlayer")).trimmed()) {
+    if (who.isEmpty() || who == linkSpec.definedPlayer().trimmed()) {
         return {};
     }
     if (who == QLatin1String("You")) {
@@ -100,10 +102,10 @@ inline QString chooserOrAsk(const rules::ScriptAbility &link,
                             Server_Player *&out,
                             bool &pending)
 {
+    const rules::DefinedChoosersLinkSpec linkSpec{link};
     pending = false;
-    const QString who = link.param(QStringLiteral("Chooser")).trimmed();
-    if (!rules::PlayerSpec::parse(who).isOpponentsOnly() ||
-        who == link.param(QStringLiteral("DefinedPlayer")).trimmed()) {
+    const QString who = linkSpec.chooser().trimmed();
+    if (!rules::PlayerSpec::parse(who).isOpponentsOnly() || who == linkSpec.definedPlayer().trimmed()) {
         return chooserFor(link, ctx, owner, out);
     }
     out = nullptr;
@@ -146,9 +148,10 @@ inline QString chooserOrAsk(const rules::ScriptAbility &link,
 inline QString
 definedChoosers(const rules::ScriptAbility &link, const EffectPlanContext &ctx, QList<Server_Player *> &out)
 {
-    QString who = link.param(QStringLiteral("DefinedPlayer")).trimmed();
+    const rules::DefinedChoosersLinkSpec linkSpec{link};
+    QString who = linkSpec.definedPlayer().trimmed();
     // W13-CHOOSER: a link that targets a player acts on that player's zone.
-    if (who.isEmpty() && ctx.targeted && link.has(QStringLiteral("ValidTgts")) && !targetedPlayers(ctx).isEmpty()) {
+    if (who.isEmpty() && ctx.targeted && linkSpec.hasValidTgts() && !targetedPlayers(ctx).isEmpty()) {
         who = QStringLiteral("Targeted");
     }
     if (who.isEmpty() || who == QLatin1String("You")) {

@@ -14,6 +14,7 @@
 #include <QDebug>
 #include <libcockatrice/protocol/pb/event_game_say.pb.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/link_specs/vote_done_link_spec.h>
 
 namespace
 {
@@ -75,7 +76,7 @@ public:
     {
         // VOTE-REVEAL: the vote's entries ("<voter>: <choice>"), base64-encoded and comma-separated, written by
         // voteexpand once every vote is in.
-        const QString reveal = link.param(QStringLiteral("VoteReveal"));
+        const QString reveal = rules::VoteDoneLinkSpec(link).voteReveal();
         if (!reveal.isEmpty() && ctx.game) {
             QStringList votes;
             for (const QString &part : reveal.split(',', Qt::SkipEmptyParts)) {
@@ -96,7 +97,7 @@ public:
         // VoteResults$ "<playerId>=<key>,..." ("|" would end the param) in voting order, written by voteexpand.
         QList<int> voters;
         QStringList choices;
-        for (const QString &part : link.param(QStringLiteral("VoteResults")).split(',', Qt::SkipEmptyParts)) {
+        for (const QString &part : rules::VoteDoneLinkSpec(link).voteResults().split(',', Qt::SkipEmptyParts)) {
             const QStringList f = part.split('=');
             bool ok = false;
             const int id = f.value(0).toInt(&ok);

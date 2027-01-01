@@ -16,6 +16,7 @@
 
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/link_specs/peek_reveal_link_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -84,7 +85,7 @@ public:
         // unknown is never 0. A count that comes to 0 or less looks at nothing.
         int amount = 1;
         bool computedAmount = false;
-        if (link.has(QStringLiteral("PeekAmount"))) {
+        if (rules::PeekRevealLinkSpec(link).hasPeekAmount()) {
             const auto read = effectsupport::readAmount(link, QStringLiteral("PeekAmount"), ctx);
             if (!read) {
                 return QStringLiteral("PeekAndReveal needs a number of cards the server can read; resolve it by "
@@ -107,8 +108,8 @@ public:
         // (several arrows name several players). ACTING-PLAYER: Defined$ wins over the arrow when it names players
         // (Phyrexian Portal looks at the caster's library, the target only looks; Keen Duelist names the target
         // and the caster).
-        const bool hasTarget = link.has(QStringLiteral("ValidTgts"));
-        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
+        const bool hasTarget = rules::PeekRevealLinkSpec(link).hasValidTgts();
+        const QString defined = rules::PeekRevealLinkSpec(link).defined().trimmed();
         if (hasTarget && !ctx.targeted && defined.isEmpty()) {
             return QStringLiteral("PeekAndReveal needs a player target; resolve it by hand");
         }
@@ -268,7 +269,8 @@ public:
                                   bool own,
                                   QList<Server_Card *> &revealed)
     {
-        const QString valid = link.param(QStringLiteral("RevealValid")).trimmed();
+        const rules::PeekRevealLinkSpec linkSpec{link};
+        const QString valid = linkSpec.revealValid().trimmed();
         if (revealed.isEmpty() || valid.isEmpty()) {
             return {};
         }

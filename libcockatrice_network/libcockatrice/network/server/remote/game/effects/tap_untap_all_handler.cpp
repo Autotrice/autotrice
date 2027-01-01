@@ -15,6 +15,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/gap_report.h>
+#include <libcockatrice/rules/link_specs/tap_untap_all_link_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -141,12 +142,12 @@ public:
         }
         // RememberTapped$ / RememberUntapped$: the permanents this link changes are remembered for the links after it.
         const QString rememberKey = tap ? QStringLiteral("RememberTapped") : QStringLiteral("RememberUntapped");
-        const bool remember = link.param(rememberKey).trimmed() == QLatin1String("True");
-        if (link.has(rememberKey) && (!remember || !ctx.remembered)) {
+        const bool remember = rules::TapUntapAllLinkSpec(link).named(rememberKey).trimmed() == QLatin1String("True");
+        if (rules::TapUntapAllLinkSpec(link).hasNamed(rememberKey) && (!remember || !ctx.remembered)) {
             return QStringLiteral("%1 %2 is not resolved by the server yet").arg(link.api, rememberKey);
         }
         QList<Server_Card *> toRemember;
-        const QString valid = link.param(QStringLiteral("ValidCards"));
+        const QString valid = rules::TapUntapAllLinkSpec(link).validCards();
         // SELX: the selector's X, Y or named-value stat test is bound from this resolve's SVars before matching.
         rules::ValidSelector selector = rules::ValidSelector::parseWithSVars(valid, ctx.svars, true);
         if (!selector.isSupported()) {
@@ -159,7 +160,7 @@ public:
         // controller; Sands of Time: the upkeep's player), read through the shared player resolver. It replaces the
         // arrow restriction: Reins of Power names the target and the caster.
         QList<Server_Player *> acting;
-        const QString definedWho = link.param(QStringLiteral("Defined")).trimmed();
+        const QString definedWho = rules::TapUntapAllLinkSpec(link).defined().trimmed();
         if (!definedWho.isEmpty()) {
             if (!ctx.definedPlayers) {
                 return QStringLiteral("%1 for %2 is not resolved by the server yet").arg(link.api, definedWho);

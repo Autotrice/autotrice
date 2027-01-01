@@ -43,7 +43,7 @@ void parseTapsForMana(const ScriptAbility &trigger, TriggerSpec &spec)
             (trigger.has(QStringLiteral("Player")) ? QStringLiteral(".Player") : QStringLiteral(".Activator")));
     }
     const QString produced = trigger.param(QStringLiteral("Produced")).trimmed();
-    static const QString letters = QStringLiteral("WUBRGC");
+    static const QString letters = rules::wubrgColorlessLetters();
     bool ok = true;
     for (const QChar c : produced) {
         ok = ok && letters.contains(c);

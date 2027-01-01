@@ -39,6 +39,7 @@
 #include <libcockatrice/rules/copy_spec.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/gap_report.h>
+#include <libcockatrice/rules/link_specs/copy_spell_link_spec.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/refusal_reason.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -382,12 +383,12 @@ QString forEachTargets(const rules::CopySpec &spec,
         rules::ScriptAbility step = ability;
         QSet<QString> seen;
         while (true) {
-            if (step.has(QStringLiteral("ValidTgts"))) {
+            if (rules::CopySpellLinkSpec(step).hasValidTgts()) {
                 targetingStore = step;
                 targeting = &targetingStore;
                 break;
             }
-            const QString next = step.param(QStringLiteral("SubAbility")).trimmed();
+            const QString next = rules::CopySpellLinkSpec(step).subAbility().trimmed();
             if (next.isEmpty() || seen.contains(next) || !face->svars.contains(next)) {
                 break;
             }
@@ -401,8 +402,8 @@ QString forEachTargets(const rules::CopySpec &spec,
     if (!targeting) {
         return QStringLiteral("can't tell what %1 could target; copy by hand").arg(nameOf(spell));
     }
-    const rules::TargetSpec restriction =
-        rules::TargetSpec::parseWithSVars(targeting->param(QStringLiteral("ValidTgts")).trimmed(), &face->svars, true);
+    const rules::TargetSpec restriction = rules::TargetSpec::parseWithSVars(
+        rules::CopySpellLinkSpec(*targeting).validTgts().trimmed(), &face->svars, true);
     if (!restriction.isSupported() || !restriction.hasCards || restriction.cards.usesX()) {
         return QStringLiteral("can't tell what %1 could target; copy by hand").arg(nameOf(spell));
     }

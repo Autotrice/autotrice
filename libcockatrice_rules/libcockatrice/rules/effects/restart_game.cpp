@@ -10,6 +10,8 @@
 #include "../check_context.h"
 #include "../effect_registry.h"
 
+#include <libcockatrice/rules/link_specs/restart_game_link_spec.h>
+
 namespace rules
 {
 
@@ -20,12 +22,13 @@ namespace
 /// the activator's control.
 bool isKeptReturn(const ScriptAbility &link)
 {
+    const rules::RestartGameLinkSpec linkSpec{link};
     const auto is = [&link](const char *key, const char *value) {
-        return link.param(QLatin1String(key)).trimmed() == QLatin1String(value);
+        return rules::RestartGameLinkSpec(link).named(QLatin1String(key)).trimmed() == QLatin1String(value);
     };
     return link.api == QLatin1String("ChangeZoneAll") && is("ChangeType", "Permanent.nonAura+ExiledWithSource") &&
            is("Origin", "Exile") && is("Destination", "Battlefield") && is("GainControl", "True") &&
-           !link.has(QStringLiteral("SubAbility"));
+           !linkSpec.hasSubAbility();
 }
 
 QStringList checkRestartGame(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)

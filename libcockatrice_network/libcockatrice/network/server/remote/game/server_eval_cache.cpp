@@ -14,6 +14,7 @@
 #include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/link_specs/eval_cache_link_spec.h>
 #include <libcockatrice/rules/lose_abilities.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
@@ -237,23 +238,24 @@ void ensureStaticIndex(BoardEvalCache &cache)
     const QList<Server_Player *> players = livePlayers(cache.game);
     const QList<EffectStaticSource> effects = effectStaticSources(cache.game, *cache.library);
     for (const EffectStaticSource &effect : effects) {
-        if (effect.ability.has(QStringLiteral("RemoveAllAbilities"))) {
+        if (rules::EvalCacheLinkSpec(effect.ability).hasRemoveAllAbilities()) {
             cache.anyRemoveAllAbilities = true;
         }
-        if (effect.ability.has(QStringLiteral("RemoveKeyword")) ||
+        if (rules::EvalCacheLinkSpec(effect.ability).hasRemoveKeyword() ||
             (effect.face && rules::staticMayCarry(*effect.face, effect.ability, QStringLiteral("RemoveKeyword")))) {
             cache.anyRemoveKeyword = true;
         }
-        if (effect.ability.has(QStringLiteral("AddTrigger"))) {
+        if (rules::EvalCacheLinkSpec(effect.ability).hasAddTrigger()) {
             cache.anyTriggerGrant = true;
         }
-        if (effect.ability.has(QStringLiteral("GainsAbilitiesOf")) ||
-            effect.ability.has(QStringLiteral("GainsAbilitiesOfDefined")) ||
-            effect.ability.has(QStringLiteral("GainsTriggerAbsOf"))) {
+        if (rules::EvalCacheLinkSpec(effect.ability).hasGainsAbilitiesOf() ||
+            rules::EvalCacheLinkSpec(effect.ability).hasGainsAbilitiesOfDefined() ||
+            rules::EvalCacheLinkSpec(effect.ability).hasGainsTriggerAbsOf()) {
             cache.anyGainedAbilities = true;
         }
         if (effect.ability.api == QLatin1String("Continuous") &&
-            (effect.ability.has(QStringLiteral("SetColor")) || effect.ability.has(QStringLiteral("AddColor")))) {
+            (rules::EvalCacheLinkSpec(effect.ability).hasSetColor() ||
+             rules::EvalCacheLinkSpec(effect.ability).hasAddColor())) {
             cache.anyColorEffectOrBuff = true;
         }
         if (effect.face && rules::changesAbilityFacts(*effect.face, effect.ability)) {
@@ -316,8 +318,8 @@ void ensureStaticIndex(BoardEvalCache &cache)
             BoardEvalCache::StaticCardRef ref{player, card, printed};
             bool hasNameStatic = false;
             for (const rules::ScriptAbility &ability : statics) {
-                hasNameStatic = hasNameStatic || ability.has(QStringLiteral("SetName"));
-                if (ability.has(QStringLiteral("RemoveAllAbilities"))) {
+                hasNameStatic = hasNameStatic || rules::EvalCacheLinkSpec(ability).hasSetName();
+                if (rules::EvalCacheLinkSpec(ability).hasRemoveAllAbilities()) {
                     ref.hasRemoveAllAbilities = true;
                     cache.anyRemoveAllAbilities = true;
                 }
@@ -328,16 +330,17 @@ void ensureStaticIndex(BoardEvalCache &cache)
                 if (ability.api == QLatin1String("Continuous") && rules::TypeGrant::isOn(ability)) {
                     ref.hasTypeGrant = true;
                 }
-                if (ability.api == QLatin1String("Continuous") &&
-                    (ability.has(QStringLiteral("SetColor")) || ability.has(QStringLiteral("AddColor")))) {
+                if (ability.api == QLatin1String("Continuous") && (rules::EvalCacheLinkSpec(ability).hasSetColor() ||
+                                                                   rules::EvalCacheLinkSpec(ability).hasAddColor())) {
                     ref.hasColorStatic = true;
                 }
-                if (ability.has(QStringLiteral("AddStaticAbility")) && !ability.has(QStringLiteral("Station"))) {
+                if (rules::EvalCacheLinkSpec(ability).hasAddStaticAbility() &&
+                    !rules::EvalCacheLinkSpec(ability).hasStation()) {
                     ref.hasStaticGrantor = true;
                     cache.anyStaticGrantor = true;
                 }
-                if (ability.has(QStringLiteral("AddReplacementEffect")) ||
-                    ability.has(QStringLiteral("AddReplacementEffects"))) {
+                if (rules::EvalCacheLinkSpec(ability).hasAddReplacementEffect() ||
+                    rules::EvalCacheLinkSpec(ability).hasAddReplacementEffects()) {
                     cache.anyReplacementGrantor = true;
                 }
                 if (!cache.anyAbilityChange && rules::cachedAbilityChange(*printed, ability)) {
@@ -346,12 +349,12 @@ void ensureStaticIndex(BoardEvalCache &cache)
                 if (ability.api == QLatin1String("CantTarget")) {
                     ref.hasCantTarget = true;
                 }
-                if (ability.has(QStringLiteral("AddTrigger"))) {
+                if (rules::EvalCacheLinkSpec(ability).hasAddTrigger()) {
                     cache.anyTriggerGrant = true;
                 }
-                if (ability.has(QStringLiteral("GainsAbilitiesOf")) ||
-                    ability.has(QStringLiteral("GainsAbilitiesOfDefined")) ||
-                    ability.has(QStringLiteral("GainsTriggerAbsOf"))) {
+                if (rules::EvalCacheLinkSpec(ability).hasGainsAbilitiesOf() ||
+                    rules::EvalCacheLinkSpec(ability).hasGainsAbilitiesOfDefined() ||
+                    rules::EvalCacheLinkSpec(ability).hasGainsTriggerAbsOf()) {
                     cache.anyGainedAbilities = true;
                 }
             }
@@ -391,12 +394,13 @@ void ensureStaticIndex(BoardEvalCache &cache)
                 }
                 bool added = false;
                 for (const rules::ScriptAbility &ability : printed->statics) {
-                    if (ability.has(QStringLiteral("EffectZone")) && rules::effectZoneNames(ability, zoneWord)) {
+                    if (rules::EvalCacheLinkSpec(ability).hasEffectZone() &&
+                        rules::effectZoneNames(ability, zoneWord)) {
                         if (!added) {
                             cache.offBoardStaticCards.append({player, card, printed, zoneWord});
                             added = true;
                         }
-                        if (ability.has(QStringLiteral("RemoveAllAbilities"))) {
+                        if (rules::EvalCacheLinkSpec(ability).hasRemoveAllAbilities()) {
                             cache.anyRemoveAllAbilities = true;
                         }
                         if (!cache.anyAbilityChange && rules::cachedAbilityChange(*printed, ability)) {
@@ -406,20 +410,20 @@ void ensureStaticIndex(BoardEvalCache &cache)
                             rules::staticMayCarry(*printed, ability, QStringLiteral("RemoveKeyword"))) {
                             cache.anyRemoveKeyword = true;
                         }
-                        if (ability.has(QStringLiteral("AddStaticAbility")) &&
-                            !ability.has(QStringLiteral("Station"))) {
+                        if (rules::EvalCacheLinkSpec(ability).hasAddStaticAbility() &&
+                            !rules::EvalCacheLinkSpec(ability).hasStation()) {
                             cache.anyStaticGrantor = true;
                         }
-                        if (ability.has(QStringLiteral("AddReplacementEffect")) ||
-                            ability.has(QStringLiteral("AddReplacementEffects"))) {
+                        if (rules::EvalCacheLinkSpec(ability).hasAddReplacementEffect() ||
+                            rules::EvalCacheLinkSpec(ability).hasAddReplacementEffects()) {
                             cache.anyReplacementGrantor = true;
                         }
-                        if (ability.has(QStringLiteral("AddTrigger"))) {
+                        if (rules::EvalCacheLinkSpec(ability).hasAddTrigger()) {
                             cache.anyTriggerGrant = true;
                         }
-                        if (ability.has(QStringLiteral("GainsAbilitiesOf")) ||
-                            ability.has(QStringLiteral("GainsAbilitiesOfDefined")) ||
-                            ability.has(QStringLiteral("GainsTriggerAbsOf"))) {
+                        if (rules::EvalCacheLinkSpec(ability).hasGainsAbilitiesOf() ||
+                            rules::EvalCacheLinkSpec(ability).hasGainsAbilitiesOfDefined() ||
+                            rules::EvalCacheLinkSpec(ability).hasGainsTriggerAbsOf()) {
                             cache.anyGainedAbilities = true;
                         }
                     }

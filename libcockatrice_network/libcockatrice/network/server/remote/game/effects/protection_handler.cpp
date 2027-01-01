@@ -14,6 +14,7 @@
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/link_specs/protection_link_spec.h>
 #include <libcockatrice/rules/protection_choices.h>
 #include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -76,7 +77,7 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         QList<QPair<Server_AbstractPlayer *, Server_Card *>> subjects; // (controller, card)
-        if (link.has(QStringLiteral("ValidTgts"))) {
+        if (rules::ProtectionLinkSpec(link).hasValidTgts()) {
             if (!ctx.targeted) {
                 return {}; // TargetMin$ 0 with nothing chosen: it resolves doing nothing
             }
@@ -89,7 +90,7 @@ public:
             if (subjects.isEmpty()) {
                 subjects.append({ctx.targetController, ctx.targetCard});
             }
-        } else if (rules::DefinedSpec::parse(link.param(QStringLiteral("Defined"))).kind ==
+        } else if (rules::DefinedSpec::parse(rules::ProtectionLinkSpec(link).defined()).kind ==
                    rules::DefinedSpec::Targeted) {
             // `Defined$ Targeted` with no arrow of its own: the target an earlier link of the chain took.
             if (ctx.targets.isEmpty()) {
@@ -118,11 +119,11 @@ public:
             names.append(nameOf(card));
         }
         const QString who = names.join(QStringLiteral(", "));
-        const QString gains = link.param(QStringLiteral("Gains")).trimmed();
+        const QString gains = rules::ProtectionLinkSpec(link).gains().trimmed();
         QStringList keywords;
         if (gains == QLatin1String("Choice")) {
             QList<rules::ProtectionChoice> options;
-            if (!rules::parseProtectionChoices(link.param(QStringLiteral("Choices")), options)) {
+            if (!rules::parseProtectionChoices(rules::ProtectionLinkSpec(link).choices(), options)) {
                 return QStringLiteral("the protection choices are not understood; give protection by hand");
             }
             bool onlyColors = true;
@@ -142,7 +143,7 @@ public:
                                      : QStringLiteral("Choose a quality for protection (%1)").arg(who);
             // CHOOSER-PLAYER-PARAMS-A: `Choser$ Controller` asks the protected permanent's controller for the
             // colour. Several targets with different controllers have no one choice.
-            if (link.param(QStringLiteral("Choser")).trimmed() == QLatin1String("Controller")) {
+            if (rules::ProtectionLinkSpec(link).choser().trimmed() == QLatin1String("Controller")) {
                 Server_AbstractPlayer *controller = subjects.first().first;
                 for (const auto &subject : subjects) {
                     if (subject.first != controller) {
@@ -169,8 +170,8 @@ public:
             if (chosen.isEmpty() && ctx.sourcePermanent) {
                 chosen = ctx.sourcePermanent->getChosenColor().trimmed();
             }
-            for (const QString &part : chosen.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                keywords.append(keywordFor(part.trimmed().toLower()));
+            for (const QString &part : rules::splitTrimmed(chosen, QLatin1Char(','))) {
+                keywords.append(keywordFor(part.toLower()));
             }
         } else if (gains.startsWith(QLatin1String("Defined "))) {
             // The triggered card of the event (Opal Titan): protection from each of its colours.
@@ -189,9 +190,9 @@ public:
                 return {};
             }
         } else {
-            for (const QString &part : gains.split(QLatin1Char(','))) {
-                if (!part.trimmed().isEmpty()) {
-                    keywords.append(keywordFor(part.trimmed()));
+            for (const QString &part : rules::splitTrimmed(gains, QLatin1Char(','), Qt::KeepEmptyParts)) {
+                if (!part.isEmpty()) {
+                    keywords.append(keywordFor(part));
                 }
             }
         }
@@ -201,7 +202,7 @@ public:
         EndOfTurnBuff buff;
         // Duration$ Permanent keeps the protection until the permanent leaves the battlefield; the default is the
         // turn's end.
-        if (link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("Permanent")) {
+        if (rules::ProtectionLinkSpec(link).duration().trimmed() == QLatin1String("Permanent")) {
             buff.duration = serverrules::Duration::permanent();
         }
         buff.sourceName = ctx.sourceLabel();
