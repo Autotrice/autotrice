@@ -4,6 +4,7 @@
 #include "mana_summary.h"
 #include "server_card_effects.h"
 #include "server_cast_choice.h"
+#include "server_prose.h"
 
 #include <QList>
 #include <QMap>
@@ -397,8 +398,9 @@ struct ManaChoiceOption
     /// MANA-SAC: the cost also sacrifices another permanent matching this (empty: no). MANA-TAPX: or taps one; the text
     /// then starts with "untapped".
     QString sacrificeCost;
-    QString manaCost;    ///< the mana the ability itself costs (`1`, `U B`), empty when it costs none
-    QString restriction; ///< what the mana may be spent on, empty when anything
+    QString sacrificeCostRaw; ///< the cost part `sacrificeCost` names, as written
+    QString manaCost;         ///< the mana the ability itself costs (`1`, `U B`), empty when it costs none
+    QString restriction;      ///< what the mana may be spent on, empty when anything
     /// What else using the ability costs or does (counters, a rider, no untap...), only compared: never sent.
     QString others;
 
@@ -718,10 +720,10 @@ struct CostPayResult
     rules::Cost baseCost; ///< the cost without them (commander tax included), meaningful when adjustments is not empty
     rules::ManaPool pool; ///< the pool after the requested taps
     rules::PaymentChoice spend; ///< what is (or was, or would be) spent
-    QStringList issues;         ///< advisory, in words
+    QList<ServerProse> issues;  ///< advisory
     /// F4-S4: set only for a client that understands them. A refusal is outcome NotPaid with these filled (and also in
     /// `issues`); an unpaid auto-pay lists the restricted mana left out. Never names a face-down spell.
-    QStringList restrictionRefusals;
+    QList<ServerProse> restrictionRefusals;
     rules::ManaPool restrictedPool; ///< floating mana whose restriction forbids this payment
     bool xCharged = false;          ///< the cost had X and the request's x is in the plan
     int xValue = 0;

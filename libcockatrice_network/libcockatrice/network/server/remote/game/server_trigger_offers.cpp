@@ -30,6 +30,7 @@
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/cost_words.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/effects/effect_static.h>
@@ -148,6 +149,7 @@ QString annotationFor(const rules::ScriptAbility &trigger, const QString &name, 
         const rules::TriggerEventRule *rule = rules::TriggerModeRegistry::instance().ruleFor(kind);
         text = rule ? rule->defaultText : QStringLiteral("When a permanent enters.");
     }
+    text = rules::proseCostInWords(text, name);
     text = QStringLiteral("Trigger: %1 Resolve to run it, or move it away to decline.").arg(text);
     return text.left(MAX_TEXT_LENGTH);
 }

@@ -296,8 +296,16 @@ TEST_F(MustBlockTest, ArmodonMakesTheTargetBlockItAndUndoRemovesIt)
     EXPECT_FALSE(issuesOf(armodon, 0, 1, {{1, bear->getId()}}).contains("must block")) << "the bear blocks it";
     EXPECT_FALSE(issuesOf(armodon, 0, 2, {}).contains("must block")) << "it attacks another player";
 
+    EndOfTurnBuff later;
+    later.targetPlayerId = players[1]->getPlayerId();
+    later.targetCardId = bear->getId();
+    later.sourceName = QStringLiteral("later play");
+    later.duration = serverrules::Duration::permanent();
+    later.addTypes = {QStringLiteral("Zombie")};
+    effecthandlers::addBuffsRecordedByCaller(game, {later});
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().sourceName, QStringLiteral("later play"));
     EXPECT_FALSE(issuesOf(armodon, 0, 1, {}).contains("must block"));
 }
 

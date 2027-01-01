@@ -541,6 +541,9 @@ void discard(Server_Game *game);
 class CombatResolver
 {
 public:
+    /// Bounds explicit Command_DealCombatDamage assignments so plan() cannot allocate unbounded refusal issues.
+    static constexpr int kMaxCombatAssignments = 4096;
+
     CombatResolver(Server_Game *game, const rules::CardScriptLibrary &library) : game(game), library(library)
     {
     }
