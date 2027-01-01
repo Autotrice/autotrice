@@ -3054,8 +3054,9 @@ Server_Player::cmdSetDesignation(const Command_SetDesignation &cmd, ResponseCont
         // With automation off the top of the stack, or the waiting prompt, is what is resolving.
         const PendingResolve *pending = game->getPendingResolve();
         const bool resolving =
-            (!game->stack().getStackOrder().isEmpty() && game->stack().getStackOrder().last().playerId == playerId) ||
-            (pending && pending->casterId == playerId);
+            !game->getAutomateCardEffects() &&
+            ((!game->stack().getStackOrder().isEmpty() && game->stack().getStackOrder().last().playerId == playerId) ||
+             (pending && pending->casterId == playerId));
         const bool allowed = cmd.designation() == Command_SetDesignation::CITYS_BLESSING
                                  ? target == playerId
                                  : game->turn().getActivePlayer() == playerId ||

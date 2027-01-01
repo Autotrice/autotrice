@@ -1396,6 +1396,36 @@ TEST_F(CombatDamageTest, ExplicitAssignmentsMustAddUpToEachSourcesPower)
     EXPECT_EQ(players[1]->getLifeTotal(), 35);
 }
 
+TEST_F(CombatDamageTest, ExcessiveExplicitAssignmentsAreRefusedWithOneIssue)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    attackAndAdvance({bear});
+    GameEventStorage c;
+    ASSERT_EQ(confirmBlocks(players[1], c), Response::RespOk);
+
+    QList<CombatAssignment> tooMany;
+    tooMany.reserve(CombatResolver::kMaxCombatAssignments + 1);
+    const CombatAssignment bogus = assignment(0, bear->getId(), 9, 1);
+    for (int i = 0; i <= CombatResolver::kMaxCombatAssignments; ++i) {
+        tooMany.append(bogus);
+    }
+
+    ResponseContainer previewRc(0);
+    GameEventStorage previewGes;
+    ASSERT_EQ(dealRaw(players[0], previewGes, previewRc, true, tooMany), Response::RespOk);
+    const auto *plan = static_cast<const Response_CombatDamagePlan *>(previewRc.getResponseExtension());
+    ASSERT_NE(plan, nullptr);
+    EXPECT_FALSE(plan->can_deal());
+    ASSERT_EQ(plan->issue_size(), 1);
+    EXPECT_EQ(plan->issue(0).severity(), Response_CombatDamagePlan::Issue::REFUSED);
+
+    ResponseContainer dealRc(0);
+    GameEventStorage dealGes;
+    EXPECT_EQ(dealRaw(players[0], dealGes, dealRc, false, tooMany), Response::RespContextError);
+    EXPECT_EQ(players[1]->getLifeTotal(), 40);
+}
+
 TEST_F(CombatDamageTest, ExplicitAssignmentsFollowTheBlocks)
 {
     startGame();
