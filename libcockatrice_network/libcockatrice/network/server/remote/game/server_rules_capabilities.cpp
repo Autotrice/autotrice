@@ -6,6 +6,7 @@
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_cast_options.h"
+#include "server_cost_info.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
 #include "server_granted_abilities.h"
@@ -350,6 +351,9 @@ bool describeCardSupport(const rules::CardScriptLibrary *library,
     bool judgeNotAutomated = false;
     for (int index : faces) {
         const rules::CardFace &face = script.faces[index];
+        if (const int ignoreCost = ignoreEffectCostOf(face); ignoreCost > 0 && !out.has_ignore_effect_cost()) {
+            out.set_ignore_effect_cost(ignoreCost);
+        }
         FaceVerdict v = judge(face);
         const rules::FaceSupport faceSupport = rules::checkSupport(face);
         QList<rules::KeywordGap> gaps = rules::keywordGaps(face, faceSupport);

@@ -1,6 +1,8 @@
 syntax = "proto2";
 import "response.proto";
 import "serverinfo_mana_pool.proto";
+import "serverinfo_cost_part.proto";
+import "serverinfo_prose.proto";
 
 // Answer to Command_PayCost: the payment plan, recomputed from the board on every call.
 message Response_PayCost {
@@ -87,4 +89,11 @@ message Response_PayCost {
 
     // AUTO-TAP: server-computed tap plan when the floating pool alone is insufficient.
     optional AutoTapPlan auto_tap = 22;
+
+    optional bool has_x_cost = 23; // the cost being paid has X
+    repeated ServerInfo_CostPart cost_parts = 24; // `cost` in parts
+    // The same lines as `issues` and `restriction_refusals`, index for index, each with a stable code.
+    repeated ServerInfo_Prose issue_details = 25;
+    repeated ServerInfo_Prose restriction_refusal_details = 26;
+    repeated ServerInfo_CostPart base_cost_parts = 27; // `base_cost` in parts
 }
