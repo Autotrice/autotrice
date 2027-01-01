@@ -94,7 +94,7 @@ const char *kScripts[][2] = {
     {"retalt", "Name:Test Return\nManaCost:2 R\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
                "EffectZone$ All | Cost$ R Return<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
     {"revealalt", "Name:Test Reveal Alt\nManaCost:2 R\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
-                  "EffectZone$ All | Cost$ Reveal<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
+                  "EffectZone$ All | Cost$ Reveal<2/SameColor> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
     {"kick", "Name:Test Kick\nManaCost:2 G\nTypes:Instant\nK:Kicker:1\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
              "EffectZone$ All | Cost$ G\nA:SP$ Draw | NumCards$ 1\n"},
     // ALT-COST-DESC: StackDescription$ is Forge's text for the stack, not a part of the cost.
