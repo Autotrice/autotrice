@@ -11,5 +11,7 @@ configure_file("${CMAKE_CURRENT_SOURCE_DIR}/libcockatrice/rules/commander_party_
                "${CMAKE_CURRENT_BINARY_DIR}/libcockatrice/rules/commander_party_json.h" @ONLY)
 
 target_include_directories(libcockatrice_rules PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR})
+# zone_words.h reads the protocol zone names (a header-only use, so no link to the utility library).
+target_include_directories(libcockatrice_rules PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../libcockatrice_utility)
 
 target_link_libraries(libcockatrice_rules PUBLIC ${QT_CORE_MODULE})

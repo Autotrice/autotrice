@@ -1425,10 +1425,11 @@ QStringList stackLinkZones(const rules::ScriptAbility &link)
         if (name == QLatin1String("Stack")) {
             sawStack = true;
             zones.append(ZoneNames::STACK);
-        } else if (name == QLatin1String("Battlefield")) {
-            zones.append(ZoneNames::TABLE);
-        } else if (name == QLatin1String("Graveyard")) {
-            zones.append(ZoneNames::GRAVE);
+        } else {
+            const QString zone = rules::forgeZoneToServerZoneIn(name, {"Battlefield", "Graveyard"});
+            if (!zone.isEmpty()) {
+                zones.append(zone);
+            }
         }
     }
     return sawStack ? zones : QStringList();

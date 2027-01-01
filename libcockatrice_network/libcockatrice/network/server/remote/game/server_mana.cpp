@@ -2085,9 +2085,7 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
     step.kind = ResolveUndoStep::LeaveBattlefield;
     const bool leavesElsewhere =
         checked.record.leftTo == QLatin1String("Exile") || checked.record.leftTo == QLatin1String("Hand");
-    const QString leftZone = checked.record.leftTo == QLatin1String("Exile")  ? QString::fromLatin1(ZoneNames::EXILE)
-                             : checked.record.leftTo == QLatin1String("Hand") ? QString::fromLatin1(ZoneNames::HAND)
-                                                                              : QString::fromLatin1(ZoneNames::GRAVE);
+    const QString leftZone = rules::serverZoneOfForgeWordOr(checked.record.leftTo, ZoneNames::GRAVE);
     for (Server_Card *sacCard : std::as_const(allSacrificed)) {
         step.leftBattlefield.append(
             effectsupport::snapshotCard(sacCard, player->getPlayerId(), owner->getPlayerId(), leftZone, 0));
@@ -5450,28 +5448,10 @@ struct CostChanges
     }
 };
 
-/// Forge's zone word for one of our zone names.
+/// Forge's zone word for one of our zone names (the name itself when Forge has none).
 QString forgeZone(const QString &zone)
 {
-    if (zone == QLatin1String(ZoneNames::TABLE)) {
-        return QStringLiteral("Battlefield");
-    }
-    if (zone == QLatin1String(ZoneNames::STACK)) {
-        return QStringLiteral("Stack");
-    }
-    if (zone == QLatin1String(ZoneNames::COMMAND)) {
-        return QStringLiteral("Command");
-    }
-    if (zone == QLatin1String(ZoneNames::HAND)) {
-        return QStringLiteral("Hand");
-    }
-    if (zone == QLatin1String(ZoneNames::GRAVE)) {
-        return QStringLiteral("Graveyard");
-    }
-    if (zone == QLatin1String(ZoneNames::EXILE)) {
-        return QStringLiteral("Exile");
-    }
-    return zone;
+    return rules::forgeWordOrSelf(zone);
 }
 
 bool zoneListHas(const QString &list, const QString &zone)
@@ -5746,10 +5726,7 @@ std::optional<int> costTally(const rules::CostModifier &mod,
             }
             continue;
         }
-        const char *zoneName = name == QLatin1String("Hand")      ? ZoneNames::HAND
-                               : name == QLatin1String("Exile")   ? ZoneNames::EXILE
-                               : name == QLatin1String("Library") ? ZoneNames::DECK
-                                                                  : ZoneNames::GRAVE;
+        const QString zoneName = rules::serverZoneOfForgeWordOr(name, ZoneNames::GRAVE);
         for (const Server_Player *player : serverrules::livePlayers(game)) {
             // The selector for a hand names only your own cards; nobody else's hand is looked at.
             const Server_CardZone *zone = player->getZones().value(zoneName);

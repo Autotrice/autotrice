@@ -48,19 +48,7 @@ const QString kFamily = QStringLiteral("EffectStatic");
 /// The server zone a Forge zone name an `ExileOnMoved$` / `ForgetOnMoved$` names stands for; empty for none.
 QString zoneNameOf(const QString &forgeZone)
 {
-    if (forgeZone == QLatin1String("Battlefield")) {
-        return ZoneNames::TABLE;
-    }
-    if (forgeZone == QLatin1String("Exile")) {
-        return ZoneNames::EXILE;
-    }
-    if (forgeZone == QLatin1String("Graveyard")) {
-        return ZoneNames::GRAVE;
-    }
-    if (forgeZone == QLatin1String("Stack")) {
-        return ZoneNames::STACK;
-    }
-    return {};
+    return rules::forgeZoneToServerZoneIn(forgeZone, {"Battlefield", "Exile", "Graveyard", "Stack"});
 }
 
 /// The server zones a comma list of Forge zone names stands for (`ExileOnMoved$ Graveyard,Stack`), in order, without

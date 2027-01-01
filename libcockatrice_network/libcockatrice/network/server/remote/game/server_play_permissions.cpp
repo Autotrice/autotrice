@@ -130,19 +130,8 @@ int turnsUntilTurnOf(Server_Game *game, int playerId)
 
 QString zoneNameFor(const QString &affectedZone)
 {
-    if (affectedZone == QLatin1String("Graveyard")) {
-        return ZoneNames::GRAVE;
-    }
-    if (affectedZone == QLatin1String("Exile")) {
-        return ZoneNames::EXILE;
-    }
-    if (affectedZone == QLatin1String("Sideboard")) {
-        return ZoneNames::SIDEBOARD; // "outside the game"
-    }
-    if (affectedZone == QLatin1String("Hand")) {
-        return ZoneNames::HAND;
-    }
-    return ZoneNames::DECK;
+    // Sideboard is "outside the game"; an AffectedZone$ that names no zone is the library, Forge's default.
+    return rules::serverZoneOfForgeWordOr(affectedZone, ZoneNames::DECK);
 }
 
 /// Whether a permission's AffectedZone$ (one word or a list) covers @p zoneName, the zone a card is cast from.
@@ -1143,9 +1132,7 @@ bool castFlashThroughPriceOnlyStatic(Server_Game *game,
             if (!spec.zone.isEmpty() && !originZone.isEmpty()) {
                 bool covered = false;
                 for (const QString &trimmed : rules::splitTrimmed(spec.zone, QLatin1Char(','))) {
-                    const QString name = trimmed == QLatin1String("Hand")      ? QString(ZoneNames::HAND)
-                                         : trimmed == QLatin1String("Command") ? QString(ZoneNames::COMMAND)
-                                                                               : zoneNameFor(trimmed);
+                    const QString name = zoneNameFor(trimmed);
                     covered = covered || name == originZone;
                 }
                 if (!covered) {

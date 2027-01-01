@@ -39,6 +39,7 @@
 #include <libcockatrice/rules/link_specs/reveal_look_link_spec.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -884,8 +885,7 @@ private:
         }
         const QString zoneWord = linkSpec.zone().trimmed();
         // The support check reads only the graveyard; the Forge word names the server's zone "grave".
-        const QString zoneName =
-            zoneWord == QLatin1String("Graveyard") ? QString::fromLatin1(ZoneNames::GRAVE) : QString();
+        const QString zoneName = rules::forgeZoneToServerZoneIn(zoneWord, {"Graveyard"});
         Server_CardZone *zone = zoneName.isEmpty() ? nullptr : ctx.caster->getZones().value(zoneName);
         if (!zone) {
             return QStringLiteral("%1 is not a zone of %2").arg(zoneWord, ctx.caster->getPlayerName());

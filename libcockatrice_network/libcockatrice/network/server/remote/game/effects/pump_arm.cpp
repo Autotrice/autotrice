@@ -260,18 +260,10 @@ QString planPumpArm(PlanArmContext &arm,
     const bool perpetual = linkSpec.duration().trimmed() == QLatin1String("Perpetual");
     QStringList pumpZones;
     for (const QString &zone : rules::splitTrimmed(linkSpec.pumpZone(), QLatin1Char(','))) {
-        if (zone == QLatin1String("Battlefield")) {
-            pumpZones.append(QLatin1String(ZoneNames::TABLE));
-        } else if (zone == QLatin1String("Hand")) {
-            pumpZones.append(QLatin1String(ZoneNames::HAND));
-        } else if (zone == QLatin1String("Graveyard")) {
-            pumpZones.append(QLatin1String(ZoneNames::GRAVE));
-        } else if (zone == QLatin1String("Exile")) {
-            pumpZones.append(QLatin1String(ZoneNames::EXILE));
-        } else if (zone == QLatin1String("Library")) {
-            pumpZones.append(QLatin1String(ZoneNames::DECK));
-        } else if (zone == QLatin1String("Stack")) {
-            pumpZones.append(QLatin1String(ZoneNames::STACK));
+        const QString named =
+            rules::forgeZoneToServerZoneIn(zone, {"Battlefield", "Hand", "Graveyard", "Exile", "Library", "Stack"});
+        if (!named.isEmpty()) {
+            pumpZones.append(named);
         } else if (zone == QLatin1String("All")) {
             // M5c: every zone a card can be pumped in, each once.
             for (const char *every : {ZoneNames::TABLE, ZoneNames::HAND, ZoneNames::GRAVE, ZoneNames::EXILE,
@@ -512,9 +504,7 @@ QString planPumpArm(PlanArmContext &arm,
             for (const rules::DefinedSpec &part : definedSpec.parts) {
                 QString zone;
                 if (part.kind == rules::DefinedSpec::ValidZone) {
-                    zone = part.zone == QLatin1String("Library") ? QString::fromLatin1(ZoneNames::DECK)
-                           : part.zone == QLatin1String("Hand")  ? QString::fromLatin1(ZoneNames::HAND)
-                                                                 : QString::fromLatin1(ZoneNames::EXILE);
+                    zone = rules::serverZoneOfForgeWordOr(part.zone, ZoneNames::EXILE);
                     if (!pumpZones.contains(zone)) {
                         continue; // the pump doesn't reach it; the checker refuses this pairing
                     }
