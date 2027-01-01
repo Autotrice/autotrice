@@ -57,7 +57,8 @@ const QList<QPair<QString, QString>> kScripts = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Grunt", "Test Grunt", "Test Warhammer", "Test Banner", "Test Lodge", "Test Disguiser", "Test Aegis", "Test Veil"}) {
+    for (const char *name : {"Test Bear", "Test Grunt", "Test Grunt", "Test Warhammer", "Test Banner", "Test Lodge",
+                             "Test Disguiser", "Test Aegis", "Test Veil"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
