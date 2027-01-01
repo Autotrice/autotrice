@@ -147,11 +147,24 @@ struct StaticCondition
     [[nodiscard]] QStringList unmeasurable(const QMap<QString, QString> &svars,
                                            bool triggeredPlayerKnown = false) const;
 
+    /// Every reason the condition can't be trusted: the parse reasons when unsupported, else what unmeasurable()
+    /// reports. Empty means measurable: the one source measurable() is defined from.
+    [[nodiscard]] QStringList blockers(const QMap<QString, QString> &svars, bool triggeredPlayerKnown = false) const
+    {
+        return isSupported() ? unmeasurable(svars, triggeredPlayerKnown) : reasons;
+    }
+
     /// Whether the condition is supported and every count it reads can be measured from @p svars: the one guard a
     /// reader runs before it trusts evaluate(). False means evaluation would be a guess.
     [[nodiscard]] bool measurable(const QMap<QString, QString> &svars, bool triggeredPlayerKnown = false) const
     {
-        return isSupported() && unmeasurable(svars, triggeredPlayerKnown).isEmpty();
+        return blockers(svars, triggeredPlayerKnown).isEmpty();
+    }
+
+    /// As above where the SVars may be absent: a null @p svars skips the count check, so only support is judged.
+    [[nodiscard]] bool measurable(const QMap<QString, QString> *svars, bool triggeredPlayerKnown = false) const
+    {
+        return svars ? measurable(*svars, triggeredPlayerKnown) : isSupported();
     }
 
     /// Measures what evaluate() needs from @p board: the CheckSVar$ expression and the IsPresent$ count in

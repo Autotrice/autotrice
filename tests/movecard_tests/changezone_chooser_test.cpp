@@ -44,15 +44,6 @@ namespace
 
 using LowestRng = movecard_test::CountingRng;
 
-class HighestRng : public RNG_Abstract
-{
-public:
-    unsigned int rand(int, int max) override
-    {
-        return static_cast<unsigned int>(max);
-    }
-};
-
 using movecard_test::QuietUserInterface;
 
 using movecard_test::ScriptedServer;
@@ -247,7 +238,7 @@ protected:
         reply.add_option(0);
         reply.add_option(1);
         GameEventStorage done;
-        HighestRng swaps; // the shuffle exchanges two cards
+        movecard_test::LowestRng swaps; // the shuffle (backward: position 1 swaps with a draw from [0, 1]) exchanges two cards
         rng = &swaps;
         const Response::ResponseCode answered = caster->cmdPromptResponse(reply, rc, done);
         rng = &testRng;

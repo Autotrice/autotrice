@@ -318,7 +318,9 @@ TEST_F(DiscoverTest, CastTheFoundCardAndTheRestGoToTheBottom)
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCard(before[2]), nullptr);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::EXILE)->getCards().size(), 0); // nothing is left in exile
     QList<int> expected = before.mid(3);
-    expected << before[0] << before[1];
+    QList<int> rest{before[0], before[1]};
+    randompick::shuffleRange(rest, 0, 1, [](int) { return 0; }); // the server RNG draws its lowest
+    expected += rest;
     EXPECT_EQ(library(players[0]), expected);
     const auto notices = noticesOf(done, Event_GameLogNotice::DIG_UNTIL);
     ASSERT_EQ(notices.size(), 1);
@@ -492,7 +494,9 @@ TEST_F(DiscoverTest, TheRealEntersTriggerDiscoversFive)
     ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {1}, done), Response::RespOk);
     // Test Big costs 6, so it is skipped with the forest; the cheap card (cost 2) is the one found.
     EXPECT_NE(p->getZones().value(ZoneNames::HAND)->getCard(beforeResolve[2]), nullptr);
-    EXPECT_EQ(library(p), QList<int>(beforeResolve.mid(3)) << beforeResolve[0] << beforeResolve[1]);
+    QList<int> rest{beforeResolve[0], beforeResolve[1]};
+    randompick::shuffleRange(rest, 0, 1, [](int) { return 0; }); // the server RNG draws its lowest
+    EXPECT_EQ(library(p), QList<int>(beforeResolve.mid(3)) + rest);
     EXPECT_EQ(undoResolve(p), Response::RespOk);
     EXPECT_EQ(library(p), beforeResolve);
 }

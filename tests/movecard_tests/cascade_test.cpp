@@ -338,7 +338,9 @@ TEST_F(CascadeTest, CastingOffersTheTriggerAndTheFoundCardIsCastForFree)
         << "cascade stores its free cast option on the spell";
     EXPECT_EQ(p->getZones().value(ZoneNames::EXILE)->getCards().size(), 0);
     QList<int> expected = before.mid(3);
-    expected << before[0] << before[1];
+    QList<int> rest{before[0], before[1]};
+    randompick::shuffleRange(rest, 0, 1, [](int) { return 0; }); // the server RNG draws its lowest
+    expected += rest;
     EXPECT_EQ(library(p), expected);
     EXPECT_EQ(undoResolve(p), Response::RespOk);
     EXPECT_EQ(library(p), before);
@@ -391,7 +393,9 @@ TEST_F(CascadeTest, DecliningPutsEverythingOnTheBottom)
     EXPECT_EQ(p->getZones().value(ZoneNames::STACK)->getCard(before[2]), nullptr);
     EXPECT_EQ(p->getZones().value(ZoneNames::EXILE)->getCards().size(), 0);
     QList<int> expected = before.mid(3);
-    expected << before[0] << before[1] << before[2];
+    QList<int> rest{before[0], before[1], before[2]};
+    randompick::shuffleRange(rest, 0, 2, [](int) { return 0; }); // the server RNG draws its lowest
+    expected += rest;
     EXPECT_EQ(library(p), expected);
     EXPECT_EQ(undoResolve(p), Response::RespOk);
     EXPECT_EQ(library(p), before);

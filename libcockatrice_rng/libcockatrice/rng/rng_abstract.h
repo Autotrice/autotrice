@@ -46,10 +46,22 @@ template <typename List> void partialShuffle(List &items, int count)
     }
 }
 
-/// CR 701.20: a uniformly random order of @p items (size - 1 draws).
+/// CR 701.20: Fisher-Yates on items[first..last] (inclusive), the one shuffle loop. Backward: for i from last down to
+/// first + 1, swap entries i and first + draw(i - first + 1), where draw(bound) is a uniform integer in [0, bound)
+/// from the caller's own RNG (the server RNG, a swiss pairing RNG, a seeded generator). Fewer than two entries in the
+/// range draw nothing. The caller checks that first and last lie inside @p items.
+template <typename List, typename Draw> void shuffleRange(List &items, int first, int last, Draw &&draw)
+{
+    for (int i = last; i > first; --i) {
+        items.swapItemsAt(i, first + static_cast<int>(draw(i - first + 1)));
+    }
+}
+
+/// CR 701.20: a uniformly random order of @p items on the server RNG (size - 1 draws).
 template <typename List> void shuffle(List &items)
 {
-    partialShuffle(items, static_cast<int>(items.size()) - 1);
+    shuffleRange(items, 0, static_cast<int>(items.size()) - 1,
+                 [](int bound) { return static_cast<int>(rng->rand(0, bound - 1)); });
 }
 } // namespace randompick
 

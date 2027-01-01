@@ -58,13 +58,45 @@ TEST_F(RandomPickTest, TakeOneRemovesTheDrawnElement)
     EXPECT_EQ(recording.calls[0], std::make_pair(0, 2));
 }
 
-TEST_F(RandomPickTest, ShuffleDrawsSizeMinusOneTimesFromEachPositionToTheEnd)
+TEST_F(RandomPickTest, ShuffleDrawsSizeMinusOneTimesFromTheStartDownToEachPosition)
 {
+    // One shuffle loop (shuffleRange), backward: position i swaps with a draw from [0, i]. The top-of-range RNG picks i
+    // itself each time, so the list stays as it was.
     QList<int> items{1, 2, 3, 4};
     randompick::shuffle(items);
-    const std::vector<std::pair<int, int>> expected{{0, 3}, {1, 3}, {2, 3}};
+    const std::vector<std::pair<int, int>> expected{{0, 3}, {0, 2}, {0, 1}};
     EXPECT_EQ(recording.calls, expected);
-    EXPECT_EQ(items, (QList<int>{4, 1, 2, 3}));
+    EXPECT_EQ(items, (QList<int>{1, 2, 3, 4}));
+}
+
+TEST(ShuffleRangeTest, BackwardFisherYatesOverASubRangeWithTheCallersDraw)
+{
+    QList<int> items{10, 11, 12, 13, 14, 15};
+    std::vector<int> bounds;
+    // Always draws 0: each position i swaps with the range's first entry.
+    randompick::shuffleRange(items, 1, 4, [&bounds](int bound) {
+        bounds.push_back(bound);
+        return 0;
+    });
+    EXPECT_EQ(bounds, (std::vector<int>{4, 3, 2}));
+    EXPECT_EQ(items, (QList<int>{10, 12, 13, 14, 11, 15})) << "entries outside [1, 4] are untouched";
+}
+
+TEST(ShuffleRangeTest, SameSeedGivesTheSameOrder)
+{
+    const auto run = [](unsigned seed) {
+        QList<int> items{1, 2, 3, 4, 5, 6, 7, 8};
+        unsigned state = seed;
+        randompick::shuffleRange(items, 0, 7, [&state](int bound) {
+            state = state * 1103515245u + 12345u;
+            return static_cast<int>((state >> 16) % static_cast<unsigned>(bound));
+        });
+        return items;
+    };
+    EXPECT_EQ(run(7), run(7));
+    QList<int> sorted = run(7);
+    std::sort(sorted.begin(), sorted.end());
+    EXPECT_EQ(sorted, (QList<int>{1, 2, 3, 4, 5, 6, 7, 8}));
 }
 
 TEST_F(RandomPickTest, PartialShuffleStopsAfterCountDrawsAndKeepsEveryElement)

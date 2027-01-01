@@ -3,6 +3,7 @@
 #include <QHash>
 #include <QJsonArray>
 #include <algorithm>
+#include <libcockatrice/rng/rng_abstract.h>
 
 namespace swiss
 {
@@ -99,9 +100,7 @@ bool pairUp(QStringList &order, QList<Pairing> &out, const std::function<bool(co
 
 void shuffle(QStringList &list, const RandBelow &randBelow)
 {
-    for (int i = list.size() - 1; i > 0; --i) {
-        list.swapItemsAt(i, randBelow(i + 1));
-    }
+    randompick::shuffleRange(list, 0, static_cast<int>(list.size()) - 1, randBelow);
 }
 
 QList<Pairing> Event::pairNextRound(const RandBelow &randBelow)
