@@ -61,7 +61,8 @@ void retireSpentPreventShields(Server_Game *game, ResolveRecord &record)
             continue;
         }
         game->removeEotBuffs({buff});
-        ResolveUndoStep undoStep = effecthandlers::handlerStep(QStringLiteral("PreventDamage"), buff.targetPlayerId, buff.targetCardId);
+        ResolveUndoStep undoStep =
+            effecthandlers::handlerStep(QStringLiteral("PreventDamage"), buff.targetPlayerId, buff.targetCardId);
         undoStep.delta = 0; // nothing was left over to take back: undo only puts the spent shield back
         undoStep.addedBuffs = {buff};
         record.steps.append(undoStep);

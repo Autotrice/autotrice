@@ -5,11 +5,11 @@
  *  @ingroup Tests
  */
 
-#include "game/game_config.h"
 #include "game/effect_handler.h"
+#include "game/game_config.h"
 #include "game/server_arrow.h"
-#include "game/server_card_effects.h"
 #include "game/server_card.h"
+#include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
@@ -76,9 +76,8 @@ using QuietUserInterface = movecard_test::NoticeRecordingUserInterface;
 using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
-    {"test_beast",
-     "Name:Test Beast\nManaCost:9 R\nTypes:Creature Beast\nPT:2/2\nK:Suspend:3:R\n"
-     "Oracle:Suspend 3 - {R}\n"},
+    {"test_beast", "Name:Test Beast\nManaCost:9 R\nTypes:Creature Beast\nPT:2/2\nK:Suspend:3:R\n"
+                   "Oracle:Suspend 3 - {R}\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
