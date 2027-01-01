@@ -884,10 +884,8 @@ void Server_Player::emptyManaPool(int retainedMask, GameEventStorage &ges, bool 
     record.lotsAdded = convertedLots;
     if (manaBurn && lost > 0) {
         // ManaBurn: the life loss belongs to the same undoable record, so undoing the emptying also gives it back.
-        const int lifeBefore = getLifeTotal();
-        mutators::changeLife(this, ges, -lost);
-        record.lifePaid =
-            qMax(0, lifeBefore - getLifeTotal()); // #1976: what it really cost (Bloodletter may double it)
+        // #1976: the step keeps what it really cost (Bloodletter may double it).
+        mutators::changeLife(this, ges, -lost, &record.costSteps(this));
     }
     if (!record.payers.first().counterDeltas.isEmpty()) {
         recordManaAction(record);
