@@ -274,7 +274,7 @@ public:
             buff.targetCardId = card->getId();
             buff.addKeywords = keywords;
             buff.sourceName = sourceName;
-            game->buffs().addEotBuffs({buff});
+            effecthandlers::addBuffsRecordedByCaller(game, {buff});
             step.data.insert(QStringLiteral("keywords"), keywords);
             step.data.insert(QStringLiteral("source"), sourceName);
         }

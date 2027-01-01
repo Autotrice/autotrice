@@ -400,7 +400,7 @@ public:
             rest.preventSpent = rest.preventOnce && rest.preventAnyVictim;
             game->buffs().removeEotBuffs({rest});
         }
-        game->buffs().addEotBuffs(step.addedBuffs);
+        effecthandlers::detail::addEotBuffs(game, step.addedBuffs);
     }
 };
 

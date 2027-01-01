@@ -841,19 +841,10 @@ public:
         const auto addTap = [&](Server_Card *card, Server_Player *controller, QString &refusal) {
             bool tapIt = tap;
             if (tapOrUntap) {
-                PromptSpec prompt;
-                prompt.kind = PromptSpec::PickMode;
-                prompt.responderId = ctx.caster->getPlayerId();
-                prompt.min = 1;
-                prompt.max = 1;
-                prompt.text = QStringLiteral("Tap or untap %1").arg(nameOf(card));
-                PromptOption tapOption;
-                tapOption.key = QStringLiteral("tap");
-                tapOption.label = QStringLiteral("Tap %1").arg(nameOf(card));
-                PromptOption untapOption;
-                untapOption.key = QStringLiteral("untap");
-                untapOption.label = QStringLiteral("Untap %1").arg(nameOf(card));
-                prompt.options = {tapOption, untapOption};
+                const PromptSpec prompt = twoOptionPrompt(
+                    PromptSpec::PickMode, ctx.caster->getPlayerId(),
+                    QStringLiteral("Tap or untap %1").arg(nameOf(card)), QStringLiteral("tap"), QStringLiteral("untap"),
+                    QStringLiteral("Tap %1").arg(nameOf(card)), QStringLiteral("Untap %1").arg(nameOf(card)));
                 QStringList keys;
                 if (!ctx.ask(prompt, keys)) {
                     refusal = QStringLiteral("asked"); // the resolver reports the question

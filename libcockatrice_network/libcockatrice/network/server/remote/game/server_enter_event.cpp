@@ -1253,7 +1253,7 @@ void applyEnterAnimate(Server_Game *game,
     if (undoSteps) {
         effecthandlers::addEotBuffsWithUndo(game, {buff}, *undoSteps);
     } else {
-        game->buffs().addEotBuffs({buff});
+        effecthandlers::addBuffsRecordedByCaller(game, {buff});
     }
     serverrules::invalidateActiveEvalCache(game);
 }

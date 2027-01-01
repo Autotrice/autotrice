@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -199,7 +200,7 @@ TEST_F(TurnFaceUpEffectTest, UndoGivesBackTheFaceDownTypes)
     types.addTypes = QStringList{QStringLiteral("Artifact")};
     types.whileFaceDown = true;
     types.duration = serverrules::Duration::permanent();
-    game->buffs().addEotBuffs({types});
+    effecthandlers::addBuffsRecordedByCaller(game, {types});
     ASSERT_EQ(castAt(p, "Test Unmask", wall), Response::RespOk);
     ASSERT_FALSE(wall->getFaceDown());
     EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty()) << "the types describe the face-down permanent only";

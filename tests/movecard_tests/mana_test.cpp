@@ -5,6 +5,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -858,7 +859,7 @@ TEST_F(ManaTest, AnAnimateLandTypeChangeReplacesTheIntrinsicAbility)
     buff.targetCardId = forest->getId();
     buff.removeLandTypes = true;
     buff.addTypes = {QStringLiteral("Swamp")};
-    game->buffs().addEotBuffs({buff});
+    effecthandlers::addBuffsRecordedByCaller(game, {buff});
     GameEventStorage bad;
     EXPECT_EQ(tap(players[0], forest, bad, 1).code, Response::RespContextError); // only one intrinsic ability now
     GameEventStorage g1;
@@ -1220,7 +1221,7 @@ TEST_F(ManaTest, PainlandDamageIsPreventedByAShieldOnTheController)
     shield.sourceName = "Test Salve";
 
     // The coloured half spends the shield: no life lost, 1 of 3 used.
-    game->buffs().addEotBuffs({shield});
+    effecthandlers::addBuffsRecordedByCaller(game, {shield});
     const int lifeBefore = players[0]->getLifeTotal();
     GameEventStorage tapped;
     ASSERT_EQ(tap(players[0], pain, tapped, 1, {"W"}).code, Response::RespOk);
@@ -1248,7 +1249,7 @@ TEST_F(ManaTest, PainlandUnpreventableDamageLeavesTheShieldAlone)
     shield.targetCardId = -1;
     shield.preventAmount = 3;
     shield.sourceName = "Test Salve";
-    game->buffs().addEotBuffs({shield});
+    effecthandlers::addBuffsRecordedByCaller(game, {shield});
     const int lifeBefore = players[0]->getLifeTotal();
     GameEventStorage tapped;
     ASSERT_EQ(tap(players[0], pain, tapped, 1, {"W"}).code, Response::RespOk);
@@ -1267,7 +1268,7 @@ TEST_F(ManaTest, PainlandColourlessHalfLeavesTheShieldAlone)
     shield.preventAmount = 1;
     shield.preventOnce = true;
     shield.sourceName = "Test Salve";
-    game->buffs().addEotBuffs({shield});
+    effecthandlers::addBuffsRecordedByCaller(game, {shield});
     const int lifeBefore = players[0]->getLifeTotal();
     GameEventStorage ok;
     ASSERT_EQ(tap(players[0], pain, ok, 0).code, Response::RespOk);

@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
 #include "game/effect_support_move_verdict.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
@@ -338,7 +339,7 @@ static void grantExileIfLeaves(Server_Game *game, const Server_Player *p, const 
     buff.targetPlayerId = p->getPlayerId();
     buff.targetCardId = card->getId();
     buff.exileIfLeaves = true;
-    game->buffs().addEotBuffs({buff});
+    effecthandlers::addBuffsRecordedByCaller(game, {buff});
 }
 
 static Response::ResponseCode activate(Server_Player *p, const Server_Card *card, const char *zoneName)
