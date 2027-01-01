@@ -1,6 +1,7 @@
 /** @file zone_word_sites_test.cpp
  *  @brief Server sites that read a Forge zone word through the shared table (rules/zone_words.h): a library card is
- *         found by an `EffectZone$ Library` alternative cost.
+ *         found by an `EffectZone$ Library` alternative cost, a mana ability lists its ActivationZone$, and a price-only
+ *         flash line reads its AffectedZone$ word.
  *  @ingroup Tests
  */
 
@@ -9,7 +10,9 @@
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_mana.h"
+#include "game/server_play_permissions.h"
 #include "game/server_player.h"
+#include "game/server_rules_capabilities.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
@@ -25,6 +28,7 @@
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/response_card_support.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -46,12 +50,22 @@ const char *kScripts[][2] = {
     {"libalt", "Name:Test Library Alt\nManaCost:2 G\nTypes:Instant\n"
                "S:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ Library | Cost$ 0\n"
                "A:SP$ Draw | NumCards$ 1\n"},
+    // A mana ability whose ActivationZone$ is the exile zone.
+    {"exilemana", "Name:Test Exile Mana\nManaCost:1\nTypes:Artifact\n"
+                  "A:AB$ Mana | Cost$ T | Produced$ G | ActivationZone$ Exile\n"},
+    // A price-only flash line over the zone word Stack: a spell cast from the library is not on it.
+    {"flashstack", "Name:Test Flash Stack\nManaCost:1\nTypes:Enchantment\n"
+                   "S:Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Stack | MayPlay$ True | "
+                   "MayPlayDontGrantZonePermissions$ True | MayPlayWithFlash$ True\n"},
+    {"flashlib", "Name:Test Flash Lib\nManaCost:1\nTypes:Enchantment\n"
+                 "S:Mode$ Continuous | Affected$ Card.YouOwn | AffectedZone$ Library | MayPlay$ True | "
+                 "MayPlayDontGrantZonePermissions$ True | MayPlayWithFlash$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Library Alt", "Test Bear"}) {
+    for (const char *name : {"Test Library Alt", "Test Bear", "Test Flash Stack", "Test Flash Lib"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -159,6 +173,45 @@ TEST_F(ZoneWordSitesTest, LibraryEffectZoneAlternativeCostWorksFromTheLibrary)
     ASSERT_NE(response, nullptr);
     EXPECT_TRUE(response->alt_cost_paid()) << response->DebugString();
     EXPECT_EQ(response->cost(), "0");
+}
+
+/// A mana ability's listed zone is the one its ActivationZone$ names (server_rules_capabilities listAbilities).
+TEST_F(ZoneWordSitesTest, ManaAbilityListsItsActivationZone)
+{
+    Response_CardSupport out;
+    ASSERT_TRUE(serverrules::describeCardSupport(&server.library, QStringLiteral("Test Exile Mana"), QString(), out));
+    ASSERT_GE(out.abilities_size(), 1) << out.DebugString();
+    EXPECT_EQ(out.abilities(0).zone(), std::string(ZoneNames::EXILE)) << out.DebugString();
+}
+
+/// A price-only flash line over `AffectedZone$ Stack` does not cover a spell cast from the library; one over
+/// `Library` does (server_play_permissions castFlashThroughPriceOnlyStatic).
+TEST_F(ZoneWordSitesTest, PriceOnlyFlashLineReadsItsZoneWord)
+{
+    startGame();
+    Server_Player *p = players[0];
+    const auto castFromLibrary = [&]() {
+        Server_Card *inDeck = inLibrary(p, QStringLiteral("Test Bear"));
+        EXPECT_NE(inDeck, nullptr);
+        CardToMove move;
+        const QList<Server_Card *> cards = zone(p, ZoneNames::DECK)->getCards();
+        for (int i = 0; i < cards.size(); ++i) {
+            if (cards[i] == inDeck) {
+                move.set_card_id(i);
+            }
+        }
+        GameEventStorage ges;
+        EXPECT_EQ(p->moveCard(ges, zone(p, ZoneNames::DECK), {&move}, zone(p, ZoneNames::STACK), 0, 0),
+                  Response::RespOk);
+        return zone(p, ZoneNames::STACK)->getCards().first();
+    };
+    Server_Card *spell = castFromLibrary();
+    ASSERT_NE(spell, nullptr);
+    ASSERT_EQ(spell->getCastFromZone(), QString(ZoneNames::DECK));
+    ASSERT_NE(put(p, QStringLiteral("Test Flash Stack"), ZoneNames::TABLE), nullptr);
+    EXPECT_FALSE(serverrules::castFlashThroughPriceOnlyStatic(game, server.library, p->getPlayerId(), spell));
+    ASSERT_NE(put(p, QStringLiteral("Test Flash Lib"), ZoneNames::TABLE), nullptr);
+    EXPECT_TRUE(serverrules::castFlashThroughPriceOnlyStatic(game, server.library, p->getPlayerId(), spell));
 }
 
 } // namespace
