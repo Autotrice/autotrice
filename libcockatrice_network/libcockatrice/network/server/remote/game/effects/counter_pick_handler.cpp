@@ -77,6 +77,7 @@ bool changeCounter(Server_AbstractPlayer *controller,
                    int delta,
                    GameEventStorage &ges,
                    QList<ResolveUndoStep> &undoSteps,
+                   const CounterCause &cause,
                    const QString &zoneName = QString(ZoneNames::TABLE))
 {
     Server_CardZone *table = controller->getZones().value(zoneName);
@@ -93,7 +94,7 @@ bool changeCounter(Server_AbstractPlayer *controller,
         if (auto *putter = qobject_cast<Server_Player *>(controller)) {
             // The plan already ran the counter replacements on @p delta (the amount it shows, remembers and takes off
             // the other permanent), so addCounters must not apply them again.
-            effecthandlers::addCounters(ges, putter, table, card, type, delta, &undoSteps, nullptr, false, false, true);
+            effecthandlers::addCounters(ges, putter, table, card, type, delta, cause, &undoSteps, false, false, true);
             return true;
         }
     }
@@ -158,16 +159,16 @@ public:
                 // P1c: "remove all" counts what is there when the step runs (an earlier link may have added some)
                 const int now = from->getCounter(from->counterIdForType(it.key()));
                 if (now > 0) {
-                    changeCounter(fromController, from, it.key(), -now, ges, undoSteps, fromZone);
+                    changeCounter(fromController, from, it.key(), -now, ges, undoSteps, cause, fromZone);
                 }
                 continue;
             }
-            if (!changeCounter(fromController, from, it.key(), -it.value(), ges, undoSteps, fromZone)) {
+            if (!changeCounter(fromController, from, it.key(), -it.value(), ges, undoSteps, cause, fromZone)) {
                 return;
             }
             if (to) {
                 // What lands is what the replacement layer left of the amount taken off (a move can double it).
-                changeCounter(toController, to, it.key(), landing.value(it.key(), it.value()), ges, undoSteps);
+                changeCounter(toController, to, it.key(), landing.value(it.key(), it.value()), ges, undoSteps, cause);
             }
         }
     }
@@ -774,6 +775,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const CauseScope causeScope(ctx, out);
         if (effecthandlers::plainCounterForm(link)) {
             return effecthandlers::planPlainCounter(link, ctx, out);
         }

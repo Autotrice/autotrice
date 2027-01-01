@@ -146,7 +146,7 @@ void addTurnLore(const rules::CardScriptLibrary &library,
     effectsupport::CounterPlacement placement =
         effectsupport::CounterPlacement::onCard(saga, controller, lore, controller);
     placement.byGameRule = true;
-    effecthandlers::addCounters(ges, controller, saga->getZone(), saga, lore, 1, nullptr, controller, false,
+    effecthandlers::addCounters(ges, controller, saga->getZone(), saga, lore, 1, {controller}, nullptr, false,
                                 placement.byGameRule);
 }
 
@@ -163,7 +163,7 @@ void enterSaga(Batch &batch,
         // 714.3a with 122.6: entering with a lore counter is putting it on, so a replacement changes how many (not one
         // of a permanent entering with the Saga). Every chapter passed on the way is reached.
         Server_Game *game = batch.game;
-        effecthandlers::addCounters(*batch.ges, controller, saga->getZone(), saga, QStringLiteral("lore"), 1);
+        effecthandlers::addCounters(*batch.ges, controller, saga->getZone(), saga, QStringLiteral("lore"), 1, {});
     }
 }
 

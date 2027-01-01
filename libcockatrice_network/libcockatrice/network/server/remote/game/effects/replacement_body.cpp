@@ -366,7 +366,7 @@ public:
         // #2297: the counters are an AddCounter event: addCounters keeps a counter line the server can't apply by
         // hand (nothing is placed, the gap is recorded) and applies the lines it can.
         QList<ResolveUndoStep> steps;
-        effecthandlers::addCounters(ges, battlefield, zone, card, kind, amount, &steps, controller, false);
+        effecthandlers::addCounters(ges, battlefield, zone, card, kind, amount, {controller}, &steps, false);
         if (!steps.isEmpty()) {
             if (inMovedZone) {
                 steps.first().counterZone = zone->getName();
@@ -479,7 +479,7 @@ public:
         if (zone->getName() == QLatin1String(ZoneNames::TABLE)) {
             // It enters the battlefield with them: that is a put of counters, so the replacements apply (CR 614.1,
             // 122.6). In exile or a graveyard the card is no permanent and none do.
-            effecthandlers::addCounters(ges, holder, zone, card, kind, amount, &undoSteps, holder);
+            effecthandlers::addCounters(ges, holder, zone, card, kind, amount, {holder}, &undoSteps);
             return;
         }
         const int before = card->getCounter(card->counterIdForType(kind));

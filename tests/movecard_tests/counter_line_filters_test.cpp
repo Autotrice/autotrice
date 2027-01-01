@@ -93,6 +93,37 @@ const char *kScripts[][2] = {
     {"weird", "Name:Test Weird\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\n"
               "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.YouCtrl+inZoneBattlefield | "
               "ValidCounterType$ P1P1 | ReplaceWith$ Weird | Description$ odd\nSVar:Weird:DB$ Draw | NumCards$ 1\n"},
+    // Unreadable bodies on enchantments, so a resolving effect can bring the line onto the battlefield.
+    {"odd_charm", "Name:Test Odd Charm\nManaCost:G\nTypes:Enchantment\n"
+                  "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.YouCtrl+inZoneBattlefield | "
+                  "ReplaceWith$ Weird | Description$ odd\nSVar:Weird:DB$ Draw | NumCards$ 1\n"},
+    {"spark_charm", "Name:Test Spark Charm\nManaCost:G\nTypes:Enchantment\n"
+                    "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCause$ Triggered | ValidCard$ "
+                    "Permanent.YouCtrl+inZoneBattlefield | ReplaceWith$ Weird | Description$ odd\n"
+                    "SVar:Weird:DB$ Draw | NumCards$ 1\n"},
+    {"recall",
+     "Name:Test Recall\nManaCost:G\nTypes:Sorcery\n"
+     "A:SP$ ChangeZoneAll | ChangeType$ Enchantment.YouOwn | Origin$ Graveyard | Destination$ Battlefield | "
+     "SubAbility$ DBCounters\n"
+     "SVar:DBCounters:DB$ PutCounterAll | ValidCards$ Creature.YouCtrl | CounterType$ P1P1 | CounterNum$ 1\n"},
+    {"wake", "Name:Test Wake\nManaCost:G\nTypes:Instant\n"
+             "A:SP$ Animate | ValidTgts$ Land | Types$ Creature | Power$ 1 | Toughness$ 1 | SubAbility$ DBCounter\n"
+             "SVar:DBCounter:DB$ PutCounter | Defined$ Targeted | CounterType$ P1P1 | CounterNum$ 1\n"},
+    {"grove", "Name:Test Grove\nManaCost:no cost\nTypes:Land\n"},
+    {"porter",
+     "Name:Test Porter\nManaCost:1 G\nTypes:Creature Human\nPT:1/1\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ Recall | "
+     "TriggerDescription$ x\n"
+     "SVar:Recall:DB$ ChangeZoneAll | ChangeType$ Enchantment.YouOwn | Origin$ Graveyard | "
+     "Destination$ Battlefield | SubAbility$ DBMove\n"
+     "SVar:DBMove:DB$ MoveCounter | Source$ Self | ValidTgts$ Creature.Other | CounterType$ P1P1 | CounterNum$ All\n"},
+    {"walker",
+     "Name:Test Walker\nManaCost:1 U\nTypes:Creature Human\nPT:1/1\n"
+     "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ Recall | "
+     "TriggerDescription$ x\n"
+     "SVar:Recall:DB$ ChangeZoneAll | ChangeType$ Enchantment.YouOwn | Origin$ Graveyard | "
+     "Destination$ Battlefield | SubAbility$ DBTravel\n"
+     "SVar:DBTravel:DB$ TimeTravel\n"},
     {"grow", "Name:Test Grow\nManaCost:G\nTypes:Instant\n"
              "A:SP$ PutCounter | ValidTgts$ Permanent | CounterType$ P1P1 | CounterNum$ 1\n"},
     {"charge", "Name:Test Charge\nManaCost:G\nTypes:Instant\n"
@@ -688,3 +719,61 @@ TEST_F(CounterLineFiltersTest, CountersForTurningFaceUpAreLeftToThePlayersWithAN
 }
 
 } // namespace
+
+// A line the same resolve brings onto the battlefield is asked again when the counters are put.
+TEST_F(CounterLineFiltersTest, ALineThatArrivesDuringTheResolveLeavesTheCountersToThePlayers)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear");
+    put(players[0], "Test Odd Charm", ZoneNames::GRAVE);
+    GameEventStorage ges;
+    (void)resolve(players[0], put(players[0], "Test Recall", ZoneNames::STACK), ges);
+    EXPECT_NE(find(players[0], ZoneNames::TABLE, "Test Odd Charm"), nullptr);
+    EXPECT_NE(noticeText(ges), QString());
+    EXPECT_EQ(countersOf(bear, "P1P1"), 0);
+}
+
+TEST_F(CounterLineFiltersTest, ALineThatStartsMatchingDuringTheResolveLeavesTheCountersToThePlayers)
+{
+    startGame();
+    put(players[0], "Test Odd Charm");
+    Server_Card *grove = put(players[0], "Test Grove");
+    const QString notice = cast(players[0], "Test Wake", grove);
+    EXPECT_NE(notice, QString());
+    EXPECT_EQ(countersOf(grove, "P1P1"), 0);
+}
+
+// The execute-time check is told which ability puts the counters: here a trigger, moving them.
+TEST_F(CounterLineFiltersTest, ALineAboutTriggersStopsACounterMoveByATrigger)
+{
+    startGame();
+    put(players[0], "Test Spark Charm", ZoneNames::GRAVE);
+    Server_Card *bear = put(players[0], "Test Bear");
+    Server_Card *porter = enter(players[0], "Test Porter");
+    ASSERT_TRUE(porter->setCounterByType("P1P1", 2));
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    ASSERT_EQ(aim(players[0], offer, bear), Response::RespOk);
+    GameEventStorage ges;
+    (void)resolve(players[0], offer, ges);
+    EXPECT_NE(find(players[0], ZoneNames::TABLE, "Test Spark Charm"), nullptr);
+    EXPECT_NE(noticeText(ges), QString());
+    EXPECT_EQ(countersOf(bear, "P1P1"), 0);
+}
+
+TEST_F(CounterLineFiltersTest, ALineAboutTriggersStopsATriggersTimeTravel)
+{
+    startGame();
+    put(players[0], "Test Spark Charm", ZoneNames::GRAVE);
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_TRUE(bear->setCounterByType("time", 2));
+    (void)enter(players[0], "Test Walker");
+    Server_Card *offer = offerOn(players[0]);
+    ASSERT_NE(offer, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], offer, ges), Response::RespOk) << noticeText(ges).toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    (void)answerPrompt(players[0], {0}); // add
+    EXPECT_NE(find(players[0], ZoneNames::TABLE, "Test Spark Charm"), nullptr);
+    EXPECT_EQ(countersOf(bear, "time"), 2);
+}

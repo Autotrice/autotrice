@@ -282,7 +282,7 @@ public:
                     // and that clears the counters, so the step needs no counter undo of its own.
                     for (const QString &eachType : rules::splitTrimmed(counterType, QLatin1Char(','))) {
                         effecthandlers::addCounters(ges, receiver, to, const_cast<Server_Card *>(entered), eachType,
-                                                    counterAmount);
+                                                    counterAmount, {receiver, cause.ability});
                     }
                 }
                 if (entered && attachHost) {
@@ -1726,6 +1726,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const CauseScope causeScope(ctx, out);
         if (!ctx.caster) {
             return QStringLiteral("this Shuffle has no caster to shuffle for; resolve it by hand");
         }

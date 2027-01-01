@@ -257,8 +257,8 @@ public:
         }
         // One counter per nonland card discarded, put as one event: addCounters applies the counter replacements to
         // the total (CR 701.50a, 614.1). `counters` is only the plan's probe of what they do to one counter.
-        effecthandlers::addCounters(ges, controller, table, subject, kPlusCounter, nonlandCount, &undoSteps, controller,
-                                    false);
+        effecthandlers::addCounters(ges, controller, table, subject, kPlusCounter, nonlandCount,
+                                    {controller, cause.ability}, &undoSteps, false);
     }
 
 private:
@@ -493,6 +493,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const CauseScope causeScope(ctx, out);
         if (!ctx.library) {
             return QStringLiteral("Connive needs the card scripts; resolve it by hand");
         }

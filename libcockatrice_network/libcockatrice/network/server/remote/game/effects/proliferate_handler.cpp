@@ -147,8 +147,8 @@ public:
                     // (set by hand under its own id) is put by its id like an unnamed one.
                     if (!kind.isEmpty() && card->counterIdForType(kind) == it.key()) {
                         // addCounters applies the counter replacements (CR 614.1) to the one counter.
-                        (void)effecthandlers::addCounters(ges, pick.controller, table, card, kind, 1, nullptr, caster,
-                                                          false);
+                        (void)effecthandlers::addCounters(ges, pick.controller, table, card, kind, 1,
+                                                          {caster, cause.ability}, nullptr, false);
                     } else {
                         // A counter with no name, or a second one of a name, is put by its id.
                         const int added = addedCounters(library, players, card, pick.controller, it.key(), caster);
@@ -241,6 +241,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const CauseScope causeScope(ctx, out);
         if (ctx.targeted) {
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }

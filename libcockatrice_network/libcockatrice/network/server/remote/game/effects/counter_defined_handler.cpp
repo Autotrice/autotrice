@@ -135,8 +135,11 @@ public:
             {
                 // The plan already ran the counter replacements on subject.count and judged the blocker lines.
                 const PlacerScope scope(subject.controller->getGame(), placerId);
-                effecthandlers::addCounters(ges, subject.controller, table, subject.card, type, subject.count,
-                                            &undoSteps, nullptr, false, false, true);
+                effecthandlers::addCounters(
+                    ges, subject.controller, table, subject.card, type, subject.count,
+                    {placerId >= 0 ? findLivePlayer(subject.controller->getGame(), placerId) : cause.placer,
+                     cause.ability},
+                    &undoSteps, false, false, true);
             }
             if (adapt) {
                 // P5d: Mode$ Adapt triggers see the permanent that adapted (the check above says it had no +1/+1
@@ -889,6 +892,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const CauseScope causeScope(ctx, out);
         if (link.api == QLatin1String("RemoveCounterAll")) {
             return planRemoveAll(link, ctx, out);
         }

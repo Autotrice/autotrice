@@ -317,7 +317,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
                     const int counterId = card->counterIdForType(type);
                     const int before = card->getCounter(counterId);
                     effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card,
-                                                type, amount);
+                                                type, amount, {});
                     const int after = card->getCounter(card->counterIdForType(type));
                     if (after != before) {
                         ResolveUndoStep step;
@@ -791,7 +791,7 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
         const QString type = QStringLiteral("+1/+1");
         const int amount = chosen.size() * devour.perCreature;
         if (amount > 0 && table) {
-            effecthandlers::addCounters(ges, controller, table, card, type, amount, &record.steps);
+            effecthandlers::addCounters(ges, controller, table, card, type, amount, {}, &record.steps);
         }
         if (!record.steps.isEmpty()) {
             game->pushResolveRecord(record);
@@ -846,7 +846,7 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
         const QString type = QStringLiteral("+1/+1");
         const int amount = devoured * devour.perCreature;
         if (amount > 0 && table) {
-            effecthandlers::addCounters(ges, controller, table, card, type, amount, &record.steps);
+            effecthandlers::addCounters(ges, controller, table, card, type, amount, {}, &record.steps);
         }
         if (!record.steps.isEmpty()) {
             game->pushResolveRecord(record);

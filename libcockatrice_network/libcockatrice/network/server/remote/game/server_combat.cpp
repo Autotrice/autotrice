@@ -4828,8 +4828,8 @@ QString CombatResolver::deal(Server_Player *dealer,
                 } else {
                     // addCounters applies the counter replacements. The creature becomes renowned whether or not
                     // any counters land: both are the same ability's instructions (CR 702.112a).
-                    effecthandlers::addCounters(ges, controller, heroTable, hero, kind, renown, &record.steps,
-                                                controller, false);
+                    effecthandlers::addCounters(ges, controller, heroTable, hero, kind, renown, {controller},
+                                                &record.steps, false);
                     hero->setRenowned(true);
                     ResolveUndoStep renownStep;
                     renownStep.kind = ResolveUndoStep::Renowned;

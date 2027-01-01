@@ -4109,7 +4109,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
             plan.usedLines.insert(loyaltyKey);
             effecthandlers::addCounters(ges, controller, table, card,
                                         enteringBattle ? QStringLiteral("defense") : QStringLiteral("loyalty"),
-                                        startLoyalty, undoSteps);
+                                        startLoyalty, {}, undoSteps);
         }
     }
 
@@ -4327,7 +4327,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                         continue;
                     }
                     plan.usedLines.insert(key);
-                    effecthandlers::addCounters(ges, controller, table, card, counterType, baseAmount, undoSteps);
+                    effecthandlers::addCounters(ges, controller, table, card, counterType, baseAmount, {}, undoSteps);
                     applied = true;
                 }
                 if (applied) {
@@ -4384,7 +4384,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                     continue;
                 }
                 effecthandlers::addCounters(ges, controller, table, card, spec.enterTapped.counterType,
-                                            spec.enterTapped.counterCount, undoSteps);
+                                            spec.enterTapped.counterCount, {}, undoSteps);
             }
         }
 
@@ -4477,7 +4477,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 }
             }
             for (const QString &counterType : read.counterTypes) {
-                effecthandlers::addCounters(ges, controller, table, card, counterType, baseAmount, undoSteps);
+                effecthandlers::addCounters(ges, controller, table, card, counterType, baseAmount, {}, undoSteps);
             }
             applyEnterAnimate(game, controller, card, read.animateKeywords, read.animateStatics, undoSteps);
             QList<ResolveUndoStep> discarded;
@@ -5822,7 +5822,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
                     const QString type =
                         Server_Card::normalizeCounterType(rules::EnterEventLinkSpec(branch).counterType().trimmed());
                     effecthandlers::addCounters(ges, controller, table, card, type,
-                                                rules::EnterEventLinkSpec(branch).counterNum().trimmed().toInt(),
+                                                rules::EnterEventLinkSpec(branch).counterNum().trimmed().toInt(), {},
                                                 &undoSteps);
                 }
             }
@@ -5840,7 +5840,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
             if (dev.reveal) {
                 const QString type = QStringLiteral("+1/+1");
                 effecthandlers::addCounters(ges, controller, table, card, type,
-                                            revealFromHand(dev.targets) * dev.perCreature, &undoSteps);
+                                            revealFromHand(dev.targets) * dev.perCreature, {}, &undoSteps);
                 continue;
             }
             QList<QPair<Server_Player *, Server_Card *>> leaving;
@@ -5895,7 +5895,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
             }
             card->setDevoured(devouredFacts);
             const QString type = QStringLiteral("+1/+1");
-            effecthandlers::addCounters(ges, controller, table, card, type, devoured * dev.perCreature, &undoSteps);
+            effecthandlers::addCounters(ges, controller, table, card, type, devoured * dev.perCreature, {}, &undoSteps);
         }
 
         applyNonInteractive(game, library, controller, card, plan, enteringSet, ges, &undoSteps);

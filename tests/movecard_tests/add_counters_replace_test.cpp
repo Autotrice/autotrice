@@ -177,7 +177,7 @@ TEST_F(AddCountersReplaceTest, AddCountersAppliesTheReplacementItself)
     GameEventStorage ges;
     Server_CardZone *table = zone(players[0], ZoneNames::TABLE);
     // CR 614.1, 122.6: the caller passes what the effect says; Hardened Scales makes it one more.
-    EXPECT_EQ(effecthandlers::addCounters(ges, players[0], table, bear, "P1P1", 2), 3);
+    EXPECT_EQ(effecthandlers::addCounters(ges, players[0], table, bear, "P1P1", 2, {}), 3);
     EXPECT_EQ(bear->getCounter(bear->counterIdForType("P1P1")), 3);
 }
 
@@ -189,8 +189,7 @@ TEST_F(AddCountersReplaceTest, AnAmountAlreadyReplacedIsNotReplacedTwice)
     ASSERT_NE(bear, nullptr);
     GameEventStorage ges;
     Server_CardZone *table = zone(players[0], ZoneNames::TABLE);
-    EXPECT_EQ(effecthandlers::addCounters(ges, players[0], table, bear, "P1P1", 3, nullptr, nullptr, true, false, true),
-              3);
+    EXPECT_EQ(effecthandlers::addCounters(ges, players[0], table, bear, "P1P1", 3, {}, nullptr, true, false, true), 3);
     EXPECT_EQ(bear->getCounter(bear->counterIdForType("P1P1")), 3);
 }
 

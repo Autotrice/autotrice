@@ -405,8 +405,8 @@ int addCounters(GameEventStorage &ges,
                 Server_Card *card,
                 const QString &counterType,
                 int delta,
+                const CounterCause &cause,
                 QList<ResolveUndoStep> *undoSteps,
-                const Server_Player *source,
                 bool asItEnters,
                 bool byGameRule,
                 bool amountReplaced)
@@ -419,16 +419,15 @@ int addCounters(GameEventStorage &ges,
     if (Server_Game *game = controller->getGame()) {
         Server_Room *room = game->getRoom();
         if (const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr) {
-            effectsupport::CounterPlacement placement =
-                effectsupport::CounterPlacement::onCard(card, controller, counterType, source ? source : controller);
+            effectsupport::CounterPlacement placement = effectsupport::CounterPlacement::onCard(
+                card, controller, counterType, cause.placer ? cause.placer : controller, cause.ability);
             if (asItEnters) {
                 placement.entering = enteringWith(game, card);
             }
             placement.byGameRule = byGameRule;
             const effectsupport::EventGateResult gate =
-                amountReplaced ? effectsupport::EventGateResult{}
-                           : effectsupport::counterGate(game, *library, serverrules::livePlayers(game), placement,
-                                                        card->getName(), {}, QStringLiteral("enter"));
+                effectsupport::counterGate(game, *library, serverrules::livePlayers(game), placement, card->getName(),
+                                           {}, QStringLiteral("enter"));
             if (!gate.allowed()) {
                 notice(ges, controller->getPlayerId(), Event_GameLogNotice::CARD_PARTIALLY_RESOLVED, nameOf(card),
                        QStringLiteral("%1 changes how counters are put; put the %2 %3 counter(s) on %4 by hand")

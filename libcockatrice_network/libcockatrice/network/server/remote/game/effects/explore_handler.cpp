@@ -137,8 +137,8 @@ public:
         const bool onTable = subject && table && table->getCard(subject->getId()) == subject;
         if (destination != Hand && counters > 0 && onTable) {
             // addCounters applies the counter replacements (CR 614.1) to the one counter.
-            if (effecthandlers::addCounters(ges, controller, table, subject, kPlusCounter, counters, &undoSteps,
-                                            controller, false) > 0) {
+            if (effecthandlers::addCounters(ges, controller, table, subject, kPlusCounter, counters,
+                                            {controller, cause.ability}, &undoSteps, false) > 0) {
                 what += QStringLiteral(", +1/+1 counter");
             }
         }
@@ -202,6 +202,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const CauseScope causeScope(ctx, out);
         if (!ctx.library) {
             return QStringLiteral("Explore needs the card scripts; resolve it by hand");
         }

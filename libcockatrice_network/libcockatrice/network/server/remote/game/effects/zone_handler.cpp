@@ -758,7 +758,7 @@ public:
             // visit, so undo needs no step of its own: moving the card back to the graveyard clears them.
             // W13-COUNTERS-MULTI: a comma list puts the amount of each named type.
             for (const QString &eachType : rules::splitTrimmed(counterType, QLatin1Char(','))) {
-                effecthandlers::addCounters(ges, enterer, to, card, eachType, counterAmount);
+                effecthandlers::addCounters(ges, enterer, to, card, eachType, counterAmount, {enterer, cause.ability});
             }
         } else if (destination == QLatin1String(ZoneNames::EXILE)) {
             // Q2d: a card exiled with counters keeps them in exile.
@@ -949,7 +949,7 @@ public:
             // visit, so undo needs no step of its own: moving the card back to the hand clears them with the rest of
             // its state. W13-COUNTERS-MULTI: a comma list puts the amount of each named type.
             for (const QString &eachType : rules::splitTrimmed(counterType, QLatin1Char(','))) {
-                effecthandlers::addCounters(ges, enterer, to, card, eachType, counterAmount);
+                effecthandlers::addCounters(ges, enterer, to, card, eachType, counterAmount, {enterer, cause.ability});
             }
         } else if (destination == QLatin1String(ZoneNames::EXILE)) {
             // Q2d: a card exiled with counters keeps them in exile.
@@ -1332,7 +1332,7 @@ public:
             // of its own: moving the card back clears them.
             // W13-COUNTERS-MULTI: a comma list puts the amount of each named type.
             for (const QString &eachType : rules::splitTrimmed(counterType, QLatin1Char(','))) {
-                effecthandlers::addCounters(ges, enterer, to, card, eachType, counterAmount);
+                effecthandlers::addCounters(ges, enterer, to, card, eachType, counterAmount, {enterer, cause.ability});
             }
         } else if (destination == QLatin1String(ZoneNames::EXILE)) {
             // Q2d: a card exiled with counters keeps them in exile.
@@ -1973,6 +1973,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const CauseScope causeScope(ctx, out);
         if (ctx.remembered && ctx.remembered->pendingConjure) {
             return planDraftedMove(link, ctx);
         }

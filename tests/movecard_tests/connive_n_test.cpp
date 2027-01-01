@@ -52,7 +52,6 @@ const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"ogre", "Name:Test Ogre\nManaCost:4 G\nTypes:Creature Ogre\nPT:4/4\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
-    {"blank", "Name:Test Blank\nManaCost:1\n"}, // no Types line: whether it is a land is unknown
     {"connive2", "Name:Test Connive Two\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Connive | ValidTgts$ Creature.YouCtrl | "
                  "ConniveNum$ 2\n"},
     {"connive1", "Name:Test Connive One\nManaCost:1 U\nTypes:Sorcery\nA:SP$ Connive | ValidTgts$ Creature.YouCtrl\n"},
@@ -76,7 +75,6 @@ std::string makeDeck()
         deck.addCard("Forest", "main");
     }
     deck.addCard("Test Bear", "main");
-    deck.addCard("Test Blank", "main");
     deck.addCard("Test Unscripted", "main");
     deck.addCard("Test Dig Body", "main");
     deck.addCard("Test Draw Body", "main");

@@ -306,7 +306,8 @@ private:
                 // that clears the counters, so the step needs no counter undo of its own.
                 for (const QString &eachType : rules::splitTrimmed(counterType, QLatin1Char(','))) {
                     // Now that the card is there, a line that may be about it leaves the counters to the players.
-                    effecthandlers::addCounters(ges, destPlayer, to, m.card, eachType, counterAmount);
+                    effecthandlers::addCounters(ges, destPlayer, to, m.card, eachType, counterAmount,
+                                                {destPlayer, cause.ability});
                 }
             }
             if (origin != QLatin1String(ZoneNames::EXILE)) {
@@ -460,6 +461,7 @@ public:
 
     QString plan(const rules::ScriptAbility &linkArg, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const CauseScope causeScope(ctx, out);
         rules::ScriptAbility link = linkArg;
         // A plain several-zone list shuffled into a library moves from every zone like UseAllOriginZones$ True (the
         // support check accepts the same shape: distinct Hand/Graveyard/Battlefield, no target, no library position).

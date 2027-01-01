@@ -312,7 +312,7 @@ public:
                     // COUNTER-WRITERS: the card enters with these counters, so the board's counter lines change them.
                     // addCounters applies the board's counter lines, then puts them.
                     (void)effecthandlers::addCounters(ges, enterer, tableZone, card, result.withCountersType,
-                                                      result.withCountersAmount);
+                                                      result.withCountersAmount, {enterer, cause.ability});
                 }
             }
         }
@@ -509,6 +509,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const CauseScope causeScope(ctx, out);
         const QString api = link.api;
         // W22-13: DigMultiple is a Dig that takes up to one card for each kind in ChangeValid$.
         const bool multiple = api == QLatin1String("DigMultiple");

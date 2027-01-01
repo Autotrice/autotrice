@@ -325,7 +325,7 @@ void applyEtbCounters(Server_Game *game,
         int paid = counts.size() > own ? counts.at(own) : 0;
         if (paid > 0) {
             effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card,
-                                        QStringLiteral("P1P1"), paid);
+                                        QStringLiteral("P1P1"), paid, {});
         }
     }
     for (const QString &keyword : face.keywords) {
@@ -394,7 +394,7 @@ void applyEtbCounters(Server_Game *game,
         }
         // COUNTER-REPLACE: addCounters applies the counters already on the battlefield (this card's own lines too).
         effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card, etb.type,
-                                    amount);
+                                    amount, {});
     }
     // "As this enters, choose a creature type ... it enters with a counter for each creature you control of that type"
     // (Banner of Kinship): the type was chosen as the card entered, so the amount reads it now.
@@ -430,8 +430,8 @@ void applyEtbCounters(Server_Game *game,
             continue;
         }
         const QString type = repl.enterPrompt.chooseCounterType;
-        effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card, type,
-                                    amount);
+        effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card, type, amount,
+                                    {});
     }
     // "Each other creature you control of the chosen type enters with an additional counter": the line is read off
     // every other existing face-up permanent (not ones entering in the same batch), judged with that permanent as
@@ -459,7 +459,7 @@ void applyEtbCounters(Server_Game *game,
                     continue;
                 }
                 effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card,
-                                            other.type, other.count, nullptr, holderController);
+                                            other.type, other.count, {holderController});
             }
         };
         if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {
@@ -530,7 +530,7 @@ void applyBackupCounters(Server_Game *game,
     // The counters are put as the creature enters, so the permanents entering with it do not change how many land
     // (CR 614.12), except the target's own lines.
     const QString type = QStringLiteral("+1/+1");
-    effecthandlers::addCounters(ges, targetController, table, target, type, count, &record.steps, controller);
+    effecthandlers::addCounters(ges, targetController, table, target, type, count, {controller}, &record.steps);
 }
 
 namespace effecthandlers

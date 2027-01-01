@@ -340,8 +340,8 @@ void NamedCounterOp::execute(Step &step, StepRun &run) const
     Server_CardZone *controllerTable = step.controller->getZones().value(ZoneNames::TABLE);
     if (step.card->getZone() == controllerTable) {
         effecthandlers::addCounters(ges, step.controller, controllerTable, step.card, step.counterType, step.amount,
-                                    nullptr, step.placerId >= 0 ? findLivePlayer(game, step.placerId) : nullptr, false,
-                                    false, true);
+                                    {step.placerId >= 0 ? findLivePlayer(game, step.placerId) : run.caster, run.card},
+                                    nullptr, false, false, true);
     }
     if (step.placerId >= 0) {
         game->setCounterActor(placerBefore);
@@ -464,7 +464,7 @@ void CreateTokensOp::execute(Step &step, StepRun &run) const
             // removes them with the token.
             if (!step.tokenCounterType.isEmpty() && step.tokenCounterAmount > 0) {
                 (void)effecthandlers::addCounters(ges, owner, table, token, step.tokenCounterType,
-                                                  step.tokenCounterAmount);
+                                                  step.tokenCounterAmount, {owner, run.card});
             }
             undoStep.createdTokenIds.append(token->getId());
             if (!step.tokenGainedTriggers.isEmpty()) {

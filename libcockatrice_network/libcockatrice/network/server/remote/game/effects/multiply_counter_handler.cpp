@@ -76,8 +76,8 @@ public:
                 // A second counter with the same name (set by hand under its own id) is put by its id.
                 if (!kind.isEmpty() && subject.card->counterIdForType(kind) == id) {
                     // addCounters applies the counter replacements (CR 614.1); a named kind is put by name.
-                    effecthandlers::addCounters(ges, subject.controller, table, subject.card, kind, added, &undoSteps,
-                                                caster, false);
+                    effecthandlers::addCounters(ges, subject.controller, table, subject.card, kind, added,
+                                                {caster, cause.ability}, &undoSteps, false);
                     continue;
                 }
                 // A counter with no name, or a second one of a name, is put by its id, as before.
@@ -132,6 +132,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const CauseScope causeScope(ctx, out);
         int multiplier = 2;
         if (rules::MultiplyCounterLinkSpec(link).hasMultiplier()) {
             bool ok = false;

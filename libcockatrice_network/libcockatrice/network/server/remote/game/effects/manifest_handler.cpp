@@ -280,7 +280,8 @@ public:
         // COUNTER-WRITERS: the token enters with its counters, so the counter lines of the battlefield change them.
         // addCounters applies them; incubate 0 is the Incubator token with no counters (CR 701.53a). The counters go
         // with the token on undo.
-        effecthandlers::addCounters(ges, caster, table, token, QStringLiteral("+1/+1"), amount, nullptr, caster, false);
+        effecthandlers::addCounters(ges, caster, table, token, QStringLiteral("+1/+1"), amount, {caster, cause.ability},
+                                    nullptr, false);
     }
 
 private:
@@ -312,6 +313,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const CauseScope causeScope(ctx, out);
         const bool targetsPlayers = rules::ManifestLinkSpec(link).hasValidTgts();
         if ((ctx.targeted && !targetsPlayers) || !ctx.caster) {
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
@@ -916,6 +918,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
+        const CauseScope causeScope(ctx, out);
         // ACTING-PLAYER: `Defined$` names the player who incubates (Excise the Imperfect: the exiled permanent's
         // controller). You or no Defined$ is the caster.
         Server_Player *actor = ctx.caster;

@@ -214,7 +214,7 @@ int usePreventShields(Server_Game *game,
                 if (battlefield && table->getName() == QLatin1String(ZoneNames::TABLE)) {
                     // COUNTER-REPLACE (CR 614.5): "that many plus one" and kin apply to these counters too.
                     effecthandlers::addCounters(ges, battlefield, table, target, buff.preventFollowUpCounterType, taken,
-                                                &record.steps, controller, false);
+                                                {controller}, &record.steps, false);
                 }
             }
         }
