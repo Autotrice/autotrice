@@ -2816,6 +2816,11 @@ ManaTapResult ManaTapper::check(Server_Card *card,
         }
         return result;
     };
+    // The dry run's answer goes to every client, so it may not depend on which cards are in a library or hand, only
+    // on how many there are. A check on those cards asks this first and is left to the tap itself.
+    const auto hiddenFromDryRun = [dry](const char *zoneName) {
+        return dry && (qstrcmp(zoneName, ZoneNames::DECK) == 0 || qstrcmp(zoneName, ZoneNames::HAND) == 0);
+    };
     // BONUS-PICK: entries `bonus:X` answer the "one mana of a type it produced" TapsForMana bonuses; the rest are the
     // ability's own picks.
     QStringList choice;
@@ -3134,10 +3139,14 @@ ManaTapResult ManaTapper::check(Server_Card *card,
         const bool byManaValue = ability.cardPick.totalManaValue;
         // `Discard<0/Hand>` discards the whole hand: every card in it, with nothing to pick.
         const bool wholeHand = ability.cardPick.wholeHand;
-        Server_CardZone *fromZone = player->getZones().value(fromGrave ? ZoneNames::GRAVE : ZoneNames::HAND, nullptr);
+        const char *fromName = fromGrave ? ZoneNames::GRAVE : ZoneNames::HAND;
+        const bool unseen = hiddenFromDryRun(fromName);
+        Server_CardZone *fromZone = player->getZones().value(fromName, nullptr);
         int available = 0;
-        bool availableKnown = true;
-        if (fromZone) {
+        bool availableKnown = !unseen;
+        if (fromZone && unseen) {
+            cardPickCandidates = fromZone->getCards(); // any of them may match: only their number is said
+        } else if (fromZone) {
             for (Server_Card *candidate : fromZone->getCards()) {
                 const rules::CardFacts facts = serverrules::factsOf(library, candidate, true);
                 if (wholeHand || ability.cardPick.selector.matches(facts) == rules::Match::Yes) {
@@ -3166,7 +3175,7 @@ ManaTapResult ManaTapper::check(Server_Card *card,
             }
         }
         if (wholeHand) {
-            cardPickChosen = cardPickCandidates;
+            cardPickChosen = unseen ? QList<Server_Card *>() : cardPickCandidates;
         } else {
             QSet<int> seen;
             for (const int id : std::as_const(pickIds)) {
@@ -3314,7 +3323,9 @@ ManaTapResult ManaTapper::check(Server_Card *card,
                 return *result;
             }
         }
-        if (const Server_Card *changer = serverrules::millCostChanger(game, library, player, extra.mill)) {
+        if (const Server_Card *changer = hiddenFromDryRun(ZoneNames::DECK)
+                                             ? nullptr
+                                             : serverrules::millCostChanger(game, library, player, extra.mill)) {
             return refused(QStringLiteral("%1 changes where cards go; mill them by hand").arg(changer->getName()),
                            true);
         }
