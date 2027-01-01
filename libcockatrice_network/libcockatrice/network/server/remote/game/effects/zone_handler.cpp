@@ -7168,8 +7168,8 @@ int effecthandlers::costPickParts(const rules::Cost &paid)
             continue;
         }
         count += (kind == K::Sacrifice || kind == K::Discard || kind == K::ReturnToHand || kind == K::Exile ||
-                  kind == K::ExileFromGrave || kind == K::ExileFromHand || kind == K::TapType ||
-                  kind == K::Unattach || kind == K::GainLife)
+                  kind == K::ExileFromGrave || kind == K::ExileFromHand || kind == K::TapType || kind == K::Unattach ||
+                  kind == K::GainLife)
                      ? 1
                      : 0;
     }

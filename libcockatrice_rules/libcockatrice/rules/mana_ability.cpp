@@ -401,8 +401,8 @@ CostShape costShape(const ScriptAbility &ability)
                    ability.api == QLatin1String("Mana")) {
             // `SubCounter<N/LOYALTY>` (a minus loyalty ability that makes mana) is paid the same way, downwards
             shape.loyaltyGain = true;
-        } else if (cls.kind == CostPartKind::Mill && !shape.mill && isFixedAmount(part) &&
-                   part.selector.isEmpty() && ability.api == QLatin1String("Mana")) {
+        } else if (cls.kind == CostPartKind::Mill && !shape.mill && isFixedAmount(part) && part.selector.isEmpty() &&
+                   ability.api == QLatin1String("Mana")) {
             shape.mill = true;
         } else if (cls.kind == CostPartKind::PayEnergy && !shape.energy && isFixedAmount(part) &&
                    part.selector.isEmpty() && ability.api == QLatin1String("Mana")) {
@@ -422,8 +422,7 @@ CostShape costShape(const ScriptAbility &ability)
                    !part.amountIsX && part.amount == 1 && part.amountText.trimmed() == QLatin1String("1") &&
                    part.targetsSelf()) {
             shape.sacSelf = true;
-            shape.selfDestination =
-                cls.kind == CostPartKind::Exile ? QStringLiteral("Exile") : QStringLiteral("Hand");
+            shape.selfDestination = cls.kind == CostPartKind::Exile ? QStringLiteral("Exile") : QStringLiteral("Hand");
         } else if (cls.kind == CostPartKind::Sacrifice && !shape.sacSelf && shape.sacValid.isEmpty() &&
                    (isXAmount(part) || part.amount == 1) && !part.selector.isEmpty() &&
                    ValidSelector::parse(costSelector(part.selector)).isSupported()) {
@@ -431,10 +430,9 @@ CostShape costShape(const ScriptAbility &ability)
             shape.sacDescription = part.description;
             shape.sacAmountIsX = isXAmount(part);
             shape.sacRaw = part.raw;
-        } else if (cls.kind == CostPartKind::Exile && !shape.sacSelf && shape.sacValid.isEmpty() &&
-                   !part.amountIsX && part.amount == 1 && part.amountText.trimmed() == QLatin1String("1") &&
-                   !part.selector.isEmpty() && !part.targetsSelf() &&
-                   ValidSelector::parse(costSelector(part.selector)).isSupported()) {
+        } else if (cls.kind == CostPartKind::Exile && !shape.sacSelf && shape.sacValid.isEmpty() && !part.amountIsX &&
+                   part.amount == 1 && part.amountText.trimmed() == QLatin1String("1") && !part.selector.isEmpty() &&
+                   !part.targetsSelf() && ValidSelector::parse(costSelector(part.selector)).isSupported()) {
             // Exile one permanent the player picks from the battlefield (Food Chain): a sacrifice pick that goes to
             // exile.
             shape.sacValid = costSelector(part.selector);

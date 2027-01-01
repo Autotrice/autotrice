@@ -911,7 +911,8 @@ bool setPickKind(const ClassifiedCostPart &cls, AltCostPick &pick)
         case K::Behold: // `Behold<N/Valid>`: a matching hand card or a matching permanent the payer controls
             pick.kind = AltCostPick::Behold;
             return true;
-        case K::GainLife: // `GainLife<N/Player.Opponent>`: an opponent gains the life (CR 118.1: any action can be a cost)
+        case K::GainLife: // `GainLife<N/Player.Opponent>`: an opponent gains the life (CR 118.1: any action can be a
+                          // cost)
             pick.kind = AltCostPick::OpponentGainsLife;
             return true;
         default:
