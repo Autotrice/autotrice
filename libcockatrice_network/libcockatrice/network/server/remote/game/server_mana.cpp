@@ -1995,16 +1995,12 @@ void payMillCost(Server_Game *game,
     if (amount <= 0) {
         return;
     }
-    auto resolved = std::make_shared<ResolveRecord>();
-    resolved->noSpell = true; // no spell: the mana ability is not on the stack
-    resolved->casterPlayerId = player->getPlayerId();
     ResolveUndoStep step;
     step.kind = ResolveUndoStep::Mill;
     step.playerId = player->getPlayerId();
     step.milledCardIds = serverrules::millForCost(player, ges, amount);
     if (!step.milledCardIds.isEmpty()) {
-        resolved->steps.append(step);
-        record.riderRecord = resolved;
+        record.costSteps(player).append(step);
     }
 }
 
@@ -2021,6 +2017,16 @@ void noteRiderNotRun(const Server_Game *game,
     ges.enqueueGameEvent(gaplog::resolveRefusedNotice(-1, cardName, {}, reason, true), player->getPlayerId());
 }
 } // namespace
+
+QList<ResolveUndoStep> &ManaRecord::costSteps(const Server_Player *player)
+{
+    if (!riderRecord) {
+        riderRecord = std::make_shared<ResolveRecord>();
+        riderRecord->noSpell = true; // no spell: a mana ability or a payment is not on the stack
+        riderRecord->casterPlayerId = player->getPlayerId();
+    }
+    return riderRecord->steps;
+}
 
 void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) const
 {
@@ -2048,7 +2054,7 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
         }
     }
     if (!checked.record.sacrificed) {
-        applyKeepingLifeLost(checked, ges);
+        apply(checked, ges);
         payMillCost(game, player, library, checked, ges);
         runRider(checked, ges);
         runBonusRider(checked, ges);
@@ -2062,7 +2068,7 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
     Server_Card *card = table ? table->getCard(sacrificedId) : nullptr;
     Server_Player *owner = nullptr;
     if (!card || !effectsupport::findOwner(game, card, player, owner).isEmpty()) {
-        applyKeepingLifeLost(checked, ges);
+        apply(checked, ges);
         checked.record.sacrificed = false;
         runRider(checked, ges);
         runBonusRider(checked, ges);
@@ -2103,7 +2109,7 @@ void ManaTapper::applyRecording(ManaTapResult &checked, GameEventStorage &ges) c
             serverrules::noteSacrificeEvent(game, player, sacCard);
         }
     }
-    applyKeepingLifeLost(checked, ges);
+    apply(checked, ges);
     runRider(checked, ges); // while the permanent is still there: the rider's token names it as its source
     runBonusRider(checked, ges);
     if (!leavesElsewhere) {
@@ -2201,6 +2207,9 @@ void ManaTapper::runRider(ManaTapResult &checked, GameEventStorage &ges) const
     if (!warning.isEmpty()) {
         noteRiderNotRun(game, ges, player, record.cardName, warning);
     }
+    if (record.riderRecord) {
+        resolved->steps = record.riderRecord->steps + resolved->steps; // the costs were paid before the rider ran
+    }
     record.riderRecord = resolved;
 }
 
@@ -2259,17 +2268,6 @@ void ManaTapper::runBonusRider(ManaTapResult &checked, GameEventStorage &ges) co
             noteRiderNotRun(game, ges, player, source->getName(), warning);
         }
         rider.record = resolved;
-    }
-}
-
-void ManaTapper::applyKeepingLifeLost(ManaTapResult &checked, GameEventStorage &ges) const
-{
-    const int lifeBefore = player->getLifeTotal();
-    apply(checked, ges);
-    if (checked.record.lifePaid > 0 || checked.record.selfDamage > 0) {
-        // #1976/#1985: what the payment and the damage really cost (a replacement may change either), so undo gives
-        // back exactly that.
-        checked.record.lifePaid = qMax(0, lifeBefore - player->getLifeTotal());
     }
 }
 
@@ -2397,7 +2395,7 @@ void ManaTapper::apply(ManaTapResult &checked, GameEventStorage &ges) const
         {
             // ValidCause$: life paid as a cost is lost to the paying player's own spell or ability (CR 118.3).
             const Server_Game::LifeLossCauseScope cause(game, player->getPlayerId());
-            mutators::changeLife(player, ges, -checked.record.lifePaid);
+            mutators::changeLife(player, ges, -checked.record.lifePaid, &checked.record.costSteps(player));
         }
         // Mode$ PayLife: life paid as a cost, with the amount TriggerCount$LifeAmount reads.
         game->notePlayerEvent(rules::TriggerSpec::Event::PayLife, player->getPlayerId(), checked.record.lifePaid);
@@ -2409,8 +2407,8 @@ void ManaTapper::apply(ManaTapResult &checked, GameEventStorage &ges) const
         Server_Card *source = table ? table->getCard(checked.record.cardId) : nullptr;
         // CR 605.3: a mana ability resolves at once, so its damage is one event dealt now by the planner that
         // decides every other damage: shields, prevention effects, "can't be prevented" (CR 615.12) and amount lines.
-        // The life it takes is given back through lifePaid (applyKeepingLifeLost), so the Life steps are dropped; the
-        // rest (a shield used up, a once-only Effect retired) is held in the rider record so undo restores it.
+        // All it did (life lost or gained by any player, a shield used up, a once-only Effect retired) is one list of
+        // undo steps.
         damageplanner::DamageEventHit hit;
         hit.source = source;
         hit.sourceController = player;
@@ -2427,16 +2425,8 @@ void ManaTapper::apply(ManaTapResult &checked, GameEventStorage &ges) const
         if (!notDealt.isEmpty()) {
             noteRiderNotRun(game, ges, player, source ? source->getName() : QString(), notDealt);
         }
-        for (const ResolveUndoStep &step : std::as_const(outcome.steps)) {
-            if (step.kind == ResolveUndoStep::Life) {
-                continue;
-            }
-            if (!checked.record.riderRecord) {
-                checked.record.riderRecord = std::make_shared<ResolveRecord>();
-                checked.record.riderRecord->noSpell = true;
-                checked.record.riderRecord->casterPlayerId = player->getPlayerId();
-            }
-            checked.record.riderRecord->steps.append(step);
+        if (!outcome.steps.isEmpty()) {
+            checked.record.costSteps(player) += outcome.steps;
         }
         if (!outcome.events.isEmpty()) {
             checked.record.offeredTokens += effectsupport::offerDamage(game, outcome.events, ges);
@@ -4068,8 +4058,137 @@ QList<ManaSource> ManaTapper::sources(const rules::SpendPurpose *purpose) const
     return result;
 }
 
-QList<rules::AutoTapPermanent>
-ManaTapper::autoTapSources(const rules::SpendPurpose *purpose, const QSet<int> &excludedIds, bool *hasManualOnly) const
+ManaTapper::AutoTapPrice ManaTapper::autoTapPrice(const AutoTapPain &pain, damageplanner::DamageForecastUse &use) const
+{
+    AutoTapPrice price;
+    price.lifeLoss = pain.lifeCost;
+    int dealt = 0;
+    for (const bool own : {true, false}) {
+        const int printed = own ? pain.selfDamage : pain.tapDamage;
+        if (printed <= 0) {
+            continue;
+        }
+        damageplanner::DamageEventHit hit;
+        hit.source = pain.card;
+        hit.sourceController = player;
+        hit.sourceControllerId = player->getPlayerId();
+        hit.victim = player;
+        hit.amount = printed;
+        const damageplanner::DamageForecast forecast = damageplanner::forecastImmediateDamage(game, library, hit, &use);
+        // The trigger's damage is dealt from the stack, where what the forecast can't judge may be answered: the
+        // printed amount stands then.
+        price.refused = price.refused || (own && !forecast.refusal.isEmpty());
+        price.usesUp = price.usesUp || forecast.usesUp;
+        price.lifeLoss += forecast.known ? forecast.lifeLost : printed;
+        dealt += forecast.known ? forecast.dealt : printed;
+    }
+    const QString name = pain.card->getName();
+    if (dealt > 0 && pain.lifeCost == 0) {
+        price.warning = QStringLiteral("%1 deals %2 damage to you").arg(name).arg(dealt);
+    } else if (price.lifeLoss > 0) {
+        price.warning = QStringLiteral("%1 costs %2 life").arg(name).arg(price.lifeLoss);
+    }
+    return price;
+}
+
+rules::AutoTapPlan ManaTapper::autoTap(const rules::Cost &cost,
+                                       const rules::AutoTapFloating &floating,
+                                       const rules::SpendPurpose *purpose,
+                                       const QSet<int> &excludedIds,
+                                       const rules::ManaConversion &conversion,
+                                       int maxPayableLife,
+                                       bool *hasManualOnly) const
+{
+    const serverrules::BoardEvalScope evalScope(game, library);
+    QList<AutoTapPain> pains;
+    QList<rules::AutoTapPermanent> sources = autoTapSources(purpose, excludedIds, hasManualOnly, &pains);
+    const int life = player->getLifeTotal();
+    const auto planned = [&] {
+        return rules::planAutoTap(cost, floating, sources, conversion, life, serverrules::canLoseLife(player),
+                                  /*allowCostedTaps=*/true, maxPayableLife);
+    };
+    rules::AutoTapPlan plan = planned();
+    if (std::none_of(pains.cbegin(), pains.cend(), [](const AutoTapPain &pain) { return pain.usesUp; })) {
+        return plan; // no tap changes what the next one costs
+    }
+    const auto painOf = [&](int cardId, int abilityIndex, const QString &abilityKey) -> const AutoTapPain * {
+        for (const AutoTapPain &pain : std::as_const(pains)) {
+            if (pain.card->getId() == cardId && pain.abilityIndex == abilityIndex && pain.abilityKey == abilityKey) {
+                return &pain;
+            }
+        }
+        return nullptr;
+    };
+    // The taps of the plan in the order they are made, each on what the ones before it left of the shields.
+    const auto settle = [&](rules::AutoTapPlan &settled) {
+        damageplanner::DamageForecastUse use;
+        QStringList warnings;
+        int oldWarnings = 0;
+        settled.tapLifeLoss = 0;
+        for (rules::AutoTapStep &step : settled.steps) {
+            oldWarnings += step.warning.isEmpty() ? 0 : 1;
+            if (const AutoTapPain *pain = painOf(step.cardId, step.abilityIndex, step.abilityKey)) {
+                const AutoTapPrice price = autoTapPrice(*pain, use);
+                step.lifeLoss = price.lifeLoss;
+                step.warning = price.warning;
+            }
+            if (!step.warning.isEmpty()) {
+                warnings.append(step.warning);
+            }
+            settled.tapLifeLoss += step.lifeLoss;
+        }
+        settled.warnings = warnings + settled.warnings.mid(oldWarnings); // the steps' warnings come first
+    };
+    const int assumed = plan.tapLifeLoss;
+    settle(plan);
+    if (!plan.feasible || plan.tapLifeLoss <= assumed) {
+        return plan;
+    }
+    // The shields don't cover every tap of this plan. Plan again with a tap they don't cover priced as if all the
+    // others came before it: first keeping the ones they do cover, and then none, which never counts on too much.
+    damageplanner::DamageForecastUse used;
+    for (const AutoTapPain &pain : std::as_const(pains)) {
+        autoTapPrice(pain, used);
+    }
+    const auto survives = [life](const rules::AutoTapPlan &p) {
+        return p.feasible && (p.tapLifeLoss == 0 || p.tapLifeLoss + p.life < life);
+    };
+    rules::AutoTapPlan best = plan;
+    for (const bool keepCovered : {true, false}) {
+        for (rules::AutoTapPermanent &source : sources) {
+            const bool covered =
+                keepCovered &&
+                std::any_of(plan.steps.cbegin(), plan.steps.cend(), [&source](const rules::AutoTapStep &step) {
+                    return step.cardId == source.cardId && step.lifeLoss == 0;
+                });
+            for (rules::AutoTapOption &option : source.options) {
+                const AutoTapPain *pain =
+                    covered ? nullptr : painOf(source.cardId, option.abilityIndex, option.abilityKey);
+                if (!pain) {
+                    continue;
+                }
+                damageplanner::DamageForecastUse before = used;
+                const AutoTapPrice price = autoTapPrice(*pain, before);
+                if (price.lifeLoss > option.lifeLoss) {
+                    option.lifeLoss = price.lifeLoss;
+                    option.warning = price.warning;
+                }
+            }
+        }
+        rules::AutoTapPlan careful = planned();
+        settle(careful);
+        if (survives(careful) &&
+            (!survives(best) || careful.tapLifeLoss + careful.life < best.tapLifeLoss + best.life)) {
+            best = careful;
+        }
+    }
+    return survives(best) ? best : rules::AutoTapPlan();
+}
+
+QList<rules::AutoTapPermanent> ManaTapper::autoTapSources(const rules::SpendPurpose *purpose,
+                                                          const QSet<int> &excludedIds,
+                                                          bool *hasManualOnly,
+                                                          QList<AutoTapPain> *pains) const
 {
     if (hasManualOnly) {
         *hasManualOnly = false;
@@ -4206,14 +4325,23 @@ ManaTapper::autoTapSources(const rules::SpendPurpose *purpose, const QSet<int> &
             const bool isChoose = out.choose;
             const QString &options = out.options;
 
-            const int lifeLoss = ability.lifeCost + ability.selfDamage + (ability.taps ? tapTrigDmg : 0);
-            QString warning;
-            if (lifeLoss > 0) {
-                if (ability.selfDamage + (ability.taps ? tapTrigDmg : 0) > 0 && ability.lifeCost == 0) {
-                    warning = QStringLiteral("%1 deals %2 damage to you").arg(card->getName()).arg(lifeLoss);
-                } else {
-                    warning = QStringLiteral("%1 costs %2 life").arg(card->getName()).arg(lifeLoss);
+            AutoTapPain pain{card,
+                             i,
+                             isGranted(ability) ? ability.source : QString(),
+                             ability.lifeCost,
+                             ability.selfDamage,
+                             ability.taps ? tapTrigDmg : 0};
+            damageplanner::DamageForecastUse unused;
+            const AutoTapPrice price = autoTapPrice(pain, unused);
+            if (price.refused) {
+                if (hasManualOnly) {
+                    *hasManualOnly = true;
                 }
+                continue; // check() refuses this tap: something about its damage is left to the player
+            }
+            if (pains && (pain.selfDamage > 0 || pain.tapDamage > 0)) {
+                pain.usesUp = price.usesUp;
+                pains->append(pain);
             }
             bool grantsUseful = false;
             bool grantsUnused = false;
@@ -4232,12 +4360,14 @@ ManaTapper::autoTapSources(const rules::SpendPurpose *purpose, const QSet<int> &
                 rules::AutoTapOption opt;
                 opt.abilityIndex = i;
                 opt.abilityKey = isGranted(ability) ? ability.source : QString();
-                opt.lifeLoss = lifeLoss;
+                opt.lifeLoss = price.lifeLoss;
+                // a tap that spends a shield comes after one that spends nothing
+                opt.drawbackScore = price.usesUp ? 1 : 0;
                 opt.restricted = ability.restricted;
                 opt.grantsUsefulKeyword = grantsUseful;
                 opt.grantsUnusedKeyword = grantsUnused;
                 opt.sorcerySpeedOnly = sorceryOnly;
-                opt.warning = warning;
+                opt.warning = price.warning;
                 return opt;
             };
 
@@ -4955,9 +5085,6 @@ QString ManaTapper::undo(Server_Game *game,
             }
         }
         payer->syncPersistentMana();
-    }
-    if (record.lifePaid != 0) {
-        player->changeLife(record.lifePaid, ges);
     }
     if (record.xRemoved != 0 && table) {
         if (Server_Card *source = table->getCard(record.cardId)) {
@@ -9381,7 +9508,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     }
                     int offeredPower = 0;
                     if (pick.anyCount  ? (!totalPowerOf(*library, candidates, candidateIds, offeredPower) ||
-                                         offeredPower < pick.minTotalPower)
+                                          offeredPower < pick.minTotalPower)
                         : pick.countsX ? false
                                        : candidates.size() < pick.count) {
                         result.optionalCostGone = result.optionalCostCharged && !neededForMana;
@@ -9417,8 +9544,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                         altNeeded.anyNumber = pick.countsX;
                         altNeeded.text =
                             QStringLiteral("Choose %1 card(s) to %2 for %3")
-                                .arg(pick.anyCount ? QStringLiteral("creatures with total power %1 or more")
-                                                         .arg(pick.minTotalPower)
+                                .arg(pick.anyCount  ? QStringLiteral("creatures with total power %1 or more")
+                                                          .arg(pick.minTotalPower)
                                      : pick.countsX ? QStringLiteral("any number of")
                                                     : QString::number(pick.count))
                                 .arg(pick.kind == rules::AltCostPick::Discard  ? QStringLiteral("discard")
@@ -10365,12 +10492,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         if (result.plan.needsTap && spell->isOfferedAbility() && spell->getOfferedTriggerSource()) {
             excluded.insert(spell->getOfferedTriggerSource()->getId());
         }
-        const QList<rules::AutoTapPermanent> autoSources =
-            ManaTapper(game, player, *library).autoTapSources(&purpose, excluded, &result.autoTapHasManualOnly);
         const int maxPayLife = serverrules::canLoseLife(player) ? serverrules::payableLife(player, lifeCause) : 0;
-        result.autoTap =
-            rules::planAutoTap(result.plan.effectiveCost, floating, autoSources, conversion, player->getLifeTotal(),
-                               serverrules::canLoseLife(player), /*allowCostedTaps=*/true, maxPayLife);
+        result.autoTap = ManaTapper(game, player, *library)
+                             .autoTap(result.plan.effectiveCost, floating, &purpose, excluded, conversion, maxPayLife,
+                                      &result.autoTapHasManualOnly);
         result.hasAutoTap = true;
         if (result.costMayChange && result.autoTap.feasible) {
             result.autoTap.warnings.append(QStringLiteral("Cost may be modified; verify before confirming"));
@@ -10873,25 +10998,15 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             record.payers.append(helperPayer);
         }
     }
-    const int lifeBefore = player->getLifeTotal();
-    int selfDamageApplied = 0;
     for (ManaTapResult &tap : taps) {
         ManaTapper(game, player, *library).apply(tap, *ges);
         record.tappedIds << tap.record.cardId;
         record.tappedNames << tap.record.cardName;
         record.lifePaid += tap.record.lifePaid;
-        selfDamageApplied += tap.record.selfDamage;
         record.offeredTokens += tap.record.offeredTokens;
         if (tap.record.riderRecord) {
-            // t8-1010: a painland's spent prevention shield is undone with the payment.
-            if (!record.riderRecord) {
-                record.riderRecord = std::make_shared<ResolveRecord>();
-                record.riderRecord->noSpell = true;
-                record.riderRecord->casterPlayerId = player->getPlayerId();
-            }
-            for (const ResolveUndoStep &step : tap.record.riderRecord->steps) {
-                record.riderRecord->steps.append(step);
-            }
+            // t8-1010: a painland's damage (life, a spent prevention shield) is undone with the payment.
+            record.costSteps(player) += tap.record.riderRecord->steps;
         }
         if (!tap.record.payers.isEmpty()) {
             const QMap<int, int> &tapDeltas = tap.record.payers.first().counterDeltas;
@@ -10966,15 +11081,10 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     if (result.spend.life > 0) {
         {
             const Server_Game::LifeLossCauseScope cause(game, player->getPlayerId());
-            mutators::changeLife(player, *ges, -result.spend.life);
+            mutators::changeLife(player, *ges, -result.spend.life, &record.costSteps(player));
         }
         // Mode$ PayLife: life paid as part of the cost, with the amount TriggerCount$LifeAmount reads.
         game->notePlayerEvent(rules::TriggerSpec::Event::PayLife, player->getPlayerId(), result.spend.life);
-    }
-    if (record.lifePaid > 0 || selfDamageApplied > 0) {
-        // #1976/#1985: what the payments and the self-damage really cost (a replacement may change either), so undo
-        // gives back exactly that.
-        record.lifePaid = qMax(0, lifeBefore - player->getLifeTotal());
     }
     for (ManaRecord::Payer &entry : record.payers) {
         for (auto it = entry.counterDeltas.begin(); it != entry.counterDeltas.end();) {
@@ -11100,12 +11210,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         step.playerId = player->getPlayerId();
         step.milledCardIds = serverrules::millForCost(player, *ges, millAmount);
         if (!step.milledCardIds.isEmpty()) {
-            if (!record.riderRecord) {
-                record.riderRecord = std::make_shared<ResolveRecord>();
-                record.riderRecord->noSpell = true;
-                record.riderRecord->casterPlayerId = player->getPlayerId();
-            }
-            record.riderRecord->steps.append(step);
+            record.costSteps(player).append(step);
         }
     }
     if (loyaltySource) {

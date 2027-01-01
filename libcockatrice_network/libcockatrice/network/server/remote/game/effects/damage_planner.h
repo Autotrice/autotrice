@@ -175,8 +175,8 @@ QString applyDamageEvent(Server_Game *game,
                          const DamageEventOptions &options,
                          QList<DamageEventResult> *results = nullptr);
 
-/// What dealImmediateDamage did. @p steps are every undo step the damage recorded, life changes included (the caller
-/// keeps the ones its own undo does not already cover); @p events are the DamageDone events for the caller to offer.
+/// What dealImmediateDamage did. @p steps are every undo step the damage recorded, life changes of every player
+/// included, so undoing them takes the whole event back; @p events are the DamageDone events for the caller to offer.
 struct ImmediateDamageOutcome
 {
     int dealt = 0;
@@ -191,6 +191,32 @@ struct ImmediateDamageOutcome
 /// event that may ask the player something (CR 614.12, 616.1), and a replacement line the planner can't apply is
 /// unreadable: each of those is refused so the player does it by hand.
 QString immediateDamageRefusal(Server_Game *game, const rules::CardScriptLibrary &library, const DamageEventHit &hit);
+
+/// What a run of damage forecasts has used up so far: the events happen one after the other, and nothing on the board
+/// changes while they are judged.
+struct DamageForecastUse
+{
+    int shield = 0;     ///< how much the damaged player's prevention shields already stopped
+    QList<int> effects; ///< the Effects whose once-only line already applied
+};
+
+/// What one immediate damage event to a player would do.
+struct DamageForecast
+{
+    QString refusal;     ///< non-empty: the event would be refused (immediateDamageRefusal)
+    bool known = false;  ///< false: it can't be told, so the caller keeps the printed amount
+    int dealt = 0;       ///< the damage after prevention and amount lines
+    int lifeLost = 0;    ///< the life it costs at most: a line that limits the loss isn't counted on
+    bool usesUp = false; ///< a shield or a once-only line made it so, and the next event may not have it
+};
+
+/// The damage dealImmediateDamage would deal for @p hit (a player is the victim), asked from the same checks and lines.
+/// Nothing changes and no gap is noted. @p use, when given, is what the events before this one used up; this event's
+/// own use is added to it.
+DamageForecast forecastImmediateDamage(Server_Game *game,
+                                       const rules::CardScriptLibrary &library,
+                                       const DamageEventHit &hit,
+                                       DamageForecastUse *use = nullptr);
 
 /// Deals @p hit as one damage event right now (applyDamageEvent), after immediateDamageRefusal said it can. Returns the
 /// refusal, or empty.

@@ -652,15 +652,27 @@ TEST_F(ParamGrantTest, LoseAllAbilitiesAndAGrantAreNeverAConfidentNo)
     }
 }
 
-TEST_F(ParamGrantTest, FaceDownPermanentsLeakNothing)
+// CR 708.2a: a face-down permanent has no abilities of its own but does gain keywords from outside, so it gets the
+// Red Guard's protection from red. Its hidden face (white) plays no part: a white source is not stopped.
+TEST_F(ParamGrantTest, FaceDownPermanentsGainOutsideGrantsAndLeakNothing)
 {
     startGame();
     put(players[1], "Test Red Guard");
     Server_Card *bear = put(players[1], "Test White Bear");
     bear->setFaceDown(true);
-    EXPECT_TRUE(combatKeywordsOf(LIB, bear).isEmpty());
+    EXPECT_TRUE(hasKeyword(combatKeywordsOf(LIB, bear), QStringLiteral("Protection")));
     Server_Card *red = put(players[0], "Test Red Bear");
-    EXPECT_EQ(protectedFrom(LIB, bear, red), rules::Match::No);
+    EXPECT_EQ(protectedFrom(LIB, bear, red), rules::Match::Yes);
+}
+
+// A face-down SOURCE has no static ability, so its grant does not reach a face-up creature.
+TEST_F(ParamGrantTest, FaceDownGuardGrantsNothing)
+{
+    startGame();
+    Server_Card *guard = put(players[1], "Test Red Guard");
+    Server_Card *bear = put(players[1], "Test White Bear");
+    guard->setFaceDown(true);
+    EXPECT_FALSE(hasKeyword(combatKeywordsOf(LIB, bear), QStringLiteral("Protection")));
 }
 
 TEST_F(ParamGrantTest, AutomationOffReadsNoGrant)

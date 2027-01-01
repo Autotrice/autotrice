@@ -1251,14 +1251,10 @@ void applyEnterAnimate(Server_Game *game,
         buff.grantProviderId = card->getProviderId();
     }
     buff.duration = serverrules::Duration::permanent();
-    game->addEotBuffs({buff});
     if (undoSteps) {
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::EotBuff;
-        step.playerId = controller->getPlayerId();
-        step.cardId = card->getId();
-        step.addedBuffs = {buff};
-        undoSteps->append(step);
+        effecthandlers::addEotBuffsWithUndo(game, {buff}, *undoSteps);
+    } else {
+        game->addEotBuffs({buff});
     }
     serverrules::invalidateActiveEvalCache(game);
 }
@@ -4148,7 +4144,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                     {lookahead.uncertaintyReason, QStringLiteral("enters with counters"), QStringLiteral("enter-copy")},
                     ges);
             }
-            applyEtbCounters(game, library, controller, card, effectiveSelfFace, ges, enteringSet);
+            applyEtbCounters(game, library, controller, card, effectiveSelfFace, ges, enteringSet, undoSteps);
         }
 
         // EFFECT-REMEMBERED: RememberedEntersWithCounters adds per replacement source (CR 614.5 usedLines).
