@@ -159,8 +159,10 @@ TEST(ValidSelectorPrecompile, PrecompiledPathMatchesTheUnprecompiledPath)
         {"Creature.!EnchantedBy Aura.cmcGE2", "Aura.cmcGE2", true},
         {"Creature.DamagedBy Creature.powerGE3", "Creature.powerGE3", false},
         {"Creature.!DamagedBy Creature.powerGE3", "Creature.powerGE3", true},
-        {"Creature.ControlledBy Player.wasDealtCombatDamageThisTurnBy Creature.powerGE2 GE2", "Creature.powerGE2", false},
-        {"Creature.!ControlledBy Player.wasDealtCombatDamageThisTurnBy Creature.powerGE2 GE1", "Creature.powerGE2", true},
+        {"Creature.ControlledBy Player.wasDealtCombatDamageThisTurnBy Creature.powerGE2 GE2", "Creature.powerGE2",
+         false},
+        {"Creature.!ControlledBy Player.wasDealtCombatDamageThisTurnBy Creature.powerGE2 GE1", "Creature.powerGE2",
+         true},
         {"Creature.toughnessGE2", "", false},
         {"Creature.powerLEX", "", false},
         {"Creature.cmcLEY", "", false},
@@ -179,7 +181,8 @@ TEST(ValidSelectorPrecompile, PrecompiledPathMatchesTheUnprecompiledPath)
         // A lookup miss would fall back to parsing and still answer the same, so pin the key itself.
         const QStringList compiled = pre.precompiledNestedTexts();
         if (*form.key) {
-            EXPECT_TRUE(compiled.contains(QString::fromLatin1(form.key))) << form.text << ": " << compiled.join('|').toStdString();
+            EXPECT_TRUE(compiled.contains(QString::fromLatin1(form.key)))
+                << form.text << ": " << compiled.join('|').toStdString();
         } else {
             EXPECT_TRUE(compiled.isEmpty()) << form.text;
         }
