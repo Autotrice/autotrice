@@ -389,7 +389,8 @@ QString checkDamageEvent(Server_Game *game,
 
 bool EventShieldCounters::held(const Server_Game *game, const Server_Card *card)
 {
-    return card && game->getAutomateCardEffects() && card->getCounter(card->counterIdForType(QStringLiteral("shield"))) > 0;
+    return card && game->getAutomateCardEffects() &&
+           card->getCounter(card->counterIdForType(QStringLiteral("shield"))) > 0;
 }
 
 QString applyDamageEvent(Server_Game *game,
@@ -961,8 +962,9 @@ QString DamagePlanner::dealBatch(const QList<DamageHit> &hits)
         }
     };
     const auto battlefieldOf = [](const DamageHit &hit) {
-        return hit.card ? qobject_cast<Server_Player *>(hit.card->getZone() ? hit.card->getZone()->getPlayer() : nullptr)
-                        : nullptr;
+        return hit.card
+                   ? qobject_cast<Server_Player *>(hit.card->getZone() ? hit.card->getZone()->getPlayer() : nullptr)
+                   : nullptr;
     };
     eventRemoval.clear();
     eventLineAfterShield.clear();
@@ -1004,9 +1006,9 @@ QString DamagePlanner::dealBatch(const QList<DamageHit> &hits)
                              .arg(nameOf(each));
                 break;
             }
-            const bool unpreventable = damageUnpreventable || effectsupport::damageCantBePrevented(
-                                                                  game, library, hit.source,
-                                                                  effectDamageSourceController, false, each);
+            const bool unpreventable =
+                damageUnpreventable || effectsupport::damageCantBePrevented(game, library, hit.source,
+                                                                            effectDamageSourceController, false, each);
             allUnpreventable = allUnpreventable && unpreventable;
             damagers.append({hit.source, effectDamageSourceController, hit.amount, unpreventable});
         }
@@ -1028,9 +1030,8 @@ QString DamagePlanner::dealBatch(const QList<DamageHit> &hits)
             }
             if (line && !through.isEmpty()) {
                 enter(hits.at(event.first()));
-                damagecounters::Outcome after =
-                    damagecounters::decide(game, library, battlefield, each, through, false, 0,
-                                           plannedCounterLoss.value(each), ask);
+                damagecounters::Outcome after = damagecounters::decide(game, library, battlefield, each, through, false,
+                                                                       0, plannedCounterLoss.value(each), ask);
                 if (!after.refusal.isEmpty()) {
                     result = after.refusal;
                     break;
@@ -1044,9 +1045,8 @@ QString DamagePlanner::dealBatch(const QList<DamageHit> &hits)
             continue;
         }
         enter(hits.at(event.first()));
-        damagecounters::Outcome outcome =
-            damagecounters::decide(game, library, battlefield, each, damagers, false, 0,
-                                   plannedCounterLoss.value(each), ask);
+        damagecounters::Outcome outcome = damagecounters::decide(game, library, battlefield, each, damagers, false, 0,
+                                                                 plannedCounterLoss.value(each), ask);
         if (!outcome.refusal.isEmpty()) {
             result = outcome.refusal;
             break;
@@ -1254,8 +1254,8 @@ int DamagePlanner::replacedByPermanents(Server_Player *victim,
         (victimCard ? plannedPrevented[victimCard] : plannedPlayerPrevented[victim]) += shieldUsed;
         // CR 122.1c: one shield counter prevents all the damage of the event to its permanent, so the later hits of
         // the event add to the first one's Prevent step, which takes the counter off once.
-        const auto merged = eventShields.covers(victimCard, false) ? eventShieldStep.find(victimCard)
-                                                                    : eventShieldStep.end();
+        const auto merged =
+            eventShields.covers(victimCard, false) ? eventShieldStep.find(victimCard) : eventShieldStep.end();
         if (merged != eventShieldStep.end()) {
             steps[merged.value()].amount += shieldUsed;
         } else {
@@ -1415,9 +1415,9 @@ QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *b
         auto *pending = &eventRemoval;
         auto event = pending->find(permanent);
         if (eventLineAfterShield.contains(permanent) &&
-            (damageUnpreventable || effectsupport::damageCantBePrevented(game, library, effectDamageSource,
-                                                                         effectDamageSourceController, false,
-                                                                         permanent))) {
+            (damageUnpreventable ||
+             effectsupport::damageCantBePrevented(game, library, effectDamageSource, effectDamageSourceController,
+                                                  false, permanent))) {
             pending = &eventLineAfterShield; // an unpreventable hit: the shield doesn't stop it, the line still applies
             event = pending->find(permanent);
         }
