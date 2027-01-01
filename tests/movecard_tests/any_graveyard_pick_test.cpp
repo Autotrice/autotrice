@@ -40,7 +40,9 @@ const char *kScripts[][2] = {
     {"prowler", "Name:Test Prowler\nManaCost:1 G G\nTypes:Creature Wolf\nPT:3/4\n"
                 "T:Mode$ Attacks | ValidCard$ Card.Self | Execute$ TrigExile\n"
                 "SVar:TrigExile:DB$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ChangeType$ Card | "
-                "ChangeNum$ 1 | Mandatory$ True | Hidden$ True\n"},
+                "ChangeNum$ 1 | Mandatory$ True | Hidden$ True\n"
+                "S:Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Amount$ AffectedX | Activator$ You\n"
+                "SVar:AffectedX:Count$TypesSharedWith ValidExile Card.ExiledWithSource\n"},
     {"own", "Name:Test Own\nManaCost:B\nTypes:Sorcery\n"
             "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ChangeType$ Card.YouOwn | ChangeNum$ 1 | "
             "Hidden$ True\n"},
