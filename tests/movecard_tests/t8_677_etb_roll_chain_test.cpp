@@ -277,3 +277,19 @@ TEST_F(DicePtExchangeTest, AFaceWithAnOddRollChainStaysUncovered)
 }
 
 } // namespace
+
+TEST_F(DicePtExchangeTest, ResolvingTheCreatureSpellRollsAndUndoTakesTheBasePtBuffAway)
+{
+    startGame();
+    testRng.queue = {4, 2};
+    Server_Card *spell = put(players[0], "Test Whacker", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
+    ASSERT_EQ(game->getEotBuffs().size(), 1); // the rolled base power and toughness
+    EXPECT_EQ(game->getEotBuffs().first().setPower, 4);
+    EXPECT_EQ(game->getEotBuffs().first().setToughness, 2);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+}

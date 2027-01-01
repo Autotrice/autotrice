@@ -4144,7 +4144,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                     {lookahead.uncertaintyReason, QStringLiteral("enters with counters"), QStringLiteral("enter-copy")},
                     ges);
             }
-            applyEtbCounters(game, library, controller, card, effectiveSelfFace, ges, enteringSet);
+            applyEtbCounters(game, library, controller, card, effectiveSelfFace, ges, enteringSet, undoSteps);
         }
 
         // EFFECT-REMEMBERED: RememberedEntersWithCounters adds per replacement source (CR 614.5 usedLines).
