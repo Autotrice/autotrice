@@ -73,6 +73,9 @@ void GameEventStorage::enqueueGameEvent(const ::google::protobuf::Message &event
     } else {
         gameEventList.append(new GameEventStorageItem(event, playerId, recipients, _privatePlayerId));
     }
+    if (notice && !notice->has_card_id() && notice->notice_type() == Event_GameLogNotice::RESOLVE_REFUSED) {
+        gameEventList.last()->setRefusedCardId(resolvingCardId);
+    }
     if (_privatePlayerId != -1) {
         privatePlayerId = _privatePlayerId;
     }
@@ -134,7 +137,8 @@ void GameEventStorage::sendToGame(Server_Game *game)
         if (event.HasExtension(Event_GameLogNotice::ext)) {
             const int named = i->getPrivatePlayerId();
             const int id = judgeOwnsAll ? forcedByJudge : named != -1 ? named : privatePlayerId;
-            game->recordNotice(event.GetExtension(Event_GameLogNotice::ext), event.player_id(), i->getRecipients(), id);
+            game->recordNotice(event.GetExtension(Event_GameLogNotice::ext), event.player_id(), i->getRecipients(), id,
+                               i->getRefusedCardId());
         }
     }
 

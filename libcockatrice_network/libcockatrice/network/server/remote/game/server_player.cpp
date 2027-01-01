@@ -3338,6 +3338,7 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
         // #2018: merging resolves nothing, so it leaves an open question (and a paused resolve) as it is.
         return mergeOfferGroup(card, *library, ges);
     }
+    ges.setResolvingCard(card->getId());
     if (game->spliceOfferFor(playerId, card->getId())) {
         // Told to the caster alone: the others must not learn that there is an offer.
         const Event_GameLogNotice event = gaplog::resolveRefusedNotice(

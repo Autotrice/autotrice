@@ -397,6 +397,16 @@ protected:
         }
     }
 
+    /// Nobody, the actor included, reads the reason: the card it names is one they may not see.
+    void expectWithheld(const std::string &cardName)
+    {
+        for (const auto *ui : {uis[0], uis[1], uis[2], watcher}) {
+            ASSERT_EQ(ui->notices.size(), 1);
+            EXPECT_EQ(ui->notices.first().card_name(), cardName);
+            EXPECT_EQ(ui->notices.first().reason(), kNeutral.toStdString());
+        }
+    }
+
     /// Everyone gets the same notice, and it names @p name.
     void expectPublic(const std::string &name)
     {
@@ -518,7 +528,7 @@ protected:
     }
 };
 
-TEST_F(RefusedResolve, ALibraryCardIsNamedOnlyToTheActorUntilOneIsPublic)
+TEST_F(RefusedResolve, ALibraryCardIsNamedToNobodyUntilOneIsPublic)
 {
     startGame();
     for (auto *player : players) { // from hand to the top of the library, if it was drawn
@@ -526,7 +536,7 @@ TEST_F(RefusedResolve, ALibraryCardIsNamedOnlyToTheActorUntilOneIsPublic)
         ASSERT_NE(put(player, "Test Tapper", ZoneNames::DECK), nullptr);
     }
     refuseOver("Test Tapper");
-    expectHidden("Test Tapper", "Spell");
+    expectWithheld("Spell");
     ASSERT_NE(put(players[1], "Test Tapper"), nullptr);
     refuseOver("Test Tapper");
     expectPublic("Test Tapper");
@@ -565,7 +575,7 @@ TEST_F(RefusedResolve, AReasonThatNamesTheResolvingSpellIsPublicThoughOneIsInAHa
 }
 
 // The drum tapped a face-down creature; it was untapped by hand, so the mana can't be undone.
-TEST_F(RefusalTest, AnUndoneManaNamesTheFaceDownCreatureItTappedOnlyToTheActor)
+TEST_F(RefusalTest, AnUndoneManaNamesTheFaceDownCreatureItTappedToNobody)
 {
     startGame();
     Server_Card *hidden = put(players[0], "Test Morph");
@@ -580,7 +590,7 @@ TEST_F(RefusalTest, AnUndoneManaNamesTheFaceDownCreatureItTappedOnlyToTheActor)
     ASSERT_TRUE(hidden->getTapped());
     hidden->setTapped(false);
     EXPECT_NE(send(Command_UndoMana()), Response::RespOk);
-    expectHidden("Test Morph", "Test Drum");
+    expectWithheld("Test Drum");
 }
 
 // A land type is a card name too. The actor keeps the reason even if only another player has that land.

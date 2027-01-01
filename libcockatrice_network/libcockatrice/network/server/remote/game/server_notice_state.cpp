@@ -8,6 +8,7 @@
 #include "server_player.h"
 
 #include <QRegularExpression>
+#include <algorithm>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace
@@ -15,9 +16,17 @@ namespace
 const Server_Card *cardIn(const Server_Game &game, int playerId, const char *zoneName, int cardId)
 {
     const Server_AbstractPlayer *player = game.getPlayer(playerId);
-    Server_CardZone *zone = player ? player->getZones().value(QString::fromLatin1(zoneName)) : nullptr;
-    int position = -1;
-    return zone ? zone->getCard(cardId, &position) : nullptr;
+    const Server_CardZone *zone = player ? player->getZones().value(QString::fromLatin1(zoneName)) : nullptr;
+    if (!zone) {
+        return nullptr;
+    }
+    // Not Server_CardZone::getCard: on a hidden zone (the library) its argument is a position, not a card id.
+    for (const Server_Card *card : zone->getCards()) {
+        if (card->getId() == cardId) {
+            return card;
+        }
+    }
+    return nullptr;
 }
 
 const Server_Card *cardIn(const Server_Game &game, int playerId, const QString &zoneName, int cardId)
@@ -35,10 +44,12 @@ bool NoticeState::isMoveNoticeReason(const QString &reason)
 
 void NoticeState::recordRefusal(const Server_Game &game,
                                 const Event_GameLogNotice &notice,
+                                int playerId,
                                 GameEventStorageItem::EventRecipients recipients,
-                                int privatePlayerId)
+                                int privatePlayerId,
+                                int refusedCardId)
 {
-    const int cardId = notice.card_id();
+    const int cardId = notice.has_card_id() ? notice.card_id() : refusedCardId;
     const bool toPrivate = recipients.testFlag(GameEventStorageItem::SendToPrivate);
     const bool toOthers = recipients.testFlag(GameEventStorageItem::SendToOthers);
     if (notice.move_notice() || cardId < 0) {
@@ -50,21 +61,31 @@ void NoticeState::recordRefusal(const Server_Game &game,
     copy.set_reason(notice.reason());
 
     if (!toPrivate) {
-        // The redacted copy follows the full one.
-        for (Refusal &refusal : refusedSpells) {
-            if (refusal.cardId == cardId && refusal.audienceId != -1) {
-                refusal.others = copy;
+        // The redacted copy follows the full one, about the same actor's refusal. Card ids are only unique per player,
+        // so take the latest one: another player's spell with this id was refused for its own actor.
+        for (auto it = refusedSpells.rbegin(); it != refusedSpells.rend(); ++it) {
+            // (No player on the event when it names the card to everyone else: then the latest refusal with this id.)
+            if (it->cardId == cardId && it->audienceId != -1 && (playerId < 0 || it->audienceId == playerId)) {
+                it->others = copy;
+                break;
             }
         }
         return;
     }
 
-    // Card ids are only unique per player: prefer the stack card that has the notice's name.
+    // Card ids are only unique per player: prefer the stack card that has the notice's name, then the actor's own.
     const Server_Card *spell = nullptr;
     int ownerId = -1;
+    int best = -1;
     for (const auto *player : game.getPlayers()) {
         const Server_Card *card = cardIn(game, player->getPlayerId(), ZoneNames::STACK, cardId);
-        if (card && (!spell || card->getName().toStdString() == notice.card_name())) {
+        if (!card) {
+            continue;
+        }
+        const int score =
+            (card->getName().toStdString() == notice.card_name() ? 2 : 0) + (player->getPlayerId() == playerId ? 1 : 0);
+        if (score > best) {
+            best = score;
             spell = card;
             ownerId = player->getPlayerId();
         }
@@ -90,15 +111,22 @@ void NoticeState::record(const Server_Game &game,
                          const Event_GameLogNotice &notice,
                          int playerId,
                          GameEventStorageItem::EventRecipients recipients,
-                         int privatePlayerId)
+                         int privatePlayerId,
+                         int refusedCardId)
 {
     const auto cardName = QString::fromStdString(notice.card_name());
     switch (notice.notice_type()) {
         case Event_GameLogNotice::RESOLVE_REFUSED:
-            recordRefusal(game, notice, recipients, privatePlayerId);
+            recordRefusal(game, notice, playerId, recipients, privatePlayerId, refusedCardId);
             break;
         case Event_GameLogNotice::CARD_RESOLVED:
-            refusedSpells.removeIf([&](const Refusal &r) { return r.cardId == notice.card_id(); });
+            // (owner, id): the event's player's own spell, or one whose owner's stack no longer holds it.
+            if (notice.has_card_id()) {
+                refusedSpells.removeIf([&](const Refusal &r) {
+                    return r.cardId == notice.card_id() &&
+                           (r.ownerId == playerId || !cardIn(game, r.ownerId, ZoneNames::STACK, r.cardId));
+                });
+            }
             break;
         case Event_GameLogNotice::CARD_PARTIALLY_RESOLVED: {
             const QString warning = QString::fromStdString(notice.reason()).trimmed();
@@ -122,8 +150,7 @@ void NoticeState::record(const Server_Game &game,
             }
             QList<Offer> &offers = commanderReturns[playerId];
             offers.removeIf([&](const Offer &o) { return o.cardId == notice.card_id(); });
-            offers.append({notice.card_id(), QString::fromStdString(notice.zone_name()), notice.value(), cardName,
-                           card->getName(), 0});
+            offers.append({notice.card_id(), QString::fromStdString(notice.zone_name()), cardName, card->getName(), 0});
             break;
         }
         case Event_GameLogNotice::SBA_SAGA_SACRIFICE: {
@@ -133,7 +160,7 @@ void NoticeState::record(const Server_Game &game,
             }
             QList<Offer> &offers = sagaSacrifices[playerId];
             offers.removeIf([&](const Offer &o) { return o.cardId == notice.card_id(); });
-            offers.append({notice.card_id(), {}, -1, cardName, card->getName(), notice.value()});
+            offers.append({notice.card_id(), {}, cardName, card->getName(), notice.value()});
             break;
         }
         case Event_GameLogNotice::EMPTY_LIBRARY_DRAW:
@@ -165,6 +192,12 @@ void NoticeState::record(const Server_Game &game,
         default:
             break;
     }
+}
+
+void NoticeState::turnStarted(int playerId)
+{
+    partial.reset();
+    commanderReturns.remove(playerId);
 }
 
 void NoticeState::clearPlayer(int playerId)
@@ -221,7 +254,9 @@ void NoticeState::fill(Event_GameStateChanged &event,
         CommanderReturnOffer *out = event.add_commander_returns();
         out->set_card_id(offer.cardId);
         out->set_zone_name(offer.zoneName.toStdString());
-        out->set_position(offer.position);
+        // A shuffle moves the card within the library, so the position is where it is now.
+        const Server_CardZone *zone = card->getZone();
+        out->set_position(zone->getCards().indexOf(const_cast<Server_Card *>(card)));
         out->set_card_name(offer.cardName.toStdString());
     }
     for (const Offer &offer : sagaSacrifices.value(own)) {

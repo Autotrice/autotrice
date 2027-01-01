@@ -22,12 +22,16 @@ class NoticeState
 {
 public:
     /// Notes one copy of @p notice as it is sent: @p playerId is the event's player, @p privatePlayerId who gets the
-    /// private copy.
+    /// private copy. @p refusedCardId: the stack card of a refused resolve whose notice carries no card id.
     void record(const Server_Game &game,
                 const Event_GameLogNotice &notice,
                 int playerId,
                 GameEventStorageItem::EventRecipients recipients,
-                int privatePlayerId);
+                int privatePlayerId,
+                int refusedCardId = -1);
+    /// A turn began: the partial-resolve reminder was for the turn before, and @p playerId's unanswered commander
+    /// returns lapse.
+    void turnStarted(int playerId);
     /// A player conceded or left.
     void clearPlayer(int playerId);
     void clearAll();
@@ -62,7 +66,6 @@ private:
     {
         int cardId = -1;
         QString zoneName;
-        int position = -1;
         QString cardName;   ///< as the notice said it
         QString cardAtZone; ///< the card's name when offered
         int chapters = 0;
@@ -76,8 +79,10 @@ private:
 
     void recordRefusal(const Server_Game &game,
                        const Event_GameLogNotice &notice,
+                       int playerId,
                        GameEventStorageItem::EventRecipients recipients,
-                       int privatePlayerId);
+                       int privatePlayerId,
+                       int refusedCardId);
 
     QList<Refusal> refusedSpells;
     std::optional<Partial> partial;

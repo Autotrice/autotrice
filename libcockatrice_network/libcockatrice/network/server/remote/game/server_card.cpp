@@ -1368,9 +1368,7 @@ void Server_Card::getInfo(ServerInfo_Card *info, bool revealFaceDown, bool knows
         if (offer().offeredAbility >= 0) {
             info->set_ability_index(offer().offeredAbility);
         }
-        if (!offer().offeredQueue.isEmpty()) {
-            info->set_offer_count(getOfferCount());
-        }
+        info->set_offer_count(getOfferCount());
     }
     if (destroyOnZoneChange) {
         info->set_destroy_on_zone_change(true);

@@ -265,6 +265,7 @@ void TurnService::setActivePlayer(int _activePlayer)
     game.activePlayer = _activePlayer;
     ++game.turnNumber;
     ++game.turnsTaken[_activePlayer]; // S2a2: Count$YourTurns
+    game.noticeState.turnStarted(_activePlayer); // web#856
     // CR 722: control of a turn ends with it; what waits for the new active player starts. A skipped turn never gets
     // here, so the effect waits for the turn that is actually taken.
     const bool wasControlled = game.rules->turnControlledId >= 0;

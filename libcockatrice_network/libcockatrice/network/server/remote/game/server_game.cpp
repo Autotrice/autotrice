@@ -662,7 +662,10 @@ HiddenNames findHiddenNames(const QString &text,
                     continue;
                 }
                 (zone->getName() == QLatin1String(ZoneNames::DECK) ? copies.inLibrary : copies.elsewhere) = true;
-                copies.ofActor |= player->getPlayerId() == actorId;
+                // Only a card the actor is sure to see tells them nothing: not one in their library, nor a face-down
+                // one.
+                copies.ofActor |= player->getPlayerId() == actorId &&
+                                  zone->getName() != QLatin1String(ZoneNames::DECK) && !card->getFaceDown();
             }
         }
     }
@@ -743,6 +746,7 @@ void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &
         markRewindResync(); // CR 722.2: an ended search control no longer shows the searcher's hidden cards
     }
     const GameEventStorage::ResolvedByScope resolvedBy(ges, pending.casterId, pending.resolvedById);
+    ges.setResolvingCard(pending.cardId);
     Event_PromptClosed closed;
     closed.set_prompt_id(pending.promptId);
     closed.set_reason(static_cast<Event_PromptClosed::Reason>(reason));

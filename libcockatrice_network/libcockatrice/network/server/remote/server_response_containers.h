@@ -32,6 +32,7 @@ private:
     EventRecipients recipients;
     int privatePlayerId;
     bool aside;
+    int refusedCardId = -1;
 
 public:
     GameEventStorageItem(const ::google::protobuf::Message &_event,
@@ -59,6 +60,15 @@ public:
     {
         return aside;
     }
+    /// web#856: for a RESOLVE_REFUSED notice sent without a card id, the stack card whose resolve was refused.
+    [[nodiscard]] int getRefusedCardId() const
+    {
+        return refusedCardId;
+    }
+    void setRefusedCardId(int cardId)
+    {
+        refusedCardId = cardId;
+    }
 };
 Q_DECLARE_OPERATORS_FOR_FLAGS(GameEventStorageItem::EventRecipients)
 
@@ -71,6 +81,7 @@ private:
     int forcedByJudge = -1;
     int resolveControllerId = -1; ///< see ResolvedByScope
     int resolvedById = -1;
+    int resolvingCardId = -1; ///< see setResolvingCard
     bool overwriteOwnership = false;
 
 public:
@@ -127,7 +138,8 @@ public:
     {
     public:
         ResolvedByScope(GameEventStorage &_ges, int controllerId, int resolvedById)
-            : ges(_ges), oldControllerId(_ges.resolveControllerId), oldResolvedById(_ges.resolvedById)
+            : ges(_ges), oldControllerId(_ges.resolveControllerId), oldResolvedById(_ges.resolvedById),
+              oldResolvingCardId(_ges.resolvingCardId)
         {
             ges.resolveControllerId = controllerId;
             ges.resolvedById = resolvedById;
@@ -136,6 +148,7 @@ public:
         {
             ges.resolveControllerId = oldControllerId;
             ges.resolvedById = oldResolvedById;
+            ges.resolvingCardId = oldResolvingCardId;
         }
         ResolvedByScope(const ResolvedByScope &) = delete;
         ResolvedByScope &operator=(const ResolvedByScope &) = delete;
@@ -144,7 +157,15 @@ public:
         GameEventStorage &ges;
         int oldControllerId;
         int oldResolvedById;
+        int oldResolvingCardId;
     };
+    /// web#856: the stack card being resolved, until the enclosing ResolvedByScope ends. Most resolve refusals are
+    /// sent without a card id; the notice recorder needs to know which spell they are about. Nothing on the wire
+    /// changes.
+    void setResolvingCard(int cardId)
+    {
+        resolvingCardId = cardId;
+    }
 };
 
 class ResponseContainer

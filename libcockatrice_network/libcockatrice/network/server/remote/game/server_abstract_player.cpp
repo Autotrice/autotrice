@@ -1830,9 +1830,9 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
     }
 
     QString result;
-    QList<Server_Card *> keptTapped; // PHASING: phased-out cards an untap-all left tapped
     const Server_Card *singleCard = nullptr;
-    QList<Server_Card *> usedMarks; // PUMP-HIDDEN-KW: cards whose one-shot doesn't-untap mark this untap-all used up
+    QList<Server_Card *> keptTapped; // PHASING: phased-out cards an untap-all left tapped
+    QList<Server_Card *> usedMarks;  // PUMP-HIDDEN-KW: cards whose one-shot doesn't-untap mark this untap-all used up
     if (cardId == -1) {
         QListIterator<Server_Card *> CardIterator(zone->getCards());
         while (CardIterator.hasNext()) {
