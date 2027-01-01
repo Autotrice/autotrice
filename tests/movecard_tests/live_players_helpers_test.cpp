@@ -19,7 +19,6 @@
 #include <QList>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
-#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
@@ -85,14 +84,6 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
-    }
-
-    void concede(Server_Player *player)
-    {
-        GameEventStorage ges;
-        Command_Concede cmd;
-        ASSERT_EQ(player->cmdConcede(cmd, rc, ges), Response::RespOk);
-        ASSERT_TRUE(player->getConceded());
     }
 
     void setLife(Server_Player *player, int life)
