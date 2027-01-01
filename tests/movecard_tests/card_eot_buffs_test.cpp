@@ -322,7 +322,8 @@ TEST_F(EotBuffsTest, KeywordsAreRecordedWithoutChangingPT)
     GameEventStorage ges;
     ASSERT_EQ(cast(players[0], "Test Gust", bear, ges), Response::RespOk);
     EXPECT_EQ(pt(bear), "2/2");
-    EXPECT_EQ(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), bear->getId()), (QStringList{"Flying", "Trample"}));
+    EXPECT_EQ(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), bear->getId()),
+              (QStringList{"Flying", "Trample"}));
     EXPECT_EQ(game->buffs().eotSummaryOf(players[0]->getPlayerId(), bear->getId()), "Flying, Trample");
 }
 
@@ -494,7 +495,8 @@ TEST_F(EotBuffsTest, RealCantBlockPumpIsAnEotKeywordAndUndoRemovesIt)
     GameEventStorage ges;
     ASSERT_EQ(cast(players[0], "Demonic Dread", bear, ges), Response::RespOk);
     ASSERT_TRUE(resolved(ges));
-    EXPECT_TRUE(game->buffs().eotKeywordsOf(players[1]->getPlayerId(), bear->getId())
+    EXPECT_TRUE(game->buffs()
+                    .eotKeywordsOf(players[1]->getPlayerId(), bear->getId())
                     .contains(QString::fromLatin1(rules::kPumpCantBlock)));
     GameEventStorage undoGes;
     ASSERT_EQ(undo(players[0], undoGes), Response::RespOk);

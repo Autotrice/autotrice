@@ -390,7 +390,7 @@ TEST_F(LinkGateConditionResolveTest, FirstCombatIsOnlyTheFirstCombat)
     EXPECT_EQ(resolveGate(caster, "Test First Combat Gate"), 0); // before the first combat
     game->turn().setActivePhase(kBeginCombat);
     EXPECT_EQ(resolveGate(caster, "Test First Combat Gate"), 2); // in it
-    game->turn().setActivePhase(9);                                     // main 2, after it
+    game->turn().setActivePhase(9);                              // main 2, after it
     EXPECT_EQ(resolveGate(caster, "Test First Combat Gate"), 0);
     game->turn().setActivePhase(kBeginCombat); // an extra combat
     EXPECT_EQ(resolveGate(caster, "Test First Combat Gate"), 0);

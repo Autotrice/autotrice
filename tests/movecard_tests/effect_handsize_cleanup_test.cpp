@@ -193,7 +193,7 @@ TEST_F(HandSizeCleanupTest, ATurnLongEffectEndsWithTheTurn)
     ASSERT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
     game->turn().nextTurn();
     uis[0]->notices.clear();
-    game->turn().nextTurn(true);     // kept: the notice is what these tests check, the hold has its own test
+    game->turn().nextTurn(true); // kept: the notice is what these tests check, the hold has its own test
     EXPECT_EQ(exceeded(), 1); // back to the owner, hand still over seven
 }
 

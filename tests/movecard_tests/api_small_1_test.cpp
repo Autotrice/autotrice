@@ -506,7 +506,8 @@ TEST_F(ApiSmall1Test, GoadLastsUntilTheGoadersNextTurnAndFlagsAttacksOnTheGoader
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     EXPECT_EQ(game->buffs().getEotBuffs().first().goadedBy, 0);
 
-    game->turn().setActivePlayer(1); // the goaded creature's controller's turn: the goad survives the previous turn's end
+    game->turn().setActivePlayer(
+        1); // the goaded creature's controller's turn: the goad survives the previous turn's end
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     auto reasons = [&](int defender) {
         CombatAttack attack;

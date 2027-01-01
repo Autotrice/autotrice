@@ -263,9 +263,10 @@ QString preflightDamageEvent(Server_Game *game,
         if (options.removal) {
             options.removal(victimId, cardId, applies, useShield);
         }
-        const int shield = (applies && !useShield)
-                               ? 0
-                               : qMax(0, game->buffs().preventShieldOf(victimId, cardId, hit.source) - (use ? use->shield : 0));
+        const int shield =
+            (applies && !useShield)
+                ? 0
+                : qMax(0, game->buffs().preventShieldOf(victimId, cardId, hit.source) - (use ? use->shield : 0));
         int stopped = 0;
         QString by;
         int counters = 0;
@@ -1822,7 +1823,7 @@ QString DamagePlanner::dealRedirected(const effectsupport::DamageRedirect &redir
         if (takesAnother &&
             (EventShieldCounters::held(game, redirect.holder) || damagecounters::lineActive(library, redirect.holder) ||
              game->buffs().preventShieldOf(redirect.holderController->getPlayerId(), redirect.holder->getId(),
-                                   effectDamageSource) > 0)) {
+                                           effectDamageSource) > 0)) {
             return QStringLiteral("%1 takes redirected damage and something prevents damage to it; resolve it by hand")
                 .arg(nameOf(redirect.holder));
         }

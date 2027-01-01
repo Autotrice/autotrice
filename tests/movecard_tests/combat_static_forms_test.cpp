@@ -541,7 +541,7 @@ TEST_F(CombatStaticFormsTest, TargetedPlayersCreaturesMustAttackThisTurn)
     home->setTapped(false);
     out->setTapped(false);
     put(players[0], "Test Bear"); // the caster's own creature is not named
-    game->turn().setActivePlayer(1);     // their turn: the creatures they control must attack
+    game->turn().setActivePlayer(1); // their turn: the creatures they control must attack
     ASSERT_TRUE(castAtPlayer("Test Incite", 1));
     const auto bad = issues({attack(out, 1, 0)});
     ASSERT_EQ(bad.size(), 1);

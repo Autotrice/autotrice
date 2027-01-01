@@ -212,7 +212,8 @@ TEST_F(NextTurnEffectTest, UndoRemovesBothEffects)
     startGame();
     Server_Card *spell = put(players[game->turn().getActivePlayer()], "Test Decree", ZoneNames::STACK);
     GameEventStorage ges;
-    ASSERT_EQ(resolve(players[game->turn().getActivePlayer()], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    ASSERT_EQ(resolve(players[game->turn().getActivePlayer()], spell, ges), Response::RespOk)
+        << refusalOf(ges).toStdString();
     ASSERT_EQ(game->getEffectStatics().size(), 2);
     GameEventStorage ges2;
     ASSERT_EQ(undoResolve(players[game->turn().getActivePlayer()], ges2), Response::RespOk);

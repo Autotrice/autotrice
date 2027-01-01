@@ -265,14 +265,16 @@ TEST_F(T8923PlayerTurnKeywordTest, PlayerTurnKeywordOnlyOnTheControllersTurnAndU
     EXPECT_TRUE(game->buffs().eotKeywordsOf(active, mine->getId()).contains("First Strike")) << "its controller's turn";
     EXPECT_FALSE(game->buffs().eotKeywordsOf(other, theirs->getId()).contains("First Strike")) << "the opponent's turn";
     for (auto [pid, card] : {std::pair<int, Server_Card *>{active, mine}, {other, theirs}}) {
-        ASSERT_TRUE(game->buffs().eotSetPtOf(pid, card->getId(), power, toughness)) << "the base P/T holds on both turns";
+        ASSERT_TRUE(game->buffs().eotSetPtOf(pid, card->getId(), power, toughness))
+            << "the base P/T holds on both turns";
         EXPECT_EQ(power, 5);
         EXPECT_EQ(toughness, 1);
     }
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_FALSE(game->buffs().eotSetPtOf(other, theirs->getId(), power, toughness));
-    EXPECT_TRUE(game->buffs().eotKeywordsOf(active, mine->getId()).contains("First Strike")) << "the first animation stays";
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(active, mine->getId()).contains("First Strike"))
+        << "the first animation stays";
 }
 
 TEST_F(T8923PlayerTurnKeywordTest, PlayerTurnKeywordReachesCombatKeywordsOnlyOnTheControllersTurn)

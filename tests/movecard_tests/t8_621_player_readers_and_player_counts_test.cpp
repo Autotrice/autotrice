@@ -398,7 +398,8 @@ TEST_F(T8621PlayerReadersTest, ShieldOnAPlayerPreventsTheChosenSourceAndUndoes)
     ASSERT_NE(game->getPendingResolve(), nullptr);
     ASSERT_EQ(pickCard(game, players[0], bolt), Response::RespOk);
     EXPECT_EQ(life(players[0]), 43);
-    ASSERT_EQ(game->buffs().preventShieldOf(players[0]->getPlayerId(), -1, bolt), 3) << game->buffs().getEotBuffs().size();
+    ASSERT_EQ(game->buffs().preventShieldOf(players[0]->getPlayerId(), -1, bolt), 3)
+        << game->buffs().getEotBuffs().size();
     ASSERT_EQ(arrowToPlayer(players[1], bolt, players[0]), Response::RespOk);
     GameEventStorage hit;
     ASSERT_EQ(resolve(players[1], bolt, hit), Response::RespOk) << refusalOf(hit).toStdString();

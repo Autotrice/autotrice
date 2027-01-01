@@ -313,7 +313,8 @@ TEST_F(ApiSmall4Test, DetainBlocksAttackBlockAndActivationUntilTheDetainersNextT
     EXPECT_EQ(game->buffs().getEotBuffs().first().detainedBy, 0);
     EXPECT_EQ(game->buffs().getEotBuffs().first().targetCardId, dodger->getId());
 
-    game->turn().setActivePlayer(1); // the detained creature's controller's turn: the detain survives the previous turn's end
+    game->turn().setActivePlayer(
+        1); // the detained creature's controller's turn: the detain survives the previous turn's end
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     CombatAttack attack;
     attack.attackerPlayerId = 1;

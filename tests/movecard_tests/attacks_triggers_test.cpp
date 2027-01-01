@@ -548,7 +548,8 @@ protected:
         ASSERT_EQ(resolveOffer(offers(players[0]).first()), Response::RespOk);
         EXPECT_EQ(game->buffs().eotSummaryOf(players[0]->getPlayerId(), samurai->getId()), "+1/+1");
         ASSERT_EQ(undo(), Response::RespOk);
-        EXPECT_EQ(game->buffs().eotSummaryOf(players[0]->getPlayerId(), samurai->getId()), "") << "undo takes the pump back";
+        EXPECT_EQ(game->buffs().eotSummaryOf(players[0]->getPlayerId(), samurai->getId()), "")
+            << "undo takes the pump back";
     }
 };
 

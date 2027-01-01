@@ -192,7 +192,8 @@ TEST_F(ReplacementBeginphaseTest, UnsupportedPhaseFormStillRefusesAndRecordsGap)
     const int before = game->gapRecorder().total();
     game->turn().setActivePhase(1);
     game->turn().setActivePhase(2);
-    EXPECT_EQ(game->turn().getActivePhase(), 2) << "a skip of an unknown phase is not automated, so the queued skip is held back";
+    EXPECT_EQ(game->turn().getActivePhase(), 2)
+        << "a skip of an unknown phase is not automated, so the queued skip is held back";
     EXPECT_GT(game->gapRecorder().total(), before);
 }
 

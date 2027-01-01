@@ -181,7 +181,8 @@ void StackService::stackCardAdded(int playerId, int cardId)
     if (game.rules->hasLastRemovedStack && game.rules->lastRemovedStack == ref) {
         // Same card re-entering a stack in this command (an owner reordering): keep its slot.
         ref.batch = game.rules->lastRemovedStack.batch;
-        game.rules->stackOrder.insert(qBound(0, game.rules->lastRemovedStackIndex, int(game.rules->stackOrder.size())), ref);
+        game.rules->stackOrder.insert(qBound(0, game.rules->lastRemovedStackIndex, int(game.rules->stackOrder.size())),
+                                      ref);
     } else {
         game.rules->stackOrder.append(ref);
     }

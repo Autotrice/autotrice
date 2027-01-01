@@ -571,7 +571,7 @@ protected:
 
 /// The state right before the damage: the attack is on, with its bonus.
 #define EXPECT_ATTACKING_AGAIN(card, pt)                                                                               \
-    EXPECT_EQ(game->turn().getActivePhase(), kCombatDamage);                                                                  \
+    EXPECT_EQ(game->turn().getActivePhase(), kCombatDamage);                                                           \
     EXPECT_TRUE(game->getCombat().isActive());                                                                         \
     EXPECT_TRUE((card)->getAttacking());                                                                               \
     EXPECT_EQ((card)->getDamage(), 0);                                                                                 \
@@ -1890,7 +1890,8 @@ TEST_F(CombatUndoAttackBonusTest, DutyOfACreatureSacrificedForManaComesBackOnceA
         ASSERT_EQ(sendNextTurn(), Response::RespOk);
         ASSERT_NE(game->turn().getTurnNumber(), turn);
         ASSERT_EQ(onTableCalled(players[0], "Test Squirrel"), nullptr);
-        for (int i = 0; i < 4 && (game->turn().getTurnNumber() != turn || game->turn().getActivePhase() != kMainOne); ++i) {
+        for (int i = 0; i < 4 && (game->turn().getTurnNumber() != turn || game->turn().getActivePhase() != kMainOne);
+             ++i) {
             ASSERT_EQ(undo(players[0]), Response::RespOk);
         }
         ASSERT_EQ(game->turn().getTurnNumber(), turn);
@@ -2002,7 +2003,8 @@ TEST_F(CombatUndoAttackBonusTest, TiedPumpsOfTwoTokensThatLeaveTogetherEachKeepT
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 2);
     EXPECT_TRUE(keys.contains(game->buffs().getEotBuffs().at(0).duration.sourceKey));
     EXPECT_TRUE(keys.contains(game->buffs().getEotBuffs().at(1).duration.sourceKey));
-    EXPECT_NE(game->buffs().getEotBuffs().at(0).duration.sourceKey, game->buffs().getEotBuffs().at(1).duration.sourceKey);
+    EXPECT_NE(game->buffs().getEotBuffs().at(0).duration.sourceKey,
+              game->buffs().getEotBuffs().at(1).duration.sourceKey);
 }
 
 // The same for a sacrifice.

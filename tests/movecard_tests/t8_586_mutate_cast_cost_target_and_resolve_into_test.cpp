@@ -363,7 +363,7 @@ static QList<Server_Card *> offers(Server_Player *player)
 /// @p target when one is given.
 #define CAST_MUTATE(spell, p, target)                                                                                  \
     CAST(spell, "Test Mutator", p);                                                                                    \
-    spell->setCastMode(CastMode::Mutate);                                                                                        \
+    spell->setCastMode(CastMode::Mutate);                                                                              \
     if (Server_Card *aimed = (target)) {                                                                               \
         p->addArrow(new Server_Arrow(game->generateArrowId(), spell, aimed, color(), 3, 3));                           \
     }

@@ -988,7 +988,8 @@ QString AbstractServerSocketInterface::issueGameContext(int gameId) const
         activeName = QString::fromStdString(active->getUserInfo()->name());
     }
     // The server keeps no turn counter or text game log, so the block carries what it does know.
-    QString context = QStringLiteral("- Game id: %1\n- Players: %2\n- Phase index: %3").arg(gameId)
+    QString context = QStringLiteral("- Game id: %1\n- Players: %2\n- Phase index: %3")
+                          .arg(gameId)
                           .arg(game->getPlayerCount())
                           .arg(game->turn().getActivePhase());
     if (!activeName.isEmpty()) {

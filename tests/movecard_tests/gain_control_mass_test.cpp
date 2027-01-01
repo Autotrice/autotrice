@@ -256,7 +256,8 @@ TEST_F(GainControlMassTest, OwnTappedMatchingCreatureIsUntappedGetsHasteAndStays
     EXPECT_TRUE(game->buffs().eotKeywordsOf(0, mine->getId()).contains("Haste"));
     EXPECT_TRUE(controls(players[0], theirs));
     EXPECT_FALSE(theirs->getTapped());
-    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, theirs->getId()).contains("Haste")) << "the taken creature has haste too";
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, theirs->getId()).contains("Haste"))
+        << "the taken creature has haste too";
     game->turn().setActivePlayer(1);
     EXPECT_TRUE(controls(players[0], mine)) << "the caster's own creature never changes hands";
     EXPECT_TRUE(game->buffs().eotKeywordsOf(0, mine->getId()).isEmpty()) << "haste ends with the turn";

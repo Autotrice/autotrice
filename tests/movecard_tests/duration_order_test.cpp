@@ -228,8 +228,8 @@ TEST_F(DurationOrderTest, TurnEndThenNextTurnStart)
     Server_Card *source = put(players[1], ZoneNames::TABLE);
     const int id = bear->getId();
     game->buffs().addEotBuffs({buffEndOfTurn(bear, 0, 1), buffPermanent(bear, 0), buffUntilTurnOf(bear, 0, 1),
-                       buffEndOfCombat(bear, 0), buffWhileSource(bear, 0, source, false, -1, false),
-                       buffWhileSource(bear, 0, source, true, -1, false)});
+                               buffEndOfCombat(bear, 0), buffWhileSource(bear, 0, source, false, -1, false),
+                               buffWhileSource(bear, 0, source, true, -1, false)});
     // power 1: end of turn, 2: permanent, 3: until player 1's turn, 4: until end of combat, 5: while the source
     // stays (ends with the turn unless permanent). The last two have the same power; the permanent one is kept.
     game->addEffectStatic(staticEndOfTurn(bear, 0));
@@ -302,8 +302,9 @@ TEST_F(DurationOrderTest, SourceLeavesUntapsOrChangesHands)
     source->setTapped(true);
     // 1: lasts while the source is on the battlefield; 2: and while it stays tapped; 3: and while player 0 controls it;
     // 4: while it stays controlled by player 1 (it isn't, so it ends at the next recompute).
-    game->buffs().addEotBuffs({buffWhileSource(bear, 0, source, true, -1, false), buffWhileSource(bear, 0, source, true, -1, true),
-                       buffWhileSource(bear, 0, source, true, 0, false), buffEndOfTurn(bear, 0, 9)});
+    game->buffs().addEotBuffs({buffWhileSource(bear, 0, source, true, -1, false),
+                               buffWhileSource(bear, 0, source, true, -1, true),
+                               buffWhileSource(bear, 0, source, true, 0, false), buffEndOfTurn(bear, 0, 9)});
     EndOfTurnBuff wrongHands = buffWhileSource(bear, 0, source, true, 1, false);
     wrongHands.addPower = 6;
     game->buffs().addEotBuffs({wrongHands});

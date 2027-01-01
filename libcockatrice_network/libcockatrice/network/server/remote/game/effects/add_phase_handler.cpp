@@ -165,7 +165,8 @@ public:
         const int exitPhase = rules::addphase::extraPhaseExit(extraPhaseName, startPhase);
         int afterPhase = ctx.game->turn().getActivePhase();
         if (rules::AddPhaseLinkSpec(link).hasAfterPhase()) {
-            afterPhase = afterPhaseNumber(rules::AddPhaseLinkSpec(link).afterPhase(), ctx.game->turn().getActivePhase());
+            afterPhase =
+                afterPhaseNumber(rules::AddPhaseLinkSpec(link).afterPhase(), ctx.game->turn().getActivePhase());
             if (afterPhase == -1) {
                 return QStringLiteral("%1 has no AfterPhase$ the server knows; resolve it by hand").arg(link.api);
             }

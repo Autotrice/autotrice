@@ -333,7 +333,8 @@ TEST_F(T8831Test, ComeuppanceSendsANoncreatureSourcesDamageToItsController)
 TEST_F(T8831Test, ComeuppanceDealsACreatureSourcesDamageToThatCreature)
 {
     startGame();
-    game->turn().setActivePlayer(players[1]->getPlayerId()); // the shield lasts this turn: cast it on the attacker's turn
+    game->turn().setActivePlayer(
+        players[1]->getPlayerId()); // the shield lasts this turn: cast it on the attacker's turn
     Server_Card *spell = put(players[0], "Comeuppance", ZoneNames::STACK);
     GameEventStorage cast;
     ASSERT_EQ(resolve(players[0], spell, cast), Response::RespOk);

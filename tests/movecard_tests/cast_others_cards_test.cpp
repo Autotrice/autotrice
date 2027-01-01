@@ -223,7 +223,7 @@ protected:
         keepAllOpeningHands(game);
         const int active = players[0]->getPlayerId() == game->turn().getActivePlayer()   ? 0
                            : players[1]->getPlayerId() == game->turn().getActivePlayer() ? 1
-                                                                                  : 2;
+                                                                                         : 2;
         a = players[active];
         b = players[(active + 1) % kPlayers];
         c = players[(active + 2) % kPlayers];
