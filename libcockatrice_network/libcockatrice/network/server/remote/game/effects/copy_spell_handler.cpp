@@ -209,16 +209,14 @@ public:
             copy->setAltCostPaid(original->getAltCostPaid());
             copy->setCleaveCast(original->isCleaveCast());
             copy->setAltCostKind(original->getAltCostKind());
-            copy->setBlitzed(original->isBlitzed());
-            copy->setDashed(original->isDashed());
-            copy->setImpended(original->isImpended());
-            copy->setPrototyped(original->isPrototyped());
-            copy->setWarped(original->isWarped());
+            // The mode is copied too, except the ones that need an object or a zone a copy does not have (707.10).
+            const CastMode castMode = original->castAs().mode;
+            if (castMode != CastMode::Bestow && castMode != CastMode::Mutate && castMode != CastMode::WebSling &&
+                castMode != CastMode::Escape) {
+                copy->setCastAs(original->castAs());
+            }
             copy->setGiftPromisedTo(original->getGiftPromisedTo());
             copy->setForetoldEpoch(original->getForetoldEpoch());
-            copy->setOverloaded(original->isOverloaded());
-            copy->setEvoked(original->isEvoked());
-            copy->setSurged(original->isSurged());
             if (original->getCastModesChosen()) {
                 copy->setCastModes(original->getCastModes());
             }
@@ -282,8 +280,8 @@ public:
                 if (targetCard == original || (targetCard && !targetCard->getZone())) {
                     continue;
                 }
-                auto *made = new Server_Arrow(game->generateArrowId(), copy, target, drawColor, game->getActivePhase(),
-                                              game->getActivePhase());
+                auto *made = new Server_Arrow(game->generateArrowId(), copy, target, drawColor,
+                                              game->turn().getActivePhase(), game->turn().getActivePhase());
                 if (fixedTarget) {
                     // COPY-FOR-EACH: this copy gets a new target chosen now, so judge it as of now.
                     quint64 legalLinks = 0;

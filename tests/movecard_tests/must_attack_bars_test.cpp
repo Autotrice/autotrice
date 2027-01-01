@@ -122,7 +122,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -254,7 +254,7 @@ protected:
         } else {
             place(players[1], "Test Rage", ZoneNames::TABLE);
         }
-        game->setActivePlayer(1);
+        game->turn().setActivePlayer(1);
     }
     bool flagged()
     {

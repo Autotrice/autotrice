@@ -226,7 +226,7 @@ TEST_F(CountExpr1909Test, SpryAndMightyReadsThisResolvesPicks)
         // Both chosen creatures get +3/+3 until end of turn.
         const auto buffOf = [&](const Server_Card *card) {
             int power = 0;
-            for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
                 if (buff.targetCardId == card->getId()) {
                     power += buff.addPower;
                 }

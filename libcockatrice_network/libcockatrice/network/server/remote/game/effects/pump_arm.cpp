@@ -20,6 +20,7 @@
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/link_specs/pump_link_spec.h>
+#include <libcockatrice/rules/link_specs/resolve_segment_link_spec.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/script_support.h>
@@ -212,7 +213,7 @@ QString planPumpArm(PlanArmContext &arm,
             }
             proto.duration.sourceKey = sourcePermanent->getSerial();
             proto.duration.sourceZoneChanges = sourcePermanent->getZoneChanges();
-            durationOver = !handlerContext.game->buffSourceHolds(proto);
+            durationOver = !handlerContext.game->buffs().buffSourceHolds(proto);
         } else if (duration == QLatin1String("UntilYourNextTurn") || duration == QLatin1String("UntilYourNextUpkeep")) {
             // UntilYourNextUpkeep ends at the untap step, which only precedes the upkeep (no priority between).
             if (!caster) {
@@ -235,7 +236,7 @@ QString planPumpArm(PlanArmContext &arm,
             if (duration == QLatin1String("AsLongAsControl")) {
                 proto.duration.sourceController = caster->getPlayerId();
             }
-            durationOver = !handlerContext.game->buffSourceHolds(proto);
+            durationOver = !handlerContext.game->buffs().buffSourceHolds(proto);
             if (durationOver) {
                 // Said out loud: a tap cost paid late by hand would otherwise look like a lost pump.
                 arm.skippedWarnings.append(
@@ -302,7 +303,7 @@ QString planPumpArm(PlanArmContext &arm,
         proto.targetCardId = offTable && follows ? EndOfTurnBuff::kOffBattlefield : subject->getId();
         proto.duration.card = follows ? subject : nullptr;
     };
-    Step step{Step::Pump, {}, endStepAction};
+    Step step{stepkind::Pump, {}, endStepAction};
     QString doubleFailure;
     auto addSubject = [&]() {
         if (offBattlefieldSubject) {
@@ -406,7 +407,7 @@ QString planPumpArm(PlanArmContext &arm,
         }
         if (hasBuff && !durationOver) {
             for (int group : arm.remembered.pendingTokenGroups) {
-                Step grant{Step::Pump, {}, 0};
+                Step grant{stepkind::Pump, {}, 0};
                 grant.tokenGroup = group;
                 grant.buffs.append(proto);
                 steps.append(grant);
@@ -646,7 +647,7 @@ QString planPumpArm(PlanArmContext &arm,
         QList<Step> tokenPumpSteps;
         if (pumpZones.contains(QLatin1String(ZoneNames::TABLE))) {
             for (const Step &prev : std::as_const(steps)) {
-                if (prev.kind != Step::CreateTokens || prev.tokenGroup < 0 || prev.tokens.isEmpty()) {
+                if (prev.op != stepkind::CreateTokens || prev.tokenGroup < 0 || prev.tokens.isEmpty()) {
                     continue;
                 }
                 Server_Player *tokenOwner = prev.controller ? prev.controller : caster;
@@ -679,7 +680,7 @@ QString planPumpArm(PlanArmContext &arm,
                     return QStringLiteral("this pumps tokens made earlier in this resolve; resolve it by hand");
                 }
                 if (hasBuff && !durationOver) {
-                    Step grant{Step::Pump, {}, 0};
+                    Step grant{stepkind::Pump, {}, 0};
                     grant.tokenGroup = prev.tokenGroup;
                     if (!allMatched) {
                         grant.tokenScripts = matchedScripts;
@@ -787,7 +788,7 @@ void executePumpStep(Server_Game *game, const Step &step, QList<ResolveUndoStep>
 
 void undoPumpStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges)
 {
-    game->removeEotBuffs(step.addedBuffs);
+    game->buffs().removeEotBuffs(step.addedBuffs);
     if (step.data.contains(QStringLiteral("endStepDuty"))) {
         game->removeEndStepDuty(step.playerId, step.cardId); // PUMP-TAIL
     }
@@ -804,6 +805,76 @@ void undoPumpStep(Server_Game *game, const ResolveUndoStep &step, GameEventStora
             card->setDoesntUntapOnce(step.data.value(QStringLiteral("hadDoesntUntapOnce")).toBool());
         }
     }
+}
+
+} // namespace resolvearms
+
+namespace resolvearms
+{
+namespace
+{
+
+class PumpArmHandler : public ArmHandler
+{
+public:
+    [[nodiscard]] QString family() const override
+    {
+        return QStringLiteral("PumpArm");
+    }
+    [[nodiscard]] QStringList apis() const override
+    {
+        return {QStringLiteral("Pump"), QStringLiteral("PumpAll")};
+    }
+    [[nodiscard]] bool claims(const rules::ScriptAbility &link, const ArmLink &at) const override
+    {
+        return at.api == QLatin1String("PumpAll") || at.targeted || rules::ResolveSegmentLinkSpec(link).hasDefined() ||
+               !rules::ResolveSegmentLinkSpec(link).hasValidCard();
+    }
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        ArmLink &at = *ctx.arm;
+        // An amount that counts the caster's counters of a kind an earlier step gives (Razorfield Ripper's energy)
+        // is read before that step has run: the players do it.
+        for (int before = at.startLinkIndex; before < at.linkIndex; ++before) {
+            const rules::ScriptAbility &gives = at.supportedLinks.at(before);
+            const QString kind = rules::ResolveSegmentLinkSpec(gives).counterType().trimmed();
+            if (gives.api != QLatin1String("PutCounter") || kind.isEmpty()) {
+                continue;
+            }
+            static const QRegularExpression ownCounters(QStringLiteral("YourCounters([A-Za-z]+)"));
+            for (const char *key : {"NumAtt", "NumDef"}) {
+                QString amount = rules::ResolveSegmentLinkSpec(link).named(QString::fromLatin1(key)).trimmed();
+                amount.remove(QLatin1Char('+'));
+                const QRegularExpressionMatch counted = ownCounters.match(at.svars.value(amount));
+                if (counted.hasMatch() &&
+                    rules::playerCounterKey(counted.captured(1)) == rules::playerCounterKey(kind)) {
+                    const QString why = QStringLiteral("this pump counts %1 counters that an earlier part of it "
+                                                       "gives; resolve it by hand")
+                                            .arg(kind.toLower());
+                    gaplog::noteResolveGap(at.game, QStringLiteral("refused:resolve"), at.cardName, {}, at.api, why,
+                                           QStringLiteral("resolve"));
+                    at.returns = true;
+                    return why;
+                }
+            }
+        }
+        ArmOutcome outcome;
+        const QString reason = planPumpArm(at.context, link, at.api, at.targeted, outcome);
+        if (outcome == ArmOutcome::Return) {
+            at.returns = true;
+            // PUMP-PARAMS: KWChoice asked a question
+            return at.halted ? at.context.prompts.refusal : reason;
+        }
+        out.endsChain = outcome == ArmOutcome::Break;
+        return reason;
+    }
+};
+
+} // namespace
+
+std::shared_ptr<const ArmHandler> makePumpArmHandler()
+{
+    return std::make_shared<PumpArmHandler>();
 }
 
 } // namespace resolvearms

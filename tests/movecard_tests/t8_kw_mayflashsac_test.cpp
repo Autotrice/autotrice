@@ -264,9 +264,9 @@ TEST_F(T8KwMayFlashSacTest, OffTimingCastIsAllowedAndSacrificedLater)
     EXPECT_EQ(game->getEndStepDuties().first().what(), EndStepDuty::What::Sacrifice);
 
     // The end step is not the cleanup step: the permanent is still there. The turn ending sacrifices it.
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(zone(p, ZoneNames::TABLE)->getCards().size(), 1);
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_EQ(zone(p, ZoneNames::TABLE)->getCards().size(), 0);
     EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCards().size(), 1);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
@@ -279,7 +279,7 @@ TEST_F(T8KwMayFlashSacTest, CastInTheEndStepIsSacrificedInThatCleanup)
     Server_Player *p = players[0];
     Server_Card *sac = put(p, "Test Sac Reflexes", ZoneNames::HAND);
     ASSERT_NE(sac, nullptr);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     move(p, sac, ZoneNames::HAND, ZoneNames::STACK);
     setPool(p, "g", 1);
     GameEventStorage ges;
@@ -290,7 +290,7 @@ TEST_F(T8KwMayFlashSacTest, CastInTheEndStepIsSacrificedInThatCleanup)
     GameEventStorage resolveGes;
     ASSERT_EQ(p->cmdResolveCard(resolve, resolveRc, resolveGes), Response::RespOk);
     ASSERT_EQ(zone(p, ZoneNames::TABLE)->getCards().size(), 1);
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_EQ(zone(p, ZoneNames::TABLE)->getCards().size(), 0);
     EXPECT_EQ(zone(p, ZoneNames::GRAVE)->getCards().size(), 1);
 }

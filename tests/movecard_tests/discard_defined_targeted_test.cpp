@@ -122,7 +122,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -299,7 +299,7 @@ TEST_F(DiscardDefinedTargetedTest, DelayTriggerRememberedDiscardsTheCarriedCards
     Server_Card *spell = place(players[0], "Test Omen", ZoneNames::STACK);
     ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
     ASSERT_EQ(game->getEffectStatics().size(), 1) << "the delayed trigger is registered";
-    game->setActivePhase(1); // upkeep
+    game->turn().setActivePhase(1); // upkeep
     ASSERT_EQ(offersOn(players[0]), 1);
     Server_Card *offer = firstOffer(players[0]);
     ASSERT_NE(offer, nullptr);
@@ -324,7 +324,7 @@ TEST_F(DiscardDefinedTargetedTest, DelayTriggerRememberedSkipsACardNoLongerInThe
     Server_Card *spell = place(players[0], "Test Omen", ZoneNames::STACK);
     ASSERT_EQ(resolveCmd(players[0], spell), Response::RespOk);
     emptyHand(players[1]); // the carried cards are no longer in the hand
-    game->setActivePhase(1);
+    game->turn().setActivePhase(1);
     ASSERT_EQ(offersOn(players[0]), 1);
     const int graveBefore = countIn(players[1], ZoneNames::GRAVE);
     ASSERT_EQ(resolveCmd(players[0], firstOffer(players[0])), Response::RespOk)

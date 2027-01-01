@@ -129,7 +129,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -277,8 +277,8 @@ protected:
         Server_Card *machine = place(players[0], "Test Machine", ZoneNames::TABLE);
         place(players[0], "Forest", ZoneNames::HAND); // at least two cards, so the discard asks which
         place(players[0], "Forest", ZoneNames::HAND);
-        game->setActivePlayer(players[0]->getPlayerId());
-        game->setActivePhase(1); // upkeep
+        game->turn().setActivePlayer(players[0]->getPlayerId());
+        game->turn().setActivePhase(1); // upkeep
         const QList<Server_Card *> offered = offers(players[0]);
         EXPECT_EQ(offered.size(), 1);
         if (!machine || offered.size() != 1) {

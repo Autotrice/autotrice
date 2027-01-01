@@ -148,8 +148,8 @@ protected:
 
     static Server_Card *castFromHand(Server_Player *player, Server_Card *card)
     {
-        player->getGame()->setActivePlayer(player->getPlayerId());
-        player->getGame()->setActivePhase(3); // precombat main
+        player->getGame()->turn().setActivePlayer(player->getPlayerId());
+        player->getGame()->turn().setActivePhase(3); // precombat main
         const QString name = card->getName();
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_MoveCard::ext);

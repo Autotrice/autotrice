@@ -183,7 +183,7 @@ public:
         if (!discard || !hand || hand->getCard(discard->getId()) != discard) {
             return; // the card left the hand: no rummage
         }
-        resolvearms::Step discarding{resolvearms::Step::Discard, {player}, 0};
+        resolvearms::Step discarding{stepkind::Discard, {player}, 0};
         discarding.discarded = {discard};
         resolvearms::executeDiscardStep(player->getGame(), discarding, ges, undoSteps);
         if (drawPlanned) {

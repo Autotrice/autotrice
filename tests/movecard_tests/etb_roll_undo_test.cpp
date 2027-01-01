@@ -265,7 +265,7 @@ TEST_F(EtbRollUndoTest, HandEnterRecordsTheRolledBuffOnce)
     EXPECT_EQ(rollBuffSteps(game->lastResolveRecord()), 1);
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(EtbRollUndoTest, HandEnterOfAWalkerRecordsBuffAndLoyaltyOnce)
@@ -279,7 +279,7 @@ TEST_F(EtbRollUndoTest, HandEnterOfAWalkerRecordsBuffAndLoyaltyOnce)
     EXPECT_EQ(loyaltySteps(game->lastResolveRecord(), card), 0); // the card's own move undoes its loyalty
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(card->getZone()->getName(), QString(ZoneNames::STACK));
     EXPECT_EQ(loyaltyOf(card), 0);
 }
@@ -292,13 +292,13 @@ TEST_F(EtbRollUndoTest, AnsweredEnterPromptRecordsTheRolledBuffAndLoyaltyOnce)
     ASSERT_NE(card, nullptr);
     ASSERT_NE(game->getPendingResolve(), nullptr);
     answerPrompt(players[0], 0);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     EXPECT_EQ(card->getPT(), QStringLiteral("4/2"));
     EXPECT_EQ(rollBuffSteps(game->lastResolveRecord()), 1);
     EXPECT_EQ(loyaltySteps(game->lastResolveRecord(), card), 1);
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(loyaltyOf(card), 0);
 }
 

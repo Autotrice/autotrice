@@ -102,7 +102,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -172,7 +172,7 @@ protected:
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         if (blocker) {
             Command_DeclareBlocker block;
             block.set_card_id(blocker->getId());
@@ -218,7 +218,7 @@ TEST_F(T5DamageDoneMoveTest, DamageDoneOnceJudgesTheBatchesTotal)
 {
     startGame();
     place(players[0], "Test Totem", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attack("Test Bear");
     attack("Test Bear");
     toDamage();
@@ -238,7 +238,7 @@ TEST_F(T5DamageDoneMoveTest, DamageDoneOnceWithAHigherAmountOffersNothing)
 {
     startGame();
     place(players[0], "Test High Totem", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attack("Test Bear");
     attack("Test Bear");
     toDamage();
@@ -250,7 +250,7 @@ TEST_F(T5DamageDoneMoveTest, TargetToughnessAcceptsDamageEqualToTheToughness)
 {
     startGame();
     place(players[0], "Test Tough Eye", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *bear = attack("Test Bear");
     Server_Card *wall = place(players[1], "Test Bear", ZoneNames::TABLE);
     toDamage(bear, wall);
@@ -262,7 +262,7 @@ TEST_F(T5DamageDoneMoveTest, TargetToughnessRefusesADifferentToughness)
 {
     startGame();
     place(players[0], "Test Tough Eye", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *bear = attack("Test Bear");
     Server_Card *wall = place(players[1], "Test Ogre", ZoneNames::TABLE);
     toDamage(bear, wall);

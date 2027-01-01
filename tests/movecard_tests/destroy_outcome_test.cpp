@@ -257,7 +257,7 @@ TEST_F(DestroyOutcomeTest, EndStepDestroyDutyLeavesAPermanentWithUmbraArmorAlone
     GameEventStorage ges;
     ASSERT_EQ(castAt(players[0], "Test Doomed Surge", bear, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(game->getEndStepDuties().size(), 1);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 0);
 }
@@ -271,7 +271,7 @@ TEST_F(DestroyOutcomeTest, SacrificeDestroyIgnoresARegenerationShieldWhenCreatur
     put(players[1], "Test Fog", ZoneNames::TABLE);
     GameEventStorage shieldEvents;
     ASSERT_EQ(castAt(players[1], "Test Shield", bear, shieldEvents), Response::RespOk);
-    ASSERT_EQ(game->regenShieldsOf(players[1]->getPlayerId(), bear->getId()), 1);
+    ASSERT_EQ(game->buffs().regenShieldsOf(players[1]->getPlayerId(), bear->getId()), 1);
     GameEventStorage ges;
     EXPECT_EQ(castAt(players[0], "Test Edict", players[1], ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);

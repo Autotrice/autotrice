@@ -198,7 +198,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -282,7 +282,7 @@ protected:
 
     void attackWith(Server_Card *attacker, const QList<Server_Card *> &blockers = {})
     {
-        game->setActivePhase(5);
+        game->turn().setActivePhase(5);
         {
             Command_DeclareAttacker cmd;
             cmd.set_card_id(attacker->getId());
@@ -294,7 +294,7 @@ protected:
             confirm.set_step(Command_ConfirmCombat::ATTACKERS);
             ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
         }
-        game->setActivePhase(6);
+        game->turn().setActivePhase(6);
         GameEventStorage ges;
         for (Server_Card *blocker : blockers) {
             Command_DeclareBlocker cmd;

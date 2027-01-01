@@ -166,7 +166,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -374,7 +374,7 @@ TEST_F(TokenEtbTest, TokensEnteringAttackingOfferEntersButNotAttackTriggers)
     startGame();
     place(players[0], "Adeline, Resplendent Cathar", ZoneNames::TABLE);
     place(players[0], "Soul Warden", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
     ASSERT_NE(bear, nullptr);
     {

@@ -87,7 +87,7 @@ bool anyKeywordModifiersOnBoard(Server_Game *game,
                                 const QList<Server_Player *> &players,
                                 const rules::CardScriptLibrary &library)
 {
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (!buff.addKeywords.isEmpty() || !buff.controllerTurnKeywords.isEmpty() || !buff.removeKeywords.isEmpty()) {
             return true;
         }
@@ -436,7 +436,7 @@ AbilityLoss abilityLossOf(Server_Game *game, const rules::CardScriptLibrary &lib
     }
     // `Animate | RemoveAllAbilities$ True`: a buff on this permanent takes its abilities away, stamped like a static.
     const int playerId = zone->getPlayer() ? zone->getPlayer()->getPlayerId() : -1;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (!buff.removeAllAbilities || buff.targetPlayerId != playerId || buff.targetCardId != card->getId()) {
             continue;
         }
@@ -558,7 +558,7 @@ QList<LiveGrantedLine> liveGrantedLines(Server_Game *game, const Server_Card *ca
         return result;
     }
     const AbilityLoss loss = grantedLineLoss(game, card);
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (!buffSitsOnCard(buff, card)) {
             continue;
         }
@@ -603,7 +603,7 @@ bool hasAnyGrantedLines(const Server_Game *game, GrantedLineKind kind)
     if (!game) {
         return false;
     }
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (!buffGrantedLines(buff, kind).isEmpty()) {
             return true;
         }

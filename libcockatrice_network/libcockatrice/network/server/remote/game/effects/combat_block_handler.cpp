@@ -221,11 +221,6 @@ public:
         return QStringLiteral("%1 is not resolved by the server").arg(link.api);
     }
 
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {};
-    }
-
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
         if (!step.combatBefore) {

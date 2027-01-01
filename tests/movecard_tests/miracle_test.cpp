@@ -196,7 +196,7 @@ protected:
     /// player 0's library and draws one card.
     Server_Card *drawOnTopOfLibrary(const QString &name, int count = 1)
     {
-        game->nextTurn();
+        game->turn().nextTurn();
         Server_Card *card = onTop(name);
         draw(count);
         return card;
@@ -320,9 +320,9 @@ protected:
         for (int i = 0; i < 3; ++i) {
             GameCommand pass;
             pass.MutableExtension(Command_NextTurn::ext);
-            ASSERT_EQ(run(game->getActivePlayer(), pass), Response::RespOk);
+            ASSERT_EQ(run(game->turn().getActivePlayer(), pass), Response::RespOk);
         }
-        ASSERT_EQ(game->getActivePlayer(), 0);
+        ASSERT_EQ(game->turn().getActivePlayer(), 0);
     }
 
     GameCommand answerCommand(int option) const
@@ -342,7 +342,7 @@ protected:
         int n = 0;
         for (int i = 0; i < game->resolveRecordCount(); ++i) {
             const ResolveRecord &entry = game->resolveRecordAt(i);
-            n += entry.spellName == label && entry.turn == game->getTurnNumber() ? 1 : 0;
+            n += entry.spellName == label && entry.turn == game->turn().getTurnNumber() ? 1 : 0;
         }
         return n;
     }
@@ -388,7 +388,7 @@ TEST_F(MiracleTest, TheFirstCardDrawnWithMiracleAsksItsOwner)
 TEST_F(MiracleTest, OtherPlayersAreNotToldWhichCardWasDrawn)
 {
     startGame();
-    game->nextTurn();
+    game->turn().nextTurn();
     onTop(QStringLiteral("Test Miracle"));
     GameEventStorage ges;
     drawEvents(1, ges);
@@ -406,7 +406,7 @@ TEST_F(MiracleTest, OtherPlayersAreNotToldWhichCardWasDrawn)
 TEST_F(MiracleTest, ADrawFromAnEffectIsOfferedAfterTheResolve)
 {
     startGame();
-    game->nextTurn();
+    game->turn().nextTurn();
     ASSERT_NE(put(players[0], "Test Historian"), nullptr); // grants miracle {2} to instants and sorceries in hand
     Server_Card *drawn = onTop(QStringLiteral("Test Miracle"));
     Server_Card *bolt = put(players[0], "Test Bolt", ZoneNames::STACK);
@@ -476,7 +476,7 @@ TEST_F(MiracleTest, OnlyTheFirstCardDrawnThisTurnIsOffered)
 TEST_F(MiracleTest, InABatchOnlyTheOldestCardCounts)
 {
     startGame();
-    game->nextTurn();
+    game->turn().nextTurn();
     onTop(QStringLiteral("Test Miracle"));
     onTop(QStringLiteral("Test Bear")); // now on top: drawn first
     draw(2);
@@ -625,7 +625,7 @@ TEST_F(MiracleTest, OtherPlayersAreNotToldThatASplitCardWasDrawn)
 {
     startGame();
     ASSERT_NE(put(players[0], "Test Historian"), nullptr);
-    game->nextTurn();
+    game->turn().nextTurn();
     onTop(QStringLiteral("Test Fire // Test Ice"));
     GameEventStorage ges;
     drawEvents(1, ges);
@@ -726,7 +726,7 @@ TEST_F(MiracleTest, ADrawByHandOnYourTurnThatAsksIsYourEntry)
     stops.MutableExtension(Command_SetPhaseStops::ext)->set_phase_mask(1U << upkeep);
     ASSERT_EQ(run(0, stops), Response::RespOk);
     passToPlayerZero();
-    ASSERT_EQ(game->getActivePhase(), upkeep); // before the turn draw
+    ASSERT_EQ(game->turn().getActivePhase(), upkeep); // before the turn draw
     aHandDrawIsTheDrawersEntry();
 }
 
@@ -737,7 +737,7 @@ TEST_F(MiracleTest, ADrawByHandOnAnotherTurnThatAsksIsYourEntry)
     GameCommand pass;
     pass.MutableExtension(Command_NextTurn::ext);
     ASSERT_EQ(run(0, pass), Response::RespOk);
-    ASSERT_NE(game->getActivePlayer(), players[0]->getPlayerId());
+    ASSERT_NE(game->turn().getActivePlayer(), players[0]->getPlayerId());
     aHandDrawIsTheDrawersEntry();
 }
 
@@ -746,7 +746,7 @@ TEST_F(MiracleTest, AGrantedCostTheServerCantReadIsToldToTheDrawerOnly)
 {
     startGame();
     ASSERT_NE(put(players[0], "Test Piercer"), nullptr);
-    game->nextTurn();
+    game->turn().nextTurn();
     onTop(QStringLiteral("Test Shrine"));
     uis[1]->received.clear();
     uis[2]->received.clear();
@@ -759,7 +759,7 @@ TEST_F(MiracleTest, AGrantedCostTheServerCantReadIsToldToTheDrawerOnly)
     EXPECT_TRUE(uis[0]->received.join(QLatin1Char('\n')).contains(QLatin1String("miracle")));
     EXPECT_FALSE(shrineDraw.contains(QLatin1String("Test Shrine")));
     // What the others are sent is what they are sent for a card without miracle.
-    game->nextTurn();
+    game->turn().nextTurn();
     onTop(QStringLiteral("Test Bear"));
     uis[1]->received.clear();
     GameEventStorage plain;
@@ -773,7 +773,7 @@ TEST_F(MiracleTest, ACardTheServerDoesntKnowIsToldToTheDrawerOnly)
 {
     startGame();
     ASSERT_NE(put(players[0], "Test Historian"), nullptr);
-    game->nextTurn();
+    game->turn().nextTurn();
     onTop(QStringLiteral("Test Unscripted"));
     GameEventStorage ges;
     drawEvents(1, ges);
@@ -786,7 +786,7 @@ TEST_F(MiracleTest, AnUndecidedCyclingGrantSaysNothingAboutMiracle)
 {
     startGame();
     ASSERT_NE(put(players[0], "Test Rack"), nullptr);
-    game->nextTurn();
+    game->turn().nextTurn();
     onTop(QStringLiteral("Test Unscripted"));
     GameEventStorage ges;
     drawEvents(1, ges);
@@ -796,7 +796,7 @@ TEST_F(MiracleTest, AnUndecidedCyclingGrantSaysNothingAboutMiracle)
 TEST_F(MiracleTest, ADrawFromAnEffectTellsTheDrawerAfterTheResolve)
 {
     startGame();
-    game->nextTurn();
+    game->turn().nextTurn();
     ASSERT_NE(put(players[0], "Test Piercer"), nullptr);
     onTop(QStringLiteral("Test Shrine"));
     Server_Card *bolt = put(players[0], "Test Bolt", ZoneNames::STACK);
@@ -817,8 +817,8 @@ TEST_F(MiracleTest, WhenEveryoneDrawsTheOthersMessagesDontShowTheNotice)
     const char *const drawn[] = {"Test Shrine", "Test Bear"};
     for (int round = 0; round < 2; ++round) {
         do {
-            game->nextTurn();
-        } while (game->getActivePlayer() != players[2]->getPlayerId());
+            game->turn().nextTurn();
+        } while (game->turn().getActivePlayer() != players[2]->getPlayerId());
         onTop(QString::fromLatin1(drawn[round]));
         onTop(QStringLiteral("Test Bear"), 1);
         onTop(QStringLiteral("Test Bear"), 2);

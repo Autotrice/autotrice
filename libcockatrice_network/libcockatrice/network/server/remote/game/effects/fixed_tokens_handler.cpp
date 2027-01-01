@@ -55,7 +55,7 @@ public:
             TriggerEvent investigated;
             investigated.kind = rules::TriggerSpec::Event::Investigated;
             investigated.controllerId = caster->getPlayerId();
-            investigated.turnPlayerId = caster->getGame()->getActivePlayer();
+            investigated.turnPlayerId = caster->getGame()->turn().getActivePlayer();
             caster->getGame()->noteTriggerEvent(investigated);
         }
         Server_CardZone *table = caster->getZones().value(ZoneNames::TABLE);
@@ -183,16 +183,6 @@ public:
             out.effects.append(std::make_shared<FixedTokensEffect>(tokenMaker, batches, tokenPlan.tapped, link.api));
         }
         return {};
-    }
-
-    // The tokens are recorded as an ordinary CreateTokens step, which the resolver undoes itself.
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {};
-    }
-
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
-    {
     }
 };
 

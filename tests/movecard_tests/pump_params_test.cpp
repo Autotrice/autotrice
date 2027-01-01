@@ -261,7 +261,7 @@ protected:
         ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
         ASSERT_NE(pendingId(), 0u) << "the keyword pick should be asked";
         EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickMode);
-        EXPECT_TRUE(game->getEotBuffs().isEmpty()) << "nothing changes until the pick is answered";
+        EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty()) << "nothing changes until the pick is answered";
         GameEventStorage done;
         ASSERT_EQ(answer(players[0], option, done), Response::RespOk);
         EXPECT_EQ(pendingId(), 0u);
@@ -322,7 +322,7 @@ TEST_F(PumpParamsTest, GrantedShroudStopsEveryTargeterUntilEndOfTurnAndUndoRemov
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), bear->getId()).contains("Shroud"));
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), bear->getId()).contains("Shroud"));
     EXPECT_EQ(verdict(bear, players[0], players[1]), TargetKeywordVerdict::Blocked);
     EXPECT_EQ(verdict(bear, players[0], players[0]), TargetKeywordVerdict::Blocked)
         << "Shroud stops its controller too";
@@ -359,13 +359,13 @@ TEST_F(PumpParamsTest, ActivatedKeywordChoiceOnItselfAsksGrantsAndUndoes)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], ability, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_NE(pendingId(), 0u) << "the keyword pick should be asked: " << refusalOf(ges).toStdString();
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     GameEventStorage done;
     ASSERT_EQ(answer(players[0], 1, done), Response::RespOk); // Flying, Haste
     EXPECT_EQ(pendingId(), 0u);
-    EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), shifter->getId()).contains("Haste"));
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), shifter->getId()).contains("Haste"));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), shifter->getId()).isEmpty());
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), shifter->getId()).isEmpty());
 }
 
 TEST_F(PumpParamsTest, GrantedShroudEndsWithTheTurn)
@@ -377,7 +377,7 @@ TEST_F(PumpParamsTest, GrantedShroudEndsWithTheTurn)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(verdict(bear, players[0], players[1]), TargetKeywordVerdict::Blocked);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(verdict(bear, players[0], players[1]), TargetKeywordVerdict::Allowed);
 }
 
@@ -386,7 +386,7 @@ TEST_F(PumpParamsTest, KeywordChoiceAsksThenGrantsThePickAndUndoRemovesIt)
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     castPick("Test Pick", bear, 1); // Deathtouch, Lifelink
-    const QStringList kept = game->eotKeywordsOf(players[0]->getPlayerId(), bear->getId());
+    const QStringList kept = game->buffs().eotKeywordsOf(players[0]->getPlayerId(), bear->getId());
     EXPECT_TRUE(kept.contains("Lifelink"));
     EXPECT_FALSE(kept.contains("Deathtouch"));
     GameEventStorage ges;
@@ -394,7 +394,7 @@ TEST_F(PumpParamsTest, KeywordChoiceAsksThenGrantsThePickAndUndoRemovesIt)
     EXPECT_EQ(bear->getPT(), QString("3/3"));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     game->recomputeStatics(ges);
-    EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), bear->getId()).isEmpty());
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), bear->getId()).isEmpty());
     EXPECT_EQ(bear->getPT(), QString("2/2"));
 }
 
@@ -403,7 +403,7 @@ TEST_F(PumpParamsTest, KeywordChoiceFirstOption)
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     castPick("Test Pick", bear, 0);
-    const QStringList kept = game->eotKeywordsOf(players[0]->getPlayerId(), bear->getId());
+    const QStringList kept = game->buffs().eotKeywordsOf(players[0]->getPlayerId(), bear->getId());
     EXPECT_TRUE(kept.contains("Deathtouch"));
     EXPECT_FALSE(kept.contains("Lifelink"));
 }
@@ -418,9 +418,9 @@ TEST_F(PumpParamsTest, DurationEotIsTheDefaultEndOfTurn)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     game->recomputeStatics(ges);
     EXPECT_EQ(bear->getPT(), QString("4/2"));
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     game->recomputeStatics(ges);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(bear->getPT(), QString("2/2"));
 }
 
@@ -439,7 +439,7 @@ TEST_F(PumpParamsTest, AlchemistsGiftGrantsTheChosenKeyword)
     startGame();
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE); // any creature, even an opponent's
     castPick("Alchemist's Gift", bear, 0);
-    const QStringList kept = game->eotKeywordsOf(players[1]->getPlayerId(), bear->getId());
+    const QStringList kept = game->buffs().eotKeywordsOf(players[1]->getPlayerId(), bear->getId());
     EXPECT_TRUE(kept.contains("Deathtouch"));
     GameEventStorage ges;
     game->recomputeStatics(ges);
@@ -474,11 +474,11 @@ TEST_F(PumpParamsTest, PumpZoneStackIsAcceptedAndTheBuffFollowsTheCard)
     ASSERT_NE(spell, nullptr);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().targetCardId, EndOfTurnBuff::kOffBattlefield);
-    EXPECT_EQ(game->getEotBuffs().first().duration.card.data(), spell);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().targetCardId, EndOfTurnBuff::kOffBattlefield);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().duration.card.data(), spell);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(PumpParamsTest, PumpZoneAllBuffsCardsInEveryZone)
@@ -501,8 +501,8 @@ TEST_F(PumpParamsTest, PumpZoneAllBuffsCardsInEveryZone)
             cards += z ? int(z->getCards().size()) : 0;
         }
     }
-    EXPECT_EQ(game->getEotBuffs().size(), cards);
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), cards);
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         EXPECT_EQ(buff.duration.kind, serverrules::Duration::Kind::Perpetual);
         EXPECT_FALSE(buff.duration.card.isNull());
     }
@@ -524,8 +524,8 @@ TEST_F(PumpParamsTest, UntilHostLeavesPlayOrEotEndsWhenTheHostLeaves)
     ASSERT_EQ(arrow(players[0], ability, bear), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], ability, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_TRUE(game->getEotBuffs().first().duration.tiedToSource());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_TRUE(game->buffs().getEotBuffs().first().duration.tiedToSource());
     // The host (the pump's source) leaving ends it, though the turn goes on.
     Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
     Server_CardZone *grave = players[0]->getZones().value(ZoneNames::GRAVE);
@@ -534,7 +534,7 @@ TEST_F(PumpParamsTest, UntilHostLeavesPlayOrEotEndsWhenTheHostLeaves)
     GameEventStorage moveGes;
     ASSERT_EQ(players[0]->moveCard(moveGes, table, {&move}, grave, 0, 0), Response::RespOk);
     game->recomputeStatics(moveGes);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST(PumpParamsSpec, NumDefDoubleAddsItsOwnToughness)
@@ -573,13 +573,13 @@ TEST_F(PumpParamsTest, PumpAllKeywordChoiceAsksOnceAndGrantsThePick)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_NE(pendingId(), 0u) << "the keyword pick should be asked";
     EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickMode);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     GameEventStorage done;
     ASSERT_EQ(answer(players[0], 1, done), Response::RespOk); // Flying, Trample
-    EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), bear->getId()).contains("Trample"));
-    EXPECT_FALSE(game->eotKeywordsOf(players[0]->getPlayerId(), bear->getId()).contains("Flying"));
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), bear->getId()).contains("Trample"));
+    EXPECT_FALSE(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), bear->getId()).contains("Flying"));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), bear->getId()).isEmpty());
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), bear->getId()).isEmpty());
 }
 
 } // namespace
@@ -598,7 +598,7 @@ TEST_F(PumpParamsTest, TripleTakesANegativePowerFurtherDown)
     }
     int power = 0;
     int toughness = 0;
-    for (const auto &buff : game->getEotBuffs()) {
+    for (const auto &buff : game->buffs().getEotBuffs()) {
         power += buff.addPower;
         toughness += buff.addToughness;
     }

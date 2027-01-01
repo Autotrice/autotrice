@@ -190,7 +190,7 @@ public:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -620,9 +620,9 @@ TEST_F(RolledDieTest, NumberWatcherOffersOnTheNthDieOfTheTurn)
     for (int i = 0; i < 3; ++i) {
         GameCommand next;
         next.MutableExtension(Command_NextTurn::ext);
-        ASSERT_EQ(send(players[game->getActivePlayer()], next), Response::RespOk);
+        ASSERT_EQ(send(players[game->turn().getActivePlayer()], next), Response::RespOk);
     }
-    ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     rollWith(*this, 3);
     EXPECT_EQ(offers(players[0]).size(), 0) << "the new turn's first die is not the third";
 }

@@ -182,7 +182,7 @@ TEST_F(PlayerFormsTest, PlayerOtherDrawsForEachOpponentAndUndoRestores)
 TEST_F(PlayerFormsTest, OpponentWhoseTurnItIsCanBeTargeted)
 {
     startGame();
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     Server_Card *spell = put(players[0], "Test Bully", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, players[1]), Response::RespOk);
     const int before = life(players[1]);
@@ -194,7 +194,7 @@ TEST_F(PlayerFormsTest, OpponentWhoseTurnItIsCanBeTargeted)
 TEST_F(PlayerFormsTest, OpponentWhoseTurnItIsNotIsRefused)
 {
     startGame();
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     Server_Card *spell = put(players[0], "Test Bully", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, players[2]), Response::RespOk);
     const int before = life(players[2]);

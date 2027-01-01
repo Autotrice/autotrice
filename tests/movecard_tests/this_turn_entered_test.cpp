@@ -180,7 +180,7 @@ TEST_F(EnteredTest, TheRecordLapsesWhenTheNextTurnBegins)
     Server_Card *giant = move(players[0], "Test Giant", ZoneNames::DECK, ZoneNames::TABLE);
     ASSERT_NE(giant, nullptr);
     ASSERT_TRUE(matches("Creature.ThisTurnEntered", giant));
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_FALSE(matches("Creature.ThisTurnEntered", giant));
     EXPECT_TRUE(matches("Creature.!ThisTurnEntered", giant));
     EXPECT_FALSE(matches("Creature.ThisTurnEnteredFrom_Library", giant));
@@ -195,7 +195,7 @@ TEST_F(EnteredTest, LastTurnEnteredSeesWhatThePreviousTurnMoved)
     ASSERT_NE(giant, nullptr);
     EXPECT_EQ(evalCount(players[0], "Count$ThisTurnEntered_Battlefield_Creature"), 1);
     EXPECT_EQ(evalCount(players[0], "Count$LastTurnEntered_Battlefield_Creature"), 0);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(evalCount(players[0], "Count$ThisTurnEntered_Battlefield_Creature"), 0);
     EXPECT_EQ(evalCount(players[0], "Count$LastTurnEntered_Battlefield_Creature"), 1);
     EXPECT_EQ(evalCount(players[0], "Count$LastTurnEntered_Battlefield_from_Library_Creature"), 1);
@@ -203,7 +203,7 @@ TEST_F(EnteredTest, LastTurnEnteredSeesWhatThePreviousTurnMoved)
     EXPECT_EQ(evalCount(players[0], "Count$LastTurnEntered_Graveyard_Creature"), 0);
     EXPECT_EQ(evalCount(players[1], "Count$LastTurnEntered_Battlefield_Creature.YouCtrl"), 0);
     // One more turn and the record is two turns old: LastTurnEntered lapses too.
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     EXPECT_EQ(evalCount(players[0], "Count$LastTurnEntered_Battlefield_Creature"), 0);
 }
 

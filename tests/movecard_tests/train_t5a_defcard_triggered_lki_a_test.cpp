@@ -108,7 +108,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -233,10 +233,10 @@ TEST_F(T5DefcardTriggeredLkiAMoveTest, BlocksTriggerNamesItsBlockerAndUndo)
     startGame();
     Server_Card *watcher = place(players[1], "Test Watcher", ZoneNames::TABLE);
     Server_Card *attacker = place(players[0], "Test Attacker", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], attacker, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(block(players[1], watcher, attacker), Response::RespOk);
     ASSERT_EQ(confirm(players[1], Command_ConfirmCombat::BLOCKERS), Response::RespOk);
     ASSERT_EQ(offers(players[1]).size(), 1);

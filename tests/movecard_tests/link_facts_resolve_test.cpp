@@ -292,7 +292,7 @@ TEST_F(LinkFactsTest, DestroyThenTappedStaysManualWhenTheTargetMayRegenerate)
     ASSERT_EQ(arrow(players[0], shield, bear), Response::RespOk);
     GameEventStorage shieldGes;
     ASSERT_EQ(resolve(players[0], shield, shieldGes), Response::RespOk) << refusalOf(shieldGes).toStdString();
-    ASSERT_EQ(game->regenShieldsOf(1, bear->getId()), 1);
+    ASSERT_EQ(game->buffs().regenShieldsOf(1, bear->getId()), 1);
 
     Server_Card *spell = put(players[0], "Test Smite", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
@@ -302,7 +302,7 @@ TEST_F(LinkFactsTest, DestroyThenTappedStaysManualWhenTheTargetMayRegenerate)
     EXPECT_FALSE(refusalOf(ges).isEmpty()) << "the bear would regenerate, tapped";
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1) << "a refusal changes nothing";
     EXPECT_FALSE(bear->getTapped());
-    EXPECT_EQ(game->regenShieldsOf(1, bear->getId()), 1);
+    EXPECT_EQ(game->buffs().regenShieldsOf(1, bear->getId()), 1);
     EXPECT_EQ(life(players[0]), before);
 }
 

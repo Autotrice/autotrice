@@ -354,7 +354,7 @@ public:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         EXPECT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-        game->setActivePhase(3); // first main phase
+        game->turn().setActivePhase(3); // first main phase
     }
 
     ~Table()
@@ -487,7 +487,7 @@ public:
             }
         }
         out.append(QStringLiteral("buffs %1, duties %2, effects %3")
-                       .arg(game->getEotBuffs().size())
+                       .arg(game->buffs().getEotBuffs().size())
                        .arg(game->getEndStepDuties().size())
                        .arg(game->getEffectStatics().size()));
         return out;
@@ -752,7 +752,7 @@ TEST(ZeroAmountGuard, TreeOfRedemptionAtItsOwnToughness)
     const Outcome done = table.resolve(stack.first());
     ASSERT_EQ(done.code, Response::RespOk) << done.refusal.toStdString();
     EXPECT_EQ(table.players[0]->getLifeTotal(), 13);
-    EXPECT_TRUE(table.game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(table.game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(table.offers(), 0) << "no life was gained or lost";
 }
 

@@ -266,7 +266,7 @@ protected:
         }
         GameCommand command;
         command.MutableExtension(Command_SetActivePhase::ext)->set_phase(1);
-        return send(players[game->getActivePlayer()], command);
+        return send(players[game->turn().getActivePlayer()], command);
     }
 
     /// Answers with the listed cards at @p options; none keeps every card in the hand.
@@ -361,7 +361,7 @@ TEST_F(OpeningHandTest, OffersGoInTurnOrderFromTheStartingPlayer)
     startGame();
     toHand(players[0], "Test Leyline");
     toHand(players[1], "Test Leyline");
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     ASSERT_EQ(beginTurnOne(), Response::RespOk);
     const PendingResolve *open = game->getPendingResolve();
     ASSERT_NE(open, nullptr);

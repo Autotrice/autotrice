@@ -146,15 +146,15 @@ static int offersAtUpkeep(Server_Game *game, Server_Player *p0, const std::funct
         }
         return n;
     };
-    game->nextTurn();
-    while (game->getActivePlayer() != p0->getPlayerId()) {
-        game->nextTurn();
+    game->turn().nextTurn();
+    while (game->turn().getActivePlayer() != p0->getPlayerId()) {
+        game->turn().nextTurn();
     }
     if (beforeUpkeep) {
         beforeUpkeep(); // damage wears off as turns end, so it is marked once the turn has begun
     }
     const int before = count();
-    game->setActivePhase(UPKEEP_PHASE);
+    game->turn().setActivePhase(UPKEEP_PHASE);
     return count() - before;
 }
 

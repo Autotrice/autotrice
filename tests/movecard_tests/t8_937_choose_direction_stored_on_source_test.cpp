@@ -189,7 +189,7 @@ TEST_F(ChooseDirectionTest, BarrierKeepsTheDirectionAndNewChoiceReplacesItAndLea
     GameEventStorage left;
     ASSERT_EQ(choose(players[0], pendingId(), 0, left), Response::RespOk);
     ASSERT_EQ(barrier->getChosenParity(), QStringLiteral("Left"));
-    game->setActivePhase(kUpkeepPhase);
+    game->turn().setActivePhase(kUpkeepPhase);
     Server_Card *upkeep = nullptr;
     for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
         if (card->isOfferedTrigger()) {
@@ -260,7 +260,7 @@ TEST_F(ChooseDirectionTest, ABarrierDeclarationAgainstTheWrongOpponentIsReported
     ASSERT_EQ(choose(players[0], pendingId(), 0, answered), Response::RespOk);
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     bear->setPT("2/2");
-    game->setActivePhase(kDeclareAttackersPhase);
+    game->turn().setActivePhase(kDeclareAttackersPhase);
     Server_Card *second = put(players[0], "Test Bear", ZoneNames::TABLE);
     second->setPT("2/2");
     auto declare = [&](Server_Card *attacker, int defender) {
@@ -535,7 +535,7 @@ TEST_F(ChooseDirectionTest, AReChoiceIsTheMostRecentChoiceEvenWhenAnotherBarrier
     EXPECT_EQ(attackReports(bear, 3), 0); // right is the latest choice
     EXPECT_EQ(attackReports(bear, 1), 1);
     // A's upkeep trigger chooses left again: that is now the most recent choice, whatever the entry order.
-    game->setActivePhase(kUpkeepPhase);
+    game->turn().setActivePhase(kUpkeepPhase);
     ASSERT_TRUE(resolveOfferOf(0, a, 0));
     EXPECT_EQ(attackReports(bear, 1), 0);
     EXPECT_EQ(attackReports(bear, 3), 1);
@@ -554,11 +554,11 @@ TEST_F(ChooseDirectionTest, WithTheNewestChoiceGoneTheNextMostRecentChoiceApplie
     ASSERT_NE(c, nullptr);
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
     // A chooses right at its controller's upkeep, then B chooses left at its controller's: B holds the latest choice.
-    game->setActivePhase(kUpkeepPhase);
+    game->turn().setActivePhase(kUpkeepPhase);
     ASSERT_TRUE(resolveOfferOf(0, a, 1));
-    game->setActivePlayer(1);
-    game->setActivePhase(0);
-    game->setActivePhase(kUpkeepPhase);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePhase(0);
+    game->turn().setActivePhase(kUpkeepPhase);
     ASSERT_TRUE(resolveOfferOf(1, b, 0));
     EXPECT_EQ(attackReports(bear, 1), 0);
     EXPECT_EQ(attackReports(bear, 3), 1);
@@ -582,7 +582,7 @@ TEST_F(ChooseDirectionTest, UndoingAReChoiceRestoresTheEarlierChoiceAndItsPlaceI
     ASSERT_NE(a, nullptr);
     ASSERT_NE(b, nullptr);
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(kUpkeepPhase);
+    game->turn().setActivePhase(kUpkeepPhase);
     ASSERT_TRUE(resolveOfferOf(0, a, 0)); // A chooses left again
     EXPECT_EQ(attackReports(bear, 1), 0);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);

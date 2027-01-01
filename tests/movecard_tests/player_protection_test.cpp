@@ -136,7 +136,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -302,9 +302,9 @@ TEST_F(PlayerProtectionTest, ProtectedPlayerTakesNoDamage)
     Server_Card *aegis = place(players[0], "Test Aegis", ZoneNames::STACK);
     ASSERT_NE(aegis, nullptr);
     ASSERT_EQ(resolveCmd(players[0], aegis), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs()[0].targetPlayerId, players[0]->getPlayerId());
-    EXPECT_EQ(game->getEotBuffs()[0].targetCardId, -1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs()[0].targetPlayerId, players[0]->getPlayerId());
+    EXPECT_EQ(game->buffs().getEotBuffs()[0].targetCardId, -1);
     const int life = players[0]->getCounters().value(0)->getCount();
     Server_Card *shock = place(players[1], "Shock", ZoneNames::STACK);
     ASSERT_NE(shock, nullptr);
@@ -342,8 +342,8 @@ TEST_F(PlayerProtectionTest, ProtectionAllEverythingForOpponentsSparesTheCaster)
     Server_Card *hush = place(players[0], "Test Hush", ZoneNames::STACK);
     ASSERT_NE(hush, nullptr);
     ASSERT_EQ(resolveCmd(players[0], hush), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 2);
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 2);
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         EXPECT_NE(buff.targetPlayerId, players[0]->getPlayerId());
         EXPECT_EQ(buff.targetCardId, -1);
         EXPECT_EQ(buff.addKeywords, QStringList{QString::fromLatin1(rules::kPlayerProtectionKeyword)});
@@ -363,10 +363,10 @@ TEST_F(PlayerProtectionTest, ProtectionAllColourForYouIsOnlyTheCaster)
     Server_Card *mine = place(players[0], "Test Mine", ZoneNames::STACK);
     ASSERT_NE(mine, nullptr);
     ASSERT_EQ(resolveCmd(players[0], mine), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs()[0].targetPlayerId, players[0]->getPlayerId());
-    EXPECT_EQ(game->getEotBuffs()[0].targetCardId, -1);
-    EXPECT_EQ(game->getEotBuffs()[0].addKeywords, QStringList{"Protection:Card.Red"});
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs()[0].targetPlayerId, players[0]->getPlayerId());
+    EXPECT_EQ(game->buffs().getEotBuffs()[0].targetCardId, -1);
+    EXPECT_EQ(game->buffs().getEotBuffs()[0].addKeywords, QStringList{"Protection:Card.Red"});
 }
 
 TEST_F(PlayerProtectionTest, ProtectionAllEverythingRefusesAnOpposingSpellAsATarget)
@@ -390,8 +390,8 @@ TEST_F(PlayerProtectionTest, ProtectionAllColourForEveryPlayerProtects)
     Server_Card *ward = place(players[0], "Test Ward", ZoneNames::STACK);
     ASSERT_NE(ward, nullptr);
     ASSERT_EQ(resolveCmd(players[0], ward), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 3);
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 3);
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         EXPECT_EQ(buff.targetCardId, -1);
         EXPECT_EQ(buff.addKeywords, QStringList{"Protection:Card.Red"}) << "a colour, not everything";
     }
@@ -413,11 +413,11 @@ TEST_F(PlayerProtectionTest, ProtectionAllColourForEveryPlayerUndoRemovesAllBuff
     Server_Card *ward = place(players[0], "Test Ward", ZoneNames::STACK);
     ASSERT_NE(ward, nullptr);
     ASSERT_EQ(resolveCmd(players[0], ward), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 3);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 3);
     GameCommand undoCommand;
     undoCommand.MutableExtension(Command_UndoResolve::ext);
     ASSERT_EQ(send(players[0], undoCommand), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     const int life = players[1]->getCounters().value(0)->getCount();
     Server_Card *shock = place(players[2], "Shock", ZoneNames::STACK);
     ASSERT_NE(shock, nullptr);
@@ -432,12 +432,12 @@ TEST_F(PlayerProtectionTest, ProtectionLapsesWhenItsControllersNextTurnBegins)
     Server_Card *aegis = place(players[0], "Test Aegis", ZoneNames::STACK);
     ASSERT_NE(aegis, nullptr);
     ASSERT_EQ(resolveCmd(players[0], aegis), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs()[0].duration.playerId, players[0]->getPlayerId());
-    game->setActivePlayer(1);
-    EXPECT_EQ(game->getEotBuffs().size(), 1) << "an until-your-next-turn buff survives the end of the turn";
-    game->setActivePlayer(0); // its controller's next turn begins
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs()[0].duration.playerId, players[0]->getPlayerId());
+    game->turn().setActivePlayer(1);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1) << "an until-your-next-turn buff survives the end of the turn";
+    game->turn().setActivePlayer(0); // its controller's next turn begins
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     const int life = players[0]->getCounters().value(0)->getCount();
     Server_Card *shock = place(players[1], "Shock", ZoneNames::STACK);
     ASSERT_NE(shock, nullptr);
@@ -452,7 +452,7 @@ TEST_F(PlayerProtectionTest, AutomationOffAutomatesNothing)
     Server_Card *aegis = place(players[0], "Test Aegis", ZoneNames::STACK);
     ASSERT_NE(aegis, nullptr);
     resolveCmd(players[0], aegis);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 } // namespace

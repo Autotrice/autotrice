@@ -179,7 +179,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3);
+        game->turn().setActivePhase(3);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -807,9 +807,9 @@ TEST_F(LoseAbilitiesServerTest, TargetKeywordVerdictReturnsUnknownForUncertainEo
     ASSERT_EQ(resolve(players[0], pump, gesPump), Response::RespOk);
 
     Server_Card *dress = put(players[1], QStringLiteral("Test Dress Down"));
-    ASSERT_FALSE(game->getEotBuffs().isEmpty());
+    ASSERT_FALSE(game->buffs().getEotBuffs().isEmpty());
     // Force a timestamp tie between the EOT Hexproof buff and Dress Down.
-    dress->setTimestamp(game->getEotBuffs().last().timestamp);
+    dress->setTimestamp(game->buffs().getEotBuffs().last().timestamp);
 
     QString reason;
     EXPECT_EQ(targetKeywordVerdict(server.library, bear, players[0], players[1], nullptr, reason),

@@ -469,7 +469,7 @@ TEST_F(UndoFidelityTest, UndoOfCombatDamageGivesEveryCreatureItsSlotBack)
         }
     }
     // The first two attackers are blocked and trade; the third gets through.
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     for (Server_Card *a : attackers) {
         Command_DeclareAttacker cmd;
         cmd.set_card_id(a->getId());
@@ -486,7 +486,7 @@ TEST_F(UndoFidelityTest, UndoOfCombatDamageGivesEveryCreatureItsSlotBack)
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdConfirmCombat(cmd, rc, ges), Response::RespOk);
     }
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     for (int i = 0; i < 2; ++i) {
         Command_DeclareBlocker cmd;
         cmd.set_card_id(blockers[i]->getId());
@@ -1037,7 +1037,7 @@ TEST_F(UndoFidelityTest, UndoingTwoLifeRecordsOfOneCommandBeforeAStepAdvanceRest
     startGame();
     Server_Player *p = players[0];
     ASSERT_EQ(life(p), 40);
-    const int phaseBefore = game->getActivePhase();
+    const int phaseBefore = game->turn().getActivePhase();
     {
         undoentries::Scope scope(game, p->getPlayerId(), QStringLiteral("Resolve two life records"));
         GameEventStorage ges;
@@ -1059,7 +1059,7 @@ TEST_F(UndoFidelityTest, UndoingTwoLifeRecordsOfOneCommandBeforeAStepAdvanceRest
         game->offerTriggers(ges); // what a command does after its work, before the server's step advance
 
         game->autoPassSteps(ges, false, false, true);
-        ASSERT_NE(game->getActivePhase(), phaseBefore) << "the server must advance a step";
+        ASSERT_NE(game->turn().getActivePhase(), phaseBefore) << "the server must advance a step";
         scope.finish();
     }
     ASSERT_EQ(life(p), 35);

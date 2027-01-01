@@ -219,7 +219,7 @@ protected:
 
     Server_Player *activePlayer()
     {
-        return players[game->getActivePlayer()];
+        return players[game->turn().getActivePlayer()];
     }
 };
 

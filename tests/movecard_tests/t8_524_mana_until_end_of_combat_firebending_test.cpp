@@ -123,7 +123,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *p, const char *name)
@@ -390,16 +390,16 @@ TEST_F(CombatManaFirebendingTest, AnUnreadableFirebendingAmountIsManualNotSilent
 TEST_F(CombatManaFirebendingTest, FirebendingXAddsThePowerAsTheTriggerResolves)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *captain = attackWith("Test Fire Captain");
     ASSERT_NE(captain, nullptr);
     ASSERT_EQ(offers(players[0]).size(), 1);
     addPlusCounters(captain, 2); // a printed 3/3, now 5/5: the power counts as the trigger resolves
     ASSERT_EQ(resolve(players[0], offers(players[0]).first()), Response::RespOk);
     EXPECT_EQ(pool(players[0], QLatin1Char('R')), 5);
-    game->setActivePhase(kCombatDamage);
+    game->turn().setActivePhase(kCombatDamage);
     EXPECT_EQ(pool(players[0], QLatin1Char('R')), 5);
-    game->setActivePhase(kMainTwo);
+    game->turn().setActivePhase(kMainTwo);
     EXPECT_EQ(pool(players[0], QLatin1Char('R')), 0);
 }
 
@@ -407,7 +407,7 @@ TEST_F(CombatManaFirebendingTest, FirebendingXAddsThePowerAsTheTriggerResolves)
 TEST_F(CombatManaFirebendingTest, FirebendingXOfAPowerUsesTheLastKnownPowerOnceTheAttackerIsGone)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *captain = attackWith("Test Fire Captain");
     ASSERT_NE(captain, nullptr);
     addPlusCounters(captain, 2);
@@ -426,7 +426,7 @@ TEST_F(CombatManaFirebendingTest, FirebendingXCountsTheCreaturesYouControl)
 {
     startGame();
     put(players[0], "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_NE(attackWith("Test Fire Marshal"), nullptr);
     ASSERT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(resolve(players[0], offers(players[0]).first()), Response::RespOk);
@@ -436,7 +436,7 @@ TEST_F(CombatManaFirebendingTest, FirebendingXCountsTheCreaturesYouControl)
 TEST_F(CombatManaFirebendingTest, FirebendingXOfZeroResolvesAndAddsNothing)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     for (const char *name : {"Test Fire Pacifist", "Test Fire Veteran"}) {
         Server_Card *card = put(players[0], name, ZoneNames::TABLE);
         ASSERT_EQ(declare(players[0], card, players[1]->getPlayerId()), Response::RespOk) << name;
@@ -454,38 +454,38 @@ TEST_F(CombatManaFirebendingTest, FirebendingXOfZeroResolvesAndAddsNothing)
 TEST_F(CombatManaFirebendingTest, FirebendingManaSurvivesTheCombatStepsAndEmptiesInMainTwo)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_NE(attackWith("Test Firebender"), nullptr);
     ASSERT_EQ(offers(players[0]).size(), 1) << "the Firebending trigger is offered on attack";
     ASSERT_EQ(resolve(players[0], offers(players[0]).first()), Response::RespOk);
     ASSERT_EQ(pool(players[0], QLatin1Char('R')), 1);
 
     for (int phase : {kDeclareBlockers, kCombatDamage, kEndOfCombat}) {
-        game->setActivePhase(phase);
+        game->turn().setActivePhase(phase);
         EXPECT_EQ(pool(players[0], QLatin1Char('R')), 1) << "phase " << phase;
     }
-    game->setActivePhase(kMainTwo);
+    game->turn().setActivePhase(kMainTwo);
     EXPECT_EQ(pool(players[0], QLatin1Char('R')), 0) << "until end of combat, not until end of turn";
 }
 
 TEST_F(CombatManaFirebendingTest, CombatManaUndoesWithTheTrigger)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_NE(attackWith("Test Firebender"), nullptr);
     ASSERT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(resolve(players[0], offers(players[0]).first()), Response::RespOk);
     ASSERT_EQ(pool(players[0], QLatin1Char('R')), 1);
     ASSERT_EQ(undo(), Response::RespOk);
     EXPECT_EQ(pool(players[0], QLatin1Char('R')), 0);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     EXPECT_EQ(pool(players[0], QLatin1Char('R')), 0) << "undone combat mana does not linger";
 }
 
 TEST_F(CombatManaFirebendingTest, PersistentManaOutlivesCombatMana)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_NE(attackWith("Test Firebender"), nullptr);
     ASSERT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(resolve(players[0], offers(players[0]).first()), Response::RespOk);
@@ -493,9 +493,9 @@ TEST_F(CombatManaFirebendingTest, PersistentManaOutlivesCombatMana)
     ASSERT_EQ(resolve(players[0], lasting), Response::RespOk);
     ASSERT_EQ(pool(players[0], QLatin1Char('R')), 2);
 
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     EXPECT_EQ(pool(players[0], QLatin1Char('R')), 2);
-    game->setActivePhase(kMainTwo);
+    game->turn().setActivePhase(kMainTwo);
     EXPECT_EQ(pool(players[0], QLatin1Char('R')), 1) << "only the PersistentMana$ True mana is left";
 }
 
@@ -504,7 +504,7 @@ TEST_F(CombatManaFirebendingTest, UndoingAPaymentRestoresTheCombatBound)
     // The payment spent combat-bound mana; undoing it must give back combat-bound mana, not ordinary
     // PersistentMana, or it would survive the end of combat.
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *surge = put(players[0], "Test Combat Surge", ZoneNames::STACK);
     ASSERT_EQ(resolve(players[0], surge), Response::RespOk);
     ASSERT_EQ(pool(players[0], QLatin1Char('R')), 1);
@@ -514,17 +514,17 @@ TEST_F(CombatManaFirebendingTest, UndoingAPaymentRestoresTheCombatBound)
 
     ASSERT_EQ(undoMana(), Response::RespOk);
     ASSERT_EQ(pool(players[0], QLatin1Char('R')), 1);
-    game->setActivePhase(kMainTwo);
+    game->turn().setActivePhase(kMainTwo);
     EXPECT_EQ(pool(players[0], QLatin1Char('R')), 0) << "the restored mana is still CombatMana";
 }
 
 TEST_F(CombatManaFirebendingTest, OrdinaryFloatingManaStillEmptiesAtTheStepEnd)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     floatMana(QLatin1Char('R'), 1);
     ASSERT_EQ(pool(players[0], QLatin1Char('R')), 1);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     EXPECT_EQ(pool(players[0], QLatin1Char('R')), 0);
 }
 

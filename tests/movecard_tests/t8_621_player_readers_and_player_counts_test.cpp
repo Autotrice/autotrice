@@ -398,18 +398,19 @@ TEST_F(T8621PlayerReadersTest, ShieldOnAPlayerPreventsTheChosenSourceAndUndoes)
     ASSERT_NE(game->getPendingResolve(), nullptr);
     ASSERT_EQ(pickCard(game, players[0], bolt), Response::RespOk);
     EXPECT_EQ(life(players[0]), 43);
-    ASSERT_EQ(game->preventShieldOf(players[0]->getPlayerId(), -1, bolt), 3) << game->getEotBuffs().size();
+    ASSERT_EQ(game->buffs().preventShieldOf(players[0]->getPlayerId(), -1, bolt), 3)
+        << game->buffs().getEotBuffs().size();
     ASSERT_EQ(arrowToPlayer(players[1], bolt, players[0]), Response::RespOk);
     GameEventStorage hit;
     ASSERT_EQ(resolve(players[1], bolt, hit), Response::RespOk) << refusalOf(hit).toStdString();
     EXPECT_EQ(life(players[0]), 43);
-    EXPECT_EQ(game->preventShieldOf(players[0]->getPlayerId(), -1, bolt), 0); // used up, not "3 off each hit"
+    EXPECT_EQ(game->buffs().preventShieldOf(players[0]->getPlayerId(), -1, bolt), 0); // used up, not "3 off each hit"
     GameEventStorage undone;
     ASSERT_EQ(undoResolve(players[1], undone), Response::RespOk);
-    EXPECT_EQ(game->preventShieldOf(players[0]->getPlayerId(), -1, bolt), 3);
+    EXPECT_EQ(game->buffs().preventShieldOf(players[0]->getPlayerId(), -1, bolt), 3);
     ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
     EXPECT_EQ(life(players[0]), 40);
-    EXPECT_EQ(game->preventShieldOf(0, -1, bolt), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(0, -1, bolt), 0);
 }
 
 TEST_F(T8621PlayerReadersTest, ShieldOnACreaturePreventsTheChosenSource)

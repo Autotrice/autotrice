@@ -192,7 +192,7 @@ TEST_F(ChangeZoneFaceDownTest, EntersFaceDownWithTheSetTypes)
     Server_Card *entered = zone(players[0], ZoneNames::TABLE)->getCards().first();
     ASSERT_TRUE(entered->getFaceDown());
     QStringList types{QStringLiteral("Creature")};
-    EXPECT_TRUE(game->eotApplyTypes(players[0]->getPlayerId(), entered->getId(), types));
+    EXPECT_TRUE(game->buffs().eotApplyTypes(players[0]->getPlayerId(), entered->getId(), types));
     EXPECT_TRUE(types.contains(QStringLiteral("Artifact")));
     EXPECT_TRUE(types.contains(QStringLiteral("Cyberman")));
     EXPECT_EQ(types.count(QStringLiteral("Creature")), 1);

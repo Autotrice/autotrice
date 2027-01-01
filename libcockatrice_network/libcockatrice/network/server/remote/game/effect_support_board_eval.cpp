@@ -733,7 +733,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
     };
     rules::BoardView board;
     if (ctx.game && ctx.caster) {
-        board.yourTurn = ctx.game->getActivePlayer() == ctx.caster->getPlayerId();
+        board.yourTurn = ctx.game->turn().getActivePlayer() == ctx.caster->getPlayerId();
         board.commanderCasts = serverrules::commanderCastCount(ctx.caster);
         if (ctx.spell && ctx.spell->isOfferedTrigger()) {
             // CR 903.8: the cast commander's own tax counter, not the sum over a partner pair.
@@ -1941,11 +1941,11 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
             board.startingPlayer = starting == ctx.caster->getPlayerId();
         }
         if (ctx.caster) {
-            board.yourTurns = ctx.game->getTurnsTaken(ctx.caster->getPlayerId());
+            board.yourTurns = ctx.game->turn().getTurnsTaken(ctx.caster->getPlayerId());
             // The two main phases are 3 and 9 (see Server_Game's turn flow).
-            const int phase = ctx.game->getActivePhase();
+            const int phase = ctx.game->turn().getActivePhase();
             board.inOwnMainPhase =
-                ctx.game->getActivePlayer() == ctx.caster->getPlayerId() && (phase == 3 || phase == 9);
+                ctx.game->turn().getActivePlayer() == ctx.caster->getPlayerId() && (phase == 3 || phase == 9);
         }
         board.isNight = ctx.game->getDayTime() == Server_Game::DayTime::Night;
         if (ctx.caster) {

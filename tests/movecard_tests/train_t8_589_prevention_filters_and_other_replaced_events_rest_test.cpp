@@ -175,15 +175,15 @@ TEST_F(T8589RestTest, TheGrantedHoldKeepsTheCreatureTappedWhileItHasTheCounterOn
     ASSERT_EQ(resolve(players[0], glyph, ges), Response::RespOk);
     ASSERT_TRUE(bear->setCounterByType(QStringLiteral("GLYPH"), 2));
     bear->setTapped(true);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(bear->getDoesntUntap());
-    game->setActivePhase(1);
+    game->turn().setActivePhase(1);
 
     // Without the counter the creature untaps as normal.
     ASSERT_TRUE(bear->setCounterByType(QStringLiteral("GLYPH"), 0));
     bear->setTapped(true);
-    game->setActivePlayer(0);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePlayer(1);
     EXPECT_FALSE(bear->getDoesntUntap());
 }
 
@@ -200,7 +200,7 @@ TEST_F(T8589RestTest, TheHoldBelongsToTheCreatureNotToItsNeighbours)
     ASSERT_TRUE(other->setCounterByType(QStringLiteral("GLYPH"), 1));
     bear->setTapped(true);
     other->setTapped(true);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(bear->getDoesntUntap());
     EXPECT_FALSE(other->getDoesntUntap());
 }

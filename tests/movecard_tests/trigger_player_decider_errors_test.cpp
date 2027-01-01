@@ -161,7 +161,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -321,7 +321,7 @@ TEST_F(TriggerPlayerDeciderErrorsTest, ScourgeAttackingPlayerWithMostLifeIsOffer
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
     }
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *scourge = place(players[0], "Scourge of the Throne", ZoneNames::TABLE);
     ASSERT_NE(scourge, nullptr);
     ASSERT_EQ(declare(players[0], scourge, players[1]->getPlayerId()), Response::RespOk);
@@ -342,7 +342,7 @@ TEST_F(TriggerPlayerDeciderErrorsTest, ScourgeRechecksMostLifeWhenTheTriggerReso
     GameEventStorage lifeGes;
     players[1]->changeLife(10, lifeGes); // 50: the most life
     lifeGes.sendToGame(game);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *scourge = place(players[0], "Scourge of the Throne", ZoneNames::TABLE);
     ASSERT_NE(scourge, nullptr);
     ASSERT_EQ(declare(players[0], scourge, players[1]->getPlayerId()), Response::RespOk);
@@ -367,7 +367,7 @@ TEST_F(TriggerPlayerDeciderErrorsTest, ScourgeDoesNotTriggerAttackingAPlaneswalk
     startGame();
     Server_Card *walker = place(players[1], "Test Walker", ZoneNames::TABLE);
     ASSERT_NE(walker, nullptr);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *scourge = place(players[0], "Scourge of the Throne", ZoneNames::TABLE);
     ASSERT_NE(scourge, nullptr);
     ASSERT_EQ(declare(players[0], scourge, players[1]->getPlayerId(), walker->getId()), Response::RespOk);
@@ -384,7 +384,7 @@ TEST_F(TriggerPlayerDeciderErrorsTest, ScourgeDoesNotTriggerAttackingABattle)
     startGame();
     Server_Card *siege = place(players[1], "Test Siege", ZoneNames::TABLE);
     ASSERT_NE(siege, nullptr);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *scourge = place(players[0], "Scourge of the Throne", ZoneNames::TABLE);
     ASSERT_NE(scourge, nullptr);
     ASSERT_EQ(declare(players[0], scourge, players[1]->getPlayerId(), siege->getId()), Response::RespOk);
@@ -429,8 +429,8 @@ TEST_F(TriggerPlayerDeciderErrorsTest, LeyLineOfferIsHeldByTheDeciderWithTheCont
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
     }
     startGame();
-    game->nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    game->turn().nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
     ASSERT_NE(place(players[0], "Ley Line", ZoneNames::TABLE), nullptr);
     Server_Card *ownHexed = place(players[0], "Test Hexed", ZoneNames::TABLE);
     Server_Card *theirHexed = place(players[1], "Test Hexed", ZoneNames::TABLE);
@@ -483,8 +483,8 @@ TEST_F(TriggerPlayerDeciderErrorsTest, LeyLineAbilityKeepsItsRealControllersPlac
         GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
     }
     startGame();
-    game->nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    game->turn().nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
     ASSERT_NE(place(players[0], "Ley Line", ZoneNames::TABLE), nullptr);
     ASSERT_NE(place(players[2], "Test Upkeep Bell", ZoneNames::TABLE), nullptr);
     ASSERT_EQ(phase(players[1], 1), Response::RespOk);
@@ -500,7 +500,7 @@ TEST_F(TriggerPlayerDeciderErrorsTest, LeyLineAbilityKeepsItsRealControllersPlac
 
     // Active player is player 1: APNAP puts player 2's trigger first, then player 0's (controlled by player 0,
     // even though player 1 holds its offer) on top. The last entry resolves first.
-    const QList<StackRef> &order = game->getStackOrder();
+    const QList<StackRef> &order = game->stack().getStackOrder();
     ASSERT_EQ(order.size(), 2);
     EXPECT_EQ(order.at(0).playerId, players[2]->getPlayerId());
     EXPECT_EQ(order.at(0).cardId, bellOffer->getId());

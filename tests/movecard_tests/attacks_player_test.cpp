@@ -163,7 +163,7 @@ TEST_F(AttacksPlayerTest, PlayerYouOffersOnlyWhenTheWatcherControllerIsAttacked)
     startGame();
     put(players[1], "Test You Watch");
     put(players[2], "Test You Watch");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     Server_Card *bear = put(players[0], "Test Bear");
     ASSERT_EQ(attackAndConfirm(game, players[0], bear, players[1]->getPlayerId()), Response::RespOk);
     EXPECT_EQ(offerCount(players[1]), 1) << "the attacked player's watcher fires";
@@ -174,7 +174,7 @@ TEST_F(AttacksPlayerTest, PlayerOtherOffersWhenSomeoneElseIsAttacked)
 {
     startGame();
     put(players[0], "Test Other Watch");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     Server_Card *bear = put(players[0], "Test Bear");
     ASSERT_EQ(attackAndConfirm(game, players[0], bear, players[1]->getPlayerId()), Response::RespOk);
     EXPECT_EQ(offerCount(players[0]), 1);
@@ -184,7 +184,7 @@ TEST_F(AttacksPlayerTest, UndoResolveOfAPlayerYouOfferRestoresTheLife)
 {
     startGame();
     put(players[1], "Test You Watch");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     Server_Card *bear = put(players[0], "Test Bear");
     ASSERT_EQ(attackAndConfirm(game, players[0], bear, players[1]->getPlayerId()), Response::RespOk);
     const int before = players[1]->getLifeTotal();

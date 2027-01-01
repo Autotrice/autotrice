@@ -216,16 +216,16 @@ TEST_F(PreventDamageParamsTest, DividedShieldSplitsAmongACreatureAndAPlayerThenU
     ASSERT_EQ(spec.options.size(), 2);
     EXPECT_EQ(spec.options[0].suggested + spec.options[1].suggested, 4);
     // Nothing is shielded until the caster answers.
-    EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, bear->getId()), 0);
     const unsigned id = pendingId();
     EXPECT_EQ(divide(players[0], id, {2, 3}), Response::RespContextError);       // sums to 5
     EXPECT_EQ(divide(players[0], id, {4, 0}), Response::RespContextError);       // every target gets at least 1
     EXPECT_EQ(divide(players[1], id, {3, 1}), Response::RespFunctionNotAllowed); // not the caster
-    EXPECT_EQ(game->preventShieldOf(2, -1), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(2, -1), 0);
     ASSERT_EQ(divide(players[0], id, {3, 1}), Response::RespOk);
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 3);
-    EXPECT_EQ(game->preventShieldOf(2, -1), 1);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, bear->getId()), 3);
+    EXPECT_EQ(game->buffs().preventShieldOf(2, -1), 1);
 
     // The shares work: a bolt at the creature loses 3, a bolt at the player loses 1 of its 3.
     Server_Card *bolt = put(players[0], "Test Bolt", ZoneNames::STACK);
@@ -243,10 +243,10 @@ TEST_F(PreventDamageParamsTest, DividedShieldSplitsAmongACreatureAndAPlayerThenU
     ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
     ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
     EXPECT_EQ(life(players[2]), 40);
-    EXPECT_EQ(game->preventShieldOf(2, -1), 1);
+    EXPECT_EQ(game->buffs().preventShieldOf(2, -1), 1);
     ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
-    EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 0);
-    EXPECT_EQ(game->preventShieldOf(2, -1), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, bear->getId()), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(2, -1), 0);
 }
 
 TEST_F(PreventDamageParamsTest, OneTargetTakesTheWholeTotalWithoutAsking)
@@ -258,7 +258,7 @@ TEST_F(PreventDamageParamsTest, OneTargetTakesTheWholeTotalWithoutAsking)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], ward, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 4);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, bear->getId()), 4);
 }
 
 TEST_F(PreventDamageParamsTest, ComputedTotalIsDividedAmongThreeTargets)
@@ -275,9 +275,9 @@ TEST_F(PreventDamageParamsTest, ComputedTotalIsDividedAmongThreeTargets)
     ASSERT_NE(game->getPendingResolve(), nullptr);
     EXPECT_EQ(game->getPendingResolve()->spec.total, 3);
     ASSERT_EQ(divide(players[0], pendingId(), {1, 1, 1}), Response::RespOk);
-    EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 1);
-    EXPECT_EQ(game->preventShieldOf(2, golem->getId()), 1);
-    EXPECT_EQ(game->preventShieldOf(0, -1), 1);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, bear->getId()), 1);
+    EXPECT_EQ(game->buffs().preventShieldOf(2, golem->getId()), 1);
+    EXPECT_EQ(game->buffs().preventShieldOf(0, -1), 1);
 }
 
 TEST_F(PreventDamageParamsTest, MoreTargetsThanTheTotalIsRefusedAndChangesNothing)
@@ -290,8 +290,8 @@ TEST_F(PreventDamageParamsTest, MoreTargetsThanTheTotalIsRefusedAndChangesNothin
     GameEventStorage ges;
     EXPECT_EQ(resolve(players[0], ward, ges), Response::RespContextError);
     EXPECT_FALSE(refusalOf(ges).isEmpty());
-    EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 0);
-    EXPECT_EQ(game->preventShieldOf(2, -1), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, bear->getId()), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(2, -1), 0);
 }
 
 TEST_F(PreventDamageParamsTest, ZeroTotalResolvesAndChangesNothing)
@@ -301,7 +301,7 @@ TEST_F(PreventDamageParamsTest, ZeroTotalResolvesAndChangesNothing)
     ASSERT_EQ(arrow(players[0], ward, players[1]), Response::RespOk);
     GameEventStorage ges;
     EXPECT_EQ(resolve(players[0], ward, ges), Response::RespOk); // #4493
-    EXPECT_EQ(game->preventShieldOf(1, -1), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 0);
 }
 
 TEST_F(PreventDamageParamsTest, UndividedShieldAndSeveralArrowsStayManual)
@@ -313,8 +313,8 @@ TEST_F(PreventDamageParamsTest, UndividedShieldAndSeveralArrowsStayManual)
     ASSERT_EQ(arrow(players[0], ward, players[2]), Response::RespOk);
     GameEventStorage ges;
     resolve(players[0], ward, ges);
-    EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 0);
-    EXPECT_EQ(game->preventShieldOf(2, -1), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, bear->getId()), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(2, -1), 0);
 }
 
 TEST_F(PreventDamageParamsTest, SingleTargetShieldIsUnchanged)
@@ -324,7 +324,7 @@ TEST_F(PreventDamageParamsTest, SingleTargetShieldIsUnchanged)
     ASSERT_EQ(arrow(players[0], ward, players[1]), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], ward, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    EXPECT_EQ(game->preventShieldOf(1, -1), 2);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 2);
 }
 
 TEST_F(PreventDamageParamsTest, PreventionSubAbilityStaysManual)
@@ -337,7 +337,7 @@ TEST_F(PreventDamageParamsTest, PreventionSubAbilityStaysManual)
     ASSERT_EQ(arrow(players[0], ward, players[1]), Response::RespOk);
     GameEventStorage ges;
     resolve(players[0], ward, ges);
-    EXPECT_EQ(game->preventShieldOf(1, -1), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, -1), 0);
 }
 
 TEST_F(PreventDamageParamsTest, DividedSupportCheck)

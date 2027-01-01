@@ -210,7 +210,7 @@ protected:
     /// Puts @p name on A's battlefield, declares it against B and confirms the attackers and blockers.
     Server_Card *attackPlayerTwo(const QString &name)
     {
-        game->setActivePhase(5); // declare attackers
+        game->turn().setActivePhase(5); // declare attackers
         Server_Card *card = put(players[0], name, ZoneNames::TABLE);
         EXPECT_NE(card, nullptr);
         card->setPT(QStringLiteral("2/3")); // the script's P/T is not applied to a card moved in by the test
@@ -230,7 +230,7 @@ protected:
 
     void confirmBlocks()
     {
-        game->setActivePhase(6); // declare blockers
+        game->turn().setActivePhase(6); // declare blockers
         ResponseContainer rc(0);
         Command_ConfirmCombat blocks;
         blocks.set_step(Command_ConfirmCombat::BLOCKERS);

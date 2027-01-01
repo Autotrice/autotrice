@@ -313,15 +313,15 @@ TEST_F(UnleashTest, YesPutsTheCounterOnAndTheCreatureCannotBlock)
     EXPECT_EQ(cackler->getPT(), QString("3/3"));
 
     Server_Card *attacker = put(players[1], "Test Plain");
-    game->setActivePlayer(1);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePhase(kDeclareAttackers);
     GameEventStorage ges;
     ASSERT_EQ(declareAttacker(players[1], attacker, 0, ges), Response::RespOk);
     Command_ConfirmCombat confirm;
     confirm.set_step(Command_ConfirmCombat::ATTACKERS);
     ResponseContainer crc(0);
     ASSERT_EQ(players[1]->cmdConfirmCombat(confirm, crc, ges), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     GameEventStorage blockGes;
     EXPECT_EQ(declareBlocker(players[0], cackler, attacker, 1, blockGes), Response::RespContextError);
     EXPECT_TRUE(game->getCombat().findAttack(1, attacker->getId())->blockers.isEmpty());
@@ -337,15 +337,15 @@ TEST_F(UnleashTest, NoLeavesATwoByTwoThatCanBlock)
     EXPECT_EQ(cackler->getPT(), QString("2/2"));
 
     Server_Card *attacker = put(players[1], "Test Plain");
-    game->setActivePlayer(1);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePhase(kDeclareAttackers);
     GameEventStorage ges;
     ASSERT_EQ(declareAttacker(players[1], attacker, 0, ges), Response::RespOk);
     Command_ConfirmCombat confirm;
     confirm.set_step(Command_ConfirmCombat::ATTACKERS);
     ResponseContainer crc(0);
     ASSERT_EQ(players[1]->cmdConfirmCombat(confirm, crc, ges), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     GameEventStorage blockGes;
     EXPECT_EQ(declareBlocker(players[0], cackler, attacker, 1, blockGes), Response::RespOk);
     EXPECT_EQ(game->getCombat().findAttack(1, attacker->getId())->blockers.size(), 1);
@@ -359,15 +359,15 @@ TEST_F(UnleashTest, ACounterGainedLaterStopsBlockingToo)
     ASSERT_EQ(p1p1(cackler), 1);
 
     Server_Card *attacker = put(players[1], "Test Plain");
-    game->setActivePlayer(1);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePhase(kDeclareAttackers);
     GameEventStorage ges;
     ASSERT_EQ(declareAttacker(players[1], attacker, 0, ges), Response::RespOk);
     Command_ConfirmCombat confirm;
     confirm.set_step(Command_ConfirmCombat::ATTACKERS);
     ResponseContainer crc(0);
     ASSERT_EQ(players[1]->cmdConfirmCombat(confirm, crc, ges), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     GameEventStorage blockGes;
     EXPECT_EQ(declareBlocker(players[0], cackler, attacker, 1, blockGes), Response::RespContextError);
 }

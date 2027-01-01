@@ -402,7 +402,7 @@ protected:
                               Server_Card *blocker = nullptr,
                               Server_Card *blocked = nullptr)
     {
-        game->setActivePhase(5); // declare attackers
+        game->turn().setActivePhase(5); // declare attackers
         for (Server_Card *attacker : attackers) {
             Command_DeclareAttacker cmd;
             cmd.set_card_id(attacker->getId());
@@ -418,7 +418,7 @@ protected:
             GameEventStorage ges;
             ASSERT_EQ(players[0]->cmdConfirmCombat(cmd, container, ges), Response::RespOk);
         }
-        game->setActivePhase(6); // declare blockers
+        game->turn().setActivePhase(6); // declare blockers
         if (blocker && blocked) {
             Command_DeclareBlocker cmd;
             cmd.set_card_id(blocker->getId());

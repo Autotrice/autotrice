@@ -210,12 +210,12 @@ protected:
 TEST_F(XantidSwarmCastBanTest, TheDefendingPlayersCastsAreRefusedButTheAttackersAreNot)
 {
     startGame();
-    Server_Player *attackerPlayer = players[game->getActivePlayer()];
-    Server_Player *defender = players[(game->getActivePlayer() + 1) % 3];
-    Server_Player *bystander = players[(game->getActivePlayer() + 2) % 3];
+    Server_Player *attackerPlayer = players[game->turn().getActivePlayer()];
+    Server_Player *defender = players[(game->turn().getActivePlayer() + 1) % 3];
+    Server_Player *bystander = players[(game->turn().getActivePlayer() + 2) % 3];
     Server_Card *swarm = put(attackerPlayer, "Test Swarm");
     ASSERT_NE(swarm, nullptr);
-    game->setActivePhase(5); // declare attackers
+    game->turn().setActivePhase(5); // declare attackers
     ATTACK_AND_RESOLVE(swarm, defender->getPlayerId());
 
     Server_Card *defenderBear = put(defender, "Test Bear", ZoneNames::HAND);
@@ -244,8 +244,8 @@ TEST_F(XantidSwarmCastBanTest, TheDefendingPlayersCastsAreRefusedButTheAttackers
 TEST_F(XantidSwarmCastBanTest, NoBanBeforeTheSwarmAttacks)
 {
     startGame();
-    Server_Player *attackerPlayer = players[game->getActivePlayer()];
-    Server_Player *defender = players[(game->getActivePlayer() + 1) % 3];
+    Server_Player *attackerPlayer = players[game->turn().getActivePlayer()];
+    Server_Player *defender = players[(game->turn().getActivePlayer() + 1) % 3];
     Server_Card *defenderBear = put(defender, "Test Bear", ZoneNames::HAND);
     ASSERT_NE(defenderBear, nullptr);
     EXPECT_EQ(play(defender, ZoneNames::HAND, defenderBear), Response::RespOk);

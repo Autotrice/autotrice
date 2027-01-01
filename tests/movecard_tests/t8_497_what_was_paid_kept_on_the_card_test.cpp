@@ -420,9 +420,9 @@ TEST_F(TappedCostTest, AnotherRedCreaturePaysAnOtherCostAndPumpsTheSource)
     EXPECT_FALSE(giant->getTapped());
     GameEventStorage resolveEvents;
     ASSERT_EQ(resolve(p, token, resolveEvents), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1); // +2/+0: the Imp's power, on the Giant
-    EXPECT_EQ(game->getEotBuffs().first().targetCardId, giant->getId());
-    EXPECT_EQ(game->getEotBuffs().first().addPower, 2);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1); // +2/+0: the Imp's power, on the Giant
+    EXPECT_EQ(game->buffs().getEotBuffs().first().targetCardId, giant->getId());
+    EXPECT_EQ(game->buffs().getEotBuffs().first().addPower, 2);
 }
 
 TEST(TappedCostSupport, RealCardShapesAreAutomated)

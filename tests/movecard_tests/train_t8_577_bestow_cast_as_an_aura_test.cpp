@@ -121,7 +121,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -290,7 +290,7 @@ TEST_F(BestowTest, BestowCastAttachesAsAnAuraAndHostLeavingMakesItACreature)
     arrow->set_target_card_id(host->getId());
     ASSERT_EQ(send(p, command), Response::RespOk);
     ASSERT_TRUE(pay(p, card, true, 0, kBlack).paid());
-    EXPECT_TRUE(card->isBestowed());
+    EXPECT_TRUE(card->castAs().mode == CastMode::Bestow);
     const rules::CardFace *onStack = serverrules::faceOf(server.library, card);
     ASSERT_NE(onStack, nullptr);
     EXPECT_TRUE(onStack->types.contains(QStringLiteral("Aura")));
@@ -298,7 +298,7 @@ TEST_F(BestowTest, BestowCastAttachesAsAnAuraAndHostLeavingMakesItACreature)
     resolveCard(p, card);
     ASSERT_TRUE(in(p, ZoneNames::TABLE, card));
     EXPECT_EQ(card->getParentCard(), host);
-    EXPECT_TRUE(card->isBestowed());
+    EXPECT_TRUE(card->castAs().mode == CastMode::Bestow);
 
     // The host dies: the Aura stays on the battlefield as a creature (CR 702.103f).
     GameCommand dies;
@@ -313,7 +313,7 @@ TEST_F(BestowTest, BestowCastAttachesAsAnAuraAndHostLeavingMakesItACreature)
     ASSERT_EQ(send(p, dies), Response::RespOk);
     EXPECT_TRUE(in(p, ZoneNames::TABLE, card));
     EXPECT_EQ(card->getParentCard(), nullptr);
-    EXPECT_FALSE(card->isBestowed());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Bestow);
     const rules::CardFace *after = serverrules::faceOf(server.library, card);
     ASSERT_NE(after, nullptr);
     EXPECT_TRUE(after->types.contains(QStringLiteral("Creature")));
@@ -342,7 +342,7 @@ TEST_F(BestowTest, TargetGoneOnResolutionItResolvesAsACreature)
     resolveCard(p, card);
     ASSERT_TRUE(in(p, ZoneNames::TABLE, card));
     EXPECT_EQ(card->getParentCard(), nullptr);
-    EXPECT_FALSE(card->isBestowed());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Bestow);
     const rules::CardFace *face = serverrules::faceOf(server.library, card);
     ASSERT_NE(face, nullptr);
     EXPECT_TRUE(face->types.contains(QStringLiteral("Creature")));
@@ -355,7 +355,7 @@ TEST_F(BestowTest, CastNormallyItIsAPlainCreature)
     Server_Card *card = put(p, "Test Eidolon", ZoneNames::STACK);
     ASSERT_NE(card, nullptr);
     ASSERT_TRUE(pay(p, card, false, 0, 2).paid());
-    EXPECT_FALSE(card->isBestowed());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Bestow);
     resolveCard(p, card);
     ASSERT_TRUE(in(p, ZoneNames::TABLE, card));
     EXPECT_EQ(card->getParentCard(), nullptr);
@@ -371,11 +371,11 @@ TEST_F(BestowTest, UndoingThePaymentClearsTheBestowedMark)
     Server_Card *card = put(p, "Test Eidolon", ZoneNames::STACK);
     ASSERT_NE(card, nullptr);
     ASSERT_TRUE(pay(p, card, true, 0, kBlack).paid());
-    ASSERT_TRUE(card->isBestowed());
+    ASSERT_TRUE(card->castAs().mode == CastMode::Bestow);
     GameCommand command;
     command.MutableExtension(Command_UndoMana::ext);
     ASSERT_EQ(send(p, command), Response::RespOk);
-    EXPECT_FALSE(card->isBestowed());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Bestow);
 }
 
 } // namespace
@@ -417,10 +417,10 @@ TEST_F(BestowTest, TargetIllegalOnResolutionItResolvesAsACreatureAndUndoKeepsBes
     resolveCard(p, card);
     ASSERT_TRUE(in(p, ZoneNames::TABLE, card));
     EXPECT_EQ(card->getParentCard(), nullptr);
-    EXPECT_FALSE(card->isBestowed());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Bestow);
     undoResolve(p);
     ASSERT_TRUE(in(p, ZoneNames::STACK, card));
-    EXPECT_TRUE(card->isBestowed());
+    EXPECT_TRUE(card->castAs().mode == CastMode::Bestow);
 }
 
 TEST_F(BestowTest, UndoingTheResolveKeepsTheSpellBestowed)
@@ -437,7 +437,7 @@ TEST_F(BestowTest, UndoingTheResolveKeepsTheSpellBestowed)
     ASSERT_EQ(card->getParentCard(), host);
     undoResolve(p);
     ASSERT_TRUE(in(p, ZoneNames::STACK, card));
-    EXPECT_TRUE(card->isBestowed());
+    EXPECT_TRUE(card->castAs().mode == CastMode::Bestow);
 }
 
 // The host leaving unattaches the Aura and ends the bestow; undoing that resolve must give both back.
@@ -458,11 +458,11 @@ TEST_F(BestowTest, UndoingASpellThatRemovedTheHostKeepsTheAuraBestowed)
     ASSERT_EQ(send(p, arrowCommand(p, murder, host)), Response::RespOk);
     resolveCard(p, murder);
     ASSERT_EQ(card->getParentCard(), nullptr);
-    ASSERT_FALSE(card->isBestowed());
+    ASSERT_FALSE(card->castAs().mode == CastMode::Bestow);
     undoResolve(p);
     ASSERT_NE(card->getParentCard(), nullptr);
     EXPECT_EQ(card->getParentCard()->getName(), QStringLiteral("Test Bear"));
-    EXPECT_TRUE(card->isBestowed());
+    EXPECT_TRUE(card->castAs().mode == CastMode::Bestow);
     const rules::CardFace *face = serverrules::faceOf(server.library, card);
     ASSERT_NE(face, nullptr);
     EXPECT_TRUE(face->types.contains(QStringLiteral("Aura")));
@@ -498,7 +498,7 @@ TEST_F(BestowTest, ArrowDrawnBeforePayingStillCountsWhenTheTargetLeaves)
     EXPECT_EQ(card->getVanishedTargets(), 1);
     resolveCard(p, card);
     ASSERT_TRUE(in(p, ZoneNames::TABLE, card));
-    EXPECT_FALSE(card->isBestowed());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Bestow);
 }
 
 TEST_F(BestowTest, DetachingItMakesItACreatureAgain)
@@ -519,7 +519,7 @@ TEST_F(BestowTest, DetachingItMakesItACreatureAgain)
     detach->set_card_id(card->getId());
     ASSERT_EQ(send(p, command), Response::RespOk);
     EXPECT_EQ(card->getParentCard(), nullptr);
-    EXPECT_FALSE(card->isBestowed());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Bestow);
 }
 
 // CR 702.103f: the host stays but can no longer be enchanted.
@@ -541,7 +541,7 @@ TEST_F(BestowTest, HostNoLongerACreatureUnattachesItAsACreature)
     ges.sendToGame(game);
     ASSERT_TRUE(in(p, ZoneNames::TABLE, card));
     EXPECT_EQ(card->getParentCard(), nullptr);
-    EXPECT_FALSE(card->isBestowed());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Bestow);
 }
 
 // CR 702.103b: it is an Aura spell, not a creature spell, when its total cost is determined.
@@ -554,14 +554,14 @@ TEST_F(BestowTest, ACreatureSpellCostReducerDoesNotApplyToABestowedCast)
     ASSERT_NE(card, nullptr);
     // {4}{B}: four mana is one short, and the refused payment leaves no mark.
     EXPECT_FALSE(pay(p, card, true, 0, kBlack - 1).paid());
-    EXPECT_FALSE(card->isBestowed());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Bestow);
     ASSERT_TRUE(pay(p, card, true, 0, kBlack).paid());
     EXPECT_EQ(pool(p, "b"), 0);
     GameCommand command;
     command.MutableExtension(Command_UndoMana::ext);
     ASSERT_EQ(send(p, command), Response::RespOk);
     EXPECT_EQ(pool(p, "b"), kBlack);
-    EXPECT_FALSE(card->isBestowed());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Bestow);
     // Undone, it is a creature spell again: {1}{B} costs {B}.
     ASSERT_TRUE(pay(p, card, false, 0, 1).paid());
     EXPECT_EQ(pool(p, "b"), 0);
@@ -596,7 +596,7 @@ TEST_F(BestowTest, CreatureSpellOnlyManaDoesNotPayForABestowedCast)
     ASSERT_EQ(pool(p, "b"), 1);
     // Five black in the pool, one of them for creature spells only.
     EXPECT_FALSE(pay(p, card, true, 0, kBlack).paid());
-    EXPECT_FALSE(card->isBestowed());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Bestow);
     EXPECT_TRUE(pay(p, card, true, 0, kBlack + 1).paid());
     EXPECT_EQ(pool(p, "b"), 1);
 }
@@ -647,11 +647,11 @@ TEST_F(BestowTest, UndoingAVanishedTargetResolutionRestoresTheLostTarget)
     ASSERT_TRUE(in(p, ZoneNames::TABLE, card));
     undoResolve(p);
     ASSERT_TRUE(in(p, ZoneNames::STACK, card));
-    EXPECT_TRUE(card->isBestowed());
+    EXPECT_TRUE(card->castAs().mode == CastMode::Bestow);
     EXPECT_EQ(card->getVanishedTargets(), 1);
     // Resolving again takes the same path: the target is still lost.
     resolveCard(p, card);
     ASSERT_TRUE(in(p, ZoneNames::TABLE, card));
     EXPECT_EQ(card->getParentCard(), nullptr);
-    EXPECT_FALSE(card->isBestowed());
+    EXPECT_FALSE(card->castAs().mode == CastMode::Bestow);
 }

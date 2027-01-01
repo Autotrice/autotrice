@@ -82,7 +82,7 @@ TriggerEvent damageEvent(const rules::CardScriptLibrary &library,
     event.defenderPlayerId = victim->getPlayerId();
     event.combatDamage = combat;
     if (combat && game) {
-        event.turnPlayerId = game->getActivePlayer(); // the attacking player (Defined$ AttackingPlayer)
+        event.turnPlayerId = game->turn().getActivePlayer(); // the attacking player (Defined$ AttackingPlayer)
     }
     if (victimCard) {
         event.damagedCard = victimCard;
@@ -574,7 +574,7 @@ int mergeOffers(Server_Player *owner,
     if (!game) {
         return 0;
     }
-    const QList<StackRef> &order = game->getStackOrder();
+    const QList<StackRef> &order = game->stack().getStackOrder();
     const int at = int(order.indexOf(StackRef{owner->getPlayerId(), survivor->getId()}));
     if (at < 0) {
         return 0;

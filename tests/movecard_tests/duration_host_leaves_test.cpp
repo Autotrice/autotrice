@@ -209,7 +209,7 @@ TEST_F(DurationHostLeavesTest, EndsWithTheTurnWhileTheHostStays)
     Server_Card *sled = put(players[0], "Test Sled", ZoneNames::TABLE);
     resolveAbility(activate(sled));
     ASSERT_EQ(activeStatics(), 1);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(activeStatics(), 0);
 }
 
@@ -291,7 +291,7 @@ TEST_F(DurationHostLeavesTest, AsLongAsInPlayOutlastsTheTurnAndAControllerChange
     Server_Card *anchor = put(players[0], "Test Anchor", ZoneNames::TABLE);
     resolveAbility(activate(anchor));
     ASSERT_EQ(activeStatics(), 1);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     move(players[0], anchor, ZoneNames::TABLE, players[1], ZoneNames::TABLE);
     EXPECT_EQ(activeStatics(), 1);
     move(players[1], anchor, ZoneNames::TABLE, players[1], ZoneNames::GRAVE);

@@ -187,7 +187,7 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-        game->setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -367,7 +367,7 @@ static QList<Server_Card *> offers(Server_Player *player)
 /// @p target when one is given.
 #define CAST_MUTATE(spell, p, target)                                                                                  \
     CAST(spell, "Test Mutator", p);                                                                                    \
-    spell->setMutateCast(true);                                                                                        \
+    spell->setCastMode(CastMode::Mutate);                                                                              \
     if (Server_Card *aimed = (target)) {                                                                               \
         p->addArrow(new Server_Arrow(game->generateArrowId(), spell, aimed, color(), 3, 3));                           \
     }

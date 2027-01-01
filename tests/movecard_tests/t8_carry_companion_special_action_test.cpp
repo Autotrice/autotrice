@@ -238,8 +238,8 @@ protected:
 
     void mainPhase()
     {
-        game->setActivePlayer(0);
-        game->setActivePhase(3);
+        game->turn().setActivePlayer(0);
+        game->turn().setActivePhase(3);
     }
 
     Server_Card *sideCard(const QString &name)
@@ -352,8 +352,8 @@ TEST_F(CompanionTest, OnlyOncePerGame)
 TEST_F(CompanionTest, NotOutsideTheMainPhaseOrWithAStackOrForAPlainCard)
 {
     startGame();
-    game->setActivePlayer(0);
-    game->setActivePhase(4); // combat: not sorcery timing
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(4); // combat: not sorcery timing
     give3();
     GameEventStorage ges;
     toHand(QStringLiteral("Test Companion"), ges, true, /*expectRefused=*/true);
@@ -397,8 +397,8 @@ static void expectNamedOnlyToTheActor(const GameEventStorage &ges)
 TEST_F(CompanionTest, ARefusalNamesTheCardOnlyToItsPlayer)
 {
     startGame();
-    game->setActivePlayer(0);
-    game->setActivePhase(4);
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(4);
     GameEventStorage timing;
     toHand(QStringLiteral("Test Companion"), timing, true, /*expectRefused=*/true);
     expectNamedOnlyToTheActor(timing);

@@ -162,7 +162,7 @@ protected:
     /// Declares @p card against @p defender and confirms; returns the offered trigger of player 0.
     Server_Card *attack(Server_Card *card, int defender)
     {
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         Command_DeclareAttacker declareCmd;
         declareCmd.set_card_id(card->getId());
         declareCmd.set_defender_player_id(defender);
@@ -207,7 +207,7 @@ protected:
     int mustBlockBuffs() const
     {
         int count = 0;
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             count += buff.mustBlockAttackerCardId >= 0 ? 1 : 0;
         }
         return count;
@@ -250,7 +250,7 @@ TEST_F(MustBlockChooserTest, TheDefendingPlayerPicksAmongTheirOwnUntappedCreatur
 
     ASSERT_EQ(mustBlockBuffs(), 1);
     const EndOfTurnBuff buff = [&] {
-        for (const EndOfTurnBuff &each : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &each : game->buffs().getEotBuffs()) {
             if (each.mustBlockAttackerCardId >= 0) {
                 return each;
             }
@@ -286,7 +286,7 @@ TEST_F(MustBlockChooserTest, TheCreatureThePlayerAttackedChoosesNotAnotherOppone
     EXPECT_NE(answer(players[1], request, 0), Response::RespOk) << "player 1 wasn't attacked";
     ASSERT_EQ(answer(players[2], request, 0), Response::RespOk);
     ASSERT_EQ(mustBlockBuffs(), 1);
-    for (const EndOfTurnBuff &each : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &each : game->buffs().getEotBuffs()) {
         if (each.mustBlockAttackerCardId >= 0) {
             EXPECT_EQ(each.targetPlayerId, players[2]->getPlayerId());
         }
@@ -336,7 +336,7 @@ TEST_F(MustBlockChooserTest, UntilEndOfCombatIsKeptAsAnEndOfCombatBuff)
     (void)resolve(offer); // one candidate: taken without asking
     ASSERT_EQ(mustBlockBuffs(), 1);
     bool endOfCombat = false;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.mustBlockAttackerCardId >= 0) {
             endOfCombat = buff.duration.kind == serverrules::Duration::Kind::EndOfCombat;
         }

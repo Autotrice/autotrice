@@ -576,7 +576,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     if (rules::hasEvokedCondition(rawLink)) {
         const Server_Card *evokeSource =
             card->isOfferedTrigger() && card->getOfferedTriggerSource() ? card->getOfferedTriggerSource() : card;
-        if (!evokeSource->isEvoked()) {
+        if (evokeSource->castAs().mode != CastMode::Evoke) {
             followSubAbility(rawLink);
             return;
         }
@@ -585,7 +585,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     if (rules::hasSurgedCondition(rawLink)) {
         const Server_Card *surgeSource =
             card->isOfferedTrigger() && card->getOfferedTriggerSource() ? card->getOfferedTriggerSource() : card;
-        if (!surgeSource->isSurged()) {
+        if (surgeSource->castAs().mode != CastMode::Surge) {
             followSubAbility(rawLink);
             return;
         }
@@ -594,7 +594,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     if (rules::hasBlitzedCondition(rawLink)) {
         const Server_Card *blitzSource =
             card->isOfferedTrigger() && card->getOfferedTriggerSource() ? card->getOfferedTriggerSource() : card;
-        if (!blitzSource->isBlitzed()) {
+        if (blitzSource->castAs().mode != CastMode::Blitz) {
             followSubAbility(rawLink);
             return;
         }
@@ -2359,7 +2359,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 } else {
                     bool known = serverrules::basePtOf(library, exchanger, base.first, base.second);
                     bool bothSet = false;
-                    game->eotSetPtOf(caster->getPlayerId(), exchanger->getId(), base.first, base.second, &bothSet);
+                    game->buffs().eotSetPtOf(caster->getPlayerId(), exchanger->getId(), base.first, base.second,
+                                             &bothSet);
                     if (!known && !bothSet) {
                         continue; // no base P/T to exchange yet (a `*/*` still entering)
                     }
@@ -3459,7 +3460,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 // order (Opponent: each opponent in turn until one pays).
                 // Seat order (backwards while turn order is reversed), starting at the active player's seat; a
                 // player who has conceded is skipped, so the next live player in turn order is asked first.
-                const QList<int> seats = game->seatsFrom(game->getActivePlayer(), game->turnOrderStep());
+                const QList<int> seats = game->seatsFrom(game->turn().getActivePlayer(), game->turnOrderStep());
                 QList<Server_Player *> named = players;
                 if (unless.payer == rules::UnlessSpec::Payer::Defined) {
                     const QString earlierRefusal = definedRefusal;
@@ -4026,7 +4027,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 upkeepEvent.controllerId = paidBy >= 0        ? paidBy
                                            : payers.isEmpty() ? caster->getPlayerId()
                                                               : payers.first()->getPlayerId();
-                upkeepEvent.turnPlayerId = game->getActivePlayer();
+                upkeepEvent.turnPlayerId = game->turn().getActivePlayer();
                 upkeepEvent.upkeepPaid = paid;
                 upkeepEvent.facts = factsOf(library, sourcePermanent, true, true);
                 if (upkeepEvent.facts.countersKnown && upkeepAgeCounters > 0) {

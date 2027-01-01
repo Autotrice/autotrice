@@ -146,7 +146,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), 0);
+        ASSERT_EQ(game->turn().getActivePlayer(), 0);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -186,7 +186,7 @@ protected:
         buff.targetPlayerId = controllerId;
         buff.targetCardId = card->getId();
         buff.goadedBy = goaderId;
-        game->addEotBuffs({buff});
+        game->buffs().addEotBuffs({buff});
     }
 
     void mustAttackPlayer(Server_Card *card, int controllerId, int defenderId)
@@ -195,7 +195,7 @@ protected:
         buff.targetPlayerId = controllerId;
         buff.targetCardId = card->getId();
         buff.mustAttackPlayerId = defenderId;
-        game->addEotBuffs({buff});
+        game->buffs().addEotBuffs({buff});
     }
 
     Response::ResponseCode setPhase(Server_Player *player, int phase, bool force = false)
@@ -283,15 +283,15 @@ TEST_F(AttackRequirements4306Test, GoadedCreatureStopsLeavingCombatAndCanBeForce
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
     goad(bear, 0, 1);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     clearNotices();
     // Moving to the end step skips the declare attackers step.
     EXPECT_EQ(setPhase(players[0], 10), Response::RespContextError);
-    EXPECT_EQ(game->getActivePhase(), 5);
+    EXPECT_EQ(game->turn().getActivePhase(), 5);
     EXPECT_TRUE(refusalText().contains("Test Bear is goaded and must attack if able")) << refusalText().toStdString();
     // Moving to end of combat skips it too; the player can still go on with force.
     EXPECT_EQ(setPhase(players[0], 8, true), Response::RespOk);
-    EXPECT_EQ(game->getActivePhase(), 8);
+    EXPECT_EQ(game->turn().getActivePhase(), 8);
 }
 
 TEST_F(AttackRequirements4306Test, GoadedCreatureStopsPassingTheTurnAndCanBeForced)
@@ -299,13 +299,13 @@ TEST_F(AttackRequirements4306Test, GoadedCreatureStopsPassingTheTurnAndCanBeForc
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
     goad(bear, 0, 1);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     clearNotices();
     EXPECT_EQ(nextTurn(players[0]), Response::RespContextError);
-    EXPECT_EQ(game->getActivePlayer(), 0);
+    EXPECT_EQ(game->turn().getActivePlayer(), 0);
     EXPECT_TRUE(refusalText().contains("Test Bear is goaded and must attack if able")) << refusalText().toStdString();
     EXPECT_EQ(nextTurn(players[0], true), Response::RespOk);
-    EXPECT_NE(game->getActivePlayer(), 0);
+    EXPECT_NE(game->turn().getActivePlayer(), 0);
 }
 
 TEST_F(AttackRequirements4306Test, MustAttackStaticWarnsWithNoAttackDeclared)
@@ -313,14 +313,14 @@ TEST_F(AttackRequirements4306Test, MustAttackStaticWarnsWithNoAttackDeclared)
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
     put(players[0], "Test Rage");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     clearNotices();
     EXPECT_EQ(setPhase(players[0], 10), Response::RespContextError);
-    EXPECT_EQ(game->getActivePhase(), 5);
+    EXPECT_EQ(game->turn().getActivePhase(), 5);
     EXPECT_TRUE(refusalText().contains("Test Bear must attack if able because of Test Rage"))
         << refusalText().toStdString();
     EXPECT_EQ(setPhase(players[0], 10, true), Response::RespOk);
-    EXPECT_EQ(game->getActivePhase(), 10);
+    EXPECT_EQ(game->turn().getActivePhase(), 10);
 }
 
 TEST_F(AttackRequirements4306Test, MustAttackPlayerBuffWarnsWithNoAttackDeclared)
@@ -328,10 +328,10 @@ TEST_F(AttackRequirements4306Test, MustAttackPlayerBuffWarnsWithNoAttackDeclared
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
     mustAttackPlayer(bear, 0, 2);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     clearNotices();
     EXPECT_EQ(setPhase(players[0], 10), Response::RespContextError);
-    EXPECT_EQ(game->getActivePhase(), 5);
+    EXPECT_EQ(game->turn().getActivePhase(), 5);
     EXPECT_TRUE(refusalText().contains("Test Bear must attack a specific player this turn if able"))
         << refusalText().toStdString();
     EXPECT_EQ(setPhase(players[0], 10, true), Response::RespOk);
@@ -343,10 +343,10 @@ TEST_F(AttackRequirements4306Test, TappedGoadedCreatureGivesNoWarning)
     Server_Card *bear = put(players[0], "Test Bear");
     bear->setTapped(true);
     goad(bear, 0, 1);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     clearNotices();
     EXPECT_EQ(setPhase(players[0], 10), Response::RespOk);
-    EXPECT_EQ(game->getActivePhase(), 10);
+    EXPECT_EQ(game->turn().getActivePhase(), 10);
     EXPECT_EQ(uis[0]->notices.count(Event_GameLogNotice::COMBAT_REFUSED), 0);
     EXPECT_TRUE(issues({}).isEmpty());
 }
@@ -357,10 +357,10 @@ TEST_F(AttackRequirements4306Test, CantAttackGoadedCreatureGivesNoWarning)
     Server_Card *bear = put(players[0], "Test Bear");
     goad(bear, 0, 1);
     put(players[1], "Test Moat"); // creatures opponents control can't attack
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     clearNotices();
     EXPECT_EQ(setPhase(players[0], 10), Response::RespOk);
-    EXPECT_EQ(game->getActivePhase(), 10);
+    EXPECT_EQ(game->turn().getActivePhase(), 10);
     EXPECT_EQ(uis[0]->notices.count(Event_GameLogNotice::COMBAT_REFUSED), 0);
     EXPECT_TRUE(issues({}).isEmpty());
 }
@@ -425,8 +425,8 @@ TEST_F(AttackRequirements4306Test, DeclareAttackersStepWithNoAttackersReportsThe
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
     goad(bear, 0, 1);
-    game->setActivePhase(4);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(4);
+    game->turn().setActivePhase(5);
     bool named = false;
     for (const CombatIssue &issue : game->getCombat().getIssues()) {
         named = named || (issue.cardId == bear->getId() && issue.reason.contains("is goaded and must attack if able"));
@@ -440,7 +440,7 @@ TEST_F(AttackRequirements4306Test, UnknownAbleToAttackSaysCheckByHand)
     Server_Card *bear = put(players[0], "Test Bear");
     put(players[0], "Test Gift"); // a keyword grant with a condition the server can't evaluate
     put(players[0], "Test Rage");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     clearNotices();
     EXPECT_EQ(setPhase(players[0], 10), Response::RespContextError);
     EXPECT_TRUE(refusalText().contains("Test Bear must attack if able because of Test Rage"))
@@ -498,12 +498,12 @@ TEST_F(AttackRequirements4306Test, SecondIdenticalCommandGoesThroughWithoutForce
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
     goad(bear, 0, 1);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     clearNotices();
     EXPECT_EQ(setPhase(players[0], 10), Response::RespContextError);
-    EXPECT_EQ(game->getActivePhase(), 5);
+    EXPECT_EQ(game->turn().getActivePhase(), 5);
     EXPECT_EQ(setPhase(players[0], 10), Response::RespOk);
-    EXPECT_EQ(game->getActivePhase(), 10);
+    EXPECT_EQ(game->turn().getActivePhase(), 10);
 }
 
 TEST_F(AttackRequirements4306Test, SecondIdenticalNextTurnGoesThroughWithoutForce)
@@ -511,12 +511,12 @@ TEST_F(AttackRequirements4306Test, SecondIdenticalNextTurnGoesThroughWithoutForc
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
     goad(bear, 0, 1);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     clearNotices();
     EXPECT_EQ(nextTurn(players[0]), Response::RespContextError);
-    EXPECT_EQ(game->getActivePlayer(), 0);
+    EXPECT_EQ(game->turn().getActivePlayer(), 0);
     EXPECT_EQ(nextTurn(players[0]), Response::RespOk);
-    EXPECT_NE(game->getActivePlayer(), 0);
+    EXPECT_NE(game->turn().getActivePlayer(), 0);
 }
 
 TEST_F(AttackRequirements4306Test, GoadedByEveryOpponentMayAttackAnyGoader)
@@ -563,13 +563,13 @@ TEST_F(AttackRequirements4306Test, ConfirmedAttackIgnoresACreatureThatBecameAble
 {
     startGame();
     put(players[0], "Test Rage");
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     ASSERT_EQ(confirmAttackers(), Response::RespOk);
     Server_Card *later = put(players[0], "Test Bear");
     clearNotices();
     EXPECT_TRUE(reasonsFor(attackRequirementIssues(game, server.library, {}), later->getId()).isEmpty());
     EXPECT_EQ(setPhase(players[0], 6), Response::RespOk);
-    EXPECT_EQ(game->getActivePhase(), 6);
+    EXPECT_EQ(game->turn().getActivePhase(), 6);
 }
 
 TEST_F(AttackRequirements4306Test, ConfirmedAttackKeepsTheWarningForACreatureThatStayedHome)
@@ -578,10 +578,10 @@ TEST_F(AttackRequirements4306Test, ConfirmedAttackKeepsTheWarningForACreatureTha
     Server_Card *home = put(players[0], "Test Bear");
     Server_Card *attacker = put(players[0], "Test Bear");
     goad(home, 0, 1);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     ASSERT_EQ(declareAttacker(attacker, 1), Response::RespOk);
     ASSERT_EQ(confirmAttackers(), Response::RespOk);
-    EXPECT_EQ(game->getActivePhase(), 5) << "the unmet goad keeps the declare attackers step stopped";
+    EXPECT_EQ(game->turn().getActivePhase(), 5) << "the unmet goad keeps the declare attackers step stopped";
     const QList<CombatIssue> remaining = attackRequirementIssues(game, server.library, game->getCombat().getAttacks());
     EXPECT_FALSE(reasonsFor(remaining, home->getId()).isEmpty());
 }
@@ -591,11 +591,11 @@ TEST_F(AttackRequirements4306Test, ConfirmingWithNoAttackersDoesNotSilenceGoadWh
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
     goad(bear, 0, 1);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     ASSERT_EQ(confirmAttackers(), Response::RespOk);
     clearNotices();
     EXPECT_EQ(nextTurn(players[0]), Response::RespContextError);
-    EXPECT_EQ(game->getActivePlayer(), 0);
+    EXPECT_EQ(game->turn().getActivePlayer(), 0);
     EXPECT_TRUE(refusalText().contains("Test Bear is goaded and must attack if able")) << refusalText().toStdString();
 }
 
@@ -604,11 +604,11 @@ TEST_F(AttackRequirements4306Test, GoadedCreatureAttackingItsGoaderKeepsTheWarni
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
     goad(bear, 0, 1);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     ASSERT_EQ(declareAttacker(bear, 1), Response::RespOk);
     ASSERT_EQ(confirmAttackers(), Response::RespOk);
     EXPECT_TRUE(bear->getTapped()) << "confirming tapped the attacker";
-    EXPECT_EQ(game->getActivePhase(), 5) << "the unmet goad holds the step even after the attacker tapped";
+    EXPECT_EQ(game->turn().getActivePhase(), 5) << "the unmet goad holds the step even after the attacker tapped";
     const QStringList remaining =
         reasonsFor(attackRequirementIssues(game, server.library, game->getCombat().getAttacks()), bear->getId());
     ASSERT_FALSE(remaining.isEmpty());
@@ -636,10 +636,10 @@ TEST_F(AttackRequirements4306Test, SkippedCombatAsksForNoGoatedAttack)
     startGame();
     Server_Card *bear = put(players[0], "Test Bear");
     goad(bear, 0, 1);
-    game->addPhaseSkip(0, 4, 8, Server_Game::PhaseSkipSpan::NextOne);
-    game->setActivePhase(3);
+    game->addPhaseSkip(0, 4, 8, PhaseSkipSpan::NextOne);
+    game->turn().setActivePhase(3);
     clearNotices();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     ResponseContainer localRc(0);
     Command_SetActivePhase cmd;
     cmd.set_phase(9);

@@ -664,8 +664,8 @@ TEST_F(BranchTest, BranchAfterABounceReadsTheNewBoard)
 TEST_F(BranchTest, BareSacrificeGateAfterAZoneMove)
 {
     startGame();
-    game->setActivePlayer(players[0]->getPlayerId());
-    game->setActivePhase(3);
+    game->turn().setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePhase(3);
     Server_Card *wurm = put(players[0], "Test Wurm");
     ASSERT_NE(wurm, nullptr);
     Server_Card *forest = put(players[0], "Forest", ZoneNames::HAND);
@@ -682,8 +682,8 @@ TEST_F(BranchTest, BareSacrificeGateAfterAZoneMove)
 TEST_F(BranchTest, BareSacrificeHappensWhenNothingWasRemembered)
 {
     startGame();
-    game->setActivePlayer(players[0]->getPlayerId());
-    game->setActivePhase(3);
+    game->turn().setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePhase(3);
     Server_Card *wurm = put(players[0], "Test Wurm");
     ASSERT_NE(wurm, nullptr);
     GameEventStorage ges;
@@ -698,12 +698,12 @@ TEST_F(BranchTest, BareSacrificeHappensWhenNothingWasRemembered)
 TEST_F(BranchTest, PlayerTurnGateRunsOnlyOnTheControllersTurn)
 {
     startGame();
-    game->setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePlayer(players[0]->getPlayerId());
     CAST(own, "Test Turn Gate", players[0]);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], own, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(players[0]->getLifeTotal(), 40 + 1 + 2 + 4);
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     CAST(other, "Test Turn Gate", players[0]);
     GameEventStorage more;
     ASSERT_EQ(resolve(players[0], other, more), Response::RespOk) << refusalOf(more).toStdString();

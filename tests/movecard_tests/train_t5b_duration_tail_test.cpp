@@ -166,10 +166,10 @@ protected:
     void startOnOwnTurn(int phase)
     {
         startGame();
-        if (game->getActivePlayer() != 0) {
-            game->setActivePlayer(0);
+        if (game->turn().getActivePlayer() != 0) {
+            game->turn().setActivePlayer(0);
         }
-        game->setActivePhase(phase);
+        game->turn().setActivePhase(phase);
     }
 
     /// Player 0 resolves a Test Peek: one card exiled and one permission for it.
@@ -193,9 +193,9 @@ TEST_F(DurationTailTest, GrantedBeforeCombatLapsesWhenThatCombatEnds)
     ASSERT_EQ(permissions(0).size(), 1);
     EXPECT_EQ(permissions(0)[0].duration, serverrules::PlayDuration::UntilEndOfCombatOfYourNextTurn);
     EXPECT_TRUE(permissions(1).isEmpty());
-    game->setActivePhase(kEndOfCombat);
+    game->turn().setActivePhase(kEndOfCombat);
     EXPECT_EQ(permissions(0).size(), 1);
-    game->setActivePhase(kMain2);
+    game->turn().setActivePhase(kMain2);
     EXPECT_TRUE(permissions(0).isEmpty());
     EXPECT_TRUE(game->getPlayBook().all().isEmpty());
 }
@@ -205,33 +205,33 @@ TEST_F(DurationTailTest, GrantedAfterCombatLastsToTheNextTurnsCombat)
     startOnOwnTurn(kMain2); // Brazen Cannonade is made in the postcombat main phase
     cast();
     ASSERT_EQ(permissions(0).size(), 1);
-    game->setActivePhase(kEnd);
+    game->turn().setActivePhase(kEnd);
     EXPECT_EQ(permissions(0).size(), 1);
-    game->setActivePlayer(1);
-    game->setActivePhase(kMain1);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePhase(kMain1);
     EXPECT_EQ(permissions(0).size(), 1);
-    game->setActivePlayer(0);
-    game->setActivePhase(kMain1);
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(kMain1);
     EXPECT_EQ(permissions(0).size(), 1);
-    game->setActivePhase(kEndOfCombat);
+    game->turn().setActivePhase(kEndOfCombat);
     EXPECT_EQ(permissions(0).size(), 1);
-    game->setActivePhase(kMain2);
+    game->turn().setActivePhase(kMain2);
     EXPECT_TRUE(permissions(0).isEmpty());
 }
 
 TEST_F(DurationTailTest, GrantedOnAnOpponentsTurnLastsToYourNextCombat)
 {
     startGame();
-    game->setActivePlayer(1);
-    game->setActivePhase(kMain1);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePhase(kMain1);
     cast();
     ASSERT_EQ(permissions(0).size(), 1);
-    game->setActivePhase(kEnd);
+    game->turn().setActivePhase(kEnd);
     EXPECT_EQ(permissions(0).size(), 1);
-    game->setActivePlayer(0);
-    game->setActivePhase(kMain1);
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(kMain1);
     EXPECT_EQ(permissions(0).size(), 1);
-    game->setActivePhase(kMain2);
+    game->turn().setActivePhase(kMain2);
     EXPECT_TRUE(permissions(0).isEmpty());
 }
 
@@ -239,27 +239,27 @@ TEST_F(DurationTailTest, UnreadAcrossTheTurnStillLapses)
 {
     startOnOwnTurn(kMain1);
     cast();
-    game->setActivePlayer(1); // the combat was never read
-    game->setActivePlayer(0);
-    game->setActivePhase(kMain1);
+    game->turn().setActivePlayer(1); // the combat was never read
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(kMain1);
     EXPECT_TRUE(permissions(0).isEmpty());
 }
 
 TEST_F(DurationTailTest, ExtraTurnOfTheOpponentDelaysIt)
 {
     startGame();
-    game->setActivePlayer(1);
-    game->setActivePhase(kMain1);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePhase(kMain1);
     game->addExtraTurns(1, 1);
     cast();
     ASSERT_EQ(permissions(0).size(), 1);
-    game->nextTurn(); // the opponent's extra turn
-    ASSERT_EQ(game->getActivePlayer(), 1);
-    game->setActivePhase(kMain2);
+    game->turn().nextTurn(); // the opponent's extra turn
+    ASSERT_EQ(game->turn().getActivePlayer(), 1);
+    game->turn().setActivePhase(kMain2);
     EXPECT_EQ(permissions(0).size(), 1);
-    game->nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), 0);
-    game->setActivePhase(kMain2);
+    game->turn().nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), 0);
+    game->turn().setActivePhase(kMain2);
     EXPECT_TRUE(permissions(0).isEmpty());
 }
 

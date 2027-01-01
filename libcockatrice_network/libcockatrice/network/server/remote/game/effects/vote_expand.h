@@ -57,7 +57,7 @@ namespace voteexpand
 {
 
 /// The voters of a `Defined$ Player` vote: every player still in the game, starting with @p caster and going on in
-/// turn order (701.38a), which is seat order, backwards while turn order is reversed (as Server_Game::nextTurn walks).
+/// turn order (701.38a), which is seat order, backwards while turn order is reversed (as TurnService::nextTurn walks).
 inline QList<Server_Player *> votersFrom(Server_Player *caster, const QList<Server_Player *> &players)
 {
     QList<Server_Player *> voters;

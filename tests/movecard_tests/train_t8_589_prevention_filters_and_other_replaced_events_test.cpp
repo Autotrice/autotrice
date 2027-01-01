@@ -216,7 +216,7 @@ TEST_F(T8589PreventionTest, OnceOnlyShieldCoversEveryVictimOfOneEventThenIsUsedU
         GameEventStorage picked;
         ASSERT_EQ(pick(game, players[0], sweepA, picked), Response::RespOk);
     }
-    ASSERT_GT(game->preventShieldOf(0, bearA->getId(), sweepA), 0); // the shield is on any victim
+    ASSERT_GT(game->buffs().preventShieldOf(0, bearA->getId(), sweepA), 0); // the shield is on any victim
 
     // Both bears are hit by the one event, and both are protected: the shield is not spent by the first victim.
     GameEventStorage g2;
@@ -224,23 +224,23 @@ TEST_F(T8589PreventionTest, OnceOnlyShieldCoversEveryVictimOfOneEventThenIsUsedU
     EXPECT_EQ(damagedBear(bearA)->getDamage(), 0);
     EXPECT_EQ(damagedBear(bearB)->getDamage(), 0);
     // The event is over: the shield is gone.
-    EXPECT_EQ(game->preventShieldOf(0, bearA->getId(), sweepA), 0);
-    EXPECT_EQ(game->preventShieldOf(1, bearB->getId(), sweepA), 0);
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    EXPECT_EQ(game->buffs().preventShieldOf(0, bearA->getId(), sweepA), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, bearB->getId(), sweepA), 0);
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         EXPECT_FALSE(buff.preventSpent);
     }
 
     // Undo the sweeper: the whole, unspent shield is back.
     GameEventStorage u1;
     ASSERT_EQ(undoResolve(players[1], u1), Response::RespOk);
-    EXPECT_GT(game->preventShieldOf(0, bearA->getId(), sweepA), 0);
-    EXPECT_GT(game->preventShieldOf(1, bearB->getId(), sweepA), 0);
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    EXPECT_GT(game->buffs().preventShieldOf(0, bearA->getId(), sweepA), 0);
+    EXPECT_GT(game->buffs().preventShieldOf(1, bearB->getId(), sweepA), 0);
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         EXPECT_FALSE(buff.preventSpent);
     }
     GameEventStorage u2;
     ASSERT_EQ(undoResolve(players[0], u2), Response::RespOk);
-    EXPECT_EQ(game->preventShieldOf(0, bearA->getId(), nullptr), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(0, bearA->getId(), nullptr), 0);
 }
 
 TEST_F(T8589PreventionTest, SpentShieldIsReusedBeforeASecondShieldOnTheSameSource)
@@ -263,7 +263,7 @@ TEST_F(T8589PreventionTest, SpentShieldIsReusedBeforeASecondShieldOnTheSameSourc
     }
     auto anyVictimShields = [&]() {
         int count = 0;
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             count += buff.preventAnyVictim ? 1 : 0;
         }
         return count;
@@ -276,7 +276,7 @@ TEST_F(T8589PreventionTest, SpentShieldIsReusedBeforeASecondShieldOnTheSameSourc
     EXPECT_EQ(bearA->getDamage(), 0);
     EXPECT_EQ(bearB->getDamage(), 0);
     EXPECT_EQ(anyVictimShields(), 1);
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         EXPECT_FALSE(buff.preventSpent);
     }
 }

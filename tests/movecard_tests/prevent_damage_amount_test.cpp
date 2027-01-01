@@ -245,7 +245,7 @@ TEST_F(PreventDamageAmountTest, XPaidThreeMakesAShieldOfThree)
     GameEventStorage ges;
     castAt(players[0], "Test X Ward", bear, ges, 3);
     EXPECT_EQ(refusalOf(ges), QString());
-    EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 3);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, bear->getId()), 3);
 }
 
 TEST_F(PreventDamageAmountTest, XPaidZeroMakesNoShieldAndIsNotRefused)
@@ -255,7 +255,7 @@ TEST_F(PreventDamageAmountTest, XPaidZeroMakesNoShieldAndIsNotRefused)
     GameEventStorage ges;
     castAt(players[0], "Test X Ward", bear, ges, 0);
     EXPECT_EQ(refusalOf(ges), QString());
-    EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, bear->getId()), 0);
 }
 
 TEST_F(PreventDamageAmountTest, KickedIsFourAndUnkickedIsTwo)
@@ -265,12 +265,12 @@ TEST_F(PreventDamageAmountTest, KickedIsFourAndUnkickedIsTwo)
     GameEventStorage kicked;
     castAt(players[0], "Test K Ward", bear, kicked, -1, 1);
     EXPECT_EQ(refusalOf(kicked), QString());
-    EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 4);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, bear->getId()), 4);
     Server_Card *other = put(players[1], "Test Bear", ZoneNames::TABLE);
     GameEventStorage unkicked;
     castAt(players[0], "Test K Ward", other, unkicked, -1, 0);
     EXPECT_EQ(refusalOf(unkicked), QString());
-    EXPECT_EQ(game->preventShieldOf(1, other->getId()), 2);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, other->getId()), 2);
 }
 
 TEST_F(PreventDamageAmountTest, BoardCountIsFixedWhenItResolves)
@@ -280,10 +280,10 @@ TEST_F(PreventDamageAmountTest, BoardCountIsFixedWhenItResolves)
     GameEventStorage ges;
     castAt(players[0], "Test C Ward", mine, ges, -1);
     EXPECT_EQ(refusalOf(ges), QString());
-    EXPECT_EQ(game->preventShieldOf(0, mine->getId()), 1);
+    EXPECT_EQ(game->buffs().preventShieldOf(0, mine->getId()), 1);
     put(players[0], "Test Bear", ZoneNames::TABLE);
     put(players[0], "Test Bear", ZoneNames::TABLE);
-    EXPECT_EQ(game->preventShieldOf(0, mine->getId()), 1) << "the shield does not grow with the board";
+    EXPECT_EQ(game->buffs().preventShieldOf(0, mine->getId()), 1) << "the shield does not grow with the board";
 }
 
 TEST_F(PreventDamageAmountTest, AllIsUnchanged)
@@ -293,7 +293,7 @@ TEST_F(PreventDamageAmountTest, AllIsUnchanged)
     GameEventStorage ges;
     castAt(players[0], "Test All Ward", bear, ges, -1);
     EXPECT_EQ(refusalOf(ges), QString());
-    EXPECT_GE(game->preventShieldOf(1, bear->getId()), 1000);
+    EXPECT_GE(game->buffs().preventShieldOf(1, bear->getId()), 1000);
 }
 
 TEST_F(PreventDamageAmountTest, UndoRemovesAComputedShield)
@@ -302,9 +302,9 @@ TEST_F(PreventDamageAmountTest, UndoRemovesAComputedShield)
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
     GameEventStorage ges;
     castAt(players[0], "Test X Ward", bear, ges, 3);
-    ASSERT_EQ(game->preventShieldOf(1, bear->getId()), 3);
+    ASSERT_EQ(game->buffs().preventShieldOf(1, bear->getId()), 3);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_EQ(game->preventShieldOf(1, bear->getId()), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, bear->getId()), 0);
 }
 
 TEST_F(PreventDamageAmountTest, XPaidReachesAPreventModeInsideACharm)
@@ -329,7 +329,7 @@ TEST_F(PreventDamageAmountTest, XPaidReachesAPreventModeInsideACharm)
     GameEventStorage ges2;
     ASSERT_EQ(players[0]->cmdPromptResponse(reply, rc, ges2), Response::RespOk);
     EXPECT_EQ(refusalOf(ges2), QString());
-    EXPECT_EQ(game->preventShieldOf(0, -1), 4);
+    EXPECT_EQ(game->buffs().preventShieldOf(0, -1), 4);
 }
 
 // Elvish Healer's amount: 2 for a green creature, 1 for any other target, a player included.
@@ -346,9 +346,9 @@ TEST_F(PreventDamageAmountTest, AmountReadFromTheTargetCoversPlayers)
         EXPECT_EQ(refusalOf(ges), QString());
     };
     cast(green);
-    EXPECT_EQ(game->preventShieldOf(1, green->getId()), 2);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, green->getId()), 2);
     cast(golem);
-    EXPECT_EQ(game->preventShieldOf(1, golem->getId()), 1);
+    EXPECT_EQ(game->buffs().preventShieldOf(1, golem->getId()), 1);
     cast(players[0]);
-    EXPECT_EQ(game->preventShieldOf(0, -1), 1);
+    EXPECT_EQ(game->buffs().preventShieldOf(0, -1), 1);
 }

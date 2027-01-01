@@ -340,12 +340,12 @@ TEST_F(T8470GraveyardCardsThatGainEscapeOrUnearthTest, GrantedUnearthReturnsTheC
     ASSERT_EQ(unearth(players[0], card, true), Response::RespOk);
     EXPECT_EQ(card->getZone()->getName(), QString(ZoneNames::TABLE));
     EXPECT_TRUE(card->isUnearthed());
-    EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), card->getId()).contains("Haste"));
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), card->getId()).contains("Haste"));
 
     ASSERT_EQ(undoMana(players[0]), Response::RespOk);
     EXPECT_EQ(card->getZone()->getName(), QString(ZoneNames::GRAVE));
     EXPECT_FALSE(card->isUnearthed());
-    EXPECT_FALSE(game->eotKeywordsOf(players[0]->getPlayerId(), card->getId()).contains("Haste"));
+    EXPECT_FALSE(game->buffs().eotKeywordsOf(players[0]->getPlayerId(), card->getId()).contains("Haste"));
 }
 
 TEST_F(T8470GraveyardCardsThatGainEscapeOrUnearthTest, TheGrantEndsAtEndOfTurn)

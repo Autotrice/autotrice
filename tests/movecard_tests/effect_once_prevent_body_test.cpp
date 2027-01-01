@@ -203,7 +203,7 @@ Response::ResponseCode attackAndDeal(Server_Game *game,
                                      int defender,
                                      GameEventStorage &dealt)
 {
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     ResponseContainer rc(0);
     GameEventStorage ges;
     for (Server_Card *card : attackers) {
@@ -219,7 +219,7 @@ Response::ResponseCode attackAndDeal(Server_Game *game,
     Command_ConfirmCombat confirm;
     confirm.set_step(Command_ConfirmCombat::ATTACKERS);
     attacker->cmdConfirmCombat(confirm, rc, ges);
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     Command_ConfirmCombat blockers;
     blockers.set_step(Command_ConfirmCombat::BLOCKERS);
     for (auto *p : game->getPlayers()) {
@@ -244,11 +244,11 @@ TEST_F(EffectOncePreventBodyTest, ChosenSourceGainsLifeEqualToPreventedDamageAnd
     ASSERT_NE(game->getPendingResolve(), nullptr);
     GameEventStorage done;
     ASSERT_EQ(pick(game, players[0], boltA, done), Response::RespOk);
-    EXPECT_GT(game->preventShieldOf(0, -1, boltA), 0);
+    EXPECT_GT(game->buffs().preventShieldOf(0, -1, boltA), 0);
 
     RESOLVE_AT(players[1], boltA, players[0]);
     EXPECT_EQ(life(players[0]), 43);
-    EXPECT_EQ(game->preventShieldOf(0, -1, boltA), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(0, -1, boltA), 0);
 
     RESOLVE_AT(players[1], boltB, players[0]);
     EXPECT_EQ(life(players[0]), 40); // boltB was not the chosen source, but the shield is gone: damage goes through
@@ -260,7 +260,7 @@ TEST_F(EffectOncePreventBodyTest, ChosenSourceGainsLifeEqualToPreventedDamageAnd
     EXPECT_EQ(life(players[0]), 43);
     ASSERT_EQ(players[1]->cmdUndoResolve(undo, rc, u2), Response::RespOk);
     EXPECT_EQ(life(players[0]), 40);
-    EXPECT_GT(game->preventShieldOf(0, -1, boltA), 0);
+    EXPECT_GT(game->buffs().preventShieldOf(0, -1, boltA), 0);
 }
 
 // Remembered source, combat: the creature's damage to its victim is prevented, the Effect's controller gains life.

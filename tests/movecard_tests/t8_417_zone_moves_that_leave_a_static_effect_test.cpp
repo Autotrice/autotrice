@@ -288,8 +288,8 @@ TEST_F(T8ZoneMovesStaticTest, MassMoveGivesTheAnimationAndUndoTakesBothBack)
     ASSERT_EQ(grave->getCards().size(), 2);
     ASSERT_EQ(resolve(p, put(p, QStringLiteral("Test Mass Raise"), ZoneNames::STACK)), Response::RespOk);
     ASSERT_EQ(table->getCards().size(), 2);
-    ASSERT_EQ(game->getEotBuffs().size(), 2);
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 2);
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         EXPECT_EQ(buff.duration.kind, serverrules::Duration::Kind::Permanent);
         EXPECT_EQ(buff.addTypes, QStringList{QStringLiteral("Zombie")});
         EXPECT_TRUE(buff.colors.contains(QStringLiteral("Black")));
@@ -297,7 +297,7 @@ TEST_F(T8ZoneMovesStaticTest, MassMoveGivesTheAnimationAndUndoTakesBothBack)
     ASSERT_EQ(undoResolve(p), Response::RespOk);
     EXPECT_TRUE(table->getCards().isEmpty());
     EXPECT_EQ(grave->getCards().size(), 2);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 // #4451: the cards enter with counters like any other permanent does, so the lines on the board change how many.

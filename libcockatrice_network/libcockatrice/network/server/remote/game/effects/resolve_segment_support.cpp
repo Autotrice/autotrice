@@ -590,7 +590,8 @@ void resolvearms::runLeaveStep(Server_Game *game,
                     const int attOwner = attached->getZone()->getPlayer()->getPlayerId();
                     if (!leavingSet.contains({attOwner, attached->getId()})) {
                         undoStep.detachedAttachments.append({attOwner, attached->getId(), battlefield->getPlayerId(),
-                                                             permanent->getId(), attached->isBestowed()});
+                                                             permanent->getId(),
+                                                             attached->castAs().mode == CastMode::Bestow});
                     }
                 }
             }
@@ -1184,7 +1185,7 @@ int serverrules::opponentWhoMayResolve(Server_Game *game,
     if (!offer->isOfferedTrigger() || offer->isOfferedAbility() || offer->getFaceDown()) {
         return -1;
     }
-    const QList<StackRef> &order = game->getStackOrder(); // bottom to top; a grouped offer is one entry
+    const QList<StackRef> &order = game->stack().getStackOrder(); // bottom to top; a grouped offer is one entry
     if (order.isEmpty() || !(order.last() == StackRef{controller->getPlayerId(), offer->getId()})) {
         return -1; // what is above it resolves first (CR 608.1)
     }

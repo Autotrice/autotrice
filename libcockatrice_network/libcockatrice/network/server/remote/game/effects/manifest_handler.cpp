@@ -118,7 +118,7 @@ public:
             TriggerEvent event;
             event.kind = rules::TriggerSpec::Event::ManifestDread;
             event.controllerId = player->getPlayerId();
-            event.turnPlayerId = game->getActivePlayer();
+            event.turnPlayerId = game->turn().getActivePlayer();
             game->noteTriggerEvent(event);
         }
         ResolveUndoStep step = effecthandlers::handlerStep(kManifest, player->getPlayerId(), -1);
@@ -976,15 +976,6 @@ public:
             *ctx.tokensPlanned = tokenPlan.total;
         }
         return {};
-    }
-
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {};
-    }
-
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
-    {
     }
 };
 

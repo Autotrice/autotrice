@@ -227,10 +227,10 @@ protected:
 
     void dealRenownCombat(Server_Card *hero)
     {
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         ASSERT_EQ(declare(players[0], hero, 1), Response::RespOk);
         ASSERT_EQ(confirm(players[0]), Response::RespOk);
-        game->setActivePhase(6); // declare blockers
+        game->turn().setActivePhase(6); // declare blockers
         ASSERT_EQ(confirmBlocks(players[1]), Response::RespOk);
         GameCommand command;
         command.MutableExtension(Command_DealCombatDamage::ext);
@@ -253,7 +253,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -670,7 +670,7 @@ TEST_F(TriggerModes4Test, OneTargetOffersOncePerDefender)
 {
     startGame();
     place(players[0], "Test Pursuer", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Bear", 1);
     attacker("Test Bear", 1);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
@@ -685,7 +685,7 @@ TEST_F(TriggerModes4Test, AmountGateNeedsThreeAttackers)
 {
     startGame();
     place(players[0], "Test Horde", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Bear", 1);
     attacker("Test Bear", 2);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
@@ -960,10 +960,10 @@ TEST_F(TriggerModes4Test, RenownCombatDamageMakesTheCreatureRenownedAndOffers)
     place(players[0], "Test Renown Watcher", ZoneNames::TABLE);
     Server_Card *hero = place(players[0], "Test Renown Hero", ZoneNames::TABLE);
     hero->setPT(QStringLiteral("2/2")); // the server only knows P/T from the client's card database; tests set it
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], hero, 1), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
-    game->setActivePhase(6); // declare blockers
+    game->turn().setActivePhase(6); // declare blockers
     ASSERT_EQ(confirmBlocks(players[1]), Response::RespOk);
     GameCommand command;
     command.MutableExtension(Command_DealCombatDamage::ext);

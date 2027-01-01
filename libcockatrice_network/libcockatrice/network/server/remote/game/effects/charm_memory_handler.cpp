@@ -38,8 +38,9 @@ using CombatId = QPair<int, int>;
 /// combat. After combat (the second main phase) there is none; the combat that just ended is then their last one.
 bool inOwnCombat(const Server_Game *game, int casterId)
 {
-    return game && casterId == game->getActivePlayer() && game->getActivePhase() >= combat::FIRST_PHASE - 1 &&
-           game->getActivePhase() <= combat::LAST_PHASE;
+    return game && casterId == game->turn().getActivePlayer() &&
+           game->turn().getActivePhase() >= combat::FIRST_PHASE - 1 &&
+           game->turn().getActivePhase() <= combat::LAST_PHASE;
 }
 
 /// The combat being played right now, as the picks record it. Outside combat there is none, so `combat` is 0.
@@ -182,11 +183,6 @@ public:
         out.counts = false;
         out.effects.append(std::make_shared<RememberEffect>(ctx.game, source, pick));
         return {};
-    }
-
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {}; // a source that left the battlefield forgot its picks already
     }
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override

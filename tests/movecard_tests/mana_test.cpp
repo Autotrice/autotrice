@@ -858,7 +858,7 @@ TEST_F(ManaTest, AnAnimateLandTypeChangeReplacesTheIntrinsicAbility)
     buff.targetCardId = forest->getId();
     buff.removeLandTypes = true;
     buff.addTypes = {QStringLiteral("Swamp")};
-    game->addEotBuffs({buff});
+    game->buffs().addEotBuffs({buff});
     GameEventStorage bad;
     EXPECT_EQ(tap(players[0], forest, bad, 1).code, Response::RespContextError); // only one intrinsic ability now
     GameEventStorage g1;
@@ -868,7 +868,7 @@ TEST_F(ManaTest, AnAnimateLandTypeChangeReplacesTheIntrinsicAbility)
     GameEventStorage u1;
     ASSERT_EQ(undoMana(players[0], u1), Response::RespOk);
 
-    game->removeEotBuffs({buff});
+    game->buffs().removeEotBuffs({buff});
     GameEventStorage g2;
     EXPECT_EQ(tap(players[0], forest, g2, 0).code, Response::RespOk);
     EXPECT_EQ(pool(players[0], "g"), 1);
@@ -1220,21 +1220,21 @@ TEST_F(ManaTest, PainlandDamageIsPreventedByAShieldOnTheController)
     shield.sourceName = "Test Salve";
 
     // The coloured half spends the shield: no life lost, 1 of 3 used.
-    game->addEotBuffs({shield});
+    game->buffs().addEotBuffs({shield});
     const int lifeBefore = players[0]->getLifeTotal();
     GameEventStorage tapped;
     ASSERT_EQ(tap(players[0], pain, tapped, 1, {"W"}).code, Response::RespOk);
     EXPECT_EQ(pool(players[0], "w"), 1);
     EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().preventAmount, 2);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().preventAmount, 2);
 
     // Undo gives the shield back whole.
     GameEventStorage undone;
     EXPECT_EQ(undoMana(players[0], undone), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().preventAmount, 3);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().preventAmount, 3);
 }
 
 // CR 615.12: damage that can't be prevented ignores the shield, which stays whole.
@@ -1248,13 +1248,13 @@ TEST_F(ManaTest, PainlandUnpreventableDamageLeavesTheShieldAlone)
     shield.targetCardId = -1;
     shield.preventAmount = 3;
     shield.sourceName = "Test Salve";
-    game->addEotBuffs({shield});
+    game->buffs().addEotBuffs({shield});
     const int lifeBefore = players[0]->getLifeTotal();
     GameEventStorage tapped;
     ASSERT_EQ(tap(players[0], pain, tapped, 1, {"W"}).code, Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore - 1);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().preventAmount, 3);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().preventAmount, 3);
 }
 
 TEST_F(ManaTest, PainlandColourlessHalfLeavesTheShieldAlone)
@@ -1267,13 +1267,13 @@ TEST_F(ManaTest, PainlandColourlessHalfLeavesTheShieldAlone)
     shield.preventAmount = 1;
     shield.preventOnce = true;
     shield.sourceName = "Test Salve";
-    game->addEotBuffs({shield});
+    game->buffs().addEotBuffs({shield});
     const int lifeBefore = players[0]->getLifeTotal();
     GameEventStorage ok;
     ASSERT_EQ(tap(players[0], pain, ok, 0).code, Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().preventAmount, 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().preventAmount, 1);
 }
 
 // #1985: the painland's 1 is damage, so `IsDamage$ True` life-loss replacements (Worship) apply to it.
@@ -1467,7 +1467,7 @@ TEST_F(ManaTest, TurnConditionOnAManaAbilityHoldsOnlyOnItsControllersTurn)
     startGame();
     // CR 500.1: the active player is the player whose turn it is; a "your turn" count reads it for the ability's
     // controller.
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *mine = players[0]->getPlayerId() == active ? players[0] : players[1];
     Server_Player *theirs = mine == players[0] ? players[1] : players[0];
     Server_Card *ours = put(mine, "Test Daylight");

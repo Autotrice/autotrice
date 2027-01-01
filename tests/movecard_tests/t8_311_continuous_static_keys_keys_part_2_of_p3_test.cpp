@@ -106,7 +106,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -249,7 +249,7 @@ TEST_F(GainedTriggerTest, AGainedPhaseTriggerFromGraveyardStopsTheTurnPass)
                                    0, 0),
               Response::RespOk);
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
-    EXPECT_EQ(game->getActivePhase(), 8) << "the end of combat named by the gained trigger is not skipped";
+    EXPECT_EQ(game->turn().getActivePhase(), 8) << "the end of combat named by the gained trigger is not skipped";
     EXPECT_FALSE(offers(players[0]).isEmpty()) << "the gained trigger is offered";
 }
 

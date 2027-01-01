@@ -343,7 +343,7 @@ TEST_F(CopyOfCopyTest, ATemporaryCopyOfACopyEndsUndoesAndSurvivesASnapshot)
     EXPECT_TRUE(frog->isTempCopy());
     EXPECT_EQ(look(frog), "Alien Creature | Black White | 2/2");
 
-    game->nextTurn();
+    game->turn().nextTurn();
     recompute();
     EXPECT_FALSE(frog->isTempCopy());
     EXPECT_EQ(look(frog), frogBefore);

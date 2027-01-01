@@ -368,9 +368,9 @@ TEST_F(TrainT5aSelCombatRefsTest, PumpAllOfAttackingOpponentSkipsIdleCreatures)
     ASSERT_EQ(players[0]->cmdResolveCard(resolve, rc, ges), Response::RespOk);
     ges.sendToGame(game);
 
-    EXPECT_EQ(game->eotSummaryOf(players[0]->getPlayerId(), attacking->getId()), QStringLiteral("+1/+1"));
-    EXPECT_TRUE(game->eotSummaryOf(players[0]->getPlayerId(), ownIdle->getId()).isEmpty());
-    EXPECT_TRUE(game->eotSummaryOf(players[1]->getPlayerId(), otherIdle->getId()).isEmpty());
+    EXPECT_EQ(game->buffs().eotSummaryOf(players[0]->getPlayerId(), attacking->getId()), QStringLiteral("+1/+1"));
+    EXPECT_TRUE(game->buffs().eotSummaryOf(players[0]->getPlayerId(), ownIdle->getId()).isEmpty());
+    EXPECT_TRUE(game->buffs().eotSummaryOf(players[1]->getPlayerId(), otherIdle->getId()).isEmpty());
 }
 
 TEST_F(TrainT5aSelCombatRefsTest, BlockingAloneAndBlockedFacts)
@@ -393,7 +393,7 @@ TEST_F(TrainT5aSelCombatRefsTest, BlockingAloneAndBlockedFacts)
 TEST_F(TrainT5aSelCombatRefsTest, AttackedYouThisTurnComesFromTheAttackRecord)
 {
     startGame();
-    game->setActivePhase(5); // combat
+    game->turn().setActivePhase(5); // combat
     Server_Card *attacker = put(players[0], "Test Bear");
     ASSERT_TRUE(attacker);
     ResponseContainer rc(0);

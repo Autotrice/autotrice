@@ -90,7 +90,7 @@ TEST(ReplacementIgnoreRetireTest, RetiredEventsAreUnsupportedAndVetoFaces)
         EXPECT_FALSE(supportForReplacement(line).vetoed) << line;
     }
     // automated by #1810: a plain "skip your untap step" line stays Unsupported as a spec but is applied by
-    // Server_Game::takePhaseSkip (BeginPhaseSkip), so it does not veto the face.
+    // TurnService::takePhaseSkip (BeginPhaseSkip), so it does not veto the face.
     {
         const char *line =
             "Event$ BeginPhase | ActiveZones$ Battlefield | ValidPlayer$ You | Phase$ Untap | Skip$ True";
@@ -99,7 +99,7 @@ TEST(ReplacementIgnoreRetireTest, RetiredEventsAreUnsupportedAndVetoFaces)
         EXPECT_FALSE(s.vetoed) << line;
         EXPECT_FALSE(s.vetoedByReplacement) << line;
     }
-    // automated by #2424: an extra-turn skip is an ExtraTurnSkipLine, applied by Server_Game::nextTurn.
+    // automated by #2424: an extra-turn skip is an ExtraTurnSkipLine, applied by TurnService::nextTurn.
     {
         const char *line = "Event$ BeginTurn | ActiveZones$ Battlefield | ExtraTurn$ True | Skip$ True";
         const ReplacementSpec spec = parseReplacement(line);

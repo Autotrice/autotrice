@@ -148,14 +148,14 @@ TEST_F(AnimateRemoveKeywordsTest, RemovesHexproofAndIndestructibleAndUndoRestore
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().removeKeywords, (QStringList{"Hexproof", "Indestructible"}));
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().removeKeywords, (QStringList{"Hexproof", "Indestructible"}));
     const QStringList after = combatKeywordsOf(server.library, bear);
     EXPECT_FALSE(after.contains("Hexproof"));
     EXPECT_FALSE(after.contains("Indestructible"));
     GameEventStorage ges2;
     ASSERT_EQ(undoResolve(players[0], ges2), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     const QStringList restored = combatKeywordsOf(server.library, bear);
     EXPECT_TRUE(restored.contains("Hexproof"));
     EXPECT_TRUE(restored.contains("Indestructible"));
@@ -169,7 +169,7 @@ TEST_F(AnimateRemoveKeywordsTest, AutomationOffLeavesKeywordsAlone)
     arrow(players[0], spell, bear);
     GameEventStorage ges;
     resolve(players[0], spell, ges);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(combatKeywordsOf(server.library, bear).contains("Hexproof"));
 }
 

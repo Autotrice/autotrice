@@ -229,9 +229,9 @@ Response::ResponseCode Sim::send(int seat, const GameCommand &command, const QSt
     ges.sendToGame(game);
     commandLog << QString("[t%1 %2 %3] %4 %5 -> code %6")
                       .arg(turnsDone)
-                      .arg(seatName(game->getActivePlayer() >= 0 ? game->getActivePlayer() : 0))
-                      .arg(game->getActivePhase() >= 0 && game->getActivePhase() <= 10
-                               ? kPhaseNames[game->getActivePhase()]
+                      .arg(seatName(game->turn().getActivePlayer() >= 0 ? game->turn().getActivePlayer() : 0))
+                      .arg(game->turn().getActivePhase() >= 0 && game->turn().getActivePhase() <= 10
+                               ? kPhaseNames[game->turn().getActivePhase()]
                                : "?")
                       .arg(seatName(seat),
                            QString::fromStdString(command.ShortDebugString()) + (note.isEmpty() ? "" : "  # " + note) +
@@ -281,13 +281,13 @@ void Sim::newPhase(int phase)
     }
     GameCommand c;
     c.MutableExtension(Command_SetActivePhase::ext)->set_phase(phase);
-    sendPass(game->getActivePlayer(), c, "phase");
+    sendPass(game->turn().getActivePlayer(), c, "phase");
     for (int i = 0; i < SEATS; ++i) {
         result.manaFloatingLost += qMax(0, poolBefore[i] - poolTotal(i)); // what the server emptied at the step change
     }
     checkInvariants(true); // reconnect parity once per phase
     if (adversarial() && !failed) {
-        respondWithInstants(game->getActivePlayer(), 0);
+        respondWithInstants(game->turn().getActivePlayer(), 0);
     }
 }
 
@@ -407,7 +407,7 @@ bool Sim::startGame()
             send(i, draw, "opening hand");
         }
     }
-    if (game->getActivePlayer() < 0) {
+    if (game->turn().getActivePlayer() < 0) {
         GameCommand next;
         next.MutableExtension(Command_NextTurn::ext);
         send(0, next, "first turn");
@@ -465,7 +465,7 @@ int Sim::aliveCount() const
 void Sim::playTurn(int turnIndex)
 {
     turnActions = 0;
-    const int me = game->getActivePlayer();
+    const int me = game->turn().getActivePlayer();
     if (me < 0 || me >= SEATS || players[me]->getConceded()) {
         passTurn();
         return;
@@ -515,7 +515,7 @@ void Sim::passTurn()
     if (aliveCount() < 2 || !game->getGameStarted()) {
         return; // game over: nobody left to pass the turn to
     }
-    const int from = game->getActivePlayer() >= 0 ? game->getActivePlayer() : 0;
+    const int from = game->turn().getActivePlayer() >= 0 ? game->turn().getActivePlayer() : 0;
     GameCommand next;
     next.MutableExtension(Command_NextTurn::ext);
     sendPass(from, next, "pass turn");

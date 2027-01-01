@@ -279,7 +279,7 @@ protected:
         EXPECT_TRUE(token->getCopyMods().addKeywords.contains("Haste"));
         EXPECT_TRUE(game->getEndStepDuties().isEmpty());
         EXPECT_TRUE(offers(players[0]).isEmpty());
-        game->setActivePhase(10);
+        game->turn().setActivePhase(10);
         ASSERT_EQ(offers(players[0]).size(), 1);
         Server_Card *offer = offers(players[0]).first();
         EXPECT_EQ(offer->getName(), spellName);
@@ -328,7 +328,7 @@ TEST_F(CopyTest, CopiesAreSacrificedAtTheNextEndStep)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 3);
     EXPECT_EQ(game->getEndStepDuties().size(), 2);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
 }
@@ -361,15 +361,15 @@ TEST_F(CopyTest, ACopyWithAnAddedTriggerIsExiledAtTheEndStep)
 TEST_F(CopyTest, ACopyMadeDuringTheEndStepWaitsForTheNextOne)
 {
     startGame();
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     Server_Card *bear = nullptr;
     Server_Card *token = nullptr;
     ASSERT_NO_FATAL_FAILURE(copyBear("Test Echo", bear, token));
     EXPECT_TRUE(offers(players[0]).isEmpty());
-    game->nextTurn(true);
+    game->turn().nextTurn(true);
     EXPECT_TRUE(offers(players[0]).isEmpty());
     // The next end step, whoever's turn it is.
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     ASSERT_EQ(offers(players[0]).size(), 1);
     EXPECT_EQ(offers(players[0]).first()->getOfferedTriggerSource(), token);
 }
@@ -387,7 +387,7 @@ TEST_F(CopyTest, TheAddedTriggerBelongsToWhoeverControlsTheCopy)
     ASSERT_EQ(resolve(players[1], steal, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
     // The end step of player 0's turn: the copy is player 1's now, so the trigger is too.
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_TRUE(offers(players[0]).isEmpty());
     ASSERT_EQ(offers(players[1]).size(), 1);
     GameEventStorage sacrificeGes;
@@ -403,7 +403,7 @@ TEST_F(CopyTest, ACopyWhoseTriggerWasCounteredTriggersAgainAtTheNextEndStep)
     Server_Card *bear = nullptr;
     Server_Card *token = nullptr;
     ASSERT_NO_FATAL_FAILURE(copyBear("Test Echo", bear, token));
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     ASSERT_EQ(offers(players[0]).size(), 1);
     Server_Card *snuff = put(players[1], "Test Snuff", ZoneNames::STACK);
     ASSERT_NE(snuff, nullptr);
@@ -412,8 +412,8 @@ TEST_F(CopyTest, ACopyWhoseTriggerWasCounteredTriggersAgainAtTheNextEndStep)
     ASSERT_EQ(resolve(players[1], snuff, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_TRUE(offers(players[0]).isEmpty());
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 2) << "the copy survives";
-    game->nextTurn(true);
-    game->setActivePhase(10);
+    game->turn().nextTurn(true);
+    game->turn().setActivePhase(10);
     ASSERT_EQ(offers(players[0]).size(), 1);
     EXPECT_EQ(offers(players[0]).first()->getOfferedTriggerSource(), token);
     GameEventStorage sacrificeGes;
@@ -431,7 +431,7 @@ TEST_F(CopyTest, EachOfSeveralCopiesHasItsOwnAddedTrigger)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 3);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     // The two triggers share one token on the stack; each resolve takes one of them and sacrifices its own copy.
     for (int left = 2; left >= 1; --left) {
         ASSERT_EQ(offers(players[0]).size(), 1) << left;
@@ -453,7 +453,7 @@ TEST_F(CopyTest, UndoTakesTheAddedTriggerBackWithTheCopy)
     ASSERT_NO_FATAL_FAILURE(copyBear("Test Echo", bear, token));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
@@ -464,7 +464,7 @@ TEST_F(CopyTest, AddTriggersGivesTheCopyTheTrigger)
     Server_Card *token = nullptr;
     ASSERT_NO_FATAL_FAILURE(copyBear("Test Blessing", bear, token));
     const int before = life(players[0]);
-    game->setActivePhase(1);
+    game->turn().setActivePhase(1);
     ASSERT_EQ(offers(players[0]).size(), 1);
     EXPECT_EQ(offers(players[0]).first()->getOfferedTriggerSource(), token);
     GameEventStorage ges;
@@ -480,7 +480,7 @@ TEST_F(CopyTest, ElectroduplicateCopyIsSacrificedAtTheEndStepAndUndoBringsItBack
     Server_Card *token = nullptr;
     ASSERT_NO_FATAL_FAILURE(copyBear("Electroduplicate", bear, token));
     EXPECT_TRUE(serverrules::factsOf(server.library, token, true).keywords.contains("Haste"));
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     ASSERT_EQ(offers(players[0]).size(), 1);
     EXPECT_EQ(offers(players[0]).first()->getName(), QStringLiteral("Electroduplicate"));
     EXPECT_EQ(offers(players[0]).first()->getOfferedTriggerSource(), token);
@@ -528,7 +528,7 @@ TEST_F(CopyTest, ChoreographedSparksCopiedCreatureSpellGetsHasteAndEndStepSacrif
     ASSERT_NE(copy, nullptr) << "the creature spell was copied and remembered";
     EXPECT_EQ(copy->getCopyOf(), QStringLiteral("Test Bear"));
     bool buffed = false;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         buffed = buffed || ((buff.targetCard.data() == copy || buff.targetCardId == copy->getId()) &&
                             buff.addKeywords.contains("Haste") && buff.addTriggers.contains("EOTSac"));
     }
@@ -543,7 +543,7 @@ TEST_F(CopyTest, ChoreographedSparksCopiedCreatureSpellGetsHasteAndEndStepSacrif
     }
     ASSERT_NE(token, nullptr) << "the copy became a token permanent";
     EXPECT_TRUE(serverrules::factsOf(server.library, token, true).keywords.contains("Haste"));
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     ASSERT_EQ(offers(players[0]).size(), 1);
     EXPECT_EQ(offers(players[0]).first()->getName(), QStringLiteral("Choreographed Sparks"));
     EXPECT_EQ(offers(players[0]).first()->getOfferedTriggerSource(), token);

@@ -269,7 +269,7 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-        game->setActivePhase(kMain1);
+        game->turn().setActivePhase(kMain1);
         for (auto *ui : uis) {
             ui->notices.clear();
             ui->prompts.clear();
@@ -495,7 +495,7 @@ TEST_F(DrawReplaceTest, MonarchWithThoughtReflectionDrawsTwo)
     const int handBefore = size(players[0], ZoneNames::HAND);
     const int deckBefore = size(players[0], ZoneNames::DECK);
 
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore + 2);
     EXPECT_EQ(size(players[0], ZoneNames::DECK), deckBefore - 2);
     EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::MONARCH_DRAW), 1);
@@ -529,7 +529,7 @@ TEST_F(DrawReplaceTest, MonarchEmptyLibraryWithLaboratoryManiacIsNotALoss)
     leaveInLibrary(players[0], 0);
     uis[0]->notices.clear();
 
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::EMPTY_LIBRARY_DRAW), 0);
     EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::MONARCH_DRAW), 0);
     // #1577 (CY2): the Win body replaces the draw, so the monarch's draw is offered on the stack instead of refused.
@@ -805,7 +805,7 @@ TEST_F(DrawReplaceTest, BodyLineStillRefusesTheMonarchDraw)
     uis[0]->notices.clear();
     const int handBefore = size(players[0], ZoneNames::HAND);
 
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     EXPECT_EQ(size(players[0], ZoneNames::HAND), handBefore);
     EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::MONARCH_DRAW), 0);
     EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::RESOLVE_REFUSED), 1);
@@ -816,7 +816,7 @@ TEST_F(DrawReplaceTest, TeferisInsightSkipsFirstDrawInDrawStepAndDoublesOthers)
     startGame();
     put(players[0], "Test Insight");
     put(players[0], "Test Reflection");
-    game->setActivePhase(kDrawStep);
+    game->turn().setActivePhase(kDrawStep);
     Server_Card *spell = put(players[0], "Test Cantrip", ZoneNames::STACK);
     const int handBefore = size(players[0], ZoneNames::HAND);
     const int deckBefore = size(players[0], ZoneNames::DECK);
@@ -832,7 +832,7 @@ TEST_F(DrawReplaceTest, FirstExtraDrawOfTheTurnDrawsFourOnce)
 {
     startGame();
     put(players[0], "Test Firstextra");
-    game->setActivePhase(kMain1);
+    game->turn().setActivePhase(kMain1);
     Server_Card *first = put(players[0], "Test Cantrip", ZoneNames::STACK);
     Server_Card *second = put(players[0], "Test Cantrip", ZoneNames::STACK);
     const int handBefore = size(players[0], ZoneNames::HAND);
@@ -856,7 +856,7 @@ TEST_F(DrawReplaceTest, FirstExtraDrawRefusesAMultiCardDraw)
 {
     startGame();
     put(players[0], "Test Firstextra");
-    game->setActivePhase(kMain1);
+    game->turn().setActivePhase(kMain1);
     Server_Card *spell = put(players[0], "Test Draw Three", ZoneNames::STACK);
     const int handBefore = size(players[0], ZoneNames::HAND);
     GameEventStorage ges;
@@ -869,7 +869,7 @@ TEST_F(DrawReplaceTest, FirstExtraDrawRefusesCardsAfterTheDrawStepsOwnCard)
 {
     startGame();
     put(players[0], "Test Firstextra");
-    game->setActivePhase(kDrawStep);
+    game->turn().setActivePhase(kDrawStep);
     Server_Card *spell = put(players[0], "Test Draw Three", ZoneNames::STACK);
     const int handBefore = size(players[0], ZoneNames::HAND);
     GameEventStorage ges;
@@ -882,7 +882,7 @@ TEST_F(DrawReplaceTest, FirstExtraDrawWithADoublerSpendsTheLineOnTheFirstSubDraw
     startGame();
     put(players[0], "Test Firstextra");
     put(players[0], "Test Reflection");
-    game->setActivePhase(kMain1);
+    game->turn().setActivePhase(kMain1);
     Server_Card *spell = put(players[0], "Test Cantrip", ZoneNames::STACK);
     const int handBefore = size(players[0], ZoneNames::HAND);
     GameEventStorage ges;
@@ -895,7 +895,7 @@ TEST_F(DrawReplaceTest, FirstExtraDrawWithADoublerSpendsTheLineOnTheFirstSubDraw
 TEST_F(DrawReplaceTest, FirstExtraDrawAfterTheDrawStepWithOneEarlierDrawIsNotGuessed)
 {
     startGame();
-    game->setActivePhase(kMain1);
+    game->turn().setActivePhase(kMain1);
     Server_Card *early = put(players[0], "Test Cantrip", ZoneNames::STACK);
     {
         GameEventStorage ges;
@@ -916,7 +916,7 @@ TEST_F(DrawReplaceTest, FirstExtraDrawSparesTheDrawStepCard)
 {
     startGame();
     put(players[0], "Test Firstextra");
-    game->setActivePhase(kDrawStep);
+    game->turn().setActivePhase(kDrawStep);
     Server_Card *spell = put(players[0], "Test Cantrip", ZoneNames::STACK);
     const int handBefore = size(players[0], ZoneNames::HAND);
     GameEventStorage ges;
@@ -930,7 +930,7 @@ TEST_F(DrawReplaceTest, FirstExtraDrawSplitByADoublerInTheDrawStepDrawsFourOnThe
     startGame();
     put(players[0], "Test Firstextra");
     put(players[0], "Test Reflection");
-    game->setActivePhase(kDrawStep);
+    game->turn().setActivePhase(kDrawStep);
     Server_Card *spell = put(players[0], "Test Cantrip", ZoneNames::STACK);
     const int handBefore = size(players[0], ZoneNames::HAND);
     GameEventStorage ges;
@@ -942,14 +942,14 @@ TEST_F(DrawReplaceTest, FirstExtraDrawSplitByADoublerInTheDrawStepDrawsFourOnThe
 TEST_F(DrawReplaceTest, FirstExtraDrawInTheDrawStepAfterAnEarlierDrawIsNotGuessed)
 {
     startGame();
-    game->setActivePhase(kUpkeep);
+    game->turn().setActivePhase(kUpkeep);
     Server_Card *early = put(players[0], "Test Cantrip", ZoneNames::STACK);
     {
         GameEventStorage ges;
         ASSERT_EQ(resolve(players[0], early, ges), Response::RespOk);
     }
     put(players[0], "Test Firstextra");
-    game->setActivePhase(kDrawStep);
+    game->turn().setActivePhase(kDrawStep);
     Server_Card *spell = put(players[0], "Test Cantrip", ZoneNames::STACK);
     const int handBefore = size(players[0], ZoneNames::HAND);
     GameEventStorage ges;
@@ -1036,7 +1036,7 @@ TEST_F(DrawReplaceTest, EmptyLibraryWithThoughtReflectionStillAnnouncesLoss)
     leaveInLibrary(players[0], 0);
     uis[0]->notices.clear();
 
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::EMPTY_LIBRARY_DRAW), 1);
     EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::RESOLVE_REFUSED), 0);
 }

@@ -521,7 +521,7 @@ TEST_F(CloneExileChoiceTest, ACardExiledWhileTheSourceIsATemporaryCopyIsRecorded
     GameEventStorage redone;
     ASSERT_EQ(resolve(players[0], again, redone), Response::RespOk);
 
-    game->nextTurn();
+    game->turn().nextTurn();
     ASSERT_TRUE(lazav->getCopyOf().isEmpty()) << "the copy has ended";
     PlanFixture later;
     later.answer = effectsupport::cardOptionKey(giant);

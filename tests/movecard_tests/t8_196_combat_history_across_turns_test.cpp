@@ -150,7 +150,7 @@ protected:
     /// The player whose turn it is.
     Server_Player *active() const
     {
-        return qobject_cast<Server_Player *>(game->getPlayers().value(game->getActivePlayer()));
+        return qobject_cast<Server_Player *>(game->getPlayers().value(game->turn().getActivePlayer()));
     }
 
     Response::ResponseCode setPhase(Server_Player *player, int phase)
@@ -392,7 +392,7 @@ TEST_F(CombatHistoryTest, TurnEndingInUpkeepClearsTheUpkeepingPlayersWindow)
     ASSERT_EQ(setPhase(first, 1), Response::RespOk);
     // A turn that ends during its upkeep (a concession, or an end-the-turn effect): the incoming player is made
     // active before the phase moves on, but the upkeep that ends is the outgoing player's.
-    game->nextTurn();
+    game->turn().nextTurn();
     const auto history = game->getTurnHistory();
     EXPECT_FALSE(history->blockedSinceUpkeep.value(first->getPlayerId()).contains(attackerKey));
     EXPECT_TRUE(history->blockedSinceUpkeep.value(second->getPlayerId()).contains(blockerKey));

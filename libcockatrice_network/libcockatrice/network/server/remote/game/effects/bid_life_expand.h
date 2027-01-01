@@ -52,13 +52,6 @@ public:
         out.counts = false; // the bidding was settled while the chain was expanded; the spliced links do the rest
         return {};
     }
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {}; // the marker writes no undo step
-    }
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
-    {
-    }
 };
 
 /// Expands @p link when it is a BidLife: asks the bids, appends the marker link to @p chain, hands the winner and the

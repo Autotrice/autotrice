@@ -153,7 +153,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), 0);
+        ASSERT_EQ(game->turn().getActivePlayer(), 0);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -241,13 +241,13 @@ protected:
     /// Declares @p attacker (player 0) at player 1, confirms the attackers and moves to declare blockers.
     void attackAndAdvance(const QList<Server_Card *> &attackers)
     {
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         for (Server_Card *card : attackers) {
             declareOk(card);
         }
         GameEventStorage ges;
         ASSERT_EQ(confirm(players[0], ges), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         ASSERT_TRUE(game->getCombat().isActive());
     }
 
@@ -302,7 +302,7 @@ protected:
     /// One bear attacks player 1; attackers confirmed by command. Leaves the game in declare blockers.
     void attackWith(const QString &name = "Test Bear")
     {
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         declareOk(put(players[0], name));
         ASSERT_EQ(confirmCmd(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
     }
@@ -316,7 +316,7 @@ protected:
 
     int phase() const
     {
-        return game->getActivePhase();
+        return game->turn().getActivePhase();
     }
 };
 
@@ -327,7 +327,7 @@ constexpr int kEndOfCombat = 8;
 TEST_F(AutoPassCommands, DrawByHandLeavesTheDrawStep)
 {
     startGame();
-    game->setActivePhase(kDraw);
+    game->turn().setActivePhase(kDraw);
     ASSERT_EQ(drawByHand(players[0]), Response::RespOk);
     EXPECT_EQ(phase(), kMain1);
 }
@@ -336,7 +336,7 @@ TEST_F(AutoPassCommands, DrawStepStaysWhileATriggerWaits)
 {
     startGame();
     put(players[0], "Test Clock");
-    game->setActivePhase(kDraw);
+    game->turn().setActivePhase(kDraw);
     ASSERT_TRUE(game->stepsWaitOnPlayer());
     ASSERT_EQ(drawByHand(players[0]), Response::RespOk);
     EXPECT_EQ(phase(), kDraw);
@@ -346,7 +346,7 @@ TEST_F(AutoPassCommands, DrawStepAdvancesOnceTheDrawTriggerIsResolved)
 {
     startGame();
     put(players[0], "Test Clock");
-    game->setActivePhase(kDraw);
+    game->turn().setActivePhase(kDraw);
     ASSERT_TRUE(game->stepsWaitOnPlayer());
     ASSERT_EQ(drawByHand(players[0]), Response::RespOk);
     ASSERT_EQ(phase(), kDraw);
@@ -368,7 +368,7 @@ TEST_F(AutoPassCommands, DrawStepAdvancesOnceTheDrawTriggerIsDeclined)
 {
     startGame();
     put(players[0], "Test Clock");
-    game->setActivePhase(kDraw);
+    game->turn().setActivePhase(kDraw);
     ASSERT_EQ(drawByHand(players[0]), Response::RespOk);
     ASSERT_EQ(phase(), kDraw);
     const Server_Card *offered = nullptr;
@@ -395,7 +395,7 @@ TEST_F(AutoPassCommands, DrawStepAdvancesOnceTheDrawTriggerIsDeclined)
 TEST_F(AutoPassCommands, OnlyTheActivePlayersDrawLeavesTheDrawStep)
 {
     startGame();
-    game->setActivePhase(kDraw);
+    game->turn().setActivePhase(kDraw);
     ASSERT_EQ(drawByHand(players[1]), Response::RespOk);
     EXPECT_EQ(phase(), kDraw);
 }
@@ -403,7 +403,7 @@ TEST_F(AutoPassCommands, OnlyTheActivePlayersDrawLeavesTheDrawStep)
 TEST_F(AutoPassCommands, NothingAdvancesWithoutAutomation)
 {
     startGame(false);
-    game->setActivePhase(kDraw);
+    game->turn().setActivePhase(kDraw);
     ASSERT_EQ(drawByHand(players[0]), Response::RespOk);
     EXPECT_EQ(phase(), kDraw);
 }
@@ -411,7 +411,7 @@ TEST_F(AutoPassCommands, NothingAdvancesWithoutAutomation)
 TEST_F(AutoPassCommands, AnEffectDrawInTheDrawStepDoesNotAdvance)
 {
     startGame();
-    game->setActivePhase(kDraw);
+    game->turn().setActivePhase(kDraw);
     Server_Card *spell = put(players[0], "Test Insight", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);
     GameCommand command;
@@ -434,7 +434,7 @@ TEST_F(AutoPassCommands, ConfirmingAttackersGoesToBlockers)
 TEST_F(AutoPassCommands, NoAttackersStaysInTheAttackStep)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(confirmCmd(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);
     EXPECT_EQ(phase(), kDeclareAttackers);
 }
@@ -542,7 +542,7 @@ TEST_F(AutoPassCommands, AHeldHopDoesNotResumeOnceThePlayerLeftThatStep)
     ASSERT_EQ(confirmCmd(players[1], Command_ConfirmCombat::BLOCKERS), Response::RespOk);
     ASSERT_EQ(dealCmd(), Response::RespOk);
     ASSERT_EQ(phase(), kEndOfCombat);
-    game->setActivePhase(kCombatDamage); // the player steps back by hand
+    game->turn().setActivePhase(kCombatDamage); // the player steps back by hand
     for (const Server_Card *c : zone(players[0], ZoneNames::STACK)->getCards()) {
         GameCommand command;
         command.MutableExtension(Command_ResolveCard::ext)->set_card_id(c->getId());
@@ -574,7 +574,7 @@ TEST_F(AutoPassCommands, AStopOnTheNextStepIsEnteredNotSkipped)
 TEST_F(AutoPassCommands, WithoutAutomationConfirmingMovesNothing)
 {
     startGame(false);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     EXPECT_EQ(confirmCmd(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespFunctionNotAllowed);
     EXPECT_EQ(phase(), kDeclareAttackers);
 }
@@ -583,7 +583,7 @@ TEST_F(AutoPassCommands, AStopOnTheDrawStepHaltsThere)
 {
     startGame();
     game->setPhaseStops(1, 1u << kDraw);
-    game->setActivePhase(kDraw);
+    game->turn().setActivePhase(kDraw);
     ASSERT_EQ(drawByHand(players[0]), Response::RespOk);
     EXPECT_EQ(phase(), kDraw);
 }
@@ -595,10 +595,10 @@ TEST_F(AutoPassCommands, PassTurnHaltsAtAnOpponentsEndStepStopThenPasses)
     startGame();
     game->setPhaseStops(1, 1u << kEndStep);
     ASSERT_EQ(passCmd(players[0]), Response::RespOk);
-    EXPECT_EQ(game->getActivePlayer(), 0);
+    EXPECT_EQ(game->turn().getActivePlayer(), 0);
     EXPECT_EQ(phase(), kEndStep);
     ASSERT_EQ(passCmd(players[0]), Response::RespOk);
-    EXPECT_EQ(game->getActivePlayer(), 1);
+    EXPECT_EQ(game->turn().getActivePlayer(), 1);
 }
 
 TEST_F(AutoPassCommands, PassTurnHaltsEvenWithoutAutomation)
@@ -606,7 +606,7 @@ TEST_F(AutoPassCommands, PassTurnHaltsEvenWithoutAutomation)
     startGame(false);
     game->setPhaseStops(2, 1u << kMain2);
     ASSERT_EQ(passCmd(players[0]), Response::RespOk);
-    EXPECT_EQ(game->getActivePlayer(), 0);
+    EXPECT_EQ(game->turn().getActivePlayer(), 0);
     EXPECT_EQ(phase(), kMain2);
 }
 
@@ -615,24 +615,24 @@ TEST_F(AutoPassCommands, PassTurnIgnoresTheActivePlayersOwnStop)
     startGame();
     game->setPhaseStops(0, 1u << kEndStep);
     ASSERT_EQ(passCmd(players[0]), Response::RespOk);
-    EXPECT_EQ(game->getActivePlayer(), 1);
+    EXPECT_EQ(game->turn().getActivePlayer(), 1);
 }
 
 TEST_F(AutoPassCommands, PassTurnWithNoStopsPassesStraightThrough)
 {
     startGame();
     ASSERT_EQ(passCmd(players[0]), Response::RespOk);
-    EXPECT_EQ(game->getActivePlayer(), 1);
+    EXPECT_EQ(game->turn().getActivePlayer(), 1);
 }
 
 TEST_F(AutoPassCommands, PassTurnDoesNotHaltAtAStopAlreadyPassedThisTurn)
 {
     startGame();
     game->setPhaseStops(1, 1u << kEndStep);
-    game->setActivePhase(kEndStep); // the end-step stop is announced on the way in
+    game->turn().setActivePhase(kEndStep); // the end-step stop is announced on the way in
     ASSERT_EQ(phase(), kEndStep);
     ASSERT_EQ(passCmd(players[0]), Response::RespOk);
-    EXPECT_EQ(game->getActivePlayer(), 1);
+    EXPECT_EQ(game->turn().getActivePlayer(), 1);
 }
 
 /// Records the events player 0 receives from here on.
@@ -654,7 +654,7 @@ protected:
 TEST_F(AutoPassEventOrder, TheDrawIsSentBeforeTheMoveToMain1)
 {
     startGame();
-    game->setActivePhase(kDraw);
+    game->turn().setActivePhase(kDraw);
     record();
     ASSERT_EQ(drawByHand(players[0]), Response::RespOk);
     ASSERT_EQ(phase(), kMain1);
@@ -667,7 +667,7 @@ TEST_F(AutoPassEventOrder, TheDrawIsSentBeforeTheMoveToMain1)
 TEST_F(AutoPassEventOrder, TheConfirmIsSentBeforeTheMoveToBlockers)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declareOk(put(players[0], "Test Bear"));
     record();
     ASSERT_EQ(confirmCmd(players[0], Command_ConfirmCombat::ATTACKERS), Response::RespOk);

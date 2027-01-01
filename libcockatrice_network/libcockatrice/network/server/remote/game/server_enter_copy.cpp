@@ -834,7 +834,7 @@ Response::ResponseCode answerEnterDevour(Server_Game *game,
                 } else {
                     event.name = move.name; // the public name captured before a token ceased to exist
                 }
-                event.turnPlayerId = game->getActivePlayer();
+                event.turnPlayerId = game->turn().getActivePlayer();
                 game->noteTriggerEvent(event);
             } else {
                 refuse(game, controller, card, QStringLiteral("%1 stays: %2").arg(move.name, move.reason), ges,
@@ -1141,7 +1141,7 @@ entryBoard(Server_Game *game, const rules::CardScriptLibrary &library, Server_Pl
 {
     const QList<Server_Player *> all = serverrules::livePlayers(game);
     rules::BoardView board = serverrules::buildBoard(all, library, controller, card, true);
-    board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
+    board.yourTurn = game->turn().getActivePlayer() == controller->getPlayerId();
     board.commanderCasts = serverrules::commanderCastCount(controller);
     board.turnHistory = serverrules::turnHistoryFor(game);
     board.viewerId = controller->getPlayerId();
@@ -2264,7 +2264,7 @@ void EnterPromptQueue::clearRefusedPlans()
 int EnterPromptQueue::nextToAsk(const Server_Game *game) const
 {
     // An active player who has just left still has a seat to count from (CR 800.4m).
-    const QList<int> seats = game->seatsFrom(game->getActivePlayer(), game->turnOrderStep());
+    const QList<int> seats = game->seatsFrom(game->turn().getActivePlayer(), game->turnOrderStep());
     const auto rankOf = [&](const Entry &entry) {
         const Server_Card *card = presentCard(game, entry);
         const int id =

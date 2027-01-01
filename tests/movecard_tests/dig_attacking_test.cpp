@@ -188,7 +188,7 @@ protected:
     void makeCombatActive(Server_Player *attacker, Server_Card *bear, int defenderId)
     {
         ASSERT_NE(bear, nullptr);
-        game->setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
+        game->turn().setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
         Command_DeclareAttacker decl;
         decl.set_card_id(bear->getId());
         decl.set_defender_player_id(defenderId);

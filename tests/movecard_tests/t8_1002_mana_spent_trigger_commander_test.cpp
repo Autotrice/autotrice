@@ -284,7 +284,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -500,7 +500,7 @@ protected:
 TEST_F(SpentCommanderTest, PathOfAncestryScriesOnACreatureSharingATypeWithTheCommander)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     ASSERT_NE(commanderInCommandZone(), nullptr);
     Server_Card *source = place(players[0], "Test Ancestry Land", ZoneNames::TABLE);
     ASSERT_NE(castAndPay("Test Elf Scout", source, 1), nullptr);
@@ -512,7 +512,7 @@ TEST_F(SpentCommanderTest, PathOfAncestryScriesOnACreatureSharingATypeWithTheCom
 TEST_F(SpentCommanderTest, PathOfAncestryOffersNothingForANonSharingCreature)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     ASSERT_NE(commanderInCommandZone(), nullptr);
     Server_Card *source = place(players[0], "Test Ancestry Land", ZoneNames::TABLE);
     ASSERT_NE(castAndPay("Test Dragon", source, 1), nullptr);
@@ -523,7 +523,7 @@ TEST_F(SpentCommanderTest, PathOfAncestryOffersNothingForANonSharingCreature)
 TEST_F(SpentCommanderTest, PathOfAncestryOffersNothingForANoncreatureSpell)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     ASSERT_NE(commanderInCommandZone(), nullptr);
     Server_Card *source = place(players[0], "Test Ancestry Land", ZoneNames::TABLE);
     ASSERT_NE(castAndPay("Test Growth", source, 0), nullptr);
@@ -534,7 +534,7 @@ TEST_F(SpentCommanderTest, PathOfAncestryOffersNothingForANoncreatureSpell)
 TEST_F(SpentCommanderTest, StudyHallScriesForTheNumberOfCommanderCastsIncludingThisOne)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Card *commander = commanderInCommandZone();
     ASSERT_NE(commander, nullptr);
     Server_Counter *tax = players[0]->getCounters().value(players[0]->getCommanderTaxCounterId(commander), nullptr);
@@ -556,7 +556,7 @@ TEST_F(SpentCommanderTest, StudyHallScriesForTheNumberOfCommanderCastsIncludingT
 TEST_F(SpentCommanderTest, StudyHallOffersNothingForAnotherCard)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     ASSERT_NE(commanderInCommandZone(), nullptr);
     Server_Card *source = place(players[0], "Test Study Land", ZoneNames::TABLE);
     ASSERT_NE(castAndPay("Test Elf Scout", source, 1), nullptr);
@@ -566,7 +566,7 @@ TEST_F(SpentCommanderTest, StudyHallOffersNothingForAnotherCard)
 TEST_F(SpentCommanderTest, StudyHallCountsOnlyTheCastCommanderNotItsPartner)
 {
     startGame();
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Card *first = commanderInCommandZone();
     ASSERT_NE(first, nullptr);
     Server_Card *partnerHand = place(players[0], "Test Elf Partner", ZoneNames::HAND);

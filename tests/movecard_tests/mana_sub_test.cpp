@@ -494,7 +494,7 @@ TEST_F(ManaTest, DelayedRiderRunsAtTheEndStep)
     ASSERT_NE(rock, nullptr);
     const int life = players[0]->getLifeTotal();
     ASSERT_EQ(tapForMana(players[0], rock), Response::RespOk);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     Server_Card *offer = offerOn(players[0]);
     ASSERT_NE(offer, nullptr) << "the delayed trigger is offered at the end step";
     ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
@@ -509,7 +509,7 @@ TEST_F(ManaTest, DelayedRiderUndoRemovesItBeforeTheEndStep)
     const int life = players[0]->getLifeTotal();
     ASSERT_EQ(tapForMana(players[0], rock), Response::RespOk);
     ASSERT_EQ(undoLastMana(players[0]), Response::RespOk);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(offerOn(players[0]), nullptr) << "the undone tap left no delayed trigger";
     EXPECT_EQ(players[0]->getLifeTotal(), life);
 }

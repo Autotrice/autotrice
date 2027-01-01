@@ -172,7 +172,7 @@ protected:
         buff.targetCardId = card->getId();
         buff.preventAmount = amount;
         buff.sourceName = "Test Ward";
-        game->addEotBuffs({buff});
+        game->buffs().addEotBuffs({buff});
     }
 };
 

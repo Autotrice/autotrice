@@ -1319,7 +1319,7 @@ TEST_F(ChosenStateTest, EveryPlayerChoosesTheirOwnCreatureInTurnOrder)
         << reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
     ASSERT_NE(pendingId(), 0u);
     // the first chooser is the active player and sees only their own creatures
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     EXPECT_EQ(game->getPendingResolve()->responderId, first);
     ASSERT_EQ(game->getPendingResolve()->spec.options.size(), 2);
     for (const auto &option : game->getPendingResolve()->spec.options) {

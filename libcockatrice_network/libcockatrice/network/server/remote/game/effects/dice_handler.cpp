@@ -132,7 +132,7 @@ private:
         event.eventAmount = amount;
         event.rollSides = sides;
         event.rollHighest = kind == rules::TriggerSpec::Event::RolledDieOnce ? highest : -1;
-        event.turnPlayerId = game->getActivePlayer();
+        event.turnPlayerId = game->turn().getActivePlayer();
         game->noteTriggerEvent(event);
     }
 
@@ -358,14 +358,9 @@ public:
             hostPlayerId, hostCardId, dice.storeResults, rerolls, adjusts));
         return {};
     }
-
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {};
-    }
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
-        game->removeEotBuffs(step.addedBuffs);
+        game->buffs().removeEotBuffs(step.addedBuffs);
         if (step.data.contains(QStringLiteral("adjustEpoch"))) {
             Server_AbstractPlayer *owner = game->getPlayer(step.playerId);
             Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
@@ -502,14 +497,6 @@ public:
         ctx.svars = svars.get();
         ctx.rolledSvars = svars;
         return {};
-    }
-
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {};
-    }
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
-    {
     }
 };
 

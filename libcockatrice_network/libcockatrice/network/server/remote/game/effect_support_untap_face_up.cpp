@@ -91,7 +91,7 @@ untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library,
         }
     }
     // An Animate-granted "doesn't untap during your untap step while it has a <type> counter" line.
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.untapHeldCounter.isEmpty() || buff.targetPlayerId != activePlayerId) {
             continue;
         }

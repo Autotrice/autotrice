@@ -1039,7 +1039,8 @@ public:
             if (spec.startsOnTurnOf >= 0) {
                 // "During that player's next turn": waits for the turn, ends with it (RepeatEach
                 // NextTurnForEachPlayer).
-                e.duration = serverrules::Duration::duringNextTurnOf(spec.startsOnTurnOf, ctx.game->getTurnNumber());
+                e.duration =
+                    serverrules::Duration::duringNextTurnOf(spec.startsOnTurnOf, ctx.game->turn().getTurnNumber());
             } else if (spec.permanent && !permissionsOnly) {
                 e.duration = serverrules::Duration::permanent();
             } else if (spec.untilTargetedUntaps) {
@@ -1051,18 +1052,18 @@ public:
                 e.duration =
                     serverrules::Duration::whileSource(spec.whileControlled ? e.sourcePlayerId : -1, spec.untilUntaps);
             } else if (spec.untilNextUpkeep && !permissionsOnly) {
-                e.duration = serverrules::Duration::untilUpkeepOf(yourPlayer(e), ctx.game->getTurnNumber());
+                e.duration = serverrules::Duration::untilUpkeepOf(yourPlayer(e), ctx.game->turn().getTurnNumber());
             } else if (spec.untilEndOfNextTurn && !permissionsOnly) {
                 // R1: "until the end of your next turn": its owner's turn, later than the one this was made in.
-                e.duration = serverrules::Duration::untilEndOfTurnOf(yourPlayer(e), ctx.game->getTurnNumber());
+                e.duration = serverrules::Duration::untilEndOfTurnOf(yourPlayer(e), ctx.game->turn().getTurnNumber());
             } else if (spec.thisTurnAndNextTurn) {
-                e.duration = serverrules::Duration::thisAndNextTurn(ctx.game->getTurnNumber());
+                e.duration = serverrules::Duration::thisAndNextTurn(ctx.game->turn().getTurnNumber());
             } else if (spec.untilEndOfCombat) {
                 e.duration = serverrules::Duration::endOfCombat();
             } else if (spec.untilEndOfNextUntap) {
                 // C4: an Untap hold only matters in the untap step, so ending with that turn is the same as ending with
                 // the step.
-                e.duration = serverrules::Duration::untilEndOfTurnOf(e.controllerId, ctx.game->getTurnNumber());
+                e.duration = serverrules::Duration::untilEndOfTurnOf(e.controllerId, ctx.game->turn().getTurnNumber());
             }
         };
         applyDuration(entry);
@@ -1445,11 +1446,6 @@ public:
         return {};
     }
 
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {}; // an effect that already ended with the turn leaves nothing to take back
-    }
-
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges) const override
     {
         if (step.data.value(QStringLiteral("ended")).toBool()) {
@@ -1735,11 +1731,6 @@ public:
         }
         out.effects.append(std::make_shared<FlashbackGrantEffect>(ctx, named, link, source));
         return {};
-    }
-
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {}; // a permission that already ended leaves nothing to take back
     }
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override

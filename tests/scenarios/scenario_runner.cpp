@@ -667,14 +667,14 @@ private:
             }
         }
         if (Server_Player *active = playerOf(setup["active"].toString()); active && active != players[0]) {
-            game->setActivePlayer(active->getPlayerId());
+            game->turn().setActivePlayer(active->getPlayerId());
         }
         if (setup.contains("phase")) {
             const int phase = phaseOf(setup["phase"].toString());
             if (phase < 0) {
                 return "setup: unknown phase " + setup["phase"].toString();
             }
-            game->setActivePhase(phase);
+            game->turn().setActivePhase(phase);
         }
         // Mana floats only now: setting the phase empties the pools.
         for (int pi = 0; pi < nPlayers; ++pi) {
@@ -792,6 +792,9 @@ private:
         return out;
     }
 
+    /// Everything an undo or redo must put back that the runner can see: per zone, each card with its tapped, face-down
+    /// and offer state, counters, power/toughness and attachment; per player, every counter (life and the mana pool
+    /// among them) and the mana kept or restricted.
     QString board() const
     {
         QStringList lines;
@@ -801,16 +804,60 @@ private:
                 QStringList names;
                 const Server_CardZone *cz = players[p]->getZones().value(z, nullptr);
                 for (const Server_Card *card : cz ? cz->getCards() : QList<Server_Card *>()) {
-                    names << card->getName() + (card->getTapped() ? "(T)" : "") +
-                                 (card->isOfferedTrigger() ? "(offer)" : "");
+                    names << cardState(card);
                 }
                 if (!names.isEmpty()) {
                     lines << QString("  %1.%2: %3").arg(QChar('A' + p)).arg(z).arg(names.join(", "));
                 }
             }
             lines << QString("  %1.life: %2").arg(QChar('A' + p)).arg(life(p));
+            QStringList counters;
+            for (const Server_Counter *c : players[p]->getCounters()) {
+                counters << QString("%1=%2").arg(c->getName()).arg(c->getCount());
+            }
+            counters.sort();
+            lines << QString("  %1.counters: %2").arg(QChar('A' + p)).arg(counters.join(" "));
+            QStringList restricted;
+            for (const rules::ManaLot &lot : players[p]->restrictedMana().lots()) {
+                restricted
+                    << QString("%1x%2 %3").arg(lot.count).arg(rules::ManaPool::letter(lot.type)).arg(lot.sourceName);
+            }
+            restricted.sort();
+            lines << QString("  %1.mana: kept %2, combat %3, restricted [%4]")
+                         .arg(QChar('A' + p))
+                         .arg(players[p]->getPersistentMana().toString(), players[p]->getCombatMana().toString(),
+                              restricted.join(", "));
         }
         return lines.join("\n");
+    }
+
+    static QString cardState(const Server_Card *card)
+    {
+        QString out = card->getName();
+        if (card->getTapped()) {
+            out += "(T)";
+        }
+        if (card->getFaceDown()) {
+            out += "(down)";
+        }
+        if (card->isOfferedTrigger()) {
+            out += "(offer)";
+        }
+        if (!card->getPT().isEmpty()) {
+            out += "(" + card->getPT() + ")";
+        }
+        for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
+            if (it.value() != 0) {
+                out += QString("{%1:%2}").arg(it.key()).arg(it.value());
+            }
+        }
+        if (const Server_Card *host = card->getParentCard()) {
+            out += "(on " + host->getName() + ")";
+        }
+        if (card->getEnchantedPlayerId() >= 0) {
+            out += QString("(on player %1)").arg(card->getEnchantedPlayerId());
+        }
+        return out;
     }
 
     int life(int p) const
@@ -1188,7 +1235,7 @@ private:
                 cmd->add_option(unsigned(v.toInt()));
             }
         } else if (verb == "next_phase" || verb == "set_phase") {
-            const int phase = verb == "set_phase" ? phaseOf(s["phase"].toString()) : game->getActivePhase() + 1;
+            const int phase = verb == "set_phase" ? phaseOf(s["phase"].toString()) : game->turn().getActivePhase() + 1;
             if (phase < 0) {
                 return "unknown phase " + s["phase"].toString();
             }
@@ -1765,7 +1812,7 @@ private:
                 want << v.toString();
             }
             QStringList have;
-            for (const auto &ref : game->getStackOrder()) {
+            for (const auto &ref : game->stack().getStackOrder()) {
                 for (int p = 0; p < nPlayers; ++p) {
                     if (players[p]->getPlayerId() != ref.playerId) {
                         continue;
@@ -1868,12 +1915,12 @@ private:
         }
         if (e.contains("active")) {
             const Server_Player *p = playerOf(e["active"].toString());
-            if (!p || game->getActivePlayer() != p->getPlayerId()) {
+            if (!p || game->turn().getActivePlayer() != p->getPlayerId()) {
                 return QString("the active player is not %1").arg(e["active"].toString());
             }
         }
-        if (e.contains("phase") && game->getActivePhase() != phaseOf(e["phase"].toString())) {
-            return QString("the phase is %1, expected %2").arg(game->getActivePhase()).arg(e["phase"].toString());
+        if (e.contains("phase") && game->turn().getActivePhase() != phaseOf(e["phase"].toString())) {
+            return QString("the phase is %1, expected %2").arg(game->turn().getActivePhase()).arg(e["phase"].toString());
         }
         if (e.contains("plan")) {
             // The server's own combat damage plan (the step must be a "deal_combat_damage" with preview).
