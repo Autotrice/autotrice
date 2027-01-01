@@ -175,7 +175,7 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -319,7 +319,7 @@ TEST_F(ResolvedLimitTest, OnlyTheFirstResolutionEachTurnDoesAnything)
     EXPECT_EQ(used(pant), 1);
     bearEnters();
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "no further offer this turn";
-    game->nextTurn();
+    game->turn().nextTurn();
     bearEnters();
     EXPECT_EQ(offers(players[0]).size(), 1) << "a new turn clears the count";
     ASSERT_EQ(resolveCmd(players[0], offers(players[0]).first()), Response::RespOk);

@@ -195,8 +195,8 @@ protected:
     /// A game on the main phase with the spell on the stack: the untouched start of every test.
     Server_Card *castBear()
     {
-        game->setActivePlayer(players[0]->getPlayerId());
-        game->setActivePhase(3);
+        game->turn().setActivePlayer(players[0]->getPlayerId());
+        game->turn().setActivePhase(3);
         return put(players[0], "Test Bear", ZoneNames::STACK);
     }
 };
@@ -324,8 +324,8 @@ TEST_F(ManaSourceSpentTest, TypedTotalIsReadAtResolveAndUndone)
     startGame();
     Server_Player *me = players[0];
     Server_Card *gem = put(me, "Test Gem");
-    game->setActivePlayer(me->getPlayerId());
-    game->setActivePhase(3);
+    game->turn().setActivePlayer(me->getPlayerId());
+    game->turn().setActivePhase(3);
     Server_Card *spell = put(me, "Test Frost", ZoneNames::STACK);
     GameEventStorage ges;
     ASSERT_TRUE(pay(me, spell, ges, {gem}));
@@ -343,8 +343,8 @@ TEST_F(ManaSourceSpentTest, TypedTotalOfPlainLandIsZeroAndMixedFloatingStaysUnkn
     startGame();
     Server_Player *me = players[0];
     Server_Card *hill = put(me, "Test Hill");
-    game->setActivePlayer(me->getPlayerId());
-    game->setActivePhase(3);
+    game->turn().setActivePlayer(me->getPlayerId());
+    game->turn().setActivePhase(3);
     Server_Card *spell = put(me, "Test Frost", ZoneNames::STACK);
     GameEventStorage ges;
     ASSERT_TRUE(pay(me, spell, ges, {hill}));

@@ -232,7 +232,7 @@ protected:
 
     Server_Player *activePlayer()
     {
-        return players[game->getActivePlayer()];
+        return players[game->turn().getActivePlayer()];
     }
 
     /// Casts a second copy of @p cardName (the first was put on the battlefield with the permission already

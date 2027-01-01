@@ -140,15 +140,15 @@ int offersAtEndCombat(Server_Game *game, Server_Player *p0, const std::function<
         }
         return n;
     };
-    game->nextTurn();
-    while (game->getActivePlayer() != p0->getPlayerId()) {
-        game->nextTurn();
+    game->turn().nextTurn();
+    while (game->turn().getActivePlayer() != p0->getPlayerId()) {
+        game->turn().nextTurn();
     }
     if (dealDamage) {
         dealDamage();
     }
     const int before = count();
-    game->setActivePhase(END_COMBAT_PHASE);
+    game->turn().setActivePhase(END_COMBAT_PHASE);
     return count() - before;
 }
 

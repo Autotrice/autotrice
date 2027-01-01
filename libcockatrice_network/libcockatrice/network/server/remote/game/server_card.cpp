@@ -403,18 +403,8 @@ void CardRulesState::clearCastPayment()
     teamwork = -1;
     giftPromisedTo = -2;
     buybackPaid = false;
-    evoked = false;
-    surged = false;
-    blitzed = false;
+    castAs_ = {};
     mayFlashSacrificed = false;
-    dashed = false;
-    impended = false;
-    bestowed = false;
-    warped = false;
-    webSlinged = false;
-    prototyped = false;
-    overloaded = false;
-    mutateCast = false;
     paidSacrificed.reset();
     paidDiscarded.reset();
     paidExiled.reset();
@@ -480,7 +470,9 @@ void CardRulesState::resetOnZoneChange(const QString &fromZone, const QString &t
     // PLAY-REPLACE-GRAVEYARD: only lasts while the spell is on the stack.
     if (fromZone != toZone) {
         exileInsteadOfGrave = false;
-        escapeCast = false;
+        if (castAs_.mode == CastMode::Escape) {
+            castAs_.mode = CastMode::Normal;
+        }
         spellResolved = false;
     }
     // KW-ETBCOUNTER: what a permanent was cast from survives the resolve (castFromZone is cleared just below).
@@ -1228,7 +1220,7 @@ void Server_Card::setParentCard(Server_Card *_parentCard)
             Server_CardZone *hostZone = parentCard->getZone();
             event.attachedToControllerId =
                 hostZone && hostZone->getPlayer() ? hostZone->getPlayer()->getPlayerId() : -1;
-            event.turnPlayerId = game->getActivePlayer();
+            event.turnPlayerId = game->turn().getActivePlayer();
             if (library) {
                 event.facts = serverrules::factsOf(*library, this, true);
                 event.attachedToFacts = serverrules::factsOf(*library, parentCard, false);
@@ -1344,7 +1336,7 @@ void Server_Card::getInfo(ServerInfo_Card *info, bool revealFaceDown, bool knows
 
     if (zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE) {
         if (Server_Game *game = zone->getPlayer()->getGame()) {
-            const QString eot = game->eotSummaryOf(zone->getPlayer()->getPlayerId(), id);
+            const QString eot = game->buffs().eotSummaryOf(zone->getPlayer()->getPlayerId(), id);
             if (!eot.isEmpty()) {
                 info->set_eot_buffs(eot.toStdString());
             }

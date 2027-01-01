@@ -1322,9 +1322,9 @@ TEST_F(ResolvePauseTest, TurnEndsWhileWaiting)
 {
     startGame();
     pauseLevyWithWatchers();
-    const int active = game->getActivePlayer();
-    game->nextTurn();
-    ASSERT_NE(game->getActivePlayer(), active);
+    const int active = game->turn().getActivePlayer();
+    game->turn().nextTurn();
+    ASSERT_NE(game->turn().getActivePlayer(), active);
     ASSERT_NE(game->getPendingResolve(), nullptr);
     EXPECT_EQ(offers(players[0]), 0);
     GameEventStorage ges;

@@ -344,19 +344,19 @@ TEST_F(PainlandPlannerTest, AUsedOnceOnlyShieldIsRetiredAtTheEndOfTheDamageEvent
     shield.preventAmount = 1;
     shield.preventOnce = true;
     shield.sourceName = "Test Salve";
-    game->addEotBuffs({shield});
+    game->buffs().addEotBuffs({shield});
     const int lifeBefore = players[0]->getLifeTotal();
 
     GameEventStorage ges;
     ASSERT_EQ(tap(players[0], pain, ges, 1, {"W"}).code, Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty()) << "the spent shield is retired with the event";
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty()) << "the spent shield is retired with the event";
 
     GameEventStorage undone;
     ASSERT_EQ(undoMana(players[0], undone), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().preventAmount, 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().preventAmount, 1);
 }
 
 // CR 702.15b: a painland that has lifelink gains its controller as much as it dealt, so the net is no life lost.

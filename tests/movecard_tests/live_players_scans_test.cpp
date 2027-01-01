@@ -275,7 +275,7 @@ TEST_F(LivePlayersScansTest, HandPlayedCombatCheckIgnoresAConcededPlayersAttackF
     Server_Card *attacker = put(players[1], "Test Faerie", ZoneNames::TABLE);
     ASSERT_NE(attacker, nullptr);
     attacker->setAttacking(true);
-    game->setActivePhase(6); // declare blockers, no declared attack on record, blocks not locked
+    game->turn().setActivePhase(6); // declare blockers, no declared attack on record, blocks not locked
     EXPECT_TRUE(spellPhaseRefusal(game, face, "Test Trap").isEmpty())
         << "a live player's attacking flag means a combat played by hand, so it is let through";
     players[1]->setConceded(true);

@@ -192,7 +192,7 @@ TEST_F(LastKnownCopiesTest, HurriedPopulateMakesAHasteTokenAndSacrificesItAtTheE
     Server_Card *made = players[0]->getZones().value(ZoneNames::TABLE)->getCards().last();
     EXPECT_TRUE(combatKeywordsOf(server.library, made).contains(QStringLiteral("Haste")));
     EXPECT_EQ(game->getEndStepDuties().size(), 1);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Saproling Token"), 1);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
 }

@@ -492,8 +492,8 @@ TEST_F(ExchangeTextBoxTest, exchange_of_words_swapped_trigger_fires_for_new_hold
     ASSERT_NE(flier, nullptr);
     exchange("Test Exchange", {flier, brute});
 
-    game->setActivePlayer(players[1]->getPlayerId());
-    game->setActivePhase(1);
+    game->turn().setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePhase(1);
     EXPECT_NE(offerOn(players[1]), nullptr) << "the Flier's controller gets the Brute's upkeep trigger";
     EXPECT_EQ(offerOn(players[0]), nullptr);
 }

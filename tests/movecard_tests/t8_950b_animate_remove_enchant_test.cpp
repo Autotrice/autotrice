@@ -230,8 +230,8 @@ TEST_F(T8950bTest, TheAnimateSwapKeepsTheAuraAndItsBuffDropsWhenItLeaves)
     ASSERT_NE(aura, nullptr);
     ASSERT_EQ(attachCard(players[0], aura, bear), Response::RespOk);
     swap(aura);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().removeEnchantKeywords,
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().removeEnchantKeywords,
               QStringList{QStringLiteral("Enchant:Creature.inZoneGraveyard:creature card in a graveyard")});
     EXPECT_EQ(serverrules::effectiveEnchantKeywords(game, aura, serverrules::faceOf(server.library, aura)),
               QStringList{QStringLiteral("Enchant:Creature")});
@@ -252,7 +252,7 @@ TEST_F(T8950bTest, TheAnimateSwapKeepsTheAuraAndItsBuffDropsWhenItLeaves)
         GameEventStorage ges;
         ASSERT_EQ(players[0]->moveCard(ges, table, {&move}, grave, 0, 0), Response::RespOk);
     }
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     back = put(players[0], "Test Grave Aura");
     ASSERT_NE(back, nullptr);
     ASSERT_EQ(attachCard(players[0], back, bear), Response::RespOk);

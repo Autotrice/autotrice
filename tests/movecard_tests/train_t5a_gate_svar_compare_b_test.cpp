@@ -139,7 +139,7 @@ TEST_F(CastSVarGateTest, SpellCastSVarGateIsMeasuredAtThePayStep)
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePlayer(p->getPlayerId());
+    game->turn().setActivePlayer(p->getPlayerId());
     Server_Card *gate = put(p, "Test Gate", ZoneNames::STACK);
     ASSERT_NE(gate, nullptr);
     // No creature of yours: the count is 0, below the GE1 default.
@@ -158,7 +158,7 @@ TEST_F(CastSVarGateTest, AnUnmeasurableGateIsLeftToThePlayers)
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePlayer(p->getPlayerId());
+    game->turn().setActivePlayer(p->getPlayerId());
     Server_Card *foggy = put(p, "Test Foggy", ZoneNames::STACK);
     ASSERT_NE(foggy, nullptr);
     EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), foggy).isEmpty());
@@ -169,7 +169,7 @@ TEST_F(CastSVarGateTest, AGateTheBoardCannotJudgeNowRefusesWithAReason)
     // #1919: a measurable gate that is Unknown on this board refuses rather than guess; the players cast it by hand.
     startGame();
     Server_Player *p = players[0];
-    game->setActivePlayer(p->getPlayerId());
+    game->turn().setActivePlayer(p->getPlayerId());
     Server_Card *blind = put(p, "Test Blind", ZoneNames::STACK);
     ASSERT_NE(blind, nullptr);
     const QString why = serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), blind);
@@ -185,7 +185,7 @@ TEST_F(CastSVarGateTest, PresenceGatesTheCastButConditionWaitsForResolution)
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePlayer(p->getPlayerId());
+    game->turn().setActivePlayer(p->getPlayerId());
     Server_Card *present = put(p, "Test Present", ZoneNames::STACK);
     Server_Card *delirium = put(p, "Test Delirium", ZoneNames::STACK);
     ASSERT_NE(present, nullptr);
@@ -207,7 +207,7 @@ TEST_F(CastSVarGateTest, AResolveConditionDoesNotRefuseTheCast)
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePlayer(p->getPlayerId());
+    game->turn().setActivePlayer(p->getPlayerId());
     Server_Card *mixed = put(p, "Test Mixed", ZoneNames::STACK);
     ASSERT_NE(mixed, nullptr);
     // No artifact: the cast-time IsPresent$ refuses.
@@ -221,7 +221,7 @@ TEST_F(CastSVarGateTest, AnUnreadableCastRestrictionRefusesWithAReason)
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePlayer(p->getPlayerId());
+    game->turn().setActivePlayer(p->getPlayerId());
     Server_Card *odd = put(p, "Test Odd", ZoneNames::STACK);
     ASSERT_NE(odd, nullptr);
     const QString why = serverrules::castTimingRefusal(game, server.library, p->getPlayerId(), odd);

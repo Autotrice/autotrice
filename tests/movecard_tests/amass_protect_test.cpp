@@ -231,9 +231,9 @@ TEST_F(AmassProtectTest, GenericArmyGetsTheTypeAndExistingArmyGetsCounters)
     ASSERT_EQ(made.size(), 1);
     EXPECT_EQ(made[0]->getTokenScript(), QStringLiteral("b_0_0_army"));
     EXPECT_EQ(plus(made[0]), 1);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs()[0].addTypes, QStringList{"Goblin"});
-    EXPECT_EQ(game->getEotBuffs()[0].duration.kind, serverrules::Duration::Kind::Permanent);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs()[0].addTypes, QStringList{"Goblin"});
+    EXPECT_EQ(game->buffs().getEotBuffs()[0].duration.kind, serverrules::Duration::Kind::Permanent);
 
     // Now an Army exists: no new token, the counter goes on it, and an Orc amass adds the type.
     GameEventStorage ges2;
@@ -241,10 +241,10 @@ TEST_F(AmassProtectTest, GenericArmyGetsTheTypeAndExistingArmyGetsCounters)
     made = tokensOf(players[0]);
     ASSERT_EQ(made.size(), 1);
     EXPECT_EQ(plus(made[0]), 2);
-    EXPECT_EQ(game->getEotBuffs().size(), 2);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 2);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(plus(tokensOf(players[0])[0]), 1);
-    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
 }
 
 TEST_F(AmassProtectTest, AsksWhichArmyWhenSeveral)
@@ -307,7 +307,7 @@ TEST_F(AmassProtectTest, AComputedAmountOfZeroTypesAnExistingArmyAndAddsNoCounte
     ASSERT_EQ(resolve(players[0], put(players[0], "Test Amass Zero", ZoneNames::STACK), g2), Response::RespOk);
     ASSERT_EQ(tokensOf(players[0]).size(), 1);
     EXPECT_EQ(plus(tokensOf(players[0])[0]), 1);
-    EXPECT_EQ(game->getEotBuffs().size(), 2); // Goblin from the first, Zombie from the zero amass
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 2); // Goblin from the first, Zombie from the zero amass
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
 }

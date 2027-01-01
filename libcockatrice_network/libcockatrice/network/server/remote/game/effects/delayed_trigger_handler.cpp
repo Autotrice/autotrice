@@ -263,7 +263,7 @@ public:
                         // with no name and no types beyond that, so it can match `Creature` without leaking its face.
                         rules::CardFacts facts = serverrules::factsOf(*ctx.library, permanent, player == ctx.caster);
                         facts.activePlayerKnown = true;
-                        facts.controlledByActivePlayer = player->getPlayerId() == ctx.game->getActivePlayer();
+                        facts.controlledByActivePlayer = player->getPlayerId() == ctx.game->turn().getActivePlayer();
                         const rules::Match match = selector.matches(facts);
                         if (match == rules::Match::Unknown) {
                             return refuse(
@@ -480,11 +480,6 @@ public:
         }
         out.effects.append(std::make_shared<DelayedTriggerEffect>(ctx.game, entry, cards, fromEvent, spec.stackable));
         return {};
-    }
-
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {}; // a trigger that already fired or lapsed leaves nothing to take back
     }
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override

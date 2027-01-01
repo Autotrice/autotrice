@@ -1369,7 +1369,7 @@ void Sim::probeAttack(const QString &card)
 {
     const QString script = readFile(opt.cards + "/" + scriptFile(card));
     const AttackTrigger trig = attackTriggerOf(script);
-    if (trig.kind == 0 || game->getActivePlayer() != 0 || players[1]->getConceded()) {
+    if (trig.kind == 0 || game->turn().getActivePlayer() != 0 || players[1]->getConceded()) {
         return;
     }
     Server_Card *atk = nullptr;
@@ -1639,7 +1639,7 @@ bool Sim::tryVariant(const QString &card, const EventVariant &v, bool *ran)
 void Sim::probeTriggers(const QString &card)
 {
     const QString script = readFile(opt.cards + "/" + scriptFile(card));
-    if (script.isEmpty() || game->getActivePlayer() != 0 || players[1]->getConceded()) {
+    if (script.isEmpty() || game->turn().getActivePlayer() != 0 || players[1]->getConceded()) {
         return;
     }
     QSet<QString> seenModes;
@@ -1797,15 +1797,15 @@ void Sim::probeTriggers(const QString &card)
             v.run = [this, ph]() {
                 // Each step is offered once per turn: one already passed this turn comes round again on the next
                 // turn of the probing player, after the other seats' turns.
-                if (ph <= game->getActivePhase()) {
+                if (ph <= game->turn().getActivePhase()) {
                     for (int k = 0; k < SEATS && !failed; ++k) {
                         passTurn();
                         resolveStack();
-                        if (game->getActivePlayer() == 0) {
+                        if (game->turn().getActivePlayer() == 0) {
                             break;
                         }
                     }
-                    if (game->getActivePlayer() != 0) {
+                    if (game->turn().getActivePlayer() != 0) {
                         return false;
                     }
                 }

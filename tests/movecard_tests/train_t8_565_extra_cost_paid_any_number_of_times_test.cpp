@@ -117,7 +117,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
         GameCommand phase;
         phase.MutableExtension(Command_SetActivePhase::ext)->set_phase(3); // main 1
         ASSERT_EQ(send(players[0], phase), Response::RespOk);

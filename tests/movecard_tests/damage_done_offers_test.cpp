@@ -168,7 +168,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -277,7 +277,7 @@ protected:
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         if (blocker) {
             Command_DeclareBlocker block;
             block.set_card_id(blocker->getId());
@@ -314,7 +314,7 @@ protected:
 TEST_F(DamageDoneOffersTest, SelfTriggerIsOfferedForCombatDamageToAPlayer)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *scout = attack("Test Scout");
     toDamage();
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "nothing before the damage";
@@ -329,7 +329,7 @@ TEST_F(DamageDoneOffersTest, SelfTriggerIsOfferedForCombatDamageToAPlayer)
 TEST_F(DamageDoneOffersTest, DamageAmountTokensMatchTheCombatDamageDealt)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attack("Test Biter");
     toDamage();
     ASSERT_EQ(deal(), Response::RespOk);
@@ -353,7 +353,7 @@ TEST_F(DamageDoneOffersTest, DamageAmountTokensMatchTheCombatDamageDealt)
 TEST_F(DamageDoneOffersTest, UndoingTheDealRemovesItsOffers)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attack("Test Scout");
     toDamage();
     ASSERT_EQ(deal(), Response::RespOk);
@@ -366,7 +366,7 @@ TEST_F(DamageDoneOffersTest, UndoingTheDealRemovesItsOffers)
 TEST_F(DamageDoneOffersTest, AResolvedOfferIsNotTouchedByUndo)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attack("Test Scout");
     toDamage();
     ASSERT_EQ(deal(), Response::RespOk);
@@ -381,7 +381,7 @@ TEST_F(DamageDoneOffersTest, AResolvedOfferIsNotTouchedByUndo)
 TEST_F(DamageDoneOffersTest, TargetFilterSeparatesPlayersFromCreatures)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *scout = attack("Test Scout");
     Server_Card *ogre = place(players[1], "Test Ogre", ZoneNames::TABLE);
     toDamage(scout, ogre);
@@ -392,7 +392,7 @@ TEST_F(DamageDoneOffersTest, TargetFilterSeparatesPlayersFromCreatures)
 TEST_F(DamageDoneOffersTest, AKilledSourceStillOffersItsTrigger)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *brawler = attack("Test Brawler");
     Server_Card *ogre = place(players[1], "Test Ogre", ZoneNames::TABLE);
     toDamage(brawler, ogre);
@@ -410,7 +410,7 @@ TEST_F(DamageDoneOffersTest, WatchersJudgeSourceControllerAndTarget)
     startGame();
     place(players[0], "Test Watcher", ZoneNames::TABLE);
     place(players[1], "Test Watcher", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attack("Test Bear");
     toDamage();
     ASSERT_EQ(deal(), Response::RespOk);
@@ -421,7 +421,7 @@ TEST_F(DamageDoneOffersTest, WatchersJudgeSourceControllerAndTarget)
 TEST_F(DamageDoneOffersTest, ADamagedCreatureSeesItself)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *bear = attack("Test Bear");
     Server_Card *dog = place(players[1], "Test Guard Dog", ZoneNames::TABLE);
     toDamage(bear, dog);
@@ -434,7 +434,7 @@ TEST_F(DamageDoneOffersTest, ADamagedCreatureSeesItself)
 TEST_F(DamageDoneOffersTest, AttackingPlayerIsTheTurnPlayerOnCombatDamageToABlocker)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *bear = attack("Test Bear");
     Server_Card *souls = place(players[1], "Test Souls", ZoneNames::TABLE);
     toDamage(bear, souls);
@@ -455,7 +455,7 @@ TEST_F(DamageDoneOffersTest, OnceOffersOncePerDealAndEachSourceOffersTheOtherMod
     startGame();
     place(players[0], "Test Pack Banner", ZoneNames::TABLE);
     place(players[0], "Test Watcher", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attack("Test Bear");
     attack("Test Bear");
     toDamage();
@@ -472,7 +472,7 @@ TEST_F(DamageDoneOffersTest, OnceOffersOncePerDealAndEachSourceOffersTheOtherMod
 TEST_F(DamageDoneOffersTest, UnsupportedShapesOfferNothing)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attack("Test Odd Scout");
     toDamage();
     ASSERT_EQ(deal(), Response::RespOk);
@@ -500,7 +500,7 @@ TEST_F(DamageDoneOffersTest, DamageFromASpellIsOfferedAndUndoRemovesIt)
 TEST_F(DamageDoneOffersTest, TriggeredTargetDiscardHitsTheDamagedPlayer)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     place(players[0], "Test Ogre", ZoneNames::HAND);
     place(players[1], "Test Bear", ZoneNames::HAND);
     attack("Test Specter");
@@ -522,7 +522,7 @@ TEST_F(DamageDoneOffersTest, TriggeredTargetDiscardHitsTheDamagedPlayer)
 TEST_F(DamageDoneOffersTest, TriggeredTargetDiscardHitsTheThirdPlayerItDamaged)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     place(players[1], "Test Ogre", ZoneNames::HAND);
     place(players[2], "Test Bear", ZoneNames::HAND);
     attack("Test Specter", 2);
@@ -544,7 +544,7 @@ TEST_F(DamageDoneOffersTest, TriggeredTargetDiscardHitsTheThirdPlayerItDamaged)
 TEST_F(DamageDoneOffersTest, TriggeredTargetCardIsTheDamagedCreature)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *basilisk = attack("Test Basilisk");
     Server_Card *ogre = place(players[1], "Test Ogre", ZoneNames::TABLE);
     toDamage(basilisk, ogre);
@@ -563,7 +563,7 @@ TEST_F(DamageDoneOffersTest, TriggeredTargetCardIsTheDamagedCreature)
 TEST_F(DamageDoneOffersTest, ControlledByTriggeredTargetLimitsTheTargets)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *mine = place(players[0], "Test Rock", ZoneNames::TABLE);
     Server_Card *theirs = place(players[1], "Test Rock", ZoneNames::TABLE);
     attack("Test Ruiner");
@@ -600,7 +600,7 @@ TEST_F(DamageDoneOffersTest, ControlledByTriggeredTargetLimitsTheTargets)
 TEST_F(DamageDoneOffersTest, ControlledByTriggeredTargetAllowsTheDamagedPlayersArtifact)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *mine = place(players[0], "Test Rock", ZoneNames::TABLE);
     Server_Card *theirs = place(players[1], "Test Rock", ZoneNames::TABLE);
     attack("Test Ruiner");
@@ -636,7 +636,7 @@ TEST_F(DamageDoneOffersTest, CombatDamageIsNotNoncombatDamage)
 {
     startGame();
     place(players[1], "Test Lightning Rod", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attack("Test Bear");
     toDamage();
     ASSERT_EQ(deal(), Response::RespOk);

@@ -264,7 +264,7 @@ TEST_F(T8335EffectMemoryRememberedAndImprintedProducP1Test, ForgetOnMovedSourceE
     startGame();
     Server_Card *anchor = put(players[0], "Test Anchor", ZoneNames::TABLE);
     ASSERT_NE(anchor, nullptr);
-    game->setActivePhase(1);
+    game->turn().setActivePhase(1);
     Server_Card *offer = nullptr;
     for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
         offer = card->isOfferedTrigger() ? card : offer;

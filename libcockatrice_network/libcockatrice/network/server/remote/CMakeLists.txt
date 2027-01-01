@@ -54,6 +54,10 @@ set(HEADERS
     game/server_mana.h
     game/server_cast_options.h
     game/server_cast_preview.h
+    game/server_cast_choice.h
+    game/server_stack_service.h
+    game/server_turn_service.h
+    game/server_buff_store.h
     game/server_granted_abilities.h
     game/server_keyword_statics.h
     game/server_lost_abilities.h
@@ -223,6 +227,7 @@ add_library(
   game/server_card_effects.cpp
   game/effects/link_expand.cpp
   game/effects/resolve_segment.cpp
+  game/effects/step_effects.cpp
   game/effects/resolve_segment_support.cpp
   game/effects/resolve_targets.cpp
   game/effects/resolve_undo.cpp
@@ -237,6 +242,9 @@ add_library(
   game/server_exiled_with.cpp
   game/server_combat_restrictions.cpp
   game/server_cast_preview.cpp
+  game/server_stack_service.cpp
+  game/server_turn_service.cpp
+  game/server_buff_store.cpp
   game/server_cast_restrictions.cpp
   game/server_cant_actions.cpp
   game/server_cant_target.cpp

@@ -146,10 +146,10 @@ int stackTotal(Server_Game *game)
 TEST_F(EndturnTest, ExilesTheStackAndEndsTheTurn)
 {
     startGame();
-    const int before = game->getActivePlayer();
+    const int before = game->turn().getActivePlayer();
     Server_Player *caster = players[before];
     Server_Player *other = players[(before + 1) % 3];
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     Server_Card *bystander = put(other, "Test Bear", ZoneNames::STACK);
     ASSERT_NE(bystander, nullptr);
     const QString bystanderName = bystander->getName();
@@ -160,19 +160,19 @@ TEST_F(EndturnTest, ExilesTheStackAndEndsTheTurn)
     EXPECT_EQ(zone(other, ZoneNames::EXILE)->getCards().last()->getName(), bystanderName);
     EXPECT_EQ(stackTotal(game), 0);
     EXPECT_EQ(zone(caster, ZoneNames::GRAVE)->getCards().last()->getName(), QStringLiteral("Test End Turn"));
-    EXPECT_NE(game->getActivePlayer(), before);
+    EXPECT_NE(game->turn().getActivePlayer(), before);
 }
 
 TEST_F(EndturnTest, EndStepTriggersDoNotFire)
 {
     startGame();
-    const int before = game->getActivePlayer();
+    const int before = game->turn().getActivePlayer();
     Server_Player *caster = players[before];
     put(caster, "Test Watcher");
-    game->setActivePhase(9);
+    game->turn().setActivePhase(9);
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test End Turn", ZoneNames::STACK), ges), Response::RespOk);
-    EXPECT_NE(game->getActivePlayer(), before);
+    EXPECT_NE(game->turn().getActivePlayer(), before);
     EXPECT_EQ(stackTotal(game), 0); // no offered end-step trigger
     for (auto *abstract : game->getPlayers()) {
         auto *p = qobject_cast<Server_Player *>(abstract);
@@ -185,36 +185,36 @@ TEST_F(EndturnTest, EndStepTriggersDoNotFire)
 TEST_F(EndturnTest, EndStepTriggersFireWhenTheTurnIsPassedNormally)
 {
     startGame();
-    const int before = game->getActivePlayer();
+    const int before = game->turn().getActivePlayer();
     Server_Player *caster = players[before];
     put(caster, "Test Watcher");
-    game->setActivePhase(9);
+    game->turn().setActivePhase(9);
     game->passTurn(); // G3: the pass halts in the end step, where the trigger went on the stack
-    EXPECT_EQ(game->getActivePlayer(), before);
+    EXPECT_EQ(game->turn().getActivePlayer(), before);
     EXPECT_EQ(zone(caster, ZoneNames::STACK)->getCards().size(), 1); // the control: the trigger is offered
     game->passTurn();
-    EXPECT_NE(game->getActivePlayer(), before);
+    EXPECT_NE(game->turn().getActivePlayer(), before);
     EXPECT_EQ(zone(caster, ZoneNames::STACK)->getCards().size(), 1);
 }
 
 TEST_F(EndturnTest, AbilitiesOnTheStackAreExiledToo)
 {
     startGame();
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     Server_Player *watcherOwner = players[first];
     put(watcherOwner, "Test Watcher");
-    game->setActivePhase(9);
+    game->turn().setActivePhase(9);
     game->passTurn(); // the end-step trigger is offered onto the stack
     ASSERT_EQ(zone(watcherOwner, ZoneNames::STACK)->getCards().size(), 1);
     ASSERT_TRUE(zone(watcherOwner, ZoneNames::STACK)->getCards().first()->isOfferedTrigger());
     const int exileBefore = zone(watcherOwner, ZoneNames::EXILE)->getCards().size();
-    const int now = game->getActivePlayer();
+    const int now = game->turn().getActivePlayer();
     Server_Player *caster = players[now];
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test End Turn", ZoneNames::STACK), ges), Response::RespOk);
     EXPECT_EQ(stackTotal(game), 0);
-    EXPECT_NE(game->getActivePlayer(), now);
+    EXPECT_NE(game->turn().getActivePlayer(), now);
     // The ability is a token: moving it off the stack ends it, nothing lands in exile.
     EXPECT_EQ(zone(watcherOwner, ZoneNames::EXILE)->getCards().size(), exileBefore);
 }
@@ -222,56 +222,56 @@ TEST_F(EndturnTest, AbilitiesOnTheStackAreExiledToo)
 TEST_F(EndturnTest, RestOfTheChainRunsBeforeTheTurnEnds)
 {
     startGame();
-    const int before = game->getActivePlayer();
+    const int before = game->turn().getActivePlayer();
     Server_Player *caster = players[before];
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     const int hand = zone(caster, ZoneNames::HAND)->getCards().size();
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test End Chain", ZoneNames::STACK), ges), Response::RespOk);
     EXPECT_EQ(zone(caster, ZoneNames::HAND)->getCards().size(), hand + 1);
-    EXPECT_NE(game->getActivePlayer(), before);
+    EXPECT_NE(game->turn().getActivePlayer(), before);
 }
 
 TEST_F(EndturnTest, UndoIsRefusedAndChangesNothing)
 {
     startGame();
-    const int before = game->getActivePlayer();
+    const int before = game->turn().getActivePlayer();
     Server_Player *caster = players[before];
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     GameEventStorage ges;
     ASSERT_EQ(resolve(caster, put(caster, "Test End Turn", ZoneNames::STACK), ges), Response::RespOk);
-    const int now = game->getActivePlayer();
+    const int now = game->turn().getActivePlayer();
     GameEventStorage undoGes;
     EXPECT_NE(undoResolve(caster, undoGes), Response::RespOk);
-    EXPECT_EQ(game->getActivePlayer(), now);
+    EXPECT_EQ(game->turn().getActivePlayer(), now);
     EXPECT_EQ(zone(caster, ZoneNames::GRAVE)->getCards().last()->getName(), QStringLiteral("Test End Turn"));
 }
 
 TEST_F(EndturnTest, ExtraParameterStaysManual)
 {
     startGame();
-    const int before = game->getActivePlayer();
+    const int before = game->turn().getActivePlayer();
     Server_Player *caster = players[before];
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     GameEventStorage ges;
     Server_Card *spell = put(caster, "Test End Bad", ZoneNames::STACK);
     const int gapsBefore = game->gapRecorder().total();
     EXPECT_EQ(resolve(caster, spell, ges), Response::RespContextError);
     EXPECT_GT(game->gapRecorder().total(), gapsBefore); // the refusal is on record
-    EXPECT_EQ(game->getActivePlayer(), before);
+    EXPECT_EQ(game->turn().getActivePlayer(), before);
     EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::STACK));
 }
 
 TEST_F(EndturnTest, AutomationOffLeavesTheTurnAlone)
 {
     startGame(false, false);
-    const int before = game->getActivePlayer();
+    const int before = game->turn().getActivePlayer();
     Server_Player *caster = players[before];
     GameEventStorage ges;
     Server_Card *spell = put(caster, "Test End Turn", ZoneNames::STACK);
     const int exileBefore = zone(caster, ZoneNames::EXILE)->getCards().size();
     resolve(caster, spell, ges);
-    EXPECT_EQ(game->getActivePlayer(), before);
+    EXPECT_EQ(game->turn().getActivePlayer(), before);
     EXPECT_EQ(zone(caster, ZoneNames::EXILE)->getCards().size(), exileBefore);
     EXPECT_NE(spell->getZone()->getName(), QString(ZoneNames::EXILE));
 }

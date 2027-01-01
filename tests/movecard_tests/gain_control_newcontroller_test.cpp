@@ -136,8 +136,8 @@ TEST_F(GainControlNewcontrollerTest, TriggeredPlayerTakesTheCardAndUndoGivesItBa
 {
     startGame();
     put(players[0], "Test Envy");
-    game->setActivePlayer(1);
-    game->setActivePhase(1);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePhase(1);
     Server_Card *offer = nullptr;
     for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
         if (card->isOfferedTrigger()) {

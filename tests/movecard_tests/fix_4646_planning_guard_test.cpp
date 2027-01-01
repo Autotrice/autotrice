@@ -139,7 +139,7 @@ const QRegularExpression &forbidden()
 {
     static const QRegularExpression re(QStringLiteral(
         R"(\b(note(?!ResolveGaps?\b)[A-Z]\w*|sendGameEvent\w*|enqueueGameEvent|setXPaid|setOptionalCostPaid|)"
-        R"(setBestowed|setBargained|setTeamwork|setGiftPromisedTo)\s*\(|\bEvent_GameSay\b|\bnotice\s*\()"));
+        R"(setCastAs|setCastMode|clearCastMode|setBargained|setTeamwork|setGiftPromisedTo)\s*\(|\bEvent_GameSay\b|\bnotice\s*\()"));
     return re;
 }
 
@@ -280,9 +280,9 @@ const Allowed kAllowed[] = {
      "the bargain answer; PlanStateGuard restores it"},
     {"server_card_effects.cpp", "CardEffectResolver::resolveImpl", "card->setTeamwork(paid);", 1,
      "the teamwork answer; PlanStateGuard restores it"},
-    {"server_card_effects.cpp", "CardEffectResolver::resolveImpl", "card->setBestowed(false);", 1,
+    {"server_card_effects.cpp", "CardEffectResolver::resolveImpl", "card->clearCastMode(CastMode::Bestow);", 1,
      "CR 702.103e: a bestowed spell that lost its target is planned as a creature; set back when it pauses or refuses"},
-    {"server_card_effects.cpp", "CardEffectResolver::resolveImpl", "card->setBestowed(true);", 1,
+    {"server_card_effects.cpp", "CardEffectResolver::resolveImpl", "card->setCastMode(CastMode::Bestow);", 1,
      "the bestow restore after a pause or refusal"},
     {"effects/draw_handler.cpp", "planReplaced", "st.noteDrawn(who, count);", 1,
      "the plan's own library ledger, not the game"},

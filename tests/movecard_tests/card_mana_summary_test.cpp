@@ -284,7 +284,7 @@ protected:
     {
         GameCommand command;
         command.MutableExtension(Command_NextTurn::ext);
-        send(players[game->getActivePlayer()], command);
+        send(players[game->turn().getActivePlayer()], command);
     }
 
     static QPair<int, int> keyOf(const Server_Card *card)
@@ -459,7 +459,7 @@ TEST_F(CardManaSummaryTest, AManaCreatureIsSickUntilItsControllersNextTurn)
 
     nextTurn(); // the opponent's turn
     nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     EXPECT_EQ(ability(shownMana(elf), "G").refusal(), ServerInfo_CardMana::NONE);
     expectOfferedByCheckAny(elf);
     expectSameAsRejoining();
@@ -595,7 +595,7 @@ TEST_F(CardManaSummaryManualTest, AGameWithoutAutomationSaysNothing)
 {
     Server_Card *grove = put(players[0], "Test Grove", ZoneNames::TABLE);
     ASSERT_NE(grove, nullptr);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     for (auto *ui : uis) {
         EXPECT_TRUE(ui->shown.isEmpty());
         EXPECT_TRUE(ui->entries.isEmpty());

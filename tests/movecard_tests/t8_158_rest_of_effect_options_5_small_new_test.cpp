@@ -208,10 +208,10 @@ TEST_F(EffectOptionsTest, YourLastCombatBarsThePreviousCombatsModes)
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePlayer(p->getPlayerId());
+    game->turn().setActivePlayer(p->getPlayerId());
     Server_Card *echo = put(p, "Test Echo", ZoneNames::TABLE);
     ASSERT_NE(echo, nullptr);
-    game->setActivePhase(4); // the first combat begins
+    game->turn().setActivePhase(4); // the first combat begins
     ASSERT_EQ(game->getTurnHistory()->combatsBegun, 1);
 
     // First combat: every mode is offered; pick Draw.
@@ -234,8 +234,8 @@ TEST_F(EffectOptionsTest, YourLastCombatBarsThePreviousCombatsModes)
     ASSERT_EQ(answer(p, ask.prompt().prompt_id(), {1}, g3), Response::RespOk);
 
     // A second combat in the same turn: both modes picked in the first one are barred.
-    game->setActivePhase(9);
-    game->setActivePhase(4);
+    game->turn().setActivePhase(9);
+    game->turn().setActivePhase(4);
     ASSERT_EQ(game->getTurnHistory()->combatsBegun, 2);
     Server_Card *third = activate(p, echo, 0);
     GameEventStorage ges3;
@@ -250,8 +250,8 @@ TEST_F(EffectOptionsTest, YourLastCombatBarsTheLastCombatAcrossTurnsAndOnlyForIt
     Server_Player *p = players[0];
     Server_Card *echo = put(p, "Test Echo", ZoneNames::TABLE);
     ASSERT_NE(echo, nullptr);
-    game->setActivePlayer(p->getPlayerId());
-    game->setActivePhase(4);
+    game->turn().setActivePlayer(p->getPlayerId());
+    game->turn().setActivePhase(4);
     CardRulesState::CharmPick pick;
     pick.ability = "DBDraw,DBGain,DBHurt";
     pick.epoch = game->getTurnEpoch();
@@ -259,11 +259,11 @@ TEST_F(EffectOptionsTest, YourLastCombatBarsTheLastCombatAcrossTurnsAndOnlyForIt
     pick.playerId = p->getPlayerId();
     pick.modes = {"DBDraw"};
     echo->charmPicks().append(pick);
-    game->nextTurn(true);
-    game->nextTurn(true);
-    ASSERT_EQ(game->getActivePlayer(), p->getPlayerId());
+    game->turn().nextTurn(true);
+    game->turn().nextTurn(true);
+    ASSERT_EQ(game->turn().getActivePlayer(), p->getPlayerId());
     ASSERT_NE(game->getTurnEpoch(), pick.epoch);
-    game->setActivePhase(4); // a combat in a later turn
+    game->turn().setActivePhase(4); // a combat in a later turn
     const rules::ScriptAbility charm =
         rules::ScriptAbility::parse("DB$ Charm | Choices$ DBDraw,DBGain,DBHurt | ChoiceRestriction$ YourLastCombat");
     EXPECT_TRUE(effecthandlers::charmModeBarred(echo, game, p->getPlayerId(), charm, "DBDraw"));
@@ -276,7 +276,7 @@ TEST_F(EffectOptionsTest, YourLastCombatIsTheLastCombatEvenWhenNothingWasPickedI
 {
     startGame();
     Server_Player *p = players[0];
-    game->setActivePlayer(p->getPlayerId());
+    game->turn().setActivePlayer(p->getPlayerId());
     Server_Card *echo = put(p, "Test Echo", ZoneNames::TABLE);
     ASSERT_NE(echo, nullptr);
     const rules::ScriptAbility charm =
@@ -284,7 +284,7 @@ TEST_F(EffectOptionsTest, YourLastCombatIsTheLastCombatEvenWhenNothingWasPickedI
     const auto barred = [&](const char *mode) {
         return effecthandlers::charmModeBarred(echo, game, p->getPlayerId(), charm, mode);
     };
-    game->setActivePhase(4);
+    game->turn().setActivePhase(4);
     CardRulesState::CharmPick pick;
     pick.ability = "DBDraw,DBGain,DBHurt";
     pick.epoch = game->getTurnEpoch();
@@ -294,18 +294,18 @@ TEST_F(EffectOptionsTest, YourLastCombatIsTheLastCombatEvenWhenNothingWasPickedI
     echo->charmPicks().append(pick);
 
     // After that combat, in the same turn's second main phase, it is the last combat: Draw is barred.
-    game->setActivePhase(9);
+    game->turn().setActivePhase(9);
     EXPECT_TRUE(barred("DBDraw"));
     EXPECT_FALSE(barred("DBGain"));
 
     // The next combat: the pick was made in its previous combat, so Draw is barred.
-    game->setActivePhase(4);
+    game->turn().setActivePhase(4);
     ASSERT_EQ(game->getTurnHistory()->combatsBegun, 2);
     EXPECT_TRUE(barred("DBDraw"));
 
     // The combat after that: nothing was picked in combat 2, so every mode is offered again.
-    game->setActivePhase(9);
-    game->setActivePhase(4);
+    game->turn().setActivePhase(9);
+    game->turn().setActivePhase(4);
     ASSERT_EQ(game->getTurnHistory()->combatsBegun, 3);
     EXPECT_FALSE(barred("DBDraw"));
     EXPECT_FALSE(barred("DBGain"));

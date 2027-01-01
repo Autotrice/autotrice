@@ -182,7 +182,7 @@ TEST_F(SickStateTest, ArrivalOnTheBattlefieldIsSickAndOtherZonesAreNot)
 TEST_F(SickStateTest, ClearedAtTheControllersTurnStartNotTheOpponents)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *mine = players[active];
     Server_Player *other = players[1 - active];
     Server_Card *mineBear = move(mine, "Test Bear", ZoneNames::DECK, ZoneNames::TABLE);
@@ -201,7 +201,7 @@ TEST_F(SickStateTest, ClearedAtTheControllersTurnStartNotTheOpponents)
 TEST_F(SickStateTest, RepositioningOnTheBattlefieldKeepsItCleared)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Card *bear = move(players[active], "Test Bear", ZoneNames::DECK, ZoneNames::TABLE);
     ASSERT_NE(bear, nullptr);
     ASSERT_EQ(nextTurn(players[active]), Response::RespOk);
@@ -218,7 +218,7 @@ TEST_F(SickStateTest, RepositioningOnTheBattlefieldKeepsItCleared)
 TEST_F(SickStateTest, ControlChangeMakesItSickUnderTheNewController)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *mine = players[active];
     Server_Player *other = players[1 - active];
     Server_Card *bear = move(mine, "Test Bear", ZoneNames::DECK, ZoneNames::TABLE);
@@ -288,12 +288,12 @@ TEST_F(SickStateTest, UntilEndOfTurnHasteIsReportedAndExpires)
     buff.targetPlayerId = players[0]->getPlayerId();
     buff.targetCardId = bear->getId();
     buff.addKeywords = {QStringLiteral("Haste")};
-    game->addEotBuffs({buff});
+    game->buffs().addEotBuffs({buff});
     GameEventStorage ges;
     game->recomputeStatics(ges);
     EXPECT_TRUE(bear->getHasteReported());
     EXPECT_TRUE(infoOf(bear).has_haste());
-    ASSERT_EQ(nextTurn(players[game->getActivePlayer()]), Response::RespOk); // the buffs end with the turn
+    ASSERT_EQ(nextTurn(players[game->turn().getActivePlayer()]), Response::RespOk); // the buffs end with the turn
     EXPECT_FALSE(bear->getHasteReported());
     EXPECT_FALSE(infoOf(bear).has_haste());
 }

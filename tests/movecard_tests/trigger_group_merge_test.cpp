@@ -637,10 +637,10 @@ TEST_F(TriggerMergeFixture, AnOpponentsSpellBetweenTheOffersStopsTheMerge)
     enterSeparately(players[0], 1);
     const QList<Server_Card *> tokens = offers(players[0]);
     ASSERT_EQ(tokens.size(), 2);
-    ASSERT_LT(game->globalStackIndexOf(players[0]->getPlayerId(), tokens[0]->getId()),
-              game->globalStackIndexOf(players[1]->getPlayerId(), bolt->getId()));
-    ASSERT_LT(game->globalStackIndexOf(players[1]->getPlayerId(), bolt->getId()),
-              game->globalStackIndexOf(players[0]->getPlayerId(), tokens[1]->getId()));
+    ASSERT_LT(game->stack().globalStackIndexOf(players[0]->getPlayerId(), tokens[0]->getId()),
+              game->stack().globalStackIndexOf(players[1]->getPlayerId(), bolt->getId()));
+    ASSERT_LT(game->stack().globalStackIndexOf(players[1]->getPlayerId(), bolt->getId()),
+              game->stack().globalStackIndexOf(players[0]->getPlayerId(), tokens[1]->getId()));
     GameEventStorage below;
     EXPECT_EQ(merge(players[0], tokens[0], below), Response::RespContextError);
     GameEventStorage above;

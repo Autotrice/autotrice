@@ -84,7 +84,7 @@ public:
             }
         }
         for (auto it = sacrificed.cbegin(); it != sacrificed.cend(); ++it) {
-            resolvearms::Step step{resolvearms::Step::LeaveBattlefield, {}, 0};
+            resolvearms::Step step{stepkind::LeaveBattlefield, {}, 0};
             step.sacrificed = true;
             step.destination = it.key();
             step.cards = it.value();
@@ -96,7 +96,7 @@ public:
             }
         }
         for (Server_Player *p : discarders) {
-            resolvearms::Step step{resolvearms::Step::Discard, {p}, 0};
+            resolvearms::Step step{stepkind::Discard, {p}, 0};
             step.discarded = discarded.value(p);
             step.causeControllerId = casterId;
             resolvearms::executeDiscardStep(game, step, ges, undoSteps);
@@ -148,7 +148,7 @@ public:
         // APNAP: the choices go in turn order from the active player.
         Server_Player *start = ctx.caster;
         for (Server_Player *p : ctx.players) {
-            if (ctx.game && p->getPlayerId() == ctx.game->getActivePlayer()) {
+            if (ctx.game && p->getPlayerId() == ctx.game->turn().getActivePlayer()) {
                 start = p;
             }
         }
@@ -325,15 +325,6 @@ public:
                                                                ctx.caster ? ctx.caster->getPlayerId() : -1));
         }
         return {};
-    }
-
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {};
-    }
-
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
-    {
     }
 };
 

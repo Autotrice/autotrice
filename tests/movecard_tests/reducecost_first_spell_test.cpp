@@ -262,7 +262,7 @@ TEST_F(ReducecostFirstSpellTest, AConditionThatFailsLeavesTheCostAlone)
     ASSERT_NE(bear, nullptr);
     for (int i = 0; i < 2; ++i) {
         Server_Player *p = players[i];
-        const bool ownTurn = game->getActivePlayer() == p->getPlayerId();
+        const bool ownTurn = game->turn().getActivePlayer() == p->getPlayerId();
         // Off-turn the static doesn't apply, so an open question about targets or earlier casts leaves nothing open.
         const char *open = ownTurn ? "3 (vetoed)" : "3";
         EXPECT_EQ(aimedPrice(p, put(p, "Test Zap", ZoneNames::STACK), bear, open), ownTurn ? "2" : "3");

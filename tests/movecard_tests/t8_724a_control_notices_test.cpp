@@ -303,7 +303,7 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-        const int first = game->getActivePlayer();
+        const int first = game->turn().getActivePlayer();
         QList<int> ids;
         for (Server_AbstractParticipant *participant : game->getParticipants()) {
             ids.append(participant->getPlayerId());
@@ -454,7 +454,7 @@ TEST_F(ControlPlayerTest, TableIsToldWhenControlStartsAndEnds)
     EXPECT_TRUE(noticesOf(alice, Event_GameLogNotice::TURN_CONTROL_STARTED).isEmpty());
 
     ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
-    ASSERT_EQ(game->turnControllerOf(bobSeat), aliceSeat);
+    ASSERT_EQ(game->turn().turnControllerOf(bobSeat), aliceSeat);
     for (const TestHandler *h : {&alice, &bob}) {
         const auto started = noticesOf(*h, Event_GameLogNotice::TURN_CONTROL_STARTED);
         ASSERT_EQ(started.size(), 1);

@@ -234,7 +234,7 @@ public:
             event.subjectZoneChanges = card->getZoneChanges();
             event.controllerId = controller->getPlayerId();
             serverrules::applyPublicIdentity(event, card);
-            event.turnPlayerId = controller->getGame()->getActivePlayer();
+            event.turnPlayerId = controller->getGame()->turn().getActivePlayer();
             event.firstTimeSaddled = true;
             controller->getGame()->noteTriggerEvent(event);
         }
@@ -270,7 +270,7 @@ public:
         event.subjectZoneChanges = card->getZoneChanges();
         event.controllerId = controller->getPlayerId();
         serverrules::applyPublicIdentity(event, card);
-        event.turnPlayerId = controller->getGame()->getActivePlayer();
+        event.turnPlayerId = controller->getGame()->turn().getActivePlayer();
         event.crewCard = creature;
         event.crewControllerId = controller->getPlayerId();
         event.crewCount = 1;

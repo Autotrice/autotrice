@@ -420,7 +420,7 @@ TEST_F(MayPlayLimitTest, LimitOfTwoOffersTwoPlaysThenStopsUntilTheNextTurn)
     moveFrom(p, ZoneNames::GRAVE, b, ZoneNames::TABLE);
     EXPECT_TRUE(permissions(me).isEmpty()) << "both plays spent: the third card is hidden";
 
-    ASSERT_EQ(nextTurn(playerById(game->getActivePlayer())), Response::RespOk);
+    ASSERT_EQ(nextTurn(playerById(game->turn().getActivePlayer())), Response::RespOk);
     const auto after = permissions(me);
     ASSERT_EQ(after.size(), 1) << "a new turn resets the budget";
     EXPECT_EQ(after.first().cardId, c->getId());
@@ -444,7 +444,7 @@ TEST_F(MayPlayLimitTest, APlayedCardThatComesBackStaysSpent)
     moveFrom(p, ZoneNames::TABLE, a, ZoneNames::GRAVE);
     EXPECT_EQ(permissions(me).size(), 2) << "a played card that returns is not offered again this turn";
 
-    ASSERT_EQ(nextTurn(playerById(game->getActivePlayer())), Response::RespOk);
+    ASSERT_EQ(nextTurn(playerById(game->turn().getActivePlayer())), Response::RespOk);
     EXPECT_EQ(permissions(me).size(), 3) << "the next turn gives the budget back";
 }
 
@@ -591,7 +591,7 @@ TEST_F(MayPlayLimitTest, ASharedTypeWithAnExiledCardReducesTheCost)
 TEST_F(MayPlayLimitTest, AnotherPlayersAltCostAppliesToTheActivePlayer)
 {
     startGameWith(makeLimitDeck());
-    Server_Player *active = playerById(game->getActivePlayer());
+    Server_Player *active = playerById(game->turn().getActivePlayer());
     Server_Player *other = players[0] == active ? players[1] : players[0];
     put(other, "Test Alt Owner", ZoneNames::TABLE);
     Server_Card *bear = put(active, "Test Bear", ZoneNames::GRAVE);

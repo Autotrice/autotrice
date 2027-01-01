@@ -159,9 +159,9 @@ void Server_AbstractParticipant::getProperties(ServerInfo_PlayerProperties &resu
         result.set_test_player(true);
         result.set_test_player_controller_id(testPlayerControllerId);
     }
-    if (const int controller = game->turnControllerOf(playerId); controller >= 0) {
+    if (const int controller = game->turn().turnControllerOf(playerId); controller >= 0) {
         result.set_turn_controller_id(controller);
-        if (game->turnControlIsCombatOnly(playerId)) {
+        if (game->turn().turnControlIsCombatOnly(playerId)) {
             result.set_turn_control_combat_only(true);
         }
     }
@@ -852,7 +852,7 @@ Response::ResponseCode Server_AbstractParticipant::cmdSetActivePhase(const Comma
         return Response::RespContextError;
     }
 
-    game->setActivePhase(cmd.phase());
+    game->turn().setActivePhase(cmd.phase());
 
     return Response::RespOk;
 }
@@ -901,7 +901,7 @@ Response::ResponseCode Server_AbstractParticipant::cmdReverseTurn(const Command_
 
     // With the rules on, the turn order is the table's: the active player or a judge turns it round.
     if (!isJudge() && ges.getForcedByJudge() == -1 && (game->getCommanderRules() || game->getAutomateCardEffects()) &&
-        game->getActivePlayer() != playerId) {
+        game->turn().getActivePlayer() != playerId) {
         return Response::RespContextError;
     }
 
@@ -1084,7 +1084,7 @@ MovedPermanentSpell movedPermanentSpell(Server_Game *game, int playerId, const G
     }
     moved.card = card;
     moved.stackIndex = qMax(0, int(stack->getCards().indexOf(card)));
-    moved.globalIndex = game->globalStackIndexOf(playerId, card->getId());
+    moved.globalIndex = game->stack().globalStackIndexOf(playerId, card->getId());
     // #2017: the history is published to every player; a face-down spell stays nameless (CR 708.5).
     const serverrules::CardPublicIdentity identity =
         serverrules::publicIdentityOf(card, move.cards_to_move().card(0).face_down());
@@ -1444,14 +1444,14 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
             g->offerOpeningHandEffects(ges);
         }
         // Step auto-advance, once this command's offers and prompts are in place so "nothing waits" is accurate.
-        const bool handDraw = type == GameCommand::DRAW_CARDS && g->getActivePlayer() == getPlayerId();
+        const bool handDraw = type == GameCommand::DRAW_CARDS && g->turn().getActivePlayer() == getPlayerId();
         const bool combatConfirmed = type == GameCommand::CONFIRM_COMBAT;
         // A hand draw that a waiting trigger held back is finished by whoever resolves or declines what waits (the
         // move that declines an offered trigger counts too), as long as the draw step is still the current step.
         constexpr int drawPhase = 2;
-        Server_AbstractParticipant *const active = g->getParticipants().value(g->getActivePlayer(), nullptr);
+        Server_AbstractParticipant *const active = g->getParticipants().value(g->turn().getActivePlayer(), nullptr);
         const bool drawHopPending = !handDraw && active && active->pendingDrawHopEpoch == g->getTurnHistoryEpoch() &&
-                                    g->getActivePhase() == drawPhase;
+                                    g->turn().getActivePhase() == drawPhase;
         const bool turnStart = g->takeTurnStart() && (type == GameCommand::NEXT_TURN ||
                                                       type == GameCommand::KEEP_HAND_SIZE || cleanupHoldReleased);
         // A rewind holds the server's step advance until a player acts; an undo itself is not that action.
@@ -1462,14 +1462,14 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
             type == GameCommand::DEAL_COMBAT_DAMAGE || type == GameCommand::RESOLVE_CARD ||
             type == GameCommand::PROMPT_RESPONSE || (drawHopPending && type == GameCommand::MOVE_CARD) ||
             g->heldHopReady()) {
-            const int phaseBefore = g->getActivePhase();
+            const int phaseBefore = g->turn().getActivePhase();
             g->autoPassSteps(ges, handDraw || drawHopPending, combatConfirmed, turnStart);
-            if (g->getActivePhase() != phaseBefore) {
+            if (g->turn().getActivePhase() != phaseBefore) {
                 g->applySbasAfterStepChange(ges); // the checks above ran before the step changed
             }
         }
         if (active && (handDraw || drawHopPending || active->pendingDrawHopEpoch >= 0)) {
-            const bool stillWaiting = g->getActivePhase() == drawPhase && g->getActivePlayer() >= 0;
+            const bool stillWaiting = g->turn().getActivePhase() == drawPhase && g->turn().getActivePlayer() >= 0;
             active->pendingDrawHopEpoch =
                 (stillWaiting && (handDraw || drawHopPending)) ? g->getTurnHistoryEpoch() : -1;
         }

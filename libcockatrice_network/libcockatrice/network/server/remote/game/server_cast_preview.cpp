@@ -15,12 +15,12 @@ CastPreviewOverlay::~CastPreviewOverlay()
         return;
     }
     bool changed = false;
-    if (bestowedHeld && card->isBestowed() != wasBestowed) {
-        card->setBestowed(wasBestowed);
+    if (bestowedHeld && (card->castAs().mode == CastMode::Bestow) != wasBestowed) {
+        wasBestowed ? card->setCastMode(CastMode::Bestow) : card->clearCastMode(CastMode::Bestow);
         changed = true;
     }
-    if (prototypedHeld && card->isPrototyped() != wasPrototyped) {
-        card->setPrototyped(wasPrototyped);
+    if (prototypedHeld && (card->castAs().mode == CastMode::Prototype) != wasPrototyped) {
+        wasPrototyped ? card->setCastMode(CastMode::Prototype) : card->clearCastMode(CastMode::Prototype);
         changed = true;
     }
     if (castInfoHeld) {
@@ -41,8 +41,8 @@ void CastPreviewOverlay::watchMarks()
     if (!card) {
         return;
     }
-    wasBestowed = card->isBestowed();
-    wasPrototyped = card->isPrototyped();
+    wasBestowed = card->castAs().mode == CastMode::Bestow;
+    wasPrototyped = card->castAs().mode == CastMode::Prototype;
     bestowedHeld = true;
     prototypedHeld = true;
 }

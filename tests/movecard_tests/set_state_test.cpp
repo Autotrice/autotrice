@@ -598,7 +598,7 @@ protected:
         ASSERT_EQ(players[0]->setCardAttrHelper(ges, players[0]->getPlayerId(), ZoneNames::TABLE, gisela->getId(),
                                                 AttrTapped, QStringLiteral("1")),
                   Response::RespOk);
-        game->setActivePhase(kEndStep);
+        game->turn().setActivePhase(kEndStep);
         Server_Card *offer = offerOn(players[0]);
         ASSERT_NE(offer, nullptr);
         ASSERT_EQ(resolve(players[0], offer), Response::RespOk);
@@ -718,7 +718,7 @@ TEST_F(MeldPairTest, AMeldWithoutBrunaIsRefused)
     startGame();
     gisela = enter(players[0], "Test Creature Alpha");
     ASSERT_NE(gisela, nullptr);
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     // The intervening if (IsPresent2$) keeps the trigger off the stack; if it were offered, the resolve refuses.
     if (Server_Card *offer = offerOn(players[0])) {
         EXPECT_EQ(resolve(players[0], offer), Response::RespContextError);

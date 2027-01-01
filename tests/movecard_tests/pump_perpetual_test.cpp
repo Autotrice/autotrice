@@ -181,7 +181,7 @@ protected:
     {
         int power = 0;
         int toughness = 0;
-        game->eotDeltaOf(players[0]->getPlayerId(), card->getId(), power, toughness);
+        game->buffs().eotDeltaOf(players[0]->getPlayerId(), card->getId(), power, toughness);
         return power;
     }
 };
@@ -210,11 +210,11 @@ TEST_F(PumpPerpetualTest, FollowsTheCardThroughZonesAndTurns)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(powerOf(bear), 1);
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_EQ(powerOf(bear), 1);
     move(bear, ZoneNames::GRAVE);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().targetCardId, EndOfTurnBuff::kOffBattlefield);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().targetCardId, EndOfTurnBuff::kOffBattlefield);
     move(bear, ZoneNames::TABLE);
     EXPECT_EQ(powerOf(bear), 1);
 }
@@ -228,7 +228,7 @@ TEST_F(PumpPerpetualTest, UndoRemovesItAfterTheCardMoved)
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(PumpPerpetualTest, PumpZoneHandBuffsTheCardUntilItIsCast)
@@ -239,9 +239,9 @@ TEST_F(PumpPerpetualTest, PumpZoneHandBuffsTheCardUntilItIsCast)
     Server_Card *spell = put(players[0], "Test Lesson", ZoneNames::STACK);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().duration.card.data(), bear);
-    EXPECT_NE(game->getEotBuffs().first().duration.card.data(), theirs);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().duration.card.data(), bear);
+    EXPECT_NE(game->buffs().getEotBuffs().first().duration.card.data(), theirs);
     move(bear, ZoneNames::TABLE);
     EXPECT_EQ(powerOf(bear), 2);
 }

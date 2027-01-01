@@ -142,7 +142,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -570,7 +570,7 @@ protected:
         startGame();
         place(players[0], "Test Watcher", ZoneNames::TABLE);
         Server_Card *room = castRoom("Test Lobby");
-        game->setActivePhase(3);
+        game->turn().setActivePhase(3);
         for (Server_Card *offer : offers(players[0])) {
             resolveOffer(offer);
         }
@@ -640,7 +640,7 @@ TEST_F(RoomUnlockTest, AGlimmerThatChangesNothingIsNotNamedInTheNotice)
     place(players[0], "Test Glimmer", ZoneNames::TABLE);
     Server_Card *room = castRoom("Test Chapel", "Test Chapel");
     ASSERT_NE(room, nullptr);
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     setPool(players[0], "w", 1);
     GameCommand command;
     auto *cmd = command.MutableExtension(Command_ActivateAbility::ext);
@@ -715,7 +715,7 @@ TEST_F(RoomUnlockTest, UndoManaLocksOnlyTheDoorItOpened)
     Server_Card *room = place(players[0], "Test Lobby", ZoneNames::TABLE);
     ASSERT_NE(room, nullptr);
     ASSERT_TRUE(room->getUnlockedDoors().isEmpty());
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     setPool(players[0], "w", 1);
     setPool(players[0], "x", 1);
     ASSERT_EQ(unlock(players[0], room, "Test Lobby"), Response::RespOk);
@@ -736,7 +736,7 @@ TEST_F(RoomUnlockTest, UndoManaOfTheFirstDoorSendsAnEmptyFace)
     Server_Card *room = place(players[0], "Test Lobby", ZoneNames::TABLE);
     ASSERT_NE(room, nullptr);
     ASSERT_TRUE(room->getUnlockedDoors().isEmpty());
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     setPool(players[0], "w", 1);
     setPool(players[0], "x", 1);
     ASSERT_EQ(unlock(players[0], room, "Test Lobby"), Response::RespOk);
@@ -769,7 +769,7 @@ TEST_F(RoomUnlockTest, UndoManaIsRefusedWhenTheDoorIsNoLongerOpen)
     startGame();
     Server_Card *room = place(players[0], "Test Lobby", ZoneNames::TABLE);
     ASSERT_NE(room, nullptr);
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     setPool(players[0], "w", 1);
     setPool(players[0], "x", 1);
     ASSERT_EQ(unlock(players[0], room, "Test Lobby"), Response::RespOk);
@@ -785,7 +785,7 @@ TEST_F(RoomUnlockTest, GlimmerLeavesAColoredOnlyDoorUnchanged)
     place(players[0], "Test Glimmer", ZoneNames::TABLE);
     Server_Card *room = castRoom("Test Chapel", "Test Chapel");
     ASSERT_NE(room, nullptr);
-    game->setActivePhase(3);
+    game->turn().setActivePhase(3);
     for (Server_Card *offer : offers(players[0])) {
         resolveOffer(offer);
     }
@@ -809,7 +809,7 @@ TEST_F(RoomUnlockTest, RefusedOnTheOpponentsTurnAndNothingIsPaid)
 {
     Server_Card *room = readyRoom();
     ASSERT_NE(room, nullptr);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     setPool(players[0], "b", 1);
     setPool(players[0], "x", 2);
     EXPECT_NE(unlock(players[0], room, "Test Cellar"), Response::RespOk);
@@ -821,11 +821,11 @@ TEST_F(RoomUnlockTest, RefusedOutsideAMainPhase)
 {
     Server_Card *room = readyRoom();
     ASSERT_NE(room, nullptr);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     setPool(players[0], "b", 1);
     setPool(players[0], "x", 2);
     EXPECT_NE(unlock(players[0], room, "Test Cellar"), Response::RespOk);
-    EXPECT_EQ(totalPool(players[0]), 3) << "phase " << game->getActivePhase();
+    EXPECT_EQ(totalPool(players[0]), 3) << "phase " << game->turn().getActivePhase();
 }
 
 TEST_F(RoomUnlockTest, RefusedWithAnythingOnTheStack)

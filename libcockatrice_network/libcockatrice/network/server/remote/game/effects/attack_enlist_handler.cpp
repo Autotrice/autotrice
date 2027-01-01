@@ -179,15 +179,6 @@ public:
         out.effects.append(std::make_shared<EnlistPowerEffect>(attacker, ctx.caster, powerOf.value(chosen->getId())));
         return {};
     }
-
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {}; // the steps are the Tap family's own and the framework's EotBuff ones
-    }
-
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
-    {
-    }
 };
 
 } // namespace

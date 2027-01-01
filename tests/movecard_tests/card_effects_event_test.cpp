@@ -334,7 +334,7 @@ TEST_F(CardEffectsEventTest, APumpIsShownToEverybodyUntilTheTurnEnds)
         EXPECT_EQ(ui->entries, 1);
     }
 
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     expectAllShow(bear, QString(), {});
     expectSameAsRejoining();
 }

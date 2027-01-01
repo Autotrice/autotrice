@@ -494,7 +494,7 @@ TEST_F(InitiativeUndercityTest, FullUndercityPathForgeArenaCatacombsThroneAndCom
     GameEventStorage arenaRes;
     ASSERT_EQ(resolve(a, arenaOffer, arenaRes), Response::RespOk);
     bool sawGoad = false;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.targetCardId == oppBear->getId() && buff.goadedBy == 0) {
             sawGoad = true;
         }
@@ -535,7 +535,7 @@ TEST_F(InitiativeUndercityTest, FullUndercityPathForgeArenaCatacombsThroneAndCom
     ASSERT_NE(enteredBear, nullptr);
     EXPECT_EQ(enteredBear->getCounter(enteredBear->counterIdForType(QStringLiteral("P1P1"))), 3);
     bool sawHexproof = false;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.targetCardId == enteredBear->getId() && buff.addKeywords.contains(QStringLiteral("Hexproof"))) {
             sawHexproof = true;
         }
@@ -721,11 +721,11 @@ TEST_F(InitiativeUndercityTest, CombatDamageStealOffersOnceAndUndoWithdraws)
 
     Server_Card *bear1 = put(a, "Test Bear", ZoneNames::TABLE);
     Server_Card *bear2 = put(a, "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
+    game->turn().setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
     ASSERT_EQ(declare(a, bear1, 1), Response::RespOk);
     ASSERT_EQ(declare(a, bear2, 1), Response::RespOk);
     ASSERT_EQ(confirmCombat(a), Response::RespOk);
-    game->setActivePhase(combat::DECLARE_BLOCKERS_PHASE);
+    game->turn().setActivePhase(combat::DECLARE_BLOCKERS_PHASE);
     ASSERT_EQ(confirmBlocks(players[1]), Response::RespOk);
 
     CombatAssignment a1;
@@ -941,11 +941,11 @@ TEST_F(InitiativeUndercityTest, MonarchCombatDamageStealOffersOnceAndUndoWithdra
 
     Server_Card *bear1 = put(a, "Test Bear", ZoneNames::TABLE);
     Server_Card *bear2 = put(a, "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
+    game->turn().setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
     ASSERT_EQ(declare(a, bear1, b->getPlayerId()), Response::RespOk);
     ASSERT_EQ(declare(a, bear2, b->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirmCombat(a), Response::RespOk);
-    game->setActivePhase(combat::DECLARE_BLOCKERS_PHASE);
+    game->turn().setActivePhase(combat::DECLARE_BLOCKERS_PHASE);
     ASSERT_EQ(confirmBlocks(b), Response::RespOk);
 
     CombatAssignment a1;
@@ -1070,10 +1070,10 @@ TEST_F(InitiativeUndercityTest, MonarchCombatStealOfferAppearsWithoutCommanderRu
     game->setDesignationHolder(Command_SetDesignation::MONARCH, b->getPlayerId(), desigGes);
 
     Server_Card *bear = put(a, "Test Bear", ZoneNames::TABLE);
-    game->setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
+    game->turn().setActivePhase(combat::DECLARE_ATTACKERS_PHASE);
     ASSERT_EQ(declare(a, bear, b->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirmCombat(a), Response::RespOk);
-    game->setActivePhase(combat::DECLARE_BLOCKERS_PHASE);
+    game->turn().setActivePhase(combat::DECLARE_BLOCKERS_PHASE);
     ASSERT_EQ(confirmBlocks(b), Response::RespOk);
 
     CombatAssignment hit;

@@ -150,7 +150,7 @@ TEST_F(T81049CopypermanentImprinttokensTest, SupportCheckAcceptsImprintTokensAnd
 TEST_F(T81049CopypermanentImprinttokensTest, CopiesAttackOtherOpponentsAndUndo)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *shadow = put(players[0], "Test Shadow");
     ASSERT_NE(shadow, nullptr);
     ResponseContainer rc(0);
@@ -208,7 +208,7 @@ TEST_F(T81049CopypermanentImprinttokensTest, AutomationOffAutomatesNothing)
 {
     startGame(false, false);
     put(players[0], "Test Shadow");
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     EXPECT_FALSE(game->getCombat().isActive());
 }
 

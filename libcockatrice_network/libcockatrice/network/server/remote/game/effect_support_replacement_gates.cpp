@@ -73,7 +73,7 @@ bool cantPreventConditionHolds(Server_Game *game,
     const QList<Server_Player *> live = serverrules::livePlayers(game);
     rules::BoardView board =
         serverrules::buildBoard(live, library, controller, holder, serverrules::anyTypeChangingStatic(live, library));
-    board.yourTurn = game->getActivePlayer() == controller->getPlayerId();
+    board.yourTurn = game->turn().getActivePlayer() == controller->getPlayerId();
     if (const Server_Counter *life = controller->getCounters().value(Server_Player::LIFE_COUNTER_ID, nullptr)) {
         board.yourLife = life->getCount(); // buildBoard leaves it to the caller
     }

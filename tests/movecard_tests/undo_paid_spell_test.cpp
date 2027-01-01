@@ -117,7 +117,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->turn().setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -328,7 +328,7 @@ protected:
 
     Server_Player *active() const
     {
-        return players[game->getActivePlayer()];
+        return players[game->turn().getActivePlayer()];
     }
 };
 
@@ -431,7 +431,7 @@ TEST_F(UndoPaidSpellTest, ALifeChangeIsNotUndonePastAnotherPlayersAction)
 {
     startGame();
     Server_Player *p = active();
-    Server_Player *other = players[1 - game->getActivePlayer()];
+    Server_Player *other = players[1 - game->turn().getActivePlayer()];
     const int mine = counterOf(p, "life")->getCount();
     const int theirs = counterOf(other, "life")->getCount();
     ASSERT_EQ(changeCounter(p, "life", -3), Response::RespOk);
@@ -507,7 +507,7 @@ TEST_F(UndoPaidSpellTest, TwoCapturesOfAnUnchangedGameAreTheSame)
     buff.targetPlayerId = p->getPlayerId();
     buff.targetCardId = den->getId();
     buff.addPower = 1;
-    game->addEotBuffs({buff});
+    game->buffs().addEotBuffs({buff});
 
     const GameStateSnapshot before = GameStateSnapshot::capture(game);
     EXPECT_TRUE(before.sameAs(GameStateSnapshot::capture(game)));
@@ -762,7 +762,7 @@ TEST_F(UndoPaidSpellTest, AnotherPlayersUndoTakesThePaymentBackOnceApproved)
 {
     startGame();
     Server_Player *p = active();
-    Server_Player *other = players[1 - game->getActivePlayer()];
+    Server_Player *other = players[1 - game->turn().getActivePlayer()];
     Server_Card *grove = put(p, "Test Grove");
     Server_Card *sprout = put(p, "Test Sprout", ZoneNames::HAND);
     const QStringList start = dump();
@@ -1238,7 +1238,7 @@ protected:
     {
         startGame();
         p = active();
-        other = players[1 - game->getActivePlayer()];
+        other = players[1 - game->turn().getActivePlayer()];
         grove = put(p, "Test Grove");
         Server_Card *miller = put(p, "Test Miller");
         sprout = put(p, "Test Sprout", ZoneNames::HAND);

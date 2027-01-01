@@ -311,7 +311,7 @@ TEST_F(T8691Test, RealOubliettePhasesOutUntilItLeaves)
 
     // It doesn't phase in at its controller's untap step.
     ASSERT_EQ(nextTurnOf(players[0]), Response::RespOk);
-    EXPECT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    EXPECT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
     EXPECT_TRUE(bear->getPhasedOut());
 
     ASSERT_EQ(bury(players[0], oubliette), Response::RespOk);
@@ -587,7 +587,7 @@ TEST_F(T8691Test, TheConcedingControllerNeedNotBeTheActivePlayer)
     Server_Card *bear = put(players[2], "Test Bear", ZoneNames::TABLE);
     holdWithOubliette(bear);
     ASSERT_EQ(nextTurnOf(players[0]), Response::RespOk);
-    ASSERT_NE(game->getActivePlayer(), players[0]->getPlayerId());
+    ASSERT_NE(game->turn().getActivePlayer(), players[0]->getPlayerId());
     ResponseContainer rc(0);
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdConcede(Command_Concede(), rc, ges), Response::RespOk);

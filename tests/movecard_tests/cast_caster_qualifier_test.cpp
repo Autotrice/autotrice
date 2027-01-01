@@ -229,7 +229,7 @@ protected:
 TEST_F(CasterQualifierTest, NotActiveQualifierRefusesOnlyTheNonActivePlayer)
 {
     startGame();
-    const int activeId = game->getActivePlayer();
+    const int activeId = game->turn().getActivePlayer();
     Server_Player *active = players[activeId];
     Server_Player *other = players[1 - activeId];
     // The hush is controlled by the active player: it still binds the non-active caster, and never the active one.
@@ -245,7 +245,7 @@ TEST_F(CasterQualifierTest, NotActiveQualifierRefusesOnlyTheNonActivePlayer)
 TEST_F(CasterQualifierTest, ActivationFlashRespectsNotActiveCaster)
 {
     startGame();
-    const int activeId = game->getActivePlayer();
+    const int activeId = game->turn().getActivePlayer();
     Server_Player *active = players[activeId];
     Server_Player *other = players[1 - activeId];
     Server_Card *walker = place(active, "Off-Turn Walker", ZoneNames::DECK, ZoneNames::TABLE);

@@ -101,15 +101,15 @@ TEST_F(EotBuffHelpersTest, BuffIsAddedRecordedAndUndone)
 {
     QList<ResolveUndoStep> steps;
     ResolveUndoStep &step = effecthandlers::addEotBuffsWithUndo(game, {powerBuff()}, steps);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().addPower, 2);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().addPower, 2);
     ASSERT_EQ(steps.size(), 1);
     EXPECT_EQ(step.kind, ResolveUndoStep::EotBuff);
     EXPECT_EQ(step.playerId, players[0]->getPlayerId());
     EXPECT_EQ(step.cardId, bear->getId());
     ASSERT_EQ(step.addedBuffs.size(), 1);
     undo(steps.first());
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(EotBuffHelpersTest, HandlerKindKeepsItsFamily)

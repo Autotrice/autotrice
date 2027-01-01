@@ -178,8 +178,8 @@ protected:
 TEST_F(CantbecastFormsTest, OnlyOpponentCastsFromOutsideTheHandAreRefused)
 {
     startGame();
-    Server_Player *owner = players[(game->getActivePlayer() + 1) % 3];
-    Server_Player *other = players[game->getActivePlayer()];
+    Server_Player *owner = players[(game->turn().getActivePlayer() + 1) % 3];
+    Server_Player *other = players[game->turn().getActivePlayer()];
     ASSERT_NE(put(owner, "Hand Lock"), nullptr);
     // The grave card is placed first: put() takes from the hand before the deck.
     Server_Card *graveBear = put(other, "Test Bear", ZoneNames::GRAVE);
@@ -203,8 +203,8 @@ TEST_F(CantbecastFormsTest, OnlyOpponentCastsFromOutsideTheHandAreRefused)
 TEST_F(CantbecastFormsTest, AutomationOffRefusesNothing)
 {
     startGame(false, false);
-    Server_Player *owner = players[(game->getActivePlayer() + 1) % 3];
-    Server_Player *other = players[game->getActivePlayer()];
+    Server_Player *owner = players[(game->turn().getActivePlayer() + 1) % 3];
+    Server_Player *other = players[game->turn().getActivePlayer()];
     ASSERT_NE(put(owner, "Hand Lock"), nullptr);
     Server_Card *graveBear = put(other, "Test Bear", ZoneNames::GRAVE);
     ASSERT_NE(graveBear, nullptr);

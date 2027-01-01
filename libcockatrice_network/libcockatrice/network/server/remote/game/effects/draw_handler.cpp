@@ -135,16 +135,6 @@ public:
         return planDraw(link, ctx, out, affected);
     }
 
-    // A Draw never records a step of its own: the resolver's Draw step and RememberedDrawEffect carry their own undo.
-    QString checkUndo(Server_Game *, const ResolveUndoStep &) const override
-    {
-        return {};
-    }
-
-    void undo(Server_Game *, const ResolveUndoStep &, GameEventStorage &) const override
-    {
-    }
-
 private:
     /// One drawer that really draws: what it draws, and the effects its replacements plan (none for a plain draw).
     struct Drawer
@@ -510,11 +500,11 @@ private:
         if (!anyBody && !st.remember) {
             // A plain draw is the resolver's own step, so a late amount or guard applies to it.
             for (const Drawer &drawer : drawers) {
-                resolvearms::Step drawStep{resolvearms::Step::Draw, {drawer.who}, drawer.draws};
+                resolvearms::Step drawStep{stepkind::Draw, {drawer.who}, drawer.draws};
                 drawStep.reveal = st.reveal;
                 out.steps.append(drawStep);
                 if (drawer.loseLife > 0) {
-                    resolvearms::Step lossStep{resolvearms::Step::Life, {drawer.who}, -drawer.loseLife};
+                    resolvearms::Step lossStep{stepkind::Life, {drawer.who}, -drawer.loseLife};
                     lossStep.noLossCause = true;
                     out.steps.append(lossStep);
                 }

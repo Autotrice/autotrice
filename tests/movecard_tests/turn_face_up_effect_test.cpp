@@ -199,14 +199,14 @@ TEST_F(TurnFaceUpEffectTest, UndoGivesBackTheFaceDownTypes)
     types.addTypes = QStringList{QStringLiteral("Artifact")};
     types.whileFaceDown = true;
     types.duration = serverrules::Duration::permanent();
-    game->addEotBuffs({types});
+    game->buffs().addEotBuffs({types});
     ASSERT_EQ(castAt(p, "Test Unmask", wall), Response::RespOk);
     ASSERT_FALSE(wall->getFaceDown());
-    EXPECT_TRUE(game->getEotBuffs().isEmpty()) << "the types describe the face-down permanent only";
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty()) << "the types describe the face-down permanent only";
     ASSERT_EQ(send(p, Command_UndoResolve()), Response::RespOk);
     ASSERT_TRUE(wall->getFaceDown());
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_TRUE(game->getEotBuffs().first() == types);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_TRUE(game->buffs().getEotBuffs().first() == types);
 }
 
 TEST_F(TurnFaceUpEffectTest, AnOpponentsFaceDownCreatureTurnsUpUnderItsController)

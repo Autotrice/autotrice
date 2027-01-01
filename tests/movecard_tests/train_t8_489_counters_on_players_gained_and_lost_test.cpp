@@ -137,7 +137,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -307,7 +307,7 @@ TEST_F(PlayerCountersTest, PlayerTurnGateOffersOnlyOnTheWatchersTurn)
     ASSERT_TRUE(offers(players[0]).isEmpty());
 
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
     activateAndResolve(players[0], giver, 0);
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "not its controller's turn";
 }

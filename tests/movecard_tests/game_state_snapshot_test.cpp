@@ -433,19 +433,19 @@ TEST_F(GameStateSnapshotTest, TwoCapturesOfAnIdleGameAreTheSame)
 
 TEST_F(GameStateSnapshotTest, PhaseAndStepRoundTrip)
 {
-    game->setActivePhase(2);
-    GameStateDelta &delta = roundTrip([&] { game->setActivePhase(5); }, "phase");
+    game->turn().setActivePhase(2);
+    GameStateDelta &delta = roundTrip([&] { game->turn().setActivePhase(5); }, "phase");
     ASSERT_TRUE(delta.game.has_value());
     EXPECT_EQ(delta.game->activePhase, 2);
 }
 
 TEST_F(GameStateSnapshotTest, ActivePlayerAndTurnRoundTrip)
 {
-    game->setActivePlayer(0);
-    GameStateDelta &delta = roundTrip([&] { game->nextTurn(); }, "next turn");
+    game->turn().setActivePlayer(0);
+    GameStateDelta &delta = roundTrip([&] { game->turn().nextTurn(); }, "next turn");
     ASSERT_TRUE(delta.game.has_value());
     EXPECT_EQ(delta.game->activePlayer, 0);
-    roundTrip([&] { game->setActivePlayer(1 - game->getActivePlayer()); }, "active player");
+    roundTrip([&] { game->turn().setActivePlayer(1 - game->turn().getActivePlayer()); }, "active player");
 }
 
 TEST_F(GameStateSnapshotTest, StackOrderAndSlotRoundTrip)
@@ -456,18 +456,18 @@ TEST_F(GameStateSnapshotTest, StackOrderAndSlotRoundTrip)
     GameStateDelta &cast = roundTrip(
         [&] {
             moveTo(players[0], first, ZoneNames::STACK);
-            EXPECT_EQ(game->getStackOrder().size(), 1);
+            EXPECT_EQ(game->stack().getStackOrder().size(), 1);
         },
         "cast");
     ASSERT_TRUE(cast.rules && cast.rules->stack);
     EXPECT_FALSE(cast.rules->effects);
     moveTo(players[0], first, ZoneNames::STACK);
     roundTrip([&] { moveTo(players[1], second, ZoneNames::STACK); }, "second cast");
-    EXPECT_EQ(game->getStackOrder().size(), 1);
+    EXPECT_EQ(game->stack().getStackOrder().size(), 1);
     moveTo(players[1], second, ZoneNames::STACK);
-    ASSERT_EQ(game->getStackOrder().size(), 2);
+    ASSERT_EQ(game->stack().getStackOrder().size(), 2);
     GameStateDelta &slot =
-        roundTrip([&] { game->setStackSlot(players[1]->getPlayerId(), second->getId(), 0); }, "stack slot");
+        roundTrip([&] { game->stack().setStackSlot(players[1]->getPlayerId(), second->getId(), 0); }, "stack slot");
     ASSERT_TRUE(slot.rules && slot.rules->stack);
     EXPECT_FALSE(slot.rules->effects);
 }
@@ -494,7 +494,7 @@ TEST_F(GameStateSnapshotTest, ContinuousEffectAndUntilEndOfTurnBuffRoundTrip)
             b.addPower = 2;
             b.addToughness = 2;
             b.addKeywords << "Haste";
-            game->addEotBuffs({b});
+            game->buffs().addEotBuffs({b});
         },
         "until end of turn buff");
     ASSERT_TRUE(buff.rules && buff.rules->effects);
@@ -910,9 +910,9 @@ TEST_F(GameStateSnapshotTest, PerItemRestoreKeepsNewerStackAndZoneItemsAfterEarl
     };
     Server_Card *s0 = putAtEnd(players[0], ZoneNames::STACK);
     Server_Card *s1 = putAtEnd(players[0], ZoneNames::STACK);
-    ASSERT_EQ(game->getStackOrder().size(), 2);
-    ASSERT_EQ(game->getStackOrder().at(0).cardId, s0->getId());
-    ASSERT_EQ(game->getStackOrder().at(1).cardId, s1->getId());
+    ASSERT_EQ(game->stack().getStackOrder().size(), 2);
+    ASSERT_EQ(game->stack().getStackOrder().at(0).cardId, s0->getId());
+    ASSERT_EQ(game->stack().getStackOrder().at(1).cardId, s1->getId());
 
     GameStateSnapshot beforeStack = GameStateSnapshot::capture(game);
     hold(beforeStack);
@@ -922,13 +922,13 @@ TEST_F(GameStateSnapshotTest, PerItemRestoreKeepsNewerStackAndZoneItemsAfterEarl
     game->snapshotRegistry().hold(&stackDelta, stackDelta.referencedCards());
 
     Server_Card *s2 = putAtEnd(players[0], ZoneNames::STACK);
-    ASSERT_EQ(game->getStackOrder().size(), 2);
-    ASSERT_EQ(game->getStackOrder().at(0).cardId, s1->getId());
-    ASSERT_EQ(game->getStackOrder().at(1).cardId, s2->getId());
+    ASSERT_EQ(game->stack().getStackOrder().size(), 2);
+    ASSERT_EQ(game->stack().getStackOrder().at(0).cardId, s1->getId());
+    ASSERT_EQ(game->stack().getStackOrder().at(1).cardId, s2->getId());
 
     QString why;
     ASSERT_TRUE(stackDelta.apply(game, &why)) << why.toStdString();
-    const QList<StackRef> order = game->getStackOrder();
+    const QList<StackRef> order = game->stack().getStackOrder();
     ASSERT_EQ(order.size(), 3);
     EXPECT_EQ(order.at(0).cardId, s0->getId());
     EXPECT_EQ(order.at(1).cardId, s1->getId());
@@ -1146,11 +1146,11 @@ TEST_F(GameStateSnapshotTest, MergedDeltaPreservesStackOrderAfter)
     game->snapshotRegistry().hold(&merged, merged.referencedCards());
 
     Server_Card *s3 = putOnStack(players[1]);
-    ASSERT_EQ(game->getStackOrder().size(), 4);
+    ASSERT_EQ(game->stack().getStackOrder().size(), 4);
 
     QString why;
     ASSERT_TRUE(merged.apply(game, &why)) << why.toStdString();
-    const QList<StackRef> order = game->getStackOrder();
+    const QList<StackRef> order = game->stack().getStackOrder();
     ASSERT_EQ(order.size(), 2);
     EXPECT_EQ(order.at(0).cardId, s0->getId());
     EXPECT_EQ(order.at(1).cardId, s3->getId());
@@ -1299,7 +1299,7 @@ TEST_F(GameStateSnapshotTest, EveryEndOfTurnBuffFieldIsSeenAndRestored)
     base.targetPlayerId = 0;
     base.targetCardId = land->getId();
     base.addPower = 1;
-    game->addEotBuffs({base});
+    game->buffs().addEotBuffs({base});
     const std::vector<std::pair<const char *, std::function<void(EndOfTurnBuff &)>>> changes = {
         {"whileFaceDown", [](EndOfTurnBuff &b) { b.whileFaceDown = true; }},
         {"cantHaveKeywords", [](EndOfTurnBuff &b) { b.cantHaveKeywords << "Flying"; }},
@@ -1307,18 +1307,18 @@ TEST_F(GameStateSnapshotTest, EveryEndOfTurnBuffFieldIsSeenAndRestored)
         {"preventAnyVictim", [](EndOfTurnBuff &b) { b.preventAnyVictim = true; }},
     };
     for (const auto &[what, change] : changes) {
-        const EndOfTurnBuff before = game->getEotBuffs().first();
+        const EndOfTurnBuff before = game->buffs().getEotBuffs().first();
         GameStateDelta &delta = roundTrip(
             [&] {
-                EndOfTurnBuff changed = game->getEotBuffs().first();
+                EndOfTurnBuff changed = game->buffs().getEotBuffs().first();
                 change(changed);
-                game->removeEotBuffs({game->getEotBuffs().first()});
+                game->buffs().removeEotBuffs({game->buffs().getEotBuffs().first()});
                 game->putEotBuffBack(changed);
             },
             what);
         ASSERT_TRUE(delta.rules && delta.rules->effects) << what;
-        ASSERT_EQ(game->getEotBuffs().size(), 1) << what;
-        EXPECT_TRUE(gamestate::rsame(game->getEotBuffs().first(), before)) << what;
+        ASSERT_EQ(game->buffs().getEotBuffs().size(), 1) << what;
+        EXPECT_TRUE(gamestate::rsame(game->buffs().getEotBuffs().first(), before)) << what;
     }
 }
 

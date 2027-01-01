@@ -228,10 +228,10 @@ TEST_F(T8194BlockingANamedCreatureAttackingOrBlockinTest, SacValidCombatRefSacri
     Server_Card *raptor = put(players[0], "Test Snatcher");
     Server_Card *bear = put(players[1], "Test Bear");
     ASSERT_TRUE(raptor && bear);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(declare(players[0], raptor, players[1]->getPlayerId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0], false), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(block(players[1], bear, raptor), Response::RespOk);
     ASSERT_EQ(confirm(players[1], true), Response::RespOk);
     const QList<Server_Card *> offered = offers(players[0]);
@@ -253,10 +253,10 @@ TEST_F(T8194BlockingANamedCreatureAttackingOrBlockinTest, AutomationOffOffersNot
     Server_Card *snatcher = put(players[0], "Test Snatcher");
     Server_Card *bear = put(players[1], "Test Bear");
     ASSERT_TRUE(snatcher && bear);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     declare(players[0], snatcher, players[1]->getPlayerId());
     confirm(players[0], false);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     block(players[1], bear, snatcher);
     confirm(players[1], true);
     EXPECT_TRUE(offers(players[0]).isEmpty());

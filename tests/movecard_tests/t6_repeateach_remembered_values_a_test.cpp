@@ -265,7 +265,7 @@ TEST_F(T6RepeateachRememberedValuesATest, MassBodiesActOnlyOnTheIterationPlayers
     const Case cases[] = {
         {"Test Repeat Pump",
          [this](Server_Player *owner, Server_Card *card) {
-             const auto buffs = game->getEotBuffs(); // the P/T text itself is only sent by a whole game command
+             const auto buffs = game->buffs().getEotBuffs(); // the P/T text itself is only sent by a whole game command
              return std::any_of(buffs.cbegin(), buffs.cend(), [&](const EndOfTurnBuff &buff) {
                  return buff.targetPlayerId == owner->getPlayerId() && buff.targetCardId == card->getId() &&
                         buff.addPower == 1 && buff.addToughness == 1;
@@ -273,7 +273,7 @@ TEST_F(T6RepeateachRememberedValuesATest, MassBodiesActOnlyOnTheIterationPlayers
          }},
         {"Test Repeat Protect",
          [this](Server_Player *owner, Server_Card *card) {
-             const auto buffs = game->getEotBuffs();
+             const auto buffs = game->buffs().getEotBuffs();
              return std::any_of(buffs.cbegin(), buffs.cend(), [&](const EndOfTurnBuff &buff) {
                  return buff.targetPlayerId == owner->getPlayerId() && buff.targetCardId == card->getId() &&
                         buff.addKeywords.contains(QStringLiteral("Protection:Card.Red"));
@@ -302,7 +302,7 @@ TEST_F(T6RepeateachRememberedValuesATest, MassBodiesActOnlyOnTheIterationPlayers
         EXPECT_TRUE(each.hit(players[2], bears[2])) << each.spell;
         GameEventStorage undone;
         ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk) << each.spell;
-        EXPECT_TRUE(game->getEotBuffs().isEmpty()) << each.spell;
+        EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty()) << each.spell;
         for (int i = 0; i < 3; ++i) {
             const auto cards = zone(players[i], ZoneNames::TABLE)->getCards();
             EXPECT_EQ(std::count_if(cards.cbegin(), cards.cend(),

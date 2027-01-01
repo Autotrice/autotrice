@@ -387,7 +387,7 @@ void recomputePtStatics(Server_Game *game,
         // BUFF-STATIC: a permanent Animate's `staticAbilities$` (The Irencrag's "Equipped creature gets +3/+3") is the
         // animated permanent's own static, read from its buff. The animating card's face holds the SVars; the line's
         // timestamp is the buff's, and a removal of abilities newer than the buff takes it away (CR 613.1f).
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.sourceName.isEmpty()) {
                 continue;
             }
@@ -772,7 +772,7 @@ void recomputePtStatics(Server_Game *game,
                 std::optional<int> ctrlToughness;
                 bool liveCdaSet = false;
                 std::optional<rules::BoardView> liveBoard;
-                for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+                for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
                     if (buff.setsPT && buff.targetPlayerId == player->getPlayerId() &&
                         buff.targetCardId == card->getId()) {
                         int buffPower = buff.setPower;
@@ -922,7 +922,7 @@ void recomputePtStatics(Server_Game *game,
                 }
                 // A live `AddPower$ X` / `AddToughness$ X` of an Animate's `staticAbilities$` (layer 7c): read off
                 // the board with this card as its source on every pass.
-                for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+                for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
                     if ((!buff.liveAddPowerExpr && !buff.liveAddToughnessExpr) ||
                         buff.targetPlayerId != player->getPlayerId() || buff.targetCardId != card->getId()) {
                         continue;
@@ -991,7 +991,7 @@ void recomputePtStatics(Server_Game *game,
                 // Layer 7c: until-end-of-turn buffs from Pump and PumpAll come after every static.
                 int eotPower = 0;
                 int eotToughness = 0;
-                game->eotDeltaOf(player->getPlayerId(), card->getId(), eotPower, eotToughness);
+                game->buffs().eotDeltaOf(player->getPlayerId(), card->getId(), eotPower, eotToughness);
                 power += eotPower;
                 toughness += eotToughness;
                 // #1212: the player's own P/T edits, kept as a change on top of everything automated, so an anthem
@@ -1000,7 +1000,7 @@ void recomputePtStatics(Server_Game *game,
                 toughness += card->getManualToughnessDelta();
                 // Layer 7d: switching power and toughness comes after every other change (PUMP-HIDDEN-KW); two switches
                 // cancel.
-                if (game->eotPtSwitchesOf(player->getPlayerId(), card->getId()) % 2 == 1) {
+                if (game->buffs().eotPtSwitchesOf(player->getPlayerId(), card->getId()) % 2 == 1) {
                     qSwap(power, toughness);
                 }
                 const QString value = QStringLiteral("%1/%2").arg(power).arg(toughness);

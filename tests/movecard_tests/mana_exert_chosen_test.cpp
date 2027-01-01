@@ -209,21 +209,21 @@ TEST_F(ManaExertChosenTest, ExertAddsManaTapsExertsAndUndoTakesItBack)
 TEST_F(ManaExertChosenTest, ExertedPermanentSkipsOnlyItsControllersNextUntapStep)
 {
     startGame();
-    game->setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePlayer(players[0]->getPlayerId());
     Server_Card *mine = put(players[0], "Test Idol", ZoneNames::TABLE);
     Server_Card *theirs = put(players[1], "Test Idol", ZoneNames::TABLE);
     ASSERT_EQ(tap(players[0], mine, 0), Response::RespOk);
     theirs->setTapped(true);
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     EXPECT_TRUE(mine->getExerted()) << "another player's untap step does not spend the mark";
     EXPECT_FALSE(theirs->getDoesntUntap());
-    game->setActivePlayer(players[2]->getPlayerId());
+    game->turn().setActivePlayer(players[2]->getPlayerId());
     EXPECT_TRUE(mine->getExerted());
-    game->setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePlayer(players[0]->getPlayerId());
     EXPECT_FALSE(mine->getExerted()) << "its controller's untap step spent the mark";
     EXPECT_TRUE(mine->getDoesntUntap()) << "and held it tapped";
     EXPECT_TRUE(mine->getTapped());
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     EXPECT_FALSE(mine->getDoesntUntap()) << "released afterwards: only one untap step is skipped";
 }
 

@@ -182,7 +182,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -307,7 +307,7 @@ protected:
 TEST_F(AttacksTriggersTest, SelfTriggerIsOfferedWhenTheAttackersAreConfirmed)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *scout = attacker("Test Scout");
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "declaring alone offers nothing; the confirm does";
 
@@ -326,7 +326,7 @@ TEST_F(AttacksTriggersTest, WatchersSeeOtherAttackersByControllerAndTarget)
     place(players[0], "Test Herald", ZoneNames::TABLE);
     place(players[1], "Test Guard Post", ZoneNames::TABLE);
     place(players[2], "Test Guard Post", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Bear", 1);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
 
@@ -338,7 +338,7 @@ TEST_F(AttacksTriggersTest, WatchersSeeOtherAttackersByControllerAndTarget)
 TEST_F(AttacksTriggersTest, AloneNeedsTheOnlyDeclaredAttacker)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Lone Wolf");
     attacker("Test Bear");
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
@@ -364,7 +364,7 @@ TEST_F(AttacksTriggersTest, AttackedFilterSeparatesPlayersFromPlaneswalkers)
     startGame();
     Server_Card *walker = place(players[1], "Test Walker", ZoneNames::TABLE);
     place(players[2], "Test Walker Hunter", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Bear", 1);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     EXPECT_TRUE(offers(players[2]).isEmpty()) << "a player was attacked";
@@ -385,7 +385,7 @@ TEST_F(AttacksTriggersTest, AttackedMonarchFormJudgesTheDefender)
     GameEventStorage ges;
     game->setDesignationHolder(Command_SetDesignation::MONARCH, players[1]->getPlayerId(), ges);
     ges.sendToGame(game);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Bear", 1);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     EXPECT_EQ(offeredNamed(offers(players[0]), "Test Crown Guard"), 1) << "player 1 is the monarch";
@@ -405,7 +405,7 @@ TEST_F(AttacksTriggersTest, AttackedLifeFormsJudgeTheDefender)
     GameEventStorage ges;
     players[1]->changeLife(-20, ges); // 20: neither the most life nor more than yours
     ges.sendToGame(game);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Bear", 1);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     EXPECT_EQ(offeredNamed(offers(players[0]), "Test Most Guard"), 0) << "players 0 and 2 still have 40";
@@ -424,7 +424,7 @@ TEST_F(AttacksTriggersTest, AttackedLifeFormsJudgeTheDefender)
 TEST_F(AttacksTriggersTest, UnconfirmingRemovesTheOffersAndConfirmingAgainOffersAgain)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Scout");
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);
@@ -438,7 +438,7 @@ TEST_F(AttacksTriggersTest, UnconfirmingRemovesTheOffersAndConfirmingAgainOffers
 TEST_F(AttacksTriggersTest, AResolvedOfferIsNotTouchedByUnconfirming)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Scout");
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     Command_ResolveCard cmd;
@@ -456,7 +456,7 @@ TEST_F(AttacksTriggersTest, TriggeredDefendingPlayerTakesTheDamageForTheAttacked
 {
     startGame();
     place(players[0], "Test Pinger", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Bear", 2);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);
@@ -478,7 +478,7 @@ TEST_F(AttacksTriggersTest, TriggeredDefendingPlayerTakesTheDamageForTheAttacked
 TEST_F(AttacksTriggersTest, UnsupportedTriggersOfferNothing)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Odd Scout");
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty())
@@ -489,7 +489,7 @@ TEST_F(AttacksTriggersTest, NothingIsDeclaredWithoutDeclaringAttackers)
 {
     startGame();
     place(players[0], "Test Scout", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "a creature that was not declared is not an attacker";
 }
@@ -497,7 +497,7 @@ TEST_F(AttacksTriggersTest, NothingIsDeclaredWithoutDeclaringAttackers)
 TEST_F(AttacksTriggersTest, AutomationOffOffersNothing)
 {
     startGame(false);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *scout = place(players[0], "Test Scout", ZoneNames::TABLE);
     declare(players[0], scout, 1);
     confirm(players[0]);
@@ -507,7 +507,7 @@ TEST_F(AttacksTriggersTest, AutomationOffOffersNothing)
 TEST_F(AttacksTriggersTest, OfferCapsApply)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Swarm Leader");
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     EXPECT_EQ(offers(players[0]).size(), 25) << "per-player cap";
@@ -539,16 +539,17 @@ protected:
     void pumpsAndUndoes(const QString &name)
     {
         startGame();
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         Server_Card *samurai = attacker(name);
         ASSERT_NE(samurai, nullptr);
         ASSERT_EQ(confirm(players[0]), Response::RespOk);
         ASSERT_EQ(offers(players[0]).size(), 1);
         EXPECT_EQ(offers(players[0]).first()->getOfferedEvent().attackerPtr(), samurai);
         ASSERT_EQ(resolveOffer(offers(players[0]).first()), Response::RespOk);
-        EXPECT_EQ(game->eotSummaryOf(players[0]->getPlayerId(), samurai->getId()), "+1/+1");
+        EXPECT_EQ(game->buffs().eotSummaryOf(players[0]->getPlayerId(), samurai->getId()), "+1/+1");
         ASSERT_EQ(undo(), Response::RespOk);
-        EXPECT_EQ(game->eotSummaryOf(players[0]->getPlayerId(), samurai->getId()), "") << "undo takes the pump back";
+        EXPECT_EQ(game->buffs().eotSummaryOf(players[0]->getPlayerId(), samurai->getId()), "")
+            << "undo takes the pump back";
     }
 };
 
@@ -568,7 +569,7 @@ TEST_F(AttackerPumpTest, EiganjoExemplarPumpsItselfAttackingAloneAndUndoes)
 TEST_F(AttackerPumpTest, TriggeredAttackerThatLeftBeforeResolveIsNotPumped)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *samurai = attacker("Test Samurai");
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);
@@ -576,7 +577,7 @@ TEST_F(AttackerPumpTest, TriggeredAttackerThatLeftBeforeResolveIsNotPumped)
     ASSERT_EQ(moveCmd(players[0], samurai, ZoneNames::TABLE, ZoneNames::HAND), Response::RespOk);
     EXPECT_EQ(offer->getOfferedEvent().attackerPtr(), nullptr) << "rule 400.7: the card in hand is a new object";
     resolveOffer(offer);
-    EXPECT_EQ(game->eotSummaryOf(players[0]->getPlayerId(), samurai->getId()), "") << "nothing was pumped";
+    EXPECT_EQ(game->buffs().eotSummaryOf(players[0]->getPlayerId(), samurai->getId()), "") << "nothing was pumped";
 }
 
 // PLAYER-SUBJECTS S2 / MINIGAMES-2 (param:Clash.Defined): Clash's Defined$ TriggeredDefendingPlayer clashes with the
@@ -585,7 +586,7 @@ TEST_F(AttacksTriggersTest, DefinedTriggeredDefendingPlayerClashesWithTheAttacke
 {
     startGame();
     place(players[0], "Test Clasher", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     attacker("Test Bear", players[2]->getPlayerId());
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     ASSERT_EQ(offers(players[0]).size(), 1);

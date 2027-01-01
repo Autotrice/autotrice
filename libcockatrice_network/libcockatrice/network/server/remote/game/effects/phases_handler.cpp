@@ -5,7 +5,7 @@
 // land in exile, and no longer count toward ActivationLimit$. A turn can't be taken back, so the resolve can't be
 // undone. Phases out the targets or the Defined$ permanents (Self, Targeted, Enchanted, Valid <selector>...). The cards
 // attached to them phase out with them; they all phase in at their controller's next untap step
-// (Server_Game::phaseInActivePlayer). Nothing leaves the battlefield.
+// (TurnService::phaseInActivePlayer). Nothing leaves the battlefield.
 // `AnyNumber$ True` asks the caster which of the Defined$ cards phase out (none up to all of them).
 // `WontPhaseInNormal$ True` holds what phases out: the untap step leaves it (Server_Card::getPhasedOutHeld).
 // `Defined$ Remembered | PhaseInOrOut$ True` phases the remembered cards in (tapped with `Tapped$ True`) or out.
@@ -382,9 +382,9 @@ public:
         step.data.insert(QStringLiteral("endCombat"), true);
         undoSteps.append(step);
         ges.flushToGame(game);
-        const int phase = game->getActivePhase();
+        const int phase = game->turn().getActivePhase();
         if (phase >= combat::FIRST_PHASE && phase <= combat::LAST_PHASE) {
-            game->setActivePhase(9); // the postcombat main: the combat phase is over
+            game->turn().setActivePhase(9); // the postcombat main: the combat phase is over
         }
     }
 
@@ -401,7 +401,7 @@ QString planEndCombatPhase(const EffectPlanContext &ctx, const rules::ScriptAbil
         if (!rules::LinkGate::parsePhases(linkSpec.conditionPhases(), &phases)) {
             return QStringLiteral("EndCombatPhase has a ConditionPhases$ the server does not know; resolve it by hand");
         }
-        if (!phases.contains(ctx.game->getActivePhase())) {
+        if (!phases.contains(ctx.game->turn().getActivePhase())) {
             return {}; // the condition failed: the link does nothing, like any other Condition*
         }
     }

@@ -237,7 +237,7 @@ protected:
         ResponseContainer rc(0);
         GameEventStorage ges;
         Command_ConfirmCombat confirm;
-        game->setActivePhase(5);
+        game->turn().setActivePhase(5);
         for (Server_Card *attacker : attackers) {
             Command_DeclareAttacker attack;
             attack.set_card_id(attacker->getId());
@@ -247,7 +247,7 @@ protected:
         }
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         EXPECT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(6);
+        game->turn().setActivePhase(6);
         if (blocker) {
             Command_DeclareBlocker block;
             block.set_card_id(blocker->getId());
@@ -368,16 +368,16 @@ TEST_F(T8459Test, TheNextTimeShieldSitsOnTheTargetedCreatureAndIsUsedOnce)
     Server_Card *bear = creature(0, "Test Bear", "5/5");
     Server_Card *boltA = boltOnStack();
     castChoosing("Test Cause", golem, boltA);
-    EXPECT_GT(game->preventShieldOf(0, golem->getId(), boltA), 0);
-    EXPECT_EQ(game->preventShieldOf(0, bear->getId(), boltA), 0);
-    EXPECT_EQ(game->preventShieldOf(0, -1, boltA), 0);
+    EXPECT_GT(game->buffs().preventShieldOf(0, golem->getId(), boltA), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(0, bear->getId(), boltA), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(0, -1, boltA), 0);
 
     zap(boltA, golem);
     EXPECT_EQ(golem->getDamage(), 0);
-    EXPECT_EQ(game->preventShieldOf(0, golem->getId(), boltA), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(0, golem->getId(), boltA), 0);
 
     ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
-    EXPECT_GT(game->preventShieldOf(0, golem->getId(), boltA), 0);
+    EXPECT_GT(game->buffs().preventShieldOf(0, golem->getId(), boltA), 0);
 }
 
 TEST_F(T8459Test, TheNextTimeShieldSitsOnTheTargetedPlayer)
@@ -385,7 +385,7 @@ TEST_F(T8459Test, TheNextTimeShieldSitsOnTheTargetedPlayer)
     startGame();
     Server_Card *boltA = boltOnStack();
     castChoosing("Test Cause", players[2], boltA);
-    EXPECT_EQ(game->preventShieldOf(0, -1, boltA), 0);
+    EXPECT_EQ(game->buffs().preventShieldOf(0, -1, boltA), 0);
     zap(boltA, players[2]);
     EXPECT_EQ(life(players[2]), 40);
 }

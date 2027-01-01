@@ -250,14 +250,14 @@ TEST_F(RegenerateFollowUpTest, DestroyRunsTheFollowUpAfterTheShieldIsUsed)
     Server_Card *bear = put(players[1], "Test Bear");
     GameEventStorage granted;
     castAt(players[0], bear, "Test Gain Shield", granted);
-    ASSERT_EQ(game->regenShieldsOf(1, bear->getId()), 1);
+    ASSERT_EQ(game->buffs().regenShieldsOf(1, bear->getId()), 1);
 
     GameEventStorage ges;
     destroy(players[0], bear, "Test Doom", ges);
     ASSERT_FALSE(refused(ges));
     EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 0);
     EXPECT_EQ(controllerOf(bear), players[0]->getPlayerId());
-    EXPECT_EQ(game->regenShieldsOf(1, bear->getId()), 0);
+    EXPECT_EQ(game->buffs().regenShieldsOf(1, bear->getId()), 0);
 }
 
 TEST_F(RegenerateFollowUpTest, TwoShieldsOnlyTheUsedOneRuns)
@@ -268,7 +268,7 @@ TEST_F(RegenerateFollowUpTest, TwoShieldsOnlyTheUsedOneRuns)
     castAt(players[0], bear, "Test Gain Shield", first);
     GameEventStorage second;
     castAt(players[2], bear, "Test Rival Shield", second);
-    ASSERT_EQ(game->regenShieldsOf(1, bear->getId()), 2);
+    ASSERT_EQ(game->buffs().regenShieldsOf(1, bear->getId()), 2);
 
     GameEventStorage ges;
     destroy(players[0], bear, "Test Doom", ges);
@@ -283,7 +283,7 @@ TEST_F(RegenerateFollowUpTest, LethalDamageRunsTheFollowUp)
     Server_Card *bear = put(players[1], "Test Bear");
     GameEventStorage granted;
     castAt(players[0], bear, "Test Gain Shield", granted);
-    ASSERT_EQ(game->regenShieldsOf(1, bear->getId()), 1);
+    ASSERT_EQ(game->buffs().regenShieldsOf(1, bear->getId()), 1);
 
     Server_Card *bolt = put(players[0], "Test Bolt", ZoneNames::STACK);
     ASSERT_NE(bolt, nullptr);
@@ -293,7 +293,7 @@ TEST_F(RegenerateFollowUpTest, LethalDamageRunsTheFollowUp)
     ASSERT_FALSE(refused(ges));
     EXPECT_EQ(bear->getDamage(), 0);
     EXPECT_EQ(controllerOf(bear), players[0]->getPlayerId());
-    EXPECT_EQ(game->regenShieldsOf(1, bear->getId()), 0);
+    EXPECT_EQ(game->buffs().regenShieldsOf(1, bear->getId()), 0);
 }
 
 TEST_F(RegenerateFollowUpTest, ReflexiveFollowUpTokenPutsItsCounterOnTheRegeneratedCreature)
@@ -302,10 +302,10 @@ TEST_F(RegenerateFollowUpTest, ReflexiveFollowUpTokenPutsItsCounterOnTheRegenera
     Server_Card *bear = put(players[1], "Test Bear");
     GameEventStorage granted;
     castAt(players[0], bear, "Test Counter Shield", granted);
-    ASSERT_EQ(game->regenShieldsOf(1, bear->getId()), 1);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().sourceName, QStringLiteral("Test Counter Shield"));
-    EXPECT_EQ(game->getEotBuffs().first().regenFollowUpSvar, QStringLiteral("DBImmediate"));
+    ASSERT_EQ(game->buffs().regenShieldsOf(1, bear->getId()), 1);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().sourceName, QStringLiteral("Test Counter Shield"));
+    EXPECT_EQ(game->buffs().getEotBuffs().first().regenFollowUpSvar, QStringLiteral("DBImmediate"));
 
     GameEventStorage ges;
     destroy(players[0], bear, "Test Doom", ges);
@@ -334,13 +334,13 @@ TEST_F(RegenerateFollowUpTest, UndoRestoresTheShieldAndTheControl)
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk) << undoFailureOf(undoGes).toStdString();
     EXPECT_EQ(controllerOf(bear), players[1]->getPlayerId());
     QString buffs;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         buffs += QStringLiteral("[%1/%2 svar=%3]")
                      .arg(buff.targetPlayerId)
                      .arg(buff.targetCardId)
                      .arg(buff.regenFollowUpSvar);
     }
-    EXPECT_EQ(game->regenShieldsOf(1, bear->getId()), 1) << buffs.toStdString() << " bear=" << bear->getId();
+    EXPECT_EQ(game->buffs().regenShieldsOf(1, bear->getId()), 1) << buffs.toStdString() << " bear=" << bear->getId();
     EXPECT_FALSE(bear->getTapped());
 }
 

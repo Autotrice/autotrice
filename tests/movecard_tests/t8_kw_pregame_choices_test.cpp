@@ -273,7 +273,7 @@ protected:
         }
         GameCommand command;
         command.MutableExtension(Command_SetActivePhase::ext)->set_phase(1);
-        return send(players[game->getActivePlayer()], command);
+        return send(players[game->turn().getActivePlayer()], command);
     }
 
     /// Answers with the listed cards at @p options; none keeps every card in the hand.

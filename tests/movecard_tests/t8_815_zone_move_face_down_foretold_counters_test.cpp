@@ -331,13 +331,13 @@ TEST_F(T8_815Test, ChosenCardLeavesExileWithItsTypeAndUndoTakesItBack)
     ASSERT_EQ(castPicking(p, QStringLiteral("Test Exile Chosen"), bear), Response::RespOk);
     ASSERT_EQ(game->getPendingResolve(), nullptr);
     ASSERT_EQ(bear->getZone()->getName(), QString(ZoneNames::TABLE));
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    const EndOfTurnBuff &buff = game->getEotBuffs().first();
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    const EndOfTurnBuff &buff = game->buffs().getEotBuffs().first();
     EXPECT_EQ(buff.duration.kind, serverrules::Duration::Kind::Permanent);
     EXPECT_EQ(buff.addTypes, QStringList{QStringLiteral("Nightmare")});
     EXPECT_EQ(buff.targetCardId, bear->getId());
     ASSERT_EQ(undoResolve(p), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::EXILE));
 }
 

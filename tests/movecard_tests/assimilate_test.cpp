@@ -184,7 +184,7 @@ TEST_F(AssimilateTest, TakesAnOpponentsCreatureAsABorgWithACounterAndUndoGivesIt
     EXPECT_FALSE(entered->getCounters().isEmpty());
     QStringList types{QStringLiteral("Creature")};
     QStringList subtypes{QStringLiteral("Zombie"), QStringLiteral("Warrior")};
-    EXPECT_TRUE(game->eotApplyTypes(players[0]->getPlayerId(), entered->getId(), types));
+    EXPECT_TRUE(game->buffs().eotApplyTypes(players[0]->getPlayerId(), entered->getId(), types));
     EXPECT_TRUE(types.contains(QStringLiteral("Artifact")));
     EXPECT_TRUE(types.contains(QStringLiteral("Borg")));
     EXPECT_FALSE(types.contains(QStringLiteral("Zombie")));

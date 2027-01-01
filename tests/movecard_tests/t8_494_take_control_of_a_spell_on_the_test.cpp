@@ -160,7 +160,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -496,13 +496,13 @@ TEST_F(ControlSpellTest, TheStackOrderIsUnchanged)
     ASSERT_EQ(moveCmd(players[1], {second}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
     ASSERT_EQ(moveCmd(players[0], {snatch}, ZoneNames::HAND, ZoneNames::STACK), Response::RespOk);
     ASSERT_EQ(arrowTo(players[0], snatch, players[0], first), Response::RespOk);
-    ASSERT_EQ(game->globalStackIndexOf(players[0]->getPlayerId(), first->getId()), 0);
-    ASSERT_EQ(game->globalStackIndexOf(players[1]->getPlayerId(), second->getId()), 1);
+    ASSERT_EQ(game->stack().globalStackIndexOf(players[0]->getPlayerId(), first->getId()), 0);
+    ASSERT_EQ(game->stack().globalStackIndexOf(players[1]->getPlayerId(), second->getId()), 1);
 
     ASSERT_EQ(resolveCmd(players[0], snatch), Response::RespOk);
-    EXPECT_EQ(game->globalStackIndexOf(players[0]->getPlayerId(), first->getId()), 0)
+    EXPECT_EQ(game->stack().globalStackIndexOf(players[0]->getPlayerId(), first->getId()), 0)
         << "the stolen spell keeps its slot";
-    EXPECT_EQ(game->globalStackIndexOf(players[1]->getPlayerId(), second->getId()), 1);
+    EXPECT_EQ(game->stack().globalStackIndexOf(players[1]->getPlayerId(), second->getId()), 1);
 }
 
 TEST_F(ControlSpellTest, UndoTakesTheSpellBackToItsControllerAndSlot)
@@ -523,7 +523,7 @@ TEST_F(ControlSpellTest, UndoTakesTheSpellBackToItsControllerAndSlot)
 
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_EQ(bolt->getZone()->getPlayer(), players[1]) << "back on its controller's stack";
-    EXPECT_EQ(game->globalStackIndexOf(players[1]->getPlayerId(), bolt->getId()), 0) << "and in its slot";
+    EXPECT_EQ(game->stack().globalStackIndexOf(players[1]->getPlayerId(), bolt->getId()), 0) << "and in its slot";
     const QList<Server_Arrow *> arrows = arrowsFrom(players[1], bolt);
     ASSERT_EQ(arrows.size(), 1);
     EXPECT_EQ(arrows.first()->getTargetItem(), bear);

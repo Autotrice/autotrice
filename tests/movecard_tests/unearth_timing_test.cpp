@@ -140,7 +140,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), 0);
+        ASSERT_EQ(game->turn().getActivePlayer(), 0);
     }
 
     static Server_Card *put(Server_Player *player, const QString &name, const char *zone)
@@ -215,7 +215,7 @@ protected:
     void advance(int turns)
     {
         for (int i = 0; i < turns; ++i) {
-            game->nextTurn();
+            game->turn().nextTurn();
         }
     }
     Server_CardZone *zoneOf(int player, const char *zone) const
@@ -276,9 +276,9 @@ TEST_F(UnearthTimingTest, ItIsExiledAtTheEndStepWithItsNotice)
     ASSERT_EQ(duties(), 1);
     EXPECT_EQ(game->getEndStepDuties().first().source, "unearth");
     EXPECT_TRUE(serverrules::effectDescriptions(game, server.library).join('\n').contains("next end step"));
-    game->setActivePhase(9);
+    game->turn().setActivePhase(9);
     EXPECT_EQ(card->getZone(), zoneOf(0, ZoneNames::TABLE));
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(card->getZone(), zoneOf(0, ZoneNames::EXILE));
     EXPECT_EQ(duties(), 0);
     EXPECT_EQ(exiledNotices(), 1);
@@ -294,7 +294,7 @@ TEST_F(UnearthTimingTest, ItIsStillExiledWhenItWouldLeaveEarlyAndUndoKeepsItsDut
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     ASSERT_EQ(card->getZone(), zoneOf(0, ZoneNames::TABLE));
     EXPECT_TRUE(card->isUnearthed());
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(card->getZone(), zoneOf(0, ZoneNames::EXILE)) << "undoing the early exit leaves the end step's exile";
     EXPECT_EQ(exiledNotices(), 1);
 }
@@ -304,7 +304,7 @@ TEST_F(UnearthTimingTest, UndoingItsEarlyExitAfterTheEndStepExilesItWhenTheTurnE
     startGame();
     Server_Card *card = unearthPhoenix();
     ASSERT_EQ(resolve(players[0], put(players[0], "Test Purge", ZoneNames::STACK)), Response::RespOk);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     ASSERT_EQ(card->getZone(), zoneOf(0, ZoneNames::TABLE));
     advance(1);
@@ -319,7 +319,7 @@ TEST_F(UnearthTimingTest, UndoingAnotherEndStepEffectOnItKeepsItsExile)
     pointAndResolve(players[0], "Test Whip", card);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(duties(), 1);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(card->getZone(), zoneOf(0, ZoneNames::EXILE));
 }
 
@@ -328,7 +328,7 @@ TEST_F(UnearthTimingTest, LeavingEarlyIsNotExiledAgainAtTheEndStep)
     startGame();
     (void)unearthPhoenix();
     ASSERT_EQ(resolve(players[0], put(players[0], "Test Purge", ZoneNames::STACK)), Response::RespOk);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(zoneOf(0, ZoneNames::EXILE)->getCards().size(), 1);
     EXPECT_EQ(duties(), 0);
     EXPECT_EQ(exiledNotices(), 0) << "the end step had nothing to exile";
@@ -339,7 +339,7 @@ TEST_F(UnearthTimingTest, TheExileOffersLeavesTriggers)
     startGame();
     (void)unearthPhoenix();
     ASSERT_EQ(offers(0), 0);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(offers(0), 1);
 }
 
@@ -347,7 +347,7 @@ TEST_F(UnearthTimingTest, UndoPutsItBackWithItsDutyAndItsFlag)
 {
     startGame();
     Server_Card *card = unearthPhoenix();
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     ASSERT_EQ(card->getZone(), zoneOf(0, ZoneNames::EXILE));
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     ASSERT_EQ(card->getZone(), zoneOf(0, ZoneNames::TABLE));
@@ -363,13 +363,13 @@ TEST_F(UnearthTimingTest, UndoOfTheActivationPutsItBackAndRemovesItsBuffAndDuty)
     startGame();
     Server_Card *card = unearthPhoenix();
     ASSERT_EQ(duties(), 1);
-    EXPECT_TRUE(game->eotKeywordsOf(0, card->getId()).contains("Haste"));
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, card->getId()).contains("Haste"));
     ASSERT_EQ(undoMana(players[0]), Response::RespOk);
     EXPECT_EQ(card->getZone(), zoneOf(0, ZoneNames::GRAVE)) << "the unearth move is undone";
     EXPECT_FALSE(card->isUnearthed());
     EXPECT_EQ(duties(), 0) << "its exile duty goes with the activation";
-    EXPECT_FALSE(game->eotKeywordsOf(0, card->getId()).contains("Haste"));
-    game->setActivePhase(10);
+    EXPECT_FALSE(game->buffs().eotKeywordsOf(0, card->getId()).contains("Haste"));
+    game->turn().setActivePhase(10);
     EXPECT_EQ(card->getZone(), zoneOf(0, ZoneNames::GRAVE)) << "nothing is left to exile it";
     EXPECT_EQ(exiledNotices(), 0);
 }
@@ -387,7 +387,7 @@ TEST_F(UnearthTimingTest, UndoOfTheActivationIsRefusedOnceItLeftTheBattlefield)
 TEST_F(UnearthTimingTest, UndoOfTheActivationIsRefusedAfterTheTurnChanged)
 {
     startGame();
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     Server_Card *card = unearthPhoenix();
     advance(1); // made during an end step, the exile waits for the next one: it is still there
     ASSERT_EQ(card->getZone(), zoneOf(0, ZoneNames::TABLE));
@@ -401,7 +401,7 @@ TEST_F(UnearthTimingTest, AfterAControlChangeItGoesToItsOwnersExile)
     Server_Card *card = unearthPhoenix();
     pointAndResolve(players[1], "Test Steal", card);
     ASSERT_EQ(card->getZone(), zoneOf(1, ZoneNames::TABLE));
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_TRUE(zoneOf(1, ZoneNames::TABLE)->getCards().isEmpty());
     EXPECT_TRUE(zoneOf(1, ZoneNames::EXILE)->getCards().isEmpty());
     EXPECT_EQ(card->getZone(), zoneOf(0, ZoneNames::EXILE));
@@ -420,7 +420,7 @@ TEST_F(UnearthTimingTest, ABlinkedPermanentIsLeftAlone)
         ASSERT_EQ(players[0]->moveCard(ges, card->getZone(), {&move}, zoneOf(0, to), 0, 0), Response::RespOk);
     }
     ASSERT_EQ(card->getZone(), zoneOf(0, ZoneNames::TABLE));
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(card->getZone(), zoneOf(0, ZoneNames::TABLE)) << "a new object (CR 400.7)";
     EXPECT_EQ(duties(), 0);
     EXPECT_EQ(exiledNotices(), 0);
@@ -430,10 +430,10 @@ TEST_F(UnearthTimingTest, ASkippedEndStepStillExilesItOnce)
 {
     startGame();
     Server_Card *card = unearthPhoenix();
-    game->setActivePhase(9);
+    game->turn().setActivePhase(9);
     advance(1);
     EXPECT_EQ(card->getZone(), zoneOf(0, ZoneNames::EXILE));
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(exiledNotices(), 1);
     EXPECT_EQ(duties(), 0);
 }
@@ -441,10 +441,10 @@ TEST_F(UnearthTimingTest, ASkippedEndStepStillExilesItOnce)
 TEST_F(UnearthTimingTest, UnearthedDuringAnEndStepItWaitsForTheNextOne)
 {
     startGame();
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     Server_Card *card = unearthPhoenix();
     advance(1);
     EXPECT_EQ(card->getZone(), zoneOf(0, ZoneNames::TABLE));
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(card->getZone(), zoneOf(0, ZoneNames::EXILE));
 }

@@ -277,15 +277,15 @@ TEST_F(PumpCantAttackOrBlockTest, KeywordsLapseAndUndoRemovesThem)
     GameEventStorage ges;
     ASSERT_EQ(cast(players[0], "Test Off Balance", bear, ges), Response::RespOk);
     ASSERT_TRUE(resolved(ges));
-    const QStringList kws = game->eotKeywordsOf(0, bear->getId());
+    const QStringList kws = game->buffs().eotKeywordsOf(0, bear->getId());
     EXPECT_TRUE(kws.contains(QString::fromLatin1(rules::kPumpCantBlock)));
     EXPECT_TRUE(kws.contains(QString::fromLatin1(rules::kPumpCantAttack)));
     GameEventStorage undoGes;
     ASSERT_EQ(undo(players[0], undoGes), Response::RespOk);
-    EXPECT_TRUE(game->eotKeywordsOf(0, bear->getId()).isEmpty());
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, bear->getId()).isEmpty());
     castOk("Test Off Balance", bear);
-    game->setActivePlayer(1);
-    EXPECT_TRUE(game->eotKeywordsOf(0, bear->getId()).isEmpty());
+    game->turn().setActivePlayer(1);
+    EXPECT_TRUE(game->buffs().eotKeywordsOf(0, bear->getId()).isEmpty());
 }
 
 TEST_F(PumpCantAttackOrBlockTest, AttackIsAdvisedAgainst)
@@ -318,7 +318,7 @@ TEST_F(PumpCantAttackOrBlockTest, BlockIsRefusedAndUndoAllowsItAgain)
     Server_Card *ogre = put(players[0], "Test Ogre", ZoneNames::TABLE);
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
     castOk("Test Off Balance", bear);
-    game->setActivePhase(5);
+    game->turn().setActivePhase(5);
     Command_DeclareAttacker attackCmd;
     attackCmd.set_card_id(ogre->getId());
     attackCmd.set_defender_player_id(1);
@@ -329,7 +329,7 @@ TEST_F(PumpCantAttackOrBlockTest, BlockIsRefusedAndUndoAllowsItAgain)
     confirm.set_step(Command_ConfirmCombat::ATTACKERS);
     GameEventStorage confirmGes;
     ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, confirmGes), Response::RespOk);
-    game->setActivePhase(6);
+    game->turn().setActivePhase(6);
     Command_DeclareBlocker block;
     block.set_card_id(bear->getId());
     block.set_attacker_player_id(0);

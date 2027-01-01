@@ -136,7 +136,7 @@ protected:
         }
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -280,7 +280,7 @@ TEST_F(GrantedKeywordManualReasonsTest, EldraziConscriptionStillGrantsTrampleBes
 
     Server_Card *blocker = put(players[1], QStringLiteral("Test Bear"));
     ASSERT_NE(blocker, nullptr);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     {
         Command_DeclareAttacker declare;
         declare.set_card_id(bear->getId());
@@ -295,7 +295,7 @@ TEST_F(GrantedKeywordManualReasonsTest, EldraziConscriptionStillGrantsTrampleBes
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
     }
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     {
         Command_DeclareBlocker block;
         block.set_card_id(blocker->getId());
@@ -345,8 +345,9 @@ TEST_F(GrantedKeywordManualReasonsTest, AfterlifeInsuranceReportsManualAfterlife
     EXPECT_EQ(count(players[0], ZoneNames::HAND), handBefore + 1) << "the follow-up draw still runs";
     EXPECT_EQ(count(players[0], ZoneNames::DECK), deckBefore - 1);
     EXPECT_EQ(spell->getZone()->getName(), ZoneNames::GRAVE);
-    EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), bear->getId()).contains(QStringLiteral("Afterlife:1")))
-        << game->eotKeywordsOf(players[0]->getPlayerId(), bear->getId()).join(',').toStdString();
+    EXPECT_TRUE(
+        game->buffs().eotKeywordsOf(players[0]->getPlayerId(), bear->getId()).contains(QStringLiteral("Afterlife:1")))
+        << game->buffs().eotKeywordsOf(players[0]->getPlayerId(), bear->getId()).join(',').toStdString();
 }
 
 TEST_F(GrantedKeywordManualReasonsTest, CaptainRexNebulaStillAnimatesItsTargetWithCrew)
@@ -384,8 +385,9 @@ TEST_F(GrantedKeywordManualReasonsTest, CaptainRexNebulaStillAnimatesItsTargetWi
     EXPECT_TRUE(facts.types.contains(QStringLiteral("Artifact"))) << facts.types.join(',').toStdString();
     EXPECT_FALSE(facts.types.contains(QStringLiteral("Creature"))) << facts.types.join(',').toStdString();
     EXPECT_EQ(target->getPT(), QStringLiteral("2/2"));
-    EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), target->getId()).contains(QStringLiteral("Crew:2")))
-        << game->eotKeywordsOf(players[0]->getPlayerId(), target->getId()).join(',').toStdString();
+    EXPECT_TRUE(
+        game->buffs().eotKeywordsOf(players[0]->getPlayerId(), target->getId()).contains(QStringLiteral("Crew:2")))
+        << game->buffs().eotKeywordsOf(players[0]->getPlayerId(), target->getId()).join(',').toStdString();
 }
 
 TEST_F(GrantedKeywordManualReasonsTest, SenseiGoldenTailStillAnimatesItsTargetIntoASamurai)
@@ -422,8 +424,9 @@ TEST_F(GrantedKeywordManualReasonsTest, SenseiGoldenTailStillAnimatesItsTargetIn
     const rules::CardFacts facts = serverrules::factsOf(server.library, target, true);
     EXPECT_TRUE(facts.types.contains(QStringLiteral("Samurai"))) << facts.types.join(',').toStdString();
     EXPECT_EQ(target->getCounter(target->counterIdForType(QStringLiteral("TRAINING"))), 1);
-    EXPECT_TRUE(game->eotKeywordsOf(players[0]->getPlayerId(), target->getId()).contains(QStringLiteral("Bushido:1")))
-        << game->eotKeywordsOf(players[0]->getPlayerId(), target->getId()).join(',').toStdString();
+    EXPECT_TRUE(
+        game->buffs().eotKeywordsOf(players[0]->getPlayerId(), target->getId()).contains(QStringLiteral("Bushido:1")))
+        << game->buffs().eotKeywordsOf(players[0]->getPlayerId(), target->getId()).join(',').toStdString();
 }
 
 } // namespace

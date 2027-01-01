@@ -294,7 +294,7 @@ protected:
     Response_PayCost paySpell(Server_Card *spell, bool isPreview, const QList<const Server_Card *> &sources = {})
     {
         if (!isPreview) {
-            game->setActivePhase(3); // first main phase: non-preview PayCost checks sorcery timing
+            game->turn().setActivePhase(3); // first main phase: non-preview PayCost checks sorcery timing
         }
         Command_PayCost pay;
         pay.set_card_id(spell->getId());
@@ -416,7 +416,7 @@ TEST_F(MayPlayFreeTest, TheWrongZoneOrNoHostCharges)
 TEST_F(MayPlayFreeTest, MayPlayAltManaCostSwapsManaPreservesNonManaAndUndoes)
 {
     startGame();
-    game->setActivePhase(3); // enter the main phase first: a later phase change would empty the pool
+    game->turn().setActivePhase(3); // enter the main phase first: a later phase change would empty the pool
     Server_Card *altHost = placeCard(QStringLiteral("Test Alt Caster"), ZoneNames::TABLE);
     ASSERT_NE(altHost, nullptr);
     Server_Card *island1 = placeCard(QStringLiteral("Test Island"), ZoneNames::TABLE);

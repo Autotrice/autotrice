@@ -259,12 +259,12 @@ TEST_F(RememberTokensTest, PumpAllRememberedReachesOnlyTheNewTokens)
     put(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Charm", ZoneNames::STACK);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 2);
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 2);
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         EXPECT_EQ(buff.addKeywords, QStringList({"First Strike"}));
     }
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(RememberTokensTest, PumpOfRememberedTokensAddsPower)
@@ -272,8 +272,8 @@ TEST_F(RememberTokensTest, PumpOfRememberedTokensAddsPower)
     startGame();
     Server_Card *spell = put(players[0], "Test Appeal", ZoneNames::STACK);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().addPower, 7);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().addPower, 7);
 }
 
 TEST_F(RememberTokensTest, TheEnteringAuraMayMoveOntoTheNewToken)

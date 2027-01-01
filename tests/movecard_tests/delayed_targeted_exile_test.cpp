@@ -210,7 +210,7 @@ protected:
         ASSERT_EQ(game->getEffectStatics().size(), 1) << "the delayed trigger";
         bool haste = false;
         bool goaded = false;
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             haste = haste || buff.addKeywords.contains("Haste");
             goaded = goaded || buff.goadedBy == players[1]->getPlayerId();
         }
@@ -220,7 +220,7 @@ protected:
 
     void resolveEndStepOffer()
     {
-        game->setActivePhase(10);
+        game->turn().setActivePhase(10);
         ASSERT_EQ(offersOn(players[1]), 1);
         GameEventStorage ges;
         ASSERT_EQ(resolve(players[1], firstOffer(players[1]), ges), Response::RespOk) << refusalOf(ges).toStdString();

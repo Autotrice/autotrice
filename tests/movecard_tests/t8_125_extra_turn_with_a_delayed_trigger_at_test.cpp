@@ -441,7 +441,7 @@ TEST_F(ExtraTurnDelayedTriggerTest, InvalidShapesStayRefused)
 TEST_F(ExtraTurnDelayedTriggerTest, FinalFortuneLosesAtEndOfExtraTurn)
 {
     startGame();
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     Server_Player *caster = players[first];
     GameEventStorage ges;
 
@@ -449,16 +449,16 @@ TEST_F(ExtraTurnDelayedTriggerTest, FinalFortuneLosesAtEndOfExtraTurn)
     ASSERT_EQ(game->getExtraTurnQueue(), QList<int>{first});
 
     // End step of the current turn must NOT fire the extra turn's delayed trigger.
-    game->setActivePhase(kEndPhase);
+    game->turn().setActivePhase(kEndPhase);
     EXPECT_TRUE(stackOffers(caster).isEmpty());
 
     // Start the extra turn.
-    game->nextTurn();
-    EXPECT_EQ(game->getActivePlayer(), first);
+    game->turn().nextTurn();
+    EXPECT_EQ(game->turn().getActivePlayer(), first);
     EXPECT_TRUE(game->getExtraTurnQueue().isEmpty());
 
     // End step of the extra turn offers the delayed trigger.
-    game->setActivePhase(kEndPhase);
+    game->turn().setActivePhase(kEndPhase);
     const QList<Server_Card *> offers = stackOffers(caster);
     ASSERT_EQ(offers.size(), 1);
     EXPECT_EQ(offers.first()->getName(), QStringLiteral("Test Final"));
@@ -472,13 +472,13 @@ TEST_F(ExtraTurnDelayedTriggerTest, FinalFortuneLosesAtEndOfExtraTurn)
 TEST_F(ExtraTurnDelayedTriggerTest, WarriorsOathInlineExecuteLosesAtEndOfExtraTurn)
 {
     startGame();
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     Server_Player *caster = players[first];
     GameEventStorage ges;
 
     ASSERT_EQ(resolve(caster, put(caster, "Test Oath", ZoneNames::STACK), ges), Response::RespOk);
-    game->nextTurn();
-    game->setActivePhase(kEndPhase);
+    game->turn().nextTurn();
+    game->turn().setActivePhase(kEndPhase);
     const QList<Server_Card *> offers = stackOffers(caster);
     ASSERT_EQ(offers.size(), 1);
     EXPECT_EQ(offers.first()->getName(), QStringLiteral("Test Oath"));
@@ -491,14 +491,14 @@ TEST_F(ExtraTurnDelayedTriggerTest, WarriorsOathInlineExecuteLosesAtEndOfExtraTu
 TEST_F(ExtraTurnDelayedTriggerTest, ChanceForGloryGrantsIndestructibleAndLosesAtEndOfExtraTurn)
 {
     startGame();
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     Server_Player *caster = players[first];
     put(caster, "Test Normal", ZoneNames::TABLE);
     GameEventStorage ges;
 
     ASSERT_EQ(resolve(caster, put(caster, "Test Glory", ZoneNames::STACK), ges), Response::RespOk);
-    game->nextTurn();
-    game->setActivePhase(kEndPhase);
+    game->turn().nextTurn();
+    game->turn().setActivePhase(kEndPhase);
     const QList<Server_Card *> offers = stackOffers(caster);
     ASSERT_EQ(offers.size(), 1);
     EXPECT_EQ(offers.first()->getName(), QStringLiteral("Test Glory"));
@@ -511,7 +511,7 @@ TEST_F(ExtraTurnDelayedTriggerTest, ChanceForGloryGrantsIndestructibleAndLosesAt
 TEST_F(ExtraTurnDelayedTriggerTest, AlchemistsGambitNormalExilesSelfAndRunsUpkeepAndEndStep)
 {
     startGame();
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     Server_Player *caster = players[first];
     GameEventStorage ges;
 
@@ -520,9 +520,9 @@ TEST_F(ExtraTurnDelayedTriggerTest, AlchemistsGambitNormalExilesSelfAndRunsUpkee
     // DBExile moved the spell to exile; the delayed trigger must still find its source there.
     EXPECT_EQ(gambit->getZone()->getName(), QLatin1String(ZoneNames::EXILE));
 
-    game->nextTurn();
+    game->turn().nextTurn();
     // Upkeep runs the Static$ True delayed trigger without putting anything on the stack.
-    game->setActivePhase(kUpkeepPhase);
+    game->turn().setActivePhase(kUpkeepPhase);
     EXPECT_TRUE(stackOffers(caster).isEmpty())
         << "upkeep offer remained: " << stackOffers(caster).first()->getAnnotation().toStdString();
 
@@ -540,7 +540,7 @@ TEST_F(ExtraTurnDelayedTriggerTest, AlchemistsGambitNormalExilesSelfAndRunsUpkee
     EXPECT_TRUE(hasEndLose);
 
     // End step offers EndLose, which posts GAME_END_EFFECT when resolved.
-    game->setActivePhase(kEndPhase);
+    game->turn().setActivePhase(kEndPhase);
     const QList<Server_Card *> offers = stackOffers(caster);
     ASSERT_EQ(offers.size(), 1);
     EXPECT_EQ(offers.first()->getName(), QStringLiteral("Test Gambit Normal"));
@@ -566,13 +566,13 @@ TEST_F(ExtraTurnDelayedTriggerTest, AlchemistsGambitCleaveSharesTriggerSvarWitho
         QStringLiteral("TrigEffect2"));
 
     startGame();
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     Server_Player *caster = players[first];
     GameEventStorage ges;
 
     ASSERT_EQ(resolve(caster, put(caster, "Test Gambit Cleave", ZoneNames::STACK), ges), Response::RespOk);
-    game->nextTurn();
-    game->setActivePhase(kUpkeepPhase);
+    game->turn().nextTurn();
+    game->turn().setActivePhase(kUpkeepPhase);
 
     bool hasCantPrevent = false;
     bool hasEndLose = false;
@@ -594,7 +594,7 @@ TEST_F(ExtraTurnDelayedTriggerTest, AlchemistsGambitCleaveSharesTriggerSvarWitho
     }
     EXPECT_FALSE(hasEndLose);
 
-    game->setActivePhase(kEndPhase);
+    game->turn().setActivePhase(kEndPhase);
     EXPECT_TRUE(stackOffers(caster).isEmpty())
         << "unexpected offer: " << stackOffers(caster).first()->getAnnotation().toStdString();
 }
@@ -602,7 +602,7 @@ TEST_F(ExtraTurnDelayedTriggerTest, AlchemistsGambitCleaveSharesTriggerSvarWitho
 TEST_F(ExtraTurnDelayedTriggerTest, PowerUpRestrictionAppliesOnlyDuringExtraTurn)
 {
     startGame();
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     Server_Player *caster = players[first];
     Server_Card *powerUpCard = put(caster, "Test PowerUp", ZoneNames::TABLE);
     Server_Card *normalCard = put(caster, "Test Normal", ZoneNames::TABLE);
@@ -622,8 +622,8 @@ TEST_F(ExtraTurnDelayedTriggerTest, PowerUpRestrictionAppliesOnlyDuringExtraTurn
     ASSERT_EQ(resolve(caster, offer, ges), Response::RespOk);
 
     // Extra turn upkeep installs STCantPowerUp without using the stack.
-    game->nextTurn();
-    game->setActivePhase(kUpkeepPhase);
+    game->turn().nextTurn();
+    game->turn().setActivePhase(kUpkeepPhase);
     EXPECT_FALSE(serverrules::activationRefusal(game, server.library, first, powerUpCard, &powerUpAbility).isEmpty())
         << "stack offers: " << stackOffers(caster).size() << ", effects: " << game->getEffectStatics().size()
         << (stackOffers(caster).isEmpty() ? ""
@@ -631,14 +631,14 @@ TEST_F(ExtraTurnDelayedTriggerTest, PowerUpRestrictionAppliesOnlyDuringExtraTurn
     EXPECT_TRUE(serverrules::activationRefusal(game, server.library, first, normalCard, &normalAbility).isEmpty());
 
     // When the extra turn ends, STCantPowerUp expires and power-up abilities are allowed again.
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_TRUE(serverrules::activationRefusal(game, server.library, first, powerUpCard, &powerUpAbility).isEmpty());
 }
 
 TEST_F(ExtraTurnDelayedTriggerTest, UndoBeforeExtraTurnCancelsTurnAndDelayedTrigger)
 {
     startGame();
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     Server_Player *caster = players[first];
     GameEventStorage ges;
 
@@ -646,16 +646,16 @@ TEST_F(ExtraTurnDelayedTriggerTest, UndoBeforeExtraTurnCancelsTurnAndDelayedTrig
     ASSERT_EQ(undoResolve(caster), Response::RespOk);
     EXPECT_TRUE(game->getExtraTurnQueue().isEmpty());
 
-    game->nextTurn();
-    EXPECT_EQ(game->getActivePlayer(), (first + 1) % 2);
-    game->setActivePhase(kEndPhase);
+    game->turn().nextTurn();
+    EXPECT_EQ(game->turn().getActivePlayer(), (first + 1) % 2);
+    game->turn().setActivePhase(kEndPhase);
     EXPECT_TRUE(stackOffers(caster).isEmpty());
 }
 
 TEST_F(ExtraTurnDelayedTriggerTest, CopiedExtraTurnSpellTokenStillFiresDelayedLoseTrigger)
 {
     startGame();
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     Server_Player *caster = players[first];
     Server_CardZone *stack = caster->getZones().value(ZoneNames::STACK);
     ASSERT_NE(stack, nullptr);
@@ -676,10 +676,10 @@ TEST_F(ExtraTurnDelayedTriggerTest, CopiedExtraTurnSpellTokenStillFiresDelayedLo
     ASSERT_EQ(game->getExtraTurnQueue(), QList<int>{first});
 
     // Extra turn still registers and fires the delayed lose-the-game trigger.
-    game->nextTurn();
-    EXPECT_EQ(game->getActivePlayer(), first);
+    game->turn().nextTurn();
+    EXPECT_EQ(game->turn().getActivePlayer(), first);
     EXPECT_FALSE(serverrules::effectDescriptions(game, server.library).isEmpty());
-    game->setActivePhase(kEndPhase);
+    game->turn().setActivePhase(kEndPhase);
     const QList<Server_Card *> offers = stackOffers(caster);
     ASSERT_EQ(offers.size(), 1);
     EXPECT_EQ(offers.first()->getName(), QStringLiteral("Test Final"));
@@ -689,14 +689,14 @@ TEST_F(ExtraTurnDelayedTriggerTest, CopiedExtraTurnSpellTokenStillFiresDelayedLo
     EXPECT_TRUE(confirmAndCheckGameEnd(caster, trigGes, QStringLiteral("Test Final")));
 
     // Once resolved, the delayed trigger entry is pruned cleanly.
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
 TEST_F(ExtraTurnDelayedTriggerTest, TokenCopyPowerUpLeavingBeforeExtraTurnStillRestrictsPowerUp)
 {
     startGame();
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     Server_Player *caster = players[first];
     Server_CardZone *table = caster->getZones().value(ZoneNames::TABLE);
     Server_CardZone *grave = caster->getZones().value(ZoneNames::GRAVE);
@@ -733,15 +733,15 @@ TEST_F(ExtraTurnDelayedTriggerTest, TokenCopyPowerUpLeavingBeforeExtraTurnStillR
     EXPECT_TRUE(tokenPtr.isNull() || serverrules::findCardByObject(game, tokenPtr.data()) == nullptr);
 
     // Extra turn upkeep runs Static$ True without using the stack and enforces CantBeActivated.
-    game->nextTurn();
-    game->setActivePhase(kUpkeepPhase);
+    game->turn().nextTurn();
+    game->turn().setActivePhase(kUpkeepPhase);
     EXPECT_TRUE(stackOffers(caster).isEmpty());
     EXPECT_FALSE(serverrules::activationRefusal(game, server.library, first, realPowerUp, &powerUpAbility).isEmpty());
     EXPECT_TRUE(serverrules::activationRefusal(game, server.library, first, normalCard, &normalAbility).isEmpty());
     EXPECT_FALSE(serverrules::effectDescriptions(game, server.library).isEmpty());
 
     // When the extra turn ends, the detached EndOfTurn effect expires cleanly.
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_TRUE(serverrules::activationRefusal(game, server.library, first, realPowerUp, &powerUpAbility).isEmpty());
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
@@ -749,7 +749,7 @@ TEST_F(ExtraTurnDelayedTriggerTest, TokenCopyPowerUpLeavingBeforeExtraTurnStillR
 TEST_F(ExtraTurnDelayedTriggerTest, CopiedAlchemistsGambitTokenStillRunsUpkeepAndEndStep)
 {
     startGame();
-    const int first = game->getActivePlayer();
+    const int first = game->turn().getActivePlayer();
     Server_Player *caster = players[first];
     Server_CardZone *stack = caster->getZones().value(ZoneNames::STACK);
     ASSERT_NE(stack, nullptr);
@@ -768,8 +768,8 @@ TEST_F(ExtraTurnDelayedTriggerTest, CopiedAlchemistsGambitTokenStillRunsUpkeepAn
     EXPECT_TRUE(copyPtr.isNull() || serverrules::findCardByObject(game, copyPtr.data()) == nullptr);
 
     // Extra turn upkeep runs Static$ True TrigEffect and installs the detached child DB$ Effect.
-    game->nextTurn();
-    game->setActivePhase(kUpkeepPhase);
+    game->turn().nextTurn();
+    game->turn().setActivePhase(kUpkeepPhase);
     EXPECT_TRUE(stackOffers(caster).isEmpty());
 
     bool hasCantPrevent = false;
@@ -787,7 +787,7 @@ TEST_F(ExtraTurnDelayedTriggerTest, CopiedAlchemistsGambitTokenStillRunsUpkeepAn
     EXPECT_FALSE(serverrules::effectDescriptions(game, server.library).isEmpty());
 
     // End step offers EndLose, which resolves to LosesGame.
-    game->setActivePhase(kEndPhase);
+    game->turn().setActivePhase(kEndPhase);
     const QList<Server_Card *> offers = stackOffers(caster);
     ASSERT_EQ(offers.size(), 1);
     EXPECT_EQ(offers.first()->getName(), QStringLiteral("Test Gambit Normal"));
@@ -796,6 +796,6 @@ TEST_F(ExtraTurnDelayedTriggerTest, CopiedAlchemistsGambitTokenStillRunsUpkeepAn
     EXPECT_TRUE(confirmAndCheckGameEnd(caster, trigGes, QStringLiteral("Test Gambit Normal")));
 
     // Effects expire cleanly when the extra turn ends.
-    game->nextTurn();
+    game->turn().nextTurn();
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }

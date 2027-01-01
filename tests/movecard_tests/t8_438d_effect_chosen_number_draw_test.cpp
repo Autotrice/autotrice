@@ -442,7 +442,7 @@ protected:
     /// Attackers by name: each goes to the player index given; returns the offered Squall triggers.
     QList<Server_Card *> attack(const QList<QPair<QString, int>> &attackers)
     {
-        game->setActivePhase(5); // declare attackers
+        game->turn().setActivePhase(5); // declare attackers
         for (const auto &[name, defender] : attackers) {
             Server_Card *creature = put(players[0], name);
             EXPECT_EQ(declare(creature, players[defender]->getPlayerId()), Response::RespOk);

@@ -160,7 +160,7 @@ QList<RemovedKeyword> removedKeywordsOf(Server_Game *game,
 QStringList turnKeywordsOf(const Server_Game *game, const EndOfTurnBuff &buff)
 {
     QStringList keywords = buff.addKeywords;
-    if (game->getActivePlayer() == buff.targetPlayerId) {
+    if (game->turn().getActivePlayer() == buff.targetPlayerId) {
         keywords.append(buff.controllerTurnKeywords);
     }
     return keywords;
@@ -294,7 +294,7 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
         };
         if (loss.kind == AbilityLossKind::None) {
             // Keywords granted until end of turn by Pump and PumpAll.
-            for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
                 if ((buff.addKeywords.isEmpty() && buff.controllerTurnKeywords.isEmpty()) ||
                     buff.targetPlayerId != playerId || buff.targetCardId != card->getId()) {
                     continue;
@@ -307,7 +307,7 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
                 }
             }
         } else {
-            for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
                 if ((buff.addKeywords.isEmpty() && buff.controllerTurnKeywords.isEmpty()) ||
                     buff.targetPlayerId != playerId || buff.targetCardId != card->getId()) {
                     continue;
@@ -365,7 +365,7 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
         }
         // API-SMALL-1: Debuff. Keywords lost until end of turn (or until a player's next turn) win over every grant
         // above.
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (!buff.removeKeywords.isEmpty() && buff.targetPlayerId == playerId &&
                 buff.targetCardId == card->getId()) {
                 for (const QString &lost : buff.removeKeywords) {
@@ -868,7 +868,7 @@ int blockCapacity(Server_Game *game, const rules::CardScriptLibrary &library, co
     // like the static's grant above.
     const int controllerId = controller ? controller->getPlayerId() : -1;
     int buffExtra = 0;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (buff.targetPlayerId != controllerId || buff.targetCardId != card->getId()) {
             continue;
         }
@@ -1205,7 +1205,7 @@ QString declareAttacker(Server_Game *game,
     // The creature is normally the caller's; a DeclaresAttackers static lets another player declare for the active
     // player (whose card ids are the ones the command names).
     Server_Player *owner = player;
-    const int activePlayer = game->getActivePlayer();
+    const int activePlayer = game->turn().getActivePlayer();
     if (callerId != activePlayer && declarationController(game, library, activePlayer, true) == callerId) {
         if (Server_Player *active = findLivePlayer(game, activePlayer)) {
             owner = active;
@@ -1250,10 +1250,10 @@ QString declareAttacker(Server_Game *game,
     }
 
     if (!cmd.force()) {
-        if (game->getActivePlayer() != playerId) {
+        if (game->turn().getActivePlayer() != playerId) {
             return QStringLiteral("only the active player declares attackers");
         }
-        if (game->getActivePhase() != DECLARE_ATTACKERS_PHASE) {
+        if (game->turn().getActivePhase() != DECLARE_ATTACKERS_PHASE) {
             return QStringLiteral("attackers are declared in the declare attackers step");
         }
         if (card->getTapped()) {
@@ -1410,7 +1410,7 @@ static void refreshIssues(Server_Game *game, const rules::CardScriptLibrary &lib
             }
         }
     }
-    if (!state.getAttacks().isEmpty() || game->getActivePhase() == DECLARE_ATTACKERS_PHASE) {
+    if (!state.getAttacks().isEmpty() || game->turn().getActivePhase() == DECLARE_ATTACKERS_PHASE) {
         // (With no attackers declared in the declare attackers step, a must-attack static can still be unmet.)
         // Restriction statics, conditional ones as manual, and the unknown-keyword flag, from the board now.
         issues.append(combatRestrictionIssues(game, library, state.getAttacks(), hasBlockers(state)));
@@ -1436,7 +1436,7 @@ QString attackRequirementWarning(Server_Game *game,
                                  int toPhase,
                                  bool leavingTurn)
 {
-    if (!game || !game->getAutomateCardEffects() || game->getActivePlayer() < 0) {
+    if (!game || !game->getAutomateCardEffects() || game->turn().getActivePlayer() < 0) {
         return {};
     }
     // The declare attackers step is the one chance to satisfy these requirements (CR 508.1d): warn when it would be
@@ -1451,7 +1451,7 @@ QString attackRequirementWarning(Server_Game *game,
     if (targetPhase > fromPhase) {
         QList<phasetrack::Skip> view;
         for (const PhaseSkipState &skip : game->phaseSkipsSnapshot()) {
-            const bool applies = skip.live && skip.playerId == game->getActivePlayer();
+            const bool applies = skip.live && skip.playerId == game->turn().getActivePlayer();
             view.append({applies ? skip.phaseMask : 0u, skip.span});
         }
         const phasetrack::SkipMatch match = phasetrack::matchSkip(view, fromPhase, targetPhase);
@@ -1459,7 +1459,7 @@ QString attackRequirementWarning(Server_Game *game,
             return {};
         }
     }
-    const int activePlayer = game->getActivePlayer();
+    const int activePlayer = game->turn().getActivePlayer();
     // The command arrives outside a recompute scope; the requirement check reads the same cached board facts as a
     // recompute, so keep it in one scope instead of walking the board afresh for every fact.
     const serverrules::BoardEvalScope evalScope(game, library);
@@ -1526,7 +1526,7 @@ static QString confirmBlockers(Server_Game *game,
     if (!state.getAttackersConfirmed()) {
         return QStringLiteral("confirm the attackers first");
     }
-    if (game->getActivePhase() != DECLARE_BLOCKERS_PHASE) {
+    if (game->turn().getActivePhase() != DECLARE_BLOCKERS_PHASE) {
         return QStringLiteral("blockers are confirmed in the declare blockers step");
     }
     if (!cmd.force()) {
@@ -1641,7 +1641,7 @@ QString declareBlocker(Server_Game *game,
         if (attack->defenderPlayerId != playerId) {
             return QStringLiteral("only the player being attacked can block this creature");
         }
-        if (game->getActivePhase() != DECLARE_BLOCKERS_PHASE) {
+        if (game->turn().getActivePhase() != DECLARE_BLOCKERS_PHASE) {
             return QStringLiteral("blockers are declared in the declare blockers step");
         }
         if (!serverrules::exists(card)) {
@@ -1779,8 +1779,8 @@ void putBack(Server_Game *game,
     const CombatState &before = place.combat;
     const QPair<int, int> oldKey(playerId, oldCardId);
     const QPair<int, int> newKey(playerId, card->getId());
-    const bool sameCombat = place.serial == game->getCombatSerial() && game->getActivePhase() >= FIRST_PHASE &&
-                            game->getActivePhase() <= LAST_PHASE;
+    const bool sameCombat = place.serial == game->getCombatSerial() && game->turn().getActivePhase() >= FIRST_PHASE &&
+                            game->turn().getActivePhase() <= LAST_PHASE;
     if (!sameCombat) {
         if (card->getAttacking()) {
             setAttr(ges, holder, card->getId(), AttrAttacking, "0");
@@ -2242,7 +2242,7 @@ QString confirmCombat(Server_Game *game,
     if (cmd.step() == Command_ConfirmCombat::BLOCKERS) {
         return confirmBlockers(game, player, library, cmd, ges);
     }
-    if (game->getActivePlayer() != playerId) {
+    if (game->turn().getActivePlayer() != playerId) {
         return QStringLiteral("only the active player confirms the attackers");
     }
     Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
@@ -2275,7 +2275,7 @@ QString confirmCombat(Server_Game *game,
     if (state.getAttackersConfirmed()) {
         return QStringLiteral("the attackers are already confirmed");
     }
-    if (game->getActivePhase() != DECLARE_ATTACKERS_PHASE) {
+    if (game->turn().getActivePhase() != DECLARE_ATTACKERS_PHASE) {
         return QStringLiteral("attackers are confirmed in the declare attackers step");
     }
     // ATTACK-REQ (#4306): remember the requirements already unmet by this declaration before the attackers tap and
@@ -2657,7 +2657,8 @@ QList<int> dealtAmounts(Server_Game *game, const rules::CardScriptLibrary &libra
             continue;
         }
         int &taken = shieldTaken[{a.target_player_id(), a.target_card_id()}];
-        const int shield = qMax(0, game->preventShieldOf(victim->getPlayerId(), a.target_card_id(), source) - taken);
+        const int shield =
+            qMax(0, game->buffs().preventShieldOf(victim->getPlayerId(), a.target_card_id(), source) - taken);
         int used = 0;
         int counters = 0;
         out.last() =
@@ -2730,8 +2731,8 @@ void CombatResolver::plan(const Command_DealCombatDamage &cmd, Response_CombatDa
     } else if (!state.getBlockersConfirmed()) {
         refuse(QStringLiteral("confirm the blockers first"));
     }
-    if (game->getActivePhase() != combat::DECLARE_BLOCKERS_PHASE &&
-        game->getActivePhase() != combat::DECLARE_BLOCKERS_PHASE + 1) {
+    if (game->turn().getActivePhase() != combat::DECLARE_BLOCKERS_PHASE &&
+        game->turn().getActivePhase() != combat::DECLARE_BLOCKERS_PHASE + 1) {
         refuse(QStringLiteral("combat damage is dealt in the declare blockers or combat damage step"));
     }
     if (state.getAttacks().isEmpty()) {
@@ -3607,7 +3608,7 @@ bool stoppedOutright(Server_Game *game,
             .controller) {
         return true;
     }
-    const QList<EndOfTurnBuff> &buffs = game->getEotBuffs();
+    const QList<EndOfTurnBuff> &buffs = game->buffs().getEotBuffs();
     const bool fogged =
         std::any_of(buffs.begin(), buffs.end(), [](const EndOfTurnBuff &buff) { return buff.combatFog; });
     if (fogged && !effectsupport::damageCantBePrevented(game, library, source, sourceControllerId, true, victimCard)) {
@@ -3648,8 +3649,8 @@ QString planRemovals(Server_Game *game,
         }
         hits[key].append({source, controller->getPlayerId(), static_cast<int>(a.amount())});
     }
-    for (Server_Player *victim : effectsupport::inTurnOrderFrom(game, serverrules::livePlayers(game),
-                                                                findLivePlayer(game, game->getActivePlayer()), false)) {
+    for (Server_Player *victim : effectsupport::inTurnOrderFrom(
+             game, serverrules::livePlayers(game), findLivePlayer(game, game->turn().getActivePlayer()), false)) {
         for (const auto &key : order) {
             if (key.first != victim->getPlayerId()) {
                 continue;
@@ -3658,7 +3659,7 @@ QString planRemovals(Server_Game *game,
             // Each shield with the hits it can stop: one tied to a source stops only that source's damage.
             QList<damagecounters::Shield> spentShields;
             QList<damagecounters::Shield> shields;
-            for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
                 if (buff.preventAmount <= 0 ||
                     (!buff.preventAnyVictim && (buff.targetPlayerId != key.first || buff.targetCardId != key.second))) {
                     continue;
@@ -3668,7 +3669,7 @@ QString planRemovals(Server_Game *game,
                 shield.wholeEvent = buff.preventOnce && buff.preventAnyVictim;
                 shield.once = buff.preventOnce;
                 for (int i = 0; i < dealtTo.size(); ++i) {
-                    if (Server_Game::preventShieldFrom(buff, dealtTo.at(i).source)) {
+                    if (BuffStore::preventShieldFrom(buff, dealtTo.at(i).source)) {
                         shield.covers.insert(i);
                     }
                 }
@@ -4258,7 +4259,7 @@ QString CombatResolver::deal(Server_Player *dealer,
         pending.paused->combatDeal = std::make_shared<const Command_DealCombatDamage>(cmd);
         pending.paused->held = true; // no resolve is running that should hand over what it triggered
         pending.paused->record.kind = ResolveRecord::CombatDamage;
-        pending.paused->record.casterPlayerId = game->getActivePlayer();
+        pending.paused->record.casterPlayerId = game->turn().getActivePlayer();
         pending.paused->record.spellName = pending.cardName;
         game->openPrompt(pending, ges);
         const Server_Player *chooser = findLivePlayer(game, pending.responderId);
@@ -4401,7 +4402,7 @@ QString CombatResolver::deal(Server_Player *dealer,
         effecthandlers::ChainLibraryUse chainUse; // #4432: what the run-chain bodies planned so far draw and mill
         QSet<const Server_Card *> chainHolders;   // permanents with counters whose chain body is already planned
         bool fogged = false;
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             fogged = fogged || buff.combatFog;
         }
         const QList<Server_Player *> players = serverrules::livePlayers(game);
@@ -4560,7 +4561,7 @@ QString CombatResolver::deal(Server_Player *dealer,
     ResolveRecord record;
     record.kind = ResolveRecord::CombatDamage;
     record.beforeCapture = undoentries::recordBeforeForCapture(game);
-    record.casterPlayerId = game->getActivePlayer();
+    record.casterPlayerId = game->turn().getActivePlayer();
     record.spellName = QStringLiteral("Combat damage");
     record.combatStepBefore = state.getDamageStep();
     record.combatStepAfter = info.step;
@@ -4757,7 +4758,7 @@ QString CombatResolver::deal(Server_Player *dealer,
     eventOptions.damageEvents = &damageEvents;
     eventOptions.summary = &summary;
     eventOptions.combat = true;
-    eventOptions.noticePlayerId = game->getActivePlayer();
+    eventOptions.noticePlayerId = game->turn().getActivePlayer();
     eventOptions.addDamageUndo = false; // the lethal pass records the surviving creatures' damage
     eventOptions.retireSpentShields = false;
     eventOptions.preventedTotal = &preventedTotal;
@@ -4937,7 +4938,7 @@ QString CombatResolver::deal(Server_Player *dealer,
     }
     // Creatures with lethal damage die inside this unit; leaving the battlefield takes them out of the combat.
     const QList<QPair<int, int>> died =
-        creaturedamage::applyLethal(game, library, damaged, record, ges, game->getActivePlayer());
+        creaturedamage::applyLethal(game, library, damaged, record, ges, game->turn().getActivePlayer());
     QStringList deaths;
     for (const auto &key : died) {
         deaths.append(damagedNames.value(key));
@@ -4980,8 +4981,8 @@ QString CombatResolver::deal(Server_Player *dealer,
     if (someLeft) {
         game->watchEffectsOfDeal(effectsBefore);
     }
-    if (game->getActivePhase() == combat::DECLARE_BLOCKERS_PHASE) {
-        game->setActivePhase(combat::DECLARE_BLOCKERS_PHASE + 1);
+    if (game->turn().getActivePhase() == combat::DECLARE_BLOCKERS_PHASE) {
+        game->turn().setActivePhase(combat::DECLARE_BLOCKERS_PHASE + 1);
     }
     return {};
 }
@@ -4997,7 +4998,7 @@ Response::ResponseCode CombatResolver::answerDeal(Server_Game *game,
     const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
     Server_Player *dealer = findLivePlayer(game, pending.casterId);
     QString reason;
-    if (!library || !dealer || pending.paused->record.casterPlayerId != game->getActivePlayer()) {
+    if (!library || !dealer || pending.paused->record.casterPlayerId != game->turn().getActivePlayer()) {
         reason = QStringLiteral("the turn has moved on since the question was asked");
     } else {
         CombatStepGuard combatStepGuard(game);
@@ -5186,7 +5187,7 @@ Print printOf(Server_Game *game)
         }
         core << own.join(QLatin1Char(','));
     }
-    core << QString::number(game->getActivePlayer()) << game->stepBookkeepingDigest();
+    core << QString::number(game->turn().getActivePlayer()) << game->stepBookkeepingDigest();
     return {core.join(QLatin1Char('\n')), flags.join(QLatin1Char(',')), pt.join(QLatin1Char(','))};
 }
 
@@ -5245,7 +5246,7 @@ std::shared_ptr<CombatAdvance> begin(Server_Game *game)
     }
     const ResolveRecord &last = game->lastResolveRecord();
     const CombatState &state = game->getCombat();
-    const int phase = game->getActivePhase();
+    const int phase = game->turn().getActivePhase();
     constexpr int combatDamagePhase = combat::DECLARE_BLOCKERS_PHASE + 1;
     const bool isDamage = last.kind == ResolveRecord::CombatDamage && last.combatStepAfter >= 2 &&
                           last.turnHistoryEpoch == game->getTurnHistoryEpoch() &&
@@ -5274,7 +5275,7 @@ std::shared_ptr<CombatAdvance> begin(Server_Game *game)
     auto advance = std::make_shared<CombatAdvance>();
     advance->phaseBefore = phase;
     advance->momentBefore = game->nextMomentId();
-    advance->activePlayer = game->getActivePlayer();
+    advance->activePlayer = game->turn().getActivePlayer();
     advance->turnEpoch = game->getTurnHistoryEpoch();
     advance->offeredPhases = game->getOfferedPhasesThisTurn();
     advance->stopsNotified = game->getStopsNotifiedThisTurn();
@@ -5301,7 +5302,7 @@ std::shared_ptr<CombatAdvance> begin(Server_Game *game)
 
 void finish(Server_Game *game, CombatAdvance &advance)
 {
-    advance.phaseAfter = game->getActivePhase();
+    advance.phaseAfter = game->turn().getActivePhase();
     advance.momentAfter = game->nextMomentId();
     noteAfter(game, advance);
     advance.finished = true;
@@ -5407,10 +5408,10 @@ QString check(Server_Game *game, const CombatAdvance &advance)
     if (!advance.finished) {
         return QStringLiteral("the step change is still under way");
     }
-    if (advance.turnEpoch != game->getTurnHistoryEpoch() || advance.activePlayer != game->getActivePlayer()) {
+    if (advance.turnEpoch != game->getTurnHistoryEpoch() || advance.activePlayer != game->turn().getActivePlayer()) {
         return QStringLiteral("the turn has changed since the damage was dealt");
     }
-    if (game->getActivePhase() != advance.phaseAfter) {
+    if (game->turn().getActivePhase() != advance.phaseAfter) {
         return QStringLiteral("the phase was changed since the damage was dealt");
     }
     for (const CombatAttack &attack : advance.combat.getAttacks()) {

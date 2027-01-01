@@ -261,7 +261,7 @@ TEST_F(Fixture, EmblemOfAnEndOfTurnEffectLeavesTheCommandZoneWhenTheEffectEnds)
     ASSERT_EQ(command->getCards().size(), 1);
     EXPECT_EQ(grantedAbilitiesOf(game, server.library, command->getCards().first()).size(), 1);
 
-    game->nextTurn(true);
+    game->turn().nextTurn(true);
     GameEventStorage pruneGes;
     game->pruneEffectStatics(pruneGes);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());

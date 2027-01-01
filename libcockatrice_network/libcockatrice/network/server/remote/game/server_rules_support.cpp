@@ -241,7 +241,7 @@ QString nameInEffect(const rules::CardScriptLibrary &library, const Server_Card 
         const int playerId = player->getPlayerId();
         std::optional<QString> latest;
         quint64 latestTimestamp = 0;
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.targetPlayerId != playerId || buff.targetCardId != card->getId() || buff.newName.isEmpty()) {
                 continue;
             }
@@ -276,7 +276,7 @@ QStringList effectiveEnchantKeywords(const Server_Game *game,
     QStringList added;
     if (game && aura && aura->getZone() && aura->getZone()->getPlayer()) {
         const int holderId = aura->getZone()->getPlayer()->getPlayerId();
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.targetPlayerId == holderId && buff.targetCardId == aura->getId()) {
                 removed += buff.removeEnchantKeywords;
                 added += buff.enchantKeywords;
@@ -532,7 +532,7 @@ std::size_t derivedFaceCountForTest()
 /// kept per script so the pointer stays valid. @p choice unchanged when the card isn't bestowed or has no such face.
 FaceChoice bestowedFaceOf(const FaceChoice &choice, const Server_Card *card)
 {
-    if (!choice || !card->isBestowed()) {
+    if (!choice || card->castAs().mode != CastMode::Bestow) {
         return choice;
     }
     const Server_CardZone *zone = card->getZone();
@@ -1137,7 +1137,7 @@ const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, co
         // Only a token made by copying the spell carries the flag that way; a permanent that entered as a copy of
         // something has its own cast state, which says nothing about what it copied.
         return store(copiedFace(library, card->getCopyOf(), card->getCopyMods(),
-                                card->isPrototyped() && card->getDestroyOnZoneChange()));
+                                card->castAs().mode == CastMode::Prototype && card->getDestroyOnZoneChange()));
     }
     if (!card->getManualTypes().isEmpty()) {
         return store(nullptr); // manual token with explicit/agreed types, never falls through to a cardsfolder card
@@ -1149,7 +1149,7 @@ const rules::CardFace *printedFaceOf(const rules::CardScriptLibrary &library, co
     const rules::CardFace *chosen = &choice.script->faces[choice.face];
     // KW-PROTOTYPE (CR 718.3b): a prototyped spell or permanent has the prototype's mana cost, colour and P/T as its
     // copiable values; everything else is the printed face.
-    return store(card->isPrototyped() ? prototypeFaceFor(library, chosen) : chosen);
+    return store(card->castAs().mode == CastMode::Prototype ? prototypeFaceFor(library, chosen) : chosen);
 }
 
 bool hasType(const rules::CardFace *face, const QString &type)
@@ -2208,7 +2208,7 @@ void applyColorStatics(const rules::CardScriptLibrary &library, const Server_Car
     if (onTable || zone->getName() == ZoneNames::STACK) {
         // An until-end-of-turn colour change is a buff. A "target spell or permanent becomes red" lace changes a
         // spell's colour on the stack too; the buff is keyed by card, so it is read wherever the card is.
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.changesColors && buff.targetPlayerId == playerId && buff.targetCardId == card->getId()) {
                 effects.append({buff.timestamp, buff.overwriteColors, buff.colors});
             }
@@ -2655,7 +2655,7 @@ void applyCurrentPtChanges(const Server_Card *card, int &power, int &toughness)
     }
     const Server_Game *game = zone->getPlayer()->getGame();
     const int playerId = zone->getPlayer()->getPlayerId();
-    game->eotSetPtOf(playerId, card->getId(), power, toughness);
+    game->buffs().eotSetPtOf(playerId, card->getId(), power, toughness);
     int delta = 0;
     for (auto it = card->getCounters().cbegin(); it != card->getCounters().cend(); ++it) {
         const QString type = card->getCounterType(it.key());
@@ -2667,10 +2667,10 @@ void applyCurrentPtChanges(const Server_Card *card, int &power, int &toughness)
     }
     int eotPower = 0;
     int eotToughness = 0;
-    game->eotDeltaOf(playerId, card->getId(), eotPower, eotToughness);
+    game->buffs().eotDeltaOf(playerId, card->getId(), eotPower, eotToughness);
     power += delta + eotPower;
     toughness += delta + eotToughness;
-    if (game->eotPtSwitchesOf(playerId, card->getId()) % 2 == 1) {
+    if (game->buffs().eotPtSwitchesOf(playerId, card->getId()) % 2 == 1) {
         qSwap(power, toughness);
     }
 }
@@ -2776,7 +2776,7 @@ bool anyKeywordGrantOnBoard(Server_Game *game, const rules::CardScriptLibrary &l
         }
         return found;
     };
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         if (!buff.addKeywords.isEmpty() || !buff.controllerTurnKeywords.isEmpty() || !buff.removeKeywords.isEmpty()) {
             return finish(true);
         }
@@ -2978,7 +2978,7 @@ void judgeSources(Server_Game *game, const rules::CardScriptLibrary &library, QL
     const auto any = [&lines](bool rules::AbilityChangeSpec::*flag) {
         return std::any_of(lines.cbegin(), lines.cend(), [flag](const auto &line) { return (*line.spec).*flag; });
     };
-    const QList<EndOfTurnBuff> buffs = game->getEotBuffs();
+    const QList<EndOfTurnBuff> buffs = game->buffs().getEotBuffs();
     const bool drops = any(&rules::AbilityChangeSpec::dropsNonMana);
     if (!drops && !any(&rules::AbilityChangeSpec::landTypes) &&
         std::none_of(buffs.cbegin(), buffs.cend(), buffSetsBasicLandType)) {
@@ -3112,7 +3112,7 @@ rules::AbilityFacts currentAbilityFacts(Server_Game *game,
     bool uncertain = loss.kind == AbilityLossKind::Unknown;
     QList<const EndOfTurnBuff *> ownBuffs;
     bool nestedGrant = false;
-    for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+    for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
         const QStringList statics = grantedLinesOf(buff, GrantedLineKind::Statics);
         if (!statics.isEmpty()) {
             const auto lookup = library.find(buff.sourceName);
@@ -3233,7 +3233,7 @@ rules::AbilityFacts currentAbilityFacts(Server_Game *game,
         for (const QString &keyword : buff->addKeywords) {
             facts.addKeyword(keyword, certain);
         }
-        if (game->getActivePlayer() == buff->targetPlayerId) {
+        if (game->turn().getActivePlayer() == buff->targetPlayerId) {
             for (const QString &keyword : buff->controllerTurnKeywords) {
                 facts.addKeyword(keyword, certain);
             }
@@ -3395,7 +3395,8 @@ void applyGrantsAndLosses(Server_Game *game,
         }
     }
     const AbilityChangesGuard guard;
-    if (cache && game->getEotBuffs().isEmpty() && abilityLossOf(game, library, card).kind == AbilityLossKind::None) {
+    if (cache && game->buffs().getEotBuffs().isEmpty() &&
+        abilityLossOf(game, library, card).kind == AbilityLossKind::None) {
         const std::shared_ptr<const AbilityChanges> changes = abilityChangesOn(game, library, card);
         if (std::none_of(changes->lines.cbegin(), changes->lines.cend(), [&](const AbilityChange &change) {
                 return change.spec->nested || mayReach(change, card, facts);
@@ -3548,7 +3549,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             Server_Game *game = card->getZone()->getPlayer()->getGame();
             const int controllerId = card->getZone()->getPlayer()->getPlayerId();
             bool goaded = false;
-            for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+            for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
                 if (buff.goadedBy >= 0 && buff.targetPlayerId == controllerId && buff.targetCardId == card->getId()) {
                     goaded = true;
                     break;
@@ -3764,19 +3765,19 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         facts.exertedKnown = true;
         facts.exerted = card->getExerted();
         facts.evokedKnown = true; // set by CostPayer when the evoke cost was paid; unpaid means not evoked
-        facts.evoked = card->isEvoked();
+        facts.evoked = card->castAs().mode == CastMode::Evoke;
         facts.blitzedKnown = true; // as evoked
-        facts.blitzed = card->isBlitzed();
+        facts.blitzed = card->castAs().mode == CastMode::Blitz;
         facts.dashedKnown = true;
-        facts.dashed = card->isDashed();
+        facts.dashed = card->castAs().mode == CastMode::Dash;
         facts.impendedKnown = true;
-        facts.impended = card->isImpended();
+        facts.impended = card->castAs().mode == CastMode::Impend;
         facts.warpedKnown = true;
-        facts.warped = card->isWarped();
+        facts.warped = card->castAs().mode == CastMode::Warp;
         facts.webSlingedKnown = true;
-        facts.webSlinged = card->isWebSlinged();
+        facts.webSlinged = card->castAs().mode == CastMode::WebSling;
         facts.surgedKnown = true; // set by CostPayer when the surge cost was paid
-        facts.surged = card->isSurged();
+        facts.surged = card->castAs().mode == CastMode::Surge;
         // ALT-COST-KIND: set by CostPayer when it priced the cast; a manual cast leaves the kind unknown.
         facts.altCostKindKnown = card->getAltCostPaid() >= 0;
         facts.altCostKind = card->getAltCostKind();
@@ -4302,13 +4303,14 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             zone && zone->getPlayer() && zone->getName() == ZoneNames::TABLE) {
             if (const Server_Game *game = zone->getPlayer()->getGame()) {
                 const int playerId = zone->getPlayer()->getPlayerId();
-                if (game->eotApplyTypes(playerId, card->getId(), facts.types)) {
+                if (game->buffs().eotApplyTypes(playerId, card->getId(), facts.types)) {
                     facts.typesKnown = facts.typesKnown || !card->getFaceDown();
                 }
                 const bool creatureNow = facts.types.contains(QStringLiteral("Creature")) ||
                                          facts.types.contains(QStringLiteral("Kindred")) ||
                                          facts.types.contains(QStringLiteral("Tribal"));
-                if (!card->getFaceDown() && creatureNow && game->eotAllCreatureTypesOf(playerId, card->getId())) {
+                if (!card->getFaceDown() && creatureNow &&
+                    game->buffs().eotAllCreatureTypesOf(playerId, card->getId())) {
                     facts.changeling = true; // CONT-GRANTS-4: AddAllCreatureTypes$ (is every creature type)
                 }
             }
@@ -4359,8 +4361,8 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                     facts.unlockedDoorsKnown = true;
                     facts.unlockedDoors = static_cast<int>(card->getUnlockedDoors().size());
                     facts.activePlayerKnown = true;
-                    facts.controlledByActivePlayer = game->getActivePlayer() == zone->getPlayer()->getPlayerId();
-                    facts.activePlayerId = game->getActivePlayer();
+                    facts.controlledByActivePlayer = game->turn().getActivePlayer() == zone->getPlayer()->getPlayerId();
+                    facts.activePlayerId = game->turn().getActivePlayer();
                 }
                 if (!card->getEnteredCastFrom().isEmpty()) {
                     facts.keywords.append(rules::TriggerSelfState::castMarker());
@@ -4439,7 +4441,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
     if (const Server_CardZone *zone = card->getZone(); zone && zone->getPlayer()) {
         if (Server_Game *zoneGame = zone->getPlayer()->getGame()) {
             // OwnedBy Player.Active: the player whose turn it is, in every zone.
-            facts.activePlayerId = zoneGame->getActivePlayer();
+            facts.activePlayerId = zoneGame->turn().getActivePlayer();
         }
         // IsCorrupted: the poison counters of the card's controller (outside the battlefield, of the player
         // whose zone holds it - its owner). Geth's Summons targets a creature card in a corrupted player's
@@ -6268,7 +6270,7 @@ std::shared_ptr<const rules::BoardView> buildBoardSharedForGame(Server_Game *gam
         return shared;
     }
     auto copy = std::make_shared<rules::BoardView>(*shared);
-    copy->yourTurn = game->getActivePlayer() == controller->getPlayerId();
+    copy->yourTurn = game->turn().getActivePlayer() == controller->getPlayerId();
     return copy;
 }
 
@@ -6326,13 +6328,13 @@ std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Play
         }
     }
     if (controller && controller->getGame()) {
-        board.yourTurn = controller->getGame()->getActivePlayer() == controller->getPlayerId();
+        board.yourTurn = controller->getGame()->turn().getActivePlayer() == controller->getPlayerId();
         // PHASES-GATE: the phase a `Phases$` static applies in. The board cache lives for one command and the
         // phase only changes between commands, so it need not be part of the cache key.
-        if (controller->getGame()->getActivePhase() >= 0) {
-            board.currentPhase = controller->getGame()->getActivePhase();
+        if (controller->getGame()->turn().getActivePhase() >= 0) {
+            board.currentPhase = controller->getGame()->turn().getActivePhase();
         }
-        board.isExtraTurn = controller->getGame()->isExtraTurn();
+        board.isExtraTurn = controller->getGame()->turn().isExtraTurn();
         board.commanderCasts = commanderCastCount(controller);
         board.spellsCastThisGame = controller->getGame()->spellsCastThisGame(controller->getPlayerId());
         // Only an automated game keeps this-turn history; otherwise those counts stay unknown (manual).
@@ -6822,7 +6824,7 @@ rules::Match gateConditionHolds(Server_Game *game,
     }
     // TriggeredPlayer$ in a Phase gate is the player whose phase began: the turn player.
     for (const Server_Player *turnPlayer : players) {
-        if (turnPlayer->getPlayerId() != game->getActivePlayer()) {
+        if (turnPlayer->getPlayerId() != game->turn().getActivePlayer()) {
             continue;
         }
         board.triggeredPlayerId = turnPlayer->getPlayerId();
@@ -7051,7 +7053,7 @@ bool otherTypeChangeMayReach(const Server_Card *god,
     }
     const int godPlayer =
         god->getZone() && god->getZone()->getPlayer() ? god->getZone()->getPlayer()->getPlayerId() : -1;
-    const QList<EndOfTurnBuff> &buffs = game->getEotBuffs();
+    const QList<EndOfTurnBuff> &buffs = game->buffs().getEotBuffs();
     return std::any_of(buffs.cbegin(), buffs.cend(), [&](const EndOfTurnBuff &buff) {
         return buff.targetPlayerId == godPlayer && buff.targetCardId == god->getId() &&
                (!buff.addTypes.isEmpty() || !buff.removeTypes.isEmpty() || buff.removeCardTypes ||

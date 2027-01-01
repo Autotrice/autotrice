@@ -89,7 +89,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -181,8 +181,8 @@ protected:
 
     void upkeepOf(int player)
     {
-        game->setActivePlayer(player);
-        game->setActivePhase(1);
+        game->turn().setActivePlayer(player);
+        game->turn().setActivePhase(1);
     }
 };
 
@@ -249,7 +249,7 @@ TEST_F(TriggerLifeTurnGateTest, NotActiveCasterOnAnotherPlayersTurn)
     startGame();
     place(players[0], "Test Quiet Bell", ZoneNames::TABLE);
     place(players[0], "Test Off Turn Bell", ZoneNames::TABLE);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
 
     // The controller casts while another player has the turn: Player.!Active holds, Opponent.!Active does not.
     ASSERT_EQ(cast(players[0], "Test Bolt"), Response::RespOk);
@@ -270,7 +270,7 @@ TEST_F(TriggerLifeTurnGateTest, OpponentCastingOnAnotherOpponentsTurnOffersBothW
     startGame();
     place(players[2], "Test Quiet Bell", ZoneNames::TABLE);
     place(players[2], "Test Off Turn Bell", ZoneNames::TABLE);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
 
     // Player A casts on player B's turn: neither is the watcher's controller C.
     ASSERT_EQ(cast(players[0], "Test Bolt"), Response::RespOk);

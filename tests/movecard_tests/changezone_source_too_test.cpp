@@ -254,8 +254,8 @@ TEST_F(ChangeZoneSourceTooTest, BothReturnToHandAndUndoPutsBothBack)
     startGame();
     Server_Player *me = players[0];
     Server_Player *other = players[1];
-    game->setActivePlayer(me->getPlayerId());
-    game->setActivePhase(3); // the first main phase: before attackers are declared
+    game->turn().setActivePlayer(me->getPlayerId());
+    game->turn().setActivePhase(3); // the first main phase: before attackers are declared
     Server_Card *wizard = put(me, "Test Wizard", ZoneNames::TABLE);
     Server_Card *bear = put(other, "Test Bear", ZoneNames::TABLE);
     const int bears = count(other, ZoneNames::HAND, "Test Bear");

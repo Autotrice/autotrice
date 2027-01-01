@@ -114,7 +114,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -221,11 +221,11 @@ TEST_F(TrigCombatParamsBlocksTest, BlockerAmountIsOfferedOnlyForThatManyBlockers
 {
     startGame();
     place(players[0], "Test Seifer", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
     ASSERT_EQ(declare(players[0], bear, 1), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(block(players[1], place(players[1], "Test Bear", ZoneNames::TABLE), bear), Response::RespOk);
     ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
     EXPECT_EQ(offeredNamed(offers(players[0]), "Test Seifer"), 0) << "one blocker is not GE2";
@@ -240,11 +240,11 @@ TEST_F(TrigCombatParamsBlocksTest, BlockerAmountIsOfferedOnlyForThatManyBlockers
 TEST_F(TrigCombatParamsBlocksTest, BlockedByCreatureJudgesValidBlocked)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *tiger = place(players[0], "Test Tiger", ZoneNames::TABLE);
     ASSERT_EQ(declare(players[0], tiger, 1), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(block(players[1], place(players[1], "Test Bear", ZoneNames::TABLE), tiger), Response::RespOk);
     ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
     EXPECT_EQ(offeredNamed(offers(players[0]), "Test Tiger"), 1);
@@ -256,13 +256,13 @@ TEST_F(TrigCombatParamsBlocksTest, DefenderWordsPickTheAttackedTarget)
     place(players[1], "Test Guard", ZoneNames::TABLE);        // ValidDefender$ You
     place(players[1], "Test Hunter", ZoneNames::TABLE);       // ValidDefender$ Opponent
     place(players[1], "Test Walker Guard", ZoneNames::TABLE); // ValidDefender$ Planeswalker.YouCtrl
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *atOne = place(players[0], "Test Bear", ZoneNames::TABLE);
     Server_Card *atTwo = place(players[0], "Test Bear", ZoneNames::TABLE);
     ASSERT_EQ(declare(players[0], atOne, 1), Response::RespOk);
     ASSERT_EQ(declare(players[0], atTwo, 2), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     // Blocks lock once every attacked player confirmed: both defenders have an attacker to answer.
     ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
     ASSERT_EQ(confirmBlockers(players[2]), Response::RespOk);
@@ -277,11 +277,11 @@ TEST_F(TrigCombatParamsBlocksTest, DefenderPlaneswalkerFormIsOfferedForAPlaneswa
     startGame();
     place(players[1], "Test Walker Guard", ZoneNames::TABLE);
     Server_Card *walker = place(players[1], "Test Walker", ZoneNames::TABLE);
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *bear = place(players[0], "Test Bear", ZoneNames::TABLE);
     ASSERT_EQ(declare(players[0], bear, 1, walker->getId()), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
-    game->setActivePhase(kDeclareBlockers);
+    game->turn().setActivePhase(kDeclareBlockers);
     ASSERT_EQ(confirmBlockers(players[1]), Response::RespOk);
     EXPECT_EQ(offeredNamed(offers(players[1]), "Test Walker Guard"), 1);
 }

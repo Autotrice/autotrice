@@ -403,8 +403,11 @@ TEST_F(CounterPickTest, SupportCheck)
                              "SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ Any | CounterNum$ X | UpTo$ True"))
             .contains(QStringLiteral("param:RemoveCounter.UpTo")));
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("MoveCounter")), nullptr);
-    EXPECT_FALSE(EffectHandlerRegistry::instance().find(QStringLiteral("RemoveCounter"))->handles(
-        ScriptAbility::parse("SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ P1P1")));
+    // A plain removal is planned as NamedCounter steps by the counter plan, through this family.
+    const ScriptAbility plain = ScriptAbility::parse("SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ P1P1");
+    EXPECT_TRUE(EffectHandlerRegistry::instance().find(QStringLiteral("RemoveCounter"))->handles(plain));
+    EXPECT_TRUE(effecthandlers::plainCounterForm(plain));
+    EXPECT_FALSE(effecthandlers::counterPickForm(plain));
 }
 
 TEST_F(CounterPickTest, AddOrRemoveSupportAndHandler)
@@ -530,8 +533,8 @@ Server_Card *CounterPickTest::offerToggleTrigger()
 {
     Server_Card *gate = put(players[0], "Test Toggle Trig", ZoneNames::TABLE);
     setCounter(players[0], gate, "oil", 2);
-    game->setActivePlayer(players[1]->getPlayerId());
-    game->setActivePhase(1);
+    game->turn().setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePhase(1);
     const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
     EXPECT_EQ(stack.size(), 1);
     return stack.isEmpty() ? nullptr : stack.first();
@@ -621,8 +624,8 @@ TEST_F(CounterPickTest, LavabrinkFloodgatesThirdDoomCounterSacrificesAndDealsSix
     };
     ASSERT_EQ(bearsOnTable(players[0]), 1);
     ASSERT_EQ(bearsOnTable(players[1]), 1);
-    game->setActivePlayer(players[1]->getPlayerId());
-    game->setActivePhase(1);
+    game->turn().setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePhase(1);
     const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
     ASSERT_EQ(stack.size(), 1);
 
@@ -665,8 +668,8 @@ TEST_F(CounterPickTest, LavabrinkFloodgatesRemovingADoomCounterKeepsIt)
     Server_Card *gates = put(players[0], "Lavabrink Floodgates", ZoneNames::TABLE);
     ASSERT_NE(gates, nullptr);
     setCounter(players[0], gates, "doom", 2);
-    game->setActivePlayer(players[1]->getPlayerId());
-    game->setActivePhase(1);
+    game->turn().setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePhase(1);
     const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
     ASSERT_EQ(stack.size(), 1);
     GameEventStorage ges;

@@ -126,7 +126,7 @@ protected:
 TEST_F(KeywordPhasingTest, ItPhasesOutAtItsControllersUntapStepAndInAtTheNext)
 {
     startGame();
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Player *mine = players[active];
     Server_Player *other = players[1 - active];
     Server_Card *drake = put(mine, "Test Drake", ZoneNames::TABLE);
@@ -158,7 +158,7 @@ TEST_F(KeywordPhasingTest, ItPhasesOutAtItsControllersUntapStepAndInAtTheNext)
 TEST_F(KeywordPhasingTest, AutomationOffLeavesItIn)
 {
     startGame(false);
-    const int active = game->getActivePlayer();
+    const int active = game->turn().getActivePlayer();
     Server_Card *drake = put(players[active], "Test Drake", ZoneNames::TABLE);
     ASSERT_EQ(nextTurnOf(players[active]), Response::RespOk);
     ASSERT_EQ(nextTurnOf(players[1 - active]), Response::RespOk);

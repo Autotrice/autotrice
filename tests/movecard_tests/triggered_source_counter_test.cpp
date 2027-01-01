@@ -134,7 +134,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -242,7 +242,7 @@ protected:
         confirm.set_step(Command_ConfirmCombat::ATTACKERS);
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, rc, ges), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         if (blocker) {
             Command_DeclareBlocker block;
             block.set_card_id(blocker->getId());
@@ -314,7 +314,7 @@ static int plusCounters(const Server_Card *card)
 TEST_F(TriggeredSourceCounterTest, CountersGoOnTheDamageSource)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *mentor = place(players[0], "Test Mentor", ZoneNames::TABLE);
     Server_Card *bear = attack("Test Bear");
     toDamage();
@@ -331,7 +331,7 @@ TEST_F(TriggeredSourceCounterTest, CountersGoOnTheDamageSource)
 TEST_F(TriggeredSourceCounterTest, ASourceThatLeftGetsNothing)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *mentor = place(players[0], "Test Mentor", ZoneNames::TABLE);
     Server_Card *pinger = attack("Test Pinger");
     toDamage();
@@ -346,7 +346,7 @@ TEST_F(TriggeredSourceCounterTest, ASourceThatLeftGetsNothing)
 TEST_F(TriggeredSourceCounterTest, DestroyHitsTheDamageSourceAndUndoes)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *smiter = place(players[0], "Test Smiter", ZoneNames::TABLE);
     Server_Card *bear = attack("Test Bear");
     toDamage();
@@ -363,7 +363,7 @@ TEST_F(TriggeredSourceCounterTest, DestroyHitsTheDamageSourceAndUndoes)
 TEST_F(TriggeredSourceCounterTest, DestroyDoesNothingToASourceThatLeft)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     place(players[0], "Test Smiter", ZoneNames::TABLE);
     Server_Card *pinger = attack("Test Pinger");
     toDamage();
@@ -378,7 +378,7 @@ TEST_F(TriggeredSourceCounterTest, DestroyDoesNothingToASourceThatLeft)
 TEST_F(TriggeredSourceCounterTest, DamageSourceControllerIsRecordedEvenAfterTheSourceLeaves)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *warden = place(players[1], "Test Warden", ZoneNames::TABLE);
     Server_Card *pinger = attack("Test Smiter"); // 3/3 survives the 2 damage
     toDamage(pinger, warden);
@@ -407,7 +407,7 @@ TEST_F(TriggeredSourceCounterTest, BecomesTargetNamesTheSpellControllerAndUndoes
 TEST_F(TriggeredSourceCounterTest, TriggeredTargetPutsCountersOnTheDamagedCreature)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     place(players[0], "Test Seer", ZoneNames::TABLE);
     Server_Card *blocker = place(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *pinger = attack("Test Pinger");

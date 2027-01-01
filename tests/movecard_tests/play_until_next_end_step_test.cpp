@@ -181,10 +181,10 @@ protected:
     void startOnOwnTurn(int phase)
     {
         startGame();
-        if (game->getActivePlayer() != 0) {
-            game->setActivePlayer(0);
+        if (game->turn().getActivePlayer() != 0) {
+            game->turn().setActivePlayer(0);
         }
-        game->setActivePhase(phase);
+        game->turn().setActivePhase(phase);
     }
 
     /// Player 0 resolves a Test Peek: one card exiled and one permission for it.
@@ -207,9 +207,9 @@ TEST_F(PlayUntilNextEndStepTest, GrantedBeforeYourEndStepLapsesAsItBegins)
     ASSERT_EQ(permissions(0).size(), 1);
     EXPECT_EQ(permissions(0)[0].duration, serverrules::PlayDuration::UntilYourNextEndStep);
     EXPECT_TRUE(permissions(1).isEmpty());
-    game->setActivePhase(kMain2);
+    game->turn().setActivePhase(kMain2);
     EXPECT_EQ(permissions(0).size(), 1);
-    game->setActivePhase(kEnd);
+    game->turn().setActivePhase(kEnd);
     EXPECT_TRUE(permissions(0).isEmpty());
     EXPECT_TRUE(game->getPlayBook().all().isEmpty());
 }
@@ -218,10 +218,10 @@ TEST_F(PlayUntilNextEndStepTest, LapsesAtTheEndStepEvenWhenNothingReadItDuringTh
 {
     startOnOwnTurn(kMain1);
     cast();
-    game->setActivePhase(kEnd); // no read here
-    game->setActivePlayer(1);
-    game->setActivePlayer(0);
-    game->setActivePhase(kMain1);
+    game->turn().setActivePhase(kEnd); // no read here
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(kMain1);
     EXPECT_TRUE(permissions(0).isEmpty()); // the turn it was granted in ended: its end step came
 }
 
@@ -229,7 +229,7 @@ TEST_F(PlayUntilNextEndStepTest, TurnEndingWithoutAnEndStepStillEndsIt)
 {
     startOnOwnTurn(kMain1);
     cast();
-    game->setActivePlayer(1); // the turn passed with the end step skipped, unread
+    game->turn().setActivePlayer(1); // the turn passed with the end step skipped, unread
     EXPECT_TRUE(permissions(0).isEmpty());
 }
 
@@ -238,14 +238,14 @@ TEST_F(PlayUntilNextEndStepTest, GrantedInYourEndStepLastsToTheNextOne)
     startOnOwnTurn(kEnd);
     cast();
     ASSERT_EQ(permissions(0).size(), 1);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_EQ(permissions(0).size(), 1);
-    game->setActivePhase(kEnd); // the opponent's end step is not yours
+    game->turn().setActivePhase(kEnd); // the opponent's end step is not yours
     EXPECT_EQ(permissions(0).size(), 1);
-    game->setActivePlayer(0);
-    game->setActivePhase(kMain2);
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(kMain2);
     EXPECT_EQ(permissions(0).size(), 1);
-    game->setActivePhase(kEnd);
+    game->turn().setActivePhase(kEnd);
     EXPECT_TRUE(permissions(0).isEmpty());
 }
 
@@ -253,10 +253,10 @@ TEST_F(PlayUntilNextEndStepTest, GrantedInYourEndStepLapsesAtTheNextOneWithNoRea
 {
     startOnOwnTurn(kEnd);
     cast();
-    game->setActivePlayer(1);
-    game->setActivePhase(kEnd);
-    game->setActivePlayer(0);
-    game->setActivePhase(kEnd);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePhase(kEnd);
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(kEnd);
     EXPECT_TRUE(permissions(0).isEmpty());
 }
 
@@ -264,83 +264,83 @@ TEST_F(PlayUntilNextEndStepTest, ManyTurnsUnreadStillLapse)
 {
     startOnOwnTurn(kEnd);
     cast();
-    game->setActivePlayer(1);
-    game->setActivePlayer(0);
-    game->setActivePlayer(1);
-    game->setActivePlayer(0);
-    game->setActivePhase(kMain1);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(kMain1);
     EXPECT_TRUE(permissions(0).isEmpty());
 }
 
 TEST_F(PlayUntilNextEndStepTest, GrantedOnAnOpponentsTurnLastsToYourNextEndStep)
 {
     startGame();
-    game->setActivePlayer(1);
-    game->setActivePhase(kMain1);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePhase(kMain1);
     cast();
     ASSERT_EQ(permissions(0).size(), 1);
-    game->setActivePhase(kEnd); // theirs
+    game->turn().setActivePhase(kEnd); // theirs
     EXPECT_EQ(permissions(0).size(), 1);
-    game->setActivePlayer(0);
-    game->setActivePhase(kMain1);
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(kMain1);
     EXPECT_EQ(permissions(0).size(), 1);
-    game->setActivePhase(kEnd);
+    game->turn().setActivePhase(kEnd);
     EXPECT_TRUE(permissions(0).isEmpty());
 }
 
 TEST_F(PlayUntilNextEndStepTest, GrantedOnAnOpponentsTurnLapsesAtYourEndStepWithNoReadBefore)
 {
     startGame();
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     cast();
-    game->setActivePhase(kEnd);
-    game->setActivePlayer(0);
-    game->setActivePhase(kEnd);
+    game->turn().setActivePhase(kEnd);
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(kEnd);
     EXPECT_TRUE(permissions(0).isEmpty());
 }
 
 TEST_F(PlayUntilNextEndStepTest, ExtraTurnOfTheOpponentDelaysIt)
 {
     startGame();
-    game->setActivePlayer(1);
-    game->setActivePhase(kMain1);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePhase(kMain1);
     game->addExtraTurns(1, 1);
     cast();
     ASSERT_EQ(permissions(0).size(), 1);
     EXPECT_EQ(permissions(0)[0].lapseEpoch, game->getTurnHistoryEpoch() + 2);
-    game->nextTurn(); // the opponent's extra turn
-    ASSERT_EQ(game->getActivePlayer(), 1);
-    game->setActivePhase(kEnd);
+    game->turn().nextTurn(); // the opponent's extra turn
+    ASSERT_EQ(game->turn().getActivePlayer(), 1);
+    game->turn().setActivePhase(kEnd);
     EXPECT_EQ(permissions(0).size(), 1);
-    game->nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), 0);
+    game->turn().nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), 0);
     EXPECT_EQ(permissions(0).size(), 1);
-    game->setActivePhase(kEnd);
+    game->turn().setActivePhase(kEnd);
     EXPECT_TRUE(permissions(0).isEmpty());
 }
 
 TEST_F(PlayUntilNextEndStepTest, ExtraTurnQueuedAfterTheGrantIsNotMistakenForYours)
 {
     startGame();
-    game->setActivePlayer(1);
-    game->setActivePhase(kMain1);
+    game->turn().setActivePlayer(1);
+    game->turn().setActivePhase(kMain1);
     cast(); // predicts turn +1 as yours
     game->addExtraTurns(1, 1);
-    game->nextTurn(); // but the opponent takes an extra turn
-    ASSERT_EQ(game->getActivePlayer(), 1);
-    game->setActivePhase(kEnd);
+    game->turn().nextTurn(); // but the opponent takes an extra turn
+    ASSERT_EQ(game->turn().getActivePlayer(), 1);
+    game->turn().setActivePhase(kEnd);
     EXPECT_EQ(permissions(0).size(), 1);
-    game->nextTurn();
-    ASSERT_EQ(game->getActivePlayer(), 0);
+    game->turn().nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), 0);
     EXPECT_EQ(permissions(0).size(), 1);
-    game->setActivePhase(kEnd);
+    game->turn().setActivePhase(kEnd);
     EXPECT_TRUE(permissions(0).isEmpty());
 }
 
 TEST_F(PlayUntilNextEndStepTest, SkippedTurnOfTheGranteeDelaysIt)
 {
     startGame();
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     game->addTurnsToSkip(0, 1);
     cast();
     ASSERT_EQ(permissions(0).size(), 1);

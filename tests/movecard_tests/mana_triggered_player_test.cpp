@@ -247,7 +247,7 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -299,10 +299,10 @@ protected:
     Response::ResponseCode upkeepAndResolve(int turns)
     {
         for (int i = 0; i < turns; ++i) {
-            game->nextTurn();
+            game->turn().nextTurn();
         }
         const int before = static_cast<int>(offers(players[0]).size());
-        game->setActivePhase(1);
+        game->turn().setActivePhase(1);
         const QList<Server_Card *> now = offers(players[0]);
         EXPECT_EQ(now.size(), before + 1);
         if (now.size() != before + 1) {
@@ -329,7 +329,7 @@ TEST_F(ManaTriggeredPlayerTest, OpponentsUpkeepPaysTheOpponentAndUndoTakesItBack
     startGame();
     putVineyard();
     ASSERT_EQ(upkeepAndResolve(1), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), players[1]->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), players[1]->getPlayerId());
     EXPECT_EQ(pool(players[0], "g"), 0) << "the controller gets nothing";
     EXPECT_EQ(pool(players[1], "g"), 2) << "the player whose upkeep it is gets the mana";
     Command_UndoResolve undo;

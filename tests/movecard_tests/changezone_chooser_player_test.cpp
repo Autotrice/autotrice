@@ -601,8 +601,8 @@ TEST_F(ChangezoneChooserPlayerTest, TriggeredPlayerPutsTheExiledLandOntoTheirBat
     startGame();
     put(players[0], "Test Omen");
     ASSERT_NE(toTop(players[1], "Test Forest"), nullptr);
-    game->setActivePlayer(players[1]->getPlayerId());
-    game->setActivePhase(2); // draw step
+    game->turn().setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePhase(2); // draw step
     const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
     ASSERT_EQ(stack.size(), 1);
     ResponseContainer rc(0);
@@ -632,8 +632,8 @@ TEST_F(ChangezoneChooserPlayerTest, TriggeredPlayerPutsNothingWhenTheExiledCardI
     startGame();
     put(players[0], "Test Omen");
     ASSERT_NE(toTop(players[1], "Test Bear"), nullptr);
-    game->setActivePlayer(players[1]->getPlayerId());
-    game->setActivePhase(2);
+    game->turn().setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePhase(2);
     const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
     ASSERT_EQ(stack.size(), 1);
     GameEventStorage ges;
@@ -677,8 +677,8 @@ TEST_F(ChangezoneChooserPlayerTest, BreachReturnsOneOwnedCardAtEachPlayersUpkeep
     ASSERT_EQ(count(players[1], ZoneNames::EXILE, "Test Forest"), 2);
 
     // Player B's upkeep: B returns one of their own exiled cards; A's exiled cards stay put.
-    game->setActivePlayer(players[1]->getPlayerId());
-    game->setActivePhase(1); // upkeep
+    game->turn().setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePhase(1); // upkeep
     Server_Card *trigger = nullptr;
     Server_Player *holder = nullptr;
     for (Server_Player *each : {players[0], players[1]}) {

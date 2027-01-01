@@ -170,7 +170,7 @@ protected:
     /// player 0's library and draws one card.
     Server_Card *drawOnTopOfLibrary(const QString &name, int count = 1)
     {
-        game->nextTurn();
+        game->turn().nextTurn();
         Server_Card *card = onTop(name);
         draw(count);
         return card;

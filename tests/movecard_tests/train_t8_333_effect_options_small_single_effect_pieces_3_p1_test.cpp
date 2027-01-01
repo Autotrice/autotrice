@@ -103,7 +103,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), 0);
+        ASSERT_EQ(game->turn().getActivePlayer(), 0);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -202,14 +202,14 @@ protected:
     /// Declares @p attackers (player 0) against player 1, confirms them and moves to declare blockers.
     void attackAndAdvance(const QList<Server_Card *> &attackers)
     {
-        game->setActivePhase(kDeclareAttackers);
+        game->turn().setActivePhase(kDeclareAttackers);
         for (Server_Card *card : attackers) {
             GameEventStorage ges;
             ASSERT_EQ(declare(players[0], card, 1, ges), Response::RespOk);
         }
         GameEventStorage ges;
         ASSERT_EQ(confirmAttackers(players[0], ges), Response::RespOk);
-        game->setActivePhase(kDeclareBlockers);
+        game->turn().setActivePhase(kDeclareBlockers);
         ASSERT_TRUE(game->getCombat().isActive());
     }
 
@@ -245,7 +245,7 @@ TEST_F(TrainT8333EffectOptionsSmallSingleEffectPieces3P1Test, PumpCanBlockAnyLet
     Server_Card *ogre = put(players[0], "Test Ogre");
     Server_Card *wall = put(players[1], "Test Wall");
     castStandFirm(wall);
-    ASSERT_FALSE(game->getEotBuffs().isEmpty());
+    ASSERT_FALSE(game->buffs().getEotBuffs().isEmpty());
     attackAndAdvance({bear, ogre});
     GameEventStorage ges;
     EXPECT_EQ(block(players[1], wall, 0, bear->getId(), ges), Response::RespOk);
@@ -261,7 +261,7 @@ TEST_F(TrainT8333EffectOptionsSmallSingleEffectPieces3P1Test, UndoingThePumpTake
     Server_Card *wall = put(players[1], "Test Wall");
     castStandFirm(wall);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     attackAndAdvance({bear, ogre});
     GameEventStorage ges;
     EXPECT_EQ(block(players[1], wall, 0, bear->getId(), ges), Response::RespOk);

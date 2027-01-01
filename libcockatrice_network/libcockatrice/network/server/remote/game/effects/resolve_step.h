@@ -41,28 +41,11 @@ struct DiscardRedirect
     bool reveal = false;  ///< the replacement reveals the card (library top only)
 };
 
+class StepOp;
+
 struct Step
 {
-    enum Kind
-    {
-        Draw,
-        Life,
-        LeaveBattlefield,
-        Mill,
-        Damage,
-        CardCounter,
-        NamedCounter,
-        PlayerCounter, ///< a counter on `players` (poison), the player counterpart of NamedCounter
-        CreateTokens,
-        Discard,
-        Pump,
-        Counter,
-        Handler,
-        Regenerate, ///< a regeneration shield replaces the destruction of `card` on `controller`'s battlefield
-        Prevent,    ///< prevention shields on `card` (on `controller`'s battlefield) stop `amount` damage (REPL-S4)
-        Umbra,      ///< an Aura with Umbra armor replaces the destruction of `card` (its damage is removed and
-                    ///< `umbraAura` is destroyed); not regeneration, so nothing taps (CR 702.89a)
-    } kind;
+    const StepOp *op = nullptr; ///< what the step does (`stepkind`)
     QList<Server_Player *> players = {};
     int amount = 0;
     /// Damage, CardCounter: the permanent (Counter: the spell on the stack of `controller`), whose battlefield it is
@@ -198,5 +181,27 @@ struct Target
 };
 
 } // namespace resolvearms
+
+/// The step kinds; step_effects.cpp says what each does.
+namespace stepkind
+{
+extern const resolvearms::StepOp *const Draw;
+extern const resolvearms::StepOp *const Life;
+extern const resolvearms::StepOp *const LeaveBattlefield;
+extern const resolvearms::StepOp *const Mill;
+extern const resolvearms::StepOp *const Damage;
+extern const resolvearms::StepOp *const CardCounter;
+extern const resolvearms::StepOp *const NamedCounter;
+extern const resolvearms::StepOp *const
+    PlayerCounter; ///< a counter on `players` (poison), the player counterpart of NamedCounter
+extern const resolvearms::StepOp *const CreateTokens;
+extern const resolvearms::StepOp *const Discard;
+extern const resolvearms::StepOp *const Pump;
+extern const resolvearms::StepOp *const Counter;
+extern const resolvearms::StepOp *const Handler;
+extern const resolvearms::StepOp *const Regenerate;
+extern const resolvearms::StepOp *const Prevent;
+extern const resolvearms::StepOp *const Umbra;
+} // namespace stepkind
 
 #endif

@@ -8,7 +8,7 @@ class Server_Game;
 
 /**
  * Ordered callback lists for the two turn seams of a game, so subsystems that need to act when a turn ends or a
- * phase begins register here instead of each editing Server_Game::setActivePlayer / setActivePhase.
+ * phase begins register here instead of each editing TurnService::setActivePlayer / setActivePhase.
  *
  * Turn-ended hooks run when the turn changes, before the new active player is announced. Phase-began hooks run
  * after the phase change is announced, with the phase left and the phase entered. Hooks run in registration order
@@ -62,7 +62,7 @@ private:
 namespace phasetrack
 {
 /// One pending "skip this step or phase": the server phase numbers it covers, one bit each (combat is 4..8), and how
-/// long it lasts (Server_Game::PhaseSkipSpan's numeric value: next one, next one this turn, whole turn, whole next
+/// long it lasts (PhaseSkipSpan's numeric value: next one, next one this turn, whole turn, whole next
 /// turn).
 struct Skip
 {

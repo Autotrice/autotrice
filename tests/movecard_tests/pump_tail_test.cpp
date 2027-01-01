@@ -168,10 +168,10 @@ TEST_F(PumpTailTest, PumpAtEotSacrificesThePumpedCreatureAtTheEndStep)
     Server_Card *spell = put(players[0], "Reckless Rush", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
-    EXPECT_EQ(game->getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
     ASSERT_EQ(game->getEndStepDuties().size(), 1);
     EXPECT_EQ(game->getEndStepDuties().first().cardId, bear->getId());
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::GRAVE)->getCards().size(), 2); // the bear and the spell
 }
@@ -212,7 +212,7 @@ TEST_F(PumpTailTest, PumpAtEotDestroyDestroysAtTheEndStep)
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     ASSERT_EQ(game->getEndStepDuties().size(), 1);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
 }
 
@@ -225,8 +225,8 @@ TEST_F(PumpTailTest, UndoTakesTheDutyBackWithThePump)
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
-    game->setActivePhase(10);
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
+    game->turn().setActivePhase(10);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
 }
 
@@ -237,7 +237,7 @@ TEST_F(PumpTailTest, UndoOfTheEndStepMoveBringsTheCreatureBack)
     Server_Card *spell = put(players[0], "Reckless Rush", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     ASSERT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 0);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
@@ -256,7 +256,7 @@ TEST_F(PumpTailTest, ACreatureThatLeftIsLeftAlone)
     Server_CardZone *table = players[0]->getZones().value(ZoneNames::TABLE);
     ASSERT_EQ(players[0]->moveCard(ges, table, {&move}, players[0]->getZones().value(ZoneNames::HAND), 0, 0),
               Response::RespOk);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::HAND)->getCards().size() > 0, true);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
 }
@@ -269,7 +269,7 @@ TEST_F(PumpTailTest, LibraryAtEotStaysManual)
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     resolve(players[0], spell);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }
 
 TEST_F(PumpTailTest, AutomationOffLeavesEverythingManual)
@@ -281,7 +281,7 @@ TEST_F(PumpTailTest, AutomationOffLeavesEverythingManual)
     arrow(players[0], spell, bear);
     resolve(players[0], spell);
     EXPECT_TRUE(game->getEndStepDuties().isEmpty());
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     EXPECT_EQ(players[0]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
 }
 
@@ -292,9 +292,9 @@ TEST_F(PumpTailTest, AnimateRemoveKeywordsTakesFlyingAwayAndUndoRestoresIt)
     Server_Card *spell = put(players[0], "Grounding Test", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, drake), Response::RespOk);
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().removeKeywords, QStringList{"Flying"});
-    EXPECT_EQ(game->getEotBuffs().first().duration.kind, serverrules::Duration::Kind::Permanent);
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().removeKeywords, QStringList{"Flying"});
+    EXPECT_EQ(game->buffs().getEotBuffs().first().duration.kind, serverrules::Duration::Kind::Permanent);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
 }

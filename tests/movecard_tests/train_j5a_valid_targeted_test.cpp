@@ -183,11 +183,11 @@ TEST_F(TargetedSelectorResolveTest, NotTheTargetAmongTheTargetsControllersCreatu
     ASSERT_EQ(arrow(players[0], spell, target), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().addPower, 2); // the two other creatures under the same controller
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().addPower, 2); // the two other creatures under the same controller
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
-    EXPECT_TRUE(game->getEotBuffs().isEmpty()); // one undo takes the pump back
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty()); // one undo takes the pump back
 }
 
 TEST_F(TargetedSelectorResolveTest, NotTheTargetAcrossTheBoard)
@@ -200,8 +200,8 @@ TEST_F(TargetedSelectorResolveTest, NotTheTargetAcrossTheBoard)
     ASSERT_EQ(arrow(players[0], spell, target), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    ASSERT_EQ(game->getEotBuffs().size(), 1);
-    EXPECT_EQ(game->getEotBuffs().first().addPower, 2); // the two other creatures under the same controller
+    ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
+    EXPECT_EQ(game->buffs().getEotBuffs().first().addPower, 2); // the two other creatures under the same controller
 }
 
 } // namespace

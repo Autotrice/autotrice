@@ -212,10 +212,10 @@ TEST_F(ReplacementUntapRememberedTest, ARememberedCreatureStaysTappedThroughItsC
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     EXPECT_TRUE(bear->getTapped());
     other->setTapped(true);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(bear->getDoesntUntap());
     EXPECT_FALSE(other->getDoesntUntap()); // not remembered
-    game->setActivePhase(1);
+    game->turn().setActivePhase(1);
     EXPECT_FALSE(bear->getDoesntUntap()); // the untap step is over
 }
 
@@ -224,11 +224,11 @@ TEST_F(ReplacementUntapRememberedTest, TheHoldFollowsTheCardNotTheStepOfAnotherP
     startGame();
     Server_Card *bear = put(players[1], "Test Bear");
     ASSERT_EQ(cast(players[0], "Test Freeze", bear), Response::RespOk);
-    game->setActivePlayer(0); // the caster's untap step does not untap the opponent's creature anyway
+    game->turn().setActivePlayer(0); // the caster's untap step does not untap the opponent's creature anyway
     EXPECT_FALSE(bear->getDoesntUntap());
-    game->setActivePlayer(2);
+    game->turn().setActivePlayer(2);
     EXPECT_FALSE(bear->getDoesntUntap());
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(bear->getDoesntUntap());
 }
 
@@ -239,9 +239,9 @@ TEST_F(ReplacementUntapRememberedTest, ActivatorStepHoldsOnlyThroughTheEffectCon
     QString notice;
     ASSERT_EQ(cast(players[0], "Test Brace", mine, &notice), Response::RespOk) << notice.toStdString();
     ASSERT_EQ(game->getEffectStatics().size(), 1);
-    game->setActivePlayer(1); // somebody else's untap step: mine is not in it
+    game->turn().setActivePlayer(1); // somebody else's untap step: mine is not in it
     EXPECT_FALSE(mine->getDoesntUntap());
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     EXPECT_TRUE(mine->getDoesntUntap());
 }
 
@@ -258,7 +258,7 @@ TEST_F(ReplacementUntapRememberedTest, UndoResolveRemovesTheHold)
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
     bear->setTapped(true);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_FALSE(bear->getDoesntUntap());
 }
 
@@ -283,13 +283,13 @@ TEST_F(ReplacementUntapRememberedTest, ARememberedPlayerStepHoldsOnlyThatPlayers
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
     ASSERT_EQ(game->getEffectStatics().size(), 1);
-    game->setActivePlayer(0); // not the remembered player's step
+    game->turn().setActivePlayer(0); // not the remembered player's step
     EXPECT_FALSE(mine->getDoesntUntap());
     EXPECT_FALSE(theirs->getDoesntUntap());
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_FALSE(mine->getDoesntUntap()) << "not the caster's creature: the hold is by step, not by card";
     EXPECT_TRUE(theirs->getDoesntUntap());
-    game->setActivePhase(1);
+    game->turn().setActivePhase(1);
     EXPECT_FALSE(theirs->getDoesntUntap()); // the untap step is over
 }
 
@@ -303,7 +303,7 @@ TEST_F(ReplacementUntapRememberedTest, ASteplessHoldStopsTheRememberedCreatureFr
     ASSERT_EQ(cast(players[0], "Test Web", bear, &notice), Response::RespOk) << notice.toStdString();
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     other->setTapped(true);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(bear->getDoesntUntap());
     EXPECT_FALSE(other->getDoesntUntap());
     const rules::CardScriptLibrary &lib = server.library;
@@ -320,7 +320,7 @@ TEST_F(ReplacementUntapRememberedTest, NothingIsHeldWithAutomationOff)
     GameEventStorage ges;
     resolve(players[0], spell, ges);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_FALSE(bear->getDoesntUntap());
 }
 
@@ -338,13 +338,13 @@ TEST_F(ReplacementUntapRememberedTest, ASelectorHoldHoldsEveryMatchingPermanentO
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << noticeText(ges).toStdString();
     ASSERT_EQ(game->getEffectStatics().size(), 1);
-    game->setActivePlayer(1); // an opponent's untap step: the hold is not in it
+    game->turn().setActivePlayer(1); // an opponent's untap step: the hold is not in it
     EXPECT_FALSE(mine->getDoesntUntap());
     EXPECT_FALSE(theirs->getDoesntUntap()) << "not the owner's permanent";
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     EXPECT_TRUE(mine->getDoesntUntap());
     EXPECT_FALSE(theirs->getDoesntUntap());
-    game->setActivePhase(1);
+    game->turn().setActivePhase(1);
     EXPECT_FALSE(mine->getDoesntUntap()) << "the untap step is over";
 }
 
@@ -363,9 +363,9 @@ TEST_F(ReplacementUntapRememberedTest, ASelectorHoldUndoesAndLapsesWithTheOwners
     GameEventStorage again;
     ASSERT_EQ(resolve(players[0], spell, again), Response::RespOk);
     for (int i = 0; i < 3; ++i) {
-        game->nextTurn(); // turns 1 (mine, made in), 2, 3 end
+        game->turn().nextTurn(); // turns 1 (mine, made in), 2, 3 end
     }
     EXPECT_EQ(game->getEffectStatics().size(), 1);
-    game->nextTurn(); // my next turn ends
+    game->turn().nextTurn(); // my next turn ends
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }

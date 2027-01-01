@@ -1,9 +1,9 @@
-// Life totals: GainLife and LoseLife (the plan arm, the Step::Life execute case, and the ResolveUndoStep::Life check
-// and undo), plus SetLife, ExchangeLife and ExchangeLifeVariant (LifeHandler, below). A life step changes each affected
-// player's life through mutators::changeLife (so life replacements and LifeGained / LifeLost offers apply) and records
-// the delta that really landed; undo puts exactly that delta back, offering no LifeLost watchers. SetLife and the
-// exchanges land their totals through the same changeLife and record the same Life undo step, so they share this file;
-// Poison is not a life total and lives in game_end_handler.cpp.
+// Life totals: GainLife and LoseLife (the plan arm, the stepkind::Life execute case, and the ResolveUndoStep::Life
+// check and undo), plus SetLife, ExchangeLife and ExchangeLifeVariant (LifeHandler, below). A life step changes each
+// affected player's life through mutators::changeLife (so life replacements and LifeGained / LifeLost offers apply) and
+// records the delta that really landed; undo puts exactly that delta back, offering no LifeLost watchers. SetLife and
+// the exchanges land their totals through the same changeLife and record the same Life undo step, so they share this
+// file; Poison is not a life total and lives in game_end_handler.cpp.
 
 #include "../../server.h"
 #include "../../server_response_containers.h"
@@ -177,7 +177,7 @@ QString planLifeArm(PlanArmContext &arm,
         }
         remembered.lifeLost = taken;
     }
-    steps.append({Step::Life, affected, sign * amount});
+    steps.append({stepkind::Life, affected, sign * amount});
     steps.last().amountIsDamageDealt = readsOwnDamage ? sign : 0;
     steps.last().lateAmount = guardedeffect::afterEnteringReader(supportedLinks, linkIndex,
                                                                  QStringLiteral("LifeAmount"), sign, handlerContext);
@@ -502,7 +502,7 @@ public:
 
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
-        for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
+        for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff == step.addedBuffs.value(0)) {
                 return {};
             }
@@ -512,7 +512,7 @@ public:
 
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
-        game->removeEotBuffs(step.addedBuffs);
+        game->buffs().removeEotBuffs(step.addedBuffs);
     }
 
 private:
@@ -761,3 +761,39 @@ std::shared_ptr<const EffectHandler> effecthandlers::makeLifeHandler()
 {
     return std::make_shared<LifeHandler>();
 }
+
+namespace resolvearms
+{
+namespace
+{
+
+class LifeArmHandler : public ArmHandler
+{
+public:
+    [[nodiscard]] QString family() const override
+    {
+        return QStringLiteral("LifeArm");
+    }
+    [[nodiscard]] QStringList apis() const override
+    {
+        return {QStringLiteral("GainLife"), QStringLiteral("LoseLife")};
+    }
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &) const override
+    {
+        ArmLink &at = *ctx.arm;
+        ArmOutcome outcome;
+        const QString reason =
+            planLifeArm(at.context, link, at.api, at.defined, at.targeted, at.supportedLinks, at.linkIndex, outcome);
+        at.returns = outcome == ArmOutcome::Return;
+        return reason;
+    }
+};
+
+} // namespace
+
+std::shared_ptr<const ArmHandler> makeLifeArmHandler()
+{
+    return std::make_shared<LifeArmHandler>();
+}
+
+} // namespace resolvearms

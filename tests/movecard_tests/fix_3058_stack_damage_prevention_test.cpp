@@ -100,7 +100,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -338,7 +338,7 @@ TEST_F(StackPreventionTest, ThePreventionEndsWithTheTurn)
     startGame();
     Server_Card *bolt = cast(players[0], "Test Bolt", players[1]);
     ASSERT_NO_FATAL_FAILURE(prevent("Test Retreat", bolt));
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     ASSERT_EQ(arrowTo(players[0], bolt, players[1], nullptr), Response::RespOk); // a new turn removes the arrows
     ASSERT_EQ(resolveCmd(players[0], bolt), Response::RespOk) << refusalText().toStdString();
     EXPECT_EQ(life(players[1]), 37);

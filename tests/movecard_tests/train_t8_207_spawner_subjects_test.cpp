@@ -109,7 +109,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -248,7 +248,7 @@ TEST_F(SpawnerSubjectsTest, DelayedReturnReadsTheSpawnerCard)
     EXPECT_EQ(where(victim), QString(ZoneNames::GRAVE));
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "nothing before the end step";
 
-    game->setActivePhase(kEndStep);
+    game->turn().setActivePhase(kEndStep);
     resolveOnly(players[0]);
     EXPECT_EQ(where(victim), QString(ZoneNames::TABLE));
 }
@@ -257,14 +257,14 @@ TEST_F(SpawnerSubjectsTest, DelayedReturnReadsTheSpawnerCard)
 TEST_F(SpawnerSubjectsTest, DelayedBounceReadsTheSpawnerAttacker)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *attacker = place(players[0], "Test Bouncer", ZoneNames::TABLE);
     ASSERT_EQ(declare(players[0], attacker, 1), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     resolveOnly(players[0]);
     ASSERT_EQ(delayedCount(), 1);
 
-    game->setActivePhase(kEndCombat);
+    game->turn().setActivePhase(kEndCombat);
     resolveOnly(players[0]);
     EXPECT_EQ(where(attacker), QString(ZoneNames::HAND));
 }
@@ -274,14 +274,14 @@ TEST_F(SpawnerSubjectsTest, DelayedBounceReadsTheSpawnerAttacker)
 TEST_F(SpawnerSubjectsTest, PlainTriggeredCardInADelayedTriggerNamesNothing)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *attacker = place(players[0], "Test Plain Delay", ZoneNames::TABLE);
     ASSERT_EQ(declare(players[0], attacker, 1), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "the chain is manual, so the trigger is not offered";
     EXPECT_EQ(delayedCount(), 0);
 
-    game->setActivePhase(kEndCombat);
+    game->turn().setActivePhase(kEndCombat);
     EXPECT_TRUE(offers(players[0]).isEmpty());
     EXPECT_EQ(where(attacker), QString(ZoneNames::TABLE));
 }
@@ -291,14 +291,14 @@ TEST_F(SpawnerSubjectsTest, PlainTriggeredCardInADelayedTriggerNamesNothing)
 TEST_F(SpawnerSubjectsTest, SnapshotAndRecreateKeepTheSpawnerRecord)
 {
     startGame();
-    game->setActivePhase(kDeclareAttackers);
+    game->turn().setActivePhase(kDeclareAttackers);
     Server_Card *attacker = place(players[0], "Test Bouncer", ZoneNames::TABLE);
     ASSERT_EQ(declare(players[0], attacker, 1), Response::RespOk);
     ASSERT_EQ(confirm(players[0]), Response::RespOk);
     resolveOnly(players[0]);
     ASSERT_EQ(delayedCount(), 1);
 
-    game->setActivePhase(kEndCombat);
+    game->turn().setActivePhase(kEndCombat);
     ASSERT_EQ(offers(players[0]).size(), 1);
     Server_Card *offer = offers(players[0]).first();
     ASSERT_TRUE(offer->hasSpawnerEvent());

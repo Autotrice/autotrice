@@ -415,13 +415,13 @@ TEST_F(EnterUnderChosenTest, TheChosenPlayerControlsTheUpkeepTrigger)
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     answer(1); // the second opponent
     ASSERT_NE(onTable(players[2], "Test Captive"), nullptr);
-    game->setActivePlayer(players[0]->getPlayerId());
-    game->setActivePhase(1);
+    game->turn().setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePhase(1);
     for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
         EXPECT_FALSE(card->isOfferedTrigger()) << "the owner's upkeep does not trigger it";
     }
-    game->setActivePlayer(players[2]->getPlayerId());
-    game->setActivePhase(1);
+    game->turn().setActivePlayer(players[2]->getPlayerId());
+    game->turn().setActivePhase(1);
     bool offered = false;
     for (Server_Card *card : players[2]->getZones().value(ZoneNames::STACK)->getCards()) {
         offered = offered || card->isOfferedTrigger();
@@ -437,13 +437,13 @@ TEST_F(EnterUnderChosenTest, TheTranscribedCaptiveAudienceUpkeepTriggerBelongsTo
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     answer(1);
     ASSERT_NE(onTable(players[2], "Test Transcribed Captive"), nullptr);
-    game->setActivePlayer(players[0]->getPlayerId());
-    game->setActivePhase(1);
+    game->turn().setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePhase(1);
     for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
         EXPECT_FALSE(card->isOfferedTrigger()) << "the owner's upkeep does not trigger it";
     }
-    game->setActivePlayer(players[2]->getPlayerId());
-    game->setActivePhase(1);
+    game->turn().setActivePlayer(players[2]->getPlayerId());
+    game->turn().setActivePhase(1);
     int offered = 0;
     for (Server_Card *card : players[2]->getZones().value(ZoneNames::STACK)->getCards()) {
         offered += card->isOfferedTrigger() ? 1 : 0;
@@ -466,13 +466,13 @@ TEST_F(EnterUnderChosenTest, TheRealCaptiveAudienceUpkeepTriggerBelongsToTheChos
     ASSERT_EQ(resolve(players[0], spell), Response::RespOk);
     answer(1);
     ASSERT_NE(onTable(players[2], "Captive Audience"), nullptr);
-    game->setActivePlayer(players[0]->getPlayerId());
-    game->setActivePhase(1);
+    game->turn().setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePhase(1);
     for (Server_Card *card : players[0]->getZones().value(ZoneNames::STACK)->getCards()) {
         EXPECT_FALSE(card->isOfferedTrigger()) << "the owner's upkeep does not trigger it";
     }
-    game->setActivePlayer(players[2]->getPlayerId());
-    game->setActivePhase(1);
+    game->turn().setActivePlayer(players[2]->getPlayerId());
+    game->turn().setActivePhase(1);
     int offered = 0;
     for (Server_Card *card : players[2]->getZones().value(ZoneNames::STACK)->getCards()) {
         offered += card->isOfferedTrigger() ? 1 : 0;

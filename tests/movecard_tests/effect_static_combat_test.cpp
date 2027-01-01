@@ -265,7 +265,7 @@ TEST_F(EffectStaticCombatTest, SupportCheck)
 TEST_F(EffectStaticCombatTest, GrantedMustAttackYouFlagsStayingHomeUntilTurnEnds)
 {
     startGame();
-    game->setActivePlayer(1); // before the effect: a turn change ends it
+    game->turn().setActivePlayer(1); // before the effect: a turn change ends it
     Server_Card *theirs = put(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *other = put(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Taunt", ZoneNames::STACK);
@@ -281,8 +281,8 @@ TEST_F(EffectStaticCombatTest, GrantedMustAttackYouFlagsStayingHomeUntilTurnEnds
     EXPECT_TRUE(combatRestrictionIssues(game, server.library, {attack}, false).isEmpty());
     attack.defenderCardId = other->getId(); // not "you": a planeswalker or battle
     EXPECT_FALSE(combatRestrictionIssues(game, server.library, {attack}, false).isEmpty());
-    game->setActivePlayer(0);
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(combatRestrictionIssues(game, server.library, {attack}, false).isEmpty());
 }
 
@@ -365,7 +365,7 @@ TEST_F(EffectStaticCombatTest, ConditionAndUnlessClauseAreReadForAnEffectHostedR
     }
 
     startGame();
-    game->setActivePlayer(1); // before the effect: a turn change ends it
+    game->turn().setActivePlayer(1); // before the effect: a turn change ends it
     Server_Card *fogger = put(players[0], "Test Fogger", ZoneNames::TABLE);
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
     EffectStatic entry;
@@ -395,7 +395,7 @@ TEST_F(EffectStaticCombatTest, BothStaticsOfAnEndOfCombatEffectLapseWithTheComba
         {4, {}, 9},           // no attack at all
     };
     for (const auto &[castIn, during, after] : runs) {
-        game->setActivePhase(castIn);
+        game->turn().setActivePhase(castIn);
         Server_Card *spell = put(players[0], "Test Rally", ZoneNames::STACK);
         ASSERT_EQ(arrow(players[0], spell, wall), Response::RespOk);
         GameEventStorage ges;
@@ -403,10 +403,10 @@ TEST_F(EffectStaticCombatTest, BothStaticsOfAnEndOfCombatEffectLapseWithTheComba
         ASSERT_EQ(game->getEffectStatics().size(), 1);
         EXPECT_EQ(game->getEffectStatics().first().statics, (QStringList{"Lure", "Stand"}));
         for (int phase : during) {
-            game->setActivePhase(phase);
+            game->turn().setActivePhase(phase);
             EXPECT_TRUE(combatIgnoresDefender(game, server.library, wall, 0)) << castIn << "->" << phase;
         }
-        game->setActivePhase(after);
+        game->turn().setActivePhase(after);
         EXPECT_TRUE(game->getEffectStatics().isEmpty()) << castIn << "->" << after;
         EXPECT_FALSE(combatIgnoresDefender(game, server.library, wall, 0));
         // The spell is in the graveyard now; put it back in the library for the next run.
@@ -473,7 +473,7 @@ TEST_F(EffectStaticCombatTest, EffectHostedStackCascadeCoversSpellsOnlyAndExpire
     EXPECT_FALSE(grantedKeywordsOf(game, server.library, bear).keywords.contains("Cascade"))
         << "a stack grant does not reach the battlefield";
     // The turn ends: the effect is gone and so is the grant.
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
     EXPECT_FALSE(grantedStackKeywordsOf(game, server.library, spell).keywords.contains("Cascade"));
 }
@@ -566,21 +566,21 @@ TEST_F(EffectStaticCombatTest, EffectHostedUntapHoldKeepsTheRememberedPlayersCre
     ASSERT_EQ(resolve(players[0], tapper, ges), Response::RespOk);
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     // The opponent's untap step: their creature is held, the effect controller's is not.
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_TRUE(theirs->getDoesntUntap());
     EXPECT_FALSE(mine->getDoesntUntap());
     GameEventStorage untap;
     players[1]->setCardAttrHelper(untap, 1, ZoneNames::TABLE, -1, AttrTapped, "0");
     EXPECT_TRUE(theirs->getTapped()) << "held through the untap step";
     // The step is over: the hold is released and a later untap-all untaps it.
-    game->setActivePhase(1);
+    game->turn().setActivePhase(1);
     EXPECT_FALSE(theirs->getDoesntUntap());
     GameEventStorage later;
     players[1]->setCardAttrHelper(later, 1, ZoneNames::TABLE, -1, AttrTapped, "0");
     EXPECT_FALSE(theirs->getTapped());
     // Back to the effect controller's turn: UntilYourNextTurn ends it, so the next opponent untap step holds nothing.
-    game->setActivePlayer(0);
+    game->turn().setActivePlayer(0);
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
-    game->setActivePlayer(1);
+    game->turn().setActivePlayer(1);
     EXPECT_FALSE(theirs->getDoesntUntap());
 }

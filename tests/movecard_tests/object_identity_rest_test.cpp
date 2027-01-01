@@ -391,7 +391,7 @@ TEST_F(ObjectIdentityRestTest, ADelayedTriggerLeavesACreatureThatCameBackAlone)
     resolve(aim("Test Doom", {stays}));
     command(bear, ZoneNames::EXILE);
     command(bear, ZoneNames::TABLE);
-    game->setActivePhase(10);
+    game->turn().setActivePhase(10);
     const QList<Server_Card *> made = offers(players[0]);
     ASSERT_EQ(made.size(), 2);
     for (Server_Card *offer : made) {

@@ -157,7 +157,7 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-        game->setActivePhase(3); // first main phase, so the special action is allowed
+        game->turn().setActivePhase(3); // first main phase, so the special action is allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -298,7 +298,7 @@ TEST_F(TurnFaceUpReplacementsTest, CantHappenLineRefusesTheFlip)
     Server_Player *p1 = players[1];
     ASSERT_NE(put(p0, "Test Flip Lock"), nullptr);
     NEED_MORPH_ONTO_TABLE(morph, "Test Morph", p1);
-    game->setActivePlayer(p0->getPlayerId());
+    game->turn().setActivePlayer(p0->getPlayerId());
 
     setPool(p1, "g", 1);
     setPool(p1, "x", 1);
@@ -310,7 +310,7 @@ TEST_F(TurnFaceUpReplacementsTest, CantHappenLineRefusesTheFlip)
     EXPECT_TRUE(morph->getFaceDown());
 
     // On the morph controller's own turn the lock holds nothing (the turn change empties the pool).
-    game->setActivePlayer(p1->getPlayerId());
+    game->turn().setActivePlayer(p1->getPlayerId());
     setPool(p1, "g", 1);
     setPool(p1, "x", 1);
     QStringList said;
@@ -326,7 +326,7 @@ TEST_F(TurnFaceUpReplacementsTest, CantHappenLineDoesNothingWithAutomationOff)
     Server_Player *p1 = players[1];
     ASSERT_NE(put(p0, "Test Flip Lock"), nullptr);
     NEED_MORPH_ONTO_TABLE(morph, "Test Morph", p1);
-    game->setActivePlayer(p0->getPlayerId());
+    game->turn().setActivePlayer(p0->getPlayerId());
     EXPECT_EQ(turnFaceUp(p1, morph, false), Response::RespOk);
     EXPECT_FALSE(morph->getFaceDown());
 }

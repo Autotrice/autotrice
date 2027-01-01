@@ -337,7 +337,7 @@ TEST_F(TokenUndoOrderTest, CastingASpellThatAsksForItsModeKeepsTheCastsEntry)
 TEST_F(TokenUndoOrderTest, TurnStartPacingInsideACommandStaysUndoable)
 {
     startGame();
-    Server_Player *active = players[0]->getPlayerId() == game->getActivePlayer() ? players[0] : players[1];
+    Server_Player *active = players[0]->getPlayerId() == game->turn().getActivePlayer() ? players[0] : players[1];
     Server_Player *next = active == players[0] ? players[1] : players[0];
     Server_Card *bear = put(next, "Test Bear", ZoneNames::TABLE);
     GameEventStorage tapEvents;
@@ -349,7 +349,7 @@ TEST_F(TokenUndoOrderTest, TurnStartPacingInsideACommandStaysUndoable)
     ResponseContainer rc(0);
     GameEventStorage ges;
     ASSERT_EQ(active->processGameCommand(command, rc, ges), Response::RespOk);
-    ASSERT_EQ(game->getActivePlayer(), next->getPlayerId());
+    ASSERT_EQ(game->turn().getActivePlayer(), next->getPlayerId());
     ASSERT_FALSE(bear->getTapped());
     for (int i = 0; i < 6 && !bear->getTapped(); ++i) {
         ASSERT_EQ(undoResolve(active), Response::RespOk) << "undo " << i;

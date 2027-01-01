@@ -273,7 +273,7 @@ TEST_F(T8_202Test, NothingLeftToPickDoesNothing)
     ASSERT_EQ(activateAndTarget(players[0], source, 0, target, ges), Response::RespOk);
     EXPECT_EQ(pendingId(), 0u);
     EXPECT_TRUE(source->getChosenColor().isEmpty());
-    EXPECT_TRUE(game->getEotBuffs().isEmpty());
+    EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
     EXPECT_TRUE(serverrules::factsOf(server.library, target, true).colors.isEmpty());
 }
 

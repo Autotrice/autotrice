@@ -139,9 +139,9 @@ protected:
         for (int i = 0; i < 3; ++i) {
             GameCommand next;
             next.MutableExtension(Command_NextTurn::ext);
-            ASSERT_EQ(send(players[game->getActivePlayer()], next), Response::RespOk);
+            ASSERT_EQ(send(players[game->turn().getActivePlayer()], next), Response::RespOk);
         }
-        ASSERT_EQ(game->getActivePlayer(), players[0]->getPlayerId());
+        ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
         GameCommand phase;
         phase.MutableExtension(Command_SetActivePhase::ext)->set_phase(1);
         ASSERT_EQ(send(players[0], phase), Response::RespOk);

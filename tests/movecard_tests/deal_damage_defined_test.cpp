@@ -370,7 +370,7 @@ TEST_F(DealDamageDefinedTest, WithNoTargetChosenTheSourceIsStillActedOn)
         GameEventStorage ges;
         ASSERT_EQ(resolveChoosingNone(players[0], activate(players[0], mole, 2), ges), Response::RespOk)
             << refusalOf(ges).toStdString();
-        const auto buffs = game->getEotBuffs();
+        const auto buffs = game->buffs().getEotBuffs();
         ASSERT_EQ(buffs.size(), 1);
         EXPECT_EQ(buffs.first().targetCardId, mole->getId());
         EXPECT_EQ(buffs.first().addPower, 1);
@@ -503,7 +503,7 @@ TEST_F(DealDamageDefinedTest, TriggeredPlayerTakesDamageEqualToTheirOwnHand)
     ASSERT_NE(int(zone(players[1], ZoneNames::HAND)->getCards().size()), hand);
     const auto life = [this] { return players[0]->getCounters().value(Server_Player::LIFE_COUNTER_ID)->getCount(); };
     const int before = life();
-    game->setActivePhase(1);
+    game->turn().setActivePhase(1);
     const QList<Server_Card *> stack = zone(players[1], ZoneNames::STACK)->getCards();
     ASSERT_EQ(stack.size(), 1);
     GameEventStorage ges;

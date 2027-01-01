@@ -242,8 +242,8 @@ protected:
     Response::ResponseCode runUpkeepTrigger(const char *source, GameEventStorage &ges)
     {
         put(players[0], source);
-        game->setActivePlayer(0);
-        game->setActivePhase(1); // upkeep
+        game->turn().setActivePlayer(0);
+        game->turn().setActivePhase(1); // upkeep
         const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
         EXPECT_EQ(stack.size(), 1);
         return stack.isEmpty() ? Response::RespInvalidCommand : resolve(players[0], stack.last(), ges);
@@ -446,8 +446,8 @@ TEST_F(T81055CantSacrificeExileValidCauseTest, TriggeredSacrificeThisAfterABoard
         selfToken = c->getName() == "Test Selfsac Token" ? c : selfToken;
     }
     ASSERT_NE(selfToken, nullptr);
-    game->setActivePlayer(0);
-    game->setActivePhase(1); // upkeep
+    game->turn().setActivePlayer(0);
+    game->turn().setActivePhase(1); // upkeep
     const QList<Server_Card *> stack = zone(players[0], ZoneNames::STACK)->getCards();
     ASSERT_EQ(stack.size(), 1);
     GameEventStorage ges;
@@ -545,7 +545,7 @@ TEST_F(T81055CantSacrificeExileValidCauseTest, EndStepExileDutyKeepsCoveredToken
         token = c->getTokenScript() == QLatin1String("w_1_1_test") ? c : token;
     }
     ASSERT_NE(token, nullptr);
-    game->setActivePhase(10); // the end step: the token's AtEOT$ Exile duty comes due
+    game->turn().setActivePhase(10); // the end step: the token's AtEOT$ Exile duty comes due
     EXPECT_TRUE(onTable(players[0], token)) << "a delayed triggered ability can't exile the covered token";
     EXPECT_TRUE(zone(players[0], ZoneNames::EXILE)->getCards().isEmpty());
 }
@@ -554,7 +554,7 @@ TEST_F(T81055CantSacrificeExileValidCauseTest, EndCombatExileDutyKeepsCoveredTok
 {
     startGame();
     put(players[0], "Test Master");
-    game->setActivePhase(5); // combat: a token with AtEOT$ ExileCombat is made in combat
+    game->turn().setActivePhase(5); // combat: a token with AtEOT$ ExileCombat is made in combat
     Server_Card *maker = put(players[0], "Test Eot Combat", ZoneNames::STACK);
     GameEventStorage cast;
     ASSERT_EQ(resolve(players[0], maker, cast), Response::RespOk) << noticeText(cast).toStdString();
@@ -563,7 +563,7 @@ TEST_F(T81055CantSacrificeExileValidCauseTest, EndCombatExileDutyKeepsCoveredTok
         token = c->getTokenScript() == QLatin1String("w_1_1_test") ? c : token;
     }
     ASSERT_NE(token, nullptr);
-    game->setActivePhase(8); // end of combat: the duty comes due
+    game->turn().setActivePhase(8); // end of combat: the duty comes due
     EXPECT_TRUE(onTable(players[0], token)) << "a delayed triggered ability can't exile the covered token";
     EXPECT_TRUE(zone(players[0], ZoneNames::EXILE)->getCards().isEmpty());
 }
@@ -580,7 +580,7 @@ TEST_F(T81055CantSacrificeExileValidCauseTest, EndStepSacrificeDutyKeepsCoveredT
         token = c->getTokenScript() == QLatin1String("w_1_1_test") ? c : token;
     }
     ASSERT_NE(token, nullptr);
-    game->setActivePhase(10); // the end step: the AtEOT$ Sacrifice duty comes due
+    game->turn().setActivePhase(10); // the end step: the AtEOT$ Sacrifice duty comes due
     EXPECT_TRUE(onTable(players[0], token)) << "a delayed triggered ability can't make its controller sacrifice it";
     for (const Server_Card *c : zone(players[0], ZoneNames::GRAVE)->getCards()) {
         EXPECT_NE(c->getName(), QStringLiteral("Test Soldier Token")) << "the covered token was sacrificed";
