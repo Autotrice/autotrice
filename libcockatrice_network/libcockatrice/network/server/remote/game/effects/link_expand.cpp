@@ -3367,9 +3367,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                                ? QStringLiteral("put %1 on %2 or remove one from it").arg(counter, card->getName())
                                : QStringLiteral("put or remove %1").arg(counter);
                 }
-                spec.text = QStringLiteral("Do you want to %1?").arg(desc.isEmpty() ? link.api : desc);
-                spec.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                                {QStringLiteral("no"), QStringLiteral("No")}};
+                spec = confirmPrompt(spec.responderId,
+                                     QStringLiteral("Do you want to %1?").arg(desc.isEmpty() ? link.api : desc));
                 if (!ask(spec, keys)) {
                     return;
                 }
@@ -3915,28 +3914,27 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     prompts.refusal = reason;
                     return;
                 }
-                PromptSpec spec;
-                spec.kind = PromptSpec::UnlessPay;
-                spec.responderId = payer->getPlayerId();
-                spec.hidesAmounts = hiddenPrice; // a card still in hand prices it: only the payer reads the cost
+                QString askText;
                 if (link.api == QLatin1String("Counter") &&
                     (state.lateTargetedTargetCard || state.lateTargetedTargetPlayer)) {
                     // A late counter-unless names the spell whose controller is asked (not the card doing the
                     // countering).
                     const QString what = state.lateTargetedTargetCard ? nameOf(state.lateTargetedTargetCard)
                                                                       : state.lateTargetedTargetPlayer->getPlayerName();
-                    spec.text =
+                    askText =
                         unless.switched
                             ? QStringLiteral("Pay %1 to have %2 countered (%3)?").arg(costText, what, nameOf(card))
                             : QStringLiteral("Pay %1, or %2 is countered (%3)?").arg(costText, what, nameOf(card));
                 } else {
-                    spec.text =
+                    askText =
                         unless.switched
                             ? QStringLiteral("Pay %1 to get the effect of %2?").arg(costText, nameOf(card))
                             : QStringLiteral("Pay %1, or the effect of %2 happens?").arg(costText, nameOf(card));
                 }
-                spec.options = {{QStringLiteral("pay"), QStringLiteral("Pay %1").arg(costText)},
-                                {QStringLiteral("decline"), QStringLiteral("Don't pay")}};
+                PromptSpec spec = twoOptionPrompt(PromptSpec::UnlessPay, payer->getPlayerId(), askText,
+                                                  QStringLiteral("pay"), QStringLiteral("decline"),
+                                                  QStringLiteral("Pay %1").arg(costText), QStringLiteral("Don't pay"));
+                spec.hidesAmounts = hiddenPrice; // a card still in hand prices it: only the payer reads the cost
                 if (askedBefore) {
                     // G9c: a free X was asked above; keys hold the answer.
                 } else if (owedUnpayable) {
@@ -4029,14 +4027,11 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 if (unless.hasForage()) {
                     const ForageOptions options = forageOptionsOf(library, caster, sourcePermanent);
                     if (options.food && options.exileThree) {
-                        PromptSpec which;
-                        which.kind = PromptSpec::PickMode;
-                        which.responderId = caster->getPlayerId();
-                        which.text =
-                            QStringLiteral("Forage: sacrifice a Food, or exile three cards from your graveyard?");
-                        which.options = {
-                            {QStringLiteral("food"), QStringLiteral("Sacrifice a Food")},
-                            {QStringLiteral("exile"), QStringLiteral("Exile three cards from your graveyard")}};
+                        const PromptSpec which = twoOptionPrompt(
+                            PromptSpec::PickMode, caster->getPlayerId(),
+                            QStringLiteral("Forage: sacrifice a Food, or exile three cards from your graveyard?"),
+                            QStringLiteral("food"), QStringLiteral("exile"), QStringLiteral("Sacrifice a Food"),
+                            QStringLiteral("Exile three cards from your graveyard"));
                         QStringList picked;
                         if (!ask(which, picked)) {
                             return;

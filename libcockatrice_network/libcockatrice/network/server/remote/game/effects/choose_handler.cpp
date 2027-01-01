@@ -896,23 +896,14 @@ public:
                 return QStringLiteral("the source is not on the battlefield to keep the direction");
             }
         }
-        PromptSpec prompt;
-        prompt.kind = PromptSpec::PickMode;
-        prompt.min = 1;
-        prompt.max = 1;
-        prompt.text = QStringLiteral("Choose left or right");
-        PromptOption left;
-        left.key = QStringLiteral("left");
-        left.label = QStringLiteral("Left");
-        PromptOption right;
-        right.key = QStringLiteral("right");
-        right.label = QStringLiteral("Right");
-        prompt.options = {left, right};
+        const PromptSpec prompt = twoOptionPrompt(PromptSpec::PickMode, -1, QStringLiteral("Choose left or right"),
+                                                  QStringLiteral("left"), QStringLiteral("right"),
+                                                  QStringLiteral("Left"), QStringLiteral("Right"));
         QStringList keys;
         if (!ctx.ask(prompt, keys)) {
             return {};
         }
-        ctx.remembered->chosenRight = keys.value(0) == right.key;
+        ctx.remembered->chosenRight = keys.value(0) == QLatin1String("right");
         if (rules::ChooseLinkSpec(link).subAbility().trimmed().isEmpty()) {
             // The check only lets a closing link through when the source keeps the choice for its statics. The link
             // changes state (the stored direction), so it counts as a change and out.counts stays true.
@@ -957,23 +948,14 @@ public:
         if (!check || !rules::runCheck(*check, link, false, ctx.svars).isEmpty() || !ctx.caster || !ctx.remembered) {
             return QStringLiteral("choose odd or even by hand");
         }
-        PromptSpec prompt;
-        prompt.kind = PromptSpec::PickMode;
-        prompt.min = 1;
-        prompt.max = 1;
-        prompt.text = QStringLiteral("Choose odd or even");
-        PromptOption odd;
-        odd.key = QStringLiteral("odd");
-        odd.label = QStringLiteral("Odd");
-        PromptOption even;
-        even.key = QStringLiteral("even");
-        even.label = QStringLiteral("Even");
-        prompt.options = {odd, even};
+        const PromptSpec prompt = twoOptionPrompt(PromptSpec::PickMode, -1, QStringLiteral("Choose odd or even"),
+                                                  QStringLiteral("odd"), QStringLiteral("even"), QStringLiteral("Odd"),
+                                                  QStringLiteral("Even"));
         QStringList keys;
         if (!ctx.ask(prompt, keys)) {
             return {};
         }
-        ctx.remembered->chosenEvenOdd = keys.value(0) == even.key;
+        ctx.remembered->chosenEvenOdd = keys.value(0) == QLatin1String("even");
         out.counts = false; // a choice alone changes nothing on the board
         return {};
     }

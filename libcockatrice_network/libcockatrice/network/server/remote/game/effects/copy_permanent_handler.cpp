@@ -969,12 +969,10 @@ QString planCloneDefinedSource(const rules::CopySpec &spec,
     if (spec.optional && askMay) {
         const Server_Player *owner =
             source && source->getZone() ? qobject_cast<Server_Player *>(source->getZone()->getPlayer()) : nullptr;
-        PromptSpec may;
-        may.kind = PromptSpec::Confirm;
-        may.responderId = owner ? owner->getPlayerId() : -1;
-        may.text = QStringLiteral("Do you want %1 to become a copy of %2?")
-                       .arg(source ? nameOf(source) : QString(), copied ? nameOf(copied) : read.name);
-        may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")}, {QStringLiteral("no"), QStringLiteral("No")}};
+        const PromptSpec may = confirmPrompt(
+            owner ? owner->getPlayerId() : -1,
+            QStringLiteral("Do you want %1 to become a copy of %2?")
+                .arg(source ? nameOf(source) : QString(), copied ? nameOf(copied) : read.name));
         QStringList keys;
         if (!ctx.ask(may, keys) || keys.value(0) != QLatin1String("yes")) {
             return {}; // asked (the resolver plans again with the answer) or declined
@@ -1942,14 +1940,11 @@ planNothingToCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx, con
         if (!blocked) {
             return {};
         }
-        PromptSpec may;
-        may.kind = PromptSpec::Confirm;
-        may.responderId = ctx.caster ? ctx.caster->getPlayerId() : -1;
-        may.text =
+        const PromptSpec may = confirmPrompt(
+            ctx.caster ? ctx.caster->getPlayerId() : -1,
             QStringLiteral("Do you want %1 to become a copy of %2?")
                 .arg(nameOf(becomer), spec.choiceZone == QLatin1String("Exile") ? QStringLiteral("a card in exile")
-                                                                                : QStringLiteral("another permanent"));
-        may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")}, {QStringLiteral("no"), QStringLiteral("No")}};
+                                                                                : QStringLiteral("another permanent")));
         QStringList keys;
         if (!ctx.ask(may, keys) || keys.value(0) != QLatin1String("yes")) {
             return {}; // asked (the resolver plans again with the answer) or declined
@@ -2168,14 +2163,12 @@ QString planCloneOfTarget(const rules::CopySpec &spec, const EffectPlanContext &
     }
     if (spec.optional && !becomers.isEmpty()) {
         // "You may have them become copies": one yes/no for the whole set, like the single-permanent forms.
-        PromptSpec may;
-        may.kind = PromptSpec::Confirm;
-        may.responderId = ctx.caster ? ctx.caster->getPlayerId() : -1;
-        may.text = QStringLiteral("Do you want %1 to become a copy of %2?")
-                       .arg(becomers.size() == 1 ? nameOf(becomers.first())
-                                                 : QStringLiteral("each of %1 permanents").arg(becomers.size()),
-                            nameOf(copied));
-        may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")}, {QStringLiteral("no"), QStringLiteral("No")}};
+        const PromptSpec may = confirmPrompt(
+            ctx.caster ? ctx.caster->getPlayerId() : -1,
+            QStringLiteral("Do you want %1 to become a copy of %2?")
+                .arg(becomers.size() == 1 ? nameOf(becomers.first())
+                                          : QStringLiteral("each of %1 permanents").arg(becomers.size()),
+                     nameOf(copied)));
         QStringList keys;
         if (!ctx.ask(may, keys) || keys.value(0) != QLatin1String("yes")) {
             return {}; // asked (the resolver plans again with the answer) or declined
@@ -2992,12 +2985,9 @@ public:
         if (spec.optional && !picked && !spec.clonesDefinedCard()) {
             // "You may have it become a copy": ask before changing the permanent. A defined-card clone asked already,
             // and so did the Choices$ pick.
-            PromptSpec may;
-            may.kind = PromptSpec::Confirm;
-            may.responderId = controller->getPlayerId();
-            may.text = QStringLiteral("Do you want %1 to become a copy of %2?").arg(nameOf(source), nameOf(copied));
-            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                           {QStringLiteral("no"), QStringLiteral("No")}};
+            const PromptSpec may =
+                confirmPrompt(controller->getPlayerId(),
+                              QStringLiteral("Do you want %1 to become a copy of %2?").arg(nameOf(source), nameOf(copied)));
             QStringList keys;
             if (!ctx.ask(may, keys) || keys.value(0) != QLatin1String("yes")) {
                 return {};

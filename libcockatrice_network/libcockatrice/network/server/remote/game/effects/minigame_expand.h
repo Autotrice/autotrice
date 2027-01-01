@@ -728,21 +728,17 @@ private:
             // state.chosen holds pile 1 until the chooser answers.
             const QString pile1Label = pileLabel(state.chosen, hidePile1);
             const QString pile2Label = pileLabel(state.unchosen, hidePile2);
-            PromptSpec pick;
-            pick.kind = PromptSpec::PickMode;
-            pick.responderId = chooser->getPlayerId();
-            pick.text = separator ? QStringLiteral("Choose a pile (%1 separated them)").arg(playerName(separator))
-                                  : QStringLiteral("Choose a pile");
+            const QString pickText = separator
+                                         ? QStringLiteral("Choose a pile (%1 separated them)").arg(playerName(separator))
+                                         : QStringLiteral("Choose a pile");
             // The caster choosing between two DefinedPiles$ with no FaceDown$ or Chooser$ exiled both piles and
             // looks through them (Forge shows them the cards): the prompt, theirs alone, names every card. The
             // public note keeps the labels above.
             const bool looks = fromPiles && faceDown.isEmpty() && chooserWord.isEmpty() && chooser == ctx.caster;
-            pick.options = {{QStringLiteral("pile1"),
-                             QStringLiteral("Pile 1: %1").arg(looks ? pileLabel(state.chosen) : pile1Label)},
-                            {QStringLiteral("pile2"),
-                             QStringLiteral("Pile 2: %1").arg(looks ? pileLabel(state.unchosen) : pile2Label)}};
-            pick.min = 1;
-            pick.max = 1;
+            const PromptSpec pick = twoOptionPrompt(
+                PromptSpec::PickMode, chooser->getPlayerId(), pickText, QStringLiteral("pile1"),
+                QStringLiteral("pile2"), QStringLiteral("Pile 1: %1").arg(looks ? pileLabel(state.chosen) : pile1Label),
+                QStringLiteral("Pile 2: %1").arg(looks ? pileLabel(state.unchosen) : pile2Label));
             QStringList answer;
             if (!ctx.ask(pick, answer)) {
                 return {};
