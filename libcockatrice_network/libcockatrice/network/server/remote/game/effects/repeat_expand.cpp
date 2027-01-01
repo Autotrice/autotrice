@@ -11,6 +11,7 @@
 
 #include <QRegularExpression>
 #include <algorithm>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/link_specs/repeat_link_spec.h>
@@ -112,13 +113,7 @@ bool countPlannedSetInZone(const QRegularExpressionMatch &zone,
         return false;
     }
     // t8-988: after the pass ran, only the cards of the set that really are in the counted zone count.
-    static const QMap<QString, QString> zoneNames = {
-        {QStringLiteral("Battlefield"), QString::fromLatin1(ZoneNames::TABLE)},
-        {QStringLiteral("Hand"), QString::fromLatin1(ZoneNames::HAND)},
-        {QStringLiteral("Exile"), QString::fromLatin1(ZoneNames::EXILE)},
-        {QStringLiteral("Graveyard"), QString::fromLatin1(ZoneNames::GRAVE)},
-        {QStringLiteral("Library"), QString::fromLatin1(ZoneNames::DECK)}};
-    if (live && !zoneNames.contains(counted)) {
+    if (live && (counted == QLatin1String("Command") || counted == QLatin1String("Stack"))) {
         return false;
     }
     QString filter = zone.captured(0);
@@ -133,7 +128,7 @@ bool countPlannedSetInZone(const QRegularExpressionMatch &zone,
         if (!card || !card->getZone()) {
             return false;
         }
-        if (live && card->getZone()->getName() != zoneNames.value(counted)) {
+        if (live && card->getZone()->getName() != rules::serverZoneOfForgeWord(counted)) {
             continue;
         }
         const bool mine = card->getZone()->getPlayer() == ctx.caster;

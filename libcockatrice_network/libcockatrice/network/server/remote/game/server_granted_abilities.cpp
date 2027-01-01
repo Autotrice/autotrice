@@ -534,12 +534,11 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
             }
         }
     } else {
-        const std::pair<const char *, QString> offBoard[] = {{ZoneNames::GRAVE, QStringLiteral("Graveyard")},
-                                                             {ZoneNames::EXILE, QStringLiteral("Exile")},
-                                                             {ZoneNames::COMMAND, QStringLiteral("Command")},
-                                                             {ZoneNames::STACK, QStringLiteral("Stack")}};
+        const char *const offBoard[] = {ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::COMMAND,
+                                        ZoneNames::STACK};
         for (const Server_Player *player : players) {
-            for (const auto &[zoneName, zoneWord] : offBoard) {
+            for (const char *zoneName : offBoard) {
+                const QString zoneWord = rules::forgeWordOf(QString::fromLatin1(zoneName));
                 const Server_CardZone *zone = player->getZones().value(zoneName);
                 if (!zone) {
                     continue;

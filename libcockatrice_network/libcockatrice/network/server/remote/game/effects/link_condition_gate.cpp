@@ -13,6 +13,7 @@
 #include "guarded_effect.h"
 
 #include <QSet>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
@@ -302,13 +303,12 @@ const QString &skip()
     return value;
 }
 
-const char *conditionZoneName(const QString &forgeZone)
+QString conditionZoneName(const QString &forgeZone)
 {
-    return forgeZone == QLatin1String("Graveyard") ? ZoneNames::GRAVE
-           : forgeZone == QLatin1String("Exile")   ? ZoneNames::EXILE
-           : forgeZone == QLatin1String("Hand")    ? ZoneNames::HAND
-           : forgeZone == QLatin1String("Library") ? ZoneNames::DECK
-                                                   : ZoneNames::STACK;
+    // Only these zones are counted by name; any other word asks about the stack.
+    static const QStringList counted = {QStringLiteral("Graveyard"), QStringLiteral("Exile"), QStringLiteral("Hand"),
+                                        QStringLiteral("Library")};
+    return rules::serverZoneOfForgeWordOr(counted.contains(forgeZone) ? forgeZone : QString(), ZoneNames::STACK);
 }
 
 const QString &dependsOnEarlier()
@@ -939,7 +939,7 @@ QString measure(const QList<rules::ScriptAbility> &links, int index, int earlier
                     }
                     continue;
                 }
-                const char *name = conditionZoneName(zoneName);
+                const QString name = conditionZoneName(zoneName);
                 for (Server_Player *player : ctx.players) {
                     Server_CardZone *cards = player->getZones().value(name);
                     for (const Server_Card *card : cards ? cards->getCards() : QList<Server_Card *>()) {

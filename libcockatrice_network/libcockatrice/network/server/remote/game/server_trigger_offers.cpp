@@ -27,6 +27,7 @@
 #include <QMap>
 #include <QSet>
 #include <algorithm>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -1187,12 +1188,9 @@ void offerTriggers(Server_Game *game,
     // cast another instant or sorcery" on a card in hand). Cards whose face names none of them are skipped before
     // they are prepared. A face-down exiled card (foretold, hideaway) has no abilities (KW-SUSPEND).
     for (Server_Player *player : serverrules::livePlayers(game)) {
-        for (const auto &[zoneName, forgeZone] :
-             {std::pair{ZoneNames::GRAVE, QStringLiteral("Graveyard")},
-              std::pair{ZoneNames::COMMAND, QStringLiteral("Command")},
-              std::pair{ZoneNames::EXILE, QStringLiteral("Exile")}, std::pair{ZoneNames::HAND, QStringLiteral("Hand")},
-              std::pair{ZoneNames::DECK, QStringLiteral("Library")},
-              std::pair{ZoneNames::STACK, QStringLiteral("Stack")}}) {
+        for (const char *zoneName : {ZoneNames::GRAVE, ZoneNames::COMMAND, ZoneNames::EXILE, ZoneNames::HAND,
+                                     ZoneNames::DECK, ZoneNames::STACK}) {
+            const QString forgeZone = rules::forgeWordOf(QString::fromLatin1(zoneName));
             Server_CardZone *zone = player->getZones().value(zoneName);
             if (!zone) {
                 continue;
@@ -2823,7 +2821,7 @@ void offerTriggers(Server_Game *game,
                     if (spec.revolt) {
                         // Revolt: a permanent its controller had left the battlefield this turn (CR 603.4).
                         const auto left =
-                            game->getTurnHistory()->anyMove(QString(), QStringLiteral("table"),
+                            game->getTurnHistory()->anyMove(QString(), ZoneNames::TABLE,
                                                             rules::ValidSelector::parse(QStringLiteral("Card.YouCtrl")),
                                                             watcher.controller->getPlayerId());
                         if (left && !*left) {

@@ -34,6 +34,7 @@
 
 #include <QSet>
 #include <algorithm>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_shuffle.pb.h>
@@ -91,14 +92,6 @@ ResolveUndoStep shuffleUndoStep(Server_Player *player, const Server_CardZone *de
 /// The most cards one search lists in its prompt (design approach, principle 8). A library is bounded, so this is
 /// above any real deck; a larger list is left to the players.
 constexpr int kMaxSearchOptions = 150;
-
-/// ORIGIN-ALT: the caster's zone an `OriginAlternative$` entry names.
-QString alternativeZoneName(const QString &forge)
-{
-    return forge == QLatin1String("Graveyard") ? QString(ZoneNames::GRAVE)
-           : forge == QLatin1String("Hand")    ? QString(ZoneNames::HAND)
-                                               : QString(ZoneNames::SIDEBOARD);
-}
 
 /// Whether @p card has the keyword "While you're searching your library, you may cast CARDNAME from your library."
 bool cardMayBeCastWhileSearching(const rules::CardScriptLibrary &library, const Server_Card *card)
@@ -782,7 +775,7 @@ QString planSearchBy(const rules::ScriptAbility &link,
     QStringList alsoFrom;
     QString searched = QStringLiteral("library");
     for (const QString &name : spec.originAlternatives) {
-        Server_CardZone *zone = searcher->getZones().value(alternativeZoneName(name));
+        Server_CardZone *zone = searcher->getZones().value(rules::serverZoneOfForgeWord(name));
         if (!zone) {
             return QStringLiteral("a zone to search is unavailable");
         }

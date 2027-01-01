@@ -45,6 +45,7 @@
 #include <QPointer>
 #include <QRegularExpression>
 #include <algorithm>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -2066,8 +2067,7 @@ public:
         PlannedEffect *drafted = ctx.remembered->pendingConjure;
         ctx.remembered->pendingConjure = nullptr;
         ctx.remembered->conjured = drafted;
-        const QString zoneName =
-            destination == QLatin1String("Battlefield") ? QString(ZoneNames::TABLE) : QString(ZoneNames::EXILE);
+        const QString zoneName = rules::serverZoneOfForgeWord(destination);
         if (!drafted->foldConjureMove(zoneName, tapped)) {
             return manual;
         }
@@ -3278,10 +3278,9 @@ public:
                 origin == QLatin1String(ZoneNames::DECK) &&
                 (spec.defined == QLatin1String("ChosenCard") || spec.defined == QLatin1String("Imprinted"));
             // A zone-scoped `Valid<Zone>` form names the cards of that zone, so the move works from it.
-            const QString originWord = origin == QLatin1String(ZoneNames::HAND)    ? QStringLiteral("Hand")
-                                       : origin == QLatin1String(ZoneNames::EXILE) ? QStringLiteral("Exile")
-                                       : origin == QLatin1String(ZoneNames::DECK)  ? QStringLiteral("Library")
-                                                                                   : QString();
+            const bool wordedOrigin = origin == QLatin1String(ZoneNames::HAND) ||
+                                       origin == QLatin1String(ZoneNames::EXILE) || origin == QLatin1String(ZoneNames::DECK);
+            const QString originWord = wordedOrigin ? rules::forgeWordOf(origin) : QString();
             const bool zoneDefined =
                 defined.kind == rules::DefinedSpec::ValidZone && !originWord.isEmpty() && defined.zone == originWord;
             if (origin != QLatin1String(ZoneNames::TABLE) && origin != QLatin1String(ZoneNames::GRAVE) && !handSelf &&

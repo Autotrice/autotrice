@@ -18,6 +18,7 @@
 #include "server_rules_support.h"
 
 #include <algorithm>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/protocol/pb/event_player_properties_changed.pb.h>
@@ -211,13 +212,9 @@ bool hostZoneMatches(const QString &effectZones, const QString &zoneName)
         if (effectZone == QLatin1String("All")) {
             return true;
         }
-        if (effectZone == QLatin1String("Battlefield") && zoneName == ZoneNames::TABLE) {
-            return true;
-        }
-        if (effectZone == QLatin1String("Graveyard") && zoneName == ZoneNames::GRAVE) {
-            return true;
-        }
-        if (effectZone == QLatin1String("Exile") && zoneName == ZoneNames::EXILE) {
+        const bool hostZone =
+            zoneName == ZoneNames::TABLE || zoneName == ZoneNames::GRAVE || zoneName == ZoneNames::EXILE;
+        if (hostZone && effectZone == rules::forgeWordOf(zoneName)) {
             return true;
         }
     }

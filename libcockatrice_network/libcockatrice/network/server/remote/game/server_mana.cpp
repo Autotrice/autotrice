@@ -41,6 +41,7 @@
 #include <QHash>
 #include <QSet>
 #include <algorithm>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -249,9 +250,7 @@ QList<rules::ManaAbility> manaAbilitiesOf(Server_Game *game,
 {
     const Server_CardZone *zone = card->getZone();
     const QString name = zone ? zone->getName() : QString();
-    const QString here = name == ZoneNames::HAND    ? QStringLiteral("Hand")
-                         : name == ZoneNames::GRAVE ? QStringLiteral("Graveyard")
-                                                    : QString();
+    const QString here = name == ZoneNames::HAND || name == ZoneNames::GRAVE ? rules::forgeWordOf(name) : QString();
     QList<rules::ManaAbility> result = everyManaAbilityOf(game, library, card, face, ignoreUnknownLoss);
     const auto elsewhere = [&here](const rules::ManaAbility &ability) { return ability.activationZone != here; };
     result.erase(std::remove_if(result.begin(), result.end(), elsewhere), result.end());
