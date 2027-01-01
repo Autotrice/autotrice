@@ -156,3 +156,22 @@ TEST(ContinuousGate, RealCardSpotCheck)
     const QStringList blood = checkSupport(CardScript::parse(bloodMoon).faces[0]).vetoReasons;
     EXPECT_TRUE(blood.isEmpty()) << blood.join(',').toStdString();
 }
+
+// Unsupported values still reach their parser through the gate and are named exactly as before.
+TEST(ContinuousGate, UnsupportedValuesStillNamedByTheirParser)
+{
+    const QList<QPair<QString, QString>> golden = {
+        {"Goad$ False", "static-param:Continuous.Goad"},
+        {"RemoveAllAbilities$ Bogus", "static-param:Continuous.RemoveAllAbilities"},
+        {"SetColor$ Bogus", "color:Bogus"},
+        {"CanBlockAmount$ Bogus", "static-param:Continuous.CanBlockAmount"},
+        {"SetMaxHandSize$ Bogus", "hand-size:amount.Bogus,affected:Creature"},
+        {"AdditionalVote$ Bogus", "static-param:Continuous.AdditionalVote,affected:Creature"},
+        {"RemoveKeyword$ Bogus", "keyword:Bogus,static-param:Continuous.RemoveKeyword"},
+        {"AddKeyword$ Bogus", "keyword:Bogus"},
+    };
+    for (const auto &[extra, expected] : golden) {
+        const QString line = QStringLiteral("Mode$ Continuous | Affected$ Creature | ") + extra;
+        EXPECT_EQ(reasonsFor(line).join(','), expected) << extra.toStdString();
+    }
+}
