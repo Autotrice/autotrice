@@ -2404,7 +2404,7 @@ void EnterPromptQueue::finishEntry(Server_Game *game, Entry &entry, GameEventSto
                 card->setEtbReplacementApplied(true);
             }
             EnterBatch::applyNonInteractive(game, *library, controller, card, entry.plan, enteringWith(game, card),
-                                            ges);
+                                            ges, &steps);
             if (event.token) {
                 EnterBatch::refreshTokenHistory(game, *library, card);
             }
