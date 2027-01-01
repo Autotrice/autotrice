@@ -2403,7 +2403,8 @@ void EnterPromptQueue::finishEntry(Server_Game *game, Entry &entry, GameEventSto
             if (!rules::checkSupport(*face).etbVetoed && !entry.plan.manualFallback) {
                 card->setEtbReplacementApplied(true);
             }
-            EnterBatch::applyNonInteractive(game, *library, controller, card, entry.plan, enteringWith(game, card), ges);
+            EnterBatch::applyNonInteractive(game, *library, controller, card, entry.plan, enteringWith(game, card),
+                                            ges);
             if (event.token) {
                 EnterBatch::refreshTokenHistory(game, *library, card);
             }
