@@ -3317,8 +3317,11 @@ void Server_Game::setDayTimeAndTransform(DayTime after, int controllerId, GameEv
     changeDayTime(after, controllerId, ges, nullptr, true);
 }
 
-bool Server_Game::changeDayTime(
-    DayTime after, int controllerId, GameEventStorage &ges, QList<ResolveUndoStep> *undoSteps, bool transform)
+bool Server_Game::changeDayTime(DayTime after,
+                                int controllerId,
+                                GameEventStorage &ges,
+                                QList<ResolveUndoStep> *undoSteps,
+                                bool transform)
 {
     const DayTime before = dayTime;
     if (before == after) {

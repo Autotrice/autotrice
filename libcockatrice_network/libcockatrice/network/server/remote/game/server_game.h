@@ -1385,10 +1385,8 @@ public:
     /// property change, and records a ResolveUndoStep::Designation in @p undoSteps (the active undo target when null;
     /// nothing is recorded outside a resolve, the command's snapshot entry takes it back). False when @p playerId
     /// already holds it, in which case nothing changed and nothing was recorded.
-    bool grantDesignation(int designation,
-                          int playerId,
-                          GameEventStorage &ges,
-                          QList<ResolveUndoStep> *undoSteps = nullptr);
+    bool
+    grantDesignation(int designation, int playerId, GameEventStorage &ges, QList<ResolveUndoStep> *undoSteps = nullptr);
     /// Puts back what a Designation step recorded (previous holder, or the city's blessing taken off again).
     void revertDesignation(const ResolveUndoStep &step, GameEventStorage &ges);
     /// Appends @p step to the undo target of the resolve being built; false (nothing kept) outside one.

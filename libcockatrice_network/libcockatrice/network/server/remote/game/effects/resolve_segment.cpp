@@ -10,8 +10,8 @@
 #include "../effect_support_replacement_gates.h"
 #include "resolve_internal.h"
 
-#include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
+#include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/link_specs/fight_link_spec.h>
 #include <libcockatrice/rules/link_specs/resolve_segment_link_spec.h>
 #include <libcockatrice/rules/rules_primitives.h>
