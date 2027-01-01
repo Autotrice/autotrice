@@ -11,6 +11,7 @@
 #include "../server.h"
 #include "server_card.h"
 #include "server_cardzone.h"
+#include "server_cost_info.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_mana.h"
@@ -23,6 +24,17 @@
 #include <libcockatrice/rules/cant_target.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/zone_names.h>
+
+int serverrules::ignoreEffectCostOf(const rules::CardFace &face)
+{
+    for (const rules::ScriptAbility &line : face.statics) {
+        const rules::LibrarySearchStatic spec = rules::LibrarySearchStatic::parse(line);
+        if (spec.supported() && spec.ignoreCost > 0) {
+            return spec.ignoreCost;
+        }
+    }
+    return 0;
+}
 
 Response::ResponseCode Server_Player::payToIgnoreEffect(const Command_ActivateAbility &cmd, GameEventStorage &ges)
 {
@@ -39,15 +51,8 @@ Response::ResponseCode Server_Player::payToIgnoreEffect(const Command_ActivateAb
     if (!library) {
         return Response::RespFunctionNotAllowed;
     }
-    int cost = 0;
     const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::faceOf(*library, card);
-    for (const rules::ScriptAbility &line : face ? face->statics : decltype(face->statics){}) {
-        const rules::LibrarySearchStatic spec = rules::LibrarySearchStatic::parse(line);
-        if (spec.supported() && spec.ignoreCost > 0) {
-            cost = spec.ignoreCost;
-            break;
-        }
-    }
+    const int cost = face ? serverrules::ignoreEffectCostOf(*face) : 0;
 
     const auto refuse = [&](const QString &why) {
         game->enqueueRefusal(gaplog::resolveRefusedNotice(card->getId(), {}, {}, why), playerId, card, ges);
@@ -65,7 +70,7 @@ Response::ResponseCode Server_Player::payToIgnoreEffect(const Command_ActivateAb
     request.cost = rules::Cost::parse(QString::number(cost));
     const CostPayResult paid = CostPayer(game, this, library).pay(card, request, manaHistory, &ges);
     if (paid.outcome != CostPayResult::Paid) {
-        QStringList why = paid.issues;
+        QStringList why = texts(paid.issues);
         if (!paid.reason.isEmpty()) {
             why.prepend(paid.reason);
         }

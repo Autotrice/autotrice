@@ -41,6 +41,8 @@ set(HEADERS
     game/server_cant_actions.h
     game/server_cant_target.h
     game/server_cardzone.h
+    game/server_cost_info.h
+    game/server_prose.h
     game/server_cost_parts.h
     game/server_counter.h
     game/game_config.h
@@ -250,6 +252,7 @@ add_library(
   game/server_cant_target.cpp
   game/server_cardzone.cpp
   game/server_grid_grouping.cpp
+  game/server_cost_info.cpp
   game/server_counter.cpp
   game/server_game.cpp
   game/server_mana.cpp

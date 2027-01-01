@@ -168,6 +168,7 @@ bool changeController(Server_Game *game,
 #include <libcockatrice/rules/cant_target.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/cost_words.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/hand_size_static.h>
 #include <libcockatrice/rules/keyword_grant.h>
@@ -429,6 +430,9 @@ void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pendi
         out->set_source_card_name(pending.cardName.toStdString());
     }
 
+    // Cost tokens go out in words (web#856); a hidden source is not named by them either.
+    const QString sourceName = pending.spec.hidesSource && !withOptions ? QString() : pending.cardName;
+
     const bool hiddenChoice =
         !withOptions &&
         std::any_of(pending.spec.options.begin(), pending.spec.options.end(), [](const PromptOption &option) {
@@ -443,7 +447,7 @@ void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pendi
         // many matching cards there are (#3131).
         out->set_text("Making a choice that depends on hidden cards");
     } else {
-        out->set_text(pending.spec.text.toStdString());
+        out->set_text(rules::proseCostInWords(pending.spec.text, sourceName).toStdString());
         out->set_min(pending.spec.min);
         out->set_max(pending.spec.max);
         const int listed = hidesFaces ? 2 : int(pending.spec.options.size());
@@ -463,7 +467,8 @@ void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pendi
     }
     for (const PromptOption &o : pending.spec.options) {
         ServerInfo_Prompt::Option *option = out->add_options();
-        option->set_label(o.label.toStdString());
+        const QString wordedLabel = rules::proseCostInWords(o.label, sourceName);
+        option->set_label(wordedLabel.toStdString());
         if (!o.group.isEmpty()) {
             option->set_group(o.group.toStdString());
         }
@@ -483,7 +488,7 @@ void Server_Game::fillPrompt(ServerInfo_Prompt *out, const PendingResolve &pendi
                 card->getInfo(option->mutable_card());
                 // The handlers label an option with the card's own name; the card info above already leaves it out.
                 if (!card->getName().isEmpty() && faceDownForResponder(pending, card, o.playerId)) {
-                    QString label = o.label;
+                    QString label = wordedLabel;
                     label.replace(card->getName(), QStringLiteral("a face-down card"));
                     option->set_label(label.toStdString());
                 }

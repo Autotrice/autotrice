@@ -135,7 +135,7 @@ Server_Player::cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, G
                                 ? QString()
                                 : QStringLiteral("the cost is changed by %1").arg(changedBy.join(QStringLiteral(", ")));
     if (paid.outcome != CostPayResult::Paid) {
-        QStringList why = paid.issues;
+        QStringList why = texts(paid.issues);
         if (!paid.reason.isEmpty()) {
             why.prepend(paid.reason);
         }

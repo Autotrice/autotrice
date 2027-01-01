@@ -18,6 +18,7 @@
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
+#include "server_cost_info.h"
 #include "server_enter_copy.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
@@ -409,6 +410,7 @@ Response::ResponseCode Server_AbstractParticipant::cmdQueryCardSupport(const Com
             }
         }
     }
+    costinfo::finishCardSupport(*re, QString::fromStdString(cmd.card_name()));
     rc.setResponseExtension(re);
     return Response::RespOk;
 }

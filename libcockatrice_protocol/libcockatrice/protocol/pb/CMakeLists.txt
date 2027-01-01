@@ -266,6 +266,7 @@ set(PROTO_FILES
     serverinfo_card_mana.proto
     serverinfo_combat.proto
     serverinfo_combat_assignment.proto
+    serverinfo_cost_part.proto
     serverinfo_mana_pool.proto
     serverinfo_cardcounter.proto
     serverinfo_chat_message.proto
@@ -280,6 +281,7 @@ set(PROTO_FILES
     serverinfo_moderator_login.proto
     serverinfo_player.proto
     serverinfo_prompt.proto
+    serverinfo_prose.proto
     serverinfo_playerping.proto
     serverinfo_playerproperties.proto
     serverinfo_play_state.proto
