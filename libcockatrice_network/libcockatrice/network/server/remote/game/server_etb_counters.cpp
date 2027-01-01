@@ -469,8 +469,13 @@ void applyEtbCounters(Server_Game *game,
                         continue;
                     }
                 }
-                effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card,
-                                            other.type, other.count, {holderController});
+                if (amount > 0) {
+                    extra.append({other.type, amount});
+                }
+            }
+            for (const auto &[type, amount] : extra) {
+                effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card, type,
+                                            amount, {holderController});
             }
         };
         if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {

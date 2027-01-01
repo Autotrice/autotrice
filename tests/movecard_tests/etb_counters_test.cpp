@@ -886,7 +886,8 @@ TEST_F(EtbCountersTest, ExtraCountersReadTheToughnessOfThePermanentWithTheLine)
     EXPECT_EQ(big->getCounter(big->counterIdForType("P1P1")), 1);
     ASSERT_EQ(weaver->getPT(), QString("2/1"));
     GameEventStorage ges;
-    effecthandlers::addCounters(ges, players[0], zone(players[0], ZoneNames::TABLE), weaver, QStringLiteral("P1P1"), 2);
+    effecthandlers::addCounters(ges, players[0], zone(players[0], ZoneNames::TABLE), weaver, QStringLiteral("P1P1"), 2,
+                                {});
     ASSERT_EQ(weaver->getPT(), QString("4/3"));
     Server_Card *bear = put(players[0], "Test Bear");
     ASSERT_NE(bear, nullptr);
