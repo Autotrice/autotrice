@@ -6,11 +6,13 @@
 #define REPLACEMENT_BODY_H
 
 #include "../effect_handler.h"
+#include "../effect_support_damage.h"
 
 #include <QHash>
 #include <QList>
 #include <QSet>
 #include <QString>
+#include <QStringList>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -205,6 +207,18 @@ QString planMoveBodyFollowUp(Server_Game *game,
                              Server_Player *controller,
                              Server_Player *replacedPlayer,
                              QList<std::shared_ptr<PlannedEffect>> &out);
+
+/// C3b/B1: runs the Mill / GainLife / PutCounter body of a `DamageDone | ReplaceWith$` line (CR 614.1, 615): the
+/// damage is not dealt and the body works on @p targets with @p amount. Each change is recorded in @p steps for undo.
+/// Returns what happened, one phrase per target ("X gains 3 life"), for the deal's notice. The caller has already
+/// planned that nothing replaces the body's own moves, life gain or counters.
+QStringList runDamageReplacementBody(Server_Game *game,
+                                     const rules::CardScriptLibrary &library,
+                                     const effectsupport::DamageBodyHit &hit,
+                                     const QList<Server_Player *> &targets,
+                                     int amount,
+                                     GameEventStorage &ges,
+                                     QList<ResolveUndoStep> &steps);
 
 } // namespace effecthandlers
 

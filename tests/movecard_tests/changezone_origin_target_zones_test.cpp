@@ -42,7 +42,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -65,32 +65,28 @@ const char *kScripts[][2] = {
      "SVar:TrigExile:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature.OppCtrl | "
      "TgtPrompt$ Select target creature an opponent controls\n"},
     // A battlefield-origin spell with an arrow: exercises the spell's own target check and undo.
-    {"exile",
-     "Name:Test Exile Spell\nManaCost:W\nTypes:Sorcery\n"
-     "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | "
-     "TgtPrompt$ Select target creature\n"},
+    {"exile", "Name:Test Exile Spell\nManaCost:W\nTypes:Sorcery\n"
+              "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | "
+              "TgtPrompt$ Select target creature\n"},
     // Guard scripts: one prompt (ETB trigger) and one query (sorcery) for each origin.
     {"guard_etb_battlefield",
      "Name:Guard ETB Battlefield\nManaCost:2\nTypes:Creature Human\nPT:2/2\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigChange\n"
      "SVar:TrigChange:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature\n"},
-    {"guard_query_battlefield",
-     "Name:Guard Query Battlefield\nManaCost:W\nTypes:Sorcery\n"
-     "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature\n"},
+    {"guard_query_battlefield", "Name:Guard Query Battlefield\nManaCost:W\nTypes:Sorcery\n"
+                                "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature\n"},
     {"guard_etb_graveyard",
      "Name:Guard ETB Graveyard\nManaCost:2\nTypes:Creature Human\nPT:2/2\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigChange\n"
      "SVar:TrigChange:DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Creature\n"},
-    {"guard_query_graveyard",
-     "Name:Guard Query Graveyard\nManaCost:W\nTypes:Sorcery\n"
-     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Creature\n"},
+    {"guard_query_graveyard", "Name:Guard Query Graveyard\nManaCost:W\nTypes:Sorcery\n"
+                              "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Creature\n"},
     {"guard_etb_exile",
      "Name:Guard ETB Exile\nManaCost:2\nTypes:Creature Human\nPT:2/2\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigChange\n"
      "SVar:TrigChange:DB$ ChangeZone | Origin$ Exile | Destination$ Battlefield | ValidTgts$ Creature\n"},
-    {"guard_query_exile",
-     "Name:Guard Query Exile\nManaCost:W\nTypes:Sorcery\n"
-     "A:SP$ ChangeZone | Origin$ Exile | Destination$ Battlefield | ValidTgts$ Creature\n"},
+    {"guard_query_exile", "Name:Guard Query Exile\nManaCost:W\nTypes:Sorcery\n"
+                          "A:SP$ ChangeZone | Origin$ Exile | Destination$ Battlefield | ValidTgts$ Creature\n"},
     {"guard_etb_stack",
      "Name:Guard ETB Stack\nManaCost:2\nTypes:Creature Human\nPT:2/2\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigChange\n"
@@ -543,9 +539,9 @@ TEST_F(ChangeZoneOriginTargetZonesTest, AStalePromptPickIsRefusedAtPickTime)
     CardToMove move;
     move.set_card_id(tableBear->getId());
     GameEventStorage moved;
-    ASSERT_EQ(opponent->moveCard(moved, zone(opponent, ZoneNames::TABLE), {&move},
-                                 zone(opponent, ZoneNames::GRAVE), 0, 0),
-              Response::RespOk);
+    ASSERT_EQ(
+        opponent->moveCard(moved, zone(opponent, ZoneNames::TABLE), {&move}, zone(opponent, ZoneNames::GRAVE), 0, 0),
+        Response::RespOk);
     EXPECT_EQ(tableBear->getZone()->getName(), QString::fromLatin1(ZoneNames::GRAVE));
 
     GameEventStorage refused;
@@ -581,8 +577,8 @@ TEST_F(ChangeZoneOriginTargetZonesTest, GuardExileOriginPromptZonesMatchLegalTar
 TEST_F(ChangeZoneOriginTargetZonesTest, GuardStackOriginPromptZonesMatchLegalTargets)
 {
     startGame();
-    checkGuardCase(QStringLiteral("Guard ETB Stack"), QStringLiteral("Guard Query Stack"),
-                   {QStringLiteral("stack")}, true);
+    checkGuardCase(QStringLiteral("Guard ETB Stack"), QStringLiteral("Guard Query Stack"), {QStringLiteral("stack")},
+                   true);
 }
 
 TEST_F(ChangeZoneOriginTargetZonesTest, GuardMixedOriginPromptZonesMatchLegalTargets)

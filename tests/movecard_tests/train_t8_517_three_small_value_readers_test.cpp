@@ -45,7 +45,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -104,11 +104,11 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Citystalker", "Test Draconic Fealty", "Test Intruder", "Test Thrall",
-                             "Test Tangleweave", "Test Two Drop", "Test Five Drop", "Test One Drop",
-                             "Test Four Drop", "Test Six Drop", "Test Twin A", "Test Twin B", "Test Villain",
-                             "Test Prey", "Test Commander Three", "Test Commander Five", "Test Commander Seven",
-                             "Test Commander Four"}) {
+    for (const char *name :
+         {"Test Citystalker", "Test Draconic Fealty", "Test Intruder", "Test Thrall", "Test Tangleweave",
+          "Test Two Drop", "Test Five Drop", "Test One Drop", "Test Four Drop", "Test Six Drop", "Test Twin A",
+          "Test Twin B", "Test Villain", "Test Prey", "Test Commander Three", "Test Commander Five",
+          "Test Commander Seven", "Test Commander Four"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -543,8 +543,8 @@ TEST_F(T8517ThreeSmallValueReadersTest, EvilsThrallTakesControl)
 // you own; without one the count stays unknown, never a low count.
 TEST_F(T8517ThreeSmallValueReadersTest, ValidAllReadsTheCommandersList)
 {
-    const rules::CountExpr expr =
-        rules::CountExpr::parseAmount(QStringLiteral("Count$ValidAll Card.IsCommander+YouOwn$GreatestCardManaCost"), {});
+    const rules::CountExpr expr = rules::CountExpr::parseAmount(
+        QStringLiteral("Count$ValidAll Card.IsCommander+YouOwn$GreatestCardManaCost"), {});
     ASSERT_TRUE(expr.isSupported());
     rules::BoardView board;
     board.commandKnown = true;
@@ -574,11 +574,12 @@ TEST_F(T8517ThreeSmallValueReadersTest, TheStaticBoardListsCommandersFromEveryZo
     ASSERT_NE(putCommander(me, "Test Commander Three", ZoneNames::TABLE), nullptr);
     ASSERT_NE(putCommander(me, "Test Commander Seven", ZoneNames::COMMAND), nullptr);
     ASSERT_NE(putCommander(me, "Test Commander Four", ZoneNames::HAND), nullptr);
-    const rules::BoardView board = serverrules::buildBoard({players[0], players[1]}, server.library, me, nullptr, false);
+    const rules::BoardView board =
+        serverrules::buildBoard({players[0], players[1]}, server.library, me, nullptr, false);
     EXPECT_TRUE(board.ownedCommandersKnown);
     EXPECT_EQ(board.ownedCommanders.size(), 1) << "only the commander in the hand needs carrying";
-    const rules::CountExpr expr =
-        rules::CountExpr::parseAmount(QStringLiteral("Count$ValidAll Card.IsCommander+YouOwn$GreatestCardManaCost"), {});
+    const rules::CountExpr expr = rules::CountExpr::parseAmount(
+        QStringLiteral("Count$ValidAll Card.IsCommander+YouOwn$GreatestCardManaCost"), {});
     ASSERT_TRUE(expr.isSupported());
     EXPECT_EQ(expr.evaluate(board), 7);
 }

@@ -36,7 +36,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -215,7 +215,8 @@ int partialNotices(const GameEventStorage &ges)
     for (const auto *item : ges.getGameEventList()) {
         const GameEvent &event = item->getGameEvent();
         if (event.HasExtension(Event_GameLogNotice::ext) &&
-            event.GetExtension(Event_GameLogNotice::ext).notice_type() == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED) {
+            event.GetExtension(Event_GameLogNotice::ext).notice_type() ==
+                Event_GameLogNotice::CARD_PARTIALLY_RESOLVED) {
             ++count;
         }
     }

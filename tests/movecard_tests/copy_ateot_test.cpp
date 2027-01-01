@@ -41,7 +41,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -103,9 +103,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Brief", "Test Echo", "Test Haze", "Test Twins", "Test Steal", "Test Snuff",
-                             "Test Blessing", "Test Omen", "Electroduplicate", "Choreographed Sparks",
-                             "Test Shifter"}) {
+    for (const char *name :
+         {"Test Brief", "Test Echo", "Test Haze", "Test Twins", "Test Steal", "Test Snuff", "Test Blessing",
+          "Test Omen", "Electroduplicate", "Choreographed Sparks", "Test Shifter"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {
@@ -219,8 +219,7 @@ protected:
     {
         ASSERT_NE(card, nullptr) << route.toStdString();
         QList<rules::ScriptAbility> wanted;
-        for (const QString &item :
-             card->getCopyMods().grantedAbility.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+        for (const QString &item : card->getCopyMods().grantedAbility.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
             if (item.startsWith(QLatin1String("T:"))) {
                 wanted.append(rules::ScriptAbility::parse(item.mid(2)));
             }

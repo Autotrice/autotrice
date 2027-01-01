@@ -52,7 +52,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -552,8 +552,6 @@ TEST_F(CyclingTest, CardSupportListsCyclingWithTheIndexActivationExpects)
     EXPECT_EQ(plain.abilities_size(), 0);
 }
 
-} // namespace
-
 // CY1: a replacement body on the draw puts the cycling draw on the stack instead of drawing at once.
 class CyclingDrawOfferTest : public CyclingTest
 {
@@ -579,6 +577,8 @@ protected:
         return stack->getCards().size() == 1 ? stack->getCards().first() : nullptr;
     }
 };
+
+} // namespace
 
 TEST_F(CyclingDrawOfferTest, WinBodyPutsTheDrawOnTheStackAndTheResolveRunsIt)
 {

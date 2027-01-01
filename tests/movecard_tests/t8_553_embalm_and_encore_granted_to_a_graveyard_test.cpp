@@ -44,8 +44,7 @@
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// The server code's RNG entry point. Grouped movecard tests share movecard_rng.cpp; a standard test defines it here.
-RNG_Abstract *rng = nullptr;
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {

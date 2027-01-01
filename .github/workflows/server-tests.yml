@@ -80,6 +80,10 @@ jobs:
       - name: "Checkout"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Grouped movecard tests share one program, so a file's helpers must not be visible to the others (#4729).
+      - name: "Check the grouped movecard tests"
+        run: python3 scripts/movecard_group_codemod.py --check
+
       - name: "Look for a local run or an earlier pass"
         id: gate
         env:

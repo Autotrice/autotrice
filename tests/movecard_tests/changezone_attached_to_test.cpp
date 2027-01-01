@@ -32,7 +32,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -294,6 +294,9 @@ TEST_F(ChangeZoneAttachedToTest, EnchantedCreatureHostIsSupported)
                     .contains(QStringLiteral("param:ChangeZone.AttachedTo")));
 }
 
+namespace
+{
+
 class MantleTest : public ChangeZoneAttachedToTest
 {
 protected:
@@ -352,6 +355,8 @@ protected:
         return nullptr;
     }
 };
+
+} // namespace
 
 TEST_F(MantleTest, ReturnsEveryTargetedAuraAndEquipmentAttachedToTheEnchantedCreature)
 {

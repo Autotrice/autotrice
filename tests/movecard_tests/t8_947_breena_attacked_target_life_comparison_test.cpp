@@ -43,7 +43,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -208,6 +208,9 @@ TEST_F(T8947Base, BreenaWithoutTheLowestLifeSVarStaysRefused)
     EXPECT_FALSE(allSupported(rules::checkSupport(rules::CardScript::parse(text).faces[0])));
 }
 
+namespace
+{
+
 class T8947BreenaTest : public T8947Base
 {
 protected:
@@ -274,6 +277,8 @@ protected:
         return offers(players[0]);
     }
 };
+
+} // namespace
 
 /// No card of A's two-counter outcome: no counters on Breena or any bear, no card drawn by the attacker.
 #define EXPECT_NOTHING_HAPPENED(breena, bear, attacker, handBefore)                                                    \

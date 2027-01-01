@@ -30,7 +30,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -55,8 +55,8 @@ const char *kGraveyardSpell = "Name:Test Reanimate\nManaCost:B\nTypes:Sorcery\n"
 const char *kPlayerOnlySpell = "Name:Test Player Drain\nManaCost:B\nTypes:Sorcery\n"
                                "A:SP$ LoseLife | ValidTgts$ Player | LifeAmount$ 2\n";
 const char *kAfterStackSpell = "Name:Test After Stack\nManaCost:B\nTypes:Sorcery\n"
-                              "A:SP$ DealDamage | ValidTgts$ Player | "
-                              "ValidAfterStack$ Ability.IsTargeting Opponent.HasCardsInHand_Card_GE0 | NumDmg$ 2\n";
+                               "A:SP$ DealDamage | ValidTgts$ Player | "
+                               "ValidAfterStack$ Ability.IsTargeting Opponent.HasCardsInHand_Card_GE0 | NumDmg$ 2\n";
 const char *kAfterStackCountSpell =
     "Name:Test After Stack Count\nManaCost:B\nTypes:Sorcery\n"
     "A:SP$ DealDamage | ValidTgts$ Player | "
@@ -76,10 +76,10 @@ const char *kDisguiseCard = "Name:Secret Disguised Name\nManaCost:3 U\nTypes:Cre
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Prompt Exile", "Single Creature Removal", "Up To Two Zap", "Test Counter",
-                             "Test Reanimate", "Test Player Drain", "Test After Stack", "Test After Stack Count",
-                             "Ward Mana Bear", "Ward Life Bear", "Double Ward Bear", "Plain Bear", "Plain Bear",
-                             "Ward Granter", "Secret Disguised Name"}) {
+    for (const char *name :
+         {"Prompt Exile", "Single Creature Removal", "Up To Two Zap", "Test Counter", "Test Reanimate",
+          "Test Player Drain", "Test After Stack", "Test After Stack Count", "Ward Mana Bear", "Ward Life Bear",
+          "Double Ward Bear", "Plain Bear", "Plain Bear", "Ward Granter", "Secret Disguised Name"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 6; ++i) {

@@ -1386,13 +1386,10 @@ public:
         // A deferred RepeatEach pass skips expandLink, so its `Optional$ True` was not asked yet; ask now that a legal
         // choice exists (no pointless question when nothing can be attached).
         if (link.has(QStringLiteral("OptionalChoiceUnasked"))) {
-            PromptSpec may;
-            may.kind = PromptSpec::Confirm;
-            may.responderId = chooser ? chooser->getPlayerId() : ctx.caster->getPlayerId();
             const QString desc = link.param(QStringLiteral("SpellDescription")).trimmed();
-            may.text = QStringLiteral("Do you want to %1?").arg(desc.isEmpty() ? QStringLiteral("attach") : desc);
-            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                           {QStringLiteral("no"), QStringLiteral("No")}};
+            const PromptSpec may = confirmPrompt(
+                chooser ? chooser->getPlayerId() : ctx.caster->getPlayerId(),
+                QStringLiteral("Do you want to %1?").arg(desc.isEmpty() ? QStringLiteral("attach") : desc));
             QStringList mayKeys;
             if (!ctx.ask || !ctx.ask(may, mayKeys)) {
                 return {}; // asked: the resolver reports the question

@@ -38,7 +38,7 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <tuple>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -157,7 +157,8 @@ std::string makeDeck()
             }
         }
     }
-    for (const char *name : {"Test Pulse", "Test Sphere", "Test Dawn", "Test Gauntlet", "Test Gauntlet", "Test Bloom"}) {
+    for (const char *name :
+         {"Test Pulse", "Test Sphere", "Test Dawn", "Test Gauntlet", "Test Gauntlet", "Test Bloom"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -235,7 +236,8 @@ protected:
     static QString pool(Server_Player *player)
     {
         QString letters;
-        const QList<QPair<QString, QChar>> names = {{"w", 'W'}, {"u", 'U'}, {"b", 'B'}, {"r", 'R'}, {"g", 'G'}, {"x", 'C'}};
+        const QList<QPair<QString, QChar>> names = {{"w", 'W'}, {"u", 'U'}, {"b", 'B'},
+                                                    {"r", 'R'}, {"g", 'G'}, {"x", 'C'}};
         for (const auto &[name, letter] : names) {
             for (const Server_Counter *c : player->getCounters()) {
                 if (c->getName() == name) {

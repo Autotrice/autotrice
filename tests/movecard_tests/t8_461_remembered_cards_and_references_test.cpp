@@ -40,7 +40,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -218,8 +218,8 @@ TEST(T8461Support, DigRevealOptionalRemembersTheOneCardItShows)
     EXPECT_TRUE(reasons("SP$ Dig | DigNum$ 2 | RevealOptional$ True | RememberRevealed$ True")
                     .contains(QStringLiteral("param:Dig.RememberRevealed")));
     // No reveal at all: the shown cards are unknown.
-    EXPECT_TRUE(reasons("SP$ Dig | DigNum$ 1 | RememberRevealed$ True")
-                    .contains(QStringLiteral("param:Dig.RememberRevealed")));
+    EXPECT_TRUE(
+        reasons("SP$ Dig | DigNum$ 1 | RememberRevealed$ True").contains(QStringLiteral("param:Dig.RememberRevealed")));
     // A RevealOptional$ that is not True is its own reason.
     EXPECT_TRUE(reasons("SP$ Dig | DigNum$ 1 | RevealOptional$ False | RememberRevealed$ True")
                     .contains(QStringLiteral("param:Dig.RevealOptional")));
@@ -244,7 +244,7 @@ TEST(T8461Support, DrawRememberedInAVoteBranchDiscardsAsManyAsDrawn)
                          "SubAbility$ DBCleanup\n"
                          "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
                          "SVar:X:Remembered$Amount\n")
-                         .contains(QStringLiteral("param:Draw.RememberDrawn")));
+                     .contains(QStringLiteral("param:Draw.RememberDrawn")));
 }
 
 TEST(T8461Support, DrawRememberedLetsTheTargetedPlayerDiscard)
@@ -259,7 +259,7 @@ TEST(T8461Support, DrawRememberedLetsTheTargetedPlayerDiscard)
                          "SubAbility$ DBDiscard\n"
                          "SVar:DBDiscard:DB$ Discard | Defined$ Targeted | Mode$ TgtChoose | NumCards$ Z\n"
                          "SVar:X:TargetedPlayer$CardsInHand\nSVar:Y:Remembered$Amount\nSVar:Z:SVar$X/Minus.Y\n")
-                         .contains(QStringLiteral("param:Draw.RememberDrawn")));
+                     .contains(QStringLiteral("param:Draw.RememberDrawn")));
     // No player target: Defined$ Targeted names nobody the discard could read.
     EXPECT_TRUE(reasons("Name:Test Draw\nManaCost:U\nTypes:Sorcery\n"
                         "A:SP$ Draw | NumCards$ 1 | RememberDrawn$ AllReplaced | SubAbility$ DBDiscard\n"
@@ -415,7 +415,7 @@ TEST(T8461Support, ReturnedReadsTheCardAReturnCostReturned)
                          "SVar:DBDiscard:DB$ Discard | ConditionDefined$ Returned | ConditionPresent$ "
                          "Land.hasANonBasicLandType | ConditionCompare$ EQ0 | Defined$ You | NumCards$ 1 | "
                          "Mode$ TgtChoose\n")
-                         .contains(QStringLiteral("defined:Returned")));
+                     .contains(QStringLiteral("defined:Returned")));
     // A cost that returns nothing: there is no returned card to read.
     EXPECT_TRUE(reasons("Name:Test Sage Two\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/3\n"
                         "A:AB$ Draw | Cost$ T | NumCards$ 1 | SubAbility$ DBDiscard\n"

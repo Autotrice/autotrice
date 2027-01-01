@@ -299,39 +299,68 @@ endfunction()
 
 file(WRITE "${CMAKE_BINARY_DIR}/test-suite-map.tsv" "")
 
-# The GoogleTest filter for all tests in one source file. GoogleTest names the tests of TEST_P
-# "<instance>/<suite>.<test>/<n>" and those of TYPED_TEST "<suite>/<n>.<test>", with "<instance>/" in front for
-# TYPED_TEST_P. Stops at a way to add tests that it doesn't know: tools/claude/check.sh would pass without running them.
-function(cockatrice_test_filter _source _out)
-  file(READ "${_source}" _text)
-  if(_text MATCHES "RegisterTest[ \t\r\n]*\\(")
-    message(FATAL_ERROR "${_source}: cockatrice_test_filter() doesn't know the tests of RegisterTest()")
+# How one source file adds tests: a "<macro>=<suite>" item for each test macro in it. _var names the variable that
+# holds the file's content. Stops at a way to add tests that it doesn't know: tools/claude/check.sh would pass without
+# running them, and the grouped programs couldn't keep files with the same suite apart.
+function(cockatrice_test_suites _source _var _out)
+  if(${_var} MATCHES "RegisterTest[ \t\r\n]*\\(")
+    message(FATAL_ERROR "${_source}: cockatrice_test_suites() doesn't know the tests of RegisterTest()")
   endif()
   set(_macro "\n[ \t]*([A-Z_]*TEST[A-Z_]*)[ \t\r\n]*\\([ \t\r\n]*([A-Za-z0-9_]*)")
-  string(REGEX MATCHALL "${_macro}" _uses "\n${_text}")
-  set(_filter "")
+  string(REGEX MATCHALL "${_macro}" _uses "\n${${_var}}")
+  set(_result "")
   foreach(_use IN LISTS _uses)
     string(REGEX MATCH "${_macro}" _use "${_use}")
     set(_name "${CMAKE_MATCH_1}")
     set(_suite "${CMAKE_MATCH_2}")
-    if(_name MATCHES "^TEST(_F)?$")
-      list(APPEND _filter "${_suite}.*")
-    elseif(_name STREQUAL "TEST_P")
+    if(_name MATCHES "^(TEST|TEST_F|TEST_P|TYPED_TEST|TYPED_TEST_P)$")
+      list(APPEND _result "${_name}=${_suite}")
+    elseif(NOT _name MATCHES "TEST_SUITE" AND _use MATCHES "^\n[A-Z]") # indented ones such as GTEST_SKIP add no test
+      message(FATAL_ERROR "${_source}: cockatrice_test_suites() doesn't know the macro ${_name}()")
+    endif()
+  endforeach()
+  if(NOT _result)
+    message(FATAL_ERROR "${_source}: found no tests in this grouped test")
+  endif()
+  list(REMOVE_DUPLICATES _result)
+  set(${_out} "${_result}" PARENT_SCOPE)
+endfunction()
+
+# The GoogleTest filter for all tests in one source file, from cockatrice_test_suites(). GoogleTest names the tests of
+# TEST_P "<instance>/<suite>.<test>/<n>" and those of TYPED_TEST "<suite>/<n>.<test>", with "<instance>/" in front for
+# TYPED_TEST_P.
+function(cockatrice_test_filter _uses _out)
+  set(_filter "")
+  foreach(_use IN LISTS _uses)
+    string(REGEX MATCH "^([A-Z_]+)=(.*)$" _use "${_use}")
+    set(_name "${CMAKE_MATCH_1}")
+    set(_suite "${CMAKE_MATCH_2}")
+    if(_name STREQUAL "TEST_P")
       list(APPEND _filter "${_suite}.*" "*/${_suite}.*")
     elseif(_name STREQUAL "TYPED_TEST")
       list(APPEND _filter "${_suite}/*.*")
     elseif(_name STREQUAL "TYPED_TEST_P")
       list(APPEND _filter "${_suite}/*.*" "*/${_suite}/*.*")
-    elseif(NOT _name MATCHES "TEST_SUITE" AND _use MATCHES "^\n[A-Z]") # indented ones such as GTEST_SKIP add no test
-      message(FATAL_ERROR "${_source}: cockatrice_test_filter() doesn't know the macro ${_name}()")
+    else()
+      list(APPEND _filter "${_suite}.*")
     endif()
   endforeach()
-  if(NOT _filter)
-    message(FATAL_ERROR "${_source}: found no tests in this grouped test")
-  endif()
   list(REMOVE_DUPLICATES _filter)
   string(JOIN ":" _filter ${_filter})
   set(${_out} "${_filter}" PARENT_SCOPE)
+endfunction()
+
+# A grouped program has one definition of `rng` and one main(). Say which file has its own, rather than leave it to
+# the linker.
+function(cockatrice_test_guard _source _var)
+  if("\n${${_var}}" MATCHES "\nRNG_Abstract[ \t]*\\*[ \t]*rng[ \t]*[;=]")
+    message(FATAL_ERROR "${_source}: grouped tests get `rng` from movecard_rng.cpp; delete this definition "
+                        "(scripts/movecard_group_codemod.py)"
+    )
+  endif()
+  if("\n${${_var}}" MATCHES "\n[ \t]*int[ \t]+main[ \t]*\\(")
+    message(FATAL_ERROR "${_source}: grouped tests use gtest_main; delete main()")
+  endif()
 endfunction()
 
 # Partition independent single-file tests into BUCKETS grouped executables, keeping each original
@@ -364,17 +393,61 @@ function(cockatrice_add_grouped_tests)
     set(_bucket_srcs_${_b} ${ARG_SHARED_SOURCES})
   endforeach()
 
-  set(_idx 0)
+  # A file's bucket comes from a hash of its name, so that adding a file moves no other one, unless they share a
+  # suite: GoogleTest can't hold one suite name with two fixtures in a program, and a file's filter would also run the
+  # other file's tests. Such a file goes to the next bucket without its suites. Sorted, so the result doesn't depend
+  # on the order of the list.
+  list(SORT ARG_TESTS)
+  set(_count 0)
   foreach(_name IN LISTS ARG_TESTS)
-    math(EXPR _b "${_idx} % ${ARG_BUCKETS}")
     set(_src "${CMAKE_CURRENT_SOURCE_DIR}/${_name}.cpp")
-    list(APPEND _bucket_srcs_${_b} "${_src}")
+    file(READ "${_src}" _text)
+    cockatrice_test_guard("${_src}" _text)
+    cockatrice_test_suites("${_src}" _text _uses)
+    set(_suites ${_uses})
+    list(TRANSFORM _suites REPLACE "^[A-Z_]+=" "")
+    list(REMOVE_DUPLICATES _suites)
 
-    cockatrice_test_filter("${_src}" _filter)
+    string(SHA1 _h "${_name}")
+    string(SUBSTRING "${_h}" 0 7 _h)
+    math(EXPR _b "0x${_h} % ${ARG_BUCKETS}")
+    set(_tries 0)
+    while(TRUE)
+      set(_clash FALSE)
+      foreach(_s IN LISTS _suites)
+        if(_s IN_LIST _bucket_suites_${_b})
+          set(_clash TRUE)
+        endif()
+      endforeach()
+      if(NOT _clash)
+        break()
+      endif()
+      math(EXPR _tries "${_tries} + 1")
+      if(_tries EQUAL ARG_BUCKETS)
+        message(FATAL_ERROR "${_name}: every ${ARG_PREFIX} bucket already has one of its suites (${_suites}); "
+                            "rename a suite"
+        )
+      endif()
+      math(EXPR _b "(${_b} + 1) % ${ARG_BUCKETS}")
+    endwhile()
+
+    list(APPEND _bucket_suites_${_b} ${_suites})
+    list(APPEND _bucket_srcs_${_b} "${_src}")
+    cockatrice_test_filter("${_uses}" _filter)
     file(APPEND "${CMAKE_BINARY_DIR}/test-suite-map.tsv" "${_name}\t${ARG_PREFIX}_${_b}\t${_filter}\n")
 
     add_custom_target(${_name} DEPENDS "${ARG_PREFIX}_${_b}")
-    math(EXPR _idx "${_idx} + 1")
+    math(EXPR _count "${_count} + 1")
+  endforeach()
+
+  math(EXPR _most "2 * ((${_count} + ${ARG_BUCKETS} - 1) / ${ARG_BUCKETS})")
+  list(LENGTH ARG_SHARED_SOURCES _shared_len)
+  foreach(_b RANGE 0 ${_last_bucket})
+    list(LENGTH _bucket_srcs_${_b} _len)
+    math(EXPR _len "${_len} - ${_shared_len}")
+    if(_len GREATER _most)
+      message(WARNING "${ARG_PREFIX}_${_b} holds ${_len} of ${_count} test files; raise BUCKETS")
+    endif()
   endforeach()
 
   foreach(_b RANGE 0 ${_last_bucket})

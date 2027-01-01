@@ -41,7 +41,6 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-
 namespace
 {
 
@@ -71,9 +70,10 @@ const char *kScripts[][2] = {
                  "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidPlayer$ You | ValidCounterType$ POISON | "
                  "ReplaceWith$ OnlyOne | Description$ one\n"
                  "SVar:OnlyOne:DB$ ReplaceCounter | ValidCounterType$ POISON | Amount$ 1\n"},
-    {"plusone", "Name:Test PlusOne\nManaCost:2 G\nTypes:Enchantment\n"
-                "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ More | Description$ x\n"
-                "SVar:More:DB$ ReplaceCounter | ChooseCounter$ True | Amount$ X\nSVar:X:ReplaceCount$CounterNum/Plus.1\n"},
+    {"plusone",
+     "Name:Test PlusOne\nManaCost:2 G\nTypes:Enchantment\n"
+     "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ More | Description$ x\n"
+     "SVar:More:DB$ ReplaceCounter | ChooseCounter$ True | Amount$ X\nSVar:X:ReplaceCount$CounterNum/Plus.1\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -89,8 +89,6 @@ std::string makeDeck()
     }
     return deck.writeToString_Native().toStdString();
 }
-
-} // namespace
 
 class LifeTotalsTest : public movecard_test::MoveCardTestBase<3, LowestRng, QuietUserInterface, ScriptedServer>
 {
@@ -200,6 +198,7 @@ protected:
     }
 };
 
+} // namespace
 
 TEST_F(LifeTotalsTest, SetLifeUpIsRefusedWhileAGainReplacementCouldApply)
 {

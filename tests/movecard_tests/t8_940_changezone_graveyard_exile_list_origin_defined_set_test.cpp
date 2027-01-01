@@ -39,7 +39,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -61,12 +61,11 @@ const char *kScripts[][2] = {
      "ConditionDefined$ Remembered | ConditionPresent$ Card | RememberObjects$ Remembered\n"
      "SVar:TrigReturn:DB$ ChangeZone | Defined$ DelayTriggerRememberedLKI | Origin$ Graveyard,Exile | "
      "Destination$ Battlefield\n"},
-    {"kayla",
-     "Name:Test Kayla\nManaCost:2 W\nTypes:Legendary Creature Human\nPT:2/2\n"
-     "A:AB$ ChooseCard | Cost$ T | Defined$ You | Choices$ Card | ChoiceZone$ Graveyard,Exile | Amount$ 2 | "
-     "Mandatory$ True | ImprintChosen$ True | SubAbility$ DBChangeZoneAll\n"
-     "SVar:DBChangeZoneAll:DB$ ChangeZone | Defined$ Imprinted | Origin$ Graveyard,Exile | "
-     "Destination$ Battlefield\n"},
+    {"kayla", "Name:Test Kayla\nManaCost:2 W\nTypes:Legendary Creature Human\nPT:2/2\n"
+              "A:AB$ ChooseCard | Cost$ T | Defined$ You | Choices$ Card | ChoiceZone$ Graveyard,Exile | Amount$ 2 | "
+              "Mandatory$ True | ImprintChosen$ True | SubAbility$ DBChangeZoneAll\n"
+              "SVar:DBChangeZoneAll:DB$ ChangeZone | Defined$ Imprinted | Origin$ Graveyard,Exile | "
+              "Destination$ Battlefield\n"},
 };
 
 const char *kKayla = kScripts[2][1];

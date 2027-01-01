@@ -40,7 +40,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -468,18 +468,16 @@ TEST_F(TriggerFiltersTest, KickedValidSaIsNotOfferedWhenTheKickerIsSkipped)
 TEST(TriggerFiltersParse, PhasePresentZoneFormsAlreadyParseAndTheRestStayRefused)
 {
     // Hand, graveyard, library, command/exile (including exiled counters) are supported; Stack stays manual.
-    for (const char *form :
-         {"IsPresent$ Card.YouCtrl | PresentZone$ Hand | PresentCompare$ EQ0",
-          "IsPresent$ Creature.YouOwn | PresentZone$ Graveyard | PresentCompare$ GE3",
-          "IsPresent$ Card.Self | PresentZone$ Command", "IsPresent$ Card.Self | PresentZone$ Exile",
-          "IsPresent$ Card.Self+counters_GE1_TIME | PresentZone$ Exile"}) {
+    for (const char *form : {"IsPresent$ Card.YouCtrl | PresentZone$ Hand | PresentCompare$ EQ0",
+                             "IsPresent$ Creature.YouOwn | PresentZone$ Graveyard | PresentCompare$ GE3",
+                             "IsPresent$ Card.Self | PresentZone$ Command", "IsPresent$ Card.Self | PresentZone$ Exile",
+                             "IsPresent$ Card.Self+counters_GE1_TIME | PresentZone$ Exile"}) {
         const rules::TriggerSpec spec =
             specOf(QStringLiteral("Mode$ Phase | Phase$ Upkeep | %1 | Execute$ X").arg(form));
         EXPECT_TRUE(spec.unsupported.isEmpty()) << form;
     }
-    EXPECT_FALSE(
-        specOf("Mode$ Phase | Phase$ Upkeep | IsPresent$ Card.Self | PresentZone$ Stack | Execute$ X")
-            .unsupported.isEmpty());
+    EXPECT_FALSE(specOf("Mode$ Phase | Phase$ Upkeep | IsPresent$ Card.Self | PresentZone$ Stack | Execute$ X")
+                     .unsupported.isEmpty());
 }
 
 TEST(TriggerFiltersParse, CostPropsWaitForThePaidEvent)

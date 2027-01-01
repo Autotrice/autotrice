@@ -31,7 +31,8 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library; the fixture points it at its test RNG
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it); the fixture points it at
+// its test RNG.
 
 namespace
 {

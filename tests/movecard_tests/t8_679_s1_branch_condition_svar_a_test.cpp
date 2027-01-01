@@ -46,7 +46,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -88,8 +88,6 @@ std::string makeDeck()
     }
     return deck.writeToString_Native().toStdString();
 }
-
-} // namespace
 
 class FaramirBranchTest : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>
 {
@@ -275,8 +273,6 @@ protected:
     }
 };
 
-namespace
-{
 int offersOn(Server_Player *player)
 {
     int n = 0;
@@ -304,8 +300,6 @@ int tokens(Server_Player *player)
     }
     return n;
 }
-} // namespace
-
 /// Faramir's end step trigger and its delayed trigger at the opponent's end step; @p attacked says whether the
 /// opponent attacked the controller in between.
 class FaramirScenario : public FaramirBranchTest
@@ -342,6 +336,8 @@ protected:
         tokensAfter = tokens(players[0]);
     }
 };
+
+} // namespace
 
 TEST_F(FaramirScenario, OpponentDidNotAttackYouDrawsACard)
 {

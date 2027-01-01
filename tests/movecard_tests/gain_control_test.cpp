@@ -38,7 +38,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -681,8 +681,6 @@ TEST_F(GainControlTest, AnExchangeWithATargetThatLeftDoesNothing)
     EXPECT_EQ(t1->getCards().size(), 0);
 }
 
-} // namespace
-
 /// GAINCONTROL-DURATION: an activated GainControl that lasts while its source stays.
 class GainControlDurationTest : public GainControlTest
 {
@@ -739,6 +737,8 @@ protected:
         return player->getZones().value(ZoneNames::TABLE)->getCards().size();
     }
 };
+
+} // namespace
 
 TEST_F(GainControlDurationTest, ADefinedSelfIsGivenToTheTargetedOpponentAndUndoGivesItBack)
 {

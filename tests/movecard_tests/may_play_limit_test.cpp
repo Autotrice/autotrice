@@ -48,7 +48,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -154,8 +154,6 @@ std::string makeLimitDeck()
     }
     return deck.writeToString_Native().toStdString();
 }
-
-} // namespace
 
 class MayPlayLimitTest : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>
 {
@@ -296,8 +294,6 @@ protected:
     }
 };
 
-namespace
-{
 void moveFromExile(Server_Player *player, Server_Card *card, const char *zone)
 {
     CardToMove move;
@@ -601,10 +597,4 @@ TEST_F(MayPlayLimitTest, AnotherPlayersAltCostAppliesToTheActivePlayer)
     Server_Card *bear = put(active, "Test Bear", ZoneNames::GRAVE);
     moveFrom(active, ZoneNames::GRAVE, bear, ZoneNames::STACK);
     EXPECT_EQ(costOf(active, bear), "1 U"); // its own 2 G would be the cost without the permission
-}
-
-int main(int argc, char **argv)
-{
-    ::testing::InitGoogleTest(&argc, argv);
-    return RUN_ALL_TESTS();
 }

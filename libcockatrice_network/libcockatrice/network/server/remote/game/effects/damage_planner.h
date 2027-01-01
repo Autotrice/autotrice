@@ -90,33 +90,6 @@ struct CombatHit
     int amount = 0;
 };
 
-/// RESOLVER-SPLIT 19b: one assignment of a combat damage step to apply. @p victimCard is null for damage to a player.
-/// @p deathtouch and @p lifelink are the source's keywords as the combat plan read them; @p asCounters says Infect or
-/// Wither (CR 120.3d) turns the damage to a creature into -1/-1 counters; @p poison says Infect damage to a player
-/// is poison counters instead of life loss.
-struct CombatAssignment
-{
-    const Server_Card *source = nullptr;
-    Server_Player *controller = nullptr;
-    Server_Player *victim = nullptr;
-    Server_Card *victimCard = nullptr;
-    int amount = 0;
-    bool deathtouch = false;
-    bool lifelink = false;
-    bool asCounters = false;
-    bool poison = false;
-};
-
-/// What applying one CombatAssignment did. @p marked is the damage now marked on the creature (0 for counters);
-/// @p lethal says deathtouch made it lethal (CR 702.2b); @p dealt is the damage dealt (and the lifelink gain).
-struct CombatApplied
-{
-    int dealt = 0;
-    int marked = 0;
-    bool lethal = false;
-    int lifeGained = 0;
-};
-
 /// One hit of a simultaneous damage event (CR 510.2, 120.3): combat damage, redirected damage or an Effect's
 /// damage. The real source's keywords are read by the planner; @p poison, @p deathtouch, @p lifelink and
 /// @p asCounters are explicit inputs (a plan or a replacement may already have fixed them, e.g. for a manual
@@ -369,22 +342,6 @@ public:
     void beginLink(const rules::ScriptAbility &link);
     /// Plans a batch of hits, each dealt by its own source; stops at the first refusal.
     QString dealBatch(const QList<DamageHit> &hits);
-    /// Applies one combat damage assignment now (CR 510.2): marks damage (or puts -1/-1 counters for Infect/Wither) on
-    /// a creature, or makes the player lose life (or get poison); Deathtouch makes damage lethal even when none is
-    /// marked (CR 702.2b); Lifelink gains the controller that much life (CR 702.15). Undo steps are appended to
-    /// @p undoSteps. Creatures that were damaged are listed in combatDamaged for the state-based check.
-    CombatApplied
-    applyCombatAssignment(const CombatAssignment &assignment, GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps);
-
-    /// A creature a combat assignment damaged: @p lethal is set for Deathtouch damage (CR 702.2b).
-    struct CombatDamaged
-    {
-        Server_Card *card;
-        Server_Player *holder;
-        int marked;
-        bool lethal;
-    };
-    QList<CombatDamaged> combatDamaged;
 
     /// The once-only Effects used up so far, or the link's snapshot of them while a link runs.
     QList<int> linkRetired() const;

@@ -59,7 +59,7 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -1412,6 +1412,9 @@ TEST_F(UndoSnapshotEntriesTest, TriggersOneEventFiredEachGetAnEntryAndShareAGrou
 
 // ---- #3912: a phased-out permanent changes nothing about the turn (CR 702.26b) ----------------------------------
 
+namespace
+{
+
 class PhasedOutTurnTest : public UndoSnapshotEntriesTest
 {
 protected:
@@ -1497,6 +1500,8 @@ protected:
         return -1;
     }
 };
+
+} // namespace
 
 TEST_F(PhasedOutTurnTest, APhasedOutStasisLetsPlayersUntapAndComesBackAtItsControllersUntapStep)
 {
