@@ -41,11 +41,13 @@ bool keywordRemovalWalkActive();
 /// game). Script-less tokens are unseen; face-down cards have none. When @p unknown is given it is set if a
 /// static grant or selector could not be evaluated, so the list may be incomplete. @p uncertain gets the keywords that
 /// is about: each may or may not be there, listed or not. A caller that asks about one keyword reads this instead of
-/// @p unknown, so a doubt about another keyword doesn't stop it.
+/// @p unknown, so a doubt about another keyword doesn't stop it. With @p faceDownGrants a face-down permanent answers
+/// the keywords something else gives it (CR 708.2a only takes its own).
 QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
                              const Server_Card *card,
                              bool *unknown = nullptr,
-                             QStringList *uncertain = nullptr);
+                             QStringList *uncertain = nullptr,
+                             bool faceDownGrants = false);
 
 /// One attacking creature and what it attacks. Ids only: the cards stay in the players' zones, so the
 /// state can't drift from the board (docs/forge-rules.md, "Drift").

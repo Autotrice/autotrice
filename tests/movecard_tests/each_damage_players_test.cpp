@@ -24,6 +24,7 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_del_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -63,6 +64,18 @@ const char *kScripts[][2] = {
                 "ReplaceWith$ DmgTwice\n"
                 "SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
                 "SVar:X:ReplaceCount$DamageAmount/Twice\n"},
+    {"giant", "Name:Test Giant\nManaCost:4 W W\nTypes:Creature Giant\nPT:2/9\n"
+              "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | DamageTarget$ Self | "
+              "ReplaceWith$ DmgMe | Description$ x\n"
+              "SVar:DmgMe:DB$ ReplaceEffect | VarName$ Affected | VarValue$ Self | VarType$ Card\n"},
+    {"stinger", "Name:Test Stinger\nManaCost:1 B\nTypes:Creature Horror\nPT:2/2\nK:Infect\n"},
+    {"guard", "Name:Test Guard\nManaCost:W\nTypes:Instant\n"
+              "A:SP$ Effect | Name$ Test Guard Shield | ReplacementEffects$ RPrevent\n"
+              "SVar:RPrevent:Event$ DamageDone | ValidSource$ Creature | ValidTarget$ You | ReplaceWith$ Gain | "
+              "PreventionEffect$ True | Description$ Prevent it.\n"
+              "SVar:Gain:DB$ GainLife | Defined$ You | LifeAmount$ X | SubAbility$ Exile\n"
+              "SVar:Exile:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"
+              "SVar:X:ReplaceCount$DamageAmount\n"},
     {"zap", "Name:Test Zap\nManaCost:1 R\nTypes:Sorcery\n"
             "A:SP$ EachDamage | ValidCards$ Creature.YouCtrl | NumDmg$ Count$CardPower | ValidTgts$ Player\n"},
     {"zapwalker", "Name:Test Zap Walker\nManaCost:1 R\nTypes:Sorcery\n"
@@ -100,6 +113,9 @@ std::string makeDeck()
         deck.addCard("Test Life Watcher", "main");
         deck.addCard("Test Walker", "main");
         deck.addCard("Test Siege", "main");
+        deck.addCard("Test Giant", "main");
+        deck.addCard("Test Stinger", "main");
+        deck.addCard("Test Guard", "main");
     }
     return deck.writeToString_Native().toStdString();
 }
@@ -174,6 +190,20 @@ protected:
         buff.sourceName = "Test Ward";
         game->addEotBuffs({buff});
     }
+
+    /// A prevention shield of @p amount on @p player.
+    EndOfTurnBuff playerShield(const Server_Player *player, int amount)
+    {
+        EndOfTurnBuff buff;
+        buff.targetPlayerId = player->getPlayerId();
+        buff.targetCardId = -1;
+        buff.preventAmount = amount;
+        buff.sourceName = "Test Ward";
+        return buff;
+    }
+
+    /// Resolves Test Zap (players[0]) at @p victim: each of players[0]'s creatures deals its power to them.
+    Response::ResponseCode zap(Server_Player *victim, GameEventStorage &ges);
 };
 
 static int life(Server_Player *player)
@@ -197,6 +227,19 @@ static Response::ResponseCode arrow(Server_Player *player, const Server_Card *sp
     ResponseContainer rc(0);
     GameEventStorage ges;
     return player->cmdCreateArrow(cmd, rc, ges);
+}
+
+Response::ResponseCode EachDamagePlayersTest::zap(Server_Player *victim, GameEventStorage &ges)
+{
+    Server_Card *spell = put(players[0], "Test Zap", ZoneNames::STACK);
+    EXPECT_EQ(arrow(players[0], spell, victim), Response::RespOk);
+    return resolve(players[0], spell, ges);
+}
+
+static int poison(Server_Player *player)
+{
+    const Server_Counter *counter = player->getCounters().value(player->getPoisonCounterId(), nullptr);
+    return counter ? counter->getCount() : 0;
 }
 
 static QString refusalOf(const GameEventStorage &ges)
@@ -433,6 +476,172 @@ TEST_F(EachDamagePlayersTest, PlaneswalkerRecipientWithADamageDoublerTakesDouble
     // CR 614, 616: the doubler makes the golem's 4 damage 8 (the planeswalker is gone).
     EXPECT_TRUE(refusalOf(ges).isEmpty()) << refusalOf(ges).toStdString();
     EXPECT_EQ(counterOf(walker, "loyalty"), 0);
+}
+
+// #4840: a player takes the damage of a batch through the same steps as a permanent: doubling, shields, redirects.
+TEST_F(EachDamagePlayersTest, ADoublerDoublesTheDamageToAPlayerAndLifelinkGainsWhatIsDealt)
+{
+    startGame();
+    put(players[0], "Test Golem"); // 4
+    put(players[0], "Test Leech"); // 1, Lifelink
+    put(players[2], "Test Doubler");
+    GameEventStorage ges;
+    ASSERT_EQ(zap(players[1], ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 30);
+    EXPECT_EQ(life(players[0]), 42) << "the leech dealt 2";
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(life(players[0]), 40);
+}
+
+TEST_F(EachDamagePlayersTest, AShieldOnAPlayerIsUsedUpAcrossTheSources)
+{
+    startGame();
+    put(players[0], "Test Golem"); // 4
+    put(players[0], "Test Bear");  // 2
+    game->addEotBuffs({playerShield(players[1], 5)});
+    GameEventStorage ges;
+    ASSERT_EQ(zap(players[1], ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 39) << "5 of the 6 damage is prevented, once";
+    EXPECT_EQ(game->preventShieldOf(players[1]->getPlayerId(), -1), 0);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(game->preventShieldOf(players[1]->getPlayerId(), -1), 5);
+}
+
+TEST_F(EachDamagePlayersTest, AShieldThatGainsLifeGainsWhatItPrevents)
+{
+    startGame();
+    put(players[0], "Test Golem");
+    EndOfTurnBuff buff = playerShield(players[1], 3);
+    buff.preventGainLifePlayerId = players[1]->getPlayerId();
+    game->addEotBuffs({buff});
+    GameEventStorage ges;
+    ASSERT_EQ(zap(players[1], ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 40 + 3 - 1);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 40);
+}
+
+// CR 615.7: with a lifelinker among the sources, which damage the shield stops matters, and that is a player's choice.
+TEST_F(EachDamagePlayersTest, AShieldThatRunsOutBetweenDifferentSourcesIsLeftToThePlayers)
+{
+    startGame();
+    put(players[0], "Test Golem");
+    put(players[0], "Test Leech");
+    game->addEotBuffs({playerShield(players[1], 3)});
+    GameEventStorage ges;
+    zap(players[1], ges);
+    EXPECT_TRUE(refusalOf(ges).contains(QStringLiteral("prevention shield"))) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(life(players[0]), 40);
+    EXPECT_EQ(game->preventShieldOf(players[1]->getPlayerId(), -1), 3);
+}
+
+TEST_F(EachDamagePlayersTest, ARedirectSendsThePlayersDamageToThePermanent)
+{
+    startGame();
+    put(players[0], "Test Golem");
+    put(players[0], "Test Bear");
+    Server_Card *giant = put(players[1], "Test Giant");
+    GameEventStorage ges;
+    ASSERT_EQ(zap(players[1], ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 40);
+    EXPECT_EQ(giant->getDamage(), 6);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(giant->getDamage(), 0);
+}
+
+// One shield counter stops a whole event, and the redirected hits are judged one by one: not planned.
+TEST_F(EachDamagePlayersTest, ARedirectToAPermanentWithAShieldCounterIsLeftToThePlayers)
+{
+    startGame();
+    put(players[0], "Test Golem");
+    put(players[0], "Test Bear");
+    Server_Card *giant = put(players[1], "Test Giant");
+    ASSERT_TRUE(giant->setCounterByType(QStringLiteral("shield"), 2));
+    GameEventStorage ges;
+    zap(players[1], ges);
+    EXPECT_TRUE(refusalOf(ges).contains(QStringLiteral("redirected"))) << refusalOf(ges).toStdString();
+    EXPECT_EQ(giant->getDamage(), 0);
+    EXPECT_EQ(counterOf(giant, "shield"), 2);
+}
+
+TEST_F(EachDamagePlayersTest, InfectGivesAPlayerPoisonForTheDoubledDamage)
+{
+    startGame(true);
+    put(players[0], "Test Stinger");
+    put(players[2], "Test Doubler");
+    const int before = life(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(zap(players[1], ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(poison(players[1]), 4);
+    EXPECT_EQ(life(players[1]), before);
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(poison(players[1]), 0);
+}
+
+TEST_F(EachDamagePlayersTest, NothingIsDealtWhenALaterPlayersHitIsRefused)
+{
+    startGame();
+    put(players[0], "Test Golem");
+    Server_Card *first = put(players[2], "Test Giant");
+    Server_Card *second = put(players[2], "Test Giant"); // two redirects: the order is players[2]'s
+    Server_Card *spell = put(players[0], "Test Burn All", ZoneNames::STACK);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_FALSE(refusalOf(ges).isEmpty());
+    EXPECT_EQ(life(players[1]), 40) << "the hit before the refused one isn't dealt either";
+    EXPECT_EQ(life(players[2]), 40);
+    EXPECT_EQ(first->getDamage() + second->getDamage(), 0);
+}
+
+TEST_F(EachDamagePlayersTest, APlayerWithoutALifeCounterIsLeftToThePlayers)
+{
+    startGame();
+    put(players[0], "Test Golem");
+    Command_DelCounter del;
+    del.set_counter_id(Server_Player::LIFE_COUNTER_ID);
+    ResponseContainer rc(0);
+    GameEventStorage delGes;
+    ASSERT_EQ(players[2]->cmdDelCounter(del, rc, delGes), Response::RespOk);
+    Server_Card *spell = put(players[0], "Test Burn All", ZoneNames::STACK);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_TRUE(refusalOf(ges).contains(QStringLiteral("no life counter"))) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 40);
+}
+
+// "The next time a creature would deal damage to you, prevent it": one source's damage, not that of all at once.
+TEST_F(EachDamagePlayersTest, AOnceOnlyPreventionStopsOneSourceAndIsRefusedForTwo)
+{
+    startGame();
+    put(players[0], "Test Golem");
+    Server_Card *guard = put(players[1], "Test Guard", ZoneNames::STACK);
+    GameEventStorage guardGes;
+    ASSERT_EQ(resolve(players[1], guard, guardGes), Response::RespOk) << refusalOf(guardGes).toStdString();
+    GameEventStorage ges;
+    ASSERT_EQ(zap(players[1], ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(life(players[1]), 44) << "4 prevented, 4 gained";
+    GameEventStorage undoGes;
+    ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
+    EXPECT_EQ(life(players[1]), 40);
+
+    put(players[0], "Test Bear");
+    Server_Card *spell = nullptr;
+    for (Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
+        spell = card->getName() == QLatin1String("Test Zap") ? card : spell;
+    }
+    ASSERT_NE(spell, nullptr) << "undo put the spell back";
+    GameEventStorage again;
+    resolve(players[0], spell, again);
+    EXPECT_TRUE(refusalOf(again).contains(QStringLiteral("more than one source"))) << refusalOf(again).toStdString();
+    EXPECT_EQ(life(players[1]), 40);
 }
 
 } // namespace

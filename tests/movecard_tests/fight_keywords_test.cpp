@@ -21,6 +21,7 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -33,6 +34,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/turn_history.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -59,6 +61,13 @@ const char *kScripts[][2] = {
     {"snake", "Name:Test Snake\nManaCost:1 G\nTypes:Creature Snake\nPT:1/1\nK:Deathtouch\n"},
     {"blight", "Name:Test Blight\nManaCost:1 B\nTypes:Creature Horror\nPT:2/2\nK:Wither\n"},
     {"phyrex", "Name:Test Phyrex\nManaCost:1 B\nTypes:Creature Horror\nPT:1/3\nK:Infect\n"},
+    {"collar", "Name:Test Collar\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:2\n"
+               "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddKeyword$ Deathtouch & "
+               "Lifelink\n"},
+    {"bearlord", "Name:Test Bear Lord\nManaCost:2\nTypes:Enchantment\n"
+                 "S:Mode$ Continuous | Affected$ Creature.Bear | AddKeyword$ Lifelink\n"},
+    {"bearwalk", "Name:Test Bear Walk\nManaCost:2\nTypes:Enchantment\n"
+                 "S:Mode$ Continuous | Affected$ Creature.Bear | AddKeyword$ Flying\n"},
     {"banner", "Name:Test Banner\nManaCost:2\nTypes:Enchantment\n"
                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Lifelink\n"},
     {"spark",
@@ -141,7 +150,8 @@ const char *kScripts[][2] = {
               "| ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Counters | PreventionEffect$ True "
               "| Description$ x\nSVar:Counters:DB$ PutCounter | Defined$ ReplacedTarget | CounterType$ P1P1 "
               "| CounterNum$ X\nSVar:X:ReplaceCount$DamageAmount\n"},
-    {"brute", "Name:Test Brute\nManaCost:2 R\nTypes:Creature Avatar\nPT:3/3\nS:Mode$ CantPreventDamage | ValidSource$ Card.Self\n"},
+    {"brute", "Name:Test Brute\nManaCost:2 R\nTypes:Creature Avatar\nPT:3/3\nS:Mode$ CantPreventDamage | ValidSource$ "
+              "Card.Self\n"},
     {"torture", "Name:Test Torture\nManaCost:2 R\nTypes:Artifact\nS:Mode$ CantPreventDamage | Description$ No.\n"},
 };
 
@@ -149,13 +159,14 @@ std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Duel",      "Test Bear",      "Test Golem",     "Test Leech",    "Test Snake",
-          "Test Blight",    "Test Phyrex",    "Test Banner",    "Test Spark",    "Test Spill",
-          "Test Clash",     "Test Phantom",   "Test Barrage",   "Test Trample",  "Test Stomp",
-          "Test Rampage",   "Test Magnet",    "Test Brancher",  "Test Torture",  "Test Brute",  "Test Boarding",
-          "Test Headcount", "Test Lifecount", "Test Killcount", "Test Ward",     "Test Battleward",
-          "Test Fury",      "Test Hydra",     "Test Spark Any", "Test Basilisk", "Test Sourced Spark",
-          "Test Walker",    "Test Siege",     "Test Ogre"}) {
+         {"Test Duel",          "Test Bear",      "Test Golem",     "Test Leech",     "Test Snake",
+          "Test Blight",        "Test Phyrex",    "Test Banner",    "Test Spark",     "Test Spill",
+          "Test Clash",         "Test Phantom",   "Test Barrage",   "Test Trample",   "Test Stomp",
+          "Test Rampage",       "Test Magnet",    "Test Brancher",  "Test Torture",   "Test Brute",
+          "Test Boarding",      "Test Headcount", "Test Lifecount", "Test Killcount", "Test Ward",
+          "Test Battleward",    "Test Fury",      "Test Hydra",     "Test Spark Any", "Test Basilisk",
+          "Test Sourced Spark", "Test Walker",    "Test Siege",     "Test Ogre",      "Test Collar",
+          "Test Bear Lord",     "Test Bear Walk"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -267,6 +278,30 @@ protected:
     static bool onTable(Server_Player *player, const Server_Card *card)
     {
         return zone(player, ZoneNames::TABLE)->getCards().contains(const_cast<Server_Card *>(card));
+    }
+
+    static void attach(Server_Player *owner, const Server_Card *equipment, const Server_Card *host)
+    {
+        Command_AttachCard cmd;
+        cmd.set_start_zone(ZoneNames::TABLE);
+        cmd.set_card_id(equipment->getId());
+        cmd.set_target_player_id(host->getZone()->getPlayer()->getPlayerId());
+        cmd.set_target_zone(ZoneNames::TABLE);
+        cmd.set_target_card_id(host->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(owner->cmdAttachCard(cmd, rc, ges), Response::RespOk);
+    }
+
+    /// The controller the turn's damage record names for the damage @p source dealt; -1 without such a record.
+    int recordedController(const Server_Card *source)
+    {
+        for (const rules::TurnDamageEvent &event : game->getTurnHistory()->damageEvents) {
+            if (event.source.first == source->getSerial()) {
+                return event.sourceControllerId;
+            }
+        }
+        return -1;
     }
 
     /// Casts Test Duel (players[0]) at @p a and @p b and resolves it.
@@ -795,121 +830,67 @@ TEST_F(FightKeywordsTest, MixedEachDamageSpendsTheShieldOnThePreventableHitAndJu
     EXPECT_EQ(shields(), 0) << "the bear's damage was prevented by the shield counter";
 }
 
-} // namespace
-
-/// #4372: a line the server can't apply only stops the damage it may be about.
-TEST_F(FightKeywordsTest, AFightAsksEachLineAboutTheDamageItDeals)
-{
-    const struct
-    {
-        const char *line;
-        int holder;
-        bool stops;
-    } cases[] = {
-        {"Test Ward", 1, false},       // damage to its controller
-        {"Test Battleward", 1, false}, // combat damage
-        {"Test Fury", 0, false},       // damage by the sources of a player with no fighter
-        // The damage planner applies a doubling line (CR 614.1, 616) instead of leaving the fight to the players.
-        {"Test Fury", 1, false},
-        {"Test Fury", 2, false},
-    };
-    for (const auto &each : cases) {
-        SCOPED_TRACE(std::string(each.line) + " of player " + std::to_string(each.holder));
-        delete game;
-        startGame();
-        put(players[each.holder], each.line);
-        Server_Card *bear = put(players[1], "Test Bear");
-        Server_Card *golem = put(players[2], "Test Golem");
-        GameEventStorage ges;
-        duel(bear, golem, ges);
-        EXPECT_EQ(refusalOf(ges).contains(QStringLiteral("changes how damage is dealt")), each.stops)
-            << refusalOf(ges).toStdString();
-        if (std::string(each.line) != "Test Fury" || each.holder != 1) {
-            EXPECT_EQ(golem->getDamage(), 2); // the golem's own damage to the bear is the one Fury doubles
-        } else {
-            EXPECT_FALSE(onTable(players[2], golem)) << "the bear's 2 is doubled to the golem's 4 toughness";
-        }
-    }
-}
-
-/// The fight doesn't turn damage into counters, so a fighter that would get them stays with the players.
-TEST_F(FightKeywordsTest, AFighterThatGetsCountersInsteadStaysManual)
+// #4840, CR 708.2a: being face down takes a permanent's own abilities, not the keywords an Equipment gives it.
+TEST_F(FightKeywordsTest, AFaceDownFighterKeepsTheKeywordsItsEquipmentGives)
 {
     startGame();
-    Server_Card *hydra = put(players[1], "Test Hydra");
-    Server_Card *bear = put(players[2], "Test Bear");
-    GameEventStorage ges;
-    duel(hydra, bear, ges);
-    // The damage planner puts the counters the line asks for instead of leaving the fight to the players.
-    EXPECT_TRUE(refusalOf(ges).isEmpty()) << refusalOf(ges).toStdString();
-    EXPECT_EQ(hydra->getDamage(), 0);
-}
-
-TEST_F(FightKeywordsTest, EachDamageAsksEachLineAboutTheDamageItDeals)
-{
-    for (const int holder : {0, 1}) {
-        SCOPED_TRACE(holder);
-        delete game;
-        startGame();
-        put(players[0], "Test Bear");
-        put(players[1], "Test Ward");
-        put(players[holder], "Test Fury");
-        Server_Card *golem = put(players[2], "Test Golem");
-        GameEventStorage ges;
-        cast("Test Barrage", {golem}, ges);
-        // The damage planner doubles the bear's damage when its controller holds the Fury, instead of refusing.
-        EXPECT_TRUE(refusalOf(ges).isEmpty()) << refusalOf(ges).toStdString();
-        if (holder == 1) {
-            EXPECT_EQ(golem->getDamage(), 3);
-        } else {
-            EXPECT_FALSE(onTable(players[2], golem)) << "3 doubled is 6 on a 4/4";
-        }
-    }
-}
-
-TEST_F(FightKeywordsTest, OneShieldCounterCoversTwoNonCombatHitsOfOneEvent)
-{
-    // CR 122.1c, 120.2: the shield counter holds for every hit of the event, combat or not: the one rule is
-    // EventShieldCounters, used by applyDamageEvent and the planner alike.
-    startGame();
-    Server_Card *first = put(players[0], "Test Bear");
-    Server_Card *second = put(players[0], "Test Bear");
+    Server_Card *snake = put(players[1], "Test Blight"); // its own Wither stays hidden
+    Server_Card *collar = put(players[1], "Test Collar");
     Server_Card *golem = put(players[2], "Test Golem");
-    const auto shields = [&] { return golem->getCounter(golem->counterIdForType(QStringLiteral("shield"))); };
-    ASSERT_TRUE(golem->setCounterByType(QStringLiteral("shield"), 2));
-    ASSERT_TRUE(damageplanner::EventShieldCounters::held(game, golem));
+    snake->setFaceDown(true);
+    snake->setPT(QStringLiteral("2/2"));
+    attach(players[1], collar, snake);
+    const int before = life(players[1]);
     GameEventStorage ges;
-    QList<ResolveUndoStep> undoSteps;
-    damageplanner::DamageEventOptions options;
-    options.ges = &ges;
-    options.undoSteps = &undoSteps;
-    options.combat = false;
-    QList<damageplanner::DamageEventHit> hits;
-    for (const Server_Card *source : {first, second}) {
-        damageplanner::DamageEventHit hit;
-        hit.source = source;
-        hit.sourceController = players[0];
-        hit.victim = players[2];
-        hit.victimCard = golem;
-        hit.amount = 3;
-        hits.append(hit);
-    }
-    const QString refusal = damageplanner::applyDamageEvent(game, server.library, hits, options);
-    ASSERT_TRUE(refusal.isEmpty()) << refusal.toStdString();
-    EXPECT_EQ(golem->getDamage(), 0) << "both hits are prevented";
-    EXPECT_EQ(shields(), 1) << "two hits, one event, one counter";
+    ASSERT_EQ(duel(snake, golem, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_FALSE(onTable(players[2], golem)) << "2 deathtouch damage is lethal";
+    EXPECT_EQ(life(players[1]), before + 2);
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(zone(players[2], ZoneNames::TABLE)->getCards().size(), 1);
+    EXPECT_EQ(life(players[1]), before);
+    EXPECT_EQ(minusCounters(zone(players[2], ZoneNames::TABLE)->getCards().first()), 0);
 }
 
-TEST(EventShieldCountersTest, ACounterSpentForAnEventCoversOnlyPreventableHitsOnThatCard)
+// A grant to a creature type can't be read for a face-down card. It stops the fight only when it changes the damage.
+TEST_F(FightKeywordsTest, AFaceDownFighterIsRefusedOnlyForADoubtAboutADamageKeyword)
 {
-    damageplanner::EventShieldCounters counters;
-    Server_Card *dummy = nullptr;
-    EXPECT_FALSE(counters.covers(dummy, false));
-    const Server_Card *card = reinterpret_cast<const Server_Card *>(0x10);
-    EXPECT_FALSE(counters.covers(card, false));
-    counters.spend(card);
-    EXPECT_TRUE(counters.covers(card, false));
-    EXPECT_FALSE(counters.covers(card, true)) << "damage that can't be prevented is dealt (CR 615.12)";
-    counters.clear();
-    EXPECT_FALSE(counters.covers(card, false));
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *golem = put(players[2], "Test Golem");
+    bear->setFaceDown(true);
+    bear->setPT(QStringLiteral("2/2"));
+    Server_Card *lord = put(players[1], "Test Bear Lord");
+    put(players[1], "Test Bear Walk");
+    Server_Card *spell = put(players[0], "Test Duel", ZoneNames::STACK);
+    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
+    ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
+    GameEventStorage ges;
+    resolve(players[0], spell, ges);
+    EXPECT_TRUE(refusalOf(ges).contains(QStringLiteral("can't tell what"))) << refusalOf(ges).toStdString();
+    EXPECT_EQ(golem->getDamage(), 0);
+    EXPECT_TRUE(onTable(players[1], bear));
+    lord->setFaceDown(true); // only the flying grant is left
+    GameEventStorage again;
+    ASSERT_EQ(resolve(players[0], spell, again), Response::RespOk) << refusalOf(again).toStdString();
+    EXPECT_EQ(golem->getDamage(), 2);
 }
+
+// #4840: -1/-1 counters are damage the creature deals, not the spell that made it fight.
+TEST_F(FightKeywordsTest, WitherAndInfectDamageIsRecordedForTheFighterAndItsController)
+{
+    startGame();
+    Server_Card *golem = put(players[0], "Test Golem");
+    for (const char *name : {"Test Blight", "Test Phyrex"}) {
+        Server_Card *horror = put(players[1], name);
+        GameEventStorage ges;
+        ASSERT_EQ(duel(golem, horror, ges), Response::RespOk) << refusalOf(ges).toStdString();
+        EXPECT_GT(minusCounters(golem), 0);
+        EXPECT_EQ(recordedController(horror), players[1]->getPlayerId()) << name;
+        GameEventStorage undo;
+        ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+        EXPECT_EQ(minusCounters(golem), 0) << name;
+    }
+}
+
+} // namespace

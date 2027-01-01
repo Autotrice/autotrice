@@ -117,3 +117,34 @@ TEST(KeywordDamageGuardTest, DamagePathsReadKeywordTextOnlyThroughHelper)
     EXPECT_TRUE(wrong.isEmpty()) << wrong.join(QLatin1Char('\n')).toStdString() << "\nreads:\n"
                                  << hits.join(QLatin1Char('\n')).toStdString();
 }
+
+// #4840: a step that deals damage names its source and controller to DamageDone triggers. DamagePlanner::appendDamage
+// does both, so it is the only place that may mark a step as damage.
+TEST(KeywordDamageGuardTest, OnlyAppendDamageMarksAStepAsDamage)
+{
+    const QString game =
+        QDir(repoRoot()).filePath(QStringLiteral("libcockatrice_network/libcockatrice/network/server/remote/game"));
+    static const QRegularExpression marks(QStringLiteral("\\bdealsDamage\\s*=(?!\\s*false|=)"));
+    QStringList hits;
+    QString planner;
+    QDirIterator it(game, {QStringLiteral("*.cpp"), QStringLiteral("*.h")}, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        QFile file(it.next());
+        ASSERT_TRUE(file.open(QIODevice::ReadOnly)) << file.fileName().toStdString();
+        const QString text = QString::fromUtf8(file.readAll());
+        const QString name = QFileInfo(file.fileName()).fileName();
+        for (auto match = marks.globalMatch(text); match.hasNext(); match.next()) {
+            hits << name;
+        }
+        if (name == QLatin1String("damage_planner.cpp")) {
+            planner = text;
+        }
+    }
+    EXPECT_EQ(hits, QStringList{QStringLiteral("damage_planner.cpp")})
+        << "append damage steps with DamagePlanner::appendDamage: " << hits.join(QStringLiteral(", ")).toStdString();
+    const int from = planner.indexOf(QLatin1String("void DamagePlanner::appendDamage(Step step)"));
+    ASSERT_GE(from, 0);
+    const QString body = planner.mid(from, planner.indexOf(QLatin1String("\n}"), from) - from);
+    EXPECT_TRUE(body.contains(QLatin1String("dealsDamage = true;")));
+    EXPECT_TRUE(body.contains(QLatin1String("nameEventSource(step);")));
+}

@@ -70,9 +70,13 @@ bool keywordWalkRead();
 /**
  * Works out the keywords granted to @p card from the live board. Nothing is cached: every call walks every
  * live player's face-up permanents. A grant the server can't evaluate, or a selector that can't be decided,
- * adds nothing and sets `unknown`. Face-down permanents neither grant nor receive.
+ * adds nothing and sets `unknown`. Face-down permanents neither grant nor receive, unless @p faceDownGrants asks what
+ * a face-down @p card is given.
  */
-GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
+GrantedKeywords grantedKeywordsOf(Server_Game *game,
+                                  const rules::CardScriptLibrary &library,
+                                  const Server_Card *card,
+                                  bool faceDownGrants = false);
 
 /**
  * Adds to @p uncertain what depends on it: a static whose selector or condition reads a keyword in doubt ("other
