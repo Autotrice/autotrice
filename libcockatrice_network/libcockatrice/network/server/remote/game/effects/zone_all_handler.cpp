@@ -873,6 +873,21 @@ public:
                                    : fromLibrary   ? QString(ZoneNames::DECK)
                                                    : QString(ZoneNames::GRAVE);
         const QString originName = effectsupport::forgeZone(originZone);
+        // A battlefield card an earlier link sends to this link's origin zone is still on the battlefield while the
+        // chain is planned, so a scan of that zone can't see it. It comes back as a new object (CR 400.7) that later
+        // links would have to act on: that stays manual.
+        if (!fromBattlefield && ctx.leavingDestination) {
+            for (Server_Player *each : ctx.players) {
+                Server_CardZone *table = each ? each->getZones().value(ZoneNames::TABLE) : nullptr;
+                for (Server_Card *onBoard : table ? table->getCards() : QList<Server_Card *>()) {
+                    if (ctx.leaving(onBoard) && ctx.leavingDestination(onBoard) == originZone) {
+                        return QStringLiteral("%1 is moved earlier in this resolve and could move again; resolve it "
+                                              "by hand")
+                            .arg(nameOf(onBoard));
+                    }
+                }
+            }
+        }
         // `ExiledWithSource`: the cards the source's exiled-with records name.
         const bool readsExiledWithSource = fromExile && valid.contains(QLatin1String("ExiledWithSource"));
         QSet<const Server_Card *> exiledWithSource;
@@ -1149,9 +1164,9 @@ public:
                     return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
                 }
                 if (fromBattlefield && ctx.leaving(card)) {
-                    // Already leaving: the modes of one instruction apply together (Farewell's enchantment creature
-                    // matches both modes and leaves once), and an earlier instruction's move takes the card away
-                    // before a later one looks at it (CR 608.2c, 400.7), so this link plans nothing for it.
+                    // Already leaving: the modes are performed in order (CR 608.2c; Farewell's enchantment creature
+                    // matches both modes and leaves once), and an earlier move takes the card away before a later
+                    // instruction looks at it (CR 400.7), so this link plans nothing for it.
                     continue;
                 }
                 Server_Player *owner = p;

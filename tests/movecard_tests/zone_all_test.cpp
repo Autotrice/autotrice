@@ -77,6 +77,12 @@ const char *kScripts[][2] = {
                     "SubAbility$ DBSecond\n"
                     "SVar:DBSecond:DB$ ChangeZoneAll | ChangeType$ Permanent | Origin$ Battlefield | "
                     "Destination$ Hand\n"},
+    {"multireturn", "Name:Test Exile Return Sacrifice\nManaCost:3 W B\nTypes:Sorcery\n"
+                    "A:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Battlefield | Destination$ Exile | "
+                    "SubAbility$ DBBack\n"
+                    "SVar:DBBack:DB$ ChangeZoneAll | ChangeType$ Creature | Origin$ Exile | "
+                    "Destination$ Battlefield | SubAbility$ DBSac\n"
+                    "SVar:DBSac:DB$ SacrificeAll | ValidCards$ Creature\n"},
     {"multisplit", "Name:Test Exile Then Sacrifice\nManaCost:3 W B\nTypes:Sorcery\n"
                    "A:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Battlefield | Destination$ Exile | "
                    "SubAbility$ DBSecond\n"
@@ -101,7 +107,7 @@ std::string makeDeck(bool alternateTitles)
     }
     for (const char *name : {"Test Replenish", "Test Exile Graves", "Test Bounce All", "Test Sacrifice All",
                              "Test Sacrifice Yours", "Test Rise", "Test Aura", "Mystery Card", "Test Multi Exile",
-                             "Test Exile Then Sacrifice", "Test Exile Then Bounce", "Test Enchantment Bear"}) {
+                             "Test Exile Then Sacrifice", "Test Exile Then Bounce", "Test Exile Return Sacrifice", "Test Enchantment Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -620,6 +626,23 @@ TEST_F(ZoneAllTest, LaterInstructionSkipsACardAnEarlierOneMovedAway)
     EXPECT_EQ(count(players[1], ZoneNames::TABLE), 0);
     EXPECT_EQ(countNamed(players[1], ZoneNames::EXILE, "Test Enchantment Bear"), 1);
     EXPECT_EQ(countNamed(players[1], ZoneNames::HAND, "Test Enchantment Bear"), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Enchantment Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::HAND), 0);
+}
+
+// Exile, return, then SacrificeAll: the returned card is a new object (CR 400.7). The return can't be planned while the
+// card is still on the battlefield, so the chain stays manual rather than skip it.
+TEST_F(ZoneAllTest, ExileReturnThenSacrificeAllDoesNotHideTheReturnedCard)
+{
+    startGame();
+    put(players[1], "Test Enchantment Bear", ZoneNames::TABLE);
+    EXPECT_EQ(resolve(players[0], put(players[0], "Test Exile Return Sacrifice", ZoneNames::STACK)),
+              Response::RespContextError);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Enchantment Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE), 0);
 }
 
 } // namespace

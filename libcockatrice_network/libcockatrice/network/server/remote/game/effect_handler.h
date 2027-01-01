@@ -318,8 +318,8 @@ struct EffectPlanContext
     {
         return c && c->getZone() && c->getZone()->getName() == QLatin1String(ZoneNames::TABLE) && !leaving(c);
     }
-    /// Where a leaving card goes (ZoneNames), or empty when no link planned a zone move for it. A card matched by
-    /// several modes of one spell leaves once: a later link with the same destination plans nothing.
+    /// Where a leaving card goes (ZoneNames), or empty when no link planned a zone move for it. A card an earlier
+    /// link sends away is skipped by a later link that would move it from the battlefield (CR 608.2c, 400.7).
     std::function<QString(const Server_Card *)> leavingDestination;
     std::function<void(const Server_Card *, const QString &destination)>
         markLeaving; ///< records that this link does so
