@@ -989,7 +989,7 @@ QString DamagePlanner::sharedShieldRefusal(const QList<DamageHit> &hits, int def
             continue;
         }
         const auto covers = std::count_if(shielded.cbegin(), shielded.cend(), [&](const DamageHit &hit) {
-            return Server_Game::preventShieldFrom(buff, hit.source);
+            return BuffStore::preventShieldFrom(buff, hit.source);
         });
         // A shield for one source's damage, or for the next source only, isn't shared by all of them.
         if (covers > 0 && (covers < shielded.size() || (buff.preventOnce && !buff.preventAnyVictim))) {
