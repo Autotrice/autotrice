@@ -97,6 +97,7 @@ add_dependencies(
   expr_eval_test
   flow_spec_test
   forge_coverage_test
+  forge_guard_test
   keyword_grant_test
   known_problems_test
   opponent_tapland_corpus_test
