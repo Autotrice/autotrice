@@ -68,8 +68,6 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-} // namespace
-
 class StaticsIndexScanTest : public movecard_test::MoveCardTestBase<3, LowestRng, QuietUserInterface, ScriptedServer>
 {
 protected:
@@ -101,6 +99,8 @@ protected:
         return nullptr;
     }
 };
+
+} // namespace
 
 // A static printed by a permanent that entered this turn, after an earlier read in the same scope built the index.
 TEST_F(StaticsIndexScanTest, LifeLockSeesAPermanentThatEnteredAfterTheIndexWasBuilt)
