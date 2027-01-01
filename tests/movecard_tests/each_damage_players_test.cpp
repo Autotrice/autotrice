@@ -24,7 +24,6 @@
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
-#include <libcockatrice/protocol/pb/command_del_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
@@ -605,14 +604,14 @@ TEST_F(EachDamagePlayersTest, APlayerWithoutALifeCounterIsLeftToThePlayers)
 {
     startGame();
     put(players[0], "Test Golem");
-    Command_DelCounter del;
-    del.set_counter_id(Server_Player::LIFE_COUNTER_ID);
-    ResponseContainer rc(0);
-    GameEventStorage delGes;
-    ASSERT_EQ(players[2]->cmdDelCounter(del, rc, delGes), Response::RespOk);
+    // No command takes the life counter away, so it is lifted out of the player's counters for the resolve.
+    auto &counters = const_cast<QMap<int, Server_Counter *> &>(players[2]->getCounters());
+    Server_Counter *lifeCounter = counters.take(Server_Player::LIFE_COUNTER_ID);
+    ASSERT_FALSE(players[2]->hasLifeCounter());
     Server_Card *spell = put(players[0], "Test Burn All", ZoneNames::STACK);
     GameEventStorage ges;
     resolve(players[0], spell, ges);
+    counters.insert(Server_Player::LIFE_COUNTER_ID, lifeCounter);
     EXPECT_TRUE(refusalOf(ges).contains(QStringLiteral("no life counter"))) << refusalOf(ges).toStdString();
     EXPECT_EQ(life(players[1]), 40);
 }

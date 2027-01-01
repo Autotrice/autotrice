@@ -64,10 +64,10 @@ const char *kScripts[][2] = {
     {"collar", "Name:Test Collar\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:2\n"
                "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddKeyword$ Deathtouch & "
                "Lifelink\n"},
-    {"bearlord", "Name:Test Bear Lord\nManaCost:2\nTypes:Enchantment\n"
-                 "S:Mode$ Continuous | Affected$ Creature.Bear | AddKeyword$ Lifelink\n"},
-    {"bearwalk", "Name:Test Bear Walk\nManaCost:2\nTypes:Enchantment\n"
-                 "S:Mode$ Continuous | Affected$ Creature.Bear | AddKeyword$ Flying\n"},
+    {"oddchain", "Name:Test Odd Chain\nManaCost:2\nTypes:Enchantment\n"
+                 "S:Mode$ Continuous | Affected$ Creature.unreadableProperty | AddKeyword$ Lifelink\n"},
+    {"oddwings", "Name:Test Odd Wings\nManaCost:2\nTypes:Enchantment\n"
+                 "S:Mode$ Continuous | Affected$ Creature.unreadableProperty | AddKeyword$ Flying\n"},
     {"banner", "Name:Test Banner\nManaCost:2\nTypes:Enchantment\n"
                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Lifelink\n"},
     {"spark",
@@ -166,7 +166,7 @@ std::string makeDeck()
           "Test Boarding",      "Test Headcount", "Test Lifecount", "Test Killcount", "Test Ward",
           "Test Battleward",    "Test Fury",      "Test Hydra",     "Test Spark Any", "Test Basilisk",
           "Test Sourced Spark", "Test Walker",    "Test Siege",     "Test Ogre",      "Test Collar",
-          "Test Bear Lord",     "Test Bear Walk"}) {
+          "Test Odd Chain",     "Test Odd Wings"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -852,7 +852,7 @@ TEST_F(FightKeywordsTest, AFaceDownFighterKeepsTheKeywordsItsEquipmentGives)
     EXPECT_EQ(minusCounters(zone(players[2], ZoneNames::TABLE)->getCards().first()), 0);
 }
 
-// A grant to a creature type can't be read for a face-down card. It stops the fight only when it changes the damage.
+// A grant the server can't read stops a face-down fighter only when it is about a keyword that changes the damage.
 TEST_F(FightKeywordsTest, AFaceDownFighterIsRefusedOnlyForADoubtAboutADamageKeyword)
 {
     startGame();
@@ -860,8 +860,8 @@ TEST_F(FightKeywordsTest, AFaceDownFighterIsRefusedOnlyForADoubtAboutADamageKeyw
     Server_Card *golem = put(players[2], "Test Golem");
     bear->setFaceDown(true);
     bear->setPT(QStringLiteral("2/2"));
-    Server_Card *lord = put(players[1], "Test Bear Lord");
-    put(players[1], "Test Bear Walk");
+    Server_Card *chain = put(players[1], "Test Odd Chain");
+    put(players[1], "Test Odd Wings");
     Server_Card *spell = put(players[0], "Test Duel", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
     ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
@@ -870,7 +870,7 @@ TEST_F(FightKeywordsTest, AFaceDownFighterIsRefusedOnlyForADoubtAboutADamageKeyw
     EXPECT_TRUE(refusalOf(ges).contains(QStringLiteral("can't tell what"))) << refusalOf(ges).toStdString();
     EXPECT_EQ(golem->getDamage(), 0);
     EXPECT_TRUE(onTable(players[1], bear));
-    lord->setFaceDown(true); // only the flying grant is left
+    chain->setFaceDown(true); // only the flying grant is left
     GameEventStorage again;
     ASSERT_EQ(resolve(players[0], spell, again), Response::RespOk) << refusalOf(again).toStdString();
     EXPECT_EQ(golem->getDamage(), 2);
