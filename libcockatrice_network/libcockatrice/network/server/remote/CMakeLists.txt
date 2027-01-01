@@ -234,6 +234,7 @@ add_library(
   game/server_combat.cpp
   game/server_phasing.cpp
   game/server_exile_by.cpp
+  game/server_exiled_with.cpp
   game/server_combat_restrictions.cpp
   game/server_cast_preview.cpp
   game/server_cast_restrictions.cpp

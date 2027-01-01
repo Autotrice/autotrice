@@ -3,6 +3,7 @@
 #include "../effect_support_damage.h"
 #include "../effect_support_move_verdict.h"
 #include "../effect_support_offer_lifecycle.h"
+#include "../server_exiled_with.h"
 #include "resolve_internal.h"
 
 using namespace resolveinternal;
@@ -982,9 +983,16 @@ void moveSpellOffStack(Server_Game *game,
                 // The host as the Effect found it, not as it is now: a host that left and came back while the spell was
                 // on the stack is a new object that exiled nothing (CR 400.7, 607.2a).
                 entry.sourceZoneChanges = host->getZoneChanges();
+                entry.exiledByCard = serverrules::linkedCardOf(library, host).value_or(QString());
                 for (const EffectStatic &held : game->getEffectStatics()) {
                     if (held.id == spellVerdict.effectId) {
                         entry.sourceZoneChanges = held.sourceZoneChanges;
+                        // The card whose ability made the Effect.
+                        if (const QString card =
+                                serverrules::linkedCardOf(library, serverrules::entryFaceOf(library, host, held));
+                            !card.isEmpty()) {
+                            entry.exiledByCard = card;
+                        }
                         break;
                     }
                 }

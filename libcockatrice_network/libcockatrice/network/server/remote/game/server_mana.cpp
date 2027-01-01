@@ -24,6 +24,7 @@
 #include "server_counter.h"
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
+#include "server_exiled_with.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
@@ -895,27 +896,20 @@ QString reflectedOptions(const rules::ManaAbility &ability,
     }
     if (ability.reflectExiledWith) {
         // MANA-REFLECT-EXILED-WITH: the colours of the cards the source's own exiled-with records hold (Pit of
-        // Offerings). A record is this card's (ids repeat between players and change with the controller), so one
-        // that left and came back (another zone-change count) is skipped. An unstamped record compares the id too.
+        // Offerings), as this object: one that left and came back starts anew (CR 400.7).
         if (!self) {
             known = false;
             return QString();
         }
-        for (const EffectStatic &entry : game->getEffectStatics()) {
-            if (!entry.exiledWith || !serverrules::isEffectSource(entry, self)) {
-                continue;
-            }
-            const bool sameObject = entry.sourceZoneChanges >= 0 ? entry.sourceZoneChanges == self->getZoneChanges()
-                                                                 : entry.sourceCardId == self->getId();
-            if (!sameObject) {
-                continue;
-            }
-            for (const RememberedObject &object : entry.remembered) {
-                Server_Card *live = serverrules::rememberedCard(game, object);
-                if (!live || !live->getZone() || live->getZone()->getName() != ZoneNames::EXILE ||
-                    live->getFaceDown()) {
-                    continue;
-                }
+        serverrules::ExiledWithReader reader = serverrules::exiledWithReaderOfText(game, library, self, nullptr);
+        reader.hostId = self->getId();
+        reader.hostChanges = self->getZoneChanges();
+        if (!reader.card) {
+            known = false; // several merged cards read what they exiled
+            return QString();
+        }
+        for (const Server_Card *live : serverrules::exiledWithCards(game, reader)) {
+            if (live->getZone()->getName() == QLatin1String(ZoneNames::EXILE) && !live->getFaceDown()) {
                 addColors(serverrules::factsOf(library, live, true, false));
             }
         }
@@ -5594,7 +5588,11 @@ std::optional<int> costTally(const rules::CostModifier &mod,
             return std::nullopt;
         }
         QSet<QString> exiledTypes;
-        for (const Server_Card *card : serverrules::exiledWithHost(game, source)) {
+        const auto exiled = serverrules::exiledWithHost(game, library, source);
+        if (!exiled) {
+            return std::nullopt;
+        }
+        for (const Server_Card *card : *exiled) {
             const rules::CardFacts facts = serverrules::factsOf(library, card, true, false, false, source);
             if (!facts.typesKnown || card->getFaceDown()) {
                 return std::nullopt;
@@ -11328,10 +11326,12 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         const bool offered = spell->isOfferedTrigger() || spell->isOfferedAbility();
         Server_Card *host = offered ? spell->getOfferedTriggerSource() : spell;
         if (host && effecthandlers::hostReadsExiledWith(*library, spell, host)) {
+            const QString exiledByCard = serverrules::linkedCardOfAbility(*library, spell, host).value_or(QString());
             for (const RememberedObject &object : ownCostExiled) {
                 if (Server_Card *exiled = serverrules::sameObject(game, object)) {
-                    record.exiledWithIds.append(effecthandlers::addExiledWithRecord(
-                        game, host, effectsupport::zoneChangesAsSource(spell, host), player, exiled, true));
+                    record.exiledWithIds.append(
+                        effecthandlers::addExiledWithRecord(game, host, effectsupport::zoneChangesAsSource(spell, host),
+                                                            exiledByCard, player, exiled, true));
                 }
             }
         }

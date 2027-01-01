@@ -13,6 +13,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_effect_statics.h"
+#include "game/server_exiled_with.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_prompt.h"
@@ -438,7 +439,10 @@ TEST_F(LudevicCostExileTest, TransformCostExilesAreExiledWithTheCardForTheBackFa
     EXPECT_EQ(ludevic->getActiveFace(), QStringLiteral("Olag, Ludevic's Hubris")) << "the card transformed";
     int stillRecorded = 0;
     for (const EffectStatic &entry : game->getEffectStatics()) {
-        stillRecorded += entry.exiledWith && entry.sourceCardId == ludevic->getId() && entry.fromCost;
+        if (entry.exiledWith && entry.sourceCardId == ludevic->getId() && entry.fromCost) {
+            ++stillRecorded;
+            EXPECT_EQ(entry.exiledByCard, QStringLiteral("Ludevic, Necrogenius")) << "both faces are this one card";
+        }
     }
     EXPECT_EQ(stillRecorded, 1) << "the record is still there for Olag to read once the card has turned over";
 
@@ -453,6 +457,12 @@ TEST_F(LudevicCostExileTest, TransformCostExilesAreExiledWithTheCardForTheBackFa
     EXPECT_TRUE(mods.addColors.contains(QStringLiteral("Blue")) && mods.addColors.contains(QStringLiteral("Black")))
         << "blue and black";
     EXPECT_EQ(ludevic->getCounter(ludevic->counterIdForType("+1/+1")), 1) << "one creature card was exiled with it";
+    // #4804: Olag's own text finds it; the text he has as a copy of the bear is another card's.
+    const auto olag = server.library.find("Olag, Ludevic's Hubris");
+    ASSERT_TRUE(olag);
+    EXPECT_EQ(serverrules::exiledWithHost(game, server.library, ludevic, &olag.script->faces[olag.face]),
+              QSet<const Server_Card *>{bear});
+    EXPECT_EQ(serverrules::exiledWithHost(game, server.library, ludevic), QSet<const Server_Card *>());
 }
 
 /// CR 608.2b, 707.9b: with no creature card exiled with it, Olag's copy has nothing to copy and does nothing; the card

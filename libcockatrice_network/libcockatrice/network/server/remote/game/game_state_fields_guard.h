@@ -84,8 +84,9 @@ concept HasAllEffectStaticFields = requires(const T &s) {
                      sourceProviderId, sourceActiveFace, sourceCopyOf, sourceTokenScript, faceScript, faceName,
                      spawnerEvent, spellCopy, armed, fired, oneOffTriggers, spentTriggers, sourceCard, sourceObject,
                      sourceRecorded, sourceSerial, hostZoneChanges, exileLink, returnSvar, returnValid, returnText,
-                     returnName, returnProviderId, returnFace, returnPlayerId, exiledWith, fromCost, hauntLink, melded,
-                     sourceZoneChanges, lkiZoneChanges, lkiPower, lkiToughness, lkiCounters, timestamp] = x;
+                     returnName, returnProviderId, returnFace, returnPlayerId, exiledWith, fromCost, exiledByCard,
+                     hauntLink, melded, sourceZoneChanges, lkiZoneChanges, lkiPower, lkiToughness, lkiCounters,
+                     timestamp] = x;
     }(s);
 };
 

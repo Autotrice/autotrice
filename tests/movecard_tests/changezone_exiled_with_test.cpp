@@ -395,6 +395,7 @@ TEST_F(ChangeZoneExiledWithTest, UndoingACastRestoresTheRecordsSourceSerial)
         if (entry.exiledWith) {
             ++records;
             EXPECT_EQ(entry.sourceSerial, serial);
+            EXPECT_EQ(entry.exiledByCard, QString("Test Pit")) << "#4804: the card whose ability exiled it";
         }
     }
     EXPECT_EQ(records, 1);

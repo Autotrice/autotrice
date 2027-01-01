@@ -173,9 +173,7 @@ QList<Pod> PodEvent::pairNextRound(const RandBelow &randBelow)
     }
 
     // Random order first, then (after round 1) a stable sort by match points keeps ties in random order.
-    for (int i = active.size() - 1; i > 0; --i) {
-        active.swapItemsAt(i, randBelow(i + 1));
-    }
+    shuffle(active, randBelow);
     if (!rounds.isEmpty()) {
         QHash<QString, int> points;
         for (const Standing &s : standings()) {
