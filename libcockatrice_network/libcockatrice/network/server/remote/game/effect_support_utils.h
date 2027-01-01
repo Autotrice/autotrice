@@ -10,6 +10,7 @@
 #include <QString>
 #include <QStringList>
 #include <algorithm>
+#include <random>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <optional>
 
@@ -167,8 +168,9 @@ QString targetedPlayerRefusal(const QList<EffectTarget> &targets, const QString 
 /// draw that must repeat from a seed (the Draft offer). Every other shuffle goes through randompick::shuffle.
 template <typename List, typename Generator> void shuffleInPlace(List &items, Generator &&gen)
 {
-    randompick::shuffleRange(items, 0, static_cast<int>(items.size()) - 1,
-                             [&gen](int bound) { return static_cast<int>(gen() % static_cast<unsigned>(bound)); });
+    randompick::shuffleRange(items, 0, static_cast<int>(items.size()) - 1, [&gen](int bound) {
+        return static_cast<int>(std::uniform_int_distribution<qsizetype>(0, bound - 1)(gen));
+    });
 }
 
 /// A7: what a handler does with a subject card an earlier link of this resolve already sends off the battlefield.
