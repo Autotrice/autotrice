@@ -1159,15 +1159,11 @@ QString runResolveSegment(SegmentContext &seg,
         QString gapKey;
         QString message;
     };
-    const auto expandLateLink = [&](int linkIndex, const rules::ScriptAbility &lateLink, bool singleLink,
+    const auto expandLateLink = [&](int linkIndex, const rules::ScriptAbility &lateLink,
                                     const LateTablesRefusal *tables, const auto &prepare,
                                     const auto &afterExpand) -> std::optional<QString> {
         linkexpand::ExpansionState lateState = linkexpand::resumeLate(
             seg, prompts, ges, remembered, handlerContext.plannedPlayerCounters(caster, QStringLiteral("energy")));
-        if (singleLink) {
-            lateState.lateUnlessAllowed = false;
-            lateState.noFollowSubs = true;
-        }
         if (const std::optional<QString> refused = prepare(lateState)) {
             return refused;
         }
@@ -1300,7 +1296,7 @@ QString runResolveSegment(SegmentContext &seg,
                           : QStringLiteral("this vote can't be planned after the question before it; resolve it by "
                                            "hand")};
             if (const auto refused = expandLateLink(
-                    linkIndex, lateLink, false, &tables, [](auto &) { return std::optional<QString>(); },
+                    linkIndex, lateLink, &tables, [](auto &) { return std::optional<QString>(); },
                     [](auto &) {})) {
                 return *refused;
             }
@@ -1311,13 +1307,17 @@ QString runResolveSegment(SegmentContext &seg,
             // #4241: a Repeat whose gate reads the number an earlier ChooseNumber link picked. That link is planned by
             // now, so the number is known: the Repeat is expanded again with it. A gate that fails drops it (its
             // SubAbility$ links already follow it in the chain); one that holds is replaced by its passes.
-            const rules::ScriptAbility lateLink = supportedLinks.at(linkIndex);
+            // The Repeat's own SubAbility$ links already follow it in the chain, so only that param is dropped: the
+            // links inside its passes keep theirs (a lost flip's store must still run its follow-up).
+            rules::ScriptAbility lateLink = supportedLinks.at(linkIndex);
+            lateLink.params.removeIf([](const auto &pair) { return pair.first == QLatin1String("SubAbility"); });
             const LateTablesRefusal tables{QStringLiteral("Repeat"), QStringLiteral("repeat:gate-late:tables"),
                                            QStringLiteral("this repeated effect can't be planned after the number is "
                                                           "chosen; resolve it by hand")};
             if (const auto refused = expandLateLink(
-                    linkIndex, lateLink, true, &tables,
+                    linkIndex, lateLink, &tables,
                     [](linkexpand::ExpansionState &lateState) {
+                        lateState.lateUnlessAllowed = false;
                         lateState.lateRepeatGate = true; // it reads the number the earlier ChooseNumber picked
                         return std::optional<QString>();
                     },
@@ -1335,6 +1335,8 @@ QString runResolveSegment(SegmentContext &seg,
             // reaches the same ones.
             const rules::ScriptAbility lateLink = supportedLinks.at(linkIndex);
             const auto prepare = [&](linkexpand::ExpansionState &lateState) -> std::optional<QString> {
+                lateState.lateUnlessAllowed = false;
+                lateState.noFollowSubs = true;
                 if (rules::UnlessSpec::parse(lateLink, &lateState.expandedSvars).payer !=
                     rules::UnlessSpec::Payer::Targeted) {
                     return std::nullopt;
@@ -1366,7 +1368,7 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 remembered.damageSkipped = remembered.damageSkipped || lateState.unlessRememberDamaged;
             };
-            if (const auto refused = expandLateLink(linkIndex, lateLink, true, nullptr, prepare, afterExpand)) {
+            if (const auto refused = expandLateLink(linkIndex, lateLink, nullptr, prepare, afterExpand)) {
                 return *refused;
             }
             --linkIndex; // the loop's ++ lands on the first spliced link (or on what followed a dropped marker)
