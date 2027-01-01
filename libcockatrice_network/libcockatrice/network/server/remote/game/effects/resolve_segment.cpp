@@ -307,9 +307,12 @@ QString runResolveSegment(SegmentContext &seg,
     };
     handlerContext.isLeaving = [&leaving](const Server_Card *c) { return leaving.contains(c); };
     handlerContext.leavingDestination = [&leavingTo](const Server_Card *c) { return leavingTo.value(c); };
-    handlerContext.unmarkLeaving = [&leaving, &leavingTo](const Server_Card *c) {
+    const auto returned = std::make_shared<QSet<const Server_Card *>>();
+    handlerContext.comesBack = [returned](const Server_Card *c) { return returned->contains(c); };
+    handlerContext.unmarkLeaving = [&leaving, &leavingTo, returned](const Server_Card *c) {
         leaving.remove(c);
         leavingTo.remove(c);
+        returned->insert(c);
     };
     handlerContext.markLeaving = [&leaving, &leavingTo](const Server_Card *c, const QString &destination) {
         leaving.insert(c);
@@ -3786,8 +3789,8 @@ QString runResolveSegment(SegmentContext &seg,
                              damageOrder, dealt,      notices, stepRemaps,      tokenGroupCards,
                              noteDamage,  leaveRunner};
     for (Step &plannedStep : steps) {
-        if (plannedStep.op == stepkind::NamedCounter && serverrules::onBattlefield(plannedStep.card)) {
-            plannedStep.subject = recordObject(plannedStep.card);
+        if (plannedStep.op == stepkind::NamedCounter) {
+            plannedStep.subject = handlerContext.plannedPermanent(plannedStep.card);
         }
     }
     for (const Step &plannedStep : steps) {

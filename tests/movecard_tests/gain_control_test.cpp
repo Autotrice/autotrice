@@ -100,6 +100,21 @@ const char *kScripts[][2] = {
     {"drain", "Name:Test Drain\nManaCost:2 R\nTypes:Sorcery\n"
               "A:SP$ GainControl | ValidTgts$ Creature | SubAbility$ DBRemove\n"
               "SVar:DBRemove:DB$ RemoveCounter | Defined$ Targeted | CounterType$ P1P1 | CounterNum$ 1\n"},
+    // The resolve itself sends the permanent away and brings it back: the later link means the new object.
+    {"flicktapall",
+     "Name:Test Flicker Tap\nManaCost:U\nTypes:Sorcery\n"
+     "A:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Battlefield | Destination$ Exile | "
+     "RememberChanged$ True | SubAbility$ DBReturn\n"
+     "SVar:DBReturn:DB$ ChangeZoneAll | ChangeType$ Card.IsRemembered | Origin$ Exile | Destination$ Battlefield | "
+     "SubAbility$ DBTap\n"
+     "SVar:DBTap:DB$ TapAll | ValidCards$ Creature\n"},
+    {"flickall",
+     "Name:Test Flicker All\nManaCost:U\nTypes:Sorcery\n"
+     "A:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Battlefield | Destination$ Exile | "
+     "RememberChanged$ True | SubAbility$ DBReturn\n"
+     "SVar:DBReturn:DB$ ChangeZoneAll | ChangeType$ Card.IsRemembered | Origin$ Exile | Destination$ Battlefield | "
+     "SubAbility$ DBCounter\n"
+     "SVar:DBCounter:DB$ PutCounterAll | ValidCards$ Creature | CounterType$ P1P1 | CounterNum$ 1\n"},
     {"rouse", "Name:Test Rouse\nManaCost:2 R\nTypes:Sorcery\n"
               "A:SP$ GainControl | ValidTgts$ Creature | SubAbility$ DBUntap\n"
               "SVar:DBUntap:DB$ Untap | Defined$ Targeted\n"},
@@ -124,12 +139,33 @@ const char *kRealScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Threaten", "Test Combat Loan",     "Test Lease",      "Test Steal",      "Test Grab",
-          "Test Borrow",   "Test Borrow Artifact", "Test Aura Steal", "Test Giver",      "Test Chain Steal",
-          "Test Swap",     "Test Aladdin",         "Test Old Man",    "Test Wrong Turn", "Test Mass Borrow",
-          "Aladdin",       "Wrong Turn",           "Test Jinx",       "Test Ransom",     "Test Rock",
-          "Test Mutiny",   "Test Drain",           "Test Rouse",      "Mark of Mutiny",  "Test Bear"}) {
+    for (const char *name : {"Test Threaten",
+                             "Test Combat Loan",
+                             "Test Lease",
+                             "Test Steal",
+                             "Test Grab",
+                             "Test Borrow",
+                             "Test Borrow Artifact",
+                             "Test Aura Steal",
+                             "Test Giver",
+                             "Test Chain Steal",
+                             "Test Swap",
+                             "Test Aladdin",
+                             "Test Old Man",
+                             "Test Wrong Turn",
+                             "Test Mass Borrow",
+                             "Aladdin",
+                             "Wrong Turn",
+                             "Test Jinx",
+                             "Test Ransom",
+                             "Test Rock",
+                             "Test Mutiny",
+                             "Test Drain",
+                             "Test Rouse",
+                             "Mark of Mutiny",
+                             "Test Flicker Tap",
+                             "Test Flicker All",
+                             "Test Bear"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -1413,4 +1449,24 @@ TEST_F(CounterAfterControlTest, ACreatureThatLeftAndCameBackGetsNoCounter)
     step.controller = players[0];
     step.op->execute(step, run);
     EXPECT_EQ(plusCounters(bear), 1);
+}
+
+TEST_F(CounterAfterControlTest, ACreatureTheResolveBringsBackGetsItsCounterAndTap)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    for (const char *name : {"Test Flicker All", "Test Flicker Tap"}) {
+        Server_Card *spell = put(players[0], name, ZoneNames::STACK);
+        Command_ResolveCard cmd;
+        cmd.set_card_id(spell->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk) << name;
+        expectHeldBy(0, bear);
+        if (spell->getName() == QLatin1String("Test Flicker All")) {
+            EXPECT_EQ(plusCounters(bear), 1);
+        } else {
+            EXPECT_TRUE(bear->getTapped());
+        }
+    }
 }

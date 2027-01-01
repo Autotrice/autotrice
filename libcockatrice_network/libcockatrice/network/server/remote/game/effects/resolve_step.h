@@ -53,8 +53,9 @@ struct Step
     /// on, and (CardCounter) which counter
     Server_Card *card = nullptr;
     Server_Player *controller = nullptr;
-    /// NamedCounter: `card` as it was on the battlefield before the first step ran (not recorded for a card elsewhere).
-    /// An earlier step may change its controller, so the step reads whose battlefield it is on from this.
+    /// NamedCounter: `card` as it was on the battlefield before the first step ran
+    /// (EffectPlanContext::plannedPermanent). An earlier step may change its controller, so the step reads whose
+    /// battlefield it is on from this.
     RememberedObject subject = {};
     int counterId = 0;
     /// Prevent: the card dealing the damage, for a shield tied to one chosen source (null: unknown)

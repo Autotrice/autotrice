@@ -169,15 +169,13 @@ namespace
 class TapEffect : public PlannedEffect
 {
 public:
-    TapEffect(Server_Card *_card,
+    TapEffect(const RememberedObject &_subject,
+              Server_Card *_card,
               Server_Player *_controller,
               bool _tap,
               const rules::CardScriptLibrary *_library = nullptr)
-        : card(_card), controller(_controller), tap(_tap), library(_library)
+        : card(_card), controller(_controller), tap(_tap), library(_library), subject(_subject)
     {
-        if (serverrules::onBattlefield(card)) {
-            subject = recordObject(card);
-        }
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
@@ -212,7 +210,7 @@ private:
     Server_Player *controller;
     bool tap;
     const rules::CardScriptLibrary *library;
-    RememberedObject subject = {}; ///< the permanent when planned; not recorded for a card that isn't one yet
+    RememberedObject subject; ///< the permanent when planned (EffectPlanContext::plannedPermanent)
 };
 
 /// KW-SADDLE (CR 702.171): the Mount becomes saddled until end of turn (Server_Card::saddledEpoch). Undo puts the
@@ -411,7 +409,7 @@ public:
             if (card->getTapped() && untapEffectBlocked(controller->getGame(), *library, card, cardController)) {
                 continue;
             }
-            TapEffect(card, cardController, false).execute(ges, undoSteps);
+            TapEffect({}, card, cardController, false).execute(ges, undoSteps);
         }
     }
 
@@ -562,7 +560,7 @@ public:
         if (!chosen) {
             return QStringLiteral("no creature was chosen to station with");
         }
-        out.effects.append(std::make_shared<TapEffect>(chosen, ctx.caster, true));
+        out.effects.append(std::make_shared<TapEffect>(ctx.plannedPermanent(chosen), chosen, ctx.caster, true));
         // T5b keyword actions: Mode$ Stationed sees the Spacecraft and the creature that stationed it, whether or
         // not its power was more than zero.
         out.effects.append(std::make_shared<StationedEffect>(spacecraft, ctx.caster, chosen,
@@ -652,7 +650,8 @@ public:
             }
             if (exactly && most == candidates.size()) { // no choice to make
                 for (const EffectTarget &each : candidates) {
-                    out.effects.append(std::make_shared<TapEffect>(each.card, each.controller, false));
+                    out.effects.append(std::make_shared<TapEffect>(ctx.plannedPermanent(each.card), each.card,
+                                                                   each.controller, false));
                 }
                 continue;
             }
@@ -682,7 +681,8 @@ public:
             for (const EffectTarget &each : candidates) {
                 if (keys.contains(
                         QStringLiteral("p%1c%2").arg(each.controller->getPlayerId()).arg(each.card->getId()))) {
-                    out.effects.append(std::make_shared<TapEffect>(each.card, each.controller, false));
+                    out.effects.append(std::make_shared<TapEffect>(ctx.plannedPermanent(each.card), each.card,
+                                                                   each.controller, false));
                 }
             }
         }
@@ -792,7 +792,8 @@ public:
                 if (rememberTapped && !ctx.remembered->cards.contains(each.card)) {
                     ctx.remembered->cards.append(each.card);
                 }
-                out.effects.append(std::make_shared<TapEffect>(each.card, each.controller, true, ctx.library));
+                out.effects.append(std::make_shared<TapEffect>(ctx.plannedPermanent(each.card), each.card,
+                                                               each.controller, true, ctx.library));
             }
         }
         return {};
@@ -871,7 +872,8 @@ public:
                 untapEffectBlocked(ctx.caster ? ctx.caster->getGame() : nullptr, *ctx.library, card, controller)) {
                 return; // "can't become untapped": it stays tapped
             }
-            out.effects.append(std::make_shared<TapEffect>(card, controller, tapIt, ctx.library));
+            out.effects.append(
+                std::make_shared<TapEffect>(ctx.plannedPermanent(card), card, controller, tapIt, ctx.library));
         };
         QString refusal;
         if (!rules::TapUntapLinkSpec(link).hasValidTgts()) {
