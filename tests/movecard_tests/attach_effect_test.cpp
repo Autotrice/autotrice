@@ -5,8 +5,8 @@
  */
 
 #include "game/effect_handler.h"
-#include "game/server_arrow.h"
 #include "game/game_config.h"
+#include "game/server_arrow.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
@@ -167,8 +167,8 @@ TEST_F(AttachEffectTest, ManualCasesStayManualWithAReason)
     EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse("SP$ Attach | ValidTgts$ Player | IsCurse$ True")),
               QStringList{QStringLiteral("attach:curse")});
     // An activated attach is automated since ATT-S3 (equip_effect_test); a sub-ability since ATTACH-NONSPELL.
-    EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse("AB$ Attach | Cost$ 2 | ValidTgts$ Creature"))
-                    .isEmpty());
+    EXPECT_TRUE(
+        rules::checkAbilityLink(rules::ScriptAbility::parse("AB$ Attach | Cost$ 2 | ValidTgts$ Creature")).isEmpty());
     EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ Attach | ValidTgts$ Creature")).isEmpty());
     EXPECT_FALSE(
         rules::checkAbilityLink(rules::ScriptAbility::parse("SP$ Attach | ValidTgts$ Creature.inZoneGraveyard"))
