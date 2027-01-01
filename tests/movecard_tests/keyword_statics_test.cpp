@@ -526,7 +526,8 @@ TEST_F(KeywordStaticsTest, UnsupportedGrantReportsUnknownAndAddsNothing)
     EXPECT_TRUE(got.unknown);
 }
 
-TEST_F(KeywordStaticsTest, FaceDownSourceAndSubjectDoNothing)
+// CR 708.2a: a face-down permanent has no abilities, so a face-down SOURCE grants nothing.
+TEST_F(KeywordStaticsTest, FaceDownSourceGrantsNothing)
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
@@ -535,9 +536,19 @@ TEST_F(KeywordStaticsTest, FaceDownSourceAndSubjectDoNothing)
     anthem->setFaceDown(true);
     EXPECT_TRUE(kw(bear).keywords.isEmpty());
     EXPECT_FALSE(kw(bear).unknown);
-    anthem->setFaceDown(false);
+}
+
+// CR 708.2a: a face-down SUBJECT can still gain keywords from outside.
+TEST_F(KeywordStaticsTest, FaceDownSubjectStillGainsGrantsFromOutside)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    put(players[0], "Test Anthem", ZoneNames::TABLE);
+    const QStringList faceUp = kw(bear).keywords;
+    EXPECT_FALSE(faceUp.isEmpty());
     bear->setFaceDown(true);
-    EXPECT_TRUE(kw(bear).keywords.isEmpty());
+    EXPECT_EQ(kw(bear).keywords, faceUp);
+    EXPECT_FALSE(kw(bear).unknown);
 }
 
 TEST_F(KeywordStaticsTest, MovingTheSourceAwayRemovesTheGrantOnTheNextCall)
