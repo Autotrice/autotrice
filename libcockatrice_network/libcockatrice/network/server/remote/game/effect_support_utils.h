@@ -163,8 +163,8 @@ inline QList<EffectTarget> parentLinkTargets(const EffectPlanContext &ctx, bool 
 /// the Defined$ word, for the message.
 QString targetedPlayerRefusal(const QList<EffectTarget> &targets, const QString &form);
 
-/// randompick::shuffleRange over the whole of @p items, drawing from @p gen (the caller keeps its generator): for a draw
-/// that must repeat from a seed (the Draft offer). Every other shuffle goes through randompick::shuffle.
+/// randompick::shuffleRange over the whole of @p items, drawing from @p gen (the caller keeps its generator): for a
+/// draw that must repeat from a seed (the Draft offer). Every other shuffle goes through randompick::shuffle.
 template <typename List, typename Generator> void shuffleInPlace(List &items, Generator &&gen)
 {
     randompick::shuffleRange(items, 0, static_cast<int>(items.size()) - 1,
