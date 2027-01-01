@@ -120,7 +120,7 @@ public:
             if (!blocker.card || !blocker.controller) {
                 return QStringLiteral("the creature that must block is not on the battlefield; do it by hand");
             }
-            if (ctx.isLeaving && ctx.isLeaving(blocker.card)) {
+            if (ctx.leaving(blocker.card)) {
                 return QStringLiteral("%1 is leaving the battlefield; do it by hand").arg(nameOf(blocker.card));
             }
             for (const EffectTarget &attacker : attackers) {

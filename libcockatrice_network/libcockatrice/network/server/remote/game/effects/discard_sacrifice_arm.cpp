@@ -475,7 +475,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                     }
                     // T8-964: a random draw leaves out a permanent an earlier link of this plan already sacrifices
                     // (the next pass of Tyrant of Discord's repeat), or it could be drawn twice.
-                    if (!discard && randomPick && handlerContext.isLeaving && handlerContext.isLeaving(c)) {
+                    if (!discard && randomPick && handlerContext.leaving(c)) {
                         continue;
                     }
                     rules::CardFacts pickFacts = factsOf(library, c, yours, sourcePermanent && c == sourcePermanent);

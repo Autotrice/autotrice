@@ -860,6 +860,21 @@ public:
                                    : fromLibrary   ? QString(ZoneNames::DECK)
                                                    : QString(ZoneNames::GRAVE);
         const QString originName = effectsupport::forgeZone(originZone);
+        // A battlefield card an earlier link sends to this link's origin zone is still on the battlefield while the
+        // chain is planned, so a scan of that zone can't see it. It comes back as a new object (CR 400.7) that later
+        // links would have to act on: that stays manual. A remembered card is followed by the IsRemembered pool.
+        if (!fromBattlefield && ctx.leavingDestination && !valid.contains(QLatin1String("IsRemembered"))) {
+            for (Server_Player *each : ctx.players) {
+                Server_CardZone *table = each ? each->getZones().value(ZoneNames::TABLE) : nullptr;
+                for (Server_Card *onBoard : table ? table->getCards() : QList<Server_Card *>()) {
+                    if (ctx.leaving(onBoard) && ctx.leavingDestination(onBoard) == originZone) {
+                        return QStringLiteral("%1 is moved earlier in this resolve and could move again; resolve it "
+                                              "by hand")
+                            .arg(nameOf(onBoard));
+                    }
+                }
+            }
+        }
         // `ExiledWithSource`: the cards the source's exiled-with records name.
         const bool readsExiledWithSource = fromExile && valid.contains(QLatin1String("ExiledWithSource"));
         QSet<const Server_Card *> exiledWithSource;
@@ -1135,20 +1150,11 @@ public:
                                destinationName)) {
                     return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
                 }
-                if (fromBattlefield && ctx.isLeaving && ctx.isLeaving(card)) {
-                    // A card can match several modes of one spell (Farewell exiles creatures and enchantments, so an
-                    // enchantment creature matches both): it leaves once to that destination.
-                    if (ctx.leavingDestination && ctx.leavingDestination(card) == cardDestination) {
-                        continue;
-                    }
-                    // A ChangeZoneAll only moves cards still in its origin zone, so one an earlier link of the same
-                    // resolve already sends away (Teferi, Temporal Pilgrim's ultimate returns one permanent to hand,
-                    // then shuffles the rest of that player's nonland permanents) plans nothing here. Another API
-                    // naming a second destination (SacrificeAll after an exile) stays manual.
-                    if (link.api == QLatin1String("ChangeZoneAll")) {
-                        continue;
-                    }
-                    return QStringLiteral("%1 would leave the battlefield twice; resolve it by hand").arg(nameOf(card));
+                if (fromBattlefield && ctx.leaving(card)) {
+                    // Already leaving: the modes are performed in order (CR 608.2c; Farewell's enchantment creature
+                    // matches both modes and leaves once), and an earlier move takes the card away before a later
+                    // instruction looks at it (CR 400.7), so this link plans nothing for it.
+                    continue;
                 }
                 Server_Player *owner = p;
                 if (fromBattlefield) {
@@ -1163,6 +1169,10 @@ public:
                 }
                 if (fromBattlefield && ctx.markLeaving) {
                     ctx.markLeaving(card, cardDestination);
+                }
+                if (!fromBattlefield && cardDestination == QLatin1String(ZoneNames::TABLE) && ctx.unmarkLeaving &&
+                    ctx.leaving(card)) {
+                    ctx.unmarkLeaving(card); // returned by this link: a new object the later links act on
                 }
                 moves.append(
                     {p, owner, card, card, cardDestination == destination ? QString() : cardDestination, cardX});

@@ -112,7 +112,7 @@ public:
         }
         QStringList names;
         for (const auto &[controller, card] : subjects) {
-            if (!card || !controller || (ctx.isLeaving && ctx.isLeaving(card))) {
+            if (!card || !controller || (ctx.leaving(card))) {
                 return QStringLiteral("%1 is leaving the battlefield; give it protection by hand")
                     .arg(card ? nameOf(card) : QString());
             }

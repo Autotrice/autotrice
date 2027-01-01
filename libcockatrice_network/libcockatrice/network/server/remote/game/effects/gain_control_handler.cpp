@@ -489,10 +489,7 @@ public:
         }
         const rules::ControlSpec spec = rules::ControlSpec::parse(link);
         QList<EffectTarget> subjects;
-        if (spec.defined == QLatin1String("Self") &&
-            (!ctx.sourcePermanent || !ctx.sourcePermanent->getZone() ||
-             ctx.sourcePermanent->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
-             (ctx.isLeaving && ctx.isLeaving(ctx.sourcePermanent)))) {
+        if (spec.defined == QLatin1String("Self") && (!ctx.staysOnBattlefield(ctx.sourcePermanent))) {
             return {}; // the source has left the battlefield: nothing is exchanged (CR 701.12a)
         }
         if (!spec.defined.isEmpty()) {
@@ -519,7 +516,7 @@ public:
                 return {};
             }
             Server_CardZone *table = tableOf(holders[i]);
-            if (!table || table->getCard(cards[i]->getId()) != cards[i] || (ctx.isLeaving && ctx.isLeaving(cards[i]))) {
+            if (!table || table->getCard(cards[i]->getId()) != cards[i] || (ctx.leaving(cards[i]))) {
                 return {}; // no longer a legal target: nothing is exchanged
             }
         }
@@ -657,9 +654,7 @@ public:
             if (!ctx.spell || (!ctx.spell->isOfferedAbility() && !ctx.spell->isOfferedTrigger())) {
                 return QStringLiteral("this change of control lasts as long as another permanent does; do it by hand");
             }
-            if (!whileSourceCard || !whileSourceCard->getZone() ||
-                whileSourceCard->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
-                (ctx.isLeaving && ctx.isLeaving(whileSourceCard))) {
+            if (!ctx.staysOnBattlefield(whileSourceCard)) {
                 return {};
             }
             if (spec.loseControlCondition && (!ctx.caster || !whileSourceCard->getZone()->getPlayer() ||
@@ -900,7 +895,7 @@ public:
                 return QStringLiteral("%1 is not a spell whose controller can change; do it by hand")
                     .arg(nameOf(spell));
             }
-            if (ctx.isLeaving && ctx.isLeaving(spell)) {
+            if (ctx.leaving(spell)) {
                 return QStringLiteral("%1 is leaving the stack; take control of it by hand").arg(nameOf(spell));
             }
             if (!ctx.caster) {
@@ -931,7 +926,7 @@ public:
                 exchangeWith = ctx.sourcePermanent;
                 if (!exchangeWith || !exchangeWith->getZone() ||
                     exchangeWith->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
-                    exchangeWith->getZone()->getPlayer() != taker || (ctx.isLeaving && ctx.isLeaving(exchangeWith))) {
+                    exchangeWith->getZone()->getPlayer() != taker || (ctx.leaving(exchangeWith))) {
                     return QStringLiteral("the permanent to exchange is not on the battlefield; do it by hand");
                 }
                 if (exchangeWith == spell) {
@@ -1004,8 +999,7 @@ public:
             if (!ctx.spell || (!ctx.spell->isOfferedAbility() && !ctx.spell->isOfferedTrigger())) {
                 return QStringLiteral("this change of control lasts as long as another permanent does; do it by hand");
             }
-            if (!source || !source->getZone() || source->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
-                (ctx.isLeaving && ctx.isLeaving(source))) {
+            if (!ctx.staysOnBattlefield(source)) {
                 return {};
             }
             // CR 611.2b: a duration whose condition is already unmet when the effect would begin makes it do
@@ -1038,7 +1032,7 @@ public:
         }
         for (const EffectTarget &subject : subjects) {
             Server_Card *card = subject.card;
-            if (!ctx.caster || (ctx.isLeaving && ctx.isLeaving(card))) {
+            if (!ctx.caster || (ctx.leaving(card))) {
                 return QStringLiteral("%1 is leaving the battlefield; take it by hand").arg(nameOf(card));
             }
             if (card->isOfferedTrigger()) {

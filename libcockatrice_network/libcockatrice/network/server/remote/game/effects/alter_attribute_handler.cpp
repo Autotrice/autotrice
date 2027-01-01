@@ -366,7 +366,7 @@ public:
             if (!card || !controller) {
                 continue;
             }
-            if (attribute != kPlotted && !commander && ctx.isLeaving && ctx.isLeaving(card)) {
+            if (attribute != kPlotted && !commander && ctx.leaving(card)) {
                 return QStringLiteral("%1 is leaving the battlefield; change it by hand").arg(nameOf(card));
             }
             if (commander) {

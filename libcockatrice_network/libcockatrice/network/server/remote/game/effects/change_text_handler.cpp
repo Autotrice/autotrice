@@ -126,7 +126,7 @@ public:
             return refuse(
                 QStringLiteral("%1 is not on the stack or battlefield; change its text by hand").arg(nameOf(target)));
         }
-        if (ctx.isLeaving && ctx.isLeaving(target)) {
+        if (ctx.leaving(target)) {
             return refuse(QStringLiteral("%1 is leaving the battlefield; change its text by hand").arg(nameOf(target)));
         }
         const bool isColor = rules::ChangeTextLinkSpec(link).hasChangeColorWord();
