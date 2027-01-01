@@ -241,16 +241,51 @@ ResolveUndoStep handlerStep(const QString &family, int playerId, int cardId)
     return step;
 }
 
+ResolveUndoStep &addEotBuffsWithUndo(Server_Game *game,
+                                     const QList<EndOfTurnBuff> &buffs,
+                                     QList<ResolveUndoStep> &undoSteps,
+                                     ResolveUndoStep::Kind kind,
+                                     const QString &family)
+{
+    game->addEotBuffs(buffs);
+    ResolveUndoStep step = handlerStep(family, buffs.first().targetPlayerId, buffs.first().targetCardId);
+    step.kind = kind;
+    step.addedBuffs = buffs;
+    undoSteps.append(step);
+    return undoSteps.last();
+}
+
 ResolveUndoStep &addBuffsWithUndo(Server_Game *game,
                                   const QList<EndOfTurnBuff> &buffs,
                                   const QString &family,
                                   QList<ResolveUndoStep> &undoSteps)
 {
-    game->addEotBuffs(buffs);
-    ResolveUndoStep step = handlerStep(family, buffs.first().targetPlayerId, buffs.first().targetCardId);
-    step.addedBuffs = buffs;
+    return addEotBuffsWithUndo(game, buffs, undoSteps, ResolveUndoStep::Handler, family);
+}
+
+bool hasEndStepDuty(const Server_Game *game, int playerId, int cardId, const QString &source)
+{
+    for (const EndStepDuty &have : game->getEndStepDuties()) {
+        if (have.playerId == playerId && have.cardId == cardId && (source.isEmpty() || have.source == source)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool addEndStepDutyWithUndo(Server_Game *game, const EndStepDuty &duty, QList<ResolveUndoStep> &undoSteps)
+{
+    if (hasEndStepDuty(game, duty.playerId, duty.cardId)) {
+        return false;
+    }
+    game->addEndStepDuty(duty);
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::EotBuff;
+    step.playerId = duty.playerId;
+    step.cardId = duty.cardId;
+    step.data.insert(QStringLiteral("endStepDuty"), true);
     undoSteps.append(step);
-    return undoSteps.last();
+    return true;
 }
 
 } // namespace effecthandlers

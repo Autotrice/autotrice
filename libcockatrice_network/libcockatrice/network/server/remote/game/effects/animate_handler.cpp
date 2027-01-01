@@ -183,11 +183,7 @@ public:
                 Server_Player *owner = effecthandlers::findLivePlayer(game, buff.targetPlayerId);
                 Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
                 Server_Card *subject = table ? table->getCard(buff.targetCardId) : nullptr;
-                bool already = false;
-                for (const EndStepDuty &have : game->getEndStepDuties()) {
-                    already = already || (have.playerId == buff.targetPlayerId && have.cardId == buff.targetCardId);
-                }
-                if (!subject || already) {
+                if (!subject || effecthandlers::hasEndStepDuty(game, buff.targetPlayerId, buff.targetCardId)) {
                     continue;
                 }
                 EndStepDuty duty;

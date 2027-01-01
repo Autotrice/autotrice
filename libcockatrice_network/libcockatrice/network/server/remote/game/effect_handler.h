@@ -32,6 +32,7 @@ namespace effecthandlers
 {
 struct ChainLibraryUse;
 } // namespace effecthandlers
+struct EndStepDuty;
 class Server_Arrow;
 class Server_Card;
 class Server_Game;
@@ -638,6 +639,19 @@ ResolveUndoStep &addBuffsWithUndo(Server_Game *game,
                                   const QList<EndOfTurnBuff> &buffs,
                                   const QString &family,
                                   QList<ResolveUndoStep> &undoSteps);
+/// addBuffsWithUndo for any step kind: adds @p buffs and appends a step of @p kind (default EotBuff, the framework's
+/// own undo) whose addedBuffs are exactly them; a Handler step also names @p family. @p buffs must not be empty.
+ResolveUndoStep &addEotBuffsWithUndo(Server_Game *game,
+                                     const QList<EndOfTurnBuff> &buffs,
+                                     QList<ResolveUndoStep> &undoSteps,
+                                     ResolveUndoStep::Kind kind = ResolveUndoStep::EotBuff,
+                                     const QString &family = {});
+/// Whether the game already holds an end-step duty for (@p playerId, @p cardId); a non-empty @p source narrows it to
+/// the duties that name that source.
+bool hasEndStepDuty(const Server_Game *game, int playerId, int cardId, const QString &source = {});
+/// Adds @p duty unless its permanent already has one (a second pump or move on the same permanent leaves the first
+/// duty and its undo alone), and then appends the EotBuff step whose undo drops it. Returns whether it was added.
+bool addEndStepDutyWithUndo(Server_Game *game, const EndStepDuty &duty, QList<ResolveUndoStep> &undoSteps);
 /// ENTER-COUNTERS: how many counters of @p type a permanent that just entered under @p enterer gets when the effect
 /// puts @p amount on it, after the board's counter lines.
 int enterCounterCount(Server_Game *game,
