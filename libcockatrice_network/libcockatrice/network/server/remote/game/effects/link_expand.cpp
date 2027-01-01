@@ -1567,10 +1567,13 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             }
             charmModeChosen = charmModeChosen || !chosen.isEmpty();
             if (!chosen.isEmpty()) {
-                // #4646: noted when the plan commits, so a pause or refusal later in planning faces no dilemma
-                state.deferredNotes.append([game, chooserId = caster->getPlayerId()](GameEventStorage &) {
-                    game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, chooserId, 0);
-                });
+                // #4646: noted when the plan commits, so a pause or refusal later in planning faces no dilemma;
+                // kept on fizzle because modes are chosen on cast (CR 601.2b).
+                state.deferredNotes.append({[game, chooserId = caster->getPlayerId()](GameEventStorage &) {
+                                                game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma,
+                                                                      chooserId, 0);
+                                            },
+                                            /*keepOnFizzle=*/true});
             }
             for (const QString &key : chosen) {
                 const rules::ScriptAbility parsed = charmModeLink(key);
@@ -1774,9 +1777,10 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                     }
                     Event_GameSay said;
                     said.set_message(QStringLiteral("%1 chooses %2 at random.").arg(nameOf(card), label).toStdString());
-                    state.deferredNotes.append([said, sayerId = caster->getPlayerId()](GameEventStorage &out) {
-                        out.enqueueGameEvent(said, sayerId);
-                    });
+                    state.deferredNotes.append({[said, sayerId = caster->getPlayerId()](GameEventStorage &out) {
+                                                    out.enqueueGameEvent(said, sayerId);
+                                                },
+                                                /*keepOnFizzle=*/true});
                 }
             }
         } else if (spec.max > 0 && !ask(spec, keys)) { // with no mode to choose nobody is asked
@@ -1788,10 +1792,12 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         charmModeChosen = charmModeChosen || !keys.isEmpty();
         if (!keys.isEmpty()) {
             // Choosing modes is facing a dilemma (Mode$ FacesDilemma); Random$ True only for a random pick.
+            // Kept on fizzle because modes are chosen on cast (CR 601.2b).
             state.deferredNotes.append(
-                [game, chooserId = caster->getPlayerId(), random = pickRandom ? 1 : 0](GameEventStorage &) {
-                    game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, chooserId, random);
-                }); // #4646: when the plan commits
+                {[game, chooserId = caster->getPlayerId(), random = pickRandom ? 1 : 0](GameEventStorage &) {
+                     game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, chooserId, random);
+                 },
+                 /*keepOnFizzle=*/true}); // #4646: when the plan commits
         }
         expandLink(state, effecthandlers::charmMemoryLink(link, keys), depth + 1);
         if (spec.repeatable) {
@@ -2054,13 +2060,15 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 return;
             }
             // Choosing a mode for the spell or ability is facing a dilemma (Mode$ FacesDilemma).
-            // #4646: noted when the plan commits, so a pause or refusal later in planning faces no dilemma.
+            // #4646: noted when the plan commits, so a pause or refusal later in planning faces no dilemma;
+            // kept on fizzle because modes are chosen on cast (CR 601.2b).
             state.deferredNotes.append(
-                [game, chooserId = chooser->getPlayerId(),
-                 random = rules::ExpandLinkSpec(link).atRandom().trimmed() == QLatin1String("True") ? 1 : 0](
-                    GameEventStorage &) {
-                    game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, chooserId, random);
-                });
+                {[game, chooserId = chooser->getPlayerId(),
+                  random = rules::ExpandLinkSpec(link).atRandom().trimmed() == QLatin1String("True") ? 1 : 0](
+                     GameEventStorage &) {
+                     game->notePlayerEvent(rules::TriggerSpec::Event::FacesDilemma, chooserId, random);
+                 },
+                 /*keepOnFizzle=*/true});
             charmModeChosen = true;
             if (rules::ExpandLinkSpec(link).setChosenMode().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0) {
                 // E3: the picked choice becomes the source's chosen mode (`ChosenMode<Name>`); the link records
@@ -4037,7 +4045,8 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
                 }
                 // #4646: noted when the plan commits (still before the steps run, so before the sacrifice).
                 state.deferredNotes.append(
-                    [game, upkeepEvent](GameEventStorage &) { game->noteTriggerEvent(upkeepEvent); });
+                    {[game, upkeepEvent](GameEventStorage &) { game->noteTriggerEvent(upkeepEvent); },
+                     /*keepOnFizzle=*/false});
             }
             // #4121: only a chain that names the sacrificed card remembers it. Any other reads `Remembered` as its own
             // cards (Living Lore's exiled card), and the sacrificed one is none of them.

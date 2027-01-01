@@ -56,7 +56,7 @@ struct ExpansionState
     GameEventStorage *ges = nullptr; ///< gets what a choice announces (a random Charm mode); must be set
     /// #4646: trigger events and announcements the expansion planned (resolvesegment::SegmentContext::deferredNotes).
     /// Planning can still pause or refuse, so nothing here reaches the table until the segment commits.
-    QList<std::function<void(GameEventStorage &)>> deferredNotes;
+    QList<resolvesegment::SegmentContext::DeferredNote> deferredNotes;
     bool canAsk = false; ///< false when the caller gave no cursor, so a question refuses the resolve
     bool wardOffer = false;
 

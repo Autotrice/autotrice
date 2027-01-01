@@ -592,8 +592,9 @@ TEST_F(PlanningSideEffectsTest, FizzledGiveGiftDoesNotOfferGiveGift)
     EXPECT_FALSE(game->hasPendingTriggerEvents());
 }
 
-// #4646: a targeted Charm spell countered by inline Ward drops FacesDilemma instead of firing triggers.
-TEST_F(PlanningSideEffectsTest, FizzledFacesDilemmaDoesNotOfferFacesDilemma)
+// #4646: a targeted Charm spell countered by inline Ward still fires FacesDilemma because modes are chosen on cast
+// (CR 601.2b).
+TEST_F(PlanningSideEffectsTest, FizzledFacesDilemmaStillOffersFacesDilemma)
 {
     startGame();
     place(players[0], "Test Dilemma Watch", ZoneNames::TABLE);
@@ -612,7 +613,9 @@ TEST_F(PlanningSideEffectsTest, FizzledFacesDilemmaDoesNotOfferFacesDilemma)
     ASSERT_EQ(answer(players[0], 1), Response::RespOk); // decline Ward
     EXPECT_EQ(game->getPendingResolve(), nullptr);
     EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::GRAVE));
-    EXPECT_TRUE(offers(players[0]).isEmpty()) << "a Ward-countered spell must not fire FacesDilemma triggers";
+    const QList<Server_Card *> triggered = offers(players[0]);
+    ASSERT_EQ(triggered.size(), 1) << "FacesDilemma still fires when the chosen mode is later countered by Ward";
+    EXPECT_EQ(triggered.first()->getOfferCount(), 1);
     EXPECT_FALSE(game->hasPendingTriggerEvents());
 }
 
