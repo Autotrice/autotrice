@@ -3963,9 +3963,9 @@ QString runResolveSegment(SegmentContext &seg,
             }
             case Step::CardCounter: {
                 const int before = step.card->getCounter(step.counterId);
-                Server_CardZone *table = step.controller->getZones().value(ZoneNames::TABLE);
-                if (table && table->getCard(step.card->getId()) == step.card) {
-                    effecthandlers::removeCounters(ges, step.controller, table, step.card, step.counterId, step.amount,
+                if (serverrules::onBattlefield(step.card)) {
+                    effecthandlers::removeCounters(ges, step.controller, step.card->getZone(), step.card,
+                                                   step.counterId, step.amount,
                                                    &record.steps);
                 }
                 const int delta = step.card->getCounter(step.counterId) - before;
