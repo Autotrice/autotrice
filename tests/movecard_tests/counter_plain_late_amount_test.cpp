@@ -33,13 +33,15 @@ using movecard_test::QuietUserInterface;
 using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
-    // Puts two +1/+1 counters, then (gated on having a creature) takes off as many as it now has: X is read after the put.
-    {"late", "Name:Test Late\nManaCost:B\nTypes:Creature Shaman\nPT:1/1\n"
-             "A:AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ P1P1 | CounterNum$ 2 | SubAbility$ DBRem\n"
-             "SVar:DBRem:DB$ RemoveCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X | ConditionCheckSVar$ Y | "
-             "ConditionSVarCompare$ GE1\n"
-             "SVar:X:Count$CardCounters.P1P1\n"
-             "SVar:Y:Count$Valid Creature.YouCtrl\n"},
+    // Puts two +1/+1 counters, then (gated on having a creature) takes off as many as it now has: X is read after the
+    // put.
+    {"late",
+     "Name:Test Late\nManaCost:B\nTypes:Creature Shaman\nPT:1/1\n"
+     "A:AB$ PutCounter | Cost$ 0 | Defined$ Self | CounterType$ P1P1 | CounterNum$ 2 | SubAbility$ DBRem\n"
+     "SVar:DBRem:DB$ RemoveCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ X | ConditionCheckSVar$ Y | "
+     "ConditionSVarCompare$ GE1\n"
+     "SVar:X:Count$CardCounters.P1P1\n"
+     "SVar:Y:Count$Valid Creature.YouCtrl\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
 
@@ -53,7 +55,8 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-class CounterPlainLateAmountTest : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>
+class CounterPlainLateAmountTest
+    : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>
 {
 protected:
     void SetUp() override
