@@ -284,7 +284,8 @@ namespace rules
 namespace
 {
 /// Whether @p text is an amount the server can work out from the permanent with the line and the board. One that reads
-/// the entering card (`ReplacedCard$...`, also through another SVar) is not.
+/// the entering card (`ReplacedCard$...`, also through another SVar) is not, nor is one that counts what entered the
+/// battlefield this turn (Bioengineered Future): the entering card is already in that record.
 bool isOwnAmount(const QString &text, const QMap<QString, QString> &svars)
 {
     if (text.isEmpty()) {
@@ -294,7 +295,8 @@ bool isOwnAmount(const QString &text, const QMap<QString, QString> &svars)
     QSet<QString> seen;
     while (!open.isEmpty()) {
         const QString part = open.takeLast();
-        if (part.contains(QLatin1String("ReplacedCard"))) {
+        if (part.contains(QLatin1String("ReplacedCard")) ||
+            part.contains(QLatin1String("ThisTurnEntered_Battlefield"))) {
             return false;
         }
         static const QRegularExpression word(QStringLiteral("\\w+"));
@@ -354,7 +356,10 @@ EtbOtherCounter EtbOtherCounter::parse(const QString &keyword, const QMap<QStrin
         return out;
     }
     out.selector = parts.value(5).trimmed();
-    if (!ValidSelector::parse(out.selector).isSupported()) {
+    // A creature that enters face down gets no extra counters from the server (Veiled Ascension), and how a creature
+    // that was not cast got here isn't known as it enters (Venser, Visionary Traveler).
+    if (!ValidSelector::parse(out.selector).isSupported() || out.selector.contains(QLatin1String("faceDown")) ||
+        out.selector.contains(QLatin1String("wasCast"))) {
         out.unsupported.append(QStringLiteral("keyword:ETBReplacement.selector"));
     }
     return out;

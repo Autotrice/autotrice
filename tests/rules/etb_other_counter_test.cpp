@@ -41,13 +41,15 @@ TEST(EtbOtherCounter, OptionalAndExtraPutCounterParamsStayManual)
 {
     QMap<QString, QString> svars;
     svars["A"] = "DB$ PutCounter | ETB$ True | Defined$ ReplacedCard | CounterType$ P1P1 | CounterNum$ 1";
-    EXPECT_FALSE(EtbOtherCounter::parse("ETBReplacement:Other:A:Optional:Battlefield:Creature.YouCtrl", svars).isValid());
+    EXPECT_FALSE(
+        EtbOtherCounter::parse("ETBReplacement:Other:A:Optional:Battlefield:Creature.YouCtrl", svars).isValid());
 
-    for (const char *extra : {"SubAbility$ DBGain", "Condition$ Blessing", "CheckSVar$ X", "IsPresent$ Creature.YouCtrl",
-                              "ValidCard$ Creature.YouCtrl", "Optional$ True"}) {
+    for (const char *extra : {"SubAbility$ DBGain", "Condition$ Blessing", "CheckSVar$ X",
+                              "IsPresent$ Creature.YouCtrl", "ValidCard$ Creature.YouCtrl", "Optional$ True"}) {
         QMap<QString, QString> badSvars;
         badSvars["AddExtraCounter"] =
-            QStringLiteral("DB$ PutCounter | ETB$ True | Defined$ ReplacedCard | CounterType$ P1P1 | CounterNum$ 1 | %1")
+            QStringLiteral(
+                "DB$ PutCounter | ETB$ True | Defined$ ReplacedCard | CounterType$ P1P1 | CounterNum$ 1 | %1")
                 .arg(QLatin1String(extra));
         const EtbOtherCounter parsed = EtbOtherCounter::parse(
             "ETBReplacement:Other:AddExtraCounter:Mandatory:Battlefield:Creature.Other+YouCtrl", badSvars);
@@ -92,7 +94,22 @@ TEST(EtbOtherCounter, DescriptionTextAndCountedAmountsAreRead)
     // About the entering card: Thunderous Velocipede, Coin of Mastery.
     EXPECT_FALSE(parsed("X", "Count$Compare ReplacedCard$CardManaCost LE4.1.3").isValid());
     EXPECT_FALSE(parsed("X", "ReplacedCard$CastTotalManaSpent Artifact").isValid());
+    // The entering land creature would count itself: Bioengineered Future.
+    EXPECT_FALSE(parsed("X", "Count$ThisTurnEntered_Battlefield_Land.YouCtrl").isValid());
+    EXPECT_TRUE(parsed("X", "Count$ThisTurnEntered_Graveyard_from_Battlefield_Creature.YouCtrl").isValid()); // Gorma
     EXPECT_FALSE(parsed("X", "Count$NoSuchAmount").isValid());
     EXPECT_FALSE(parsed("0").isValid());
     EXPECT_FALSE(parsed("1", {}, " | ConditionCheckSVar$ X").isValid()); // Vampire Socialite
+}
+
+TEST(EtbOtherCounter, SelectorsTheServerCannotJudgeAsACreatureEntersStayManual)
+{
+    QMap<QString, QString> svars;
+    svars["A"] = "DB$ PutCounter | ETB$ True | Defined$ ReplacedCard | CounterType$ P1P1 | CounterNum$ 1";
+    for (const char *selector : {"Creature.faceDown+YouCtrl",                       // Veiled Ascension
+                                 "Creature.!token+YouCtrl+!wasCastFromYourHand"}) { // Venser, Visionary Traveler
+        const EtbOtherCounter parsed = EtbOtherCounter::parse(
+            QStringLiteral("ETBReplacement:Other:A:Mandatory:Battlefield:") + QLatin1String(selector), svars);
+        EXPECT_TRUE(parsed.unsupported.contains(QStringLiteral("keyword:ETBReplacement.selector"))) << selector;
+    }
 }
