@@ -123,6 +123,53 @@ AddColorSpec parseAddColor(const ScriptAbility &ability, const QMap<QString, QSt
     return result;
 }
 
+/// KEY-GATE: the parsers checkContinuous runs each return an empty result unless the line carries their own key.
+/// Reading the keys once lets a line that carries none of them skip the call (and its result copy) entirely. The
+/// gate only ever mirrors a parser's own first guard, so it cannot change a result (continuous_gate_test).
+struct ContinuousKeys
+{
+    bool pt = false;
+    bool setColor = false;
+    bool addKeyword = false;
+    bool addHiddenKeyword = false;
+    bool handSize = false;
+    bool vote = false;
+    bool setName = false;
+    bool removeKeyword = false;
+    bool dontUntap = false;
+    bool goad = false;
+    bool removeAllAbilities = false;
+    bool blockCount = false;
+    bool gains = false;
+    bool typeGrant = false;
+
+    static ContinuousKeys of(const ScriptAbility &ability)
+    {
+        const auto has = [&ability](const char *key) { return ability.has(QLatin1String(key)); };
+        ContinuousKeys keys;
+        keys.pt = has("AddPower") || has("AddToughness") || has("SetPower") || has("SetToughness");
+        keys.setColor = has("SetColor");
+        keys.addKeyword = has("AddKeyword");
+        keys.addHiddenKeyword = has("AddHiddenKeyword");
+        keys.handSize = has("SetMaxHandSize") || has("RaiseMaxHandSize");
+        keys.vote = has("AdditionalVote") || has("AdditionalOptionalVote");
+        keys.setName = has("SetName");
+        keys.removeKeyword = has("RemoveKeyword") || has("CantHaveKeyword");
+        keys.dontUntap = has("DontUntap");
+        keys.goad = has("Goad");
+        keys.removeAllAbilities = has("RemoveAllAbilities");
+        keys.blockCount = has("CanBlockAmount") || has("CanBlockAny");
+        keys.gains = has("GainsAbilitiesOf") || has("GainsAbilitiesOfDefined") || has("GainsTriggerAbsOf");
+        keys.typeGrant = TypeGrant::isOn(ability);
+        return keys;
+    }
+};
+
+template <class T, class F> T gated(bool on, F &&parse)
+{
+    return on ? parse() : T{};
+}
+
 } // namespace
 
 /// Mode$ Continuous: additive and characteristic-defining P/T, keyword and type grants.
@@ -131,6 +178,7 @@ void checkContinuous(const CardFace &face,
                      QStringList &reasons,
                      QStringList *manualReasons)
 {
+    const ContinuousKeys keys = ContinuousKeys::of(ability);
     // SEARCH-CONTROL: `Affected$ Opponent | ControlOpponentsSearchingLibrary$ You` (Opposition Agent). The server reads
     // it when a player searches their own library (Server_Game::searchControllerOf); nothing else is on the line.
     if (ability.has(QStringLiteral("ControlOpponentsSearchingLibrary"))) {
@@ -162,27 +210,30 @@ void checkContinuous(const CardFace &face,
     // Additive P/T, and a card's own characteristic-defining P/T: anything else in a continuous effect
     // (keywords, types, setting base P/T for other cards, conditions) is a different layer or needs
     // state the server does not have yet.
-    const PtStatic pt = PtStatic::parse(ability, face.svars);
+    const PtStatic pt = gated<PtStatic>(keys.pt, [&] { return PtStatic::parse(ability, face.svars); });
     const bool cda = pt.kind == PtStatic::Cda;
     // SET-PT-STATION: a static that sets another card's base P/T (layer 7b) reads its keys like one that adds to it.
     const bool ptOnOthers = (pt.kind == PtStatic::Additive || pt.kind == PtStatic::Set) && !pt.defining;
     // SET-COLOR-STATIC: `SetColor$` is layer 5; the server applies it in factsOf (colorStaticsOf).
-    const ColorStatic color = ColorStatic::parse(ability, face.svars);
+    const ColorStatic color = gated<ColorStatic>(keys.setColor, [&] { return ColorStatic::parse(ability, face.svars); });
     const bool colorOk = color.supported() && color.hostZoneReason.isEmpty();
     const bool hasAddColor = ability.has(QStringLiteral("AddColor"));
     // PLAYER-UNTAP-ADJUST: `Affected$ You|Player|Player.Opponent | AddKeyword$ UntapAdjust:<sel>:<n>` is read by
     // the server's untap step.
-    const PlayerUntapAdjust untapAdjust = PlayerUntapAdjust::parse(ability);
+    const PlayerUntapAdjust untapAdjust =
+        gated<PlayerUntapAdjust>(keys.addKeyword, [&] { return PlayerUntapAdjust::parse(ability); });
     // HAND-SIZE: `Affected$ You|Player|Opponent | SetMaxHandSize$ ...` is applied during cleanup. checkHandSize
     // claims a line it can read; on this path it refused it, so its own reasons below say what is wrong.
-    const HandSizeStatic handSize = HandSizeStatic::parse(ability, face.svars);
+    const HandSizeStatic handSize =
+        gated<HandSizeStatic>(keys.handSize, [&] { return HandSizeStatic::parse(ability, face.svars); });
     const bool hasHandSize = handSize.kind != HandSizeStatic::None;
     // ADDITIONAL-VOTE: `Affected$ You | AdditionalVote$ N` is read by the Vote splice (server_vote_extra.h).
-    const VoteStatic voteStatic = VoteStatic::parse(ability);
+    const VoteStatic voteStatic = gated<VoteStatic>(keys.vote, [&] { return VoteStatic::parse(ability); });
     const bool untapKeyword = untapAdjust.supported() && !ability.has(QStringLiteral("AddPower")) &&
                               !ability.has(QStringLiteral("AddToughness"));
     // A pure keyword grant (no P/T in the same line) the server evaluates from the board each call.
-    const KeywordGrant grant = KeywordGrant::parse(ability, face.svars, true);
+    const KeywordGrant grant =
+        gated<KeywordGrant>(keys.addKeyword, [&] { return KeywordGrant::parse(ability, face.svars, true); });
     if (manualReasons) {
         for (const QString &why : grant.manualReasons) {
             if (!manualReasons->contains(why)) {
@@ -216,10 +267,10 @@ void checkContinuous(const CardFace &face,
         }
     }
     // NAME-STATIC: `SetName$` is layer 3; the server applies it in nameInEffect.
-    const NameStatic nameStatic = NameStatic::parse(ability);
+    const NameStatic nameStatic = gated<NameStatic>(keys.setName, [&] { return NameStatic::parse(ability); });
     // CONT-REMOVE-KEYWORD: `RemoveKeyword$ Trample` on a line of its own (KeywordRemoval refuses any other key);
     // combatKeywordsOf drops the keyword from the affected permanents.
-    const KeywordRemoval removal = KeywordRemoval::parse(ability);
+    const KeywordRemoval removal = gated<KeywordRemoval>(keys.removeKeyword, [&] { return KeywordRemoval::parse(ability); });
     bool removalOk = removal.supported();
     for (const QString &keyword : removal.keywords + removal.cantHave) {
         if (!isGrantableKeyword(keyword, face.svars)) {
@@ -239,9 +290,11 @@ void checkContinuous(const CardFace &face,
     }
     // ZONE-KEYWORDS: `AffectedZone$ Hand | AddKeyword$ Cycling:<cost>` is read by the server's cycling check, and
     // `AddKeyword$ Miracle:<cost>` by its draw offer (KW-MIRACLE).
-    const ZoneKeywordGrant zoneGrant = ZoneKeywordGrant::parse(ability, face.svars);
+    const ZoneKeywordGrant zoneGrant =
+        gated<ZoneKeywordGrant>(keys.addKeyword || keys.addHiddenKeyword, [&] { return ZoneKeywordGrant::parse(ability, face.svars); });
     // PLOT-ZONE: `AffectedZone$ Library | AddKeyword$ Plot:CardManaCost` is read by the plot special action.
-    const LibraryPlotGrant libraryPlot = LibraryPlotGrant::parse(ability);
+    const LibraryPlotGrant libraryPlot =
+        gated<LibraryPlotGrant>(keys.addKeyword, [&] { return LibraryPlotGrant::parse(ability); });
     if (libraryPlot.present && !libraryPlot.isSupported()) {
         reasons.append(libraryPlot.reasons);
     }
@@ -254,7 +307,8 @@ void checkContinuous(const CardFace &face,
     }
     // UNTAP-HOLD: `AddHiddenKeyword$ This card doesn't untap during your next untap step.` (or `DontUntap$ True`)
     // is read by the untap step (Server_Game::holdUntapRestricted).
-    const UntapHoldStatic hold = UntapHoldStatic::parse(ability, face.svars);
+    const UntapHoldStatic hold = gated<UntapHoldStatic>(keys.addHiddenKeyword || keys.dontUntap,
+                                                        [&] { return UntapHoldStatic::parse(ability, face.svars); });
     if (hold.present && !hold.isSupported()) {
         for (const QString &why : hold.reasons) {
             if (!reasons.contains(why)) {
@@ -263,7 +317,7 @@ void checkContinuous(const CardFace &face,
         }
     }
     // GOAD-STATIC: `Goad$ True` is read by the combat checks; anything else on the line is judged by its own reader.
-    const GoadStatic goad = GoadStatic::parse(ability, face.svars);
+    const GoadStatic goad = gated<GoadStatic>(keys.goad, [&] { return GoadStatic::parse(ability, face.svars); });
     if (goad.present && !goad.supported()) {
         for (const QString &why : goad.unsupported) {
             if (!why.startsWith(QLatin1String("valid:")) &&
@@ -273,7 +327,8 @@ void checkContinuous(const CardFace &face,
         }
     }
     // LOSE-ABILITIES: `RemoveAllAbilities$ True` removes abilities in layer 6.
-    const LoseAbilitiesStatic loseAbilities = LoseAbilitiesStatic::parse(ability, face.svars, true);
+    const LoseAbilitiesStatic loseAbilities = gated<LoseAbilitiesStatic>(
+        keys.removeAllAbilities, [&] { return LoseAbilitiesStatic::parse(ability, face.svars, true); });
     if (loseAbilities.present && !loseAbilities.supported()) {
         for (const QString &why : loseAbilities.unsupported) {
             if (!why.startsWith(QLatin1String("valid:")) &&
@@ -284,7 +339,8 @@ void checkContinuous(const CardFace &face,
         }
     }
     // CanBlockAmount$ / CanBlockAny$: the server reads these when blockers are declared.
-    const BlockCountGrant block = BlockCountGrant::parse(ability, face.svars);
+    const BlockCountGrant block =
+        gated<BlockCountGrant>(keys.blockCount, [&] { return BlockCountGrant::parse(ability, face.svars); });
     const bool blockOk = block.supported() && (pt.kind == PtStatic::None || (ptOnOthers && pt.reasons.isEmpty())) &&
                          (!grant.present || grantOk);
     // GRANTED-ABILITIES: AddAbility$ / AddTrigger$ / AddStaticAbility$ / AddSVar$ are parsed. The server runs the
@@ -300,12 +356,12 @@ void checkContinuous(const CardFace &face,
           (kManaGrantsRun && kTriggerGrantsRun && kActivatedGrantsRun && abilityGrant.runs)));
     // GRANTED-ABILITIES-REST: `GainsAbilitiesOf$` ("has all activated abilities of ..."). Each key the gain reads is
     // judged by its own reason; a key it cannot read names that key (or the property that refused it).
-    const GainedAbilities gains = GainedAbilities::parse(ability, face);
+    const GainedAbilities gains = gated<GainedAbilities>(keys.gains, [&] { return GainedAbilities::parse(ability, face); });
     const bool gainsRun = gains.supported();
     // CONT-GRANTS-3: `AffectedDefined$ Enchanted | GainControl$ You` is run by the server.
     const bool controlRuns =
         ability.has(QStringLiteral("GainControl")) && controlStaticRuns(ControlSpec::parse(ability));
-    TypeGrant typeGrant = TypeGrant::parse(ability, face.svars);
+    TypeGrant typeGrant = gated<TypeGrant>(keys.typeGrant, [&] { return TypeGrant::parse(ability, face.svars); });
     // CONT-BECOMES: one line may change several layers at once ("is a colorless land with '{T}: Add {C}' and loses all
     // other card types and abilities"). A granted ability the server runs is AbilityGrant's key, not a reason to
     // refuse the type grant: each reader applies its own layer in order.
@@ -359,7 +415,8 @@ void checkContinuous(const CardFace &face,
     // the server reads it where a player is targeted (server_cant_target.cpp). `You` is a player, not a card selector,
     // so it is not a `valid:` reason here. Only a line whose Affected$ is just `You` is read this way: a mixed line
     // would also grant the keyword to permanents, which KeywordGrant judges.
-    const PlayerKeywordStatic playerKeyword = PlayerKeywordStatic::parse(ability);
+    const PlayerKeywordStatic playerKeyword =
+        gated<PlayerKeywordStatic>(keys.addKeyword, [&] { return PlayerKeywordStatic::parse(ability); });
     const bool youKeyword = playerKeyword.supported() &&
                             ability.param(QStringLiteral("Affected")).trimmed() == QLatin1String("You") &&
                             !ability.has(QStringLiteral("AddPower")) && !ability.has(QStringLiteral("AddToughness"));
