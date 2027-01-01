@@ -173,8 +173,7 @@ bool keywordRemovalWalkActive()
 QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
                              const Server_Card *card,
                              bool *unknown,
-                             QStringList *uncertain,
-                             bool faceDownGrants)
+                             QStringList *uncertain)
 {
     if (unknown) {
         *unknown = false;
@@ -184,9 +183,8 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
     }
     const Server_CardZone *zone = card->getZone();
     Server_Game *game = zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr;
-    const bool grantsOnly = faceDownGrants && card->getFaceDown(); // not the answer the cache keeps for the card
-    const bool canCache = !grantsOnly && !serverrules::readingHalfway() && !keywordWalkActive() &&
-                          !abilityLossWalkActive() && !serverrules::isGrantingTypes();
+    const bool canCache = !serverrules::readingHalfway() && !keywordWalkActive() && !abilityLossWalkActive() &&
+                          !serverrules::isGrantingTypes();
     serverrules::BoardEvalCache *cache = (canCache && game) ? serverrules::activeEvalCache(game, library) : nullptr;
     const serverrules::FactsKey key = serverrules::factsKey(card);
     const serverrules::WalkReads reads;
@@ -224,7 +222,7 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
     if (loss.kind == AbilityLossKind::Unknown) {
         isUnknown = true;
     }
-    if (card->getFaceDown() && !grantsOnly) {
+    if (card->getFaceDown()) {
         if (loss.kind != AbilityLossKind::None) {
             return storeAndReturn({});
         }
@@ -246,7 +244,7 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
     }
     QStringList keywords;
     // Printed keywords are removed in layer 6 when a removal applies (or withheld as unknown).
-    if (loss.kind == AbilityLossKind::None && !grantsOnly) {
+    if (loss.kind == AbilityLossKind::None) {
         if (const rules::CardFace *swapped = serverrules::swappedTextBoxFaceOf(game, card)) {
             keywords = swapped->keywords; // EXCHANGE-TEXT-BOX: the exchanged text box's keywords
         } else if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
@@ -318,7 +316,7 @@ QStringList combatKeywordsOf(const rules::CardScriptLibrary &library,
         }
         // Keywords granted by continuous statics on the battlefield, read from the board on every call.
         if (game->getAutomateCardEffects() && zone->getName() == ZoneNames::TABLE) {
-            const GrantedKeywords granted = grantedKeywordsOf(game, library, card, grantsOnly);
+            const GrantedKeywords granted = grantedKeywordsOf(game, library, card);
             for (const QString &keyword : granted.keywords) {
                 if (!keywords.contains(keyword)) {
                     keywords.append(keyword);

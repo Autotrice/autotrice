@@ -21,7 +21,6 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
-#include <libcockatrice/protocol/pb/command_attach_card.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
@@ -61,13 +60,6 @@ const char *kScripts[][2] = {
     {"snake", "Name:Test Snake\nManaCost:1 G\nTypes:Creature Snake\nPT:1/1\nK:Deathtouch\n"},
     {"blight", "Name:Test Blight\nManaCost:1 B\nTypes:Creature Horror\nPT:2/2\nK:Wither\n"},
     {"phyrex", "Name:Test Phyrex\nManaCost:1 B\nTypes:Creature Horror\nPT:1/3\nK:Infect\n"},
-    {"collar", "Name:Test Collar\nManaCost:1\nTypes:Artifact Equipment\nK:Equip:2\n"
-               "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddKeyword$ Deathtouch & "
-               "Lifelink\n"},
-    {"oddchain", "Name:Test Odd Chain\nManaCost:2\nTypes:Enchantment\n"
-                 "S:Mode$ Continuous | Affected$ Creature.unreadableProperty | AddKeyword$ Lifelink\n"},
-    {"oddwings", "Name:Test Odd Wings\nManaCost:2\nTypes:Enchantment\n"
-                 "S:Mode$ Continuous | Affected$ Creature.unreadableProperty | AddKeyword$ Flying\n"},
     {"banner", "Name:Test Banner\nManaCost:2\nTypes:Enchantment\n"
                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Lifelink\n"},
     {"spark",
@@ -165,8 +157,7 @@ std::string makeDeck()
           "Test Rampage",       "Test Magnet",    "Test Brancher",  "Test Torture",   "Test Brute",
           "Test Boarding",      "Test Headcount", "Test Lifecount", "Test Killcount", "Test Ward",
           "Test Battleward",    "Test Fury",      "Test Hydra",     "Test Spark Any", "Test Basilisk",
-          "Test Sourced Spark", "Test Walker",    "Test Siege",     "Test Ogre",      "Test Collar",
-          "Test Odd Chain",     "Test Odd Wings"}) {
+          "Test Sourced Spark", "Test Walker",    "Test Siege",     "Test Ogre"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -278,19 +269,6 @@ protected:
     static bool onTable(Server_Player *player, const Server_Card *card)
     {
         return zone(player, ZoneNames::TABLE)->getCards().contains(const_cast<Server_Card *>(card));
-    }
-
-    static void attach(Server_Player *owner, const Server_Card *equipment, const Server_Card *host)
-    {
-        Command_AttachCard cmd;
-        cmd.set_start_zone(ZoneNames::TABLE);
-        cmd.set_card_id(equipment->getId());
-        cmd.set_target_player_id(host->getZone()->getPlayer()->getPlayerId());
-        cmd.set_target_zone(ZoneNames::TABLE);
-        cmd.set_target_card_id(host->getId());
-        ResponseContainer rc(0);
-        GameEventStorage ges;
-        ASSERT_EQ(owner->cmdAttachCard(cmd, rc, ges), Response::RespOk);
     }
 
     /// The controller the turn's damage record names for the damage @p source dealt; -1 without such a record.
@@ -828,52 +806,6 @@ TEST_F(FightKeywordsTest, MixedEachDamageSpendsTheShieldOnThePreventableHitAndJu
     EXPECT_EQ(phantom->getDamage(), 3) << "the brute's damage can't be prevented";
     EXPECT_EQ(plusCounters(phantom), 8) << "the counter line applies to it";
     EXPECT_EQ(shields(), 0) << "the bear's damage was prevented by the shield counter";
-}
-
-// #4840, CR 708.2a: being face down takes a permanent's own abilities, not the keywords an Equipment gives it.
-TEST_F(FightKeywordsTest, AFaceDownFighterKeepsTheKeywordsItsEquipmentGives)
-{
-    startGame();
-    Server_Card *snake = put(players[1], "Test Blight"); // its own Wither stays hidden
-    Server_Card *collar = put(players[1], "Test Collar");
-    Server_Card *golem = put(players[2], "Test Golem");
-    snake->setFaceDown(true);
-    snake->setPT(QStringLiteral("2/2"));
-    attach(players[1], collar, snake);
-    const int before = life(players[1]);
-    GameEventStorage ges;
-    ASSERT_EQ(duel(snake, golem, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    EXPECT_FALSE(onTable(players[2], golem)) << "2 deathtouch damage is lethal";
-    EXPECT_EQ(life(players[1]), before + 2);
-    GameEventStorage undo;
-    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
-    EXPECT_EQ(zone(players[2], ZoneNames::TABLE)->getCards().size(), 1);
-    EXPECT_EQ(life(players[1]), before);
-    EXPECT_EQ(minusCounters(zone(players[2], ZoneNames::TABLE)->getCards().first()), 0);
-}
-
-// A grant the server can't read stops a face-down fighter only when it is about a keyword that changes the damage.
-TEST_F(FightKeywordsTest, AFaceDownFighterIsRefusedOnlyForADoubtAboutADamageKeyword)
-{
-    startGame();
-    Server_Card *bear = put(players[1], "Test Bear");
-    Server_Card *golem = put(players[2], "Test Golem");
-    bear->setFaceDown(true);
-    bear->setPT(QStringLiteral("2/2"));
-    Server_Card *chain = put(players[1], "Test Odd Chain");
-    put(players[1], "Test Odd Wings");
-    Server_Card *spell = put(players[0], "Test Duel", ZoneNames::STACK);
-    ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
-    ASSERT_EQ(arrow(players[0], spell, golem), Response::RespOk);
-    GameEventStorage ges;
-    resolve(players[0], spell, ges);
-    EXPECT_TRUE(refusalOf(ges).contains(QStringLiteral("can't tell what"))) << refusalOf(ges).toStdString();
-    EXPECT_EQ(golem->getDamage(), 0);
-    EXPECT_TRUE(onTable(players[1], bear));
-    chain->setFaceDown(true); // only the flying grant is left
-    GameEventStorage again;
-    ASSERT_EQ(resolve(players[0], spell, again), Response::RespOk) << refusalOf(again).toStdString();
-    EXPECT_EQ(golem->getDamage(), 2);
 }
 
 // #4840: -1/-1 counters are damage the creature deals, not the spell that made it fight.

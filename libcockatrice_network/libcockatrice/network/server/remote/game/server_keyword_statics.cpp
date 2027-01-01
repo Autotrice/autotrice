@@ -201,7 +201,7 @@ QStringList keywordsSoFar(Server_Game *game,
                           const AbilityLoss &loss)
 {
     QStringList list;
-    if (loss.kind == AbilityLossKind::None && !card->getFaceDown()) {
+    if (loss.kind == AbilityLossKind::None) {
         if (const rules::CardFace *swapped = serverrules::swappedTextBoxFaceOf(game, card)) {
             list = swapped->keywords; // EXCHANGE-TEXT-BOX: the exchanged text box's keywords
         } else if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
@@ -635,14 +635,10 @@ bool keywordWalkRead()
     return keywordWalkActive();
 }
 
-GrantedKeywords grantedKeywordsOf(Server_Game *game,
-                                  const rules::CardScriptLibrary &library,
-                                  const Server_Card *card,
-                                  bool faceDownGrants)
+GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card)
 {
     GrantedKeywords result;
-    const bool faceDown = card && card->getFaceDown();
-    if (!game || !card || (faceDown && !faceDownGrants)) {
+    if (!game || !card || card->getFaceDown()) {
         return result;
     }
     // ZONE-SET: a keyword line applies only in the zones its AffectedZone$ names; All reaches every zone.
@@ -653,7 +649,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game,
     }
     const bool onTable = cardZone && cardZone->getName() == ZoneNames::TABLE;
     // A card in another zone is judged on every call: the cached grant entries are battlefield lines only.
-    const bool canCache = onTable && !faceDown && !serverrules::readingHalfway() && !keywordWalkActive() &&
+    const bool canCache = onTable && !serverrules::readingHalfway() && !keywordWalkActive() &&
                           !abilityLossWalkActive() && !serverrules::isGrantingTypes();
     serverrules::BoardEvalCache *cache = canCache ? serverrules::activeEvalCache(game, library) : nullptr;
     const serverrules::FactsKey key = serverrules::factsKey(card);
@@ -700,14 +696,14 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game,
     };
     if (loss.kind == AbilityLossKind::Unknown) {
         result.unknown = true;
-        const QStringList printed = faceDown ? QStringList() : printedKeywordsOf(library, card);
+        const QStringList printed = printedKeywordsOf(library, card);
         addUncertain(printed);
-        addUncertain(faceDown ? QStringList() : card->getCopyMods().addKeywords);
+        addUncertain(card->getCopyMods().addKeywords);
         if (anyProtection(printed)) {
             markUncertainProtection();
         }
     }
-    if (loss.kind == AbilityLossKind::None && !faceDown) {
+    if (loss.kind == AbilityLossKind::None) {
         // ETB-CLONE-MODS: a copy's "except it has haste" applies in Layer 1 (CR 707.9b, 613.1a), so it carries no
         // Layer 6 timestamp: any RemoveKeyword$ static takes it (CR 613.1f), as an ability loss strips it.
         result.keywords = card->getCopyMods().addKeywords;

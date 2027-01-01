@@ -1113,22 +1113,12 @@ QString DamagePlanner::damageRefusal(const Server_Card *source,
         // T8-914: a creature that died deals its damage as it last was, so its departed keywords decide.
         const rules::CardFacts facts =
             lastKnown ? *lastKnown : serverrules::factsOf(library, source, sourceMine, false);
-        sourceKeywords = facts.keywords;
-        bool known = facts.keywordsKnown;
-        if (!known && source->getFaceDown()) {
-            // CR 708.2a: a face-down permanent has no abilities of its own, but keeps the keywords something else gives
-            // it. Only a doubt about one that changes the damage matters.
-            bool unknown = false;
-            QStringList doubted;
-            sourceKeywords = combatKeywordsOf(library, source, &unknown, &doubted, true);
-            const effectsupport::KeywordDamage doubt = effectsupport::keywordDamageOf(doubted);
-            known = !unknown || (!doubted.isEmpty() && !doubt.lifelink && !doubt.deathtouch && !doubt.poison &&
-                                 !doubt.minusCounters);
-        }
-        if (!known) {
+        // CR 708.2a: a face-down permanent has no abilities, so its keywords are known: none.
+        if (!facts.keywordsKnown && !source->getFaceDown()) {
             return QStringLiteral("can't tell what %1 does when it deals damage; resolve it by hand")
                 .arg(nameOf(source));
         }
+        sourceKeywords = facts.keywords;
     } else {
         // A spell or an ability whose DamageSource$ names no other permanent deals damage as its own source: read
         // its source's keywords (live while it is the same object, else its last-known facts), or the spell's printed
