@@ -1073,6 +1073,119 @@ struct BonusMana
     int kind = kNoPick;
 };
 
+} // namespace
+
+/// #4887: the lines in play that add to or change what a tap makes, in the order they are read.
+struct serverrules::TapModifierLines
+{
+    /// A TapsForMana or ManaAdded trigger that adds mana.
+    struct Bonus
+    {
+        Server_Player *holder = nullptr;
+        const Server_Card *source = nullptr; ///< null for an Effect whose source card is gone
+        const rules::CardFace *face = nullptr;
+        rules::ManaBonus bonus;
+        QString sourceName; ///< what a refusal calls a source that is gone
+    };
+    /// An `Event$ ProduceMana` replacement.
+    struct Replacement
+    {
+        Server_Player *holder = nullptr;
+        const Server_Card *card = nullptr;
+        bool byEffect = false; ///< held by an Effect of @ref card, not by the permanent itself
+        rules::ReplacementSpec::ManaProduce line;
+    };
+    QList<Bonus> bonuses;
+    QList<Replacement> replacements;
+};
+
+namespace
+{
+using serverrules::TapModifierLines;
+
+bool activeIn(const rules::ReplacementSpec::ManaProduce &line, const QString &zone)
+{
+    return line.activeZones.isEmpty() || line.activeZones.contains(zone);
+}
+
+TapModifierLines collectTapModifierLines(Server_Game *game, const rules::CardScriptLibrary &library)
+{
+    TapModifierLines out;
+    // Battlefield permanents hold the ordinary bonuses; a `TriggerZones$ Command` one (Sisay, a plane) is held by a
+    // card in the command zone and applies from there only. The two are never mixed: a commander's battlefield
+    // trigger must not fire from the command zone, nor a command-zone one from the battlefield.
+    for (Server_Player *holder : serverrules::livePlayers(game)) {
+        for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::COMMAND}) {
+            const Server_CardZone *zone = holder->getZones().value(zoneName, nullptr);
+            const bool fromCommand = qstrcmp(zoneName, ZoneNames::COMMAND) == 0;
+            for (const Server_Card *held : zone ? zone->getCards() : QList<Server_Card *>()) {
+                const rules::CardFace *face =
+                    !serverrules::exists(held) || held->getFaceDown() ? nullptr : serverrules::faceOf(library, held);
+                if (!face) {
+                    continue;
+                }
+                for (const rules::ManaBonus &bonus : rules::manaBonuses(*face)) {
+                    if (bonus.commandZone == fromCommand) {
+                        out.bonuses.append({holder, held, face, bonus, QString()});
+                    }
+                }
+                if (fromCommand || held->isOfferedTrigger()) {
+                    continue;
+                }
+                for (const rules::ScriptAbility &r : face->replacements) {
+                    const rules::ReplacementSpec::ManaProduce &line =
+                        rules::cachedReplacementSpec(*face, r).manaProduce;
+                    if (line.present && activeIn(line, QStringLiteral("Battlefield"))) {
+                        out.replacements.append({holder, held, false, line});
+                    }
+                }
+            }
+        }
+    }
+    // The lines an end-of-turn Effect holds (High Tide): one bonus per Effect, so two casts add twice.
+    for (const serverrules::EffectTriggerSource &effect : serverrules::effectTriggerSources(game, library)) {
+        if (effect.delayed) {
+            continue;
+        }
+        for (const QString &name : effect.triggers) {
+            const rules::ScriptAbility line = rules::effectTriggerLine(effect.face->svars.value(name), true);
+            if (line.api != QLatin1String("TapsForMana") ||
+                rules::ManaLinkSpec(line).staticText().trimmed() != QLatin1String("True")) {
+                continue;
+            }
+            if (const std::optional<rules::ManaBonus> bonus = rules::effectManaBonusOf(*effect.face, line)) {
+                // A source card that is gone (CR 113.7a) still leaves the face: run the line from that.
+                out.bonuses.append({effect.controller, effect.card, effect.face, *bonus, effect.sourceName});
+            }
+        }
+    }
+    for (const serverrules::EffectReplacementSource &effect : serverrules::effectReplacementSources(game, library)) {
+        for (const rules::ScriptAbility &r : effect.lines) {
+            const rules::ReplacementSpec::ManaProduce &line = rules::cachedReplacementSpec(*effect.face, r).manaProduce;
+            if (line.present && activeIn(line, QStringLiteral("Command"))) {
+                out.replacements.append({effect.controller, effect.card, true, line});
+            }
+        }
+    }
+    return out;
+}
+
+/// The board's tap modifier lines, kept for the open eval scope. A read inside a walk or a resolving ability's objects
+/// can see other faces, so it collects its own.
+std::shared_ptr<const TapModifierLines> tapModifierLines(Server_Game *game, const rules::CardScriptLibrary &library)
+{
+    serverrules::BoardEvalCache *cache =
+        serverrules::factsWalkFlags() == 0 ? serverrules::activeEvalCache(game, library) : nullptr;
+    if (cache && cache->tapModifiers) {
+        return cache->tapModifiers;
+    }
+    auto lines = std::make_shared<const TapModifierLines>(collectTapModifierLines(game, library));
+    if (cache) {
+        cache->tapModifiers = lines;
+    }
+    return lines;
+}
+
 /// The mana the ability adds beyond its own, from TapsForMana triggers of permanents on the table (MANA-S7).
 /// @p baseProduced is what the tapped permanent's own ability adds (before bonuses), and @p baseExact whether the
 /// server knows it exactly: `Produced$ Chosen` bonuses are matched against it.
@@ -1089,72 +1202,12 @@ QList<BonusMana> bonusesOf(Server_Game *game,
 {
     QList<BonusMana> added;
     const QList<Server_Player *> players = serverrules::livePlayers(game);
-    // Battlefield permanents hold the ordinary bonuses; a `TriggerZones$ Command` one (Sisay, a plane) is held by a
-    // card in the command zone and applies from there only. The two are never mixed: a commander's battlefield
-    // trigger must not fire from the command zone, nor a command-zone one from the battlefield.
-    struct BonusHolder
-    {
-        Server_Player *player;
-        const Server_Card *card;
-        bool commandZone;
+    const std::shared_ptr<const TapModifierLines> lines = tapModifierLines(game, library);
+    const auto nameOf = [](const TapModifierLines::Bonus &entry) {
+        return entry.source ? entry.source->getName() : entry.sourceName;
     };
-    QList<BonusHolder> holders;
-    for (Server_Player *holder : players) {
-        for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::COMMAND}) {
-            const Server_CardZone *zone = holder->getZones().value(zoneName, nullptr);
-            if (!zone) {
-                continue;
-            }
-            const bool fromCommand = qstrcmp(zoneName, ZoneNames::COMMAND) == 0;
-            for (const Server_Card *held : zone->getCards()) {
-                if (serverrules::exists(held)) {
-                    holders.append({holder, held, fromCommand});
-                }
-            }
-        }
-    }
-    struct HeldBonus
-    {
-        Server_Player *player;
-        const Server_Card *source; ///< null for an Effect whose source card is gone
-        const rules::CardFace *face;
-        rules::ManaBonus bonus;
-        QString name; ///< what a refusal calls the source
-    };
-    QList<HeldBonus> held;
-    for (const BonusHolder &entry : holders) {
-        const rules::CardFace *face = entry.card->getFaceDown() ? nullptr : serverrules::faceOf(library, entry.card);
-        if (!face) {
-            continue;
-        }
-        for (const rules::ManaBonus &bonus : rules::manaBonuses(*face)) {
-            if (bonus.commandZone == entry.commandZone) {
-                held.append({entry.player, entry.card, face, bonus, entry.card->getName()});
-            }
-        }
-    }
-    // The lines an end-of-turn Effect holds (High Tide): one bonus per Effect, so two casts add twice.
-    for (const serverrules::EffectTriggerSource &effect : serverrules::effectTriggerSources(game, library)) {
-        if (effect.delayed) {
-            continue;
-        }
-        for (const QString &name : effect.triggers) {
-            const rules::ScriptAbility line = rules::effectTriggerLine(effect.face->svars.value(name), true);
-            if (line.api != QLatin1String("TapsForMana") ||
-                rules::ManaLinkSpec(line).staticText().trimmed() != QLatin1String("True")) {
-                continue;
-            }
-            const std::optional<rules::ManaBonus> bonus = rules::effectManaBonusOf(*effect.face, line);
-            if (!bonus) {
-                continue;
-            }
-            // A source card that is gone (CR 113.7a) still leaves the face: run the line from that.
-            held.append({effect.controller, effect.card, effect.face, *bonus,
-                         effect.card ? effect.card->getName() : effect.sourceName});
-        }
-    }
-    for (const HeldBonus &entry : held) {
-        Server_Player *holder = entry.player;
+    for (const TapModifierLines::Bonus &entry : lines->bonuses) {
+        Server_Player *holder = entry.holder;
         const Server_Card *source = entry.source;
         const rules::CardFace *face = entry.face;
         const rules::ManaBonus &bonus = entry.bonus;
@@ -1171,7 +1224,7 @@ QList<BonusMana> bonusesOf(Server_Game *game,
             continue;
         }
         if (match == rules::Match::Unknown || !bonus.unsupported.isEmpty()) {
-            unreadable = entry.name;
+            unreadable = nameOf(entry);
             continue;
         }
         // The trigger's intervening-if gate (IsPresent$, PresentDefined$, CheckSVar$ ...) is judged now,
@@ -1182,7 +1235,7 @@ QList<BonusMana> bonusesOf(Server_Game *game,
                 continue;
             }
             if (gate == rules::Match::Unknown) {
-                unreadable = entry.name;
+                unreadable = nameOf(entry);
                 continue;
             }
         }
@@ -1190,7 +1243,7 @@ QList<BonusMana> bonusesOf(Server_Game *game,
             // CheckDefinedPlayer$ You.isMonarch and friends: who holds the designation the trigger names.
             rules::TriggerSpec::DesignationCondition designation = rules::TriggerSpec::DesignationCondition::None;
             if (!rules::eventparams::designationCondition(bonus.checkDefinedPlayer, designation)) {
-                unreadable = entry.name;
+                unreadable = nameOf(entry);
                 continue;
             }
             const bool initiative = designation == rules::TriggerSpec::DesignationCondition::YouHaveInitiative;
@@ -1203,7 +1256,7 @@ QList<BonusMana> bonusesOf(Server_Game *game,
         }
         if (bonus.producedChosen || !bonus.producedMatch.isEmpty()) {
             if (!baseExact) {
-                unreadable = entry.name; // which colour the tap makes is still a choice to be made
+                unreadable = nameOf(entry); // which colour the tap makes is still a choice to be made
                 continue;
             }
             const QChar chosen = source ? colorLetter(source->getChosenColor()) : QChar();
@@ -1222,7 +1275,7 @@ QList<BonusMana> bonusesOf(Server_Game *game,
             // The rider runs from a trigger token put on the battlefield holder's stack; a command-zone holder or a
             // vanished Effect source has no permanent to be its source, so the bonus is not automated rather than
             // half-run.
-            unreadable = entry.name;
+            unreadable = nameOf(entry);
             continue;
         }
         if (!bonus.riderSvar.isEmpty()) {
@@ -1438,9 +1491,9 @@ enum class Verdict
     Unknown,
 };
 
-/// Judges @p spec (a ProduceMana line held by @p holder; @p holderCard is its card on the battlefield, null for an
+/// Judges @p line (a ProduceMana line held by @p holder; @p holderCard is its card on the battlefield, null for an
 /// Effect) against @p source making @p amount mana for @p activator.
-Verdict lineVerdict(const rules::ReplacementSpec &spec,
+Verdict lineVerdict(const rules::ReplacementSpec::ManaProduce &line,
                     const rules::CardScriptLibrary &library,
                     Server_Player *holder,
                     const Server_Card *holderCard,
@@ -1449,7 +1502,6 @@ Verdict lineVerdict(const rules::ReplacementSpec &spec,
                     Server_Player *activator,
                     MadeBy madeBy)
 {
-    const rules::ReplacementSpec::ManaProduce &line = spec.manaProduce;
     if (line.spellOnly) {
         return Verdict::No; // a spell's mana is not made by a mana ability
     }
@@ -1488,12 +1540,6 @@ Verdict lineVerdict(const rules::ReplacementSpec &spec,
     return Verdict::Yes;
 }
 
-bool activeIn(const rules::ReplacementSpec &spec, const QString &zone)
-{
-    const QStringList &zones = spec.manaProduce.activeZones;
-    return zones.isEmpty() || zones.contains(zone);
-}
-
 /// A ProduceMana line that could apply, with its holder's name.
 struct MayApply
 {
@@ -1524,32 +1570,12 @@ QList<MayApply> gather(Server_Game *game,
                        MadeBy madeBy)
 {
     QList<MayApply> out;
-    for (const auto &[holder, card] : serverrules::permanentsInPlay(game)) {
-        const rules::CardFace *face =
-            card->getFaceDown() || card->isOfferedTrigger() ? nullptr : serverrules::faceOf(library, card);
-        for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
-            const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*face, r);
-            if (!spec.manaProduce.present || !activeIn(spec, QStringLiteral("Battlefield"))) {
-                continue;
-            }
-            const Verdict verdict = lineVerdict(spec, library, holder, card, nullptr, source, activator, madeBy);
-            if (verdict != Verdict::No) {
-                out.append({card->getName(), spec.manaProduce, verdict});
-            }
-        }
-    }
-    for (const serverrules::EffectReplacementSource &effect : serverrules::effectReplacementSources(game, library)) {
-        for (const rules::ScriptAbility &r : effect.lines) {
-            const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*effect.face, r);
-            if (!spec.manaProduce.present || !activeIn(spec, QStringLiteral("Command"))) {
-                continue;
-            }
-            const Verdict verdict =
-                lineVerdict(spec, library, effect.controller, nullptr, effect.card, source, activator, madeBy);
-            if (verdict != Verdict::No) {
-                out.append(
-                    {effect.card ? effect.card->getName() : QStringLiteral("an effect"), spec.manaProduce, verdict});
-            }
+    const std::shared_ptr<const TapModifierLines> lines = tapModifierLines(game, library);
+    for (const TapModifierLines::Replacement &held : lines->replacements) {
+        const Verdict verdict = lineVerdict(held.line, library, held.holder, held.byEffect ? nullptr : held.card,
+                                            held.byEffect ? held.card : nullptr, source, activator, madeBy);
+        if (verdict != Verdict::No) {
+            out.append({held.card ? held.card->getName() : QStringLiteral("an effect"), held.line, verdict});
         }
     }
     return out;
@@ -2667,30 +2693,8 @@ QString inWubrgcOrder(const QString &letters)
 /// TapsForMana bonus). Without one, summary() has no need to work through them card by card.
 bool anyTapModifier(Server_Game *game, const rules::CardScriptLibrary &library)
 {
-    if (!serverrules::effectTriggerSources(game, library).isEmpty() ||
-        !serverrules::effectReplacementSources(game, library).isEmpty()) {
-        return true;
-    }
-    for (Server_Player *holder : serverrules::livePlayers(game)) {
-        for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::COMMAND}) {
-            const Server_CardZone *zone = holder->getZones().value(zoneName, nullptr);
-            for (const Server_Card *held : zone ? zone->getCards() : QList<Server_Card *>()) {
-                const rules::CardFace *face = held->getFaceDown() ? nullptr : serverrules::faceOf(library, held);
-                if (!face) {
-                    continue;
-                }
-                if (!rules::manaBonuses(*face).isEmpty()) {
-                    return true;
-                }
-                for (const rules::ScriptAbility &r : face->replacements) {
-                    if (rules::cachedReplacementSpec(*face, r).manaProduce.present) {
-                        return true;
-                    }
-                }
-            }
-        }
-    }
-    return false;
+    const std::shared_ptr<const TapModifierLines> lines = tapModifierLines(game, library);
+    return !lines->bonuses.isEmpty() || !lines->replacements.isEmpty();
 }
 
 /// Puts @p letters (all of them when not @p choose, else the kinds to pick from) in the summary's shape.

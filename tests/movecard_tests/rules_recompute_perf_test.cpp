@@ -24,6 +24,7 @@
 #include "game/server_keyword_statics.h"
 #include "game/server_lost_abilities.h"
 #include "game/server_mana.h"
+#include "game/server_phasing.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
 #include "server_abstractuserinterface.h"
@@ -68,6 +69,7 @@
 #include <libcockatrice/protocol/pb/response_combat_damage_plan.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/response_valid_targets.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card_mana.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
@@ -328,6 +330,26 @@ const char *kScripts[][2] = {
                          "SVar:Urge:Mode$ Continuous | Affected$ Creature.OppCtrl | Goad$ True\n"},
     {"test_captain", "Name:Test Captain\nManaCost:2 W\nTypes:Creature Human\nPT:2/2\nK:Haste\n"
                      "S:Mode$ AttackVigilance | ValidCard$ Creature.YouCtrl+Other | IsPresent$ Card.Self+untapped\n"},
+    // #4887: the lines of Mirari's Wake, Crypt Ghast, Mana Reflection, High Tide and Chromatic Lantern.
+    {"test_wake", "Name:Test Wake\nManaCost:3 G W\nTypes:Enchantment\n"
+                  "T:Mode$ TapsForMana | ValidCard$ Land | Activator$ You | Execute$ TrigMana | "
+                  "TriggerZones$ Battlefield | Static$ True\n"
+                  "SVar:TrigMana:DB$ ManaReflected | ColorOrType$ Type | ReflectProperty$ Produced | Defined$ You\n"},
+    {"test_ghast", "Name:Test Ghast\nManaCost:3 B\nTypes:Creature Spirit\nPT:2/2\n"
+                   "T:Mode$ TapsForMana | ValidCard$ Forest | Activator$ You | Execute$ TrigMana | "
+                   "TriggerZones$ Battlefield | Static$ True\n"
+                   "SVar:TrigMana:DB$ Mana | Produced$ B | Amount$ 1\n"},
+    {"test_reflection", "Name:Test Reflection\nManaCost:4 G G\nTypes:Enchantment\n"
+                        "R:Event$ ProduceMana | ActiveZones$ Battlefield | ValidActivator$ You | "
+                        "ValidCard$ Permanent | ReplaceWith$ ProduceTwice\n"
+                        "SVar:ProduceTwice:DB$ ReplaceMana | ReplaceAmount$ 2\n"},
+    {"test_tide", "Name:Test Tide\nManaCost:U\nTypes:Instant\nA:SP$ Effect | Triggers$ ForestTrigger\n"
+                  "SVar:ForestTrigger:Mode$ TapsForMana | ValidCard$ Forest | Execute$ TrigMana | Static$ True\n"
+                  "SVar:TrigMana:DB$ Mana | Produced$ U | Amount$ 1 | Defined$ TriggeredActivator\n"},
+    {"test_lantern", "Name:Test Lantern\nManaCost:3\nTypes:Artifact\n"
+                     "S:Mode$ Continuous | Affected$ Land.YouCtrl | AddAbility$ AnyMana\n"
+                     "SVar:AnyMana:AB$ Mana | Cost$ T | Produced$ Any | Amount$ 1\n"
+                     "A:AB$ Mana | Cost$ T | Produced$ Any\n"},
     {"test_lost_lender", "Name:Test Lost Lender\nManaCost:2 R\nTypes:Enchantment\n"
                          "S:Mode$ Continuous | Affected$ Card.Self | AddStaticAbility$ Nowhere\n"},
 };
@@ -579,6 +601,70 @@ protected:
         // Prime initial statics once.
         GameEventStorage ges;
         game->recomputeStatics(ges);
+    }
+
+    /// 800 permanents, half of them mana sources.
+    void fillManaBoard()
+    {
+        // Put straight onto the battlefield: 800 moves would each recompute the board, and an established board has no
+        // summoning-sick creatures.
+        const QStringList names{QStringLiteral("Test Forest"), QStringLiteral("Test Mana Elf"),
+                                QStringLiteral("Test Bear"), QStringLiteral("Test Bear")};
+        for (int p = 0; p < 4; ++p) {
+            Server_CardZone *table = zone(players[p], ZoneNames::TABLE);
+            for (int i = 0; i < 200; ++i) {
+                table->insertCard(new Server_Card({names[i % 4], QString()}, players[p]->newCardId(), 0, 0), i * 3, 0);
+            }
+        }
+    }
+
+    /// The fastest of five recomputes that change nothing.
+    double quietRecomputeMs()
+    {
+        GameEventStorage settle;
+        game->recomputeStatics(settle);
+        double best = 0;
+        for (int i = 0; i < 5; ++i) {
+            GameEventStorage quiet;
+            const auto start = std::chrono::steady_clock::now();
+            game->recomputeStatics(quiet);
+            const double ms =
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+            best = i == 0 ? ms : qMin(best, ms);
+        }
+        return best;
+    }
+
+    /// Resolves the spell @p name for the first player.
+    void resolveSpell(const QString &name)
+    {
+        Server_Card *spell = makeCard(players[0], name, ZoneNames::STACK);
+        ASSERT_NE(spell, nullptr);
+        GameCommand cmd;
+        cmd.MutableExtension(Command_ResolveCard::ext)->set_card_id(spell->getId());
+        ASSERT_EQ(send(players[0], cmd), Response::RespOk);
+    }
+
+    /// The mana summaries of everything on the battlefield, asked in one scope, one line per card.
+    QStringList manaSummaries(bool cacheEnabled)
+    {
+        serverrules::setEvalCacheEnabledForTest(cacheEnabled);
+        QStringList out;
+        {
+            const serverrules::BoardEvalScope scope(game, server.library);
+            for (Server_Player *player : players) {
+                const ManaTapper tapper(game, player, server.library);
+                for (Server_Card *card : zone(player, ZoneNames::TABLE)->getCards()) {
+                    ServerInfo_CardMana mana;
+                    if (const auto summary = tapper.summary(card)) {
+                        summary->fillProto(&mana);
+                    }
+                    out << card->getName() + QStringLiteral(": ") + QString::fromStdString(mana.ShortDebugString());
+                }
+            }
+        }
+        serverrules::setEvalCacheEnabledForTest(true);
+        return out;
     }
 
     /// #4319: what the statics on the board make of @p card: P/T, keywords and whether it is goaded.
@@ -1440,16 +1526,7 @@ TEST_F(RulesRecomputePerfTest, ActivationRestrictionsAreTheSameCachedAndUncached
 // nothing and stays within the limit above.
 TEST_F(RulesRecomputePerfTest, ManaSummariesOnAnEightHundredPermanentBoard)
 {
-    // Put straight onto the battlefield: 800 moves would each recompute the board, and an established board has no
-    // summoning-sick creatures.
-    const QStringList names{QStringLiteral("Test Forest"), QStringLiteral("Test Mana Elf"), QStringLiteral("Test Bear"),
-                            QStringLiteral("Test Bear")};
-    for (int p = 0; p < 4; ++p) {
-        Server_CardZone *table = zone(players[p], ZoneNames::TABLE);
-        for (int i = 0; i < 200; ++i) {
-            table->insertCard(new Server_Card({names[i % 4], QString()}, players[p]->newCardId(), 0, 0), i * 3, 0);
-        }
-    }
+    fillManaBoard();
     GameEventStorage settle;
     game->recomputeStatics(settle);
     GameEventStorage quiet;
@@ -1466,6 +1543,126 @@ TEST_F(RulesRecomputePerfTest, ManaSummariesOnAnEightHundredPermanentBoard)
         // fails.
         EXPECT_LT(quietMs, 600.0);
     }
+}
+
+// #4887: the same board with a permanent that adds mana to every tap of a land, and one that gives lands a five-colour
+// ability: the board's bonus lines are collected once, not once per source and per colour.
+TEST_F(RulesRecomputePerfTest, ManaSummariesWithATapBonusAndAManaGrant)
+{
+    fillManaBoard();
+    const double plainMs = quietRecomputeMs();
+    ASSERT_NE(makeCard(players[0], QStringLiteral("Test Lantern")), nullptr);
+    const double lanternMs = quietRecomputeMs();
+    ASSERT_NE(makeCard(players[0], QStringLiteral("Test Wake")), nullptr);
+    const double bothMs = quietRecomputeMs();
+    EXPECT_TRUE(manaSummaries(true).join(QLatin1Char('\n')).contains(QStringLiteral("amount: 2")));
+    std::cerr << "[PERF] 800 permanents, quiet recompute: " << plainMs << " ms, with a mana grant " << lanternMs
+              << " ms, with a tap bonus too " << bothMs << " ms" << std::endl;
+    if (kTimeAndSizeHold) {
+        EXPECT_LT(bothMs, 600.0);
+    }
+}
+
+// #4887: Effects that have nothing to do with mana don't send every source through the bonuses and replacements.
+TEST_F(RulesRecomputePerfTest, ManaSummariesWithUnrelatedEffects)
+{
+    fillManaBoard();
+    const double plainMs = quietRecomputeMs();
+    resolveSpell(QStringLiteral("Test Move Effect"));
+    ASSERT_FALSE(serverrules::effectReplacementSources(game, server.library).isEmpty());
+    const double effectMs = quietRecomputeMs();
+    std::cerr << "[PERF] 800 permanents, quiet recompute: " << plainMs << " ms, with an unrelated Effect " << effectMs
+              << " ms" << std::endl;
+    if (kTimeAndSizeHold) {
+        EXPECT_LT(effectMs, 600.0);
+    }
+}
+
+// #4887: the kept bonus and ProduceMana lines give the answers a fresh walk gives, for each kind of holder, twice over,
+// and after each holder phases out, turns face down or changes control.
+TEST_F(RulesRecomputePerfTest, CachedAndUncachedManaSummariesAgree)
+{
+    for (int p = 0; p < 2; ++p) {
+        for (const char *name : {"Test Forest", "Test Forest", "Test Mana Elf", "Test Bear"}) {
+            ASSERT_NE(makeCard(players[p], QString::fromLatin1(name)), nullptr);
+        }
+    }
+    QStringList last = manaSummaries(true);
+    EXPECT_EQ(last, manaSummaries(false));
+    const auto changedAndAgrees = [&](const char *what) {
+        const QStringList now = manaSummaries(true);
+        EXPECT_EQ(now, manaSummaries(false)) << what;
+        EXPECT_NE(now, last) << what;
+        last = now;
+    };
+    for (const char *name : {"Test Wake", "Test Ghast", "Test Reflection", "Test Wake", "Test Lantern"}) {
+        Server_Card *card = makeCard(players[0], QString::fromLatin1(name));
+        ASSERT_NE(card, nullptr);
+        changedAndAgrees(name);
+        card->setFaceDown(true);
+        changedAndAgrees("face down");
+        card->setFaceDown(false);
+        changedAndAgrees("face up");
+        GameEventStorage ges;
+        phasing::phaseOut(ges, card);
+        changedAndAgrees("phased out");
+        phasing::phaseIn(ges, card);
+        changedAndAgrees("phased in");
+    }
+    resolveSpell(QStringLiteral("Test Tide"));
+    changedAndAgrees("one Effect");
+    resolveSpell(QStringLiteral("Test Tide"));
+    changedAndAgrees("two Effects");
+    resolveSpell(QStringLiteral("Test Move Effect"));
+    EXPECT_EQ(manaSummaries(true), last);
+    EXPECT_EQ(manaSummaries(false), last);
+}
+
+// #4887: one scope held over the changes never serves the lines of the board as it was.
+TEST_F(RulesRecomputePerfTest, OneScopeSeesATapBonusComeAndGo)
+{
+    Server_Card *forest = makeCard(players[0], QStringLiteral("Test Forest"));
+    ASSERT_NE(forest, nullptr);
+    const serverrules::BoardEvalScope scope(game, server.library);
+    const auto says = [&] {
+        ServerInfo_CardMana mana;
+        if (const auto summary = ManaTapper(game, players[0], server.library).summary(forest)) {
+            summary->fillProto(&mana);
+        }
+        return mana.abilities_size() == 1 ? mana.abilities(0).produces() + std::to_string(mana.abilities(0).amount())
+                                          : std::string();
+    };
+    EXPECT_EQ(says(), "G1");
+    for (const char *name : {"Test Wake", "Test Reflection"}) {
+        Server_Card *card = makeCard(players[0], QString::fromLatin1(name));
+        ASSERT_NE(card, nullptr);
+        EXPECT_EQ(says(), "G2") << name;
+        card->setFaceDown(true);
+        EXPECT_EQ(says(), "G1") << name << " face down";
+        card->setFaceDown(false);
+        EXPECT_EQ(says(), "G2") << name << " face up";
+        GameEventStorage ges;
+        phasing::phaseOut(ges, card);
+        EXPECT_EQ(says(), "G1") << name << " phased out";
+        phasing::phaseIn(ges, card);
+        EXPECT_EQ(says(), "G2") << name << " phased in";
+        const auto moveTo = [&](Server_Player *from, Server_Player *to, const char *zoneName) {
+            CardToMove move;
+            move.set_card_id(card->getId());
+            EXPECT_EQ(from->moveCard(ges, zone(from, ZoneNames::TABLE), {&move}, zone(to, zoneName), 0, 0),
+                      Response::RespOk);
+        };
+        moveTo(players[0], players[1], ZoneNames::TABLE);
+        EXPECT_EQ(says(), "G1") << name << " under another player's control";
+        moveTo(players[1], players[0], ZoneNames::TABLE);
+        EXPECT_EQ(says(), "G2") << name << " back";
+        moveTo(players[0], players[0], ZoneNames::GRAVE);
+        EXPECT_EQ(says(), "G1") << name << " gone";
+    }
+    resolveSpell(QStringLiteral("Test Move Effect"));
+    EXPECT_EQ(says(), "G1");
+    resolveSpell(QStringLiteral("Test Tide"));
+    EXPECT_EQ(says(), "UG1");
 }
 
 // Event_CardEffectsChanged: with many tokens, four devotion gods and keyword lords, a recompute that changes nothing
