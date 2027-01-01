@@ -44,11 +44,10 @@ struct PromptSpec
         PickPlayer = 1,
         PickCards = 2,
         PickMode = 3,
-        PickText = 4,   ///< Answer is one typed card name (no options); nameFilter says which cards may be named
-        Divide = 5,     ///< answer is one amount per option, in order: each >= min, together exactly total
-        OrderCards = 6, ///< answer lists every option once, in the order wanted
-        UnlessPay =
-            7, ///< "pay or let the effect happen": options `pay` and `decline`, answered by responderId
+        PickText = 4,    ///< Answer is one typed card name (no options); nameFilter says which cards may be named
+        Divide = 5,      ///< answer is one amount per option, in order: each >= min, together exactly total
+        OrderCards = 6,  ///< answer lists every option once, in the order wanted
+        UnlessPay = 7,   ///< "pay or let the effect happen": options `pay` and `decline`, answered by responderId
         PickAmounts = 8, ///< answer is one amount per option, in order: each in [0, option.max], sum in [min, max]
     } kind = Confirm;
     int responderId = -1; ///< who answers; -1 is the caster

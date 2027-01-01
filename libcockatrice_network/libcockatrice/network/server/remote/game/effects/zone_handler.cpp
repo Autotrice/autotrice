@@ -2588,11 +2588,10 @@ public:
                    !effecthandlers::targetedPlayers(ctx).isEmpty()) {
             const rules::TargetSpec aimed = rules::TargetSpec::parse(rules::ZoneLinkSpec(link).validTgts(), true);
             const rules::ZoneMoveSpec::Zone from = spec.origins.first();
-            playerPick =
-                aimed.players != rules::TargetSpec::None && !aimed.hasCards &&
-                (from == rules::ZoneMoveSpec::Zone::Hand || from == rules::ZoneMoveSpec::Zone::Graveyard ||
-                 from == rules::ZoneMoveSpec::Zone::Library || // The caster searches that player's library
-                 (from == rules::ZoneMoveSpec::Zone::Battlefield && !spec.changeType.isEmpty()));
+            playerPick = aimed.players != rules::TargetSpec::None && !aimed.hasCards &&
+                         (from == rules::ZoneMoveSpec::Zone::Hand || from == rules::ZoneMoveSpec::Zone::Graveyard ||
+                          from == rules::ZoneMoveSpec::Zone::Library || // The caster searches that player's library
+                          (from == rules::ZoneMoveSpec::Zone::Battlefield && !spec.changeType.isEmpty()));
         }
         const bool picking = !ctx.targeted || playerPick;
         // An untargeted hidden pick from the caster's exile reads ForgetChanged$ itself (planChosen).
@@ -4952,8 +4951,7 @@ private:
             !rules::eachChangeTypes(spec.changeType.isEmpty() ? QStringLiteral("Card") : spec.changeType).isEmpty()) {
             return manual; // an EACH pick asks once per type: the limit is on all of them together
         }
-        Server_Player *caster =
-            who ? who : ctx.caster; // DefinedPlayer$ names whose zone and choice it is
+        Server_Player *caster = who ? who : ctx.caster; // DefinedPlayer$ names whose zone and choice it is
         Server_CardZone *source = caster ? caster->getZones().value(origin) : nullptr;
         if (!source) {
             return QStringLiteral("the %1 is unavailable").arg(origin);

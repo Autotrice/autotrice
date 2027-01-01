@@ -406,8 +406,8 @@ private:
     Server_Player *hostController;          ///< whose battlefield attachHost is on
     Server_Player *attachPlayer;            ///< `AttachedToPlayer$`: the player the Curse is attached to, or null
     bool faceDown;                          ///< `ExileFaceDown$ True`: the picked cards are exiled face down
-    Server_Player *enterer; ///< `GainControl$ True`: who receives the found cards on the battlefield
-    QString counterType;    ///< `WithCountersType$`: counters each found card enters with.
+    Server_Player *enterer;                 ///< `GainControl$ True`: who receives the found cards on the battlefield
+    QString counterType;                    ///< `WithCountersType$`: counters each found card enters with.
     int counterAmount;      ///< `WithCountersAmount$` (1 when only the type is given).
     enum class Search
     {

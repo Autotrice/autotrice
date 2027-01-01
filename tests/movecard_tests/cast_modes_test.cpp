@@ -1,5 +1,6 @@
 /** @file cast_modes_test.cpp
- *  @brief A Charm spell's modes are chosen when it is cast and stored on the stack card. Real Forge scripts need FORGE_CARDSFOLDER.
+ *  @brief A Charm spell's modes are chosen when it is cast and stored on the stack card. Real Forge scripts need
+ * FORGE_CARDSFOLDER.
  *  @ingroup Tests
  */
 

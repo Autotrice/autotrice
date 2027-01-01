@@ -248,8 +248,7 @@ QString runResolveSegment(SegmentContext &seg,
     // A creature a handler damages joins the lethal-damage pass at the end, like one DealDamage hit.
     const auto markPlannedDamage = [&damage](Server_Card *c, int amount) { damage.markPlannedDamage(c, amount); };
     int tokensPlanned = 0;
-    int nextTokenGroup =
-        seg.nextTokenGroup; // Ids of the token groups a RememberTokens link files its tokens under
+    int nextTokenGroup = seg.nextTokenGroup;   // Ids of the token groups a RememberTokens link files its tokens under
     QList<rules::CardFacts> plannedTokenFacts; // one per token the Token links so far plan (see EffectPlanContext)
     int supportedEffects = seg.supportedEffects;
     bool spellPlaced = false; // a handler moves the spell itself (EffectPlan::placesSpell)

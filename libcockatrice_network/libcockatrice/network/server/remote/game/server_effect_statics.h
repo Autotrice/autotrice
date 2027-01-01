@@ -40,8 +40,8 @@ struct EffectStatic
     int sourceCardId = -1;    ///< that card, wherever it is now (the graveyard once a spell has resolved)
     QStringList statics;      ///< the SVars of the source's script that hold the static lines; empty for triggers only
     QStringList replacements; ///< The SVars of the source's script that hold the effect's replacement lines
-    int id = -1;          ///< Assigned by Server_Game::addEffectStatic; offered triggers name their effect by it
-    QStringList triggers; ///< The SVars of the source's script that hold the effect's trigger lines
+    int id = -1;              ///< Assigned by Server_Game::addEffectStatic; offered triggers name their effect by it
+    QStringList triggers;     ///< The SVars of the source's script that hold the effect's trigger lines
     /// the SVars `Abilities$` names, activated abilities the effect object itself has. They are
     /// offered on @ref emblemCardId, the display card in its controller's command zone, like a permanent's.
     QStringList abilities;
@@ -65,8 +65,8 @@ struct EffectStatic
     /// The names the remembered cards had when the effect was made: `sharesNameWith Remembered` in a "can't be cast"
     /// line keeps them after the card has moved on (Reflector Mage). Empty when a card that leaves is forgotten.
     QStringList rememberedNames;
-    bool exileOnMoved = false;          ///< The effect ends when a remembered card leaves its zone
-    bool forgetOnMoved = false;         ///< A remembered card that leaves its zone is dropped from the set
+    bool exileOnMoved = false;  ///< The effect ends when a remembered card leaves its zone
+    bool forgetOnMoved = false; ///< A remembered card that leaves its zone is dropped from the set
     bool forgetOnPhasedIn =
         false;                  ///< a remembered card that is phased in is dropped; the effect ends when none is left
     bool phaseInTapped = false; ///< forgetOnPhasedIn: the cards it holds phase in tapped when its source is gone
@@ -142,8 +142,8 @@ struct EffectStatic
     /// its chain when the offer resolves. Null for an effect no trigger spawned.
     std::shared_ptr<const TriggerEventRecord> spawnerEvent;
     /// The last known information of a copy of a spell, or of a token whose ability made this effect (both
-    /// stop existing when they leave their zone). In no zone's card list; effectSourceCard returns it once the source is
-    /// gone. Null for every other source and for an effect tied to its host. Not part of an entry's identity.
+    /// stop existing when they leave their zone). In no zone's card list; effectSourceCard returns it once the source
+    /// is gone. Null for every other source and for an effect tied to its host. Not part of an entry's identity.
     std::shared_ptr<Server_Card> spellCopy;
     bool armed =
         true; ///< false until the end of the turn it was made in (NextTurn$): a lapsing entry is kept till then
@@ -264,8 +264,7 @@ struct EffectStaticSource
     QString sourceName;                    ///< captured name, valid even when @ref card is null
     bool remembers = false;                ///< The static reads `IsRemembered` from @ref remembered
     QList<const Server_Card *> remembered = {}; ///< the remembered cards still in their zones
-    bool remembersPlayer =
-        false; ///< The static reads `ControlledBy Remembered` from @ref rememberedPlayers
+    bool remembersPlayer = false;      ///< The static reads `ControlledBy Remembered` from @ref rememberedPlayers
     QList<int> rememberedPlayers = {}; ///< the remembered players still in the game
     quint64 timestamp = 0;             ///< TIMESTAMPS (CR 613.7): from EffectStatic::timestamp
     std::optional<int> chosenNumber;   ///< `SetChosenNumber$`: read by a cost static as `Count$ChosenNumber`
@@ -424,7 +423,7 @@ struct EffectReplacementSource
     /// Parallel to @ref lines: a `Moved` line whose `ValidCard$` is `.IsRemembered` (the moving card is judged
     /// against @ref remembered).
     QList<bool> needsRememberedCard;
-    QList<int> rememberedPlayers; ///< The remembered players still in the game, as EffectStaticSource has them
+    QList<int> rememberedPlayers;    ///< The remembered players still in the game, as EffectStaticSource has them
     std::optional<int> chosenNumber; ///< `SetChosenNumber$`: read by a line as `Count$ChosenNumber`
     QString chosenColor;             ///< the spell's chosen colour, read by a line as `ChosenColor`
     QString chosenName;              ///< the spell's chosen name, read by a line as `NamedCard`

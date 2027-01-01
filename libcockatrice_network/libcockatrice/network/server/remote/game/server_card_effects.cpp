@@ -798,8 +798,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     QStringList fullReasons;
     Server_Card *&sourcePermanent =
         expansion.sourcePermanent; // the card an offered trigger came from, if it is still around
-    bool &delayedRemembers =
-        expansion.delayedRemembers; // The offered trigger is a delayed one that carries cards
+    bool &delayedRemembers = expansion.delayedRemembers; // The offered trigger is a delayed one that carries cards
     QList<Server_Card *> &delayedCards = expansion.delayedCards;
     QHash<const Server_Card *, int> &delayedVoteCounts =
         expansion.delayedVoteCounts;                   // Votes per remembered card (cardVote)
@@ -814,8 +813,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // `Count$ChosenNumber`.
     std::optional<int> &delayedChosenNumber = expansion.delayedChosenNumber;
     bool typeCyclingOffer = false;
-    bool &conditionLapsed =
-        expansion.conditionLapsed; // The trigger's intervening-if is false now; it does nothing
+    bool &conditionLapsed = expansion.conditionLapsed; // The trigger's intervening-if is false now; it does nothing
     bool &wardOffer = expansion.wardOffer;
     bool auraSpell = false; // an Aura with only `K:Enchant:`: with no arrow its target is picked
     QString wardCost;
@@ -1382,8 +1380,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // then keeps or drops.
     QList<std::tuple<int, int, int>> &unlessSubRanges = expansion.unlessSubRanges;
     bool &halted = expansion.halted;
-    bool &retireOfferedEffect =
-        expansion.retireOfferedEffect; // The Effect's static chain exiles the Effect itself
+    bool &retireOfferedEffect = expansion.retireOfferedEffect; // The Effect's static chain exiles the Effect itself
     expansion.playerWasChosen = chosenPlayerIdAtStack >= 0;
     bool &playerWasChosen = expansion.playerWasChosen;   // the permanent's own entering choice counts
     bool &playerPickedHere = expansion.playerPickedHere; // a ChoosePlayer link of this chain picked one
@@ -3550,8 +3547,7 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
     }
     if (!undoStep.leftBattlefield.isEmpty()) {
         if (CombatAdvance *advance = game->activeCombatAdvance(); advance && advance->blockedBy.isEmpty()) {
-            advance->blockedBy =
-                QStringLiteral("a delayed trigger of the step change moved a permanent");
+            advance->blockedBy = QStringLiteral("a delayed trigger of the step change moved a permanent");
         }
         game->offerTriggers(ges); // dies / leaves triggers of what just left
     }

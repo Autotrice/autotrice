@@ -73,8 +73,7 @@ struct PlanArmContext
     QList<Step> &steps;
     int &supportedEffects;
     QStringList &skippedWarnings;
-    QSet<const Server_Card *>
-        dyingExile{}; ///< Creatures planDyingExile marked (not in the aggregate init)
+    QSet<const Server_Card *> dyingExile{}; ///< Creatures planDyingExile marked (not in the aggregate init)
 };
 
 /// effects/discard_sacrifice_arm.cpp: notes that @p exploiter is about to exploit @p sacrificed, both

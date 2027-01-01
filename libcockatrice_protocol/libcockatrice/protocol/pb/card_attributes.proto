@@ -18,8 +18,8 @@ enum CardAttribute {
     // or by a Phases effect; cleared when it phases in at its controller's untap step or when it leaves the battlefield
     AttrPhasedOut = 12;
     // "1" when the permanent has Haste right now (script, until-end-of-turn grants, continuous statics),
-    // "0" when it stopped; server-sent only, recomputed after every command (the live form of ServerInfo_Card.has_haste).
-    // A client treats a summoning-sick creature with haste as able to attack and tap.
+    // "0" when it stopped; server-sent only, recomputed after every command (the live form of
+    // ServerInfo_Card.has_haste). A client treats a summoning-sick creature with haste as able to attack and tap.
     AttrHasHaste = 13;
     // Server-sent only, on a card in exile: "<player id>:<card id>:<1 if it returns when that permanent
     // leaves, else 0>" when a permanent on the battlefield holds it (the live form of ServerInfo_Card.exiled_by_*),

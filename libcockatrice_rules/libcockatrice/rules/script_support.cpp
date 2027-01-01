@@ -3836,8 +3836,7 @@ void checkParams(const ScriptAbility &ability,
                    !((ability.api == QLatin1String("Pump") || ability.api == QLatin1String("PumpAll")) &&
                      (key == QLatin1String("NumAtt") || key == QLatin1String("NumDef")) &&
                      (value.trimmed() == QLatin1String("Double") ||
-                      value.trimmed() ==
-                          QLatin1String("Triple"))) && // Each subject's own power (toughness)
+                      value.trimmed() == QLatin1String("Triple"))) && // Each subject's own power (toughness)
                    !amountIsComputable(ability, key, value, svars, triggerScope, hasTarget)) {
             appendAmountReasons(reasons, ability, key, value, svars,
                                 QStringLiteral("expr:%1.%2").arg(ability.api, key));
@@ -6689,8 +6688,7 @@ void checkChain(const CardFace &face,
     }
     if (ability.api == QLatin1String("ChangeZone") &&
         ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TargetedController") &&
-        targeted == 0 &&
-        !ability.has(QStringLiteral("ValidTgts"))) { // The link's own target names the controller
+        targeted == 0 && !ability.has(QStringLiteral("ValidTgts"))) { // The link's own target names the controller
         reasons.append(QStringLiteral("param:ChangeZone.DefinedPlayer"));
     }
     // `DefinedPlayer$ Targeted / TargetedOwner` names the player an earlier link targeted (or the owner of its

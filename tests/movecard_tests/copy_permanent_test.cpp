@@ -244,10 +244,10 @@ TEST_F(CopyTest, SupportCheck)
                     .isEmpty());
     EXPECT_FALSE(reasons("DB$ Clone | Choices$ Creature.Other | AddKeywords$ Ward:2").isEmpty());
     EXPECT_TRUE(reasons("DB$ Clone | Choices$ Creature.Other | NonLegendary$ True | SetColor$ Black").isEmpty());
-    EXPECT_TRUE(reasons("DB$ Clone | Choices$ Creature.Other | Duration$ UntilEndOfTurn")
-                    .isEmpty()); // Reverts at cleanup
-    EXPECT_TRUE(reasons("DB$ Clone | Choices$ Creature.Other | Duration$ UntilHostLeavesPlay")
-                    .isEmpty()); // Tied to the source
+    EXPECT_TRUE(
+        reasons("DB$ Clone | Choices$ Creature.Other | Duration$ UntilEndOfTurn").isEmpty()); // Reverts at cleanup
+    EXPECT_TRUE(
+        reasons("DB$ Clone | Choices$ Creature.Other | Duration$ UntilHostLeavesPlay").isEmpty()); // Tied to the source
 }
 
 // A subject the CopyPermanent handler cannot copy ends in a refusal reason, never in a silent no-op.

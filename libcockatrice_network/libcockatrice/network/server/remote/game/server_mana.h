@@ -258,8 +258,7 @@ struct ManaRecord
     /// trigger offers find no line that reads the note (Server_Player::clearTappedNote).
     bool tappedNoted = false;
     int tappedNoteResolveId = -1;
-    bool paidRecorded =
-        false; ///< PayCost: the payment set the ability token's paid-card facts; undoing clears them
+    bool paidRecorded = false; ///< PayCost: the payment set the ability token's paid-card facts; undoing clears them
     /// PayCost: what each creature tapped to saddle remembered before the payment (card id, epoch, Mount
     /// ids); undoing the payment puts it back.
     struct SaddlerBefore
@@ -438,8 +437,8 @@ struct ManaTapResult
     bool restricted = false;            ///< the ability's mana is restricted; it was added as plain mana
     rules::ManaRestriction restriction; ///< That restriction, read by CostPayer to warn about a mismatch
     bool restrictionMixed = false;      ///< several abilities with different restrictions were combined
-    bool convoke = false; ///< A creature tapped to help cast a spell; its "mana" is not mana (no
-                          ///< tapped-for-mana event)
+    bool convoke = false;               ///< A creature tapped to help cast a spell; its "mana" is not mana (no
+                                        ///< tapped-for-mana event)
     /// The ability's cost has more than `T` and life (mana from the pool, or a sacrifice): Command_PayCost's taps
     /// refuse it, because its payment is not part of paying a spell.
     bool extraCost = false;

@@ -4779,8 +4779,7 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
                 why << QStringLiteral("the cycling cost was not paid");
             }
             gaplog::noteResolveGap(game, QStringLiteral("refused:cost-pay"), card->getName(), {}, {},
-                                   why.join(QStringLiteral("; ")),
-                                   QStringLiteral("cost"));
+                                   why.join(QStringLiteral("; ")), QStringLiteral("cost"));
             game->enqueueRefusal(
                 gaplog::resolveRefusedNotice(card->getId(), cardName, {}, why.join(QStringLiteral("; ")), true),
                 playerId, card, ges);
@@ -4976,8 +4975,7 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
     if (!refusal.isEmpty()) {
         if (unsupported) {
             gaplog::noteResolveGap(game, QStringLiteral("refused:unearth"), cardName, QStringLiteral("unearth"), {},
-                                   refusal,
-                                   QStringLiteral("activate"));
+                                   refusal, QStringLiteral("activate"));
         }
         ges.enqueueGameEvent(gaplog::resolveRefusedNotice(card->getId(), cardName, {}, refusal, true), playerId);
         return unsupported ? Response::RespFunctionNotAllowed : Response::RespContextError;
@@ -5011,8 +5009,7 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
                 why << QStringLiteral("the unearth cost was not paid");
             }
             gaplog::noteResolveGap(game, QStringLiteral("refused:cost-pay"), card->getName(), {}, {},
-                                   why.join(QStringLiteral("; ")),
-                                   QStringLiteral("cost"));
+                                   why.join(QStringLiteral("; ")), QStringLiteral("cost"));
             ges.enqueueGameEvent(
                 gaplog::resolveRefusedNotice(card->getId(), cardName, {}, why.join(QStringLiteral("; ")), true),
                 playerId);
@@ -5164,8 +5161,7 @@ Response::ResponseCode Server_Player::castPreparedFromTable(const Command_Activa
     auto refuseCast = [&](const QString &why, Event_GameLogNotice::NoticeType type) {
         dropCopy();
         gaplog::noteResolveGap(game, QStringLiteral("refused:prepared-cast"), cardName, QStringLiteral("prepare"), {},
-                               why,
-                               QStringLiteral("cost"));
+                               why, QStringLiteral("cost"));
         event.set_notice_type(type);
         event.set_reason(why.toStdString());
         ges.enqueueGameEvent(event, playerId);

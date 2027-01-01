@@ -172,8 +172,8 @@ struct LookTopStatic
 
 /**
  * CR 702.170: `Mode$ PlotZone | ValidCard$ Card.TopLibrary+YouCtrl[+nonLand]` lets its controller plot
- * the top card of their library (Fblthp, Lost on the Range); the plot cost comes from the `AddKeyword$ Plot:CardManaCost`
- * line of the same card (LibraryPlotGrant). Any other card selector is a reason.
+ * the top card of their library (Fblthp, Lost on the Range); the plot cost comes from the `AddKeyword$
+ * Plot:CardManaCost` line of the same card (LibraryPlotGrant). Any other card selector is a reason.
  */
 struct PlotZoneStatic
 {

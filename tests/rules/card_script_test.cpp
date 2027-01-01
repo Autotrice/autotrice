@@ -880,8 +880,7 @@ TEST(ScriptSupport, TriggerScopeGatesDamageAmountAndTriggeredCardProps)
 
     CardFace counters;
     counters.svars.insert("X", "TriggeredCard$CardCounters.P1P1");
-    EXPECT_TRUE(
-        CountExpr::parseAmount("X", counters.svars).isSupported()); // Read from the event card's counters
+    EXPECT_TRUE(CountExpr::parseAmount("X", counters.svars).isSupported()); // Read from the event card's counters
     counters.svars.insert("Y", "TriggeredCard$Bogus");
     EXPECT_FALSE(CountExpr::parseAmount("Y", counters.svars).isSupported());
 
@@ -1928,8 +1927,7 @@ TEST(CountExpr, ReportsWhatItCannotCount)
     EXPECT_TRUE(reasonsFor("Count$Valid Card.YouCtrl$GreatestCardLoyalty").contains("valid:$GreatestCardLoyalty"));
     EXPECT_TRUE(reasonsFor("Count$Valid Creature.YouCtrl/Bogus").contains("count-math:Bogus"));
     EXPECT_TRUE(reasonsFor("Count$Valid Creature.YouCtrl/Plus").contains("count-math:Plus"));
-    EXPECT_TRUE(
-        reasonsFor("Count$ValidGraveyard Permanent.YouOwn").isEmpty()); // Permanent cards in a graveyard
+    EXPECT_TRUE(reasonsFor("Count$ValidGraveyard Permanent.YouOwn").isEmpty()); // Permanent cards in a graveyard
     // attachment selectors are countable now.
     EXPECT_TRUE(reasonsFor("Count$Valid Creature.EquippedBy").isEmpty());
     EXPECT_TRUE(reasonsFor("SVar$Nope").contains("svar-missing:Nope"));

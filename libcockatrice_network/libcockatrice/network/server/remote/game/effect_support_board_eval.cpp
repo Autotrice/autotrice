@@ -918,8 +918,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
         const int handSize = handCards.size();
         if (mine) {
             board.yourHandSize = handSize;
-            QList<rules::CardFacts>
-                handFacts; // The caster sees their own hand, so amounts may look inside it
+            QList<rules::CardFacts> handFacts; // The caster sees their own hand, so amounts may look inside it
             // `IsRemembered` over your own hand is exact only when the whole remembered set is here: otherwise a
             // remembered card elsewhere could make a No a guess.
             bool rememberedHere = true;

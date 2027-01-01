@@ -15,8 +15,8 @@ struct LateLink
 {
     enum class Why
     {
-        UnlessReadsPick, ///< Its UnlessCost$ reads a number an earlier link picks (or an earlier card's cost)
-        UnlessPerPass,   ///< The same, on a RepeatEach pass body the chain walk judged (a store may carry it)
+        UnlessReadsPick,    ///< Its UnlessCost$ reads a number an earlier link picks (or an earlier card's cost)
+        UnlessPerPass,      ///< The same, on a RepeatEach pass body the chain walk judged (a store may carry it)
         VoteAfterQuestion,  ///< A vote that waits for an earlier link's question (CR 608.2c)
         RepeatPass,         ///< A Repeat marker whose later passes are expanded, not spliced raw
         ClashAfterHandMove, ///< A clash that waits for an earlier link that moves cards out of a hand

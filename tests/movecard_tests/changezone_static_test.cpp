@@ -117,13 +117,14 @@ const char *kScripts[][2] = {
      "SVar:DBReturn:DB$ ChangeZone | Defined$ ChosenCard | Origin$ Graveyard | Destination$ Battlefield | "
      "StaticEffect$ Animate\n"
      "SVar:Animate:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ Vampire\n"},
-    {"imprintraise", "Name:Test Imprint Raise\nManaCost:1 B\nTypes:Artifact\n"
-                     "A:AB$ ChooseCard | Cost$ T | Defined$ You | Choices$ Creature | ChoiceZone$ Graveyard | Mandatory$ True | "
-                     "ImprintChosen$ True | SubAbility$ DBReturn\n"
-                     "SVar:DBReturn:DB$ ChangeZone | Defined$ Imprinted | GainControl$ True | Origin$ Graveyard | "
-                     "Destination$ Battlefield | StaticEffect$ Animate | SubAbility$ DBCleanup\n"
-                     "SVar:Animate:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ Zombie | AddColor$ Black\n"
-                     "SVar:DBCleanup:DB$ Cleanup | ClearChosenCard$ True | ClearImprinted$ True\n"},
+    {"imprintraise",
+     "Name:Test Imprint Raise\nManaCost:1 B\nTypes:Artifact\n"
+     "A:AB$ ChooseCard | Cost$ T | Defined$ You | Choices$ Creature | ChoiceZone$ Graveyard | Mandatory$ True | "
+     "ImprintChosen$ True | SubAbility$ DBReturn\n"
+     "SVar:DBReturn:DB$ ChangeZone | Defined$ Imprinted | GainControl$ True | Origin$ Graveyard | "
+     "Destination$ Battlefield | StaticEffect$ Animate | SubAbility$ DBCleanup\n"
+     "SVar:Animate:Mode$ Continuous | Affected$ Card.IsRemembered | AddType$ Zombie | AddColor$ Black\n"
+     "SVar:DBCleanup:DB$ Cleanup | ClearChosenCard$ True | ClearImprinted$ True\n"},
     {"rememberraise",
      "Name:Test Remember Raise\nManaCost:1 B\nTypes:Sorcery\n"
      "A:SP$ ChooseCard | Defined$ You | Choices$ Creature.YouOwn | ChoiceZone$ Graveyard | Mandatory$ True | "

@@ -8020,9 +8020,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     std::optional<rules::SpendSourceRule> altSourceRule; ///< the chosen alternative cost's `ManaRestriction$`
     std::optional<rules::AltCostPick> graveyardPick; ///< Cast from the graveyard with Escape / Retrace / Jump-start:
                                                      ///< the cards the payer exiles or discards with it
-    bool altPickIsOwn = true; ///< The pick belongs to the host's own cost, not one another source grants
-    int harmonizeTapId = -1;  ///< The creature tapped to reduce the cost (its power is in the plan)
-    bool emergeAsked = false; ///< The cast is paid with an emerge cost, whose sacrifice sets the price
+    bool altPickIsOwn = true;    ///< The pick belongs to the host's own cost, not one another source grants
+    int harmonizeTapId = -1;     ///< The creature tapped to reduce the cost (its power is in the plan)
+    bool emergeAsked = false;    ///< The cast is paid with an emerge cost, whose sacrifice sets the price
     bool harmonizeAsked = false; ///< The tap-a-creature question was set up for the cost prompt
     bool sneakChosen = false;    ///< The alternative cost paid is Sneak's (its pick returns an attacker)
     const rules::CardFace *spellFace = nullptr;

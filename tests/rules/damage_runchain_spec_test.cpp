@@ -356,9 +356,9 @@ TEST(DamageRunchainSpecTest, DoublingBodyReadsTheFilterShapesTheServerEvaluates)
              "ValidSource$ Card.YouCtrl,Emblem.YouCtrl | ValidTarget$ Permanent,Player | Hellbent$ True",
              // Anthem of Rakdos
              "ValidSource$ Creature.YouCtrl+counters_GE1_P1P1 | ValidTarget$ Permanent,Player", // Uncivil Unrest
-             "ValidTarget$ Player.EnchantedBy",              // Curse of Bloodletting
-             "ValidSource$ Creature.EquippedBy",             // Mjölnir
-             "ValidSource$ Instant.YouCtrl,Sorcery.YouCtrl", // Fire Servant
+             "ValidTarget$ Player.EnchantedBy",                                                 // Curse of Bloodletting
+             "ValidSource$ Creature.EquippedBy",                                                // Mjölnir
+             "ValidSource$ Instant.YouCtrl,Sorcery.YouCtrl",                                    // Fire Servant
          }) {
         const ReplacementSpec spec = twice(QString::fromLatin1(filters));
         EXPECT_EQ(spec.kind, ReplacementSpec::DamageAmountLine) << filters;

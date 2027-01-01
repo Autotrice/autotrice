@@ -185,8 +185,8 @@ message Event_GameLogNotice {
         // Automated card effects (L1): a shortcut was refused before it ran; reason says why and nothing changed.
         SHORTCUT_REFUSED = 75;
         // Automated card effects: a Command_ResolveCard with merge took other offers of the same trigger into
-        // one group. card_id/card_name is the surviving token; value is how many tokens were taken in, remaining how many
-        // members the group holds now.
+        // one group. card_id/card_name is the surviving token; value is how many tokens were taken in, remaining how
+        // many members the group holds now.
         OFFERS_MERGED = 76;
         // Commander rules: the held player chose to keep a hand over their limit instead of discarding
         // (Command_KeepHandSize); value is the hand size, limit the maximum. The turn then goes on.

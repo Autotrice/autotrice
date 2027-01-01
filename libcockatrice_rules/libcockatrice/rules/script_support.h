@@ -104,8 +104,7 @@ struct TriggerScope
     bool hasTriggeredCardOwner = false;      ///< Defined$ TriggeredCardOwner
     bool hasTriggeredCard =
         false; ///< Defined$ TriggeredCard / TriggeredCardLKICopy: the permanent that entered, still on a battlefield
-    bool hasTriggeredNewCard =
-        false; ///< Defined$ TriggeredNewCard(LKICopy): the event card in the zone it moved to
+    bool hasTriggeredNewCard = false; ///< Defined$ TriggeredNewCard(LKICopy): the event card in the zone it moved to
     /// The event card now sits in a graveyard (a dies trigger, or a zone change to a graveyard): a trigger's own
     /// `Cost$ ExileAnyGrave<1/Card.TriggeredNewCard>` can exile it.
     bool newCardInGraveyard = false;

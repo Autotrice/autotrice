@@ -6177,8 +6177,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
     rules->offeredPhasesThisTurn = 0;
     rules->stopsNotifiedThisTurn = 0;
     if (!rules->extraPhaseQueue.isEmpty()) {
-        rules->extraPhaseQueue
-            .clear(); // An AddPhase insertion only applies within the turn that queued it
+        rules->extraPhaseQueue.clear(); // An AddPhase insertion only applies within the turn that queued it
         rules->extraPhasesDirty = true;
     }
     turnOverPhaseSkips();

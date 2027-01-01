@@ -2310,8 +2310,7 @@ void offerTriggers(Server_Game *game,
                     event.kind == rules::TriggerSpec::Event::ChangesController && event.originalControllerId >= 0;
                 context.originalControllerIsYou =
                     context.originalControllerKnown && event.originalControllerId == watcher.controller->getPlayerId();
-                if (watcher.effectId >=
-                    0) { // "when that creature dies": the cards the trigger carries
+                if (watcher.effectId >= 0) { // "when that creature dies": the cards the trigger carries
                     serverrules::markTriggerRemembered(
                         context.facts, game, watcher.effectId, subject,
                         event.kind == rules::TriggerSpec::Event::Dies ? QString(ZoneNames::TABLE) : event.originZone,

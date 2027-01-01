@@ -608,7 +608,7 @@ struct ResolveRecord
     bool spellGroupAdvanced = false;
     OfferedMember groupMember;
     QList<ResolveTableSlot> tableSlots; ///< every battlefield slot before the command, put back by undo
-    int spellVanishedTargets = 0; ///< targets that left while the spell waited, put back by undo
+    int spellVanishedTargets = 0;       ///< targets that left while the spell waited, put back by undo
     QList<VanishedTarget> spellVanishedFacts; ///< what each of them was, put back with the count
     bool spellBestowed = false;               ///< The spell was bestowed; undo marks it again
     QList<ResolveArrowSnapshot> spellArrows;  ///< the targeting arrows the spell had on the stack, drawn again by undo

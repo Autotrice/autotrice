@@ -109,8 +109,8 @@ struct DrawLine
     int rankClass = 0;
     QString kind;
     const Server_Card *holder = nullptr;
-    bool prevent = false;  ///< `Prevent$ True`: the draw is skipped
-    bool optional = false; ///< `Prevent$ True | Optional$ True`: the controller is asked first
+    bool prevent = false;                      ///< `Prevent$ True`: the draw is skipped
+    bool optional = false;                     ///< `Prevent$ True | Optional$ True`: the controller is asked first
     const Server_Player *controller = nullptr; ///< who answers an optional line
     /// `FirstExtraCardDrawnThisTurn$ True`: 0 not such a line (or it does not apply), 1 applies to the first card of
     /// the draw, 2 would apply but the plan cannot tell which card of a multi-card draw is the extra one.
@@ -459,7 +459,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         QList<const Server_Card *> remembered; ///< What that Effect remembers (the body may read it)
         QList<int> rememberedPlayers;          ///< The players it remembered (ValidPlayer$ Player.IsRemembered)
         const rules::CardFace *face = nullptr; ///< the face the line was read from
-        bool lineHeld = false; ///< The line is granted by a static, not one of @ref face replacements
+        bool lineHeld = false;                 ///< The line is granted by a static, not one of @ref face replacements
     };
     QList<DrawLine> lines;
     QList<Candidate> unsupported;

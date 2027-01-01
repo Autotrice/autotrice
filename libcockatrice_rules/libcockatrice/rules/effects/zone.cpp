@@ -1085,8 +1085,7 @@ bool picksOneOfEachFromGraveyard(const ScriptAbility &ability)
     return ability.api == QLatin1String("ChangeZone") && !ability.has(QStringLiteral("Defined")) &&
            !ability.has(QStringLiteral("ValidTgts")) &&
            (from == QLatin1String("Graveyard") || from == QLatin1String("Graveyard,Exile") ||
-            from == QLatin1String("Hand") ||
-            from == QLatin1String("Exile,Graveyard")) &&
+            from == QLatin1String("Hand") || from == QLatin1String("Exile,Graveyard")) &&
            !eachChangeTypes(ability.param(QStringLiteral("ChangeType"))).isEmpty();
 }
 

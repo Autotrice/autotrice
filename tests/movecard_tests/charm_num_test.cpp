@@ -1,5 +1,6 @@
 /** @file charm_num_test.cpp
- *  @brief CharmNum$ / MinCharmNum$ as SVars and expressions, multi-select PICK_MODE, modes with no legal target, undo. Real Forge scripts need FORGE_CARDSFOLDER.
+ *  @brief CharmNum$ / MinCharmNum$ as SVars and expressions, multi-select PICK_MODE, modes with no legal target, undo.
+ * Real Forge scripts need FORGE_CARDSFOLDER.
  *  @ingroup Tests
  */
 

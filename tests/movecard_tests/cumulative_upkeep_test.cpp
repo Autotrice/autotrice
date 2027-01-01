@@ -1,6 +1,6 @@
 /** @file cumulative_upkeep_test.cpp
- *  @brief K:Cumulative upkeep expands to an Upkeep trigger: age counter, then sacrifice unless the cost x counters is paid
- *. Scripts are made-up cards in Forge syntax plus real cards when FORGE_CARDSFOLDER is set.
+ *  @brief K:Cumulative upkeep expands to an Upkeep trigger: age counter, then sacrifice unless the cost x counters is
+ *paid . Scripts are made-up cards in Forge syntax plus real cards when FORGE_CARDSFOLDER is set.
  *  @ingroup Tests
  */
 

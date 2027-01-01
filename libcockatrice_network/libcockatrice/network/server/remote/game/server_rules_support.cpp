@@ -4244,8 +4244,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 facts.tokenKnown = true; // a scripted card that isn't from a token script is a real card
             }
             facts.types = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-            card->getCopyMods().applyToTypes(
-                facts.types); // "except it's also an X", SetCreatureTypes$ ...
+            card->getCopyMods().applyToTypes(facts.types); // "except it's also an X", SetCreatureTypes$ ...
             if (!card->getTokenScript().isEmpty() && card->getCopyOf().isEmpty()) {
                 applyTokenChosenFacts(card->getTokenTypes(), {}, facts); // the chosen creature type (colour is above)
             }

@@ -218,9 +218,8 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         QStringLiteral("WithTotalPower"),
         QStringLiteral("WithTotalCardTypes"),
         QStringLiteral("ChangeTypeDesc"),
-        QStringLiteral(
-            "AbilityCount"), // Names the ChangeType$ test's SVar; the ChangeZoneAll support check judges it
-        QStringLiteral("Announce"), // the announced cost count is read from the paid X (settleCostAnnounce)
+        QStringLiteral("AbilityCount"), // Names the ChangeType$ test's SVar; the ChangeZoneAll support check judges it
+        QStringLiteral("Announce"),     // the announced cost count is read from the paid X (settleCostAnnounce)
         QStringLiteral("IsCurse"),
         QStringLiteral("ActivationZone"),           // checked where the ability is activated
         QStringLiteral("AdditionalActivationZone"), // Read beside ActivationZone by the activation command
@@ -410,8 +409,7 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         } else if (key == QLatin1String("ImprintLast") && !spec.all) {
             isTrue(key, value, spec.imprintLast); // ChangeZone: only the last moved card is imprinted (needs Imprint$)
         } else if (key == QLatin1String("Duration") && value == QLatin1String("UntilHostLeavesPlay")) {
-            spec.untilHostLeaves =
-                true; // The exiled card returns when the source leaves the battlefield
+            spec.untilHostLeaves = true; // The exiled card returns when the source leaves the battlefield
         } else if (key == QLatin1String("ReturnAbility") && !spec.all) {
             spec.returnAbility = value.trimmed(); // The support check reads the shape and the chain
         } else if (key == QLatin1String("ReturnValid") && !spec.all) {

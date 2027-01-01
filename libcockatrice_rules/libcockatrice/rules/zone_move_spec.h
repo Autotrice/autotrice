@@ -113,8 +113,7 @@ struct ZoneMoveSpec
     /// values they had before it (`RememberedLKI`). Kept apart from rememberTargets: a RememberLKI move need not be
     /// targeted, while RememberTargets only makes sense on one.
     bool rememberLki = false;
-    bool imprint =
-        false; ///< `Imprint$ True` (ChangeZone only): the moved cards are imprinted on the source.
+    bool imprint = false; ///< `Imprint$ True` (ChangeZone only): the moved cards are imprinted on the source.
     /// `ImprintLast$ True` (ChangeZone, with Imprint$): only the last moved card is imprinted (Duplicant imprints
     /// the creature it exiled and reads it back as the "last creature card exiled with CARDNAME").
     bool imprintLast = false;

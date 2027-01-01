@@ -206,7 +206,7 @@ struct TurnHistory
     /// Each player's `drawn` count as the current draw step began: the first card drawn in the step is the next one
     /// (`FirstCardInDrawStep$`). Empty outside a draw step.
     QHash<int, int> drawnAtDrawStepStart;
-    QHash<int, int> landPlays; ///< lands each player has played this turn; advisory, see Server_Game
+    QHash<int, int> landPlays;         ///< lands each player has played this turn; advisory, see Server_Game
     QHash<int, int> attackersDeclared; ///< creatures declared as attackers by each player
     QHash<int, int> discarded;         ///< cards each player discarded this turn
     /// MAYHEM: the identities (only compared, like `entered`) of the cards discarded this turn, whoever discarded

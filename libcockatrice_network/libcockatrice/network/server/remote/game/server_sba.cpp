@@ -835,7 +835,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     };
     QList<Moved> moved;
     QList<Moved> movedWalkers; // CR 704.5i: planeswalkers with no loyalty left (toughness unused)
-    QList<Moved> movedAuras; // Auras whose host left the battlefield, put into the graveyard (toughness unused)
+    QList<Moved> movedAuras;   // Auras whose host left the battlefield, put into the graveyard (toughness unused)
     QMap<QString, QString> protectedAuras;   // "player:card" -> why, for an Aura moved off a protected permanent
     QMap<QString, QString> leftReasons;      // "player:card" -> why the server left it
     QSet<const Server_Card *> lethalHandled; // creatures the lethal-damage check dealt with in this run
