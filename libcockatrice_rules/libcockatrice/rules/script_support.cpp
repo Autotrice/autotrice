@@ -2461,7 +2461,7 @@ void checkParams(const ScriptAbility &ability,
                 }
             }
             const StaticCondition gate = StaticCondition::parseParams(gateOnly);
-            if (gate.conditional && gate.isSupported() && (!svars || gate.unmeasurable(*svars).isEmpty())) {
+            if (gate.conditional && gate.measurable(svars)) {
                 continue;
             }
         }
@@ -7606,8 +7606,7 @@ void checkTrigger(const CardFace &face,
     // (phaseGateHolds); elsewhere a TriggeredPlayer$ count would read as unknown, so it stays unmeasurable.
     if (spec.gate.conditional) {
         const bool phaseGate = spec.event == TriggerSpec::Event::Phase;
-        QStringList causes =
-            spec.gate.isSupported() ? spec.gate.unmeasurable(face.svars, phaseGate) : spec.gate.reasons;
+        QStringList causes = spec.gate.blockers(face.svars, phaseGate);
         // A trigger gate may look inside its controller's own library: the server lists it for that offer
         // (serverrules::gateConditionHolds), and only the count leaves. So a library count is measurable here.
         causes.removeAll(QStringLiteral("count:ValidLibrary"));
@@ -8397,7 +8396,7 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
             }
             if (!gateOnly.params.isEmpty()) {
                 const StaticCondition gate = StaticCondition::parseParams(gateOnly);
-                if (gate.conditional && gate.isSupported() && (!svars || gate.unmeasurable(*svars).isEmpty())) {
+                if (gate.conditional && gate.measurable(svars)) {
                     for (const QString &key : {QStringLiteral("IsPresent"), QStringLiteral("PresentCompare"),
                                                QStringLiteral("PresentZone"), QStringLiteral("PresentDefined")}) {
                         settle(registeredReasons, RefusalReason::param(ability.api, key));
