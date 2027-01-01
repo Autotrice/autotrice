@@ -75,7 +75,7 @@ QString planCounterSpellArm(PlanArmContext &arm,
     }
     QList<Target> counterSet = allTargets;
     if (!targeted) {
-        // STACK-OBJECTS: the subject is a spell or ability on a stack, named by Defined$.
+        // The subject is a spell or ability on a stack, named by Defined$.
         const rules::DefinedSpec definedSpec = rules::DefinedSpec::parse(defined);
         if (defined == QLatin1String("Targeted")) {
             // The targets an earlier link chose are countered, like this link's own arrows. Only stack
@@ -106,7 +106,7 @@ QString planCounterSpellArm(PlanArmContext &arm,
                     rememberedForSelector = sourcePermanent->getRememberedCards();
                 }
             }
-            // MEMORY-REFS `shares...With ExiledWithSource`: the reference set is the cards the source
+            // `shares...With ExiledWithSource`: the reference set is the cards the source
             // exiled that are still in exile, read once for the whole scan. When the record can't be
             // trusted the whole effect is refused rather than judged against a guessed set.
             rules::CardFacts::CardSetRef exiledWithRef;
@@ -341,7 +341,7 @@ QString planCounterSpellArm(PlanArmContext &arm,
                 return QStringLiteral("Counter to %1 is not resolved by the server yet").arg(destination);
             }
             step.x = destinationX;
-            // CAST-OTHERS: a spell cast from another player's zone goes to its owner's zone.
+            // A spell cast from another player's zone goes to its owner's zone.
             Server_Player *owner = nullptr;
             // ctr.controller is the taker of an earlier steal in this plan; the card still sits on, and is owned
             // through, the stack it is on now (CR 108.3, 400.3).
@@ -474,7 +474,7 @@ QString checkCounterSpellUndo(Server_Game *game, const QList<ResolveUndoStep> &r
             const QList<Server_Card *> &deckCards = destZone->getCards();
             const int idx = effectsupport::libraryIndexOf(snap.destinationX, int(deckCards.size()));
             const Server_Card *moved = deckCards.value(idx, nullptr);
-            // #2790: a shuffle after the move is undone first and puts the card back where the move left
+            // A shuffle after the move is undone first and puts the card back where the move left
             // it, so look for the card that was there when the shuffle started, wherever it is now.
             for (int later = stepIndex + 1; later < int(recordSteps.size()); ++later) {
                 const ResolveUndoStep &laterStep = recordSteps.at(later);

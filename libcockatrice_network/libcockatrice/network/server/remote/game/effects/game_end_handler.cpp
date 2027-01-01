@@ -51,7 +51,7 @@ namespace
 
 const QString kFamily = QStringLiteral("GameEnd");
 
-/// t8-832: an Effect's "the next time you would lose the game, instead ..." body is used up once it ran. Undo puts the
+/// An Effect's "the next time you would lose the game, instead ..." body is used up once it ran. Undo puts the
 /// Effect back.
 class RetireGameLossEffect : public PlannedEffect
 {

@@ -1,4 +1,4 @@
-// DAMAGE-PARAMS: `ReplaceDyingDefined$` on DealDamage and DamageAll ("If that creature would die this turn, exile it
+// `ReplaceDyingDefined$` on DealDamage and DamageAll ("If that creature would die this turn, exile it
 // instead"). The server-side state is an EndOfTurnBuff::exileIfDies on the card, added by an ordinary Pump step (so
 // undo removes it), kept in the game with the other until-end-of-turn buffs (server-only, so a reconnect needs nothing
 // and the turn's end, or the card leaving the battlefield, drops it). effectsupport::moveVerdict reads it for every
@@ -32,7 +32,7 @@ bool resolveDamageDefinedCards(const PlanArmContext &arm,
                                QList<EffectTarget> &out,
                                QString &reason)
 {
-    // DAMAGE-DEFINED: the card-valued Defined$ forms (DEFINED-S1) DealDamage reads besides Targeted and
+    // The card-valued Defined$ forms DealDamage reads besides Targeted and
     // TriggeredTarget, which the resolver keeps handling itself (allTargets / triggeredTargetPermanent).
     // script_support.cpp keeps the chain manual for every other DefinedSpec::Kind, so false here always means "ask
     // damagePlayers instead".
@@ -54,7 +54,7 @@ QString planDamageSource(PlanArmContext &arm,
                          DamageSourcePlan &plan)
 {
     const rules::DealDamageLinkSpec linkSpec{link};
-    // DAMAGE-SOURCE: who deals this link's damage. The plan starts as the ability's own source; a named source
+    // Who deals this link's damage. The plan starts as the ability's own source; a named source
     // replaces it. Anything that can't be read is a refusal (returned); a source that is gone sets plan.skipLink.
     plan.source = in.defaultSource;
     plan.controllerId = in.defaultController;
@@ -65,7 +65,7 @@ QString planDamageSource(PlanArmContext &arm,
                                  : linkSpec.damageSource().trimmed();
         from == QLatin1String("TriggeredCardLKICopy") && arm.card->isOfferedTrigger() &&
         arm.card->getOfferedEvent().departedCard) {
-        // T8-914: the creature that died (a Dies trigger) deals the damage as the object it last was. It sits
+        // The creature that died (a Dies trigger) deals the damage as the object it last was. It sits
         // in a graveyard now, still the same object (the offer drops it once it moved again); its last-known
         // keywords decide lifelink / deathtouch / infect / wither, applied by the damage planner.
         const DepartedEventCard &gone = *arm.card->getOfferedEvent().departedCard;
@@ -102,7 +102,7 @@ QString planDamageSource(PlanArmContext &arm,
         plan.namedSource = entered;
         plan.namedSourceMine = enteredController == arm.caster;
     } else if (from == QLatin1String("Targeted") || from == QLatin1String("ParentTarget")) {
-        // TARGET-DAMAGE-SOURCE: a card an earlier targeted link chose deals the damage. Its own keywords,
+        // A card an earlier targeted link chose deals the damage. Its own keywords,
         // protection and prevention apply, not the spell's. A source that is no longer a legal target
         // deals no damage (608.2b), and the rest of the spell still happens. A Targeted link with its own
         // arrows and no earlier targeted link names its own target (a creature damaging itself).
@@ -133,7 +133,7 @@ QString planDamageSource(PlanArmContext &arm,
         plan.namedSource = chosen;
         plan.namedSourceMine = chosenController == arm.caster;
     } else if (from == QLatin1String("Remembered")) {
-        // REMEMBERED-DAMAGE-SOURCE: the one permanent an earlier link of this resolve remembered deals the
+        // The one permanent an earlier link of this resolve remembered deals the
         // damage. Anything else (none, several, off the battlefield) is dealt by hand.
         Server_Card *rememberedSource = arm.remembered.cards.size() == 1 ? arm.remembered.cards.first() : nullptr;
         Server_CardZone *rememberedZone = rememberedSource ? rememberedSource->getZone() : nullptr;
@@ -394,9 +394,9 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
     // @p source: the permanent a link's DamageSource$ names, whose own keywords change the damage (null: the
     // spell/ability).
     // S2b: a redirect DamageBodyLine is planned by planDamageRedirectBody instead of the gate (which blocks every
-    // DamageBodyLine). T8-402: an Effect-held one is planned too when it sends the damage to the remembered set or to
+    // DamageBodyLine). An Effect-held one is planned too when it sends the damage to the remembered set or to
     // the damage source's controller (hasDamageRedirectBody reads those).
-    // FX-PREVENT: damage a resolved Effect prevents is not planned; its notices go out when the steps run.
+    // Damage a resolved Effect prevents is not planned; its notices go out when the steps run.
     auto damageRefusal = [&](const Server_Card *source = nullptr, bool sourceMine = true, const QString &damageApi = {},
                              const rules::CardFacts *lastKnown = nullptr) {
         return damage.damageRefusal(source, sourceMine, damageApi, lastKnown);
@@ -408,11 +408,11 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
         return damage.damageCard(permanent, battlefield, amount);
     };
 
-    // NO-PREVENTION: `NoPrevention$ True` (the damage can't be prevented): shields and prevention lines do
+    // `NoPrevention$ True` (the damage can't be prevented): shields and prevention lines do
     // not reduce this link's damage (CR 615.12).
     damageUnpreventable = planPreventionStopped || linkSpec.noPrevention().trimmed() == QLatin1String("True");
     damage.clearLifelink();
-    // DAMAGE-SOURCE: the permanent that set an Entered trigger off deals the damage instead of the ability's
+    // The permanent that set an Entered trigger off deals the damage instead of the ability's
     // source. It is read live, so it must still be on a battlefield (a source that left would need last-known
     // information the server doesn't keep, so that stays manual).
     eventSourceNamed = false;
@@ -450,7 +450,7 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
     const Server_Card *namedSource = sourcePlan.namedSource;
     const rules::CardFacts *namedLastKnown = sourcePlan.namedLastKnown;
     const bool namedSourceMine = sourcePlan.namedSourceMine;
-    // RELATIVE-SOURCES: many sources, each named below as it deals its damage.
+    // Many sources, each named below as it deals its damage.
     const bool relativeSources = linkSpec.relativeTarget().trimmed() == QLatin1String("True");
     const QString sourceRefusal = damageRefusal(namedSource, namedSourceMine, api, namedLastKnown);
     if (!sourceRefusal.isEmpty()) {
@@ -460,7 +460,7 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
     damagedPlayersByLink.clear();
     damageDealtByLink = 0;
     rememberAmountLink = linkSpec.rememberAmount().trimmed() == QLatin1String("True");
-    // EXCESS-DAMAGE: this link's own excess settings (each link starts clean).
+    // This link's own excess settings (each link starts clean).
     excessSVar = linkSpec.excessSVar().trimmed();
     excessSVarCondition = linkSpec.excessSVarCondition().trimmed();
     excessDamageTo = linkSpec.excessDamage().trimmed();
@@ -471,7 +471,7 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
     dealExcessToPlayer = nullptr;
     damageLinkRetired = retiredEffects;
     int amount = 0;
-    // T8-991: a pass's `CardsDrawn` count is read for the pass player with the draws planned so far (this
+    // A pass's `CardsDrawn` count is read for the pass player with the draws planned so far (this
     // pass's own included) added to the turn history.
     EffectPlanContext damageAmountContext = handlerContext;
     int drawnThisPass = 0;
@@ -674,7 +674,7 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
         // Every arrow's target takes the damage (Defined$ Targeted: the earlier link's, still in allTargets):
         // cards one by one, then the players together.
         QList<Server_Player *> hurtPlayers;
-        // DIVIDE-EVENLY: the total is shared by the targets still legal now, rounded down.
+        // The total is shared by the targets still legal now, rounded down.
         if (linkSpec.hasDivideEvenly()) {
             const auto hit = std::count_if(allTargets.cbegin(), allTargets.cend(),
                                            [](const Target &each) { return each.card || each.player; });
@@ -718,11 +718,11 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
             reason = damageCard(hit.card, hit.controller, amount);
         }
     } else {
-        // DAMAGE-DEFINED: Self, Enchanted, Equipped, Remembered, TriggeredCard, TriggeredAttacker; false
+        // Self, Enchanted, Equipped, Remembered, TriggeredCard, TriggeredAttacker; false
         // falls back to the player-named forms (You, Opponent, ...).
         QList<EffectTarget> definedCards;
         QString definedReason;
-        // FOREACH-OPPONENT: remembered players with no remembered card are the ones damaged (the opponents
+        // Remembered players with no remembered card are the ones damaged (the opponents
         // whose coin flip lost).
         const bool rememberedPlayersOnly =
             defined == QLatin1String("Remembered") && remembered.playersProduced && !remembered.produced;
@@ -732,7 +732,7 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
                 return definedReason;
             }
             if (linkSpec.hasDividerOnResolution()) {
-                // DIVIDER-ON-RESOLUTION: the decider (the parent target's controller) may decline, then
+                // The decider (the parent target's controller) may decline, then
                 // divides the amount among the cards as this resolves (any number of them, none included).
                 // Support admits only ParentTargetedController for both, so the controller is read here.
                 Server_Player *decider = handlerContext.parentTargetController;
@@ -795,7 +795,7 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
     if (!reason.isEmpty()) {
         return deps.halted() ? prompts.refusal : reason;
     }
-    // EXCESS-DAMAGE: the link's totals are readable by the links after it (even 0: a Branch on the SVar
+    // The link's totals are readable by the links after it (even 0: a Branch on the SVar
     // takes its false arm), and RememberRedirectedExcess$ remembers the redirected part as a number.
     if (!excessSVar.isEmpty()) {
         handlerContext.setSVar(excessSVar, QStringLiteral("Number$%1").arg(excessStored));

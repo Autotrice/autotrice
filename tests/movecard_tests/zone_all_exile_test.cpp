@@ -362,7 +362,7 @@ TEST_F(ZoneAllExileTest, AnAmountCountsTheCardsExiledWithTheSource)
     EXPECT_EQ(life->getCount(), before + 2);
 }
 
-// #4660: the cards exiled with the source are found by the source's serial: a stale address hint on the record (another
+// The cards exiled with the source are found by the source's serial: a stale address hint on the record (another
 // card now sits at that address) neither hides them nor counts a stranger's.
 TEST_F(ZoneAllExileTest, AnAmountFindsTheExiledCardsWhenTheRecordsAddressHintIsStale)
 {

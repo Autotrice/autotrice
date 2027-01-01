@@ -1,5 +1,5 @@
 /** @file train_t8_613_damage_replacement_effects_test.cpp
- *  @brief t8-627: damage replacement bodies held by an Effect that redirect to the Effect's controller or card: the
+ *  @brief Damage replacement bodies held by an Effect that redirect to the Effect's controller or card: the
  *         real card scripts are supported, and the redirect is dealt, used up and undone on the server.
  *  @ingroup Tests
  */

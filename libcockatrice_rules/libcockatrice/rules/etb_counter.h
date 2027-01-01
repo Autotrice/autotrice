@@ -34,7 +34,7 @@ struct EtbCounter
     /// `wasCastByYou`, `wasCastFromYourHandByYou`, `escaped`, `impended`. The server judges them from where the card
     /// was cast from.
     QStringList selfProps;
-    /// K-TAIL: `Adamant$ <White|Blue|Black|Red|Green|Any>`: at least three mana of that colour (Any: of one colour) was
+    /// `Adamant$ <White|Blue|Black|Red|Green|Any>`: at least three mana of that colour (Any: of one colour) was
     /// spent to cast it. The `WUBRG` letter, `*` for Any; empty when there is no such condition.
     QString adamant;
     QStringList unsupported;

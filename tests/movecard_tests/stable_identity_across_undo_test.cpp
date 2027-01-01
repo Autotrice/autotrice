@@ -1,5 +1,5 @@
 /** @file stable_identity_across_undo_test.cpp
- *  @brief #4244: cards and ability tokens have a stable serial identity across undo; turn history, activations, undo
+ *  @brief Cards and ability tokens have a stable serial identity across undo; turn history, activations, undo
  *         entries and put-back effects follow it. Made-up scripts only.
  *  @ingroup Tests
  */
@@ -231,7 +231,7 @@ protected:
 
 } // namespace
 
-// #3636: a token that comes back through undo still attacked this turn, and did not attack twice.
+// A token that comes back through undo still attacked this turn, and did not attack twice.
 TEST_F(StableIdentityUndoTest, TokenStillAttackedOnceAfterKillUndo)
 {
     startGame();
@@ -263,7 +263,7 @@ TEST_F(StableIdentityUndoTest, TokenStillAttackedOnceAfterKillUndo)
     EXPECT_EQ(game->getTurnHistory()->attackers.size(), 1);
 }
 
-// #3868: a new token at a reused address has not dealt damage this turn.
+// A new token at a reused address has not dealt damage this turn.
 TEST_F(StableIdentityUndoTest, NewTokenAtReusedAddressHasNotDealtDamage)
 {
     startGame();
@@ -298,7 +298,7 @@ TEST_F(StableIdentityUndoTest, NewTokenAtReusedAddressHasNotDealtDamage)
     EXPECT_FALSE(dealtDamageThisTurn(second));
 }
 
-// #3858: declining a trigger whose offer reuses the address of an earlier ability token keeps the activation.
+// Declining a trigger whose offer reuses the address of an earlier ability token keeps the activation.
 TEST_F(StableIdentityUndoTest, DecliningTriggerOfferAtReusedAddressKeepsActivation)
 {
     startGame();
@@ -327,7 +327,7 @@ TEST_F(StableIdentityUndoTest, DecliningTriggerOfferAtReusedAddressKeepsActivati
     offer->~Server_Card();
 }
 
-// #3685 case 1: a token given to another player, destroyed there, made again by undo; undoing the giving brings it
+// A token given to another player, destroyed there, made again by undo; undoing the giving brings it
 // back.
 TEST_F(StableIdentityUndoTest, TokenGivenDestroyedAndMadeAgainCanBeGivenBack)
 {
@@ -366,7 +366,7 @@ TEST_F(StableIdentityUndoTest, TokenGivenDestroyedAndMadeAgainCanBeGivenBack)
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().first()->getSerial(), serial);
 }
 
-// #3685 case 2: a stolen token destroyed, both theft and destruction undone; the object is followed by serial.
+// A stolen token destroyed, both theft and destruction undone; the object is followed by serial.
 TEST_F(StableIdentityUndoTest, StolenTokenDestroyedAndBothUndoneFollowsTheObject)
 {
     startGame();
@@ -429,7 +429,7 @@ TEST_F(StableIdentityUndoTest, StolenTokenWithOldIdTakenComesBackUnderANewOne)
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().first()->getSerial(), serial);
 }
 
-// #3685 case 3: an entry that changed a token gone and not made again is refused, not reported done.
+// An entry that changed a token gone and not made again is refused, not reported done.
 TEST_F(StableIdentityUndoTest, UndoingAChangeToAGoneTokenIsRefused)
 {
     startGame();
@@ -457,7 +457,7 @@ TEST_F(StableIdentityUndoTest, UndoingAChangeToAGoneTokenIsRefused)
     EXPECT_NE(undo(players[0]), Response::RespOk);
 }
 
-// #3696: a token dies as the turn changes; undoing the death and then the phase change keeps its duty and pump.
+// A token dies as the turn changes; undoing the death and then the phase change keeps its duty and pump.
 TEST_F(StableIdentityUndoTest, DutyAndPumpStayAfterBothUndos)
 {
     startGame();

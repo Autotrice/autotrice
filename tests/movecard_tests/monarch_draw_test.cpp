@@ -1,5 +1,5 @@
 /** @file monarch_draw_test.cpp
- *  @brief MONARCH-DRAW: the monarch's end-step draw is left to the player when a draw replacement could apply to it
+ *  @brief The monarch's end-step draw is left to the player when a draw replacement could apply to it
  *         (CR 121.6, 614.11, 726). Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */

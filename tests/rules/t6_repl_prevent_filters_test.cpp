@@ -26,7 +26,7 @@ ReplacementSpec parseLine(const QString &line, const QMap<QString, QString> &sva
 }
 } // namespace
 
-// AURI-1: `Card.ChosenColor` is the holder's own colour choice, which the damage check passes on the holder's
+// `Card.ChosenColor` is the holder's own colour choice, which the damage check passes on the holder's
 // facts: an Effect's line can read it against the card whose script holds it (Avacyn, Guardian Angel).
 TEST(TrainT6ReplPreventFilters, ChosenColorSourceIsSupported)
 {
@@ -35,7 +35,7 @@ TEST(TrainT6ReplPreventFilters, ChosenColorSourceIsSupported)
     EXPECT_TRUE(spec.prevention.supported()) << spec.prevention.reasons.join(",").toStdString();
 }
 
-// CIRCLE-1: `Card.ChosenType+inZoneBattlefield` reads the holder's chosen creature type and that the source is on
+// `Card.ChosenType+inZoneBattlefield` reads the holder's chosen creature type and that the source is on
 // the battlefield (Circle of Solace).
 TEST(TrainT6ReplPreventFilters, ChosenTypeSourceIsSupported)
 {

@@ -1,4 +1,4 @@
-// t8-298 (part 3 of 4): Amount and count reader, smaller keys. LoseLife with a stray NumCards$ (Baba Lysaga),
+// Amount and count reader, smaller keys. LoseLife with a stray NumCards$ (Baba Lysaga),
 // DealDamage RememberAmount$ (Creeping Bloodsucker), Sacrifice StrictAmount$ (Giant Opportunity). Made-up cards.
 
 #include <gtest/gtest.h>

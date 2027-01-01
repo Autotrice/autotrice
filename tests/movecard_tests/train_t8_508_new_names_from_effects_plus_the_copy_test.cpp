@@ -1,5 +1,5 @@
 /** @file train_t8_508_new_names_from_effects_plus_the_copy_test.cpp
- *  @brief NAME-IN-EFFECT: an Animate's Name$ renames the permanent for name checks and the legend rule, and a copy's
+ *  @brief An Animate's Name$ renames the permanent for name checks and the legend rule, and a copy's
  *         NewName$ counts there too. The effect ending (end of turn, undo) drops both. Made-up scripts only.
  *  @ingroup Tests
  */

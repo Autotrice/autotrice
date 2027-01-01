@@ -1,5 +1,5 @@
 /** @file zone_opponent_word_gate_test.cpp
- *  @brief review-G1 follow-up (#4386): the ChangeZone rules gates read "every opponent" (`DefinedPlayer$` across the
+ *  @brief review-G1 follow-up: the ChangeZone rules gates read "every opponent" (`DefinedPlayer$` across the
  *         battlefield) and "an opponent chooses" (`Chooser$`) through PlayerSpec::isOpponentsOnly, so every opponent
  *         word the predicate knows (`Opponent`, `Player.Opponent`, `Player.Other`) is judged alike. A property on an
  *         opponent base names some opponents only and stays refused.
@@ -50,7 +50,7 @@ TEST(ZoneOpponentWordGate, AcrossBattlefieldRefusesSomeOpponentsAndOtherPlayers)
 
 TEST(ZoneOpponentWordGate, AnOpponentChooserIsEveryOpponentWord)
 {
-    // Each line is read with `Chooser$ Opponent` (B2, #2956, ZONE-EXILE-PICK); the other opponent words read alike.
+    // Each line is read with `Chooser$ Opponent` (B2); the other opponent words read alike.
     const char *lines[] = {
         // a pick from the caster's hand (chooserReasons, not a search)
         "DB$ ChangeZone | Origin$ Hand | Destination$ Exile | Chooser$ {who}",

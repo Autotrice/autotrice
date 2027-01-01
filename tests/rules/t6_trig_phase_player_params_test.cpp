@@ -1,4 +1,4 @@
-// T6-TRIG-PHASE-PLAYER-PARAMS: the player words the trigger modes read beyond You/Opponent/Any, and the Phase$
+// The player words the trigger modes read beyond You/Opponent/Any, and the Phase$
 // steps a trigger can narrow to. `ValidPlayer$` on the events that happen to a player (drawn, life, taps, counters)
 // names who it happened to or who caused it; `FirstUpkeepThisGame$` is the game's first upkeep. Scripts are made-up
 // cards.
@@ -84,7 +84,7 @@ TEST(T6TrigPhasePlayerParams, EventPlayersReadActiveAndItsNegation)
                      .unsupported.contains(QStringLiteral("trigger-param:LifeLost.ValidPlayer")));
     EXPECT_FALSE(specOf("Mode$ Drawn | ValidPlayer$ Player.Opponent+!Active | Execute$ X")
                      .unsupported.contains(QStringLiteral("trigger-param:Drawn.ValidPlayer")));
-    // A `controls<Type>` qualifier is judged from the event player's board facts (#2541); a further qualifier the
+    // A `controls<Type>` qualifier is judged from the event player's board facts; a further qualifier the
     // context does not know stays manual.
     const TriggerSpec ring =
         specOf("Mode$ Drawn | ValidPlayer$ Player.Opponent+Active+controlsArtifact.namedWedding Ring | Execute$ X");
@@ -146,7 +146,7 @@ TEST(T6TrigPhasePlayerParams, PhaseFirstUpkeepThisGameMatchesOnlyThatUpkeep)
 TEST(T6TrigPhasePlayerParams, CheckDefinedPlayerConditionsTheGateCannotJudgeStayManual)
 {
     // Remembered players' counters are not designations the server holds: the reason stays until the gate
-    // (server_rules_support.cpp) can measure them. The most life is read since #2487, the crime history since
+    // (server_rules_support.cpp) can measure them. The most life is read, the crime history since
     // #2541 (the turn history's per-player crime count), the most-of-type gate since the player-filter slice.
     for (const char *word : {"Player.IsRemembered+counters_EQ0_Contract"}) {
         EXPECT_TRUE(specOf(QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | CheckDefinedPlayer$ %1 | "

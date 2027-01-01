@@ -1,5 +1,5 @@
 /** @file fizzle_single_target_test.cpp
- *  @brief FIZZLE-SINGLE-TARGET: a single-target spell or ability whose only target became illegal fizzles (608.2b)
+ *  @brief A single-target spell or ability whose only target became illegal fizzles (608.2b)
  *         instead of being refused. Real Forge scripts from FORGE_CARDSFOLDER.
  *  @ingroup Tests
  */

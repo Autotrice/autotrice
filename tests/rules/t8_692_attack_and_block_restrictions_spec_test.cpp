@@ -1,5 +1,5 @@
 /** @file t8_692_attack_and_block_restrictions_spec_test.cpp
- *  @brief t8-692: attack and block restriction statics.
+ *  @brief Attack and block restriction statics.
  *  @ingroup Tests
  */
 #include <gtest/gtest.h>

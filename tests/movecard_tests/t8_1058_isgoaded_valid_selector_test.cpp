@@ -1,5 +1,5 @@
 /** @file t8_1058_isgoaded_valid_selector_test.cpp
- *  @brief t8-1058: valid:IsGoaded selector property (Baeloth Barrityl, Entertainer): t8-1058: valid:IsGoaded selector
+ *  @brief valid:IsGoaded selector property (Baeloth Barrityl, Entertainer): t8-1058: valid:IsGoaded selector
  * property (Baeloth Barrityl, Entertainer) Uses made-up scripts only.
  *  @ingroup Tests
  */

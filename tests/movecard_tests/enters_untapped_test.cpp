@@ -316,7 +316,7 @@ TEST_F(EntersUntappedTest, ATokenUnderATappedLineAndAnUntappedLineEntersUntapped
         token.set_pt("1/1");
         EXPECT_EQ(players[0]->cmdCreateToken(token, rc, ges), Response::RespOk);
         Server_Card *made = zone(players[0], ZoneNames::TABLE)->getCards().last();
-        game->noteEntered(made); // what a resolving effect does for each token it creates (TOKEN-ETB)
+        game->noteEntered(made); // what a resolving effect does for each token it creates
         game->applyEnterReplacements(ges);
         game->clearTriggerEvents();
         return made;

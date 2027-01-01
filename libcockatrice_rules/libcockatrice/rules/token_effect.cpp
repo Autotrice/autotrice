@@ -306,7 +306,7 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
                 effect.amount = amount;
             }
         } else if (key == QLatin1String("TokenPower") || key == QLatin1String("TokenToughness")) {
-            // EXPR-COUNT-2: an X/X token (Forge sets the made token's base power and toughness). The amount is worked
+            // An X/X token (Forge sets the made token's base power and toughness). The amount is worked
             // out once for every token made (CR 111.4: as the token is created). A count of the target reads the target
             // an earlier link took (checkParams decides whether one exists).
             bool ok = false;
@@ -319,7 +319,7 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
                 refuse(QStringLiteral("token-param:") + key);
             }
         } else if (key == QLatin1String("WithCountersType")) {
-            // TOKEN-COUNTERS: Forge's counter name as written (`P1P1`, `M1M1`, `CHARGE`), uppercased like CopyPermanent
+            // Forge's counter name as written (`P1P1`, `M1M1`, `CHARGE`), uppercased like CopyPermanent
             // and Dig read it. What kind it is is judged when the counters are put on the new token.
             effect.counterType = value.toUpper();
             if (effect.counterType.isEmpty()) {
@@ -407,7 +407,7 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
                     const bool cleanup =
                         link.api == QLatin1String("Cleanup") &&
                         link.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True");
-                    // TOKEN-TAIL: `DB$ Attach | Defined$ Remembered` (the equipment or Aura goes onto the new token) or
+                    // `DB$ Attach | Defined$ Remembered` (the equipment or Aura goes onto the new token) or
                     // `Object$ Remembered | Defined$ Self` (the new token goes onto this permanent). `Optional$` and a
                     // condition on another object are the resolver's own; a card pick or a condition on the
                     // not-yet-made token stays manual.
@@ -445,7 +445,7 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
                 refuse(QStringLiteral("token-param:") + key);
             }
         } else if (key == QLatin1String("RememberSource")) {
-            // TOKEN-REMEMBER-SOURCE: the token remembers the permanent that made it, so its own static
+            // The token remembers the permanent that made it, so its own static
             // (`Remembered$CardCounters.<KIND>`) reads that card's counters. The memory is written on the
             // token when it enters (the token handler), not merged into this resolve's remembered set.
             if (value == QLatin1String("True")) {
@@ -497,7 +497,7 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
                 refuse(QStringLiteral("token-param:") + key);
             }
         } else if (key == QLatin1String("ImprintTokens")) {
-            // IMPRINT-TOKENS: the new tokens are imprinted on the source permanent, where a later link reads them as
+            // The new tokens are imprinted on the source permanent, where a later link reads them as
             // `Defined$ Imprinted` (the resolve pauses and plans that link on the real tokens).
             if (value == QLatin1String("True")) {
                 effect.imprintTokens = true;
@@ -505,11 +505,11 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
                 refuse(QStringLiteral("token-param:") + key);
             }
         } else if (key == QLatin1String("AttachedTo")) {
-            // TOKEN-ATTACHED: an Aura or Equipment token enters already attached to the one permanent this names. The
+            // An Aura or Equipment token enters already attached to the one permanent this names. The
             // host is resolved through the shared Defined resolver when the token is made, so any form it reads (and
             // that names cards, not only players) is accepted; a form with several hosts is refused at resolve.
             const QString form = value == QLatin1String("ThisTargetedCard") ? QStringLiteral("Targeted") : value;
-            // t8-683: a Curse token enters attached to the player an attack is aimed at (`TriggeredDefendingPlayer`).
+            // A Curse token enters attached to the player an attack is aimed at (`TriggeredDefendingPlayer`).
             // The player is the one host; the server checks the token enchants a player when it is made.
             if (PlayerSpec::parse(form).kind == PlayerSpec::Kind::TriggeredDefendingPlayer) {
                 effect.attachedTo = form;
@@ -617,7 +617,7 @@ TokenEffect TokenEffect::parse(const ScriptAbility &ability, const QMap<QString,
     }
     // `TokenPower$ X` alone (an X/1 token): the other side stays what the token script prints; the server reads it
     // from the script when the tokens are made (a script that prints no plain number there stays manual).
-    // TOKEN-COUNTERS: `WithCountersType$` alone means one counter; an amount without a type has nothing to put them on.
+    // `WithCountersType$` alone means one counter; an amount without a type has nothing to put them on.
     if (!effect.counterType.isEmpty() && effect.counterAmount == 0 && effect.counterAmountExpr.isEmpty()) {
         effect.counterAmount = 1;
     }

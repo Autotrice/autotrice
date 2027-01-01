@@ -414,7 +414,7 @@ TEST_F(CipherTest, WithNoCreatureTheSpellStaysInTheGraveyardAndAsksNothing)
     EXPECT_TRUE(hauntLinks(game).isEmpty());
 }
 
-// #3975 / #4367: a phased-out creature is not on the battlefield (CR 702.26b), so it is not offered as a Cipher host.
+// A phased-out creature is not on the battlefield (CR 702.26b), so it is not offered as a Cipher host.
 TEST_F(CipherTest, APhasedOutCreatureIsNotOfferedAsAHost)
 {
     startGame();

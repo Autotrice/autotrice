@@ -206,7 +206,7 @@ TEST_F(FlowConditionAfterTest, ASubAbilityTextIsNotAnAmount)
 
 TEST_F(FlowConditionAfterTest, AGateOnWhatADestroyLosesReadsTheTargetAsItWas)
 {
-    // T8-643: "was dealt damage this turn" is gone once the card leaves, so the gate is measured at plan time, before
+    // "was dealt damage this turn" is gone once the card leaves, so the gate is measured at plan time, before
     // the Destroy runs (CR 608.2h), instead of by a guard that would read the graveyard card.
     EXPECT_TRUE(reasonsOf("Test Breaker").isEmpty()) << reasonsOf("Test Breaker").join(' ').toStdString();
 }
@@ -227,7 +227,7 @@ TEST_F(FlowConditionAfterTest, DamageThenGateRunsAtApplyTimeAndUndoes)
 
 TEST_F(FlowConditionAfterTest, DestroyThenGateOnTheTargetReadsItBeforeTheDestroyAndUndoes)
 {
-    // T8-643: the gate is read before the Destroy runs, so a creature that was damaged draws nothing and an undamaged
+    // The gate is read before the Destroy runs, so a creature that was damaged draws nothing and an undamaged
     // one draws two, both for its controller.
     startGame();
     Server_Card *clean = put(players[1], "Test Bear", ZoneNames::TABLE);

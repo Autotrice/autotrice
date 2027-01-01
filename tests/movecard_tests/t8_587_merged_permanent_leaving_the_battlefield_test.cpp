@@ -1,5 +1,5 @@
 /** @file t8_587_merged_permanent_leaving_the_battlefield_test.cpp
- *  @brief KW-MUTATE (CR 730.3): a merged permanent that leaves the battlefield puts every component into the
+ *  @brief CR 730.3: a merged permanent that leaves the battlefield puts every component into the
  *         same zone as its own card; undoing the leave merges them back. Made-up scripts only.
  *  @ingroup Tests
  */
@@ -187,7 +187,7 @@ protected:
         QMetaObject::invokeMethod(game, "doStartGameIfReady", Qt::DirectConnection, Q_ARG(bool, false));
         ASSERT_TRUE(game->getGameStarted());
         keepAllOpeningHands(game);
-        game->setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)

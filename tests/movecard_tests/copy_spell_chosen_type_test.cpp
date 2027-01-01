@@ -1,5 +1,5 @@
 /** @file copy_spell_chosen_type_test.cpp
- *  @brief ISSUE-1755: a SpellCast trigger with `ValidCard$ Card.ChosenType` copies the spell of the type its source
+ *  @brief A SpellCast trigger with `ValidCard$ Card.ChosenType` copies the spell of the type its source
  * chose (Reflections of Littjara). Made-up cards.
  *  @ingroup Tests
  */
@@ -44,7 +44,7 @@ using movecard_test::QuietUserInterface;
 using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
-    // ISSUE-1755: modelled on Reflections of Littjara: enter, choose a creature type, copy spells of it.
+    // Modelled on Reflections of Littjara: enter, choose a creature type, copy spells of it.
     {"littjara", "Name:Test Littjara\nManaCost:4 U\nTypes:Enchantment\n"
                  "K:ETBReplacement:Other:ChooseCT\n"
                  "SVar:ChooseCT:DB$ ChooseType | Defined$ You | Type$ Creature | "
@@ -207,7 +207,7 @@ protected:
     }
 };
 
-// ISSUE-1755: Reflections of Littjara chose Bird, a Bird creature spell was cast, and no copy was made. The chosen
+// Reflections of Littjara chose Bird, a Bird creature spell was cast, and no copy was made. The chosen
 // type must reach the SpellCast trigger's ValidCard$ Card.ChosenType, and the copy of the permanent spell must enter
 // as a token that is a copy of the Bird.
 TEST_F(CopySpellChosenTypeTest, ACastSpellOfTheChosenTypeIsCopied)

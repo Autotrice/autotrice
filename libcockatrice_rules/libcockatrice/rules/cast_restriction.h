@@ -15,7 +15,7 @@ namespace rules
 {
 
 /**
- * CAST-RESTRICT: the statics that limit when spells are cast and abilities activated:
+ * The statics that limit when spells are cast and abilities activated:
  *   `Mode$ CantBeCast | ValidCard$ <sel> | Caster$ You|Player|Opponent | NumLimitEachTurn$ N | Origin$ <zones> |
  * <condition>` `Mode$ CantBeActivated | ValidCard$ <sel> | ValidSA$ Activated[.!ManaAbility] | Activator$ <who> |
  * AffectedZone$ <zone>` `Mode$ CastWithFlash | ValidCard$ <sel> | ValidSA$ Activated.Equip|Activated.Loyalty | Caster$
@@ -32,7 +32,7 @@ struct CastRestrictionStatic
         CantBeCast,
         CantBeActivated,
         CastWithFlash,
-        NumLoyaltyAct, ///< W23-1: `Mode$ NumLoyaltyAct | ValidCard$ Planeswalker.YouCtrl | Twice$ True | Additional$ N`
+        NumLoyaltyAct, ///< `Mode$ NumLoyaltyAct | ValidCard$ Planeswalker.YouCtrl | Twice$ True | Additional$ N`
         /// `Mode$ ActivateAbilityAsIfHaste | ValidCard$ <sel>`: the matching creatures' abilities may be activated as
         /// though they had haste (CR 302.6). The server enforces summoning sickness only on a mana ability's own
         /// `{T}` (server_mana.cpp, left refusing: the player taps by hand); every other activation is already free.
@@ -66,7 +66,7 @@ struct CastRestrictionStatic
         NotActive,
     };
     ActiveFilter activeFilter = ActiveFilter::Any;
-    /// W23-1: `Caster$ Opponent.withMoreCreaturesThanYou` (and Artifacts, Enchantments): the caster must control more
+    /// `Caster$ Opponent.withMoreCreaturesThanYou` (and Artifacts, Enchantments): the caster must control more
     /// permanents of that type than the static's controller does.
     enum class CasterQualifier
     {
@@ -92,7 +92,7 @@ struct CastRestrictionStatic
         AttackedBySourceThisCombat ///< `Player.attackedBySourceThisCombat`: the player the source attacks
     };
     CasterSuffix casterSuffix = CasterSuffix::None;
-    /// W23-1: NumLoyaltyAct. `Twice$ True` lets a matching planeswalker activate loyalty abilities twice a turn;
+    /// NumLoyaltyAct. `Twice$ True` lets a matching planeswalker activate loyalty abilities twice a turn;
     /// `Additional$ N` adds N more activations. Both are 0 for any other kind.
     bool loyaltyTwice = false;
     int loyaltyAdditional = 0;
@@ -102,7 +102,7 @@ struct CastRestrictionStatic
     /// NumLoyaltyAct `OnlySourceAbs$ True`: the extra activations belong to the source card alone, never to another
     /// planeswalker a broader ValidCard$ would match.
     bool onlySourceAbs = false;
-    /// W23-1: `cmcGT$ Land` (CantBeCast): the spell's mana value may not exceed the caster's land count; `cmcGT$ N`
+    /// `cmcGT$ Land` (CantBeCast): the spell's mana value may not exceed the caster's land count; `cmcGT$ N`
     /// a fixed number. `Turns` (turns begun) is not read.
     enum class CmcGreater
     {

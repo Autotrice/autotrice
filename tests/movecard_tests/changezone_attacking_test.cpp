@@ -53,7 +53,7 @@ using movecard_test::ScriptedServer;
 const char *kDropAttacker = "Name:Test Drop Attacker\nManaCost:2 B\nTypes:Sorcery\n"
                             "A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | "
                             "Tapped$ True | Attacking$ True | Mandatory$ True\n";
-// FLOW-R1: a Remembered$ move onto the battlefield with Attacking$ True (the planCards path, not planChosen).
+// A Remembered$ move onto the battlefield with Attacking$ True (the planCards path, not planChosen).
 const char *kExileAttacker = "Name:Test Exile Attacker\nManaCost:2 B\nTypes:Sorcery\n"
                              "A:SP$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ Exile | "
                              "ChangeType$ Creature | Mandatory$ True | RememberChanged$ True | SubAbility$ DBReturn\n"

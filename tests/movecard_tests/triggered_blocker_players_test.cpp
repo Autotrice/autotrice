@@ -1,5 +1,5 @@
 /** @file triggered_blocker_players_test.cpp
- *  @brief TRIGGERED-BLOCKER-PLAYERS: `Defined$ TriggeredBlockerController` names the controller recorded with each
+ *  @brief `Defined$ TriggeredBlockerController` names the controller recorded with each
  * AttackerBlockedByCreature trigger (last-known), only where the trigger records a blocker; the reflexive form is
  * refused. Scripts are made-up cards.
  *  @ingroup Tests
@@ -350,7 +350,7 @@ TEST(TriggeredBlockerPlayersSupport, OnlyATriggerThatRecordsABlockerIsSupported)
             QByteArray(head) +
             "T:Mode$ AttackerBlockedByCreature | ValidCard$ Card.Self | Execute$ Eff\nSVar:Eff:" + effect + "\n";
         EXPECT_TRUE(supported(blocked.constData())) << effect;
-        // automated by #1958: a Blocks trigger records its subject as the blocker (and that blocker's controller).
+        // automated: a Blocks trigger records its subject as the blocker (and that blocker's controller).
         const QByteArray blocks = QByteArray(head) + "T:Mode$ Blocks | ValidCard$ Card.Self | Execute$ Eff\nSVar:Eff:" +
                                   effect + "\n";
         EXPECT_TRUE(supported(blocks.constData())) << effect;
@@ -366,7 +366,7 @@ TEST(TriggeredBlockerPlayersSupport, OnlyATriggerThatRecordsABlockerIsSupported)
 
 TEST(TriggeredBlockerPlayersSupport, TheReflexiveFormReadsItsSpawnersScope)
 {
-    // #2166: a reflexive trigger inherits its spawner's trigger scope (the offer carries the spawner's record), so it
+    // A reflexive trigger inherits its spawner's trigger scope (the offer carries the spawner's record), so it
     // reads the blocker's controller when the spawner recorded a blocker.
     const char *script = "Name:T\nManaCost:G\nTypes:Creature Wolf\nPT:2/2\n"
                          "T:Mode$ AttackerBlockedByCreature | ValidCard$ Card.Self | Execute$ Imm\n"

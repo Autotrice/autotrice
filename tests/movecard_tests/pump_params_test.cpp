@@ -285,7 +285,7 @@ TEST_F(PumpParamsTest, SupportCheck)
                              "SP$ PumpAll | ValidCards$ Creature | NumAtt$ +1 | Duration$ EndOfTurn"}) {
         EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(line), false, nullptr).isEmpty()) << line;
     }
-    // A cost-bearing keyword such as Suspend is granted as written, its rules left to the players (#1918): the link
+    // A cost-bearing keyword such as Suspend is granted as written, its rules left to the players: the link
     // still runs, and the support check reports the manual family so the support badge tells the player.
     const ScriptAbility suspendChoice =
         ScriptAbility::parse("SP$ Pump | ValidTgts$ Creature | KWChoice$ Flying,Suspend");
@@ -427,7 +427,7 @@ TEST_F(PumpParamsTest, DurationEotIsTheDefaultEndOfTurn)
 TEST_F(PumpParamsTest, RealCardsAreFullySupported)
 {
     NEED_SCRIPTS();
-    // Gilded Light: a player gaining shroud is modelled since PLAYER-HEXPROOF-2 (#1056).
+    // Gilded Light: a player gaining shroud is modelled.
     for (const char *name : {"Alchemist's Gift", "Mage's Guile", "Advanced Hoverguard", "Gilded Light"}) {
         EXPECT_TRUE(reasonsOf(name).isEmpty()) << name << ": " << reasonsOf(name).join(", ").toStdString();
     }

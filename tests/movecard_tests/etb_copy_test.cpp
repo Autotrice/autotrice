@@ -1,5 +1,5 @@
 /** @file etb_copy_test.cpp
- *  @brief Tests for enters-as-a-copy (ETB-COPY): Clone prompt, copied P/T, decline/empty-board 0/0 SBA,
+ *  @brief Tests for enters-as-a-copy: Clone prompt, copied P/T, decline/empty-board 0/0 SBA,
  *         mandatory pick, unreadable variants, undo, and automation-off. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -599,7 +599,7 @@ TEST_F(EtbCopyTest, AddedTypeAndKeywordKeepTheCopiedPT)
     EXPECT_EQ(typed->getPT(), QString("2/2"));
     EXPECT_TRUE(serverrules::factsOf(server.library, typed, true).types.contains("Dragon"));
     EXPECT_FALSE(typed->getCopyMods().setsPower);
-    // A copy of the copy takes the exceptions along (#4793).
+    // A copy of the copy takes the exceptions along.
     CopyOrigin origin;
     ASSERT_EQ(effecthandlers::copyOriginOf(server.library, typed, origin), QString());
     EXPECT_EQ(origin.copyOf, QString("Test Bear"));
@@ -731,7 +731,7 @@ TEST_F(EtbCopyTest, EtbCopyExceptionsApplyColorTypesRemovalsNonLegendaryAndUndo)
 
 } // namespace
 
-// t8-958: the rules reader for an Effect-held enter-as-a-copy line (Mystic Reflection). Scripts are Forge syntax.
+// The rules reader for an Effect-held enter-as-a-copy line (Mystic Reflection). Scripts are Forge syntax.
 namespace
 {
 const char *kMystic =
@@ -1030,7 +1030,7 @@ TEST(EffectEnterCopyReader, MarkerWithoutEffectRewriteDoesNotParseOnCardSelf)
               rules::ReplacementSpec::EffectEnterCopyLine);
 }
 
-// t8-958c: the edges of an Effect's enters-as-a-copy line.
+// The edges of an Effect's enters-as-a-copy line.
 TEST_F(EffectEnterCopyServerTest, APlaneswalkerEnteringAsACreatureCopyIsNoPlaneswalkerAndGetsNoLoyalty)
 {
     // Control: without the Effect the same walker enters with its loyalty.
@@ -1267,7 +1267,7 @@ TEST_F(EffectEnterCopyServerTest, AnOpponentsCreatureEnteringAlsoCopiesAndUndoRe
     EXPECT_EQ(game->getEffectStatics().size(), 1);
 }
 
-// #4408 (CR 614.12 / 616.1c): a copy effect applied as a creature enters is that copy's enter event, so the copy's
+// CR 614.12 / 616.1c: a copy effect applied as a creature enters is that copy's enter event, so the copy's
 // enters-tapped, devour and choice lines are the only ones planned, and the original card's are gone.
 TEST_F(EffectEnterCopyServerTest, PreMoveEffectCopyMakesDiregrafGhoulAnUntappedBear)
 {
@@ -1470,7 +1470,7 @@ TEST_F(EffectEnterCopyServerTest, DirectMoveEffectCopyUsesTheCopyForEveryMatchin
 namespace
 {
 
-/// #4793 (CR 707.2, 608.2h): what is copied as a permanent enters is read as it is, a token and a copy included.
+/// CR 707.2, 608.2h: what is copied as a permanent enters is read as it is, a token and a copy included.
 class CopyOriginEnterTest : public EffectEnterCopyServerTest
 {
 protected:

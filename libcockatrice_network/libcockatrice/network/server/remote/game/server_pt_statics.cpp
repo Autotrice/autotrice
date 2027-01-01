@@ -49,7 +49,7 @@ struct Source
     const Server_Card *card;
     const Server_Player *controller;
     QList<Resolved> statics;
-    const serverrules::EffectStaticSource *effect = nullptr; ///< FX-S4: set for an Effect's static
+    const serverrules::EffectStaticSource *effect = nullptr; ///< Set for an Effect's static
     quint64 timestamp = 0;
     bool hasSet = false;
     bool hasNonSet = false;
@@ -114,7 +114,7 @@ void populateSourceBoard(rules::BoardView &board,
                          std::optional<int> chosenPlayerId = std::nullopt,
                          bool listLibrary = false)
 {
-    // t8-638: a characteristic-defining amount may be the number the permanent keeps (the life paid as it entered).
+    // A characteristic-defining amount may be the number the permanent keeps (the life paid as it entered).
     if (card && !card->getFaceDown() && card->getChosenNumber()) {
         board.chosenNumber = card->getChosenNumber();
     }
@@ -219,21 +219,21 @@ void recomputePtStatics(Server_Game *game,
         serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library);
         const QList<Server_Player *> players = serverrules::livePlayers(game);
         const bool typesMutable = serverrules::anyTypeChangingStatic(players, library);
-        // TOP-CARD-GATE: "as long as the top card of your library is a creature card" is read from the live library.
+        // "as long as the top card of your library is a creature card" is read from the live library.
         const auto topCardOf = [&](const rules::PtStatic &ptStatic, const Server_Player *who) {
             return ptStatic.hasTopCard ? serverrules::topCardOfLibraryMatches(library, who, ptStatic.topCard)
                                        : rules::Match::Yes;
         };
 
-        // The statics of every face-up permanent, then those of each Effect that lasts until end of turn (FX-S1).
+        // The statics of every face-up permanent, then those of each Effect that lasts until end of turn.
         struct Holder
         {
             Server_Player *player;
             const Server_Card *card;
             const rules::CardFace *face;
             QList<rules::ScriptAbility> statics;
-            const serverrules::EffectStaticSource *effect = nullptr; ///< FX-S4: what `IsRemembered` reads
-            bool uncertain = false; ///< GRANT-STATIC: the grantor's gate or selector can't be decided
+            const serverrules::EffectStaticSource *effect = nullptr; ///< What `IsRemembered` reads
+            bool uncertain = false; ///< The grantor's gate or selector can't be decided
             quint64 timestamp = 0;  ///< CR 613.7: permanent, max(receiver, grantor) for granted, or effect stamp
             std::optional<int> chosenPlayerId; ///< the player a ChoosePlayer link picked, read as ChosenCtrl
         };
@@ -320,7 +320,7 @@ void recomputePtStatics(Server_Game *game,
                 }
             }
         }
-        // GRANT-STATIC: a static another permanent grants is the receiver's own (its "Self" and "You" are the
+        // A static another permanent grants is the receiver's own (its "Self" and "You" are the
         // receiver's); the grantor's face holds the SVars the line names, and its timestamp is max(receiver, grantor)
         // (CR 613.7a).
         if (!grantors.isEmpty()) {
@@ -384,7 +384,7 @@ void recomputePtStatics(Server_Game *game,
                             effect.timestamp,
                             effect.chosenPlayerId});
         }
-        // BUFF-STATIC: a permanent Animate's `staticAbilities$` (The Irencrag's "Equipped creature gets +3/+3") is the
+        // A permanent Animate's `staticAbilities$` (The Irencrag's "Equipped creature gets +3/+3") is the
         // animated permanent's own static, read from its buff. The animating card's face holds the SVars; the line's
         // timestamp is the buff's, and a removal of abilities newer than the buff takes it away (CR 613.1f).
         for (const EndOfTurnBuff &buff : game->getEotBuffs()) {
@@ -446,7 +446,7 @@ void recomputePtStatics(Server_Game *game,
                         resolved.ptStatic.kind == rules::PtStatic::Cda) { // those define their own card, below
                         continue;
                     }
-                    // SET-PT-STATION: a static that sets base P/T (Set) is gated and counted like one that adds.
+                    // A static that sets base P/T (Set) is gated and counted like one that adds.
                     const bool onOthers = resolved.ptStatic.kind == rules::PtStatic::Additive ||
                                           resolved.ptStatic.kind == rules::PtStatic::Set;
                     // TOP-CARD-GATE is read whether or not the line also has a StaticCondition gate.
@@ -533,7 +533,7 @@ void recomputePtStatics(Server_Game *game,
                 }
                 int power = 0;
                 int toughness = 0;
-                // KW-MORPH (CR 708.2a): a face-down permanent is a 2/2 with no text, whatever its front says; statics,
+                // CR 708.2a: a face-down permanent is a 2/2 with no text, whatever its front says; statics,
                 // counters and buffs still apply on top of that base. Its face is not read.
                 const bool faceDown = card->getFaceDown();
                 const rules::CardFace *printed = faceDown ? nullptr : serverrules::printedFaceOf(library, card);
@@ -554,7 +554,7 @@ void recomputePtStatics(Server_Game *game,
                         uncertain->insert(card);
                     }
                     const QString restore = card->hasManualPtDelta() ? QString() : printedPtToRestore(card, *printed);
-                    if (!restore.isEmpty()) { // #1212: an adjusted card keeps the player's number
+                    if (!restore.isEmpty()) { // An adjusted card keeps the player's number
                         updates.append({player, card, restore});
                     }
                     continue;
@@ -581,7 +581,7 @@ void recomputePtStatics(Server_Game *game,
                         bool unknown = false;
                         std::optional<rules::BoardView> board;
                         for (const rules::PtStatic &cda : cdas) {
-                            // CDA-CONDITION: a gated line (`Condition$ PlayerTurn | SetPower$ X ...`) sets nothing
+                            // A gated line (`Condition$ PlayerTurn | SetPower$ X ...`) sets nothing
                             // while its gate fails, so two mutually exclusive lines don't look like a double-set.
                             if (!board && (usesCount(cda) || cda.condition.conditional)) {
                                 board = serverrules::buildBoard(players, library, player, card, typesMutable);
@@ -643,7 +643,7 @@ void recomputePtStatics(Server_Game *game,
                                 uncertain->insert(card);
                             }
                             // Don't leave a stale number on a card the server can no longer work out, unless the player
-                            // adjusted it by hand (#1212): then their number stands.
+                            // adjusted it by hand: then their number stands.
                             const QString printed =
                                 card->hasManualPtDelta() ? QString() : printedPtToRestore(card, *face);
                             if (!printed.isEmpty()) {
@@ -670,7 +670,7 @@ void recomputePtStatics(Server_Game *game,
                     }
                     return facts;
                 };
-                // The base before layer 7b: characteristic-defining, the face-down 2/2 (KW-MORPH, CR 708.2a) or
+                // The base before layer 7b: characteristic-defining, the face-down 2/2 (CR 708.2a) or
                 // printed.
                 bool haveBase = hasCda;
                 if (faceDown) {
@@ -959,7 +959,7 @@ void recomputePtStatics(Server_Game *game,
                         uncertain->insert(card);
                     }
                     if (card->hasManualPtDelta()) {
-                        continue; // #1212: the player's number stands while the server can't work the card out
+                        continue; // The player's number stands while the server can't work the card out
                     }
                     if (hasCda) {
                         // Don't leave a stale number on a card the server can no longer work out.
@@ -994,11 +994,11 @@ void recomputePtStatics(Server_Game *game,
                 game->eotDeltaOf(player->getPlayerId(), card->getId(), eotPower, eotToughness);
                 power += eotPower;
                 toughness += eotToughness;
-                // #1212: the player's own P/T edits, kept as a change on top of everything automated, so an anthem
+                // The player's own P/T edits, kept as a change on top of everything automated, so an anthem
                 // that arrives or leaves later still counts.
                 power += card->getManualPowerDelta();
                 toughness += card->getManualToughnessDelta();
-                // Layer 7d: switching power and toughness comes after every other change (PUMP-HIDDEN-KW); two switches
+                // Layer 7d: switching power and toughness comes after every other change; two switches
                 // cancel.
                 if (game->eotPtSwitchesOf(player->getPlayerId(), card->getId()) % 2 == 1) {
                     qSwap(power, toughness);

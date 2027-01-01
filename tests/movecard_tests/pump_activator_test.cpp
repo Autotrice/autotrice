@@ -196,7 +196,7 @@ TEST_F(PumpActivatorTest, TheControllerStillActivates)
     EXPECT_EQ(game->getEotBuffs().first().targetCardId, ogre->getId());
 }
 
-// A plain pump (no Activator$) can't be activated by another player; Activator$ Opponent can since #1517.
+// A plain pump (no Activator$) can't be activated by another player; Activator$ Opponent can.
 TEST_F(PumpActivatorTest, OtherAbilitiesRefuseAnotherPlayer)
 {
     startGame();
@@ -205,7 +205,7 @@ TEST_F(PumpActivatorTest, OtherAbilitiesRefuseAnotherPlayer)
     ASSERT_NE(mine, nullptr);
     ASSERT_NE(foe, nullptr);
     EXPECT_NE(activate(players[1], mine, players[0]->getPlayerId()), Response::RespOk);
-    // Activator$ Opponent is read since I6 (#1517), so the other player does activate it.
+    // Activator$ Opponent is read since I6, so the other player does activate it.
     EXPECT_EQ(activate(players[1], foe, players[0]->getPlayerId()), Response::RespOk);
     EXPECT_NE(activate(players[0], foe), Response::RespOk);
     EXPECT_NE(stackTop(players[1]), nullptr);

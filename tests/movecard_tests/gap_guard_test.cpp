@@ -1,5 +1,5 @@
 /** @file gap_guard_test.cpp
- *  @brief GAP-LOG-2: source scans that fail when a new refusal / manual-play path bypasses the gap recorder, and the
+ *  @brief Source scans that fail when a new refusal / manual-play path bypasses the gap recorder, and the
  *         amount-left-manual report. No Forge scripts and no game needed; deterministic and cheap.
  *  @ingroup Tests
  */
@@ -22,7 +22,7 @@
 
 // RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
-// GAP-LOG-2: an amount the server cannot read is reported with its own code, whatever effect asked for it.
+// An amount the server cannot read is reported with its own code, whatever effect asked for it.
 namespace
 {
 void collectGap(void *context, const QString &code, const QString &)
@@ -47,7 +47,7 @@ TEST(GapGuardTest, UnreadableAmountIsReportedWithItsOwnCode)
     EXPECT_TRUE(codes[0].startsWith(QLatin1String("amount:"))) << codes[0].toStdString();
 }
 
-// GAP-LOG-3: a probe that tolerates failure records nothing; the same failure outside the probe still does.
+// A probe that tolerates failure records nothing; the same failure outside the probe still does.
 TEST(GapGuardTest, ToleratedProbeRecordsNothing)
 {
     const QMap<QString, QString> svars{{QStringLiteral("X"), QStringLiteral("Count$NoSuchThing")}};
@@ -65,7 +65,7 @@ TEST(GapGuardTest, ToleratedProbeRecordsNothing)
     EXPECT_EQ(codes.size(), 1);
 }
 
-// GAP-LOG-2: the guard. A new refusal / fallback construct must route through the recorder or be listed here with a
+// The guard. A new refusal / fallback construct must route through the recorder or be listed here with a
 // reason. Reads the sources (located from this file), so it is cheap and deterministic.
 namespace guard
 {
@@ -356,7 +356,7 @@ TEST(GapGuardTest, MatchUnknownProducersReport)
                                << bad.join(QLatin1Char('\n')).toStdString();
 }
 
-// GRANTED-LINES (#4261): an `EndOfTurnBuff`'s granted lines (triggers, abilities, statics, damage lines) are read
+// An `EndOfTurnBuff`'s granted lines (triggers, abilities, statics, damage lines) are read
 // through the shared accessor in server_lost_abilities.cpp and nowhere else, so every reader filters them for ability
 // loss the same way (CR 613.1f, 613.7).
 TEST(GapGuardTest, EndOfTurnBuffGrantedLinesAreReadOnlyThroughTheSharedAccessor)

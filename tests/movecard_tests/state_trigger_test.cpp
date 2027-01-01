@@ -1,5 +1,5 @@
 /** @file state_trigger_test.cpp
- *  @brief STATE-TRIGGER: Mode$ Always (CR 603.8). Scripts are made-up cards in Forge syntax.
+ *  @brief Mode$ Always (CR 603.8). Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
 

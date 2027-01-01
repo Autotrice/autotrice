@@ -1,5 +1,5 @@
 /** @file t8_978_pass_clear_gate_test.cpp
- *  @brief t8-978: only the noted splice clears the remembered set around each pass. A plain player pass with
+ *  @brief Only the noted splice clears the remembered set around each pass. A plain player pass with
  *         `ClearRememberedBeforeLoop$ True` (the t8-640 shape) still writes what its body remembers to its source.
  *         Uses made-up scripts only.
  *  @ingroup Tests

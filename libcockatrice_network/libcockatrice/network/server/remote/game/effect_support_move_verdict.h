@@ -21,7 +21,7 @@ struct CardFace;
 /**
  * The replacement verdict for an automated move (moveVerdict) and the one step every automated move goes through
  * (automatedMove).
- * Part of effect_support.h (#4657); include this header for these helpers alone.
+ * Part of effect_support.h; include this header for these helpers alone.
  */
 namespace effectsupport
 {
@@ -33,7 +33,7 @@ struct MoveFollowUp
     QString svar;                          ///< the first link after the move (an SVar of @c face)
     const Server_Card *source = nullptr;   ///< the permanent or effect card holding the line
     const Server_Card *moved = nullptr;    ///< the card that moved; the links read it as `Remembered`
-    /// T8-003: counters the body puts on the card where it lands (`WithCountersType$` on its ChangeZone), run before
+    /// counters the body puts on the card where it lands (`WithCountersType$` on its ChangeZone), run before
     /// the links. Empty when the body puts none.
     QString counterType;
     int counterAmount = 0;
@@ -140,7 +140,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
                         int causeControllerId = -1,
                         bool foundSearching = false);
 
-/// #4353: the CantExile / CantSacrifice refusal for an automated move of @p card to @p destination (a Forge zone
+/// The CantExile / CantSacrifice refusal for an automated move of @p card to @p destination (a Forge zone
 /// name): a sacrifice (@p sacrifice) or a move that would end in exile. Effect moves pass @p forCost false; a move
 /// paid as a cost stays exempt. @p causePlayer is the player whose spell or ability causes it (null when unknown);
 /// @p causeTriggered is true when a triggered ability causes it. Empty when the move is allowed.
@@ -151,7 +151,7 @@ QString moveProhibitedRefusal(const Server_Card *card,
                               bool causeTriggered,
                               bool forCost = false);
 
-/// #4353: what an automated move needs beyond the card and zones.
+/// What an automated move needs beyond the card and zones.
 struct AutomatedMoveOptions
 {
     DiscardCause cause = DiscardCause::Unknown;
@@ -179,7 +179,7 @@ struct AutomatedMoveOptions
     std::function<bool(const MoveVerdict &)> mayAskChoice;
 };
 
-/// #4353: the result of the shared automated move step.
+/// The result of the shared automated move step.
 struct AutomatedMoveResult
 {
     MoveVerdict verdict;
@@ -193,7 +193,7 @@ struct AutomatedMoveResult
     bool hadChoices = false;
 };
 
-/// #4353: the one step every automated move goes through. Calls moveVerdict(), then checks CantExile / CantSacrifice
+/// The one step every automated move goes through. Calls moveVerdict(), then checks CantExile / CantSacrifice
 /// for the cause (except for a cost), asks the affected player to order replacements when the caller can ask (choices
 /// that all send the card to the same zone with no conflicting consequence are settled without asking), and plans the
 /// settled verdict's follow-up. A caller that cannot ask keeps the blocker and refuses.
@@ -209,7 +209,7 @@ AutomatedMoveResult automatedMove(const rules::CardScriptLibrary &library,
 /// R5: the verdict sends the card to exile instead (a replacement the server applied, nothing blocking).
 bool exileRedirect(const MoveVerdict &verdict);
 
-/// #4353: the verdict is @p card's own self-replacement to exile (unearthed or exiledIfLeaves) with no extra
+/// The verdict is @p card's own self-replacement to exile (unearthed or exiledIfLeaves) with no extra
 /// follow-up, shuffle or madness flag.
 bool selfExileRedirect(const MoveVerdict &verdict, const Server_Card *card, const Server_Player *controller);
 
@@ -229,7 +229,7 @@ struct CostMoveJudgement
 };
 
 /// R4: paying a cost moves @p card from @p origin to @p destination. Finds its owner (@p lookUpOwner; else @p payer is
-/// the owner) and judges the move. @p allowExile: a redirect to exile is applied (COST-LEAVE-EXILE, CR 118.11) and
+/// the owner) and judges the move. @p allowExile: a redirect to exile is applied (CR 118.11) and
 /// is no culprit; every other redirect and any blocker is. The caller words its own refusal.
 CostMoveJudgement costMoveRefusal(Server_Game *game,
                                   const rules::CardScriptLibrary &library,

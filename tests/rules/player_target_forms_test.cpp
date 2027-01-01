@@ -1,5 +1,5 @@
 /** @file player_target_forms_test.cpp
- *  @brief PLAYER-TARGET-FORMS: more player spellings in `Defined$`, `ValidTgts$`, `Choices$` and `ValidTarget$`.
+ *  @brief More player spellings in `Defined$`, `ValidTgts$`, `Choices$` and `ValidTarget$`.
  *  @ingroup Tests
  */
 
@@ -100,7 +100,7 @@ TEST(PlayerTargetFormsTest, TargetingPlayerNeedsATargetAndAReadableChooser)
     // A chooser no one can resolve.
     EXPECT_EQ(check("DB$ Destroy | ValidTgts$ Creature | TargetingPlayer$ Player.Frobnicated"),
               QStringList{"param:Destroy.TargetingPlayer"});
-    // automated by #1934: the shared target reader reads any defined player as the chooser, so the controller
+    // automated: the shared target reader reads any defined player as the chooser, so the controller
     // (the default chooser anyway) is accepted too.
     EXPECT_EQ(check("DB$ Destroy | ValidTgts$ Creature | TargetingPlayer$ You"), QStringList{});
     // A trigger's player is only known inside a trigger.
@@ -116,7 +116,7 @@ TEST(PlayerTargetFormsTest, TargetingPlayerNeedsATargetAndAReadableChooser)
 
 TEST(PlayerTargetFormsTest, TargetingPlayerIsReadOnAnyTargetedApiOnly)
 {
-    // automated by #1934: the shared pick prompt reads TargetingPlayer$ for every targeted API, Draw included.
+    // automated: the shared pick prompt reads TargetingPlayer$ for every targeted API, Draw included.
     EXPECT_EQ(check("DB$ Draw | ValidTgts$ Player | TargetingPlayer$ Player.Opponent | NumCards$ 1"), QStringList{});
     // With no target of its own there is nothing to pick: still refused.
     EXPECT_TRUE(check("DB$ Draw | Defined$ You | TargetingPlayer$ Player.Opponent | NumCards$ 1")

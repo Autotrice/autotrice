@@ -1,5 +1,5 @@
 /** @file t8_1012_cost_sacrifice_cant_sacrifice_test.cpp
- *  @brief t8-1012: sacrifice costs respect "can't be sacrificed" (Angel of Jubilation, Assault Suit, Yasharn) at the
+ *  @brief Sacrifice costs respect "can't be sacrificed" (Angel of Jubilation, Assault Suit, Yasharn) at the
  *         pick filter, the pick refusal, the SAC-X-SELF refusal, the mana-ability candidate list and a self-sacrifice.
  *  @ingroup Tests
  */
@@ -142,7 +142,7 @@ public:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)

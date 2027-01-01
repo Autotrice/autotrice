@@ -1,5 +1,5 @@
 /** @file t8_815_zone_move_face_down_foretold_counters_test.cpp
- *  @brief T8-815: a chosen card leaving exile with a `StaticEffect$` (Ashiok, Nightmare Weaver) and
+ *  @brief A chosen card leaving exile with a `StaticEffect$` (Ashiok, Nightmare Weaver) and
  *         `DefinedPlayer$ Player.HasCardsInExile_Card.ExiledWithSource_GE1` on a Manifest (Unidentified Hovership).
  *  @ingroup Tests
  */

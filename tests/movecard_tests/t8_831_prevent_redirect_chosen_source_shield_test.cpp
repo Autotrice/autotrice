@@ -65,7 +65,7 @@ const char *kScripts[][2] = {
                     "SVar:RPrevent:Event$ DamageDone | ValidSource$ Card.ChosenCardStrict+RedSource | "
                     "ValidTarget$ You | ReplaceWith$ Exile | PreventionEffect$ True | Description$ Prevent it.\n"
                     "SVar:Exile:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"},
-    // t8-801: the Deflecting Palm shape: the prevented damage is dealt to the chosen source's controller instead.
+    // The Deflecting Palm shape: the prevented damage is dealt to the chosen source's controller instead.
     {"reflector", "Name:Test Reflector\nManaCost:R W\nTypes:Instant\n"
                   "A:SP$ ChooseSource | Choices$ Card,Emblem | SubAbility$ DBShield\n"
                   "SVar:DBShield:DB$ Effect | Name$ Test Reflector Shield | ReplacementEffects$ RPrevent\n"
@@ -75,7 +75,7 @@ const char *kScripts[][2] = {
                   "NumDmg$ X | SubAbility$ Exile\n"
                   "SVar:Exile:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"
                   "SVar:X:ReplaceCount$DamageAmount\n"},
-    // t8-831: the Reflect Damage shape: any damage from the chosen source, dealt to its controller instead.
+    // The Reflect Damage shape: any damage from the chosen source, dealt to its controller instead.
     {"redirector", "Name:Test Redirector\nManaCost:R W\nTypes:Instant\n"
                    "A:SP$ ChooseSource | Choices$ Card,Emblem | SubAbility$ DBEffect\n"
                    "SVar:DBEffect:DB$ Effect | ReplacementEffects$ SelflessDamage\n"

@@ -1,4 +1,4 @@
-// W23-4 MoveCounter: card-shaped forms still refused after the earlier slices (regression).
+// MoveCounter: card-shaped forms still refused after the earlier slices (regression).
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

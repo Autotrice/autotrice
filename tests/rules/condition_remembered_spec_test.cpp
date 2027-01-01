@@ -86,7 +86,7 @@ TEST(ConditionRememberedSpecTest, RememberedCardValueGateStandsBehindAPlannedPro
 
 TEST(ConditionRememberedSpecTest, RememberedSizeGateStandsBehindTwoProducers)
 {
-    // The second pick waits for its answer (#3294) and the gate counts the cards of both.
+    // The second pick waits for its answer and the gate counts the cards of both.
     EXPECT_EQ(reasonsOf("Discard | Mode$ TgtChoose | NumCards$ 1 | Defined$ You | RememberDiscarded$ True | "
                         "SubAbility$ DBMore",
                         "SVar:DBMore:DB$ Discard | Mode$ TgtChoose | NumCards$ 1 | Defined$ You | "

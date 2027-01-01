@@ -1,5 +1,5 @@
 /** @file t8_836_duration_words_test.cpp
- *  @brief t8-836: effect duration words with a reader: `UntilTheEndOfYourNextUpkeep` (Animate) and
+ *  @brief Effect duration words with a reader: `UntilTheEndOfYourNextUpkeep` (Animate) and
  *         `ThisTurnAndNextTurn` (Effect). Each registers one expiry event and undoes with its resolve. Made-up scripts.
  *  @ingroup Tests
  */

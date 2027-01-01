@@ -182,7 +182,7 @@ protected:
     }
 };
 
-/// #3061: a card a graveyard replacement sends elsewhere leaves with the effect that moves it, not at the end of the
+/// A card a graveyard replacement sends elsewhere leaves with the effect that moves it, not at the end of the
 /// resolve, so the later effects of the same spell see the board without it. Player 0 casts.
 class RedirectInPlaceTest : public RedirectFixture
 {

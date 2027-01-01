@@ -1,5 +1,5 @@
 /** @file exiled_by_link_test.cpp
- *  @brief EXILED-BY: a card in exile held by a permanent (exiled until the host leaves, or exiled with it) reports that
+ *  @brief A card in exile held by a permanent (exiled until the host leaves, or exiled with it) reports that
  *         permanent in ServerInfo_Card (exiled_by_*) and the link clears once the host leaves the battlefield.
  *  @ingroup Tests
  */

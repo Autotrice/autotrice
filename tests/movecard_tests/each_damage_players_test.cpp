@@ -358,7 +358,7 @@ TEST_F(EachDamagePlayersTest, TwoTargetedCreaturesDamageEachOtherByToughness)
     EXPECT_EQ(zone(players[1], ZoneNames::TABLE)->getCards().size(), 1);
 }
 
-// #2454: `Defined$ Targeted` beside `ValidTgts$ Creature` restates the arrow (Case of the Gateway Express): the
+// `Defined$ Targeted` beside `ValidTgts$ Creature` restates the arrow (Case of the Gateway Express): the
 // targeted creature is damaged, not refused as "a player".
 TEST_F(EachDamagePlayersTest, DefinedTargetedBesideACreatureTargetDamagesThatCreatureAndUndoes)
 {
@@ -483,7 +483,7 @@ TEST_F(EachDamagePlayersTest, PlaneswalkerRecipientWithADamageDoublerTakesDouble
     EXPECT_EQ(counterOf(walker, "loyalty"), 0);
 }
 
-// #4840: a player takes the damage of a batch through the same steps as a permanent: doubling, shields, redirects.
+// A player takes the damage of a batch through the same steps as a permanent: doubling, shields, redirects.
 TEST_F(EachDamagePlayersTest, ADoublerDoublesTheDamageToAPlayerAndLifelinkGainsWhatIsDealt)
 {
     startGame();

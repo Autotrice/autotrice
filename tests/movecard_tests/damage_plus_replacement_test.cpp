@@ -1,5 +1,5 @@
 /** @file damage_plus_replacement_test.cpp
- *  @brief DAMAGE-AMOUNT: "plus N" lines (Torbran) and "less than its power becomes its power" (Ojer Axonil) on effect
+ *  @brief "plus N" lines (Torbran) and "less than its power becomes its power" (Ojer Axonil) on effect
  *         damage. Real Forge scripts via FORGE_CARDSFOLDER.
  *  @ingroup Tests
  */
@@ -73,14 +73,14 @@ const char *kScripts[][2] = {
                 "SVar:DamageEvent:Event$ DamageDone | ValidTarget$ You | ReplaceWith$ Send | DamageTarget$ "
                 "Remembered\n"
                 "SVar:Send:DB$ ReplaceEffect | VarName$ Affected | VarValue$ Remembered | VarType$ Player\n"},
-    // T8-402: Mirror Strike's shape: the remembered creature's damage to you goes to its controller.
+    // Mirror Strike's shape: the remembered creature's damage to you goes to its controller.
     {"mirror", "Name:Test Mirror\nManaCost:W\nTypes:Instant\nA:SP$ Effect | ValidTgts$ Creature | RememberObjects$ "
                "Targeted | ExileOnMoved$ Battlefield | ReplacementEffects$ DamageEvent\n"
                "SVar:DamageEvent:Event$ DamageDone | ValidSource$ Creature.IsRemembered | ValidTarget$ You | "
                "ReplaceWith$ MirrorDmg | DamageTarget$ ReplacedSourceController\n"
                "SVar:MirrorDmg:DB$ ReplaceEffect | VarName$ Affected | VarValue$ ReplacedSourceController | VarType$ "
                "Player\n"},
-    // #2292: a card's own DamageDone amount line, active from the command zone (a Vanguard / Plane commander-style
+    // A card's own DamageDone amount line, active from the command zone (a Vanguard / Plane commander-style
     // card), and the same body restricted to the battlefield.
     {"cmdoubler", "Name:Test Command Doubler\nManaCost:2 R\nTypes:Vanguard\n"
                   "R:Event$ DamageDone | ActiveZones$ Command | ValidSource$ Card,Emblem | ValidTarget$ "
@@ -92,7 +92,7 @@ const char *kScripts[][2] = {
                      "Permanent,Player | ReplaceWith$ TableDouble\n"
                      "SVar:TableDouble:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ TableX\n"
                      "SVar:TableX:ReplaceCount$DamageAmount/Twice\n"},
-    // #2292: an Effect's line with ActiveZones$ Command (Approach My Molten Realm shape).
+    // An Effect's line with ActiveZones$ Command (Approach My Molten Realm shape).
     {"molten", "Name:Test Molten Realm\nManaCost:R\nTypes:Instant\nA:SP$ Effect | ReplacementEffects$ MoltenRealm | "
                "Duration$ EOT\n"
                "SVar:MoltenRealm:Event$ DamageDone | ActiveZones$ Command | ValidSource$ Card,Emblem | ValidTarget$ "
@@ -477,7 +477,7 @@ TEST_F(DamagePlusTest, CombatDamageIsRedirectedToTheRememberedCreatureAndUndoes)
     EXPECT_EQ(cardsIn(ZoneNames::TABLE).first()->getDamage(), 0);
 }
 
-// T8-402: an Effect's redirect to the damage source's controller (Mirror Strike) sends the remembered creature's
+// An Effect's redirect to the damage source's controller (Mirror Strike) sends the remembered creature's
 // combat damage to its controller instead of to the Effect's controller, and undo gives the life back.
 TEST_F(DamagePlusTest, EffectRedirectsRememberedSourceDamageToItsControllerAndUndoes)
 {
@@ -509,7 +509,7 @@ TEST_F(DamagePlusTest, EffectRedirectsRememberedSourceDamageToItsControllerAndUn
     EXPECT_EQ(life(players[1]), 40);
 }
 
-// #2292: a card's own DamageDone amount line is read from the command zone when it says ActiveZones$ Command (a
+// A card's own DamageDone amount line is read from the command zone when it says ActiveZones$ Command (a
 // Vanguard / Plane card). Exactly one doubling applies, and undo takes it back.
 TEST_F(DamagePlusTest, CommandZoneDoublingLineAppliesOnceAndUndoes)
 {

@@ -1,4 +1,4 @@
-// t8-832: an Aura whose own `Event$ Destroy | ValidCard$ Card.EnchantedBy` replacement sacrifices it instead
+// An Aura whose own `Event$ Destroy | ValidCard$ Card.EnchantedBy` replacement sacrifices it instead
 // (Crackling Emergence, Harmonious Emergence). The enchanted permanent is not destroyed, keeps its damage and gains
 // indestructible until end of turn. Destroy effects, DestroyAll and lethal damage all follow it; undo restores it.
 // Made-up cards.

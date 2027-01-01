@@ -1,4 +1,4 @@
-// t8-645: DamageAll / DealDamage `DamageSource$ Remembered` (the one card an earlier link remembered) is read, in the
+// DamageAll / DealDamage `DamageSource$ Remembered` (the one card an earlier link remembered) is read, in the
 // made-up scripts below. Other sources that are not read stay refused.
 
 #include <gtest/gtest.h>

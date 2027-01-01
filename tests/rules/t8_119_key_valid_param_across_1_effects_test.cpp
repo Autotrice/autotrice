@@ -1,4 +1,4 @@
-// T8-119 KEY-VALID-PARAM-ACROSS-1-EFFECTS: the `Valid$` pool of a Play effect, one case per
+// KEY-VALID-PARAM-ACROSS-1-EFFECTS: the `Valid$` pool of a Play effect, one case per
 // example card's exact Valid$ / ValidZone$ / ValidSA$ line. A failure prints the reasons the
 // card still gets, so it names what is missing.
 // Forms that stay manual are asserted as such: they are carried in the PR's `## Next` /

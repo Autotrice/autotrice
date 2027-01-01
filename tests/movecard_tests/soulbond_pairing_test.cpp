@@ -243,7 +243,7 @@ TEST_F(SoulbondPairingTest, EnteringSoulbondCreaturePairsWithThePickedOneAndUndo
     EXPECT_EQ(bear->getPairedWith(), nullptr);
 }
 
-// #4367 review: undo still finds a paired creature that phased out after the pair was made, and unpairs both.
+// Undo still finds a paired creature that phased out after the pair was made, and unpairs both.
 TEST_F(SoulbondPairingTest, UndoUnpairsAPartnerThatPhasedOut)
 {
     startGame();

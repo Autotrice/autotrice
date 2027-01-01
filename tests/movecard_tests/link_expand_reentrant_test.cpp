@@ -1,5 +1,5 @@
 /** @file link_expand_reentrant_test.cpp
- *  @brief #698: the first-phase link expansion (linkexpand::expandLink) run again on a resumed segment's context
+ *  @brief The first-phase link expansion (linkexpand::expandLink) run again on a resumed segment's context
  *         gives the links the first phase planned. Uses made-up scripts only.
  *  @ingroup Tests
  */

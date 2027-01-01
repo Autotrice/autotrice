@@ -1,4 +1,4 @@
-// TRAIN-T8-199-STATICS-LAND-PLAY-ATTACK-RULES-DOUBLED-TRIGGER: statics: land play, attack rules, doubled triggers.
+// statics: land play, attack rules, doubled triggers.
 // Script lines are `S:`/`A:` values as they appear in Forge scripts; the cards are not copied.
 
 #include <gtest/gtest.h>

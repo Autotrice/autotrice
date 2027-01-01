@@ -394,7 +394,7 @@ struct TriggerSpec
     bool firstTimeSaddled = false;
     TriggerSelfState selfState; ///< ChangesZone: `IsSaddled` / `wasCastByYou` lifted out of `ValidCard$`
     /// Destroyed: only a Dies event whose card was destroyed (a Destroy effect, lethal damage or deathtouch) offers it,
-    /// not a sacrifice, zero toughness or the legend rule (#2269, CR 701.8).
+    /// not a sacrifice, zero toughness or the legend rule (CR 701.8).
     bool destroyedOnly = false;
     /// Destroyed: `ValidCauser$ Player.Opponent` / `Player.You`, whose spell or ability destroyed it. 0 any.
     enum class Causer

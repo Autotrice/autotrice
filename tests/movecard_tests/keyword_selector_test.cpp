@@ -1,5 +1,5 @@
 /** @file keyword_selector_test.cpp
- *  @brief KEYWORD-FACTS: `withFlying` / `withoutFlying` in a selector read a battlefield permanent's CURRENT keywords
+ *  @brief `withFlying` / `withoutFlying` in a selector read a battlefield permanent's CURRENT keywords
  *         (printed, until-end-of-turn grants, counters, statics, suspected) rather than the printed ones.
  *         Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests

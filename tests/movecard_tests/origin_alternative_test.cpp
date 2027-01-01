@@ -1,5 +1,5 @@
 /** @file origin_alternative_test.cpp
- *  @brief ORIGIN-ALT: `ChangeZone | OriginAlternative$`, a search of the library and/or other zones. Scripts are
+ *  @brief `ChangeZone | OriginAlternative$`, a search of the library and/or other zones. Scripts are
  *         made-up cards.
  *  @ingroup Tests
  */
@@ -359,7 +359,7 @@ TEST_F(OriginAlternativeTest, TargetedPlayerSearchesOwnLibraryAndGraveyard)
     EXPECT_TRUE(players[1]->getZones().value(ZoneNames::HAND)->getCards().contains(dead));
 }
 
-// t8-800 review: a two-mode Charm (Auditore Ambush) has an arrow at a creature and one at the player; the player
+// A two-mode Charm (Auditore Ambush) has an arrow at a creature and one at the player; the player
 // arrow alone names who decides and searches.
 TEST_F(OriginAlternativeTest, TwoModeCharmWithCreatureAndPlayerArrows)
 {
@@ -378,7 +378,7 @@ TEST_F(OriginAlternativeTest, TwoModeCharmWithCreatureAndPlayerArrows)
     EXPECT_EQ(game->getPendingResolve()->responderId, players[1]->getPlayerId()) << "the target decides Optional$";
 }
 
-// t8-800 review: the searching player declines Optional$ in the two-mode Charm: the search link is a no-op, its
+// The searching player declines Optional$ in the two-mode Charm: the search link is a no-op, its
 // player arrow is spent with it, and the creature mode still resolves instead of the spell being refused.
 TEST_F(OriginAlternativeTest, TwoModeCharmDeclinedSearchStillResolvesTheOtherMode)
 {

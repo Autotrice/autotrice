@@ -1,5 +1,5 @@
 /** @file madness_test.cpp
- *  @brief MADNESS-MORE: several madness cards in one discard (or in several players' discards) are all exiled and
+ *  @brief Several madness cards in one discard (or in several players' discards) are all exiled and
  *         asked one at a time; one undo returns the waiting ones; a cycled madness card is exiled and asked too.
  *  @ingroup Tests
  */

@@ -89,9 +89,9 @@ LoseAbilitiesStatic::parse(const ScriptAbility &ability, const QMap<QString, QSt
         // layers 4/5 of the same line: TypeGrant and ColorStatic judge these
         "AddType", "SetColor", "AddColor", "RemoveType", "RemoveCardTypes", "RemoveCreatureTypes",
         "RemoveArtifactTypes",
-        // CONT-BECOMES: a land-type removal rides on the same line (Alpine Moon); TypeGrant applies it first.
+        // A land-type removal rides on the same line (Alpine Moon); TypeGrant applies it first.
         "RemoveLandTypes"};
-    // HIDDEN-KW: "loses all abilities and can't attack or block" - the combat restriction beside the removal is
+    // "loses all abilities and can't attack or block" - the combat restriction beside the removal is
     // CombatRestriction's, judged from the same line (without the removal, which is this parser's).
     ScriptAbility combatLine = ability;
     combatLine.params.removeIf([](const auto &param) { return param.first == QLatin1String("RemoveAllAbilities"); });
@@ -112,7 +112,7 @@ LoseAbilitiesStatic::parse(const ScriptAbility &ability, const QMap<QString, QSt
             break;
         }
         if (param.first == QLatin1String("SetName") && NameStatic::parse(ability).supported) {
-            continue; // NAME-STATIC: the layer 3 name, read by nameInEffect
+            continue; // The layer 3 name, read by nameInEffect
         }
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
             !StaticCondition::isGateKey(param.first, ability)) {

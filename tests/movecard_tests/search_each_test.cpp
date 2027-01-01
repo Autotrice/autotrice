@@ -1,5 +1,5 @@
 /** @file search_each_test.cpp
- *  @brief SEARCH-EACH: a library search with `ChangeType$ EACH A & B` asks once per type. Scripts are made-up cards.
+ *  @brief A library search with `ChangeType$ EACH A & B` asks once per type. Scripts are made-up cards.
  *  @ingroup Tests
  */
 

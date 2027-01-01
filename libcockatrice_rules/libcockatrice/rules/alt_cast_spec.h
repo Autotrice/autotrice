@@ -19,7 +19,7 @@
 namespace rules
 {
 
-/// The index an offered token carries when it stands for the library search of a TypeCycling keyword (TRIG-CYCLE):
+/// The index an offered token carries when it stands for the library search of a TypeCycling keyword:
 /// `kTypeCyclingOfferBase + n` for the n-th (0-based) `TypeCycling` line of the face. Above every Saga chapter and
 /// below the offers of a resolved Effect (kEffectTriggerOfferBase), so the resolver tests it first.
 constexpr int kTypeCyclingOfferBase = 90000;
@@ -60,9 +60,9 @@ struct AltCastSpec
         Buyback,   ///< `Buyback:<cost>`: optional additional cost; returns to hand
         Replicate, ///< `Replicate:<cost>`: optional additional cost, any number of times; copy it that many times
         Madness,   ///< `Madness:<cost>`: discarded, it is exiled and may be cast from exile for the cost
-        Morph,     ///< `Morph:<cost>`: cast face down for {3}; turned face up any time for the cost (KW-MORPH);
+        Morph,     ///< `Morph:<cost>`: cast face down for {3}; turned face up any time for the cost;
                    ///< `Megamorph:<cost>` is this kind with `megamorph` set
-        Disguise,  ///< `Disguise:<cost>`: Morph, and the face-down permanent has ward {2} (KW-MORPH)
+        Disguise,  ///< `Disguise:<cost>`: Morph, and the face-down permanent has ward {2}
         Foretell,  ///< `Foretell:<cost>`: exiled face down from hand; cast from exile on a later turn for this cost
         Miracle,   ///< `Miracle:<cost>`: the first card drawn this turn may be revealed and cast for the cost
         Prowl,     ///< `Prowl:<cost>`: cast from hand for the cost if a creature sharing a type dealt a player combat
@@ -190,25 +190,25 @@ struct ExtraCostChoice
     static ExtraCostChoice forFace(const CardFace &face);
 };
 
-/// KW-TEAMWORK: whether a spell was cast with the teamwork additional cost, from the answer the server recorded
+/// Whether a spell was cast with the teamwork additional cost, from the answer the server recorded
 /// (@p recorded: -1 not asked, 0 no, 1 yes) and the spell's keyword lines. A spell without `K:Teamwork` was not cast
 /// that way; one with it and no record (a manual cast) stays unknown.
 [[nodiscard]] std::optional<bool> teamworkPaid(const QStringList &keywords, int recorded);
 
-/// ALT-S3: `Condition$ Kicked` on an ability link ("if this spell was kicked"). Other Condition$ values and
+/// `Condition$ Kicked` on an ability link ("if this spell was kicked"). Other Condition$ values and
 /// `Condition$ Kicked <n>` are not this.
 [[nodiscard]] bool hasKickedCondition(const ScriptAbility &link);
-/// KW-EVOKE: `Condition$ Evoked` on an ability link ("if this permanent was cast for its evoke cost"). The server reads
+/// `Condition$ Evoked` on an ability link ("if this permanent was cast for its evoke cost"). The server reads
 /// the gate from the card; withoutKickedCondition strips it too.
 [[nodiscard]] bool hasEvokedCondition(const ScriptAbility &link);
-/// KW-SURGE: `Condition$ Surge` on an ability link ("if this spell's surge cost was paid"). The server reads the gate
+/// `Condition$ Surge` on an ability link ("if this spell's surge cost was paid"). The server reads the gate
 /// from the card, as for Evoked; withoutKickedCondition strips it too.
 [[nodiscard]] bool hasSurgedCondition(const ScriptAbility &link);
-/// KW-BLITZ: `Condition$ Blitzed` on an ability link ("if this creature was cast for its blitz cost"). The server reads
+/// `Condition$ Blitzed` on an ability link ("if this creature was cast for its blitz cost"). The server reads
 /// the gate from the card, as for Evoked; withoutKickedCondition strips it too.
 [[nodiscard]] bool hasBlitzedCondition(const ScriptAbility &link);
 
-/// STATIC-OPTIONAL-COST: how a link's `Condition$ OptionalCost | ConditionOptionalPaid$ True|False` gate reads ("if
+/// How a link's `Condition$ OptionalCost | ConditionOptionalPaid$ True|False` gate reads ("if
 /// this spell's additional cost was paid"). Unreadable: any other shape.
 enum class OptionalPaidGate
 {
@@ -220,7 +220,7 @@ enum class OptionalPaidGate
 [[nodiscard]] OptionalPaidGate optionalPaidGateOf(const ScriptAbility &link);
 /// @p link without its `Condition$ OptionalCost` and `ConditionOptionalPaid$` parameters.
 [[nodiscard]] ScriptAbility withoutOptionalPaidGate(const ScriptAbility &link);
-/// STATIC-OPTIONAL-COST: @p face has a `Mode$ OptionalCost` static on its own spell ("you may pay N as an additional
+/// @p face has a `Mode$ OptionalCost` static on its own spell ("you may pay N as an additional
 /// cost") and a spell link or SVar that reads whether it was paid, so the server asks the caster when it resolves.
 [[nodiscard]] bool readsOptionalCostPaid(const CardFace &face);
 
@@ -249,7 +249,7 @@ enum class GiftGate
 [[nodiscard]] ScriptAbility withoutKickedCondition(const ScriptAbility &link);
 
 /**
- * ALT-COST: a spell's `S:Mode$ AlternativeCost` static ("you may cast this spell without paying its mana cost if you
+ * A spell's `S:Mode$ AlternativeCost` static ("you may cast this spell without paying its mana cost if you
  * control a commander", "exile a blue card from your hand rather than pay", "have an opponent gain 3 life"). Parser
  * only.
  *
@@ -257,13 +257,13 @@ enum class GiftGate
  * `Cost$` that is `0` or a cost the server can pay from the pool (mana, `PayLife<n>`), an `EffectZone$`, and a
  * condition
  * (`IsPresent$` with `PresentCompare$`, `Condition$ PlayerTurn|NotPlayerTurn`, `CheckSVar$`) that StaticCondition
- * reads. ALT-COST-PICK: one `ExileFromHand<N/valid>`, `Sac<N/valid>`, `Return<N/valid>`, `Discard<N/valid>`,
+ * reads. One `ExileFromHand<N/valid>`, `Sac<N/valid>`, `Return<N/valid>`, `Discard<N/valid>`,
  * `tapXType<N/valid>` or `GainLife<N/Player.Opponent>` part is read into `picks` (the payer is asked which cards or
  * which opponent). Anything else (two such parts, other cost parts such as `Blight`, `ManaRestriction$`, `Secondary$`,
  * an unreadable condition) keeps the kind but is not supported: the reasons say why and the card stays manual. A
  * `GainLife<N/Player.Other>` part makes every other player gain the life instead of one chosen opponent.
  */
-/// ALT-COST-PICK: a part of an alternative cost that needs the payer's choice and moves cards or life when it is paid
+/// A part of an alternative cost that needs the payer's choice and moves cards or life when it is paid
 /// (Reveal and Behold move nothing: they only show the chosen cards).
 struct AltCostPick
 {
@@ -324,7 +324,7 @@ struct AltCostPick
         return false;
     }
 
-    /// COST-PAID-LKI: reads a `Sac<N/valid>`, `Sac<N/CARDNAME>` or `Discard<N/valid>` part of an activated ability's
+    /// Reads a `Sac<N/valid>`, `Sac<N/CARDNAME>` or `Discard<N/valid>` part of an activated ability's
     /// cost. False (the reasons say why) when it is another part or the server can't read it.
     static bool fromAbilityCostPart(const CostPart &part, AltCostPick &out, QStringList &reasons);
 };
@@ -411,7 +411,7 @@ struct AlternativeCostStatic
     SpellAbilitySelector saSelector;
     /// The line is not about its own card (neither `Spell.Self` nor `Card.Self`): a permanent that lets its controller
     /// cast other spells for this cost (Rooftop Storm, Fist of Suns). The payment only reads the costs of the spell
-    /// being cast, so forSpell leaves these out and the support check keeps them manual (#2718).
+    /// being cast, so forSpell leaves these out and the support check keeps them manual.
     bool forOtherSpells = false;
     /// `ValidSA$ Activated.Equip | Cost$ 0 | CheckSVar$ X | SVarCompare$ LT1` (Forge Anew, Bruenor Battlehammer): the
     /// first equip ability its controller activates each turn (`Condition$ PlayerTurn`: on their own turn) is paid
@@ -461,13 +461,13 @@ Match prowlHolds(const TurnHistory &history, const CardFacts &spell, int you);
 /// Assassin or a commander they controlled. Unknown when a source's types were unreadable and no source qualified.
 Match freerunningHolds(const TurnHistory &history, int you);
 
-/// KW-SURGE: whether @p history shows a spell cast this turn by @p casterId before the one being cast. The spell
+/// Whether @p history shows a spell cast this turn by @p casterId before the one being cast. The spell
 /// itself is in the history once it is on the stack, so it is skipped by identity (@p selfCard, its zone-change
 /// count). A teammate's cast counts too in a two-player team, but the server keeps no teams, so only the caster is
 /// read. Unknown when the history was truncated (a cast may have been dropped).
 Match surgeHolds(const TurnHistory &history, int casterId, quintptr selfCard, int selfZoneChanges);
 
-/// KW-FUSE (CR 702.102): the face a split card has when both halves are cast together from hand: both mana costs
+/// CR 702.102: the face a split card has when both halves are cast together from hand: both mana costs
 /// added (a combined cost), the types of both, the left half's spell line then the right half's (the right half
 /// resolves second, as a sub-ability of the left half's chain), and the SVars of both. Empty (with @p reason) when
 /// @p script is not a split card with a Fuse half, a half has no `SP$` line, or the halves use one SVar name for

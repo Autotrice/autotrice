@@ -1,5 +1,5 @@
 /** @file t8_534_haunt_test.cpp
- *  @brief t8-534 Haunt keyword slice: K:Haunt:<SVar> expands into the enters trigger, the dies trigger that exiles
+ *  @brief Haunt keyword slice: K:Haunt:<SVar> expands into the enters trigger, the dies trigger that exiles
  *         the card haunting a target creature, and the trigger the haunting card runs while it sits in exile when
  *         the haunted creature dies. Made-up scripts only.
  *  @ingroup Tests
@@ -349,7 +349,7 @@ TEST_F(HauntTest, UndoOfTheExilePutsTheCardBackAndDropsTheLink)
     EXPECT_EQ(zone(players[0], ZoneNames::GRAVE)->getCard(haunter->getId()), haunter);
 }
 
-/// #4247: the haunt link is removed when the haunted creature dies; undoing that death puts the link back, so the
+/// The haunt link is removed when the haunted creature dies; undoing that death puts the link back, so the
 /// haunted creature dying again still triggers the exiled card.
 TEST_F(HauntTest, UndoOfTheHauntedCreaturesDeathKeepsTheHauntLink)
 {

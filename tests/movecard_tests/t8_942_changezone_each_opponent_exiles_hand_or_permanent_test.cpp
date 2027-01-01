@@ -65,7 +65,7 @@ const char *kScripts[][2] = {
     {"plus", "Name:Test Bolas Plus\nManaCost:B\nTypes:Sorcery\n"
              "A:SP$ ChangeZone | Origin$ Battlefield,Hand | Destination$ Exile | DefinedPlayer$ Player.Opponent | "
              "ChangeType$ Card | ChangeNum$ 1 | Mandatory$ True\n"},
-    // review-G1 (#4386): `Player.Other` is the same "every opponent" word as `Player.Opponent`.
+    // review-G1: `Player.Other` is the same "every opponent" word as `Player.Opponent`.
     {"other", "Name:Test Bolas Other\nManaCost:B\nTypes:Sorcery\n"
               "A:SP$ ChangeZone | Origin$ Battlefield,Hand | Destination$ Exile | DefinedPlayer$ Player.Other | "
               "ChangeType$ Card | ChangeNum$ 1 | Mandatory$ True\n"},
@@ -294,7 +294,7 @@ TEST_F(BolasTest, EachOpponentInTurnOrderExilesOneCardFromHandOrBattlefield)
     EXPECT_EQ(count(players[2], ZoneNames::HAND), hand2 - 1);
 }
 
-// review-G1 (#4386): the rules gate reads `Player.Other` through PlayerSpec like the server does, so the same pick
+// review-G1: the rules gate reads `Player.Other` through PlayerSpec like the server does, so the same pick
 // runs: each opponent in turn order exiles one card, the caster is never asked, and undo puts both back.
 TEST_F(BolasTest, PlayerOtherIsReadLikePlayerOpponent)
 {

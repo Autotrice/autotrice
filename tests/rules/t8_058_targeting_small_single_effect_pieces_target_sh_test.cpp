@@ -1,4 +1,4 @@
-// T8-058: targeting pieces that read the target of an earlier step. Each case mirrors a real Forge script
+// Targeting pieces that read the target of an earlier step. Each case mirrors a real Forge script
 // (Riptide Mangler, Sentinel, Sworn Defender, Tahngarth's Glare); scripts are made-up cards in Forge syntax.
 
 #include <gtest/gtest.h>

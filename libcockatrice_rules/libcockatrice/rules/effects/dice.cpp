@@ -93,7 +93,7 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
     if (spec.isCoin && ability.has(QStringLiteral("ValidTgts"))) {
         // L6a: the flip's own target, read by the win/lose sub-abilities (Defined$ Targeted). A target the server
         // can't evaluate stays manual.
-        // COMBAT-REFS: the arrow is checked with the same legality test as any target, which fills the combat
+        // The arrow is checked with the same legality test as any target, which fills the combat
         // relations ("creature blocking equipped creature").
         const TargetSpec target = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), false, true);
         if (!target.isSupported()) {
@@ -184,7 +184,7 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
             spec.ranges.append({2, 2, ability.param(second).trimmed()});
         }
         if (svars && hasHeadsTails && noCall && !spec.untilLose && ability.has(QStringLiteral("Amount"))) {
-            // COIN-COUNT-X: a branch that reads the count by name runs once with the count bound (Forge's
+            // A branch that reads the count by name runs once with the count bound (Forge's
             // FlipCoinEffect). A branch that never reads it keeps running once per flip (Urza's Academy Headmaster).
             QString name = QStringLiteral("X");
             if (ability.has(QStringLiteral("SaveNumFlipsToSVar"))) {
@@ -200,7 +200,7 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
         }
         if (svars && !hasHeadsTails && hasWinLose && !spec.untilLose && ability.has(QStringLiteral("Amount")) &&
             !svars->contains(QStringLiteral("Wins")) && !svars->contains(QStringLiteral("Losses"))) {
-            // COIN-WINS: a Win/Lose branch that reads `Wins` / `Losses` runs once after every flip with the count of
+            // A Win/Lose branch that reads `Wins` / `Losses` runs once after every flip with the count of
             // flips won / lost (each branch only above zero). Every branch that exists must read its own count,
             // otherwise the branches keep running once per flip.
             bool allRead = true;
@@ -217,7 +217,7 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
             }
         }
         if (ability.has(QStringLiteral("ForEachPlayer"))) {
-            // FOREACH-OPPONENT: one flip per opponent, the branches run once after every flip. Only the plain
+            // One flip per opponent, the branches run once after every flip. Only the plain
             // Win/Lose shape is read: the Win branch reads `Wins`, the Lose branch the opponents who lost
             // (`Remembered`) or `Losses`; anything else keeps the per-flip meaning unknown.
             bool ok = ability.param(QStringLiteral("ForEachPlayer")).trimmed() == QLatin1String("Opponent") &&

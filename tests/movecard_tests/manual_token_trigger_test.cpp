@@ -1,5 +1,5 @@
 /** @file token_etb_test.cpp
- *  @brief MANUAL-TOKEN-TRIGGERS: a token made by hand (Command_CreateToken) offers the enters triggers of every
+ *  @brief A token made by hand (Command_CreateToken) offers the enters triggers of every
  *         watcher, as one an effect creates does. Uses real Forge scripts read from FORGE_CARDSFOLDER (skipped when unset).
  *  @ingroup Tests
  */

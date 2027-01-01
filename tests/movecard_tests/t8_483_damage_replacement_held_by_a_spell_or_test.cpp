@@ -1,5 +1,5 @@
 /** @file t8_483_damage_replacement_held_by_a_spell_or_test.cpp
- *  @brief t8-483: a DamageDone replacement held by an Effect runs its body, not only a redirect
+ *  @brief A DamageDone replacement held by an Effect runs its body, not only a redirect
  *         (Soul Echo's "remove an echo counter instead"). Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -408,7 +408,7 @@ TEST_F(DamageReplacementHeldTest, OnceOnlyRedirectCoversOnlyTheFirstDamageOfASpe
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
-// t8-919 Zhalfirin Crusader aimed at a player: 1 of the next damage to the Crusader goes to that player, the rest
+// Zhalfirin Crusader aimed at a player: 1 of the next damage to the Crusader goes to that player, the rest
 // stays, and the Effect is spent after that damage.
 TEST_F(DamageReplacementHeldTest, SplitRedirectToRememberedPlayerMovesOneDamageAndIsSpent)
 {

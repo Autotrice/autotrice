@@ -1,5 +1,5 @@
 /** @file t8_125_extra_turn_with_a_delayed_trigger_at_test.cpp
- *  @brief Tests for AddTurn with ExtraTurnDelayedTrigger$ + ExtraTurnDelayedTriggerExecute$ (t8-125):
+ *  @brief Tests for AddTurn with ExtraTurnDelayedTrigger$ + ExtraTurnDelayedTriggerExecute$:
  *         support checks, invalid shape refusal, lose-at-end-step delayed trigger, inline Execute$,
  *         Static$ True upkeep delayed trigger (normal and cleave sharing one SVar, self-exile),
  *         CantBeActivated ValidSA$ Activated.PowerUp during that extra turn, and undo before the turn starts.

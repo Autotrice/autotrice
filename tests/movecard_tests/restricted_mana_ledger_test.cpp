@@ -1,5 +1,5 @@
 /** @file restricted_mana_ledger_test.cpp
- *  @brief F4-S3: mana in the pool remembers its restriction (the ledger). A payment that breaks it is still paid, with
+ *  @brief Mana in the pool remembers its restriction (the ledger). A payment that breaks it is still paid, with
  *         a warning. Undo restores the pool and the ledger as one unit; hand edits of a pool counter keep the ledger
  *         in step (free mana goes first). Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests

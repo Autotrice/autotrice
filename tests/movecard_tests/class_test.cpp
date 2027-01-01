@@ -1,5 +1,5 @@
 /** @file class_test.cpp
- *  @brief Tests for Class enchantments (KW-CLASS, CR 716): K:Class levels become a gated level-up ability and gated
+ *  @brief Tests for Class enchantments (CR 716): K:Class levels become a gated level-up ability and gated
  *         triggers and statics; the level is LEVEL counters (level N = N-1). Made-up scripts plus real Forge Classes
  *         (FORGE_CARDSFOLDER; skipped when unset).
  *  @ingroup Tests

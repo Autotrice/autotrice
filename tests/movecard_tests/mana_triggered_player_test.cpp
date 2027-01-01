@@ -1,5 +1,5 @@
 /** @file mana_triggered_player_test.cpp
- *  @brief MANA-TRIGGERED-PLAYER: `Mana | Defined$ TriggeredPlayer` is supported only where the trigger names a
+ *  @brief `Mana | Defined$ TriggeredPlayer` is supported only where the trigger names a
  *         player, and the mana goes to that player. Made-up cards.
  *  @ingroup Tests
  */

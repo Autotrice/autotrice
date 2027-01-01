@@ -1,5 +1,5 @@
 /** @file this_turn_entered_test.cpp
- *  @brief THIS-TURN-ENTERED: the per-card record of the turn a card entered its zone and where from
+ *  @brief The per-card record of the turn a card entered its zone and where from
  *         (`ThisTurnEntered`, `ThisTurnEnteredFrom_<Zone>` selectors): moves, tokens, the turn boundary, undo,
  * reconnect.
  *  @ingroup Tests

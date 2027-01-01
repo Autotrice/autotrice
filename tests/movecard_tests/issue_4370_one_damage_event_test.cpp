@@ -1,5 +1,5 @@
 /** @file issue_4370_one_damage_event_test.cpp
- *  @brief #4370: simultaneous combat and redirected damage is one event through the shared DamagePlanner:
+ *  @brief Simultaneous combat and redirected damage is one event through the shared DamagePlanner:
  *         lifelink is one gain per source, a trampler's blockers and the player are one event, a redirected hit
  *         uses the real source's keywords and destination, contested prevention refuses, and NoPrevention is dealt.
  *         Uses made-up scripts only.

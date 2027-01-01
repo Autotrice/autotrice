@@ -1,5 +1,5 @@
 /** @file extra_turn_test.cpp
- *  @brief Tests for AddTurn and SkipTurn (EXTRA-TURNS): the support check, extra turns taken most recent first, seat
+ *  @brief Tests for AddTurn and SkipTurn: the support check, extra turns taken most recent first, seat
  *         order resuming after the regular turn, skipped turns, undo, serialization and a leaving player.
  *  @ingroup Tests
  */
@@ -275,7 +275,7 @@ TEST_F(ExtraTurnTest, ExtraTurnComesNextThenSeatOrderResumes)
 
 TEST_F(ExtraTurnTest, TurnNumberCountsEveryTurnAndReachesClients)
 {
-    // TURN-NUMBER (webatrice#259): the first turn is 1 and every turn after it, an extra turn too, adds one. Clients
+    // The first turn is 1 and every turn after it, an extra turn too, adds one. Clients
     // get it with each turn change and in every state snapshot, so a reconnect shows the right turn.
     startGame();
     EXPECT_EQ(game->getTurnNumber(), 1);

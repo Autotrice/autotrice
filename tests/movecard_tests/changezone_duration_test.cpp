@@ -1,5 +1,5 @@
 /** @file changezone_duration_test.cpp
- *  @brief CHANGEZONE-DURATION: `Duration$ UntilHostLeavesPlay` with the real Banisher Priest script: the exile link,
+ *  @brief `Duration$ UntilHostLeavesPlay` with the real Banisher Priest script: the exile link,
  * the return when the host leaves, undo of each, and the support check.
  *  @ingroup Tests
  */
@@ -341,7 +341,7 @@ TEST_F(ChangeZoneDurationTest, TheCardReturnsWhenTheHostLeavesAndThatUndoes)
     ASSERT_EQ(players[1]->getZones().value(ZoneNames::TABLE)->getCards().size(), 1);
     EXPECT_EQ(game->getEffectStatics().size(), 0);
 
-    // Undo puts the Priest back, the creature back in exile, and the link with it (#4247). Reconcile put the Priest
+    // Undo puts the Priest back, the creature back in exile, and the link with it. Reconcile put the Priest
     // back on the battlefield without a move event, so the clients get a resync.
     for (auto *ui : uis) {
         ui->sent.clear();

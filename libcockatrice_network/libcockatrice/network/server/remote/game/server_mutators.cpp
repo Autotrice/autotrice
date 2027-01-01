@@ -128,7 +128,7 @@ bool setCardCounter(GameEventStorage &ges,
         }
         game->noteCardEvent(rules::TriggerSpec::Event::CounterAddedOnce, card, ownerId, nullptr, QString(), kind,
                             card->getCounter(counterId) - before); // TriggerCount$Amount
-        // TRIGGER-MODES-5: Mode$ CounterAdded fires once per counter; each carries the running count of that kind.
+        // Mode$ CounterAdded fires once per counter; each carries the running count of that kind.
         const int added = qMin(card->getCounter(counterId) - before, 50);
         for (int i = 1; i <= added; ++i) {
             game->noteCardEvent(rules::TriggerSpec::Event::CounterAdded, card, ownerId, nullptr, QString(), kind,
@@ -196,11 +196,11 @@ void changeLife(Server_Player *player,
                 QList<ResolveUndoStep> *undoSteps,
                 bool isDamage)
 {
-    // CANT-CHANGE-LIFE: forward changes only. Undo calls Server_Player::changeLife, which nothing locks.
+    // Forward changes only. Undo calls Server_Player::changeLife, which nothing locks.
     if ((delta > 0 && !serverrules::canGainLife(player)) || (delta < 0 && !serverrules::canLoseLife(player))) {
         delta = 0;
     }
-    // LIFE-GAIN-REPLACE: a gain (also SetLife / ExchangeLife upwards, CR 119.5) goes through the "plus N" and "twice"
+    // A gain (also SetLife / ExchangeLife upwards, CR 119.5) goes through the "plus N" and "twice"
     // lines; 0 and a locked gain were settled above and stay 0. The undo step keeps what really came.
     // S5c: a loss goes through the `LifeReduced` lines that limit it (Worship and the like), when it is damage.
     Server_Game *game = player->getGame();

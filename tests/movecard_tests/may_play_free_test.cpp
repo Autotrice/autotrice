@@ -1,5 +1,5 @@
 /** @file may_play_free_test.cpp
- *  @brief MAYPLAY-FREE: a card cast through a permanent's `MayPlayWithoutManaCost$ True` static is priced at no mana;
+ *  @brief A card cast through a permanent's `MayPlayWithoutManaCost$ True` static is priced at no mana;
  *         one cast through a plain MayPlay static, or with no static, keeps its mana cost. Made-up cards.
  *  @ingroup Tests
  */

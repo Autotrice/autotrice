@@ -95,7 +95,7 @@ bool triggerKeepsDirection(const CardFace &face, const ScriptAbility &trigger);
 bool offeredTriggerKeepsDirection(const CardFace &face, int triggerIndex);
 
 /// Trigger-event values available inside a trigger's Execute$ chain (and never on SP$/AB$ lines).
-/// TRIG-CTX: the rules-side mirror of the server's TriggerEventRecord (server_card.h): each flag says the trigger mode
+/// The rules-side mirror of the server's TriggerEventRecord (server_card.h): each flag says the trigger mode
 /// fills the record field a Triggered* name reads (player, card controller/owner, card, activator, amount).
 struct TriggerScope
 {
@@ -105,11 +105,11 @@ struct TriggerScope
     bool hasTriggeredCard =
         false; ///< Defined$ TriggeredCard / TriggeredCardLKICopy: the permanent that entered, still on a battlefield
     bool hasTriggeredNewCard =
-        false; ///< Defined$ TriggeredNewCard(LKICopy): the event card in the zone it moved to (LKI-TRIGGERED)
+        false; ///< Defined$ TriggeredNewCard(LKICopy): the event card in the zone it moved to
     /// P3d1: the event card now sits in a graveyard (a dies trigger, or a zone change to a graveyard): a trigger's own
     /// `Cost$ ExileAnyGrave<1/Card.TriggeredNewCard>` can exile it.
     bool newCardInGraveyard = false;
-    bool hasTriggeredAttacker = false; ///< Defined$ TriggeredAttacker(LKICopy): the attacking creature (LKI-TRIGGERED)
+    bool hasTriggeredAttacker = false; ///< Defined$ TriggeredAttacker(LKICopy): the attacking creature
     bool hasTriggeredBlocker = false;  ///< the record names the one blocking creature and its controller
     bool hasTriggeredSource = false;   ///< Defined$ TriggeredSource(LKICopy): the one object that dealt the damage
     bool hasTriggeredDefendingPlayer = false;    ///< Defined$ TriggeredDefendingPlayer: the attacked player
@@ -119,7 +119,7 @@ struct TriggerScope
     bool hasTriggeredTarget = false;             ///< Defined$ TriggeredTarget: the player damaged
     bool hasTriggeredActivator = false;          ///< UnlessPayer$ TriggeredActivator: the player who cast the spell
     bool hasTriggeredSpell = false;              ///< TriggeredSpellAbility$CardManaCostLKI: the trigger is a SpellCast
-    /// STACK-OBJECTS: Defined$ TriggeredSourceSA: the trigger's event has a source spell ability (a spell cast, a
+    /// Defined$ TriggeredSourceSA: the trigger's event has a source spell ability (a spell cast, a
     /// copied spell, a targeting spell or ability, an activated ability).
     bool hasTriggeredSourceSA = false;
     /// Defined$ TriggeredCauseController: the event recorded the controller of the spell or ability that caused it
@@ -160,7 +160,7 @@ struct TriggerScope
     bool hasTriggeredTappedCards = false; ///< Defined$ TriggeredSpellAbility>TappedCards: an AbilityCast event
     bool hasTriggeredSpellAbilityTargets =
         false; ///< Defined$ TriggeredSpellAbilityTargets: the triggering spell's targets
-    /// LKI-TRIGGERED: whether `Defined$ TriggeredCard` is read from this event's record. The entry hands the
+    /// whether `Defined$ TriggeredCard` is read from this event's record. The entry hands the
     /// permanent itself over; a leave trigger names the card in its new zone (defined_resolver reads the record's
     /// new card), which the event supplies with its last-known facts.
     [[nodiscard]] bool readsTriggeredCard() const
@@ -170,7 +170,7 @@ struct TriggerScope
     /// A delayed trigger carries a player (`RememberObjects$ RememberedController`): its chain reads it as
     /// `Remembered` for a player effect (Draw).
     bool hasRememberedPlayer = false;
-    /// SPAWNER-REF: the chain belongs to a delayed or reflexive trigger, whose offer keeps the record of the trigger
+    /// The chain belongs to a delayed or reflexive trigger, whose offer keeps the record of the trigger
     /// that made it: `Defined$ Spawner>Triggered...` has something to read.
     bool hasSpawner = false;
     bool replacementBody = false; ///< C1-5: a `ReplaceWith$ <DB$>` body is being checked: Defined$ ReplacedPlayer names
@@ -183,15 +183,15 @@ TriggerScope triggerScopeFor(const ScriptAbility &trigger);
 TriggerScope triggerScopeFor(TriggerSpec::Event event);
 
 class CountExpr;
-/// TRIG-CTX-b: every trigger value @p expr reads is one the trigger's event fills (@p scope).
+/// Every trigger value @p expr reads is one the trigger's event fills (@p scope).
 bool triggerValuesReadable(const CountExpr &expr, const TriggerScope &scope);
 
 /// review-G6-L3: how the resolver plans a link's UnlessCost$ (the late markers are its own records, not params).
 enum class LateUnless
 {
     No,       // judged as written
-    Late,     // t8-796a: asked when the plan reaches the link, the payer having picked the number it reads
-    LateStore // t8-796c: the same, in a pass body the chain walk judged, so a store link may carry it
+    Late,     // Asked when the plan reaches the link, the payer having picked the number it reads
+    LateStore // The same, in a pass body the chain walk judged, so a store link may carry it
 };
 
 /// Checks one ability link in isolation (without following SubAbility$). Returns the unsupported
@@ -222,7 +222,7 @@ struct SplicedChain
 SplicedChain
 spliceChain(const CardFace &host, const CardFace &spliced, const QString &prefix, const QMap<QString, QString> &taken);
 
-/// ZONE-MOVE-OPTIONS `MaxTotalTargetCMC$` / `MaxTotalTargetPower$` (@p key) on a targeted card move (ChangeZone,
+/// `MaxTotalTargetCMC$` / `MaxTotalTargetPower$` (@p key) on a targeted card move (ChangeZone,
 /// Destroy): the targets' total value may not pass the limit. An integer, or an `X` / `Count$...` amount the server
 /// works out when it plans the move (needs the face's @p svars). A limit reading a target or a trigger value, or one
 /// that does not parse, stays manual. Empty when the key is absent or readable.
@@ -241,7 +241,7 @@ bool staticEntersCostTrigger(const CardFace &face, const ScriptAbility &trigger)
 /// there is nothing to run and the line must not reach the stack as an offer.
 bool selfLeaveClearsImprintTrigger(const CardFace &face, const ScriptAbility &trigger);
 
-/// AUX-PLAYER-TARGET: the link names its own cards with `Defined$` and names only players with `ValidTgts$`. The two
+/// The link names its own cards with `Defined$` and names only players with `ValidTgts$`. The two
 /// do not name two subjects: the handler acts on Defined$ and reads the player for a count or a cost
 /// (`TargetedPlayer$...`, `UnlessPayer$ Targeted`, a chooser). The support check and the handlers share this so they
 /// stay in step.
@@ -252,20 +252,20 @@ bool definedBesidePlayerTarget(const ScriptAbility &ability);
 /// later link reads the targets. Such a link takes any number of target players and counts over all of them.
 bool tokenCountsTargetedPlayers(const ScriptAbility &ability, const QMap<QString, QString> &svars);
 
-/// ACTING-PLAYER Chooser$: whether @p who names exactly one player who can answer a link's prompts. Every
+/// Chooser$: whether @p who names exactly one player who can answer a link's prompts. Every
 /// player-valued key goes through PlayerSpec (one form read once, not per effect). `Opponent` is one player at a
 /// table: the only opponent, or the one the caster picks (the server asks); `DefendingPlayer` is Forge's spelling of
 /// TriggeredDefendingPlayer. A set of players (`Player`, `Opponents`, `Each`) or an unknown form cannot answer as one.
 bool chooserNamesOnePlayer(const QString &who);
 
-/// T5-TARGET-KEYS: `TargetValidTargeting$` narrows a link's target to a stack object whose own targets are named
+/// `TargetValidTargeting$` narrows a link's target to a stack object whose own targets are named
 /// here: comma-separated player words (`You`, `Player`, ...) or card selectors (`Permanent`), a trailing
 /// `inRealZoneBattlefield` meaning the battlefield. @p reasonName is the key's own refusal for an empty filter; an
 /// unreadable selector reports its own `valid:` reason. Shared by every API that reads the filter (Counter,
 /// ChangeZone from the stack, CopySpellAbility).
 QStringList targetValidTargetingReasons(const QString &targeting, const QString &reasonName);
 
-/// ZONE-WORDS: one shared read of a static's zone parameter (@p key, usually `EffectZone`): a comma list of Forge
+/// One shared read of a static's zone parameter (@p key, usually `EffectZone`): a comma list of Forge
 /// zone words, defaulting to Battlefield. Every word not in @p allowedZones appends `zone:<word>` to @p reasons and
 /// makes the result false. `All` sets @p everyZone (when given) and is accepted; `Command` sets @p commandZone only
 /// when it is allowed. Readers pass what they can actually run, so a zone is refused once, the same way everywhere.
@@ -280,7 +280,7 @@ bool staticZoneOk(const ScriptAbility &ability,
 /// RemoveCardTypes$, AddAllCreatureTypes$ and the like).
 bool changesTypes(const ScriptAbility &ability);
 
-/// PUMP-HIDDEN-KW: the normalised names `pumpKeywords` gives the three hidden keywords a Pump grants.
+/// The normalised names `pumpKeywords` gives the three hidden keywords a Pump grants.
 inline constexpr const char *kPumpCantBlock = "can't block";
 /// `HIDDEN CARDNAME can't attack or block.` expands (in `pumpKeywords`) into `kPumpCantBlock` plus this.
 inline constexpr const char *kPumpCantAttack = "can't attack";
@@ -299,17 +299,17 @@ QStringList pumpKeywords(const QString &kw, QStringList *unsupported = nullptr);
 
 namespace detail
 {
-/// KW-COST-FORMS: whether a cost-bearing keyword (`Equip:0`, `Crew:2`, `Outlast:GW`, `Ward:Sac<1/Permanent>`, ...)
+/// Whether a cost-bearing keyword (`Equip:0`, `Crew:2`, `Outlast:GW`, `Ward:Sac<1/Permanent>`, ...)
 /// has a shape the cost readers understand. @p svars resolves `X` and a `ReduceCost$` amount.
 bool grantedCostKeywordReadable(const QString &keyword, const QMap<QString, QString> &svars = {});
 
-/// PUMP-COST-KW: the manual reason `pump-kw-manual:<family>` for a Pump/PumpAll `KW$` keyword whose rules the
+/// The manual reason `pump-kw-manual:<family>` for a Pump/PumpAll `KW$` keyword whose rules the
 /// server does not run from the granted copy in this ability's context, or empty when the keyword is read (a combat
 /// keyword, a Pump Zone: Graveyard cast permission, a battlefield Equip, ...) or is not a cost-bearing keyword.
 QString pumpKeywordManualReason(const ScriptAbility &ability, const QString &keyword);
 } // namespace detail
 
-/// GRANTED-KW-MANUAL: the family of a keyword a battlefield static or buff grants whose trigger, permission or cost
+/// The family of a keyword a battlefield static or buff grants whose trigger, permission or cost
 /// the server does not run from the granted copy (`Afterlife`, `Storm`, `Equip`, ...), or empty when the granted
 /// copy is read. @p buffGrant is true for an Animate/Pump until-end-of-turn buff (which runs a granted Equip).
 QString
@@ -317,7 +317,7 @@ grantedKeywordManualFamily(const QString &keyword, const QMap<QString, QString> 
 
 namespace detail
 {
-/// ACTIVATION-GATES: the server phase numbers an `ActivationPhases$` list names (`Upkeep->BeginCombat`,
+/// The server phase numbers an `ActivationPhases$` list names (`Upkeep->BeginCombat`,
 /// `Declare Attackers`, comma separated); empty when any name is unknown or a range runs backwards. Forge's Cleanup
 /// follows the end step and the server has no phase of its own for it, so it shares the end-of-turn phase. The
 /// activated-ability gate (ActivationRestriction::parse) and the mana path (ManaAbility::activationPhases) both
@@ -325,13 +325,13 @@ namespace detail
 QSet<int> activationPhaseNumbers(const QString &text);
 } // namespace detail
 
-/// PLAYER-PROTECTION: the keyword a player-subject Pump gives the player.
+/// The keyword a player-subject Pump gives the player.
 inline constexpr const char *kPlayerProtectionKeyword = "Protection from everything";
 /// True for `DB$ Pump | Defined$ You | KW$ Protection from everything`: the caster gains protection from everything
 /// for the duration (damage to the player is prevented). Any other player-subject pump stays manual.
 bool isPlayerProtectionPump(const ScriptAbility &ability);
 
-/// PLAYER-HEXPROOF-2: true for `Pump | Defined$ You (or Player) | KW$ Hexproof (and/or Shroud)`: the player(s) gain
+/// True for `Pump | Defined$ You (or Player) | KW$ Hexproof (and/or Shroud)`: the player(s) gain
 /// that keyword for the duration. A separate helper, so protection (which also stops damage) is not widened.
 bool isPlayerKeywordPump(const ScriptAbility &ability);
 
@@ -342,12 +342,12 @@ const QSet<QString> &playerDefinedApis();
 /// Every effect API the support check knows, built in or registered: what a guard test must cover (sorted).
 QStringList effectApis();
 
-/// COUNTERS-REMAIN: true for `Mode$ CountersRemain | ValidCard$ Card.Self | EffectZone$ All`, the card's own line that
+/// True for `Mode$ CountersRemain | ValidCard$ Card.Self | EffectZone$ All`, the card's own line that
 /// keeps its counters when it moves to any zone but a hand or library. Any other form (another card, a gate, another
 /// hosting zone) is not read; @p reasons (when given) gets why.
 bool countersRemainStatic(const ScriptAbility &ability, QStringList *reasons = nullptr);
 
-/// T8-848: a `Mode$ WitherDamage` static with nothing but its description: all damage is dealt as though its source had
+/// A `Mode$ WitherDamage` static with nothing but its description: all damage is dealt as though its source had
 /// wither. A line with a `ValidSource$`, a gate or any other key is not read, so it stays manual.
 bool isWitherDamageStatic(const ScriptAbility &ability);
 
@@ -384,7 +384,7 @@ QString attributedParamReason(const QString &api, const QString &reason);
 /// @p bareRemembered (`TempRemember$ Chooser`), since otherwise it may name cards an earlier link remembered.
 ScriptAbility bindTempRememberedChooser(const ScriptAbility &branch, int playerId = -1, bool bareRemembered = true);
 
-/// ACTIVATION-LIMIT: the generic timing params of an activated ability, read the same for every API.
+/// The generic timing params of an activated ability, read the same for every API.
 /// `SorcerySpeed$ True` = own main phase with an empty stack; `ActivationLimit$ N` = at most N activations of this
 /// ability of this card per turn; `Exhaust$ True` = once per object, ever; `PowerUp$ True` = once per object, ever,
 /// plus a cost reduction by the card's own mana cost while it is summoning sick (entered the battlefield this turn).

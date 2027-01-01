@@ -1,5 +1,5 @@
 /** @file train_t8_659_gain_control_and_attacking_entry_test.cpp
- *  @brief t8-659: a Dig that puts the picked creature onto the battlefield attacking the defending player of the
+ *  @brief A Dig that puts the picked creature onto the battlefield attacking the defending player of the
  *         attack trigger it runs for (`Attacking$ DefendingPlayer & Valid Planeswalker.ControlledBy
  *         DefendingPlayer`). Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests

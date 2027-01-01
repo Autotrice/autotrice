@@ -70,7 +70,7 @@ TEST(ChangezoneChooserRestSpecTest, OtherFormsStayManual)
     EXPECT_TRUE(
         reasons(kBase + QStringLiteral("Destination$ Battlefield | Chooser$ TriggeredPlayer")).contains(kChooser));
     EXPECT_FALSE(reasons(kBase + QStringLiteral("Destination$ Battlefield | Chooser$ Targeted | Bogus$ 1")).isEmpty());
-    // OriginAlternative$ is read only for the targeted player's own search into their hand (t8-800).
+    // OriginAlternative$ is read only for the targeted player's own search into their hand.
     EXPECT_FALSE(
         reasons(kBase + QStringLiteral("Destination$ Battlefield | Chooser$ Targeted | OriginAlternative$ Graveyard"))
             .isEmpty());

@@ -1,4 +1,4 @@
-// t8-806: `RemoveCounter | Defined$ Opponent` (Final Act) and `TriggeredCard.sharesControllerWith` (Tectonic
+// `RemoveCounter | Defined$ Opponent` (Final Act) and `TriggeredCard.sharesControllerWith` (Tectonic
 // Instability). Support-level checks on made-up scripts.
 
 #include <gtest/gtest.h>

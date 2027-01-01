@@ -172,10 +172,10 @@ TEST(T8_181, RefusedBodiesStayRefusedAsAWhole)
     }
 }
 
-// Faces that left the Next list: Phyrexian Vindicator's prevention line is read since #2848 and Vesuvan Shapeshifter's
-// turn-face-up line since #2911. The NumTimes trigger costs are read since #3470 (trigger_cost_test pays one), and
-// Deflecting Palm's shield since #3661 and Nephalia Academy's reveal and discard replacement since #3730. River Song's
-// Diary and Rod of Absorption exile the spell instead since #4061. Olag, Ludevic's Hubris copies a card exiled with it
+// Faces that left the Next list: Phyrexian Vindicator's prevention line is read and Vesuvan Shapeshifter's
+// turn-face-up line. The NumTimes trigger costs are read (trigger_cost_test pays one), and
+// Deflecting Palm's shield since #3661 and Nephalia Academy's reveal and discard replacement. River Song's
+// Diary and Rod of Absorption exile the spell instead. Olag, Ludevic's Hubris copies a card exiled with it
 // since its transform replacement is run (Clone from exile, then PutCounter). Nothing else on these cards is refused.
 TEST(T8_181, OpenedBodiesRaiseNoReason)
 {

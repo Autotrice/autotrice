@@ -1,4 +1,4 @@
-// W23-6: RememberDiscardingPlayers, Draw.Remembered, and Destroy.RememberDestroyed
+// RememberDiscardingPlayers, Draw.Remembered, and Destroy.RememberDestroyed
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

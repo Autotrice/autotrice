@@ -1,6 +1,6 @@
 // T5B-API-TURN-STRUCTURE: the turn-structure APIs. EndOfTurn arms an end-step duty, EndCombatPhase ends combat,
 // ReverseTurnOrder flips the turn order, and AddPhase knows the `Beginning` and `End of Turn` phase names.
-// ControlPlayer is read (T8-724) but stays manual until a client can play the controlled turn; ControlSpell is read
+// ControlPlayer is read but stays manual until a client can play the controlled turn; ControlSpell is read
 // since T8-494 (taking control of a spell on the stack). Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -35,7 +35,7 @@ TEST(T5ApiTurnStructure, EndOfTurnArmsAnEndStepDuty)
     EXPECT_FALSE(reasonsFor("EndOfTurn | Defined$ Self | AtEOT$ Library").isEmpty());
     // Nothing to do at the end step.
     EXPECT_FALSE(reasonsFor("EndOfTurn | Defined$ Self").isEmpty());
-    // The activation count (Dragon Whelp's fourth activation) is read since T8-350; a compare it can't read is not.
+    // The activation count (Dragon Whelp's fourth activation) is read; a compare it can't read is not.
     EXPECT_TRUE(supported("EndOfTurn | Defined$ Self | AtEOT$ Sacrifice | ConditionActivationLimit$ GE4"));
     EXPECT_FALSE(
         reasonsFor("EndOfTurn | Defined$ Self | AtEOT$ Sacrifice | ConditionActivationLimit$ Bogus").isEmpty());
@@ -66,7 +66,7 @@ TEST(T5ApiTurnStructure, AddPhaseKnowsTheBeginningAndEndOfTurnPhases)
 
 TEST(T5ApiTurnStructure, ControlPlayerAndControlSpellAreRead)
 {
-    // T8-724: the server runs the targeted form, and only the missing client keeps it manual. A chosen controller or a
+    // The server runs the targeted form, and only the missing client keeps it manual. A chosen controller or a
     // Defined$ player has a reason of its own.
     EXPECT_EQ(reasonsFor("ControlPlayer | ValidTgts$ Player"), QStringList{"controlPlayer:no-client"});
     EXPECT_GT(reasonsFor("ControlPlayer | ValidTgts$ Player | Controller$ Opponent").size(), 1);

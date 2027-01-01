@@ -1,4 +1,4 @@
-// W20-14 CRIME-UNLOCK: Mode$ CommitCrime and Mode$ FullyUnlock parse into their own events.
+// CRIME-UNLOCK: Mode$ CommitCrime and Mode$ FullyUnlock parse into their own events.
 // Trigger lines are shaped like Forge's; the cards are made up.
 
 #include <gtest/gtest.h>

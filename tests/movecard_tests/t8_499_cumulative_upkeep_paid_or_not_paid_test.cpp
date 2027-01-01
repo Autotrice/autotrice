@@ -1,5 +1,5 @@
 /** @file t8_499_cumulative_upkeep_paid_or_not_paid_test.cpp
- *  @brief t8-499: the PayCumulativeUpkeep trigger. The expanded `K:Cumulative upkeep` link raises it once its unless
+ *  @brief The PayCumulativeUpkeep trigger. The expanded `K:Cumulative upkeep` link raises it once its unless
  *         answer is known, with Paid$ True or False, the source's last-known facts and AGE counters (also after a
  *         declined upkeep sacrificed it). Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests

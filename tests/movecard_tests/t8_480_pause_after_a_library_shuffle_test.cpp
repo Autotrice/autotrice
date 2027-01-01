@@ -73,7 +73,7 @@ const char *kScripts[][2] = {
                  "SVar:DBMove:DB$ ChangeZoneAll | ChangeType$ Card.YouOwn | Origin$ Graveyard | Destination$ Library | "
                  "Shuffle$ True | SubAbility$ DBMill2\n"
                  "SVar:DBMill2:DB$ Mill | Defined$ You | NumCards$ 3\n"},
-    // #2790: spells that move themselves in a link behind the pause.
+    // Spells that move themselves in a link behind the pause.
     // Time Reversal's lines.
     {"reversal", "Name:Test Reversal\nManaCost:3 U U\nTypes:Sorcery\n"
                  "A:SP$ ChangeZoneAll | ChangeType$ Card | Origin$ Hand,Graveyard | Destination$ Library | "
@@ -111,7 +111,7 @@ const char *kScripts[][2] = {
                "SubAbility$ DBShuffle\n"
                "SVar:DBShuffle:DB$ ChangeZone | Origin$ Stack | Destination$ Library | Shuffle$ True | "
                "Defined$ Parent\n"},
-    // The pause waits for remembered cards to reach the graveyard (#2776).
+    // The pause waits for remembered cards to reach the graveyard.
     {"counted", "Name:Test Counted\nManaCost:1 U\nTypes:Sorcery\n"
                 "A:SP$ Mill | NumCards$ 3 | Defined$ You | RememberMilled$ True | SubAbility$ DBDraw\n"
                 "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ X | SubAbility$ DBExile\n"
@@ -474,7 +474,7 @@ TEST_F(T8480PauseAfterALibraryShuffleTest, UndoAcrossThePauseTakesBackTheWholeSp
     EXPECT_FALSE(game->hasResolveHistory()) << "both segments were one undo unit";
 }
 
-// #2790: Time Reversal exiles itself in a link behind the pause.
+// Time Reversal exiles itself in a link behind the pause.
 TEST_F(T8480PauseAfterALibraryShuffleTest, SelfExileBehindTheShufflePauseExilesTheSpell)
 {
     startGame();
@@ -493,7 +493,7 @@ TEST_F(T8480PauseAfterALibraryShuffleTest, SelfExileBehindTheShufflePauseExilesT
     EXPECT_FALSE(holds(players[0], ZoneNames::EXILE, spell));
 }
 
-// #2790: Green Sun's Zenith shuffles itself into the library after the search shuffled it.
+// Green Sun's Zenith shuffles itself into the library after the search shuffled it.
 TEST_F(T8480PauseAfterALibraryShuffleTest, SpellThatShufflesItselfInAfterASearchCanBeUndone)
 {
     startGame();

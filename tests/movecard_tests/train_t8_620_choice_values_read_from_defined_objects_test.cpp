@@ -1,5 +1,5 @@
 /** @file train_t8_620_choice_values_read_from_defined_objects_test.cpp
- *  @brief t8-620: choice values read from defined objects. Pins that the choose-number / choose-type / choose-colour
+ *  @brief Choice values read from defined objects. Pins that the choose-number / choose-type / choose-colour
  *         chains and the `SetChosenNumber$` effects of the slice's cards raise no support reason, that an unless
  *         cost of the chosen number stays manual, and that a dies trigger notes the power the card died with.
  *         Made-up cards written in Forge's script syntax.
@@ -337,7 +337,7 @@ protected:
     }
 };
 
-// t8-796a: a payment that only feeds a StoreSVar stays manual, so the upkeep trigger is not offered.
+// A payment that only feeds a StoreSVar stays manual, so the upkeep trigger is not offered.
 TEST_F(T8620Game, TheChosenNumberUnlessCostFeedingAStoreSVarIsNotOffered)
 {
     startGame();

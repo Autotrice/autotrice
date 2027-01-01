@@ -1,4 +1,4 @@
-// T8-599: loop amounts and remembered objects in loops. A ChangeZone's ChangeNum$ that counts exactly the cards the
+// Loop amounts and remembered objects in loops. A ChangeZone's ChangeNum$ that counts exactly the cards the
 // link itself picks from is only a cap: the chooser sees their own hand (or graveyard), so the pass plans the link
 // with no cap instead of baking the count. Scripts are the real card shapes, not card names.
 

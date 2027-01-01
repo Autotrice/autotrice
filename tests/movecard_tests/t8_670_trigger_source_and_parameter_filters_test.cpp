@@ -1,5 +1,5 @@
 /** @file t8_670_trigger_source_and_parameter_filters_test.cpp
- *  @brief t8-670: a `ValidSource$ Creature.IsGoaded` trigger reads a goaded fact the server fills.
+ *  @brief A `ValidSource$ Creature.IsGoaded` trigger reads a goaded fact the server fills.
  *  @ingroup Tests
  */
 

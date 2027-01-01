@@ -34,7 +34,7 @@ struct ManaAbility;
 
 namespace manareplace
 {
-/// MANA-PRODUCE-GATE: the name of a face-up permanent (or active Effect) holding an `Event$ ProduceMana` line that
+/// The name of a face-up permanent (or active Effect) holding an `Event$ ProduceMana` line that
 /// could apply to @p source making mana for @p activator (@p amount: how much, nullopt when unknown); empty when no
 /// line could. A line the filters certainly rule out (ValidCard$, ValidActivator$, ManaAmount$, ValidSA$ spell-only,
 /// ActiveZones$) does not count; one the server can't read does. Callers that can't apply a replacement refuse the
@@ -52,7 +52,7 @@ enum class MadeBy
     Trigger, ///< a triggered mana ability that adds a bonus to it (Wild Growth)
 };
 
-/// MANA-PRODUCE-REPLACE: what the readable ProduceMana lines do to the mana @p source makes for @p activator.
+/// What the readable ProduceMana lines do to the mana @p source makes for @p activator.
 struct ManaReplacement
 {
     QString mana;            ///< the ability's mana after the replacement
@@ -84,7 +84,7 @@ struct ManaRecord
         TapForMana,
         PayCost,
         PoolEmptied,
-        /// UNEARTH-UNDO: one unearth activation, which moved a card from the graveyard to the battlefield and added
+        /// One unearth activation, which moved a card from the graveyard to the battlefield and added
         /// its Haste buff and its end-step exile duty. Undoing it reverses all of that and refunds its cost.
         Unearth,
     } kind = TapForMana;
@@ -104,32 +104,32 @@ struct ManaRecord
         bool operator==(const Payer &) const = default;
     };
     QList<Payer> payers;
-    /// F4-S3: restricted mana this action made float (a tap, or the taps of a payment), and the restricted mana it
+    /// Restricted mana this action made float (a tap, or the taps of a payment), and the restricted mana it
     /// spent. Undo puts `lotsSpent` back, then removes `lotsAdded`, with the counters, as one unit.
     QList<rules::ManaLot> lotsAdded;
     QList<rules::ManaLot> lotsSpent;
     /// CS8: the origin of that mana (which permanent it was tapped from) made floating by this action, and spent by it.
     QList<rules::ProvenanceLot> provAdded;
     QList<rules::ProvenanceLot> provSpent;
-    /// MANA-ADDKEYWORDS: keyword grants this payment made to the spell from the mana it spent (a `Mana.AddsKeywords`
+    /// Keyword grants this payment made to the spell from the mana it spent (a `Mana.AddsKeywords`
     /// rider). Undo removes exactly these buffs again.
     QList<EndOfTurnBuff> keywordBuffs;
-    /// TapForMana (EXHAUST-MANA): the exhaust ability this used, and the permanent's zoneChanges then.
+    /// TapForMana: the exhaust ability this used, and the permanent's zoneChanges then.
     QString exhaustKey;
     int exhaustZoneChanges = 0;
-    /// TapForMana (MANA-EXERT): this activation exerted the permanent (it was not exerted before); undo clears the mark
+    /// TapForMana: this activation exerted the permanent (it was not exerted before); undo clears the mark
     /// while the permanent is still the same object.
     bool exertSet = false;
     int exertZoneChanges = 0;
     /// TapForMana (`returnsAtUntap`): this activation marked the permanent to return to hand at the next untap step.
     bool returnMarkSet = false;
     int returnMarkZoneChanges = 0;
-    /// TapForMana (MANA-ACTIVATION-LIMIT): the permanent's `ActivationLimit$` count this used (the `A:` index; -1:
+    /// TapForMana: the permanent's `ActivationLimit$` count this used (the `A:` index; -1:
     /// none), the turn epoch it was counted in, and the permanent's zoneChanges then. Undo gives the use back.
     int limitIndex = -1;
     int limitEpoch = -1;
     int limitZoneChanges = 0;
-    /// PayCost: the permanents tapped for mana as part of the payment, and the life paid. TapForMana (MANA-TAPX): the
+    /// PayCost: the permanents tapped for mana as part of the payment, and the life paid. TapForMana: the
     /// permanent a `tapXType<1/Valid>` cost tapped (`cardId` itself is listed only when its cost has no `T`).
     QList<int> tappedIds;
     QStringList tappedNames;
@@ -137,7 +137,7 @@ struct ManaRecord
     /// `tappedIds` it never stands in the way of an undo: a source that has left or was untapped since is left alone.
     int ownTapId = -1;
     QString ownTapName;
-    /// TapForMana (MANA-UNTAP-PICK): the permanents an `untapYType<N/Valid>` cost untapped, which may be another
+    /// TapForMana: the permanents an `untapYType<N/Valid>` cost untapped, which may be another
     /// player's; undo taps them again.
     struct UntappedPick
     {
@@ -150,10 +150,10 @@ struct ManaRecord
     /// TapForMana: the life the cost asks for (a `PayLife<N>` cost, or the mana cost's life). What was really lost (a
     /// replacement may change it) is a Life step in costSteps(), and only that is undone.
     int lifePaid = 0;
-    /// TapForMana (#1985): the painland rider's `DealDamage | Defined$ You` amount. It is damage dealt by the
+    /// TapForMana: the painland rider's `DealDamage | Defined$ You` amount. It is damage dealt by the
     /// permanent, not life paid, so it is applied separately from `lifePaid` (damage replacements see it).
     int selfDamage = 0;
-    /// PayCost (ALT-COST-PICK): the alternative cost exiled these cards from the hand of `player` (the payer), moved
+    /// PayCost: the alternative cost exiled these cards from the hand of `player` (the payer), moved
     /// these permanents (a sacrifice or return, undone with the resolver's own LeaveBattlefield step) and made the
     /// players in `altLifeGains` gain their life.
     struct AltExiled
@@ -161,7 +161,7 @@ struct ManaRecord
         int cardId = -1;
         int slot = 0;
         QString name;
-        bool discarded = false;  ///< COST-PAID-LKI: discarded to the graveyard (undone from there), not exiled
+        bool discarded = false;  ///< Discarded to the graveyard (undone from there), not exiled
         bool redirected = false; ///< a discard that an exile-instead effect sent to exile (undone from there)
         bool fromGrave = false;  ///< Escape: exiled from the graveyard (undone back to it), not from the hand
         bool operator==(const AltExiled &) const = default;
@@ -178,7 +178,7 @@ struct ManaRecord
         bool operator==(const AltLifeGain &) const = default;
     };
     QList<AltLifeGain> altLifeGains;
-    /// PayCost (UNATTACH-COST): a card taken off its host to pay a granted ability's `Unattach<OriginalHost/...>`
+    /// PayCost: a card taken off its host to pay a granted ability's `Unattach<OriginalHost/...>`
     /// cost, put back on that host by undo.
     struct UnattachedForCost
     {
@@ -215,15 +215,15 @@ struct ManaRecord
     bool escapeRecorded = false; ///< PayCost: the payment marked the spell cast with Escape; undoing it clears the mark
     bool exileRecorded =
         false; ///< PayCost (Disturb): the payment marked the spell exile-instead-of-graveyard (CR 702.146b)
-    /// CAST-OPTION: the payment stored the chosen cast option on the spell; undoing puts the previous one back.
+    /// The payment stored the chosen cast option on the spell; undoing puts the previous one back.
     bool castOptionRecorded = false;
     QString castOptionBefore;
     bool castExilesBefore = false;
     QString castLeaveReasonBefore;
-    /// PayCost (KW-MORPH): the payment turned permanent `cardId` on the payer's battlefield face up (Command_FlipCard
+    /// PayCost: the payment turned permanent `cardId` on the payer's battlefield face up (Command_FlipCard
     /// pay_cost); undoing it turns the permanent face down again, while it is still face up there.
     bool turnedUpRecorded = false;
-    /// PayCost (ROOM-UNLOCK): the payment unlocked `unlockedDoor` of Room `cardId`; undoing it locks only that door
+    /// PayCost: the payment unlocked `unlockedDoor` of Room `cardId`; undoing it locks only that door
     /// again (keeping doors unlocked later) and restores the resulting face, while the door is still open.
     bool unlockedRecorded = false;
     QString unlockedDoor;
@@ -232,22 +232,22 @@ struct ManaRecord
     /// PayCost (`IgnoreEffectCost$`): the payment let the payer ignore the statics of permanent `cardId` of player
     /// `ignoredControllerId`; undoing it restores them, while that is unused.
     int ignoredControllerId = -1;
-    /// PayCost (T8-412): the counters `cardId` got as it turned up (a `Event$ TurnFaceUp` replacement, Megamorph);
+    /// PayCost: the counters `cardId` got as it turned up (a `Event$ TurnFaceUp` replacement, Megamorph);
     /// undoing the payment takes them off again (one unit with the turn-down).
     QList<std::pair<QString, int>> turnUpCounters;
     bool manaSpentRecorded =
-        false; ///< PayCost (K-TAIL): the payment recorded the mana spent on the spell; undoing it forgets it
+        false; ///< PayCost: the payment recorded the mana spent on the spell; undoing it forgets it
     /// CS3: the payment recorded whether the alternative cost was the one paid (`Count$AltCost`); undoing it forgets
     /// it.
     bool altCostRecorded = false;
     bool cleaveLine = false; ///< PayCost: the card has a cleave line, so paying either cost rejudges its arrows
-    /// PayCost (FORETELL-PAY): the payment was the {2} for foretelling card `cardId` (face down in the payer's exile);
+    /// PayCost: the payment was the {2} for foretelling card `cardId` (face down in the payer's exile);
     /// undoing it returns the card to hand, while it is still there foretold.
     bool foretoldRecorded = false;
-    /// PayCost (KW-PLOT): the payment was the plot cost of card `cardId` (face up in the payer's exile); undoing it
+    /// PayCost: the payment was the plot cost of card `cardId` (face up in the payer's exile); undoing it
     /// returns the card to hand, while it is still there plotted.
     bool plotRecorded = false;
-    /// PLOT-ZONE: the plotted card came off the top of the library; undoing puts it back there instead of to hand.
+    /// The plotted card came off the top of the library; undoing puts it back there instead of to hand.
     bool plotFromLibrary = false;
     /// PayCost (COMPANION): the payment was the {3} for putting companion `cardId` into the payer's hand from the
     /// sideboard; undoing it returns the card to the sideboard and gives the once-per-game action back.
@@ -259,8 +259,8 @@ struct ManaRecord
     bool tappedNoted = false;
     int tappedNoteResolveId = -1;
     bool paidRecorded =
-        false; ///< PayCost (COST-PAID-LKI): the payment set the ability token's paid-card facts; undoing clears them
-    /// PayCost (KW-SADDLE): what each creature tapped to saddle remembered before the payment (card id, epoch, Mount
+        false; ///< PayCost: the payment set the ability token's paid-card facts; undoing clears them
+    /// PayCost: what each creature tapped to saddle remembered before the payment (card id, epoch, Mount
     /// ids); undoing the payment puts it back.
     struct SaddlerBefore
     {
@@ -270,9 +270,9 @@ struct ManaRecord
         bool operator==(const SaddlerBefore &) const = default;
     };
     QList<SaddlerBefore> saddlersBefore;
-    bool crewRecorded = false; ///< PayCost (KW-CREW-COST): the payment tapped a Crew ability's crew; undoing it untaps
+    bool crewRecorded = false; ///< PayCost: the payment tapped a Crew ability's crew; undoing it untaps
                                ///< them and drops the ability token
-    /// PayCost (KW-NINJUTSU): the payment returned attacker `ninjaCardId` of `player` to hand; undoing it puts the
+    /// PayCost: the payment returned attacker `ninjaCardId` of `player` to hand; undoing it puts the
     /// attack
     /// (`ninjaDefenderPlayer`/`ninjaDefenderCard`, blocked flag) back into the combat and forgets the pending defender.
     bool ninjaRecorded = false;
@@ -281,7 +281,7 @@ struct ManaRecord
     int ninjaDefenderCard = -1;
     bool ninjaEnteredAttacking = false;
     bool xRecorded = false; ///< PayCost: the payment set the spell's xPaid; undoing it clears it
-    /// PayCost (PW-LOYALTY): the payment moved the loyalty counters of permanent `loyaltySourceId` by `loyaltyDelta`
+    /// PayCost: the payment moved the loyalty counters of permanent `loyaltySourceId` by `loyaltyDelta`
     /// (from `loyaltyBefore`) and used its turn's loyalty activation (`loyaltyPrevEpoch` is what it held before).
     bool loyaltyRecorded = false;
     int loyaltySourceId = -1;
@@ -289,28 +289,28 @@ struct ManaRecord
     int loyaltyDelta = 0;
     int loyaltyBefore = 0;
     int loyaltyPrevEpoch = -1;
-    /// PayCost (COST-COUNTERS-REMOVED): the payment took `counterAllRemoved` counters of type `counterAllType` off
+    /// PayCost: the payment took `counterAllRemoved` counters of type `counterAllType` off
     /// permanent `counterAllSourceId`; undoing it gives them back and clears the spell's count.
     bool counterAllRecorded = false;
     int counterAllSourceId = -1;
     QString counterAllType;
     int counterAllRemoved = 0;
-    /// PayCost (COST-ROLL-X): the payment rolled a die for a `RollDice<1/SIDES/NAME>` cost. The roll can't be taken
+    /// PayCost: the payment rolled a die for a `RollDice<1/SIDES/NAME>` cost. The roll can't be taken
     /// back, so the payment can't be undone.
     bool rollRecorded = false;
-    /// PayCost (GRANTED-COST): what a granted ability's cost did to its source `selfCostSourceId`: untapped it (`Q`),
+    /// PayCost: what a granted ability's cost did to its source `selfCostSourceId`: untapped it (`Q`),
     /// and/or took `selfCounterRemoved` of its `selfCounterBefore` counters of type `selfCounterType`.
     int selfCostSourceId = -1;
     bool selfUntapped = false;
     QString selfCounterType;
     int selfCounterRemoved = 0;
     int selfCounterBefore = 0;
-    /// TapForMana (STORAGE-MANA): the cost removed `xRemoved` counters of type `xCounter` from the permanent, which
+    /// TapForMana: the cost removed `xRemoved` counters of type `xCounter` from the permanent, which
     /// held `xBefore`.
     QString xCounter;
     int xRemoved = 0;
     int xBefore = 0;
-    /// TapForMana (MANA-SUB): the SVar of the `SubAbility$` rider the mana ability ran with the mana (empty: none) and
+    /// TapForMana: the SVar of the `SubAbility$` rider the mana ability ran with the mana (empty: none) and
     /// the resolver's record of it, so undoing the mana undoes the rider (life, cards drawn, counters) first.
     QString riderSvar;
     std::shared_ptr<ResolveRecord> riderRecord;
@@ -318,7 +318,7 @@ struct ManaRecord
     /// every life change of every player (paid, lost to damage, gained by a prevention shield or lifelink), a used up
     /// shield, milled cards. Undoing the mana undoes them newest first. @p player is the one whose mana it is.
     QList<ResolveUndoStep> &costSteps(const Server_Player *player);
-    /// TapForMana (T8-445): one entry per `T:Mode$ TapsForMana` bonus whose `SubAbility$` rider fired (Barbflare
+    /// TapForMana: one entry per `T:Mode$ TapsForMana` bonus whose `SubAbility$` rider fired (Barbflare
     /// Gremlin's damage). @c svar is the rider to run, @c sourceId the enchantment holding the trigger, and @c record
     /// the resolver's record, so undoing the mana undoes the rider too. Kept apart from @c riderSvar: a bonus's source
     /// is the enchantment, not the tapped permanent.
@@ -339,25 +339,25 @@ struct ManaRecord
     /// The waiting rider's question has been put to its controller (a scry shows the top card) and the rider has not
     /// finished resolving since, so the mana can't be undone: cancelling the question doesn't unsee the cards.
     bool riderAsked = false;
-    /// TapForMana (MANA-S9): the ability's cost had no `T`, so nothing was tapped (and undo untaps nothing).
+    /// TapForMana: the ability's cost had no `T`, so nothing was tapped (and undo untaps nothing).
     bool notTapped = false;
-    /// TapForMana (MANA-Q): the ability's cost had `Q` instead of `T`: the permanent was untapped, and undo taps it.
+    /// TapForMana: the ability's cost had `Q` instead of `T`: the permanent was untapped, and undo taps it.
     bool untappedSource = false;
-    /// TapForMana (MANA-S9): the cost sacrificed the permanent. The step is the resolver's own LeaveBattlefield undo
+    /// TapForMana: the cost sacrificed the permanent. The step is the resolver's own LeaveBattlefield undo
     /// (state, attachments, place), filled when the move is made; undo puts the permanent back with it.
     bool sacrificed = false;
     /// The sacrificed permanent went to its owner's `Exile` or `Hand` instead (an `Exile<1/CARDNAME>` or
     /// `Return<1/CARDNAME>` cost, not a sacrifice); empty: the graveyard.
     QString leftTo;
-    /// MANA-SAC: the cost sacrificed this other permanent (a `Sac<1/Valid>` cost), not the one tapped; -1: none or
+    /// The cost sacrificed this other permanent (a `Sac<1/Valid>` cost), not the one tapped; -1: none or
     /// self.
     int sacrificedCardId = -1;
-    /// MANA-X-SAC: every permanent a `Sac<X/Valid>` cost sacrificed (sacrificedCardId is the first); empty otherwise.
+    /// Every permanent a `Sac<X/Valid>` cost sacrificed (sacrificedCardId is the first); empty otherwise.
     QList<int> sacrificedCardIds;
-    /// X-PAID: X for the rider's `Count$xPaid` (the permanents a `Sac<X>`/`tapXType<X>` cost took, or the counters a
+    /// X for the rider's `Count$xPaid` (the permanents a `Sac<X>`/`tapXType<X>` cost took, or the counters a
     /// `SubCounter<X/TYPE>` cost removed); -1 when the cost has no X.
     int xPaid = -1;
-    /// COST-PAID-LKI: the last-known facts of the cards a mana ability's cost moved, tapped or exiled, set on the
+    /// The last-known facts of the cards a mana ability's cost moved, tapped or exiled, set on the
     /// rider's token like CostPayer's paid cards.
     QList<rules::CardFacts> paidSacrificed;
     QList<rules::CardFacts> paidDiscarded;
@@ -380,7 +380,7 @@ struct ManaRecord
     int serial = 0; ///< set by recordManaAction: a later action of this player has a higher one
 };
 
-/// GRANTED-COST: why @p source, on @p player's battlefield, can't pay the `Q` and `SubCounter<N/TYPE>` parts of a
+/// Why @p source, on @p player's battlefield, can't pay the `Q` and `SubCounter<N/TYPE>` parts of a
 /// granted ability's cost right now; empty when it can, or the cost has neither.
 QString grantedSelfCostRefusal(Server_Game *game,
                                const rules::CardScriptLibrary &library,
@@ -400,7 +400,7 @@ struct ManaChoiceOption
     int lifeCost = 0;
     bool sacrificesSelf = false;
     int triggerDamage = 0;
-    /// MANA-SAC: the cost also sacrifices another permanent matching this (empty: no). MANA-TAPX: or taps one; the text
+    /// The cost also sacrifices another permanent matching this (empty: no). MANA-TAPX: or taps one; the text
     /// then starts with "untapped".
     QString sacrificeCost;
     QString manaCost;    ///< the mana the ability itself costs (`1`, `U B`), empty when it costs none
@@ -426,7 +426,7 @@ struct ManaTapResult
     QString reason;
     QStringList options;                     ///< letters to choose each mana from
     QList<ManaChoiceOption> detailedOptions; ///< per-option ability index and secondary effects (NeedsChoice)
-    /// MANA-SAC (NeedsChoice): the permanents the ability's `Sac<1/Valid>` cost may sacrifice (MANA-TAPX: that
+    /// MANA-SAC (NeedsChoice): the permanents the ability's `Sac<1/Valid>` cost may sacrifice (that
     /// its `tapXType<1/Valid>` cost may tap); send one back.
     QList<int> sacrificeCandidates;
     /// cockatrice-commander#1164 (NeedsChoice): the different ways the pool can pay the ability's own mana cost; send
@@ -436,9 +436,9 @@ struct ManaTapResult
     int abilityIndex = 0;
     QString abilityKey;                 ///< set when the ability is a granted one
     bool restricted = false;            ///< the ability's mana is restricted; it was added as plain mana
-    rules::ManaRestriction restriction; ///< F4-S2: that restriction, read by CostPayer to warn about a mismatch
+    rules::ManaRestriction restriction; ///< That restriction, read by CostPayer to warn about a mismatch
     bool restrictionMixed = false;      ///< several abilities with different restrictions were combined
-    bool convoke = false; ///< KW-CONVOKE: a creature tapped to help cast a spell; its "mana" is not mana (no
+    bool convoke = false; ///< A creature tapped to help cast a spell; its "mana" is not mana (no
                           ///< tapped-for-mana event)
     /// The ability's cost has more than `T` and life (mana from the pool, or a sacrifice): Command_PayCost's taps
     /// refuse it, because its payment is not part of paying a spell.
@@ -484,7 +484,7 @@ public:
     check(Server_Card *card, int abilityIndex, const QStringList &choice, const QString &abilityKey = QString()) const;
     /// Evaluates all activatable mana abilities on @p card when no specific abilityIndex was chosen.
     ManaTapResult checkAny(Server_Card *card, const QStringList &choice) const;
-    /// KW-CONVOKE (CR 702.51): an untapped creature the player controls, tapped to pay {1} or one mana of its colour.
+    /// CR 702.51: an untapped creature the player controls, tapped to pay {1} or one mana of its colour.
     /// @p letter is the pool type the payment gets (`WUBRG`, or `C` for a colourless creature); null: the server picks,
     /// taking the first of @p preferred the creature can pay. Done means it can be tapped.
     ManaTapResult checkConvoke(Server_Card *card, QChar letter, const QString &preferred = QString()) const;
@@ -501,7 +501,7 @@ public:
     /// without a purpose no restricted source is listed.
     QList<ManaSource> sources(const rules::SpendPurpose *purpose = nullptr) const;
 
-    /// AUTO-TAP: an option of autoTapSources() whose tap deals damage to the player, and what that damage comes from.
+    /// An option of autoTapSources() whose tap deals damage to the player, and what that damage comes from.
     struct AutoTapPain
     {
         const Server_Card *card = nullptr;
@@ -513,14 +513,14 @@ public:
         bool usesUp = false; ///< a shield or a once-only line changes the damage: the next tap may not have it
     };
 
-    /// AUTO-TAP: permanent candidates and their cost-free/life-costed mana options for the auto-tap solver. Each
+    /// Permanent candidates and their cost-free/life-costed mana options for the auto-tap solver. Each
     /// option's life loss and warning are those of a first tap now; @p pains gets the ones that deal damage.
     QList<rules::AutoTapPermanent> autoTapSources(const rules::SpendPurpose *purpose,
                                                   const QSet<int> &excludedIds = {},
                                                   bool *hasManualOnly = nullptr,
                                                   QList<AutoTapPain> *pains = nullptr) const;
 
-    /// AUTO-TAP: the plan for @p cost from autoTapSources(). The life it costs and its warnings are judged for its taps
+    /// The plan for @p cost from autoTapSources(). The life it costs and its warnings are judged for its taps
     /// one after the other, so a prevention shield is counted only for as many of them as it covers.
     rules::AutoTapPlan autoTap(const rules::Cost &cost,
                                const rules::AutoTapFloating &floating,
@@ -530,14 +530,14 @@ public:
                                int maxPayableLife,
                                bool *hasManualOnly) const;
 
-    /// MANA-SAC: the permanent a `Sac<1/Valid>` cost sacrifices, or a `tapXType<1/Valid>` cost taps
+    /// The permanent a `Sac<1/Valid>` cost sacrifices, or a `tapXType<1/Valid>` cost taps
     /// (Command_TapForMana::sacrifice_card_id); -1: not chosen, so check() answers NeedsChoice with the candidates.
     void setSacrificeChoice(int cardId)
     {
         sacrificeChoice = cardId;
     }
 
-    /// cockatrice-commander#1164: the mana to spend on the ability's own mana cost (Command_TapForMana::spend), used
+    /// The mana to spend on the ability's own mana cost (Command_TapForMana::spend), used
     /// when the pool can pay it more than one way; unset, check() answers NeedsChoice with the spend options.
     void setSpendChoice(const std::optional<rules::ManaPool> &spend)
     {
@@ -555,7 +555,7 @@ public:
                         bool checkOnly = false);
 
 private:
-    /// AUTO-TAP: what one tap of @p pain costs, after the events in @p use.
+    /// What one tap of @p pain costs, after the events in @p use.
     struct AutoTapPrice
     {
         int lifeLoss = 0;
@@ -565,19 +565,19 @@ private:
     };
     AutoTapPrice autoTapPrice(const AutoTapPain &pain, damageplanner::DamageForecastUse &use) const;
 
-    /// MANA-SUB: resolves the rider through the generic resolver on a throwaway trigger token, filling
+    /// Resolves the rider through the generic resolver on a throwaway trigger token, filling
     /// record.riderRecord.
     void runRider(ManaTapResult &checked, GameEventStorage &ges) const;
 
-    /// T8-445: resolves a TapsForMana bonus's `SubAbility$` rider through the generic resolver on a throwaway trigger
+    /// Resolves a TapsForMana bonus's `SubAbility$` rider through the generic resolver on a throwaway trigger
     /// token whose source is the enchantment and whose `TriggeredCard` is the tapped permanent, filling
     /// record.bonusRiderRecord.
     void runBonusRider(ManaTapResult &checked, GameEventStorage &ges) const;
 
-    /// MANA-SAC: the permanents on the player's battlefield @p ability's sacrifice cost may take (never @p source).
+    /// The permanents on the player's battlefield @p ability's sacrifice cost may take (never @p source).
     QList<Server_Card *> sacrificeCandidates(const rules::ManaAbility &ability, const Server_Card *source) const;
 
-    /// MANA-TAPX: the untapped permanents on the player's battlefield @p ability's `tapXType<N/Valid>` cost may tap
+    /// The untapped permanents on the player's battlefield @p ability's `tapXType<N/Valid>` cost may tap
     /// (never @p source when the cost also has `T`). Summoning sickness does not matter (CR 302.6).
     QList<Server_Card *> tapCandidates(const rules::ManaAbility &ability, const Server_Card *source) const;
 
@@ -588,7 +588,7 @@ private:
     std::optional<rules::ManaPool> spendChoice;
 };
 
-/// A cost-changing static the planner applied to a spell's cost (CM-S2).
+/// A cost-changing static the planner applied to a spell's cost.
 struct CostAdjustment
 {
     int cardId = -1;
@@ -613,7 +613,7 @@ struct CostPayRequest
 
     bool preview = false;
     bool hasPayment = false; ///< the caster picked `payment` (paid as given; refused only by F4-S4, below)
-    /// F4-S4: the client can show a restriction refusal. Without it a chosen payment is never refused for its
+    /// The client can show a restriction refusal. Without it a chosen payment is never refused for its
     /// restriction (it is paid with a warning). With it, a chosen spend (or requested tap) of restricted mana its
     /// restriction forbids changes nothing and is answered with the reasons, unless `force` is set. `force` counts only
     /// together with `hasPayment`. Both are kept in the stored request, so the re-run after a prompt behaves the same.
@@ -623,43 +623,43 @@ struct CostPayRequest
     bool hasLife = false; ///< `life` overrides the cost's own PayLife amount
     int life = 0;
     QList<Tap> taps;             ///< permanents to tap for mana before paying
-    QSet<int> excludedSourceIds; ///< AUTO-TAP: permanent card IDs excluded from auto-tap suggestions
+    QSet<int> excludedSourceIds; ///< Permanent card IDs excluded from auto-tap suggestions
     bool hasX = false;           ///< the payer chose X: each X in the cost is paid as @c x generic mana
     int x = 0;
-    bool hasKicks = false; ///< the payer chose how many times to kick (ALT-S3)
+    bool hasKicks = false; ///< the payer chose how many times to kick
     int kicks = 0;
     bool buyback = false; ///< pay the Buyback cost too
-    bool altCost = false; ///< pay the spell's AlternativeCost static instead of its mana cost (ALT-COST)
+    bool altCost = false; ///< pay the spell's AlternativeCost static instead of its mana cost
     /// An older client set alt_cost explicitly to false: that names the normal cost when it is possible.
     bool hasAltCostFlag = false;
-    /// CAST-OPTION: the cast option key the payer chose (Response_CardSupport.alt_costs[].option). When absent, the
+    /// The cast option key the payer chose (Response_CardSupport.alt_costs[].option). When absent, the
     /// normal cost is used when possible (in hand/command or through a plain permission); outside hand/command a free
     /// or alternative-mana permission wins over it, and a sole permission or graveyard keyword is used otherwise.
     /// Alternative costs are never guessed: an unresolved choice among several options is refused.
     bool hasCastOption = false;
     QString castOption;
-    /// ALT-COST-PICK: what the payer picked for the alternative cost's card or opponent part: card ids (hand cards or
+    /// What the payer picked for the alternative cost's card or opponent part: card ids (hand cards or
     /// permanents) or one player id. Not a protocol field: the server asks with a prompt and fills this from the
     /// answer.
     bool hasAltPicks = false;
     QList<int> altPicks;
-    /// KW-CONVOKE: the creatures the payer chose in the convoke prompt (none is a valid answer). Not a protocol field.
+    /// The creatures the payer chose in the convoke prompt (none is a valid answer). Not a protocol field.
     bool convokeAnswered = false;
     QList<int> convokePicks;
-    /// KW-HARMONIZE: the creature the payer taps to reduce the cost by its power (-1: none, a valid answer). It is not
+    /// The creature the payer taps to reduce the cost by its power (-1: none, a valid answer). It is not
     /// one of convokePicks: a spell may have Harmonize and Convoke at once. Not protocol fields.
     bool harmonizeAnswered = false;
     int harmonizePick = -1;
     bool harmonizePrompt = false; ///< the pending prompt asks for the harmonize creature
     bool convokePrompt = false;   ///< the pending prompt asks for convoke creatures, not an alternative-cost pick
-    /// KW-ASSIST (CR 702.132): the caster named a player (stage 1), who said how much generic mana they pay from their
+    /// CR 702.132: the caster named a player (stage 1), who said how much generic mana they pay from their
     /// own pool (stage 2). Not protocol fields: the server asks with prompts and fills these from the answers.
     bool assistAnswered = false; ///< both questions are done (a payer of 0 is a valid answer)
     int assistPayerId = -1;      ///< the player the caster named, -1 for none
     int assistAmount = 0;        ///< generic mana that player pays
     int assistStage = 0;  ///< the pending prompt: 1 asks the caster for the player, 2 asks that player for the amount
     bool hasCost = false; ///< pay @c cost instead of the card's own (a keyword cost such as Cycling)
-    /// F4-S7: what a @c hasCost payment is for, so restricted mana is judged against it: Ability (cycling, unearth: the
+    /// What a @c hasCost payment is for, so restricted mana is judged against it: Ability (cycling, unearth: the
     /// card is the source), Foretell or TurnFaceUp (special actions, CR 116). Other leaves every restriction Unknown.
     rules::SpendPurpose::Kind purposeKind = rules::SpendPurpose::Other;
     QString turnUpKeyword; ///< TurnFaceUp: "Morph" or "Disguise" (never anything from the card's hidden face)
@@ -688,7 +688,7 @@ struct CostPayResult
     rules::ManaPool pool; ///< the pool after the requested taps
     rules::PaymentChoice spend; ///< what is (or was, or would be) spent
     QStringList issues;         ///< advisory, in words
-    /// F4-S4: set only for a client that understands them. A refusal is outcome NotPaid with these filled (and also in
+    /// set only for a client that understands them. A refusal is outcome NotPaid with these filled (and also in
     /// `issues`); an unpaid auto-pay lists the restricted mana left out. Never names a face-down spell.
     QStringList restrictionRefusals;
     rules::ManaPool restrictedPool; ///< floating mana whose restriction forbids this payment
@@ -705,7 +705,7 @@ struct CostPayResult
         false; ///< the request's count is a Replicate count (REPLICATE): `replicatesValue` is in the plan
     int replicatesValue = 0;
     bool repeatedCostCharged =
-        false; ///< the request's count is a RepeatedCost count (PSEUDO-KICKER): `repeatedCostValue` is in the plan
+        false; ///< the request's count is a RepeatedCost count: `repeatedCostValue` is in the plan
     int repeatedCostValue = 0;
     bool buybackCharged = false;
     bool mutateCharged = false;    ///< altCharged, and the alternative cost is a Mutate cost
@@ -720,12 +720,12 @@ struct CostPayResult
     bool dashCharged = false;      ///< altCharged, and the alternative cost is a Dash cost
     bool blitzCharged = false;     ///< altCharged, and the alternative cost is a Blitz cost
     QString backFaceCharged; ///< altCharged, and the alternative cost casts the card as this back face (CastFace$ Back)
-    bool faceDownCharged = false; ///< KW-MORPH: the spell is face down and was priced {3} (Morph or Disguise)
+    bool faceDownCharged = false; ///< The spell is face down and was priced {3} (Morph or Disguise)
     bool altCharged = false;      ///< the plan's cost is the spell's alternative cost
     bool cleaveCharged = false;   ///< altCharged, and the alternative cost is the spell's Cleave line
     QString altCostText; ///< altCharged: the alternative cost as written (`0`, `PayLife<1> ExileFromHand<1/..>`)
     QString altCostKind; ///< altCharged: the alternative-cost kind (`Prowl`, `Sneak`, `Spectacle`, `Mayhem`, ...)
-    /// ALT-COST-PICK: the payment is ready but the alternative cost needs the payer's pick first (nothing was paid).
+    /// The payment is ready but the alternative cost needs the payer's pick first (nothing was paid).
     struct AltPickOption
     {
         int id = -1; ///< a card id, or a player id for an opponent pick
@@ -737,11 +737,11 @@ struct CostPayResult
     {
         bool needed = false;
         bool players = false;   ///< pick an opponent, not cards
-        bool convoke = false;   ///< KW-CONVOKE: choose any number (0..count) of creatures to tap
-        bool harmonize = false; ///< KW-HARMONIZE: choose a creature to tap for the reduction, or none
-        bool anyCount = false;  ///< KW-TEAMWORK: choose one to count of them (the total power is checked)
+        bool convoke = false;   ///< Choose any number (0..count) of creatures to tap
+        bool harmonize = false; ///< Choose a creature to tap for the reduction, or none
+        bool anyCount = false;  ///< Choose one to count of them (the total power is checked)
         bool anyNumber = false; ///< `Sac<X/...>`: choose 0..count of them; the number chosen is X
-        int assistStage = 0;    ///< KW-ASSIST: 1 asks the caster which player helps, 2 asks that player how much
+        int assistStage = 0;    ///< 1 asks the caster which player helps, 2 asks that player how much
         int responderId = -1;   ///< who answers the question; -1 is the payer
         int count = 1;
         QString text;
@@ -752,7 +752,7 @@ struct CostPayResult
     rules::AutoTapPlan autoTap;
     bool autoTapHasManualOnly = false;
     QString cardName;   ///< empty for a face-down spell
-    QString castOption; ///< CAST-OPTION: the option key priced (empty when none applied)
+    QString castOption; ///< The option key priced (empty when none applied)
     ManaRecord record;
 };
 
@@ -788,7 +788,7 @@ public:
     /// Tells the players when @p spell, cast by an effect without paying its mana cost, still costs mana because of a
     /// minimum (Trinisphere) or an increase (Thalia): the effect charged nothing, so they pay it by hand.
     void noticeFreeCast(const Server_Card *spell, GameEventStorage &ges) const;
-    /// The player's FREE mana: the six pool counters less the restricted mana the ledger holds (F4-S3).
+    /// The player's FREE mana: the six pool counters less the restricted mana the ledger holds.
     static rules::ManaPool poolOf(Server_Player *player);
     /// All six pool counters as a ManaPool, restricted mana included.
     static rules::ManaPool countersOf(Server_Player *player);

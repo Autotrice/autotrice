@@ -965,7 +965,7 @@ TEST_F(EnterStaticLookaheadTest, ColourAndZoneListLinesAreRead)
     EXPECT_TRUE(forest->getTapped());
 }
 
-// #3958: a God already in play doesn't leave the types on the board in doubt while something enters, as long as its
+// A God already in play doesn't leave the types on the board in doubt while something enters, as long as its
 // devotion says the same with the entering permanent counted. The remover asks for three creatures you control.
 TEST_F(EnterStaticLookaheadTest, AGodThatStaysNoCreatureLeavesTheEnteringCardAutomatic)
 {

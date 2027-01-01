@@ -1,5 +1,5 @@
 /** @file discard_trigger_test.cpp
- *  @brief Mode$ Discarded triggers offered after the Discard effect and after cycling (TRIG-DISCARD).
+ *  @brief Mode$ Discarded triggers offered after the Discard effect and after cycling.
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */

@@ -1,4 +1,4 @@
-// Untap and turn-face-up replacements, split out of effect_support.cpp (#4657).
+// Untap and turn-face-up replacements, split out of effect_support.cpp.
 
 #include "effect_support_untap_face_up.h"
 

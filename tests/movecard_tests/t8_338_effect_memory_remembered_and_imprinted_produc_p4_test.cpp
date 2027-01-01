@@ -1,5 +1,5 @@
 /** @file t8_338_effect_memory_remembered_and_imprinted_produc_p4_test.cpp
- *  @brief TRAIN-T8-338-EFFECT-MEMORY-REMEMBERED-AND-IMPRINTED-PRODUC-P4: Focused slice tests
+ *  @brief Focused slice tests
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

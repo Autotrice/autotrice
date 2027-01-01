@@ -1,5 +1,5 @@
 /** @file trigger_gates_3_test.cpp
- *  @brief TRIGGER-GATES-3: ActivationLimit$ on a trigger (per-turn count kept on the watcher; survives undo and
+ *  @brief ActivationLimit$ on a trigger (per-turn count kept on the watcher; survives undo and
  *         reconnect, given back when the offer is declined) and OptionalDecider$ TriggeredCardController.
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests

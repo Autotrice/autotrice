@@ -28,7 +28,7 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
     CastRestrictionStatic out;
     const QStringList modes = ability.api.split(QLatin1Char(','), Qt::SkipEmptyParts);
     const bool combined = modes.size() > 1;
-    // COMBINED-STATIC: a `Continuous`-led line hosts one static per mode; the Continuous part's Affected$ keys
+    // A `Continuous`-led line hosts one static per mode; the Continuous part's Affected$ keys
     // belong to it, not to this reader.
     const bool hosted = combined && modes.contains(QLatin1String("Continuous"));
     // The CantPlayLand part of the same line reads Player$ itself.
@@ -82,14 +82,14 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
         }
     }
 
-    // ZONE-WORDS: the zones the static is active in, read by the one shared helper. A flash grant from an emblem or
+    // The zones the static is active in, read by the one shared helper. A flash grant from an emblem or
     // effect in the command zone is read; `All` (every zone) is kept as a flag.
     QSet<QString> activeZones = {QStringLiteral("Battlefield")};
     if (out.kind == CastWithFlash || out.kind == CantBeCast) {
         activeZones.insert(QStringLiteral("Command"));
     }
     bool commandZone = false;
-    // SPLIT-SECOND: `EffectZone$ Stack` on a cast or activation restriction is active while the card is on the stack.
+    // `EffectZone$ Stack` on a cast or activation restriction is active while the card is on the stack.
     if (out.kind == CantBeCast || out.kind == CantBeActivated) {
         const QStringList zoneWords =
             ability.param(QStringLiteral("EffectZone")).split(QLatin1Char(','), Qt::SkipEmptyParts);
@@ -330,7 +330,7 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
     if (ability.has(QStringLiteral("NumLimitEachTurn"))) {
         bool ok = false;
         out.numLimit = ability.param(QStringLiteral("NumLimitEachTurn")).trimmed().toInt(&ok);
-        // W23-1: ValidCard$ may be a selector (`Card.nonCreature`): only the caster's earlier matching spells count.
+        // ValidCard$ may be a selector (`Card.nonCreature`): only the caster's earlier matching spells count.
         if (!ok || out.numLimit < 1 || out.kind != CantBeCast) {
             out.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:NumLimitEachTurn")));
         }
@@ -401,7 +401,7 @@ CastRestrictionStatic CastRestrictionStatic::parse(const ScriptAbility &ability)
         }
     }
 
-    // FLASH-TIMING: spell-timing flash (ValidSA$ Spell, or none) is read by castTimingRefusal; only ValidSA$ forms for
+    // Spell-timing flash (ValidSA$ Spell, or none) is read by castTimingRefusal; only ValidSA$ forms for
     // other kinds of ability (Activated, ActivatedNoMana) stay manual.
     if (out.kind == CastWithFlash && out.sa != SaKind::Equip && out.sa != SaKind::Loyalty && out.sa != SaKind::Spell &&
         out.sa != SaKind::Any) {

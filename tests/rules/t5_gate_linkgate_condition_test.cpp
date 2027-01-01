@@ -35,7 +35,7 @@ TEST(LinkGateConditionTest, NamedConditionIsReadAsTheStaticGate)
 
 TEST(LinkGateConditionTest, AnUnreadableNamedConditionKeepsItsOwnReason)
 {
-    // KW-BARGAIN: the bargain cost is paid by hand, so the server asks the caster and the gate reads the answer.
+    // The bargain cost is paid by hand, so the server asks the caster and the gate reads the answer.
     const LinkGate g = gate("DB$ GainLife | LifeAmount$ 2 | Condition$ Bargain");
     EXPECT_TRUE(g.isSupported()) << g.reasons.join(' ').toStdString();
     EXPECT_EQ(g.named.named, QStringLiteral("Bargain"));
@@ -96,7 +96,7 @@ TEST(LinkGateConditionTest, PlayerConditionReadsBothSides)
     EXPECT_EQ(g.playerDefined, QStringLiteral("TargetedController"));
     EXPECT_EQ(g.playerContains, QStringLiteral("Player.Chosen"));
     EXPECT_TRUE(g.isSupported());
-    // The players this resolve remembered are read from its remembered set (#2684).
+    // The players this resolve remembered are read from its remembered set.
     EXPECT_TRUE(gate("DB$ Tap | Defined$ Self | ConditionPlayerDefined$ Remembered | ConditionPlayerContains$ You")
                     .isSupported());
     // A player form nothing resolves stays manual.
@@ -165,7 +165,7 @@ TEST(LinkGateConditionTest, WithoutStripsTheWholeFamily)
     }
 }
 
-// #1911: one count can't stand for two gates. With both spellings the Condition* gate is measured but nothing
+// One count can't stand for two gates. With both spellings the Condition* gate is measured but nothing
 // reads the Forge keys, so the link stays manual naming them instead of silently dropping the second condition.
 TEST(LinkGateConditionTest, BothPresenceSpellingsNameTheForgeKeyAndStayManual)
 {
@@ -206,7 +206,7 @@ TEST(LinkGateConditionTest, ForgePresenceAloneIsMeasuredAndStripped)
     EXPECT_FALSE(rest.has(QStringLiteral("PresentCompare")));
 }
 
-// #1924: a second compare with no second count used to be dropped at the early return (and stripped by without()),
+// A second compare with no second count used to be dropped at the early return (and stripped by without()),
 // so the link ran as if the compare were not there.
 TEST(LinkGateConditionTest, Compare2AloneStaysManualWithItsKeyNamed)
 {
@@ -224,7 +224,7 @@ TEST(LinkGateConditionTest, Compare2AloneStaysManualWithItsKeyNamed)
                     .isSupported());
 }
 
-// #1924: the set that must contain the named players is required; the empty defined form names nobody.
+// The set that must contain the named players is required; the empty defined form names nobody.
 TEST(LinkGateConditionTest, PlayerContainsRequiresTheDefinedSet)
 {
     const LinkGate g = gate("DB$ Tap | Defined$ Self | ConditionPlayerContains$ You");
@@ -237,7 +237,7 @@ TEST(LinkGateConditionTest, PlayerContainsRequiresTheDefinedSet)
         gate("DB$ Tap | Defined$ Self | ConditionPlayerDefined$ You | ConditionPlayerContains$ You").isSupported());
 }
 
-// #1924: two cards with the same colours in a different order are not "different colours": the colours are a set.
+// Two cards with the same colours in a different order are not "different colours": the colours are a set.
 TEST(LinkGateConditionTest, ColourListsCompareAsSets)
 {
     EXPECT_TRUE(LinkGate::sameColors({QStringLiteral("White"), QStringLiteral("Blue")},
@@ -248,7 +248,7 @@ TEST(LinkGateConditionTest, ColourListsCompareAsSets)
     EXPECT_FALSE(LinkGate::sameColors({QStringLiteral("White")}, {QStringLiteral("Blue")}));
 }
 
-// #1924: ConditionFirstCombat$ is the turn's first combat only: not before it, not in the main phase after it, and
+// ConditionFirstCombat$ is the turn's first combat only: not before it, not in the main phase after it, and
 // not an extra combat.
 TEST(LinkGateConditionTest, FirstCombatIsJudgedFromTheCombatCount)
 {
@@ -259,14 +259,14 @@ TEST(LinkGateConditionTest, FirstCombatIsJudgedFromTheCombatCount)
     EXPECT_FALSE(LinkGate::firstCombatHolds(2, 5)); // a second combat
 }
 
-// #1924: the turn gates read the team relation. No team formats are modelled here, so a player's team is them.
+// The turn gates read the team relation. No team formats are modelled here, so a player's team is them.
 TEST(LinkGateConditionTest, TheTurnGatesUseTheTeamRelation)
 {
     EXPECT_TRUE(LinkGate::sameTeam(1, 1));
     EXPECT_FALSE(LinkGate::sameTeam(1, 2));
 }
 
-// #1974: IsPresent$ on a spell line is Forge's "Cast this spell only if ..." restriction, read by castTimingRefusal
+// IsPresent$ on a spell line is Forge's "Cast this spell only if ..." restriction, read by castTimingRefusal
 // when the spell is cast. The resolve gate must not own it (or a board change in response skips the effect), while a
 // sub-ability's presence keys are still the resolve gate's.
 TEST(LinkGateConditionTest, ASpellLinesForgePresenceBelongsToTheCastReader)
@@ -285,7 +285,7 @@ TEST(LinkGateConditionTest, ASpellLinesForgePresenceBelongsToTheCastReader)
     EXPECT_FALSE(LinkGate::without(sub).has(QStringLiteral("IsPresent")));
 }
 
-// #1974: with both spellings on a spell line the cast reader keeps IsPresent$ and the resolve gate measures
+// With both spellings on a spell line the cast reader keeps IsPresent$ and the resolve gate measures
 // ConditionPresent$; neither is dropped and the link isn't refused for carrying both.
 TEST(LinkGateConditionTest, ASpellLineKeepsBothPresenceSpellingsApart)
 {

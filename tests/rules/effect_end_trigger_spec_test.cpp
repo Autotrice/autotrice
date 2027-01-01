@@ -108,7 +108,7 @@ TEST(EffectEndTriggerSpecTest, UntapStepOfARememberedPlayerEndsTheEffect)
 
 TEST(EffectEndTriggerSpecTest, UntapStepOfTheRememberedCardsControllerIsRead)
 {
-    // Player.controlsCard.IsRemembered: the server reads the remembered cards' controller (t8-905).
+    // Player.controlsCard.IsRemembered: the server reads the remembered cards' controller.
     const QString svars = QStringLiteral("SVar:Gone:Mode$ Phase | Phase$ Untap | ValidPlayer$ "
                                          "Player.controlsCard.IsRemembered | TriggerZones$ Command "
                                          "| Static$ True | Execute$ ExileEffect\n") +

@@ -1,5 +1,5 @@
 /** @file t8_789_divider_on_resolution_test.cpp
- *  @brief T8-789 S2: DividerOnResolution$ + OptionalDecider$ (Master of the Wild Hunt): the target's controller may
+ *  @brief DividerOnResolution$ + OptionalDecider$ (Master of the Wild Hunt): the target's controller may
  *         divide the target's power among the remembered Wolves through a DIVIDE prompt, or decline.
  *  @ingroup Tests
  */

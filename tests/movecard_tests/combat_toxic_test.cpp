@@ -318,7 +318,7 @@ TEST_F(CombatToxicTest, ExplicitAssignmentsAddThePoisonToo)
 
 TEST_F(CombatToxicTest, ToxicPoisonsOutsideCommanderToo)
 {
-    startGame(false); // #2282: the poison counter exists in every format
+    startGame(false); // The poison counter exists in every format
     ASSERT_NE(players[1]->getPoisonCounterId(), -1);
     Server_Card *rat = attacker("Test Rat", "2/2");
     attackAndAdvance({rat});

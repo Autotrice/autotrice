@@ -1,5 +1,5 @@
 /** @file train_t8_409_destroy_and_counter_replacements_test.cpp
- *  @brief T8-409: a permanent whose own script says "if it would be destroyed, regenerate it"
+ *  @brief A permanent whose own script says "if it would be destroyed, regenerate it"
  *         (`Event$ Destroy | ValidCard$ Card.Self | Regeneration$ True`) regenerates without spending a
  *         regeneration shield, from Destroy and from lethal damage, and `NoRegen$` still destroys it.
  *         Made-up cards.
@@ -228,7 +228,7 @@ TEST_F(DestroyAndCounterReplacementsTest, LethalDamageRegeneratesIt)
     EXPECT_EQ(troll->getDamage(), 0);
 }
 
-// #2861: a permanent that left and came back is a new object (CR 400.7), so undo leaves it as it is.
+// A permanent that left and came back is a new object (CR 400.7), so undo leaves it as it is.
 TEST_F(DestroyAndCounterReplacementsTest, UndoLeavesARegeneratedPermanentThatLeftAndReturnedAlone)
 {
     startGame();
@@ -256,7 +256,7 @@ TEST_F(DestroyAndCounterReplacementsTest, UndoLeavesARegeneratedPermanentThatLef
     EXPECT_TRUE(returned->getTapped()) << "the tap of the new object is not undone";
 }
 
-// #2861: the same spell exiles what it regenerated; that is undone first, so it doesn't stop the undo.
+// The same spell exiles what it regenerated; that is undone first, so it doesn't stop the undo.
 TEST_F(DestroyAndCounterReplacementsTest, UndoWorksWhenTheSameSpellThenExilesTheRegeneratedPermanent)
 {
     startGame();

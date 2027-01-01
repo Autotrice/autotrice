@@ -78,14 +78,14 @@ const char *kScripts[][2] = {
             "ReplacementEffects$ Guard\n"
             "SVar:Guard:Event$ DamageDone | Prevent$ True | ValidTarget$ Creature.IsImprinted+IsRemembered\n"},
     {"spark", "Name:Test Spark\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 1\n"},
-    // MILL-IMPRINT: a Mill that keeps what it mills on its source, and a permanent whose second ability reads them
+    // A Mill that keeps what it mills on its source, and a permanent whose second ability reads them
     // back with Defined$ Imprinted.
     {"miller", "Name:Test Miller\nManaCost:2\nTypes:Artifact\n"
                "A:AB$ Mill | Cost$ 0 | NumCards$ 2 | Defined$ You | Imprint$ True\n"},
     {"reclaimer", "Name:Test Reclaimer\nManaCost:2\nTypes:Artifact\n"
                   "A:AB$ Mill | Cost$ 0 | NumCards$ 2 | Defined$ You | Imprint$ True\n"
                   "A:AB$ ChangeZone | Cost$ 0 | Defined$ Imprinted | Origin$ Graveyard | Destination$ Hand\n"},
-    // T8-799: mill, then a graveyard-or-exile pick among the imprinted lands, then a counter gated on the pick.
+    // Mill, then a graveyard-or-exile pick among the imprinted lands, then a counter gated on the pick.
     {"prowler", "Name:Test Prowler\nManaCost:2\nTypes:Artifact\n"
                 "A:AB$ Mill | Cost$ 0 | NumCards$ 100 | Defined$ You | Imprint$ True | SubAbility$ DBPick\n"
                 "SVar:DBPick:DB$ ChangeZone | Origin$ Graveyard,Exile | Destination$ Hand | "

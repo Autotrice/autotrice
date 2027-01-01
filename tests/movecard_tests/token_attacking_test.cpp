@@ -1,5 +1,5 @@
 /** @file token_attacking_test.cpp
- *  @brief TOKEN-ATTACKING: tokens created "tapped and attacking" (TokenAttacking$) join the combat without being
+ *  @brief Tokens created "tapped and attacking" (TokenAttacking$) join the combat without being
  *         declared. Uses real Forge scripts read from FORGE_CARDSFOLDER (skipped when unset).
  *  @ingroup Tests
  */

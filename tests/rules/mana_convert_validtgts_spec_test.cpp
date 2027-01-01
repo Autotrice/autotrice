@@ -1,4 +1,4 @@
-// W23-3: ManaConvert server enforcement, Mana.ValidTgts, and remaining mana-x: W23-3: ManaConvert server enforcement,
+// ManaConvert server enforcement, Mana.ValidTgts, and remaining mana-x: W23-3: ManaConvert server enforcement,
 // Mana.ValidTgts, and remaining mana-x Scripts are made-up cards.
 
 #include "test_helpers.h"

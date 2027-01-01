@@ -1,4 +1,4 @@
-// W20-14 part 2: TokenCreated, TokenCreatedOnce, and ManaExpend triggers.
+// TokenCreated, TokenCreatedOnce, and ManaExpend triggers.
 // Trigger lines and cards are made up.
 
 #include <gtest/gtest.h>

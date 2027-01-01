@@ -1,5 +1,5 @@
 /** @file t8_957_replacement_moved_exile_with_counter_followups_test.cpp
- *  @brief TRAIN-T8-957-REPLACEMENT-MOVED-EXILE-WITH-COUNTER-FOLLOWUPS: Focused slice tests
+ *  @brief Focused slice tests
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

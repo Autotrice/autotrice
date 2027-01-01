@@ -1,4 +1,4 @@
-// DELAYED-SPELL-CAST: DelayedTriggerSpec accepts a delayed `Mode$ SpellCast` trigger whose trigger line and Execute
+// DelayedTriggerSpec accepts a delayed `Mode$ SpellCast` trigger whose trigger line and Execute
 // chain the engine reads, and names a reason for the forms it does not. Made-up lines in Forge's script syntax.
 
 #include <QMap>

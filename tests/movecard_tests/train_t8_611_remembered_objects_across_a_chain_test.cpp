@@ -1,5 +1,5 @@
 /** @file train_t8_611_remembered_objects_across_a_chain_test.cpp
- *  @brief t8-611: `ConditionDefined$ Sacrificed` on a spell whose own cost sacrifices a card (Foundry Helix, Hellish
+ *  @brief `ConditionDefined$ Sacrificed` on a spell whose own cost sacrifices a card (Foundry Helix, Hellish
  *         Sideswipe, Lethal Throwdown): checkSupport reads it, and the server casts the real Forge scripts and runs
  *         the gated branch off the card that paid (CR 601.2h, CR 700.9 for "modified"). Also keeps the
  *         `RememberDrawn` shapes the planner can't follow (Explosion of Riches) manual.

@@ -92,10 +92,10 @@ struct EnterPlan
     QList<QPair<bool, QString>> chosenValues;
     int enterControllerId = -1; ///< an "enters under the control of an opponent of your choice" line chose this player
     int chosenPlayerId = -1;    ///< an "as it enters, choose a player" line was answered with this player
-    QString chosenBranch;       ///< KW-RIOT: the key of the counter-or-haste branch the enter choice was answered with
-    std::optional<int> chosenNumber; ///< t8-742: the number named as it enters
+    QString chosenBranch;       ///< The key of the counter-or-haste branch the enter choice was answered with
+    std::optional<int> chosenNumber; ///< The number named as it enters
     bool chosenNumberSecret = false;
-    QString chosenParity;            ///< t8-765: "Odd" or "Even" as chosen as it enters
+    QString chosenParity;            ///< "Odd" or "Even" as chosen as it enters
     QString chosenMode;              ///< the named mode chosen as it enters (`ChosenMode<Name>`)
     QString chosenName;              ///< N3: the card name an "as it enters, choose a card name" line was answered with
     bool exileAsItEnters = false;    ///< an "as this enters, exile a card from your graveyard" line was planned

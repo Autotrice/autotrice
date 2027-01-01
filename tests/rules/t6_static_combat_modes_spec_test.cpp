@@ -87,7 +87,7 @@ TEST(T6StaticCombatModes, CanAttackIfHasteUnreadFiltersStayManual)
     expectManual(QStringLiteral("Mode$ CanAttackIfHaste | ValidCard$ Card.Self | Bogus$ 1"));
 }
 
-// Angelic Arbiter: "each opponent who cast a spell this turn can't attack with creatures", read since #3220.
+// Angelic Arbiter: "each opponent who cast a spell this turn can't attack with creatures", read.
 TEST(T6StaticCombatModes, CantAttackOpponentWhoCastSpellIsRead)
 {
     expectSupported(QStringLiteral("Mode$ CantAttack | ValidCard$ Creature.ControlledBy Opponent.castSpellThisTurn"));
@@ -106,7 +106,7 @@ TEST(T6StaticCombatModes, CantAttackExtraTurnConditionStaysManual)
     expectManual(QStringLiteral("Mode$ CantAttack | ValidCard$ Card.Self | Condition$ SolidTurn"));
 }
 
-// Hooded Horror: the most creatures any one player controls is a board property, read since t8-004.
+// Hooded Horror: the most creatures any one player controls is a board property, read.
 TEST(T6StaticCombatModes, CantBlockByMostCreatures)
 {
     expectSupported(

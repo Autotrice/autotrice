@@ -1,5 +1,5 @@
 /** @file t8_527_enlist_test.cpp
- *  @brief KW-ENLIST (CR 702.154): as an Enlist creature attacks, its controller may tap a nonattacking creature they
+ *  @brief CR 702.154: as an Enlist creature attacks, its controller may tap a nonattacking creature they
  *         control without summoning sickness; the attacker then gets +X/+0 until end of turn, X being that creature's
  *         power. The tap and the pump undo as one unit. Has its own scripts and deck; scripts are made-up cards in
  *         Forge syntax.

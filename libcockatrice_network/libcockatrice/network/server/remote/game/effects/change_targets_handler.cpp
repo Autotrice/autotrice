@@ -1,4 +1,4 @@
-// ChangeTargets (CHANGE-TARGETS): the resolve side. The support side is libcockatrice/rules/effects/change_targets.cpp.
+// ChangeTargets: the resolve side. The support side is libcockatrice/rules/effects/change_targets.cpp.
 //
 // Changes the targets of spells on the stack, one arrow at a time: the spell named by the link's own target (an arrow
 // from the resolving card to a card on any stack; TargetType$ says which kinds, YouCtrl whose) or by `Defined$`

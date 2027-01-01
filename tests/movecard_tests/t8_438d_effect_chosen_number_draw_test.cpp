@@ -1,5 +1,5 @@
 /** @file t8_438d_effect_chosen_number_draw_test.cpp
- *  @brief t8-438d: an Effect that stamps `SetChosenNumber$` and holds a Draw replacement whose Dig reads it as
+ *  @brief An Effect that stamps `SetChosenNumber$` and holds a Draw replacement whose Dig reads it as
  *         `Count$ChosenNumber` (Aladdin's Lamp: look at the top X, keep one, the rest on the bottom, then draw). The
  *         gate runs the chain, retires the Effect once, and undo restores all of it. Real Forge script for the
  *         support check (skipped without FORGE_CARDSFOLDER); made-up scripts for the game.

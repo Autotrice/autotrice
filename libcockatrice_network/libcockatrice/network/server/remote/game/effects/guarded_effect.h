@@ -203,7 +203,7 @@ inline bool canGuardArmForm(const rules::ScriptAbility &link)
     return false;
 }
 
-/// T8-384: what a registered family's Branch arm must satisfy besides having no target and no Optional: nothing asked
+/// What a registered family's Branch arm must satisfy besides having no target and no Optional: nothing asked
 /// or remembered, no Imprinted or ChosenCard read, a Remembered read only when the plan hands it over, a player choice
 /// (`Mode$ TgtChoose`) refused, and a move only from the battlefield without a search. Mirrors handlerArmPlain in
 /// script_support.cpp.
@@ -229,7 +229,7 @@ canGuardHandlerArm(const rules::ScriptAbility &link, const QMap<QString, QString
         }
     }
     if (memoryReadable && rules::linkfacts::Writes::isRememberedFromLibrary(link)) {
-        return true; // T8-816: the remembered found card, taken from the library
+        return true; // The remembered found card, taken from the library
     }
     if (link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) {
         // a ChangeZoneAll may also start in the library: it takes every matching card there, asking nobody, so a
@@ -250,7 +250,7 @@ canGuardHandlerArm(const rules::ScriptAbility &link, const QMap<QString, QString
 }
 
 /// True when a Branch arm may hold @p link: a plain built-in form, or one of the arm forms above.
-/// T8-384: a Cleanup plans nothing, and a registered family's link is wrapped by the guard like the built-in forms
+/// A Cleanup plans nothing, and a registered family's link is wrapped by the guard like the built-in forms
 /// unless it asks or takes a target of its own. @p memoryReadable: the plan hands the guard the cards an earlier link
 /// remembered, so an arm may read them. Mirrors branchGuardable in script_support.cpp.
 inline bool canGuardArm(const rules::ScriptAbility &link,
@@ -332,7 +332,7 @@ inline bool rememberedSizeGate(const rules::ScriptAbility &link, const QMap<QStr
     }
     return true;
 }
-/// REFLEX-BOUND: a reflexive "when you do" trigger gated only on there being a card in what the resolve remembered
+/// A reflexive "when you do" trigger gated only on there being a card in what the resolve remembered
 /// (`ImmediateTrigger | ConditionDefined$ Remembered | ConditionPresent$ Card`, compare absent or GE1), carrying at
 /// most that memory and reading no remembered number. When the only writer of the memory is a guarded step before it,
 /// the condition holds exactly when that step ran and remembered something: the resolver plans the trigger as if the
@@ -350,7 +350,7 @@ inline bool reflexiveRememberedGate(const rules::ScriptAbility &link, const QMap
         .reasons.isEmpty();
 }
 
-/// REFLEX-BOUND: a name or copy step gated only on there being a card in what the resolve remembered, bound to the
+/// A name or copy step gated only on there being a card in what the resolve remembered, bound to the
 /// guarded step like reflexiveRememberedGate's trigger. It is planned as if the step ran, so only forms that ask nobody
 /// are bound: a `NameCard` from a one name list, and a mandatory `Play` of a copy of the chosen name.
 inline bool boundRememberedStep(const rules::ScriptAbility &link)
@@ -382,7 +382,7 @@ inline bool boundRememberedStep(const rules::ScriptAbility &link)
     return true;
 }
 
-/// T8-667: true when the link at @p tail only moves what the link at @p guarded remembered, and no other link before it
+/// True when the link at @p tail only moves what the link at @p guarded remembered, and no other link before it
 /// remembers cards too. The resolver runs such a tail under the guard's own verdict (server_card_effects.cpp).
 inline bool rememberedTailOf(const QList<rules::ScriptAbility> &links,
                              int guarded,
@@ -413,7 +413,7 @@ inline bool rememberedTailOf(const QList<rules::ScriptAbility> &links,
     return rules::linkfacts::Writes::rememberedTail(links.at(guarded), links.at(tail), elsewhere);
 }
 
-/// REFLEX-BOUND: true when the remembering guarded step @p links[@p index] may be followed by what comes after it.
+/// True when the remembering guarded step @p links[@p index] may be followed by what comes after it.
 /// Every later link is neutral, takes nothing from the chain (independentTail), or is a reflexive trigger bound to the
 /// step (reflexiveRememberedGate) before any Cleanup$ empties the memory. A bound trigger also needs the step to be the
 /// only writer of the memory, so that a skipped step leaves it empty.
@@ -435,7 +435,7 @@ inline bool rememberedReadersBound(const QList<rules::ScriptAbility> &links,
             return false; // a second writer: a skipped step would not leave the memory empty
         }
         if (rememberedTailOf(links, index, later, svars)) {
-            continue; // T8-667: run under the step's own verdict
+            continue; // Run under the step's own verdict
         }
         if (rules::linkfacts::Writes::tailNeutral(next) ||
             rules::linkfacts::Writes::independentTail(links.at(index), next)) {
@@ -522,7 +522,7 @@ inline bool laterLinksAgree(const QList<rules::ScriptAbility> &links,
          std::any_of(links.cbegin() + index + 1, links.cend(), [svars](const rules::ScriptAbility &next) {
              return reflexiveRememberedGate(next, svars) || boundRememberedStep(next);
          }))) {
-        // REFLEX-BOUND: a skipped step remembers nothing, so a later reader planned from its memory would work from a
+        // A skipped step remembers nothing, so a later reader planned from its memory would work from a
         // result that never happened; only bound reflexive triggers may read it.
         return rememberedReadersBound(links, index, svars);
     }
@@ -564,7 +564,7 @@ inline bool earlierLinkWrites(const QList<rules::ScriptAbility> &links, int inde
     return false;
 }
 
-/// REFLEX-BOUND: what a guarded step found when it was reached; empty until then.
+/// What a guarded step found when it was reached; empty until then.
 using VerdictCell = std::shared_ptr<std::optional<Verdict>>;
 
 /// @p reader, also noting into @p cell any verdict that stops the step (Run is noted by RanMarker, once every guard
@@ -596,7 +596,7 @@ private:
     VerdictCell cell;
 };
 
-/// REFLEX-BOUND: the guard of a reflexive trigger bound to an earlier guarded step: it runs when the step ran, is
+/// The guard of a reflexive trigger bound to an earlier guarded step: it runs when the step ran, is
 /// skipped when the step was, and is reported (do it by hand) when the step could not be checked or was never reached.
 inline Reader boundReader(VerdictCell cell)
 {
@@ -809,7 +809,7 @@ inline bool countSettled(const QString &text, const QList<rules::ScriptAbility> 
            !(reads.facts.types && serverrules::anyTypeChangingStatic(ctx.players, *ctx.library));
 }
 
-/// #2744: true when the condition of @p link is known to fail before anything of the resolve has happened, so its "you
+/// True when the condition of @p link is known to fail before anything of the resolve has happened, so its "you
 /// may" need not be asked. @p earlier are the chain's links in front of it. False when the condition holds, can't be
 /// read yet (targets and remembered or chosen cards aren't known while the chain is expanded), or may be changed by an
 /// earlier link.

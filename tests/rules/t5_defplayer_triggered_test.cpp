@@ -1,4 +1,4 @@
-// T5-DEFPLAYER-TRIGGERED: the Triggered* player words a trigger's event record supplies
+// The Triggered* player words a trigger's event record supplies
 // (TriggeredTargetController, TriggeredCardOpponent, NonTriggeredCardController/Owner, TriggeredAttackerOwner,
 // TriggeredDefender, AttackingPlayer, TriggeredSourcesController/TriggeredSourceSAController) and the
 // `X & You` combinations of them, parsed once by PlayerSpec and judged against the trigger's TriggerScope.

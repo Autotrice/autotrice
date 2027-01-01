@@ -1,5 +1,5 @@
 /** @file t5_repl_mana_test.cpp
- *  @brief MANA-PRODUCE-REPLACE: a `ProduceMana` line whose `ReplaceMana` body the server reads changes the mana a mana
+ *  @brief A `ProduceMana` line whose `ReplaceMana` body the server reads changes the mana a mana
  *         ability makes (type, colour, amount, only-filter) instead of refusing the tap; a body it can't read (a
  *         colour choice) still refuses it. Made-up cards, 3 players.
  *  @ingroup Tests

@@ -1,5 +1,5 @@
 /** @file copy_exceptions_test.cpp
- *  @brief W22-12 COPY-EXCEPTIONS on the server: CopyPermanent RememberTokens$ (read only when nothing later reads the
+ *  @brief COPY-EXCEPTIONS on the server: CopyPermanent RememberTokens$ (read only when nothing later reads the
  *         tokens), Clone NewName$ (handler and enters-as-a-copy), a copy of the copy, 3 players, undo, and the near
  *         misses that stay manual (a reader of the tokens, GainThisAbility$, a Clone Duration$). Made-up cards.
  *         Grouped test: the shared `RNG_Abstract *rng = nullptr;` comes from the group.
@@ -401,7 +401,7 @@ TEST_F(CopyExceptionsTest, NearMissesStayManual)
     put(players[0], "Test Bear");
     Server_Card *shell = put(players[0], "Test Shell");
     for (const char *line : {"DB$ Clone | Choices$ Creature.Other | NewName$ X | GainThisAbility$ True",
-                             // Duration$ UntilYourNextTurn is supported since J7 (#1550).
+                             // Duration$ UntilYourNextTurn is supported since J7.
                              "DB$ Clone | Choices$ Creature.Other | NewName$ ChosenName"}) {
         EffectPlan plan;
         EXPECT_FALSE(planClone(line, shell, plan).isEmpty()) << line;

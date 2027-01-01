@@ -1,5 +1,5 @@
 /** @file t8_673_announced_choices_on_cast_test.cpp
- *  @brief ANNOUNCED-NUMBER / ANNOUNCED-COST: the caster announces a number, or how often each additional cost is paid,
+ *  @brief The caster announces a number, or how often each additional cost is paid,
  *         while casting (CR 601.2b); payment charges it and the effect reads it.
  *  @ingroup Tests
  */
@@ -142,7 +142,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)

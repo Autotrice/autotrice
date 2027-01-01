@@ -1,4 +1,4 @@
-// SPAWNER-REF: a `Spawner>`-prefixed subject names an object of the trigger that spawned this link (a reflexive
+// A `Spawner>`-prefixed subject names an object of the trigger that spawned this link (a reflexive
 // trigger or a delayed trigger), not of this link's own event. The offer carries the spawning trigger's record, so
 // the inner subject is read exactly like the bare form. Scripts are made-up cards.
 

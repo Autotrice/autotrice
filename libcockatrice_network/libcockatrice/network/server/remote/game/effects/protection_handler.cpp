@@ -141,7 +141,7 @@ public:
             }
             prompt.text = onlyColors ? QStringLiteral("Choose a color for protection (%1)").arg(who)
                                      : QStringLiteral("Choose a quality for protection (%1)").arg(who);
-            // CHOOSER-PLAYER-PARAMS-A: `Choser$ Controller` asks the protected permanent's controller for the
+            // `Choser$ Controller` asks the protected permanent's controller for the
             // colour. Several targets with different controllers have no one choice.
             if (rules::ProtectionLinkSpec(link).choser().trimmed() == QLatin1String("Controller")) {
                 Server_AbstractPlayer *controller = subjects.first().first;

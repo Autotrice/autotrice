@@ -89,7 +89,7 @@ TEST(ControlSpecGain, NewControllerReferences)
     EXPECT_EQ(a.newController, "TriggeredPlayer");
     const ControlSpec b = ability(QStringLiteral("DB$ GainControl | Defined$ Self | NewController$ Player.Chosen"));
     EXPECT_TRUE(b.isSupported());
-    // Player.<property> forms are read since #1901; a tie names several players and the handler refuses it at
+    // Player.<property> forms are read; a tie names several players and the handler refuses it at
     // resolve.
     const ControlSpec c =
         ability(QStringLiteral("DB$ GainControl | Defined$ Self | NewController$ Player.withMostLife"));
@@ -125,10 +125,10 @@ TEST(ControlSpecGain, ComputedTargetCountWithSVar)
 
 TEST(ControlSpecGain, UnsupportedParamsGetReasons)
 {
-    // W21-8: the plain mass take is read now; a target beside AllValid$ is not.
+    // The plain mass take is read now; a target beside AllValid$ is not.
     EXPECT_TRUE(
         ability(QStringLiteral("SP$ GainControl | AllValid$ Creature.OppCtrl | NewController$ You")).isSupported());
-    // AllValid with a targeted player is read since M2-2 (#1578).
+    // AllValid with a targeted player is read since M2-2.
     EXPECT_FALSE(ability(QStringLiteral("SP$ GainControl | AllValid$ Creature.OppCtrl | ValidTgts$ Player"))
                      .reasons.contains("param:GainControl.AllValid"));
     // RememberControlled$ is read by the GainControl family (the permanents whose control changed).
@@ -142,7 +142,7 @@ TEST(ControlSpecGain, UnsupportedParamsGetReasons)
     // not refuse it.
     EXPECT_FALSE(ability(QStringLiteral("DB$ GainControl | ValidTgts$ Creature | ConditionCheckSVar$ X"))
                      .reasons.contains("param:GainControl.ConditionCheckSVar"));
-    // "You may" is asked of the caster since #3168; any other value is not read.
+    // "You may" is asked of the caster; any other value is not read.
     EXPECT_TRUE(ability(QStringLiteral("DB$ GainControl | ValidTgts$ Creature | Optional$ True")).isSupported());
     EXPECT_TRUE(ability(QStringLiteral("DB$ GainControl | ValidTgts$ Creature | Optional$ Targeted"))
                     .reasons.contains("param:GainControl.Optional"));
@@ -201,7 +201,7 @@ TEST(ControlSpecExchange, UnsupportedShapes)
                     .reasons.contains("param:ExchangeControl.TargetsWithSharedCardType"));
     EXPECT_TRUE(ability(QStringLiteral("SP$ ExchangeControl | ValidTgts$ Creature"))
                     .reasons.contains("shape:exchangeTargetCount"));
-    // Two remembered cards are exchanged without a target (#3432); any other defined card still needs one.
+    // Two remembered cards are exchanged without a target; any other defined card still needs one.
     EXPECT_EQ(ability(QStringLiteral("DB$ ExchangeControl | Defined$ Remembered | SubAbility$ DBCleanup")).reasons,
               QStringList{});
     EXPECT_EQ(ability(QStringLiteral("DB$ ExchangeControl | Defined$ Self | SubAbility$ DBCleanup")).reasons,
@@ -234,7 +234,7 @@ TEST(ControlSpecPlayer, ControllerAndDefined)
     EXPECT_EQ(a.defined, "Player.Chosen");
     EXPECT_EQ(a.newController, "ParentTarget");
     const ControlSpec combat = ability(QStringLiteral("SP$ ControlPlayer | ValidTgts$ Opponent | Combat$ True"));
-    // `Combat$ True` is read since #3961: only the target's next combat phase. Any other value stays manual.
+    // `Combat$ True` is read: only the target's next combat phase. Any other value stays manual.
     EXPECT_TRUE(combat.isSupported());
     EXPECT_TRUE(combat.combatOnly);
     EXPECT_FALSE(a.combatOnly);
@@ -265,7 +265,7 @@ TEST(ControlSpecStatic, AffectedSelectorAndUnsupported)
     EXPECT_EQ(filtered.affected, "Permanent");
     const ControlSpec monarch =
         staticLine(QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | GainControl$ Player.isMonarch"));
-    // `GainControl$ Player.isMonarch` is read since #3539; another player form stays manual.
+    // `GainControl$ Player.isMonarch` is read; another player form stays manual.
     EXPECT_TRUE(monarch.isSupported());
     const ControlSpec otherPlayer =
         staticLine(QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | GainControl$ Player.Bogus"));
@@ -282,7 +282,7 @@ TEST(ControlSpecStatic, AffectedSelectorAndUnsupported)
 TEST(ControlSpecParse, IgnoresOtherLines)
 {
     EXPECT_EQ(ability(QStringLiteral("SP$ Destroy | ValidTgts$ Creature")).api, ControlSpec::Api::None);
-    // GainControlVariant is now read (CTRL-S1a); an unsupported param still leaves a reason.
+    // GainControlVariant is now read; an unsupported param still leaves a reason.
     const ControlSpec variant = ability(QStringLiteral("SP$ GainControlVariant | AllValid$ Creature"));
     EXPECT_EQ(variant.api, ControlSpec::Api::GainControlVariant);
     EXPECT_FALSE(variant.isSupported());

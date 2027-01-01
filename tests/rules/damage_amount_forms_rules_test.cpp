@@ -1,5 +1,5 @@
 /** @file damage_amount_forms_rules_test.cpp
- *  @brief DAMAGE-AMOUNTS: `ReplaceCount$DamageAmount/Thrice`, `/Minus.N` and the `ReplaceDamage` prevention forms
+ *  @brief `ReplaceCount$DamageAmount/Thrice`, `/Minus.N` and the `ReplaceDamage` prevention forms
  *         `/HalfUp` and "prevent all but N" (`/Minus.N` as the prevented amount).
  *  @ingroup Tests
  */

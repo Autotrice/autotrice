@@ -1,6 +1,6 @@
 /** @file train_t8_533_champion_test.cpp
  *  @brief K:Champion expands into an enters trigger (exile another creature of the type you control, or sacrifice
- *         this) and a leaves trigger that returns the exiled card (KW-CHAMPION). Made-up scripts in Forge syntax.
+ *         this) and a leaves trigger that returns the exiled card. Made-up scripts in Forge syntax.
  *  @ingroup Tests
  */
 

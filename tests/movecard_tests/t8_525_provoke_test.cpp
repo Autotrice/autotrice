@@ -1,5 +1,5 @@
 /** @file t8_525_provoke_test.cpp
- *  @brief t8-525 Provoke keyword slice: K:Provoke expands into the attack trigger that untaps one creature
+ *  @brief Provoke keyword slice: K:Provoke expands into the attack trigger that untaps one creature
  *         defending player controls and makes it block. Uses made-up scripts only.
  *  @ingroup Tests
  */

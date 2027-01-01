@@ -1,5 +1,5 @@
 /** @file t8_327_cast_and_cost_statics_remaining_forms_mayplay_p1_test.cpp
- *  @brief t8-327: MayPlay statics that name the Sideboard zone, `Card.ExiledByYou` and `Card.surveilledThisTurn`.
+ *  @brief MayPlay statics that name the Sideboard zone, `Card.ExiledByYou` and `Card.surveilledThisTurn`.
  * Uses made-up scripts only.
  *  @ingroup Tests
  */

@@ -1,5 +1,5 @@
 /** @file t8_500_cleanup_step_waits_for_a_trigger_test.cpp
- *  @brief t8-500: the cleanup step waits for a trigger it offered (CR 514.3a), in every ruleset, then runs cleanup
+ *  @brief The cleanup step waits for a trigger it offered (CR 514.3a), in every ruleset, then runs cleanup
  *         again; a forced pass still gets through. Phase$ Cleanup is read for ordinary lines now, Untap is not.
  *         Made-up cards.
  *  @ingroup Tests
@@ -227,7 +227,7 @@ TEST_F(CleanupTriggerTest, TheHoldDoesNotOfferTheSameTriggerAgain)
     game->endTurnToCleanup();
     ASSERT_EQ(offersOn(active), 1);
 
-    // Passing while it is offered is refused (#3313), never a second offer.
+    // Passing while it is offered is refused, never a second offer.
     ASSERT_EQ(pass(active), Response::RespContextError);
     EXPECT_EQ(game->getActivePlayer(), activeId);
     EXPECT_EQ(offersOn(active), 1);

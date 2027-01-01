@@ -1,6 +1,6 @@
 /** @file acting_player_defined_test.cpp
  *  @brief The player a `Defined$` names on Manifest, Cloak and PumpAll, resolved with three players: whose library the
- *         card comes from (#2984) and whose permanents are pumped (#2985). Uses made-up scripts only.
+ *         card comes from and whose permanents are pumped. Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -290,7 +290,7 @@ protected:
     }
 };
 
-// #2984: "at the beginning of each opponent's upkeep, you manifest the top card of that player's library".
+// "at the beginning of each opponent's upkeep, you manifest the top card of that player's library".
 TEST_F(ActingPlayerDefinedTest, YouManifestTheTopCardOfTheUpkeepPlayersLibrary)
 {
     startGame();
@@ -300,7 +300,7 @@ TEST_F(ActingPlayerDefinedTest, YouManifestTheTopCardOfTheUpkeepPlayersLibrary)
     expectPlayer0TakesTheTopCardOf(1, false, 0);
 }
 
-// #2984: "manifest the top card of that player's library", the player dealt combat damage; a later link reads the card.
+// "manifest the top card of that player's library", the player dealt combat damage; a later link reads the card.
 TEST_F(ActingPlayerDefinedTest, YouManifestTheTopCardOfTheDamagedPlayersLibrary)
 {
     startGame();
@@ -309,7 +309,7 @@ TEST_F(ActingPlayerDefinedTest, YouManifestTheTopCardOfTheDamagedPlayersLibrary)
     expectPlayer0TakesTheTopCardOf(2, false, 1);
 }
 
-// #2984: "cloak the top card of that player's library", written with OwnedBy.
+// "cloak the top card of that player's library", written with OwnedBy.
 TEST_F(ActingPlayerDefinedTest, YouCloakTheTopCardOfTheDamagedPlayersLibrary)
 {
     startGame();
@@ -356,7 +356,7 @@ TEST_F(ActingPlayerDefinedTest, OtherTopOfLibraryFormsStayManual)
     EXPECT_FALSE(reasons("Draw", "").isEmpty());
 }
 
-// #2985: "tap all creatures target player controls. Those creatures don't untap during that player's next untap step."
+// "tap all creatures target player controls. Those creatures don't untap during that player's next untap step."
 TEST_F(ActingPlayerDefinedTest, OnlyTheTargetPlayersCreaturesSkipTheirUntapStep)
 {
     startGame();

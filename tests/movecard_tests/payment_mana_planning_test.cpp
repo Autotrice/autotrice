@@ -1,5 +1,5 @@
 /** @file payment_mana_planning_test.cpp
- *  @brief #4486: payment planning uses the mana a tap really makes: ProduceMana replacements (Contamination,
+ *  @brief Payment planning uses the mana a tap really makes: ProduceMana replacements (Contamination,
  *         Mana Reflection, Damping Sphere) and TapsForMana bonuses (Mirari's Wake, Wild Growth) are counted, and a
  *         source whose result needs a choice or can't be read is left to the player. Uses real Forge scripts when
  *         FORGE_CARDSFOLDER is set, plus made-up spells and lands.

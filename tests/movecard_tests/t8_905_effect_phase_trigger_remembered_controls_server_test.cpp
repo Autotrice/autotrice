@@ -1,5 +1,5 @@
 /** @file t8_905_effect_phase_trigger_remembered_controls_server_test.cpp
- *  @brief t8-905: an Effect's Phase trigger on the player who controls a remembered card. Made-up cards.
+ *  @brief An Effect's Phase trigger on the player who controls a remembered card. Made-up cards.
  *  @ingroup Tests
  */
 
@@ -289,7 +289,7 @@ TEST_F(T8905ServerTest, NoEndOnceTheRememberedCardLeft)
     EXPECT_EQ(game->getEffectStatics().size(), 1) << "nobody controls the remembered card any more";
 }
 
-// t8-934: Ugin's +1. Returns the exiled card (still in exile) and the Spirit; the spell has resolved.
+// Ugin's +1. Returns the exiled card (still in exile) and the Spirit; the spell has resolved.
 struct UginRun
 {
     Server_Card *spirit = nullptr;

@@ -31,7 +31,7 @@ TEST(PumpActivatorSpecTest, AnyPlayerMayActivate)
 
 TEST(PumpActivatorSpecTest, OtherActivatorsStayManual)
 {
-    // Activator$ Opponent/You/Player is read on every effect since I6 (#1517).
+    // Activator$ Opponent/You/Player is read on every effect since I6.
     EXPECT_TRUE(supported("Pump | Cost$ 1 R | Defined$ Self | NumAtt$ +2 | Activator$ Opponent"));
         EXPECT_TRUE(supported("Pump | Cost$ 1 R | Defined$ Self | NumAtt$ +2 | Activator$ You"));
     EXPECT_FALSE(supported("Pump | Cost$ 1 R | Defined$ Self | NumAtt$ +2 | Activator$ Player.Active"));

@@ -1,4 +1,4 @@
-// t8-173: `RepeatEach | RepeatTypesFrom$ <pool>`: the loop runs once per distinct card type among the pool's cards,
+// `RepeatEach | RepeatTypesFrom$ <pool>`: the loop runs once per distinct card type among the pool's cards,
 // the type standing in for `ChosenType` in the sub-ability. Scripts are made-up cards unless they are the real
 // RepeatEach lines quoted from Forge.
 
@@ -107,7 +107,7 @@ TEST(RepeatTypesFrom, TwoLoopSourcesAreAmbiguous)
 TEST(RepeatTypesFrom, SecondCardTypePassChoicesAreOrdinaryLinks)
 {
     // The type pass frames a type, not a card: the chain's `Remembered` words stay the chain's own set, judged by the
-    // ordinary check of each link, which adds nothing here. #2523: the resolver can't run a pass per type yet, so the
+    // ordinary check of each link, which adds nothing here. The resolver can't run a pass per type yet, so the
     // only reason left is that gap, the key the resolver refuses with.
     const FaceSupport s = supportOf(
         "SP$ RepeatEach | RepeatTypesFrom$ ValidGraveyard Card.OwnedBy TriggeredDefendingPlayer | "
@@ -122,7 +122,7 @@ TEST(RepeatTypesFrom, SecondCardTypePassChoicesAreOrdinaryLinks)
 
 TEST(RepeatTypesFrom, TheSupportCheckKeepsTheLoopManualUntilTheResolverRunsIt)
 {
-    // #2523: the issue's scenario. The parser reads the pool, but checkSupport reports the resolver's gap.
+    // The issue's scenario. The parser reads the pool, but checkSupport reports the resolver's gap.
     const FaceSupport s = supportOf("SP$ RepeatEach | RepeatTypesFrom$ ValidGraveyard Card.YouOwn | "
                                     "RepeatSubAbility$ DBPump",
                                     "SVar:DBPump:DB$ PumpAll | ValidCards$ Creature.ChosenType+YouCtrl | NumAtt$ +1\n");

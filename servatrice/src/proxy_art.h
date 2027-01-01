@@ -5,7 +5,7 @@
 #include <QString>
 
 /**
- * @brief Player-uploaded card art ("proxy art", DanFLewis/webatrice#277).
+ * @brief Player-uploaded card art ("proxy art").
  *
  * An upload is checked (PNG or JPEG by its magic bytes, exactly 745x1040, at most 2 MB), decoded and re-encoded as a
  * JPEG, so only clean pixels are ever stored or served: no metadata, no trailing data, nothing a crafted file could

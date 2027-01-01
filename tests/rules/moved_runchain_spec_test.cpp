@@ -25,7 +25,7 @@ const QString kLine = QStringLiteral(
     "ReplaceWith$ Body");
 } // namespace
 
-// automated by #1972: an entering line whose body sends the card to exile or the library is read as a move body
+// automated: an entering line whose body sends the card to exile or the library is read as a move body
 // (moveVerdict applies it), so the kind is MoveBodyLine and the enterRedirect fallback is not tried.
 TEST(MovedRunchainSpecTest, EnterExileIsReadAsAMoveBody)
 {

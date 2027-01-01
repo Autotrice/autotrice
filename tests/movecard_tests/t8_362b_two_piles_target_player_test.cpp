@@ -1,5 +1,5 @@
 /** @file t8_362b_two_piles_target_player_test.cpp
- *  @brief T8-362b: a TwoPiles with a player `ValidTgts$` separates the targeted player's cards and that player
+ *  @brief A TwoPiles with a player `ValidTgts$` separates the targeted player's cards and that player
  *         chooses the pile (the Defined$ default is the target). Uses made-up scripts only.
  *  @ingroup Tests
  */

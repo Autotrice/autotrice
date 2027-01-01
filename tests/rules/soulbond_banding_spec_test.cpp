@@ -1,4 +1,4 @@
-// W20-8 + W23-10: banding combat damage stays manual. (Soulbond pairing is automated by E5: soulbond_spec_test.)
+// Banding combat damage stays manual. (Soulbond pairing is automated by E5: soulbond_spec_test.)
 // Scripts are made-up cards.
 
 #include "test_helpers.h"
@@ -23,7 +23,7 @@ TEST(SoulbondBandingSpecTest, PairedSelectorReadsTheRecordedPair)
 
 TEST(SoulbondBandingSpecTest, GrantingBandingStaysManual)
 {
-    // Pump KW$ Banding is supported since L7 (#1553).
+    // Pump KW$ Banding is supported since L7.
     EXPECT_TRUE(supported("Pump | ValidTgts$ Creature | KW$ Banding"));
 }
 

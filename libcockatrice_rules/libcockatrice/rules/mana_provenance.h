@@ -43,12 +43,12 @@ struct ProvenanceLot
     int facts = 0; ///< ManaOrigin bits
     int sourceId = -1;
     int sourceZoneChanges = 0;
-    /// MANA-ADDKEYWORDS: keywords this mana carries to the spell it pays for, the `AddsKeywordsValid$` selector as
+    /// Keywords this mana carries to the spell it pays for, the `AddsKeywordsValid$` selector as
     /// written (empty: every spell) and whether they stay (no `AddsKeywordsUntil$`). Empty for ordinary mana.
     QStringList keywords;
     QString keywordValid;
     bool keywordPermanent = false;
-    /// MANA-SPENT-TRIGGER: the SVar of the source's `TriggersWhenSpent$` this mana carries (CR 106.6); empty otherwise.
+    /// The SVar of the source's `TriggersWhenSpent$` this mana carries (CR 106.6); empty otherwise.
     QString spentSvar;
     [[nodiscard]] bool sameKind(const ProvenanceLot &other) const
     {
@@ -70,7 +70,7 @@ struct SpentProvenance
         int zoneChanges = 0;
         int low = 0;
         int high = 0;
-        QString spentSvar; ///< MANA-SPENT-TRIGGER: the source's `TriggersWhenSpent$` SVar, empty for none
+        QString spentSvar; ///< The source's `TriggersWhenSpent$` SVar, empty for none
         bool operator==(const Source &) const = default;
     };
     bool known = false;

@@ -1037,7 +1037,7 @@ TEST_F(CombatTest, UncheckedEvasionAndStaticsAreIssuesThatNeverBlock)
     put(players[2], "Test Fog Bank");
     attackAndAdvance({shade});
     GameEventStorage ges;
-    // ILLEGAL-BLOCKS: both are certain now, so the block is refused unless forced (and then it is listed).
+    // Both are certain now, so the block is refused unless forced (and then it is listed).
     GameEventStorage refused;
     ASSERT_EQ(block(players[1], wall, 0, shade->getId(), refused), Response::RespContextError);
     ASSERT_EQ(block(players[1], wall, 0, shade->getId(), ges, true), Response::RespOk);
@@ -1047,7 +1047,7 @@ TEST_F(CombatTest, UncheckedEvasionAndStaticsAreIssuesThatNeverBlock)
     ASSERT_EQ(info.issue_size(), 2);
     EXPECT_EQ(info.issue(0).card_id(), shade->getId());
     EXPECT_NE(QString::fromStdString(info.issue(0).reason()).indexOf("Shadow"), -1);
-    // The CantBlock static now names the blocker it applies to (CR-S2b), not its own source.
+    // The CantBlock static now names the blocker it applies to, not its own source.
     EXPECT_EQ(info.issue(1).player_id(), 1);
     EXPECT_EQ(info.issue(1).card_id(), wall->getId());
     EXPECT_NE(QString::fromStdString(info.issue(1).reason()).indexOf("because of Test Fog Bank"), -1);
@@ -1079,7 +1079,7 @@ TEST_F(CombatTest, IgnoreLandWalkSuppressesForestwalkEvasionIssueInCombat)
 
     // Without IgnoreLandWalk, Forestwalk evasion issue is reported when Forest defends.
     GameEventStorage blockedWithWalk;
-    // ILLEGAL-BLOCKS: refused, so the walk's issue is read from a forced block.
+    // Refused, so the walk's issue is read from a forced block.
     GameEventStorage refusedWalk;
     ASSERT_EQ(block(players[1], wall, 0, walker->getId(), refusedWalk), Response::RespContextError);
     ASSERT_EQ(block(players[1], wall, 0, walker->getId(), blockedWithWalk, true), Response::RespOk);

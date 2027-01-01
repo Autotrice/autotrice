@@ -1,5 +1,5 @@
 /** @file tap_untap_all_test.cpp
- *  @brief Tests for TapAll and UntapAll (MASS-S2): untargeted ValidCards$ tap and untap, the support check,
+ *  @brief Tests for TapAll and UntapAll: untargeted ValidCards$ tap and untap, the support check,
  *         unknown-type refusal, face-down permanents, the 200 card cap and undo. Scripts are made-up cards.
  *  @ingroup Tests
  */

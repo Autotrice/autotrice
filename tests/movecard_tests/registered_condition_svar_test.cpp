@@ -1,7 +1,7 @@
 /** @file registered_condition_svar_test.cpp
  *  @brief A registered family link gated by ConditionCheckSVar$ resolves only when the count holds: the third
  *         resolution of an ability this turn adds mana, the second does not. A "you may" whose condition already
- *         fails is not asked (#2744). Made-up cards.
+ *         fails is not asked. Made-up cards.
  *  @ingroup Tests
  */
 
@@ -624,7 +624,7 @@ TEST_F(RegisteredConditionTest, OnlyTheThirdFlamekinResolutionAddsTheMana)
     startGame();
     Server_Card *flamekin = watcher("Test Flamekin");
     ASSERT_NE(flamekin, nullptr);
-    // #2744: the other resolutions don't ask.
+    // The other resolutions don't ask.
     for (int i = 1; i <= 4; ++i) {
         activate(flamekin);
         resolveAbility();

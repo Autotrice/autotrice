@@ -41,7 +41,7 @@ TEST(T5GrantsAnimateSpec, GrantedManaAbilityIsReadByTheManaPath)
 
 TEST(T5GrantsAnimateSpec, GrantedManaAbilityWithARiderIsRead)
 {
-    // The server resolves the rider from the granting card's text (#3592).
+    // The server resolves the rider from the granting card's text.
     const AnimateSpec spec =
         parseAnimate("Animate | Defined$ Self | Types$ Creature | Abilities$ M",
                      "SVar:M:AB$ Mana | Cost$ T | Produced$ G | SubAbility$ D\nSVar:D:DB$ Draw | NumCards$ 1");
@@ -95,7 +95,7 @@ TEST(T5GrantsAnimateSpec, GrantedAbilityRestrictionsTheActivatePathDoesNotEnforc
                         .contains("grants:Abilities.restricted"))
             << svar;
     }
-    // Cost parts the payer can't pay keep the cost reason (an Unattach<OriginalHost> cost is paid since #2539).
+    // Cost parts the payer can't pay keep the cost reason (an Unattach<OriginalHost> cost is paid).
     EXPECT_TRUE(reasons("Animate | Defined$ Self | Types$ Creature | Abilities$ A",
                         "SVar:A:AB$ Draw | Cost$ AddCounter<1/MATRIX> | NumCards$ 1")
                     .contains("grants:Abilities.cost"));

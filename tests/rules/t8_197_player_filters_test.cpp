@@ -1,4 +1,4 @@
-// t8-197: player filters. A CopyPermanent whose ValidTgts$ names a player and whose Defined$ names that player's
+// Player filters. A CopyPermanent whose ValidTgts$ names a player and whose Defined$ names that player's
 // cards (`Valid ...TargetedPlayerCtrl`) is read as a player target, not as a card selector. Scripts are made-up
 // cards.
 

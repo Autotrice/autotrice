@@ -678,7 +678,7 @@ TEST_F(EnterPromptQueueTest, ADeclinedAnswersTriggersAreWithdrawnWithTheResolveT
     EXPECT_TRUE(offers(players[2]).isEmpty());
 }
 
-// #3695: a concession clears the history between two questions about one card. The second answer finds no record to
+// A concession clears the history between two questions about one card. The second answer finds no record to
 // join, so its change gets an entry of its own.
 TEST_F(EnterPromptQueueTest, AnAnswerWhoseRecordIsGoneMakesItsOwnEntry)
 {
@@ -698,7 +698,7 @@ TEST_F(EnterPromptQueueTest, AnAnswerWhoseRecordIsGoneMakesItsOwnEntry)
     EXPECT_FALSE(land->getTapped());
 }
 
-// #4596: the question a resolve asked is about the spell on the stack. Moving that spell off by hand ends it, and the
+// The question a resolve asked is about the spell on the stack. Moving that spell off by hand ends it, and the
 // permanent is asked what a card moved from the hand is asked.
 TEST_F(EnterPromptQueueTest, DraggingAWaitingPermanentSpellToTheBattlefieldAsksItsEnterQuestion)
 {

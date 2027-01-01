@@ -1,4 +1,4 @@
-// W23-1: NumLoyaltyAct (Twice/Additional) and the cmcGT form of CantBeCast.
+// NumLoyaltyAct (Twice/Additional) and the cmcGT form of CantBeCast.
 // Scripts are made-up cards; lines are `S:` values as they appear in Forge scripts (CR 606.3, 101.2).
 
 #include <gtest/gtest.h>

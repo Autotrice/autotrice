@@ -1,5 +1,5 @@
 /** @file t8_794_effect_prevention_test.cpp
- *  @brief T8-794: the "Prevent all [combat] damage that would be dealt by CARDNAME." sentence an Effect's static
+ *  @brief The "Prevent all [combat] damage that would be dealt by CARDNAME." sentence an Effect's static
  *         grants (Hunter's Ambush, Shieldmage Elder's spell ability) stops that damage on the server. Made-up cards.
  *  @ingroup Tests
  */

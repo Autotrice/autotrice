@@ -378,7 +378,7 @@ TEST_F(IssueSweepScenario, HerdHeirloomGrantsTrampleOrRefusesWholeAbility)
     NEED_SCRIPTS();
     Server_Card *heirloom = put(players[0], "Herd Heirloom");
     put(players[0], "Test Bear");
-    // ANIMATE-TRIGGERS (#197) runs the Animate Triggers$ link, so the whole ability (trample and the granted
+    // ANIMATE-TRIGGERS runs the Animate Triggers$ link, so the whole ability (trample and the granted
     // combat-damage trigger) is automated and the activation goes on the stack instead of being refused.
     EXPECT_EQ(activate(players[0], heirloom, 1), Response::RespOk) << refusalText().toStdString();
     EXPECT_EQ(offersOf(players[0]).size(), 1);

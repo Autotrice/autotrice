@@ -1,4 +1,4 @@
-// t8-304 part 5: Mode$ DamageDone TargetRelativeToSource$ Player.CardOwner (The Beast, Deathless Prince): the damaged
+// Mode$ DamageDone TargetRelativeToSource$ Player.CardOwner (The Beast, Deathless Prince): the damaged
 // thing must be the player who owns the damage source. Other values of the key stay refused.
 
 #include <gtest/gtest.h>

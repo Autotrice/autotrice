@@ -71,7 +71,7 @@ TEST(T8_640LoopMemoryAndDefinedCards, ASubAbilityLoopAfterEarlierLinksKeepsTheRe
                     .contains(QStringLiteral("param:RepeatEach.ClearRememberedBeforeLoop")));
 }
 
-// t8-977: a loop over `Player.NotedFor<name>` with ClearRememberedBeforeLoop$ no longer reports either tag.
+// A loop over `Player.NotedFor<name>` with ClearRememberedBeforeLoop$ no longer reports either tag.
 TEST(T8_640LoopMemoryAndDefinedCards, NotedForLoopReportsNeitherNotedForTag)
 {
     const QString text = QStringLiteral(

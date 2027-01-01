@@ -1,5 +1,5 @@
 /** @file phase_triggers_test.cpp
- *  @brief Phase triggers offered when the turn reaches a phase (trigger-types slice 3, TRIG-S3b).
+ *  @brief Phase triggers offered when the turn reaches a phase (trigger-types slice 3).
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -399,7 +399,7 @@ TEST_F(PhaseTriggersTest, UpkeepOffersOnceOnTheControllersStackAndResolves)
 
 TEST_F(PhaseTriggersTest, EachExtraUpkeepOffersItsTriggersAgain)
 {
-    // Obeka, Splitter of Seconds (#730): extra upkeeps after combat are new steps, so upkeep triggers fire in each.
+    // Obeka, Splitter of Seconds: extra upkeeps after combat are new steps, so upkeep triggers fire in each.
     startGame();
     put(players[0], "Test Bell");
     ASSERT_EQ(phase(players[0], 1), Response::RespOk);
@@ -631,7 +631,7 @@ TEST_F(PhaseTriggersTest, PassingTheTurnFromMainTwoStillStopsAtTheEndStepOnce)
     ASSERT_EQ(setStops(players[1], 1u << 10), Response::RespOk);
     ASSERT_EQ(phase(players[0], 9), Response::RespOk);
     EXPECT_EQ(stopCount(1), 0);
-    // STOP-ON-PASS (#293): the pass halts at the end step player 1 has a stop on; the next pass goes through.
+    // The pass halts at the end step player 1 has a stop on; the next pass goes through.
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
     EXPECT_EQ(stopCount(1), 1) << "the end step the pass halted at";
     EXPECT_EQ(stopCount(0), 1);

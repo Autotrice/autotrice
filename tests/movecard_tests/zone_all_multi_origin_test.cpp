@@ -1,5 +1,5 @@
 /** @file zone_all_multi_origin_test.cpp
- *  @brief ChangeZoneAll naming several origin zones without UseAllOriginZones (t8-216 part 2): one move per origin.
+ *  @brief ChangeZoneAll naming several origin zones without UseAllOriginZones: one move per origin.
  * Made-up cards in the shape of Cantankerous Keepers, Thought Distortion, Legion's End and Moratorium Stone.
  *  @ingroup Tests
  */

@@ -1,5 +1,5 @@
 /** @file t8_134_rest_of_misfiled_or_unplaced_rules_in_test.cpp
- *  @brief t8-134: a granted keyword may be a whole rules sentence, and `Card.without<sentence>` reads it, commas
+ *  @brief A granted keyword may be a whole rules sentence, and `Card.without<sentence>` reads it, commas
  *         and all (Musician, whose `Triggers$` runs the sentence). Server scripts are
  *         made-up cards in Forge syntax; the real card is checked when FORGE_CARDSFOLDER is set.
  *  @ingroup Tests

@@ -204,7 +204,7 @@ public:
             if (excess <= 0) {
                 continue;
             }
-            // CANT-ACTION: a `Mode$ CantDiscard` static names this player against the caster's effect: nothing is
+            // A `Mode$ CantDiscard` static names this player against the caster's effect: nothing is
             // discarded from them (their hand still counted toward the minimum).
             if (fromHand && !serverrules::canDiscard(p, ctx.caster)) {
                 continue;

@@ -1,5 +1,5 @@
 /** @file copy_of_copy_test.cpp
- *  @brief #4690: the exceptions of a copy of a copy apply on top of the copied ones (CR 707.2, 707.9b): what the first
+ *  @brief The exceptions of a copy of a copy apply on top of the copied ones (CR 707.2, 707.9b): what the first
  *         copy added goes when the second replaces it. Tokens, permanents that are copies for a turn, undo, snapshots.
  *  @ingroup Tests
  */

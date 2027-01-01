@@ -1,5 +1,5 @@
 /** @file train_t8_718_combat_statics_test.cpp
- *  @brief t8-718: the combat statics CanAttackIfHaste, BlockTapped, CanBlockIfReach, PlayerMustAttack and
+ *  @brief The combat statics CanAttackIfHaste, BlockTapped, CanBlockIfReach, PlayerMustAttack and
  *         CanAttackDefender's ValidAttacked$ are read (made-up scripts only); a form the server can't judge stays
  *         refused.
  *  @ingroup Tests

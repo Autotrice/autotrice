@@ -220,7 +220,7 @@ inline Q_LOGGING_CATEGORY(WebsocketServerSocketInterfaceLog, "websocket_server_s
 static const int protocolVersion = 14;
 
 // Maximum size of a single TCP protocol message. Matches the websocket limit.
-// 3 MB: a 2 MB proxy art upload plus its framing (DanFLewis/webatrice#277).
+// 3 MB: a 2 MB proxy art upload plus its framing.
 static const int MAX_TCP_MESSAGE_SIZE = 3000000;
 
 AbstractServerSocketInterface::AbstractServerSocketInterface(Servatrice *_server,
@@ -263,7 +263,7 @@ bool AbstractServerSocketInterface::initSession()
         identEvent.set_art_packs_url(artPacks.toStdString());
     }
     identEvent.set_supports_server_icon(true);
-    // #2325: admin-only test players; clients show the UI to admins only, and the server checks again on every command.
+    // Admin-only test players; clients show the UI to admins only, and the server checks again on every command.
     identEvent.set_supports_test_players(servatrice->getAllowTestPlayers());
     const Servatrice::ServerIconSnapshot icon = servatrice->getServerIcon();
     if (!icon.hash.isEmpty()) {

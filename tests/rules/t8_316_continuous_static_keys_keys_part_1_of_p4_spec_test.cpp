@@ -47,7 +47,7 @@ TEST(ContinuousStaticKeys316, RemoveNonManaAbilitiesOnLands)
                                  "S:Mode$ Continuous | Affected$ Land | RemoveNonManaAbilities$ True\n");
     const QStringList reasons = reasonsOf(f);
     // Only selectors read those facts. Activation, triggers, statics and keywords don't, so the line stays manual
-    // (#3020).
+    //.
     EXPECT_TRUE(reasons.contains(QStringLiteral("static-param:Continuous.RemoveNonManaAbilities")))
         << reasons.join(",").toStdString();
 }

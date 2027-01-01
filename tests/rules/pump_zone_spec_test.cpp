@@ -76,7 +76,7 @@ TEST(PumpZoneSpecTest, GrantedPersistUndyingMyriadAreSupported)
 
 TEST(PumpZoneSpecTest, GrantedSuspendAndReboundReportTheirManualReason)
 {
-    // PUMP-KW-MANUAL: the keyword is granted (shown on the card); its cast permission or trigger is the player's to
+    // The keyword is granted (shown on the card); its cast permission or trigger is the player's to
     // apply, so the support check reports the manual family while the link still runs.
     const char *suspend = "Pump | Defined$ Self | KW$ Suspend | PumpZone$ Exile | Duration$ Permanent";
     const char *rebound = "Pump | ValidTgts$ Creature | KW$ Rebound";

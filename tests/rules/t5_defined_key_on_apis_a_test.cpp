@@ -120,7 +120,7 @@ TEST(DefinedKeyOnApisA, EndTurnReadsTheActivePlayer)
 
 TEST(DefinedKeyOnApisA, DefinedNamingOnePlayerIsRead)
 {
-    // #2924 and #2977: these APIs act for the one player Defined$ names.
+    // These APIs act for the one player Defined$ names.
     for (const char *link : {"SVar:DBNext:DB$ Amass | Type$ Goblin | Num$ 2 | Defined$ TargetedController",
                              "SVar:DBNext:DB$ Incubate | Defined$ TargetedController | Amount$ 2"}) {
         const QStringList reasons = reasonsFor(

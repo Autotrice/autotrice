@@ -1,6 +1,6 @@
 // Grouped test: the suite main defines `RNG_Abstract *rng = nullptr;`, so it is not redefined here.
 /** @file changezone_chooser_test.cpp
- *  @brief W13-CHOOSER: `Chooser$` and the target-player forms of `DefinedPlayer$` on an untargeted ChangeZone pick:
+ *  @brief `Chooser$` and the target-player forms of `DefinedPlayer$` on an untargeted ChangeZone pick:
  *  the caster picking from a target player's hand, and the target picking from their own.
  *  @ingroup Tests
  */
@@ -57,12 +57,12 @@ const char *kScripts[][2] = {
     {"give", "Name:Test Give\nManaCost:1 B\nTypes:Sorcery\n"
              "A:SP$ ChangeZone | ValidTgts$ Opponent | Origin$ Hand | Destination$ Exile | Chooser$ Targeted | "
              "ChangeType$ Zombie | ChangeNum$ 1 | Mandatory$ True\n"},
-    // #1381: Summon: Esper Valigarmanda's chapter I, as a sorcery: the caster exiles an instant or sorcery card from
+    // Summon: Esper Valigarmanda's chapter I, as a sorcery: the caster exiles an instant or sorcery card from
     // each graveyard.
     {"valig", "Name:Test Valig\nManaCost:3 R\nTypes:Sorcery\n"
               "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | Hidden$ True | Mandatory$ True | "
               "DefinedPlayer$ Player | Chooser$ You | ChangeType$ Instant,Sorcery\n"},
-    // t8-954: Expose the Culprit's first mode: exile up to X of your face-up disguise creatures face down, then cloak
+    // Expose the Culprit's first mode: exile up to X of your face-up disguise creatures face down, then cloak
     // them. (The Charm and the turn-face-up mode around it are other links.)
     {"culprit", "Name:Test Culprit\nManaCost:2 U\nTypes:Sorcery\n"
                 "A:SP$ ChangeZone | ChangeType$ Creature.faceUp+YouCtrl+withDisguise | Hidden$ True | ChangeNum$ X | "
@@ -71,20 +71,20 @@ const char *kScripts[][2] = {
                 "SVar:DBCloak:DB$ Cloak | Defined$ Remembered | Shuffle$ True | SubAbility$ DBCleanup\n"
                 "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
                 "SVar:X:Count$Valid Creature.YouCtrl+faceUp+withDisguise\n"},
-    // #4124: the same with cards that lie face up in exile (as Jeskai Infiltrator does), manifested.
+    // The same with cards that lie face up in exile (as Jeskai Infiltrator does), manifested.
     {"openpile", "Name:Test Open Pile\nManaCost:2 U\nTypes:Sorcery\n"
                  "A:SP$ ChangeZone | ChangeType$ Creature.YouCtrl | Hidden$ True | ChangeNum$ 2 | "
                  "Origin$ Battlefield | Destination$ Exile | RememberChanged$ True | SubAbility$ DBManifest\n"
                  "SVar:DBManifest:DB$ Manifest | Defined$ Remembered | Shuffle$ True | SubAbility$ DBCleanup\n"
                  "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
-    // t8-930: Eladamri, Korvecdal: choose the top card of the library or a card in hand; a creature enters.
+    // Eladamri, Korvecdal: choose the top card of the library or a card in hand; a creature enters.
     {"korvec",
      "Name:Test Korvec\nManaCost:1 G\nTypes:Sorcery\n"
      "A:SP$ ChooseCard | ChoiceZone$ Hand,Library | Choices$ Card.TopLibrary+YouOwn,Card.YouOwn+inZoneHand | "
      "SubAbility$ DBPut\n"
      "SVar:DBPut:DB$ ChangeZone | Defined$ ChosenCard | Origin$ Library,Hand | ConditionDefined$ ChosenCard | "
      "ConditionPresent$ Creature | Destination$ Battlefield\n"},
-    // t8-930: Chief Montgomery Scott: the chosen creature enters with X +1/+1 counters, X the differently named lands.
+    // Chief Montgomery Scott: the chosen creature enters with X +1/+1 counters, X the differently named lands.
     {"scott", "Name:Test Scott\nManaCost:1 R\nTypes:Sorcery\n"
               "A:SP$ ChooseCard | ChoiceZone$ Hand | Choices$ Creature.YouOwn | Optional$ True | SubAbility$ DBPut\n"
               "SVar:DBPut:DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | Defined$ ChosenCard | "
@@ -211,7 +211,7 @@ protected:
         return moves;
     }
 
-    /// #4124: @p name puts two creatures into a shuffled pile and back face down. Following the ids must lead another
+    /// @p name puts two creatures into a shuffled pile and back face down. Following the ids must lead another
     /// player to the wrong card when the shuffle swaps them, no move may name a face-down card to them, and the player
     /// who owns the pile is told which card is which.
     void pileIsShuffled(const QString &name)
@@ -398,7 +398,7 @@ TEST_F(ChangeZoneChooserTest, SupportCheck)
     EXPECT_EQ(reasons("DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Card | Chooser$ You | "
                       "DefinedPlayer$ TargetedController"),
               QStringList{});
-    // #2956: the caster may take the found card (GainControl$ True, Mimeofacture); without it the card enters under
+    // The caster may take the found card (GainControl$ True, Mimeofacture); without it the card enters under
     // its owner's control (B2 #1402). An opponent choosing a card the caster takes stays manual.
     EXPECT_EQ(reasons("DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Card | Chooser$ You | "
                       "DefinedPlayer$ TargetedController | GainControl$ True"),
@@ -419,7 +419,7 @@ TEST_F(ChangeZoneChooserTest, TargetOpponentPicksFromTheirOwnHand)
     pickAndUndo(QStringLiteral("Test Give"), 1);
 }
 
-// #1381: "exile an instant or sorcery card from each graveyard" (DefinedPlayer$ Player, Chooser$ You): the caster picks
+// "exile an instant or sorcery card from each graveyard" (DefinedPlayer$ Player, Chooser$ You): the caster picks
 // from every player's graveyard, one card each, and is asked once per graveyard that offers a choice.
 TEST_F(ChangeZoneChooserTest, CasterPicksFromEachGraveyard)
 {
@@ -457,7 +457,7 @@ TEST_F(ChangeZoneChooserTest, CasterPicksFromEachGraveyard)
     }
 }
 
-// t8-954: `ExileFaceDown$ True` on an untargeted battlefield pick is read, only to exile.
+// `ExileFaceDown$ True` on an untargeted battlefield pick is read, only to exile.
 TEST_F(ChangeZoneChooserTest, BattlefieldPickExileFaceDownIsSupported)
 {
     auto reasons = [](const char *line) { return rules::checkAbilityLink(rules::ScriptAbility::parse(line)); };

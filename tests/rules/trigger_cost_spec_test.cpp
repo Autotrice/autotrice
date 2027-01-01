@@ -125,7 +125,7 @@ TEST(TriggerCostSpec, DrawVariableAmount)
 
 TEST(TriggerCostSpec, ForageIsReadAsATriggersOwnCost)
 {
-    // Forage is a choice of two payments: the server asks which one when it pays the trigger's cost (#3896).
+    // Forage is a choice of two payments: the server asks which one when it pays the trigger's cost.
     const UnlessSpec spec = specOf("Forage");
     EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(",").toStdString();
     EXPECT_TRUE(triggerSupported(kAttacks, "AB$ PutCounter | Cost$ Forage | CounterType$ P1P1 | CounterNum$ 2"));

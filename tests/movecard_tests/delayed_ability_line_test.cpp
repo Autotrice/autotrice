@@ -1,5 +1,5 @@
 /** @file delayed_ability_line_test.cpp
- *  @brief DELAYED-ABILITY-LINE: a delayed `Mode$ SpellCast` trigger written on an A: line (SP$ / AB$ DelayedTrigger;
+ *  @brief A delayed `Mode$ SpellCast` trigger written on an A: line (SP$ / AB$ DelayedTrigger;
  *         "when you next cast an instant or sorcery this turn, copy it"): cost, target, SubAbility, once only, undo.
  *         Made-up cards.
  */

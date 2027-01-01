@@ -90,7 +90,7 @@ const char *kScripts[][2] = {
     {"ox", "Name:Test Ox\nManaCost:2 W\nTypes:Creature Ox\nPT:1/4\n"
            "S:Mode$ Continuous | AffectedDefined$ Self | CanBlockAmount$ 1\n"},
     {"walker", "Name:Test Walker\nManaCost:3\nTypes:Planeswalker Test\nLoyalty:3\n"},
-    // #2069: real cards, as written in the Forge card scripts.
+    // Real cards, as written in the Forge card scripts.
     {"gustcloak", R"SCRIPT(Name:Test Creature Alpha
 ManaCost:2 W W
 Types:Creature Human Soldier
@@ -387,7 +387,7 @@ TEST_F(T5ApiCombatSmallTest, SupportCheck)
     EXPECT_FALSE(supported("DB$ Block | DefinedAttacker$ ChosenCard"));
     EXPECT_FALSE(supported("AB$ SwitchBlock | TargetMin$ 2 | TargetMax$ 2 | ValidTgts$ Creature.blocking | "
                            "DefinedAttacker$ Targeted | DefinedBlocker$ Targeted"));
-    // AssignGroup (friend or foe) is read when it groups every player (#2589); other subjects and options stay manual.
+    // AssignGroup (friend or foe) is read when it groups every player; other subjects and options stay manual.
     EXPECT_TRUE(supported("SP$ AssignGroup | Defined$ Player | Choices$ FriendRepeat,FoeRepeat"));
     EXPECT_FALSE(supported("SP$ AssignGroup | Defined$ Opponent | Choices$ FriendRepeat,FoeRepeat"));
     EXPECT_FALSE(supported("SP$ AssignGroup | Defined$ Player | Choices$ FriendRepeat,FoeRepeat | Bogus$ True"));
@@ -673,7 +673,7 @@ TEST_F(T5ApiCombatSmallTest, SwitchBlockRefusesMoreBlocksThanTheBlockerCanTake)
     EXPECT_TRUE(attackOf(ogre)->blockers.contains({defender, oxId}));
 }
 
-// ---- #2069: block events raised by effects -------------------------------------------------------------------------
+// ---- Block events raised by effects -------------------------------------------------------------------------
 // Gustcloak Sentinel, Pride Guardian, Dazzling Beauty and Noble Ox are the Forge-syntax scripts. "Unblocked" only
 // exists once the blockers are declared (confirmed here), so Dazzling Beauty and Noble Ox act after the confirmation;
 // the Test Mark's BecomesBlocked and the Test Forcer's Block act before it, while the defender is still declaring.

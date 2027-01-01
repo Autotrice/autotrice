@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Autotrice contributors
 // CopyPermanent and Clone: the support side. The resolve side is game/effects/copy_permanent_handler.cpp in the
-// network library. The parsing is rules::CopySpec (COPY-S1a).
+// network library. The parsing is rules::CopySpec.
 //
 // Supported: `CopyPermanent` of the ability's own permanent (`Defined$ Self`), of each targeted permanent, of a
 // trigger's event card (`TriggeredCard[LKICopy]`; script_support.cpp checks the trigger supplies it), or of each card
@@ -25,7 +25,7 @@
 // `UntilYourNextTurn` stay manual
 // (an end-of-turn Clone reverts at cleanup, an until-your-next-turn one at the controller's next turn start).
 // `RememberTokens$ True` is read only when no later link of the chain names the remembered tokens, apart from a
-// `ConditionDefined$ Remembered | ConditionPresent$ Card.<Type>` gate on a targeted copy (t8-927; read from the
+// `ConditionDefined$ Remembered | ConditionPresent$ Card.<Type>` gate on a targeted copy (read from the
 // target's types; see CopySpec::tokensGatedLater) (they do not exist
 // while the chain is planned); see CopySpec::rememberTokens. `PumpKeywords$` with `AtEOT$` is applied as keywords on
 // the tokens; without it, other durations) and CopySpellAbility stay manual. A Clone's `CloneTarget$ Targeted` (its own
@@ -38,7 +38,7 @@
 // T5A-COPY-SUBJECT: a copy subject (`Defined$` on both APIs, `CloneTarget$` on Clone) written as `Enchanted`,
 // `Exiled` / `ExiledWith`, `Valid <selector>` or `Triggered*LKICopy` is read by CopySpec::isSubjectForm, the shared
 // DefinedSpec vocabulary. Clone accepts every such subject; CopyPermanent accepts only the ones its handler plans
-// (copyPermanentHandlesSubject), so the rest stay manual with a defined:CopyPermanent.<form> reason (#2305). The
+// (copyPermanentHandlesSubject), so the rest stay manual with a defined:CopyPermanent.<form> reason. The
 // handler still decides per resolve whether it can name the cards (a token, a copy or a card that already left stays
 // manual there).
 
@@ -64,7 +64,7 @@ namespace
 /// (`Valid <selector>`, `ValidGraveyard <selector>`, `ValidExile` / `ValidHand` / `ValidLibrary <selector>`). The
 /// shared reader (CopySpec::isSubjectForm) also knows ChosenCard and the other zone-scoped Valid forms;
 /// CopyPermanent can't copy those yet, so they stay manual with a defined:CopyPermanent.<form> reason instead of
-/// being reported as supported (#2305). Keep in step with the handler.
+/// being reported as supported. Keep in step with the handler.
 bool copyPermanentHandlesSubject(const QString &value)
 {
     const DefinedSpec kind = DefinedSpec::parse(value);
@@ -113,7 +113,7 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
                                  spec.pumpIsHasteUntilNextTurn() || spec.duration == CopySpec::Duration::Permanent) &&
                                 !spec.populate;
     // A Clone that lasts until end of turn is undone at cleanup (Server_Card::setTempCopy).
-    // T8-506: a Clone that lasts while its source stays attached / on the battlefield is ended by the same sweep.
+    // A Clone that lasts while its source stays attached / on the battlefield is ended by the same sweep.
     const bool tempClone =
         spec.api == CopySpec::Api::Clone &&
         (spec.duration == CopySpec::Duration::EndOfTurn || spec.duration == CopySpec::Duration::UntilYourNextTurn ||
@@ -193,11 +193,11 @@ QStringList checkCopy(const ScriptAbility &ability, bool, const QMap<QString, QS
         }
     } else {
         // `CloneTarget$ Targeted`: the link's own target becomes a copy of a permanent picked from `Choices$`.
-        // The forms where a target is what is copied (CLONE-TARGET): `Self` (the source becomes the copy),
+        // The forms where a target is what is copied: `Self` (the source becomes the copy),
         // `ParentTarget` (the earlier link's target does) and `Valid <selector>` (every permanent it names does);
         // each needs a chosen target, not a `Choices$` pick or an optional "up to" target.
         const bool copiesTarget = targeted && spec.choices.isEmpty() && !spec.optional;
-        // VALID-CLONE-TARGET: `CloneTarget$ Valid <selector>` copies the card `Defined$ Targeted` names - this
+        // `CloneTarget$ Valid <selector>` copies the card `Defined$ Targeted` names - this
         // link's own target or the one an earlier link of the chain chose (the resolver hands it over) - onto
         // every permanent the selector names. The optional "you may" form is planned too (the handler asks the
         // caster first); an "up to one" target is not, since an unchosen one leaves the copied card unnamed.
@@ -261,12 +261,12 @@ void copyPermanentInContext(const CheckContext &context, CheckResult &out)
     }
     const TriggerScope triggerScope = context.trigger();
     const QString what = ability.param(QStringLiteral("Defined")).trimmed();
-    // COPY-PARENT-TARGET: `CopyPermanent | Defined$ Targeted` with no ValidTgts$ copies the permanent an earlier
+    // `CopyPermanent | Defined$ Targeted` with no ValidTgts$ copies the permanent an earlier
     // targeted link chose (the handler refuses a player or a card that has left, per resolve).
     if (context.hasTarget && !ability.has(QStringLiteral("ValidTgts")) && what == QLatin1String("Targeted")) {
         out.settle(RefusalReason::defined(ability.api, what));
     }
-    // COPY-LKI: the copy family can't see the trigger. Only these events supply the card and its last-known facts.
+    // The copy family can't see the trigger. Only these events supply the card and its last-known facts.
     if (what == QLatin1String("TriggeredCards")) {
         // Defined$ TriggeredCards: only a ChangesZoneAll batch (one copy per matching card) supplies this.
         if (!triggerScope.hasTriggeredCards) {

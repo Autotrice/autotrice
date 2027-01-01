@@ -165,25 +165,25 @@ TEST(AbilityGrant, ManaGrantsRunAndNothingElseDoes)
     const CardFace draw = lord("S:Mode$ Continuous | Affected$ Land.YouCtrl | AddAbility$ Dr\n"
                                "SVar:Dr:AB$ Draw | Cost$ T | NumCards$ 1\n");
     EXPECT_FALSE(grantOf(draw).manaOnly);
-    // CONT-ADDABILITY: a granted activated ability that is not mana runs through the activate path now.
+    // A granted activated ability that is not mana runs through the activate path now.
     EXPECT_TRUE(grantOf(draw).activatedOnly);
     EXPECT_TRUE(checkStaticLine(draw, draw.statics.value(0)).isEmpty());
     EXPECT_EQ(parseGrantedMana(f, ScriptAbility::parse(f.svars.value("Mana")), "G:7:Mana").source, "G:7:Mana");
     const CardFace t = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddTrigger$ Trig\n"
                             "SVar:Trig:Mode$ Taps | ValidCard$ Card.Self | Execute$ D\n"
                             "SVar:D:DB$ Draw | Defined$ You | NumCards$ 1\n");
-    EXPECT_TRUE(grantOf(t).triggerOnly); // CONT-ADDTRIGGER: a trigger-only grant now runs
+    EXPECT_TRUE(grantOf(t).triggerOnly); // A trigger-only grant now runs
     EXPECT_TRUE(checkStaticLine(t, t.statics.value(0)).isEmpty());
     const CardFace s = lord("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ Inner\n"
                             "SVar:Inner:Mode$ Continuous | Affected$ Card.Self | AddPower$ 1\n");
-    // GRANT-STATIC: a keyword or P/T static granted to other permanents runs (the server reads it as theirs).
+    // A keyword or P/T static granted to other permanents runs (the server reads it as theirs).
     EXPECT_TRUE(grantOf(s).otherStatics);
     EXPECT_TRUE(checkStaticLine(s, s.statics.value(0)).isEmpty());
 }
 
 TEST(AbilityGrant, SacrificeAndDiscardCostsRunOnTheActivatePath)
 {
-    // CONT-GRANTS-2: one Sac/Discard/Return part the ability-cost picker reads, the rest a cost v1 pays.
+    // One Sac/Discard/Return part the ability-cost picker reads, the rest a cost v1 pays.
     const CardFace sac = lord("S:Mode$ Continuous | Affected$ Sliver | AddAbility$ L\n"
                               "SVar:L:AB$ GainLife | Cost$ Sac<1/CARDNAME> | LifeAmount$ 3 | Defined$ You\n");
     EXPECT_TRUE(grantOf(sac).activatedOnly);
@@ -318,7 +318,7 @@ TEST(AbilityGrant, AddSVarNamesMaySplitOnCommas)
     EXPECT_TRUE(g.triggerOnly);
 }
 
-// GRANT-COST: an AddStaticAbility$ line that is a cost mode runs as the receiver's own cost static, apart from the
+// An AddStaticAbility$ line that is a cost mode runs as the receiver's own cost static, apart from the
 // keyword / P/T statics (otherStatics); a mix of the two, a Station line or another zone does not run.
 TEST(AbilityGrant, CostStaticsAreGrantedAsTheReceiversOwn)
 {

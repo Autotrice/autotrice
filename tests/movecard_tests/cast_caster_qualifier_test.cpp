@@ -1,5 +1,5 @@
 /** @file cast_caster_qualifier_test.cpp
- *  @brief CAST-RESTRICT: Caster$ player-word qualifiers on CantBeCast.
+ *  @brief Caster$ player-word qualifiers on CantBeCast.
  *         Made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -130,11 +130,11 @@ TEST(CasterQualifierParser, ReadsPlayerWordQualifiersAndRefusesComplexOnes)
     // I1: read now (the server checks the caster's declared attacks this turn); not for activations or Player.
     EXPECT_TRUE(
         reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | Caster$ You.attackedWithCreaturesThisTurn").isEmpty());
-    // W23-1: read now (the server compares the caster's creatures with the controller's).
+    // Read now (the server compares the caster's creatures with the controller's).
     EXPECT_TRUE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Opponent.withMoreCreaturesThanYou").isEmpty());
     EXPECT_FALSE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | Caster$ You.withMoreCreaturesThanYou").isEmpty());
     EXPECT_FALSE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Player.Active.Active").isEmpty());
-    // W23-1: the active filter is read for activations too, and since #3031 the enchanted player; other qualifiers stay
+    // The active filter is read for activations too, and since #3031 the enchanted player; other qualifiers stay
     // manual.
     EXPECT_TRUE(reasonsOf("S:Mode$ CantBeActivated | AffectedZone$ Battlefield | Activator$ Player.Active").isEmpty());
     EXPECT_TRUE(

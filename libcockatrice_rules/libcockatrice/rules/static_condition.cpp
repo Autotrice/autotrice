@@ -309,11 +309,11 @@ std::optional<bool> measureNamed(const QString &name, const BoardView &board)
         return left ? std::optional<bool>(*left != 0) : std::nullopt;
     }
     if (name == QLatin1String("Bargain")) {
-        // KW-BARGAIN: a cast flag, whether the bargain additional cost was paid; the server records the answer.
+        // A cast flag, whether the bargain additional cost was paid; the server records the answer.
         return board.bargained;
     }
     if (name == QLatin1String("Foretold")) {
-        // KW-FORETELL: a cast flag, whether the spell was cast from exile after being foretold (CR 702.143); the
+        // A cast flag, whether the spell was cast from exile after being foretold (CR 702.143); the
         // server keeps the foretell epoch on the spell while it is cast.
         return board.foretold;
     }
@@ -480,7 +480,7 @@ void parsePresenceScope(const ScriptAbility &ability, StaticCondition &result, b
             result.presentDefined = QStringLiteral("Self");
         } else if (defined == QLatin1String("Remembered") && triggerGate) {
             // The cards the source remembers: only a trigger gate's board carries them (gateConditionHolds); the
-            // statics' boards don't, so a static keeps the reason (#2446).
+            // statics' boards don't, so a static keeps the reason.
             result.presentDefined = QStringLiteral("Remembered");
         } else {
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:PresentDefined")));
@@ -499,7 +499,7 @@ void parsePresenceScope(const ScriptAbility &ability, StaticCondition &result, b
             }
             result.presentPlayer = QStringLiteral("You");
         } else if (selector != QLatin1String("Card")) {
-            // #2999: Accept a Hand-zone typed selector when not on trigger conditions and the selector is
+            // Accept a Hand-zone typed selector when not on trigger conditions and the selector is
             // supported. The player must be "You" either explicitly or via a .YouOwn/.YouCtrl qualifier
             // in the selector itself (e.g. `Land.YouOwn`), unless explicitly Opponent.
             const bool scopedToYou =
@@ -673,14 +673,14 @@ bool StaticCondition::isGateKey(const QString &key, const ScriptAbility &ability
 
 StaticCondition StaticCondition::parse(const ScriptAbility &ability)
 {
-    // COMBINED-STATIC: a `Continuous`-led combined line (`Continuous,CantAttack,CantBlock`) is still a Continuous
+    // A `Continuous`-led combined line (`Continuous,CantAttack,CantBlock`) is still a Continuous
     // static, so its gate is read the same way.
     const QStringList modes = ability.api.split(QLatin1Char(','), Qt::SkipEmptyParts);
     if (!ability.isValid() || ability.kind != QLatin1String("Mode") || !modes.contains(QLatin1String("Continuous"))) {
         return {};
     }
     StaticCondition result = parseParams(ability);
-    // SET-PT-STATION: `Station$ N` (CR 702.184c) holds while the source has N or more charge counters, the same gate as
+    // `Station$ N` (CR 702.184c) holds while the source has N or more charge counters, the same gate as
     // `IsPresent$ Card.Self+counters_GEN_CHARGE`. Only Continuous statics carry it, so parseParams doesn't read it.
     if (ability.has(QStringLiteral("Station"))) {
         result.conditional = true;
@@ -735,7 +735,7 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool 
             result.reasons.append(attributedParamReason(ability.api, QStringLiteral("param:PlayerTurn")));
         }
     }
-    // PHASES-GATE: `Phases$ <name>[,<name>...]` on a Continuous static or a cost line holds only while the game is in
+    // `Phases$ <name>[,<name>...]` on a Continuous static or a cost line holds only while the game is in
     // one of those phases ("End of Turn" for Zurgo's token-sacrifice static). Other readers own the same key on their
     // own lines (CastRestrictionStatic reads the `BeginCombat->EndCombat` combat window), so only those modes read it
     // here; a word the gate can't place in the game's phase list keeps the line manual.
@@ -771,7 +771,7 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool 
         }
     }
     if (ability.kind == QLatin1String("AB")) {
-        // ACTIVATION-WORD: an activated ability's `PlayerTurn$ True`, `OpponentTurn$ True` and `Activation$ <word>`
+        // An activated ability's `PlayerTurn$ True`, `OpponentTurn$ True` and `Activation$ <word>`
         // name the same conditions as `Condition$`. Only `AB$` lines read them (the server judges the gate when the
         // ability is activated); a spell, trigger or static carrying them keeps them unread. One named condition fits
         // a line, so a second, different one makes the gate unsupported.
@@ -804,7 +804,7 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool 
                 word == QLatin1String("Hellbent") || word == QLatin1String("Metalcraft")) {
                 name(QStringLiteral("Activation"), word);
             } else if (word == QLatin1String("Solved")) {
-                // ACTIVATION-WORD: a Case's solved designation, read as the source itself matching
+                // A Case's solved designation, read as the source itself matching
                 // `Card.Self+IsSolved` (the server keeps it on the permanent). One presence count fits a line.
                 result.conditional = true;
                 if (result.hasPresence) {
@@ -823,7 +823,7 @@ StaticCondition StaticCondition::parseParams(const ScriptAbility &ability, bool 
             }
         }
     }
-    // CONDITION-GATE: `ConditionDefined$ Self | ConditionPresent$ <selector>` counts the objects the selector names
+    // `ConditionDefined$ Self | ConditionPresent$ <selector>` counts the objects the selector names
     // for the source, like `IsPresent$`: the activation gate of a granted ability reads the permanent that received
     // it, so `Self` is that permanent. Without `ConditionDefined$` the battlefield is counted, as Forge does. The
     // zone has to be the battlefield (the default): the other forms need a zone walk this gate doesn't carry. A line
@@ -1186,7 +1186,7 @@ Match StaticCondition::evaluate(const StaticConditionCounts &counts) const
         {
             reportGap(QStringLiteral("static:unknown"), QString());
             return Match::Unknown;
-        } // GAP-LOG-2
+        }
     }
     Match result = Match::Yes;
     if (!named.isEmpty()) {
@@ -1194,7 +1194,7 @@ Match StaticCondition::evaluate(const StaticConditionCounts &counts) const
             {
                 reportGap(QStringLiteral("static:unknown"), QString());
                 return Match::Unknown;
-            } // GAP-LOG-2
+            }
         }
         if (!*counts.named) {
             return Match::No;
@@ -1205,7 +1205,7 @@ Match StaticCondition::evaluate(const StaticConditionCounts &counts) const
             {
                 reportGap(QStringLiteral("static:unknown"), QString());
                 return Match::Unknown;
-            } // GAP-LOG-2
+            }
         }
         if (!*counts.phase) {
             return Match::No;
@@ -1217,7 +1217,7 @@ Match StaticCondition::evaluate(const StaticConditionCounts &counts) const
             {
                 reportGap(QStringLiteral("static:unknown"), QString());
                 return Match::Unknown;
-            } // GAP-LOG-2
+            }
         }
         if (m == Match::No) {
             return Match::No;
@@ -1229,7 +1229,7 @@ Match StaticCondition::evaluate(const StaticConditionCounts &counts) const
             {
                 reportGap(QStringLiteral("static:unknown"), QString());
                 return Match::Unknown;
-            } // GAP-LOG-2
+            }
         }
         if (m == Match::No) {
             return Match::No;
@@ -1241,7 +1241,7 @@ Match StaticCondition::evaluate(const StaticConditionCounts &counts) const
             {
                 reportGap(QStringLiteral("static:unknown"), QString());
                 return Match::Unknown;
-            } // GAP-LOG-2
+            }
         }
         if (m == Match::No) {
             return Match::No;
@@ -1253,7 +1253,7 @@ Match StaticCondition::evaluate(const StaticConditionCounts &counts) const
             {
                 reportGap(QStringLiteral("static:unknown"), QString());
                 return Match::Unknown;
-            } // GAP-LOG-2
+            }
         }
         if (m == Match::No) {
             return Match::No;
@@ -1264,7 +1264,7 @@ Match StaticCondition::evaluate(const StaticConditionCounts &counts) const
             {
                 reportGap(QStringLiteral("static:unknown"), QString());
                 return Match::Unknown;
-            } // GAP-LOG-2
+            }
         }
         if (*counts.secondPresence == Match::No) {
             return Match::No;

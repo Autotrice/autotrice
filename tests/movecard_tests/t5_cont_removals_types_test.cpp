@@ -117,7 +117,7 @@ TEST(T5ContRemovalsTypesTest, RemoveKeywordIsRead)
 {
     const QStringList reasons = reasonsOf("Mode$ Continuous | Affected$ Creature.YouCtrl | RemoveKeyword$ Flying");
     EXPECT_TRUE(reasons.isEmpty()) << reasons.join(',').toStdString();
-    // A keyword removed and another granted on one line are both read since #3004.
+    // A keyword removed and another granted on one line are both read.
     const QStringList swapped =
         reasonsOf("Mode$ Continuous | Affected$ Creature.YouCtrl | RemoveKeyword$ Flying | AddKeyword$ Trample");
     EXPECT_TRUE(swapped.isEmpty()) << swapped.join(',').toStdString();

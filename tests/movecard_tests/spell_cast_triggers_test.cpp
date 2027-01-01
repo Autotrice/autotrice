@@ -1,5 +1,5 @@
 /** @file spell_cast_triggers_test.cpp
- *  @brief SpellCast triggers offered when a card is cast from a hand (TRIG-S4b).
+ *  @brief SpellCast triggers offered when a card is cast from a hand.
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -156,7 +156,7 @@ const char *kScripts[][2] = {
     {"gold", "Name:Test Gold\nManaCost:R G\nTypes:Creature Elemental\nPT:2/2\n"},
     {"devoid", "Name:Test Devoid\nManaCost:3 U\nColors:colorless\nTypes:Creature Eldrazi\nPT:3/3\n"},
     {"growth", "Name:Test Growth\nManaCost:G\nTypes:Instant\n"},
-    // MANA-SPENT-TRIGGER: mana tagged with `TriggersWhenSpent$`; the made-up spells are paid by Command_PayCost.
+    // Mana tagged with `TriggersWhenSpent$`; the made-up spells are paid by Command_PayCost.
     {"spentdraw", "Name:Test Spent Draw\nManaCost:2 G\nTypes:Legendary Creature Elf Druid\nPT:1/2\n"
                   "A:AB$ Mana | Cost$ T | Produced$ G | TriggersWhenSpent$ TrigSpent\n"
                   "SVar:TrigSpent:Mode$ SpellCast | ValidCard$ Card.cmcGE6 | ValidActivatingPlayer$ You | "
@@ -170,7 +170,7 @@ const char *kScripts[][2] = {
                   "A:AB$ Mana | Cost$ T | Produced$ G | TriggersWhenSpent$ TrigSpent\n"
                   "SVar:TrigSpent:Mode$ SpellCast | ValidCard$ Creature.Dragon | ValidActivatingPlayer$ You | "
                   "Execute$ TrigScry\nSVar:TrigScry:DB$ Scry | ScryNum$ 2\n"},
-    // t8-1005: mana whose line is SpellAbilityCast (Sunken Palace), copying the spell or ability it was spent on.
+    // Mana whose line is SpellAbilityCast (Sunken Palace), copying the spell or ability it was spent on.
     {"palace", "Name:Test Palace\nTypes:Land Cave\n"
                "A:AB$ Mana | Cost$ T | Produced$ R | TriggersWhenSpent$ TrigCopy\n"
                "SVar:TrigCopy:Mode$ SpellAbilityCast | ValidSA$ Spell,Activated | ValidActivatingPlayer$ You | "
@@ -178,7 +178,7 @@ const char *kScripts[][2] = {
                "SVar:TrigCopyMain:DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | MayChooseTarget$ True\n"},
     {"pinger", "Name:Test Pinger\nManaCost:2\nTypes:Artifact\nA:AB$ GainLife | Cost$ 1 | LifeAmount$ 1\n"},
     {"filter", "Name:Test Filter\nManaCost:2\nTypes:Artifact\nA:AB$ Mana | Cost$ 1 | Produced$ G\n"},
-    // t8-1004: the Animate (Andrios) and Token (The Unluckiest Planeswalker) spent-mana bodies.
+    // The Animate (Andrios) and Token (The Unluckiest Planeswalker) spent-mana bodies.
     {"spentanimate", "Name:Test Spent Animate\nManaCost:2 G\nTypes:Legendary Artifact Creature Wizard\nPT:4/3\n"
                      "A:AB$ Mana | Cost$ T | Produced$ G | TriggersWhenSpent$ TrigChange\n"
                      "SVar:TrigChange:Mode$ SpellCast | ValidCard$ Creature | ValidActivatingPlayer$ You | "
@@ -273,7 +273,7 @@ std::string makeDeck()
                              "Test Dragon"}) {
         deck.addCard(name, "main");
     }
-    deck.addCard("Decimator of the Provinces", "main"); // SPELLCAST-SELF: a real "when you cast this spell" card
+    deck.addCard("Decimator of the Provinces", "main"); // A real "when you cast this spell" card
     for (int i = 0; i < 3; ++i) {
         deck.addCard("Test Rock", "main");
         deck.addCard("Test Bear", "main");
@@ -308,7 +308,7 @@ protected:
             }
             haveDefiler = true;
         }
-        QFile tyrant(folder + "/b/barrage_tyrant.txt"); // KW-DEVOID: a real K:Devoid card with no Colors: line
+        QFile tyrant(folder + "/b/barrage_tyrant.txt"); // A real K:Devoid card with no Colors: line
         if (!folder.isEmpty() && tyrant.open(QIODevice::ReadOnly)) {
             server.library.addScript("tyrant", QString::fromUtf8(tyrant.readAll()));
             haveTyrant = true;
@@ -662,7 +662,7 @@ TEST_F(SpellCastTriggersTest, TheSpellsOwnTriggerIsOfferedFromTheStack)
 {
     startGame();
     ASSERT_EQ(cast(players[0], "Test Storm Spell"), Response::RespOk);
-    // SPELLCAST-SELF: the spell on the stack watches for its own "when you cast this spell" trigger.
+    // The spell on the stack watches for its own "when you cast this spell" trigger.
     const QList<Server_Card *> mine = offers(players[0]);
     ASSERT_EQ(mine.size(), 1);
     EXPECT_EQ(mine[0]->getName(), "Test Storm Spell");
@@ -896,7 +896,7 @@ TEST_F(SpellCastTriggersTest, GreenPermanentCastWatcherIgnoresInstantsNonGreenAn
     EXPECT_EQ(offers(players[0]).size(), 1) << "green enchantment";
 }
 
-// KW-DEVOID (CR 702.114): K:Devoid makes the card colourless in every zone, so its mana cost's red does not count.
+// CR 702.114: K:Devoid makes the card colourless in every zone, so its mana cost's red does not count.
 TEST_F(SpellCastTriggersTest, DevoidKeywordMakesRealCardColourless)
 {
     startGame();
@@ -1004,7 +1004,7 @@ TEST_F(SpellCastTriggersTest, SpellCastOrCopyMatchesACopiedSpell)
     EXPECT_EQ(castOrCopyWatchers, 3) << "SpellCastOrCopy sees the copied spell";
 }
 
-// ---- MANA-SPENT-TRIGGER (t8-1001): mana tagged with `TriggersWhenSpent$` raises its SpellCast line when spent ----
+// ---- Mana tagged with `TriggersWhenSpent$` raises its SpellCast line when spent ----
 
 TEST_F(SpellCastTriggersTest, SpentManaOfAMana6SpellOffersTheDrawTriggerAboveTheSpellAndDrawsACard)
 {
@@ -1275,7 +1275,7 @@ TEST(SpentTriggerCoverage, TheRunnableSpellCastShapesAreSupportedAndAnUnrunnable
                     .contains(QStringLiteral("param:Mana.TriggersWhenSpent")));
 }
 
-// ---- t8-1005: a SpellAbilityCast spent-mana line (Sunken Palace) also fires for an activated ability ----
+// ---- A SpellAbilityCast spent-mana line (Sunken Palace) also fires for an activated ability ----
 
 TEST_F(SpellCastTriggersTest, SpentManaOfAPalaceOnAnInstantOffersACopyTriggerAndResolvingCopiesIt)
 {
@@ -1411,7 +1411,7 @@ TEST(SpentTriggerCoverage, SunkenPalaceNoLongerReportsTheSpentTriggerTag)
     EXPECT_FALSE(out.contains(QStringLiteral("param:Mana.TriggersWhenSpent")));
 }
 
-// ---- t8-1004: the spent-mana trigger's Animate and Token bodies ----
+// ---- The spent-mana trigger's Animate and Token bodies ----
 
 TEST_F(SpellCastTriggersTest, SpentManaOnACreatureSpellAnimatesItToABase4By3)
 {

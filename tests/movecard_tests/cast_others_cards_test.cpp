@@ -1,5 +1,5 @@
 /** @file cast_others_cards_test.cpp
- *  @brief CAST-OTHERS: a player casts a card another player owns through a play permission, with Command_MoveCard.
+ *  @brief A player casts a card another player owns through a play permission, with Command_MoveCard.
  *         Made-up cards; the exile-and-permit lines are those of real Forge scripts.
  *  @ingroup Tests
  */
@@ -651,7 +651,7 @@ TEST_F(CastOthersCardsTest, TakingTheCastBackRestoresTheCardThePaymentAndThePerm
     grant(a, bear, group);
     grant(a, study, group);
     Server_Card *host = place(a, "Test Bear", ZoneNames::TABLE);
-    EffectStatic link; // CHANGEZONE-DURATION: the bear is exiled until this host leaves
+    EffectStatic link; // The bear is exiled until this host leaves
     link.controllerId = a->getPlayerId();
     link.sourcePlayerId = a->getPlayerId();
     link.sourceCardId = host->getId();

@@ -1,5 +1,5 @@
 /** @file t8_129_rest_of_enforce_activation_limits_on_mana_test.cpp
- *  @brief MANA-ACTIVATION-GATES: a mana ability's `SorcerySpeed$ True` (own main phase, empty stack),
+ *  @brief A mana ability's `SorcerySpeed$ True` (own main phase, empty stack),
  *  `ActivationPhases$` (Mana Cache's `Upkeep->Main2`) and `PlayerTurn$ True` beside an `ActivationLimit$`
  *  (Vivi Ornitier's form) are enforced when the server taps for mana. `ActivationZone$` stays manual until
  *  the server offers a mana ability from a card outside the battlefield. Scripts are made-up cards.

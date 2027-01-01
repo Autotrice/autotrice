@@ -1,5 +1,5 @@
 /** @file charm_restriction_test.cpp
- *  @brief CHARM-CHOICE-TAIL: Charm ChoiceRestriction$ (ThisGame / ThisTurn / YourLastCombat),
+ *  @brief Charm ChoiceRestriction$ (ThisGame / ThisTurn / YourLastCombat),
  *  remembered on the source permanent, undone with the resolve and forgotten on a zone change.
  *  @ingroup Tests
  */

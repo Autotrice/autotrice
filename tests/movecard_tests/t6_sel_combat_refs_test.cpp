@@ -164,7 +164,7 @@ protected:
 
 } // namespace
 
-// T6-SEL-COMBAT-REFS: each remaining form is refused by default and accepted where the call site opts in.
+// Each remaining form is refused by default and accepted where the call site opts in.
 TEST(CombatRefsParse, RemainingFormsNeedTheCallSite)
 {
     const char *gated[] = {"Creature.isBlockedByRemembered",   "Creature.blockingSelf",
@@ -176,7 +176,7 @@ TEST(CombatRefsParse, RemainingFormsNeedTheCallSite)
     }
 }
 
-// T6-SEL-COMBAT-REFS: the aliases read the facts their source-relative form reads, and the new block facts stay
+// The aliases read the facts their source-relative form reads, and the new block facts stay
 // Unknown until a caller reads the combat.
 TEST(CombatRefsMatch, RemainingFormsReadTheirFacts)
 {

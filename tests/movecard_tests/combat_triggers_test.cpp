@@ -1,5 +1,5 @@
 /** @file combat_triggers_test.cpp
- *  @brief AttackersDeclared, AttackerBlocked, AttackerBlockedByCreature and AttackerUnblocked triggers (TRIG-S8).
+ *  @brief AttackersDeclared, AttackerBlocked, AttackerBlockedByCreature and AttackerUnblocked triggers.
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */

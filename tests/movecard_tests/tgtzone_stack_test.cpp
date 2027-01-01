@@ -109,7 +109,7 @@ const char *kScripts[][2] = {
               "A:SP$ ChooseCard | ValidTgts$ Creature | TgtZone$ Graveyard | TargetMin$ 0 | TargetMax$ 2 | "
               "SubAbility$ DBReturn\n"
               "SVar:DBReturn:DB$ ChangeZone | Defined$ ChosenCard | Origin$ Graveyard | Destination$ Battlefield\n"},
-    // Builder's Bane (#2548), without its {X}{X} cost.
+    // Builder's Bane, without its {X}{X} cost.
     {"bane", "Name:Test Bane\nManaCost:R\nTypes:Sorcery\n"
              "A:SP$ Destroy | ValidTgts$ Artifact | TargetMin$ 0 | TargetMax$ MaxTgt | RememberTargets$ True | "
              "SubAbility$ DBRepeat\n"
@@ -953,11 +953,11 @@ TEST_F(TgtZoneStackTest, OtherApisKeepTheirOwnAnswers)
          }) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(works)), QStringList{}) << works;
     }
-    // #2552: a ChooseCard takes its graveyard targets as the choice, however many were drawn.
+    // A ChooseCard takes its graveyard targets as the choice, however many were drawn.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ ChooseCard | ValidTgts$ Creature | TgtZone$ Graveyard | "
                                                     "TargetMin$ 0 | TargetMax$ 2")),
               QStringList{});
-    // Still manual: a granted Eternalize (Embalm and Encore are read since #3758), a MakeCard that copies a target's
+    // Still manual: a granted Eternalize (Embalm and Encore are read), a MakeCard that copies a target's
     // name, a ChooseCard from a zone its handler does not read, and a TgtZone the shared reader does not know.
     for (const char *manual : {
              "AB$ Pump | Cost$ T | TgtZone$ Graveyard | ValidTgts$ Creature.YouOwn | PumpZone$ Graveyard | "

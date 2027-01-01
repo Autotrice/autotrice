@@ -174,7 +174,7 @@ Match colorMatch(const SpellFacts &spell, const QString &prop)
         return compare.test(spell.manaSpent, compare.value) ? Match::Yes : Match::No;
     }
     if (!spell.colorsKnown) {
-        reportGap(QStringLiteral("trigger:spell-colors-unknown"), prop); // GAP-LOG-2
+        reportGap(QStringLiteral("trigger:spell-colors-unknown"), prop);
         return Match::Unknown;
     }
     if (prop == QLatin1String("Colorless")) {
@@ -705,7 +705,7 @@ void parseSpellCast(const ScriptAbility &trigger, TriggerSpec &spec)
             spec.unsupported.append(QStringLiteral("trigger-param:SpellCast.IsSingleTarget"));
         }
     }
-    // #2307: the X of a spell is known once its cost is paid, and only the spell's own trigger reads it there.
+    // The X of a spell is known once its cost is paid, and only the spell's own trigger reads it there.
     if (trigger.param(QStringLiteral("CheckSVar")).trimmed() == QLatin1String("CastSA>Count$xPaid")) {
         if (spec.selfOnly && !spec.hasTargetsValid) {
             spec.needsCostFacts = true;

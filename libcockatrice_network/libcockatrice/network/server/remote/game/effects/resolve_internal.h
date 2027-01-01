@@ -526,7 +526,7 @@ QString umbraSave(Server_Game *game,
                   GameEventStorage &ges,
                   int noticePlayerId);
 
-/// The mana a payer chose to pay for an UnlessCost$ link (PROMPT-S6), taken from their pool when the resolve runs.
+/// The mana a payer chose to pay for an UnlessCost$ link, taken from their pool when the resolve runs.
 /// Undone through the resolver's own Counter steps.
 class UnlessPaymentEffect : public PlannedEffect
 {
@@ -759,7 +759,7 @@ namespace resolvearms
 class CommitTokenEnterEffect;
 class TokenBatcher;
 
-// RESOLVER-SPLIT: the Token link's plan arm (moved out of runResolveSegment as is). The enter plans of its tokens
+// The Token link's plan arm (moved out of runResolveSegment as is). The enter plans of its tokens
 // wait in the TokenBatcher when the passes of one RepeatEach only make tokens.
 
 /// What the Token arm reads and changes beyond PlanArmContext.
@@ -779,7 +779,7 @@ QString planTokenArm(PlanArmContext &arm,
                      int linkIndex,
                      ArmOutcome &outcome);
 
-// RESOLVER-SPLIT: the enter plans of the tokens a resolve makes. The passes of one RepeatEach that only make tokens
+// The enter plans of the tokens a resolve makes. The passes of one RepeatEach that only make tokens
 // enter as one batch (CR 616.1: they are one event), so their enter plans wait in the TokenBatcher and commit together
 // once the last pass has made its tokens. Any other Token link commits its plan at once.
 

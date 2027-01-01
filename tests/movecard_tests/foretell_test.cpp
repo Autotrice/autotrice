@@ -1,5 +1,5 @@
 /** @file foretell_test.cpp
- *  @brief Tests for Foretell (KW-FORETELL): a card with `K:Foretell` put face down into exile from its owner's hand is
+ *  @brief Tests for Foretell: a card with `K:Foretell` put face down into exile from its owner's hand is
  *         foretold; cast from exile on a later turn it is priced with its foretell cost. Scripts are made-up cards.
  *  @ingroup Tests
  */
@@ -552,7 +552,7 @@ TEST_F(ForetellTest, ManualFaceDownMoveSpendsNoManaAndIsNotForetold)
     EXPECT_TRUE(reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).contains(QStringLiteral("Foretell")));
 }
 
-// FORETELL-PAY: Saw It Coming foretold with exactly {2} floating spends it; undo mana refunds it and returns the card
+// Saw It Coming foretold with exactly {2} floating spends it; undo mana refunds it and returns the card
 // to hand, and nothing names the face-down card.
 TEST_F(ForetellTest, SawItComingForetellSpendsTwoAndUndoReturnsItToHand)
 {
@@ -673,7 +673,7 @@ TEST(ForetellSpec, ForetellKeywordIsRecognisedWithItsCost)
     EXPECT_FALSE(rules::AltCastSpec::parse(QStringLiteral("Foretell")).isSupported());
 }
 
-// FORETELL-COST: a ReduceCost static naming Static.Foretelling (Cosmos Charger) makes foretelling cost {1}.
+// A ReduceCost static naming Static.Foretelling (Cosmos Charger) makes foretelling cost {1}.
 TEST_F(ForetellTest, AForetellCostChangerPricesTheCost)
 {
     startGame();
@@ -702,7 +702,7 @@ TEST_F(ForetellTest, APlainSpellCostChangerDoesNotPriceForetelling)
     EXPECT_EQ(totalPool(players[0]), 0) << "the {2} is unchanged; only a Static.Foretelling static reduces it";
 }
 
-// FORETELL-ANY-TURN: a ForetellAnyTurn static (Cosmos Charger) lets its controller foretell on another turn.
+// A ForetellAnyTurn static (Cosmos Charger) lets its controller foretell on another turn.
 TEST_F(ForetellTest, ForetellAnyTurnAllowsForetellingOnAnotherTurn)
 {
     startGame();
@@ -714,7 +714,7 @@ TEST_F(ForetellTest, ForetellAnyTurnAllowsForetellingOnAnotherTurn)
     EXPECT_EQ(card->getForetoldEpoch(), game->getTurnEpoch());
 }
 
-// KW-FORETELL: `Condition$ Foretold` holds for a spell cast on a later turn after being foretold: the link runs.
+// `Condition$ Foretold` holds for a spell cast on a later turn after being foretold: the link runs.
 TEST_F(ForetellTest, AForetoldSpellRunsItsForetoldLink)
 {
     startGame();

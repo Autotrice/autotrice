@@ -4,7 +4,7 @@
 // library. An untargeted `ChangeZone` with `Origin$ Library` is the caster searching their own library: they pick
 // one card privately among those matching `ChangeType$` (or none, since failing to find is always allowed), it goes
 // to the battlefield (`Tapped$` honoured) or the hand (shown when `Reveal$ True`), and the library is shuffled.
-// ZONE-S3: `Hidden$ True` and `Mandatory$` are read, `ChangeNum$` may be several cards (an integer, or an SVar /
+// `Hidden$ True` and `Mandatory$` are read, `ChangeNum$` may be several cards (an integer, or an SVar /
 // `Count$` amount worked out at resolve: "up to", since failing to find is allowed) and the destinations include the
 // graveyard and exile. Searching another player's library (`Defined$`, `DefinedPlayer$`), other destinations and
 // `Shuffle$ False` (a later link shuffles) stay manual and report `zone:` / `param:` reasons.
@@ -34,7 +34,7 @@ QStringList checkChangeNum(const ScriptAbility &ability, const QMap<QString, QSt
     }
     const QString text = ability.param(QStringLiteral("ChangeNum")).trimmed();
     if (text == QLatin1String("All") || text == QLatin1String("Any")) {
-        // T8-599: every card the pick offers. A RepeatEach pass plans its own pick this way when the
+        // Every card the pick offers. A RepeatEach pass plans its own pick this way when the
         // count is only the size of that pick's pool, and the handler caps the pick at the pool.
         return reasons;
     }
@@ -99,7 +99,7 @@ QStringList destAltSVarReasons(const ScriptAbility &ability, const QMap<QString,
     if (text.startsWith(QLatin1String("MANDATORY "))) {
         text = text.mid(10).trimmed();
     }
-    // A library search and a targeted return from a graveyard (T8-442: the zone handler picks the destination while
+    // A library search and a targeted return from a graveyard (the zone handler picks the destination while
     // planning) run the destination choice; any other origin stays manual.
     const QString origin = ability.param(QStringLiteral("Origin")).trimmed();
     const bool targetedGraveReturn = origin == QLatin1String("Graveyard") && ability.has(QStringLiteral("ValidTgts")) &&
@@ -164,7 +164,7 @@ QString shuffledLibrary(const ScriptAbility &link)
     return libraryOwner(linkSpec.defined());
 }
 
-/// RAMP-SEARCH: whether every path from @p next to the end of the chain shuffles the searched library (@p searched,
+/// Whether every path from @p next to the end of the chain shuffles the searched library (@p searched,
 /// the searcher's player word), so a link that says `Shuffle$ False` or `NoShuffle$ True` is safe to automate. A
 /// shuffle is `DB$ Shuffle`, a `ChangeZone` / `ChangeZoneAll` that shuffles the searched library (`Shuffle$ True` out
 /// of or into it), or a plain library search that does not say `Shuffle$ False` / `NoShuffle$ True` (a search
@@ -365,7 +365,7 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
                                        "WithCountersAmount",
                                        "AtRandom",
                                        "ChooseFromDefined"};
-    // ORIGIN-ALT: "search your library and/or graveyard". `Optional$` is covered by picking nothing.
+    // "search your library and/or graveyard". `Optional$` is covered by picking nothing.
     const bool alternatives = ability.has(QStringLiteral("OriginAlternative"));
     QSet<QString> allowed = base;
     // T6: RememberSearcher$ remembers the found cards, like RememberChanged$ (the handler reads the spec flag).
@@ -460,7 +460,7 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
         reasons.append(QStringLiteral("param:ChangeZone.Hidden"));
     }
     reasons.append(checkChangeNum(ability, svars));
-    // T8-297: `NumCards$ 1` is Forge's spelling of the default one-card search (Koth, Liliana of the Dark
+    // `NumCards$ 1` is Forge's spelling of the default one-card search (Koth, Liliana of the Dark
     // Realms); the search already takes ChangeNum$ (default 1), so the key is inert. Any other count, or one beside
     // ChangeNum$, would be read wrongly and stays refused.
     if (ability.has(QStringLiteral("NumCards")) &&
@@ -468,7 +468,7 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
          ability.has(QStringLiteral("ChangeNum")))) {
         reasons.append(QStringLiteral("param:ChangeZone.NumCards"));
     }
-    reasons.append(destAltSVarReasons(ability, svars)); // T8-131
+    reasons.append(destAltSVarReasons(ability, svars));
     reasons.append(attachedToSearchReasons(ability));
     reasons.append(attachedToPlayerSearchReasons(ability, alternatives));
     reasons.append(attachAfterSearchReasons(ability));
@@ -478,7 +478,7 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
             reasons.append(QStringLiteral("param:ChangeZone.ShuffleNonMandatory"));
         }
     }
-    // DIFFERENT-NAMES: "cards with different names" is one pick; EACH (one pick per type) stays manual.
+    // "cards with different names" is one pick; EACH (one pick per type) stays manual.
     if (ability.has(QStringLiteral("DifferentNames"))) {
         const QString val = ability.param(QStringLiteral("DifferentNames")).trimmed();
         if ((val != QLatin1String("True") && val != QLatin1String("False")) ||
@@ -486,7 +486,7 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
             reasons.append(QStringLiteral("param:ChangeZone.DifferentNames"));
         }
     }
-    // SET-CONSTRAINT: each of these shapes the one pick as a whole, so an EACH search (one pick per type) stays
+    // Each of these shapes the one pick as a whole, so an EACH search (one pick per type) stays
     // manual.
     const bool eachSearch = !eachChangeTypes(ability.param(QStringLiteral("ChangeType"))).isEmpty();
     for (const char *key : {"ShareLandType", "DifferentPower"}) {
@@ -508,7 +508,7 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
             reasons.append(QStringLiteral("param:ChangeZone.SameNameAsEach"));
         }
     }
-    // NO-SHUFFLE: like `Shuffle$ False`, the shuffle has to come from a later link, unless the pick is random: a
+    // Like `Shuffle$ False`, the shuffle has to come from a later link, unless the pick is random: a
     // random pick reads no order, so it needs no shuffle at all.
     const bool randomPick = ability.param(QStringLiteral("AtRandom")).trimmed() == QLatin1String("True");
     if (ability.has(QStringLiteral("NoShuffle"))) {
@@ -519,7 +519,7 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
             reasons.append(QStringLiteral("zone:ChangeZone.NoShuffle"));
         }
     }
-    // SEARCH-EACH: one pick per listed type. Only a library search reads EACH; elsewhere it stays a `valid:` blocker.
+    // One pick per listed type. Only a library search reads EACH; elsewhere it stays a `valid:` blocker.
     const QStringList each = eachChangeTypes(ability.param(QStringLiteral("ChangeType")));
     if (each.isEmpty()) {
         reasons.append(checkChangeType(ability, svars));
@@ -538,7 +538,7 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
          ability.param(QStringLiteral("ExileFaceDown")).trimmed() != QLatin1String("True"))) {
         reasons.append(QStringLiteral("param:ChangeZone.ExileFaceDown"));
     }
-    // RAMP-SEARCH: "search, reveal, leave them in the library" remembers the picks for the next links; "put it on top"
+    // "search, reveal, leave them in the library" remembers the picks for the next links; "put it on top"
     // (LibraryPosition$ 0, or -1 for the bottom) is a search that ends by moving the pick within the library. No
     // position is the same top placement: the picked card goes back on top of the shuffled library (Sterling Grove).
     const bool staysInLibrary = destination == QLatin1String("Library") && !ability.has(QStringLiteral("Tapped"));
@@ -574,10 +574,10 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
             reasons.append(QStringLiteral("param:ChangeZone.Tapped"));
         }
     }
-    // ZONE-MOVE-OPTIONS: `WithCountersType$` / `WithCountersAmount$` on a search that puts the found card onto the
+    // `WithCountersType$` / `WithCountersAmount$` on a search that puts the found card onto the
     // battlefield; the shared reader judges the counter names and the amount.
     reasons.append(counterShapeReasons(ability, {QStringLiteral("Library")}, QStringLiteral("Battlefield"), svars));
-    // T8-778: `ShuffleChangedPile$ True`: the found cards are exiled as a shuffled pile (Mangara's Tome).
+    // `ShuffleChangedPile$ True`: the found cards are exiled as a shuffled pile (Mangara's Tome).
     if (ability.has(QStringLiteral("ShuffleChangedPile")) &&
         (ability.param(QStringLiteral("ShuffleChangedPile")).trimmed() != QLatin1String("True") ||
          ability.param(QStringLiteral("Destination")).trimmed() != QLatin1String("Exile"))) {
@@ -623,7 +623,7 @@ bool asksImprintedExileMove(const ScriptAbility &ability)
            !ability.has(QStringLiteral("UnlessCost")) && !ability.has(QStringLiteral("OptionalDecider"));
 }
 
-/// RAMP-SEARCH: the cards an earlier link remembered move out of the caster's library (`Defined$ Remembered`, as in
+/// The cards an earlier link remembered move out of the caster's library (`Defined$ Remembered`, as in
 /// Archdruid's Charm: "put it onto the battlefield tapped if it's a land card, otherwise into your hand"), to the
 /// battlefield (`Tapped$`) or the hand, gated by `ConditionDefined$ Remembered` / `ConditionPresent$`, and
 /// `ForgetChanged$ True` drops the moved cards from the remembered set. A move of a known card doesn't shuffle by
@@ -635,7 +635,7 @@ QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, b
                                           "Shuffle",          "Imprint",          "Mandatory",        "RememberChanged",
                                           "NoShuffle"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-    // T8-778: "return the chosen cards to your hand or put them onto the battlefield" (Green Sun's Twilight).
+    // "return the chosen cards to your hand or put them onto the battlefield" (Green Sun's Twilight).
     const QString alternative = ability.param(QStringLiteral("DestinationAlternative")).trimmed();
     const QString primary = ability.param(QStringLiteral("Destination")).trimmed();
     if (ability.has(QStringLiteral("DestAltSVar")) &&
@@ -664,7 +664,7 @@ QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, b
         ability.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False")) {
         reasons.append(QStringLiteral("param:ChangeZone.Shuffle"));
     }
-    // NO-SHUFFLE: a move of known cards never shuffles, so `NoShuffle$ True` only repeats what happens anyway; it
+    // A move of known cards never shuffles, so `NoShuffle$ True` only repeats what happens anyway; it
     // can't be combined with `Shuffle$ True`, which does shuffle.
     if (ability.has(QStringLiteral("NoShuffle")) &&
         (ability.param(QStringLiteral("NoShuffle")).trimmed() != QLatin1String("True") ||
@@ -687,12 +687,12 @@ QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, b
     return reasons;
 }
 
-/// RAMP-SEARCH: `DB$ Shuffle | Defined$ You`, the explicit shuffle that ends a search split over several links.
+/// `DB$ Shuffle | Defined$ You`, the explicit shuffle that ends a search split over several links.
 void registerShuffleChecks(EffectRegistry &registry)
 {
     EffectCheck check;
     check.check = listCheck([](const ScriptAbility &ability, bool playerChosen) {
-        // T6-VALIDTGTS: `ValidTgts$ Player` names the player who shuffles (the handler shuffles that target's
+        // `ValidTgts$ Player` names the player who shuffles (the handler shuffles that target's
         // library); one player only, and `Defined$` may not name someone else.
         QSet<QString> allowed = {"Defined"};
         if (ability.has(QStringLiteral("ValidTgts"))) {
@@ -707,7 +707,7 @@ void registerShuffleChecks(EffectRegistry &registry)
         }
         return reasons;
     });
-    check.definedNamesPlayers = true; // #2283: Defined$ names players; a damaged permanent is no player
+    check.definedNamesPlayers = true; // Defined$ names players; a damaged permanent is no player
     registry.add(QStringLiteral("Shuffle"), check);
 }
 

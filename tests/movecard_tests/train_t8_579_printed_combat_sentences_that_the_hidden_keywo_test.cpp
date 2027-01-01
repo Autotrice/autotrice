@@ -1,5 +1,5 @@
 /** @file train_t8_579_printed_combat_sentences_that_the_hidden_keywo_test.cpp
- *  @brief t8-579: the printed combat sentences the hidden-keyword reader knows (must be blocked, all able creatures
+ *  @brief The printed combat sentences the hidden-keyword reader knows (must be blocked, all able creatures
  *         block, can't attack or block, can only attack alone) and Decayed, written as statics / an Attacks trigger by
  *         CardScript::parse. Made-up cards.
  *  @ingroup Tests

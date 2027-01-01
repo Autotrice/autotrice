@@ -19,7 +19,7 @@
 namespace
 {
 
-/// VOTE-REVEAL: tells every player the votes cast (a plain table line; nothing to undo).
+/// Tells every player the votes cast (a plain table line; nothing to undo).
 class RevealVotesNotice : public PlannedEffect
 {
 public:
@@ -74,7 +74,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        // VOTE-REVEAL: the vote's entries ("<voter>: <choice>"), base64-encoded and comma-separated, written by
+        // The vote's entries ("<voter>: <choice>"), base64-encoded and comma-separated, written by
         // voteexpand once every vote is in.
         const QString reveal = rules::VoteDoneLinkSpec(link).voteReveal();
         if (!reveal.isEmpty() && ctx.game) {

@@ -59,7 +59,7 @@ TEST(CantPreventStaticTest, AnythingElseIsManual)
         EXPECT_TRUE(parse(params).present) << params;
         EXPECT_FALSE(parse(params).supported()) << params;
     }
-    // automated by #1805: a spell's own line on the stack.
+    // automated: a spell's own line on the stack.
     const auto stack = parse(" | ValidSource$ Spell.Self | EffectZone$ Stack");
     EXPECT_TRUE(stack.supported());
     EXPECT_TRUE(stack.stackOnly);

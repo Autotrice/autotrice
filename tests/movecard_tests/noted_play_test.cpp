@@ -1,5 +1,5 @@
 /** @file noted_play_test.cpp
- *  @brief NOTED-CARD: Animate's `RememberObjects$ RememberedLKI` notes a card on the animated permanent, and the
+ *  @brief Animate's `RememberObjects$ RememberedLKI` notes a card on the animated permanent, and the
  * granted trigger's `Play | Defined$ RememberedLKI | CopyCard$ True` casts a copy of it; undo takes both back.
  *  @ingroup Tests
  */

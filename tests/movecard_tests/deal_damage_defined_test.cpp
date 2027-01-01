@@ -1,5 +1,5 @@
 /** @file deal_damage_defined_test.cpp
- *  @brief DAMAGE-DEFINED: DealDamage's card-valued `Defined$` forms besides Targeted/TriggeredTarget (Self,
+ *  @brief DealDamage's card-valued `Defined$` forms besides Targeted/TriggeredTarget (Self,
  *         Enchanted, Equipped, TriggeredCard), resolved by definedresolver::resolveCards
  *         (libcockatrice_network/.../defined_resolver.cpp) through resolvearms::resolveDamageDefinedCards
  *         (effects/deal_damage_arm.cpp). The support-side gating is tests/rules/deal_damage_defined_test.cpp.
@@ -63,7 +63,7 @@ const char *kScripts[][2] = {
                 "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ Opponent | TriggerZones$ Battlefield | Execute$ TrigDmg\n"
                 "SVar:TrigDmg:DB$ DealDamage | Defined$ TriggeredPlayer | NumDmg$ X\n"
                 "SVar:X:TriggeredPlayer$CardsInHand\n"},
-    // Drillworks Mole and U.S.S. Defiant (#2563): the source and up to one target.
+    // Drillworks Mole and U.S.S. Defiant: the source and up to one target.
     {"mole", "Name:Test Mole\nManaCost:2\nTypes:Creature Mole\nPT:2/2\n"
              "A:AB$ PutCounter | Cost$ 0 | Defined$ Self & Targeted | TargetMin$ 0 | TargetMax$ 1 | ValidTgts$ "
              "Creature | CounterType$ P1P1 | CounterNum$ 1\n"
@@ -424,7 +424,7 @@ TEST_F(DealDamageDefinedTest, WithItsTargetGoneChoosingNoneLeavesTheSourceAlone)
     EXPECT_EQ(totalCounters(mole), 0);
 }
 
-/// #2548: each pass of Baki's Curse counts the Auras on that pass's creature, not on every creature.
+/// Each pass of Baki's Curse counts the Auras on that pass's creature, not on every creature.
 TEST_F(DealDamageDefinedTest, EachPassCountsTheAurasOnItsOwnCreatureAndUndoes)
 {
     startGame();

@@ -1,4 +1,4 @@
-// W21-3: Set P/T and color statics with timestamp ordering.
+// Set P/T and color statics with timestamp ordering.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -109,7 +109,7 @@ TEST(StaticsSetPtColorSpecTest, StandaloneAddColorFormsSupportedAndRefused)
         continuousReasons(
             QStringLiteral("Mode$ Continuous | CharacteristicDefining$ True | Affected$ Card.Self | AddColor$ Red"))
             .isEmpty());
-    // Mixed with AddPower: read beside P/T since #2435.
+    // Mixed with AddPower: read beside P/T.
     EXPECT_EQ(continuousReasons(
                   QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | AddPower$ -1 | AddColor$ Black")),
               QStringList{});
@@ -141,7 +141,7 @@ TEST(StaticsSetPtColorSpecTest, RemoveAllAbilitiesWithSameLineAddAbilityIsSuppor
     const QStringList plain = continuousReasons(
         QStringLiteral("Mode$ Continuous | Affected$ Land | AddAbility$ Mana | RemoveAllAbilities$ True"), mana);
     EXPECT_TRUE(plain.isEmpty()) << plain.join(',').toStdString();
-    // A line that also changes types runs too (automated by #1791: combined becomes lines run by layer).
+    // A line that also changes types runs too (automated: combined becomes lines run by layer).
     EXPECT_TRUE(continuousReasons(QStringLiteral("Mode$ Continuous | AffectedDefined$ Enchanted | AddType$ Land | "
                                                  "RemoveCardTypes$ True | RemoveAllAbilities$ True | AddAbility$ Mana"),
                                   mana)

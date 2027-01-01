@@ -78,7 +78,7 @@ private:
     QList<Server_Player *> players;
     QList<int> amounts;
     QList<int> lifeLosses;
-    bool reveal = false; ///< DRAW-REVEAL: the drawn cards are shown to everyone
+    bool reveal = false; ///< The drawn cards are shown to everyone
 };
 
 /// "Each opponent of the remembered owner draws": the players it skips are asked nothing and draw nothing.
@@ -162,7 +162,7 @@ private:
         const rules::ScriptAbility &link;
         const EffectPlanContext &ctx;
         bool remember = false;                   ///< RememberDrawn$: the cards that are really drawn are remembered
-        bool reveal = false;                     ///< DRAW-REVEAL: the drawn cards are shown to everyone
+        bool reveal = false;                     ///< The drawn cards are shown to everyone
         QHash<const Server_Player *, int> taken; ///< cards this link takes off each library, when no ledger counts them
         QSet<const Server_Player *> ownTouched;
         QSet<const Server_Player *> &touched; ///< libraries a planned body may have used, earlier links included
@@ -187,13 +187,13 @@ private:
             return bool(ctx.bodyDrawCheck);
         }
 
-        /// #4441: whether a body used @p who's library, so which cards their next draw takes isn't known.
+        /// Whether a body used @p who's library, so which cards their next draw takes isn't known.
         bool topUnknown(const Server_Player *who) const
         {
             return touched.contains(who) || bodies.used.contains(who) || (!inBody() && usedBefore.contains(who));
         }
 
-        /// #4433: starts and ends the plan of one drawer, to know which libraries that drawer's draw uses.
+        /// Starts and ends the plan of one drawer, to know which libraries that drawer's draw uses.
         void beginDrawer()
         {
             usedBefore = bodies.used;
@@ -231,7 +231,7 @@ private:
             return (ctx.libraryTaken ? ctx.libraryTaken->value(who) : 0) + taken.value(who);
         }
 
-        /// #4432: counts a planned draw, the only place that does. The ledger holds the resolver's own draws; inside
+        /// Counts a planned draw, the only place that does. The ledger holds the resolver's own draws; inside
         /// a replacement body there is none, and the draw counts toward what the body's chain took.
         void noteDrawn(Server_Player *who, int count)
         {
@@ -272,7 +272,7 @@ private:
         }
 
         /// The draw check for @p who's next draw: what earlier links, and the cards replacement bodies planned earlier
-        /// draw and mill (#2054), take. They are still in the library, but count as drawn or gone.
+        /// draw and mill, take. They are still in the library, but count as drawn or gone.
         effectsupport::DrawCheckContext checkFor(const Server_Player *who) const
         {
             const auto planned = [this](const Server_Player *player) {
@@ -387,7 +387,7 @@ private:
                 return true;
             }
         }
-        // DRAW-UPTO: `Upto$ True` lets the drawer pick 0..NumCards; one who picks 0 draws nothing (no step, nothing
+        // `Upto$ True` lets the drawer pick 0..NumCards; one who picks 0 draws nothing (no step, nothing
         // remembered).
         if (askHowMany && upto) {
             PromptSpec howMany;

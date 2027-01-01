@@ -137,7 +137,7 @@ private:
     bool dread;
 };
 
-/// MANIFEST-DEFINED: manifests cards taken from the Remembered set. Each card leaves the zone it is in (usually exile
+/// Manifests cards taken from the Remembered set. Each card leaves the zone it is in (usually exile
 /// or the library) and enters @p player's battlefield face down; undo puts each card back where it was, face down
 /// again if it was. With @p fromTop the cards were planned as the top cards of their libraries, and one that is no
 /// longer on top is skipped. With @p shuffled the cards are a face-down pile that is shuffled first: they enter in a
@@ -275,7 +275,7 @@ public:
         tokenStep.playerId = caster->getPlayerId();
         tokenStep.createdTokenIds.append(token->getId());
         undoSteps.append(tokenStep);
-        // COUNTER-WRITERS: the token enters with its counters, so the counter lines of the battlefield change them.
+        // The token enters with its counters, so the counter lines of the battlefield change them.
         const int counters = library ? effectsupport::replacedCounterCount(*library, players, token, caster,
                                                                            QStringLiteral("+1/+1"), amount, caster)
                                      : amount;
@@ -324,14 +324,14 @@ public:
         if ((ctx.targeted && !targetsPlayers) || !ctx.caster) {
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }
-        // MANIFEST-FROM-HAND: the cards to manifest are chosen from a hand (`Choices$ ... | ChoiceZone$ Hand`).
+        // The cards to manifest are chosen from a hand (`Choices$ ... | ChoiceZone$ Hand`).
         // Only a plain Manifest of the caster's own hand is read (CHOICE-ZONE below); any other form is refused,
         // since taking the top of the library instead would manifest a different card.
         const bool fromHand =
             rules::ManifestLinkSpec(link).hasChoices() || rules::ManifestLinkSpec(link).hasChoiceZone();
         const bool cloakApi = link.api == QLatin1String("Cloak");
         const QString zoneParam = rules::ManifestLinkSpec(link).choiceZone().trimmed();
-        // TARGETED-HAND: each target player picks from their own hand (`Choices$ Card.TargetedPlayerOwn`).
+        // Each target player picks from their own hand (`Choices$ Card.TargetedPlayerOwn`).
         const bool targetedHand =
             fromHand && targetsPlayers && link.api == QLatin1String("Manifest") &&
             rules::ManifestLinkSpec(link).choices().trimmed() == QLatin1String("Card.TargetedPlayerOwn") &&
@@ -345,7 +345,7 @@ public:
              rules::ManifestLinkSpec(link).hasDefinedPlayer() || rules::ManifestLinkSpec(link).hasDefined())) {
             return QStringLiteral("%1 choosing the cards from a hand is not resolved by the server yet").arg(link.api);
         }
-        // MANIFEST-TARGETS: each target player (one or several) manifests from their own library.
+        // Each target player (one or several) manifests from their own library.
         if (targetsPlayers) {
             if (link.api != QLatin1String("Manifest")) {
                 return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
@@ -356,7 +356,7 @@ public:
                 }
             }
         }
-        // MANIFEST-PLAYER: `DefinedPlayer$ TargetedController` is whoever controlled the parent link's single target
+        // `DefinedPlayer$ TargetedController` is whoever controlled the parent link's single target
         // (read at plan time, before an exile or the like moves it); Opponent / Player name those players; the default
         // is the caster.
         QList<Server_Player *> manifesters{ctx.caster};
@@ -368,7 +368,7 @@ public:
         }
         const QString who = rules::ManifestLinkSpec(link).definedPlayer().trimmed();
         if (who == QLatin1String("Targeted")) {
-            // MANIFEST-TARGETS: the link's own player targets are the manifesters, set above.
+            // The link's own player targets are the manifesters, set above.
             if (!targetsPlayers) {
                 return QStringLiteral("%1 names its targets but takes none").arg(link.api);
             }
@@ -383,7 +383,7 @@ public:
             }
             manifesters = ctx.definedPlayers(who);
         } else if (who == QLatin1String("RememberedController") || who == QLatin1String("RememberedOwner")) {
-            // t8-084: every controller (owner) of the cards an earlier link remembered manifests. Read at plan time,
+            // Every controller (owner) of the cards an earlier link remembered manifests. Read at plan time,
             // when those cards have not moved yet, so the zone holder is the controller.
             if (targetsPlayers || !ctx.remembered || !ctx.remembered->produced) {
                 return QStringLiteral("%1 needs the cards an earlier link remembered; resolve it by hand")
@@ -406,7 +406,7 @@ public:
                 }
             }
         } else if (who == QLatin1String("Player.HasCardsInExile_Card.ExiledWithSource_GE1")) {
-            // T8-815: every player holding a card in exile that the source exiled manifests (in turn order).
+            // Every player holding a card in exile that the source exiled manifests (in turn order).
             if (targetsPlayers) {
                 return QStringLiteral("%1 needs the cards its source exiled; resolve it by hand").arg(link.api);
             }
@@ -432,14 +432,14 @@ public:
             return QStringLiteral("%1 for another player is not resolved by the server yet").arg(link.api);
         }
         const bool cloak = link.api == QLatin1String("Cloak");
-        // CLOAK-TAPPED: the cloaked cards enter the battlefield tapped.
+        // The cloaked cards enter the battlefield tapped.
         const bool tapped = cloak && rules::ManifestLinkSpec(link).tapped().trimmed() == QLatin1String("True");
         const bool remember = rules::ManifestLinkSpec(link).rememberManifested().trimmed() == QLatin1String("True") ||
                               rules::ManifestLinkSpec(link).rememberCloaked().trimmed() == QLatin1String("True");
         if (remember && !ctx.remembered) {
             return QStringLiteral("%1 can't remember its cards here yet").arg(link.api);
         }
-        // CHOICE-ZONE: the caster picks cards from their own hand and manifests them face down (Scroll of Fate).
+        // The caster picks cards from their own hand and manifests them face down (Scroll of Fate).
         // The prompt goes to the hand's owner only.
         if (targetedHand) {
             // Each target player in turn; once a question is pending, later players wait for its answer.
@@ -471,7 +471,7 @@ public:
             return planHandChoices(link, ctx, out, ctx.caster, remember, cloak, tapped);
         }
         const bool dread = link.api == QLatin1String("ManifestDread");
-        // ACTING-PLAYER: `Defined$ ValidLibrary Card.TopLibrary+ControlledBy P` (or OwnedBy) names the card, not the
+        // `Defined$ ValidLibrary Card.TopLibrary+ControlledBy P` (or OwnedBy) names the card, not the
         // manifester: the caster manifests the top card of P's library (CR 701.40a: under the manifesting player's
         // control, whoever owns it).
         const QString defined = rules::ManifestLinkSpec(link).defined().trimmed();
@@ -500,7 +500,7 @@ public:
             }
             return planCards(ctx, out, ctx.caster, tops, remember, cloak, tapped, true);
         }
-        // MANIFEST-DEFINED: `Defined$ Remembered` manifests the cards an earlier link remembered instead of the top
+        // `Defined$ Remembered` manifests the cards an earlier link remembered instead of the top
         // of the library, `Amount$` limiting how many (all of them without it). Cloak's default source is the top of
         // the library, which it may name (`Defined$ TopOfLibrary`).
         if (!defined.isEmpty() && !(cloak && defined == QLatin1String("TopOfLibrary"))) {
@@ -565,7 +565,7 @@ public:
         return {};
     }
 
-    /// MANIFEST-DEFINED: plans the face-down entry of up to @p limit cards of the Remembered set (@p limit below 0:
+    /// Plans the face-down entry of up to @p limit cards of the Remembered set (@p limit below 0:
     /// all of them) under @p player's control.
     QString planRemembered(const EffectPlanContext &ctx,
                            EffectPlan &out,
@@ -585,7 +585,7 @@ public:
                 continue; // gone: nothing to manifest
             }
             // Already a permanent: nothing to manifest. A permanent an earlier link of this resolve exiles is not one
-            // by the time this link runs (t8-954: exile it face down, then cloak it).
+            // by the time this link runs (exile it face down, then cloak it).
             if (ctx.staysOnBattlefield(card)) {
                 continue;
             }
@@ -623,7 +623,7 @@ public:
         return {};
     }
 
-    /// CHOICE-ZONE: asks @p player (the caster, who owns the hand the pool is read from) which cards of their
+    /// Asks @p player (the caster, who owns the hand the pool is read from) which cards of their
     /// hand to manifest, then manifests them face down through the same entry a Remembered set uses.
     QString planHandChoices(const rules::ScriptAbility &link,
                             const EffectPlanContext &ctx,
@@ -802,7 +802,7 @@ public:
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
         if (step.data.contains(QStringLiteral("fromId"))) {
-            // MANIFEST-DEFINED: the card must still be face down on the manifester's battlefield.
+            // The card must still be face down on the manifester's battlefield.
             Server_Player *owner = findLivePlayer(game, step.playerId);
             Server_Player *holder = findLivePlayer(game, step.data.value(QStringLiteral("holder")).toInt());
             Server_CardZone *to =
@@ -869,7 +869,7 @@ public:
         }
     }
 
-    /// MANIFEST-DEFINED: puts a manifested card back into the zone it came from, at its slot, face down again if it
+    /// Puts a manifested card back into the zone it came from, at its slot, face down again if it
     /// was.
     static void undoRemembered(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges)
     {
@@ -924,7 +924,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        // ACTING-PLAYER: `Defined$` names the player who incubates (Excise the Imperfect: the exiled permanent's
+        // `Defined$` names the player who incubates (Excise the Imperfect: the exiled permanent's
         // controller). You or no Defined$ is the caster.
         Server_Player *actor = ctx.caster;
         const QString who = rules::ManifestLinkSpec(link).defined().trimmed();
@@ -942,7 +942,7 @@ public:
         if (!effectsupport::amountOf(link, QStringLiteral("Amount"), ctx, &amount, QStringLiteral("1")) || amount < 0) {
             return QStringLiteral("Incubate with a computed amount is not resolved by the server yet");
         }
-        // INCUBATE-TIMES: `Times$ N` repeats the incubate, one Incubator token each time.
+        // `Times$ N` repeats the incubate, one Incubator token each time.
         int times = 1;
         if (!effectsupport::amountOf(link, QStringLiteral("Times"), ctx, &times, QStringLiteral("1")) || times < 0) {
             return QStringLiteral("Incubate with a computed number of repeats is not resolved by the server yet");

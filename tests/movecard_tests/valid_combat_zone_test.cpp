@@ -289,7 +289,7 @@ TEST_F(ValidCombatZoneTest, RememberedCombatFactsAndZoneFacts)
     EXPECT_EQ(test("Card.inZoneHand", serverrules::factsOf(server.library, blocker, true)), rules::Match::No);
 }
 
-// BLOCKED-THIS-TURN: the block record outlives the combat, so the selector still answers after the attacks are
+// The block record outlives the combat, so the selector still answers after the attacks are
 // cleared, answers No for a bystander, and is dropped when the blocks are unconfirmed.
 TEST_F(ValidCombatZoneTest, BlockRecordOutlivesCombat)
 {

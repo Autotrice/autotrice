@@ -1,5 +1,5 @@
 /** @file train_t8_580_creatures_that_need_companions_to_attack_or_test.cpp
- *  @brief t8-580: creatures that need companions to attack or block (can't attack alone, unless N other creatures,
+ *  @brief Creatures that need companions to attack or block (can't attack alone, unless N other creatures,
  *         greater power, a color) and MustBeBlockedByAll:<valid>. Made-up cards.
  *  @ingroup Tests
  */

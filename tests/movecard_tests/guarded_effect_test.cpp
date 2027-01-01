@@ -594,7 +594,7 @@ TEST(GuardedBranchArm, ASacrificeConditionGateIsGuardableOnlyAsABranchArm)
     EXPECT_TRUE(guardedeffect::canGuardArm(sacrifice, &svars));
 }
 
-/// REFLEX-BOUND: a guarded "sacrifice this, remembering it" may be followed by a reflexive "when you do" trigger gated
+/// A guarded "sacrifice this, remembering it" may be followed by a reflexive "when you do" trigger gated
 /// only on the memory having a card: the trigger is bound to the step's verdict, so it fires exactly when the step ran.
 TEST(GuardedReflexiveTrigger, AReflexiveTriggerAfterAGuardedRememberingSacrificeIsBound)
 {
@@ -645,7 +645,7 @@ TEST(GuardedReflexiveTrigger, OtherReadersOfAGuardedStepsMemoryStillRefuse)
     EXPECT_FALSE(guardedeffect::laterLinksAgree(writerAfter, 0, &kReflexSvars, true));
 }
 
-/// REMEMBERED-SIZE-GATE: a guarded remembering step may be followed by a link gated on the remembered size when the
+/// A guarded remembering step may be followed by a link gated on the remembered size when the
 /// step is the only writer: a skipped step leaves the set empty and the gate then reads 0. Other memory reads and
 /// second writers still refuse.
 TEST(GuardedRememberedSizeGate, ASizeGatedStepAfterTheOnlyRememberingStepIsAllowed)
@@ -693,7 +693,7 @@ TEST(GuardedRememberedSizeGate, ASizeGatedStepAfterTheOnlyRememberingStepIsAllow
         0, &svars, true));
 }
 
-/// REFLEX-BOUND: when the guarded step could not be checked (the empty "do it by hand" guard, or a step never
+/// When the guarded step could not be checked (the empty "do it by hand" guard, or a step never
 /// reached), the bound trigger is not put on the stack either: it is reported, never run or skipped silently. A
 /// skipped step skips it quietly, and a step that ran lets it through.
 TEST_F(GuardedEffectTest, ABoundTriggerFollowsTheStepsVerdictAndIsReportedWhenTheStepWasUnreadable)

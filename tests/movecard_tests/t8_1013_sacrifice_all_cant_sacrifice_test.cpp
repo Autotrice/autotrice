@@ -1,5 +1,5 @@
 /** @file t8_1013_sacrifice_all_cant_sacrifice_test.cpp
- *  @brief T8-1013: SacrificeAll skips permanents that can't be sacrificed (All Is Dust vs Assault Suit, Sigarda).
+ *  @brief SacrificeAll skips permanents that can't be sacrificed (All Is Dust vs Assault Suit, Sigarda).
  *  @ingroup Tests
  */
 

@@ -1,5 +1,5 @@
 /** @file cast_restriction_forms_test.cpp
- *  @brief W23-1: the CantBeCast / CantBeActivated / ReduceCost forms read since this slice. Lines are `S:` values as
+ *  @brief The CantBeCast / CantBeActivated / ReduceCost forms read since this slice. Lines are `S:` values as
  *         they appear in Forge scripts (CR 101.2, 601.3, 602.5, 601.2f).
  *  @ingroup Tests
  */
@@ -72,7 +72,7 @@ TEST(CastRestrictionForms, ActivationActiveFilterAndCombatWindowAreRead)
         "Mode$ CantBeActivated | ValidCard$ Card | Phases$ BeginCombat->EndCombat | ValidSA$ Activated.!ManaAbility");
     EXPECT_TRUE(combat.isSupported());
     EXPECT_TRUE(combat.combatOnly);
-    // Overwhelming Splendor: the enchanted player, read since #3031.
+    // Overwhelming Splendor: the enchanted player, read.
     const CastRestrictionStatic enchanted =
         parse("Mode$ CantBeActivated | Activator$ Player.EnchantedBy | ValidSA$ Activated");
     EXPECT_TRUE(enchanted.isSupported());

@@ -1,5 +1,5 @@
 /** @file cycling_test.cpp
- *  @brief Tests for cycling through Command_ActivateAbility with `cycle` (ALT-S1b): pay the Cycling cost from the
+ *  @brief Tests for cycling through Command_ActivateAbility with `cycle`: pay the Cycling cost from the
  *         pool, discard the card from hand and draw. TypeCycling stays manual. Scripts are made-up cards.
  *  @ingroup Tests
  */
@@ -419,7 +419,7 @@ TEST_F(CyclingTest, TypeCyclingPutsTheSearchOnTheStackAndFindsALand)
     EXPECT_TRUE(stack->getCards().isEmpty());
 }
 
-// t8-730: `CantBeActivated | ValidSA$ Activated.Cycling` (Stabilizer) stops both keyword forms, K:Cycling and
+// `CantBeActivated | ValidSA$ Activated.Cycling` (Stabilizer) stops both keyword forms, K:Cycling and
 // K:TypeCycling, from the hand at runtime.
 TEST_F(CyclingTest, StabilizerRefusesCyclingAndTypeCycling)
 {

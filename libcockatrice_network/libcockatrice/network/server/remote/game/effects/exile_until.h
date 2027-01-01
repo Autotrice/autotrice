@@ -104,7 +104,7 @@ inline bool placeFoundCard(Server_Player *player,
     }
     effectsupport::moveCards(ges, player, exile, {card}, foundTo, x);
     if (cast && card->getZone() == foundTo) {
-        // CAST-OPTION: cascade / discover is a free cast from exile; the spell records that option.
+        // Cascade / discover is a free cast from exile; the spell records that option.
         card->setCastInfo(ZoneNames::EXILE, 0);
         card->setCastOption(QStringLiteral("cascade:free"));
         // CS3: the free cast pays nothing, so the paid event fires now with zero mana spent.
@@ -112,7 +112,7 @@ inline bool placeFoundCard(Server_Player *player,
         card->setConvoked(0); // nothing to pay, so nothing convoked
         if (Server_Game *game = player->getGame()) {
             game->noteSpellCostPaid(card, &ges);
-            // SPELLCAST-ORIGINS: the free cast is a cast like any other, but the prompt answer that finishes this
+            // The free cast is a cast like any other, but the prompt answer that finishes this
             // resolve offers only the automated-command events, so its "whenever a spell is cast" triggers are
             // raised here and kept with the undo below.
             castOffers = game->offerCastTriggers(ges, card->getId());

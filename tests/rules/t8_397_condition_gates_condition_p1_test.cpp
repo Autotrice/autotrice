@@ -1,4 +1,4 @@
-// t8-397 Condition gates (part 1): the shared LinkGate reads `Condition$` cast flags (`Kicked <n>`) and
+// Condition gates (part 1): the shared LinkGate reads `Condition$` cast flags (`Kicked <n>`) and
 // named conditions from the count table (`Revolt`) on any chain link. Scripts are made-up Forge syntax,
 // except the two card shapes the coverage dump listed (Illuminate, Decommission).
 

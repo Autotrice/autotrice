@@ -1,5 +1,5 @@
 /** @file undo_snapshot_entries_test.cpp
- *  @brief UNDO-S3: a command of an automated game that pushes no resolve record gets a Snapshot entry holding its
+ *  @brief A command of an automated game that pushes no resolve record gets a Snapshot entry holding its
  *  reverse delta; the server's untap and turn draw do too. Undo and undo-to-point apply the deltas (and records, in
  *  between) newest first. Made-up cards.
  */
@@ -62,7 +62,7 @@ using movecard_test::ScriptedServer;
 const char *kScripts[][2] = {
     {"gain1", "Name:Test Gain1\nManaCost:1 G\nTypes:Instant\nA:SP$ GainLife | LifeAmount$ 1\n"},
     {"rush", "Name:Test Rush\nManaCost:R\nTypes:Instant\nA:SP$ Pump | ValidTgts$ Creature.YouCtrl | NumAtt$ +2\n"},
-    // Satsuki, the Living Lore under another name (#4732).
+    // Satsuki, the Living Lore under another name.
     {"keeper", "Name:Test Keeper\nManaCost:G W\nTypes:Legendary Creature Human Druid\nPT:1/3\n"
                "A:AB$ PutCounterAll | Cost$ T | ValidCards$ Saga.YouCtrl | CounterType$ LORE | CounterNum$ 1 | "
                "SorcerySpeed$ True\n"},
@@ -514,7 +514,7 @@ TEST_F(TopFixture, UndoOfDrawAndPutTopOnLibraryRestoresHandLibraryAndTopOnTable)
     expectSame(onStack);
 }
 
-// #4174: the Top was destroyed with its ability on the stack.
+// The Top was destroyed with its ability on the stack.
 TEST_F(TopFixture, DrawStillHappensWhenTheTopHasLeft)
 {
     Server_Player *p = active();
@@ -537,7 +537,7 @@ TEST_F(TopFixture, ATopThatCameBackIsNotPutOnTheLibrary)
     expectDrawsAndLeavesSource(p, ZoneNames::TABLE);
 }
 
-// #4066: "Exile CARDNAME" with no Defined$ (Midnight Clock) follows the same rule.
+// "Exile CARDNAME" with no Defined$ (Midnight Clock) follows the same rule.
 TEST_F(TopFixture, SelfExileIsSkippedWhenTheSourceHasLeftOrCameBack)
 {
     Server_Player *p = active();
@@ -670,7 +670,7 @@ protected:
     }
 };
 
-// #4732: the tap is part of the activation's own entry, so one undo takes both back and activating again pays again.
+// The tap is part of the activation's own entry, so one undo takes both back and activating again pays again.
 TEST_F(OwnTapUndoTest, TheTapIsUndoneWithTheActivationAndPaidAgain)
 {
     Server_Player *p = active();

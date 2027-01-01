@@ -278,7 +278,7 @@ TEST_F(TurnAutoAdvance, SteppingBackIntoTheDrawStepDoesNotDrawAgain)
 }
 } // namespace
 
-// #2013: the server untaps the active player's permanents in the untap step, so the upkeep already sees them untapped.
+// The server untaps the active player's permanents in the untap step, so the upkeep already sees them untapped.
 TEST_F(TurnAutoAdvance, TheUntapStepUntapsBeforeUpkeepTriggersAreOffered)
 {
     startGame();
@@ -327,7 +327,7 @@ TEST_F(TurnAutoAdvance, TheCapabilityTellsClientsTheServerRunsTheTurnStart)
     EXPECT_FALSE(serverrules::rulesCapabilities(nullptr, false) & bit);
 }
 
-// #2013: each permanent the untap step untaps "becomes untapped", as with a player's own untap-all.
+// Each permanent the untap step untaps "becomes untapped", as with a player's own untap-all.
 TEST_F(TurnAutoAdvance, TheUntapStepSetsOffBecomesUntappedTriggers)
 {
     startGame();
@@ -341,7 +341,7 @@ TEST_F(TurnAutoAdvance, TheUntapStepSetsOffBecomesUntappedTriggers)
     EXPECT_NE(offeredTrigger(players[1]), nullptr) << "the Forest becoming untapped sets off the trigger";
 }
 
-// #2013: an old client still sends its own untap-all after Command_NextTurn. That echo must not untap what the
+// An old client still sends its own untap-all after Command_NextTurn. That echo must not untap what the
 // server's untap step kept tapped (here a spent "doesn't untap next time" mark), but it still untaps the rest.
 TEST_F(TurnAutoAdvance, AnOldClientsUntapAllEchoKeepsWhatTheUntapStepKeptTapped)
 {

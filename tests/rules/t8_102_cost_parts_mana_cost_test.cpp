@@ -1,4 +1,4 @@
-// t8-102: cost parts in a mana ability's cost. The mana path reads a part through its own shape table
+// Cost parts in a mana ability's cost. The mana path reads a part through its own shape table
 // (mana_ability.cpp costShape), so a part the server pays is named here and a part it does not stays a
 // `mana-cost:<part>` reason. `SubCounter<X1+>` is the storage-mana X with a minimum of one: the player removes X
 // counters from the permanent and adds X mana. Scripts are made-up cards.
@@ -98,7 +98,7 @@ TEST(T8CostPartsManaCost, OtherPartsStillNameTheirReason)
 
 TEST(T8CostPartsManaCost, UntapYTypeIsAPickOfTappedPermanents)
 {
-    // Benthic Explorers' cost (#2798): untap a tapped land an opponent controls.
+    // Benthic Explorers' cost: untap a tapped land an opponent controls.
     const ManaAbility ability = abilityOf("AB$ Mana | Cost$ T untapYType<1/Land.OppCtrl/land> | Produced$ G");
     EXPECT_TRUE(ability.isSupported()) << ability.unsupported.join(',').toStdString();
     EXPECT_TRUE(ability.tapUntaps);
@@ -110,7 +110,7 @@ TEST(T8CostPartsManaCost, UntapYTypeIsAPickOfTappedPermanents)
 
 TEST(T8CostPartsManaCost, CollectEvidenceStaysManualBecauseOnePickCannotPayIt)
 {
-    // #2666: collect evidence N exiles any number of graveyard cards whose mana values total N, but the tap command
+    // Collect evidence N exiles any number of graveyard cards whose mana values total N, but the tap command
     // carries one picked card id, so the mana path refuses the cost part.
     EXPECT_TRUE(manaAbilities(faceOf("AB$ Mana | Cost$ T CollectEvidence<3> | Produced$ Any")).isEmpty());
     EXPECT_EQ(reasonsOf("AB$ Mana | Cost$ T CollectEvidence<3> | Produced$ Any"),

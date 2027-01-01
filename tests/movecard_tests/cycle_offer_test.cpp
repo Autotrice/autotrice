@@ -1,5 +1,5 @@
 /** @file zone_keyword_grant_resolve_test.cpp
- *  @brief CYCLE-OFFER: Command_QueryCardSupport with a card id lists the Cycling a battlefield static gives a card in
+ *  @brief Command_QueryCardSupport with a card id lists the Cycling a battlefield static gives a card in
  * the asker's own hand, and nothing about anyone else's. Scripts are made-up cards.
  *  @ingroup Tests
  */

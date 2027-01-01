@@ -130,7 +130,7 @@ CardEffectResolver::CardEffectResolver(Server_Game *_game,
 {
 }
 
-/// KW-MUTATE (CR 702.140a): why @p host is not a legal target for the mutating @p spell of @p caster (a non-Human
+/// CR 702.140a: why @p host is not a legal target for the mutating @p spell of @p caster (a non-Human
 /// creature they own, on the battlefield, that can take the merge). Empty when it is.
 QString mutateTargetProblem(const rules::CardScriptLibrary &library,
                             const Server_Player *caster,
@@ -186,7 +186,7 @@ QString resolvePermanentSpellImpl(Server_Game *game,
         }
         return false;
     };
-    // KW-MUTATE (CR 702.140): a spell cast for its mutate cost merges with the creature it targets instead of entering.
+    // CR 702.140: a spell cast for its mutate cost merges with the creature it targets instead of entering.
     // A target that is gone or can't take the merge leaves it a plain creature spell that enters (702.140b).
     Server_Card *mutateHost = nullptr;
     bool mutateOver = true;
@@ -220,11 +220,11 @@ QString resolvePermanentSpellImpl(Server_Game *game,
             mutateHost = candidate;
         }
     }
-    // STATIC-OPTIONAL-COST: a permanent spell whose enters trigger reads "was the additional cost paid"
+    // A permanent spell whose enters trigger reads "was the additional cost paid"
     // (CastSA>Collected) asks as it resolves, as any other spell does; the trigger reads the answer off the permanent.
     // Undo returns the card to the stack, which clears the answer again (Server_Card::moveTo).
     const int optionalCostBefore = card->getOptionalCostPaid(); // what undo puts back
-    // #4646: the answer stays only if the spell resolves; a later prompt or refusal plans it again and asks again.
+    // the answer stays only if the spell resolves; a later prompt or refusal plans it again and asks again.
     bool optionalCostCommitted = false;
     struct OptionalCostGuard
     {
@@ -273,7 +273,7 @@ QString resolvePermanentSpellImpl(Server_Game *game,
     ResolveRecord record;
     record.casterPlayerId = caster->getPlayerId();
     record.spellCardId = card->getId();
-    // #2088: the history is published to every player, so the real name is kept with a hidden flag (CR 708.6).
+    // The history is published to every player, so the real name is kept with a hidden flag (CR 708.6).
     record.spellName = card->getName();
     record.spellNameHidden = card->getFaceDown();
     record.entryCardName = card->getName();
@@ -656,7 +656,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                                  event.damagedPlayer >= 0 || event.damagedCardPtr() != nullptr, batch, !batch.isEmpty(),
                                  xValue, event.produced, event.producedKnown, event.attackerZoneChanges >= 0);
     }
-    // GAP-LOG: every refusal and partial resolve passes through here. Handlers note their refusal through
+    // Every refusal and partial resolve passes through here. Handlers note their refusal through
     // noteResolveGap; this is the one recording point that turns the notes (or the bare refusal) into gap records.
     gaplog::GapScope scope(game, card->getName(), card->isOfferedTrigger() ? QStringLiteral("T") : QStringLiteral("SP"),
                            {}, card->getZone() ? card->getZone()->getPlayer() : nullptr);
@@ -702,7 +702,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     } resolvingGuard(card);
     // A resolve-time Bargain answer must not stick if planning pauses or refuses, nor be saved into spellSnapshot for
     // undo (undo must restore the pre-resolve state so resolve asks again, while keeping any cast-time answer).
-    // #4646: the same holds for the optional-cost answer and for the X an unless cost's "Choose X" sets.
+    // The same holds for the optional-cost answer and for the X an unless cost's "Choose X" sets.
     const int bargainedBefore = card->getBargained();
     const int teamworkBefore = card->getTeamwork();
     const int optionalCostBefore = card->getOptionalCostPaid();
@@ -751,18 +751,18 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         immediateSvar == effecthandlers::kInitiativeUpkeepSvar ||
         immediateSvar == effecthandlers::kInitiativeStealSvar || immediateSvar == effecthandlers::kMonarchStealSvar ||
         immediateSvar == effecthandlers::kCyclingDrawSvar || immediateSvar == effecthandlers::kMonarchDrawSvar;
-    // KW-MORPH: the Ward {2} offer of a face-down Disguise permanent is named "a face-down card" (the hidden name must
+    // The Ward {2} offer of a face-down Disguise permanent is named "a face-down card" (the hidden name must
     // not leak), so it has no script of its own: its keyword is read from the permanent, not from a face.
     // Even if the source leaves or turns face-up before resolution, the Ward branch handles it cleanly.
     // What planning reads and builds up, shared with the link expansion (effects/link_expand.h).
     linkexpand::ExpansionState expansion{game, caster, library, card};
     const bool anonymousWardOffer = card->isOfferedTrigger() && rules::isWardOffer(card->getOfferedTrigger());
-    // #2092: the event record the offer carries (null for a spell), read by trigger-source cost payability.
+    // The event record the offer carries (null for a spell), read by trigger-source cost payability.
     expansion.offerEvent = card->isOfferedTrigger() ? &card->getOfferedEvent() : nullptr;
     const TriggerEventRecord *const &offerEvent = expansion.offerEvent;
-    // #2092: a trigger cost that sacrifices or returns the trigger's own source can't be paid once the source left,
+    // A trigger cost that sacrifices or returns the trigger's own source can't be paid once the source left,
     // is a different object or changed hands; the payer has declined and the gap log says why.
-    // CONT-ADDABILITY: a granted ability's line and chain are SVars of the grantor's face, not of the token's own. It
+    // A granted ability's line and chain are SVars of the grantor's face, not of the token's own. It
     // is read before the token's script: an Effect's ability is carried by a card with no script of its own.
     const auto recordTriggeredSourceGap = [&expansion](const rules::UnlessSpec &unless, const Server_Player *payer) {
         expansion.recordTriggeredSourceGap(unless, payer);
@@ -799,13 +799,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     Server_Card *&sourcePermanent =
         expansion.sourcePermanent; // the card an offered trigger came from, if it is still around
     bool &delayedRemembers =
-        expansion.delayedRemembers; // DELAY-S1: the offered trigger is a delayed one that carries cards
+        expansion.delayedRemembers; // The offered trigger is a delayed one that carries cards
     QList<Server_Card *> &delayedCards = expansion.delayedCards;
     QHash<const Server_Card *, int> &delayedVoteCounts =
-        expansion.delayedVoteCounts;                   // VOTE-COUNTS: votes per remembered card (cardVote)
-    bool &delayedVotedAll = expansion.delayedVotedAll; // VOTE-COUNTS: a RememberVotedObjects$ vote ran (maybe 0 votes)
-    // VOTE-PLAYER: votes per player id (playerVote), this plan pass
-    // VOTE-PLAYER: a VotePlayer$ vote ran (maybe 0 votes)
+        expansion.delayedVoteCounts;                   // Votes per remembered card (cardVote)
+    bool &delayedVotedAll = expansion.delayedVotedAll; // A RememberVotedObjects$ vote ran (maybe 0 votes)
+    // Votes per player id (playerVote), this plan pass
+    // a VotePlayer$ vote ran (maybe 0 votes)
     QList<int> delayedPlayers;          // DR2j: the players a reflexive trigger carries
     bool castRemembersPlayers = false;  // the spell's cast trigger stored its players (maybe none)
     QList<Server_Card *> delayedChosen; // DR2j: the `RememberObjects$ ChosenCard` cards a reflexive trigger carries
@@ -815,7 +815,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     std::optional<int> &delayedChosenNumber = expansion.delayedChosenNumber;
     bool typeCyclingOffer = false;
     bool &conditionLapsed =
-        expansion.conditionLapsed; // TRIG-RECHECK: the trigger's intervening-if is false now; it does nothing
+        expansion.conditionLapsed; // The trigger's intervening-if is false now; it does nothing
     bool &wardOffer = expansion.wardOffer;
     bool auraSpell = false; // an Aura with only `K:Enchant:`: with no arrow its target is picked
     QString wardCost;
@@ -836,7 +836,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         sourcePermanent = card->getOfferedTriggerSource();
     } else if (card->isOfferedAbility()) {
         const int index = card->getOfferedAbility();
-        // Numbers past the `A:` lines are the Equip keywords (ATT-S3), whose attach does not depend on the rest of the
+        // Numbers past the `A:` lines are the Equip keywords, whose attach does not depend on the rest of the
         // face.
         const bool equipKeyword = index >= face.abilities.size();
         if (support.abilitiesVetoed && !equipKeyword) {
@@ -863,7 +863,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             resolvedLimitKey = rules::TriggerSpec::resolvedAbilityKey(index);
         }
     } else if (card->isOfferedTrigger() && rules::isWardOffer(card->getOfferedTrigger())) {
-        // A Ward trigger (TARGET-KW): the permanent's keyword, not a line of its face. The spell that targeted it is
+        // A Ward trigger: the permanent's keyword, not a line of its face. The spell that targeted it is
         // countered unless its controller pays.
         wardOffer = true;
         sourcePermanent = card->getOfferedTriggerSource();
@@ -916,7 +916,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         firstLink = rules::LinkBuilder::db("Counter").param("ValidTgts", "Card").param("TargetType", "Spell").build();
     } else if (card->isOfferedTrigger() && rules::isTypeCyclingOffer(card->getOfferedTrigger())) {
-        // The search a TypeCycling card put on the stack when it was cycled (TRIG-CYCLE). It stands for the keyword,
+        // The search a TypeCycling card put on the stack when it was cycled. It stands for the keyword,
         // not for anything else on the face, so the rest of the face is not judged.
         typeCyclingOffer = true;
         int ordinal = card->getOfferedTrigger() - rules::kTypeCyclingOfferBase;
@@ -970,7 +970,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
             if (card->getOfferedEventCard()) {
-                // T8-445: a TapsForMana bonus's rider (ManaTapper::runBonusRider) carries the tapped permanent: its
+                // A TapsForMana bonus's rider (ManaTapper::runBonusRider) carries the tapped permanent: its
                 // chain reads `TriggeredCard` and `TriggeredActivator` as the TapsForMana trigger's own would.
                 triggerScope = rules::triggerScopeFor(rules::TriggerSpec::Event::TapsForMana);
             }
@@ -979,7 +979,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             if (card->getOfferedEventAmount() >= 0) {
                 triggerScope.hasTriggerAmount = true;
             }
-            if (card->getOfferedEvent().returnedFromExile) { // t8-777: the returned card is the triggered card
+            if (card->getOfferedEvent().returnedFromExile) { // The returned card is the triggered card
                 triggerScope.hasTriggeredCard = true;
                 triggerScope.hasTriggeredNewCard = true;
             }
@@ -990,7 +990,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 delayedAmount = card->getOfferedEventRememberedAmount();
             }
         } else if (index == rules::kAttackCostOffer) {
-            // OPT-ATTACK-COST: exert the attacker (the cost), then run the static's Trigger$ chain ("when you do").
+            // Exert the attacker (the cost), then run the static's Trigger$ chain ("when you do").
             rules::OptionalAttackCost cost;
             for (const rules::ScriptAbility &line : face.statics) {
                 const rules::OptionalAttackCost parsed = rules::OptionalAttackCost::parse(line);
@@ -1005,9 +1005,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             firstLink = cost.resolveLink();
             triggerScope = rules::triggerScopeFor(rules::TriggerSpec::Event::Attacks);
         } else if (index == rules::kGrantedTriggerOffer) {
-            // ANIM-TRIG: a trigger an Animate granted to a permanent; the token is the granting card, and its SVar
+            // A trigger an Animate granted to a permanent; the token is the granting card, and its SVar
             // holds the trigger line and (through Execute$) the chain. It resolves even if the grant has ended.
-            // GRANTED-ABILITIES-REST: `#T<n>` is a gained printed trigger (GainsTriggerAbsOf$).
+            // `#T<n>` is a gained printed trigger (GainsTriggerAbsOf$).
             const rules::ScriptAbility triggerLine =
                 grantedTriggerLineOf(face, card->getOfferedTriggerSvar().trimmed());
             if (!triggerLine.isValid()) {
@@ -1023,7 +1023,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             firstLink = rules::ScriptAbility::parse(face.svars.value(execute));
             triggerScope = rules::triggerScopeFor(triggerLine);
         } else if (rules::isEffectTriggerOffer(index)) {
-            // A trigger of a resolved Effect (FX-S3): the game's effect list says which SVar, the face holds the chain.
+            // A trigger of a resolved Effect: the game's effect list says which SVar, the face holds the chain.
             const EffectStatic *entry = nullptr;
             for (const EffectStatic &candidate : game->getEffectStatics()) {
                 if (candidate.id == rules::effectIdOfOffer(index)) {
@@ -1040,7 +1040,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     : rules::effectTriggerLine(face.svars.value(triggerSvar), true);
             // The number the Effect stamped with `SetChosenNumber$` is read by its trigger's chain.
             delayedChosenNumber = entry->chosenNumber;
-            // DELAY-S1: a delayed trigger carries the cards it remembered; the chain reads them as Remembered.
+            // A delayed trigger carries the cards it remembered; the chain reads them as Remembered.
             if (entry->delayed && entry->rememberedNumber) {
                 delayedRemembers = true; // RememberNumber$: the number the setting-up resolve recorded
                 delayedAmount = *entry->rememberedNumber;
@@ -1063,7 +1063,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                 }
             }
-            // FX-S4-PLAYER: the players a delayed trigger or Effect carried (a countered spell's controller).
+            // The players a delayed trigger or Effect carried (a countered spell's controller).
             if (entry->remembersPlayer) {
                 for (int id : entry->rememberedPlayers) {
                     if (!delayedPlayers.contains(id)) {
@@ -1190,7 +1190,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             triggerScope = rules::triggerScopeFor(face.triggers[index]);
         }
         sourcePermanent = card->getOfferedTriggerSource();
-        // T8-653: an Effect's trigger offer (a DelayedTrigger) carries no source card; the effect's own source is the
+        // An Effect's trigger offer (a DelayedTrigger) carries no source card; the effect's own source is the
         // permanent its `Defined$ Self` / `CorrectedSelf` names (Fickle Efreet's EndCombat GainControl).
         if (!sourcePermanent && rules::isEffectTriggerOffer(index)) {
             for (const EffectStatic &candidate : game->getEffectStatics()) {
@@ -1218,7 +1218,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         // CR 400.7 / 608.2b: the source is the same object only when the offer's recorded zone-change count still
         // matches. A source that left, or left and came back as a new object, is not the permanent this ability came
         // from: ctx.sourcePermanent stays null and handlers read its last known information or skip what needs it.
-        // A Ward offer keeps its own handling (#4346).
+        // A Ward offer keeps its own handling.
         if (!wardOffer && effectsupport::offeredSourceState(card) == effectsupport::ObjectState::Gone) {
             sourcePermanent = nullptr;
         }
@@ -1236,9 +1236,9 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             return QStringLiteral("this spell has several modes; resolve it by hand");
         }
         if (cursor && cursor->castProbe && (spell == -1 || face.abilities[spell].api != QLatin1String("Charm"))) {
-            return QString(); // MODES-AT-CAST: nothing to ask; a probe never resolves anything
+            return QString(); // Nothing to ask; a probe never resolves anything
         }
-        // KW-BESTOW (CR 702.103e): a bestowed spell whose target is illegal on resolution isn't countered; it resolves
+        // CR 702.103e: a bestowed spell whose target is illegal on resolution isn't countered; it resolves
         // as a creature spell instead.
         if (spell == -1 && card->isBestowed() && !card->isOfferedTrigger()) {
             const QList<Server_Arrow *> arrows = arrowsFrom(caster, card);
@@ -1263,7 +1263,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 costAnswerOwnedByPermanentPath = true;
                 const QString refusal =
                     resolvePermanentSpellImpl(game, library, caster, card, stack, ges, recordOut, cursor);
-                // #4646: a pause is planning too. The spell stays on the stack, still bestowed, so a cancel leaves it
+                // A pause is planning too. The spell stays on the stack, still bestowed, so a cancel leaves it
                 // as cast and the resumed resolve finds the lost target again.
                 const bool paused = cursor && cursor->needed.valid;
                 if (!refusal.isEmpty() || paused) {
@@ -1278,7 +1278,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         const bool auraLostTarget =
             spell == -1 && face.types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("Aura")) &&
             !card->isOfferedTrigger() && allTargetsVanished(card, arrowsFrom(caster, card).size());
-        // W10-AURA-ATTACH: an Aura with only `K:Enchant:` and a target resolves as `SP$ Attach` (303.4a): it attaches,
+        // An Aura with only `K:Enchant:` and a target resolves as `SP$ Attach` (303.4a): it attaches,
         // or fizzles to the graveyard when its target is gone or can't be enchanted (608.3b). With no arrow the caster
         // picks the target; a restriction the server can't read stays by hand.
         rules::ScriptAbility auraLink;
@@ -1318,7 +1318,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 }
             }
             firstLink = face.abilities[spell];
-            // KW-OVERLOAD (CR 702.96): cast for its overload cost, the spell does its "each" text instead; it has no
+            // CR 702.96: cast for its overload cost, the spell does its "each" text instead; it has no
             // targets, so it can't fizzle for lack of them.
             if (card->isOverloaded() && face.svars.contains(rules::kOverloadSpellSVar)) {
                 firstLink = rules::ScriptAbility::parse(face.svars.value(rules::kOverloadSpellSVar));
@@ -1349,8 +1349,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // `Player.!IsRemembered` reads them, and the segment starts with them in its remembered-player set.
     RememberedCards &expansionRemembered = expansion.expansionRemembered;
     Server_Player *&targetedController = expansion.targetedController;
-    // DIG-TARGETED-OWNER: the owner of the latest link's single targeted card
-    // PLAYER-SUBJECTS S1: definedresolver::resolvePlayers does the reading; this shim hands it the planning state. A
+    // The owner of the latest link's single targeted card
+    // definedresolver::resolvePlayers does the reading; this shim hands it the planning state. A
     // form it refuses acts on nobody and is reported once planning reaches the next link (definedRefusal).
     QString &definedRefusal = expansion.definedRefusal;
 
@@ -1396,7 +1396,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         expansion.unlessRememberDamaged; // a paid UnlessCost$ skipped a RememberDamaged$ link: it damaged nobody
     expansion.expandedSvars = face.svars;
     QMap<QString, QString> &expandedSvars = expansion.expandedSvars;
-    // EXCESS-DAMAGE: SVars an earlier link of this chain stores (ExcessSVar$), which the links after it read. The value
+    // SVars an earlier link of this chain stores (ExcessSVar$), which the links after it read. The value
     // is a placeholder here, as on the support side: only its presence matters while the chain is expanded.
     // SPLICE: the SVars of the cards spliced onto this spell, read for their own links (a name the host or another
     // spliced card also uses is prefixed for it, see rules::spliceChain).
@@ -1429,7 +1429,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     QMap<int, rules::ManaPool> &unlessPoolLeft =
         expansion.unlessPoolLeft; // payer id -> pool after the payments planned so far
     int &unlessQuestions =
-        expansion.unlessQuestions; // #2351: unless questions reached so far, in plan order (names their re-ask answers)
+        expansion.unlessQuestions; // Unless questions reached so far, in plan order (names their re-ask answers)
     const auto takeUnlessMana = [&expansion](const PromptSpec &spec, const rules::Cost &owedCost,
                                              const QString &costText, Server_Player *payer, int question,
                                              bool mayAskAgain, QStringList &keys, bool &paid) {
@@ -1509,7 +1509,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
     }
     if (!(wardOffer && choiceResolvedToNoOp)) {
-        // STATIC-OPTIONAL-COST: the payer paid an optional additional cost by hand, so the server asks whether it was
+        // The payer paid an optional additional cost by hand, so the server asks whether it was
         // as the spell resolves; the links read the answer (rules::optionalPaidGateOf, Count$OptionalGenericCostPaid).
         if (!card->isOfferedAbility() && !card->isOfferedTrigger() && !prompts.castProbe &&
             rules::readsOptionalCostPaid(face)) {
@@ -1522,7 +1522,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             }
             card->setOptionalCostPaid(keys.first() == QLatin1String("paid") ? 1 : 0);
         }
-        // KW-BARGAIN / KW-TEAMWORK: when the server didn't take the additional cost itself (it was paid by hand, or
+        // When the server didn't take the additional cost itself (it was paid by hand, or
         // not at all), it asks whether it was paid as the spell resolves; the links read the answer (Condition$
         // Bargain, Count$Bargained, Count$Teamwork).
         const bool askBargain = card->getBargained() < 0 && rules::readsBargainedState(face);
@@ -1558,7 +1558,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 linkexpand::expandLink(
                     expansion, rules::ScriptAbility::parse(expandFace->svars.value(QStringLiteral("GiftAbility"))), 0);
                 // Mode$ GiveGift: the gift promised at cast time is given to the promised opponent now. A cast probe
-                // only builds the chain, so it gives nothing. #4646: noted when the plan commits, so a pause or
+                // only builds the chain, so it gives nothing. Noted when the plan commits, so a pause or
                 // refusal later in planning gives no gift.
                 if (game && !prompts.castProbe) {
                     expansion.deferredNotes.append([g = game, giverId = caster->getPlayerId()](GameEventStorage &) {
@@ -1604,14 +1604,14 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         return prompts.refusal; // empty when cursor->needed holds the question to ask
     }
     if (prompts.castProbe) {
-        return QString(); // MODES-AT-CAST: only the questions were wanted; nothing has changed
+        return QString(); // Only the questions were wanted; nothing has changed
     }
 
     // Partition chain into a supported prefix to run and a manual tail to finish by hand.
     // Once an unsupported link is encountered, stop running links so hidden-zone ordering,
     // Remembered/ParentTarget dependencies, and target legality cannot desync.
     QList<rules::ScriptAbility> supportedLinks;
-    QList<rules::ScriptAbility> linkGates;         // CONDITION-GATE: each supported link as written, with its gate
+    QList<rules::ScriptAbility> linkGates;         // Each supported link as written, with its gate
     QList<resolvesegment::LateLink> supportedLate; // review-G6-L3: the supported links the plan expands late
     QList<int> targetedIdx;                        // indexes into supportedLinks of the links with ValidTgts$
     // Kept for TargetDamageSource planning; always false under prefix-stop.
@@ -1620,7 +1620,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     bool skippedHasTarget = false;
     QStringList skippedClears; // `ClearNotedCardsFor$` names in the part left to the players
     const QString spellDisplayName = nameOf(card);
-    // EXCESS-DAMAGE: an earlier link stores excess damage in an SVar (ExcessSVar$), which later links read. The
+    // An earlier link stores excess damage in an SVar (ExcessSVar$), which later links read. The
     // partition judges each link with the SVars the links before it produce, as the support side does.
     QMap<QString, QString> chainSvars = face.svars;
     for (auto it = splicedSvars.cbegin(); it != splicedSvars.cend(); ++it) {
@@ -1632,7 +1632,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         const rules::ScriptAbility &link = chain.at(at);
         rules::ScriptAbility judged = link;
         if (rules::CardEffectsLinkSpec(link).has__RepeatPass()) {
-            // #2900: the marker's own targets were moved to the TargetOnly link ahead of the first pass. It is judged
+            // The marker's own targets were moved to the TargetOnly link ahead of the first pass. It is judged
             // with them, or a pass that reads Targeted looks as if it had no target and the loop ends after one pass.
             const rules::ScriptAbility lead =
                 chain.value(at - rules::CardEffectsLinkSpec(link).__RepeatLinks().toInt());
@@ -1694,7 +1694,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     }
     if (!skippedClears.isEmpty() && !supportedLinks.isEmpty() && !repeatPass.contains(int(supportedLinks.size()))) {
         // The notes are kept for the whole game by a name several cards share, so the clear still runs when the players
-        // finish the rest by hand (#3327).
+        // finish the rest by hand.
         const rules::ScriptAbility clear = rules::LinkBuilder::db("Bookkeeping")
                                                .param("ClearNotedCardsFor", skippedClears.join(QLatin1Char(',')))
                                                .build();
@@ -1708,7 +1708,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     }
 
     // Targets come from the caster's arrows. Arrows are deleted as soon as their cards move, so the targets are
-    // read once, here. Each targeted link gets its own set (TGT-LINKS): one link takes every arrow, several links
+    // read once, here. Each targeted link gets its own set: one link takes every arrow, several links
     // split them by declaration order or, when the split is open, by a PICK_MODE question per link.
     Target target;            // the first target of the link being planned; single-target effects use only this
     QList<Target> allTargets; // every target of that link, in arrow order
@@ -1840,7 +1840,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 anyChosen = anyChosen || chosen;
                 allChosen = allChosen && chosen;
             }
-            // T5-TARGET-CONSTRAINTS: a `TargetsAtRandom$` link picks from the legal targets at resolve, so an
+            // A `TargetsAtRandom$` link picks from the legal targets at resolve, so an
             // untargeted spell whose links are all random doesn't need arrows at all.
             bool allRandom = !targetedIdx.isEmpty();
             for (const int index : targetedIdx) {
@@ -1986,7 +1986,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                     if (hi > 0) {
                         if (rules::CardEffectsLinkSpec(link).targetsAtRandom().trimmed() == QLatin1String("True")) {
-                            // T5-TARGET-CONSTRAINTS: the card picks its targets at random; the server
+                            // The card picks its targets at random; the server
                             // makes the pick with its own RNG instead of asking anyone.
                             if (!rng) {
                                 return QStringLiteral("can't pick a target at random; resolve it by hand");
@@ -2096,7 +2096,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 };
                 // CR 608.2b: an arrow drawn for this link whose target is illegal now is a target the spell lost
                 // (hexproof in response, protection, stopped matching), not a missing arrow. Each arrow remembers which
-                // targeted links accepted it when drawn, so an arrow that never fitted this link (#4418, e.g. the
+                // targeted links accepted it when drawn, so an arrow that never fitted this link (e.g. the
                 // fallback split giving a creature arrow to an artifact link) stays refused. Arrows whose legality
                 // couldn't be judged at draw (offered triggers, activated/unchosen Charms, modal or gated chains)
                 // stay excusable so CR 608.2b partial resolution doesn't regress.
@@ -2135,7 +2135,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             .arg(arrows.size());
                     // Every target the spell was given, in the order chosen: the arrows still drawn and the targets
                     // that left. They are split over the links together (splitTargets), so a lost target leaves its own
-                    // link empty and no other link's target moves up into its place (CR 608.2b, #4692).
+                    // link empty and no other link's target moves up into its place (CR 608.2b).
                     // A link dropped from the chain shifts the links counted when the arrows were drawn.
                     const bool drawnLinksUsable = expansion.noOpPlayerTargets == 0;
                     const quint64 allLinks =
@@ -2407,7 +2407,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     QList<Target> found;
                     QList<const Server_Arrow *> kept;
                     const rules::ScriptAbility &rangeLink = supportedLinks.at(ranges.at(i).index);
-                    // T5-TARGET-KEYS: the controller of the latest targeted link's one target, for
+                    // The controller of the latest targeted link's one target, for
                     // `TargetsWithDefinedController$ ParentTargetedController` (an untargeted link's parent is
                     // the latest targeted one).
                     Server_Player *parentTargetController = nullptr;
@@ -2424,7 +2424,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     }
                     if (rules::CardEffectsLinkSpec(rangeLink).targetsAtRandom().trimmed() == QLatin1String("True") &&
                         rangeLink.api != QLatin1String("Counter")) {
-                        // T5-TARGET-CONSTRAINTS: the card picks its targets at random; the arrows only fix
+                        // The card picks its targets at random; the arrows only fix
                         // how many. Replace them with a random pick from the legal ones.
                         if (!rng) {
                             return QStringLiteral("can't pick a target at random; resolve it by hand");
@@ -2568,7 +2568,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
     }
 
-    // REPEAT-TARGETED: a RepeatEach over `DefinedCards$ Targeted | DirectRemembered` was kept as a marker; now the
+    // A RepeatEach over `DefinedCards$ Targeted | DirectRemembered` was kept as a marker; now the
     // targets are read it becomes one pass of its chain per target card, tagged like any other repeat so the passes
     // undo as one unit. Every index-keyed table after the marker moves with it.
     for (int marker = 0; marker < supportedLinks.size(); ++marker) {
@@ -2615,7 +2615,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     linkSpec.rememberChanged().trimmed() == QLatin1String("True") ||
                     linkSpec.rememberTargets().trimmed() == QLatin1String("True"));
         };
-        // REPEAT-REMEMBERED: `Remembered`, or a `DirectRemembered` that isn't the targeted producer's own list, reads
+        // `Remembered`, or a `DirectRemembered` that isn't the targeted producer's own list, reads
         // the cards the planner remembers (Destroy/DestroyAll/Discard/Sacrifice). The marker stays in the chain and
         // is spliced when the planning loop reaches it; here only the one-pass chain is checked.
         bool inPlanningLoop = plan.fromRemembered && !plan.directRemembered;
@@ -2645,7 +2645,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             inPlanningLoop = producer < 0 || remembering != producer;
         }
         if (inPlanningLoop) {
-            // VOTE-COUNTS: `Votes` is a number once the pass card's count is inlined (below), so it is read as one.
+            // `Votes` is a number once the pass card's count is inlined (below), so it is read as one.
             QMap<QString, QString> voteSvars = face.svars;
             if (plan.amountFromVotes) {
                 voteSvars.insert(QStringLiteral("Votes"), QStringLiteral("Number$0"));
@@ -2670,7 +2670,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         const rules::ScriptAbility &producerLink = supportedLinks.at(producer);
         const QList<Target> found = linkTargets.value(producer);
         if (plan.over == rules::RepeatEachPlan::Over::Players) {
-            // REPEAT-TARGETED-PLAYERS: `Targeted`, `TargetedAndYou`, `TargetedController`: one pass per player the
+            // `Targeted`, `TargetedAndYou`, `TargetedController`: one pass per player the
             // earlier link's targets name (a card target names its controller), the caster last for AndYou.
             const rules::PlayerSpec::Kind kind = rules::PlayerSpec::parse(plan.playersForm).kind;
             QList<Server_Player *> named;
@@ -2795,7 +2795,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             marker += int(spliced.size()) - 1;
             continue;
         }
-        // MIXED-TARGETS: `ValidTgts$ Any` (cards and players) is looped one pass per chosen target; each pass binds
+        // `ValidTgts$ Any` (cards and players) is looped one pass per chosen target; each pass binds
         // its own target as the Remembered subject, a card or a player.
         const bool mixedTargets =
             rules::TargetSpec::parse(rules::CardEffectsLinkSpec(producerLink).validTgts()).players !=
@@ -2938,7 +2938,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         marker += int(spliced.size()) - 1; // the spliced links aren't markers
     }
 
-    // WARD-PICK: a target answered in a prompt (a Charm mode, an offered trigger, an Aura with no arrow) becomes a
+    // A target answered in a prompt (a Charm mode, an offered trigger, an Aura with no arrow) becomes a
     // target just like one an arrow names, so each Ward on a permanent an opponent controls asks the spell's controller
     // to pay now. There is no stack to put the Ward trigger on while this spell resolves, so the payment is asked
     // inline; declined, the spell is countered and nothing else of it happens. An empty payment plan is not a refusal:
@@ -3038,7 +3038,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
     }
 
-    // COUNTER-UNLESS: "counter target spell unless its controller pays" (and any targeted link with UnlessPayer$
+    // "counter target spell unless its controller pays" (and any targeted link with UnlessPayer$
     // TargetedController): the controller of the target answers an UNLESS_PAY prompt now that the targets are read.
     // Paying drops the link (UnlessSwitched$: declining does); the rest of the spell still happens. A payer who has
     // left the game never pays. A link that takes no target of its own pays for the chain's latest target (the check
@@ -3216,7 +3216,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         targetedIdx.removeAll(sub);
     }
 
-    // T8-RADIANCE: one spread for every API, before any effect reads its targets (the later links that name them
+    // One spread for every API, before any effect reads its targets (the later links that name them
     // through ParentTarget see the spread set too).
     for (auto it = linkTargets.begin(); it != linkTargets.end(); ++it) {
         if (it.key() >= int(supportedLinks.size())) {
@@ -3334,7 +3334,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     seg.teamworkBefore = teamworkBefore;
     seg.optionalCostBefore = optionalCostBefore;
     seg.xPaidBefore = xPaidBefore;
-    seg.deferredNotes = std::move(expansion.deferredNotes); // #4646: they run when the segment commits
+    seg.deferredNotes = std::move(expansion.deferredNotes); // They run when the segment commits
     evalScope.reset();
     const QString result = runResolveSegment(seg, ges, recordOut, warningOut, prompts);
     bargainedCommitted = seg.bargainedCommitted;
@@ -3343,7 +3343,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
 
 void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment moment)
 {
-    // TOKEN-ATEOT: what is due at this moment. A permanent that is no longer the object the duty names (it left the
+    // What is due at this moment. A permanent that is no longer the object the duty names (it left the
     // battlefield and came back, or the move was undone) is skipped; the duty is spent either way. It is looked for on
     // every battlefield: a change of controller does not end the duty (CR 603.7c), and the card goes to its owner.
     const rules::CardScriptLibrary *library =
@@ -3525,7 +3525,7 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
             }
         }
         {
-            // #2269: an `AtEOT$ Destroy` duty destroys the permanent (Mode$ Destroyed); a sacrifice or exile does not.
+            // An `AtEOT$ Destroy` duty destroys the permanent (Mode$ Destroyed); a sacrifice or exile does not.
             const Server_Game::DestroyScope destroying(game, what == EndStepDuty::What::Destroy);
             effectsupport::leaveBattlefield(ges, controller, owner, {token}, destination, destinationX);
         }
@@ -3551,7 +3551,7 @@ void runEndStepDuties(Server_Game *game, GameEventStorage &ges, DutyMoment momen
     if (!undoStep.leftBattlefield.isEmpty()) {
         if (CombatAdvance *advance = game->activeCombatAdvance(); advance && advance->blockedBy.isEmpty()) {
             advance->blockedBy =
-                QStringLiteral("a delayed trigger of the step change moved a permanent"); // COMBAT-UNDO
+                QStringLiteral("a delayed trigger of the step change moved a permanent");
         }
         game->offerTriggers(ges); // dies / leaves triggers of what just left
     }

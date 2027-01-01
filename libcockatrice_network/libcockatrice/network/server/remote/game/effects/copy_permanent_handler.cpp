@@ -133,7 +133,7 @@ CardRulesState::CopyMods loadMods(const ResolveUndoStep &step)
     return step.data.value(kBeforeMods).value<CardRulesState::CopyMods>();
 }
 
-/// COPY-PARENT-TARGET: `Defined$ Targeted` with no `ValidTgts$` of its own copies what an earlier link targeted.
+/// `Defined$ Targeted` with no `ValidTgts$` of its own copies what an earlier link targeted.
 bool inheritsTarget(const rules::CopySpec &spec)
 {
     return (spec.api == rules::CopySpec::Api::CopyPermanent || spec.api == rules::CopySpec::Api::Clone) &&
@@ -151,7 +151,7 @@ bool pumpIsKeywords(const rules::CopySpec &spec)
 
 /// @p card's facts for a copy link, with the type, colour or name an earlier ChooseType / ChooseColor / NameCard link
 /// of this spell chose applied, so `ChosenType` / `ChosenColor` / `NamedCard` selectors in `Choices$` or `CloneTarget$`
-/// read it (CHOOSE-TYPE-SPELLS).
+/// read it.
 rules::CardFacts copyFactsOf(const EffectPlanContext &ctx, Server_Card *card, bool youControl, Server_Card *source)
 {
     rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, youControl, card == source);
@@ -441,7 +441,7 @@ bool isTokenPermanent(const rules::CardScriptLibrary &library, const Server_Card
     return facts.tokenKnown && facts.isToken && !card->getCopyOf().isEmpty();
 }
 
-/// COPY-LKI (CR 608.2h): the copiable values of the event card once it is no longer the permanent that set the trigger
+/// CR 608.2h: the copiable values of the event card once it is no longer the permanent that set the trigger
 /// off. A card that left the battlefield has them on record, a token and a copy too. For any other event they are the
 /// card's own script, provided the last-known facts show it then was that plain card: not a token, not a copy or face
 /// down (no name), and with the printed types and mana value (not another face).
@@ -574,7 +574,7 @@ public:
     }
 
     /// `WithCountersType$` / `WithCountersAmount$`: the new tokens enter with these counters. The board's counter
-    /// lines are applied as they enter (COUNTER-WRITERS), so the effect keeps what they need to work them out.
+    /// lines are applied as they enter, so the effect keeps what they need to work them out.
     void armCounters(Server_Game *_game,
                      const rules::CardScriptLibrary *_library,
                      const QList<Server_Player *> &_players,
@@ -715,7 +715,7 @@ public:
     }
 
 private:
-    /// IMPRINT-TOKENS: the tokens this execute() made join the source's imprinted set
+    /// The tokens this execute() made join the source's imprinted set
     /// (effectsupport::imprintMadeTokens, the policy the Token link shares). A RepeatEach pass adds to the set, so
     /// every pass's tokens are imprinted.
     void imprintMade(ResolveUndoStep &undoStep) const
@@ -806,7 +806,7 @@ public:
     {
         source = _source;
     }
-    /// T8-506: `Duration$ UntilUnattached` / `UntilHostLeavesPlay`: the copy lasts while the ability's source stays.
+    /// `Duration$ UntilUnattached` / `UntilHostLeavesPlay`: the copy lasts while the ability's source stays.
     bool lastsWhileSource() const
     {
         return spec.duration == rules::CopySpec::Duration::UntilUnattached ||
@@ -837,7 +837,7 @@ public:
         } else if (untilNextTurn) {
             tempDuration = serverrules::Duration::untilTurnOf(abilityController->getPlayerId());
         } else if (whileSource && source) {
-            // T8-506: lasts while the source stays (attached to this card, or on the battlefield); the sweep in
+            // Lasts while the source stays (attached to this card, or on the battlefield); the sweep in
             // sweeps it with the same expiredAt() check as the other temporary effects.
             serverrules::Duration duration = serverrules::Duration::whileSource(-1, false);
             duration.sourceKey = source->getSerial();
@@ -991,7 +991,7 @@ bool namesFramedBecomer(const rules::CopySpec &spec)
            !spec.cloneTargetIsValid && !spec.defined.isEmpty() && spec.validTgts.isEmpty() && spec.choices.isEmpty();
 }
 
-/// T8-506: `CloneTarget$ Triggered*` beside this link's own target: the trigger's event card (an Attached trigger's
+/// `CloneTarget$ Triggered*` beside this link's own target: the trigger's event card (an Attached trigger's
 /// host: Blade of Shared Souls) becomes a copy of the link's target.
 bool namesTriggeredBecomer(const rules::CopySpec &spec)
 {
@@ -1038,7 +1038,7 @@ bool cloneTargetIsSupported(const rules::CopySpec &spec)
         return true; // planChosenCloneOntoAll
     }
     if (spec.cloneTargetIsValid) {
-        // VALID-CLONE-TARGET: the copied card is named by `Defined$ Targeted` (an inherited target is handed over
+        // The copied card is named by `Defined$ Targeted` (an inherited target is handed over
         // by planLink); the selector names the permanents that become copies.
         return spec.defined == QLatin1String("Targeted") && spec.choices.isEmpty() && spec.targetMin != 0 &&
                spec.cloneTargetSelector.isSupported();
@@ -1512,7 +1512,7 @@ QString planValidCopy(const rules::CopySpec &spec, const EffectPlanContext &ctx,
     QList<Server_Card *> cards;
     if (zone == QLatin1String(ZoneNames::TABLE) &&
         (spec.defined.contains(QLatin1String("Chosen")) || spec.defined.contains(QLatin1String("NamedCard")))) {
-        // CHOOSE-TYPE-SPELLS: the type, colour or name an earlier ChooseType / ChooseColor / NameCard link of this
+        // The type, colour or name an earlier ChooseType / ChooseColor / NameCard link of this
         // spell chose. The shared defined-card resolver builds its facts without it, so match here instead.
         const rules::ValidSelector selector = rules::ValidSelector::parse(spec.defined.mid(6).trimmed());
         if (!selector.isSupported()) {
@@ -2445,7 +2445,7 @@ public:
         }
         QList<Server_Card *> sources;
         if (spec.tokensGatedLater) {
-            // t8-927: the tokens copy the target's types; a later gate on them reads the target.
+            // The tokens copy the target's types; a later gate on them reads the target.
             for (const EffectTarget &target : ctx.targets) {
                 sources.append(target.card);
             }
@@ -2470,7 +2470,7 @@ public:
         return reason;
     }
 
-    /// T8-506: a Clone that lasts while its source stays is tied to the ability's source permanent. One saved state
+    /// A Clone that lasts while its source stays is tied to the ability's source permanent. One saved state
     /// is all a card keeps, so a card that is already a temporary copy stays manual; so does a source that is not on
     /// the battlefield (nothing to stay).
     static QString tieSourceCopies(const EffectPlanContext &ctx, EffectPlan &out, qsizetype from)
@@ -2603,7 +2603,7 @@ public:
             }
             spec.grantedAbility = edits.join(QLatin1Char('\n'));
         }
-        // COPY-ADDED-TRIGGER: the copied card's script has neither an added trigger nor what it runs, so the copy
+        // The copied card's script has neither an added trigger nor what it runs, so the copy
         // remembers the card that gave it (grantedTriggersOf offers it in that card's name).
         if (spellFace && !spellFace->name.isEmpty() &&
             (spec.grantedAbility.startsWith(QLatin1String("T:")) ||
@@ -2655,7 +2655,7 @@ public:
             return {};
         }
         if (spec.numCopiesIsExpr) {
-            // COPY-COUNT: worked out once here; every form below reads spec.numCopies.
+            // Worked out once here; every form below reads spec.numCopies.
             int computed = 0;
             if (!effectsupport::amountOf(link, QStringLiteral("NumCopies"), ctx, &computed)) {
                 return QStringLiteral("can't work out how many copies to make; copy by hand");
@@ -2672,7 +2672,7 @@ public:
             spec.numCopies = computed;
         }
         if (spec.api == rules::CopySpec::Api::CopyPermanent && !spec.validSupportedCopy.isEmpty()) {
-            // POOL-COPY: a random card of the scripts whose front face passes the selector; the copy is then the named
+            // A random card of the scripts whose front face passes the selector; the copy is then the named
             // card's token. The draw is kept on the spell, so a replan or an undo plans the same card again.
             const auto refuse = [&](const QString &reason) {
                 gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api,
@@ -2761,7 +2761,7 @@ public:
         const QStringList targetZones = copyTargetZones(link);
         Server_Card *source = ctx.sourcePermanent;
         Server_Card *copied = nullptr;
-        bool lastKnown = false;           // COPY-LKI: read from the event's record, wherever the card is now
+        bool lastKnown = false;           // Read from the event's record, wherever the card is now
         std::optional<CopyOrigin> origin; // what is copied, once it was read
         if (targeted) {
             if (!ctx.targeted || !ctx.targetCard || !targetZones.contains(ctx.targetZone)) {
@@ -2816,7 +2816,7 @@ public:
             }
             const bool onTable = !lastKnown && copied->getZone() && copied->getZone()->getName() == ZoneNames::TABLE;
             const QString copiedName = lastKnown ? origin->name : nameOf(copied);
-            // COPY-CONTROLLER: who creates the tokens, so who owns and controls them (CR 111.2).
+            // Who creates the tokens, so who owns and controls them (CR 111.2).
             QList<Server_Player *> controllers;
             if (const QString reason = resolveCopyControllers(spec, ctx, controllers); !reason.isEmpty()) {
                 return reason;
@@ -2858,7 +2858,7 @@ public:
                     return {}; // the resolver reports the question
                 }
             }
-            // DOUBLE-TOKEN: each controller's own replacements change how many they create.
+            // Each controller's own replacements change how many they create.
             for (Server_Player *controller : controllers) {
                 int numCopies = spec.numCopies;
                 rules::CardFacts copyFacts = copiedFacts;

@@ -1,4 +1,4 @@
-// t8-064: the shared acting-player reader for controller and owner words. Player-valued keys go through
+// The shared acting-player reader for controller and owner words. Player-valued keys go through
 // PlayerSpec, so a new controller/owner form is added once instead of per effect. These scripts are made-up
 // cards in Forge's syntax; no card names are branched on.
 
@@ -152,7 +152,7 @@ TEST(T8ActingPlayerReader, NewControllerUnreadFormsStayManual)
                 .contains(QStringLiteral("newController:%1").arg(QString::fromLatin1(who))))
             << who;
     }
-    // T8-494: the controller of an imprinted card is one player the control reader names.
+    // The controller of an imprinted card is one player the control reader names.
     EXPECT_FALSE(faceReasons(QStringLiteral("A:SP$ GainControl | Defined$ Self | NewController$ ImprintedController\n"))
                      .contains(QStringLiteral("newController:")));
 }

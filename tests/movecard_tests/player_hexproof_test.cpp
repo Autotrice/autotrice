@@ -1,5 +1,5 @@
 /** @file cant_target_test.cpp
- *  @brief PLAYER-HEXPROOF: a player with hexproof, shroud or protection can't be targeted.
+ *  @brief A player with hexproof, shroud or protection can't be targeted.
  *         Real Forge scripts when FORGE_CARDSFOLDER is set, plus one made-up player-target card.
  *  @ingroup Tests
  */

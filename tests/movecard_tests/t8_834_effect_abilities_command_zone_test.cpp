@@ -1,5 +1,5 @@
 /** @file t8_834_effect_abilities_command_zone_test.cpp
- *  @brief T8-834: an Effect whose `Abilities$` carry `ActivationZone$ Command` lines and that lasts only until end of
+ *  @brief An Effect whose `Abilities$` carry `ActivationZone$ Command` lines and that lasts only until end of
  *         turn: supported, offered from the command zone, and its emblem card is taken away
  *         when the effect ends. Channel (mana ability), Frogkin Kidnapper and Quenchable Fire (`ST$` line) stay
  *         manual. Made-up names, real script shapes.

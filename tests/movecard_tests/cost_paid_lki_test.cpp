@@ -340,7 +340,7 @@ TEST_F(CostPaidLkiTest, SelfSacrificeKeepsTheLastKnownCountersForCardCounters)
     EXPECT_EQ(handSize(p), before + 3) << "Count$CardCounters.CHARGE read the 3 counters it had when sacrificed";
 }
 
-// #4660: the last-known facts of a card its own cost sacrificed are found by its serial: a stale address hint on the
+// The last-known facts of a card its own cost sacrificed are found by its serial: a stale address hint on the
 // recorded object (another card now sits at that address) neither hides them nor reads a stranger's.
 TEST_F(CostPaidLkiTest, SelfSacrificeFindsTheLastKnownCountersWhenTheRecordsAddressHintIsStale)
 {

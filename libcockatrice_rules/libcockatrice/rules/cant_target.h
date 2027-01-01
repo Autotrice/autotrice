@@ -13,7 +13,7 @@ namespace rules
 {
 
 /**
- * CANT-TARGET: `S:Mode$ CantTarget | ValidTarget$ <sel>[,Player] | ValidSource$ <sel> | ValidSA$
+ * `S:Mode$ CantTarget | ValidTarget$ <sel>[,Player] | ValidSource$ <sel> | ValidSA$
  * Spell,Activated,Triggered | Activator$ <who> | AffectedZone$ <zones>`. Whatever it names can't be the target of what
  * it names. Pure parse; the server reads the board on every targeting check, so nothing is stored and the restriction
  * ends when the static's source leaves. A param or selector it can't read is a reason and the static restricts nothing.
@@ -68,7 +68,7 @@ struct CantTargetStatic
 };
 
 /**
- * MUST-TARGET: `S:Mode$ MustTarget | ValidSA$ Spell.OppCtrl,Activated.OppCtrl | ValidTarget$ <sel> | ValidZone$
+ * `S:Mode$ MustTarget | ValidSA$ Spell.OppCtrl,Activated.OppCtrl | ValidTarget$ <sel> | ValidZone$
  * Battlefield` ("while an opponent is choosing targets for a spell or ability they control, they must choose at least
  * one <sel> on the battlefield if able", Coalition Flag). Pure parse; the server reads the board whenever the targets
  * of a spell or activated ability are read, so nothing is stored. A param, selector or zone it can't read is a reason.
@@ -97,7 +97,7 @@ struct MustTargetStatic
 };
 
 /**
- * IGNORE-PROTECTION: `Mode$ IgnoreHexproof | IgnoreShroud | Activator$ <who> | ValidEntity$ <sel>[,<player word>]`
+ * `Mode$ IgnoreHexproof | IgnoreShroud | Activator$ <who> | ValidEntity$ <sel>[,<player word>]`
  * hosted by an Effect ("until end of turn, your opponents and creatures they control with hexproof can be the targets
  * of spells and abilities you control as though they didn't have hexproof"). The targeting check skips the named
  * keyword on what ValidEntity$ names when the caster is one Activator$ names. Only the Effect-hosted form is read by
@@ -137,7 +137,7 @@ struct IgnoreProtectionStatic
 };
 
 /**
- * PLAYER-HEXPROOF: what a `S:Mode$ Continuous | Affected$ You[,...] | AddKeyword$ Hexproof|Shroud|Protection:...` line
+ * What a `S:Mode$ Continuous | Affected$ You[,...] | AddKeyword$ Hexproof|Shroud|Protection:...` line
  * gives the static's controller. Only the `You` part of `Affected$` is read; the other parts name permanents. A
  * keyword, param or condition it can't read gives nothing (the line is not `supported`).
  */
@@ -167,7 +167,7 @@ struct PlayerKeywordStatic
 };
 
 /**
- * SEARCH-RESTRICT: `S:Mode$ Continuous | Affected$ Player|Opponent|Player.Opponent|You | AddKeyword$ <keyword>` that
+ * `S:Mode$ Continuous | Affected$ Player|Opponent|Player.Opponent|You | AddKeyword$ <keyword>` that
  * changes how the affected players may search libraries: `CantSearchLibrary`, `LimitSearchLibrary` (only the top four
  * cards), or "Spells and abilities you control can't cause you to search your library." The server reads it when it
  * plans a library search. Any other param or affected player is a reason.
@@ -203,7 +203,7 @@ struct LibrarySearchStatic
 };
 
 /**
- * PLAYER-UNTAP-ADJUST: `S:Mode$ Continuous | Affected$ You|Player|Player.Opponent | AddKeyword$ UntapAdjust:<sel>:<n>`
+ * `S:Mode$ Continuous | Affected$ You|Player|Player.Opponent | AddKeyword$ UntapAdjust:<sel>:<n>`
  * ("players can't untap more than <n> <sel> during their untap steps"). The server holds the tapped matching
  * permanents of an affected active player through the untap step when more than <n> are tapped, so that player
  * untaps the <n> they choose by hand. A selector, number, param or condition it can't read is a reason.

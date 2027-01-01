@@ -167,7 +167,7 @@ public:
             // last-known facts as it was when the trigger was made.
             offer->setOfferedSourceFacts(*sourceFacts);
         }
-        // SPAWNER-REF: the reflexive trigger also keeps the record of the trigger that spawned it, for the
+        // The reflexive trigger also keeps the record of the trigger that spawned it, for the
         // `Spawner>` subjects of its Execute chain (the card that set it off, the spell it was about...).
         offer->setSpawnerEvent(spawnerEvent);
         // RememberObjects$: the offer keeps the cards and players, as they are now, so its chain reads them as
@@ -715,7 +715,7 @@ public:
                 }
             } else if (form == QLatin1String("Sacrificed") || form == QLatin1String("Discarded")) {
                 carriesCards = true;
-                // The cards an earlier link remembered, else the objects the cost payment recorded (COST-PAID-LKI).
+                // The cards an earlier link remembered, else the objects the cost payment recorded.
                 if (ctx.remembered && ctx.remembered->produced) {
                     cards = ctx.remembered->cards;
                 } else if (ctx.spell) {
@@ -862,7 +862,7 @@ public:
         };
 
         if (rules::ImmediateTriggerLinkSpec(link).rememberEach().trimmed() == QLatin1String("True")) {
-            // REMEMBER-EACH: one "when you do" trigger per remembered object, each carrying only that object. The
+            // One "when you do" trigger per remembered object, each carrying only that object. The
             // remembered amount is not used again to multiply them: TriggerAmount$ is a number the chain reads, not
             // a count of triggers here. Nothing remembered makes no trigger at all.
             for (const QPointer<Server_ArrowTarget> &target : carried) {

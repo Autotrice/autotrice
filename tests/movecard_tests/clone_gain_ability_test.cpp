@@ -316,7 +316,7 @@ TEST_F(CloneGainAbilityTest, OtherFormsAreRefusedAndChangeNothing)
     startGame();
     Server_Card *sub = put(players[0], "Test Sub");
     Server_Card *forest = put(players[1], "Test Forest");
-    // t8-094: a temporary duration is read (the temp-copy record reverts the copy); a false value is still refused.
+    // A temporary duration is read (the temp-copy record reverts the copy); a false value is still refused.
     for (const char *line : {"AB$ Clone | Cost$ T | ValidTgts$ Land | GainThisAbility$ False"}) {
         EffectPlan plan;
         EXPECT_FALSE(planClone(*this, QString::fromLatin1(line), sub, forest, plan).isEmpty()) << line;

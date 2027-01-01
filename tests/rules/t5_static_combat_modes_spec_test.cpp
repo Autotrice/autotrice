@@ -63,7 +63,7 @@ TEST(T5StaticCombatModes, CantAttackSelfIsAutomated)
 }
 
 // Giant Turtle / Halls of Mist: "attacked during its controller's last turn" is read from the turn history's
-// per-controller record of last turn's attackers (TurnHistory::attackersLastTurnByController; automated by #2042).
+// per-controller record of last turn's attackers (TurnHistory::attackersLastTurnByController).
 TEST(T5StaticCombatModes, CantAttackAttackedLastTurnIsRead)
 {
     expectSupported(QStringLiteral("Mode$ CantAttack | ValidCard$ Card.Self+attackedLastTurn"));
@@ -107,7 +107,7 @@ TEST(T5StaticCombatModes, CantBlockByScriedThisTurnIsRead)
                     QStringLiteral("SVar:X:Count$YouScryThisTurn\n"));
 }
 
-// Hooded Horror: the most creatures any one player controls is a board property, read since t8-004.
+// Hooded Horror: the most creatures any one player controls is a board property, read.
 TEST(T5StaticCombatModes, CantBlockByMostCreatures)
 {
     expectSupported(

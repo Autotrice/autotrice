@@ -659,7 +659,7 @@ TEST_F(DurationEffectsTest, ASecondTurnBoundControlEffectIsRefusedAndTheFirstSti
     EXPECT_EQ(tableSize(players[0]), 0);
 }
 
-// cockatrice-commander#1225: clients are told when the lasting effects change, with the whole list, once per change.
+// Clients are told when the lasting effects change, with the whole list, once per change.
 TEST_F(DurationEffectsTest, ClientsAreToldWhenAnEmblemArrivesAndLeaves)
 {
     startGame();
@@ -704,7 +704,7 @@ TEST_F(DurationEffectsTest, ClientsAreToldWhenAnEmblemArrivesAndLeaves)
     QList<QStringList> undone;
     GameCommand undoCmd;
     undoCmd.MutableExtension(Command_UndoResolve::ext);
-    // #2131: the tap is an undo entry of its own; undoing it changes no effect, so it sends none.
+    // The tap is an undo entry of its own; undoing it changes no effect, so it sends none.
     QList<QStringList> untapped;
     ASSERT_EQ(run(undoCmd, untapped), Response::RespOk);
     EXPECT_FALSE(bear->getTapped());

@@ -279,7 +279,7 @@ TEST(KeywordGrantRealCards, DisplayedKeywordGrantsAreNoLongerRefused)
     }
 }
 
-// #3598: the server reads the commanders' colour identity, so Commander's Plate is no longer refused.
+// The server reads the commanders' colour identity, so Commander's Plate is no longer refused.
 TEST(KeywordGrantRealCards, ProtectionFromColorsOutsideTheCommanderIdentityIsRead)
 {
     CardFace face;
@@ -332,7 +332,7 @@ TEST(KeywordGrantJ2a, ShownKeywordsAreGrantableAndManualFamiliesReportTheirReaso
         EXPECT_TRUE(j2aReasons(line.constData()).isEmpty())
             << kw << ' ' << j2aReasons(line.constData()).join(',').toStdString();
     }
-    // GRANTED-KW-MANUAL: these triggered families used to pass as informational and silently did nothing; the static
+    // These triggered families used to pass as informational and silently did nothing; the static
     // now reports the family by name so the support badge tells the player to apply the trigger by hand.
     for (const char *kw : {"Annihilator:2", "Afflict:3", "Modular:1", "Afterlife:1", "Poisonous:3", "Absorb:1"}) {
         const QByteArray line = QByteArray("Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ ") + kw;

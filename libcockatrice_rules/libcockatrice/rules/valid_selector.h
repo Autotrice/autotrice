@@ -87,7 +87,7 @@ struct CardFacts
     bool ownerKnown = false;
     bool youOwn = false; ///< owned by the player resolving the effect: the shortcut for `ownerId == you`
     int ownerId = -1;    ///< the owner's player id, -1 when not known
-    /// OWNED-BY: the player ids an `OwnedBy <player spec>` property can name, filled by the caller that resolves
+    /// the player ids an `OwnedBy <player spec>` property can name, filled by the caller that resolves
     /// the selector. -1 means that player is not known there, so the property answers Unknown, never No.
     struct OwnedByIds
     {
@@ -110,10 +110,10 @@ struct CardFacts
     int nextOpponentLeftId = -1;
     /// `ControlledBy ChoosingPlayer`: the player who made the charm / choice being resolved; -1 where not read.
     int choosingPlayerId = -1;
-    /// OWNED-BY: the player whose turn it is, for `OwnedBy Player.Active` / `ControlledBy Player.Active`. -1 where
+    /// The player whose turn it is, for `OwnedBy Player.Active` / `ControlledBy Player.Active`. -1 where
     /// the caller did not read the game's active player.
     int activePlayerId = -1;
-    /// CONTROLLER-REFS: whether the card's controller has three or more poison counters (`ControlledBy
+    /// Whether the card's controller has three or more poison counters (`ControlledBy
     /// Opponent.IsCorrupted`, `Player.IsCorrupted`). Known only where the caller read the controller's counters.
     bool controllerIsCorruptedKnown = false;
     bool controllerIsCorrupted = false;
@@ -131,7 +131,7 @@ struct CardFacts
     /// property answers Unknown, never No.
     bool controllerPermanentCountsKnown = false;
     QHash<QString, int> controllerPermanentCounts;
-    /// CONTROLLER-REFS: the players a `ControlledBy <player spec>` / `OwnedBy <player spec>` /
+    /// The players a `ControlledBy <player spec>` / `OwnedBy <player spec>` /
     /// `EnteredUnder <player spec>` property names beyond OwnedByIds. Empty / -1 means the caller did not resolve
     /// that player, which answers Unknown, never No.
     QList<int> rememberedPlayerIds; ///< the players an Effect remembered (`RememberedPlayerCtrl` / `...Own`)
@@ -139,19 +139,19 @@ struct CardFacts
     /// (notedPlayersKnown). A name absent from the map is the empty set; without the read the answer is Unknown.
     bool notedPlayersKnown = false;
     QHash<QString, QList<int>> notedPlayers;
-    /// ENCHANTED-PLAYER: sourceKnown says the facts were built with a source, so an Aura attached to nothing is a
+    /// sourceKnown says the facts were built with a source, so an Aura attached to nothing is a
     /// firm No. sourceEnchantedPlayerId is the player the source is attached to; sourceHostControllerId is the
     /// controller of the permanent it is attached to (Forge's EnchantedController reads only a permanent host).
     bool sourceKnown = false;
     int sourceEnchantedPlayerId = -1;
     int sourceHostControllerId = -1;
-    /// ENTERED-UNDER: the player who controlled the card when it entered its current zone (Forge's turnInController:
+    /// The player who controlled the card when it entered its current zone (Forge's turnInController:
     /// for a permanent, the player whose battlefield it entered). -1 where the server did not read it.
     int enteredUnderId = -1;
-    /// TRIGGERED-CONTROLLER: the controller of the trigger's card, of the thing its effect was aimed at, and of the
+    /// The controller of the trigger's card, of the thing its effect was aimed at, and of the
     /// triggering spell or ability; -1 outside a trigger that supplies them.
     int triggeredCardControllerId = -1;
-    /// SHARES-OWNER: the owner of the trigger's card (`sharesOwnerWith TriggeredCard`); -1 where not read.
+    /// The owner of the trigger's card (`sharesOwnerWith TriggeredCard`); -1 where not read.
     int triggeredCardOwnerId = -1;
     int triggeredTargetControllerId = -1;
     int triggeredSourceControllerId = -1;
@@ -165,7 +165,7 @@ struct CardFacts
     bool onStackZone = false; ///< I-009: the object is on a stack (`inZoneStack`); a spell or an ability token alike
     /// J5e: with onStackZone, the object is an ability token (activated or triggered), not a spell: the `Spell` base.
     bool abilityOnStack = false;
-    /// STACK-OBJECTS: with abilityOnStack, the token is an activated ability (not a triggered one): the `Activated`
+    /// With abilityOnStack, the token is an activated ability (not a triggered one): the `Activated`
     /// and `Triggered` bases of a `ValidStack$` selector.
     bool activatedAbilityOnStack = false;
     bool targetPlayerKnown = false;  ///< controlledByTarget is meaningful (the effect has a player target)
@@ -212,7 +212,7 @@ struct CardFacts
     bool spawnerPlayerKnown = false;
     bool controlledBySpawnerPlayer = false;
     /// `ControlledBy Remembered`: controlled by a player an Effect remembered (`RememberObjects$ TriggeredPlayer`).
-    /// rememberedPlayerKnown is true only while that effect's own static is judged (COMBAT-RESTRICT, P/T, keyword
+    /// rememberedPlayerKnown is true only while that effect's own static is judged (P/T, keyword
     /// computes); controlledByRememberedPlayer is then whether this card's controller is one of those players.
     bool rememberedPlayerKnown = false;
     bool controlledByRememberedPlayer = false;
@@ -241,26 +241,26 @@ struct CardFacts
     bool basePowerKnown = false;
     int basePower = 0;
     int baseToughness = 0;
-    /// t8-697: the printed loyalty (`baseLoyaltyEQX`); 0 on a card without one, unknown when it is `X`.
+    /// The printed loyalty (`baseLoyaltyEQX`); 0 on a card without one, unknown when it is `X`.
     bool baseLoyaltyKnown = false;
     int baseLoyalty = 0;
     bool cmcKnown = false; ///< cmc is meaningful (the card's script is known, or it is a token or face-down: 0)
     int cmc = 0;
     bool keywordsKnown = false; ///< keywords lists the card's keywords (a battlefield permanent: its current ones)
-    /// KEYWORD-FACTS: the list may be missing keywords (a grant could not be read). A keyword in the list still counts,
+    /// The list may be missing keywords (a grant could not be read). A keyword in the list still counts,
     /// but one not in it answers Unknown, for `withX` and `withoutX` alike.
     bool keywordsIncomplete = false;
     QStringList keywords; ///< keyword names as written after `K:`, e.g. "Flying", "Protection:Card.Red"
     bool attacking = false;
-    /// COMBAT-REQS-2: `DefenderCtrl`: controlled by the player the attack is aimed at. defenderKnown is false except
+    /// `DefenderCtrl`: controlled by the player the attack is aimed at. defenderKnown is false except
     /// when a combat restriction is judged for one attack, which makes the property unanswerable.
     bool defenderKnown = false;
     bool defenderCtrl = false;
     bool blockingKnown = false; ///< blocking is meaningful; the server's combat state is not visible to factsOf
     bool blocking = false;
-    bool unblockedKnown = false; ///< KW-NINJUTSU: unblocked is meaningful (set from the server's combat state)
+    bool unblockedKnown = false; ///< Unblocked is meaningful (set from the server's combat state)
     bool unblocked = false;      ///< an attacking creature no blockers were declared for
-    /// COMBAT-SELECTOR-PROPS: `blocked`: an attacking creature blockers were declared for (stays true after they
+    /// `blocked`: an attacking creature blockers were declared for (stays true after they
     /// leave).
     bool blockedKnown = false;
     bool blocked = false;
@@ -282,7 +282,7 @@ struct CardFacts
     bool turnedFaceUpKnown = false;
     bool turnedFaceUp = false;
     bool blockedThisTurn = false;
-    /// BLOCKED-SINCE-UPKEEP: `blockedOrBeenBlockedSinceYourLastUpkeep`: the card blocked or was blocked since the end
+    /// `blockedOrBeenBlockedSinceYourLastUpkeep`: the card blocked or was blocked since the end
     /// of a player's last upkeep (TurnHistory::blockedSinceUpkeep). Known where the turn history is read.
     bool blockedSinceUpkeepKnown = false;
     bool blockedOrBeenBlockedSinceUpkeep = false;
@@ -327,11 +327,11 @@ struct CardFacts
     bool attackingYourPermanent = false; ///< the attack is on your planeswalker or battle, not on you
     bool attackingYouIsDirect = false;   ///< `attackingYou` means the player alone (an attack declaration's gate)
 
-    /// COMBAT-REFS-LKI: whether the card attacked "you" or a planeswalker/battle you control earlier in the turn, even
+    /// Whether the card attacked "you" or a planeswalker/battle you control earlier in the turn, even
     /// if it has since left combat (`attackingYouOrYourPWLKI`).
     bool attackingYouLkiKnown = false;
     bool attackingYouLki = false;
-    /// COMBAT-REFS: what a caller read of the card's place in the current combat, for the combat-reference forms
+    /// What a caller read of the card's place in the current combat, for the combat-reference forms
     /// (`attacking <player spec>`, `IsGoaded`, `enlisted`, `attackingAlone`, `blockingAlone`, `attackersBandedWith`,
     /// `hadToAttackThisCombat`, `TriggeredAttackers`, `attackedYouThisTurn`). Each form answers Unknown unless its
     /// Known flag is set: a caller that did not read the combat state never says "no".
@@ -361,10 +361,10 @@ struct CardFacts
         bool isTriggeredAttacker = false;
         bool attackedYouThisTurnKnown = false;
         bool attackedYouThisTurn = false;
-        /// ATTACKED-THIS-COMBAT: how many creatures were declared as attackers in the combat now going on
+        /// How many creatures were declared as attackers in the combat now going on
         /// (`attackedThisCombat <op><n>`), from the turn history's per-combat count. -1 where the history is not read.
         int attackersThisCombat = -1;
-        /// T6-SEL-COMBAT-REFS: the card blocks an attacker controlled by the resolving player
+        /// The card blocks an attacker controlled by the resolving player
         /// (`blockingCreatureYouCtrl`), or an attacker the source is attached to (`blockingEnchanted` /
         /// `blockingEquipped`; the facts carry one attachment relation, the call site's source).
         bool blockingYouCtrlKnown = false;
@@ -386,7 +386,7 @@ struct CardFacts
     bool copiedSpellKnown = false;
     bool copiedSpell = false;
     bool isEmblem = false; ///< CR 114.5: an emblem rather than a card or permanent
-    /// ALT-S3: `kicked`: the spell was cast with its kicker paid. kickedKnown is false for a card whose cast the server
+    /// `kicked`: the spell was cast with its kicker paid. kickedKnown is false for a card whose cast the server
     /// did not see paid (manual play), which makes the property unanswerable.
     bool kickedKnown = false;
     bool kicked = false;
@@ -411,23 +411,23 @@ struct CardFacts
     /// spent at its controller's next untap step). exertedKnown is false where the card state is not read.
     bool exertedKnown = false;
     bool exerted = false;
-    /// KW-EVOKE: `evoked`: the spell was cast for its evoke cost (CR 702.74). evokedKnown is false where the server's
+    /// `evoked`: the spell was cast for its evoke cost (CR 702.74). evokedKnown is false where the server's
     /// card state is not read; on the server a card it never saw evoked is not evoked.
     bool evokedKnown = false;
     bool evoked = false;
-    /// KW-BLITZ: `blitzed`: the permanent was cast for its blitz cost (CR 702.152); known as evokedKnown is.
+    /// `blitzed`: the permanent was cast for its blitz cost (CR 702.152); known as evokedKnown is.
     bool blitzedKnown = false;
     bool blitzed = false;
-    /// KW-DASH: `dashed`: the permanent was cast for its dash cost (CR 702.109); known as evokedKnown is.
+    /// `dashed`: the permanent was cast for its dash cost (CR 702.109); known as evokedKnown is.
     bool dashedKnown = false;
     bool dashed = false;
-    /// KW-IMPENDING: `impended`: the permanent was cast for its impending cost (CR 702.176); known as evokedKnown is.
+    /// `impended`: the permanent was cast for its impending cost (CR 702.176); known as evokedKnown is.
     bool impendedKnown = false;
     bool impended = false;
-    /// KW-WARP: `warped`: the permanent was cast for its warp cost (CR 702.185); known as evokedKnown is.
+    /// `warped`: the permanent was cast for its warp cost (CR 702.185); known as evokedKnown is.
     bool warpedKnown = false;
     bool warped = false;
-    /// KW-WEBSLINGING: `webSlinged`: the spell was cast for its web-slinging cost; known as evokedKnown is.
+    /// `webSlinged`: the spell was cast for its web-slinging cost; known as evokedKnown is.
     bool webSlingedKnown = false;
     bool webSlinged = false;
     /// `wasCastFromHand`, `wasCastFromYourHand[ByYou]`, `!wasCastFromYourHand`, `wasCastFromExile` (zone `rfg`): the
@@ -439,7 +439,7 @@ struct CardFacts
     /// when the printed cost was paid. altCostKindKnown is false for a card whose cast the server did not price.
     bool altCostKindKnown = false;
     QString altCostKind;
-    /// CAST-RECORD: `madness`: the spell was cast for its madness cost (the card's madness record). madnessKnown is
+    /// `madness`: the spell was cast for its madness cost (the card's madness record). madnessKnown is
     /// false where the server did not see the cast.
     bool madnessKnown = false;
     bool madness = false;
@@ -499,15 +499,15 @@ struct CardFacts
     /// false when the facts were built without a source, which makes the property unanswerable.
     bool chosenCardKnown = false;
     bool isChosenCard = false;
-    /// CHOSEN-STATE: the card's colours as full names ("White", "Blue", ...), from its script's `Color:` line or mana
+    /// The card's colours as full names ("White", "Blue", ...), from its script's `Color:` line or mana
     /// cost. colorsKnown is false when the server can't tell (no script, or something may change colours).
     bool colorsKnown = false;
     QStringList colors;
-    /// FX-S4: `IsRemembered`: the card is among the objects an Effect remembered. rememberedKnown is false everywhere
+    /// `IsRemembered`: the card is among the objects an Effect remembered. rememberedKnown is false everywhere
     /// but when an Effect's own static is judged, which makes the property unanswerable.
     bool rememberedKnown = false;
     bool isRemembered = false;
-    /// W22-8: `IsImprinted`: the card is among the cards imprinted on the selector's source. imprintedKnown is false
+    /// `IsImprinted`: the card is among the cards imprinted on the selector's source. imprintedKnown is false
     /// when the facts were built without a source, which makes the property unanswerable.
     bool imprintedKnown = false;
     bool isImprinted = false;
@@ -516,7 +516,7 @@ struct CardFacts
     /// which makes the property unanswerable.
     bool exiledWithSourceKnown = false;
     bool exiledWithSource = false;
-    /// KW-HAUNT `HauntedBy`: the card is haunted by the selector's source (an exiled card linked to it). Known only
+    /// `HauntedBy`: the card is haunted by the selector's source (an exiled card linked to it). Known only
     /// where the server reads the haunt links for a trigger of the haunting card; elsewhere unanswerable.
     bool hauntedBySourceKnown = false;
     bool hauntedBySource = false;
@@ -535,7 +535,7 @@ struct CardFacts
     /// it, which leaves the test unanswered.
     std::optional<bool> chosenEvenOdd;
     bool countersKnown = false; ///< every counter on the card appears in counters (none unnamed)
-    /// VALID-SELECTOR-EXT: `wasDealtDamageThisTurn`: damage is marked on the card (the server keeps no separate "was
+    /// `wasDealtDamageThisTurn`: damage is marked on the card (the server keeps no separate "was
     /// dealt damage" record; marked damage clears at cleanup and on a zone change, which is when Forge forgets it too).
     bool dealtDamageKnown = false;
     bool dealtDamage = false;
@@ -553,7 +553,7 @@ struct CardFacts
     /// `dealtDamageToOppThisTurn`: the same record narrowed to damage dealt to a player other than the resolving one.
     bool dealtDamageToOppKnown = false;
     bool dealtDamageToOpp = false;
-    /// COMPAT-DAMAGE: the combat part of the same record (`dealtCombatDamageThisTurn`, `dealtCombatDamagetoAny`).
+    /// The combat part of the same record (`dealtCombatDamageThisTurn`, `dealtCombatDamagetoAny`).
     /// dealtCombatDamageByKnown is false where the history is not kept or was truncated.
     bool dealtCombatDamageByKnown = false;
     bool dealtCombatDamageByThisTurn = false;
@@ -573,7 +573,7 @@ struct CardFacts
     bool dealtCombatDamageToPlayerThisTurn = false;
     bool dealtCombatDamageToYouKnown = false;
     bool dealtCombatDamageToYouThisTurn = false;
-    /// DAMAGED-BY: the cards that damaged this card this turn (`DamagedBy <selector>`), as facts of those cards so
+    /// The cards that damaged this card this turn (`DamagedBy <selector>`), as facts of those cards so
     /// the nested selector is judged like any other card (a bare `DamagedBy` is `DamagedBy Self`). damagedByKnown is
     /// false where the turn history is not read (automation off, or truncated), which makes the property
     /// unanswerable rather than "no".
@@ -634,7 +634,7 @@ struct CardFacts
     /// `IsMonstrous`: the creature has become monstrous. monstrousKnown is false for facts not read from a card.
     bool monstrousKnown = false;
     bool monstrous = false;
-    /// THIS-TURN-ENTERED: `ThisTurnEntered` / `ThisTurnEnteredFrom_<Zone>`: the card entered the zone it is in during
+    /// `ThisTurnEntered` / `ThisTurnEnteredFrom_<Zone>`: the card entered the zone it is in during
     /// the current turn, and the zone it came from (`table`, `grave`, `hand`, `deck`, `rfg`, `stack`, `command`; empty
     /// when it did not move this turn). enteredKnown is false where the server's per-card record is not read.
     bool enteredKnown = false;
@@ -653,15 +653,15 @@ struct CardFacts
     bool castSaSource = false;
     bool castSaSourceManaCostKnown = false;
     bool castSaSourceManaCost = false;
-    /// ATTACKED-THIS-TURN: `attackedThisTurn`: the card was declared as an attacker this turn (read from
+    /// `attackedThisTurn`: the card was declared as an attacker this turn (read from
     /// TurnHistory::attackedPlayersBySource). attackedKnown is false where the history is not read.
     bool attackedKnown = false;
     bool attackedThisTurn = false;
-    /// ATTACKED-LAST-TURN: `attackedLastTurn`: the card attacked during its controller's own last turn (read from
+    /// `attackedLastTurn`: the card attacked during its controller's own last turn (read from
     /// TurnHistory::attackersLastTurnByController). attackedLastTurnKnown is false where the history is not read.
     bool attackedLastTurnKnown = false;
     bool attackedLastTurn = false;
-    /// THIS-TURN-COUNTERS: `countersReceivedThisTurn_<cmp><n>_<kind>_You`: the counters put on this card this turn,
+    /// `countersReceivedThisTurn_<cmp><n>_<kind>_You`: the counters put on this card this turn,
     /// from TurnHistory::countersAdded: who put them, the Forge counter name and the amount. Known only where the
     /// server read the history and it was not truncated; the selector sums them by putter and kind.
     struct CountersReceived
@@ -673,7 +673,7 @@ struct CardFacts
     };
     bool countersReceivedThisTurnKnown = false;
     QList<CountersReceived> countersReceivedThisTurn;
-    /// FACEDOWN-SELECTOR: `faceDown`: the card is face down (Server_Card::getFaceDown). faceDownKnown is false where
+    /// `faceDown`: the card is face down (Server_Card::getFaceDown). faceDownKnown is false where
     /// the server doesn't read it.
     bool faceDownKnown = false;
     bool faceDown = false;
@@ -711,7 +711,7 @@ struct CardFacts
     /// (keywordsIncomplete), which may have added one.
     bool noAbilitiesKnown = false;
     bool noAbilities = false;
-    /// MANA-ABILITY-PROPS: the card's mana abilities as far as the caller read them, and what they can produce
+    /// The card's mana abilities as far as the caller read them, and what they can produce
     /// (letters in WUBRGC order; `C` is colourless). A fact is one-sided: hasManaAbility and a listed type are
     /// certain, while `!hasManaAbility` and an unlisted type need manaFactsKnown / producedManaKnown (a granted,
     /// gained or lost ability could change them).
@@ -722,7 +722,7 @@ struct CardFacts
     /// `canProduceSameManaTypeWith`: the source card's produced mana, read the same way.
     QStringList sourceProducedMana;
     bool sourceProducedManaKnown = false;
-    /// ACTIVATED-ABILITY-PROPS: `hasAbility Activated[.hasTapCost]`: an activated ability, and one whose cost taps
+    /// `hasAbility Activated[.hasTapCost]`: an activated ability, and one whose cost taps
     /// the permanent. What is found is certain; a No needs activatedAbilitiesKnown (no grant or loss could add one).
     bool hasActivatedAbility = false;
     /// `Activated.otherAbility`: an activated ability besides the one whose gate asks.
@@ -782,7 +782,7 @@ struct CardFacts
     /// read; the fact is only answered for battlefield permanents, whose controller the zone knows.
     bool activePlayerKnown = false;
     bool controlledByActivePlayer = false;
-    /// CARDFACTS-NAME-MANACOST: the card's name (`Count$Valid ...$DifferentCardNames`) and printed mana cost as written
+    /// The card's name (`Count$Valid ...$DifferentCardNames`) and printed mana cost as written
     /// (`2 W U/B`, empty for a token or land; `Count$Devotion`). Each Known flag is false where the server can't say
     /// (a face-down card's name, a card without a script), which makes the count unanswerable.
     bool nameKnown = false;
@@ -880,7 +880,7 @@ struct CardFacts
     CardSetRef discardedRef;                     ///< `Discarded` (cards the ability's own cost discarded)
     CardSetRef triggeredCardsRef;                ///< `TriggeredCards` (every object of the offered trigger)
     CardSetRef triggeredAttackerRef;             ///< `TriggeredAttacker` / `TriggeredAttackerLKICopy`
-    /// SHARES-VALID-REF: `shares<Attr>With Valid <selector>` (also `ValidExile <selector>`): the cards matching
+    /// `shares<Attr>With Valid <selector>` (also `ValidExile <selector>`): the cards matching
     /// the nested selector, keyed by the reference as written ("Valid Creature.YouCtrl"). The server fills a key
     /// from the live board; a missing key leaves the reference unanswerable (Unknown), never "every card".
     QHash<QString, CardSetRef> selectorRefs;
@@ -935,17 +935,17 @@ struct CardFacts
     /// The player who holds the card: its controller on the battlefield, its owner in any other zone (Forge reads a
     /// card's controller as its owner there). -1 when not read; `sharesControllerWith Imprinted` counts compare it.
     int holderId = -1;
-    /// Compared by the undo snapshots (#3313): defaulted, so no field can be forgotten. The shared facts compare by
+    /// Compared by the undo snapshots: defaulted, so no field can be forgotten. The shared facts compare by
     /// address, which can only call equal facts different.
     bool operator==(const CardFacts &) const = default;
 };
 
-/// CHOSEN-STATE: a face's colours as full names in WUBRG order, from its `Colors:` line (`red`, `white,blue`) when it
+/// A face's colours as full names in WUBRG order, from its `Colors:` line (`red`, `white,blue`) when it
 /// has one, else from the coloured symbols of its mana cost (hybrid and Phyrexian symbols included). False when the
 /// mana cost can't be read.
 bool faceColors(const QString &colorsLine, const QString &manaCost, QStringList &out);
 
-/// KW-DEVOID (CR 702.114): true when one of the keyword lines is `Devoid`, a characteristic-defining ability that
+/// CR 702.114: true when one of the keyword lines is `Devoid`, a characteristic-defining ability that
 /// makes the card colourless in every zone. Callers drop the colours faceColors derived.
 bool keywordsHaveDevoid(const QStringList &keywords);
 
@@ -956,7 +956,7 @@ enum class Match
     Unknown, ///< the answer depends on types the server does not know
 };
 
-/// #4651: how many times, on this thread, a selector met a board comparison (greatestPower, leastToughness,
+/// How many times, on this thread, a selector met a board comparison (greatestPower, leastToughness,
 /// MostProminentColor, lowestCMC, ...) the facts carry no board read for, and answered Unknown. A caller that keeps
 /// answers compares it before and after a read: a read that met one judged from facts with the board left out.
 quint64 boardReadMissCount();
@@ -1015,7 +1015,7 @@ struct ValidSelectorParseOptions
 class ValidSelector
 {
 public:
-    /// @p allowY also accepts `powerLTY`-style tests (CANT-BLOCK-BY); other X readers compute SVar X only.
+    /// @p allowY also accepts `powerLTY`-style tests; other X readers compute SVar X only.
     /// @p allowCombatRefs accepts `blockingSource`, `blockedBySource`, `blockedBySourceLKI`,
     /// `blockingTriggeredAttacker`, `blockedThisTurn` and the `*Remembered` combat forms: only a caller whose facts
     /// come from a board that fills them (serverrules::fillCombatRelations) and that refuses an Unknown answer may pass
@@ -1117,37 +1117,37 @@ public:
     /// Whether the `X` test reads the number an Effect stamped with `SetChosenNumber$` (`cmcEQChosen`, or `powerLEX`
     /// with `X:Count$ChosenNumber`): the caller binds it with bindX(). @p svars is the face holding the line.
     [[nodiscard]] bool readsChosenNumber(const QMap<QString, QString> &svars) const;
-    /// CANT-BLOCK-BY: the SVar a dynamic numeric test names ("X", "Y" or, with allowNamedVar, any SVar; empty without
+    /// The SVar a dynamic numeric test names ("X", "Y" or, with allowNamedVar, any SVar; empty without
     /// one).
     QString xVar;
     /// Parts the server can't evaluate, e.g. `cmcLE3`.
     QStringList unsupported;
-    /// The selector text as parsed (GAP-LOG: names the selector when matches() answers Unknown).
+    /// The selector text as parsed (names the selector when matches() answers Unknown).
     QString source;
     /// The selector reads the defending player (`DefenderCtrl`), so it can only be answered per attack.
     [[nodiscard]] bool usesDefender() const
     {
         return source.contains(QLatin1String("DefenderCtrl"));
     }
-    /// DAMAGED-BY: the selector reads this turn's damage history (`DamagedBy`), so the caller has to fill
+    /// The selector reads this turn's damage history (`DamagedBy`), so the caller has to fill
     /// CardFacts::damagedBySources (serverrules::fillDamagedByFacts) before matching.
     [[nodiscard]] bool readsDamagedBy() const
     {
         return source.contains(QLatin1String("DamagedBy"));
     }
-    /// KW-HAUNT: the selector reads the haunt link (`HauntedBy`), so the caller has to fill
+    /// The selector reads the haunt link (`HauntedBy`), so the caller has to fill
     /// CardFacts::hauntedBySource (the trigger offer reads the game's haunt links) before matching.
     [[nodiscard]] bool readsHauntedBy() const
     {
         return source.contains(QLatin1String("HauntedBy"));
     }
-    /// SHARES-VALID-REF: the nested `Valid <selector>` references the shares-with tests name (e.g.
+    /// The nested `Valid <selector>` references the shares-with tests name (e.g.
     /// "Valid Creature.YouCtrl"), so a caller can fill CardFacts::selectorRefs for each of them.
     [[nodiscard]] QStringList shareValidRefs() const;
 
     [[nodiscard]] Match matches(const CardFacts &card) const;
 
-    /// KEYWORD-FACTS: the keyword names the selector tests with `withX` / `withoutX` (each once).
+    /// The keyword names the selector tests with `withX` / `withoutX` (each once).
     [[nodiscard]] QStringList keywordsRead() const;
 
     /// J5e: a property that holds for a player as it does for any card of the other kind (`!Dinosaur`, `nonCreature`,
@@ -1162,7 +1162,7 @@ public:
     /// exact text matching will look up.
     [[nodiscard]] QStringList precompiledNestedTexts() const;
 
-    /// VALID-TAIL: the value of `X` for `cmcLEX` style tests, worked out by the resolver from the ability's SVar. Used
+    /// The value of `X` for `cmcLEX` style tests, worked out by the resolver from the ability's SVar. Used
     /// when the card's own facts carry no xValue; without either, an X test answers Unknown.
     void bindX(int value)
     {
@@ -1177,7 +1177,7 @@ private:
         /// Nested selectors of each prop (parallel to `props`), compiled by parse() so matching looks them up instead
         /// of parsing them.
         QList<QList<PrecompiledNested>> nested;
-        /// STACK-OBJECTS: the base names a stack ability (`Ability`, `Activated`, `Triggered`), accepted only for a
+        /// The base names a stack ability (`Ability`, `Activated`, `Triggered`), accepted only for a
         /// ValidStack-style caller.
         bool stackAbility = false;
     };

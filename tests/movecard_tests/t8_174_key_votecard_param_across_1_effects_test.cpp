@@ -1,5 +1,5 @@
 /** @file t8_174_key_votecard_param_across_1_effects_test.cpp
- *  @brief T8-174: the `VoteCard$` parameter of Vote: a vote over a ValidSelector card pool instead of Choices$
+ *  @brief The `VoteCard$` parameter of Vote: a vote over a ValidSelector card pool instead of Choices$
  *         SVars. Each voter picks one card, judged as that voter sees it, the cards with the most votes are
  *         remembered for VoteSubAbility$, and a tie remembers every tied card. Scripts are made up.
  *  @ingroup Tests

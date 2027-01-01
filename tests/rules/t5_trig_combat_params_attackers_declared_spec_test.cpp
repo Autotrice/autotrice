@@ -54,7 +54,7 @@ TEST(TrainT5bTrigCombatParamsAttackersDeclared, EveryAttackedTargetFormTheCorpus
 
 TEST(TrainT5bTrigCombatParamsAttackersDeclared, LifeGreaterThanIsRead)
 {
-    // `Opponent.lifeGTX` compares the attacked player's life with an SVar: the offer fills it since t8-947 (#4342).
+    // `Opponent.lifeGTX` compares the attacked player's life with an SVar: the offer fills it.
     EXPECT_TRUE(specOf("Mode$ AttackersDeclaredOneTarget | AttackedTarget$ Opponent.lifeGTX | Execute$ X")
                     .attacks.unsupported.isEmpty());
 }

@@ -9,7 +9,7 @@
 #include <libcockatrice/rules/link_condition.h>
 
 /**
- * CONDITION-GATE: measures a chain link's `ConditionPresent$` / `ConditionDefined$` / `ConditionCompare$` gate
+ * Measures a chain link's `ConditionPresent$` / `ConditionDefined$` / `ConditionCompare$` gate
  * (rules::LinkGate) when the resolver plans the link. Planning only: it changes nothing.
  */
 namespace linkgate

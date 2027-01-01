@@ -99,7 +99,7 @@ void readTargetCounts(const ScriptAbility &line, ControlSpec &s, const QMap<QStr
             }
             continue;
         }
-        // TGT-COUNT-BOUNDS: a target bound the resolve works out (`OneEach` from `PlayerCountOpponents$Amount`)
+        // A target bound the resolve works out (`OneEach` from `PlayerCountOpponents$Amount`)
         // is read when the face's SVars make it a count that names no target. The server's target-range reader
         // computes the real number; the resolve only needs to know the form is readable.
         const CountExpr expr =
@@ -265,20 +265,20 @@ ControlSpec parseGainControl(const ScriptAbility &line,
 
     if (line.has(QStringLiteral("NewController"))) {
         s.newController = line.param(QStringLiteral("NewController")).trimmed();
-        // T8-653: `Opponent` is the one opponent of a two-player game; newControllerOf refuses at resolve when more
+        // `Opponent` is the one opponent of a two-player game; newControllerOf refuses at resolve when more
         // than one player qualifies. The mass take (parseGainControlMassTake) keeps refusing it.
         if (!isPlayerRef(s.newController) && s.newController != QLatin1String("Opponent")) {
             addReason(s, QStringLiteral("newController:") + s.newController);
         }
     }
-    // `A & B` (DEFINED-MORE): every part must be a card form the shared resolver reads, and none a Valid selector.
+    // `A & B`: every part must be a card form the shared resolver reads, and none a Valid selector.
     const DefinedSpec named = DefinedSpec::parse(s.defined);
     const bool combinedOk =
         named.kind == DefinedSpec::Combined && named.reasons(QStringLiteral("GainControl"), false).isEmpty();
-    // TRIGGERED-SA-TARGETS: the triggering spell's targets are cards the shared Defined reader names; script_support
+    // The triggering spell's targets are cards the shared Defined reader names; script_support
     // keeps it to a trigger whose event put the spell's arrows in the record.
     const bool triggeredSpellTargets = named.kind == DefinedSpec::TriggeredSpellAbilityTargets;
-    // ATTACHED-TO: the cards attached to the object the nested defined names (Fumble, Murderous Spoils) are read by
+    // The cards attached to the object the nested defined names (Fumble, Murderous Spoils) are read by
     // the shared Defined reader; the handler resolves them through definedresolver.
     const bool attachedTo = named.kind == DefinedSpec::AttachedTo && named.isSupported();
     if (!s.defined.isEmpty() && !isCardRef(s.defined) &&
@@ -314,7 +314,7 @@ ControlSpec parseGainControl(const ScriptAbility &line,
     return s;
 }
 
-/// W21-8 GAINCONTROL-MASS: `GainControl | AllValid$ <selector>` with no target and no Defined$: the caster takes every
+/// GAINCONTROL-MASS: `GainControl | AllValid$ <selector>` with no target and no Defined$: the caster takes every
 /// matching permanent on the battlefield now, for good, `LoseControl$ EOT`, or while its source stays (`LeavesPlay` /
 /// `LoseControl` / `Untap`), optionally untapped and with `AddKWs$` (Insurrection, Mob Rule). `NewController$` is one
 /// player (You by default; a player read from a target only beside this link's own player target); a condition, a
@@ -331,7 +331,7 @@ ControlSpec parseGainControlMassTake(const ScriptAbility &line)
                        QStringLiteral("RememberControlled")},
                       s);
     s.allValid = line.param(QStringLiteral("AllValid")).trimmed();
-    // COMBAT-REFS: the mass scan judges every permanent on the battlefield and the resolve refuses an Unknown
+    // The mass scan judges every permanent on the battlefield and the resolve refuses an Unknown
     // answer ("change control by hand"), so the combat-reference forms are read.
     s.allSelector = ValidSelector::parse(s.allValid, {.allowCombatRefs = true});
     for (const QString &u : s.allSelector.unsupported) {
@@ -365,12 +365,12 @@ ControlSpec parseGainControlMassTake(const ScriptAbility &line)
     } else if (taker == PlayerSpec::Kind::TargetedOwner || taker == PlayerSpec::Kind::TargetedController ||
                (!s.targetsPlayer &&
                 (taker == PlayerSpec::Kind::TargetedPlayer || s.newController == QLatin1String("ParentTarget")))) {
-        // #2306: a player read from a target is this link's own player target. gain_control_handler planAll refuses a
+        // A player read from a target is this link's own player target. gain_control_handler planAll refuses a
         // mass take with no target of its own once the chain has targeted, so nothing else names that player, and a
-        // player target is no card with an owner or a controller (#2449).
+        // player target is no card with an owner or a controller.
         addReason(s, QStringLiteral("newController:") + s.newController);
     }
-    // GAINCONTROL-MASS-DURATION: the same LoseControl reader as the single-card form. `EOT` still runs, and the
+    // The same LoseControl reader as the single-card form. `EOT` still runs, and the
     // while-source forms (`LeavesPlay` / `LoseControl` / `Untap`) are read since planAll gives those effects the same
     // while-source duration the single-card path does. A static command check and any mix with EOT stay manual.
     if (line.has(QStringLiteral("LoseControl"))) {
@@ -394,7 +394,7 @@ ControlSpec parseGainControlMassTake(const ScriptAbility &line)
     return s;
 }
 
-/// GAINCONTROL-DIRECTION, GAINCONTROL-OWNER: the mass form. It names no target or Defined$ card and the change is for
+/// The mass form. It names no target or Defined$ card and the change is for
 /// good, so every other param keeps the line manual.
 ControlSpec parseGainControlAll(const ScriptAbility &line)
 {
@@ -630,7 +630,7 @@ bool ControlSpellSpec::parse(const ScriptAbility &line, ControlSpellSpec &out)
                 refuse(QStringLiteral("value:ControlSpell.%1").arg(key));
             }
         } else if (key == QLatin1String("TargetValidTargeting")) {
-            // t8-644: the targeted spell must itself target what the filter names; the server judges it on the
+            // The targeted spell must itself target what the filter names; the server judges it on the
             // offered spells and the drawn arrow, so only a targeted link with a readable filter is accepted.
             out.targetValidTargeting = value;
             if (line.param(QStringLiteral("ValidTgts")).trimmed().isEmpty() ||
@@ -684,7 +684,7 @@ bool isSinglePlayerRef(const QString &value)
     // controller: gain_control_handler refuses it).
     switch (PlayerSpec::parse(value).kind) {
         case PlayerSpec::Kind::ChosenPlayer:
-        // BID-LIFE: the remembered player (the high bidder, a Clash's other clasher). script_support still asks for an
+        // The remembered player (the high bidder, a Clash's other clasher). script_support still asks for an
         // earlier link that remembers one; several remembered players are refused at resolve.
         case PlayerSpec::Kind::RememberedPlayers:
         // A RepeatEach pass's own player (`RepeatEachPlayer:<id>`): the pass loop writes the one it picked (Dack

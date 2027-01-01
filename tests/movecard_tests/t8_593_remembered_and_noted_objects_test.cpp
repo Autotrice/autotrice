@@ -1,5 +1,5 @@
 /** @file t8_593_remembered_and_noted_objects_test.cpp
- *  @brief T8-593: a CopyPermanent RememberTokens$ token read by any later link (Goad, Animate).
+ *  @brief A CopyPermanent RememberTokens$ token read by any later link (Goad, Animate).
  *  @ingroup Tests
  */
 

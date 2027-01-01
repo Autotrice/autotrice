@@ -144,7 +144,7 @@ public:
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         if (chooser) {
-            // MANA-CHOSEN: `Produced$ Chosen`, read as the mana is added (a ChooseColor link ahead of this one has run
+            // `Produced$ Chosen`, read as the mana is added (a ChooseColor link ahead of this one has run
             // by now). One colour only; nothing chosen, or several, adds nothing and says so.
             const QString stored = chooser->getChosenColor().trimmed();
             const QString name = stored.left(1).toUpper() + stored.mid(1).toLower();
@@ -454,7 +454,7 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         if (link.api == QLatin1String("ManaReflected")) {
-            // t8-1060: `Valid$ Defined.Imprinted` (Omnath, Locus of All): the colours of the cards this resolve (or the
+            // `Valid$ Defined.Imprinted` (Omnath, Locus of All): the colours of the cards this resolve (or the
             // source permanent) imprinted, offered as `Produced$ Combo <colours>`. No coloured card: no mana.
             if (!ctx.library) {
                 return QStringLiteral("the imprinted colours can't be read here; add the mana by hand");
@@ -593,7 +593,7 @@ public:
         QString letters;
         Server_Card *chooser = nullptr;
         if (tokens == QStringList{QStringLiteral("Chosen")}) {
-            // MANA-CHOSEN: the letters are worked out when the effect runs (see AddManaEffect::execute).
+            // The letters are worked out when the effect runs (see AddManaEffect::execute).
             chooser = ctx.sourcePermanent;
             if (!chooser) {
                 return QStringLiteral("whose chosen colour this uses can't be told here; add it by hand");
@@ -671,7 +671,7 @@ public:
             }
         }
         if (ctx.sourcePermanent && ctx.game && ctx.library && ctx.caster) {
-            // MANA-PRODUCE-GATE: mana a permanent's ability or trigger makes is made by a mana ability; an
+            // Mana a permanent's ability or trigger makes is made by a mana ability; an
             // `Event$ ProduceMana` line that could apply changes it, so nothing is added and the player does it.
             // A spell's own mana (Dark Ritual) is not made by a mana ability and is never held back.
             const QString replacer =
@@ -685,7 +685,7 @@ public:
         }
         QList<Server_Player *> receivers;
         if (receiverIsTarget) {
-            receivers.append(ctx.targetPlayer); // W23-3: "target player adds {mana}"
+            receivers.append(ctx.targetPlayer); // "target player adds {mana}"
         } else if (rules::ManaLinkSpec(link).hasDefined() &&
                    rules::ManaLinkSpec(link).defined().trimmed() != QLatin1String("You")) {
             if (!ctx.definedPlayers) {

@@ -1,5 +1,5 @@
 /** @file t8_182_owner_on_the_battlefield_test.cpp
- *  @brief t8-182: the owner of a permanent is recorded on the battlefield, so owner counts
+ *  @brief The owner of a permanent is recorded on the battlefield, so owner counts
  *         (`Permanent.YouDontOwn+YouCtrl`) measure instead of staying manual, and an unknown owner
  *         still keeps the trigger offered. Uses made-up scripts only.
  *  @ingroup Tests

@@ -153,7 +153,7 @@ const char *kScripts[][2] = {
     // H8: a count of the other spells on the stack; the resolving spell does not count itself.
     {"rider", "Name:Test Rider\nManaCost:1 U\nTypes:Sorcery\n"
               "A:SP$ GainLife | Defined$ You | LifeAmount$ 2 | ConditionPresent$ Card | ConditionZone$ Stack\n"},
-    // #1974: IsPresent$ on a spell line is the cast restriction, not a resolve gate: a creature that leaves after the
+    // IsPresent$ on a spell line is the cast restriction, not a resolve gate: a creature that leaves after the
     // cast doesn't stop the effect.
     {"feast", "Name:Test Feast\nManaCost:B\nTypes:Sorcery\n"
               "A:SP$ GainLife | Defined$ You | LifeAmount$ 2 | IsPresent$ Creature.YouCtrl\n"},
@@ -831,7 +831,7 @@ TEST_F(ConditionGateTest, TheResolvingSpellDoesNotCountItselfOnTheStack)
     EXPECT_EQ(life(players[0]), before);
 }
 
-// #1974: IsPresent$ on a spell line is Forge's "Cast this spell only if ..." restriction, judged when the spell is
+// IsPresent$ on a spell line is Forge's "Cast this spell only if ..." restriction, judged when the spell is
 // cast. The resolving spell must not judge it again: a creature that left in response doesn't skip the effect.
 TEST_F(ConditionGateTest, ASpellCastRestrictionIsNotJudgedAgainAtResolve)
 {

@@ -63,7 +63,7 @@ TEST(T5SelControllerOwnerRefs, PlayerCtrlAndPlayerOwnShorthands)
 
 TEST(T5SelControllerOwnerRefs, CombatDamageHistoryOfTheControllerIsRead)
 {
-    // Damage by the ability's own source is read since #4069 (Steel Hellkite), but only where the facts say it.
+    // Damage by the ability's own source is read (Steel Hellkite), but only where the facts say it.
     const char *bySource = "Creature.ControlledBy Player.wasDealtCombatDamageThisTurnBySource";
     EXPECT_TRUE(supported("ControlledBy Player.wasDealtCombatDamageThisTurnBySource"));
     CardFacts f = permanent();
@@ -72,7 +72,7 @@ TEST(T5SelControllerOwnerRefs, CombatDamageHistoryOfTheControllerIsRead)
     EXPECT_EQ(matches(bySource, f), Match::No);
     f.controllerDamagedBySource = true;
     EXPECT_EQ(matches(bySource, f), Match::Yes);
-    // That many matching creatures is read since #3194 (Admiral Beckett Brass).
+    // That many matching creatures is read (Admiral Beckett Brass).
     EXPECT_TRUE(supported("ControlledBy Player.wasDealtCombatDamageThisTurnBy Creature.Pirate GE3"));
 }
 

@@ -1,4 +1,4 @@
-// t8-210: triggered players in piles and bookkeeping (a follow-up to t8-049's Still manual list).
+// Triggered players in piles and bookkeeping (a follow-up to t8-049's Still manual list).
 // TwoPiles reads its Defined$ / Separator$ / Chooser$ player words through the same reader as every other
 // effect (definedPlayerSupported), so a trigger's own player is accepted wherever the trigger's record fills
 // it. The Bookkeeping and Draw forms below name a record field their trigger does not fill, so they stay
@@ -56,7 +56,7 @@ TEST(T8_210TriggeredPlayersInPiles, TwoPilesTakesThePhaseTriggersPlayer)
 }
 
 // The Celestial Toymaker: the defending player chooses the pile. That player word is read now; the pre-made piles
-// (DefinedPiles$) are not, so the card stays manual for those. FaceDown$ One is read (t8-476).
+// (DefinedPiles$) are not, so the card stays manual for those. FaceDown$ One is read.
 TEST(T8_210TriggeredPlayersInPiles, TwoPilesTakesTheAttackTriggersDefendingPlayer)
 {
     const QString script =
@@ -66,7 +66,7 @@ TEST(T8_210TriggeredPlayersInPiles, TwoPilesTakesTheAttackTriggersDefendingPlaye
                         "SVar:DBHand:DB$ GainLife | LifeAmount$ 1");
     const QStringList reasons = faceReasons(qPrintable(script));
     EXPECT_FALSE(has(reasons, "defined:TwoPiles.TriggeredDefendingPlayer")) << joined(reasons);
-    // The piles come from memory: that stays manual. FaceDown$ One is read now (t8-476).
+    // The piles come from memory: that stays manual. FaceDown$ One is read now.
     EXPECT_TRUE(has(reasons, "param:TwoPiles.DefinedPiles")) << joined(reasons);
     EXPECT_FALSE(has(reasons, "param:TwoPiles.FaceDown")) << joined(reasons);
 }

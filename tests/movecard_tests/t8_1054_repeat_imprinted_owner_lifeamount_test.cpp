@@ -1,5 +1,5 @@
 /** @file t8_1054_repeat_imprinted_owner_lifeamount_test.cpp
- *  @brief t8-1054: RepeatPlayers$ ImprintedOwner and a LoseLife amount over the pass player's imprinted cards (Kefka,
+ *  @brief RepeatPlayers$ ImprintedOwner and a LoseLife amount over the pass player's imprinted cards (Kefka,
  * Dancing Mad + 3): t8-1054: RepeatPlayers$ ImprintedOwner and a LoseLife amount over the pass player's imprinted cards
  * (Kefka, Dancing Mad + 3) Uses made-up scripts only.
  *  @ingroup Tests

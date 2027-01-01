@@ -1,5 +1,5 @@
 /** @file defined_resolver_test.cpp
- *  @brief Tests for the shared Defined$ reader (DEFINED-S1): Pump, Destroy and ChangeZone on Self, Targeted, Enchanted,
+ *  @brief Tests for the shared Defined$ reader: Pump, Destroy and ChangeZone on Self, Targeted, Enchanted,
  *         Valid selectors and Remembered, the forms that stay manual, and undo. Scripts are made-up cards.
  *  @ingroup Tests
  */
@@ -108,7 +108,7 @@ const char *kScripts[][2] = {
                   "A:AB$ ChangeZone | Cost$ 0 | Origin$ Graveyard | Destination$ Hand | "
                   "Defined$ ValidGraveyard Creature.YouOwn & ValidGraveyard Creature.OppCtrl\n"},
     {"validbear", "Name:Test Valid Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // OWNED-BY: a ValidGraveyard picker reads the card's owner against the players the resolve names.
+    // A ValidGraveyard picker reads the card's owner against the players the resolve names.
     {"ownreturn", "Name:Test Own Returner\nManaCost:G\nTypes:Creature Bear\nPT:1/1\n"
                   "A:AB$ ChangeZone | Cost$ 0 | Origin$ Graveyard | Destination$ Hand | "
                   "Defined$ ValidGraveyard Creature.OwnedBy You\n"},
@@ -253,7 +253,7 @@ const char *kScripts[][2] = {
                   "SVar:DBPick:DB$ ChooseCard | DefinedCards$ ParentTarget | Mandatory$ True | Amount$ 1 | "
                   "SubAbility$ DBSac\n"
                   "SVar:DBSac:DB$ SacrificeAll | Defined$ ChosenCard\n"},
-    // PLAYER-PROPERTY-GAME (#2526): the player property filters #2511 added, exercised in a game.
+    // The player property filters #2511 added, exercised in a game.
     {"crown", "Name:Test Crown\nManaCost:3\nTypes:Artifact\n"
               "A:AB$ GainControl | Cost$ 0 | Defined$ Self | ValidTgts$ Player.!CardOwner\n"},
     {"surveillance", "Name:Test Surveillance\nManaCost:B\nTypes:Enchantment Aura Curse\nK:Enchant:Player\n"
@@ -683,7 +683,7 @@ TEST(DefinedSpecSupport, TheFormsTheResolverReadsAreSupportedAndTheRestNameTheir
     EXPECT_TRUE(reasons("DB$ GainControl | Defined$ Valid Creature & Self")
                     .contains("defined:GainControl.Valid Creature & Self"));
     EXPECT_TRUE(reasons("DB$ Pump | Defined$ Self & Valid Creature.YouCtrl | NumAtt$ 1").isEmpty());
-    // ChosenCard and Imprinted read chosen/imprinted state (CHOSEN-STATE), so they are supported now.
+    // ChosenCard and Imprinted read chosen/imprinted state, so they are supported now.
     EXPECT_TRUE(reasons("DB$ Pump | Defined$ Self & ChosenCard | NumAtt$ 1").isEmpty());
     EXPECT_TRUE(reasons("DB$ Pump | Defined$ TriggeredAttackerLKICopy | NumAtt$ 1")
                     .contains("defined:Pump.TriggeredAttackerLKICopy"));
@@ -691,7 +691,7 @@ TEST(DefinedSpecSupport, TheFormsTheResolverReadsAreSupportedAndTheRestNameTheir
     EXPECT_TRUE(reasons("DB$ Pump | Defined$ Valid Creature.Bogus$ | NumAtt$ 1").size() > 0);
     EXPECT_TRUE(reasons("DB$ Destroy | Defined$ ChosenCard").isEmpty());
     EXPECT_TRUE(reasons("DB$ ChangeZone | Defined$ Imprinted | Origin$ Battlefield | Destination$ Hand").isEmpty());
-    // SUSPEND-PREREQ (#434): the source card moves from the hand too.
+    // The source card moves from the hand too.
     EXPECT_TRUE(reasons("DB$ ChangeZone | Defined$ Self | Origin$ Hand | Destination$ Battlefield").isEmpty());
     // ChangeZone now reads `Valid <selector>`: the resolver scans the zone the move works on.
     EXPECT_TRUE(
@@ -1066,7 +1066,7 @@ TEST_F(DefinedResolverTest, ValidGraveyardNegatedColorReturnsOnlyTheNonWhiteCard
     EXPECT_FALSE(inZone(players[0], ZoneNames::HAND, "Test Bear"));
 }
 
-// OWNED-BY: the graveyard picker reads the card's owner. `OwnedBy You` takes only the caster's card, and undo puts it
+// The graveyard picker reads the card's owner. `OwnedBy You` takes only the caster's card, and undo puts it
 // back.
 TEST_F(DefinedResolverTest, ValidGraveyardOwnedByYouTakesOnlyYourCardAndUndoPutsItBack)
 {
@@ -1086,7 +1086,7 @@ TEST_F(DefinedResolverTest, ValidGraveyardOwnedByYouTakesOnlyYourCardAndUndoPuts
     EXPECT_FALSE(inZone(players[0], ZoneNames::HAND, "Test Bear"));
 }
 
-// OWNED-BY: `OwnedBy Player.Opponent` takes only the other players' cards.
+// `OwnedBy Player.Opponent` takes only the other players' cards.
 TEST_F(DefinedResolverTest, ValidGraveyardOwnedByOpponentTakesTheOtherPlayersCard)
 {
     startGame();
@@ -1104,7 +1104,7 @@ TEST_F(DefinedResolverTest, ValidGraveyardOwnedByOpponentTakesTheOtherPlayersCar
     EXPECT_TRUE(inZone(players[1], ZoneNames::GRAVE, "Test Bear"));
 }
 
-// OWNED-BY: the negated form takes every card whose owner is not the caster, and an unknown owner would stay
+// The negated form takes every card whose owner is not the caster, and an unknown owner would stay
 // Unknown (a refusal), never a silent no-match.
 TEST_F(DefinedResolverTest, ValidGraveyardNegatedOwnedByTakesTheOtherPlayersCard)
 {
@@ -1123,7 +1123,7 @@ TEST_F(DefinedResolverTest, ValidGraveyardNegatedOwnedByTakesTheOtherPlayersCard
     EXPECT_TRUE(inZone(players[1], ZoneNames::GRAVE, "Test Bear"));
 }
 
-// OWNED-BY: `OwnedBy Player.Chosen` reads the player an earlier ChoosePlayer picked.
+// `OwnedBy Player.Chosen` reads the player an earlier ChoosePlayer picked.
 TEST_F(DefinedResolverTest, ValidGraveyardOwnedByChosenPlayerReadsTheChoiceAndUndoPutsItBack)
 {
     startGame();
@@ -1431,7 +1431,7 @@ TEST_F(DefinedResolverTest, ParentTargetShufflesThePlayerTheParentTargeted)
     ASSERT_EQ(arrowAtPlayer(players[0], token, players[1]), Response::RespOk);
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], token, ges), Response::RespOk) << refusalOf(ges).toStdString();
-    // The shuffle keeps the order it replaced (#1830), so the resolve holding it can be undone.
+    // The shuffle keeps the order it replaced, so the resolve holding it can be undone.
     EXPECT_EQ(undoResolve(players[0]), Response::RespOk);
 }
 
@@ -1477,7 +1477,7 @@ static QList<Server_Card *> offersOf(Server_Player *player)
     return result;
 }
 
-// OWNED-BY: `OwnedBy TriggeredPlayer` reads the offered trigger's event player.
+// `OwnedBy TriggeredPlayer` reads the offered trigger's event player.
 TEST_F(DefinedResolverTest, ValidGraveyardOwnedByTriggeredPlayerReadsTheTrigger)
 {
     startGame();
@@ -1572,7 +1572,7 @@ TEST_F(DefinedResolverTest, AFormTheServerCannotReadChangesNothing)
 
 } // namespace
 
-// PLAYER-SUBJECTS S1: definedresolver::resolvePlayers on a three-player game.
+// definedresolver::resolvePlayers on a three-player game.
 namespace
 {
 QList<int> idsOf(const QList<Server_Player *> &list)
@@ -1722,7 +1722,7 @@ TEST_F(DefinedResolverTest, ResolvePlayersReadsTheActivePlayerAndRefusesAnUnknow
 
 TEST_F(DefinedResolverTest, ResolvePlayersNamesTheActivePlayer)
 {
-    // #2511: Player.Active is the player whose turn it is.
+    // Player.Active is the player whose turn it is.
     startGame();
     EffectPlanContext ctx;
     ctx.game = game;
@@ -1736,7 +1736,7 @@ TEST_F(DefinedResolverTest, ResolvePlayersNamesTheActivePlayer)
     }
 }
 
-// PLAYER-SUBJECTS S2: each Triggered* player name reads its own record field.
+// Each Triggered* player name reads its own record field.
 TEST_F(DefinedResolverTest, ResolvePlayersReadsEachTriggeredNameFromItsOwnRecordField)
 {
     startGame();
@@ -1773,7 +1773,7 @@ TEST_F(DefinedResolverTest, ResolvePlayersReadsEachTriggeredNameFromItsOwnRecord
     EXPECT_TRUE(run("TriggeredTarget").isEmpty());
 }
 
-// T5-DEFPLAYER-TRIGGERED: the grouped player words and the target controller, read from the same record.
+// The grouped player words and the target controller, read from the same record.
 TEST_F(DefinedResolverTest, ResolvePlayersReadsTheGroupedTriggeredNames)
 {
     startGame();
@@ -1837,7 +1837,7 @@ TEST(DefinedSpecSupport, TriggeredPlayerNamesAreGatedByTheFieldsTheModeFills)
     EXPECT_FALSE(ok("TriggeredActivator", TriggerSpec::Event::Phase));
 }
 
-// DISCARD-TRIGGERED: as a player, TriggeredTarget names only a damaged player, so a trigger whose ValidTarget$ also
+// As a player, TriggeredTarget names only a damaged player, so a trigger whose ValidTarget$ also
 // takes permanents (or names none) stays manual for a player-only API (LoseLife). DealDamage can also name the damaged
 // permanent. DamageDealtOnce (one offer for everything a source hit) stays manual for both.
 TEST(DefinedSpecSupport, TriggeredTargetNeedsAPlayerOnlyDamageTarget)
@@ -2001,7 +2001,7 @@ TEST_F(DefinedResolverTest, EffectSourceNamesTheSourceAndRefusesWithoutOne)
     EXPECT_TRUE(out.isEmpty());
 }
 
-// t8-390: `OriginalHost.inZoneBattlefield` names the host while it is on the battlefield, and nothing once it left.
+// `OriginalHost.inZoneBattlefield` names the host while it is on the battlefield, and nothing once it left.
 TEST_F(DefinedResolverTest, OriginalHostInZoneBattlefieldIsEmptyOnceTheHostLeft)
 {
     startGame();
@@ -2219,7 +2219,7 @@ TEST_F(DefinedResolverTest, SacrificeAllReadsTheChosenCardAndUndoRestores)
     EXPECT_TRUE(inZone(players[1], ZoneNames::TABLE, "Test Bear"));
 }
 
-// PLAYER-PROPERTY-GAME (#2526): `Player.!CardOwner` on a stolen permanent's activated ability excludes the owner,
+// `Player.!CardOwner` on a stolen permanent's activated ability excludes the owner,
 // not the player who controls (and activated) it.
 TEST_F(DefinedResolverTest, PlayerTargetNotCardOwnerExcludesTheOwnerNotTheController)
 {
@@ -2239,7 +2239,7 @@ TEST_F(DefinedResolverTest, PlayerTargetNotCardOwnerExcludesTheOwnerNotTheContro
     EXPECT_EQ(r.legal_player_ids_size(), 2);
 }
 
-// PLAYER-PROPERTY-GAME (#2526): `Player.!EnchantedBy` excludes only the player the source Aura enchants, even when
+// `Player.!EnchantedBy` excludes only the player the source Aura enchants, even when
 // another player's Aura enchants someone else.
 TEST_F(DefinedResolverTest, PlayerTargetNotEnchantedByExcludesOnlyTheSourceCursesPlayer)
 {
@@ -2263,7 +2263,7 @@ TEST_F(DefinedResolverTest, PlayerTargetNotEnchantedByExcludesOnlyTheSourceCurse
     EXPECT_TRUE(hasPlayer(r, players[3]));
 }
 
-// PLAYER-PROPERTY-GAME (#2526): the negated `EnchantedPlayer` branch of resolvePlayers: a ChoosePlayer list of
+// The negated `EnchantedPlayer` branch of resolvePlayers: a ChoosePlayer list of
 // `Player.Opponent+!EnchantedBy` never offers the player the source Aura enchants.
 TEST_F(DefinedResolverTest, ChoosePlayerNeverOffersTheEnchantedPlayer)
 {
@@ -2293,7 +2293,7 @@ TEST_F(DefinedResolverTest, ChoosePlayerNeverOffersTheEnchantedPlayer)
     EXPECT_EQ(zone(players[1], ZoneNames::HAND)->getCards().size(), enchantedBefore);
 }
 
-// PLAYER-PROPERTY-GAME (#2526): `Creature.ControllerControlsIsland` reads controllerPermanentCounts; a controller
+// `Creature.ControllerControlsIsland` reads controllerPermanentCounts; a controller
 // with no Island is a No, never an Unknown.
 TEST_F(DefinedResolverTest, CreatureTargetControllerControlsIslandIsNoWithoutAnIsland)
 {

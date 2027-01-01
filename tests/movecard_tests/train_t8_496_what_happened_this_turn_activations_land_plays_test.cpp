@@ -1,5 +1,5 @@
 /** @file t8_496_what_happened_this_turn_activations_land_plays_test.cpp
- *  @brief T8-496: What happened this turn - activations (with their kinds and origin zone), land plays (with facts
+ *  @brief What happened this turn - activations (with their kinds and origin zone), land plays (with facts
  *         and origin), casts since your own last turn began, lands tapped for mana, and a Play pool that shares a
  *         name with this turn's casts. Made-up cards in Forge syntax.
  *  @ingroup Tests
@@ -513,7 +513,7 @@ TEST_F(WhatHappenedThisTurnTest, CyclingIsActivatedAndCounted)
         << "it was activated from the hand";
 }
 
-// Issue #2846: a card's own cycling keyword is not the kind of the ability that was activated.
+// A card's own cycling keyword is not the kind of the ability that was activated.
 TEST_F(WhatHappenedThisTurnTest, TappingCyclingLandsForManaIsNotCycling)
 {
     startGame();
@@ -539,7 +539,7 @@ TEST_F(WhatHappenedThisTurnTest, CyclingTwoCyclingCardsCountsTwo)
     EXPECT_EQ(eval(players[0], "Count$ThisTurnActivated_Activated.Cycling+YouCtrl"), 2);
 }
 
-// Issue #2846: the card's own keywords still count beside the activated ability's kinds.
+// The card's own keywords still count beside the activated ability's kinds.
 TEST_F(WhatHappenedThisTurnTest, AKindAndACardKeywordAreReadTogether)
 {
     startGame();
@@ -556,7 +556,7 @@ TEST_F(WhatHappenedThisTurnTest, AKindAndACardKeywordAreReadTogether)
         << "its other ability is not cycling";
 }
 
-// Issue #2846: a planeswalker ability that adds mana is still a loyalty ability (The Chain Veil counts it).
+// A planeswalker ability that adds mana is still a loyalty ability (The Chain Veil counts it).
 TEST_F(WhatHappenedThisTurnTest, ALoyaltyManaAbilityIsALoyaltyActivation)
 {
     startGame();
@@ -572,7 +572,7 @@ TEST_F(WhatHappenedThisTurnTest, ALoyaltyManaAbilityIsALoyaltyActivation)
     EXPECT_EQ(heard, 1) << "Mode$ AbilityCast watching loyalty abilities hears it";
 }
 
-// Issue #2846: the loyalty cost, not `Planeswalker$`, is what makes it a loyalty ability and not a mana ability.
+// The loyalty cost, not `Planeswalker$`, is what makes it a loyalty ability and not a mana ability.
 TEST_F(WhatHappenedThisTurnTest, ALoyaltyCostManaLineWithoutPlaneswalkerIsALoyaltyAbility)
 {
     startGame();

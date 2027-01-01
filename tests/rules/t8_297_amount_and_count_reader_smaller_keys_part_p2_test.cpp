@@ -1,4 +1,4 @@
-// t8-297 (part 2 of 4): Amount and count reader, smaller keys. Untap Amount$ X from an SVar (Shriekwood Devourer),
+// Amount and count reader, smaller keys. Untap Amount$ X from an SVar (Shriekwood Devourer),
 // Untap TargetMin/TargetMax X paid as loyalty (Dyfed), ChangeZone NumCards$ 1 on a search (Koth, Liliana), Token
 // TokenAmount from a coin-flip result. Scripts are made-up cards.
 

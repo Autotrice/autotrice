@@ -1,5 +1,5 @@
 /** @file turned_face_up_test.cpp
- *  @brief W20-5 TURNED-FACE-UP: `Mode$ TurnFaceUp` triggers with ValidCause$ (who turned the permanent up) and
+ *  @brief TURNED-FACE-UP: `Mode$ TurnFaceUp` triggers with ValidCause$ (who turned the permanent up) and
  *         TriggerZones$ Graveyard / Command, both as specs and as offers on a server. Turning a card up is not
  *         entering the battlefield (CR 708.8), and a face-down card stays hidden until it is turned up.
  *  @ingroup Tests
@@ -152,7 +152,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)

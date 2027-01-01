@@ -127,7 +127,7 @@ TEST(T5StaticCantMisc, FormsAtOtherSeamsKeepTheirExactReasons)
                                            "ValidSA$ Activated.!ManaAbility+!Loyalty | Description$ x");
     EXPECT_TRUE(activate.contains(QStringLiteral("static:CantBeActivated:param:CantBeActivated.Activator")))
         << activate.join(',').toStdString();
-    // Overwhelming Splendor's own form is read since #3031.
+    // Overwhelming Splendor's own form is read.
     const QStringList enchanted = reasonsOf("S:Mode$ CantBeActivated | Activator$ Player.EnchantedBy | "
                                             "ValidSA$ Activated.!ManaAbility+!Loyalty | Description$ x");
     EXPECT_TRUE(enchanted.isEmpty()) << enchanted.join(',').toStdString();

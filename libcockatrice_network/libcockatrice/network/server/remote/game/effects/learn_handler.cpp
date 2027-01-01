@@ -61,7 +61,7 @@ PromptOption cardOption(const Server_Card *card, int playerId, const QString &zo
 
 const QString kReturned = QStringLiteral("returned");
 
-/// t8-638c: what the learn replacement lines in play say about @p player's learn. `returners` are the cards in
+/// What the learn replacement lines in play say about @p player's learn. `returners` are the cards in
 /// @p player's own graveyard whose `LearnReturnLine` offers to return them instead (Retriever Phoenix); `unknown`
 /// names a holder of any other line for the Learn event (battlefield or graveyard, or an Effect's), which keeps the
 /// learn manual.
@@ -115,7 +115,7 @@ LearnLines learnLinesOf(const EffectPlanContext &ctx, const Server_Player *playe
     return out;
 }
 
-/// t8-638c: the replaced learn: the holder returns from the graveyard to the battlefield instead.
+/// The replaced learn: the holder returns from the graveyard to the battlefield instead.
 class LearnReturnEffect : public PlannedEffect
 {
 public:

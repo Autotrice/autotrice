@@ -38,7 +38,7 @@ struct ChooseSpec
     /// `ExcludeColorsFrom$ Valid Card.Self`: the source permanent's own colours are dropped from the options when
     /// the choice is made (Opulent Clomper). Only that one selector is read.
     bool excludeSourceColors = false;
-    /// EXCLUDE-CHOSEN: `ExcludeChosen$ True`: the names this permanent has already chosen are dropped from the
+    /// `ExcludeChosen$ True`: the names this permanent has already chosen are dropped from the
     /// options. Only read on a fixed list of an activated ability (the permanent keeps the list); a spell, a
     /// sub-ability chain, a typed name and a random pick stay `choose:name-excludechosen`.
     bool excludeChosen = false;
@@ -47,7 +47,7 @@ struct ChooseSpec
     QString validCards;       ///< N1: the `ValidCards$` filter the typed name's card must pass (checkNameFilter)
     QString promptText;       ///< N1: `SelectPrompt$`; empty for the default text
     QString validDescription; ///< N1: `ValidDescription$`, shown after the default text
-    /// CHOOSE-DEFINED: a `ChooseType` whose `Defined$` is the player a RepeatEach pass is on
+    /// a `ChooseType` whose `Defined$` is the player a RepeatEach pass is on
     /// (`Player.IsRemembered`, written `RepeatEachPlayer[:<id>]` in the chain) is answered by that player.
     /// @ref chooserId is -1 for the caster, or for the bare form before a pass writes the id in.
     int chooserId = -1;
@@ -82,7 +82,7 @@ struct ChooseSpec
 bool readOnlyByAnimate(const ScriptAbility &link, const QMap<QString, QString> &svars);
 
 /**
- * CHOSEN-STATE: `ChooseCard` of permanents, the caster choosing: "choose a creature you control" (`Defined$ You` or
+ * `ChooseCard` of permanents, the caster choosing: "choose a creature you control" (`Defined$ You` or
  * none, `ChoiceZone$ Battlefield` or none, `Choices$ <selector>`, `Amount$` / `MinAmount$` integers, `Mandatory$`).
  * The chosen cards are what later links read as `Defined$ ChosenCard`; they are also kept on the source permanent
  * for later resolves. `RememberChosen$` adds them to the resolve's remembered cards and `ImprintChosen$` imprints
@@ -164,7 +164,7 @@ struct ChooseCardSpec
 };
 
 /**
- * CHOOSESOURCE-PREVENT: the `Choices$` of a `ChooseSource` link. The caster picks a card (a permanent or a spell on the
+ * The `Choices$` of a `ChooseSource` link. The caster picks a card (a permanent or a spell on the
  * stack); emblems are never damage sources here, so an `Emblem[.props]` alternative adds nothing. A card alternative is
  * `Card[.props]` or a bare card type (`Artifact`, `Land`); `<Color>Source` reads as the colour and `ChosenColorSource`
  * as the colour the holder chose. Any other alternative (`SharesColorWith ...`) is not read.
@@ -192,12 +192,12 @@ struct ChooseDirectionSpec
 };
 
 /**
- * W19-14: `ChooseNumber`: the player who controls the source picks one whole number from `Min$` (default 0) to `Max$`.
+ * `ChooseNumber`: the player who controls the source picks one whole number from `Min$` (default 0) to `Max$`.
  * The number lasts for the rest of the resolve, where a later link reads it as `Count$ChosenNumber` (the SVar `X`).
  * Both bounds are integers or (J3) expressions read when the choice is made, and the range is short enough to list in a
  * prompt; a lone `Min$` is asked as one free number from it up. `ChooseAnyNumber$`, `ExcludeNumbers$`, another player
  * choosing and a number that no later link reads leave @ref reasons filled, except the player of a RepeatEach pass
- * (`Defined$ Player.IsRemembered`), who answers the prompt. `Random$ True` (RANDOM-PICKS) is read: the server draws the
+ * (`Defined$ Player.IsRemembered`), who answers the prompt. `Random$ True` is read: the server draws the
  * number itself instead of asking.
  */
 struct ChooseNumberSpec
@@ -211,12 +211,12 @@ struct ChooseNumberSpec
     QString maxExpr;
     /// Q3b2: no `Min$` / `Max$` (any non-negative number, up to kMaxFree): asked as a free number, not a list.
     bool unbounded = false;
-    /// RANDOM-PICKS: `Random$ True`; the server picks the number with its RNG, nobody is asked.
+    /// `Random$ True`; the server picks the number with its RNG, nobody is asked.
     bool random = false;
-    /// SECRET-NUMBERS: several players (Player, Opponent, TargetedAndYou) each choose with `Secretly$ True` and the
+    /// Several players (Player, Opponent, TargetedAndYou) each choose with `Secretly$ True` and the
     /// script runs results on them (secret_number_expand.h); plain integer bounds or none, never Random$.
     bool group = false;
-    /// CHOOSE-DEFINED: a RepeatEach pass player chooses the number (`Defined$ Player.IsRemembered`);
+    /// A RepeatEach pass player chooses the number (`Defined$ Player.IsRemembered`);
     /// @ref chooserId is that player's id, or -1 before a pass writes it in (and for the caster).
     int chooserId = -1;
     bool chooserRemembered = false; ///< the script named the chooser as a remembered player
@@ -236,7 +236,7 @@ struct ChooseNumberSpec
     static bool keptOnSource(const ScriptAbility &link, const QMap<QString, QString> *svars);
 };
 
-/// SECRET-NUMBERS: @p svars with each read of `Count$ChosenNumber` standing as @p number, for judging and planning
+/// @p svars with each read of `Count$ChosenNumber` standing as @p number, for judging and planning
 /// a result that runs once per chooser.
 QMap<QString, QString> secretNumberSvars(const QMap<QString, QString> &svars, int number = 1);
 
@@ -292,7 +292,7 @@ NamedCardResult resolveTypedCardName(const CardScriptLibrary &library, const QSt
 /// The reasons the registered check gives for a ChooseType / ChooseColor @p link (parameters, who chooses, the list).
 QStringList checkChooseLink(const ScriptAbility &link);
 
-/// CHOOSE-TYPE-SPELLS: `choose:spell-reader` for each later link of the chain after the ChooseType or ChooseColor @p
+/// `choose:spell-reader` for each later link of the chain after the ChooseType or ChooseColor @p
 /// choose (by `SubAbility$`, in @p svars) that reads the chosen type or colour but isn't one the server hands the
 /// spell's choice to.
 QStringList chosenTypeSpellReaderReasons(const ScriptAbility &choose, const QMap<QString, QString> *svars);
@@ -302,7 +302,7 @@ QStringList chosenTypeSpellReaderReasons(const ScriptAbility &choose, const QMap
 QStringList chosenNameSpellReaderReasons(const ScriptAbility &choose, const QMap<QString, QString> *svars);
 
 /**
- * "As CARDNAME enters, choose a creature type / a color" (PROMPT-S4b): `K:ETBReplacement:Other:<SVar>` where the SVar
+ * "As CARDNAME enters, choose a creature type / a color": `K:ETBReplacement:Other:<SVar>` where the SVar
  * is a plain `DB$ ChooseType`, `DB$ ChooseColor` or (N3) `DB$ NameCard` that @ref ChooseSpec reads, or one of the
  * forms with a field of its own below (a player, a number, odd or even, a direction, a named mode). Every
  * `ETBReplacement:Other` line that needs a player's decision is an enter choice, whatever its link (`Attach |
@@ -326,7 +326,7 @@ struct EtbChooseSpec
     /// No one chooses: an uncalled coin flip picks between @ref branchSvars {heads, tails} (Molten Sentry).
     QString sacrificeAll; ///< as it enters, its controller sacrifices all of these (Sheltered Valley)
     bool coinFlip = false;
-    /// KW-TRIBUTE: the branches are chosen by an opponent of the controller (`Defined$ Opponent`), not the controller.
+    /// The branches are chosen by an opponent of the controller (`Defined$ Opponent`), not the controller.
     bool opponentChooses() const
     {
         return !branchSvars.isEmpty() && PlayerSpec::parse(link.param(QStringLiteral("Defined"))).isOpponentsOnly();
@@ -350,7 +350,7 @@ struct EtbChooseSpec
     /// picks one of these names as the permanent enters and it keeps it as its chosen mode (`ChosenMode<Name>`, the
     /// Siege cycles). Empty for the other choices.
     QStringList modeSvars;
-    /// t8-638: the number is life paid as the permanent enters (@ref numberChoice is also set), at most the life the
+    /// The number is life paid as the permanent enters (@ref numberChoice is also set), at most the life the
     /// controller may pay and, when @ref payLifeMax names one, that amount.
     bool payLife = false;
     QString payLifeMax;

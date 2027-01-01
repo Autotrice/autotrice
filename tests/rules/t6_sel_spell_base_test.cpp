@@ -152,7 +152,7 @@ TEST(T6SelSpellBase, CardShapesReadSpell)
                     .isEmpty());
     // Surrak, Elusive Hunter: "this spell can't be countered".
     EXPECT_TRUE(faceReasons("R:Event$ Counter | ValidCard$ Card.Self | ValidSA$ Spell | Layer$ CantHappen\n").isEmpty());
-    // Goblin Artisans: `ValidTarget$ Spell` is read, and so is the named ability source (#3757).
+    // Goblin Artisans: `ValidTarget$ Spell` is read, and so is the named ability source.
     const QStringList artisans =
         faceReasons("T:Mode$ BecomesTarget | ValidSource$ Activated.Creature+Other+namedGoblin Artisans | ValidTarget$ "
                     "Spell | Execute$ DBDraw\nSVar:DBDraw:DB$ Draw | Defined$ You\n");

@@ -262,7 +262,7 @@ public:
         }
         const int amount = *read;
         if (noNameLeft || amount == 0) {
-            return {}; // every name is already chosen (#2806), or no copies: there is nothing to conjure
+            return {}; // every name is already chosen, or no copies: there is nothing to conjure
         }
         if (chosenNames.size() > 1 && !rememberedNames) {
             return manual; // one effect per name is not planned yet
@@ -274,7 +274,7 @@ public:
                                    QStringLiteral("param:MakeCard.LibraryPosition"), QStringLiteral("resolve"));
             return manual;
         }
-        // MADE-CARD-ATTACKING: the made card does not exist while the chain is planned, so only the chain that
+        // The made card does not exist while the chain is planned, so only the chain that
         // reads it as a whole is run: the ChangeCombatants right after sends the card into combat (it finds this
         // effect in pendingConjure and acts on the card once it exists). Any other reader of the card stays manual.
         const bool remembersMade = rules::MakeCardLinkSpec(link).rememberMade().trimmed() == QLatin1String("True");

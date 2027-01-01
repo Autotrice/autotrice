@@ -1,5 +1,5 @@
 /** @file attacks_player_test.cpp
- *  @brief W23-2: Attacks trigger Attacked$ Player.* forms: W23-2: Attacks trigger Attacked$ Player.* forms
+ *  @brief Attacks trigger Attacked$ Player.* forms: W23-2: Attacks trigger Attacked$ Player.* forms
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

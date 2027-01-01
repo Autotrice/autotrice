@@ -1,5 +1,5 @@
 /** @file replacement_other_redirect_test.cpp
- *  @brief REPLACE-MOVED-EXILE: `Event$ Moved | ValidLKI$ Creature.Other | Destination$ Graveyard | ReplaceWith$ Exile`
+ *  @brief `Event$ Moved | ValidLKI$ Creature.Other | Destination$ Graveyard | ReplaceWith$ Exile`
  * exiles every dying creature except the permanent holding the line, and undo puts them back.
  *  @ingroup Tests
  */

@@ -29,7 +29,7 @@ TEST(HistoryTermsInSelectors, Supported)
     EXPECT_TRUE(ValidSelector::parse("Card.dealtCombatDamagetoAny").isSupported());
     EXPECT_TRUE(ValidSelector::parse("Card.!dealtCombatDamagetoAny").isSupported());
     EXPECT_TRUE(ValidSelector::parse("Card.IsImprinted+ExiledWithSource").isSupported());
-    // The glued recipient selector reads a creature or (t8-700) a player.
+    // The glued recipient selector reads a creature or a player.
     EXPECT_TRUE(ValidSelector::parse("Card.dealtCombatDamageThisTurn Player").isSupported());
 }
 

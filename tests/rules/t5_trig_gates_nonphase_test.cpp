@@ -198,7 +198,7 @@ TEST(TrigGatesNonPhase, CheckOnTriggeredCardIsReadForTheEnteringCard)
 
 TEST(TrigGatesNonPhase, CheckOnTriggeredCardIsReadForACardThatLeft)
 {
-    // The card that left is judged as it last was on the battlefield (#1957).
+    // The card that left is judged as it last was on the battlefield.
     const TriggerSpec spec = specOf(
         QStringLiteral("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | "
                        "CheckOnTriggeredCard$ X GE4 | Execute$ Y"));

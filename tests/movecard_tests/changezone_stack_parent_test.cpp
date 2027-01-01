@@ -281,7 +281,7 @@ TEST_F(ChangezoneStackParentTest, SpellShufflesIntoLibraryAndUndoBringsItBack)
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk);
     EXPECT_EQ(countNamed(zone(players[0], ZoneNames::DECK), "Test Echo Shuffle"), 1);
     EXPECT_EQ(countNamed(zone(players[0], ZoneNames::GRAVE), "Test Echo Shuffle"), 0);
-    // The shuffle keeps the old order, so undo finds the spell wherever the shuffle left it (#2790).
+    // The shuffle keeps the old order, so undo finds the spell wherever the shuffle left it.
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
     EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards(), QList<Server_Card *>{spell});

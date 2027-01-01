@@ -68,7 +68,7 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen, const
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen, svars);
     // The generic check doesn't know DigUntil reads a computed Amount$; the amount check below decides.
     settle(reasons, RefusalReason::expr(QStringLiteral("DigUntil"), QStringLiteral("Amount")));
-    // DIG-VALIDTGTS: `ValidTgts$ Player|Opponent` names the player whose library is dug (instead of Defined$); it
+    // `ValidTgts$ Player|Opponent` names the player whose library is dug (instead of Defined$); it
     // can't also name cards or sit beside a Defined$. DIG-SHUFFLE: `Shuffle$ True` shuffles that library afterwards.
     if (ability.has(QStringLiteral("ValidTgts"))) {
         const TargetSpec tgts = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
@@ -92,8 +92,8 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen, const
         reasons.append(QStringLiteral("dig:player"));
     }
     if (ability.has(QStringLiteral("Amount"))) {
-        // DIG-AMOUNT: a literal count of matching cards to find (the dig stops at the Nth match).
-        // W22-13: an amount the server works out when the DigUntil resolves (`X`, `MassX`, `Count$...`) is read
+        // A literal count of matching cards to find (the dig stops at the Nth match).
+        // An amount the server works out when the DigUntil resolves (`X`, `MassX`, `Count$...`) is read
         // like Scry's; zero or less then digs nothing. A literal below 1 stays manual.
         bool ok = false;
         const int amount = ability.param(QStringLiteral("Amount")).trimmed().toInt(&ok);
@@ -115,7 +115,7 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen, const
             reasons.append(QStringLiteral("valid:") + part);
         }
     }
-    // DIG-DESTINATIONS: the server moves the found card to any of its zones (dig_until_handler's zoneOf): the hand,
+    // The server moves the found card to any of its zones (dig_until_handler's zoneOf): the hand,
     // the battlefield, exile, the graveyard, or the library, where a card goes on top.
     const QString found = ability.param(QStringLiteral("FoundDestination"), QStringLiteral("Hand")).trimmed();
     static const QSet<QString> foundTo = {"Hand", "Battlefield", "Exile", "Graveyard", "Library"};

@@ -1,5 +1,5 @@
 /** @file train_t8_333_effect_options_small_single_effect_pieces_3_p1_test.cpp
- *  @brief t8-333: Effect options small single-effect pieces 3 part 1 (Pump, Play, Phases): a Pump's
+ *  @brief Effect options small single-effect pieces 3 part 1 (Pump, Play, Phases): a Pump's
  *         `CanBlockAny$ True` lifts the one-blocker limit for the turn.
  *         Uses made-up scripts only.
  *  @ingroup Tests

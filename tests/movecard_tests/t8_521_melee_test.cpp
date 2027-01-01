@@ -1,5 +1,5 @@
 /** @file t8_521_melee_test.cpp
- *  @brief t8-521 Melee keyword slice: `K:Melee` expands into its Attacks trigger and the pump it resolves.
+ *  @brief Melee keyword slice: `K:Melee` expands into its Attacks trigger and the pump it resolves.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

@@ -257,7 +257,7 @@ TEST_F(PhasingTest, SupportCheckNamesTheRefusedParameters)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Phases | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 2")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Phases | Defined$ Valid Permanent.YouCtrl")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Phases | Defined$ Enchanted")), QStringList{});
-    // #2190: RememberAffected$ is read (the phased permanents become the resolve's remembered cards).
+    // RememberAffected$ is read (the phased permanents become the resolve's remembered cards).
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Phases | Defined$ Self | RememberAffected$ True")),
               QStringList{});
     // t8-691 v2: "phases out until ..." is run now.
@@ -349,7 +349,7 @@ TEST_F(PhasingTest, PhasesInAtItsControllersTurnStartNotTheOpponents)
     EXPECT_FALSE(bear->getPhasedOut());
     EXPECT_FALSE(cloak->getPhasedOut());
     EXPECT_EQ(cloak->getParentCard(), bear);
-    // Phasing in (CR 502.1) comes before the untap (CR 502.3), and the server now runs the untap step (#2013).
+    // Phasing in (CR 502.1) comes before the untap (CR 502.3), and the server now runs the untap step.
     EXPECT_FALSE(bear->getTapped());
 }
 

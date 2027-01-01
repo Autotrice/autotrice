@@ -1,5 +1,5 @@
 /** @file t8_1055_cant_sacrifice_exile_valid_cause_test.cpp
- *  @brief TRAIN-T8-1055-CANT-SACRIFICE-EXILE-VALID-CAUSE: Focused slice tests
+ *  @brief Focused slice tests
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

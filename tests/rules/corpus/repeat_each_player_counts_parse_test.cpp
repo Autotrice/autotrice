@@ -1,5 +1,5 @@
 /** @file repeat_each_player_counts_parse_test.cpp
- *  @brief REPEAT-COUNTS: which counts of the iteration player's cards a RepeatEach over players accepts, how they are
+ *  @brief Which counts of the iteration player's cards a RepeatEach over players accepts, how they are
  *         rewritten, and which ones are refused because something earlier may change them.
  *  @ingroup Tests
  */
@@ -59,7 +59,7 @@ TEST(RepeatEachPlayerCounts, TheValueIsWrittenIntoTheLink)
 
 TEST(RepeatEachPlayerCounts, CountsTheResolverReadsPerPassAreLeftAsWritten)
 {
-    // #2545 (T8-439): a count the plan can't bake, but the shared amount reader can, is left in the link and read
+    // A count the plan can't bake, but the shared amount reader can, is left in the link and read
     // while each pass is planned, with the pass player framed as the remembered one. Nothing in the chain changes
     // what these count, so each pass reads its own player's value.
     for (const char *x : {
@@ -102,11 +102,11 @@ TEST(RepeatEachPlayerCounts, OtherCountsAreRefused)
     // Rounding a third is known math.
     EXPECT_EQ(countOf("Count$Valid Creature.RememberedPlayerCtrl/ThirdUp"),
               "Count$Valid Creature.TargetedPlayerCtrl/ThirdUp");
-    // #2200: the CountExpr judges the words left over, so the others' cards are a plain count, and a hand's size is
+    // The CountExpr judges the words left over, so the others' cards are a plain count, and a hand's size is
     // public.
     EXPECT_EQ(countOf("Count$Valid Creature.!RememberedPlayerCtrl"), "Count$Valid Creature.!TargetedPlayerCtrl");
     EXPECT_EQ(countOf("Count$ValidHand Card.RememberedPlayerCtrl"), "Count$ValidHand Card.TargetedPlayerOwn");
-    // #2452: creatures attacking the iteration player (Within Range) are counted with that player as the targeted
+    // Creatures attacking the iteration player (Within Range) are counted with that player as the targeted
     // one; the count's board carries the targeted player's id, so the resolver can judge the attack.
     EXPECT_EQ(countOf("Count$Valid Creature.attacking RememberedPlayer"),
               "Count$Valid Creature.attacking TargetedPlayer");
@@ -124,7 +124,7 @@ TEST(RepeatEachPlayerCounts, AnEarlierIterationMayNotChangeTheCount)
 {
     const QString creatures = "Count$Valid Creature.RememberedPlayerCtrl";
     const QString sacrifice = "DB$ Sacrifice | Defined$ Remembered | Amount$ X | SacValid$ ";
-    // #2801: each pass sacrifices only its own player's creatures, so the next player's count still holds.
+    // Each pass sacrifices only its own player's creatures, so the next player's count still holds.
     EXPECT_EQ(countOf(creatures + "/HalfUp", sacrifice + "Creature"), "Count$Valid Creature.TargetedPlayerCtrl/HalfUp");
     EXPECT_EQ(countOf(creatures, "DB$ Sacrifice | Defined$ You | Amount$ X | SacValid$ Creature"),
               "repeat:Sacrifice.Amount.after-iteration")
@@ -148,7 +148,7 @@ TEST(RepeatEachPlayerCounts, AnEarlierIterationMayNotChangeTheCount)
     EXPECT_TRUE(planFor(burn, flyers, {}, kRepeat + " | DamageMap$ True").isSupported());
 }
 
-// #2916: the amount's own link is checked too, since every pass is counted before the first one runs.
+// The amount's own link is checked too, since every pass is counted before the first one runs.
 TEST(RepeatEachPlayerCounts, TheCountsOwnLinkMayNotChangeALaterPassesCount)
 {
     const QString creatures = "Count$Valid Creature.RememberedPlayerCtrl";
@@ -210,7 +210,7 @@ TEST(RepeatEachImprinted, UseImprintedOverRepeatCardsReadsTheCardsController)
 TEST(RepeatEachImprinted, ImprintedSelectorOverCardsAndImprintedOverPlayersStayRefused)
 {
     // #2415 reads `Defined$ Imprinted` as the iteration card (the Draw link's own check still refuses a card there,
-    // defined:Draw.Imprinted). A selector is not read that way (#2656): the handlers match IsImprinted against the
+    // defined:Draw.Imprinted). A selector is not read that way: the handlers match IsImprinted against the
     // cards stored on the source, not the iteration card. Over players there is no iteration card to name.
     const QMap<QString, QString> card{{"DBA", "DB$ DestroyAll | ValidCards$ Creature.IsImprinted"}};
     const auto selector = rules::RepeatEachPlan::parse(

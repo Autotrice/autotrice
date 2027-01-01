@@ -1,5 +1,5 @@
 /** @file train_t8_643_conditions_and_amounts_after_an_earlier_step_test.cpp
- *  @brief t8-643: a gate on the chain's target after a Destroy of that target reads the target as it was (CR 608.2h).
+ *  @brief A gate on the chain's target after a Destroy of that target reads the target as it was (CR 608.2h).
  *  @ingroup Tests
  */
 

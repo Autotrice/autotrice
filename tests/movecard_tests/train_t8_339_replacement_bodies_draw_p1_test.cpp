@@ -1,6 +1,6 @@
 /**
  * @file train_t8_339_replacement_bodies_draw_p1_test.cpp
- * @brief t8-339 (part 1): the optional draw skip (Obstinate Familiar). The draw gate asks the controller before
+ * @brief The optional draw skip (Obstinate Familiar). The draw gate asks the controller before
  *        skipping; "no" draws normally. Uses made-up scripts only.
  * @ingroup Tests
  */

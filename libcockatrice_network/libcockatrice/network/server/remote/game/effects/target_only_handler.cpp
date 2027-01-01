@@ -1,7 +1,7 @@
 // TargetOnly: the resolve side. The support side is libcockatrice/rules/effects/target_only.cpp.
 //
 // The link changes nothing. Its targets are read, and rechecked for legality, by the resolver like any targeted link's
-// (TGT-LINKS), and stay in the plan context for the links after it (`Defined$ Targeted` / `ParentTarget`), so the
+//, and stay in the plan context for the links after it (`Defined$ Targeted` / `ParentTarget`), so the
 // whole chain is one resolve and one undo.
 
 #include "../defined_resolver.h"
@@ -31,7 +31,7 @@ namespace
 
 const QString kFamily = QStringLiteral("TargetOnly");
 
-/// GRANT-TARGETONLY: the combat statics a `staticAbilities$` names, held by the targets until end of turn (the buff is
+/// The combat statics a `staticAbilities$` names, held by the targets until end of turn (the buff is
 /// the grant: StaticGrants::of reads it, and undoing the resolve removes it).
 class GrantStaticsEffect : public PlannedEffect
 {

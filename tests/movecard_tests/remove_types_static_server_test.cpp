@@ -123,7 +123,7 @@ const char *kScripts[][2] = {
     {"walker", "Name:Test Walker\nManaCost:2 U B\nTypes:Legendary Planeswalker Kaito\nLoyalty:4\n"
                "S:Mode$ Continuous | AffectedDefined$ Self | Condition$ PlayerTurn | AddType$ Creature & Ninja | "
                "RemoveCardTypes$ True | SetPower$ 3 | SetToughness$ 4 | AddKeyword$ Hexproof\n"},
-    // A SetName$ read from a choice other than ChosenName is not read by any layer (a written one is since #3766), so
+    // A SetName$ read from a choice other than ChosenName is not read by any layer (a written one is), so
     // the line stays manual and the refusal test below sees no type change. (Without it the line is automated now that
     // RemoveAllAbilities$ shares a line with a type removal.)
     {"merchant", "Name:Test Merchant\nManaCost:U\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
@@ -311,7 +311,7 @@ TEST_F(RemoveTypesStaticTest, GodIsACreatureOnlyWithEnoughDevotion)
     EXPECT_FALSE(typesOf(god).contains("Creature"));
 }
 
-// #3955: the server counts the devotion itself, so a God leaves no type in doubt, neither its own nor another card's.
+// The server counts the devotion itself, so a God leaves no type in doubt, neither its own nor another card's.
 TEST_F(RemoveTypesStaticTest, AGodLeavesTheOtherCreaturesTheirAnthem)
 {
     startGame();
@@ -559,7 +559,7 @@ TEST_F(RemoveTypesStaticTest, ARefusedLineChangesNothing)
     EXPECT_TRUE(anyTypeChange());
 }
 
-// CONT-GRANTS-4: AddAllCreatureTypes$ is the changeling grant, for the creatures the static affects.
+// AddAllCreatureTypes$ is the changeling grant, for the creatures the static affects.
 TEST_F(RemoveTypesStaticTest, AddAllCreatureTypesGivesYourCreaturesEveryCreatureType)
 {
     startGame();

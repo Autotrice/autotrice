@@ -131,7 +131,7 @@ enum class Scan
 /// that says "every permanent on the battlefield"; a conceded player's cards are gone with them.
 QList<Permanent> permanentsInPlay(Server_Game *game, Scan scan = Scan::Existing);
 
-/// ZONE-SET: the `AffectedZone$` word of a protocol zone name (table -> Battlefield, grave -> Graveyard, ...), or empty
+/// The `AffectedZone$` word of a protocol zone name (table -> Battlefield, grave -> Graveyard, ...), or empty
 /// for a zone no Continuous line names (sideboard).
 QString affectedZoneWordOf(const QString &zoneName);
 
@@ -146,10 +146,10 @@ struct FaceChoice
     }
 };
 
-/// KW-FUSE: the one-face script of @p script's fused cast (both halves as one spell), kept alive for the thread; null
+/// The one-face script of @p script's fused cast (both halves as one spell), kept alive for the thread; null
 /// when @p script is not a split card with a usable Fuse. Its only face is named by the card's whole name ("A // B").
 std::shared_ptr<const rules::CardScript> fusedScriptOf(const std::shared_ptr<const rules::CardScript> &script);
-/// #4651: how many faces built from other faces (prototype, granted ability, stripped, exchanged text box) this thread
+/// How many faces built from other faces (prototype, granted ability, stripped, exchanged text box) this thread
 /// keeps for the libraries still alive. A library's go when it does. For tests.
 std::size_t derivedFaceCountForTest();
 /// The prototype face of @p printed as @p library keeps it (CR 718.3b), by the face's contents. For tests.
@@ -164,17 +164,17 @@ FaceChoice chooseFace(const rules::CardScriptLibrary &library, const Server_Card
 /// spell keeps that text whatever happens to the card in hand (CR 702.47).
 FaceChoice splicedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *spell, int index);
 
-/// U-MECH-MUTATE: the merged permanent's face as a one-face script: name, mana cost, colours, types, P/T and loyalty
+/// The merged permanent's face as a one-face script: name, mana cost, colours, types, P/T and loyalty
 /// from the top component; keywords (no equal repeats), abilities, triggers, statics, replacements and SVars from
 /// every component in merge order. Empty (with @p reason) when a component has no script or two components use one
 /// SVar name for different values. Cached for the life of the process: the script pointer is stable.
 FaceChoice mergedFaceOf(const rules::CardScriptLibrary &library, const Server_Card *host, QString *reason = nullptr);
 
-/// U-MECH-MUTATE: why @p spell cannot be merged into @p host (a token, copy, face-down or other-face host; a copied,
+/// Why @p spell cannot be merged into @p host (a token, copy, face-down or other-face host; a copied,
 /// transforming or already-merged spell; a repeated name; an SVar clash). Empty when it can be merged.
 QString mergeBlock(const rules::CardScriptLibrary &library, const Server_Card *host, const Server_Card *spell);
 
-/// U-MECH-MUTATE: whether a merged card leaves the battlefield with its host (slice 34b). False until then, and the
+/// Whether a merged card leaves the battlefield with its host (slice 34b). False until then, and the
 /// mutate cost is refused at payment so a merged card can't be lost; tests turn it on to drive payment and undo.
 bool mutateLeavingSupported();
 void setMutateLeavingSupportedForTest(bool supported);
@@ -186,7 +186,7 @@ const rules::CardFace *exchangedFaceForTest(const rules::CardScriptLibrary &libr
                                             const rules::CardFace *own,
                                             const rules::CardFace *received);
 
-/// U-MECH-MUTATE: merges @p spell into @p host, taking it out of its zone (@p over puts it on top): updates the host's
+/// Merges @p spell into @p host, taking it out of its zone (@p over puts it on top): updates the host's
 /// annotation, notes a Mutates event on it and invalidates the eval cache. False, changing nothing, when mergeBlock
 /// refuses; @p reason says why.
 bool mergeCardInto(Server_Game *game,
@@ -258,12 +258,12 @@ const rules::CardFace *faceOf(const rules::CardScriptLibrary &library, const Ser
 std::optional<QList<Server_Card *>>
 storedMemoryCards(const rules::CardScriptLibrary &library, const Server_Card *source, Server_Game *game);
 
-/// EXCHANGE-TEXT-BOX: the printed face whose text box @p card reads because of a live exchange (Exchange of Words), or
+/// The printed face whose text box @p card reads because of a live exchange (Exchange of Words), or
 /// nullptr. faceOf returns it merged into the card's own face; the trigger watchers, which look scripts up by name,
 /// watch the card as the card that face belongs to.
 const rules::CardFace *swappedTextBoxFaceOf(Server_Game *game, const Server_Card *card);
 
-/// EXCHANGE-TEXT-BOX LKI: the printed face whose text box @p card read when it left the battlefield at zone-change
+/// LKI: the printed face whose text box @p card read when it left the battlefield at zone-change
 /// count @p zoneChangesThen, or nullptr. The swap must have been in force then: its source still on the battlefield
 /// (or the card itself) and, for a swap with no source, the partner still there.
 /// @p cardKey is the card's serial (ZoneBatchCard::cardKey); @p sameEvent is the batch of the command's other leavers
@@ -283,7 +283,7 @@ const rules::CardFace *textBoxFaceOf(const rules::CardScriptLibrary &library, co
 std::shared_ptr<const rules::CardScript> splitAwayFromStack(const rules::CardScriptLibrary &library,
                                                             const Server_Card *card);
 
-/// Types that plain `AddType$` statics of face-up permanents give @p card (MANA-S7), e.g. a land type. A line with
+/// Types that plain `AddType$` statics of face-up permanents give @p card, e.g. a land type. A line with
 /// `AffectedZone$ All` (or a list naming the card's zone) also applies off the battlefield; battlefield-only lines
 /// give nothing there. Empty for statics the server cannot read in full (those leave type tests unknown, see
 /// anyTypeChangingStatic).
@@ -296,28 +296,28 @@ struct TypeGrantStep
     QStringList types;
     bool removesLand = false;
     rules::TypeRemoval removal;
-    /// CONT-GRANTS-4: `AddAllCreatureTypes$ True`: the card is every creature type while it is a creature.
+    /// `AddAllCreatureTypes$ True`: the card is every creature type while it is a creature.
     bool allCreatureTypes = false;
 };
 
 /// The grants that apply to @p card, in layer order: the order of the sources on the battlefield (the server keeps no
 /// timestamps, so players in seat order, then each table in entry order). The flat list grantedTypesOf reads. A line
 /// applies only in the zones its `AffectedZone$` names, so an `All` grant also changes a card in a graveyard, hand,
-/// library or on the stack. RING-TEMPTS: a Ring-bearer is legendary while its Ring is level 1 or more.
+/// library or on the stack. A Ring-bearer is legendary while its Ring is level 1 or more.
 QList<TypeGrantStep> typeGrantsOf(const rules::CardScriptLibrary &library, const Server_Card *card);
 
-/// RING-TEMPTS: the Ring emblem in @p player's command zone (a token named "The Ring" with no token script), or
+/// The Ring emblem in @p player's command zone (a token named "The Ring" with no token script), or
 /// nullptr.
 Server_Card *ringEmblemOf(const Server_Player *player);
 
-/// RING-TEMPTS: the Ring level of @p player (0 with no Ring): the "level" counter of the Ring emblem, 1 to 4.
+/// The Ring level of @p player (0 with no Ring): the "level" counter of the Ring emblem, 1 to 4.
 int ringLevelOf(const Server_Player *player);
 
-/// RING-TEMPTS: the Ring emblem's built-in face: the level statics, the level triggers and their chains. The Ring is a
+/// The Ring emblem's built-in face: the level statics, the level triggers and their chains. The Ring is a
 /// token with no Forge script of its own, so this stands in for one where the Ring's face is read (chooseFace).
 const rules::CardFace &ringEmblemFace();
 
-/// RING-TEMPTS: the continuous lines the Ring grants its current Ring-bearer at @p level (empty below level 2), as
+/// The continuous lines the Ring grants its current Ring-bearer at @p level (empty below level 2), as
 /// `Mode$ Continuous | Affected$ Creature.IsRingbearer | AddTrigger$ ...` lines of ringEmblemFace() (stable pointers).
 QList<const rules::ScriptAbility *> ringGrantLines(int level);
 
@@ -373,7 +373,7 @@ public:
     const QList<rules::CardFacts> *sacrificedFacts = nullptr;
     const QList<rules::CardFacts> *discardedFacts = nullptr;
     const QList<Server_Card *> *exiledCards = nullptr;
-    /// #4651: unique for each scope opened on this thread, so what a scope keeps can't be served to a later one at the
+    /// Unique for each scope opened on this thread, so what a scope keeps can't be served to a later one at the
     /// same address.
     const quint64 serial;
 
@@ -473,7 +473,7 @@ rules::CardFacts factsOf(const rules::CardScriptLibrary &library,
                          bool needKeywords = true,
                          int sourceZoneChanges = -1);
 
-/// DAMAGE-SOURCE-LKI: the keywords the source of an offered ability or trigger has for its own damage (CR 113.7a /
+/// The keywords the source of an offered ability or trigger has for its own damage (CR 113.7a /
 /// 608.2h / 702.2e / 702.15c). @p ability is the ability/trigger token, @p sourcePermanent the resolver's source
 /// permanent when it has one (normally getOfferedTriggerSource()). While the source is still the same object on the
 /// battlefield its keywords are read live; once it has left or come back as a new object they are its last-known
@@ -499,12 +499,12 @@ OwnSourceKeywords ownSourceKeywords(const rules::CardScriptLibrary &library,
 rules::CardFacts::NameRef
 nonTokenNamesExcluding(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *excluded);
 
-/// NAME-IN-EFFECT: the name @p card has in the game right now because an effect changed it, or empty when none does:
+/// The name @p card has in the game right now because an effect changed it, or empty when none does:
 /// the latest Animate `Name$` buff on it (by timestamp), else a copy exception's `NewName$`. Name checks (factsOf) and
 /// the legend rule read this; script lookups keep Server_Card::getName().
 QString nameInEffect(const rules::CardScriptLibrary &library, const Server_Card *card);
 
-/// DAMAGED-BY: fills `DamagedBy <selector>` on @p facts from this turn's damage history. Each card that damaged
+/// Fills `DamagedBy <selector>` on @p facts from this turn's damage history. Each card that damaged
 /// @p card (keyed by @p zoneChanges, or the card's own when negative) becomes a nested source fact, with @p source
 /// marked `Self`, the card @p source is attached to marked for `Equipped` / `Enchanted`, and the cards in
 /// @p remembered marked remembered. The history is not read (the property then answers Unknown) when automation
@@ -518,7 +518,7 @@ void fillDamagedByFacts(rules::CardFacts &facts,
                         int sourceZoneChanges = -1,
                         const QList<const Server_Card *> *remembered = nullptr);
 
-/// SHARES-VALID-REF: fills `CardFacts::selectorRefs` for every nested `Valid <selector>` reference @p selector names
+/// Fills `CardFacts::selectorRefs` for every nested `Valid <selector>` reference @p selector names
 /// (`sharesCreatureTypeWith Valid Creature.YouCtrl`), from the battlefield cards matching the nested selector, read
 /// as controlled by @p youId. Each reference costs one board pass; a reference not in @p selector is left unset, so
 /// it answers Unknown rather than "every card". Nothing is filled when @p youId is unknown (< 0).
@@ -529,12 +529,12 @@ void fillSelectorRefFacts(rules::CardFacts &facts,
                           int youId,
                           const Server_Card *source = nullptr);
 
-/// EXILED-WITH: the id and zone-change count of the last object @p host was that exiled a card, from the records in
+/// The id and zone-change count of the last object @p host was that exiled a card, from the records in
 /// @p entries. Records are not in that order: an ability of an older object can resolve after one of a newer object
 /// (CR 400.7). Leaves both alone when there is no record.
 void lastExilingObject(const QList<EffectStatic> &entries, const Server_Card *host, int &hostId, int &hostChanges);
 
-/// GRAVE-HOST: the card in the graveyard @p aura enchants when it is still the same object that was recorded (its
+/// The card in the graveyard @p aura enchants when it is still the same object that was recorded (its
 /// zone-change count matches the recorded one), or null when it left that graveyard (CR 400.7).
 Server_Card *graveyardHostCard(const Server_Game *game, const Server_Card *aura);
 
@@ -548,7 +548,7 @@ void rebaseNestedYou(rules::CardFacts &facts, int youId);
 QList<rules::CardFacts>
 imprintedFacts(const rules::CardScriptLibrary &library, const Server_Card *source, const Server_Player *viewer);
 
-/// COMBAT-SELECTOR-PROPS: fills `blockingSource`, `blockedBySource` (from @p source) and `blockingTriggeredAttacker`
+/// Fills `blockingSource`, `blockedBySource` (from @p source) and `blockingTriggeredAttacker`
 /// (from @p triggerAttacker, the attacker of an offered attack or block trigger) on the facts of battlefield card
 /// @p card. Each stays unknown unless its reference is a permanent on a battlefield, has a combat entry (the attacker)
 /// and the blocks are settled. @p remembered (the cards an Effect remembered) fills `blockingRemembered`,
@@ -564,7 +564,7 @@ void fillCombatRelations(rules::CardFacts &facts,
                          const QList<Server_Card *> *remembered = nullptr,
                          const CombatBlockSnapshot *snapshot = nullptr);
 
-/// COMBAT-SAC-SOURCE: copies @p source's block relations onto @p token, the ability being put on the stack, before
+/// Copies @p source's block relations onto @p token, the ability being put on the stack, before
 /// its cost is paid. The target check and the resolve read them back through fillCombatRelations when the cost has
 /// sacrificed the source. Blocks still being chosen are not copied (nothing is settled yet).
 void snapshotCombatRelations(Server_Card *token, const Server_Card *source, Server_Game *game);
@@ -580,7 +580,7 @@ void addPaidXToManaValue(const rules::CardScriptLibrary &library, const Server_C
 
 /// The card's printed P/T as integers: the script's for a card with one, otherwise the P/T the client
 /// supplied when the card entered. False for a script P/T like `*` or a card with no integer base.
-/// ETB-CLONE-MODS: lets a copy's set power / toughness replace the copied values in @p power / @p toughness.
+/// Lets a copy's set power / toughness replace the copied values in @p power / @p toughness.
 void applyCopyPt(const Server_Card *card, int &power, int &toughness);
 bool basePtOf(const rules::CardScriptLibrary &library, const Server_Card *card, int &power, int &toughness);
 
@@ -666,10 +666,10 @@ bool isGrantingTypes();
 
 /// Facts read halfway through a keyword removal or a pair check: the card still has a keyword or a partner that it may
 /// be about to lose, and a selector can ask for either, so they (and what is judged from them) aren't kept. Also while
-/// a name static's Affected$ is matched (#4651): the name it sets is left out of those facts.
+/// a name static's Affected$ is matched: the name it sets is left out of those facts.
 bool readingHalfway();
 
-/// #4651: watches one read whose answer a BoardEvalCache keeps. keep() is false when the read was halfway
+/// Watches one read whose answer a BoardEvalCache keeps. keep() is false when the read was halfway
 /// (readingHalfway()), or when it ran while greatestPower's board was being filled and a selector met a board
 /// comparison those facts leave out (rules::boardReadMissCount()): that answer is no answer for a plain read. Most
 /// reads under the board fill meet none, and stay cached.
@@ -686,12 +686,12 @@ private:
 /// The walk states above, and the others that change what factsOf answers, as one number: two reads of a board with the
 /// same number see the same facts. -1 while a resolving ability lends the facts its objects (those are never shared).
 int factsWalkFlags();
-/// #4651: factsWalkFlags() as it would be without the resolving ability's objects; never -1.
+/// factsWalkFlags() as it would be without the resolving ability's objects; never -1.
 int factsWalkFlagsBesideResolveObjects();
 
 /// How many times this thread worked out a card's facts from scratch (not served from a BoardEvalScope). For tests.
 quint64 factsBuiltCount();
-/// #4651: how many times this thread read a whole board in buildBoardShared (not served from a BoardEvalScope). For
+/// How many times this thread read a whole board in buildBoardShared (not served from a BoardEvalScope). For
 /// tests.
 quint64 boardsBuiltCount();
 

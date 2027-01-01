@@ -63,7 +63,7 @@ const char *kScripts[][2] = {
     {"askopp", "Name:Test Askopp\nManaCost:1 B\nTypes:Sorcery\n"
                "A:SP$ ChangeZone | Origin$ Library | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | "
                "DefinedPlayer$ You | Chooser$ Opponent | Shuffle$ True\n"},
-    // review-G1 (#4386): `Chooser$ Player.Other` is the same "an opponent chooses" word as `Opponent`.
+    // review-G1: `Chooser$ Player.Other` is the same "an opponent chooses" word as `Opponent`.
     {"askother", "Name:Test Askother\nManaCost:1 B\nTypes:Sorcery\n"
                  "A:SP$ ChangeZone | Origin$ Library | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | "
                  "DefinedPlayer$ You | Chooser$ Player.Other | Shuffle$ True\n"},
@@ -370,7 +370,7 @@ TEST_F(ChangezoneChooserPlayerTest, CasterPicksWhichOpponentSearchesTheCastersLi
     EXPECT_EQ(libraryIds(players[0]), beforeA) << "the order the shuffle replaced is back";
 }
 
-// review-G1 (#4386): `Chooser$ Player.Other` reads like `Chooser$ Opponent`: the caster picks which opponent
+// review-G1: `Chooser$ Player.Other` reads like `Chooser$ Opponent`: the caster picks which opponent
 // searches the caster's library, and only that opponent answers the search.
 TEST_F(ChangezoneChooserPlayerTest, PlayerOtherChooserIsReadLikeOpponent)
 {
@@ -541,7 +541,7 @@ TEST_F(ChangezoneChooserPlayerTest, TheChosenPlayersGraveyardIsTheOneSearched)
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Elf"), 1);
 }
 
-// t8-786: ChooseSubAbility$ runs right after the pick and reads the player picked.
+// ChooseSubAbility$ runs right after the pick and reads the player picked.
 TEST_F(ChangezoneChooserPlayerTest, ChooseSubAbilityRunsOnTheChosenPlayer)
 {
     startGame();
@@ -560,7 +560,7 @@ TEST_F(ChangezoneChooserPlayerTest, ChooseSubAbilityRunsOnTheChosenPlayer)
     EXPECT_EQ(players[1]->getLifeTotal() + players[2]->getLifeTotal(), 40 + 40 + 3) << "the chosen opponent gained 3";
 }
 
-// t8-786: with nobody to pick, CantChooseSubAbility$ runs instead of the resolve stopping.
+// With nobody to pick, CantChooseSubAbility$ runs instead of the resolve stopping.
 TEST_F(ChangezoneChooserPlayerTest, CantChooseSubAbilityRunsWhenNobodyCanBePicked)
 {
     startGame();
@@ -626,7 +626,7 @@ TEST_F(ChangezoneChooserPlayerTest, TriggeredPlayerPutsTheExiledLandOntoTheirBat
     EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 0);
 }
 
-// t8-941: a nonland among the remembered cards leaves nothing to put onto the battlefield.
+// A nonland among the remembered cards leaves nothing to put onto the battlefield.
 TEST_F(ChangezoneChooserPlayerTest, TriggeredPlayerPutsNothingWhenTheExiledCardIsNoLand)
 {
     startGame();
@@ -642,7 +642,7 @@ TEST_F(ChangezoneChooserPlayerTest, TriggeredPlayerPutsNothingWhenTheExiledCardI
     EXPECT_EQ(zone(players[1], ZoneNames::EXILE)->getCards().size(), 1);
 }
 
-// t8-941: the checker reads the Omen Machine and Dimensional Breach shapes; other pickers stay manual.
+// The checker reads the Omen Machine and Dimensional Breach shapes; other pickers stay manual.
 TEST_F(ChangezoneChooserPlayerTest, TriggeredPlayerExilePickShapesAreChecked)
 {
     const auto reasons = [](const QString &text) { return rules::checkAbilityLink(rules::ScriptAbility::parse(text)); };

@@ -1,4 +1,4 @@
-// W23-8: api:Radiation reads as a player-counter PutCounter; api:VillainousChoice reads as a remembered-chooser
+// api:Radiation reads as a player-counter PutCounter; api:VillainousChoice reads as a remembered-chooser
 // GenericChoice; api:Bookkeeping stays manual. Scripts are made-up cards.
 
 #include "test_helpers.h"

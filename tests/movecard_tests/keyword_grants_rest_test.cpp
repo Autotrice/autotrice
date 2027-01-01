@@ -1,5 +1,5 @@
 /** @file keyword_grants_rest_test.cpp
- *  @brief W21-6: Remaining keyword grant forms (protection:ChosenType, landwalk:ChosenType/YourBasic,
+ *  @brief Remaining keyword grant forms (protection:ChosenType, landwalk:ChosenType/YourBasic,
  *         variable Ward:X, Hexproof:<quality>, Toxic:N). Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -374,7 +374,7 @@ TEST_F(KeywordGrantsRestTest, ChosenTypeProtectionFiltersByChosenCreatureTypeAnd
     EXPECT_EQ(protectedFrom(LIB, bear, goblinSpell), rules::Match::Unknown);
 }
 
-// T8-396: protection from the holder's own colours, and from the colours of what its controller controls.
+// Protection from the holder's own colours, and from the colours of what its controller controls.
 TEST_F(KeywordGrantsRestTest, OwnColoursAndControlledColoursProtection)
 {
     startGame();

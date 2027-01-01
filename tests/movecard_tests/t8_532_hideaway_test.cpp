@@ -1,5 +1,5 @@
 /** @file t8_532_hideaway_test.cpp
- *  @brief T8-532 Hideaway: the keyword expands into an enters trigger that digs N cards, exiles one face down and puts
+ *  @brief Hideaway: the keyword expands into an enters trigger that digs N cards, exiles one face down and puts
  *         the rest on the bottom; the Dig's exiles are recorded as exiled with the source, so the card's own
  *         `Defined$ ExiledWith` lines find them, and undo drops the record. Made-up scripts only.
  *  @ingroup Tests

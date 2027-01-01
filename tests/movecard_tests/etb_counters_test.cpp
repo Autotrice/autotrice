@@ -1,5 +1,5 @@
 /** @file etb_counters_test.cpp
- *  @brief Tests for "enters with N counters" (ETB-COUNTERS): fixed and SVar counts, kicker conditions, unknown
+ *  @brief Tests for "enters with N counters": fixed and SVar counts, kicker conditions, unknown
  *         values and unreadable conditions left manual, and automation-off. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -857,7 +857,7 @@ TEST_F(EtbCountersTest, BackupCanTargetAnOpponentsCreature)
 }
 
 // CR 702.165a: Backup targets "target creature", any creature on the battlefield. Card ids are per player, so a
-// creature of each player with the same id is two creatures, and both may be targeted (#4648).
+// creature of each player with the same id is two creatures, and both may be targeted.
 TEST_F(EtbCountersTest, BackupOffersCreaturesOfDifferentPlayersThatShareACardId)
 {
     Server_Card *ownBear = put(players[0], "Test Bear");

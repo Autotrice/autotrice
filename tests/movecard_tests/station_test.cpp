@@ -1,5 +1,5 @@
 /** @file station_test.cpp
- *  @brief Tests for the Station keyword (KW-STATION, CR 702.184) through Command_ActivateAbility: `K:Station` is the
+ *  @brief Tests for the Station keyword (CR 702.184) through Command_ActivateAbility: `K:Station` is the
  *         synthetic ability `AB$ Station`; resolving it asks which other untapped creature to tap, taps it and puts
  *         charge counters equal to its power on the Spacecraft. `Station$ N | AddStaticAbility$` statics
  *         hold only at their threshold.
@@ -77,7 +77,7 @@ const char *kStationer = "Name:Test Stationer\nManaCost:1\nTypes:Creature Artifi
 const char *kSpaceStationer =
     "Name:Test Space Stationer\nManaCost:1\nTypes:Creature Artificer\nPT:1/2\n"
     "S:Mode$ TapPowerValue | ValidSA$ Activated.Station+Spacecraft | ValidCard$ Card.Self | Value$ 2\n";
-// t8-669: TapPowerValue for the creatures its controller controls, and for a computed Value.
+// TapPowerValue for the creatures its controller controls, and for a computed Value.
 const char *kCaptain = "Name:Test Captain\nManaCost:1\nTypes:Creature Pilot\nPT:2/3\n"
                        "S:Mode$ TapPowerValue | ValidSA$ Activated.Crew+Vehicle,Activated.Station | ValidCard$ "
                        "Creature.YouCtrl | Value$ 2\n";
@@ -463,7 +463,7 @@ TEST_F(StationTest, ASpacecraftOnlyTapPowerValueSkipsANonSpacecraft)
 
 } // namespace
 
-// t8-669: `ValidCard$ Creature.YouCtrl` lifts every creature its controller controls, not just the source.
+// `ValidCard$ Creature.YouCtrl` lifts every creature its controller controls, not just the source.
 TEST_F(StationTest, ACreatureYouControlTapPowerValueRaisesAnotherCreaturesPayment)
 {
     startGame();

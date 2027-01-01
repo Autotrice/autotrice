@@ -1,5 +1,5 @@
 /** @file trigger_modes_4_test.cpp
- *  @brief TRIGGER-MODES-4: UnlockDoor (Room door state), AttackersDeclaredOneTarget and ValidAttackersAmount.
+ *  @brief UnlockDoor (Room door state), AttackersDeclaredOneTarget and ValidAttackersAmount.
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */

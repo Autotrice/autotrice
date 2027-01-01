@@ -206,7 +206,7 @@ void registerRearrangeTopChecks(EffectRegistry &registry)
     registry.add(QStringLiteral("RearrangeTopOfLibrary"), rearrange);
     EffectCheck reveal;
     reveal.check = listCheck(checkRevealHand);
-    reveal.definedNamesPlayers = true; // #2283: Defined$ names players; a damaged permanent is no player
+    reveal.definedNamesPlayers = true; // Defined$ names players; a damaged permanent is no player
     registry.add(QStringLiteral("RevealHand"), reveal);
     EffectCheck revealCards;
     revealCards.check = listCheck(checkReveal);

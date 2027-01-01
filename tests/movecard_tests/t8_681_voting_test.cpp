@@ -1,5 +1,5 @@
 /** @file t8_681_voting_test.cpp
- *  @brief t8-681/785: the vote result record. A vote over players keeps each player's vote count; a RepeatEach over
+ *  @brief The vote result record. A vote over players keeps each player's vote count; a RepeatEach over
  *         players with AmountFromVotes$ reads it as `Votes`. Scripts are copies of the real cards.
  *  @ingroup Tests
  */

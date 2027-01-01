@@ -1,5 +1,5 @@
 /** @file deal_damage_defined_support_test.cpp
- *  @brief DAMAGE-DEFINED: the card-valued `Defined$` forms DealDamage reads besides Targeted and TriggeredTarget
+ *  @brief The card-valued `Defined$` forms DealDamage reads besides Targeted and TriggeredTarget
  *         (Self, Enchanted, Equipped, Remembered, TriggeredCard, TriggeredAttacker; resolved by
  *         definedresolver::resolveCards in the server library). This covers the support-side gating in
  *         script_support.cpp; the resolve side is tests/movecard_tests/deal_damage_defined_test.cpp.

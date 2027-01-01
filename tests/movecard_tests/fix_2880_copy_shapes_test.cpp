@@ -1,5 +1,5 @@
 /** @file fix_2880_copy_shapes_test.cpp
- *  @brief #2880: copy effects that copy a noncreature's printed P/T with set values, an implicit Clone Choices +
+ *  @brief Copy effects that copy a noncreature's printed P/T with set values, an implicit Clone Choices +
  * target, X target bounds, a target that left the battlefield, token/copy/other-face sources, and real Forge cards for
  *         the shapes fixed in this slice (Applied Geometry, Cytoshape, Dominion Infiltration, Doppelgang, Fleeting
  *         Reflection, Gwyndala, the Progeny).

@@ -1,5 +1,5 @@
 /** @file t8_666_piles_over_valid_cards_test.cpp
- *  @brief T8-666: TwoPiles over `ValidCards$` in a RepeatEach pass per opponent (the shapes of Make an Example and
+ *  @brief TwoPiles over `ValidCards$` in a RepeatEach pass per opponent (the shapes of Make an Example and
  *         Stand or Fall): each pass's chosen pile is remembered, and face-down creatures are never named.
  *         Uses made-up scripts only.
  *  @ingroup Tests

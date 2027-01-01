@@ -228,11 +228,11 @@ void CardMenu::createTableMenu(bool canModifyCard)
     addAction(aDoesntUntap);
     addAction(aFlip);
     if (card->getFaceDown()) {
-        addAction(aTurnFaceUpPaid); // KW-MORPH: the server pays the Morph or Disguise cost, or refuses
+        addAction(aTurnFaceUpPaid); // The server pays the Morph or Disguise cost, or refuses
         addAction(aPeek);
     }
     if (PlayerActions::isRoomWithLockedDoor(card->getState())) {
-        addAction(aUnlockDoorPaid); // ROOM-UNLOCK: the server pays for the door, or refuses
+        addAction(aUnlockDoorPaid); // The server pays for the door, or refuses
     }
     addSeparator();
     addAction(aClone);
@@ -342,7 +342,7 @@ void CardMenu::createHandOrCustomZoneMenu(bool canModifyCard)
     // Card is in hand or a custom zone specified by server
     addAction(aPlay);
     addAction(aPlayFacedown);
-    // KW-MORPH: a card with Morph or Disguise can be cast face down; the server prices the spell {3}.
+    // A card with Morph or Disguise can be cast face down; the server prices the spell {3}.
     if (ExactCard exact = card->getCard()) {
         static const QRegularExpression morphLine(QStringLiteral("(^|\\n)(Morph|Disguise)[ \\x{2014}]"));
         if (morphLine.match(exact.getInfo().getText()).hasMatch()) {

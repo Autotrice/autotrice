@@ -120,13 +120,13 @@ const char *kScripts[][2] = {
                "SVar:TrigA:AB$ GainLife | Cost$ ExileAnyGrave<1/Card.TriggeredNewCard> | LifeAmount$ 3 | "
                "SubAbility$ DBMore\n"
                "SVar:DBMore:DB$ GainLife | LifeAmount$ 2\n"},
-    // t8-712: the dying card is exiled by the first part, so it can't be collected as evidence by the second.
+    // The dying card is exiled by the first part, so it can't be collected as evidence by the second.
     {"evrector", "Name:Test Evrector\nManaCost:3 W\nTypes:Creature Cleric\nPT:1/2\n"
                  "T:Mode$ ChangesZone | ValidCard$ Card.Self | Origin$ Battlefield | Destination$ Graveyard | "
                  "Execute$ TrigA\n"
                  "SVar:TrigA:AB$ GainLife | Cost$ ExileAnyGrave<1/Card.TriggeredNewCard> CollectEvidence<3> | "
                  "LifeAmount$ 3\n"},
-    // The Adversaries' "you may pay {1}{R} any number of times. When you do, put that many counters on it" (#3470).
+    // The Adversaries' "you may pay {1}{R} any number of times. When you do, put that many counters on it".
     {"times", "Name:Test Times\nManaCost:3 R\nTypes:Creature Human\nPT:2/2\n"
               "T:Mode$ Drawn | ValidCard$ Card.OppOwn | TriggerZones$ Battlefield | Execute$ TrigPay\n"
               "SVar:TrigPay:AB$ ImmediateTrigger | Cost$ Mana<1 R\\NumTimes> | Announce$ NumTimes | "
@@ -1213,7 +1213,7 @@ TEST_F(TriggerCostTest, PaidXManaWithAnEmptyPoolAsksNothing)
     EXPECT_EQ(lifeOf(players[0]), life);
 }
 
-// #4238: a paid X (variable generic mana) with an empty pool and an untapped land asks the payer, who taps the land
+// A paid X (variable generic mana) with an empty pool and an untapped land asks the payer, who taps the land
 // and pays. Nothing is declined from the empty pool alone.
 TEST_F(TriggerCostTest, PaidXManaWithAnEmptyPoolAndUntappedLandIsAskedAndCanPay)
 {
@@ -1243,7 +1243,7 @@ TEST_F(TriggerCostTest, PaidXManaWithAnEmptyPoolAndUntappedLandIsAskedAndCanPay)
     EXPECT_EQ(lifeOf(players[0]), life + 1 + 2) << "paid X = 1: the chain runs with that X";
 }
 
-// #4238: tapping the source while the first unless prompt is open also pays without a retry question.
+// Tapping the source while the first unless prompt is open also pays without a retry question.
 TEST_F(TriggerCostTest, PaidXManaWithEmptyPoolTappedWhileAskedPaysInOneQuestion)
 {
     startGame();
@@ -1267,7 +1267,7 @@ TEST_F(TriggerCostTest, PaidXManaWithEmptyPoolTappedWhileAskedPaysInOneQuestion)
     EXPECT_EQ(lifeOf(players[0]), life + 3);
 }
 
-// #4238: `Cost$ X R` (manaX) with an empty pool and untapped lands asks the payer and lets them tap and pay.
+// `Cost$ X R` (manaX) with an empty pool and untapped lands asks the payer and lets them tap and pay.
 TEST_F(TriggerCostTest, PaidXManaBesideColourWithEmptyPoolAndUntappedLandsIsAskedAndCanPay)
 {
     startGame();
@@ -1299,7 +1299,7 @@ TEST_F(TriggerCostTest, PaidXManaBesideColourWithEmptyPoolAndUntappedLandsIsAske
     EXPECT_EQ(lifeOf(players[0]), life + 1 + 2) << "paid X = 1 and R";
 }
 
-// #4238: a paid-X-with-colour cost and a repeated mana cost with no possible source still decline unasked.
+// A paid-X-with-colour cost and a repeated mana cost with no possible source still decline unasked.
 TEST_F(TriggerCostTest, PaidXCostsWithEmptyPoolAndNoSourceAskNothing)
 {
     startGame();
@@ -1310,7 +1310,7 @@ TEST_F(TriggerCostTest, PaidXCostsWithEmptyPoolAndNoSourceAskNothing)
     EXPECT_EQ(lifeOf(players[0]), life);
 }
 
-// #4238: `Mana<1 R\NumTimes>` (manaTimes) with an empty pool and untapped lands asks the payer, who taps and pays.
+// `Mana<1 R\NumTimes>` (manaTimes) with an empty pool and untapped lands asks the payer, who taps and pays.
 TEST_F(TriggerCostTest, PaidXManaRepeatWithEmptyPoolAndUntappedLandsIsAskedAndCanPay)
 {
     startGame();
@@ -1625,7 +1625,7 @@ TEST(TriggerCostSupportTest, UnpayableCostsAreListedWithTheirReason)
         << reasonsOf("Test Mdd").join(",").toStdString();
 }
 
-// #4238: guard test. No unless-cost route may judge payability from the floating pool alone and then decline without
+// Guard test. No unless-cost route may judge payability from the floating pool alone and then decline without
 // asking: a short pool can still be paid by tapping sources. Only the shared unlessManaUnpayable (pool short AND no
 // source the payer controls could pay) may use unlessManaShort; the routes ask unlessPayerMightPayMana instead.
 TEST(UnlessCostGuardTest, NoRouteCallsUnlessManaShortToDeclineWithoutAsking)

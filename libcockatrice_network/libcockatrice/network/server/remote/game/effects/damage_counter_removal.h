@@ -55,7 +55,7 @@ struct Outcome
     QString counterType;    ///< `+1/+1`
     bool asking = false;    ///< the choice was not answered: stop, nothing is decided
     QString refusal;        ///< why the server can't work it out
-    /// t8-484: the links after the removal (`SubAbility$`), planned with the removed count remembered as a number
+    /// the links after the removal (`SubAbility$`), planned with the removed count remembered as a number
     /// and the replaced damage bound as `ReplaceCount$DamageAmount`. The caller runs them after the counters come off.
     QList<std::shared_ptr<PlannedEffect>> followUp;
 };

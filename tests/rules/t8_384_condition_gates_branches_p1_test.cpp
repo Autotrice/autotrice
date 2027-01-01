@@ -1,4 +1,4 @@
-// t8-384 Condition gates: branches (part 1). A Branch that reads the cards an earlier link remembered (Unexpected
+// Condition gates: branches (part 1). A Branch that reads the cards an earlier link remembered (Unexpected
 // Conversion) is measured when its first step is reached, from the set the plan hands the guard, so it no
 // longer raises branch:after-<api>. Hallowed Respite, Celestial Reunion and Caves of Chaos Adventurer stay manual.
 
@@ -133,7 +133,7 @@ TEST(T8_384ConditionGatesBranchesP1, CavesOfChaosBranchReadsDungeonsNoEarlierLin
         "SVar:STPlay:Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile | "
         "Description$ x\n"
         "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\nSVar:X:DungeonsCompleted$Amount\n");
-    // t8-802: dungeons completed is not something a Dig changes, so the gate measured up front is still right and
+    // Dungeons completed is not something a Dig changes, so the gate measured up front is still right and
     // the Effect arms need no guard.
     EXPECT_FALSE(hasBranchAfter(reasonsOf(text))) << "R:" << reasonsOf(text).join(' ').toStdString();
 }

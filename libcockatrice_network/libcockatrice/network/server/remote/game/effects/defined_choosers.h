@@ -1,7 +1,7 @@
 #ifndef EFFECTS_DEFINED_CHOOSERS_H
 #define EFFECTS_DEFINED_CHOOSERS_H
 
-// CHANGEZONE-V5: `DefinedPlayer$` on an untargeted ChangeZone pick or search. Each named player makes their own pick
+// `DefinedPlayer$` on an untargeted ChangeZone pick or search. Each named player makes their own pick
 // from their own zone ("each player searches their library", "target opponent puts a creature from their hand onto the
 // battlefield"); `You` or no DefinedPlayer$ is the caster alone. Players choose in APNAP order (CR 101.4): the active
 // player first, then the others in turn order.
@@ -22,7 +22,7 @@
 namespace effecthandlers
 {
 
-/// CHANGEZONE-V6: the players the parent link targeted (a player target itself, or whose zone a card target is in),
+/// The players the parent link targeted (a player target itself, or whose zone a card target is in),
 /// conceded ones dropped.
 inline void parentTargetPlayers(const EffectPlanContext &ctx, QList<Server_Player *> &out)
 {
@@ -34,7 +34,7 @@ inline void parentTargetPlayers(const EffectPlanContext &ctx, QList<Server_Playe
     }
 }
 
-/// W13-CHOOSER: the target players: this link's own, or the parent link's for a link that targets nothing itself.
+/// The target players: this link's own, or the parent link's for a link that targets nothing itself.
 inline QList<Server_Player *> targetedPlayers(const EffectPlanContext &ctx)
 {
     QList<EffectTarget> targets = ctx.parentTargets;
@@ -50,7 +50,7 @@ inline QList<Server_Player *> targetedPlayers(const EffectPlanContext &ctx)
     return out;
 }
 
-/// W13-CHOOSER: who picks from @p owner's zone for `Chooser$`.
+/// Who picks from @p owner's zone for `Chooser$`.
 inline QString
 chooserFor(const rules::ScriptAbility &link, const EffectPlanContext &ctx, Server_Player *owner, Server_Player *&out)
 {
@@ -66,13 +66,13 @@ chooserFor(const rules::ScriptAbility &link, const EffectPlanContext &ctx, Serve
         const QList<Server_Player *> named = targetedPlayers(ctx);
         out = named.size() == 1 ? named.first() : nullptr;
     } else {
-        // W21-9 ZONE-CHOOSER: one player the link already names (a trigger's player, the player the source is attached
+        // ZONE-CHOOSER: one player the link already names (a trigger's player, the player the source is attached
         // to). `DefendingPlayer` is Forge's spelling of TriggeredDefendingPlayer. Several players (every opponent) or
         // none can't choose as one.
         const rules::PlayerSpec spec = rules::PlayerSpec::parse(
             who == QLatin1String("DefendingPlayer") ? QStringLiteral("TriggeredDefendingPlayer") : who);
         out = nullptr;
-        // review-G1 (#4426): a property on an opponent base (`Opponent.withMoreLandsThanYou`) names some opponents,
+        // review-G1: a property on an opponent base (`Opponent.withMoreLandsThanYou`) names some opponents,
         // not one chooser; the rules gates refuse it and it is decided by PlayerSpec here too.
         if (spec.kind != rules::PlayerSpec::Kind::Unsupported && spec.kind != rules::PlayerSpec::Kind::Each &&
             spec.kind != rules::PlayerSpec::Kind::Opponents &&
@@ -150,7 +150,7 @@ definedChoosers(const rules::ScriptAbility &link, const EffectPlanContext &ctx, 
 {
     const rules::DefinedChoosersLinkSpec linkSpec{link};
     QString who = linkSpec.definedPlayer().trimmed();
-    // W13-CHOOSER: a link that targets a player acts on that player's zone.
+    // A link that targets a player acts on that player's zone.
     if (who.isEmpty() && ctx.targeted && linkSpec.hasValidTgts() && !targetedPlayers(ctx).isEmpty()) {
         who = QStringLiteral("Targeted");
     }
@@ -167,7 +167,7 @@ definedChoosers(const rules::ScriptAbility &link, const EffectPlanContext &ctx, 
             return QStringLiteral("there is no targeted player; resolve it by hand");
         }
     } else if (who == QLatin1String("ParentTarget")) {
-        parentTargetPlayers(ctx, named); // CHANGEZONE-V6
+        parentTargetPlayers(ctx, named);
     } else if ((who == QLatin1String("ReplacedPlayer") || who == QLatin1String("ReplacedTarget") ||
                 who == QLatin1String("ReplacedSourceController")) &&
                ctx.definedPlayers) {

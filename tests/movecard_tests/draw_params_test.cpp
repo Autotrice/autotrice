@@ -1,5 +1,5 @@
 /** @file draw_params_test.cpp
- *  @brief DRAW-PARAMS: Draw RememberDrawn, and CheckSVar / SVarCompare on activated draws.
+ *  @brief Draw RememberDrawn, and CheckSVar / SVarCompare on activated draws.
  *         Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */

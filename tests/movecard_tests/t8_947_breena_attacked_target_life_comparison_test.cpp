@@ -1,5 +1,5 @@
 /** @file t8_947_breena_attacked_target_life_comparison_test.cpp
- *  @brief t8-947: Breena's AttackedTarget$ Opponent.lifeGTX and the attacked-player life condition. Uses made-up
+ *  @brief Breena's AttackedTarget$ Opponent.lifeGTX and the attacked-player life condition. Uses made-up
  * scripts only.
  *  @ingroup Tests
  */
@@ -176,7 +176,7 @@ protected:
 
 } // namespace
 
-// ---- t8-947: Breena's AttackedTarget$ Opponent.lifeGTX and the life condition read from the trigger event ----
+// ---- Breena's AttackedTarget$ Opponent.lifeGTX and the life condition read from the trigger event ----
 
 namespace
 {

@@ -1,5 +1,5 @@
 /** @file triggered_blocker_cards_test.cpp
- *  @brief TRIGGERED-BLOCKER-CARDS: `Defined$ TriggeredBlocker` (and LKICopy) names the blocker recorded with each
+ *  @brief `Defined$ TriggeredBlocker` (and LKICopy) names the blocker recorded with each
  * AttackerBlockedByCreature trigger, for Destroy, Pump and PutCounter only. Scripts are made-up cards.
  *  @ingroup Tests
  */

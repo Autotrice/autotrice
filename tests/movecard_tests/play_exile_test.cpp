@@ -1,5 +1,5 @@
 /** @file play_exile_test.cpp
- *  @brief PLAY-EXILE: ChooseCard from exile followed by Play Defined$ ChosenCard, a Play pool in the caster's own
+ *  @brief ChooseCard from exile followed by Play Defined$ ChosenCard, a Play pool in the caster's own
  *         exile, Play Defined$ Imprinted / ExiledWith and ForgetOtherRemembered$, with undo. Made-up scripts only.
  *  @ingroup Tests
  */

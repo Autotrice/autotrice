@@ -1,5 +1,5 @@
 /** @file t8_147_key_triggerzones_trigger_zone_across_5_effects_test.cpp
- *  @brief T8-147: `TriggerZones$` on the zones a watcher can sit in. A card in hand, in its library or on the stack
+ *  @brief `TriggerZones$` on the zones a watcher can sit in. A card in hand, in its library or on the stack
  *         is a watcher for the triggers that name that zone, and the spell's own watcher answers `TriggerZones$
  *         Stack`. Made-up scripts.
  *  @ingroup Tests

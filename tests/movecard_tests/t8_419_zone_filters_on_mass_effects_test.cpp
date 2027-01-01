@@ -1,5 +1,5 @@
 /** @file t8_419_zone_filters_on_mass_effects_test.cpp
- *  @brief T8-419: PutCounterAll / RemoveCounterAll with `ValidZone$ Exile` act on suspended cards in exile, and
+ *  @brief PutCounterAll / RemoveCounterAll with `ValidZone$ Exile` act on suspended cards in exile, and
  *  undo takes the counters back as one unit.
  *  @ingroup Tests
  */

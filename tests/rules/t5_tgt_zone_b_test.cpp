@@ -56,7 +56,7 @@ TEST(T5TgtZoneBTest, RoutingListIsPerApi)
     // Animate changes a spell on the stack ("target spell or permanent becomes red") as well as a permanent.
     EXPECT_EQ(targetZoneRoute(QStringLiteral("Animate")),
               (QStringList{QStringLiteral("Battlefield"), QStringLiteral("Stack")}));
-    // #2542: a vote names the spell it votes on, on the stack (Split Decision).
+    // A vote names the spell it votes on, on the stack (Split Decision).
     EXPECT_EQ(targetZoneRoute(QStringLiteral("Vote")), QStringList{QStringLiteral("Stack")});
     // APIs another slice owns, or no API at all, route nothing.
     EXPECT_TRUE(targetZoneRoute(QStringLiteral("Draw")).isEmpty());

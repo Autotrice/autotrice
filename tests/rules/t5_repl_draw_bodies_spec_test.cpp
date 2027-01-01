@@ -57,7 +57,7 @@ TEST(T5ReplDrawBodies, PreventLineSkipsTheDraw)
 
 TEST(T5ReplDrawBodies, OptionalPreventIsKeptForTheMayPrompt)
 {
-    // Obstinate Familiar: "you may skip that draw" is asked by the draw gate, so the line is read (t8-339).
+    // Obstinate Familiar: "you may skip that draw" is asked by the draw gate, so the line is read.
     const Line may = line(QStringLiteral("R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | "
                                          "Optional$ True | Prevent$ True"));
     EXPECT_TRUE(may.spec.drawAmount.prevent);

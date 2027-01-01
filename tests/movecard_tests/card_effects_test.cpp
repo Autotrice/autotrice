@@ -204,7 +204,7 @@ const char *kScripts[][2] = {
                   "Name:Test Gale\nManaCost:U\nTypes:Instant\n"},
     {"banner", "Name:Test Banner\nManaCost:2 W\nTypes:Enchantment\n"
                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1\n"},
-    // Mirari's Wake's script (cockatrice-commander#1212): the anthem beside a TapsForMana mana trigger.
+    // Mirari's Wake's script: the anthem beside a TapsForMana mana trigger.
     {"wake", "Name:Test Wake\nManaCost:3 G W\nTypes:Enchantment\n"
              "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1 | "
              "Description$ Creatures you control get +1/+1.\n"
@@ -2067,7 +2067,7 @@ TEST_F(CardEffectsTest, OptionalTargetWithoutAnArrowIsRefused)
     put(players[1], "Test Bear", ZoneNames::TABLE);
     Server_Card *spell = put(players[0], "Test Maybe", ZoneNames::STACK);
     GameEventStorage ges;
-    // #2273: a TargetMin$ 0 link with no arrow is legal and resolves doing nothing (CR 601.2c, 608.2b).
+    // A TargetMin$ 0 link with no arrow is legal and resolves doing nothing (CR 601.2c, 608.2b).
     EXPECT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[0], ZoneNames::STACK, "Test Maybe"), 0);
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Maybe"), 1);
@@ -2313,7 +2313,7 @@ TEST_F(CardEffectsTest, OtherPlayersUndoOpensARewindVoteInsteadOfUndoing)
     GameEventStorage resolveGes;
     ASSERT_EQ(resolve(players[0], spell, resolveGes), Response::RespOk);
 
-    // #2131 (UNDO-S4): another player's undo of the caster's resolve asks the caster instead of being refused; it
+    // Another player's undo of the caster's resolve asks the caster instead of being refused; it
     // opens a rewind request and changes nothing until the caster approves.
     GameEventStorage oppGes;
     EXPECT_EQ(undoResolve(players[1], oppGes), Response::RespOk);
@@ -2474,7 +2474,7 @@ TEST_F(CardEffectsTest, CounterspellCanCounterItsOwnControllersSpellAndTheMixedF
     ASSERT_EQ(resolve(players[0], counter, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Insight"), 1);
 
-    // TargetType$ Spell,Activated,Triggered (W21-7) also counters a spell: it goes to its owner's graveyard.
+    // TargetType$ Spell,Activated,Triggered also counters a spell: it goes to its owner's graveyard.
     Server_Card *victim = put(players[1], "Test Insight", ZoneNames::STACK);
     Server_Card *sequester = put(players[0], "Test Sequester", ZoneNames::STACK);
     ASSERT_EQ(arrow(players[0], sequester, victim), Response::RespOk);
@@ -2688,7 +2688,7 @@ TEST_F(CardEffectsTest, DrawTargetedPlayerDrawsAndUndoPutsTheCardsBack)
 
 TEST_F(CardEffectsTest, MillHalfTheTargetedPlayersLibraryRoundedUpAndUndo)
 {
-    // EXPR-AMOUNTS: TargetedPlayer$CardsInLibrary/HalfUp (Kitsune's Technique).
+    // TargetedPlayer$CardsInLibrary/HalfUp (Kitsune's Technique).
     startGame();
     const QList<Server_Card *> deckBefore = zone(players[1], ZoneNames::DECK)->getCards();
     const int size = deckBefore.size();
@@ -2766,7 +2766,7 @@ TEST_F(CardEffectsTest, MillYourselfByDefinedAndUndoRefusedWhenAMilledCardMoved)
 
 TEST_F(CardEffectsTest, MonarchAndInitiativeWorkWithoutCommanderRules)
 {
-    // #1711: both are ordinary designations (CR 724, CR 725), not Commander-only.
+    // Both are ordinary designations (CR 724, CR 725), not Commander-only.
     startGame();
     Server_Card *crown = put(players[0], "Test Crown", ZoneNames::STACK);
     GameEventStorage crownGes;
@@ -2918,7 +2918,7 @@ TEST_F(CardEffectsTest, PlayerPoisonCounterIsPutByTheServer)
 
 TEST_F(CardEffectsTest, PlayerPoisonCounterIsPutWithoutCommanderRules)
 {
-    startGame(); // #2282: poison counters exist in every format (CR 122.1f)
+    startGame(); // Poison counters exist in every format (CR 122.1f)
     const int poisonId = players[0]->getPoisonCounterId();
     ASSERT_NE(poisonId, -1);
     Server_Card *toxin = put(players[0], "Test Toxin", ZoneNames::STACK);
@@ -3662,7 +3662,7 @@ TEST_F(TokenEffectsTest, CreatesTypedFaceUpTokensAndSpellGoesToGraveyard)
         EXPECT_FALSE(token->getFaceDown());
         EXPECT_FALSE(token->getTapped());
         EXPECT_TRUE(token->getDestroyOnZoneChange());
-        EXPECT_EQ(token->getY(), 0); // creature grid row (TOKEN-PLACEMENT)
+        EXPECT_EQ(token->getY(), 0); // creature grid row
         EXPECT_EQ(token->getTokenScript(), "w_1_1_test");
     }
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Muster"), 1);
@@ -4374,7 +4374,7 @@ TEST_F(OfferedTriggersTest, BackFaceLandEntersTappedWhenPlayedAsThatFace)
     EXPECT_EQ(noticesOf(ges, Event_GameLogNotice::ENTERED_TAPPED).size(), 1);
 }
 
-/// PERM-RESOLVE: Resolve on a permanent spell puts it onto the battlefield as Play does, one undo unit.
+/// Resolve on a permanent spell puts it onto the battlefield as Play does, one undo unit.
 TEST_F(OfferedTriggersTest, ResolveOnAPermanentSpellPutsItOnTheBattlefield)
 {
     startGame();
@@ -4905,7 +4905,7 @@ TEST_F(OfferedTriggersTest, MovingTheTokenAnywhereDestroysItAndRunsNothing)
 {
     startGame();
     // Moving an offer token away (grave, hand, exile) declines it and runs nothing.
-    // Playing a single offer token onto the battlefield resolves it instead (AERID-LIVE, webatrice #120) without
+    // Playing a single offer token onto the battlefield resolves it instead (webatrice #120) without
     // creating a permanent.
     for (const char *to : {ZoneNames::TABLE, ZoneNames::GRAVE, ZoneNames::HAND, ZoneNames::EXILE}) {
         GameEventStorage ges;
@@ -5878,7 +5878,7 @@ TEST_F(PtStaticsTest, CreatureEntersUnderAnAnthemWithOneEvent)
     EXPECT_EQ(events[0].value, "3/3");
 }
 
-// cockatrice-commander#1212: Mirari's Wake's +1/+1 applies to creatures already there and ones that enter later.
+// Mirari's Wake's +1/+1 applies to creatures already there and ones that enter later.
 TEST_F(PtStaticsTest, MirarisWakeAnthemAppliesBesideItsManaTrigger)
 {
     startGame();
@@ -6084,7 +6084,7 @@ TEST_F(PtStaticsTest, FaceDownCreatureCountsAsACreatureForACdaCard)
     EXPECT_EQ(pt(swarm), "2/2") << "CR 708.2: the face-down Bear is a creature, so Test Swarm counts two";
 }
 
-// #1212: a hand edit on a card that counts something is kept on top of the count, which still follows the board.
+// A hand edit on a card that counts something is kept on top of the count, which still follows the board.
 TEST_F(PtStaticsTest, ManualPtOnACdaCardAddsOnTopUntilCleared)
 {
     startGame();
@@ -6185,7 +6185,7 @@ TEST_F(PtStaticsTest, SeveralStaticsStack)
     EXPECT_EQ(pt(bear), "4/4");
 }
 
-// #1212: a P/T edit by hand is kept as a change on top of the automated P/T, so an anthem still counts.
+// A P/T edit by hand is kept as a change on top of the automated P/T, so an anthem still counts.
 TEST_F(PtStaticsTest, ManualEditAddsOnTopAndAnthemsStillApply)
 {
     startGame();
@@ -6200,7 +6200,7 @@ TEST_F(PtStaticsTest, ManualEditAddsOnTopAndAnthemsStillApply)
     EXPECT_EQ(pt(bear), "7/7");
 }
 
-// #1212: an edit made while an anthem is already in force counts from what the player saw, anthem included.
+// An edit made while an anthem is already in force counts from what the player saw, anthem included.
 TEST_F(PtStaticsTest, ManualEditUnderAnAnthemCountsFromWhatWasShown)
 {
     startGame();
@@ -6234,7 +6234,7 @@ TEST_F(PtStaticsTest, ALockedEditDropsAnEarlierAdjustment)
     EXPECT_EQ(pt(bear), "2/2") << "cleared: no old +1/+1 comes back";
 }
 
-// #1212: while the server can't work a counting card out, an adjusted card keeps the number the player sees.
+// While the server can't work a counting card out, an adjusted card keeps the number the player sees.
 TEST_F(PtStaticsTest, AnAdjustedCdaCardKeepsItsNumberWhileUncertain)
 {
     startGame();
@@ -6660,7 +6660,7 @@ TEST_F(CardEffectsTest, QueryAppliesShroudHexproofProtectionAndWard)
     EXPECT_TRUE(hasCard(r.legal_cards(), players[0], ownHexproof));
     EXPECT_FALSE(hasCard(r.legal_cards(), players[0], ownShroud));
     EXPECT_FALSE(hasCard(r.unknown_cards(), players[0], ownShroud));
-    // KW-PROTECTION: protection from red doesn't stop a black spell, so the bear is a legal target.
+    // Protection from red doesn't stop a black spell, so the bear is a legal target.
     EXPECT_TRUE(hasCard(r.legal_cards(), players[1], protection));
     EXPECT_FALSE(hasCard(r.unknown_cards(), players[1], protection));
     // Ward is a trigger, not a restriction: the target is legal and the Ward offer follows (target_keywords_test).
@@ -7015,7 +7015,7 @@ TEST_F(NamedCountersTest, UndoKeepsDynamicCounterIdsStable)
     EXPECT_EQ(restored->getCounters().size(), 1);
 }
 
-/// VALAKUT-PROMPT: Valakut Awakening (sorcery-like front // land back), read from the Forge-syntax scripts, cast from
+/// Valakut Awakening (sorcery-like front // land back), read from the Forge-syntax scripts, cast from
 /// hand.
 class ValakutTest : public PromptTest
 {
@@ -7100,7 +7100,7 @@ TEST_F(ValakutTest, ALandFaceOnTheStackStillResolvesTheCastFront)
     EXPECT_EQ(count(players[0], ZoneNames::TABLE), 0);
 }
 
-/// DESTROYALL-COLOR: real Forge mass-destroy scripts with colour selectors, registered under the deck's scriptless
+/// Real Forge mass-destroy scripts with colour selectors, registered under the deck's scriptless
 /// "Mystery Card". Test Bear is green (mana cost 1 G); Test Golem is colourless and indestructible.
 class ColorMassTest : public CardEffectsTest
 {
@@ -7171,7 +7171,7 @@ TEST_F(ColorMassTest, NonColorSelectorDestroysEverythingElse)
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE, "Test Bear"), 1);
 }
 
-/// EXPR-GREATEST-POWER: the real script of a charm whose draw mode counts the greatest power among non-Human creatures
+/// The real script of a charm whose draw mode counts the greatest power among non-Human creatures
 /// you control, registered under the name of a scriptless deck card.
 TEST_F(PromptTest, RealGreatestPowerNonHumanCharmDrawsThatMany)
 {
@@ -7298,7 +7298,7 @@ TEST_F(CardEffectsTest, ManualTokenTypesResolveDisambiguatedCustomAndCollisionCa
     EXPECT_TRUE(downFacts.colors.isEmpty());
 }
 
-/// PUTCOUNTER-NUM: the real Ruinous Intrusion script (exile an artifact, then put X +1/+1 counters on a creature you
+/// The real Ruinous Intrusion script (exile an artifact, then put X +1/+1 counters on a creature you
 /// control, X the exiled permanent's mana value) under the deck's scriptless "Mystery Card". Test Golem costs 4.
 class PutCounterNumTest : public CardEffectsTest
 {

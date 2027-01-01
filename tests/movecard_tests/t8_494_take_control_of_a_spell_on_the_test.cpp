@@ -1,5 +1,5 @@
 /** @file t8_494_take_control_of_a_spell_on_the_test.cpp
- *  @brief T8-494: ControlSpell takes control of a spell on the stack. The spell keeps its X, its arrows and its
+ *  @brief ControlSpell takes control of a spell on the stack. The spell keeps its X, its arrows and its
  *         slot in the stack order, goes to its owner's graveyard, and a stolen permanent spell enters under the
  *         new controller; undo puts all of it back. Scripts are made-up cards.
  *  @ingroup Tests
@@ -405,7 +405,7 @@ TEST(ControlSpellSupportTest, ReadsTheTargetCardFormsAndRefusesTheRest)
     // Unknown mode, unknown Defined$ form and an unknown parameter stay manual.
     EXPECT_FALSE(reasonsFor("ControlSpell | ValidTgts$ Card | Mode$ Bogus").isEmpty());
     EXPECT_FALSE(reasonsFor("ControlSpell | Defined$ SourceFirstSpell | Mode$ Gain").isEmpty());
-    // t8-644: TargetValidTargeting$ with a target is read (the server narrows the spells it offers); without a target
+    // TargetValidTargeting$ with a target is read (the server narrows the spells it offers); without a target
     // there is nothing to narrow.
     EXPECT_TRUE(reasonsFor("ControlSpell | ValidTgts$ Card | TargetType$ Spell | Mode$ Gain | "
                            "TargetValidTargeting$ Creature")
@@ -531,7 +531,7 @@ TEST_F(ControlSpellTest, UndoTakesTheSpellBackToItsControllerAndSlot)
     EXPECT_FALSE(bolt->getAnnotation().contains(QStringLiteral("Owner:"))) << bolt->getAnnotation().toStdString();
 }
 
-// #2906: undoing a steal draws the taker's own arrow to the stolen spell again, on the spell's old stack.
+// Undoing a steal draws the taker's own arrow to the stolen spell again, on the spell's old stack.
 TEST_F(ControlSpellTest, UndoRedrawsTheStealersOwnArrowToTheSpell)
 {
     startGame();
@@ -597,7 +597,7 @@ TEST_F(ControlSpellTest, ExchangeSwapsTheSpellAndThePermanentAndUndoRestoresBoth
     EXPECT_EQ(exchanger->getZone()->getPlayer(), players[0]);
 }
 
-// #2853: another player's arrow from your spell is only a pointer.
+// Another player's arrow from your spell is only a pointer.
 TEST_F(ControlSpellTest, AnotherPlayersArrowIsNeitherTheTargetNorASecondOne)
 {
     startGame();
@@ -739,7 +739,7 @@ TEST_F(ControlSpellTest, ACounterspellThatReadsTheTargetsStillSeesThemAfterTheSt
     EXPECT_TRUE(inGrave(players[1], bolt)) << "countered, to its owner's graveyard";
 }
 
-// t8-644: TargetValidTargeting$ on ControlSpell: only a spell that targets what the filter names can be taken.
+// TargetValidTargeting$ on ControlSpell: only a spell that targets what the filter names can be taken.
 TEST_F(ControlSpellTest, TargetValidTargetingTakesASpellThatTargetsAPlayer)
 {
     startGame();
@@ -771,7 +771,7 @@ TEST_F(ControlSpellTest, TargetValidTargetingLeavesASpellThatTargetsAPermanent)
     EXPECT_EQ(bolt->getZone()->getPlayer(), players[1]) << "a spell aimed at a creature is not taken";
 }
 
-// #2906: a stolen "target creature you control" spell is judged for its new controller: the taker picks among their
+// A stolen "target creature you control" spell is judged for its new controller: the taker picks among their
 // own creatures (CR 115.1, 601.2c), not the old controller's.
 TEST_F(ControlSpellTest, ANewTargetOfAStolenSpellIsJudgedForTheNewController)
 {
@@ -851,7 +851,7 @@ TEST_F(ControlSpellTest, ACopyOfAStolenSpellIsJudgedForTheNewController)
     EXPECT_EQ(arrows.first()->getTargetItem(), mine);
 }
 
-// #2906: a second ControlSpell in the same plan starts from where the first one put the spell.
+// A second ControlSpell in the same plan starts from where the first one put the spell.
 TEST_F(ControlSpellTest, ASecondStealInTheSamePlanStartsFromTheFirst)
 {
     startGame();

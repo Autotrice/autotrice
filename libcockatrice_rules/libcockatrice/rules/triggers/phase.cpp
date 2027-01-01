@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Autotrice contributors
-// Mode$ Phase: offered by the server when the turn reaches the phase (TRIG-S3b).
+// Mode$ Phase: offered by the server when the turn reaches the phase.
 
 #include "../effects/effect_static.h"
 #include "../rules_primitives.h"

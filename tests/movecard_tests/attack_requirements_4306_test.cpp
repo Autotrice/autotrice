@@ -1,5 +1,5 @@
 /** @file attack_requirements_4306_test.cpp
- *  @brief #4306: attack requirements (goad, MustAttack statics, MustAttackPlayer$ buffs) are read with or without
+ *  @brief Attack requirements (goad, MustAttack statics, MustAttackPlayer$ buffs) are read with or without
  *         declared attacks, warn when combat would pass without the required attack, and carry server markers.
  *  @ingroup Tests
  */

@@ -1,5 +1,5 @@
 /** @file t8_420_target_count_and_target_forms_test.cpp
- *  @brief t8-420: target forms the target gate used to refuse. A player target acting on several origin zones at
+ *  @brief Target forms the target gate used to refuse. A player target acting on several origin zones at
  *         once (ChangeZoneAll, the Identity Crisis shape) and the no-target `ValidSource$` move of counters onto
  *         the source (MoveCounter, the Spike Cannibal shape). Made-up scripts only.
  *  @ingroup Tests

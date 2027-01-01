@@ -99,7 +99,7 @@ TEST(T5StaticMayLookAtEnds, AZoneListReadsEachPart)
     EXPECT_FALSE(lens.coversZone(QStringLiteral("Exile")));
 }
 
-// A hand shown to every player is read since #3221; one only you may look at stays manual.
+// A hand shown to every player is read; one only you may look at stays manual.
 TEST(T5StaticMayLookAtEnds, OnlyAHandRevealToEveryoneIsRead)
 {
     const LookTopStatic telepathy =

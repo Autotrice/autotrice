@@ -1,5 +1,5 @@
 /** @file prowess_test.cpp
- *  @brief K:Prowess expands to a noncreature SpellCast trigger that pumps its card (KW-PROWESS).
+ *  @brief K:Prowess expands to a noncreature SpellCast trigger that pumps its card.
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */

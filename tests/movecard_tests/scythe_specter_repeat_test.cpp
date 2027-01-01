@@ -1,5 +1,5 @@
 /** @file scythe_specter_repeat_test.cpp
- *  @brief #2586: `RepeatEach | RepeatCards$ Card.greatestRememberedCMC` runs on the cards an earlier Discard of the
+ *  @brief `RepeatEach | RepeatCards$ Card.greatestRememberedCMC` runs on the cards an earlier Discard of the
  *         same resolve remembered. Plays Scythe Specter's trigger from the combat damage to the life loss.
  *  @ingroup Tests
  */

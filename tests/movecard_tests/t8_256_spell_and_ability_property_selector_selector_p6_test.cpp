@@ -1,5 +1,5 @@
 /** @file t8_256_spell_and_ability_property_selector_selector_p6_test.cpp
- *  @brief t8-256: spell and ability property selector (part 6): the last forms the shared reader takes
+ *  @brief Spell and ability property selector (part 6): the last forms the shared reader takes
  *         (`Static.isTurnFaceUp`, `Activated.!Loyalty`), the alternative costs that name the spell they are for
  *         (Rooftop Storm, Runeforge Champion) and the compound activation filter. Uses made-up lines only.
  *  @ingroup Tests

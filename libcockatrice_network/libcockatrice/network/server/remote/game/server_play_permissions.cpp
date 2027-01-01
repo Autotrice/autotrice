@@ -192,7 +192,7 @@ bool hasEscape(Server_Game *game, const Server_Card *card)
         rules::AltCastSpec::firstSupported(*face, rules::AltCastSpec::Escape).kind != rules::AltCastSpec::None) {
         return true;
     }
-    // GRAVEYARD-KEYWORDS: an Escape a Pump granted the card in the graveyard (grantedGraveyardKeywordsOf).
+    // An Escape a Pump granted the card in the graveyard (grantedGraveyardKeywordsOf).
     return library &&
            grantedGraveyardAltOf(game, *library, card, rules::AltCastSpec::Escape).kind != rules::AltCastSpec::None;
 }
@@ -351,7 +351,7 @@ void collectCandidates(Server_Game *game,
                 p.withFlash = spec.withFlash;
                 p.castMode = spec.castMode;
                 if (group > 0) {
-                    // LIVE-LIMIT: derived (ThisTurn, grouped), never stored in grants: the caller records the
+                    // Derived (ThisTurn, grouped), never stored in grants: the caller records the
                     // card as a member of the group and appends the offer to its answer.
                     p.duration = PlayDuration::ThisTurn;
                     p.epoch = epoch;
@@ -446,7 +446,7 @@ void addStaticPermissions(Server_Game *game,
                         return;
                     }
                     if (spec.affected.usesX()) {
-                        // VALID-TAIL: `cmcLEX` reads SVar X from the host's own script (Maralen, Fae Ascendant).
+                        // `cmcLEX` reads SVar X from the host's own script (Maralen, Fae Ascendant).
                         const rules::CountExpr expr =
                             rules::CountExpr::parseAmount(QStringLiteral("X"), svarFace.svars);
                         const std::optional<int> x = expr.isSupported() ? expr.evaluate(ensureBoard()) : std::nullopt;
@@ -460,7 +460,7 @@ void addStaticPermissions(Server_Game *game,
                         // A gated permission lists nothing while the gate fails, and nothing while it can't be told.
                         return;
                     }
-                    // LIVE-LIMIT: `MayPlayLimit$ N` shares one group id across every card this static matches, stable
+                    // `MayPlayLimit$ N` shares one group id across every card this static matches, stable
                     // for the rest of the turn (see PlayPermissionBook::liveLimitGroup); once its N plays are spent,
                     // nothing more is offered for the rest of the turn.
                     int group = 0;
@@ -492,7 +492,7 @@ void addStaticPermissions(Server_Game *game,
                 for (int si = 0; si < live.size(); ++si) {
                     handleStatic(*face, live[si], si, {});
                 }
-                // R6a: AddStaticAbility$ MayPlay lines other permanents grant this one, and (t8-1036) the
+                // R6a: AddStaticAbility$ MayPlay lines other permanents grant this one, and the
                 // `staticAbilities$` MayPlay line an Animate gave a card kept in exile (Monk Class).
                 if ((onTable || hostZoneName == ZoneNames::EXILE) && !playGrants.empty()) {
                     for (const GrantedStatic &granted : playGrants.of(source)) {
@@ -506,7 +506,7 @@ void addStaticPermissions(Server_Game *game,
     }
 }
 
-/// MAYPLAY-LIVE: the permissions of the Effects in force whose `MayPlay$` static names a whole zone ("until end of
+/// The permissions of the Effects in force whose `MayPlay$` static names a whole zone ("until end of
 /// turn, you may play cards from your graveyard"). Judged from the board each time, like a printed static, so a card
 /// that arrives later is covered; the effect's own duration, pruning and undo end it.
 void addEffectPermissions(Server_Game *game,
@@ -582,7 +582,7 @@ void addEffectPermissions(Server_Game *game,
     }
 }
 
-/// CASTABLE-REASON: the casts from the player's own exile and graveyard that a keyword or a mark on the card allows
+/// The casts from the player's own exile and graveyard that a keyword or a mark on the card allows
 /// right now, by the same reads the payment prices them with (server_mana.cpp). Listed for the client only: they are
 /// not in playPermissionsOf, which also drives spend offers and the Aftermath check. A card that already has a
 /// permission is skipped, so its own reason stays.
@@ -793,7 +793,7 @@ void PlayPermissionBook::pruneExpired(Server_Game *game)
     const bool turnBegan = epoch != lastEpoch;
     lastEpoch = epoch;
     if (turnBegan) {
-        // LIVE-LIMIT: a per-turn budget starts over. Stored groups that outlive the turn keep their limit; the
+        // A per-turn budget starts over. Stored groups that outlive the turn keep their limit; the
         // rest are dropped with their group.
         liveGroups.clear();
         limitMembers.clear();
@@ -811,7 +811,7 @@ void PlayPermissionBook::pruneExpired(Server_Game *game)
             }
         }
     }
-    // LIVE-LIMIT: every card a group has offered is recorded (from the grant, or found by id when a restored grant
+    // Every card a group has offered is recorded (from the grant, or found by id when a restored grant
     // carries no card), so a later play, or its undo, can be seen.
     for (const PlayPermission &g : grants) {
         if (g.limitGroup <= 0) {
@@ -832,7 +832,7 @@ void PlayPermissionBook::pruneExpired(Server_Game *game)
                             g.cardZoneChanges >= 0 ? g.cardZoneChanges : card->getZoneChanges()});
         }
     }
-    // LIVE-LIMIT: a member that is on the stack or the battlefield has been played, and so has one that left the
+    // A member that is on the stack or the battlefield has been played, and so has one that left the
     // zone it was offered from and came back (a resolved spell, a destroyed permanent). A slot stays spent for the
     // turn: only a cast actually taken back (giveBackLimit) gives it back. A card that came back from the library
     // (a mill redone after its undo, or milled again) is a fresh object put into the zone, not a played card.
@@ -1334,7 +1334,7 @@ int maxLandPlays(Server_Game *game, int playerId, const QString &fromZone, const
                 continue;
             }
             if (spec.filtered) {
-                // PLAYED-LAND-FILTER: the forbid names only the lands its selector matches; with no land to judge,
+                // The forbid names only the lands its selector matches; with no land to judge,
                 // or an answer that isn't a plain yes, it forbids nothing.
                 if (!played) {
                     continue;
@@ -1720,7 +1720,7 @@ CastPrice castPriceThroughStatic(Server_Game *game,
             return price;
         }
     }
-    // MAYPLAY-ALT: a stored grant carries an alternative mana cost too (an airbent card exiled with {2} to cast).
+    // A stored grant carries an alternative mana cost too (an airbent card exiled with {2} to cast).
     if (price.altMana.isEmpty()) {
         price.altMana = game->getPlayBook().castAltManaOf(casterId, spell);
     }

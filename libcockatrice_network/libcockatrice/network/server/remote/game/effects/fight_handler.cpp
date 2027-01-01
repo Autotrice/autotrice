@@ -42,7 +42,7 @@ const QString kFamily = QStringLiteral("Fight");
 
 const QString kMinusCounter = QStringLiteral("M1M1");
 
-/// t8-1019: the power and toughness a card will have once the counters and pumps earlier links of this resolve plan
+/// The power and toughness a card will have once the counters and pumps earlier links of this resolve plan
 /// have run (their steps come before the fight's, but the board still shows the old values).
 void plannedPt(const EffectPlanContext &ctx, const Server_Card *card, int &power, int &toughness)
 {
@@ -93,7 +93,7 @@ void noteFight(Server_Card *card, Server_Player *controller)
 
 /// Marks each fighter's damage at once. The lethal pass runs after every link (the damage is planned through
 /// EffectPlanContext::markDamaged), and undo takes the damage back through the ordinary Damage step.
-/// FIGHT-KEYWORDS: damage from a fighter with Wither or Infect lands as -1/-1 counters instead (CR 702.80, 702.90; the
+/// Damage from a fighter with Wither or Infect lands as -1/-1 counters instead (CR 702.80, 702.90; the
 /// zero-toughness check after the command handles a creature they kill), Lifelink gains its controller the damage it
 /// dealt (CR 702.15), and Deathtouch is planned as lethal damage. Every change is an ordinary Damage, CardCounter or
 /// Life step, so one undo takes back the whole fight.
@@ -113,7 +113,7 @@ public:
         int countersRemoved = 0;
         QString counterType;
         int shielded = 0; ///< the damage a shield counter prevents: that counter is the one removed
-        /// t8-484: the rest of the removal line's body, run after the counters come off.
+        /// the rest of the removal line's body, run after the counters come off.
         QList<std::shared_ptr<PlannedEffect>> followUp;
     };
 
@@ -555,9 +555,9 @@ public:
             namesImprintedAndRemembered(rules::FightLinkSpec(link).defined())) {
             return planTokenFight(link, ctx, out);
         }
-        // The fighters: the Defined$ cards (TARGETS-NONE-2), then the link's own targets.
+        // The fighters: the Defined$ cards, then the link's own targets.
         QList<EffectTarget> fighterTargets;
-        // FIGHT-DIVIDED: Defined$ ParentTarget plus this link's own target: the earlier link's card fights it. With
+        // Defined$ ParentTarget plus this link's own target: the earlier link's card fights it. With
         // TargetMin$ 0 ("up to one") and nothing chosen there is no fight.
         const bool parentFights =
             ctx.targeted && rules::FightLinkSpec(link).defined().trimmed() == QLatin1String("ParentTarget");

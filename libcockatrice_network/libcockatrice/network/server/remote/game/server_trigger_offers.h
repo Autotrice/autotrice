@@ -50,7 +50,7 @@ struct SpellTargetRecord
     int playerId = -1;
 };
 
-/// An `AddTrigger$` line a static was giving a card as it left the battlefield (CONT-ADDTRIGGER), read before the move
+/// An `AddTrigger$` line a static was giving a card as it left the battlefield, read before the move
 /// so a leaves-the-battlefield / dies trigger it granted is still judged once the card has gone.
 struct DepartedGrant
 {
@@ -86,7 +86,7 @@ struct TriggerEvent
     bool abilitiesLost = false;
     bool abilitiesLossUnknown = false;
     bool token = false;         ///< destroyed instead of moved (a created token)
-    bool destroyed = false;     ///< Dies events: the permanent was destroyed, not sacrificed or put there (#2269)
+    bool destroyed = false;     ///< Dies events: the permanent was destroyed, not sacrificed or put there
     int causerId = -1;          ///< Dies events: the player whose spell or ability destroyed it; -1 unknown
     bool enterReplaced = false; ///< Entered events: the card's enters replacements have been applied
     bool enterHeld =
@@ -198,8 +198,8 @@ struct TriggerEvent
     int damagedZoneChanges = 0;
     int damagedMarkedAtEvent = 0; ///< the damaged card's marked damage when the event was made (a death resets it)
     int counterPutter = -1;       ///< CounterAddedOnce / CounterAdded: who put the counters (turn history)
-    quintptr subjectKey = 0;      ///< DAMAGED-BY: the subject's identity, kept after a token is gone (only compared)
-    QList<QPair<quintptr, int>> damagedBy; ///< DAMAGED-BY: who damaged the subject this turn, captured at event time
+    quintptr subjectKey = 0;      ///< The subject's identity, kept after a token is gone (only compared)
+    QList<QPair<quintptr, int>> damagedBy; ///< Who damaged the subject this turn, captured at event time
     int damageBatch = 0; ///< events of one simultaneous damage deal share it (DamageDoneOnce offers once per batch)
     int tokenBatch = 0;  ///< tokens created together share it (TokenCreatedOnce offers once per batch)
     bool firstTokenBatch = false; ///< TokenCreatedOnce (OnlyFirst$): creator's first token batch this turn
@@ -230,7 +230,7 @@ void offerTriggers(Server_Game *game,
                    GameEventStorage &ges,
                    QList<QPair<int, int>> *created = nullptr);
 
-/// OPT-ATTACK-COST: for each Attacks event whose attacker has a supported `Mode$ OptionalAttackCost` static, puts an
+/// For each Attacks event whose attacker has a supported `Mode$ OptionalAttackCost` static, puts an
 /// offer on its controller's stack. Resolving it exerts the attacker and runs the static's Trigger$ chain; moving it
 /// away declines. The (player id, card id) of every offer is appended to @p created when given.
 void offerAttackCosts(Server_Game *game,

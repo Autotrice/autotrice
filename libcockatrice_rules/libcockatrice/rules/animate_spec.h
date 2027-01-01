@@ -57,10 +57,10 @@ struct AnimateSpec
     QString defineTargetedForm;
     bool defineRemembered = false; ///< `Defined$ Remembered`: the cards an earlier link of the chain remembered
     bool defineTriggered = false;  ///< `Defined$ TriggeredCard[LKICopy]`: the permanent whose event set the trigger off
-    /// LKI-TRIGGERED: the `Triggered<...>LKICopy` spelling `defineTriggered` read (empty: `TriggeredCard`). The
+    /// the `Triggered<...>LKICopy` spelling `defineTriggered` read (empty: `TriggeredCard`). The
     /// handler resolves this exact form, so an attacking or blocking creature is read from the offer's record.
     QString defineTriggeredForm;
-    /// MEMORY-DEFINED: `Defined$ Enchanted|Equipped|ChosenCard|Imprinted`: the card the shared Defined reader names
+    /// `Defined$ Enchanted|Equipped|ChosenCard|Imprinted`: the card the shared Defined reader names
     /// (the host of an attachment, or a card an earlier link kept). The handler resolves this exact form, so the
     /// per-effect allow list does not have to know each one.
     bool defineMemory = false;
@@ -104,7 +104,7 @@ struct AnimateSpec
 
     QStringList types;    ///< card types and supertypes added, e.g. "Artifact", "Creature"
     QStringList subTypes; ///< subtypes added, e.g. "Elemental"
-    /// `Name$ X`: the permanent's name becomes X for the duration (NAME-IN-EFFECT). A plain name only: the card's
+    /// `Name$ X`: the permanent's name becomes X for the duration. A plain name only: the card's
     /// script is still found by its own name, and a dynamic name (a chosen or imprinted one) is refused.
     QString newName;
     bool removeCardTypes = false;
@@ -157,7 +157,7 @@ struct AnimateSpec
     /// reads.
     QStringList removeEnchantKeywords;
     Duration duration = EndOfTurn;
-    /// ANIMATE-HAND-PERPETUAL: `AnimateAll | Zone$ Hand | Duration$ Perpetual | staticAbilities$ <ReduceCost>`: every
+    /// `AnimateAll | Zone$ Hand | Duration$ Perpetual | staticAbilities$ <ReduceCost>`: every
     /// matching card in a hand perpetually gains a self cost reduction ("this spell costs {1} less to cast"). The
     /// buff follows the card object; the cost reader prices the spell from it. Only this one shape is read.
     bool zoneHand = false;
@@ -211,7 +211,7 @@ struct AnimateSpec
     /// `types:<value>`, `colors:<value>`, `pt:<value>`, `keyword:<kw>`, `valid:<part>`, `target:<what>`,
     /// `targets:many`, `count:...` from CountExpr.
     QStringList unsupported;
-    /// GRANTED-KW-MANUAL: support-only reasons (`granted-kw-manual:<family>`) for granted keywords that are shown on
+    /// Support-only reasons (`granted-kw-manual:<family>`) for granted keywords that are shown on
     /// the animated permanent while their trigger, permission or cost stays with the players. They do not refuse the
     /// animation (the types, P/T and other keywords still apply).
     QStringList manualReasons;

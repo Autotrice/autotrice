@@ -2,7 +2,7 @@
 // libcockatrice/rules/effects/effect_static.cpp. Resolving the link registers a one-shot trigger owned by the link's
 // controller as an EffectStatic entry marked `delayed` (server_effect_statics.h). The existing trigger offer path
 // offers it when the named phase begins (the trigger line is the link's own SVar, read as a `Mode$ Phase` trigger;
-// DELAYED-TRIGGER: or as a `Mode$ ChangesZone` trigger that only a carried card leaving the battlefield sets off), the
+// Or as a `Mode$ ChangesZone` trigger that only a carried card leaving the battlefield sets off), the
 // entry then stops offering, and it is removed once that offer has left the stack, at the end of the turn for
 // `ThisTurn$`, or when its controller leaves. The cards `RememberObjects$` names travel on the entry and seed the
 // offer's Execute chain as `Remembered`. Generic over every card: nothing here looks at a card name.
@@ -53,7 +53,7 @@ public:
             const Server_CardZone *zone = card->getZone();
             if (zone) {
                 entry.remembered.append({card, card->getId(), zone->getName(), card->getZoneChanges()});
-                // DELAYED-REFS: off the battlefield a card that moves is another object (rule 400.7), so it is
+                // Off the battlefield a card that moves is another object (rule 400.7), so it is
                 // dropped from the set. On it the zone-change count decides when the trigger resolves instead, because
                 // a change of controller gives the card a new id without making it a new object.
                 if (dropMoved && zone->getName() != QLatin1String(ZoneNames::TABLE)) {
@@ -100,7 +100,7 @@ private:
     bool stackable; ///< `Stackable$ False`: a second identical delayed trigger from the same source is not made
 };
 
-/// DELAYED-REFS: the card @p which names in @p event; null when it has moved since. False when the event supplied no
+/// The card @p which names in @p event; null when it has moved since. False when the event supplied no
 /// such card at all.
 bool eventCard(const TriggerEventRecord &event, rules::DelayedTriggerSpec::TriggeredObject which, Server_Card *&card)
 {
@@ -164,7 +164,7 @@ public:
             return QStringLiteral("the face this delayed trigger comes from is not known; do it by hand");
         }
 
-        // DELAYED-PARTS: every `&` part of RememberObjects$ is gathered into the one remembered set the trigger
+        // Every `&` part of RememberObjects$ is gathered into the one remembered set the trigger
         // carries. A player part is kept apart (the chain reads it as `Remembered` for a player effect).
         QList<Server_Card *> cards;
         QList<int> rememberedPlayerIds;
@@ -202,7 +202,7 @@ public:
                 if (!ctx.spell || !ctx.spell->isOfferedTrigger()) {
                     return QStringLiteral("this delayed trigger needs the event of an offered trigger; do it by hand");
                 }
-                // SPAWNER-REF: a `Spawner>` part names a card of the trigger that spawned this one, whose record the
+                // A `Spawner>` part names a card of the trigger that spawned this one, whose record the
                 // offer carries beside its own.
                 if (part.spawner && !ctx.spell->hasSpawnerEvent()) {
                     return QStringLiteral("the trigger that spawned this delayed trigger is no longer known; do it by "
@@ -319,7 +319,7 @@ public:
                 return refuse(QStringLiteral("this RememberObjects$ form is not read; do it by hand"));
             }
         }
-        // DELAYED-CHAIN-REMEMBERED: with no RememberObjects$ of its own, the delayed trigger still carries what the
+        // With no RememberObjects$ of its own, the delayed trigger still carries what the
         // setting-up resolve remembered when its Execute$ chain reads it as `Remembered` (Illusionist's Gambit's
         // Effect). Without this the chain would be offered nothing to act on.
         bool carriedFromChain = false;
@@ -416,7 +416,7 @@ public:
             return {}; // "if the card is still there": nothing to carry, nothing is registered
         }
 
-        // DELAYED-DEFINED-PLAYER: `DelayedTriggerDefinedPlayer$ Targeted` waits for the targeted player's phase. The
+        // `DelayedTriggerDefinedPlayer$ Targeted` waits for the targeted player's phase. The
         // player is carried on the entry like a remembered one so the Phase filter can judge it.
         if (spec.definedPlayer == QLatin1String("Targeted")) {
             Server_Player *defined = ctx.targetPlayer;
@@ -455,7 +455,7 @@ public:
         entry.delayed = true;
         entry.duration = spec.thisTurn ? serverrules::Duration() : serverrules::Duration::permanent();
         entry.armed = !spec.nextTurn;
-        // SPAWNER-REF: the trigger that made this delayed trigger, so a `Spawner>` subject in its chain can read
+        // The trigger that made this delayed trigger, so a `Spawner>` subject in its chain can read
         // its record later. A delayed trigger made while resolving another one inherits its spawner record (the
         // chain still means the same original event).
         if (ctx.spell && ctx.spell->isOfferedTrigger()) {

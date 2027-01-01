@@ -1,6 +1,6 @@
 /**
  * @file zero_amount_guard_test.cpp
- * @brief #4493: one rule for an amount of zero. An effect whose amount works out to 0 resolves and does nothing; one
+ * @brief One rule for an amount of zero. An effect whose amount works out to 0 resolves and does nothing; one
  *        whose amount can't be worked out is refused with a reason. The table goes through every effect API the server
  *        knows: each has a zero-amount script here or a reason why it has no such amount, so a new API can't be added
  *        without saying which. A source scan keeps `!amountOf(...) || n <= 0` (which mixes the two up) out.

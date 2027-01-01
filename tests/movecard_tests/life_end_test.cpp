@@ -1,5 +1,5 @@
 /** @file life_end_test.cpp
- *  @brief Tests for LosesGame, WinsGame, SetLife and Poison (LIFE-END): the support check, the concede offer that never
+ *  @brief Tests for LosesGame, WinsGame, SetLife and Poison: the support check, the concede offer that never
  *         ends the game by itself, and the life and poison changes with undo. Scripts are made-up cards.
  *  @ingroup Tests
  */
@@ -248,7 +248,7 @@ TEST_F(LifeEndTest, ACantLosePermanentTakesTheLossAway)
     EXPECT_FALSE(players[0]->getConceded());
 }
 
-// #3913: while it is phased out, it shields nobody: the loss asks its player as usual.
+// While it is phased out, it shields nobody: the loss asks its player as usual.
 TEST_F(LifeEndTest, APhasedOutCantLosePermanentShieldsNobody)
 {
     startGame();

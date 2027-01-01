@@ -1,5 +1,5 @@
 /** @file t8_662_mana_production_variants_test.cpp
- *  @brief t8-662: a mana ability whose SubAbility$ re-rolls the permanent's chosen colour at random (Gem Bazaar) is
+ *  @brief A mana ability whose SubAbility$ re-rolls the permanent's chosen colour at random (Gem Bazaar) is
  *         read as a rider; riders that ask a question or choose by hand stay manual. Made-up cards in Forge syntax.
  *  @ingroup Tests
  */

@@ -369,7 +369,7 @@ TEST(EffectStaticContinuousCombatDuties, GoadAndDeclaresAreSupported)
 {
     expectSupported("DB$ Effect | RememberObjects$ Targeted | StaticAbilities$ Goaded | Duration$ UntilHostLeavesPlay",
                     kGrantSvars);
-    // DECLARES-COMBAT: the server lets one player declare another's attackers / blockers.
+    // The server lets one player declare another's attackers / blockers.
     for (const char *svar : {"Block", "Atk"}) {
         expectSupported(QString("DB$ Effect | StaticAbilities$ %1").arg(svar), kGrantSvars);
     }

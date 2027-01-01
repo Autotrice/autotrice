@@ -40,7 +40,7 @@ TEST(T8_023SharedTargetKeysTargetsTest, MassEffectTargetsThePlayersThePickerRest
     EXPECT_TRUE(supported("DestroyAll | ValidTgts$ Player.Opponent+Active | ValidCards$ Creature"));
     EXPECT_TRUE(supported("DamageAll | ValidTgts$ Player.withMoreLandsThanYou | ValidCards$ Creature | NumDmg$ 1"));
     EXPECT_TRUE(supported("PumpAll | ValidTgts$ Player.Opponent+Active | ValidCards$ Creature | NumAtt$ 1"));
-    // #2759: DestroyAll takes one card target too (Strip Bare), but not a list naming both kinds.
+    // DestroyAll takes one card target too (Strip Bare), but not a list naming both kinds.
     EXPECT_FALSE(hasReason("DestroyAll | ValidTgts$ Creature | ValidCards$ Creature", "targets:DestroyAll"));
     EXPECT_TRUE(hasReason("DestroyAll | ValidTgts$ Creature,Player | ValidCards$ Creature", "targets:DestroyAll"));
     // On the other mass effects a card target is still something else: they act on the targeted player's permanents.

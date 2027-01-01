@@ -69,7 +69,7 @@ public:
             changed << entry.controller->getPlayerId() << entry.cardId;
         }
         if (omitted > 0) {
-            rules::reportGap(QStringLiteral("manual:capped"), QString::number(omitted)); // GAP-LOG-2
+            rules::reportGap(QStringLiteral("manual:capped"), QString::number(omitted));
             Event_GameLogNotice notice;
             notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
             notice.set_card_name(spellName.toStdString());
@@ -120,7 +120,7 @@ public:
         }
         bool tap = link.api != QLatin1String("UntapAll");
         if (link.api == QLatin1String("TapOrUntapAll") || link.api == QLatin1String("TaporUntapAll")) {
-            // TAP-OR-UNTAP-ALL: the caster picks the direction once, for every permanent; the answer is a prompt.
+            // The caster picks the direction once, for every permanent; the answer is a prompt.
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickMode;
             prompt.responderId = ctx.caster ? ctx.caster->getPlayerId() : -1;
@@ -156,7 +156,7 @@ public:
         if (const QString bad = effectsupport::bindSelectorX(selector, valid, ctx); !bad.isEmpty()) {
             return bad;
         }
-        // ACTING-PLAYER: `Defined$` names the player whose permanents are swept (Power Sink: the target spell's
+        // `Defined$` names the player whose permanents are swept (Power Sink: the target spell's
         // controller; Sands of Time: the upkeep's player), read through the shared player resolver. It replaces the
         // arrow restriction: Reins of Power names the target and the caster.
         QList<Server_Player *> acting;
@@ -193,14 +193,14 @@ public:
                 effectsupport::applyRememberedPlayers(facts, ctx.remembered, p);
                 effectsupport::applySpellChosenType(facts, ctx.remembered); // the type this spell chose
                 if (ctx.remembered && ctx.remembered->produced) {
-                    // EFFECT-REMEMBERED: `IsRemembered` is judged against the resolve's remembered cards.
+                    // `IsRemembered` is judged against the resolve's remembered cards.
                     facts.rememberedKnown = true;
                     facts.isRemembered =
                         std::any_of(ctx.remembered->cards.cbegin(), ctx.remembered->cards.cend(),
                                     [permanent](const Server_Card *held) { return held == permanent; });
                 }
                 if (selector.readsDamagedBy()) {
-                    // DAMAGED-BY: this turn's damage history, with the resolving source (a trigger's permanent, or
+                    // This turn's damage history, with the resolving source (a trigger's permanent, or
                     // the spell itself) as `Self` and the resolve's remembered cards read by `Remembered`.
                     const Server_Card *source = ctx.sourcePermanent ? ctx.sourcePermanent : ctx.spell;
                     QList<const Server_Card *> remembered;

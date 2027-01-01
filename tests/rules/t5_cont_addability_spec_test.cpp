@@ -60,7 +60,7 @@ TEST(T5ContAddabilitySpecTest, AnActivatedGrantTheActivatePathRunsIsNotNamedAsTh
     EXPECT_TRUE(grantOf(body).activatedOnly);
     EXPECT_TRUE(grantOf(body).abilitiesRun);
 
-    // The CDA flag beside an ability grant is only a marker since #2052 (CDA-MARKER), so it is not a blocker either.
+    // The CDA flag beside an ability grant is only a marker, so it is not a blocker either.
     const char *cda = "S:Mode$ Continuous | Affected$ Card.Self | CharacteristicDefining$ True | AddAbility$ D\n"
                       "SVar:D:AB$ Draw | Cost$ 3 T Discard<1/Card> | NumCards$ 1\n";
     const QStringList cdaReasons = reasonsOf(cda);
@@ -104,7 +104,7 @@ TEST(T5ContAddabilitySpecTest, AGrantedLineWithAnUnpayableCostStaysManual)
     EXPECT_FALSE(grantOf(body).abilitiesRun);
 }
 
-// #2539: unattaching the granting card is a cost the activate path pays, so the line runs.
+// Unattaching the granting card is a cost the activate path pays, so the line runs.
 TEST(T5ContAddabilitySpecTest, AGrantedLineWithAnUnattachCostRuns)
 {
     const char *body = "S:Mode$ Continuous | AffectedDefined$ Equipped | AddAbility$ T\n"

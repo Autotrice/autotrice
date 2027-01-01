@@ -1,5 +1,5 @@
 /** @file fix_1927_shuffle_walk_test.cpp
- *  @brief Library search: gate Shuffle on real origins and keep walking past a gated link (#1927).
+ *  @brief Library search: gate Shuffle on real origins and keep walking past a gated link.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

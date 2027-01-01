@@ -131,7 +131,7 @@ Server_Card *effectsupport::scriptSourceOf(const EffectPlanContext &ctx)
     if (Server_Card *departed = departedOfferedSource(ctx.spell)) {
         return departed;
     }
-    // DELAYED-REFS: a "when this dies" offer names no source permanent: its source is the event's own card.
+    // A "when this dies" offer names no source permanent: its source is the event's own card.
     const TriggerEventRecord &event = ctx.spell->getOfferedEvent();
     if (!event.cardIsSource && offeredSourceState(ctx.spell) == ObjectState::Gone) {
         return nullptr; // the event is about another card, which may only share the source's name

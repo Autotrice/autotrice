@@ -67,7 +67,7 @@ const char *kLifelinkScripts[][2] = {
               "S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ Cascade\n"},
     {"leech", "Name:Test Leech\nManaCost:1\nTypes:Enchantment\n"
               "S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | AddKeyword$ Lifelink\n"},
-    // STACK-GATE: the grant holds only while its controller has no artifact.
+    // The grant holds only while its controller has no artifact.
     {"gatetorch",
      "Name:Test Gate Torch\nManaCost:1\nTypes:Enchantment\n"
      "S:Mode$ Continuous | Affected$ Card.YouCtrl | AffectedZone$ Stack | CheckSVar$ X | SVarCompare$ EQ0 | "

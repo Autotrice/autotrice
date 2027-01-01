@@ -579,7 +579,7 @@ TEST_F(DamageAmountFormsTest, CombatDamageToTheOtherOpponentIsNotHalved)
     EXPECT_EQ(life(players[1]), 40);
 }
 
-// #4188, #4189: Gisela, Blade of Goldnight, with both of her lines on one card.
+// Gisela, Blade of Goldnight, with both of her lines on one card.
 TEST_F(DamageAmountFormsTest, GiselaDoublesASpellsDamageToOpponentsAndTheirPermanents)
 {
     startGame();

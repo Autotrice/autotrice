@@ -1,5 +1,5 @@
 /** @file changezone_gain_control_test.cpp
- *  @brief W15-GAINCONTROL: `GainControl$` on a pick from a graveyard (any graveyard, or DefinedPlayer$'s) and the
+ *  @brief `GainControl$` on a pick from a graveyard (any graveyard, or DefinedPlayer$'s) and the
  *  parent link's player on a targeted return ("target opponent ... under their control").
  *  @ingroup Tests
  */

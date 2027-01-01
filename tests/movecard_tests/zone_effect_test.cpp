@@ -1,6 +1,6 @@
 // Grouped test: the suite main defines `RNG_Abstract *rng = nullptr;`, so it is not redefined here.
 /** @file zone_effect_test.cpp
- *  @brief Tests for ChangeZone out of a graveyard (ZONE-S2) and the battlefield-origin moves that share the family.
+ *  @brief Tests for ChangeZone out of a graveyard and the battlefield-origin moves that share the family.
  *  @ingroup Tests
  */
 
@@ -54,13 +54,13 @@ using movecard_test::ScriptedServer;
 
 const char *kRaise = "Name:Test Raise\nManaCost:1 B\nTypes:Sorcery\n"
                      "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Creature | TgtPrompt$ x\n";
-// T8-442: the SVar picks hand or battlefield for a targeted return (Zuko's Conviction shape).
+// The SVar picks hand or battlefield for a targeted return (Zuko's Conviction shape).
 const char *kRaiseAlt =
     "Name:Test Raise Alt\nManaCost:1 B\nTypes:Sorcery\n"
     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | DestinationAlternative$ Battlefield | "
     "DestAltSVar$ MANDATORY X | ValidTgts$ Creature | Tapped$ True\n"
     "SVar:X:Count$Valid Creature.YouCtrl\n";
-// T8-442: the Emeria Shepherd shape: the triggering land picks hand or battlefield, and the mover may decline.
+// The Emeria Shepherd shape: the triggering land picks hand or battlefield, and the mover may decline.
 const char *kShepherd =
     "Name:Test Shepherd\nManaCost:5 W W\nTypes:Creature Angel\nPT:4/4\n"
     "T:Mode$ ChangesZone | TriggerZones$ Battlefield | Origin$ Any | Destination$ Battlefield | ValidCard$ "
@@ -102,7 +102,7 @@ const char *kFlicker =
     "SubAbility$ DBReturn\n"
     "SVar:DBReturn:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield | "
     "SubAbility$ DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n";
-// W13-COUNTERS: the blink's return link enters with counters (a Restoration Angel-with-counters shape).
+// The blink's return link enters with counters (a Restoration Angel-with-counters shape).
 const char *kFlickerCounters = "Name:Test Flicker Counters\nManaCost:2 W\nTypes:Instant\n"
                                "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature | "
                                "RememberChanged$ True | SubAbility$ DBReturn\n"
@@ -170,7 +170,7 @@ const char *kWalker = "Name:Test Walker\nManaCost:3 U\nTypes:Legendary Planeswal
 const char *kReanimateAny = "Name:Test Reanimate Any\nManaCost:1 B\nTypes:Sorcery\n"
                             "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Permanent\n";
 
-// CHANGEZONE-V2: Forge-syntax scripts (ability lines as in Forge syntax).
+// Forge-syntax scripts (ability lines as in Forge syntax).
 const char *kPersist =
     "Name:Test Sorcery Alpha\nManaCost:1 B\nTypes:Sorcery\n"
     "A:SP$ ChangeZone | ValidTgts$ Creature.nonLegendary+YouOwn | TgtPrompt$ Select target nonlegendary "
@@ -195,14 +195,14 @@ const char *kAetherGust =
     "or "
     "bottom of their library.\n";
 
-// T8-953: Endless Detour's shape: a spell, a nonland permanent or a graveyard card; its owner picks top or bottom.
+// Endless Detour's shape: a spell, a nonland permanent or a graveyard card; its owner picks top or bottom.
 const char *kEndlessDetour =
     "Name:Test Instant Detour\nManaCost:2 U\nTypes:Instant\n"
     "A:SP$ ChangeZone | ValidTgts$ Card.inZoneStack,Permanent.nonLand,Card.inZoneGraveyard | TgtZone$ "
     "Battlefield,Stack,Graveyard | AlternativeDecider$ TargetedOwner | Origin$ Battlefield,Stack,Graveyard | "
     "Destination$ Library | DestinationAlternative$ Library | LibraryPositionAlternative$ -1\n";
 
-// CHANGEZONE-V3: Arc Blade (a self-exile with counters) and Deem Inferior (second from the top or the bottom).
+// Arc Blade (a self-exile with counters) and Deem Inferior (second from the top or the bottom).
 const char *kArcBlade =
     "Name:Test Sorcery Delta\nManaCost:2 R R\nTypes:Sorcery\n"
     "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2 | SubAbility$ DBExile | SpellDescription$ Test Sorcery Delta "
@@ -665,11 +665,11 @@ TEST_F(ZoneEffectTest, TgtZoneMatchingOriginIsAutomated)
         checkAbilityLink(ScriptAbility::parse(
             "DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ValidTgts$ Creature | TgtZone$ Battlefield")),
         QStringList{});
-    // I009-STACK: Stack is now supported alongside Battlefield and Graveyard.
+    // Stack is now supported alongside Battlefield and Graveyard.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "DB$ ChangeZone | Origin$ Stack | Destination$ Hand | ValidTgts$ Card | TgtZone$ Stack")),
               QStringList{});
-    // ZONE-EXILE-TARGET: an exiled card can be picked when the origin is exile (the server lists exile targets).
+    // An exiled card can be picked when the origin is exile (the server lists exile targets).
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "DB$ ChangeZone | Origin$ Exile | Destination$ Hand | ValidTgts$ Card | TgtZone$ Exile")),
               QStringList{});
@@ -753,7 +753,7 @@ TEST_F(ZoneEffectTest, HandOriginSupportCheck)
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
                                      "DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | Defined$ Remembered"))
                     .isEmpty());
-    // #2979: a card picked from the hand may go to the graveyard.
+    // A card picked from the hand may go to the graveyard.
     EXPECT_EQ(checkAbilityLink(
                   ScriptAbility::parse("DB$ ChangeZone | Origin$ Hand | Destination$ Graveyard | ChangeType$ Card")),
               QStringList{});
@@ -773,12 +773,12 @@ TEST_F(ZoneEffectTest, HandOriginSupportCheck)
             .isEmpty());
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse(
                                      "DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land"))
-                    .isEmpty()); // a search (SEARCH-S3)
+                    .isEmpty()); // a search
     EXPECT_TRUE(
         checkAbilityLink(
             ScriptAbility::parse(
                 "DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land | ChangeNum$ 2"))
-            .isEmpty()); // ZONE-S3: several cards
+            .isEmpty()); // Several cards
 }
 
 TEST_F(ZoneEffectTest, CheatPutsThePickedCreatureOntoTheBattlefieldPrivatelyAndUndoes)
@@ -823,7 +823,7 @@ TEST_F(ZoneEffectTest, HandAmountCountsMatchingHandCardsPicksAnyNumberAndUndoes)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    // CHANGEZONE-NUM: ChangeNum$ is a Count$ValidHand amount that looks inside the caster's hand.
+    // ChangeNum$ is a Count$ValidHand amount that looks inside the caster's hand.
     EXPECT_TRUE(
         checkAbilityLink(
             ScriptAbility::parse(
@@ -975,7 +975,7 @@ TEST_F(ZoneEffectTest, AnAnswerAfterTheHandChangedIsRefusedAndMovesNothing)
     EXPECT_EQ(hand->getCards().size(), 1);
 }
 
-// FLOW-R1: cards remembered across the links of one resolve.
+// Cards remembered across the links of one resolve.
 TEST_F(ZoneEffectTest, RememberedSupportCheck)
 {
     using rules::checkAbilityLink;
@@ -1010,7 +1010,7 @@ TEST_F(ZoneEffectTest, RememberedSupportCheck)
                      .isEmpty());
 }
 
-// W13-COUNTERS: `WithCountersType$` / `WithCountersAmount$` on a remembered or exiled-with return to the battlefield
+// `WithCountersType$` / `WithCountersAmount$` on a remembered or exiled-with return to the battlefield
 // (a blink's return link, a Saga's exile-then-return, "return the exiled cards with a counter on them").
 TEST_F(ZoneEffectTest, RememberedWithCountersSupportCheck)
 {
@@ -1077,7 +1077,7 @@ TEST_F(ZoneEffectTest, FlickerReturnsTheRememberedCardAndUndoes)
     EXPECT_TRUE(bearBack);
 }
 
-// W13-COUNTERS: the blink's return link grants the counters as the remembered card re-enters the battlefield.
+// The blink's return link grants the counters as the remembered card re-enters the battlefield.
 TEST_F(ZoneEffectTest, FlickerReturnsTheRememberedCardWithCountersAndUndoes)
 {
     startGame();
@@ -1180,7 +1180,7 @@ TEST_F(ZoneEffectTest, HiddenGraveyardPickSupportCheck)
         checkAbilityLink(ScriptAbility::parse(
                              "DB$ ChangeZone | Hidden$ True | Origin$ Graveyard | Destination$ Hand | ChangeNum$ X"))
             .contains(QStringLiteral("expr:ChangeZone.ChangeNum")));
-    // CHANGEZONE-V6: a Triggered* form passes the link check; checkChain keeps it to chains that have a trigger.
+    // A Triggered* form passes the link check; checkChain keeps it to chains that have a trigger.
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Hidden$ True | Origin$ Graveyard | "
                                                       "Destination$ Hand | DefinedPlayer$ TriggeredPlayer"))
                     .isEmpty());
@@ -1457,7 +1457,7 @@ TEST_F(ZoneEffectTest, GraveyardReanimationUnderTheCastersControlAndUndo)
     EXPECT_EQ(int(zone(players[0], ZoneNames::STACK)->getCards().size()), 1);
 }
 
-// CHANGEZONE-V2: "return it with N counters on it" (a missing amount is 1) and "its owner puts it on the top or bottom
+// "return it with N counters on it" (a missing amount is 1) and "its owner puts it on the top or bottom
 // of their library".
 TEST_F(ZoneEffectTest, ChangeZoneV2SupportCheck)
 {
@@ -1476,7 +1476,7 @@ TEST_F(ZoneEffectTest, ChangeZoneV2SupportCheck)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ ChangeZone | Origin$ Battlefield | Destination$ Hand | "
                                                        "ValidTgts$ Creature | WithCountersType$ P1P1"))
                      .isEmpty());
-    // CHANGEZONE-V3: Deem Inferior (second from the top) and Arc Blade (self-exile with counters) are resolved.
+    // Deem Inferior (second from the top) and Arc Blade (self-exile with counters) are resolved.
     for (const char *name : {"Test Instant Echo", "Test Sorcery Delta"}) {
         EXPECT_EQ(checkAbilityLink(face(name).abilities.first()), QStringList{}) << name;
     }
@@ -1717,7 +1717,7 @@ TEST_F(ZoneEffectTest, GraveyardToBattlefieldManualCardEntersAndEmitsPartialNoti
     EXPECT_TRUE(zone(players[0], ZoneNames::TABLE)->getCards().isEmpty());
 }
 
-// T8-953: Endless Detour on a spell, a nonland permanent and a graveyard card: the OWNER picks top or bottom.
+// Endless Detour on a spell, a nonland permanent and a graveyard card: the OWNER picks top or bottom.
 TEST_F(ZoneEffectTest, EndlessDetourOwnerPlacesEachKindOfTarget)
 {
     startGame();

@@ -518,7 +518,7 @@ inline bool rsame(const rules::ProvenanceLot &a, const rules::ProvenanceLot &b)
 /// ManaState compares the history by its records, not by its length.
 /// riderAsked is left out on purpose: it says whether the waiting rider's question is open (set when it asks, cleared
 /// when it finishes, kept by a cancel), so it follows the rider token, not undo. Comparing it put the flag back to
-/// true when the rider's finished resolve was undone, and the mana could then not be undone (#4669, t8_148).
+/// true when the rider's finished resolve was undone, and the mana could then not be undone (t8_148).
 inline bool rsame(const ManaRecord &a, const ManaRecord &b)
 {
     const auto fields = [](const ManaRecord &x) {

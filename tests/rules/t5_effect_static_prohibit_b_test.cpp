@@ -99,7 +99,7 @@ TEST(T5EffectStaticProhibitB, CantPutCounterAndIgnoreLegendRuleAreSupported)
 
 TEST(T5EffectStaticProhibitB, CantPhaseIsSupported)
 {
-    // #2483: CantPhaseIn / CantPhaseOut are read from an Effect's lines like CantSacrifice.
+    // CantPhaseIn / CantPhaseOut are read from an Effect's lines like CantSacrifice.
     for (const char *mode : {"CantPhaseIn", "CantPhaseOut"}) {
         const EffectStaticSpec spec =
             parseOne(QStringLiteral("Mode$ %1 | ValidCard$ Card.IsRemembered").arg(QLatin1String(mode)),
@@ -135,7 +135,7 @@ TEST(T5EffectStaticProhibitB, ModesTheServerAlreadyReadsStaySupported)
 
 TEST(T5EffectStaticProhibitB, EffectHostedUntapOtherPlayerIsRead)
 {
-    // #2379: the untap step reads UntapOtherPlayer from Effect statics as well as printed ones.
+    // The untap step reads UntapOtherPlayer from Effect statics as well as printed ones.
     const EffectStaticSpec spec = parseOne(QStringLiteral("Mode$ UntapOtherPlayer | ValidCard$ Creature.YouCtrl"));
     EXPECT_TRUE(spec.supported()) << joined(spec).toStdString();
 }
@@ -159,7 +159,7 @@ TEST(T5EffectStaticProhibitB, ModesWithoutAServerReaderStayManual)
         EXPECT_TRUE(spec.reasons.contains(QStringLiteral("static:mode.") + api))
             << line.toStdString() << ": " << joined(spec).toStdString();
     }
-    // Panharmonicon is read for the cards the Effect remembers (#3272); any other line keeps its own reason.
+    // Panharmonicon is read for the cards the Effect remembers; any other line keeps its own reason.
     const EffectStaticSpec doubler =
         parseOne(QStringLiteral("Mode$ Panharmonicon | ValidMode$ ChangesZone | ValidCard$ Creature.YouCtrl"));
     EXPECT_FALSE(doubler.supported());

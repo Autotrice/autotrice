@@ -29,25 +29,25 @@ struct EffectStaticSource;
 /// permanent, grantor name and SVar. Grant list positions shift as grants come and go, so they can't be the key.
 int grantedActivationKey(const QString &grantorName, const QString &svar);
 
-/// STATION-ADDSTATIC: @p source's `S:` lines now: those of @p face plus each static a `Station$ N | AddStaticAbility$`
+/// @p source's `S:` lines now: those of @p face plus each static a `Station$ N | AddStaticAbility$`
 /// line grants while the source has N or more charge counters. Read every call, so removing counters ends the grant.
 QList<rules::ScriptAbility> liveStaticsOf(const Server_Card *source, const rules::CardFace &face);
 
-/// One `S:` line some live source holds: a face-up permanent's static, or a running Effect's (FX-S1).
+/// One `S:` line some live source holds: a face-up permanent's static, or a running Effect's.
 struct ContinuousStatic
 {
     const Server_Player *player = nullptr; ///< the source's controller
     const Server_Card *source = nullptr;
     const rules::CardFace *face = nullptr; ///< the source's face: its SVars hold what the line names
     const rules::ScriptAbility *ability = nullptr;
-    const serverrules::EffectStaticSource *effect = nullptr; ///< FX-S4: what `IsRemembered` reads
-    /// GRANT-STATIC: the grantor's own gate or selector could not be decided, so a match is only Unknown.
+    const serverrules::EffectStaticSource *effect = nullptr; ///< What `IsRemembered` reads
+    /// the grantor's own gate or selector could not be decided, so a match is only Unknown.
     bool uncertain = false;
     /// TIMESTAMPS (CR 613.7): permanent stamp, max(receiver, grantor) for granted static, or effect stamp.
     quint64 timestamp = 0;
 };
 
-/// GRANT-STATIC: a static another permanent grants to a receiver (`AddStaticAbility$`, keywords and P/T). The name and
+/// A static another permanent grants to a receiver (`AddStaticAbility$`, keywords and P/T). The name and
 /// its SVars are read from the grantor's face; "Self", "You" and "Equipped" in the line mean the receiver's.
 struct GrantedStatic
 {
@@ -64,7 +64,7 @@ struct GrantedStatic
 class StaticGrants
 {
 public:
-    /// GRANT-COST: with @p costLines the grantors are the `AddStaticAbility$` lines of cost modes (`costStatics`),
+    /// With @p costLines the grantors are the `AddStaticAbility$` lines of cost modes (`costStatics`),
     /// read only by the cost reader; otherwise the keyword and P/T ones (`otherStatics`).
     /// AG2: with @p combatLines the grantors are the combat-mode ones (`combatStatics`), and `of` also returns the
     /// receiver's live Animate `staticAbilities$` lines (an `EndOfTurnBuff::addStatics`, read only for combat modes and
@@ -136,7 +136,7 @@ public:
     /// Whether the line's condition holds now; Unknown when the board can't decide it.
     rules::Match gate(const ContinuousStatic &line, const rules::StaticCondition &condition);
     /// Whether the walked card is one of the line's affected cards.
-    /// KEYWORD-FACTS: with @p keywords the walked card is judged as having exactly that keyword list (a selector
+    /// With @p keywords the walked card is judged as having exactly that keyword list (a selector
     /// reading `withFlying` sees it), instead of the printed one a keyword walk otherwise gives.
     /// @p keywordsIncomplete says the list may be missing keywords (an earlier grant was undecidable), so an
     /// absent keyword is Unknown rather than No.
@@ -166,13 +166,13 @@ struct GrantedManaSet
 };
 
 /**
- * Mana abilities granted to @p card by `AddAbility$` statics on the live board (GRANTED-ABILITIES S2). Derived on every
+ * Mana abilities granted to @p card by `AddAbility$` statics on the live board. Derived on every
  * call, never stored: the key `G:<controllerId>:<grantorCardId>:<SVar>` lives exactly as long as the grant. Only grants
  * `AbilityGrant::manaOnly` accepts are read. Face-down permanents neither grant nor receive.
  */
 GrantedManaSet grantedManaOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
 
-/// A trigger grant a static gives a permanent right now (CONT-ADDTRIGGER): the SVars of @c face name the trigger
+/// A trigger grant a static gives a permanent right now: the SVars of @c face name the trigger
 /// lines, and the offer is made in the grantor's name, as for an Animate-granted trigger.
 struct GrantedTriggerSet
 {
@@ -181,7 +181,7 @@ struct GrantedTriggerSet
         const Server_Card *grantor = nullptr;
         const rules::CardFace *face = nullptr;
         QStringList svars; ///< the AddTrigger$ names, in script order (a `#T<n>` marker for a gained printed trigger)
-        /// GRANTED-ABILITIES-REST: the trigger is a printed one of @c face, gained through `GainsTriggerAbsOf$`
+        /// The trigger is a printed one of @c face, gained through `GainsTriggerAbsOf$`
         /// (`svars` holds `#T<n>`, its index in `face->triggers`). The offer is named after the gained card. Also a
         /// trigger a copy has beside the copied card's own (`GainThisAbility$`, `AddTriggers$`, `AtEOTTrig$`), found
         /// on the card that gave it.
@@ -203,7 +203,7 @@ struct GrantedTriggerSet
 GrantedTriggerSet
 grantedTriggersOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
 
-/// An activated ability a static gives a permanent right now (CONT-ADDABILITY).
+/// An activated ability a static gives a permanent right now.
 struct GrantedActivatedAbility
 {
     const Server_Card *grantor = nullptr;
@@ -225,7 +225,7 @@ QList<GrantedActivatedAbility>
 grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
 
 /// A printed activated ability of another card that a `GainsAbilitiesOf$` static gives a permanent right now
-/// (GRANTED-ABILITIES-REST).
+///.
 struct GainedAbility
 {
     const Server_Card *grantor = nullptr;  ///< the static's source, not the card the ability is printed on

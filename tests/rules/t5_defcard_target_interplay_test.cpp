@@ -62,7 +62,7 @@ TEST(DefcardTargetInterplay, AValidTgtsSuppliesTheDefinedTarget)
         << reasons(card(QStringLiteral("Pump | ValidTgts$ Creature | Defined$ Targeted | NumAtt$ 1")))
                .join(QStringLiteral(", "))
                .toStdString();
-    // #2563: PutCounter acts on the other parts of a combined form too (resolved in a game by DealDamageDefinedTest's
+    // PutCounter acts on the other parts of a combined form too (resolved in a game by DealDamageDefinedTest's
     // SelfAndTargetEachGetTheCounter); another API's target path ignores them, and a filtered form names other cards.
     EXPECT_EQ(reasons(card(QStringLiteral("PutCounter | ValidTgts$ Creature | Defined$ Self & Targeted | "
                                           "CounterType$ P1P1 | CounterNum$ 1"))),

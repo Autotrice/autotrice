@@ -230,7 +230,7 @@ TEST_F(ChangeZoneTriggeredCountersTest, SupportCheckAllowsTheTriggeredReturnWith
                                                     "| Defined$ TriggeredNewCardLKICopy | WithCountersType$ Flying"),
                                false, nullptr, newCardScope),
               QStringList{});
-    // The Hand/Graveyard pick carries its counters onto the battlefield (automated by #1815).
+    // The Hand/Graveyard pick carries its counters onto the battlefield.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "DB$ ChangeZone | Origin$ Hand,Graveyard | Destination$ Battlefield | "
                   "ChangeType$ Creature.Bird+YouOwn | WithCountersType$ FINALITY | Optional$ You")),

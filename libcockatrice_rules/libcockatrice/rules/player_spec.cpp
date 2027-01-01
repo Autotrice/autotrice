@@ -389,7 +389,7 @@ bool applyPlayerProperty(const QString &property, PlayerSpec &spec)
     return true;
 }
 
-/// t8-942: two or more counted board properties joined with `+` (`controlsLegendary.Creature_EQ0+
+/// Two or more counted board properties joined with `+` (`controlsLegendary.Creature_EQ0+
 /// controlsPlaneswalker_LE0`, Nicol Bolas, Dragon-God's ultimate): the player must satisfy every one. Read only when
 /// every piece is a counted board property the single-property reader knows; the first fills @p spec and the rest go
 /// in `allOf`.

@@ -1,5 +1,5 @@
 /** @file t8_511_choices_while_turning_face_up_test.cpp
- *  @brief T8-511: choices asked while a permanent is turned face up. `Event$ TurnFaceUp | ValidCard$ Card.Self`
+ *  @brief Choices asked while a permanent is turned face up. `Event$ TurnFaceUp | ValidCard$ Card.Self`
  *         replacements whose body asks something are read and applied in both flip paths: a morph form choice
  *         (Aquamorph Entity), an Aura attaching itself (Gift of Doom) and a copy that lasts until the card is turned
  *         face down (Vesuvan Shapeshifter). Scripts are made-up cards.
@@ -471,7 +471,7 @@ TEST_F(TurnUpChoicesTest, TurnUpCopyEndsWhenTurnedFaceDown)
     EXPECT_TRUE(card->getCopyOf().isEmpty()) << "the copy ends when it is turned face down";
 }
 
-// #4793 (CR 707.2): a token copy with exceptions is copied with them, and they end with the copy.
+// CR 707.2: a token copy with exceptions is copied with them, and they end with the copy.
 TEST_F(TurnUpChoicesTest, TurnUpCopyOfATokenCopyTakesItsExceptions)
 {
     startGame();

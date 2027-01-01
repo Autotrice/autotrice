@@ -1,5 +1,5 @@
 /** @file hand_count_after_draw_test.cpp
- *  @brief #3109: an effect that counts a hand counts the cards an earlier effect of the same resolve draws into it,
+ *  @brief An effect that counts a hand counts the cards an earlier effect of the same resolve draws into it,
  *         and not the ones it discards (Inscription of Insight, Castle Locthwain). Uses made-up scripts only.
  *  @ingroup Tests
  */

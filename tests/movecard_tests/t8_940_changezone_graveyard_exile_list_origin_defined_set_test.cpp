@@ -1,5 +1,5 @@
 /** @file t8_940_changezone_graveyard_exile_list_origin_defined_set_test.cpp
- *  @brief t8-940: `Origin$ Graveyard,Exile` on a delayed-remembered or imprinted set (The Guardian of Forever, Queen
+ *  @brief `Origin$ Graveyard,Exile` on a delayed-remembered or imprinted set (The Guardian of Forever, Queen
  *         Kayla bin-Kroog). Made-up scripts in the Forge shape.
  *  @ingroup Tests
  */

@@ -1,4 +1,4 @@
-// T8-691d: the Phases forms that stay refused keep their own reasons (the #3722 review): Tapped$ outside the
+// The Phases forms that stay refused keep their own reasons (the #3722 review): Tapped$ outside the
 // remembered toggle, AnyNumber$ without Defined$, and the PhaseInOrOut$ forms that are not the swap or the toggle.
 
 #include <gtest/gtest.h>

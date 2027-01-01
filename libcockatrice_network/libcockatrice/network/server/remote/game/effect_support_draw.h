@@ -21,17 +21,17 @@ class CardScriptLibrary;
 
 /**
  * Draw replacements (planDrawReplacement) and the notices for revealed draws and digs.
- * Part of effect_support.h (#4657); include this header for these helpers alone.
+ * Part of effect_support.h; include this header for these helpers alone.
  */
 namespace effectsupport
 {
 
 /// Lists @p ids (cards still in @p library, top first) as the DIG_UNTIL notice's revealed_cards: id, name and printing,
-/// so clients can show what a reveal-until effect turned up (cockatrice-commander#636). Ids not in @p library are
+/// so clients can show what a reveal-until effect turned up. Ids not in @p library are
 /// skipped.
 void addRevealedCards(Event_GameLogNotice &notice, Server_CardZone *library, const QList<int> &ids);
 
-/// DRAW-REVEAL: the public notice for a draw that reveals what it drew (`Reveal$ True/All`): @p drawnCardIds are
+/// The public notice for a draw that reveals what it drew (`Reveal$ True/All`): @p drawnCardIds are
 /// the cards now in @p drawer's hand.
 void noteRevealedDraw(GameEventStorage &ges, Server_Player *drawer, const QList<int> &drawnCardIds);
 
@@ -68,7 +68,7 @@ struct DrawCheckContext
     int handSizeDelta = 0;      ///< change to the drawer's hand size already planned before this draw
     int librarySizeDelta = 0;   ///< change to the drawer's library size already planned before this draw
     int drawnThisTurnDelta = 0; ///< draws already planned for the drawer this turn before this draw
-    /// #4432: the same three numbers for the other players, whose draw a body can turn this one into (Notion Thief).
+    /// the same three numbers for the other players, whose draw a body can turn this one into (Notion Thief).
     QHash<const Server_Player *, PlannedDraws> others;
     bool assumeUnknownDrawStep = false; ///< true when earlier draws in the same resolve may have run in draw step
     /// C1-4, CR 614.5: replacement lines already applied to this event. A body that itself draws passes the incoming
@@ -104,18 +104,18 @@ struct DrawOutcome
     const Server_Player *drawer = nullptr;
     /// With a body: the cards the replaced draw would have drawn. A declined optional body draws this many instead.
     int replacedDraws = 1;
-    /// t8-339: `Prevent$ True | Optional$ True` (Obstinate Familiar): the resolver asks bodyController whether to
+    /// `Prevent$ True | Optional$ True` (Obstinate Familiar): the resolver asks bodyController whether to
     /// skip the draw; "yes" draws nothing and runs no body, "no" draws replacedDraws cards.
     bool skipInstead = false;
     /// D3: with a body held by an Effect: the EffectStatic that holds the line (retired once the body ran, -1 for a
     /// permanent's own line), the held line (it is not in the face's replacements) and what the Effect remembers.
     int effectId = -1;
     rules::ScriptAbility line;
-    /// t8-341: with @ref line carried for a line the face does not hold itself (a static's grant): the face whose
+    /// With @ref line carried for a line the face does not hold itself (a static's grant): the face whose
     /// SVars define the body, so the planner reads the same script the rules reader did.
     const rules::CardFace *lineFace = nullptr;
     QList<const Server_Card *> remembered;
-    QList<int> rememberedPlayers; ///< t8-832: the players an Effect-held line's Effect remembers
+    QList<int> rememberedPlayers; ///< The players an Effect-held line's Effect remembers
 };
 
 struct DrawReplacementPlan

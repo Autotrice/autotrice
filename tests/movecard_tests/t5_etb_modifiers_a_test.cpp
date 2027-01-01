@@ -301,7 +301,7 @@ TEST(EtbModifiersSupport, GainControlIsReadOnTheShapesThatTakeControl)
     EXPECT_FALSE(reasonsFor("DB$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | "
                             "GainControl$ True")
                      .contains(kGainControl));
-    // #2778: so does a targeted exiled card, but only for the caster.
+    // So does a targeted exiled card, but only for the caster.
     EXPECT_FALSE(reasonsFor("DB$ ChangeZone | Origin$ Exile | Destination$ Battlefield | ValidTgts$ Creature | "
                             "GainControl$ True")
                      .contains(kGainControl));
@@ -625,7 +625,7 @@ TEST_F(EtbModifiersTest, ReturnWithNoOriginComesBackUnderTheCastersControl)
     EXPECT_FALSE(onTable(players[0], bear));
 }
 
-/// #2555: "return it to the battlefield under its owner's control and suspect it" (Presumed Dead).
+/// "return it to the battlefield under its owner's control and suspect it" (Presumed Dead).
 TEST_F(EtbModifiersTest, AReturnedCardIsSuspectedByTheNextLinkAndUndoes)
 {
     startGame(2);

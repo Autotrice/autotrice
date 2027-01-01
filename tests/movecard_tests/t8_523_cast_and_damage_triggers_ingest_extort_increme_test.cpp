@@ -1,5 +1,5 @@
 /** @file t8_523_cast_and_damage_triggers_ingest_extort_increme_test.cpp
- *  @brief t8-523 Ingest / Extort / Increment: `K:Ingest` exiles the damaged player's top card after combat damage,
+ *  @brief Ingest / Extort / Increment: `K:Ingest` exiles the damaged player's top card after combat damage,
  *         `K:Increment` counters the source when a spell cost more than its power, and `K:Extort` is
  *         covered in t8_carry_extort_lifelost_test. Uses made-up scripts only.
  *  @ingroup Tests

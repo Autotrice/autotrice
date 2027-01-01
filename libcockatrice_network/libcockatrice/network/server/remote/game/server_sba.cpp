@@ -115,9 +115,9 @@ QString auraHostIllegality(const rules::CardScriptLibrary &library,
     isProtected = false;
     const Server_Card *host = card->getParentCard();
     const int enchantedPlayer = card->getEnchantedPlayerId();
-    // GRAVE-HOST: an Aura enchanting a card in a graveyard (Animate Dead). Legal while that card is still the same
+    // An Aura enchanting a card in a graveyard (Animate Dead). Legal while that card is still the same
     // object there (its zone-change count too); a card that left and came back is not it (CR 400.7). Not once it was
-    // attached to a permanent that has left: that permanent's card can have the recorded id (#4172).
+    // attached to a permanent that has left: that permanent's card can have the recorded id.
     const Server_Card *graveHost = nullptr;
     if (!host && card->getEnchantedGraveCardId() >= 0 && !card->getHostLeftBattlefield()) {
         graveHost = serverrules::graveyardHostCard(game, card);
@@ -483,7 +483,7 @@ QList<SbaFinding> computeAdvisorySbas(Server_Game *game, const rules::CardScript
                 if (!serverrules::legendRuleApplies(card)) {
                     continue;
                 }
-                // NAME-IN-EFFECT: an Animate's Name$ or a copy's NewName$ groups the permanent under that name (two
+                // An Animate's Name$ or a copy's NewName$ groups the permanent under that name (two
                 // legends that share only the new name clash); without one the face's name is the card's.
                 const QString effectName = serverrules::nameInEffect(library, card);
                 const QString name =
@@ -504,7 +504,7 @@ QList<SbaFinding> computeAdvisorySbas(Server_Game *game, const rules::CardScript
 
         for (const Server_Card *card : cards) {
             if (game->getEnterPrompts().hasPendingTurnUp(card)) {
-                continue; // T8-511: a question asked as it turned face up decides what it becomes (or attaches) first
+                continue; // A question asked as it turned face up decides what it becomes (or attaches) first
             }
             const rules::CardFacts facts = serverrules::factsOf(library, card, true, false, false, nullptr, false);
 
@@ -588,7 +588,7 @@ QString ptUntrustedReason(const rules::CardScriptLibrary &library, const Server_
     if (card->getFaceDown()) {
         return QStringLiteral("it is face down");
     }
-    // #1212: a hand adjustment counts too. A typo must not bury a creature.
+    // A hand adjustment counts too. A typo must not bury a creature.
     if (card->getPtOverride() || card->hasManualPtDelta()) {
         return QStringLiteral("its power and toughness were set by hand");
     }
@@ -805,7 +805,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
         return;
     }
     SbaState &state = game->getSbaState();
-    // CHANGEZONE-DURATION: cards exiled "until this leaves the battlefield" return once their host has gone.
+    // Cards exiled "until this leaves the battlefield" return once their host has gone.
     // An undo restores the link and the card's original zone-change count; leave them alone until the next command.
     if (!afterUndo) {
         const int fxBefore = game->getEffectStatics().size();
@@ -835,7 +835,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     };
     QList<Moved> moved;
     QList<Moved> movedWalkers; // CR 704.5i: planeswalkers with no loyalty left (toughness unused)
-    QList<Moved> movedAuras; // #1179: Auras whose host left the battlefield, put into the graveyard (toughness unused)
+    QList<Moved> movedAuras; // Auras whose host left the battlefield, put into the graveyard (toughness unused)
     QMap<QString, QString> protectedAuras;   // "player:card" -> why, for an Aura moved off a protected permanent
     QMap<QString, QString> leftReasons;      // "player:card" -> why the server left it
     QSet<const Server_Card *> lethalHandled; // creatures the lethal-damage check dealt with in this run
@@ -905,10 +905,10 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                 leftReasons.insert(local, result.reason);
             }
         }
-        // CR 704.5m, only for an Aura that fell off a permanent that left the battlefield (#1179) or whose host has
+        // CR 704.5m, only for an Aura that fell off a permanent that left the battlefield or whose host has
         // protection from it. One a player put on the battlefield by hand and hasn't attached yet keeps the notice: the
         // server can't tell it from one that is about to be attached. So does one on a permanent its Enchant line
-        // doesn't fit (#4185): players attach by hand what the server couldn't (Animate Dead on the creature they
+        // doesn't fit: players attach by hand what the server couldn't (Animate Dead on the creature they
         // returned, a creature Aura on a land they treat as a creature).
         if (afterUndo) {
             for (const SbaFinding &finding : passFindings) {
@@ -940,7 +940,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                 Server_Card *card = table ? table->getCard(finding.cardIds.value(0)) : nullptr;
                 const rules::CardFace *face = card ? serverrules::faceOf(library, card) : nullptr;
                 const QString local = QStringLiteral("%1:%2").arg(finding.playerId).arg(finding.cardIds.value(0));
-                // KW-BESTOW (CR 702.103f): a bestowed Aura that isn't attached stops being bestowed: it is a creature
+                // CR 702.103f: a bestowed Aura that isn't attached stops being bestowed: it is a creature
                 // again (its face is the printed one) and stays on the battlefield.
                 if (card && card->isBestowed() && card->getParentCard()) {
                     // The host is still there but can't be enchanted any more: unattach, and undo can put it back.
@@ -1126,7 +1126,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
             undo.scopeDepth > 0 && undo.outerKind == undoentries::ScopeKind::Command && undo.outerActor >= 0;
         bool owned = false;
         if (command && undoentries::commandMadeResolve(game) && game->hasResolveHistory()) {
-            // #3653: the command finished a resolve, so the deaths belong to the resolve's caster, not the answerer.
+            // The command finished a resolve, so the deaths belong to the resolve's caster, not the answerer.
             const ResolveRecord &finished = game->lastResolveRecord();
             if (inGame(finished.casterPlayerId)) {
                 owner = finished.casterPlayerId;
@@ -1134,7 +1134,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
             }
         }
         if (command && !owned && inGame(undo.outerActor)) {
-            // #2863: a state-based action belongs to the player whose command is open, while they are still here.
+            // A state-based action belongs to the player whose command is open, while they are still here.
             owner = undo.outerActor;
         }
         record.casterPlayerId = owner;
@@ -1305,7 +1305,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     }
     const int left = int(notices.size()) - sendCount + omittedByCompute;
     if (left > 0) {
-        // GAP-LOG-3: the cap is automation the players must finish by hand
+        // The cap is automation the players must finish by hand
         gaplog::noteResolveGap(game, QStringLiteral("sba:loop-cap"), QStringLiteral("State-based actions"), {}, {},
                                QStringLiteral("%1 left over").arg(left), QStringLiteral("sba"));
         Event_GameLogNotice more;

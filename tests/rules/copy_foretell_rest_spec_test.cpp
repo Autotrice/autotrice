@@ -1,4 +1,4 @@
-// W22-12 + W23-12: Temporary clones, GainThisAbility, and remaining foretell shapes: W22-12 + W23-12: Temporary clones,
+// Temporary clones, GainThisAbility, and remaining foretell shapes: W22-12 + W23-12: Temporary clones,
 // GainThisAbility, and remaining foretell shapes Scripts are made-up cards.
 
 #include "test_helpers.h"
@@ -14,7 +14,7 @@ namespace
 using rules_test::supported;
 } // namespace
 
-// W22-12: a Clone that lasts until end of turn is automated (it reverts at cleanup).
+// A Clone that lasts until end of turn is automated (it reverts at cleanup).
 TEST(CopyForetellRestSpecTest, CloneUntilEndOfTurnIsSupported)
 {
     EXPECT_TRUE(supported("Clone | Choices$ Creature.Other | Duration$ UntilEndOfTurn"));
@@ -30,9 +30,9 @@ TEST(CopyForetellRestSpecTest, CloneWithoutDurationStaysPermanentAndSupported)
 TEST(CopyForetellRestSpecTest, UnreadCloneDurationsStayManual)
 {
     EXPECT_FALSE(supported("Clone | Choices$ Creature.Other | Duration$ UntilTargetedUntaps"));
-    // UntilHostLeavesPlay is supported since #3682: the copy is tied to its source.
+    // UntilHostLeavesPlay is supported: the copy is tied to its source.
     EXPECT_TRUE(supported("Clone | Choices$ Creature.Other | Duration$ UntilHostLeavesPlay"));
-    // Clone Duration$ UntilYourNextTurn is supported since J7 (#1550).
+    // Clone Duration$ UntilYourNextTurn is supported since J7.
     EXPECT_TRUE(supported("Clone | Choices$ Creature.Other | Duration$ UntilYourNextTurn"));
 }
 

@@ -121,7 +121,7 @@ QString zoneWord(const QString &zone)
     return zone;
 }
 
-/// CANT-TARGET SourceCanOnlyTarget: the `ValidTgts$` lines of the spell or ability @p targeting stands for. A spell
+/// SourceCanOnlyTarget: the `ValidTgts$` lines of the spell or ability @p targeting stands for. A spell
 /// is its face's own spell ability lines (a modal spell is judged on each), an activated ability its line, a trigger
 /// the trigger's line. Empty when none can be read.
 QStringList targetLinesOf(const rules::CardScriptLibrary &library, const Server_Card *targeting)
@@ -160,7 +160,7 @@ QStringList targetLinesOf(const rules::CardScriptLibrary &library, const Server_
     return lines;
 }
 
-/// CANT-TARGET SourceCanOnlyTarget: whether @p targeting can target only what @p limit names: every target line it
+/// SourceCanOnlyTarget: whether @p targeting can target only what @p limit names: every target line it
 /// has requires every word @p limit requires. A line with a player alternative or a word the limit doesn't require
 /// answers no, so only a sure "only" refuses.
 bool targetsOnly(const rules::CardScriptLibrary &library,
@@ -298,7 +298,7 @@ QString firstRefusal(Server_Game *game,
     return {};
 }
 
-/// PLAYER-HEXPROOF: the card whose live static gives @p player a keyword for which @p test returns true; null when none
+/// The card whose live static gives @p player a keyword for which @p test returns true; null when none
 /// does. A line or condition the server can't read gives nothing.
 const Server_Card *
 playerKeywordHolder(Server_Game *game,
@@ -403,7 +403,7 @@ rules::Match playerStaticProtects(const rules::CardScriptLibrary &library,
     return result;
 }
 
-/// PLAYER-HEXPROOF: why @p player has hexproof, shroud or protection against @p targeting (cast by @p caster); empty
+/// Why @p player has hexproof, shroud or protection against @p targeting (cast by @p caster); empty
 /// when nothing the server can read gives it. Unreadable keywords, qualities and conditions give nothing.
 QString playerKeywordRefusal(Server_Game *game,
                              const rules::CardScriptLibrary &library,
@@ -416,7 +416,7 @@ QString playerKeywordRefusal(Server_Game *game,
     }
     const Server_Card *source = targeting->isOfferedTrigger() ? targeting->getOfferedTriggerSource() : targeting;
     const bool opponent = caster->getPlayerId() != player->getPlayerId();
-    // IGNORE-PROTECTION: an Effect lets the caster target this player as though it had no shroud / hexproof.
+    // An Effect lets the caster target this player as though it had no shroud / hexproof.
     const bool ignoreShroud = ignoresTargetProtection(game, library, caster, nullptr, player, false);
     const bool ignoreHexproof = ignoresTargetProtection(game, library, caster, nullptr, player, true);
     const Server_Card *holder = playerKeywordHolder(
@@ -558,7 +558,7 @@ rules::Match playerProtectedFrom(Server_Game *game,
 {
     const bool playersOwn = sourceControllerId == player->getPlayerId();
     rules::Match result = rules::Match::No;
-    // PLAYER-HEXPROOF: a permanent's `Affected$ You | AddKeyword$ Protection:...` (Runed Halo, Absolute Virtue).
+    // A permanent's `Affected$ You | AddKeyword$ Protection:...` (Runed Halo, Absolute Virtue).
     const auto protects = [&](const rules::PlayerKeywordStatic &spec, const Server_Card *card) {
         const rules::Match m = playerStaticProtects(library, spec, card, source, playersOwn);
         if (m == rules::Match::Unknown) {

@@ -1,5 +1,5 @@
 /** @file t8_123_for_each_loop_bodies_validcards_test.cpp
- *  @brief T8-123: a RepeatEach loop body reads ValidCards$ (and the Separator$) that name the iteration's player or
+ *  @brief A RepeatEach loop body reads ValidCards$ (and the Separator$) that name the iteration's player or
  *         card instead of refusing the whole link. A pass over players frames its player as the remembered one, so
  *         `RememberedPlayerCtrl` / `RememberedPlayerOwn` / `Player.IsRemembered` are that player; a pass over cards
  *         frames its card as the remembered one (or, with UseImprinted$, the imprinted one), so `blockingRemembered`
@@ -85,7 +85,7 @@ TEST(T8_123ForEachLoopBodiesValidCards, PlayerPassReadsTheSeparatorAsTheIteratio
 
 TEST(T8_123ForEachLoopBodiesValidCards, TwoPilesValidCardsIsReadByTheHandler)
 {
-    // The TwoPiles handler reads ValidCards$ + Zone$ (T8-666), so Make an Example's and Stand or Fall's loop stands.
+    // The TwoPiles handler reads ValidCards$ + Zone$, so Make an Example's and Stand or Fall's loop stands.
     for (const char *selector : {"Creature.RememberedPlayerCtrl", "Creature"}) {
         const QStringList reasons = reasonsOf(playerPassBody(
             QStringLiteral("DB$ TwoPiles | Defined$ Remembered | Separator$ Remembered | ValidCards$ %1 | Zone$ "

@@ -1,5 +1,5 @@
 /** @file cont_grants3_test.cpp
- *  @brief CONT-GRANTS-3: `Continuous | AffectedDefined$ Enchanted | GainControl$ You` auras move the enchanted
+ *  @brief `Continuous | AffectedDefined$ Enchanted | GainControl$ You` auras move the enchanted
  *         permanent while attached and give it back when they leave. Scripts are made-up cards.
  *  @ingroup Tests
  */
@@ -260,7 +260,7 @@ TEST_F(ContGrants3Test, SupportCheck)
                     face, rules::ScriptAbility::parse(
                               "Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Permanent | GainControl$ You"))
                     .isEmpty());
-    // t8-358: the monarch form is run by the server (see train_t8_358_..._p3_test).
+    // The monarch form is run by the server (see train_t8_358_..._p3_test).
     EXPECT_TRUE(rules::checkStaticLine(
                     face, rules::ScriptAbility::parse(
                               "Mode$ Continuous | AffectedDefined$ Enchanted | GainControl$ Player.isMonarch"))
@@ -305,7 +305,7 @@ TEST_F(ContGrants3Test, OffboardEffectZoneSupportCheck)
     EXPECT_FALSE(reasons("Mode$ Continuous | AffectedDefined$ Self | AddKeyword$ Flying | SharedKeywordsZone$ "
                          "Library | SharedRestrictions$ Creature")
                      .isEmpty());
-    // A protection the keyword walk carries is taken off like the printed one (automated by #2097).
+    // A protection the keyword walk carries is taken off like the printed one.
     EXPECT_TRUE(reasons("Mode$ Continuous | Affected$ Creature | CantHaveKeyword$ Protection from black").isEmpty());
     EXPECT_TRUE(
         reasons("Mode$ Continuous | Affected$ Creature | CantHaveKeyword$ Protection:Player.Opponent:Protection from "

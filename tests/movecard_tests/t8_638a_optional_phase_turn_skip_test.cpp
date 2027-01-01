@@ -1,5 +1,5 @@
 /** @file t8_638a_optional_phase_turn_skip_test.cpp
- *  @brief t8-638a: "you may skip your draw step. If you do, ..." (Fasting): offered as the step begins; accepting
+ *  @brief "you may skip your draw step. If you do, ..." (Fasting): offered as the step begins; accepting
  *         leaves the step and runs the body, declining leaves the step in place. Uses made-up scripts only.
  *  @ingroup Tests
  */

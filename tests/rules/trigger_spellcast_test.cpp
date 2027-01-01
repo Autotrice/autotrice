@@ -179,7 +179,7 @@ TEST(TriggerSpellCast, UnsupportedShapesNameTheirReason)
     EXPECT_TRUE(specOf("Mode$ SpellCast | ValidCard$ Card.wasCastFromExile | Execute$ X").unsupported.isEmpty());
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card.notARealProperty | Execute$ X").unsupported,
               (QStringList{"trigger-valid:Card.notARealProperty"}));
-    // Exile watchers are automated by #1929 and hand watchers by #2721; an ante watcher stays manual.
+    // Exile watchers are automated and hand watchers by #2721; an ante watcher stays manual.
     EXPECT_TRUE(specOf("Mode$ SpellCast | ValidCard$ Card | TriggerZones$ Exile | Execute$ X").unsupported.isEmpty());
     EXPECT_TRUE(specOf("Mode$ SpellCast | ValidCard$ Card | TriggerZones$ Hand | Execute$ X").unsupported.isEmpty());
     EXPECT_EQ(specOf("Mode$ SpellCast | ValidCard$ Card | TriggerZones$ Ante | Execute$ X").unsupported,

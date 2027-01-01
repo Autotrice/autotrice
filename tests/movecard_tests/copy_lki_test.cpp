@@ -1,5 +1,5 @@
 /** @file copy_lki_test.cpp
- *  @brief CopyPermanent of a trigger's event card (COPY-LKI): the entering permanent, and last-known information once
+ *  @brief CopyPermanent of a trigger's event card: the entering permanent, and last-known information once
  *         it has left. Made-up cards.
  *  @ingroup Tests
  */
@@ -286,7 +286,7 @@ TEST_F(CopyTest, ADeadCopyIsCopiedAsItLastWas)
     expectOneToken(players[0], "Test Phoenix", "3/3");
 }
 
-// #4793 (CR 608.2h): The Eleventh Hour's token, a legendary Alien named Prisoner Zero, and a legendary token made from
+// CR 608.2h: The Eleventh Hour's token, a legendary Alien named Prisoner Zero, and a legendary token made from
 // a token script die beside Ratadrabik. A token stops existing, so only the record can say what it was.
 TEST_F(CopyTest, RatadrabikCopiesADeadToken)
 {

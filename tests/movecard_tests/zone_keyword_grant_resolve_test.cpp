@@ -1,5 +1,5 @@
 /** @file zone_keyword_grant_resolve_test.cpp
- *  @brief ZONE-KEYWORDS: a battlefield static that gives cards in hand Cycling is read when the card is cycled.
+ *  @brief A battlefield static that gives cards in hand Cycling is read when the card is cycled.
  *         Scripts are made-up cards.
  *  @ingroup Tests
  */
@@ -299,7 +299,7 @@ protected:
 
 } // namespace
 
-/// GRANTED-INFO: a granted stack Replicate is informational. The spell resolves as printed (no extra prompt, no copy)
+/// A granted stack Replicate is informational. The spell resolves as printed (no extra prompt, no copy)
 /// and undo restores the state.
 TEST_F(CyclingTest, GrantedStackReplicateIsInformationalAndUndoes)
 {
@@ -454,7 +454,7 @@ TEST_F(CyclingTest, ShortPoolLeavesGrantedCardInHand)
     EXPECT_NE(zone(players[0], ZoneNames::HAND)->getCard(card->getId()), nullptr);
 }
 
-/// #3911: the grant is read from one view of the board; without the cache each line works it out again. Both give the
+/// The grant is read from one view of the board; without the cache each line works it out again. Both give the
 /// same answer: a creature that lost its abilities gives nothing, an enchantment still does.
 TEST_F(CyclingTest, AGrantReadsTheSameWithAndWithoutTheBoardCache)
 {

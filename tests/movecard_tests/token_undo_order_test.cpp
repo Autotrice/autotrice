@@ -1,5 +1,5 @@
 /** @file token_undo_order_test.cpp
- *  @brief #4741: undoing paused token-making resolves one after the other, when a later one made an earlier one's
+ *  @brief Undoing paused token-making resolves one after the other, when a later one made an earlier one's
  * token a copy.
  *  @ingroup Tests
  */

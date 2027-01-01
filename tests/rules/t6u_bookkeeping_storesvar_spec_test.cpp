@@ -83,7 +83,7 @@ TEST(BookkeepingStoresvar, PlayersAreNotedAndClearedByName)
 
 TEST(BookkeepingStoresvar, BookkeepingFormsThatStayManual)
 {
-    // The server keeps the players noted under a name (#3261), but no noted numbers and no noted cards. A note without
+    // The server keeps the players noted under a name, but no noted numbers and no noted cards. A note without
     // a Defined$ player or a name stays manual too.
     for (const char *line :
          {"DB$ Bookkeeping | NoteNumber$ 2", "DB$ Bookkeeping | NoteCards$ Self | NoteCardsFor$ BattleBolas",

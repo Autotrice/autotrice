@@ -110,7 +110,7 @@ TEST(T8_193BlockingAndBlockedByTheSource, BlockingSourceEffectsAndTriggersAreSup
 }
 
 // Tinder Wall / Urborg Panther / Wall of Corpses: the cost sacrifices the source, but the ability token carries its
-// block relations, copied before the payment, so the last-known-information forms are read (COMBAT-SAC-SOURCE).
+// block relations, copied before the payment, so the last-known-information forms are read.
 TEST(T8_193BlockingAndBlockedByTheSource, SacrificingTheSourceReadsTheCopiedCombatRelations)
 {
     EXPECT_TRUE(

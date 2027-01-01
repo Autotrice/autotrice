@@ -1,5 +1,5 @@
 /** @file copy_attacking_test.cpp
- *  @brief COPY-ATTACKING: `CopyPermanent | TokenAttacking$ True` tokens enter tapped and attacking (rule 508.4).
+ *  @brief `CopyPermanent | TokenAttacking$ True` tokens enter tapped and attacking (rule 508.4).
  *  @ingroup Tests
  */
 
@@ -238,7 +238,7 @@ TEST_F(CopyAttackingTest, SupportCheck)
     };
     EXPECT_TRUE(reasons("DB$ CopyPermanent | Defined$ Self | TokenAttacking$ True").isEmpty());
     EXPECT_TRUE(reasons("DB$ CopyPermanent | ValidTgts$ Creature | TokenAttacking$ True | Controller$ You").isEmpty());
-    // t8-094: populate, a trigger's batch and remembered / selector-named cards join the combat too.
+    // Populate, a trigger's batch and remembered / selector-named cards join the combat too.
     EXPECT_TRUE(reasons("DB$ CopyPermanent | Populate$ True | TokenAttacking$ True").isEmpty());
     EXPECT_TRUE(reasons("DB$ CopyPermanent | Defined$ Remembered | TokenAttacking$ True").isEmpty());
     EXPECT_TRUE(reasons("DB$ CopyPermanent | Defined$ Valid Creature.YouCtrl | TokenAttacking$ True").isEmpty());

@@ -160,7 +160,7 @@ TEST_F(ServerGamePimplTest, TurnHistoryRestoreAndEffectOffers)
     game->restoreTurnHistory(snap, epoch);
     EXPECT_EQ(game->getTurnHistory()->damageTaken.value(0, 0), 0);
 
-    // #2513: an Effect's offers are counted under an epoch (the turn's, or the game-long one), and a count read
+    // An Effect's offers are counted under an epoch (the turn's, or the game-long one), and a count read
     // under another epoch is zero.
     game->addEffectOffer(QStringLiteral("eff:0"), epoch);
     EXPECT_EQ(game->effectOfferCount(QStringLiteral("eff:0"), epoch), 1);

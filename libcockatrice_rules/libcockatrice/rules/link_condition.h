@@ -21,7 +21,7 @@
 namespace rules
 {
 
-/// T8-816: true when @p link puts the card an earlier ChooseCard chose from the library onto the battlefield
+/// True when @p link puts the card an earlier ChooseCard chose from the library onto the battlefield
 /// (`ChangeZone | Origin$ Library | Destination$ Battlefield | Defined$ ChosenCard`, no target). The resolver notes the
 /// cards such a link really moves while it plans, so a later gate on the chosen card reads them as moved instead of
 /// the board the move has not reached yet.
@@ -48,7 +48,7 @@ inline bool isRecordedChosenMove(const ScriptAbility &link)
            !link.has(QStringLiteral("GainControl"));
 }
 
-/// True when @p link changes nothing a gate on the chosen card's zone reads (T8-816): the recorded move itself, or the
+/// True when @p link changes nothing a gate on the chosen card's zone reads: the recorded move itself, or the
 /// look and the choice that name the card (neither moves a card).
 inline bool leavesChosenCardZone(const ScriptAbility &link)
 {
@@ -78,7 +78,7 @@ inline bool readsChosenMoves(const ScriptAbility &link)
 }
 
 /**
- * RAMP-SEARCH: the `ConditionDefined$` / `ConditionPresent$` / `ConditionCompare$` gate on one chain link ("if you
+ * The `ConditionDefined$` / `ConditionPresent$` / `ConditionCompare$` gate on one chain link ("if you
  * control four or more lands, untap that land"; "put it onto the battlefield if it's a land card"). Only the two
  * readable forms are supported: `ConditionDefined$ Remembered` counts the remembered cards matching the selector; no
  * `ConditionDefined$` counts the permanents on the battlefield matching it (`YouCtrl` and the like are relative to the
@@ -132,7 +132,7 @@ struct LinkCondition
             if (form == QLatin1String("Remembered")) {
                 out.onRemembered = true;
             } else {
-                // BLOCKER-ATTRIBUTION: name the form itself, not the API that asked for it.
+                // Name the form itself, not the API that asked for it.
                 out.reasons.append(QStringLiteral("defined:") + form);
             }
         }
@@ -179,7 +179,7 @@ struct LinkCondition
 };
 
 /**
- * CONDITION-GATE: the generic `ConditionPresent$` / `ConditionDefined$` / `ConditionCompare$` (and `ConditionZone$
+ * The generic `ConditionPresent$` / `ConditionDefined$` / `ConditionCompare$` (and `ConditionZone$
  * Battlefield`) gate on any chain link: the link runs only when the number of objects matching the selector satisfies
  * the compare (Forge's default GE1). The objects are the cards `ConditionDefined$` names (Self, Targeted,
  * ParentTarget, Enchanted, Equipped, Remembered, TriggeredCard, ChosenCard, Imprinted), or, without it, the permanents
@@ -274,7 +274,7 @@ struct LinkGate
 
     static bool hasPresenceKeys(const ScriptAbility &link)
     {
-        // T8-514: ConditionCompare$ belongs to the generic ConditionCheckSVar$ guard when the link has one (the
+        // ConditionCompare$ belongs to the generic ConditionCheckSVar$ guard when the link has one (the
         // resolver measures it when the step is reached); it is no presence count of its own then.
         return link.has(QStringLiteral("ConditionPresent")) || link.has(QStringLiteral("ConditionDefined")) ||
                (link.has(QStringLiteral("ConditionCompare")) && !link.has(QStringLiteral("ConditionCheckSVar"))) ||
@@ -456,7 +456,7 @@ struct LinkGate
                                              Kind::Sacrificed,
                                              Kind::DiscardedCards};
         if (spec.kind == Kind::StackObject) {
-            // STACK-OBJECTS: the spell a SpellCast trigger is about.
+            // The spell a SpellCast trigger is about.
             return spec.stackRef == DefinedSpec::StackRef::TriggeredSpellAbility;
         }
         return spec.isSupported() && readable.contains(spec.kind);
@@ -695,7 +695,7 @@ struct LinkGate
                 if (out.lki && !lkiSelectorReadable(present)) {
                     out.reasons.append(QStringLiteral("defined:") + form);
                 }
-                // STACK-OBJECTS: `ConditionDefined$ TriggeredSpellAbility` reads the spell a SpellCast trigger is
+                // `ConditionDefined$ TriggeredSpellAbility` reads the spell a SpellCast trigger is
                 // about (the link gate names it from the offer's record).
                 if (!out.parentTarget && !definedForm(out.defined)) {
                     out.reasons.append(QStringLiteral("defined:") + form);

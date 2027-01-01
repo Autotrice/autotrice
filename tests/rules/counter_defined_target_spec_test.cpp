@@ -64,7 +64,7 @@ TEST(CounterDefinedTargetSpecTest, OtherDefinedFormsStayManual)
     EXPECT_FALSE(triggerSupported("DB$ Counter | Defined$ Parent"));
 }
 
-// STACK-OBJECTS: the triggering spell ability is read from the event that set the trigger off.
+// The triggering spell ability is read from the event that set the trigger off.
 TEST(CounterDefinedTargetSpecTest, TriggeredSourceSAReadsTheTriggeringAbility)
 {
     EXPECT_TRUE(triggerSupported("DB$ Counter | Defined$ TriggeredSourceSA"));

@@ -1,5 +1,5 @@
 /** @file train_t8_796a_unless_late_marker_test.cpp
- *  @brief t8-796a: a late unless whose amount reads ChosenNumber (single chain)
+ *  @brief A late unless whose amount reads ChosenNumber (single chain)
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -463,7 +463,7 @@ TEST_F(T8796aGame, ChoosingZeroOwesNothingAndAsksNothing)
     EXPECT_EQ(handSize(players[0]), hand);
 }
 
-// Scent of Brine's shape (#2882): the cost SVar is Remembered$Amount from the Reveal link before it.
+// Scent of Brine's shape: the cost SVar is Remembered$Amount from the Reveal link before it.
 TEST_F(T8796aGame, ARememberedAmountCostIsAskedForTheCardsRevealed)
 {
     startGame();

@@ -1,5 +1,5 @@
 /** @file train_t8_207_spawner_subjects_test.cpp
- *  @brief t8-207: a `Spawner>` subject in a delayed trigger's Execute reads the record of the trigger that made it,
+ *  @brief A `Spawner>` subject in a delayed trigger's Execute reads the record of the trigger that made it,
  *         not the delayed trigger's own phase event. Uses made-up scripts only.
  *  @ingroup Tests
  */

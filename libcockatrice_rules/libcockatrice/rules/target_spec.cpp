@@ -15,7 +15,7 @@ namespace rules
 namespace
 {
 
-/// T6-PLAYER-BASE: a player term handed to the target reader is read by the shared player reader (PlayerSpec), and
+/// A player term handed to the target reader is read by the shared player reader (PlayerSpec), and
 /// only the restrictions TargetSpec can enforce when the target is picked are kept: the base (any player / the
 /// caster's opponents), whose turn it is (`Player.ActivePlayer`, `Opponent.ActivePlayer`), more lands than you,
 /// and the exclusions `Player.!CardOwner` / `Player.!EnchantedBy`. A form with another property
@@ -255,7 +255,7 @@ TargetSpec parseTargets(const QString &text,
                                                              .allowNamedVar = allowNamedVar,
                                                              .allowStackAbilityBase = true,
                                                              .allowAttackingRefs = allowAttackingRefs});
-        // T6-SEL-SPELL-BASE: name the parameter that sent the selector, like the player forms above, so a bare tag
+        // Name the parameter that sent the selector, like the player forms above, so a bare tag
         // (`Unreadable`, `hasManaAbility`) groups with every other `ValidTgts$` row instead of hiding in `(bare)`.
         for (const QString &reason : spec.cards.unsupported) {
             spec.unsupported.append(
@@ -414,7 +414,7 @@ StackTargetKinds StackTargetKinds::parse(const QString &text, const Options &opt
         } else if (options.spellAbilityBase && word == QLatin1String("SpellAbility")) {
             term.kind = Kind::Any;
         } else if (ValidSelector::parse(word).isSupported()) {
-            // T6-SEL-SPELL-BASE: a card word names a spell of that kind, the way Forge writes it:
+            // A card word names a spell of that kind, the way Forge writes it:
             // `TargetType$ Instant,Sorcery,Triggered` takes an instant or sorcery spell (or a triggered ability).
             term.kind = Kind::Spell;
             cardWords.append(word);

@@ -344,7 +344,7 @@ protected:
         return deal(ges);
     }
 
-    /// #2347: a multi-blocker attack first asks the attacking player to divide its damage (CR 510.1c), which blocks
+    /// A multi-blocker attack first asks the attacking player to divide its damage (CR 510.1c), which blocks
     /// the deal. Answers that question with the first division offered; the blockers' damage is what these tests read.
     Response::ResponseCode dealDividing()
     {
@@ -760,7 +760,7 @@ TEST_F(DamageToCounterRemovalTest, TheCounterGoingMakesTheDamageLethal)
     EXPECT_EQ(ghost->getDamage(), 0);
 }
 
-// A line about damage to its own card says nothing about damage to anything else (#4372).
+// A line about damage to its own card says nothing about damage to anything else.
 TEST_F(DamageToCounterRemovalTest, ALineAboutItsOwnCardLeavesOtherDamageAlone)
 {
     startGame();

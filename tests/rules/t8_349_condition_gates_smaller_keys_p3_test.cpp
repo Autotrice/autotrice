@@ -43,7 +43,7 @@ const QMap<QString, QString> kExecute{{QStringLiteral("Trig"), QStringLiteral("D
 
 } // namespace
 
-// IMMEDIATE-TRIGGER-PLAYER-FORM: ConditionPresent$ You beside ConditionDefined$ Remembered counts the players
+// ConditionPresent$ You beside ConditionDefined$ Remembered counts the players
 // an earlier link remembered (Elektra: "when you do" after the damage to you), as the shared LinkCondition reads it.
 TEST(T8_349ConditionGatesSmallerKeysP3, ImmediateTriggerReadsARememberedPlayerForm)
 {
@@ -65,7 +65,7 @@ TEST(T8_349ConditionGatesSmallerKeysP3, ImmediateTriggerNeedsRememberedForAPlaye
         << joined(reasons).toStdString();
 }
 
-// IMMEDIATE-TRIGGER-CONDITION-ZONE: ConditionZone$ names the zone the count is over (Sigil of Myrkul: "if there are
+// ConditionZone$ names the zone the count is over (Sigil of Myrkul: "if there are
 // four or more creature cards in your graveyard"). An unknown zone stays manual.
 TEST(T8_349ConditionGatesSmallerKeysP3, ImmediateTriggerCountsConditionZone)
 {
@@ -84,7 +84,7 @@ TEST(T8_349ConditionGatesSmallerKeysP3, ImmediateTriggerRefusesAnUnknownConditio
         << joined(reasons).toStdString();
 }
 
-// IMMEDIATE-TRIGGER-ISPRESENT: Forge's own presence spelling on the reflexive trigger (Earthbender Ascension:
+// Forge's own presence spelling on the reflexive trigger (Earthbender Ascension:
 // "if it has four or more quest counters on it").
 TEST(T8_349ConditionGatesSmallerKeysP3, ImmediateTriggerReadsIsPresent)
 {
@@ -107,7 +107,7 @@ TEST(T8_349ConditionGatesSmallerKeysP3, ImmediateTriggerRefusesPresentZoneAlone)
     EXPECT_TRUE(reasons.contains(QStringLiteral("param:ImmediateTrigger.IsPresent"))) << joined(reasons).toStdString();
 }
 
-// MANA-ACTIVATION: Activation$ Metalcraft on a mana ability is read into the mana condition the server checks on
+// Activation$ Metalcraft on a mana ability is read into the mana condition the server checks on
 // activation (Mox Opal, Urza's Workshop), instead of vetoing the whole line.
 TEST(T8_349ConditionGatesSmallerKeysP3, ManaActivationMetalcraftIsReadIntoTheCondition)
 {
@@ -130,7 +130,7 @@ TEST(T8_349ConditionGatesSmallerKeysP3, ManaActivationUnknownWordStaysManual)
     EXPECT_TRUE(reasons.contains(QStringLiteral("param:Mana.Activation"))) << joined(reasons).toStdString();
 }
 
-// CONDITION-PLAYER-CONTAINS: isMonarch is a player property the shared player reader names (M'Baku: "if that player
+// isMonarch is a player property the shared player reader names (M'Baku: "if that player
 // is the monarch").
 TEST(T8_349ConditionGatesSmallerKeysP3, PlayerSpecNamesMonarch)
 {

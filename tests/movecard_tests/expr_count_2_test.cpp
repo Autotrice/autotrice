@@ -1,5 +1,5 @@
 /** @file expr_count_2_test.cpp
- *  @brief EXPR-COUNT-2: X/X tokens (`TokenPower$`/`TokenToughness$`, Abzan Monument) and `NumAtt$ Double`
+ *  @brief X/X tokens (`TokenPower$`/`TokenToughness$`, Abzan Monument) and `NumAtt$ Double`
  *         (Bulk Up), with undo and automation off.
  *  @ingroup Tests
  */

@@ -419,7 +419,7 @@ TEST_F(CombatBonusesTest, RampageCountsTheBlockersLeftAsItResolves)
     expectRampage(giant, "8/6");
 }
 
-// #2807: this gave -2/-2.
+// This gave -2/-2.
 TEST_F(CombatBonusesTest, RampageWithItsOnlyBlockerGoneGivesNothing)
 {
     Server_Card *giant = nullptr;

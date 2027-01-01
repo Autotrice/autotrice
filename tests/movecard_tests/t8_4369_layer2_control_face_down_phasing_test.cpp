@@ -1,5 +1,5 @@
 /** @file t8_4369_layer2_control_face_down_phasing_test.cpp
- *  @brief #4369: Layer 2 control keeps applying to a face-down permanent and a phased-out permanent keeps its
+ *  @brief Layer 2 control keeps applying to a face-down permanent and a phased-out permanent keeps its
  *         controller (and Aura) until it phases in; a borrowed phased-out permanent still returns to its owner
  *         when its controller leaves.
  *  @ingroup Tests

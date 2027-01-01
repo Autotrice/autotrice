@@ -111,7 +111,7 @@ const char *kScripts[][2] = {
     {"xantcha", "Name:Test Xantcha\nManaCost:2 B R\nTypes:Creature Test\nPT:2/2\nS:Mode$ CantAttack | ValidCard$ "
                 "Card.Self | Target$ Player.CardOwner,Planeswalker.ControlledBy Player.CardOwner\n"},
     {"walker", "Name:Test Walker\nManaCost:3 U\nTypes:Legendary Planeswalker Test\nLoyalty:3\n"},
-    // TARGET-SELECTOR: Target$ as a generic permanent/planeswalker ValidCard$ selector (Jace.YouCtrl-style,
+    // Target$ as a generic permanent/planeswalker ValidCard$ selector (Jace.YouCtrl-style,
     // Planeswalker.OppCtrl), not just the literal You / Planeswalker.YouCtrl / Permanent.YouCtrl.
     {"jaceguard", "Name:Test Jace Guard\nManaCost:1 U\nTypes:Enchantment\nS:Mode$ CantAttack | ValidCard$ Creature | "
                   "Target$ Jace.YouCtrl\n"},
@@ -136,12 +136,11 @@ const char *kScripts[][2] = {
     {"emblemhost", "Name:Test Emblem Host\nManaCost:2\nTypes:Artifact\nSVar:S1:Mode$ UntapOtherPlayer | ValidCard$ "
                    "Permanent.YouCtrl | ValidPlayer$ Opponent\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
-    // COMBAT-RESTRICT-2: combined modes
+    // Combined modes
     {"stasis",
      "Name:Test Stasis\nManaCost:2 W\nTypes:Enchantment\nS:Mode$ CantAttack,CantBlock | ValidCard$ Creature.OppCtrl\n"},
     {"shackle", "Name:Test Shackle\nManaCost:2 W\nTypes:Enchantment\nS:Mode$ CantAttack,CantBlock,CantBeActivated | "
                 "ValidCard$ Creature.OppCtrl | ValidSA$ Activated.!ManaAbility\n"},
-    // W12-CANTATTACK
     {"lobsterban", "Name:Test Lobster Ban\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantAttack,CantBlock | ValidCard$ "
                    "Creature.namedTest Bear\n"},
     {"legion",
@@ -160,7 +159,7 @@ const char *kScripts[][2] = {
                  "UnlessDefender$ HasCardsInGraveyard_Card_GE2\n"},
     {"selfbite", "Name:Test Self Bite\nManaCost:1 R\nTypes:Creature\nPT:1/1\nS:Mode$ CantAttack | ValidCard$ Card.Self "
                  "| Target$ Player.attackedBySourceThisTurn\n"},
-    // DECLARES-COMBAT: controller overrides
+    // Controller overrides
     {"warlord", "Name:Test Warlord\nManaCost:2 R\nTypes:Creature Human Soldier\nPT:2/2\n"
                 "S:Mode$ Continuous | Affected$ Player | DeclaresAttackers$ You | DeclaresBlockers$ You\n"},
     {"plans", "Name:Test Plans\nManaCost:2 R\nTypes:Enchantment\n"
@@ -354,7 +353,7 @@ TEST_F(RestrictionTest, MustAttackNamesTheCreatureThatStayedHome)
     EXPECT_EQ(result[0].playerId, 0);
     EXPECT_EQ(result[0].cardId, home->getId());
     EXPECT_TRUE(result[0].reason.contains("Test Rage"));
-    // Even with nobody declared yet, the creatures that stay home are reported (#4306).
+    // Even with nobody declared yet, the creatures that stay home are reported.
     QStringList undeclared;
     for (const CombatIssue &issue : issues({})) {
         if (issue.cardId == home->getId()) {
@@ -366,7 +365,7 @@ TEST_F(RestrictionTest, MustAttackNamesTheCreatureThatStayedHome)
     EXPECT_TRUE(issues({attack(bear, 0, 1), attack(home, 0, 1)}).isEmpty());
 }
 
-// ATTACK-REQUIREMENT: "if a creature you control attacks, each creature you control attacks if able".
+// "if a creature you control attacks, each creature you control attacks if able".
 TEST_F(RestrictionTest, AttackRequirementNamesTheCreatureThatStayedHome)
 {
     startGame();
@@ -755,7 +754,7 @@ TEST_F(RestrictionTest, UntapOtherPlayerUntapsDuringAnothersTurn)
     Server_Card *gated = put(players[1], "Test Gated Muse");
     ASSERT_EQ(game->getActivePlayer(), 0);
 
-    // #2013: the server now runs player 1's own untap step (CR 502.3), which untaps everything player 1 controls, so
+    // The server now runs player 1's own untap step (CR 502.3), which untaps everything player 1 controls, so
     // tap the cards once that turn has started. Player 1's own turn is no longer a case the Muse can be seen in.
     game->nextTurn();
     ASSERT_EQ(game->getActivePlayer(), 1);
@@ -826,7 +825,7 @@ TEST_F(RestrictionTest, UntapOtherPlayerDoesNothingWithAutomationOff)
     EXPECT_TRUE(muse->getTapped());
 }
 
-// ---- COMBAT-RESTRICT-2: `Mode$ CantAttack,CantBlock` (+ CantBeActivated) ----
+// ---- `Mode$ CantAttack,CantBlock` (+ CantBeActivated) ----
 
 TEST_F(RestrictionTest, CombinedCantAttackCantBlockFlagsBothSides)
 {
@@ -880,7 +879,7 @@ bool addReal(rules::CardScriptLibrary &library, const QString &key, const QStrin
 }
 } // namespace
 
-// CANT-BLOCK-BY: real Forge scripts. `powerLTX` reads the attacker's own current power (SVar X = Count$CardPower).
+// Real Forge scripts. `powerLTX` reads the attacker's own current power (SVar X = Count$CardPower).
 TEST_F(RestrictionTest, RealCantBlockByPowerLessThanOwnPower)
 {
     if (!addReal(server.library, "wurm", "b/battering_wurm.txt")) {
@@ -1123,7 +1122,7 @@ TEST_F(RestrictionTest, DefenderGraveyardSizeLetsTheAttackerThrough)
     EXPECT_TRUE(issues({attack(bear, 0, 1)}).isEmpty());
 }
 
-// ---- W12-CANTATTACK: `Target$ Player.attackedBySourceThisTurn` (Bloodthirster) ----
+// ---- `Target$ Player.attackedBySourceThisTurn` (Bloodthirster) ----
 
 TEST_F(RestrictionTest, TargetAttackedBySourceThisTurnFlagsOnlyARepeatAttackOnTheSamePlayer)
 {
@@ -1161,7 +1160,7 @@ TEST_F(RestrictionTest, CantBlockByReadsTheBlockersManaValueParity)
     EXPECT_TRUE(blocked[0].reason.contains("Test Even Ward"));
 }
 
-// ---- DECLARES-COMBAT: `DeclaresAttackers$` / `DeclaresBlockers$` controller overrides ----
+// ---- `DeclaresAttackers$` / `DeclaresBlockers$` controller overrides ----
 
 TEST_F(RestrictionTest, DeclaresCombatReadsPlayerSelectorsAndDeclarers)
 {

@@ -1,5 +1,5 @@
 /** @file attached_by_static_test.cpp
- *  @brief ATTACHED-BY-STATIC: `EquippedBy` / `EnchantedBy` in a static Affected$ and in an effect count, with real
+ *  @brief `EquippedBy` / `EnchantedBy` in a static Affected$ and in an effect count, with real
  *         Bravado (static pump) and Blade of the Bloodchief (PutCounter) scripts; skipped when FORGE_CARDSFOLDER is unset.
  *  @ingroup Tests
  */

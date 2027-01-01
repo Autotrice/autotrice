@@ -1,6 +1,6 @@
 /** @file counter_defined_test.cpp
  *  @brief Tests for PutCounter / RemoveCounter with Defined$ forms, Adapt$, Monstrosity$, a list of counter kinds and a
- *         Choices$ permanent (COUNTERS-DEFINED): the support check, the prompts, refusals and undo. Scripts are
+ *         Choices$ permanent: the support check, the prompts, refusals and undo. Scripts are
  *         made-up cards in the shapes real scripts use (a few real ones are read when FORGE_CARDSFOLDER is set).
  *  @ingroup Tests
  */
@@ -380,14 +380,14 @@ TEST_F(CounterDefinedTest, RemoveCounterAllSupport)
               QStringList{});
     EXPECT_EQ(reasons("SP$ RemoveCounterAll | ValidCards$ Permanent | AllCounterTypes$ True"), QStringList{});
     EXPECT_EQ(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | CounterNum$ 2"), QStringList{});
-    // Cards in exile are read since #3062; another zone is not.
+    // Cards in exile are read; another zone is not.
     EXPECT_EQ(reasons("SP$ RemoveCounterAll | ValidCards$ Card.YouOwn | ValidZone$ Exile | CounterType$ TIME | "
                       "CounterNum$ 1"),
               QStringList{});
     EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Card.YouOwn | ValidZone$ Graveyard | CounterType$ TIME | "
                          "CounterNum$ 1")
                      .isEmpty());
-    // #2235: CounterNum$ defaults to one (Corrosion); an amount below one is still refused.
+    // CounterNum$ defaults to one (Corrosion); an amount below one is still refused.
     EXPECT_EQ(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1"), QStringList{});
     EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ P1P1 | CounterNum$ 0").isEmpty());
     EXPECT_FALSE(reasons("SP$ RemoveCounterAll | ValidCards$ Creature | CounterType$ Any | AllCounters$ True").isEmpty());
@@ -691,7 +691,7 @@ TEST_F(CounterDefinedTest, DefinedTargetedPutsAndRemovesCountersInTheSameResolve
     EXPECT_EQ(countOf(bear, "+1/+1"), 0);
 }
 
-// COUNTER-REPLACE: "that many plus one" / doubling lines on battlefield permanents change the counters an automated
+// "that many plus one" / doubling lines on battlefield permanents change the counters an automated
 // effect puts on the permanents they cover; the numbers recorded for undo are the real ones.
 TEST_F(CounterDefinedTest, PlusOneLineAddsOneToCountersOnItsControllersCreatures)
 {
@@ -812,7 +812,7 @@ TEST_F(CounterDefinedTest, EnergyGoesOnTheCasterCreatedOnFirstUseAndUndoes)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(playerCounter(players[0], "energy"), 2);
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
-    EXPECT_EQ(playerCounter(players[0], "energy"), -1); // created by the first resolve (#4657)
+    EXPECT_EQ(playerCounter(players[0], "energy"), -1); // created by the first resolve
 }
 
 TEST_F(CounterDefinedTest, PoisonGoesOnEachOpponentAndUndoes)
@@ -1023,7 +1023,7 @@ TEST_F(CounterDefinedTest, RealBolsterCardsAskOnATieAndCountTheNewToughness)
 
 } // namespace
 
-// SUPPORT-N: "support 2" is up to two target creatures, a +1/+1 counter on each; the permanent form excludes itself.
+// "support 2" is up to two target creatures, a +1/+1 counter on each; the permanent form excludes itself.
 TEST_F(CounterDefinedTest, SupportCheckAndExpansion)
 {
     using rules::ScriptAbility;

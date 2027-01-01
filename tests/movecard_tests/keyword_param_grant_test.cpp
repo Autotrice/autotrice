@@ -1,5 +1,5 @@
 /** @file keyword_param_grant_test.cpp
- *  @brief GRANT-PARAM-KEYWORDS: parameterised keywords a static grants (protection, ward, landwalk) act as printed
+ *  @brief Parameterised keywords a static grants (protection, ward, landwalk) act as printed
  * ones. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */

@@ -104,7 +104,7 @@ TEST(T5RepeateachRememberedValuesB, ChangeZoneAttachedToRememberedStaysManual)
 
 TEST(T5RepeateachRememberedValuesB, CloneTargetRememberedReadsTheIterationCard)
 {
-    // t8-660: CloneTarget$ Remembered is the framed iteration card, which becomes a copy of the Defined$ card.
+    // CloneTarget$ Remembered is the framed iteration card, which becomes a copy of the Defined$ card.
     const char *script = "SVar:DBA:DB$ Clone | CloneTarget$ Remembered | Defined$ You\n";
     EXPECT_TRUE(supported(kRepeatCards, script)) << reasonsOf(kRepeatCards, script).toStdString();
 }

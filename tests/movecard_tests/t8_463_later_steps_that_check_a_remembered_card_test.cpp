@@ -1,5 +1,5 @@
 /** @file t8_463_later_steps_that_check_a_remembered_card_test.cpp
- *  @brief T8-463: a step gated on what an earlier step remembered, followed by an ungated Shuffle tail, resolves.
+ *  @brief A step gated on what an earlier step remembered, followed by an ungated Shuffle tail, resolves.
  *         Shaped like Signal the Clans (search three creatures, remember them, choose one at random when they have
  *         three different names, move it to hand, shuffle). Made-up cards.
  *  @ingroup Tests

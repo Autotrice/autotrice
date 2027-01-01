@@ -325,13 +325,13 @@ TEST(TrigSpellParams, BecomesTargetReadsAbilitySourceControl)
 
 TEST(TrigSpellParams, BecomesTargetKeepsUnreadableSourceShapesManual)
 {
-    // A spell's own types are read since #3171.
+    // A spell's own types are read.
     for (const char *source : {"Spell.Aura", "Instant,Sorcery"}) {
         const TriggerSpec s = specOf(QStringLiteral("Mode$ BecomesTarget | ValidTarget$ Card.Self | ValidSource$ ") +
                                      QString::fromLatin1(source) + QStringLiteral(" | Execute$ X"));
         EXPECT_EQ(s.unsupported, QStringList{}) << source;
     }
-    // An ability's host card is in the offer since #3757.
+    // An ability's host card is in the offer.
     EXPECT_EQ(specOf("Mode$ BecomesTarget | ValidTarget$ Card.Self | "
                      "ValidSource$ Ability.Land+namedLabyrinth of Skophos | Execute$ X")
                   .unsupported,

@@ -1,6 +1,6 @@
 /** @file unless_priced_from_card_test.cpp
  *  @brief An UnlessCost$ priced from a card (`DefinedCost_*`, `DefinedSACost_*`) is paid as the mana it was priced at
- *         (#4420). Own scripts, made up in Forge syntax; the Real tests read FORGE_CARDSFOLDER, and skip without it.
+ *. Own scripts, made up in Forge syntax; the Real tests read FORGE_CARDSFOLDER, and skip without it.
  *  @ingroup Tests
  */
 

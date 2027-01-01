@@ -1,5 +1,5 @@
 /** @file token_unread_test.cpp
- *  @brief TOKEN-UNREAD: a battlefield `Event$ CreateToken` line the server can't read (here `Amount$ QuarterDown`)
+ *  @brief A battlefield `Event$ CreateToken` line the server can't read (here `Amount$ QuarterDown`)
  * makes every automated token creation refuse and change nothing (a token spell, a named copy, Amass, Incubate), while
  * a line that certainly doesn't apply (another player's `ValidPlayer$ You`, a `ValidToken$` that says No) stays out of
  * the way.

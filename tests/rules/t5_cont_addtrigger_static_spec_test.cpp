@@ -100,7 +100,7 @@ TEST(ContAddTriggerStatic, GrantedHandSizeStaticStaysManual)
 
 TEST(ContAddTriggerStatic, GrantedUntapOtherStaticStaysManual)
 {
-    // #2435: the untap step reads a granted UntapOtherPlayer line from the granted-static walk, so it is supported.
+    // The untap step reads a granted UntapOtherPlayer line from the granted-static walk, so it is supported.
     const CardFace face = card("S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddStaticAbility$ In\n"
                                "SVar:In:Mode$ UntapOtherPlayer | ValidCard$ Card.Self\n");
     const QStringList reasons = reasonsOf(face);

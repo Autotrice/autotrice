@@ -1,5 +1,5 @@
 /** @file t8_923_animate_granted_keyword_player_turn_test.cpp
- *  @brief t8-923: an Animate-granted self keyword gated by Condition$ PlayerTurn, read by every keyword reader
+ *  @brief An Animate-granted self keyword gated by Condition$ PlayerTurn, read by every keyword reader
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

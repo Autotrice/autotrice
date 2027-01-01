@@ -1,5 +1,5 @@
 /** @file train_t8_609_conditions_and_amounts_after_an_earlier_step_test.cpp
- *  @brief t8-609: conditions and amounts that read what an earlier link did (damage, counters, zone moves). Uses
+ *  @brief Conditions and amounts that read what an earlier link did (damage, counters, zone moves). Uses
  * made-up scripts only.
  *  @ingroup Tests
  */

@@ -550,7 +550,7 @@ TEST_F(ClashTopTest, ClashAfterConniveStaysManual)
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
 
-// #4403: whether the clash can be planned must not depend on a hand. Weed Strangle makes nobody discard, so a Colossus
+// Whether the clash can be planned must not depend on a hand. Weed Strangle makes nobody discard, so a Colossus
 // in either hand changes nothing and the clash goes on as if it weren't there.
 TEST_F(ClashTopTest, ACardInAHandNeverStopsTheClash)
 {

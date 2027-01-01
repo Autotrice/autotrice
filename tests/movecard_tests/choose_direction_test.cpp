@@ -1,5 +1,5 @@
 /** @file choose_direction_test.cpp
- *  @brief CHOOSE-DIRECTION and GAINCONTROL-DIRECTION: the support checks, the left/right pick, each player gaining
+ *  @brief The support checks, the left/right pick, each player gaining
  *         the next player's matching permanents (attachments stay attached), and undo. GAINCONTROL-OWNER:
  *         `ChangeController$ CardOwner` gives them back. Made-up cards.
  *  @ingroup Tests
@@ -14,7 +14,7 @@ TEST_F(ChooseDirectionTest, SupportCheck)
 {
     using rules::checkAbilityLink;
     using rules::ScriptAbility;
-    // CHOOSE-DIRECTION: only a choice the next link reads is automated.
+    // Only a choice the next link reads is automated.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ ChooseDirection | SubAbility$ DBControl")), QStringList{});
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("AB$ ChooseDirection")).contains("choosedirection:unused"));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("AB$ ChooseDirection | Defined$ TriggeredPlayer"))
@@ -22,7 +22,7 @@ TEST_F(ChooseDirectionTest, SupportCheck)
     const QString mass = "DB$ GainControlVariant | AllValid$ Permanent.nonLand+Other | "
                          "ChangeController$ NextPlayerInChosenDirection";
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(mass)), QStringList{});
-    // The reason names the API (#1878).
+    // The reason names the API.
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse(mass + " | Untap$ True")).contains("param:GainControlVariant.Untap"));
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ GainControlVariant | AllValid$ Creature | "

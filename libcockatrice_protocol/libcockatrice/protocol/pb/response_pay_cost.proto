@@ -60,7 +60,7 @@ message Response_PayCost {
     repeated string restriction_refusals = 19;
     // Floating mana left out of the payable pool because its restriction forbids this payment.
     optional ServerInfo_ManaPool restricted_pool = 20;
-    // CAST-OPTION: the option key the server priced (the request's, or the only possible one it chose).
+    // The option key the server priced (the request's, or the only possible one it chose).
     optional string cast_option = 21;
 
     message AutoTapStep {
@@ -85,6 +85,6 @@ message Response_PayCost {
         optional bool has_manual_only_sources = 8 [default = false];
     }
 
-    // AUTO-TAP: server-computed tap plan when the floating pool alone is insufficient.
+    // Server-computed tap plan when the floating pool alone is insufficient.
     optional AutoTapPlan auto_tap = 22;
 }

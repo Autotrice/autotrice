@@ -1,5 +1,5 @@
 /** @file t8_1008_branch_arm_late_optional_test.cpp
- *  @brief t8-1008: an Optional$ on a paused Branch arm (Primal Amulet) is asked in the resumed segment, after the
+ *  @brief An Optional$ on a paused Branch arm (Primal Amulet) is asked in the resumed segment, after the
  *         count holds (CR 608.2d). No skips the link and remembers nothing; yes runs it.
  *  @ingroup Tests
  */

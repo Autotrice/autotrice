@@ -1,7 +1,7 @@
 #ifndef SERVER_EARLIER_TARGETS_H
 #define SERVER_EARLIER_TARGETS_H
 
-// LOSELIFE-TARGETED: `Defined$ Targeted` on a link that has no arrows of its own names what the nearest earlier
+// `Defined$ Targeted` on a link that has no arrows of its own names what the nearest earlier
 // targeted link of the chain chose ("target opponent sacrifices a creature ... and loses 3 life"). The resolver keeps
 // those in EffectPlanContext::targets while it plans, so nothing here is stored, serialized or undone.
 

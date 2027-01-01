@@ -1,5 +1,5 @@
 /** @file granted_mana_test.cpp
- *  @brief GRANTED-ABILITIES S2: a static's `AddAbility$` whose line is `AB$ Mana` gives matching permanents a mana
+ *  @brief A static's `AddAbility$` whose line is `AB$ Mana` gives matching permanents a mana
  * ability addressed by key (`G:<grantorId>:<SVar>`); it is derived from the board each time, so it ends with the grant.
  *  @ingroup Tests
  */
@@ -687,7 +687,7 @@ QStringList optionsFor(const Response_TapForMana &answer, const char *mana)
 
 } // namespace
 
-// #4749: a land's paid ability and the granted free one make the same mana. Both are listed, and the picked one runs.
+// A land's paid ability and the granted free one make the same mana. Both are listed, and the picked one runs.
 TEST_F(GrantedManaTest, APaidAndAGrantedAbilityForTheSameManaAreBothOffered)
 {
     startGame();
@@ -815,7 +815,7 @@ TEST_F(GrantedManaTest, AbilitiesALandLostAreNotOffered)
     EXPECT_EQ(pool(players[0], "x"), 1);
 }
 
-// #4749: whatever part two options differ in, one never stands for the other.
+// Whatever part two options differ in, one never stands for the other.
 TEST(ManaChoiceOptionTest, AnyDifferenceKeepsBoth)
 {
     ManaChoiceOption base;

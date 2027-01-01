@@ -61,7 +61,7 @@ TEST(T6uLibraryHand, DrawReduceAmountIsACostParam)
     EXPECT_EQ(check(QStringLiteral("AB$ Draw | Cost$ 1 U | ReduceCost$ 1 U | ReduceAmount$ X"), vars), QStringList{});
 }
 
-// DIG-PARAMS: FromBottom$ looks at the bottom cards of the library.
+// FromBottom$ looks at the bottom cards of the library.
 TEST(T6uLibraryHand, DigFromBottomIsAccepted)
 {
     EXPECT_EQ(check(QStringLiteral("SP$ Dig | DigNum$ 1 | ChangeNum$ All | FromBottom$ True | DestinationZone$ "
@@ -72,7 +72,7 @@ TEST(T6uLibraryHand, DigFromBottomIsAccepted)
                     .contains(QStringLiteral("param:Dig.FromBottom")));
 }
 
-// DIG-PARAMS: DestZone2Optional$ asks before the rest goes to DestinationZone2$.
+// DestZone2Optional$ asks before the rest goes to DestinationZone2$.
 TEST(T6uLibraryHand, DigDestinationZone2OptionalIsAccepted)
 {
     EXPECT_EQ(check(QStringLiteral("SP$ Dig | DigNum$ 1 | Reveal$ True | ChangeNum$ All | ChangeValid$ Creature | "
@@ -80,7 +80,7 @@ TEST(T6uLibraryHand, DigDestinationZone2OptionalIsAccepted)
               QStringList{});
 }
 
-// DIG-PARAMS: ExileWithCounters$ exiles the picked cards with a counter of that type.
+// ExileWithCounters$ exiles the picked cards with a counter of that type.
 TEST(T6uLibraryHand, DigExileWithCountersIsAccepted)
 {
     EXPECT_EQ(check(QStringLiteral("SP$ Dig | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Exile | "
@@ -88,7 +88,7 @@ TEST(T6uLibraryHand, DigExileWithCountersIsAccepted)
               QStringList{});
 }
 
-// DIG-AMOUNT: a DigNum the count parser can work out from the face's SVars is read at resolve.
+// A DigNum the count parser can work out from the face's SVars is read at resolve.
 TEST(T6uLibraryHand, DigNumComputedFromSVarIsAccepted)
 {
     const QMap<QString, QString> vars = svars({{QStringLiteral("X"), QStringLiteral("Count$Valid Creature.YouCtrl")}});
@@ -96,7 +96,7 @@ TEST(T6uLibraryHand, DigNumComputedFromSVarIsAccepted)
               QStringList{});
 }
 
-// DIG-AMOUNT: `SVar$CostCountersRemoved` names another SVar of the face; the count parser follows it.
+// `SVar$CostCountersRemoved` names another SVar of the face; the count parser follows it.
 TEST(T6uLibraryHand, DigNumFollowsAnSVarNamingAnotherSVar)
 {
     const QMap<QString, QString> vars = svars({{QStringLiteral("X"), QStringLiteral("SVar$CostCountersRemoved")},
@@ -107,7 +107,7 @@ TEST(T6uLibraryHand, DigNumFollowsAnSVarNamingAnotherSVar)
               QStringList{});
 }
 
-// DIG-UNTIL: MinTotalCMC$ reveals until the revealed cards' total mana value reaches N.
+// MinTotalCMC$ reveals until the revealed cards' total mana value reaches N.
 TEST(T6uLibraryHand, DigUntilMinTotalCmcIsAccepted)
 {
     EXPECT_EQ(check(QStringLiteral("SP$ DigUntil | Defined$ Opponent | Valid$ Card | FoundDestination$ Exile | "
@@ -115,7 +115,7 @@ TEST(T6uLibraryHand, DigUntilMinTotalCmcIsAccepted)
               QStringList{});
 }
 
-// DIG-UNTIL: MaxRevealed$ caps the reveal (X read from the face's SVars).
+// MaxRevealed$ caps the reveal (X read from the face's SVars).
 TEST(T6uLibraryHand, DigUntilMaxRevealedIsAccepted)
 {
     const QMap<QString, QString> vars = svars({{QStringLiteral("X"), QStringLiteral("2")}});
@@ -126,7 +126,7 @@ TEST(T6uLibraryHand, DigUntilMaxRevealedIsAccepted)
               QStringList{});
 }
 
-// DIG-UNTIL: the NoMoveFound / NoneFound* / ShuffleCondition shapes of Tunnel Vision.
+// The NoMoveFound / NoneFound* / ShuffleCondition shapes of Tunnel Vision.
 TEST(T6uLibraryHand, DigUntilNoMoveFoundNoneFoundAndShuffleConditionAreAccepted)
 {
     EXPECT_EQ(check(QStringLiteral("DB$ DigUntil | ValidTgts$ Player | Valid$ Card.NamedCard | NoMoveFound$ True | "
@@ -136,7 +136,7 @@ TEST(T6uLibraryHand, DigUntilNoMoveFoundNoneFoundAndShuffleConditionAreAccepted)
               QStringList{});
 }
 
-// T8-740: OptionalNoDestination$ names where a declined found card goes; the server routes it, but only beside
+// OptionalNoDestination$ names where a declined found card goes; the server routes it, but only beside
 // OptionalFoundMove$.
 TEST(T6uLibraryHand, DigUntilOptionalNoDestinationNeedsOptionalFoundMove)
 {

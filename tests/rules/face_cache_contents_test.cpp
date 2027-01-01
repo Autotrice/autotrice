@@ -1,4 +1,4 @@
-// #4676: the per-face caches (parsed specs, support, memory use) must follow any edit of the face, not only a change in
+// The per-face caches (parsed specs, support, memory use) must follow any edit of the face, not only a change in
 // how many lines it has. A text-changing or copy effect can rewrite one line in place and keep every count. Scripts
 // are made-up cards.
 

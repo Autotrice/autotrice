@@ -1,6 +1,6 @@
 /**
  * @file trigger_modes_3_test.cpp
- * @brief Mode$ Scry, Surveil, LandPlayed and CounterAddedOnce triggers (TRIGGER-MODES-3).
+ * @brief Mode$ Scry, Surveil, LandPlayed and CounterAddedOnce triggers.
  *        Made-up cards in Forge syntax plus real-card scenarios (FORGE_CARDSFOLDER; skipped when unset).
  * @ingroup Tests
  */

@@ -65,7 +65,7 @@ TEST(DefPlayerTriggered2, CombatDamageSuppliesAttackingPlayer)
 {
     // Norn's Decree: combat damage to a player comes from an attacker, whose controller is the attacking player.
     EXPECT_TRUE(check(kCombatDamageToYou, "DB$ Poison | Defined$ TriggeredAttackingPlayer | Num$ 1").supported);
-    // Combat damage to a card may come from a blocker; the server records the turn player either way (#3547).
+    // Combat damage to a card may come from a blocker; the server records the turn player either way.
     EXPECT_TRUE(check(kCombatDamageToSelf, "DB$ LoseLife | Defined$ AttackingPlayer | LifeAmount$ 1").supported);
     // Damage that need not be combat damage has no attacking player.
     EXPECT_TRUE(refusedWith(check(kDamageToSelf, "DB$ LoseLife | Defined$ AttackingPlayer | LifeAmount$ 1"),

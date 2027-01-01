@@ -1,5 +1,5 @@
 /** @file token_created_expend_test.cpp
- *  @brief W20-14 part 2: TokenCreated, TokenCreatedOnce, and ManaExpend triggers.
+ *  @brief TokenCreated, TokenCreatedOnce, and ManaExpend triggers.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -66,7 +66,7 @@ using movecard_test::ScriptedServer;
 const char *kTokenScripts[][2] = {
     {"w_1_1_spirit", "Name:Spirit Token\nManaCost:no cost\nTypes:Creature Spirit\nColors:white\nPT:1/1\n"},
     {"c_a_treasure", "Name:Treasure Token\nManaCost:no cost\nTypes:Artifact Treasure\n"},
-    // The real token script (cockatrice-commander#1199), under its own key so the triggers above keep theirs.
+    // The real token script, under its own key so the triggers above keep theirs.
     {"c_a_treasure_sac", "Name:Treasure Token\nManaCost:no cost\nTypes:Artifact Treasure\n"
                          "A:AB$ Mana | Cost$ T Sac<1/CARDNAME/this token> | Produced$ Any | Amount$ 1 | "
                          "SpellDescription$ Add one mana of any color.\n"},
@@ -693,7 +693,7 @@ TEST_F(TokenCreatedExpendTest, ConvokeCreatureTapsDoNotCountTowardManaExpend)
     EXPECT_EQ(offersOnStack(p0).first()->getName(), QStringLiteral("Test Expend Four"));
 }
 
-// #2102: one Command_CreateToken with count 3 makes three tokens, each in its own grid slot, each with its own create
+// One Command_CreateToken with count 3 makes three tokens, each in its own grid slot, each with its own create
 // event and enters trigger.
 TEST_F(TokenCreatedExpendTest, CreateTokenCountMakesEachTokenWithItsOwnSlotAndEntersTrigger)
 {
@@ -729,7 +729,7 @@ TEST_F(TokenCreatedExpendTest, CreateTokenCountMakesEachTokenWithItsOwnSlotAndEn
     EXPECT_EQ(lifeOf(p0), 43) << "all three enters triggers resolved";
 }
 
-// #2102: the whole count command is one undo step, so one undo takes back every token it made and their offers.
+// The whole count command is one undo step, so one undo takes back every token it made and their offers.
 TEST_F(TokenCreatedExpendTest, CreateTokenCountIsOneUndoStep)
 {
     startGame();
@@ -747,7 +747,7 @@ TEST_F(TokenCreatedExpendTest, CreateTokenCountIsOneUndoStep)
     EXPECT_TRUE(offersOnStack(p0).isEmpty()) << "and their offers";
 }
 
-// #2102: the client's count is clamped to 1..100 (an unset count is one).
+// The client's count is clamped to 1..100 (an unset count is one).
 TEST_F(TokenCreatedExpendTest, CreateTokenCountIsClampedToOneToAHundred)
 {
     startGame(false, false); // no automation: no triggers to resolve, so this stays fast
@@ -766,7 +766,7 @@ TEST_F(TokenCreatedExpendTest, CreateTokenCountIsClampedToOneToAHundred)
     EXPECT_EQ(tokensOn(p0).size(), 102) << "count 101 is clamped to 100";
 }
 
-// #2102: ATTACH_TO and TRANSFORM_INTO handle one card, so a count above 1 is refused and nothing is made or replaced.
+// ATTACH_TO and TRANSFORM_INTO handle one card, so a count above 1 is refused and nothing is made or replaced.
 TEST_F(TokenCreatedExpendTest, CreateTokenCountAboveOneIsRefusedForTargetModes)
 {
     startGame(false, false);
@@ -793,7 +793,7 @@ TEST_F(TokenCreatedExpendTest, CreateTokenCountAboveOneIsRefusedForTargetModes)
     }
 }
 
-// #2102: the undo label names how many tokens the command made.
+// The undo label names how many tokens the command made.
 TEST_F(TokenCreatedExpendTest, CreateTokenUndoLabelNamesTheCount)
 {
     startGame(false, false);
@@ -810,7 +810,7 @@ TEST_F(TokenCreatedExpendTest, CreateTokenUndoLabelNamesTheCount)
 
 } // namespace
 
-// cockatrice-commander#1199: a Treasure made by a script effect is named "Treasure Token", which is not a cardsfolder
+// A Treasure made by a script effect is named "Treasure Token", which is not a cardsfolder
 // card. Its mana ability comes from its token script, and tapping it sacrifices it.
 TEST_F(TokenCreatedExpendTest, AScriptMadeTreasureTapsForManaAndIsSacrificed)
 {
@@ -843,7 +843,7 @@ TEST_F(TokenCreatedExpendTest, AScriptMadeTreasureTapsForManaAndIsSacrificed)
     EXPECT_EQ(zone(p0, ZoneNames::TABLE)->getCard(treasureId), nullptr) << "the Treasure is sacrificed";
 }
 
-// cockatrice-commander#1199: asked about that Treasure by its card id, the server describes the token's own script, so
+// Asked about that Treasure by its card id, the server describes the token's own script, so
 // the client learns it has a mana ability. By name alone there is no such card.
 TEST_F(TokenCreatedExpendTest, CardSupportDescribesAScriptMadeTokenByItsCardId)
 {

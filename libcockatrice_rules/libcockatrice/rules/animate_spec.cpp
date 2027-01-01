@@ -137,7 +137,7 @@ void parseTriggers(AnimateSpec &spec,
             refuse(spec, QStringLiteral("grants:Triggers.unparsed"));
             continue;
         }
-        // ANIM-EXILE (t8-507): a trigger granted to a card kept in exile watches from there (TriggerZones$ Exile),
+        // A trigger granted to a card kept in exile watches from there (TriggerZones$ Exile),
         // and a battlefield grant keeps its own zone. Any other zone is still refused: the server offers a granted
         // trigger only for a card on the battlefield or in exile.
         const QStringList triggerZones = triggerZoneNames(trigger);
@@ -190,7 +190,7 @@ void parseTriggers(AnimateSpec &spec,
     }
 }
 
-/// ACTIVATION-ZONE (t8-507): whether every zone an `ActivationZone$` names is one the activation command can
+/// Whether every zone an `ActivationZone$` names is one the activation command can
 /// activate from. Granted abilities are only offered from the battlefield or exile (matching the trigger zone check),
 /// so any other zone is a restriction that stays manual.
 bool activationZoneReadable(const QString &value)
@@ -209,7 +209,7 @@ bool activationZoneReadable(const QString &value)
     return true;
 }
 
-/// CONT-GRANTS-5: `Abilities$ A, B`. Each name is an SVar holding an `AB$` line the activate or mana path can run
+/// `Abilities$ A, B`. Each name is an SVar holding an `AB$` line the activate or mana path can run
 /// for the permanent (the shapes a static's AddAbility$ grants): a mana line parseGrantedMana reads, or an activated
 /// line with a cost the server pays, a limit the activate path counts and a chain that passes. A printed-only
 /// restriction (boast, activation zone, phases, activator) stays manual, as for a static's grant.
@@ -238,7 +238,7 @@ void parseAbilities(AnimateSpec &spec, const QString &value, const QMap<QString,
             continue;
         }
         if (isManaAbility(scratch, line)) {
-            // GRANTED-MANA: the mana path reads a buff's mana lines like a static's AddAbility$ ones; a rider, a
+            // The mana path reads a buff's mana lines like a static's AddAbility$ ones; a rider, a
             // condition or a limit it can't place on the receiver stays manual.
             const ManaAbility mana = parseGrantedMana(scratch, line, name);
             if (!mana.unsupported.isEmpty()) {
@@ -249,12 +249,12 @@ void parseAbilities(AnimateSpec &spec, const QString &value, const QMap<QString,
             continue;
         }
         const ActivationRestriction ar = ActivationRestriction::parse(line);
-        // ANIM-EXILE (t8-507): the activation command reads ActivationZone$, so a zone it can activate from (exile
+        // The activation command reads ActivationZone$, so a zone it can activate from (exile
         // for a card kept there) is not a restriction; an unreadable zone still is.
         const QString activationZone = line.param(QStringLiteral("ActivationZone")).trimmed();
         bool restricted = (!activationZone.isEmpty() && !activationZoneReadable(activationZone)) ||
                           line.has(QStringLiteral("Activator"));
-        // ACTIVATION-WORD: PlayerTurn$ / OpponentTurn$ are read by the offer's gate, which is checked for a granted
+        // PlayerTurn$ / OpponentTurn$ are read by the offer's gate, which is checked for a granted
         // line; every other reason is only enforced on a printed ability.
         const StaticCondition gate = StaticCondition::parseParams(line);
         for (const QString &reason : ar.reasons) {
@@ -273,7 +273,7 @@ void parseAbilities(AnimateSpec &spec, const QString &value, const QMap<QString,
             refuse(spec, QStringLiteral("grants:Abilities.restricted"));
             continue;
         }
-        // GRANTED-COST: `Q` and own counters are paid on the battlefield only.
+        // `Q` and own counters are paid on the battlefield only.
         if (!grantedCostPayable(line.param(QStringLiteral("Cost"))) ||
             (line.has(QStringLiteral("ActivationZone")) &&
              Cost::parse(line.param(QStringLiteral("Cost"))).hasGrantPaidPart())) {
@@ -282,7 +282,7 @@ void parseAbilities(AnimateSpec &spec, const QString &value, const QMap<QString,
         }
         // The activate path runs it: a whole-number ActivationLimit$ is counted on the receiver and a loyalty-only
         // cost is paid there. Anything else it refuses (an unreadable gate, a loyalty marker with more to pay).
-        // ANIM-EXILE: grantedActivationRuns judges a grant activated from the battlefield and refuses any
+        // grantedActivationRuns judges a grant activated from the battlefield and refuses any
         // ActivationZone$; the command reads the zone, so the probe leaves that one parameter out.
         ScriptAbility probe;
         probe.kind = line.kind;
@@ -378,7 +378,7 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
             }
             continue;
         }
-        // MAYPLAY-GRANT: `Mode$ Continuous | Affected$ <selector> | MayPlay$ True | AffectedZone$ <zone>` is the
+        // `Mode$ Continuous | Affected$ <selector> | MayPlay$ True | AffectedZone$ <zone>` is the
         // animated permanent's own play permission for the animation's duration. The server lists it from the buff
         // (playPermissionsOf reads StaticGrants::of with the receiver as host), so it ends with the buff, the
         // receiver leaving or the resolve being undone. Only the plain permission for the host's controller is read:
@@ -946,7 +946,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             // (Massimo: its granted trigger reads them as `Defined$ Imprinted`).
             spec.imprintRemembered = true;
         } else if (key == QLatin1String("RememberAnimated") || key == QLatin1String("RememberTargets")) {
-            // MEMORY-PRODUCERS: the animated permanents are what this link remembers (the same set for both
+            // The animated permanents are what this link remembers (the same set for both
             // spellings: Animate acts on its targets), read by later links as `Defined$ Remembered`.
             if (isTrue(value)) {
                 spec.remembersAffected = true;
@@ -954,7 +954,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
             }
         } else if (key == QLatin1String("sVars")) {
-            // ANIM-SVARS: the SVars are handed to the permanent, but every granted line is read from the
+            // The SVars are handed to the permanent, but every granted line is read from the
             // animating card's face, where they already live. A name the face lacks is the only refusal.
             for (const QString &raw : value.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
                 const QString name = raw.trimmed();
@@ -984,7 +984,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 spec.defineRemembered = true; // script_support wants an earlier link that remembers
             } else if (value == QLatin1String("Enchanted") || value == QLatin1String("Equipped") ||
                        value == QLatin1String("ChosenCard") || value == QLatin1String("Imprinted")) {
-                // MEMORY-DEFINED: the shared Defined reader names the card (an attachment's host or one kept by an
+                // The shared Defined reader names the card (an attachment's host or one kept by an
                 // earlier link of the chain or on the source permanent).
                 spec.defineMemory = true;
                 spec.defineMemoryForm = value;
@@ -994,7 +994,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                         shared.kind == DefinedSpec::Remembered ||
                         (shared.kind == DefinedSpec::ValidCards &&
                          shared.reasons(QStringLiteral("Animate"), true).isEmpty()))) {
-                // MEMORY-DEFINED: every other card form the shared reader resolves names the card the same way
+                // Every other card form the shared reader resolves names the card the same way
                 // (`Targeted.<selector>`, `Self.<selector>`, `RememberedLKI`, `Valid <selector>` battlefield cards).
                 spec.defineMemory = true;
                 spec.defineMemoryForm = value;
@@ -1023,7 +1023,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             parsePtSide(spec, key, value, svars, spec.hasToughness, spec.toughness, spec.toughnessIsExpr,
                         spec.toughnessExpr);
         } else if (key == QLatin1String("Name")) {
-            // NAME-IN-EFFECT: the animation renames the permanent. Only a plain name is kept: a name a choice or an
+            // The animation renames the permanent. Only a plain name is kept: a name a choice or an
             // imprint fills in can't be read here, and CARDNAME is the card's own name, which the buff need not set.
             if (value.isEmpty() || value == QLatin1String("CARDNAME") || value.startsWith(QLatin1String("Chosen")) ||
                 value.startsWith(QLatin1String("Imprint")) || value.startsWith(QLatin1String("Remembered"))) {
@@ -1035,7 +1035,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             for (const QString &raw : value.split(QLatin1Char(','))) {
                 const QString name = raw.trimmed();
                 if (name == QLatin1String("ChosenType")) {
-                    spec.chosenType = true; // CONT-GRANTS-4: the server reads the source's chosen type at resolve
+                    spec.chosenType = true; // The server reads the source's chosen type at resolve
                 } else if (!typeRegex.match(name).hasMatch() || name.startsWith(QLatin1String("Chosen")) ||
                            name.startsWith(QLatin1String("Imprint")) || name.startsWith(QLatin1String("Remembered"))) {
                     refuse(spec, QStringLiteral("types:") + name);
@@ -1118,7 +1118,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 grant.api = QStringLiteral("Continuous");
                 grant.params = {{QStringLiteral("Affected"), QStringLiteral("Card.Self")},
                                 {QStringLiteral("AddKeyword"), plain.join(QLatin1Char('&'))}};
-                // T6-KW-COMBAT-TEXT: the animation puts the keywords on a battlefield permanent, so the
+                // The animation puts the keywords on a battlefield permanent, so the
                 // parameterised keywords the keyword walk reads from the board (Bushido:1, Toxic:9, ...) are as
                 // readable as on a permanent's own static line.
                 const KeywordGrant parsed = KeywordGrant::parse(grant, {}, true, false, true);
@@ -1267,7 +1267,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
             }
         } else if (key == QLatin1String("HiddenKeywords")) {
-            // ANIM-SPEC-KEYS: hidden keyword text ("CARDNAME can't attack or block.") is a keyword the permanent
+            // Hidden keyword text ("CARDNAME can't attack or block.") is a keyword the permanent
             // gains, only not shown. Normalise it like a Pump's `HIDDEN ...` line so the keyword walk reads it.
             for (const QString &raw : value.split(QLatin1Char('&'))) {
                 const QString text = raw.trimmed();
@@ -1287,7 +1287,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 }
             }
         } else if (key == QLatin1String("RemoveTypes")) {
-            // ANIM-SPEC-KEYS: named types go (layer 4), the counterpart of Types$.
+            // Named types go (layer 4), the counterpart of Types$.
             static const QRegularExpression listSep(QStringLiteral("[&,]"));
             for (const QString &raw : value.split(listSep)) {
                 const QString name = raw.trimmed();
@@ -1328,7 +1328,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
     }
 
     if (spec.zoneHand || spec.perpetual) {
-        // ANIMATE-HAND-PERPETUAL: only "cards in hand perpetually gain a self cost reduction" is run; the buff holds
+        // Only "cards in hand perpetually gain a self cost reduction" is run; the buff holds
         // nothing else, and every granted line prices a spell (not a special action).
         bool plain = isAnimateAll && spec.zoneHand && spec.perpetual && !spec.statics.isEmpty() &&
                      spec.triggers.isEmpty() && spec.abilities.isEmpty() && spec.keywords.isEmpty() &&
@@ -1367,7 +1367,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             refuse(spec, QStringLiteral("target:unexpected"));
         }
         if (hasValidTgts) {
-            // ANIMATE-ALL-PLAYER: the matching permanents of one targeted player (Jolrael, Mass Diminish,
+            // The matching permanents of one targeted player (Jolrael, Mass Diminish,
             // Polymorphist's Jest). The handler scopes ValidCards$ to that player's battlefield and the shared target
             // prompt draws its one arrow. A card target, a mixed one, or a target count beyond one stays manual.
             const bool playerOnlyTarget =

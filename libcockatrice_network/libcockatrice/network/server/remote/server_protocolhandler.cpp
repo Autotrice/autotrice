@@ -338,7 +338,7 @@ Response::ResponseCode Server_ProtocolHandler::processRoomCommandContainer(const
         if (logsDebugMessages()) {
             logDebugMessage(getSafeDebugString(sc));
         }
-        // #4682: nothing runs for a room an earlier command left, and room commands are flood-counted. Their budget is
+        // Nothing runs for a room an earlier command left, and room commands are flood-counted. Their budget is
         // their own, so chatting or joining in a room never gets a player's game actions refused.
         if (!rooms.contains(cont.room_id())) {
             break;
@@ -527,7 +527,7 @@ Response::ResponseCode Server_ProtocolHandler::processGameCommandContainer(const
         return Response::RespLoginNeeded;
     }
 
-    // #4662: whitelisted commands are not flood-counted, so the container's size bounds how long it holds the game.
+    // Whitelisted commands are not flood-counted, so the container's size bounds how long it holds the game.
     if (cont.game_command_size() > Server_AbstractParticipant::MaxGameCommandsPerContainer) {
         return Response::RespInvalidCommand;
     }
@@ -538,7 +538,7 @@ Response::ResponseCode Server_ProtocolHandler::processGameCommandContainer(const
         return Response::RespNotInRoom;
     }
 
-    // #2325: seating test players needs the session's current admin rights too, not only those copied at join,
+    // Seating test players needs the session's current admin rights too, not only those copied at join,
     // and before a command can be forwarded to another server.
     const bool sessionIsAdmin = userInfo && (userInfo->user_level() & ServerInfo_User::IsAdmin);
     for (int i = 0; i < cont.game_command_size(); ++i) {
@@ -560,7 +560,7 @@ Response::ResponseCode Server_ProtocolHandler::processGameCommandContainer(const
     if (!game) {
         if (room->getExternalGames().contains(cont.game_id())) {
             if (cont.has_acting_player_id() && cont.acting_player_id() != playerId) {
-                return Response::RespFunctionNotAllowed; // #2325: test players are never routed across servers
+                return Response::RespFunctionNotAllowed; // Test players are never routed across servers
             }
             server->sendIsl_GameCommand(cont, room->getExternalGames().value(cont.game_id()).server_id(),
                                         userInfo->session_id(), roomId, playerId);
@@ -575,7 +575,7 @@ Response::ResponseCode Server_ProtocolHandler::processGameCommandContainer(const
         return Response::RespNotInRoom;
     }
 
-    // #2325: an admin acts for a test player they control. Checked on every container: the server must allow test
+    // An admin acts for a test player they control. Checked on every container: the server must allow test
     // players, the session must be an admin's right now, and the seat must be a test player this session's seat
     // controls. Commands that change who sits in the game always come from the admin's own seat.
     Server_AbstractParticipant *controlledSeat =
@@ -622,7 +622,7 @@ Response::ResponseCode Server_ProtocolHandler::processGameCommandContainer(const
     GameEventStorage ges;
     Response::ResponseCode finalResponseCode = Response::RespOk;
     for (int i = cont.game_command_size() - 1; i >= 0; --i) {
-        // #4662: a seat that left (or was removed) with an earlier command runs none of the rest: its zones are gone.
+        // A seat that left (or was removed) with an earlier command runs none of the rest: its zones are gone.
         if (!participant->isSeatedInGame()) {
             break;
         }
@@ -637,7 +637,7 @@ Response::ResponseCode Server_ProtocolHandler::processGameCommandContainer(const
             };
             int weight = counted(sc) ? 1 : 0;
             if (sc.HasExtension(Command_Judge::ext)) {
-                // #4681: what a judge command carries is counted like the same commands sent on their own.
+                // What a judge command carries is counted like the same commands sent on their own.
                 const auto &nested = sc.GetExtension(Command_Judge::ext).game_command();
                 weight = qMax(1, int(std::count_if(nested.begin(), nested.end(), counted)));
             }
@@ -1084,7 +1084,7 @@ Response::ResponseCode Server_ProtocolHandler::cmdMessage(const Command_Message 
     Event_UserMessage event;
     event.set_sender_name(userInfo->name());
     event.set_receiver_name(receiver.toStdString());
-    event.set_message(textFromStdString(cmd.message()).toStdString()); // #4682
+    event.set_message(textFromStdString(cmd.message()).toStdString());
 
     SessionEvent *se = prepareSessionEvent(event);
     userInterface->sendProtocolItem(*se);
@@ -1330,7 +1330,7 @@ Server_ProtocolHandler::cmdRoomSay(const Command_RoomSay &cmd, Server_Room *room
     if (!addSaidMessageSize(static_cast<int>(cmd.message().size()))) {
         return Response::RespChatFlood;
     }
-    QString msg = textFromStdString(cmd.message()); // #4682: capped even with message counting off
+    QString msg = textFromStdString(cmd.message()); // Capped even with message counting off
 
     msg.replace(QChar('\n'), QChar(' '));
 
@@ -1360,7 +1360,7 @@ Response::ResponseCode Server_ProtocolHandler::cmdRoomChannelSay(const Command_R
     if (!addSaidMessageSize(static_cast<int>(cmd.message().size()))) {
         return Response::RespChatFlood;
     }
-    QString msg = textFromStdString(cmd.message()); // #4682: capped even with message counting off
+    QString msg = textFromStdString(cmd.message()); // Capped even with message counting off
 
     msg.replace(QChar('\n'), QChar(' '));
 
@@ -1500,7 +1500,7 @@ Server_ProtocolHandler::cmdCreateGame(const Command_CreateGame &cmd, Server_Room
         // A regular draft event runs pods of up to eight in the event lobby.
         maxPlayers = Server_PrereleaseEvent::kMaxPlayers;
     } else if (maxPlayers < 1 || maxPlayers > Server_Game::kMaxPlayers) {
-        return Response::RespContextError; // #4682
+        return Response::RespContextError;
     }
 
     bool shareDecklistsOnLoad = cmd.has_share_decklists_on_load() ? cmd.share_decklists_on_load() : false;
@@ -1778,7 +1778,7 @@ fillPoolStatus(Response_PrereleasePool *re, Server_PrereleasePools::Status statu
     }
     return Response::RespInternalError;
 }
-/// #4682: whether @p userName holds a player's seat in the lobby game of event @p eventId. An event with no lobby game
+/// Whether @p userName holds a player's seat in the lobby game of event @p eventId. An event with no lobby game
 /// here has no seats to check.
 bool mayOwnPool(Server *server, int eventId, const QString &userName)
 {

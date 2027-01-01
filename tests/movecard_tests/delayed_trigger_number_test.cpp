@@ -57,7 +57,7 @@ const char *kScripts[][2] = {
      "SVar:TrigMana:DB$ Mana | Produced$ C | Amount$ X\n"
      "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
      "SVar:X:Count$RememberedNumber\n"},
-    // Mana Sculpt's shape (#2267): the bare ConditionPresent$ reads my battlefield, not the countered spell it carries.
+    // Mana Sculpt's shape: the bare ConditionPresent$ reads my battlefield, not the countered spell it carries.
     {"sculpt",
      "Name:Test Sculpt\nManaCost:1 U U\nTypes:Instant\n"
      "A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | RememberCountered$ True | RememberCounteredCMC$ True | "
@@ -270,7 +270,7 @@ TEST_F(DelayedTriggerNumberTest, UndoResolveDropsTheRegistrationAndTheNumber)
 
 } // namespace
 
-// #2267: a bare ConditionPresent$ is judged on the battlefield, not on the carried (countered) card. The countered
+// A bare ConditionPresent$ is judged on the battlefield, not on the carried (countered) card. The countered
 // spell is no Wizard of mine, but I control a Wizard: the mana is added.
 TEST_F(DelayedTriggerNumberTest, ManaSculptReadsMyBattlefieldNotTheCounteredSpell)
 {

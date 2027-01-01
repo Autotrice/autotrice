@@ -1,4 +1,4 @@
-// t8-450: re-bucketed leftovers - cant-statics and small choice keys.
+// Re-bucketed leftovers - cant-statics and small choice keys.
 // One gap here is card-backed: a combined `Mode$ CantAttack,CantBlock` line whose `CheckSVar$ X` gate is
 // `PlayerCountPlayers$LowestValidHand Card.YouOwn` (the smallest hand size). Every other reason this slice
 // grouped (Foretell on cards in hand, LosesGame.ValidPlayer, Cloak / UnlockDoor / Vote choice keys, the

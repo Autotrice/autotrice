@@ -128,7 +128,7 @@ TEST(T5ReplMovedRedirect, CantHappenWithoutPreventStaysManual)
 
 TEST(T5ReplMovedRedirect, ExiledWithCountersIsRead)
 {
-    // The counters a card is exiled with are carried through a Moved redirect (T8-003).
+    // The counters a card is exiled with are carried through a Moved redirect.
     const ReplacementSpec s = parseLine(
         "Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | Destination$ Graveyard | ValidLKI$ "
         "Creature.!token+OppCtrl | ReplaceWith$ DBExile",

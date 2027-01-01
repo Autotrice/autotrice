@@ -1,5 +1,5 @@
 /** @file damage_to_counters_test.cpp
- *  @brief DAMAGE-COUNTERS: `Event$ DamageDone | ValidTarget$ Card.Self | ReplaceWith$ <PutCounter>` lines.
+ *  @brief `Event$ DamageDone | ValidTarget$ Card.Self | ReplaceWith$ <PutCounter>` lines.
  *  @ingroup Tests
  */
 
@@ -52,7 +52,7 @@ TEST(DamageToCounters, AFixedCountAndASourceFilterAreRead)
 
 TEST(DamageToCounters, AnotherKindOfCounterIsReadAsAPlainBody)
 {
-    // Not the counter line above, but damage to a card runs its body as a chain since #2810.
+    // Not the counter line above, but damage to a card runs its body as a chain.
     const ReplacementSpec spec = parse("DB$ PutCounter | Defined$ Self | CounterType$ DEPLETION | CounterNum$ X");
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
     EXPECT_EQ(spec.damageBody.api, ReplacementSpec::DamageBody::Chain);

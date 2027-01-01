@@ -1,4 +1,4 @@
-// t8-820: RepeatEach bodies that remember, imprint or reference the iteration object. Eye of Singularity runs; the
+// RepeatEach bodies that remember, imprint or reference the iteration object. Eye of Singularity runs; the
 // other target cards stay refused with their reason until the server reads their per-pass memory.
 
 #include "game/game_config.h"

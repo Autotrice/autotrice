@@ -23,7 +23,7 @@
 class LibraryLedger
 {
 public:
-    /// PROMPT-AFTER: the cards earlier Draw links of this plan put into each hand, in draw order (still in the
+    /// The cards earlier Draw links of this plan put into each hand, in draw order (still in the
     /// library).
     QHash<const Server_Player *, QList<Server_Card *>> plannedDrawn;
     /// How many cards earlier Mill and Draw links of this plan take off the top of each library.

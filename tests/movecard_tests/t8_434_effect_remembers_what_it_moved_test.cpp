@@ -1,5 +1,5 @@
 /** @file t8_434_effect_remembers_what_it_moved_test.cpp
- *  @brief t8-434 EFFECT-REMEMBERS-WHAT-IT-MOVED: `Clash | RememberClasher$ True` remembers the opposing clasher for a
+ *  @brief EFFECT-REMEMBERS-WHAT-IT-MOVED: `Clash | RememberClasher$ True` remembers the opposing clasher for a
  *  later link (`Defined$ Remembered` / `NewController$ Remembered`), the way another rememberer of this resolve does.
  *  Scripts are made up.
  *  @ingroup Tests

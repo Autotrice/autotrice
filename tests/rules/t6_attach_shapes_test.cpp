@@ -43,7 +43,7 @@ TEST(T6AttachShapesTest, AttachChooserAsksTheNamedPlayer)
 
 TEST(T6AttachShapesTest, AttachChoicesReadTheHostsController)
 {
-    // Simic Guildmage (#2733): another permanent with the same controller as the one the targeted Aura is on.
+    // Simic Guildmage: another permanent with the same controller as the one the targeted Aura is on.
     EXPECT_EQ(reasons("AB$ Attach | ValidTgts$ Aura.AttachedTo Permanent | Object$ Targeted | "
                       "Choices$ Permanent.sharesControllerWith AttachedBy Targeted | Move$ True"),
               QStringList{});

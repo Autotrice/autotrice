@@ -1,5 +1,5 @@
 /** @file graveyard_pick_owner_test.cpp
- *  @brief #4829: whose graveyards an untargeted ChangeZone pick reads (rules::picksFromEveryGraveyard), and a scan of
+ *  @brief Whose graveyards an untargeted ChangeZone pick reads (rules::picksFromEveryGraveyard), and a scan of
  *         every real script with such a pick.
  *  @ingroup Tests
  */

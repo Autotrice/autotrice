@@ -136,12 +136,12 @@ const char *kScripts[][2] = {
              "T:Mode$ Drawn | ValidCard$ Card.YouOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ Sac<1/Creature.YouCtrl/creature you "
              "control> | UnlessPayer$ Player\n"},
-    // #2338: a graveyard payment whose filter names "you": the payer's own creature cards, not the caster's.
+    // A graveyard payment whose filter names "you": the payer's own creature cards, not the caster's.
     {"gown", "Name:Test Gown\nManaCost:3 W\nTypes:Enchantment\n"
              "T:Mode$ Drawn | ValidCard$ Card.YouOwn | TriggerZones$ Battlefield | Execute$ TrigLife\n"
              "SVar:TrigLife:DB$ GainLife | LifeAmount$ 3 | UnlessCost$ ExileFromGrave<1/Creature.YouOwn/creature card "
              "you own> | UnlessPayer$ Player\n"},
-    // t8-319: "exile this spell and two cards named Forest from your graveyard. If you do, ..." (Dragon's Approach).
+    // "exile this spell and two cards named Forest from your graveyard. If you do, ..." (Dragon's Approach).
     {"apr", "Name:Test Approach\nManaCost:2 R\nTypes:Sorcery\n"
             "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ DBBonus\n"
             "SVar:DBBonus:DB$ GainLife | LifeAmount$ 5 | UnlessCost$ ExileFromGrave<2/Card.namedForest> "
@@ -462,7 +462,7 @@ TEST(UnlessNonManaSupportTest, ARepeatEachCardsControllerIsAPayer)
         EXPECT_EQ(spec.payer, UnlessSpec::Payer::Defined);
         EXPECT_TRUE(rules::checkAbilityLink(chain.first(), false, nullptr, rules::TriggerScope(), false).isEmpty());
     }
-    // #2768: outside a RepeatEach it is the controller of a card the source remembers. The card's owner is not read.
+    // Outside a RepeatEach it is the controller of a card the source remembers. The card's owner is not read.
     const UnlessSpec outside = parseUnless("DB$ Tap | UnlessCost$ PayLife<1> | UnlessPayer$ RememberedController");
     EXPECT_TRUE(outside.isSupported()) << outside.unsupported.join(",").toStdString();
     EXPECT_EQ(outside.payer, UnlessSpec::Payer::Defined);
@@ -849,7 +849,7 @@ TEST_F(UnlessNonManaTest, AnyPlayerWithAYouCtrlCreatureIsAskedToPay)
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1);
 }
 
-// #2338: an opponent who pays `Sac<1/Creature.YouCtrl>` sacrifices their own creature; "you" is the payer, not the
+// An opponent who pays `Sac<1/Creature.YouCtrl>` sacrifices their own creature; "you" is the payer, not the
 // caster, so the payment is not counted as made with nothing sacrificed.
 TEST_F(UnlessNonManaTest, AnOpponentPayingAYouCtrlSacrificeSacrificesTheirOwnCreatureAndUndoRestoresIt)
 {
@@ -881,7 +881,7 @@ TEST_F(UnlessNonManaTest, AnOpponentPayingAYouCtrlSacrificeSacrificesTheirOwnCre
     EXPECT_EQ(lifeOf(players[0]), life);
 }
 
-// #2338: an opponent with two creatures picks between their own two; the caster's creature is never offered.
+// An opponent with two creatures picks between their own two; the caster's creature is never offered.
 TEST_F(UnlessNonManaTest, AnOpponentPayingAYouCtrlSacrificePicksOnlyAmongTheirOwnCreatures)
 {
     startGame();
@@ -907,7 +907,7 @@ TEST_F(UnlessNonManaTest, AnOpponentPayingAYouCtrlSacrificePicksOnlyAmongTheirOw
     EXPECT_EQ(count(players[0], ZoneNames::TABLE, "Test Bear"), 1);
 }
 
-// #2338: a player with no creature of their own can't pay, even while the caster controls one.
+// A player with no creature of their own can't pay, even while the caster controls one.
 TEST_F(UnlessNonManaTest, APayerWithNoCreatureOfTheirOwnCannotPayAYouCtrlSacrifice)
 {
     startGame();
@@ -929,7 +929,7 @@ TEST_F(UnlessNonManaTest, APayerWithNoCreatureOfTheirOwnCannotPayAYouCtrlSacrifi
     EXPECT_EQ(count(players[2], ZoneNames::TABLE, "Test Bear"), 1);
 }
 
-// #2338: the caster paying their own `Sac<1/Creature.YouCtrl>` still sacrifices their own creature.
+// The caster paying their own `Sac<1/Creature.YouCtrl>` still sacrifices their own creature.
 TEST_F(UnlessNonManaTest, TheCasterPayingAYouCtrlSacrificeSacrificesTheirOwnCreature)
 {
     startGame();
@@ -949,7 +949,7 @@ TEST_F(UnlessNonManaTest, TheCasterPayingAYouCtrlSacrificeSacrificesTheirOwnCrea
     EXPECT_EQ(count(players[1], ZoneNames::TABLE, "Test Bear"), 1) << "nobody else's creature goes";
 }
 
-// #2338: a graveyard payment by a non-caster exiles a card of their own graveyard that their filter's "you" names.
+// A graveyard payment by a non-caster exiles a card of their own graveyard that their filter's "you" names.
 TEST_F(UnlessNonManaTest, AnOpponentPayingAYouOwnGraveyardCostExilesTheirOwnCard)
 {
     startGame();
@@ -980,7 +980,7 @@ TEST_F(UnlessNonManaTest, AnOpponentPayingAYouOwnGraveyardCostExilesTheirOwnCard
     EXPECT_EQ(lifeOf(players[0]), life);
 }
 
-// #2338: a payment link names the payer as "you" (CR 118.3), and the checker accepts the marker.
+// A payment link names the payer as "you" (CR 118.3), and the checker accepts the marker.
 TEST(UnlessNonManaSupportTest, SacrificeAndDiscardPaymentLinksJudgeYouAgainstThePayer)
 {
     const rules::UnlessSpec spec = rules::UnlessSpec::parse(rules::ScriptAbility::parse(
@@ -1222,7 +1222,7 @@ TEST(UnlessEnergySupportTest, UnreadableEnergyAmountsKeepTheirReason)
     EXPECT_FALSE(reasons("PayEnergy<X> PayLife<2>").isEmpty());
     // t5b-cost-unless: one energy part plus mana is one whole cost, like any single part.
     EXPECT_TRUE(reasons("1 PayEnergy<X>").isEmpty());
-    // #2419: Mandatory on a lone payable part is paid without a question, whatever its kind.
+    // Mandatory on a lone payable part is paid without a question, whatever its kind.
     EXPECT_TRUE(reasons("Mandatory PayLife<2>").isEmpty());
     // Mandatory is not read beside several parts on an ordinary link.
     EXPECT_FALSE(reasons("Mandatory PayLife<2> Discard<1/Card>").isEmpty());

@@ -1,5 +1,5 @@
 /** @file add_phase_test.cpp
- *  @brief Tests for `DB$/SP$ AddPhase` (API-ADD-PHASE): the extra-phase queue's redirect at `Server_Game::
+ *  @brief Tests for `DB$/SP$ AddPhase`: the extra-phase queue's redirect at `Server_Game::
  *         setActivePhase`, `NumPhases$` multi-copy, a whole extra combat, `FollowedBy$`, `ConditionPlayerTurn$`,
  *         undo and the queue clearing on turn change.
  *  @ingroup Tests

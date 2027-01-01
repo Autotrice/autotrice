@@ -1,5 +1,5 @@
 /** @file t8_380_trigger_parameters_game_long_counter_p2_test.cpp
- *  @brief t8-380 p2: trigger parameters game-long counter: BoonAmount on a boon Effect's trigger
+ *  @brief Trigger parameters game-long counter: BoonAmount on a boon Effect's trigger
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

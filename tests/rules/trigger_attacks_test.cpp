@@ -103,12 +103,12 @@ TEST(TriggerAttacks, AttackersDeclaredBatch)
 TEST(TriggerAttacks, UnsupportedShapesNameTheirReason)
 {
     auto reasons = [](const QString &line) { return specOf(line).attacks.unsupported; };
-    // TRIGGER-VALID-SADDLE: IsSaddled is judged for Mode$ Attacks. A batch or a multi-alternative selector reads it as
-    // the generic saddled-this-turn card fact (automated by #1975).
+    // IsSaddled is judged for Mode$ Attacks. A batch or a multi-alternative selector reads it as
+    // the generic saddled-this-turn card fact.
     EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.Self+IsSaddled | Execute$ X").isEmpty());
     EXPECT_TRUE(reasons("Mode$ AttackersDeclared | ValidAttackers$ Card.Self+IsSaddled | Execute$ X").isEmpty());
     EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.Self+IsSaddled,Creature.YouCtrl | Execute$ X").isEmpty());
-    // ATTACHED-BY-VALID: EquippedBy is judged now.
+    // EquippedBy is judged now.
     EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.EquippedBy | Execute$ X").isEmpty());
     EXPECT_EQ(reasons("Mode$ Attacks | Execute$ X"), QStringList{"valid:(none)"});
     EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | Attacked$ Player.controlsLand_GE8 | Execute$ X"),
@@ -122,7 +122,7 @@ TEST(TriggerAttacks, UnsupportedShapesNameTheirReason)
               QStringList{"trigger-param:Attacks.Alone"});
     EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | OptionalDecider$ TriggeredAttackingPlayer | Execute$ X"),
               QStringList{"trigger-param:Attacks.OptionalDecider"});
-    // A watcher may sit in exile too (TriggerZones$ Exile), or in the hand (#2721); the ante zone stays manual.
+    // A watcher may sit in exile too (TriggerZones$ Exile), or in the hand; the ante zone stays manual.
     EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Exile | Execute$ X").isEmpty());
     EXPECT_TRUE(reasons("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Hand | Execute$ X").isEmpty());
     EXPECT_EQ(reasons("Mode$ Attacks | ValidCard$ Card.Self | TriggerZones$ Ante | Execute$ X"),
@@ -135,7 +135,7 @@ TEST(TriggerAttacks, UnsupportedShapesNameTheirReason)
                     .isEmpty());
     EXPECT_EQ(reasons("Mode$ AttackersDeclared | AttackingPlayer$ Creature.YouCtrl | Execute$ X"),
               QStringList{"trigger-param:AttackersDeclared.AttackingPlayer"});
-    // t8-947 (#4342): an AttackedTarget$ life comparison against an SVar is answered by the server; EQ stays manual.
+    // An AttackedTarget$ life comparison against an SVar is answered by the server; EQ stays manual.
     EXPECT_TRUE(reasons("Mode$ AttackersDeclaredOneTarget | AttackedTarget$ Opponent.lifeGTX | Execute$ X").isEmpty());
     EXPECT_EQ(reasons("Mode$ AttackersDeclaredOneTarget | AttackedTarget$ Opponent.lifeEQX | Execute$ X"),
               QStringList{"trigger-param:AttackersDeclaredOneTarget.AttackedTarget"});

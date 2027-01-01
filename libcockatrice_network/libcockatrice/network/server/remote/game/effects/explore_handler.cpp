@@ -98,7 +98,7 @@ public:
             }
         }
         if ((topCardId < 0) != (top == nullptr) || (top && top->getId() != topCardId)) {
-            rules::reportGap(QStringLiteral("manual:library-changed"), QStringLiteral("Explore")); // GAP-LOG-2
+            rules::reportGap(QStringLiteral("manual:library-changed"), QStringLiteral("Explore"));
             notice.set_value(0);
             notice.set_reason(
                 QStringLiteral("explore was skipped because the top of %1's library changed; do it by hand")

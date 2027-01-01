@@ -1,5 +1,5 @@
 /** @file blocking_selector_test.cpp
- *  @brief W10-SELECTOR-BLOCKING: factsOf reports `blocking` from the combat state, so `Creature.blocking` selectors
+ *  @brief factsOf reports `blocking` from the combat state, so `Creature.blocking` selectors
  *         (ValidTgts$ / ValidCards$) answer Yes or No instead of Unknown. The fact is derived from CombatState on
  *         every call, so it adds no per-card state to serialize, undo or reconnect.
  *  @ingroup Tests
@@ -261,10 +261,10 @@ TEST(BlockingSourceSupport, TargetsAndDestroyAllOfTheSourcesBlockersAreAutomated
     EXPECT_TRUE(reasons("AB$ Pump | Cost$ B | ValidTgts$ Creature.blockingSource | NumAtt$ -1 | NumDef$ -1").isEmpty());
     EXPECT_TRUE(reasons("SP$ DestroyAll | ValidCards$ Creature.blockingSource,Creature.blockedBySource").isEmpty());
     // The source sacrifices itself to pay: the ability token carries the source's block relations, so the target
-    // is still readable (COMBAT-SAC-SOURCE).
+    // is still readable.
     EXPECT_TRUE(reasons("AB$ Destroy | Cost$ B Sac<1/CARDNAME> | ValidTgts$ Creature.blockingSource").isEmpty());
     // An activation gate on the source's blockers: the activation command measures it on a board that carries the
-    // source's combat relations (automated by #1906; the combat IsPresent parse is #1701).
+    // source's combat relations (automated; the combat IsPresent parse is #1701).
     EXPECT_TRUE(
         reasons("AB$ Pump | Cost$ R | Defined$ Self | NumAtt$ +2 | IsPresent$ Creature.blockingSource").isEmpty());
     // Q1c: the group APIs that fill combat relations now accept them (a source that sacrifices itself still refuses).

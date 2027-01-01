@@ -1,4 +1,4 @@
-// t8-379: trigger parameters of the game-long counter (part 1): GameActivationLimit$ (a trigger offered only N times
+// Trigger parameters of the game-long counter (part 1): GameActivationLimit$ (a trigger offered only N times
 // in the whole game) and OneOff$ on one trigger of an Effect that carries several. Scripts are made-up cards in Forge
 // syntax; no card names are branched on.
 

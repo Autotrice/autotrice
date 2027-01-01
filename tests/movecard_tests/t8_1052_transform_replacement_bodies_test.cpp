@@ -1,5 +1,5 @@
 /** @file t8_1052_transform_replacement_bodies_test.cpp
- *  @brief t8-1052: Event$ Transform replacement bodies (Effect emblem, ChoosePlayer) run as a permanent transforms.
+ *  @brief Event$ Transform replacement bodies (Effect emblem, ChoosePlayer) run as a permanent transforms.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -206,7 +206,7 @@ protected:
     }
 
     /// review-B3 follow-up: the transform's ChoosePlayer body carries a key the body can't honour, so the body is
-    /// refused: nobody is asked and nothing is chosen. #4809: the card still turns to @p back, with a notice.
+    /// refused: nobody is asked and nothing is chosen. The card still turns to @p back, with a notice.
     void expectBodyRefused(const char *front, const char *back)
     {
         startGame();

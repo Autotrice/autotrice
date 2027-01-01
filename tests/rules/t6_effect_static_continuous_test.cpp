@@ -72,7 +72,7 @@ TEST(T6EffectStaticContinuous, PreventionSentenceOutsideTheBattlefieldStaysManua
 
 TEST(T6EffectStaticContinuous, InformationalKeywordInAGraveyardZoneGrantIsSupported)
 {
-    // Wrenn and Six: Retrace in a graveyard is informational (GRANTED-INFO): no server reader runs it, the player
+    // Wrenn and Six: Retrace in a graveyard is informational: no server reader runs it, the player
     // applies it by hand, so the zone grant is carried rather than refused.
     const EffectStaticSpec spec = parseOne(QStringLiteral(
         "Mode$ Continuous | AffectedZone$ Graveyard | Affected$ Instant.YouOwn,Sorcery.YouOwn | AddKeyword$ Retrace"));

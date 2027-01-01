@@ -1,5 +1,5 @@
 /** @file t8_651_amounts_read_after_charm_dig_and_surveil_test.cpp
- *  @brief T8-651: an amount that counts the cards an earlier Dig remembered (`Count$ValidGraveyard ...IsRemembered`,
+ *  @brief An amount that counts the cards an earlier Dig remembered (`Count$ValidGraveyard ...IsRemembered`,
  *         `Count$ValidExile ...IsRemembered`) is read once the Dig has moved them: the resolver pauses behind the Dig.
  *         Made-up scripts only.
  *  @ingroup Tests

@@ -1,5 +1,5 @@
 /** @file grant_static_server_test.cpp
- *  @brief GRANT-STATIC: a static another permanent grants (`AddStaticAbility$`, keywords and P/T) is read as the
+ *  @brief A static another permanent grants (`AddStaticAbility$`, keywords and P/T) is read as the
  *         receiver's own. Names and SVars come from the grantor's face; "Self", "You" and "Equipped" in the granted
  *         line mean the receiver's, while the outer gate and selector are judged with the grantor as the source.
  *  @ingroup Tests

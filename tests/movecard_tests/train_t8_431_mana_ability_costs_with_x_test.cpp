@@ -1,5 +1,5 @@
 /** @file train_t8_431_mana_ability_costs_with_x_test.cpp
- *  @brief t8-431: a mana ability whose cost taps X permanents (`tapXType<X/Valid>`) and adds that same X mana
+ *  @brief A mana ability whose cost taps X permanents (`tapXType<X/Valid>`) and adds that same X mana
  *         (`Amount$ X` with `SVar:X:Count$xPaid`). The picks the player sends are X: every one is tapped, X mana of
  *         the chosen colours is added, and undo puts all of it back. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests

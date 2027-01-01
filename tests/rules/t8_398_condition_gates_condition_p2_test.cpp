@@ -1,4 +1,4 @@
-// t8-398 Condition gates (part 2): the shared gate reads two more `Condition$` values: `Bargain` (a cast flag,
+// Condition gates (part 2): the shared gate reads two more `Condition$` values: `Bargain` (a cast flag,
 // recorded on the stack object) and `Evolve` (the entering creature against the host). Scripts are made-up Forge
 // syntax, except the card shapes the coverage dump listed (Rowan's Grim Search, Evolving Adaptive).
 

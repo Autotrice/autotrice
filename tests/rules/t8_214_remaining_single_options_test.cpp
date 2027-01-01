@@ -1,4 +1,4 @@
-// t8-214: the remaining single options of the Still manual list. Scripts are made-up cards; each form is the shape a
+// The remaining single options of the Still manual list. Scripts are made-up cards; each form is the shape a
 // real card raises. A form the server reads has its behavioural test here; a form it does not is pinned to its exact
 // reason so the gap cannot change silently (the reason and what is missing are named in the PR's Still manual).
 
@@ -100,7 +100,7 @@ TEST(T8_214RemainingSingleOptions, PutCounterChoicesWithSubjectStaysManual)
 
 TEST(T8_214RemainingSingleOptions, DrawUptoWithRememberDrawnIsRead)
 {
-    // Truce: the RememberDrawn draw handler asks each drawer how many to draw (T8-833).
+    // Truce: the RememberDrawn draw handler asks each drawer how many to draw.
     const QStringList reasons =
         reasonsOf("Draw | Defined$ Player | Upto$ True | NumCards$ 2 | RememberDrawn$ AllReplaced");
     EXPECT_FALSE(has(reasons, "param:Draw.Upto")) << joined(reasons);

@@ -8,7 +8,7 @@
 // stop forms (RepeatCheckSVar$, RepeatPresent$, RepeatDefined$) are measured at plan time (RP1): the resolver plans
 // one pass, measures the stop condition against the planned state, and plans another pass or stops. They are
 // supported when the condition can be read there. RepeatOptional$ (a pass, then "again?") is supported when every
-// link of the pass runs straight through: the resolver runs the pass, pauses, and asks on what the pass did (#2900).
+// link of the pass runs straight through: the resolver runs the pass, pauses, and asks on what the pass did.
 // A Repeat link's own ValidTgts$ is picked once, before the first pass, as a TargetOnly link; the passes read it as
 // Targeted.
 
@@ -86,12 +86,12 @@ bool splicedPassBlocker(const ScriptAbility &link, bool lateAnswers = false)
     if (asksExiledCardMove(link)) {
         return false; // its handler asks it in every pass, spliced ones included
     }
-    static const QSet<QString> rolls = {"Clash", "Repeat"}; // a RepeatEach is expanded late (t8-818b)
+    static const QSet<QString> rolls = {"Clash", "Repeat"}; // a RepeatEach is expanded late
     if (rolls.contains(link.api)) {
         return true;
     }
     if (lateAnswers) {
-        return false; // t8-818c: an Optional / UnlessCost link is asked when its pass is expanded at the marker
+        return false; // An Optional / UnlessCost link is asked when its pass is expanded at the marker
     }
     if (linkSpec.hasOptional() || linkSpec.hasUnlessCost() || linkSpec.hasUnlessPayer() ||
         linkSpec.hasUnlessSwitched()) {
@@ -100,7 +100,7 @@ bool splicedPassBlocker(const ScriptAbility &link, bool lateAnswers = false)
     return false;
 }
 
-/// t8-818a: an API whose pass is only worked out by expanding it (a coin or die picks a branch, a choice asks), so
+/// An API whose pass is only worked out by expanding it (a coin or die picks a branch, a choice asks), so
 /// the resolver expands the later passes at the marker (its late-pass record) instead of splicing the raw SVars.
 bool lateExpandableApi(const ScriptAbility &link)
 {
@@ -166,7 +166,7 @@ struct CheckRead
     const linkfacts::Writes &writes;
     QString rememberedZone; ///< the zone the pass leaves the planned Remembered set in (empty: not known)
     QString imprintedZone;  ///< likewise for the Imprinted set
-    /// t8-988: the pass pauses before a move it asks about (asksExiledCardMove), so the resolver measures the stop
+    /// the pass pauses before a move it asks about (asksExiledCardMove), so the resolver measures the stop
     /// on the board the pass left, after it ran: a set is counted in whatever zone its cards really reached.
     bool liveBoard = false;
 };
@@ -342,7 +342,7 @@ bool checkStop(const ScriptAbility &repeat,
         return lateExpandableApi(link) || linkSpec.hasOptional() || linkSpec.hasUnlessCost();
     });
     if (lateExpanded) {
-        // t8-818a: the later passes are expanded when the marker is reached; a pass link with targets of its own is
+        // The later passes are expanded when the marker is reached; a pass link with targets of its own is
         // not modelled by that expansion.
         for (const ScriptAbility &link : pass) {
             QSet<QString> seenBranches;
@@ -351,7 +351,7 @@ bool checkStop(const ScriptAbility &repeat,
                 break;
             }
         }
-        // #4002: the question of a pass is asked while it is planned, before the look has been shown, and a later look
+        // The question of a pass is asked while it is planned, before the look has been shown, and a later look
         // reads the library as it was before the earlier passes (Lim-Dul's Vault).
         if (std::any_of(pass.cbegin(), pass.cend(),
                         [](const ScriptAbility &link) { return link.api == QLatin1String("PeekAndReveal"); })) {
@@ -456,7 +456,7 @@ QStringList checkRepeat(const ScriptAbility &ability,
     static const QSet<QString> allowed = {"RepeatSubAbility", "MaxRepeat", "Mandatory", "ValidTgts", "TargetMin",
                                           "TargetMax", "TgtPrompt", "RepeatCheckSVar", "RepeatSVarCompare",
                                           "RepeatDefined", "RepeatPresent", "RepeatCompare",
-                                          // T8-514: a pass, then "repeat?" between passes
+                                          // A pass, then "repeat?" between passes
                                           "RepeatOptional",
                                           // the plan loop's marker carries its pass count (RP1)
                                           "__RepeatPass", "__RepeatLinks"};
@@ -475,7 +475,7 @@ QStringList checkRepeat(const ScriptAbility &ability,
     const QString max = ability.param(QStringLiteral("MaxRepeat")).trimmed();
     const bool stopParam = ability.has(QStringLiteral("RepeatCheckSVar")) ||
                            ability.has(QStringLiteral("RepeatDefined")) || ability.has(QStringLiteral("RepeatPresent"));
-    // T8-514: RepeatOptional$ is a pass, then a yes/no question, asked at the marker the stop forms are measured at.
+    // RepeatOptional$ is a pass, then a yes/no question, asked at the marker the stop forms are measured at.
     const QString optional = ability.param(QStringLiteral("RepeatOptional")).trimmed();
     const bool repeatOptional = isOptionalRepeat(ability);
     if (ability.has(QStringLiteral("RepeatOptional")) && optional != QLatin1String("True")) {
@@ -486,7 +486,7 @@ QStringList checkRepeat(const ScriptAbility &ability,
         reasons << QStringLiteral("param:Repeat.RepeatOptionalDecider");
     }
     if (repeatOptional) {
-        // #2900: "again?" is asked once the pass has run, so the resolver must be able to pause right after it
+        // "again?" is asked once the pass has run, so the resolver must be able to pause right after it
         for (const ScriptAbility &link : pass) {
             if (splicedPassBlocker(link) || !(lateExpandableApi(link) || plainInOptionalPass(link.api))) {
                 reasons << QStringLiteral("repeat:optional-pass:%1").arg(link.api);

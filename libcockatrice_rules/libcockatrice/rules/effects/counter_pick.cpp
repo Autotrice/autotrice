@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Autotrice contributors
-// RemoveCounter and MoveCounter where the player picks the kind of counter (CNT-S5): the support side. The resolve
+// RemoveCounter and MoveCounter where the player picks the kind of counter: the support side. The resolve
 // side is game/effects/counter_pick_handler.cpp in the network library.
 //
 // RemoveCounter | UpTo$ True with a fixed CounterNum$ N (any kind or one fixed kind) is ours too: zero to N counters.
@@ -92,7 +92,7 @@ bool rememberRemovedTrue(const ScriptAbility &ability)
            ability.param(QStringLiteral("RememberRemoved")).trimmed() == QLatin1String("True");
 }
 
-/// PLAYER-OR-PERMANENT-REMOVE: `RemoveCounter | CounterType$ Any | CounterNum$ N` (optionally `UpTo$ True`) aimed at a
+/// `RemoveCounter | CounterType$ Any | CounterNum$ N` (optionally `UpTo$ True`) aimed at a
 /// permanent-or-player target ("remove up to five counters from target artifact, creature, planeswalker, or
 /// opponent"). A permanent target takes the card path; a player target loses counters of the player counter kinds it
 /// holds, the kind(s) picked by the caster. One target, a fixed positive number, nothing remembered.
@@ -162,7 +162,7 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
             }
         }
         const QString type = ability.param(QStringLiteral("CounterType")).trimmed();
-        // EACH-EXISTING-ADDREMOVE: `EachExistingCounter$ True` makes the add-or-remove choice once for every kind the
+        // `EachExistingCounter$ True` makes the add-or-remove choice once for every kind the
         // permanent holds. No fixed kind goes with it (the kinds are the ones already there).
         if (ability.has(QStringLiteral("EachExistingCounter")) &&
             (ability.param(QStringLiteral("EachExistingCounter")).trimmed() != QLatin1String("True") ||
@@ -214,7 +214,7 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
     if (anyNum || allNum) {
         settle(reasons, RefusalReason::expr(ability.api, QStringLiteral("CounterNum")));
     }
-    // CHOICES-PICK: a Choices$ pool of permanents to take counters off (the resolve side picks them and takes
+    // A Choices$ pool of permanents to take counters off (the resolve side picks them and takes
     // CounterNum$ of one fixed kind off each). The pool is the battlefield, where the counters are.
     const bool choices = !move && ability.has(QStringLiteral("Choices"));
     if (choices) {
@@ -231,7 +231,7 @@ checkCounterPick(const ScriptAbility &ability, bool playerChosen, const QMap<QSt
         const bool exileCountIsFixed = num.isEmpty() || fixedNumber;
         if (ability.has(QStringLiteral("ChoiceZone")) &&
             ability.param(QStringLiteral("ChoiceZone")).trimmed() != QLatin1String("Battlefield") &&
-            // CHOICE-ZONE-EXILE: the server reads exiled cards too (a fixed kind and number, see planChoicesRemoval).
+            // The server reads exiled cards too (a fixed kind and number, see planChoicesRemoval).
             !(ability.param(QStringLiteral("ChoiceZone")).trimmed() == QLatin1String("Exile") &&
               counterType != QLatin1String("Any") && exileCountIsFixed)) {
             reasons.append(QStringLiteral("param:RemoveCounter.ChoiceZone"));
@@ -413,7 +413,7 @@ namespace
 void counterPickInContext(const CheckContext &context, CheckResult &out)
 {
     const ScriptAbility &ability = context.ability;
-    // T8-632: `DefinedPlayer$ TriggeredPlayer` on an AddOrRemoveCounter is read from the offered trigger's record,
+    // `DefinedPlayer$ TriggeredPlayer` on an AddOrRemoveCounter is read from the offered trigger's record,
     // so it is refused where this trigger's event does not name a player (a spell or activated ability).
     if (ability.api == QLatin1String("AddOrRemoveCounter") &&
         ability.param(QStringLiteral("DefinedPlayer")).trimmed() == QLatin1String("TriggeredPlayer") &&
@@ -438,7 +438,7 @@ void registerCounterPickChecks(EffectRegistry &registry)
                (ability.api == QLatin1String("RemoveCounter") && ability.has(QStringLiteral("RememberAmount")) &&
                 ability.param(QStringLiteral("RememberAmount")).trimmed() != QLatin1String("False"));
     };
-    // #2283: the handler reads card-valued Defined$ forms only (definedresolver::resolveCards); counters on a
+    // The handler reads card-valued Defined$ forms only (definedresolver::resolveCards); counters on a
     // Defined$ player stay manual.
     check.readsDefined = [](const ScriptAbility &, const QString &form) {
         return DefinedSpec::parse(form).isSupported();

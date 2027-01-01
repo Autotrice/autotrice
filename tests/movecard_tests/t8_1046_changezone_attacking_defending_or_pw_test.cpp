@@ -1,5 +1,5 @@
 /** @file t8_1046_changezone_attacking_defending_or_pw_test.cpp
- *  @brief t8-1046: ChangeZone Attacking$ naming the defending player or a planeswalker they control (Zara, Renegade
+ *  @brief ChangeZone Attacking$ naming the defending player or a planeswalker they control (Zara, Renegade
  * Recruiter + 2). Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -305,7 +305,7 @@ TEST_F(AttackingDefendingOrPwTest, ADefendersPlaneswalkerIsOfferedAndChosen)
     EXPECT_EQ(game->getCombat().findAttack(players[0]->getPlayerId(), bear->getId()), nullptr);
 }
 
-// #4350 / #4367: a phased-out permanent does not exist, so it cannot be attacked.
+// A phased-out permanent does not exist, so it cannot be attacked.
 TEST_F(AttackingDefendingOrPwTest, APhasedOutPlaneswalkerCannotBeDeclaredAsAttacked)
 {
     startGame();
@@ -335,7 +335,7 @@ TEST_F(AttackingDefendingOrPwTest, APhasedOutPlaneswalkerCannotBeDeclaredAsAttac
     EXPECT_EQ(attack->defenderCardId, walker->getId());
 }
 
-// #4350 / #4367: a phased-out planeswalker is not offered as the defender-or-planeswalker choice (Zara).
+// A phased-out planeswalker is not offered as the defender-or-planeswalker choice (Zara).
 TEST_F(AttackingDefendingOrPwTest, APhasedOutPlaneswalkerIsNotOfferedForEntersAttacking)
 {
     startGame();

@@ -1,5 +1,5 @@
 /** @file delayed_trigger_test.cpp
- *  @brief Tests for delayed triggers (DELAY-S1): support check, one-shot offer at the named phase, carried cards,
+ *  @brief Tests for delayed triggers: support check, one-shot offer at the named phase, carried cards,
  *         ThisTurn lapse, NextTurn arming, undo and refusals. Made-up cards.
  *  @ingroup Tests
  */
@@ -79,12 +79,12 @@ const char *kScripts[][2] = {
     {"odd", "Name:Test Odd\nManaCost:1 B\nTypes:Sorcery\nA:SP$ GainLife | LifeAmount$ 1 | SubAbility$ Delay\n"
             "SVar:Delay:DB$ DelayedTrigger | Mode$ ChangesZone | Origin$ Any | Destination$ Graveyard | Execute$ Heal\n"
             "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
-    // T8-653: an effect's own trigger offer carries no source card; Defined$ CorrectedSelf is the effect's source.
+    // An effect's own trigger offer carries no source card; Defined$ CorrectedSelf is the effect's source.
     {"efreet", "Name:Test Efreet\nManaCost:3 R\nTypes:Creature Efreet\nPT:5/2\n"
                "A:AB$ DelayedTrigger | Cost$ 0 | Mode$ Phase | Phase$ End of Turn | Execute$ Give\n"
                "SVar:Give:DB$ GainControl | Defined$ CorrectedSelf | NewController$ Opponent\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // DELAYED-TRIGGER: Forge-syntax scripts with a delayed `Mode$ ChangesZone` trigger.
+    // Forge-syntax scripts with a delayed `Mode$ ChangesZone` trigger.
     {"a good day to die",
      "Name:Test Instant Alpha\nManaCost:B\nTypes:Instant\n"
      "A:SP$ Pump | ValidTgts$ Creature.YouCtrl | TgtPrompt$ Select target creature you control | NumAtt$ +2 | "
@@ -110,7 +110,7 @@ const char *kScripts[][2] = {
      "Card.IsTriggerRemembered+YouCtrl | Origin$ Battlefield | Destination$ Graveyard | ThisTurn$ True | Execute$ "
      "DBDraw | SpellDescription$ When it dies under your control this turn, draw two cards.\n"
      "SVar:DBDraw:DB$ Draw | NumCards$ 2\n"},
-    // DELAYED-ORIGIN: the remembered card is watched from a zone other than the battlefield.
+    // The remembered card is watched from a zone other than the battlefield.
     {"grave mark",
      "Name:Grave Mark\nManaCost:B\nTypes:Instant\n"
      "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Exile | SubAbility$ "
@@ -148,7 +148,7 @@ const char *kScripts[][2] = {
      "SVar:Clean:DB$ Cleanup | ClearRemembered$ True\n"},
     {"wizard", "Name:Test Wizard\nManaCost:1 U\nTypes:Creature Wizard\nPT:1/1\n"},
     {"wall", "Name:Test Wall\nManaCost:1 W\nTypes:Creature Wall\nPT:0/3\n"},
-    // DELAYED-CONDITION: the condition is judged when the delayed link resolves, not when the trigger is offered.
+    // The condition is judged when the delayed link resolves, not when the trigger is offered.
     {"wizard delay", "Name:Test Wizard Delay\nManaCost:1 U\nTypes:Sorcery\n"
                      "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ Delay\n"
                      "SVar:Delay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ Heal | "
@@ -165,7 +165,7 @@ const char *kScripts[][2] = {
                    "SVar:Delay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ Heal | "
                    "RememberObjects$ Valid Creature.Wall\n"
                    "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
-    // A bare compare with nothing carried reads the battlefield (#2267): "if there is a card on the battlefield".
+    // A bare compare with nothing carried reads the battlefield: "if there is a card on the battlefield".
     {"empty set", "Name:Test Empty Set\nManaCost:1 U\nTypes:Sorcery\n"
                   "A:SP$ GainLife | LifeAmount$ 1 | SubAbility$ Delay\n"
                   "SVar:Delay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ Heal | "
@@ -182,7 +182,7 @@ const char *kScripts[][2] = {
                             "SVar:Delay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ Heal | "
                             "RememberObjects$ Targeted | ValidPlayer$ Player.IsTriggerRemembered\n"
                             "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
-    // DELAYED-PARTS: ChosenCard carries the card a ChooseCard link of the same resolve chose.
+    // ChosenCard carries the card a ChooseCard link of the same resolve chose.
     {"chosen delay", "Name:Test Chosen Delay\nManaCost:1 U\nTypes:Sorcery\n"
                      "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBPick\n"
                      "SVar:DBPick:DB$ ChooseCard | DefinedCards$ Targeted | Mandatory$ True | Amount$ 1 | "
@@ -190,12 +190,12 @@ const char *kScripts[][2] = {
                      "SVar:Delay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | RememberObjects$ ChosenCard | "
                      "Execute$ Heal\n"
                      "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
-    // DELAYED-PARTS: SacrificedCards carries the card paid as the ability's cost.
+    // SacrificedCards carries the card paid as the ability's cost.
     {"sac guardian", "Name:Test Sac Guardian\nManaCost:3\nTypes:Creature Guardian\nPT:2/2\n"
                      "A:AB$ DelayedTrigger | Cost$ Sac<1/CARDNAME> | Mode$ Phase | Phase$ End of Turn | "
                      "RememberObjects$ SacrificedCards | Execute$ Heal\n"
                      "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
-    // DELAYED-CONDITION: ConditionZone judges the carried card in its zone when the delayed link resolves.
+    // ConditionZone judges the carried card in its zone when the delayed link resolves.
     {"zone delay", "Name:Test Zone Delay\nManaCost:1 B\nTypes:Sorcery\n"
                    "A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Battlefield | Destination$ Graveyard | "
                    "SubAbility$ Delay\n"
@@ -210,19 +210,19 @@ const char *kScripts[][2] = {
                          "RememberObjects$ Targeted | ConditionDefined$ Remembered | ConditionPresent$ Card | "
                          "ConditionZone$ Graveyard | Execute$ Heal\n"
                          "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
-    // DELAYED-PARTS: a card part and a player part are both carried on the one delayed trigger.
+    // A card part and a player part are both carried on the one delayed trigger.
     {"owner delay", "Name:Test Owner Delay\nManaCost:1 U\nTypes:Sorcery\n"
                     "A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +1 | SubAbility$ Delay\n"
                     "SVar:Delay:DB$ DelayedTrigger | Mode$ Phase | Phase$ Upkeep | "
                     "RememberObjects$ Targeted & TargetedOwner | ValidPlayer$ Player.IsTriggerRemembered | "
                     "Execute$ Heal\n"
                     "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
-    // DELAYED-MODES: a delayed trigger whose mode is neither Phase nor ChangesZone is offered like its trigger.
+    // A delayed trigger whose mode is neither Phase nor ChangesZone is offered like its trigger.
     {"watcher", "Name:Test Watcher\nManaCost:1\nTypes:Artifact\n"
                 "A:AB$ DelayedTrigger | Cost$ 0 | Mode$ AbilityCast | ValidActivatingPlayer$ You | "
                 "ValidSA$ SpellAbility.!ManaAbility | ThisTurn$ True | Execute$ Heal\n"
                 "SVar:Heal:DB$ GainLife | Defined$ You | LifeAmount$ 2\n"},
-    // #4643: a token whose ability registers a delayed dies-trigger on its target; the token is gone before the
+    // A token whose ability registers a delayed dies-trigger on its target; the token is gone before the
     // target dies.
     {"mourner", "Name:Test Mourner\nManaCost:1 B\nTypes:Creature Spirit\nPT:1/1\n"
                 "A:AB$ Pump | Cost$ 0 | ValidTgts$ Creature | NumAtt$ +1 | SubAbility$ Delay\n"
@@ -616,7 +616,7 @@ TEST_F(DelayedTriggerTest, AnUnreadModeStaysManual)
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
-// DELAYED-TRIGGER: `Mode$ ChangesZone` delayed triggers on the cards the link remembers ("when that creature dies").
+// `Mode$ ChangesZone` delayed triggers on the cards the link remembers ("when that creature dies").
 
 /// Moves @p card from its zone to @p player's @p zone, then makes the offers the move set off.
 void moveTo(Server_Game *game, Server_Player *player, Server_Card *card, const char *zone)
@@ -641,7 +641,7 @@ TEST_F(DelayedTriggerTest, ChangesZoneSupportCheck)
     using rules::DelayedTriggerSpec;
     using rules::ScriptAbility;
     for (const char *name : {"a good day to die", "searing blood", "desperate measures"}) {
-        // #2346: the delayed trigger's line (without SpellDescription$ and the other ability keys) is read from the
+        // The delayed trigger's line (without SpellDescription$ and the other ability keys) is read from the
         // synthetic SVar CardScript::parse adds, so the face's SVars are taken from the parsed script, not the raw
         // SVar: lines.
         QMap<QString, QString> faceSvars;
@@ -921,7 +921,7 @@ TEST_F(DelayedTriggerTest, DefinedPlayerTargetedWaitsForThatPlayersPhase)
     EXPECT_EQ(offersOn(players[0]), 1) << "the delayed trigger belongs to the caster";
 }
 
-// DELAYED-CONDITION: a bare ConditionPresent$ is judged when the delayed link resolves, not when it fires.
+// A bare ConditionPresent$ is judged when the delayed link resolves, not when it fires.
 TEST_F(DelayedTriggerTest, AConditionTrueAtResolveStillFiresAfterItTurnsFalse)
 {
     startGame();
@@ -955,7 +955,7 @@ TEST_F(DelayedTriggerTest, AConditionFalseAtResolveDoesNotFireWhenItTurnsTrue)
     EXPECT_EQ(offersOn(players[0]), 0) << "the trigger is not offered on a later truth";
 }
 
-// DELAYED-REFS: the Valid scan of RememberObjects$ reads a face-down permanent as the 2/2 it shows, not its face.
+// The Valid scan of RememberObjects$ reads a face-down permanent as the 2/2 it shows, not its face.
 TEST_F(DelayedTriggerTest, AFaceDownCreatureMatchesTheValidScanAsATwoByTwo)
 {
     startGame();
@@ -975,7 +975,7 @@ TEST_F(DelayedTriggerTest, AFaceDownCreatureMatchesTheValidScanAsATwoByTwo)
     EXPECT_TRUE(game->getEffectStatics()[1].remembered.isEmpty()) << "its face stays hidden: it is no Wall";
 }
 
-// DELAYED-CONDITION (#2267): a bare compare with nothing carried reads the battlefield, as Forge does.
+// A bare compare with nothing carried reads the battlefield, as Forge does.
 TEST_F(DelayedTriggerTest, ABareConditionWithNothingCarriedReadsTheBattlefield)
 {
     startGame();
@@ -996,7 +996,7 @@ TEST_F(DelayedTriggerTest, ABareConditionWithNothingCarriedReadsTheBattlefield)
     EXPECT_TRUE(game->getEffectStatics()[0].remembered.isEmpty()) << "the trigger carries nothing";
 }
 
-// DELAYED-CONDITION: ValidPlayer$ Remembered beside a Targeted part that targets only a card is refused.
+// ValidPlayer$ Remembered beside a Targeted part that targets only a card is refused.
 TEST_F(DelayedTriggerTest, ACardTargetDoesNotCarryARememberedPlayer)
 {
     startGame();
@@ -1011,7 +1011,7 @@ TEST_F(DelayedTriggerTest, ACardTargetDoesNotCarryARememberedPlayer)
         << "the trigger could never read the player it waits for: " << why.toStdString();
 }
 
-// DELAYED-CONDITION: a player target is carried, so the Phase filter that reads it is registered.
+// A player target is carried, so the Phase filter that reads it is registered.
 TEST_F(DelayedTriggerTest, APlayerTargetCarriesARememberedPlayer)
 {
     startGame();
@@ -1024,7 +1024,7 @@ TEST_F(DelayedTriggerTest, APlayerTargetCarriesARememberedPlayer)
     EXPECT_EQ(game->getEffectStatics()[0].rememberedPlayers, QList<int>{players[1]->getPlayerId()});
 }
 
-// T8-653: the delayed trigger's offer has no source card, yet `Defined$ CorrectedSelf` is the permanent that set it up.
+// The delayed trigger's offer has no source card, yet `Defined$ CorrectedSelf` is the permanent that set it up.
 TEST_F(DelayedTriggerTest, AnOpponentTakesTheSourceWhenItsDelayedTriggerResolves)
 {
     startGame();
@@ -1086,7 +1086,7 @@ TEST_F(DelayedTriggerTest, LinkTargetsFallsBackToTheSingleTarget)
     EXPECT_EQ(listed[0].player, players[0]) << "the list wins over the single target";
 }
 
-// DELAYED-PARTS: `RememberObjects$ ChosenCard` carries the card an earlier ChooseCard link chose.
+// `RememberObjects$ ChosenCard` carries the card an earlier ChooseCard link chose.
 TEST_F(DelayedTriggerTest, ChosenCardCarriesThePickedCardIntoTheTrigger)
 {
     startGame();
@@ -1108,7 +1108,7 @@ TEST_F(DelayedTriggerTest, ChosenCardCarriesThePickedCardIntoTheTrigger)
     EXPECT_EQ(life(players[0]), before + 2);
 }
 
-// DELAYED-PARTS: `RememberObjects$ SacrificedCards` carries the card paid as the ability's sacrifice cost.
+// `RememberObjects$ SacrificedCards` carries the card paid as the ability's sacrifice cost.
 TEST_F(DelayedTriggerTest, SacrificedCardsCarriesTheCardPaidAsACost)
 {
     startGame();
@@ -1132,7 +1132,7 @@ TEST_F(DelayedTriggerTest, SacrificedCardsCarriesTheCardPaidAsACost)
     EXPECT_EQ(life(players[0]), before + 2);
 }
 
-// DELAYED-CONDITION: `ConditionZone$` is judged on the carried card where it is when the delayed link resolves.
+// `ConditionZone$` is judged on the carried card where it is when the delayed link resolves.
 TEST_F(DelayedTriggerTest, ConditionZoneFailsWhenTheCarriedCardMovedOutOfIt)
 {
     startGame();
@@ -1168,7 +1168,7 @@ TEST_F(DelayedTriggerTest, ConditionZoneHoldsWhenTheCarriedCardMovedIntoIt)
     EXPECT_EQ(life(players[0]), before + 2);
 }
 
-// DELAYED-PARTS: `Targeted & TargetedOwner` carries both the card and the player, and the phase filter reads the
+// `Targeted & TargetedOwner` carries both the card and the player, and the phase filter reads the
 // player.
 TEST_F(DelayedTriggerTest, CombinedCardAndPlayerPartsAreBothCarried)
 {
@@ -1198,7 +1198,7 @@ TEST_F(DelayedTriggerTest, CombinedCardAndPlayerPartsAreBothCarried)
     EXPECT_EQ(life(players[0]), before + 2);
 }
 
-// DELAYED-MODES: a `Mode$ AbilityCast` delayed trigger is offered on the next matching activation, fires once and
+// A `Mode$ AbilityCast` delayed trigger is offered on the next matching activation, fires once and
 // lapses.
 TEST_F(DelayedTriggerTest, AbilityCastModeFiresOnceAndLapses)
 {
@@ -1249,7 +1249,7 @@ TEST_F(DelayedTriggerTest, AbilityCastModeFiresOnceAndLapses)
     EXPECT_FALSE(anyDelayed) << "ThisTurn$ lapses at end of turn";
 }
 
-// DELAYED-MODES: a `Mode$ AttackersDeclared` delayed trigger is offered when its player attacks, then spent.
+// A `Mode$ AttackersDeclared` delayed trigger is offered when its player attacks, then spent.
 TEST_F(DelayedTriggerTest, AttackersDeclaredModeFiresOnce)
 {
     startGame();
@@ -1272,7 +1272,7 @@ TEST_F(DelayedTriggerTest, AttackersDeclaredModeFiresOnce)
     EXPECT_TRUE(game->getEffectStatics().isEmpty()) << "it fires once";
 }
 
-// #4643: a delayed trigger outlives the token that registered it. When another creature dies, offerTriggers asks
+// A delayed trigger outlives the token that registered it. When another creature dies, offerTriggers asks
 // whether the mover is the delayed trigger's own source: it compares the stored serial and never reads the deleted
 // token through sourceCard.
 TEST_F(DelayedTriggerTest, ADelayedTriggerWhoseTokenSourceWasDeletedComparesBySerial)

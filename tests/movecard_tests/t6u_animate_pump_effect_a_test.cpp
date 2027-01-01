@@ -235,7 +235,7 @@ TEST_F(T6uAnimatePumpEffectATest, LaceChangesASpellsColorOnTheStack)
     EXPECT_FALSE(serverrules::factsOf(server.library, bear, true).colors.contains("Red"));
 }
 
-// #3010: a colour-change buff on a permanent spell stays across recomputeStatics on the stack and follows the spell
+// A colour-change buff on a permanent spell stays across recomputeStatics on the stack and follows the spell
 // one zone change onto the battlefield (CR 400.7a). Leaving the battlefield again ends it.
 TEST_F(T6uAnimatePumpEffectATest, LacePersistsAcrossRecalculateAndFollowsPermanentSpellOntoBattlefield)
 {

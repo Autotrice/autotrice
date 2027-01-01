@@ -1,5 +1,5 @@
 /** @file t8_1051_damagedone_chooseplayer_gaincontrol_test.cpp
- *  @brief t8-1051: DamageDone replacement body ChoosePlayer then GainControl NewController$ ChosenPlayer (Khârn the
+ *  @brief DamageDone replacement body ChoosePlayer then GainControl NewController$ ChosenPlayer (Khârn the
  * Betrayer): t8-1051: DamageDone replacement body ChoosePlayer then GainControl NewController$ ChosenPlayer (Khârn the
  * Betrayer) Uses made-up scripts only.
  *  @ingroup Tests

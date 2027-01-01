@@ -1,5 +1,5 @@
 /** @file player_hexproof_effect_test.cpp
- *  @brief PLAYER-HEXPROOF-2: a resolving Pump gives a player hexproof or shroud (made-up cards).
+ *  @brief A resolving Pump gives a player hexproof or shroud (made-up cards).
  *  @ingroup Tests
  */
 

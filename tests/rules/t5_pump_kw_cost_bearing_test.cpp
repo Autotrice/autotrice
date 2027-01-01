@@ -1,4 +1,4 @@
-// PUMP-COST-KW / PUMP-KW-MANUAL: a Pump/PumpAll `KW$` that carries a cost or a cast permission is granted as its
+// A Pump/PumpAll `KW$` that carries a cost or a cast permission is granted as its
 // shape parser reads it. The forms whose rules the server actually runs from the granted copy are supported (a
 // battlefield Equip, and the PumpZone$ Graveyard cast permissions the FlashbackGrantHandler records); every other
 // cost-bearing family reports a `pump-kw-manual:<family>` reason so the support badge tells the player to apply the
@@ -96,7 +96,7 @@ TEST(PumpKwCostBearing, EquipAndGraveyardPermissionsAreAutomatedAndFlashStaysMan
     EXPECT_TRUE(linkReasons(flash).isEmpty());
     EXPECT_TRUE(manualReasonsOf(flash).contains(QStringLiteral("pump-kw-manual:Flash")))
         << manualReasonsOf(flash).join(',').toStdString();
-    // GRAVEYARD-KEYWORDS: the FlashbackGrantHandler records these cast permissions in the play book, and the
+    // The FlashbackGrantHandler records these cast permissions in the play book, and the
     // existing simulation tests (t8_470, t8_553, t8_555, t8_556) cast with them.
     const std::string base = "Pump | ValidTgts$ Card.YouOwn | TgtZone$ Graveyard | PumpZone$ Graveyard | KW$ ";
     for (const char *kw :

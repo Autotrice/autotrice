@@ -483,7 +483,7 @@ TEST_F(CommanderRulesTest, UnflaggedDeckStillFallsBackToBannerCard)
     EXPECT_EQ(zone(playerA, ZoneNames::COMMAND)->getCards().first()->getName(), COMMANDER_A);
 }
 
-// Cockatrice decks conventionally keep the commander in the sideboard, unmarked (#141).
+// Cockatrice decks conventionally keep the commander in the sideboard, unmarked.
 std::string sideboardDeck(const QStringList &sideboard)
 {
     DeckList deck;
@@ -542,7 +542,7 @@ TEST_F(CommanderRulesTest, SideboardLegendsAreTheCommandersWhenScriptsSayWhichCa
 
 TEST_F(CommanderRulesTest, SideboardCompanionStaysOutOfCommandZoneWhenCommanderIsAlsoThere)
 {
-    // #3886: companions are legendary creatures too, so the sideboard must not treat one as a second commander.
+    // Companions are legendary creatures too, so the sideboard must not treat one as a second commander.
     server.hasLibrary = true;
     server.library.addScript("atraxa",
                              QString("Name:%1\nTypes:Legendary Creature Phyrexian Angel Horror\n").arg(COMMANDER_A));
@@ -843,7 +843,7 @@ TEST_F(CommanderRulesTest, DesignationsNeedCommanderRules)
     startGame(false);
     EXPECT_EQ(setDesignation(playerA, Command_SetDesignation::MONARCH, playerA->getPlayerId()),
               Response::RespFunctionNotAllowed);
-    // #2282: poison counters are not a Commander rule (CR 122.1f); every game has one.
+    // Poison counters are not a Commander rule (CR 122.1f); every game has one.
     EXPECT_NE(playerA->getPoisonCounterId(), -1);
 }
 

@@ -524,7 +524,7 @@ TEST_F(RepeatEachTest, RememberDiscardedRunsForEachPlayer)
     EXPECT_EQ(handSize(players[1]), 0);
 }
 
-/// A life total read after an earlier link of the same pass is still right when that link leaves life alone (#2672).
+/// A life total read after an earlier link of the same pass is still right when that link leaves life alone.
 TEST_F(RepeatEachTest, ALifeTotalReadAfterADrawIsEachPlayersOwn)
 {
     startGame();

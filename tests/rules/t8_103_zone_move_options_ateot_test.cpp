@@ -78,7 +78,7 @@ TEST(T8_103ZoneMoveOptionsAtEot, PumpReturnsThePermanentAtTheEndStep)
 
 TEST(T8_103ZoneMoveOptionsAtEot, EffectCombatFormAtEotStaysManual)
 {
-    // t8-624: the Effect link reads Exile / Sacrifice / Destroy; the combat forms are still manual.
+    // The Effect link reads Exile / Sacrifice / Destroy; the combat forms are still manual.
     const QStringList why = reasons(
         "Effect | StaticAbilities$ CanAttack | AtEOT$ ExileCombat",
         "SVar:CanAttack:Mode$ CanAttackDefender | ValidCard$ Card.EffectSource | Description$ It can attack.\n");

@@ -278,7 +278,7 @@ TEST_F(ChangeZoneSourceTooTest, BothReturnToHandAndUndoPutsBothBack)
     };
     expectBothBack();
 
-    // #2124: the undo restores the whole game state, so the ability that came back still knows its source. Resolving
+    // The undo restores the whole game state, so the ability that came back still knows its source. Resolving
     // it again moves both again (never the target alone), and a second undo puts both back.
     ASSERT_FALSE(me->getZones().value(ZoneNames::STACK)->getCards().isEmpty());
     token = me->getZones().value(ZoneNames::STACK)->getCards().last();

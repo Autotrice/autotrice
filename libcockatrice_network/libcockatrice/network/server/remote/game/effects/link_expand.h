@@ -54,7 +54,7 @@ struct ExpansionState
     const TriggerEventRecord *offerEvent = nullptr;
     PromptCursor *prompts = nullptr; ///< answers are read from here; must be set
     GameEventStorage *ges = nullptr; ///< gets what a choice announces (a random Charm mode); must be set
-    /// #4646: trigger events and announcements the expansion planned (resolvesegment::SegmentContext::deferredNotes).
+    /// trigger events and announcements the expansion planned (resolvesegment::SegmentContext::deferredNotes).
     /// Planning can still pause or refuse, so nothing here reaches the table until the segment commits.
     QList<std::function<void(GameEventStorage &)>> deferredNotes;
     bool canAsk = false; ///< false when the caller gave no cursor, so a question refuses the resolve
@@ -124,36 +124,36 @@ struct ExpansionState
     QList<std::shared_ptr<guardedeffect::BranchGate>> branchGates = {};
     QList<std::pair<Server_Player *, rules::ManaPool>> unlessPayments = {};
     QMap<int, rules::ManaPool> unlessPoolLeft = {};
-    /// t8-818c: payer id -> graveyard cards the unless payments planned so far exile (a later Repeat pass must not
+    /// Payer id -> graveyard cards the unless payments planned so far exile (a later Repeat pass must not
     /// count or offer them again).
     QMap<int, int> unlessGraveTaken = {};
     int unlessQuestions = 0;
     TempChooser tempChooser = {};
-    /// t8-796a: false while expanding the one link a plan reached late: its UnlessCost$ is asked now, with the picked
+    /// False while expanding the one link a plan reached late: its UnlessCost$ is asked now, with the picked
     /// number visible (expansionRemembered), instead of being recorded as a late link again.
     bool lateUnlessAllowed = true;
-    /// #4241: the one Repeat a plan reached late, after the number its gate or loop count reads was picked: it
+    /// The one Repeat a plan reached late, after the number its gate or loop count reads was picked: it
     /// reads that number from expansionRemembered. Every other Repeat, and every RepeatEach, GenericChoice and
     /// TwoPiles, sees its gate as before.
     bool lateRepeatGate = false;
-    /// UNLESS-MEMORY (#2882): the targeted spell's controller (and target) for a late unless whose payer is
+    /// The targeted spell's controller (and target) for a late unless whose payer is
     /// `TargetedController`, read from the link's targets when the plan reaches it.
     Server_Player *lateTargetedPayer = nullptr;
     Server_Card *lateTargetedTargetCard = nullptr;
     Server_Player *lateTargetedTargetController = nullptr;
     Server_Player *lateTargetedTargetPlayer = nullptr;
-    /// t8-796c: the next link expandLink takes is a RepeatEach pass body the chain walk judged (its picker is the
+    /// The next link expandLink takes is a RepeatEach pass body the chain walk judged (its picker is the
     /// payer), so its late unless may sit on a store link. Only that link reads it, not the links behind it.
     bool unlessPerPassNext = false;
-    /// t8-796a: the late link's SubAbility$ links already sit in the chain, so they are not expanded again.
+    /// The late link's SubAbility$ links already sit in the chain, so they are not expanded again.
     bool noFollowSubs = false;
-    /// t8-995b: the stored answers this expansion has taken, for a segment that expands a link late and counts them.
+    /// The stored answers this expansion has taken, for a segment that expands a link late and counts them.
     int answersTaken = 0;
-    /// t8-1008: true while the arms of a Branch planned after a pause (rules::branchPausable) are expanded: a plain
+    /// True while the arms of a Branch planned after a pause (rules::branchPausable) are expanded: a plain
     /// Optional$ "may" on an arm link is not asked here but tagged `OptionalLateDescription`, and asked by the plan
     /// once the Branch's gate is read on the live board (CR 608.2c, 608.2d).
     bool lateOptionalArm = false;
-    /// t8-796b: the caster's energy the plan so far holds (what earlier planned links gave or took), for the late link:
+    /// The caster's energy the plan so far holds (what earlier planned links gave or took), for the late link:
     /// its chain starts empty, so the earlier links are not summed from it.
     int plannedEnergyBase = 0;
 
@@ -217,7 +217,7 @@ inline void commitLate(resolvesegment::SegmentContext &seg, const ExpansionState
     if (state.halted) {
         return; // the plan stops here: what the expansion counted is not planned
     }
-    seg.deferredNotes.append(state.deferredNotes); // #4646: they run when the segment commits
+    seg.deferredNotes.append(state.deferredNotes); // They run when the segment commits
     seg.rollsPlanned = state.rollsPlanned;
     seg.offersPlanned = state.offersPlanned;
     seg.randomCharmsPlanned = state.randomCharmsPlanned;

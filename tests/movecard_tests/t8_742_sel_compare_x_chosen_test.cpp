@@ -1,5 +1,5 @@
 /** @file t8_742_sel_compare_x_chosen_test.cpp
- *  @brief t8-742: stat filters compared with the number a permanent chose as it entered. Scripts are made-up copies
+ *  @brief Stat filters compared with the number a permanent chose as it entered. Scripts are made-up copies
  *         in Forge syntax; the real scripts are read from FORGE_CARDSFOLDER.
  *  @ingroup Tests
  */

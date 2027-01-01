@@ -296,7 +296,7 @@ TEST(ForgeCoverage, Report)
                     }
                     ++tgtLines;
                     const QString value = line.param(QStringLiteral("ValidTgts")).trimmed();
-                    // Audit fix (W10-SELECTOR-BLOCKING-AND-AUDIT): ValidTgts$ may name players (`Player`, `Opponent`,
+                    // Audit fix: ValidTgts$ may name players (`Player`, `Opponent`,
                     // `Player.Opponent`, `Any`). Audit with the same TargetSpec parser targeting uses at runtime, so
                     // player nouns it reads count as supported and every form it refuses still shows as a gap.
                     const TargetSpec spec = TargetSpec::parse(value, true);

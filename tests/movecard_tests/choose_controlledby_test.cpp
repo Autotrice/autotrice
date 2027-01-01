@@ -320,7 +320,7 @@ TEST_F(ChooserCardsTest, SupportCheckAcceptsChooserYouAndNeighbours)
     for (const char *who : {"Remembered", "Opponent"}) {
         EXPECT_FALSE(reasons(who).isEmpty()) << who;
     }
-    // Left and Right name the chooser's neighbour (#2578), never the chooser's own cards.
+    // Left and Right name the chooser's neighbour, never the chooser's own cards.
     for (const char *who : {"Left", "Right"}) {
         EXPECT_TRUE(reasons(who).isEmpty()) << who;
         const rules::ChooseCardSpec spec = rules::ChooseCardSpec::parse(ScriptAbility::parse(

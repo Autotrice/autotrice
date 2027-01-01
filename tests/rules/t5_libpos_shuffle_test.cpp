@@ -130,7 +130,7 @@ TEST(T5LibposShuffle, ChangeZoneAllShuffleThenDrawIsSupported)
 
 TEST(T5LibposShuffle, ChangeZoneAllShuffleBeforeALibraryReadStaysManual)
 {
-    // #2803: the resolver pauses before a dig, so it reads the shuffled library (Diminishing Returns).
+    // The resolver pauses before a dig, so it reads the shuffled library (Diminishing Returns).
     EXPECT_TRUE(supported("ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Library | "
                           "Shuffle$ True | SubAbility$ DBDig",
                           "SVar:DBDig:DB$ Dig | Defined$ You | DigNum$ 1 | ChangeNum$ All | "

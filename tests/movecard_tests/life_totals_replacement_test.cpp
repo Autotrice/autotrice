@@ -1,5 +1,5 @@
 /** @file life_totals_replacement_test.cpp
- *  @brief LIFE-TOTALS: SetLife, ExchangeLife and Poison respect life and player-counter replacement effects.
+ *  @brief SetLife, ExchangeLife and Poison respect life and player-counter replacement effects.
  *  @ingroup Tests
  */
 

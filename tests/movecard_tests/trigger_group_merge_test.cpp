@@ -1,5 +1,5 @@
 /** @file trigger_group_merge_test.cpp
- *  @brief #1748: merging repeated trigger offers already on the stack into one group (Command_ResolveCard.merge),
+ *  @brief Merging repeated trigger offers already on the stack into one group (Command_ResolveCard.merge),
  *         and undo through a merge. Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -87,7 +87,7 @@ const char *kScripts[][2] = {
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
      "TriggerZones$ Battlefield | ResolvedLimit$ 2 | Execute$ TrigLife | TriggerDescription$ Resolved limit.\n"
      "SVar:TrigLife:DB$ Draw | NumCards$ 1\n"},
-    // #2018: a watcher whose trigger asks its controller a question, and a permanent with an activated ability.
+    // A watcher whose trigger asks its controller a question, and a permanent with an activated ability.
     {"watcher_c",
      "Name:Test Watcher C\nManaCost:1 G\nTypes:Enchantment\n"
      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | "
@@ -95,7 +95,7 @@ const char *kScripts[][2] = {
      "SVar:TrigChoose:DB$ GenericChoice | Defined$ You | Choices$ DBOne,DBTwo\n"
      "SVar:DBOne:DB$ Draw | NumCards$ 1 | SpellDescription$ Draw one.\n"
      "SVar:DBTwo:DB$ Draw | NumCards$ 2 | SpellDescription$ Draw two.\n"},
-    // OPTIONAL-DECIDER-MERGE: an opponent's creature entering offers that player (the decider) the choice; the
+    // An opponent's creature entering offers that player (the decider) the choice; the
     // ability is still controlled by this enchantment's controller.
     {"watcher_e", "Name:Test Watcher E\nManaCost:1 G\nTypes:Enchantment\n"
                   "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.OppCtrl | "
@@ -370,7 +370,7 @@ TEST_F(TriggerMergeFixture, ADifferentScriptDoesNotMerge)
         }
     }
     ASSERT_NE(firstA, nullptr);
-    // #2018: a merge joins only a contiguous run of its own group; the B offer between the two A offers stops it.
+    // A merge joins only a contiguous run of its own group; the B offer between the two A offers stops it.
     GameEventStorage ges;
     EXPECT_EQ(merge(players[0], firstA, ges), Response::RespContextError);
     EXPECT_EQ(offers(players[0]).size(), 4) << "A, B, A, B: every offer keeps its place";
@@ -546,7 +546,7 @@ TEST_F(TriggerMergeFixture, WithdrawingAKeptDeclinedOfferRemovesTheWholeToken)
 
 } // namespace
 
-// #2018: a merge never moves an offer past a spell on the stack (CR 405.5).
+// A merge never moves an offer past a spell on the stack (CR 405.5).
 TEST_F(TriggerMergeFixture, MergeDoesNotReachPastASpellOnTheStack)
 {
     startGame();
@@ -563,7 +563,7 @@ TEST_F(TriggerMergeFixture, MergeDoesNotReachPastASpellOnTheStack)
     EXPECT_EQ(offers(players[0]).size(), 2) << "both offers keep their places around the spell";
 }
 
-// #2018: an offer an undo can still reach (a member already resolved from it) is not merged, so undoing that resolve
+// An offer an undo can still reach (a member already resolved from it) is not merged, so undoing that resolve
 // still finds its token.
 TEST_F(TriggerMergeFixture, AnOfferAnUndoCanStillReachStaysApart)
 {
@@ -593,7 +593,7 @@ TEST_F(TriggerMergeFixture, AnOfferAnUndoCanStillReachStaysApart)
     EXPECT_EQ(group->getOfferCount(), 2) << "the undo found its token and put the member back";
 }
 
-// #2600: an OptionalDecider$ offer is held on the decider's stack while the ability's controller is another player.
+// An OptionalDecider$ offer is held on the decider's stack while the ability's controller is another player.
 // An undo the decider can take must still keep the offer out of a merge, just as for the controller's own stack.
 TEST_F(TriggerMergeFixture, ADecidersOfferAnUndoCanStillReachStaysApart)
 {
@@ -626,7 +626,7 @@ TEST_F(TriggerMergeFixture, ADecidersOfferAnUndoCanStillReachStaysApart)
     EXPECT_EQ(group->getOfferCount(), 2) << "the decider's undo found its token and put the member back";
 }
 
-// #2018: the walk follows the game-wide stack order, so an opponent's spell between two offers keeps them apart.
+// The walk follows the game-wide stack order, so an opponent's spell between two offers keeps them apart.
 TEST_F(TriggerMergeFixture, AnOpponentsSpellBetweenTheOffersStopsTheMerge)
 {
     startGame();
@@ -648,7 +648,7 @@ TEST_F(TriggerMergeFixture, AnOpponentsSpellBetweenTheOffersStopsTheMerge)
     EXPECT_EQ(offers(players[0]).size(), 2) << "both offers keep their places around the opponent's spell";
 }
 
-// #2018: an activated ability is not part of the group, so it stops the walk like a spell does.
+// An activated ability is not part of the group, so it stops the walk like a spell does.
 TEST_F(TriggerMergeFixture, AnActivatedAbilityBetweenTheOffersStopsTheMerge)
 {
     startGame();
@@ -677,7 +677,7 @@ TEST_F(TriggerMergeFixture, AnActivatedAbilityBetweenTheOffersStopsTheMerge)
     EXPECT_EQ(tokens[2]->getOfferCount(), 1);
 }
 
-// #2018: an offer paused on its controller's question is never taken in by a merge, nor is it the survivor, so the
+// An offer paused on its controller's question is never taken in by a merge, nor is it the survivor, so the
 // question still finds its card.
 TEST_F(TriggerMergeFixture, AnOfferWaitingOnAnAnswerIsNotMergedAway)
 {
@@ -713,7 +713,7 @@ TEST_F(TriggerMergeFixture, AnOfferWaitingOnAnAnswerIsNotMergedAway)
     EXPECT_EQ(game->getPendingResolve()->cardId, group->getId());
 }
 
-// #2018: offers that a resolve still in undo reach put on the stack merge, and undoing that resolve takes their
+// Offers that a resolve still in undo reach put on the stack merge, and undoing that resolve takes their
 // members back out of the group they joined.
 TEST_F(TriggerMergeFixture, OffersMadeByAnUndoableResolveMergeAndThatUndoStillTakesThemBack)
 {
@@ -755,7 +755,7 @@ TEST_F(TriggerMergeFixture, OffersMadeByAnUndoableResolveMergeAndThatUndoStillTa
     EXPECT_EQ(counts.value("Test Maker"), 1) << "the Maker's offer is back";
 }
 
-// #2018: resolve a member, try to merge its token away, then undo to that resolve's point: the merge was refused, so
+// Resolve a member, try to merge its token away, then undo to that resolve's point: the merge was refused, so
 // the undo still finds the token it names.
 TEST_F(TriggerMergeFixture, AMergeThatWouldTakeInATokenAnUndoNamesIsRefused)
 {

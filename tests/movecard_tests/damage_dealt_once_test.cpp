@@ -1,5 +1,5 @@
 /** @file damage_dealt_once_test.cpp
- *  @brief Mode$ DamageDealtOnce (TRIG-DAMAGE-ONCE): one offer per source per damage deal, DamageAmount summed. Real
+ *  @brief Mode$ DamageDealtOnce: one offer per source per damage deal, DamageAmount summed. Real
  * Forge scripts need FORGE_CARDSFOLDER.
  *  @ingroup Tests
  */

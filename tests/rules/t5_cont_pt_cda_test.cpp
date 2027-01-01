@@ -59,7 +59,7 @@ TEST(T5ContPtCdaTest, CdaKeywordGrantIsReadInEveryZone)
 }
 
 // The CDA flag is only a marker: a keyword the server cannot grant is still named as the blocker.
-// Firebending:N is a shown keyword since #2097, so an unknown keyword stands in for the unread one.
+// Firebending:N is a shown keyword, so an unknown keyword stands in for the unread one.
 TEST(T5ContPtCdaTest, CdaKeywordTheServerCannotGrantStillNamesIt)
 {
     const QStringList reasons =

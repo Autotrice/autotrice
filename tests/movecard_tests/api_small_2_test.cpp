@@ -1,5 +1,5 @@
 /** @file api_small_2_test.cpp
- *  @brief API-SMALL-2: Learn (rummage and sideboard Lesson), EachDamage and RemoveFromCombat, with the real scripts
+ *  @brief Learn (rummage and sideboard Lesson), EachDamage and RemoveFromCombat, with the real scripts
  *         of Cram Session, Band Together, Reconnaissance and Gustcloak Harrier, undo and reconnect.
  *  @ingroup Tests
  */

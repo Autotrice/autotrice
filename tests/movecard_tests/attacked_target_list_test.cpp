@@ -1,5 +1,5 @@
 /** @file attacked_target_list_test.cpp
- *  @brief ATTACKED-TARGET-LIST: AttackedTarget$ limits the declaration's attacker lists and counts
+ *  @brief AttackedTarget$ limits the declaration's attacker lists and counts
  *         (TriggeredAttackers, TriggerObjectsAttackers$, ValidAttackersAmount$) and a trigger-doubler copy
  *         keeps the named attackers. Uses made-up scripts only.
  *  @ingroup Tests
@@ -404,7 +404,7 @@ TEST_F(AttackedTargetListTest, MixedAttackCardPowerCountsOnlyMatchedAttackers)
     EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), deckBefore - 5);
 }
 
-// #2901: a trigger-doubler copy keeps the matched attackers list too.
+// A trigger-doubler copy keeps the matched attackers list too.
 TEST_F(AttackedTargetListTest, MixedAttackCardPowerDoublerKeepsMatchedAttackers)
 {
     startGame();
@@ -475,7 +475,7 @@ TEST_F(AttackedTargetListTest, MixedAttackGreatestCardPowerCountsOnlyMatchedAtta
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCard(topBrute->getId()), nullptr);
 }
 
-// #2901: TriggerObjectsAttackers$Valid keeps the full declaration list (not narrowed by ValidAttackers$).
+// TriggerObjectsAttackers$Valid keeps the full declaration list (not narrowed by ValidAttackers$).
 TEST_F(AttackedTargetListTest, MixedAttackTriggerObjectsAttackersValidKeepsAllAttackers)
 {
     startGame();

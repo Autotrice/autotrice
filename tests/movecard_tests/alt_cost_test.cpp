@@ -97,11 +97,11 @@ const char *kScripts[][2] = {
                   "EffectZone$ All | Cost$ Reveal<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
     {"kick", "Name:Test Kick\nManaCost:2 G\nTypes:Instant\nK:Kicker:1\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
              "EffectZone$ All | Cost$ G\nA:SP$ Draw | NumCards$ 1\n"},
-    // ALT-COST-DESC: StackDescription$ is Forge's text for the stack, not a part of the cost.
+    // StackDescription$ is Forge's text for the stack, not a part of the cost.
     {"stackalt", "Name:Test Stack Alt\nManaCost:2 U\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
                  "EffectZone$ All | Cost$ U | StackDescription$ If the {U} cost was paid, draw a card.\n"
                  "A:SP$ Draw | NumCards$ 1\n"},
-    // SHOAL-X: the exiled card's mana value is the announced X, read back by the effect as Count$xPaid.
+    // The exiled card's mana value is the announced X, read back by the effect as Count$xPaid.
     {"blue2", "Name:Test Blue Two\nManaCost:1 U\nTypes:Enchantment\n"},
     {"shoal", "Name:Test Shoal\nManaCost:3 U\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
               "EffectZone$ All | Cost$ ExileFromHand<1/Card.Enchantment+cmcEQX/enchantment card> | Announce$ X | "
@@ -120,9 +120,9 @@ const char *kScripts[][2] = {
                     "SVar:GiftAbility:DB$ Draw | Defined$ Promised | NumCards$ 1 | GiftDescription$ a card\n"
                     "A:SP$ Draw | NumCards$ 1\n"},
     {"golem", "Name:Test Harmony Golem\nManaCost:1\nTypes:Artifact Creature Golem\nPT:1/1\n"},
-    // KW-HARMONIZE: cast from the graveyard for the Harmonize cost, exiling the spell when it leaves the stack.
+    // Cast from the graveyard for the Harmonize cost, exiling the spell when it leaves the stack.
     {"harmonize", "Name:Test Harmonize\nManaCost:5 G\nTypes:Sorcery\nK:Harmonize:3 G\nA:SP$ Draw | NumCards$ 1\n"},
-    // KW-SNEAK: an alternative cost usable during declare blockers by returning an unblocked attacker.
+    // An alternative cost usable during declare blockers by returning an unblocked attacker.
     {"sneak", "Name:Test Sneak\nManaCost:3 U\nTypes:Creature Human Ninja\nPT:2/2\nK:Sneak:1 U\n"},
     {"sneaksorc", "Name:Test Sneak Spell\nManaCost:2 U\nTypes:Sorcery\nK:Sneak:U\nA:SP$ Draw | NumCards$ 1\n"},
     // A permanent that grants a cost to other spells (Rooftop Storm).
@@ -341,7 +341,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -932,7 +932,7 @@ TEST_F(AltCostTest, InvigorateNeedsAForest)
     EXPECT_TRUE(paid.hasIssueContaining("condition isn't met"));
 }
 
-// ALTCOST-SVAR: CheckSVar$ and CheckSecondSVar$ must both hold (Refreshing Rain: an opponent controls a Swamp and you
+// CheckSVar$ and CheckSecondSVar$ must both hold (Refreshing Rain: an opponent controls a Swamp and you
 // control a Forest; Massacre: an opponent controls a Plains and you control a Swamp).
 TEST_F(AltCostTest, TwoSVarConditionsBothTrueFreeAndUndone)
 {
@@ -1018,7 +1018,7 @@ TEST_F(AltCostTest, SacrificeAsksWhichPermanentAndUndoBringsItBack)
     EXPECT_NE(zone(p, ZoneNames::TABLE)->getCard(bear->getId()), nullptr);
 }
 
-// #3563: the snapshot of the sacrificed creature holds its pump, so the undo gives it back once and not twice.
+// The snapshot of the sacrificed creature holds its pump, so the undo gives it back once and not twice.
 TEST_F(AltCostTest, UndoingASacrificeForACostGivesThePumpBackOnce)
 {
     startGame();
@@ -1332,7 +1332,7 @@ QList<Event_GameLogNotice> exileNotices(const GameEventStorage &ges)
     return result;
 }
 
-// #2718 / T8-641: a cost a permanent grants to other spells is not the card's own: it offers no alternative cost, and
+// A cost a permanent grants to other spells is not the card's own: it offers no alternative cost, and
 // the payment reads the grant for the spells the line names.
 TEST_F(AltCostTest, ACostGrantedToOtherSpellsIsReadOnlyForTheSpellsItNames)
 {
@@ -1342,7 +1342,7 @@ TEST_F(AltCostTest, ACostGrantedToOtherSpellsIsReadOnlyForTheSpellsItNames)
     EXPECT_EQ(storm.alt_costs_size(), 0) << "the cost is not for casting this card";
     const rules::CardScriptLibrary::Lookup found = server.library.find(QStringLiteral("Test Storm"));
     ASSERT_NE(found.script, nullptr);
-    // T8-641: the cost it grants to Bears is read at payment, so the script is no longer vetoed.
+    // The cost it grants to Bears is read at payment, so the script is no longer vetoed.
     EXPECT_FALSE(rules::checkSupport(found.script->faces.first()).vetoed);
 
     put(players[0], "Test Storm");
@@ -1366,7 +1366,7 @@ TEST_F(AltCostTest, ASpellTheGrantingLineDoesNotNameKeepsItsManaCost)
     EXPECT_EQ(pool(players[0], "g"), 0);
 }
 
-// ALT-COST-ADVERTISE: the card preview lists the spell's alternative costs, readable or not.
+// The card preview lists the spell's alternative costs, readable or not.
 TEST_F(AltCostTest, CardSupportAdvertisesTheAlternativeCosts)
 {
     startGame();
@@ -1416,7 +1416,7 @@ TEST_F(AltCostTest, RealScriptsAdvertiseTheirAlternativeCost)
     }
 }
 
-// ALT-COST-ADVERTISE: paying the alternative cost puts a notice in the game log; the full mana cost and a preview
+// Paying the alternative cost puts a notice in the game log; the full mana cost and a preview
 // don't.
 TEST_F(AltCostTest, PayingTheAlternativeCostSendsALogNotice)
 {
@@ -1449,7 +1449,7 @@ TEST_F(AltCostTest, PayingTheManaCostSendsNoAltNotice)
     EXPECT_TRUE(altNotices(ges).isEmpty());
 }
 
-// KW-HARMONIZE: cast from the graveyard for the Harmonize cost, tapping a creature to reduce it by its power, then
+// Cast from the graveyard for the Harmonize cost, tapping a creature to reduce it by its power, then
 // exiling the spell instead of putting it in the graveyard.
 
 TEST_F(AltCostTest, HarmonizeIsPricedFromTheGraveyard)
@@ -1732,7 +1732,7 @@ TEST_F(AltCostTest, HarmonizeWithNoCreatureToTapPaysTheCostAsIs)
     EXPECT_EQ(pool(p, "g"), 0) << "{3 G} is four mana";
 }
 
-// KW-SNEAK: an alternative cost usable only during the declare blockers step, returning an unblocked attacker.
+// An alternative cost usable only during the declare blockers step, returning an unblocked attacker.
 
 TEST_F(AltCostTest, SneakIsRefusedOutsideTheDeclareBlockersStep)
 {
@@ -1939,7 +1939,7 @@ TEST_F(AltCostTest, SneakEnterUsesTheCastersPermanentNotAnOpponentsCardWithTheSa
     EXPECT_TRUE(game->getCombat().getNinjutsuDefenders().isEmpty()) << "the pending defender was used";
 }
 
-// CAST-OPTION: the cast-option list is the one record used for pricing, client offers and stack-leave.
+// The cast-option list is the one record used for pricing, client offers and stack-leave.
 namespace
 {
 QStringList optionKeys(const QList<serverrules::CastOption> &options)

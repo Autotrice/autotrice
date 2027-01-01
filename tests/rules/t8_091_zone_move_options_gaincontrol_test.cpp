@@ -1,4 +1,4 @@
-// ZONE-MOVE-OPTIONS: `GainControl$` is carried by the shared ZoneMoveSpec and judged once by the shared
+// `GainControl$` is carried by the shared ZoneMoveSpec and judged once by the shared
 // GainControl reader. Only a move onto the battlefield can change controllers. The caster (`True` / `You`) is
 // always read; a targeted or Defined$ card leaving a graveyard also reads the single-player forms the server's
 // defined resolver names, because that move is planned through its named-taker path.
@@ -124,7 +124,7 @@ TEST(T8ZoneMoveOptionsGainControl, DigUntilOffTheBattlefieldStaysManual)
 
 TEST(T8ZoneMoveOptionsGainControl, DigGainControlOntoTheBattlefieldIsSupportedElsewhereStaysManual)
 {
-    // t8-654: the Dig handler puts the picked cards on the caster's battlefield; no other destination is read.
+    // The Dig handler puts the picked cards on the caster's battlefield; no other destination is read.
     const QStringList onto =
         linkReasons("Dig | DigNum$ 2 | ChangeNum$ All | DestinationZone$ Battlefield | GainControl$ True");
     EXPECT_FALSE(has(onto, "param:Dig.GainControl")) << onto.join(',').toStdString();

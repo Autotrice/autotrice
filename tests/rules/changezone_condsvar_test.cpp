@@ -1,4 +1,4 @@
-// CHANGEZONE-CONDSVAR: a ChangeZone link carries the resolver's generic ConditionCheckSVar$ gate (REG-COND-SVAR rules).
+// A ChangeZone link carries the resolver's generic ConditionCheckSVar$ gate (REG-COND-SVAR rules).
 // Scripts below are made up in Forge's shapes.
 
 #include <gtest/gtest.h>
@@ -42,7 +42,7 @@ TEST(ChangeZoneCondSVar, KickerCountGateOnSecondSearchIsSupported)
 
 TEST(ChangeZoneCondSVar, OptionalWithGateIsReadOnTheFirstLink)
 {
-    // #2723: nothing before the link can change the count, so the "may" can be asked beside the gate.
+    // Nothing before the link can change the count, so the "may" can be asked beside the gate.
     const QStringList r =
         reasonsOf("Name:Test Opt\nManaCost:2\nTypes:Sorcery\n"
                   "A:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Land | "
@@ -75,7 +75,7 @@ TEST(ChangeZoneCondSVar, SelfMoveAcceptsMandatory)
 
 TEST(ChangeZoneCondSVar, ActivatedMoveWithGateStaysManual)
 {
-    // #2218: the link resolver measures an activated ChangeZone's gate before the move, so a readable gate is
+    // The link resolver measures an activated ChangeZone's gate before the move, so a readable gate is
     // supported.
     const QStringList r = reasonsOf("Name:Test Act\nManaCost:2\nTypes:Artifact\n"
                                     "A:AB$ ChangeZone | Cost$ T | Origin$ Graveyard | Destination$ Hand | "

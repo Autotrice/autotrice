@@ -269,7 +269,7 @@ TEST_F(ActivationPhasesRestTest, AutomationOffNeverRefuses)
 
 TEST_F(ActivationPhasesRestTest, AfterBlockersNeedsTheBlocksLockedFromDeclareBlockersToEndOfCombat)
 {
-    // #1910: "only during combat after blockers are declared". With no attackers the declare blockers step is skipped
+    // "only during combat after blockers are declared". With no attackers the declare blockers step is skipped
     // (CR 508.8), and priority comes only once the blocks are declared (CR 509), so neither that step before the
     // blocks are locked, nor main phase 2 or the end step, counts.
     startGame();

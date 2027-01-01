@@ -53,7 +53,7 @@ const char *kScripts[][2] = {
     {"golem", "Name:Test Golem\nManaCost:4\nTypes:Creature Golem\nPT:4/4\n"},
     {"snake", "Name:Test Snake\nManaCost:1 G\nTypes:Creature Snake\nPT:1/1\nK:Deathtouch\n"},
     {"leech", "Name:Test Leech\nManaCost:2 G\nTypes:Creature Leech\nPT:2/2\nK:Lifelink\n"},
-    // T8-914: "another creature you control dies: it deals damage equal to its power to target player".
+    // "another creature you control dies: it deals damage equal to its power to target player".
     {"avenger",
      "Name:Test Avenger\nManaCost:5 R R\nTypes:Creature Avatar\nPT:5/5\n"
      "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.YouCtrl+Other | "

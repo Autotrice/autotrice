@@ -156,7 +156,7 @@ TEST(ChangezoneChangenumExprSpecTest, TestLtbChooseOpponentPlainsSearch)
         "SVar:Y:Count$Valid Land.YouCtrl\n"
         "SVar:Z:SVar$X/Minus.1\n");
     // Read end to end: the opponent is chosen through ChoosePlayer with a withMoreLandsThanYou choice, and X reads
-    // that chosen player (Count$Valid Land.ChosenCtrl). The first search's NoShuffle$ True is read since #2159: the
+    // that chosen player (Count$Valid Land.ChosenCtrl). The first search's NoShuffle$ True is read: the
     // search handler skips its own shuffle (library_search_handler reads spec.noShuffle) and the script's later
     // search does the shuffling, as in Forge.
     ASSERT_EQ(s.abilities.size(), 1);

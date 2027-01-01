@@ -74,8 +74,8 @@ TEST(TrigPhasePlayerParams, CheckDefinedPlayerReadsTheTrackedDesignations)
 
 TEST(TrigPhasePlayerParams, CheckDefinedPlayerKeepsWordsTheServerCannotJudge)
 {
-    // Not a designation: a remembered player on their own stays manual (their counters are read since t8-771, the
-    // most life since #2487, the crime history since #2541, the most-of-type gate since the player-filter slice: each
+    // Not a designation: a remembered player on their own stays manual (their counters are read, the
+    // most life, the crime history, the most-of-type gate since the player-filter slice: each
     // is judged by phaseGateHolds).
     const QStringList unsupported = {"Mode$ Always | CheckDefinedPlayer$ Player.IsRemembered | IsPresent$ Card.Self | "
                                      "Execute$ X"};
@@ -139,7 +139,7 @@ TEST(TrigPhasePlayerParams, PhaseStepsCoverEveryForm)
     EXPECT_EQ(mains.phase, 3);
     EXPECT_EQ(mains.secondPhase, 9);
     // A step no one has priority in: Untap is only read for a line the server runs there, Cleanup now runs its
-    // triggers, so an ordinary line is read there too (t8-500).
+    // triggers, so an ordinary line is read there too.
     const TriggerSpec cleanup = specOf("Mode$ Phase | Phase$ Cleanup | Execute$ X");
     EXPECT_EQ(cleanup.phase, 11);
     EXPECT_TRUE(cleanup.unsupported.isEmpty()) << cleanup.unsupported.join(",").toStdString();

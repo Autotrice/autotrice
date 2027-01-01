@@ -90,7 +90,7 @@ const char *kScripts[][2] = {
     {"shifter", "Name:Test Shifter\nManaCost:2\nTypes:Creature Shapeshifter\nPT:1/1\nK:Changeling\n"},
     {"forest", "Name:Test Forest\nTypes:Basic Land Forest\n"},
     {"goblin", "Name:Test Goblin\nManaCost:R\nTypes:Creature Goblin\nPT:1/1\n"},
-    // t8-925: Banner of Kinship's own text, and the same with the counter amount made up.
+    // Banner of Kinship's own text, and the same with the counter amount made up.
     {"banner", "Name:Test Banner\nManaCost:5\nTypes:Artifact\n"
                "R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ChooseCT | "
                "ReplacementResult$ Updated | Description$ As this enters, choose a creature type.\n"
@@ -133,7 +133,7 @@ const char *kScripts[][2] = {
                "A:SP$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBNext\n"
                "SVar:DBNext:DB$ GainLife | LifeAmount$ X\n"
                "SVar:X:Count$Valid Permanent.ChosenType+YouCtrl/Times.2\n"},
-    // t8-823: a random type from the targeted player's deck, then the life it counts.
+    // A random type from the targeted player's deck, then the life it counts.
     {"jaguar", "Name:Test Jaguar\nManaCost:2\nTypes:Sorcery\n"
                "A:SP$ ChooseType | ValidTgts$ Opponent | AtRandom$ True | Type$ CreatureInTargetedDeck | "
                "SubAbility$ DBNext\n"
@@ -653,7 +653,7 @@ TEST_F(ChooseTypeSpellTest, TheRealScriptsOfTheShape)
     }
 }
 
-// Coordinated Barrage and Roar of the Crowd count X after the type is chosen (#2083).
+// Coordinated Barrage and Roar of the Crowd count X after the type is chosen.
 TEST_F(ChooseTypeSpellTest, RoarOfTheCrowdDealsDamageCountedByTheChosenType)
 {
     if (realScript("r/roar_of_the_crowd.txt").isEmpty()) {
@@ -715,7 +715,7 @@ TEST_F(ChooseTypeSpellTest, PactOfTheSerpentCountsTheTargetPlayersCreatures)
 
 } // namespace
 
-// t8-925: `R:Event$ Moved ... ReplaceWith$ <ChooseType | SubAbility$ PutCounter>` (Banner of Kinship).
+// `R:Event$ Moved ... ReplaceWith$ <ChooseType | SubAbility$ PutCounter>` (Banner of Kinship).
 namespace
 {
 /// Puts a card in hand and moves it to the battlefield with a client's move, so the enter replacements run.

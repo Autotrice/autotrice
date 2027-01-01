@@ -1,4 +1,4 @@
-// t8-642: continuous statics and trigger doubling. Scripts are made-up cards.
+// Continuous statics and trigger doubling. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

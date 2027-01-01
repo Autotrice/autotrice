@@ -1,4 +1,4 @@
-// W22-13 Dig/DigUntil Defined$ players: Triggered/Remembered/Target/Enchanted player Defined$ forms on DigUntil and Dig
+// Dig/DigUntil Defined$ players: Triggered/Remembered/Target/Enchanted player Defined$ forms on DigUntil and Dig
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -206,7 +206,7 @@ TEST(DigDefinedPlayerSpecTest, RevealFamilyReadsTheChainsTargetedPlayer)
 
 TEST(DigDefinedPlayerSpecTest, RevealFamilyParentTargetNeedsALoneParent)
 {
-    // ParentTarget follows the latest targeting link across untargeted links (#1902).
+    // ParentTarget follows the latest targeting link across untargeted links.
     EXPECT_TRUE(abilityOf("SP$ TargetOnly | ValidTgts$ Permanent | SubAbility$ DBMid",
                           "SVar:DBMid:DB$ Draw | NumCards$ 1 | SubAbility$ DBR\n"
                           "SVar:DBR:DB$ RevealHand | Defined$ ParentTarget")

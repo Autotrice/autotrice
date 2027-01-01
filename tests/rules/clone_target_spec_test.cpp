@@ -41,10 +41,10 @@ TEST(CloneTargetSpecTest, UnsupportedDurationStaysRefused)
 {
     EXPECT_FALSE(supported("Clone | CloneTarget$ Targeted | Choices$ Creature.Other | ValidTgts$ Creature.YouCtrl | "
                            "Duration$ UntilTargetedUntaps"));
-    // UntilHostLeavesPlay is read since #3682: the copy is tied to its source.
+    // UntilHostLeavesPlay is read: the copy is tied to its source.
     EXPECT_TRUE(supported("Clone | CloneTarget$ Targeted | Choices$ Creature.Other | ValidTgts$ Creature.YouCtrl | "
                           "Duration$ UntilHostLeavesPlay"));
-    // UntilYourNextTurn is read since J7 (#1550).
+    // UntilYourNextTurn is read since J7.
     EXPECT_TRUE(supported("Clone | CloneTarget$ Targeted | Choices$ Creature.Other | ValidTgts$ Creature.YouCtrl | "
                           "Duration$ UntilYourNextTurn"));
 }

@@ -1,5 +1,5 @@
 /** @file t8_817_after_effect_amounts_and_counter_results_test.cpp
- *  @brief T8-817: cards whose later link reads what an earlier link did (damage, token, dig, charm).
+ *  @brief Cards whose later link reads what an earlier link did (damage, token, dig, charm).
  *  @ingroup Tests
  */
 

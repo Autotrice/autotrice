@@ -84,7 +84,7 @@ const char *kScripts[][2] = {
      "DBFork\nSVar:DBFork:DB$ Branch | BranchConditionSVar$ X | BranchConditionSVarCompare$ EQ1 | TrueSubAbility$ "
      "DBHit | FalseSubAbility$ DBGain\nSVar:X:Targeted$Valid Creature.Legendary\nSVar:DBHit:DB$ LoseLife | Defined$ "
      "Player.Opponent | LifeAmount$ 3\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 4\n"},
-    // t8-1006: each arm link has its own gate (Y: a land you control) besides the Branch's (Crits: a creature).
+    // Each arm link has its own gate (Y: a land you control) besides the Branch's (Crits: a creature).
     {"armgate", "Name:Test Armgate\nManaCost:B\nTypes:Sorcery\nA:SP$ Branch | BranchConditionSVar$ Crits | "
                 "TrueSubAbility$ DBTrue | FalseSubAbility$ DBFalse\nSVar:Crits:Count$Valid Creature.YouCtrl\n"
                 "SVar:Y:Count$Valid Land.YouCtrl\nSVar:DBTrue:DB$ GainLife | Defined$ You | LifeAmount$ 5 | "
@@ -113,21 +113,21 @@ const char *kScripts[][2] = {
                   "BranchConditionSVar$ X | TrueSubAbility$ DBHit | FalseSubAbility$ DBGain\n"
                   "SVar:X:Remembered$Valid Card\nSVar:DBHit:DB$ LoseLife | Defined$ Player.Opponent | "
                   "LifeAmount$ 3\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 4\n"},
-    // T8-384: both arms of a Branch on remembered cards end in a Cleanup.
+    // Both arms of a Branch on remembered cards end in a Cleanup.
     {"digcleanup", "Name:Test Dig Cleanup\nManaCost:B\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 1 | ChangeNum$ All | "
                    "DestinationZone$ Hand | RememberChanged$ True | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | "
                    "BranchConditionSVar$ X | TrueSubAbility$ DBHit | FalseSubAbility$ DBGain\n"
                    "SVar:X:Remembered$Valid Card\nSVar:DBHit:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 3 | "
                    "SubAbility$ DBCleanup\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 4 | SubAbility$ "
                    "DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
-    // T8-384: the Cleanup follows the Branch itself (Lorehold Excavation's shape) instead of ending each arm.
+    // The Cleanup follows the Branch itself (Lorehold Excavation's shape) instead of ending each arm.
     {"cleanuptail", "Name:Test Cleanup Tail\nManaCost:B\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 1 | ChangeNum$ All | "
                     "DestinationZone$ Hand | RememberChanged$ True | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | "
                     "BranchConditionSVar$ X | TrueSubAbility$ DBHit | FalseSubAbility$ DBGain | SubAbility$ "
                     "DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$Valid Card\n"
                     "SVar:DBHit:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ 3\n"
                     "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 4\n"},
-    // T8-384: an arm's amount reads the remembered cards although the Cleanup after the Branch has cleared them.
+    // An arm's amount reads the remembered cards although the Cleanup after the Branch has cleared them.
     {"cleanupamount",
      "Name:Test Cleanup Amount\nManaCost:B\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 1 | ChangeNum$ All | "
      "DestinationZone$ Hand | RememberChanged$ True | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | "
@@ -135,13 +135,13 @@ const char *kScripts[][2] = {
      "DBCleanup\nSVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\nSVar:X:Remembered$Valid Card\n"
      "SVar:DBHit:DB$ LoseLife | Defined$ Player.Opponent | LifeAmount$ Y\n"
      "SVar:Y:Remembered$Valid Card\nSVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 4\n"},
-    // T8-384: nothing remembered matches, so the false arm (a registered family) runs.
+    // Nothing remembered matches, so the false arm (a registered family) runs.
     {"falsearm", "Name:Test False Arm\nManaCost:B\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 1 | ChangeNum$ All | "
                  "DestinationZone$ Hand | RememberChanged$ True | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | "
                  "BranchConditionSVar$ X | TrueSubAbility$ DBGain | FalseSubAbility$ DBTap\n"
                  "SVar:X:Remembered$Valid Planeswalker\nSVar:DBTap:DB$ TapAll | ValidCards$ Creature\n"
                  "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 4\n"},
-    // T8-384: an arm that asks (a Scry) would prompt for a step the gate may skip, so the Branch stays manual.
+    // An arm that asks (a Scry) would prompt for a step the gate may skip, so the Branch stays manual.
     {"scryarm", "Name:Test Scry Arm\nManaCost:B\nTypes:Sorcery\nA:SP$ Dig | DigNum$ 1 | ChangeNum$ All | "
                 "DestinationZone$ Hand | RememberChanged$ True | SubAbility$ DBBranch\nSVar:DBBranch:DB$ Branch | "
                 "BranchConditionSVar$ X | TrueSubAbility$ DBScry | FalseSubAbility$ DBGain\n"
@@ -577,7 +577,7 @@ TEST_F(BranchTest, BranchAfterACounterCountsTheNewCounters)
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
 
-// T8-384: a Branch that counts what a Dig remembered is measured when its first arm is reached, from the cards the
+// A Branch that counts what a Dig remembered is measured when its first arm is reached, from the cards the
 // plan handed the guard (docs/forge-rules.md, "Guarded effects"): the dug card was remembered, so the true arm runs.
 TEST_F(BranchTest, BranchAfterADigReadsTheRememberedCards)
 {
@@ -589,7 +589,7 @@ TEST_F(BranchTest, BranchAfterADigReadsTheRememberedCards)
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
 
-// T8-384: the Cleanup that ends one arm is not run for the other, so the true arm reads the remembered card.
+// The Cleanup that ends one arm is not run for the other, so the true arm reads the remembered card.
 TEST_F(BranchTest, BranchArmsEndingInACleanupStillReadTheRememberedCards)
 {
     startGame();
@@ -600,7 +600,7 @@ TEST_F(BranchTest, BranchArmsEndingInACleanupStillReadTheRememberedCards)
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
 
-// T8-384: a Cleanup that follows the Branch (not each arm) clears the cards after the gate has been measured.
+// A Cleanup that follows the Branch (not each arm) clears the cards after the gate has been measured.
 TEST_F(BranchTest, CleanupAfterTheBranchStillLetsTheGateReadTheRememberedCards)
 {
     startGame();
@@ -611,7 +611,7 @@ TEST_F(BranchTest, CleanupAfterTheBranchStillLetsTheGateReadTheRememberedCards)
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
 
-// T8-384: an arm's amount that reads the remembered cards is measured from the planned set, not the cleared one.
+// An arm's amount that reads the remembered cards is measured from the planned set, not the cleared one.
 TEST_F(BranchTest, ArmAmountReadsTheRememberedCardsAfterACleanup)
 {
     startGame();
@@ -622,7 +622,7 @@ TEST_F(BranchTest, ArmAmountReadsTheRememberedCardsAfterACleanup)
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
 }
 
-// T8-384: the gate fails, so only the false arm's handler effect runs, and undo takes it back.
+// The gate fails, so only the false arm's handler effect runs, and undo takes it back.
 TEST_F(BranchTest, FalseHandlerArmRunsAndUndoes)
 {
     startGame();
@@ -637,7 +637,7 @@ TEST_F(BranchTest, FalseHandlerArmRunsAndUndoes)
     EXPECT_FALSE(bear->getTapped());
 }
 
-// T8-384: an arm that asks the player something is not planned ahead of its gate.
+// An arm that asks the player something is not planned ahead of its gate.
 TEST_F(BranchTest, ArmThatAsksStaysManual)
 {
     startGame();

@@ -1,5 +1,5 @@
 /** @file damage_exile_test.cpp
- *  @brief DAMAGE-PARAMS: `ReplaceDyingDefined$` on DealDamage / DamageAll (Agate Assault, Anger of the Gods,
+ *  @brief `ReplaceDyingDefined$` on DealDamage / DamageAll (Agate Assault, Anger of the Gods,
  *         Annihilating Fire). The mark is an EndOfTurnBuff::exileIfDies: server-only, undone with the resolve.
  *         Real Forge scripts are read from FORGE_CARDSFOLDER; those tests skip when it is unset.
  *  @ingroup Tests

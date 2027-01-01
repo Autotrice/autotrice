@@ -1,5 +1,5 @@
 /** @file crew_test.cpp
- *  @brief TRIGGER-VALID-SADDLE: `K:Saddle:N` (CR 702.171) as a synthetic ability that shares the Crew payment, the
+ *  @brief `K:Saddle:N` (CR 702.171) as a synthetic ability that shares the Crew payment, the
  * saddled state (until end of turn, undo, zone change), and the `IsSaddled` / `wasCastByYou` trigger terms. Made-up
  *         scripts plus real Forge Mounts (FORGE_CARDSFOLDER; those tests are skipped when unset).
  *  @ingroup Tests

@@ -1,5 +1,5 @@
 /** @file phase_triggered_player_gate_test.cpp
- *  @brief W15-PHASE-CHECKSVAR: gates and amounts that count the permanents of the player whose phase began. Scripts
+ *  @brief Gates and amounts that count the permanents of the player whose phase began. Scripts
  *         are made-up cards in Forge syntax.
  *  @ingroup Tests
  */

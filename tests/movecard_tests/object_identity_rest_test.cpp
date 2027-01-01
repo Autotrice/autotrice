@@ -1,5 +1,5 @@
 /** @file object_identity_rest_test.cpp
- *  @brief OBJECT-IDENTITY-REST: a part of a resolve sees what an earlier part put onto the battlefield the way it
+ *  @brief A part of a resolve sees what an earlier part put onto the battlefield the way it
  *         entered (its counters), the cards of one part still enter as one batch, and a delayed trigger or an "until it
  *         leaves the battlefield" exile acts only on the object it named (CR 400.7). Scripts are made-up cards.
  *  @ingroup Tests

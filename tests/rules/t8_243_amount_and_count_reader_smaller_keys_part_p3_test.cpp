@@ -1,4 +1,4 @@
-// TRAIN-T8-243-AMOUNT-AND-COUNT-READER-SMALLER-KEYS-PART-P3: Focused slice tests
+// Focused slice tests
 // Scripts are made-up cards.
 
 #include "test_helpers.h"

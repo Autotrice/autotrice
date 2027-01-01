@@ -235,7 +235,7 @@ TEST(T5CountDefinedListProps, ValidZoneHeadsCountTheirZoneLists)
     (*board.yourHand)[0].ownerKnown = true;
     (*board.yourHand)[0].youOwn = true;
     EXPECT_EQ(eval("Count$ValidGraveyard,Library,Hand Card.YouOwn", board), 5);
-    // Any owner: the opponents' hands and libraries aren't listed, so it stays manual (#1909).
+    // Any owner: the opponents' hands and libraries aren't listed, so it stays manual.
     EXPECT_EQ(eval("Count$ValidLibrary Card", board), std::nullopt);
     EXPECT_EQ(eval("Count$ValidGraveyard,Library,Hand Card", board), std::nullopt);
 }
@@ -298,7 +298,7 @@ TEST(T5CountDefinedListProps, HeadsWithADifferentSeamStayManual)
 
 TEST(T5CountDefinedListProps, OnlyTheTargetedListReadsTheDamageRecord)
 {
-    // #1909: no other list has a branch for it; it stays manual instead of answering a toughness sum.
+    // No other list has a branch for it; it stays manual instead of answering a toughness sum.
     for (const char *text : {"Remembered$TotalDamageReceivedThisTurn", "ParentTargeted$TotalDamageReceivedThisTurn",
                              "Sacrificed$TotalDamageReceivedThisTurn"}) {
         EXPECT_FALSE(CountExpr::parseAmount(QString::fromLatin1(text), {}).isSupported()) << text;
@@ -312,7 +312,7 @@ TEST(T5CountDefinedListProps, OnlyTheTargetedListReadsTheDamageRecord)
 
 TEST(T5CountDefinedListProps, HandAndLibrarySelectorsKeepToTheCastersOwnCards)
 {
-    // #1909: only the caster's hand and library are listed, so a selector another player's cards can match stays
+    // Only the caster's hand and library are listed, so a selector another player's cards can match stays
     // manual instead of counting 0 for them. A selector that names a whole hand (its size is public) is counted.
     for (const char *text :
          {"Count$ValidHand Card.YouOwn", "Count$ValidHand Land.YouOwn", "Count$ValidHand Card.OppOwn",

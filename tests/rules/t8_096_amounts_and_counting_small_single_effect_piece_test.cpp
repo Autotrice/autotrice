@@ -1,4 +1,4 @@
-// t8-096: amounts and counting, small single-effect pieces: a count expression where a number was
+// Amounts and counting, small single-effect pieces: a count expression where a number was
 // expected (ActivationLimit$, PutCounter Support$) and PreventDamage's InstantSpeed$ timing hint.
 // Scripts are made-up cards in Forge's syntax; no card names are branched on.
 

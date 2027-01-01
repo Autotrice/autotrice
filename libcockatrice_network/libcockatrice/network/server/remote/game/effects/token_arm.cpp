@@ -47,7 +47,7 @@ QString planTokenArm(PlanArmContext &arm,
         return reason;
     }
     if (!tokenPlan.counterType.isEmpty() && tokenPlan.counterAmount > 0) {
-        // TOKEN-COUNTERS: the counters land as the token is made; a counter line the server can't read
+        // The counters land as the token is made; a counter line the server can't read
         // could apply to it, so refuse rather than put the wrong number (as the copy handler does).
         if (const Server_Card *replacer =
                 effectsupport::counterBlocker(library, players,
@@ -85,7 +85,7 @@ QString planTokenArm(PlanArmContext &arm,
         return QStringLiteral(
             "the event card's controller is not known or has left the game; create the tokens by hand");
     }
-    // IMPRINT-TOKENS: the made tokens go onto the source permanent, where a later link reads them as
+    // The made tokens go onto the source permanent, where a later link reads them as
     // `Defined$ Imprinted`. Only a permanent on the battlefield can hold them.
     const bool imprintTokens = linkSpec.imprintTokens().trimmed() == QLatin1String("True");
     if (imprintTokens && (!sourcePermanent || !sourcePermanent->getZone() ||
@@ -111,7 +111,7 @@ QString planTokenArm(PlanArmContext &arm,
         // They are the token's memory, not this resolve's.
         remembered.cards.clear();
     }
-    // TOKEN-REMEMBER-SOURCE: the token keeps the permanent that made it as its memory, for its own static
+    // The token keeps the permanent that made it as its memory, for its own static
     // (`Remembered$CardCounters.<KIND>`). Only a permanent on the battlefield can be read back there.
     const bool rememberSource = tokenPlan.rememberSource;
     if (rememberSource && (!sourcePermanent || !sourcePermanent->getZone() ||
@@ -209,7 +209,7 @@ QString planTokenArm(PlanArmContext &arm,
     for (Server_Player *plannedOwner : tokenOwners) {
         effectsupport::TokenPlan perOwnerPlan = tokenPlan;
         perOwnerPlan.total = runningTotal + batchSum;
-        // DOUBLE-TOKEN: replacement effects that change how many tokens are created under plannedOwner's
+        // Replacement effects that change how many tokens are created under plannedOwner's
         // control.
         bool askingToken = false;
         Server_Player *movedTo = nullptr;
@@ -452,7 +452,7 @@ QString planTokenArm(PlanArmContext &arm,
         step.tokenCounterType = perOwnerPlan.counterType;
         step.tokenCounterAmount = perOwnerPlan.counterAmount;
         if (!perOwnerPlan.pumpKeywords.isEmpty()) {
-            // W11-TOKEN-PUMP: a template buff; the CreateTokens step gives each new token a copy.
+            // A template buff; the CreateTokens step gives each new token a copy.
             EndOfTurnBuff grant;
             grant.addKeywords = perOwnerPlan.pumpKeywords;
             if (!perOwnerPlan.pumpUntilEndOfTurn) {

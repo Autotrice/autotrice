@@ -1,5 +1,5 @@
 /** @file fix_3135_chosen_player_left_and_graveyard_test.cpp
- *  @brief #3135: a creature whose power and toughness count what its chosen player has (Nyxathid, Lost Order of Jarkeld
+ *  @brief A creature whose power and toughness count what its chosen player has (Nyxathid, Lost Order of Jarkeld
  *         and five more). Real card scripts without their descriptions; three players, so a wrong player shows.
  *  @ingroup Tests
  */

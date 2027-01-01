@@ -129,7 +129,7 @@ bool conjuresChosenName(const ScriptAbility &link)
 
 namespace
 {
-/// CHOOSE-DEFINED: the `Defined$` forms naming the player a RepeatEach pass is on. The script writes
+/// The `Defined$` forms naming the player a RepeatEach pass is on. The script writes
 /// `Player.IsRemembered` and the loop rewrites it into `RepeatEachPlayer[:<id>]`; both are read.
 bool iterationChooser(const QString &defined)
 {
@@ -179,14 +179,14 @@ ChooseSpec ChooseSpec::parse(const ScriptAbility &link,
         if (spec.random && spec.open && !linkSpec.hasValidCards()) {
             spec.reasons.append(QStringLiteral("choose:name-atrandom")); // no list and no filter: not a form read
         }
-        // EXCLUDE-CHOSEN: the names this permanent has already chosen are dropped from the list. Only a fixed list
+        // The names this permanent has already chosen are dropped from the list. Only a fixed list
         // of a top-level activated ability is read: A:AB$ is the one form whose source is surely a permanent, and
         // a typed or random name has no options to drop.
         spec.excludeChosen = linkSpec.excludeChosen().trimmed() == QLatin1String("True");
         if (spec.excludeChosen && (spec.open || spec.random || link.kind != QLatin1String("AB"))) {
             spec.reasons.append(QStringLiteral("choose:name-excludechosen"));
         }
-        // ACTING-PLAYER: `ValidTgts$ Player` ("target player chooses a card name"): the targeted player answers the
+        // `ValidTgts$ Player` ("target player chooses a card name"): the targeted player answers the
         // prompt, like `Defined$ Targeted`. A card target, a target count or a second chooser stays manual.
         if (linkSpec.hasValidTgts()) {
             const TargetSpec target = TargetSpec::parse(linkSpec.validTgts());
@@ -339,7 +339,7 @@ ChooseSpec ChooseSpec::parse(const ScriptAbility &link,
     if (spec.reasons.isEmpty() && spec.options.isEmpty()) {
         spec.reasons.append(QStringLiteral("choose:no-options"));
     }
-    // CHOOSE-DEFINED: a RepeatEach pass over players lets its player choose the type (`Defined$ Player.IsRemembered`).
+    // A RepeatEach pass over players lets its player choose the type (`Defined$ Player.IsRemembered`).
     // The chain writes the id into the link as `RepeatEachPlayer:<id>`, so the check sees the bare form and the
     // resolve the id. A colour or name choice by another player stays manual.
     const QString chooser = linkSpec.defined(QStringLiteral("You")).trimmed();
@@ -357,7 +357,7 @@ namespace
 
 QStringList chosenTypeSpellReaderReasons(const ScriptAbility &choose, const QMap<QString, QString> *svars)
 {
-    // CHOOSE-TYPE-SPELLS: the type or colour a spell chooses lasts for its resolve and is read by the links planned
+    // The type or colour a spell chooses lasts for its resolve and is read by the links planned
     // after it. A type goes to the mass move, the mass pump and the amounts of the life and card links; a colour
     // also to ProtectionAll (`Gains$ ChosenColor`). J8: the mass destroy reads it too (its planner applies the
     // spell's choice to each permanent's facts, like the mass move).
@@ -517,7 +517,7 @@ QStringList checkChoose(const ScriptAbility &ability, bool playerChosen, const Q
     const bool color = ability.api == QLatin1String("ChooseColor");
     const bool name = ability.api == QLatin1String("NameCard");
     QStringList reasons = checkLinkParams(ability, name ? nameKeys : color ? colorKeys : typeKeys, playerChosen);
-    // CHOOSE-TYPE-SPELLS: `InstantSpeed$` is a timing hint (Rhystic Cave's mana ability may be activated as an
+    // `InstantSpeed$` is a timing hint (Rhystic Cave's mana ability may be activated as an
     // instant), which the server's prompt does not restrict; only the two flags are read.
     const QString instant = ability.param(QStringLiteral("InstantSpeed")).trimmed();
     if (color && ability.has(QStringLiteral("InstantSpeed")) && instant != QLatin1String("True") &&
@@ -1092,7 +1092,7 @@ EtbChooseSpec EtbChooseSpec::parseLine(const QString &line, const CardFace &face
     for (const QString &reason : checkChoose(link, false, &face.svars)) {
         out.unsupported.append(QStringLiteral("etbchoose:%1").arg(reason));
     }
-    // CHOOSE-DEFINED: another chooser is asked through the resolve's prompt, which an enters-choice does not have.
+    // Another chooser is asked through the resolve's prompt, which an enters-choice does not have.
     if (isRememberedPlayer(rules::ChooseLinkSpec(link).defined(QStringLiteral("You")).trimmed())) {
         out.unsupported.append(QStringLiteral("etbchoose:chooser"));
     }
@@ -1235,12 +1235,12 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
             // The pool is the cards this resolve remembered, read like the exile pick's remembered pool.
             spec.fromRemembered = true;
         } else if (defined.kind == DefinedSpec::ExiledWith) {
-            // EXILED-WITH: the cards the source exiled that are still in exile (the handler reads the record).
+            // The cards the source exiled that are still in exile (the handler reads the record).
             spec.definedCards = QStringLiteral("ExiledWith");
         } else if (defined.isEventObject() &&
                    (defined.kind == DefinedSpec::TriggeredAttacker || defined.kind == DefinedSpec::TriggeredBlocker ||
                     defined.kind == DefinedSpec::TriggeredSource || defined.kind == DefinedSpec::TriggeredCards)) {
-            // TRIGGER-POOL: the objects of the event that set the trigger off (an attacker, a blocker, a batch, a
+            // The objects of the event that set the trigger off (an attacker, a blocker, a batch, a
             // filtered batch, the damage sources of a batch), read by the shared Defined resolver from the offer's
             // record.
             spec.definedCards = cards;
@@ -1424,7 +1424,7 @@ ChooseCardSpec ChooseCardSpec::parse(const ScriptAbility &link, const QMap<QStri
         }
     }
     if (spec.exile && spec.choices.contains(QLatin1String("IsRemembered"))) {
-        // PLAY-EXILE: the pool is then what this resolve remembered; an alternative outside it would need a second
+        // The pool is then what this resolve remembered; an alternative outside it would need a second
         // pool.
         spec.fromRemembered = true;
         for (const QString &part : spec.choices.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
@@ -1646,7 +1646,7 @@ QStringList checkChooseCard(const ScriptAbility &ability, bool playerChosen, con
     return reasons;
 }
 
-/// CHOOSESOURCE-PREVENT: `ChooseSource | Defined$ You | Choices$ ...`: see ChooseSourceSpec.
+/// `ChooseSource | Defined$ You | Choices$ ...`: see ChooseSourceSpec.
 QStringList checkChooseSource(const ScriptAbility &ability, bool playerChosen)
 {
     static const QSet<QString> keys = {"Defined", "Choices", "ChoiceTitle", "AILogic", "RememberChosen"};
@@ -1741,7 +1741,7 @@ QStringList checkChooseDirection(const ScriptAbility &ability,
 
 QStringList checkChooseEvenOdd(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    // CHOOSE-EVEN-ODD: the caster picks odd or even. The choice lasts for the rest of this resolve, for any later
+    // The caster picks odd or even. The choice lasts for the rest of this resolve, for any later
     // link reading `cmcChosenEvenOdd`; another player choosing stays manual.
     static const QSet<QString> keys = {"Defined", "SubAbility", "StackDescription", "SpellDescription", "AILogic"};
     QStringList reasons = checkLinkParams(ability, keys, playerChosen, svars);
@@ -1760,7 +1760,7 @@ ChooseNumberSpec ChooseNumberSpec::parse(const ScriptAbility &link, const QMap<Q
     ChooseNumberSpec spec;
     const QString defined = linkSpec.defined(QStringLiteral("You")).trimmed();
     if (iterationChooser(defined)) {
-        // CHOOSE-DEFINED: the player of a RepeatEach pass chooses (`RepeatEachPlayer[:<id>]` in the chain).
+        // The player of a RepeatEach pass chooses (`RepeatEachPlayer[:<id>]` in the chain).
         spec.chooserRemembered = true;
         spec.chooserId = rememberedPlayerId(defined);
     } else if (linkSpec.secretly().trimmed() == QLatin1String("True") &&
@@ -1768,7 +1768,7 @@ ChooseNumberSpec ChooseNumberSpec::parse(const ScriptAbility &link, const QMap<Q
                 defined == QLatin1String("TargetedAndYou")) &&
                (linkSpec.hasChooseNumberSubAbility() || linkSpec.hasHighest() || linkSpec.hasLowest() ||
                 linkSpec.hasNotLowest() || linkSpec.hasMatchedAbility() || linkSpec.hasUnmatchedAbility())) {
-        spec.group = true; // SECRET-NUMBERS
+        spec.group = true;
     } else if (defined != QLatin1String("You")) {
         // The enchanted permanent's controller is one player the server finds when the choice is made, and they
         // answer; any other named player or group stays manual.
@@ -1778,7 +1778,7 @@ ChooseNumberSpec ChooseNumberSpec::parse(const ScriptAbility &link, const QMap<Q
             spec.reasons.append(QStringLiteral("choosenumber:defined"));
         }
     }
-    // RANDOM-PICKS: the server draws the number from the range; only True is read.
+    // The server draws the number from the range; only True is read.
     if (linkSpec.hasRandom()) {
         if (linkSpec.random().trimmed() == QLatin1String("True")) {
             spec.random = true;
@@ -1905,7 +1905,7 @@ QStringList checkChooseNumber(const ScriptAbility &ability, bool playerChosen, c
         allowed.insert(QStringLiteral("ChooseAnyNumber"));
     }
     const ChooseNumberSpec spec = ChooseNumberSpec::parse(ability, svars);
-    // SECRET-NUMBERS: the results of a group choice; the chain check reads each sub-ability.
+    // The results of a group choice; the chain check reads each sub-ability.
     static const QStringList results = {"ChooseNumberSubAbility", "Highest",         "Lowest", "NotLowest",
                                         "MatchedAbility",         "UnmatchedAbility"};
     if (spec.group) {

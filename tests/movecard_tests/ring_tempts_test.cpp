@@ -1,5 +1,5 @@
 /** @file ring_tempts_test.cpp
- *  @brief Tests for "the Ring tempts you" (RING-TEMPTS): the support check, the Ring emblem in the command zone and its
+ *  @brief Tests for "the Ring tempts you": the support check, the Ring emblem in the command zone and its
  *         level, choosing the Ring-bearer, the RingTemptsYou trigger, and undo. The cards are made-up scripts.
  *  @ingroup Tests
  */

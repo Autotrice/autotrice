@@ -1,4 +1,4 @@
-// t8-218 (part 4): zone words on ChangeZone destinations. A move names where its card goes; these pin the
+// Zone words on ChangeZone destinations. A move names where its card goes; these pin the
 // destinations the shared reader accepts and the shapes that stay manual.
 
 #include "test_helpers.h"

@@ -1,5 +1,5 @@
 /** @file counter_pick_test.cpp
- *  @brief Tests for RemoveCounter (CounterType$ Any) and MoveCounter (CNT-S5): the support check, the counter-kind
+ *  @brief Tests for RemoveCounter (CounterType$ Any) and MoveCounter: the support check, the counter-kind
  *         pick prompt, removing what is there when fewer counters are present, stale answers and undo. Scripts are
  *         made-up cards, apart from Lavabrink Floodgates' and Thrull Parasite's real ones.
  *  @ingroup Tests
@@ -417,7 +417,7 @@ TEST_F(CounterPickTest, AddOrRemoveSupportAndHandler)
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ AddOrRemoveCounter | ValidTgts$ Permanent | CounterNum$ 1")),
               QStringList{});
-    // automated by #1898: Defined$ names the one permanent (Self is the effect's own); an unread form stays manual.
+    // automated: Defined$ names the one permanent (Self is the effect's own); an unread form stays manual.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ AddOrRemoveCounter | Defined$ Self | CounterType$ OIL | CounterNum$ 2")),
               QStringList{});
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ AddOrRemoveCounter | Defined$ Convoked | CounterType$ OIL | CounterNum$ 2"))

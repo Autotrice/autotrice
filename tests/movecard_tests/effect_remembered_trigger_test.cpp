@@ -1,5 +1,5 @@
 /** @file effect_remembered_trigger_test.cpp
- *  @brief EFFECT-REMEMBERED: triggers of a resolved Effect that read `ValidCard$ ...IsRemembered`. Made-up cards.
+ *  @brief Triggers of a resolved Effect that read `ValidCard$ ...IsRemembered`. Made-up cards.
  *  @ingroup Tests
  */
 

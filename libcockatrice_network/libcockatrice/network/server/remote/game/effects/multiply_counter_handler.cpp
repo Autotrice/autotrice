@@ -105,7 +105,7 @@ private:
     int multiplier;
     const rules::CardScriptLibrary *library;
     QList<Server_Player *> players;
-    const Server_Player *caster; ///< REPLACE-QW-2: who puts the counters (`ValidSource$ You`)
+    const Server_Player *caster; ///< Who puts the counters (`ValidSource$ You`)
 };
 
 class MultiplyCounterHandler : public EffectHandler

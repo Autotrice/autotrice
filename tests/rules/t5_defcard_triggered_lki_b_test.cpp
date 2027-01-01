@@ -91,8 +91,8 @@ TEST(T5DefcardTriggeredLkiB, ADyingCardsCardIsReadable)
     expectClean(triggered("ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self",
                           "Pump | Defined$ TriggeredCard | PumpZone$ Graveyard | KW$ Haste | Duration$ Perpetual"),
                 "Pump on a dies trigger");
-    // PUMP-KW-MANUAL: a perpetual Unearth grant is outside the end-of-turn graveyard cast permission the server
-    // records, so the support check reports the manual family instead of silently doing nothing (#4248). The
+    // A perpetual Unearth grant is outside the end-of-turn graveyard cast permission the server
+    // records, so the support check reports the manual family instead of silently doing nothing. The
     // trigger itself still runs.
     const QStringList unearth =
         triggered("ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self",

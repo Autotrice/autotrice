@@ -1,6 +1,6 @@
 // Picked up by the tests/movecard_tests *_test.cpp glob.
 /** @file t8_826d_shared_keywords_zone_test.cpp
- *  @brief t8-826d: SharedKeywordsZone$ on Pump naming one card (Mutable Pupa's TriggeredCard, Priest of
+ *  @brief SharedKeywordsZone$ on Pump naming one card (Mutable Pupa's TriggeredCard, Priest of
  *         Possibility's remembered peek): support check, resolve and undo. Kathril stays manual.
  *  @ingroup Tests
  */

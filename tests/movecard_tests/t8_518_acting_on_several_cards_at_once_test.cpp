@@ -1,5 +1,5 @@
 /** @file t8_518_acting_on_several_cards_at_once_test.cpp
- *  @brief t8-518: acting on several cards at once. A ChangeZone whose source moves too runs for the source alone
+ *  @brief Acting on several cards at once. A ChangeZone whose source moves too runs for the source alone
  *         with no target; a ChangeCombatants reselects each arrowed attacker, one question each; a library-to-hand
  *         mass move followed by a shuffle is planned safely. Made-up scripts only.
  *  @ingroup Tests

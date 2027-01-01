@@ -86,13 +86,13 @@ TEST(T5GateActivationRestrictionsB, UnreadableActivationValuesStayManual)
 
 TEST(T5GateActivationRestrictionsB, ManaAbilitiesKeepLimitsTheManaPathCannotEnforce)
 {
-    // Tapping for mana does not read who may activate or the activation zone (MANA-ACTIVATION-GATES).
+    // Tapping for mana does not read who may activate or the activation zone.
     expectManual("A:AB$ Mana | Cost$ T | Produced$ R | Activator$ Player");
     expectManual("A:AB$ Mana | Cost$ T | Produced$ R | ActivationZone$ Hand");
     // A timing value it can't read stays manual too.
     expectManual("A:AB$ Mana | Cost$ T | Produced$ R | SorcerySpeed$ Maybe");
     expectManual("A:AB$ Mana | Cost$ T | Produced$ R | ActivationPhases$ Sometime");
-    // Sorcery speed, phases and a limit beside a turn gate are enforced at the tap since #3005.
+    // Sorcery speed, phases and a limit beside a turn gate are enforced at the tap.
     expectSupported("A:AB$ Mana | Cost$ T | Produced$ R | SorcerySpeed$ True");
     expectSupported("A:AB$ Mana | Cost$ T | Produced$ R | ActivationPhases$ Upkeep");
     expectSupported("A:AB$ Mana | Cost$ T | Produced$ R | PlayerTurn$ True | ActivationLimit$ 1");
@@ -115,7 +115,7 @@ TEST(T5GateActivationRestrictionsB, SpellPhasesAreReadWhereTheyAreEnforced)
                     "ActivationPhases$ Declare Blockers->EndCombat\n"
                     "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\nSVar:DBLose:DB$ Draw | NumCards$ 1");
     // ActivationAfterBlockers$ True is judged at cast time too (a combat with attackers, declare blockers to end of
-    // combat), with or without a phase list (#1910).
+    // combat), with or without a phase list.
     expectSupported("A:SP$ FlipCoin | WinSubAbility$ DBGain | LoseSubAbility$ DBLose | "
                     "ActivationPhases$ Declare Blockers->EndCombat | ActivationAfterBlockers$ True\n"
                     "SVar:DBGain:DB$ GainLife | LifeAmount$ 1\nSVar:DBLose:DB$ Draw | NumCards$ 1");

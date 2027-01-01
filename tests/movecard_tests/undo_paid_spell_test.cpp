@@ -1,5 +1,5 @@
 /** @file undo_paid_spell_test.cpp
- *  @brief #3746: the undo of a cast takes its payment back too, or changes nothing. Made-up cards.
+ *  @brief The undo of a cast takes its payment back too, or changes nothing. Made-up cards.
  */
 
 #include "game/game_config.h"
@@ -117,7 +117,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -519,7 +519,7 @@ TEST_F(UndoPaidSpellTest, TwoCapturesOfAnUnchangedGameAreTheSame)
     EXPECT_FALSE(before.sameAs(GameStateSnapshot::capture(game)));
 }
 
-/// #3746: the mana was tapped before the cast, so it is back in the pool, and Undo mana goes on from there.
+/// The mana was tapped before the cast, so it is back in the pool, and Undo mana goes on from there.
 TEST_F(UndoPaidSpellTest, UndoOfACastGivesTheManaBack)
 {
     startGame();

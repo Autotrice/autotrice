@@ -56,13 +56,13 @@ struct CrewCandidate
     int power = 0;
 };
 
-/// TAP-POWER-VALUE: the bonus @p card's own `Mode$ TapPowerValue` statics add when it pays @p kinds (bit 1 Crew,
+/// The bonus @p card's own `Mode$ TapPowerValue` statics add when it pays @p kinds (bit 1 Crew,
 /// bit 2 Saddle, bit 4 Station, bit 8 Station when the stationed permanent is a Spacecraft: pass 4|8 then, so a plain
 /// `Activated.Station` term still applies). @p toughness is set when a matching static says the creature pays with
 /// its toughness instead of its power.
 int tapPowerValueBonus(const rules::CardScriptLibrary &library, const Server_Card *card, int kinds, bool &toughness);
 
-/// KW-CREW-COST: the untapped creatures @p player controls that can pay `Crew @p needed` of @p vehicle (CR 702.122: any
+/// The untapped creatures @p player controls that can pay `Crew @p needed` of @p vehicle (CR 702.122: any
 /// untapped creature, summoning-sick ones too, never the Vehicle itself) with the power each adds, as the P/T compute
 /// left it. Returns why the server cannot offer the crew (a creature it cannot read, total power below @p needed, too
 /// many to list), empty when @p out is a complete choice list.
@@ -85,14 +85,14 @@ struct AbilityActivation
     QString advisory;
     /// The source card's name, empty for a face-down card.
     QString cardName;
-    /// PW-LOYALTY-COST: the whole cost is one loyalty part (`AddCounter<N/LOYALTY>` / `SubCounter<N/LOYALTY>`), so
+    /// The whole cost is one loyalty part (`AddCounter<N/LOYALTY>` / `SubCounter<N/LOYALTY>`), so
     /// there is nothing to choose and it is paid as the ability is activated (CR 606.4, 602.2b), without a
     /// Command_PayCost.
     bool loyaltyOnlyCost = false;
     /// The whole cost is the source's own {T}: like a loyalty cost there is nothing to choose, so it is paid as the
     /// ability is activated when the source can be tapped for it (serverrules::canPayOwnTap).
     bool tapOnlyCost = false;
-    /// KW-CREW-COST (CR 702.122, 602.2b): the ability is a Vehicle's Crew N. Tapping the crew is its cost, so the
+    /// CR 702.122, 602.2b: the ability is a Vehicle's Crew N. Tapping the crew is its cost, so the
     /// caller asks which untapped creatures to tap (@c crewOptions, together at least @c crewNeeded power) as it is
     /// activated. -1 for any other ability.
     int crewNeeded = -1;
@@ -111,7 +111,7 @@ AbilityActivation activateAbility(Server_Player *player,
                                   GameEventStorage &ges,
                                   bool payCost = false);
 
-/// CONT-ADDABILITY: the same for an ability a static grants @p source right now, addressed by its key
+/// The same for an ability a static grants @p source right now, addressed by its key
 /// (`G:<controllerId>:<grantorCardId>:<SVar>`, see grantedAbilitiesOf). Refused when no static gives it any more. The
 /// token is named after @p source, marked as an ability of it, and carries the grantor's face name and SVar so it
 /// resolves from the grantor's script even if the grant has ended by then.

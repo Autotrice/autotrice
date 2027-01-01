@@ -689,7 +689,7 @@ void finishRecordCapture(Server_Game *game)
                         (open->paused && open->paused->record.beforeCapture.get() == state.promptBefore.get());
             // A question that does not belong to a paused resolve starts its answer from the state right now:
             // whatever this command changed (a card played, a chained enter-choice answer) is not part of the answer's
-            // record (#3695). A paused resolve carries its before-capture across all its segments.
+            // record. A paused resolve carries its before-capture across all its segments.
             if (stillOpen && !open->paused) {
                 auto fresh =
                     std::make_shared<const gamestate::GameStateSnapshot>(gamestate::GameStateSnapshot::capture(game));

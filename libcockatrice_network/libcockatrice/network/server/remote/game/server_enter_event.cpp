@@ -2081,7 +2081,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
     if (!result.facts.typesKnown) {
         result.typesUncertain = true;
     }
-    // #3958: buildLookaheadBoard takes a God's types from the board as it is. They hold on the lookahead board too when
+    // buildLookaheadBoard takes a God's types from the board as it is. They hold on the lookahead board too when
     // the God is settled now and its devotion, counted with the entering permanent and without what is left out, gives
     // the same answer. Devotion reads mana costs only, so just the permanents with a coloured symbol are looked at,
     // once per player.
@@ -3226,7 +3226,7 @@ bool evaluatePreMoveTapAndUntap(Server_Game *game,
                 pspec.min = 1;
                 pspec.max = 1;
                 pspec.text = QStringLiteral("Reveal a card from your hand so %1 enters untapped?").arg(cardLabel);
-                // The number of matching cards in hand is hidden information; do not leak it through total (#3165).
+                // The number of matching cards in hand is hidden information; do not leak it through total.
                 pspec.hidesAmounts = true;
                 for (const auto &choice : choices) {
                     pspec.options.append({choice.first, choice.second});
@@ -3314,7 +3314,7 @@ QString EnterBatch::profileKey(const rules::CardFace &face, const EnterPlan &pla
     return QStringLiteral("%1#%2#%3").arg(face.name).arg(plan.copyCount).arg(plan.backFaceUp ? 1 : 0);
 }
 
-/// AURA-HOST: whether a `Mode$ CantAttach` static may stop @p attacher going onto @p host. True when one forbids it or
+/// Whether a `Mode$ CantAttach` static may stop @p attacher going onto @p host. True when one forbids it or
 /// can't be judged (the host is then not offered). Mirrors attach_handler.cpp's cantAttachRefusal, conservatively: a
 /// part the server can't read means "maybe", never "no".
 bool cantAttachCovers(Server_Game *game,
@@ -3366,7 +3366,7 @@ bool cantAttachCovers(Server_Game *game,
     return false;
 }
 
-/// AURA-HOST (CR 303.4f): an Aura entering the battlefield without being cast chooses what it enchants. Returns the
+/// CR 303.4f: an Aura entering the battlefield without being cast chooses what it enchants. Returns the
 /// question, or nothing when there is nothing to ask (not an Aura, already attached, cast, no legal host).
 std::optional<PendingResolve>
 auraHostPrompt(Server_Game *game, const rules::CardScriptLibrary &library, Server_Player *controller, Server_Card *card)
@@ -3494,7 +3494,7 @@ static EffectEnterCopyOutcome effectEnterCopyForSource(Server_Game *game,
     return out;
 }
 
-/// t8-958b: applies the live Effects' enter-as-a-copy lines (`EffectEnterCopyLine`) to @p card as it enters. Each
+/// Applies the live Effects' enter-as-a-copy lines (`EffectEnterCopyLine`) to @p card as it enters. Each
 /// Effect applies once per card (`effcopy:<effectId>` in the plan) and is retired when the entry commits, so every
 /// card of the one event copies and a later entry does not; a refused event uses the Effect up too. False when the card
 /// must stay manual (a refusal is shown).
@@ -3758,7 +3758,7 @@ std::optional<PendingResolve> EnterBatch::evaluateCopyOrChoiceOrDevour(Server_Ga
         }
     }
 
-    // PAY-BEFORE: sacrifice <N> permanents or the card goes to the graveyard (Lotus Vale family). Asked after the
+    // Sacrifice <N> permanents or the card goes to the graveyard (Lotus Vale family). Asked after the
     // other enters choices so a copy or a chosen form is already applied.
     const QString payBeforeKey = QStringLiteral("paybefore:%1").arg(prof);
     if (!plan.usedLines.contains(payBeforeKey)) {
@@ -4110,7 +4110,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
         plan.retireEffectIds.clear();
     }
 
-    // PW-LOYALTY: planeswalker starting loyalty adds onto any arrival/WithCounters loyalty (CR 614.5 usedLines).
+    // Planeswalker starting loyalty adds onto any arrival/WithCounters loyalty (CR 614.5 usedLines).
     const QString loyaltyKey = QStringLiteral("pwLoyalty:%1").arg(prof);
     // T1b: a battle's `Defense:` is read into the same field and enters as defense counters.
     const QStringList enteringTypes = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
@@ -4147,11 +4147,11 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
             applyEtbCounters(game, library, controller, card, effectiveSelfFace, ges, enteringSet, undoSteps);
         }
 
-        // EFFECT-REMEMBERED: RememberedEntersWithCounters adds per replacement source (CR 614.5 usedLines).
+        // RememberedEntersWithCounters adds per replacement source (CR 614.5 usedLines).
         // A permanent's own `ActiveZones$ Battlefield` line about the other cards entering is one more source here.
         QList<serverrules::EffectReplacementSource> enterSources = serverrules::effectReplacementSources(game, library);
         const int effectSourceCount = enterSources.size();
-        // t8-996: the grantor and svar behind a granted line held by a permanent (enterSources index -> origin).
+        // The grantor and svar behind a granted line held by a permanent (enterSources index -> origin).
         QHash<int, QPair<const Server_Card *, QString>> grantedOrigin;
         // StaticGrants judges every permanent's ability loss, which is slow when many cards enter. Build it only when a
         // permanent's text can grant a replacement line; a swapped text box is not in the printed face read below.
@@ -4201,7 +4201,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 enterSources.append(held);
             }
         }
-        // t8-996: a `Continuous | AddReplacementEffect$` line granted to a battlefield permanent is that permanent's
+        // A `Continuous | AddReplacementEffect$` line granted to a battlefield permanent is that permanent's
         // own line ("Other creatures you control enter with an additional counter"): same checks, held by the receiver.
         // A grantor entering together with this card grants nothing yet (CR 614.12), so mayGrantLines need not see it.
         std::optional<StaticGrants> grants;
@@ -4328,7 +4328,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 }
                 bool applied = false;
                 for (const QString &counterType : read.counterTypes) {
-                    // #4643: a permanent holder by serial; an effect's lines by their face in the script library (a
+                    // A permanent holder by serial; an effect's lines by their face in the script library (a
                     // face is never deleted mid-game, unlike a token).
                     const QString holder =
                         heldByPermanent
@@ -4436,7 +4436,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
             }
             int baseAmount = read.counterNum;
             if (read.counterReturnedMv) {
-                // WEB-SLINGING: the mana value of the creature returned as the cast's cost, as it was (CR 608.2h).
+                // The mana value of the creature returned as the cast's cost, as it was (CR 608.2h).
                 const auto &returned = card->getPaidReturned();
                 bool known = returned.has_value() && !returned->isEmpty();
                 baseAmount = 0;
@@ -4533,7 +4533,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
             }
             applySelfCounters(spec, *face);
         }
-        // t8-996 (CR 614.12): a battlefield static that grants this card a `Card.Self` enters-with-counters line
+        // CR 614.12: a battlefield static that grants this card a `Card.Self` enters-with-counters line
         // ("Commander creatures you own have 'This creature enters with an additional +1/+1 counter'").
         if (grants) {
             for (const GrantedStatic &granted :
@@ -4673,7 +4673,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
     }
 }
 
-/// KW-RIOT: true when every branch of the enter choice puts a counter or animates (haste), not a self-Clone form.
+/// True when every branch of the enter choice puts a counter or animates (haste), not a self-Clone form.
 static bool riotBranchesOnly(const rules::CardFace &face, const rules::EtbChooseSpec &spec)
 {
     for (const QString &name : spec.branchSvars) {
@@ -5187,14 +5187,14 @@ bool EnterBatch::planPreMove(Server_Game *game,
                     } else if (!spec.sacrificeAll.isEmpty()) {
                         plan.sacrificeAllPending = true;
                     } else if (!spec.branchSvars.isEmpty() && riotBranchesOnly(*face, spec)) {
-                        // KW-RIOT: a counter or haste, asked like the Command_MoveCard enter prompt.
+                        // A counter or haste, asked like the Command_MoveCard enter prompt.
                         PromptSpec pspec;
                         pspec.kind = PromptSpec::PickMode;
                         pspec.responderId = controller->getPlayerId();
                         QStringList paidKeys;
                         bool paidKeysRead = false;
                         if (spec.opponentChooses()) {
-                            // KW-TRIBUTE: the one opponent answers; with several, the controller picks which.
+                            // The one opponent answers; with several, the controller picks which.
                             const QList<Server_Player *> opponents = serverrules::liveOpponents(game, controller);
                             if (opponents.isEmpty()) {
                                 plan.usedLines.insert(chooseKey);
@@ -5820,7 +5820,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
             if (const rules::CardFace *face = serverrules::faceOf(library, card)) {
                 const rules::ScriptAbility branch = rules::ScriptAbility::parse(face->svars.value(plan.chosenBranch));
                 if (branch.api == QLatin1String("Pump") && plan.chosenBranch == rules::keywordSVar(u"TributeNone")) {
-                    // KW-TRIBUTE: the opponent declined, which "if tribute wasn't paid" reads.
+                    // The opponent declined, which "if tribute wasn't paid" reads.
                     card->setTributeDeclined(true);
                     ResolveUndoStep step;
                     step.kind = ResolveUndoStep::TributePaid;
@@ -5836,7 +5836,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
                     undoSteps.append(step);
                 } else if (branch.api == QLatin1String("PutCounter")) {
                     if (plan.chosenBranch == rules::keywordSVar(u"TributeCounter")) {
-                        // KW-TRIBUTE: the opponent paid, which "if tribute wasn't paid" reads.
+                        // The opponent paid, which "if tribute wasn't paid" reads.
                         card->setTributePaid(true);
                         ResolveUndoStep step;
                         step.kind = ResolveUndoStep::TributePaid;
@@ -6073,7 +6073,7 @@ void EnterBatch::run(Server_Game *game, GameEventStorage &ges, bool copiesOnly)
                 }
             }
         }
-        // t8-958b: an Effect's enter-as-a-copy line copied every matching card above; it is used up once, here.
+        // An Effect's enter-as-a-copy line copied every matching card above; it is used up once, here.
         QList<int> usedEffects;
         for (PendingItem &item : batch) {
             for (int effectId : item.plan.retireEffectIds) {

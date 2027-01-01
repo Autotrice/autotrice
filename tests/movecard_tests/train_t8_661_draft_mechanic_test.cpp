@@ -1,5 +1,5 @@
 /** @file train_t8_661_draft_mechanic_test.cpp
- *  @brief t8-661: a Draft followed by a chosen Discard (Key to the Archive, Thoughtsteal Sprites) is read: the Draft's
+ *  @brief A Draft followed by a chosen Discard (Key to the Archive, Thoughtsteal Sprites) is read: the Draft's
  *         pick is asked first and the discard pauses until the drafted card is in hand. Scripts are made-up cards.
  *  @ingroup Tests
  */

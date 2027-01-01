@@ -1,5 +1,5 @@
 /** @file dice_coins_test.cpp
- *  @brief Tests for RollDice and FlipCoin (DICE-AND-COINS): the support check, the roll announced to every
+ *  @brief Tests for RollDice and FlipCoin: the support check, the roll announced to every
  *         player, the result's sub-ability, and undo, with a deterministic RNG. The Path of the Animist script is a
  * copy of the card's chain.
  *  @ingroup Tests
@@ -281,7 +281,7 @@ TEST_F(DiceCoinsTest, SupportCheck)
     // L6a: a plain ValidTgts is read from the caster's arrow; one the spec can't evaluate stays manual.
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ FlipCoin | ValidTgts$ Creature | WinSubAbility$ A")).isEmpty());
-    // T8-361: a combat relation in the target is read (the arrow check fills the combat state).
+    // A combat relation in the target is read (the arrow check fills the combat state).
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ FlipCoin | ValidTgts$ Creature.blockingEquipped | WinSubAbility$ A"))
             .isEmpty());

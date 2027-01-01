@@ -311,7 +311,7 @@ TEST_F(ChooseAnyColorTest, SupportCheckAcceptsOnlyAnAnimateReader)
     EXPECT_FALSE(rules::checkAbilityLink(any).isEmpty());
     EXPECT_FALSE(rules::checkChooseLink(any).isEmpty()); // a check without SVars
     // A colour the game rolls alone is one stored colour, like a player's single pick, so it needs no Animate reader
-    // (#3408). An as-it-enters random choice is refused by EtbChooseSpec, which does not roll.
+    //. An as-it-enters random choice is refused by EtbChooseSpec, which does not roll.
     EXPECT_TRUE(rules::checkAbilityLink(random).isEmpty());
     EXPECT_TRUE(rules::checkChooseLink(random).isEmpty());
     const rules::CardScript entering = rules::CardScript::parse(

@@ -31,7 +31,7 @@ struct StaticCondition;
 } // namespace rules
 
 /**
- * PLAY-PERMISSION: "this player may play this card from zone Z" and the per-turn land-play count.
+ * "this player may play this card from zone Z" and the per-turn land-play count.
  *
  * Advisory only. Manual play from any zone works exactly as before; the permission list is shown to clients and
  * consulted when a land is played from a zone other than the hand. Nothing here runs with automation off.
@@ -105,11 +105,11 @@ struct PlayPermission
     bool withoutManaCost = false; ///< MayPlayWithoutManaCost$ True: the play is free of its mana cost
     bool ignoreColor = false;     ///< MayPlayIgnoreColor$ True: mana is spent on it as though it were of any color
     bool ignoreType = false;      ///< MayPlayIgnoreType$ True: ... of any type
-    /// MAYPLAY-ALT: a stored grant's alternative mana cost ({2} for an airbent card). It prices the cast while the
+    /// a stored grant's alternative mana cost ({2} for an airbent card). It prices the cast while the
     /// card is cast through this grant; empty: the card's own cost.
     QString altManaCost;
     int lapseEpoch = 0; ///< UntilYourNextEndStep: the turn (history epoch) whose end step ends it, see endStepEpochFor
-    /// FLASHBACK-GRANT: a spell cast with it is exiled instead of going to the graveyard.
+    /// a spell cast with it is exiled instead of going to the graveyard.
     bool exileAfter = false;
     /// `ValidSA$ Spell.<mode>`: the permission is only for that cast mode (Blitz, Surge, ...). Empty: any cast. A
     /// cast through it is priced by the mode's alternative cost, never the normal cost.
@@ -146,7 +146,7 @@ QString playPermissionKey(const PlayPermission &g);
 /// Reads back the identity serialized by playPermissionKey; fields stay at their defaults when malformed.
 PlayPermission playPermissionFromKey(const QString &key);
 
-/// CAST-AFFINITY: a keyword @ref card has while it is the spell @ref playerId cast through a permission from @ref zone
+/// A keyword @ref card has while it is the spell @ref playerId cast through a permission from @ref zone
 /// this turn. Kept apart from the grants: those end as soon as the card leaves the zone, which is when this starts.
 struct CastKeyword
 {
@@ -159,7 +159,7 @@ struct CastKeyword
     QString keyword;
 };
 
-/// MANA-CONVERT: how mana may be spent on a card a player may play (MayPlayIgnoreColor$/MayPlayIgnoreType$). Noted
+/// How mana may be spent on a card a player may play (MayPlayIgnoreColor$/MayPlayIgnoreType$). Noted
 /// while the permission is in force, because the permission ends when the card leaves its zone, and kept for the spell
 /// cast with it: what its source does after the cast no longer matters.
 struct SpendAllowance
@@ -171,7 +171,7 @@ struct SpendAllowance
     bool anyType = false; ///< else any color
     bool convert = true;  ///< false: the permission only grants flash timing, no mana conversion
     bool flash = false;   ///< MayPlayWithFlash$: the spell may be cast as though it had flash
-    QString altManaCost;  ///< MAYPLAY-ALT: a stored grant's alternative mana cost, kept for the spell it cast
+    QString altManaCost;  ///< A stored grant's alternative mana cost, kept for the spell it cast
     QString castMode;     ///< `ValidSA$ Spell.<mode>`: the cast mode the permission is for, kept for the spell it cast
 };
 
@@ -223,28 +223,28 @@ public:
     /// Drops expired grants (duration elapsed, their card or source left) and, at the start of a new turn, resets
     /// every live limit group (see liveLimitGroup()). Call once per query, before reading or adding anything else.
     void pruneExpired(Server_Game *game);
-    /// LIVE-LIMIT: a stable group id for one permanent static's `MayPlayLimit$ N` line, shared by every call this
+    /// A stable group id for one permanent static's `MayPlayLimit$ N` line, shared by every call this
     /// turn that passes the same @p key (so the cards it offers share one group, and N plays is the group's budget);
     /// the id is the same even once the budget is spent, so the caller can clear the group's list. @p key should
     /// name the host card and which static line this is, so two statics never share a group. Call only after
     /// pruneExpired() has run this turn.
     int liveLimitGroup(const QString &key, int limit);
-    /// LIVE-LIMIT: whether @p group has used up its N plays this turn (nothing more is offered for it).
+    /// Whether @p group has used up its N plays this turn (nothing more is offered for it).
     [[nodiscard]] bool liveLimitSpent(int group) const;
-    /// LIVE-LIMIT: gives the slot of @p card back (a cast that was actually taken back), so it may be played again
+    /// Gives the slot of @p card back (a cast that was actually taken back), so it may be played again
     /// this turn.
     void giveBackLimit(const Server_Card *card);
-    /// LIVE-LIMIT: records the live static's current @p fresh offers as the members of @p group (so a play, or its
+    /// Records the live static's current @p fresh offers as the members of @p group (so a play, or its
     /// undo, is seen) and returns the ones not already spent. The offers are not stored in grants: they are derived
     /// from the board on every read, so a source that left, or a resolve that was undone, leaves nothing behind.
     [[nodiscard]] QList<PlayPermission> liveLimitOffers(int group, const QList<PlayPermission> &fresh);
-    /// MANA-CONVERT: what the permission @p spell was cast with lets @p playerId do with mana for it. Call after
+    /// What the permission @p spell was cast with lets @p playerId do with mana for it. Call after
     /// pruneExpired().
     [[nodiscard]] rules::ManaConversion castSpendOf(int playerId, const Server_Card *spell) const;
-    /// MAYPLAY-FLASH: whether @p spell was cast by @p playerId through a permission that lets it be cast as though it
+    /// Whether @p spell was cast by @p playerId through a permission that lets it be cast as though it
     /// had flash. Call after pruneExpired().
     [[nodiscard]] bool castFlashOf(int playerId, const Server_Card *spell) const;
-    /// MAYPLAY-ALT: the alternative mana cost of the stored grant @p spell was cast by @p playerId through, or empty.
+    /// The alternative mana cost of the stored grant @p spell was cast by @p playerId through, or empty.
     /// Reads the cast's noted spend first, then the offers still pending (nothing pruned since the cast).
     [[nodiscard]] QString castAltManaOf(int playerId, const Server_Card *spell) const;
     /// The cast mode (`ValidSA$ Spell.<mode>`) of the grant @p spell was cast by @p playerId through, or empty. Read
@@ -286,13 +286,13 @@ private:
     void noteSpendCasts();
     QList<SpendAllowance> spendOffers; ///< cards still in the zone they may be played from
     QList<SpendAllowance> castSpends;  ///< spells cast with such a permission
-    /// FLASHBACK-GRANT: cards every permission of which exiles the spell afterwards (anyType is unused).
+    /// cards every permission of which exiles the spell afterwards (anyType is unused).
     QList<SpendAllowance> exileOffers;
     QList<CastKeyword> castKeywords;
     int lastCastKeyword = 0;
     QHash<int, QByteArray> sent;    ///< last state broadcast per player; delivery dedupe only
-    QHash<QString, int> liveGroups; ///< LIVE-LIMIT: key -> group id, for this turn only
-    /// LIVE-LIMIT: how many plays each group allows this turn, and every card it has offered (spent or not, so a
+    QHash<QString, int> liveGroups; ///< Key -> group id, for this turn only
+    /// how many plays each group allows this turn, and every card it has offered (spent or not, so a
     /// cast taken back can give its slot back).
     QHash<int, int> limitBudget;
     struct LimitMember
@@ -323,7 +323,7 @@ int maxLandPlays(Server_Game *game,
                  const QString &fromZone = QString(),
                  const Server_Card *played = nullptr);
 
-/// FLASHBACK-GRANT: true when @p card has a payable mana cost for a bare granted Flashback (CR 118.6; for a split
+/// True when @p card has a payable mana cost for a bare granted Flashback (CR 118.6; for a split
 /// card away from the stack, either half having a payable mana cost suffices per CR 709.4).
 bool canFlashbackForManaCost(const rules::CardScriptLibrary &library, const Server_Card *card);
 
@@ -341,7 +341,7 @@ int endStepEpochFor(Server_Game *game, int playerId);
 /// turn as the seat order, queued extra turns and skipped turns predict it (pruneExpired corrects a wrong guess).
 int endOfCombatEpochFor(Server_Game *game, int playerId);
 
-/// MAYPLAY-FREE: true when @p spell, now on the stack after being cast from its @ref Server_Card::getCastFromZone,
+/// True when @p spell, now on the stack after being cast from its @ref Server_Card::getCastFromZone,
 /// was playable by @p casterId through a permanent static with `MayPlayWithoutManaCost$ True` (the card is read as
 /// the caster's own; an unlimited, unconditional-or-holding static only). Always false with automation off.
 bool castFreeThroughStatic(Server_Game *game,
@@ -349,7 +349,7 @@ bool castFreeThroughStatic(Server_Game *game,
                            int casterId,
                            const Server_Card *spell);
 
-/// MAYPLAY-ALT: what a static permission does to the mana cost of a spell cast from a zone. `free` is
+/// What a static permission does to the mana cost of a spell cast from a zone. `free` is
 /// MayPlayWithoutManaCost$ True; `altMana` is the MayPlayAltManaCost$ mana that replaces the cost (empty: none).
 struct CastPrice
 {
@@ -363,11 +363,11 @@ CastPrice castPriceThroughStatic(Server_Game *game,
                                  int casterId,
                                  const Server_Card *spell);
 
-/// MANA-CONVERT: how @p casterId may spend mana on @p spell because of the permission it was cast with. Nothing with
+/// How @p casterId may spend mana on @p spell because of the permission it was cast with. Nothing with
 /// automation off.
 rules::ManaConversion castSpendConversion(Server_Game *game, int casterId, const Server_Card *spell);
 
-/// MAYPLAY-FLASH: true when @p spell, now on the stack, was cast by @p casterId through a permission with
+/// True when @p spell, now on the stack, was cast by @p casterId through a permission with
 /// `MayPlayWithFlash$ True`. Always false with automation off.
 bool castFlashThroughPermission(Server_Game *game, int casterId, const Server_Card *spell);
 

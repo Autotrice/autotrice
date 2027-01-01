@@ -66,19 +66,19 @@ const char *kScripts[][2] = {
     {"blight", "Name:Test Blight Pump\nManaCost:2 B\nTypes:Sorcery\nA:SP$ Pump | ValidTgts$ Creature | "
                "SubAbility$ DBDiscard\nSVar:DBDiscard:DB$ Discard | Defined$ TargetedOrController | NumCards$ 1 | "
                "Mode$ TgtChoose\n"},
-    // DISCARD-DEFINED: a delayed trigger carries the cards an earlier link remembered and the discard takes exactly
+    // A delayed trigger carries the cards an earlier link remembered and the discard takes exactly
     // them.
     {"omen", "Name:Test Omen\nManaCost:B\nTypes:Sorcery\n"
              "A:SP$ RevealHand | Defined$ Player.Opponent | RememberRevealed$ True | SubAbility$ Delay\n"
              "SVar:Delay:DB$ DelayedTrigger | Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | RememberObjects$ "
              "Remembered | Execute$ DiscardIt\n"
              "SVar:DiscardIt:DB$ Discard | Mode$ Defined | DefinedCards$ DelayTriggerRemembered\n"},
-    // DISCARD-DEFINED: `DefinedCards$ ValidHand <filter>` filters the hand of the player Defined$ names.
+    // `DefinedCards$ ValidHand <filter>` filters the hand of the player Defined$ names.
     {"purge",
      "Name:Test Purge\nManaCost:B\nTypes:Sorcery\n"
      "A:SP$ GainLife | ValidTgts$ Opponent | LifeAmount$ 1 | SubAbility$ DBDiscard\n"
      "SVar:DBDiscard:DB$ Discard | Defined$ Targeted | Mode$ Defined | DefinedCards$ ValidHand Card.nonLand\n"},
-    // DISCARD-DEFINED: a set the resolver can't read where it resolves (no trigger set this off).
+    // A set the resolver can't read where it resolves (no trigger set this off).
     {"junk", "Name:Test Junk\nManaCost:B\nTypes:Sorcery\n"
              "A:SP$ GainLife | ValidTgts$ Opponent | LifeAmount$ 1 | SubAbility$ DBDiscard\n"
              "SVar:DBDiscard:DB$ Discard | Defined$ Targeted | Mode$ Defined | DefinedCards$ TriggeredCard\n"},
@@ -262,7 +262,7 @@ TEST_F(DiscardDefinedTargetedTest, DefinedTargetedOrControllerFallsBackToTheTarg
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), casterHandBefore) << "the caster kept their hand";
 }
 
-// DISCARD-DEFINED: Mode$ Defined discards exactly the cards a Defined / DefinedCards set names, with no pick.
+// Mode$ Defined discards exactly the cards a Defined / DefinedCards set names, with no pick.
 
 namespace
 {

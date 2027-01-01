@@ -71,7 +71,7 @@ const char *kScripts[][2] = {
               "A:SP$ Effect | ReplacementEffects$ Stay | Duration$ UntilTheEndOfYourNextUntap\n"
               "SVar:Stay:Event$ Untap | ValidCard$ Creature.YouCtrl | ValidStepTurnToController$ Player.Activator"
               " | Layer$ CantHappen\n"},
-    // t8-408: no step named, so the remembered creature can't be untapped by anything (Spider-Woman).
+    // No step named, so the remembered creature can't be untapped by anything (Spider-Woman).
     {"web", "Name:Test Web\nManaCost:1 U\nTypes:Sorcery\n"
             "A:SP$ Tap | ValidTgts$ Creature | SubAbility$ DBHold\n"
             "SVar:DBHold:DB$ Effect | ReplacementEffects$ Stay | RememberObjects$ Targeted | ForgetOnMoved$ Battlefield"
@@ -293,7 +293,7 @@ TEST_F(ReplacementUntapRememberedTest, ARememberedPlayerStepHoldsOnlyThatPlayers
     EXPECT_FALSE(theirs->getDoesntUntap()); // the untap step is over
 }
 
-// t8-408: a stepless Effect untap line holds the remembered creature in every untap step and against untap effects.
+// A stepless Effect untap line holds the remembered creature in every untap step and against untap effects.
 TEST_F(ReplacementUntapRememberedTest, ASteplessHoldStopsTheRememberedCreatureFromUntappingAtAll)
 {
     startGame();

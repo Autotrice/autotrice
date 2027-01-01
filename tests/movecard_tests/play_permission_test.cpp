@@ -1,5 +1,5 @@
 /** @file play_permission_test.cpp
- *  @brief PLAY-PERMISSION: land-play count, static MayPlay permissions, stored grants and their expiry.
+ *  @brief Land-play count, static MayPlay permissions, stored grants and their expiry.
  *         Made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -281,7 +281,7 @@ TEST(PlayPermissionParser, PriceWordsAndConditionsAreReadLimitsKeepTheirReasons)
     EXPECT_TRUE(reasonsOf("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | ValidSA$ "
                           "Spell.Teamwork")
                     .contains(QStringLiteral("mayplay:valid-sa")));
-    // LIVE-LIMIT: MayPlayLimit$ N on a card's own static is read (server_play_permissions.cpp tracks the per-turn
+    // MayPlayLimit$ N on a card's own static is read (server_play_permissions.cpp tracks the per-turn
     // budget); a value that is not a positive number keeps the reason.
     EXPECT_FALSE(
         reasonsOf("Mode$ Continuous | Affected$ Card.Self | AffectedZone$ Graveyard | MayPlay$ True | MayPlayLimit$ 1")

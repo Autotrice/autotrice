@@ -1,5 +1,5 @@
 /** @file t8_202_choices_names_colours_types_sources_test.cpp
- *  @brief t8-202: ChooseColor with `ExcludeColorsFrom$ Valid Card.Self` (Opulent Clomper). The source's own colours
+ *  @brief ChooseColor with `ExcludeColorsFrom$ Valid Card.Self` (Opulent Clomper). The source's own colours
  *         are read at resolve and dropped from the options before the pick (random or prompted), and a list with
  *         nothing left does nothing. Also checks that other `ExcludeColorsFrom$` / `ColorsFrom$` values stay manual.
  *         Made-up cards.

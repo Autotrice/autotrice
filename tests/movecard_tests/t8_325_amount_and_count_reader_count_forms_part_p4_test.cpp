@@ -1,5 +1,5 @@
 /** @file t8_325_amount_and_count_reader_count_forms_part_p4_test.cpp
- *  @brief t8-325: `TriggerCountMax$Result`, the highest result of the roll a RolledDieOnce trigger saw
+ *  @brief `TriggerCountMax$Result`, the highest result of the roll a RolledDieOnce trigger saw
  *         (Farideh, Devil's Chosen).
  *  @ingroup Tests
  */

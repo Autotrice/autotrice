@@ -67,7 +67,7 @@ const char *kScripts[][2] = {
     {"tax", "Name:Test Tax\nManaCost:1\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Hand | Destination$ Library | "
             "Hidden$ True | ChangeType$ Card | ChangeNum$ 1 | Mandatory$ True | UnlessCost$ PayLife<3> | "
             "UnlessPayer$ You\n"},
-    // ZONE-EXILE-PICK: pick one of the cards this resolve exiled and forget the picked one.
+    // Pick one of the cards this resolve exiled and forget the picked one.
     {"exilepick", "Name:Test Exile Pick\nManaCost:2\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | "
                   "Destination$ Exile | ChangeType$ Creature | ChangeNum$ 2 | Hidden$ True | RememberChanged$ True | "
                   "SubAbility$ DBPick\nSVar:DBPick:DB$ ChangeZone | Hidden$ True | Origin$ Exile | Destination$ Hand | "

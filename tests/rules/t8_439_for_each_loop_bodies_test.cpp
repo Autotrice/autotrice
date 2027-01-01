@@ -1,5 +1,5 @@
 /** @file t8_439_for_each_loop_bodies_test.cpp
- *  @brief T8-439: a RepeatEach loop body whose amount names the iteration's subject is left to the resolver, which
+ *  @brief A RepeatEach loop body whose amount names the iteration's subject is left to the resolver, which
  *         reads it while the pass runs (the pass frame supplies the remembered player or card), instead of being
  *         refused when the plan cannot bake it. Covers Baki's Curse, Builder's Bane and Searing Rays, and the shapes
  *         that stay manual.
@@ -165,12 +165,12 @@ TEST(T8_439ForEachLoopBodies, APlayerPassCountOfTheFrameIsLeftToTheResolver)
 
 TEST(T8_439ForEachLoopBodies, ShapesStillManual)
 {
-    // Ezuri's Predation is supported since t8-607: the Fight handler binds the pass's token when the step runs.
+    // Ezuri's Predation is supported: the Fight handler binds the pass's token when the step runs.
     EXPECT_EQ(reasonsForCard(QStringLiteral("Ezuri's Predation")), QString());
     // Olórin's Searing Light is no longer listed here: #2779 accepts a property summed over a filtered remembered
-    // list, but the sum ignores the filter (#2784), so nothing here says that its amount is right. A property, or a
+    // list, but the sum ignores the filter, so nothing here says that its amount is right. A property, or a
     // filter, that nobody can read still keeps the amount manual. The same goes for the damage dealt to the
-    // triggering card (Grothama, All-Devouring, read since #2799).
+    // triggering card (Grothama, All-Devouring, read).
     for (const char *amount : {"RememberedLKI$Valid Card.RememberedPlayerCtrl$NoSuchProperty",
                                "RememberedLKI$Valid Card.noSuchFilter$CardPower",
                                "TriggeredCard$TotalDamageThisTurn Card.noSuchFilter+RememberedPlayerCtrl"}) {

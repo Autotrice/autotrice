@@ -134,7 +134,7 @@ QStringList checkMakeCard(const ScriptAbility &ability,
     return reasons;
 }
 
-// DRAFT-REMEMBER: `RememberDrafted$ True` is read only in the one shape the server runs: the next link is a
+// `RememberDrafted$ True` is read only in the one shape the server runs: the next link is a
 // `ChangeZone | Origin$ Hand | Destination$ Battlefield|Exile | Defined$ Remembered` (Tapped$ True on the battlefield
 // only) and the links after it only clear the memory. The drafted card does not exist while the chain is planned, so
 // the Draft conjures it straight into that destination (the handler folds the move in). Any other later reader of
@@ -170,7 +170,7 @@ bool draftRememberedChainOk(const ScriptAbility &ability, const QMap<QString, QS
     if (move.has(QStringLiteral("SubAbility")) && !tail.isValid()) {
         return false;
     }
-    // MAY-PLAY: a drafted card exiled and then playable ("draft a card, exile it, until end of turn you may play it"):
+    // A drafted card exiled and then playable ("draft a card, exile it, until end of turn you may play it"):
     // an `Effect` that remembers that card and watches the exile, whose one static is the play permission. The server
     // binds the effect to the conjured card once it exists.
     if (tail.isValid() && tail.api == QLatin1String("Effect")) {

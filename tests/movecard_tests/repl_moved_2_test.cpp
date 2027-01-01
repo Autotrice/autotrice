@@ -1,5 +1,5 @@
 /** @file repl_moved_2_test.cpp
- *  @brief REPLACE-MOVED-2: global "enter tapped" lines and the other Moved/Untap/DamageDone/CreateToken replacement
+ *  @brief Global "enter tapped" lines and the other Moved/Untap/DamageDone/CreateToken replacement
  * shapes. Made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -109,7 +109,7 @@ const char *kScripts[][2] = {
                 "SVar:DBPutP1P1:DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | ETB$ True | "
                 "CounterNum$ 2 | SubAbility$ DBExile\n"
                 "SVar:DBExile:DB$ ChangeZone | Defined$ Self | Origin$ Battlefield | Destination$ Exile\n"},
-    // Wheel of Sun and Moon's line (#2304).
+    // Wheel of Sun and Moon's line.
     {"wheel", "Name:Test Wheel\nManaCost:G W\nTypes:Enchantment\n"
               "R:Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | ValidCard$ Card.!token+OwnedBy "
               "Player.EnchantedBy | ReplaceWith$ Reveal\n"
@@ -400,7 +400,7 @@ TEST_F(ReplaceMoved2Test, ADyingCreatureDamagedByAnotherSourceIsNotExiled)
     EXPECT_TRUE(verdict.zone.isEmpty());
 }
 
-// #2304: `OwnedBy Player.EnchantedBy` reads the player the line's holder enchants: that player's cards go to the
+// `OwnedBy Player.EnchantedBy` reads the player the line's holder enchants: that player's cards go to the
 // bottom of their library, and nobody else's move is replaced (or left to the player).
 TEST_F(ReplaceMoved2Test, TheEnchantedPlayersDyingCardsGoToTheLibraryBottom)
 {

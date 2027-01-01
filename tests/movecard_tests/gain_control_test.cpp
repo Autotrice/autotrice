@@ -1,5 +1,5 @@
 /** @file gain_control_test.cpp
- *  @brief Tests for GainControl (CTRL-S1b): support check, permanent and until-end-of-turn control changes,
+ *  @brief Tests for GainControl: support check, permanent and until-end-of-turn control changes,
  *         the return at turn end, pruning, refusals and undo. Scripts are made-up cards.
  *  @ingroup Tests
  */
@@ -69,7 +69,7 @@ const char *kScripts[][2] = {
                    "SVar:DBSteal:DB$ GainControl | Defined$ Targeted\n"},
     {"swap", "Name:Test Swap\nManaCost:3 U\nTypes:Sorcery\n"
              "A:SP$ ExchangeControl | ValidTgts$ Creature | TargetMin$ 2 | TargetMax$ 2\n"},
-    // GAINCONTROL-DURATION: `for as long as you control CARDNAME` (Aladdin), `...and it remains tapped` (Old Man of the
+    // `for as long as you control CARDNAME` (Aladdin), `...and it remains tapped` (Old Man of the
     // Sea) and a player-given gain (Wrong Turn).
     {"aladdin", "Name:Test Aladdin\nManaCost:2 R R\nTypes:Creature Human\nPT:1/1\n"
                 "A:AB$ GainControl | Cost$ T | ValidTgts$ Creature | LoseControl$ LeavesPlay,LoseControl\n"},
@@ -81,10 +81,10 @@ const char *kScripts[][2] = {
     {"massborrow", "Name:Test Mass Borrow\nManaCost:3 U U\nTypes:Sorcery\n"
                    "A:SP$ GainControl | AllValid$ Creature.OppCtrl | NewController$ You | LoseControl$ EOT | "
                    "Untap$ True\n"},
-    // PLAYER-TARGET-GAIN: a permanent that hands itself to a targeted opponent.
+    // A permanent that hands itself to a targeted opponent.
     {"jinx", "Name:Test Jinx\nManaCost:2\nTypes:Artifact\n"
              "A:AB$ GainControl | Cost$ T | Defined$ Self | ValidTgts$ Opponent\n"},
-    // GAINCONTROL-NEXTTURN: `until the end of your next turn`.
+    // `until the end of your next turn`.
     {"lease", "Name:Test Lease\nManaCost:3 U\nTypes:Sorcery\n"
               "A:SP$ GainControl | ValidTgts$ Creature | LoseControl$ UntilTheEndOfYourNextTurn | Untap$ True\n"},
     // One target for each opponent, the count worked out from the face's SVar (`TargetMax$ OneEach`).
@@ -253,7 +253,7 @@ TEST_F(GainControlTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "SP$ GainControl | ValidTgts$ Creature | LoseControl$ EOT | Untap$ True | AddKWs$ Haste")),
               QStringList{});
-    // GAINCONTROL-DURATION: until-source durations and a controller named by an earlier link are read; the rest is not.
+    // Until-source durations and a controller named by an earlier link are read; the rest is not.
     for (const char *line : {"AB$ GainControl | ValidTgts$ Creature | LoseControl$ LeavesPlay",
                              "AB$ GainControl | ValidTgts$ Creature | LoseControl$ Untap,LeavesPlay,LoseControl",
                              "DB$ GainControl | ValidTgts$ Creature | NewController$ ParentTarget",
@@ -265,7 +265,7 @@ TEST_F(GainControlTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "AB$ GainControl | ValidTgts$ Creature | LoseControl$ UntilTheEndOfYourNextTurn | Untap$ True")),
               QStringList{});
-    // T8-717: `LoseControl$ EndOfCombat` runs on one permanent; mixed with another duration, or on a mass take, it
+    // `LoseControl$ EndOfCombat` runs on one permanent; mixed with another duration, or on a mass take, it
     // stays.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ GainControl | Defined$ Self | LoseControl$ EndOfCombat")),
               QStringList{});
@@ -283,28 +283,28 @@ TEST_F(GainControlTest, SupportCheck)
           "DB$ GainControl | Defined$ Self | NewController$ TriggeredPlayer"}) {
         EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse(line)).isEmpty()) << line;
     }
-    // automated by #2227: AddKWs$ is always an until-end-of-turn grant (gain_control_handler adds an EOT buff), so it
+    // automated: AddKWs$ is always an until-end-of-turn grant (gain_control_handler adds an EOT buff), so it
     // is read beside any control duration.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | AddKWs$ Haste")),
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "AB$ GainControl | ValidTgts$ Creature | LoseControl$ UntilTheEndOfYourNextTurn | AddKWs$ Haste")),
               QStringList{});
-    // automated by #1653 (S1a2): a player target with no Defined$ hands the effect's own permanent (Defined$ Self) to
+    // automated (S1a2): a player target with no Defined$ hands the effect's own permanent (Defined$ Self) to
     // that player, as Forge does. A player target beside another new controller still stays manual.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ GainControl | ValidTgts$ Opponent")), QStringList{});
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("DB$ GainControl | ValidTgts$ Opponent | NewController$ You")).isEmpty());
-    // TARGETS-NONE-2: the card comes from Defined$ when the link has no ValidTgts.
+    // The card comes from Defined$ when the link has no ValidTgts.
     for (const char *form : {"Self", "Targeted", "ParentTarget", "Enchanted", "Equipped", "Remembered"}) {
         EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(QStringLiteral("DB$ GainControl | Defined$ %1").arg(form))),
                   QStringList{})
             << form;
     }
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ GainControl | Defined$ TriggeredCard")).isEmpty());
-    // automated by #1364 (A1): with neither ValidTgts$ nor Defined$ the link acts on its own permanent (Defined$ Self).
+    // automated (A1): with neither ValidTgts$ nor Defined$ the link acts on its own permanent (Defined$ Self).
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ GainControl")), QStringList{});
-    // automated by #3398: an opponent of the controller gains control.
+    // automated: an opponent of the controller gains control.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ GainControl | ValidTgts$ Creature | NewController$ Opponent")),
               QStringList{});
     EXPECT_FALSE(checkAbilityLink(
@@ -681,7 +681,7 @@ TEST_F(GainControlTest, AnExchangeWithATargetThatLeftDoesNothing)
     EXPECT_EQ(t1->getCards().size(), 0);
 }
 
-/// GAINCONTROL-DURATION: an activated GainControl that lasts while its source stays.
+/// An activated GainControl that lasts while its source stays.
 class GainControlDurationTest : public GainControlTest
 {
 protected:
@@ -1021,7 +1021,7 @@ TEST_F(GainControlDurationTest, RealWrongTurnGivesTheCreatureToTheTargetedOppone
     EXPECT_EQ(players[2]->getZones().value(ZoneNames::TABLE)->getCards().first(), bear);
 }
 
-// #4501: the examples from the issue. A control change records the id the card had, and undo gives it back with the
+// The examples from the issue. A control change records the id the card had, and undo gives it back with the
 // stale "Owner: <name>" note dropped.
 TEST_F(GainControlTest, WrongTurnUndoRestoresIdAndDropsOwnerNote)
 {

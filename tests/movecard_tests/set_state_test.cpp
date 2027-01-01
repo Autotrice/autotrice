@@ -1,5 +1,5 @@
 /** @file set_state_test.cpp
- *  @brief Tests for SetState Transform and Flip (XFORM-S1b): support check, triggered self-transform,
+ *  @brief Tests for SetState Transform and Flip: support check, triggered self-transform,
  *         targeted transform, one-way flip, refusals and undo. Scripts are made-up cards.
  *  @ingroup Tests
  */
@@ -272,7 +272,7 @@ TEST_F(SetStateTest, SupportCheck)
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ SetState | Defined$ Self | Mode$ Unspecialize")).isEmpty());
     // MELD: the pair is read by SetStateSpec (the meld itself is still resolved by hand).
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ Meld | Name$ A | Primary$ B | Secondary$ C")).isEmpty());
-    // TARGETS-NONE-2: Defined$ forms the shared resolver reads.
+    // Defined$ forms the shared resolver reads.
     for (const char *form : {"Targeted", "ParentTarget", "Enchanted", "Equipped", "Remembered"}) {
         EXPECT_EQ(checkAbilityLink(
                       ScriptAbility::parse(QStringLiteral("DB$ SetState | Defined$ %1 | Mode$ Transform").arg(form))),
@@ -281,8 +281,8 @@ TEST_F(SetStateTest, SupportCheck)
     }
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("DB$ SetState | Defined$ TriggeredCard | Mode$ Transform")).isEmpty());
-    // CONDITION-GATE (#443) measures a battlefield ConditionPresent$; a gate on another zone stays manual.
-    // A ConditionPresent$ gate on another zone is measured since H8 (#1514).
+    // CONDITION-GATE measures a battlefield ConditionPresent$; a gate on another zone stays manual.
+    // A ConditionPresent$ gate on another zone is measured since H8.
     EXPECT_TRUE(
         checkAbilityLink(
             ScriptAbility::parse("DB$ SetState | Mode$ Transform | ConditionPresent$ Card | ConditionZone$ Graveyard"))
@@ -687,7 +687,7 @@ TEST_F(MeldPairTest, BothCardsGoWhereBriselaGoes)
     EXPECT_EQ(bruna->getZone()->getName(), ZoneNames::EXILE);
 }
 
-// #4660: the melded permanent is followed by serial. Its record's address hint is stale (another permanent sits there),
+// The melded permanent is followed by serial. Its record's address hint is stale (another permanent sits there),
 // yet when the melded card goes the other half still follows it.
 TEST_F(MeldPairTest, TheOtherHalfFollowsAMeldedPermanentWhoseAddressHintIsStale)
 {

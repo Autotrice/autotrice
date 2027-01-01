@@ -30,7 +30,7 @@ struct CardFace;
 namespace serverrules
 {
 
-/// #4651: the one key of every per-card facts answer a BoardEvalCache keeps: the card, and the walk state it was read
+/// The one key of every per-card facts answer a BoardEvalCache keeps: the card, and the walk state it was read
 /// in (factsCacheWalk()). Built only by factsKey(), so no cache can key on its own subset of the walk flags.
 struct FactsKey
 {
@@ -45,7 +45,7 @@ inline size_t qHash(const FactsKey &key, size_t seed = 0) noexcept
     return qHashMulti(seed, key.card, key.walk);
 }
 
-/// #4651: the walk state a per-card facts answer is kept under: factsWalkFlagsBesideResolveObjects() without the
+/// The walk state a per-card facts answer is kept under: factsWalkFlagsBesideResolveObjects() without the
 /// greatestPower board fill, whose reads are kept only when KeepableRead finds them plain (they then share the plain
 /// key). The caches that leave out reads lent a resolving ability's objects still say so at their call site.
 int factsCacheWalk();
@@ -88,7 +88,7 @@ private:
     quint64 before;
 };
 
-/// #4651: a per-card facts cache. An answer is filed under every walk state that differs from the one it was read in
+/// A per-card facts cache. An answer is filed under every walk state that differs from the one it was read in
 /// only by bits it never looked at. One that did look is found only by that exact walk state, and finding it counts as
 /// a look, so an answer built on top of it is filed the same way.
 template <typename V> class WalkCache
@@ -126,7 +126,7 @@ private:
     QHash<FactsKey, Entry> entries;
 };
 
-/// #4651: which RefCardsScope a read was taken in, and the objects it lent then (refScopeKey()). The Remembered and
+/// Which RefCardsScope a read was taken in, and the objects it lent then (refScopeKey()). The Remembered and
 /// Exiled cards are kept themselves: a RepeatEach pass swaps one Remembered card for another of the same count. The
 /// sacrificed and discarded facts are only appended to during a resolve, so their counts tell them apart.
 struct RefScopeKey
@@ -233,7 +233,7 @@ struct BoardEvalCache
     QList<StaticCardRef> cardsWithStatics;
     QList<StaticCardRef> typeGrantCards;
     QList<StaticCardRef> colorStaticCards;
-    QList<StaticCardRef> nameStaticCards; ///< NAME-STATIC: permanents with a `SetName$` line
+    QList<StaticCardRef> nameStaticCards; ///< Permanents with a `SetName$` line
     QList<StaticCardRef> cantTargetCards;
     QList<StaticCardRef> etbOtherCounterCards;
     QList<OffBoardStaticRef> offBoardStaticCards;
@@ -246,7 +246,7 @@ struct BoardEvalCache
     bool anyColorEffectOrBuff = false;
     bool anyTriggerGrant = false;
     bool anyGainedAbilities = false;
-    /// MANA-ABILITY-PROPS: something on the board can change which activated or mana abilities a card has
+    /// Something on the board can change which activated or mana abilities a card has
     /// (rules::changesAbilityFacts, or an Animate's); RemoveAllAbilities$ is anyRemoveAllAbilities.
     bool anyAbilityChange = false;
 
@@ -254,7 +254,7 @@ struct BoardEvalCache
     QList<ReplacementRef> cardsWithReplacements;
     int replacementEventsMask = 0;
 
-    // #4651: every per-card facts answer is keyed by factsKey(): the walk state (a keyword walk's printed keywords, a
+    // Every per-card facts answer is keyed by factsKey(): the walk state (a keyword walk's printed keywords, a
     // type walk's printed types...) is part of the key, not a map of its own.
     WalkCache<AbilityLoss> abilityLosses;
     WalkCache<QList<TypeGrantStep>> typeGrants;
@@ -265,7 +265,7 @@ struct BoardEvalCache
         int walkRead = 0;
     };
     QHash<BoardViewKey, ReadBoard> boardViews;
-    /// #4651: boards read under a RefCardsScope, where boardViews keeps none (factsWalkFlags() is -1): a static's gate
+    /// Boards read under a RefCardsScope, where boardViews keeps none (factsWalkFlags() is -1): a static's gate
     /// read for every card a resolve judges would otherwise build the whole board each time. Keyed as boardViews, by
     /// the walk state beside the resolve's objects; each names the RefCardsScope it was read in and is served only
     /// there.
@@ -285,7 +285,7 @@ struct BoardEvalCache
     std::shared_ptr<const void> parsedRemovers;
     std::shared_ptr<const void> parsedKeywordGrants;
     std::shared_ptr<const void> parsedAbilityChanges;
-    /// GRANT-STATIC: every static one permanent grants another, per factsWalkFlags() (the walk state the grantors'
+    /// Every static one permanent grants another, per factsWalkFlags() (the walk state the grantors'
     /// selectors were judged in). The list doesn't depend on the card a ContinuousWalk is about.
     QHash<int, std::shared_ptr<const void>> grantedStatics;
     WalkCache<rules::AbilityFacts> abilityFacts;
@@ -308,7 +308,7 @@ inline size_t qHash(const BoardEvalCache::BoardViewKey &key, size_t seed = 0) no
     return qHashMulti(seed, key.controller, key.source, key.typesMutable, key.walkFlags);
 }
 
-/// #4651: what greatestPower takes from its board (the power extremes and the board summary), read under one
+/// What greatestPower takes from its board (the power extremes and the board summary), read under one
 /// RefCardsScope. @c refKey names that scope (its serial) and the sizes of its memory lists when it was read: a list
 /// that grew since is a different read.
 struct RefScopedExtremes
@@ -347,35 +347,35 @@ private:
     std::optional<BoardEvalCache> storage;
     BoardEvalCache *prev = nullptr;
     bool explicitScope = false;
-    // #4651: kept whether or not the cache is on, so what a read does inside a scope doesn't depend on it.
+    // Kept whether or not the cache is on, so what a read does inside a scope doesn't depend on it.
     Server_Game *scopeGame = nullptr;
     const rules::CardScriptLibrary *scopeLibrary = nullptr;
     BoardEvalScope *prevOpen = nullptr;
-    // #4651: greatestPower's boards for this scope when the cache is off, by walk state as the BoardView cache keys
+    // greatestPower's boards for this scope when the cache is off, by walk state as the BoardView cache keys
     // them, so each facts build doesn't read the whole board again. Dropped with the cache by
     // invalidateActiveEvalCache.
     // A nested scope for the same game and library shares its outer scope's boards, as it shares its cache.
     QHash<int, std::shared_ptr<const rules::BoardView>> extremesBoards;
-    // #4651: the same two reads of greatestPower's board under a RefCardsScope, cache on or off, by walk state beside
+    // The same two reads of greatestPower's board under a RefCardsScope, cache on or off, by walk state beside
     // the resolve's objects. Each entry names the RefCardsScope it was read in, so it is never served outside it.
     QHash<int, RefScopedExtremes> refExtremes;
-    // #4651: the board's static index when the cache is off (only the index: no per-card answer is kept in it), so a
+    // The board's static index when the cache is off (only the index: no per-card answer is kept in it), so a
     // read that chooses by what the board holds chooses the same way with the cache on or off.
     std::optional<BoardEvalCache> uncachedIndex;
     BoardEvalScope *boardsOwner = nullptr;
 };
 
 BoardEvalCache *activeEvalCache(Server_Game *game);
-/// #4651: the open scope's slot for greatestPower's reads under a RefCardsScope in walk state @p walkFlags
+/// The open scope's slot for greatestPower's reads under a RefCardsScope in walk state @p walkFlags
 /// (factsWalkFlagsBesideResolveObjects()), with the cache on or off; nullptr when no scope for @p game and @p library
 /// is open. The BoardView cache keeps no board there (factsWalkFlags() is -1), so without this every facts build would
 /// read the whole board again. The caller checks refKey. Dropped by invalidateActiveEvalCache.
 RefScopedExtremes *refScopedExtremes(Server_Game *game, const rules::CardScriptLibrary &library, int walkFlags);
 /// True inside a BoardEvalScope for @p game and @p library, also when the cache is turned off (the scope then keeps
 /// nothing). A choice of what to read (not just whether to keep it) asks this, never activeEvalCache: cached and
-/// uncached reads must give the same facts (#4651).
+/// uncached reads must give the same facts.
 bool evalScopeOpen(Server_Game *game, const rules::CardScriptLibrary &library);
-/// #4651: the open scope's static board index (ensureStaticIndex has run on it), from the cache when it is on and from
+/// The open scope's static board index (ensureStaticIndex has run on it), from the cache when it is on and from
 /// the scope itself when it is off; nullptr when no scope for @p game and @p library is open. Read only its index
 /// fields: with the cache off it keeps no per-card answers. Dropped by invalidateActiveEvalCache.
 BoardEvalCache *scopeStaticIndex(Server_Game *game, const rules::CardScriptLibrary &library);

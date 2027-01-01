@@ -361,7 +361,7 @@ TEST_F(HostIdentityTest, AHostThatLeftStillReadsWhatItsLastObjectExiled)
     EXPECT_EQ(count(1, ZoneNames::TABLE), 1);
 }
 
-// #4691: the exile belongs to the object whose ability it is (CR 400.7, 607.2a), not to what the card is by then.
+// The exile belongs to the object whose ability it is (CR 400.7, 607.2a), not to what the card is by then.
 TEST_F(HostIdentityTest, AnOldObjectsExileIsNotTheReturnedHosts)
 {
     startGame();

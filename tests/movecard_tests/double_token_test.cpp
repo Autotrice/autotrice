@@ -1,5 +1,5 @@
 /** @file double_token_test.cpp
- *  @brief DOUBLE-TOKEN: "twice that many tokens" replacement lines on the battlefield scale the tokens an effect
+ *  @brief "twice that many tokens" replacement lines on the battlefield scale the tokens an effect
  *         creates under their controller. Parse tests use fixtures; the scenarios read the real Forge scripts of the
  *         replacers from FORGE_CARDSFOLDER (skipped when unset). Stacking, the owner filter, the cap and undo.
  *  @ingroup Tests
@@ -239,7 +239,7 @@ TEST(DoubleTokenParse, TheForgeShapesAreApplied)
                     "DB$ ReplaceToken | Type$ AddToken | Amount$ 0 | TokenScript$ x")
                   .kind,
               ReplacementSpec::Unsupported);
-    // automated by #1968: ValidPlayer$ Opponent is read (an opponent's tokens only); other player forms stay manual.
+    // automated: ValidPlayer$ Opponent is read (an opponent's tokens only); other player forms stay manual.
     const ReplacementSpec opp =
         parse("Event$ CreateToken | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ValidToken$ Treasure | "
               "ReplaceWith$ R",
@@ -370,7 +370,7 @@ TEST_F(DoubleTokenTest, ADoublerMakesTwiceAsManyAndUndoRemovesEveryOne)
     EXPECT_EQ(table->getCards().size(), before);
 }
 
-// #3913: the token half of a phased-out Doubling Season.
+// The token half of a phased-out Doubling Season.
 TEST_F(DoubleTokenTest, APhasedOutDoublerDoublesNothing)
 {
     startGame();

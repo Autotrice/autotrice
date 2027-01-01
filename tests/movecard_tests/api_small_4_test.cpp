@@ -1,5 +1,5 @@
 /** @file api_small_4_test.cpp
- *  @brief API-SMALL-4: Detain (scripted cards): combat and activation limits until the detainer's next turn, undo,
+ *  @brief Detain (scripted cards): combat and activation limits until the detainer's next turn, undo,
  *         reconnect.
  *  @ingroup Tests
  */

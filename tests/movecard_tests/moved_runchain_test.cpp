@@ -118,7 +118,7 @@ const char *kScripts[][2] = {
                 "SVar:Delay:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ Return | "
                 "RememberObjects$ Remembered\n"
                 "SVar:Return:DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield\n"},
-    // t8-932: Rod of Absorption's Effect with the spell targeted: the spell is exiled instead of going to the graveyard
+    // Rod of Absorption's Effect with the spell targeted: the spell is exiled instead of going to the graveyard
     // once it finishes resolving, and the Effect leaves.
     {"absorb", "Name:Test Absorb\nManaCost:U\nTypes:Instant\n"
                "A:SP$ Effect | ValidTgts$ Card | TgtZone$ Stack | ReplacementEffects$ ReMoved | "
@@ -322,7 +322,7 @@ TEST_F(MovedRunchainTest, UnparsedEnterLineBlocksOnlyTheCardsItNames)
                                                QStringLiteral("Hand"), QStringLiteral("Battlefield"));
     };
     EXPECT_EQ(blocker(bear), mystery); // ValidCause$ is not read, so any creature may be meant
-    EXPECT_EQ(blocker(land), nullptr); // #4372: a land is no creature, whatever the cause is
+    EXPECT_EQ(blocker(land), nullptr); // A land is no creature, whatever the cause is
 }
 
 // S2a1: a Moved replacement that sends the card elsewhere also applies to a move made by hand.
@@ -520,7 +520,7 @@ TEST_F(MovedRunchainTest, AManualMoveRunsTheFollowUpToo)
 
 } // namespace
 
-// t8-932: Rod of Absorption / River Song's Diary / Goliath Daydreamer: the Effect-held line exiles the spell instead.
+// Rod of Absorption / River Song's Diary / Goliath Daydreamer: the Effect-held line exiles the spell instead.
 TEST_F(MovedRunchainTest, TheRodShapeIsReadAsAOnceOnlyMoveBody)
 {
     for (const char *name : {"Test Absorb", "Test Dreamer"}) {
@@ -704,7 +704,7 @@ TEST_F(MovedRunchainTest, ARodAndAGlobalExileLineAreTwoResultsNotOne)
     }
 }
 
-// #4353: Rod of Absorption (opponent's) and Rest in Peace both send the resolving spell to exile, but only the Rod's
+// Rod of Absorption (opponent's) and Rest in Peace both send the resolving spell to exile, but only the Rod's
 // controller gets the extra exiled-with link: CR 616.1 says the spell's controller chooses, so the server must ask.
 TEST_F(MovedRunchainTest, ARodAndRestInPeaceExileTheResolvedInstant)
 {
@@ -746,7 +746,7 @@ TEST_F(MovedRunchainTest, ARodAndRestInPeaceExileTheResolvedInstant)
     EXPECT_EQ(links, 0) << "choosing Rest in Peace does not exile the spell with the Rod";
 }
 
-// #4353: when the extra consequence belongs to the chooser (their own Rod), the same-zone result is used without
+// When the extra consequence belongs to the chooser (their own Rod), the same-zone result is used without
 // asking, keeping the Rod's exiled-with link.
 TEST_F(MovedRunchainTest, ARodOwnedByChooserIsChosenWithoutAsking)
 {
@@ -771,7 +771,7 @@ TEST_F(MovedRunchainTest, ARodOwnedByChooserIsChosenWithoutAsking)
     EXPECT_EQ(links, 1) << "the Rod's exiled-with link is kept";
 }
 
-// #4353: two Rods controlled by the spell's controller are two distinct consequences (each wants its own ExiledWith
+// Two Rods controlled by the spell's controller are two distinct consequences (each wants its own ExiledWith
 // link), so the server must still ask the controller which Rod gets the spell (CR 616.1).
 TEST_F(MovedRunchainTest, TwoRodsOwnedByChooserStillAskWhichGetsTheLink)
 {
@@ -818,7 +818,7 @@ TEST_F(MovedRunchainTest, TwoRodsOwnedByChooserStillAskWhichGetsTheLink)
     EXPECT_EQ(linksB, 1) << "picking option 1 links the spell to the second Rod";
 }
 
-// #4353: the spell's controller answers the replacement question; the answer is consumed before the unused-answer
+// The spell's controller answers the replacement question; the answer is consumed before the unused-answer
 // check and the spell resolves.
 TEST_F(MovedRunchainTest, ARodQuestionAnsweredByControllerResolves)
 {
@@ -852,7 +852,7 @@ TEST_F(MovedRunchainTest, ARodQuestionAnsweredByControllerResolves)
     EXPECT_EQ(count(players[2], ZoneNames::GRAVE, "Test Cantrip"), 0);
 }
 
-// #4353: after a pause, the paused finish cannot ask; when the extra belongs to the caster (their own Rod), the
+// After a pause, the paused finish cannot ask; when the extra belongs to the caster (their own Rod), the
 // shared step still sends the spell to exile, never the graveyard, when both replacements say exile.
 TEST_F(MovedRunchainTest, ARodAndRestInPeaceExileAfterAPause)
 {

@@ -1,5 +1,5 @@
 /** @file animate_test.cpp
- *  @brief Tests for Animate until end of turn (ANIM-S1b): support check, set P/T, added types and keywords, turn-end
+ *  @brief Tests for Animate until end of turn: support check, set P/T, added types and keywords, turn-end
  *         expiry, undo, a self animation, unsupported refusals. Made-up cards.
  *  @ingroup Tests
  */
@@ -540,7 +540,7 @@ TEST_F(AnimateTest, LicidBecomesAnAuraAttachesAndLosesItsAbility)
 
 } // namespace
 
-// CONT-GRANTS-4: RemoveLandTypes$, AddAllCreatureTypes$ and Types$ ChosenType ride the same EndOfTurnBuff as the other
+// RemoveLandTypes$, AddAllCreatureTypes$ and Types$ ChosenType ride the same EndOfTurnBuff as the other
 // type changes, so the turn end drops them and undo takes them back; the buffs are server state shown through
 // ServerInfo_Card.eot_buffs on reconnect.
 TEST_F(AnimateTest, RemoveLandTypesReplacesALandTypeUntilTheTurnEndsAndUndoTakesItBack)
@@ -633,7 +633,7 @@ TEST_F(AnimateTest, ALaterCreatureTypeRemovalWinsOverAddAllCreatureTypes)
     EXPECT_FALSE(serverrules::factsOf(server.library, forest, true).changeling);
 }
 
-// t8-766: `TokenTypes$ ChosenType | TokenColors$ ChosenColor` make a token of the type and colour the host chose.
+// `TokenTypes$ ChosenType | TokenColors$ ChosenColor` make a token of the type and colour the host chose.
 TEST_F(AnimateTest, TokenTakesTheHostsChosenTypeAndColorAndUndoRemovesIt)
 {
     startGame();

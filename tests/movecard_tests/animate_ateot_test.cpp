@@ -1,5 +1,5 @@
 /** @file animate_ateot_test.cpp
- *  @brief ANIMATE-ATEOT: Animate with Duration$ Permanent and AtEOT$ (sacrifice, exile or destroy the animated
+ *  @brief Animate with Duration$ Permanent and AtEOT$ (sacrifice, exile or destroy the animated
  *         permanent at the next end step), with undo; and a permanent that left and came back loses its duty.
  *  @ingroup Tests
  */

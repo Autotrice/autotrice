@@ -135,7 +135,7 @@ public:
                     }
                 }
                 // The attackers stay blocked through the exchange: keep the "becomes blocked" an early effect
-                // already offered for them (#2069), which taking their blockers out would forget.
+                // already offered for them, which taking their blockers out would forget.
                 QList<AttackerKey> notedBlocked;
                 for (const AttackerKey &attacker : blockedByA + blockedByB) {
                     if (state.effectOfferedBlocked(attacker) && !notedBlocked.contains(attacker)) {

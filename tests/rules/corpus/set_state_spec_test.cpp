@@ -100,7 +100,7 @@ TEST(SetStateSpec, DefinedFormsTheResolverReadsAreSupported)
 
 TEST(SetStateSpec, OtherDefinedIsUnsupported)
 {
-    // Imprinted is readable since CHOSEN-STATE (#232); an unread form (You) stands in.
+    // Imprinted is readable; an unread form (You) stands in.
     const SetStateSpec s = parseLine("DB$ SetState | Defined$ You | Mode$ Transform");
     EXPECT_EQ(s.target, SetStateSpec::Other);
     EXPECT_FALSE(s.isSupported());
@@ -148,7 +148,7 @@ TEST(SetStateSpec, UnknownParamIsUnsupported)
 
 TEST(SetStateSpec, SeveralTargetsAreReadWhenTheFaceCanCountThem)
 {
-    // t8-474: the handler turns every arrowed permanent over, so an integer bound is read.
+    // The handler turns every arrowed permanent over, so an integer bound is read.
     const SetStateSpec s = parseLine("AB$ SetState | Cost$ T | ValidTgts$ Creature | TargetMax$ 3 | Mode$ Transform");
     EXPECT_TRUE(s.isSupported()) << s.reasons.join(",").toStdString();
     // An amount is judged with the face's SVars: a count the server can read is fine ...

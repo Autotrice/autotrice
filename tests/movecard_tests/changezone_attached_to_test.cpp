@@ -279,7 +279,7 @@ TEST_F(ChangeZoneAttachedToTest, AnIllegalHostLeavesTheAuraInTheGraveyard)
     EXPECT_TRUE(bear->getAttachedCards().isEmpty());
 }
 
-// t8-933: the Mantle of the Ancients return.
+// The Mantle of the Ancients return.
 TEST_F(ChangeZoneAttachedToTest, EnchantedCreatureHostIsSupported)
 {
     const auto link = rules::ScriptAbility::parse(

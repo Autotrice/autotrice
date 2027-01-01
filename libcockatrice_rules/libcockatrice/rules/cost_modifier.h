@@ -80,7 +80,7 @@ struct CostModifier
     /// Reduce: how many times `colors` (or one generic mana when there is none) is removed. Raise: the
     /// extra generic mana. Always 0 when amountReason is set.
     int amount = 0;
-    /// `Amount$ X` where X is a count the server can evaluate at cast time (COST-S1): the caller evaluates
+    /// `Amount$ X` where X is a count the server can evaluate at cast time: the caller evaluates
     /// `count` against the board of the static's source and stores the result in `amount`. Never set together
     /// with an amount reason.
     bool counted = false;
@@ -126,10 +126,10 @@ struct CostModifier
     /// Reduce: this pays generic mana of the total cost (a card exiled for Delve, an artifact tapped for Improvise)
     /// instead of making the spell cheaper, so it comes after every minimum. Made by the payment, never parsed.
     bool paysGeneric = false;
-    /// KW-HARMONIZE: this reduction is paid by tapping one creature the payer controls; `amount` is that creature's
+    /// This reduction is paid by tapping one creature the payer controls; `amount` is that creature's
     /// power, read from the board when the cost is paid. Made by fromHarmonizeTap, never parsed from a script.
     bool tapCreatureForPower = false;
-    /// COST-COND: `IsPresent$` / `CheckSVar$` (and the named `Condition$`s), measured by the server when it prices the
+    /// `IsPresent$` / `CheckSVar$` (and the named `Condition$`s), measured by the server when it prices the
     /// cost, against the board of the static's source. Not conditional when none of those parameters is written.
     StaticCondition condition;
     /// CS5: `OnlyFirstSpell$ True`: applies only while the activator has cast no earlier spell this turn that matches
@@ -139,7 +139,7 @@ struct CostModifier
     /// for it) instead of the static's host. The server prices a board count from the caster's side and leaves out the
     /// spell itself, which the turn's cast history already holds.
     bool relative = false;
-    /// COST-COND: `ValidTarget$`: the modifier applies when the spell or ability targets something that matches. The
+    /// `ValidTarget$`: the modifier applies when the spell or ability targets something that matches. The
     /// server prices it from the arrows drawn so far; with none drawn yet the cost may still change.
     bool hasValidTarget = false;
     ValidSelector validTarget;
@@ -186,30 +186,30 @@ struct CostModifier
     /// static a `DB$ Effect` hosts, so the two are judged alike.
     static QStringList staticReasons(const ScriptAbility &ability, const QMap<QString, QString> &svars = {});
 
-    /// REDUCE-COST: an activated ability's own `ReduceCost$ X` (an integer, or an SVar naming a count such as
+    /// An activated ability's own `ReduceCost$ X` (an integer, or an SVar naming a count such as
     /// `Count$Valid Creature.Legendary+YouCtrl`): this ability costs that much generic mana less. Empty
     /// (no reasons, amount 0) when the ability has no such param; reasons when it can't be read (counts of the
     /// target, a word such as `Monarch`). The text after a `:` is Forge's description and is ignored.
     static CostModifier fromAbilityParam(const ScriptAbility &ability, const QMap<QString, QString> &svars);
 
-    /// KW-AFFINITY: `Affinity:<Valid>[:description]` (CR 702.41): this spell costs {1} less for each matching permanent
+    /// `Affinity:<Valid>[:description]` (CR 702.41): this spell costs {1} less for each matching permanent
     /// its caster controls. A counted generic reduction (the usual floor at zero applies). @p isAffinity tells whether
     /// the line is an Affinity keyword at all. Reasons when the type selector is not understood.
     static CostModifier fromAffinityKeyword(const QString &line, bool *isAffinity = nullptr);
 
-    /// FLASH-FOR-A-PRICE: `MayFlashCost:<n>` is a `{n}` generic raise, charged only when @p needsFlash (the cast is
+    /// `MayFlashCost:<n>` is a `{n}` generic raise, charged only when @p needsFlash (the cast is
     /// outside the caster's sorcery timing). @p isMayFlash tells whether @p line is the keyword at all; a cost that
     /// is not a plain number is unsupported (the card stays manual) rather than free.
     static CostModifier fromMayFlashKeyword(const QString &line, bool needsFlash, bool *isMayFlash = nullptr);
 
-    /// KW-HARMONIZE: a generic reduction of @p power, paid by tapping one creature the payer controls (the power is
+    /// A generic reduction of @p power, paid by tapping one creature the payer controls (the power is
     /// read by the server; 0 or less changes nothing).
     static CostModifier fromHarmonizeTap(int power);
-    /// KW-EMERGE (CR 702.119): the spell costs @p manaValue less generic mana, the mana value of the creature
+    /// CR 702.119: the spell costs @p manaValue less generic mana, the mana value of the creature
     /// sacrificed for it. Made by the payment once the sacrifice is picked, never parsed from a script.
     static CostModifier fromEmergeSacrifice(int manaValue);
 
-    /// CAST-AFFINITY: `Mode$ Continuous | AffectedZone$ Stack | AddKeyword$ Affinity:<Valid> | Affected$ Card.CastSa
+    /// `Mode$ Continuous | AffectedZone$ Stack | AddKeyword$ Affinity:<Valid> | Affected$ Card.CastSa
     /// Spell.MayPlaySource` ("if you cast it this way, it has affinity for ..."): the Affinity keyword line a spell
     /// cast through the same effect's play permission gains. Empty for any other static or an affinity that can't be
     /// counted.

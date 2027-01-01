@@ -109,7 +109,7 @@ QStringList checkPreventDamage(const ScriptAbility &ability, bool playerChosen, 
     }
     if (ability.has(QStringLiteral("InstantSpeed")) &&
         ability.param(QStringLiteral("InstantSpeed")).trimmed() != QLatin1String("True")) {
-        // CHOOSE-TYPE-SPELLS: InstantSpeed$ is a timing hint; the activation gate already lets an activated ability
+        // InstantSpeed$ is a timing hint; the activation gate already lets an activated ability
         // be used at instant speed, so only the True form says anything the server reads.
         reasons.append(QStringLiteral("param:PreventDamage.InstantSpeed"));
     }

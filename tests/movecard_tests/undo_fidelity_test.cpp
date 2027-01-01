@@ -1,5 +1,5 @@
 /** @file undo_fidelity_test.cpp
- *  @brief UNDO-FIDELITY: undo puts a card back as it was: a resolved spell's targeting arrows, an offered trigger's
+ *  @brief Undo puts a card back as it was: a resolved spell's targeting arrows, an offered trigger's
  * card id, battlefield cardSlots after combat damage. Forge-syntax scripts: need FORGE_CARDSFOLDER.
  */
 
@@ -744,7 +744,7 @@ TEST_F(UndoFidelityTest, UndoOfAPauseBeforeALateUnlessUndoesBothSegments)
     EXPECT_EQ(game->getPendingResolve(), nullptr);
 }
 
-/// #3695 case 1: a card moved by hand while a prompt is open gets an entry of its own; answering the prompt pushes the
+/// A card moved by hand while a prompt is open gets an entry of its own; answering the prompt pushes the
 /// resolve record after it, so undoing both takes back both in order and neither is refused.
 TEST_F(UndoFidelityTest, UndoOfAHandMoveDuringAPromptAndTheAnswerBothWork)
 {
@@ -852,7 +852,7 @@ TEST_F(UndoFidelityTest, UndoOfAHandMoveDuringAPausedPromptTakesBothBack)
     EXPECT_NE(zoneOf(p, ZoneNames::HAND)->getCard(bearId), nullptr);
 }
 
-/// #4364 review: reconcile restores card ids in place after Switcheroo's steps exchanged control back; the clients
+/// Reconcile restores card ids in place after Switcheroo's steps exchanged control back; the clients
 /// must be sent the restored state, not keep the ids the steps gave the creatures.
 TEST_F(UndoFidelityTest, UndoOfSwitcherooResyncsClientsAndPutsBackTheOldCardIds)
 {
@@ -885,7 +885,7 @@ TEST_F(UndoFidelityTest, UndoOfSwitcherooResyncsClientsAndPutsBackTheOldCardIds)
     }
 }
 
-/// #4364 review: Dark Ritual's undo step takes its three mana off the pool; the Swamp tapped after it must stay
+/// Dark Ritual's undo step takes its three mana off the pool; the Swamp tapped after it must stay
 /// tapped with its one mana.
 TEST_F(UndoFidelityTest, UndoOfDarkRitualKeepsTheManaMadeAfterIt)
 {
@@ -909,7 +909,7 @@ TEST_F(UndoFidelityTest, UndoOfDarkRitualKeepsTheManaMadeAfterIt)
     EXPECT_FALSE(swamp->getTapped());
 }
 
-/// #4364 review: Night's Whisper's life loss is put back by its step; the life paid for a land tapped after it stays
+/// Night's Whisper's life loss is put back by its step; the life paid for a land tapped after it stays
 /// paid until that mana is undone.
 TEST_F(UndoFidelityTest, UndoOfNightsWhisperKeepsTheLifePaidAfterIt)
 {
@@ -936,7 +936,7 @@ TEST_F(UndoFidelityTest, UndoOfNightsWhisperKeepsTheLifePaidAfterIt)
     EXPECT_FALSE(coast->getTapped());
 }
 
-/// #4364 review: persistent mana is put back once, and the history and pool of a later tap stay.
+/// Persistent mana is put back once, and the history and pool of a later tap stay.
 TEST_F(UndoFidelityTest, UndoOfPersistentManaKeepsALaterTapAndIsNotTakenBackTwice)
 {
     startGame();
@@ -984,7 +984,7 @@ TEST_F(UndoFidelityTest, UndoingTheSecondPersistentManaKeepsTheFirst)
     EXPECT_EQ(manaCount(p, "r"), 0);
 }
 
-/// #4364 review: the restricted-mana ledger puts back only the record's lot, keeping the one a later tap made.
+/// The restricted-mana ledger puts back only the record's lot, keeping the one a later tap made.
 TEST_F(UndoFidelityTest, UndoOfRestrictedManaKeepsALaterTap)
 {
     startGame();

@@ -1,5 +1,5 @@
 /** @file attacks_triggers_test.cpp
- *  @brief Attacks triggers offered when the attackers are confirmed (TRIG-S5b).
+ *  @brief Attacks triggers offered when the attackers are confirmed.
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -116,12 +116,12 @@ const char *kScripts[][2] = {
     {"pinger", "Name:Test Pinger\nManaCost:2\nTypes:Artifact\n"
                "T:Mode$ Attacks | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigDmg\n"
                "SVar:TrigDmg:DB$ DealDamage | Defined$ TriggeredDefendingPlayer | NumDmg$ 3\n"},
-    // PLAYER-SUBJECTS S2 / MINIGAMES-2: Clash's Defined$ picks the attacked player, not any opponent.
+    // Clash's Defined$ picks the attacked player, not any opponent.
     {"clasher", "Name:Test Clasher\nManaCost:2\nTypes:Artifact\n"
                 "T:Mode$ Attacks | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigClash\n"
                 "SVar:TrigClash:DB$ Clash | Defined$ TriggeredDefendingPlayer\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // LKI-TRIGGERED: Defined$ TriggeredAttackerLKICopy pumps the attacking creature.
+    // Defined$ TriggeredAttackerLKICopy pumps the attacking creature.
     {"samurai",
      "Name:Test Samurai\nManaCost:1 W\nTypes:Creature Human Samurai\nPT:2/1\n"
      "T:Mode$ Attacks | ValidCard$ Samurai.YouCtrl | Alone$ True | TriggerZones$ Battlefield | Execute$ TrigPump\n"
@@ -450,7 +450,7 @@ TEST_F(AttacksTriggersTest, AResolvedOfferIsNotTouchedByUnconfirming)
     EXPECT_TRUE(offers(players[0]).isEmpty());
 }
 
-// PLAYER-SUBJECTS S2: Defined$ TriggeredDefendingPlayer is the attacked player, and undo of the resolve keeps the
+// Defined$ TriggeredDefendingPlayer is the attacked player, and undo of the resolve keeps the
 // record.
 TEST_F(AttacksTriggersTest, TriggeredDefendingPlayerTakesTheDamageForTheAttackedPlayerOnly)
 {
@@ -514,7 +514,7 @@ TEST_F(AttacksTriggersTest, OfferCapsApply)
     EXPECT_EQ(noticeCount(Event_GameLogNotice::TRIGGER_FLOOD_CAPPED), 1);
 }
 
-// LKI-TRIGGERED: Defined$ TriggeredAttackerLKICopy is the attacking creature, read from the offer's event record.
+// Defined$ TriggeredAttackerLKICopy is the attacking creature, read from the offer's event record.
 class AttackerPumpTest : public AttacksTriggersTest
 {
 protected:
@@ -579,7 +579,7 @@ TEST_F(AttackerPumpTest, TriggeredAttackerThatLeftBeforeResolveIsNotPumped)
     EXPECT_EQ(game->eotSummaryOf(players[0]->getPlayerId(), samurai->getId()), "") << "nothing was pumped";
 }
 
-// PLAYER-SUBJECTS S2 / MINIGAMES-2 (param:Clash.Defined): Clash's Defined$ TriggeredDefendingPlayer clashes with the
+// S2 / MINIGAMES-2 (param:Clash.Defined): Clash's Defined$ TriggeredDefendingPlayer clashes with the
 // attacked player, not the bystander third player.
 TEST_F(AttacksTriggersTest, DefinedTriggeredDefendingPlayerClashesWithTheAttackedPlayerOnly)
 {

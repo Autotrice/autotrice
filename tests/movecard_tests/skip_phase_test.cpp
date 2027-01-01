@@ -1,5 +1,5 @@
 /** @file skip_phase_test.cpp
- *  @brief SkipPhase (SKIP-PHASE): skipping the draw step and the combat phase for the caster and a target player:
+ *  @brief SkipPhase: skipping the draw step and the combat phase for the caster and a target player:
  *         spans, stacking, extra combats, phase stops and triggers, and undo.
  *  @ingroup Tests
  */
@@ -242,7 +242,7 @@ TEST_F(SkipPhaseTest, WholeCardsAreSupportedOrKeepTheirReason)
                              "Test Peace", "Test Untapper"}) {
         EXPECT_EQ(reasonsOf(name), QStringList{}) << name;
     }
-    // TRIGGERED-PLAYER-DEFINED: a combat-damage trigger names the damaged player, so TriggeredTarget stands.
+    // A combat-damage trigger names the damaged player, so TriggeredTarget stands.
     EXPECT_EQ(reasonsOf("Test Angel"), QStringList{});
     startGame();
     EXPECT_EQ(cast("Test Untapper", 1), Response::RespOk);

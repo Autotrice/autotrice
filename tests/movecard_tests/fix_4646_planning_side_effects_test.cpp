@@ -1,6 +1,6 @@
 /**
  * @file fix_4646_planning_side_effects_test.cpp
- * @brief #4646: planning a resolve must not leave anything behind when it pauses at a prompt. The trigger events
+ * @brief Planning a resolve must not leave anything behind when it pauses at a prompt. The trigger events
  *        (FacesDilemma, GiveGift, PayCumulativeUpkeep), the "chooses at random" chat line, the optional-cost answer
  *        (instants and permanent spells), a paid X and a lost-target bestow are only recorded when the resolve
  *        commits.

@@ -1,4 +1,4 @@
-// T6-COPY-SUBJECT: the second pass over CopyPermanent's and Clone's subject forms. The copy names its subject
+// The second pass over CopyPermanent's and Clone's subject forms. The copy names its subject
 // through the shared DefinedSpec vocabulary: Equipped, ChosenCard, Imprinted, Remembered[.<filter>],
 // RememberedLKI, Sacrificed, ParentTarget / ThisTargetedCard, TriggeredSpellAbilityTargets and the Triggered*
 // forms (LKICopy on `Defined$`, any on `CloneTarget$`). Scripts are made-up cards.
@@ -49,7 +49,7 @@ bool supported(const char *ability, const char *extra = "")
 } // namespace
 
 // The forms the first pass read stay read (Enchanted, Exiled / ExiledWith, Valid <sel>, Triggered*LKICopy).
-// t8-183: CopyPermanent's handler plans Enchanted and Exiled / ExiledWith too, so the support check claims them.
+// CopyPermanent's handler plans Enchanted and Exiled / ExiledWith too, so the support check claims them.
 TEST(CopyCloneSubjectT6, KeepsTheFirstPassForms)
 {
     EXPECT_TRUE(parseReasons("DB$ CopyPermanent | Defined$ Enchanted").isEmpty());
@@ -68,7 +68,7 @@ TEST(CopyCloneSubjectT6, EquippedIsASubject)
 {
     EXPECT_TRUE(parseReasons("DB$ CopyPermanent | Defined$ Equipped").isEmpty());
     EXPECT_TRUE(parseReasons("DB$ Clone | Defined$ Equipped").isEmpty());
-    // #2508: the CopyPermanent handler plans Equipped like Enchanted (the host of the source's attachment).
+    // The CopyPermanent handler plans Equipped like Enchanted (the host of the source's attachment).
     EXPECT_TRUE(supported("CopyPermanent | Defined$ Equipped"));
     EXPECT_TRUE(supported("Clone | Defined$ Equipped | CloneTarget$ Self"));
     EXPECT_TRUE(supported("Clone | Defined$ ChosenCard | CloneTarget$ Equipped"));
@@ -131,7 +131,7 @@ TEST(CopyCloneSubjectT6, ValidZoneFormsAreSubjects)
     EXPECT_TRUE(parseReasons("DB$ CopyPermanent | Defined$ ValidExile Card").isEmpty());
     EXPECT_TRUE(parseReasons("DB$ CopyPermanent | Defined$ ValidExile Card.ExiledWithSource").isEmpty());
     EXPECT_TRUE(parseReasons("DB$ CopyPermanent | Defined$ ValidGraveyard Creature").isEmpty());
-    // #2508: CopyPermanent's handler copies the zone-scoped forms' cards as public-zone cards; an unreadable
+    // CopyPermanent's handler copies the zone-scoped forms' cards as public-zone cards; an unreadable
     // selector still keeps it manual.
     EXPECT_TRUE(supported("CopyPermanent | Defined$ ValidExile Card"));
     EXPECT_TRUE(supported("CopyPermanent | Defined$ ValidGraveyard Creature"));
@@ -145,7 +145,7 @@ TEST(CopyCloneSubjectT6, ValidZoneFormsAreSubjects)
 // Shapes the copy family can't name in this seam stay manual.
 TEST(CopyCloneSubjectT6, OtherFormsStayManual)
 {
-    EXPECT_TRUE(parseReasons("DB$ Clone | Defined$ TopOfLibrary").isEmpty()); // T8-343
+    EXPECT_TRUE(parseReasons("DB$ Clone | Defined$ TopOfLibrary").isEmpty());
     EXPECT_FALSE(parseReasons("DB$ CopyPermanent | Defined$ CounterPutCards").isEmpty());
     EXPECT_FALSE(parseReasons("DB$ CopyPermanent | Defined$ Revealed").isEmpty());
     // #2381 reads Imprinted.ExiledWithSource as the Imprinted record (Mimic Vat), and CopyPermanent's handler plans

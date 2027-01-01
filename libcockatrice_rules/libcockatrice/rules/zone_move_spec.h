@@ -41,14 +41,14 @@ struct ZoneMoveSpec
     QList<Zone> origins; ///< `Origin$ Graveyard,Hand`; empty when the script gives none.
     Zone destination = Zone::Battlefield;
     bool hasDestination = false;
-    bool attacking = false; ///< KW-NINJUTSU `Attacking$ True`: enters attacking the defender the returned attacker had.
+    bool attacking = false; ///< `Attacking$ True`: enters attacking the defender the returned attacker had.
     /// `Blocking$ <attacker>` (ChangeZone only): the entered creature blocks this object. Only `TriggeredAttacker`
     /// is read (the ChangeZone shape reader judges it); empty when not given.
     QString blocking;
     bool tapped = false;  ///< `Tapped$ True`: enters tapped.
     bool reorder = false; ///< `Reorder$ True`: the chooser orders the cards put into the library.
-    bool shuffle = false; ///< CHANGEZONE-V4 `Shuffle$ True`: the owner shuffles their library afterwards.
-    /// CHANGEZONE-V8 `ShuffleNonMandatory$ True`: Forge's mark that the shuffle is conditional (an optional
+    bool shuffle = false; ///< `Shuffle$ True`: the owner shuffles their library afterwards.
+    /// `ShuffleNonMandatory$ True`: Forge's mark that the shuffle is conditional (an optional
     /// search's "if you do, shuffle"), not a player choice: a search that was declined doesn't shuffle.
     bool shuffleNonMandatory = false;
     bool gainControl = false; ///< `GainControl$ True` / `You`: the caster controls it on the battlefield.
@@ -80,7 +80,7 @@ struct ZoneMoveSpec
     /// `FaceDownSetType$ Artifact & Creature & Cyberman`: the types of the face-down permanent. Includes
     /// `Creature`, or `Land` for a face-down land that is no creature (Yedora's `Land & Forest`).
     QStringList faceDownSetType;
-    /// ZONE-MOVE-OPTIONS `ExileFaceDown$ True`: the cards are exiled face down, known to their owner alone. Shared by
+    /// `ExileFaceDown$ True`: the cards are exiled face down, known to their owner alone. Shared by
     /// every variant that can exile (ChangeZone, ChangeZoneAll, Dig); only a move into exile reads it.
     bool exileFaceDown = false;
     /// `Foretold$ True` (a hand pick exiled face down): the exiled card becomes foretold (CR 702.143). The server
@@ -114,7 +114,7 @@ struct ZoneMoveSpec
     /// targeted, while RememberTargets only makes sense on one.
     bool rememberLki = false;
     bool imprint =
-        false; ///< `Imprint$ True` (ChangeZone only): the moved cards are imprinted on the source (CHOSEN-STATE).
+        false; ///< `Imprint$ True` (ChangeZone only): the moved cards are imprinted on the source.
     /// `ImprintLast$ True` (ChangeZone, with Imprint$): only the last moved card is imprinted (Duplicant imprints
     /// the creature it exiled and reads it back as the "last creature card exiled with CARDNAME").
     bool imprintLast = false;
@@ -122,11 +122,11 @@ struct ZoneMoveSpec
     bool unimprint = false;
     bool untilHostLeaves = false; ///< `Duration$ UntilHostLeavesPlay` (ChangeZone, ChangeZoneAll): exiled until the
                                   ///< source leaves the battlefield.
-    /// t8-777 `ReturnAbility$` / `ReturnValid$` (ChangeZone, with untilHostLeaves): the SVar run as a trigger for each
+    /// `ReturnAbility$` / `ReturnValid$` (ChangeZone, with untilHostLeaves): the SVar run as a trigger for each
     /// returning card the selector names (empty: every returning card).
     QString returnAbility;
     QString returnValid;
-    /// KW-HAUNT `Haunting$ True` (ChangeZone only): the card `Defined$` names is exiled and linked to the creatures
+    /// `Haunting$ True` (ChangeZone only): the card `Defined$` names is exiled and linked to the creatures
     /// this link targets, which it haunts. See ZoneHandler's haunting plan.
     bool haunting = false;
     /// `LeaveBattlefield$ Exile` (ChangeZone): "if it would leave the battlefield, exile it instead" on the cards
@@ -135,7 +135,7 @@ struct ZoneMoveSpec
     /// `AtEOT$` (ChangeZoneAll): the end-step action left on each moved permanent (a rules::TokenEffect::EndStep the
     /// duty runner knows). None when absent or unread.
     TokenEffect::EndStep atEot = TokenEffect::EndStep::None;
-    /// CHANGEZONE-V6 `TargetsWithDefinedController$` (ChangeZone only): the named player(s) must control (own, for a
+    /// `TargetsWithDefinedController$` (ChangeZone only): the named player(s) must control (own, for a
     /// card outside the battlefield) every target; a PlayerSpec form or `ParentTarget`. Empty when not given.
     QString targetsController;
     /// `MaxTotalTargetCMC$` (targeted ChangeZone only): the targets' total mana value may not exceed this; an integer
@@ -154,10 +154,10 @@ struct ZoneMoveSpec
                               ///< with.
     int withCountersAmount =
         0; ///< `WithCountersAmount$` (an integer >= 1); 1 when only the type is given (Forge's default).
-    /// W13-COUNTERS-EXPR: a `WithCountersAmount$` that is an expression (`X`, `Count$...`) rather than an integer; the
+    /// A `WithCountersAmount$` that is an expression (`X`, `Count$...`) rather than an integer; the
     /// server evaluates it when the move is planned. Empty when the amount is an integer or left out.
     QString withCountersAmountExpr;
-    /// CHANGEZONE-V2: `AlternativeDecider$ TargetedOwner | DestinationAlternative$ Library |
+    /// `AlternativeDecider$ TargetedOwner | DestinationAlternative$ Library |
     /// LibraryPositionAlternative$ n`: the target's owner picks between the two library positions ("on the top or
     /// bottom of their library").
     QString alternativeDecider;
@@ -166,10 +166,10 @@ struct ZoneMoveSpec
     /// Q6c `DestinationAlternative$ Graveyard` (with `Destination$ Hand`): the card goes to the hand or the graveyard.
     bool alternativeGraveyard = false;
     int libraryPositionAlternative = 0;
-    /// T8-131 `DestinationAlternative$ <zone>`: the second destination (set for the legacy Library/Graveyard forms
+    /// `DestinationAlternative$ <zone>`: the second destination (set for the legacy Library/Graveyard forms
     /// too). Unset when not given or not a zone word.
     std::optional<Zone> alternativeDestination;
-    /// T8-131 `DestAltSVar$ [MANDATORY] <count expression>`: the alternative destination is taken when the
+    /// `DestAltSVar$ [MANDATORY] <count expression>`: the alternative destination is taken when the
     /// expression passes destAltSVarCompare (default: not zero). `MANDATORY` means nobody is asked; otherwise the
     /// player making the move chooses. Empty when not given.
     QString destAltSVar;
@@ -180,17 +180,17 @@ struct ZoneMoveSpec
     bool hidden = false;     ///< `Hidden$ True`: moved without targeting, chosen by a player.
     int libraryPosition = 0; ///< `LibraryPosition$`: 0 top, -1 bottom, n from the top.
     bool hasLibraryPosition = false;
-    /// CHANGEZONE-V8: a `LibraryPosition$` given as an amount (`X`, `Count$...`) rather than a number; the server
+    /// A `LibraryPosition$` given as an amount (`X`, `Count$...`) rather than a number; the server
     /// works it out when the move is planned. Empty when the position is a number or left out.
     QString libraryPositionExpr;
-    /// CHANGEZONE-STATIC `StaticEffect$ <SVar>`: the continuous effect the moved cards get for as long as they stay
+    /// `StaticEffect$ <SVar>`: the continuous effect the moved cards get for as long as they stay
     /// on the battlefield (the Enduring cycle's "it's an enchantment").
     QString staticEffect;
     /// `StaticEffectCheckSVar$ <SVar> | StaticEffectSVarCompare$ <GEn...>`: the moved cards get `staticEffect` only
     /// when the SVar passes the test as the link resolves ("if X is 6 or more, those permanents are 4/4 creatures").
     QString staticEffectCheck;
     ConditionCompare staticEffectCompare;
-    /// ORIGIN-ALT `OriginAlternative$` (`Graveyard`, `Hand`, `Sideboard`): zones a library search also looks in
+    /// `OriginAlternative$` (`Graveyard`, `Hand`, `Sideboard`): zones a library search also looks in
     /// ("search your library and/or graveyard").
     QStringList originAlternatives;
     /// `ThisDefinedAndTgts$ Self` (a targeted ChangeZone only): the source of the ability moves together with the
@@ -200,7 +200,7 @@ struct ZoneMoveSpec
     QString sourceMovesTooForm = QStringLiteral("Self");
     QStringList unsupported;
 
-    /// CHANGEZONE-STATIC: reads the SVar a `StaticEffect$` names (`Mode$ Continuous | Affected$ Card.IsRemembered |
+    /// Reads the SVar a `StaticEffect$` names (`Mode$ Continuous | Affected$ Card.IsRemembered |
     /// AddType$ ... | RemoveCardTypes$ True | SetPower$ ... | AddKeyword$ ... | AddAbility$ ... | AddTrigger$ ...`) as
     /// the permanent Animate it stands for. `Affected$ Creature.IsRemembered` sets @p creaturesOnly.
     /// Anything the animation has no field for is added to @p reasons (`param:ChangeZone.StaticEffect`).
@@ -225,7 +225,7 @@ struct ZoneMoveSpec
     static bool serverZoneNames(const QString &forgeZones, QStringList &out);
 };
 
-/// ZONE-MOVE-OPTIONS `GainControl$`: the player forms a shape's server path reads.
+/// `GainControl$`: the player forms a shape's server path reads.
 enum class GainControlForms
 {
     TrueOnly,   ///< only `True`: the shape's resolver reads nobody else.
@@ -234,7 +234,7 @@ enum class GainControlForms
     NamedTaker, ///< Triggered plus every single-player form the defined resolver reads.
 };
 
-/// ZONE-MOVE-OPTIONS `GainControl$`: who controls the moved card. Only a move onto the battlefield can change
+/// `GainControl$`: who controls the moved card. Only a move onto the battlefield can change
 /// controllers, so any other destination is refused. Empty when the value is one @p forms reads; otherwise one
 /// `param:<api>.GainControl` reason. @p api names the effect (ChangeZone, ChangeZoneAll, DigUntil...).
 QStringList gainControlReasons(const ScriptAbility &ability,

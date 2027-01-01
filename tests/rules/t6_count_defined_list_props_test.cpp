@@ -1,4 +1,4 @@
-// T6-COUNT-DEFINED-LIST-PROPS: the second pass over the Defined-style list heads and Valid<Zone>
+// The second pass over the Defined-style list heads and Valid<Zone>
 // counts. The list properties share one reader (T5A); this pass adds the type-sharing sum and a
 // library count for a named player, and pins the forms that still need records the count context
 // does not carry. Facts are made up; no card names from any set.
@@ -126,14 +126,14 @@ TEST(T6CountDefinedListProps, CommandersAreCountedInTheCommandZoneToo)
     EXPECT_EQ(eval(text, board), std::nullopt) << "the command zones were not listed";
     board.commandKnown = true;
     EXPECT_EQ(eval(text, board), 5);
-    // An Effect is kept as a stored entry, not as a card there: counting them would always give 0 (#2720).
+    // An Effect is kept as a stored entry, not as a card there: counting them would always give 0.
     for (const char *effects : {"Count$ValidCommand Effect.YouCtrl", "Count$ValidCommand Card.YouOwn,Effect.YouCtrl",
                                 "Count$ValidBattlefield,Command Effect.YouCtrl+namedTest"}) {
         EXPECT_FALSE(CountExpr::parseAmount(QString::fromLatin1(effects), {}).isSupported()) << effects;
     }
 }
 
-// VALID-ALL: ValidAll names every zone of the game, so the greatest mana value among your commanders reads the
+// ValidAll names every zone of the game, so the greatest mana value among your commanders reads the
 // battlefield, the command zone (both partners), your hand and your library.
 TEST(T6CountDefinedListProps, ValidAllGreatestReadsEveryZone)
 {
@@ -161,7 +161,7 @@ TEST(T6CountDefinedListProps, ValidAllGreatestReadsEveryZone)
                      .isSupported());
 }
 
-// The creatures a tapXType cost tapped are read from the board; without a record the amount stays unknown (#3274).
+// The creatures a tapXType cost tapped are read from the board; without a record the amount stays unknown.
 TEST(T6CountDefinedListProps, TappedCardPowerReadsTheTappedCreatures)
 {
     const CountExpr expr =

@@ -21,7 +21,7 @@ class CardScriptLibrary;
 } // namespace rules
 
 /**
- * "Enters with N counters" (ETB-COUNTERS): the card's `K:etbCounter:TYPE:COUNT[:CONDITION]` keywords
+ * "Enters with N counters": the card's `K:etbCounter:TYPE:COUNT[:CONDITION]` keywords
  * (rules::EtbCounter). Called from Server_Game::applyEnterReplacements for a card that just entered the battlefield
  * by any path, so the counters are on it before its enters triggers are offered (a replacement, not a trigger).
  * COUNT and a `CheckSVar$` condition are evaluated with the existing CountExpr; a value the server can't know (a

@@ -1,5 +1,5 @@
 /** @file crew_test.cpp
- *  @brief Tests for the Crew keyword (KW-CREW, CR 702.122) through Command_ActivateAbility: `K:Crew:N` is the
+ *  @brief Tests for the Crew keyword (CR 702.122) through Command_ActivateAbility: `K:Crew:N` is the
  *         synthetic ability `AB$ Crew`; activating it asks which untapped creatures to tap (the cost, CR 602.2b),
  * checks their total power and taps them; resolving only animates the Vehicle until end of turn. Made-up scripts plus
  * real Forge Vehicles (FORGE_CARDSFOLDER; those tests are skipped when unset).
@@ -498,7 +498,7 @@ TEST_F(CrewTest, TheAnimationEndsWithTheTurn)
     GameEventStorage done;
     ASSERT_EQ(resolve(players[0], token, done), Response::RespOk);
     ASSERT_TRUE(animated(rover));
-    EXPECT_TRUE(rover->isCrewed(game->getTurnEpoch())); // KW-CREW: the Vehicle was crewed this turn
+    EXPECT_TRUE(rover->isCrewed(game->getTurnEpoch())); // The Vehicle was crewed this turn
     game->setActivePlayer(1);
     EXPECT_FALSE(animated(rover));
     EXPECT_FALSE(rover->isCrewed(game->getTurnEpoch())); // the record ends with the turn

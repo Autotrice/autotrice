@@ -96,7 +96,7 @@ TEST(RepeatUntilLoopSpec, SplicedPassStaysRefused)
 
 TEST(RepeatUntilLoopSpec, RepeatOptionalWithoutAStopIsSupported)
 {
-    // T8-514: a pass, then a yes/no question between passes; MaxRepeat caps how many passes are offered.
+    // A pass, then a yes/no question between passes; MaxRepeat caps how many passes are offered.
     const QStringList r =
         reasonsOf("Repeat | RepeatSubAbility$ DBLose | RepeatOptional$ True | MaxRepeat$ 2", kLosePass);
     EXPECT_TRUE(r.isEmpty()) << r.join(',').toStdString();
@@ -112,8 +112,8 @@ TEST(RepeatUntilLoopSpec, RepeatOptionalDeciderStaysRefused)
 
 TEST(RepeatUntilLoopSpec, RepeatOptionalNeedsAPassTheResolverCanPauseAfter)
 {
-    // #2900: "again?" is asked on what the pass did. A pass with a Clash can't be run and paused after (a coin, die
-    // or choice pass is expanded late instead, t8-818d).
+    // "again?" is asked on what the pass did. A pass with a Clash can't be run and paused after (a coin, die
+    // or choice pass is expanded late instead).
     const QStringList r = reasonsOf("Repeat | RepeatSubAbility$ DBClash | RepeatOptional$ True",
                                     QStringLiteral("SVar:DBClash:DB$ Clash | Defined$ You\n"));
     EXPECT_TRUE(r.contains(QStringLiteral("repeat:optional-pass:Clash"))) << r.join(',').toStdString();
@@ -122,7 +122,7 @@ TEST(RepeatUntilLoopSpec, RepeatOptionalNeedsAPassTheResolverCanPauseAfter)
 TEST(RepeatUntilLoopSpec, RepeatOptionalInsideAChoiceIsAskedBetweenPasses)
 {
     // Dance with Calamity's shape: the loop is one arm of a caster's choice; the choice is asked while the chain is
-    // planned, so the picked arm's loop pauses between passes (t8-1034).
+    // planned, so the picked arm's loop pauses between passes.
     const QStringList r =
         reasonsOf("GenericChoice | Choices$ DBRepeat,DBLose | Defined$ You",
                   kLosePass + QStringLiteral("SVar:DBRepeat:DB$ Repeat | RepeatSubAbility$ DBDig | "

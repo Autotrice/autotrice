@@ -51,7 +51,7 @@ TEST(ChooseCardRandomSpecTest, ARandomPickReadsAnyLibrary)
 
 TEST(ChooseCardRandomSpecTest, TgtZoneReadsTheGraveyardOnly)
 {
-    // #2552: the handler takes a graveyard target as the choice (resolved in a game by TgtZoneStackTest's
+    // The handler takes a graveyard target as the choice (resolved in a game by TgtZoneStackTest's
     // ChooseCardTakesEachGraveyardTargetAndUndoes); a zone it doesn't read stays manual.
     EXPECT_TRUE(supported("ChooseCard | ValidTgts$ Permanent.YouOwn | TgtZone$ Graveyard | DefinedCards$ Targeted"));
     EXPECT_FALSE(supported("ChooseCard | ValidTgts$ Permanent.YouOwn | TgtZone$ Hand | DefinedCards$ Targeted"));
@@ -102,7 +102,7 @@ TEST(ChooseCardRandomSpecTest, LibraryChoiceOutsideThatPoolStaysManual)
     EXPECT_TRUE(reasonsOf("DB$ ChooseCard | ValidTgts$ Opponent | Choices$ Card.IsRemembered | ChoiceZone$ Library | "
                           "ControlledByPlayer$ Chooser")
                     .contains(zone));
-    // the pick is revealed since #2989, but a reveal doesn't open the rest of the library
+    // the pick is revealed, but a reveal doesn't open the rest of the library
     EXPECT_TRUE(supported("ChooseCard | Choices$ Creature.IsRemembered | ChoiceZone$ Library | Reveal$ True"));
     EXPECT_TRUE(supported("ChooseCard | Defined$ Opponent | Choices$ Creature.IsRemembered | ChoiceZone$ Library | "
                           "Reveal$ True"));

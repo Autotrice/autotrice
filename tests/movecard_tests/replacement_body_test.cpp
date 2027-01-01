@@ -412,7 +412,7 @@ TEST_F(ReplacementBodyPlanTest, DigBodyMovesCardsAndUndoPutsThemBack)
     EXPECT_EQ(graveSize(players[0]), 0);
 }
 
-// T8-003: a Moved body that exiles a card with counters puts them on the exiled card, as one undoable step.
+// A Moved body that exiles a card with counters puts them on the exiled card, as one undoable step.
 TEST_F(ReplacementBodyPlanTest, MovedBodyCountersLandOnTheExiledCard)
 {
     Server_Card *bear = put(players[0], "Test Bear");
@@ -1658,7 +1658,7 @@ TEST_F(DrawCallerTest, SeveralDrawersWithOneReplacedDrawRunTheBodyAndTheOthersDr
     EXPECT_EQ(handOf(2), hand2);
 }
 
-// #4441: a body whose libraries the server can't tell counts as using all of them, so the next remembered draw is
+// A body whose libraries the server can't tell counts as using all of them, so the next remembered draw is
 // refused.
 TEST_F(DrawCallerTest, ABodyTheServerCantReadBlocksTheOtherRememberedDraws)
 {

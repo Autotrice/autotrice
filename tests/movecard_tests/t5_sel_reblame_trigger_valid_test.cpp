@@ -1,5 +1,5 @@
 /** @file t5_sel_reblame_trigger_valid_test.cpp
- *  @brief RE-BLAME: a trigger's unreadable card selector names the failing property (`valid:<prop>`), not the whole
+ *  @brief A trigger's unreadable card selector names the failing property (`valid:<prop>`), not the whole
  *         selector string, and an empty selector gets its own `valid:(none)` tag. Scripts are made-up trigger lines.
  *  @ingroup Tests
  */
@@ -65,7 +65,7 @@ TEST(TriggerValidReblame, EmptySelectorGetsItsOwnTag)
 
 TEST(TriggerValidReblame, AttachedSelectorsAreReblamed)
 {
-    // The Spell base is read by every caller since #2170, so the source names an unreadable property of its own.
+    // The Spell base is read by every caller, so the source names an unreadable property of its own.
     const QStringList source = reasons(QStringLiteral("Mode$ Attached | ValidSource$ Aura.nonPurple | Execute$ X"));
     EXPECT_EQ(source, QStringList{QStringLiteral("valid:nonPurple")});
     expectNoTriggerValid(source);

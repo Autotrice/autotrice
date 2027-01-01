@@ -10,11 +10,11 @@
 // t5b-attribute-flags: `Attributes$ Solved`, `Plotted`, `Saddled` and `Harnessed` are the one-way per-card
 // designations the resolve side sets (the shape check accepts them; what reads them is other slices).
 //
-// t8-781: `Attributes$ Commander` (no `Activate`) makes the card its owner's commander (the commander list, its tax
+// `Attributes$ Commander` (no `Activate`) makes the card its owner's commander (the commander list, its tax
 // counter and its damage counters, in a Commander game; `IncludeAllComponentCards$` only matters for a double-faced
 // card's other face and is read). Demoting (`Activate$ False`, `Defined$ ValidAll`) stays manual.
 //
-// PREPARED-1 (CR 723): `Attributes$ Prepared` gives a permanent that has a prepare spell the prepared designation,
+// CR 723: `Attributes$ Prepared` gives a permanent that has a prepare spell the prepared designation,
 // `Activate$ False` takes it away. Casting the copy of the prepare spell stays manual (see CardFace::prepareSpell).
 
 #include "alter_attribute.h"
@@ -39,7 +39,7 @@ QStringList checkAlterAttribute(const ScriptAbility &ability, bool playerChosen)
     static const QSet<QString> commanderAllowed = {"ValidTgts",  "TargetMin",       "TargetMax",
                                                    "Attributes", "RememberAltered", "IncludeAllComponentCards"};
     const QString attributes = ability.param(QStringLiteral("Attributes")).trimmed();
-    // PREPARED-1: only the designation can be taken away (`Activate$ False` = unprepare, CR 723.3b).
+    // Only the designation can be taken away (`Activate$ False` = unprepare, CR 723.3b).
     const bool prepared = attributes == QLatin1String("Prepared");
     // Suspected: `Activate$ False` un-suspects (Absolving Lammasu), `Activate$ True` is the same as omitting it.
     const QString activateValue = ability.param(QStringLiteral("Activate")).trimmed();

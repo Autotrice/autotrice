@@ -1,5 +1,5 @@
 /** @file t8_155_key_damagedby_selector_across_3_effects_test.cpp
- *  @brief t8-155: Key DamagedBy (selector) across 3 effects: Focused slice tests
+ *  @brief Key DamagedBy (selector) across 3 effects: Focused slice tests
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

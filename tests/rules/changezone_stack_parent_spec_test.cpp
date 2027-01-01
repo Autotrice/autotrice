@@ -77,7 +77,7 @@ TEST(ChangezoneStackParentSpecTest, CommandZoneCommanderPickStillWorks)
 TEST(ChangezoneStackParentSpecTest, CommandZoneExileSelfStaysManual)
 {
     // The ChangeZone handler moves a card out of the command zone only onto the battlefield (or as a commander pick),
-    // so a `Defined$ Self` exile from there stays manual (#2298). An Effect's end-of-life exile is read separately
+    // so a `Defined$ Self` exile from there stays manual. An Effect's end-of-life exile is read separately
     // (EffectStaticSelfExileEndsTheEffect below).
     EXPECT_FALSE(supported("ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile"));
     EXPECT_TRUE(supported("ChangeZone | Defined$ Self | Origin$ Command | Destination$ Battlefield"));

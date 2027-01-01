@@ -1,5 +1,5 @@
 /** @file t8_460_copies_clones_and_granted_pieces_test.cpp
- *  @brief t8-460: CopyPermanent `RemoveKeywords$` (Mirage Phalanx): the copy loses the named keywords, the removal
+ *  @brief CopyPermanent `RemoveKeywords$` (Mirage Phalanx): the copy loses the named keywords, the removal
  *         lasts as long as the token, and undo takes the token and the removal back as one unit. Made-up cards.
  *  @ingroup Tests
  */

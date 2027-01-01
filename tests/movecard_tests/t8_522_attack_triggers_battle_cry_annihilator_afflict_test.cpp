@@ -1,5 +1,5 @@
 /** @file t8_522_attack_triggers_battle_cry_annihilator_afflict_test.cpp
- *  @brief t8-522: attack triggers written from keywords. `K:Battle cry`, `K:Annihilator:N`, `K:Afflict:N`,
+ *  @brief Attack triggers written from keywords. `K:Battle cry`, `K:Annihilator:N`, `K:Afflict:N`,
  *         `K:Mentor`, `K:Training` and `K:Dethrone` each expand to the trigger and effects Forge scripts, so the
  *         generic Attacks / AttackerBlocked trigger paths play them. Uses made-up scripts only.
  *  @ingroup Tests

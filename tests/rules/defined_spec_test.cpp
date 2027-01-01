@@ -19,7 +19,7 @@ TEST(DefinedSpecTest, ReadsTheCommonForms)
 
 TEST(DefinedSpecTest, UnreadableFormsNameThemselves)
 {
-    // ChosenCard and Imprinted are readable since CHOSEN-STATE (#232), so they left this list.
+    // ChosenCard and Imprinted are readable, so they left this list.
     for (const char *form : {"You", "ImprintedController"}) {
         const DefinedSpec spec = DefinedSpec::parse(form);
         EXPECT_FALSE(spec.isSupported()) << form;
@@ -52,7 +52,7 @@ TEST(DefinedSpecTest, ReadsTriggeredAndCombinedForms)
     EXPECT_TRUE(DefinedSpec::parse("Self & Valid Creature.YouCtrl").isSupported());
     EXPECT_FALSE(DefinedSpec::parse("Self & Valid Creature.YouCtrl").reasons("Fight", false).isEmpty());
     EXPECT_TRUE(DefinedSpec::parse("Self & Valid Creature.YouCtrl").reasons("Pump", true).isEmpty());
-    // Imprinted is readable since CHOSEN-STATE (#232), so the combination is too.
+    // Imprinted is readable, so the combination is too.
     EXPECT_TRUE(DefinedSpec::parse("Self & Imprinted").isSupported());
     // A player part (Dawn's Truce: `You & Valid Permanent.YouCtrl`) is read for Pump only.
     const DefinedSpec withPlayer = DefinedSpec::parse("You & Valid Permanent.YouCtrl");
@@ -97,7 +97,7 @@ TEST(DefinedSpecTest, TargetedPlayerDrawFollowsAnEarlierTarget)
                           "SVar:D:DB$ Draw | Defined$ Targeted | NumCards$ 1"));
     // Targeted-without-target stays refused: nothing supplies the player.
     EXPECT_FALSE(supported("Draw | Defined$ Targeted | NumCards$ 1"));
-    // A link's own ValidTgts$ supplies the player to a later Targeted (#1902).
+    // A link's own ValidTgts$ supplies the player to a later Targeted.
     EXPECT_TRUE(supported("Draw | Defined$ Targeted | ValidTgts$ Player | NumCards$ 1 | SubAbility$ D",
                           "SVar:D:DB$ Draw | Defined$ Targeted"));
 }
@@ -109,7 +109,7 @@ TEST(DefinedSpecTest, ParentTargetPlayerNeedsALoneTargetingParent)
         EXPECT_TRUE(supported("GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ D", sub.constData())) << api;
         // No earlier target at all.
         EXPECT_FALSE(supported("Draw | NumCards$ 1 | SubAbility$ D", sub.constData())) << api;
-        // ParentTarget follows the latest targeted link across untargeted links (#1902).
+        // ParentTarget follows the latest targeted link across untargeted links.
         EXPECT_TRUE(supported("GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ M",
                               (QByteArray("SVar:M:DB$ Draw | NumCards$ 1 | SubAbility$ D\n") + sub).constData()))
             << api;
@@ -131,7 +131,7 @@ TEST(DefinedSpecTest, ParentTargetOnDealDamageDiscardSacrifice)
                    .join(",")
                    .toStdString();
         EXPECT_FALSE(supported("Draw | NumCards$ 1 | SubAbility$ D", sub.constData())) << api;
-        // ParentTarget follows the latest targeted link across untargeted links (#1902).
+        // ParentTarget follows the latest targeted link across untargeted links.
         EXPECT_TRUE(supported("GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ M",
                               (QByteArray("SVar:M:DB$ Draw | NumCards$ 1 | SubAbility$ D\n") + sub).constData()))
             << api;
@@ -267,7 +267,7 @@ TEST(DefinedSpecTest, TargetedAndParentTargetNameTheEarlierPlayerOnEveryPlayerAp
             // No earlier target: nothing supplies the player.
             EXPECT_FALSE(supported("Draw | NumCards$ 1 | SubAbility$ D", sub.constData())) << api.name << " " << form;
         }
-        // ParentTarget follows the latest targeted link across untargeted links (#1902).
+        // ParentTarget follows the latest targeted link across untargeted links.
         const QByteArray parent = subLink(api, "ParentTarget");
         EXPECT_TRUE(supported("GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ M",
                               (QByteArray("SVar:M:DB$ Draw | NumCards$ 1 | SubAbility$ D\n") + parent).constData()))
@@ -287,7 +287,7 @@ TEST(DefinedSpecTest, TargetedControllerNamesTheEarlierCardsControllerOnEveryPla
 
 TEST(DefinedSpecTest, PlayerFormsOnOtherEffectsStayManualWithAReason)
 {
-    // Mana reads the chain's target as the player (#1902); DamageAll's Defined$ is still not a player API.
+    // Mana reads the chain's target as the player; DamageAll's Defined$ is still not a player API.
     EXPECT_TRUE(supported(kPlayerParent, "SVar:D:DB$ Mana | Produced$ C | Defined$ Targeted"));
     EXPECT_FALSE(
         supported(kPlayerParent, "SVar:D:DB$ DamageAll | NumDmg$ 2 | ValidCards$ Creature | Defined$ Targeted"));
@@ -344,7 +344,7 @@ TEST(DefinedSpecTest, TriggeredCardFormsNeedATriggerThatNamesACard)
         EXPECT_FALSE(triggerReasons("Mode$ LifeGained | ValidPlayer$ You", link.constData()).isEmpty()) << form.api;
     }
     // A spell trigger names the spell on the stack. Animate keeps its change on the spell, which carries it onto the
-    // battlefield (#3649); the other readers can't act on a spell.
+    // battlefield; the other readers can't act on a spell.
     for (const TriggeredForm &form : kTriggeredForms) {
         const QByteArray link = triggeredLink(form, "TriggeredCardLKICopy");
         const QStringList reasons = triggerReasons("Mode$ SpellCast | ValidCard$ Card", link.constData());
@@ -673,17 +673,17 @@ TEST(DefinedSpecTest, CopyPermanentValidSelectorSupportCheck)
     EXPECT_TRUE(supported("CopyPermanent | Defined$ Valid Creature.YouCtrl+token+ThisTurnEntered"));
     EXPECT_TRUE(supported("CopyPermanent | Defined$ Valid Artifact.YouCtrl | TokenTapped$ True"));
     EXPECT_FALSE(supported("CopyPermanent | Defined$ Valid Creature.Bogus$Prop"));
-    // #2637: the selector's copies can enter attacking, but only for the caster.
+    // The selector's copies can enter attacking, but only for the caster.
     EXPECT_TRUE(supported("CopyPermanent | Defined$ Valid Creature.YouCtrl | TokenAttacking$ True"));
     EXPECT_TRUE(
         reasonsOf("CopyPermanent | Defined$ Valid Creature.YouCtrl | TokenAttacking$ True | Controller$ Opponent")
             .contains("param:CopyPermanent.TokenAttacking"));
     EXPECT_FALSE(supported("CopyPermanent | Defined$ Valid Creature.YouCtrl | Controller$ Opponent"));
-    // #2508: the CopyPermanent handler copies the zone-scoped subjects too. Clone's Valid subject is read since #2222.
+    // The CopyPermanent handler copies the zone-scoped subjects too. Clone's Valid subject is read since #2222.
     EXPECT_TRUE(supported("CopyPermanent | Defined$ ValidExile Card.YouOwn"));
     EXPECT_TRUE(supported("CopyPermanent | Defined$ ValidGraveyard Creature"));
     EXPECT_FALSE(supported("CopyPermanent | Defined$ ValidSideboard Creature"));
-    // t8-183: the handler plans the host of the source's attachment.
+    // The handler plans the host of the source's attachment.
     EXPECT_TRUE(supported("CopyPermanent | Defined$ Enchanted"));
     // #2415 made Defined$ Imprinted supported (the handler copies the imprinted cards), and #2508 Sacrificed.
     EXPECT_TRUE(supported("CopyPermanent | Defined$ Imprinted"));

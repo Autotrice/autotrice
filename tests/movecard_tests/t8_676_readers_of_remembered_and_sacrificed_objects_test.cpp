@@ -1,5 +1,5 @@
 /** @file t8_676_readers_of_remembered_and_sacrificed_objects_test.cpp
- *  @brief Readers of sacrificed, remembered and collected objects (t8-676): the real Forge scripts parse fully.
+ *  @brief Readers of sacrificed, remembered and collected objects: the real Forge scripts parse fully.
  *  @ingroup Tests
  */
 

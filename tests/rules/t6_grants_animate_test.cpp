@@ -1,4 +1,4 @@
-// T6-GRANTS-ANIMATE: the second pass over what an Animate hands the animated permanent: replacement
+// The second pass over what an Animate hands the animated permanent: replacement
 // effects, static abilities (and their sub-modes), Abilities$ cost / restriction forms, triggers that
 // live in exile, and sVars. Each script below is the shape a real Forge card uses, with a made-up card.
 // The cases at the end assert what intentionally stays manual, with its reason.
@@ -108,7 +108,7 @@ TEST(T6GrantsAnimate, TriggerZonesExileIsReadAndGraveyardStaysManual)
 }
 
 // Replacements$ from an animation buff: "if it would die, exile it instead" (Can't Stay Away, Geth) is carried by the
-// buff (#2682). There is no general replacement grant, so any other replacement stays manual.
+// buff. There is no general replacement grant, so any other replacement stays manual.
 TEST(T6GrantsAnimate, OnlyExileInsteadReplacementsAreGranted)
 {
     const QString line = "Animate | Defined$ ParentTarget | Duration$ Permanent | Replacements$ R";

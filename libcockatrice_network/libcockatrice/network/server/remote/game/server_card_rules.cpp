@@ -1,4 +1,4 @@
-// Server_Card per-card rules members kept out of server_card.h (#4657).
+// Server_Card per-card rules members kept out of server_card.h.
 
 #include "server_card.h"
 

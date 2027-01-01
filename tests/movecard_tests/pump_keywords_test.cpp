@@ -582,7 +582,7 @@ TEST_F(PumpKeywordsTest, LandwalkGrantIsJudgedLikeThePrintedKeyword)
     castOk("Test Walk", bear);
     EXPECT_TRUE(game->eotKeywordsOf(0, bear->getId()).contains(QStringLiteral("Landwalk:Forest")));
     attack(bear);
-    // ILLEGAL-BLOCKS: the walk is judged, so the block is refused; forced, it is listed.
+    // The walk is judged, so the block is refused; forced, it is listed.
     GameEventStorage ges;
     Command_ConfirmCombat reopen; // attack() confirmed no blocks
     reopen.set_step(Command_ConfirmCombat::BLOCKERS);

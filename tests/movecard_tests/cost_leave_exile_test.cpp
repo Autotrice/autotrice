@@ -1,5 +1,5 @@
 /** @file cost_leave_exile_test.cpp
- *  @brief COST-LEAVE-EXILE: a permanent returned or sacrificed as a cost that "would be exiled instead of leaving"
+ *  @brief A permanent returned or sacrificed as a cost that "would be exiled instead of leaving"
  *         (a granted replacement, or unearth) goes to exile; the cost is still paid and undo brings it back.
  *  @ingroup Tests
  */
@@ -121,7 +121,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)

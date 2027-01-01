@@ -110,7 +110,7 @@ QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QStrin
         }
     }
     if (targetedStore) {
-        // COMBAT-REFS: the target is chosen with the same legality check as any other, which fills the combat
+        // The target is chosen with the same legality check as any other, which fills the combat
         // relations; a cost that sacrifices the source is still refused by the ValidTgts branch.
         for (const QString &part :
              TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")), false, true).unsupported) {
@@ -261,24 +261,24 @@ void registerStoreSvarChecks(EffectRegistry &registry)
     registry.add(QStringLiteral("StoreSVar"), check);
 }
 
-// API-SMALL-1: declared here, not in effect_registry.h, which an open PR owns (move them next to their siblings later).
+// Declared here, not in effect_registry.h, which an open PR owns (move them next to their siblings later).
 void registerDebuffChecks(EffectRegistry &registry);
 void registerFlashbackGrantChecks(EffectRegistry &registry);
 void registerFogChecks(EffectRegistry &registry);
 void registerGoadChecks(EffectRegistry &registry);
 void registerSoulbondChecks(EffectRegistry &registry);
-void registerCharmMemoryChecks(EffectRegistry &registry);    // CHARM-CHOICE-TAIL
-void registerAlterAttributeChecks(EffectRegistry &registry); // ALTER-ATTRIBUTE
+void registerCharmMemoryChecks(EffectRegistry &registry);
+void registerAlterAttributeChecks(EffectRegistry &registry);
 void registerMustBlockChecks(EffectRegistry &registry);
 void registerLearnChecks(EffectRegistry &registry);
-void registerConniveChecks(EffectRegistry &registry);       // API-SMALL-3
-void registerDetainChecks(EffectRegistry &registry);        // API-SMALL-4
-void registerEndureChecks(EffectRegistry &registry);        // API-SMALL-3
-void registerProtectionAllChecks(EffectRegistry &registry); // API-SMALL-3
+void registerConniveChecks(EffectRegistry &registry);
+void registerDetainChecks(EffectRegistry &registry);
+void registerEndureChecks(EffectRegistry &registry);
+void registerProtectionAllChecks(EffectRegistry &registry);
 void registerEachDamageChecks(EffectRegistry &registry);
 void registerRemoveFromCombatChecks(EffectRegistry &registry);
-void registerRepeatChecks(EffectRegistry &registry);   // ALTER-REPEAT
-void registerAddPhaseChecks(EffectRegistry &registry); // API-ADD-PHASE
+void registerRepeatChecks(EffectRegistry &registry);
+void registerAddPhaseChecks(EffectRegistry &registry);
 void registerStoreSvarChecks(EffectRegistry &registry);
 void registerBuiltinSimpleChecks(EffectRegistry &registry);
 void registerPutStickerChecks(EffectRegistry &registry);  // STICKERSHEET
@@ -352,16 +352,16 @@ EffectRegistry::EffectRegistry()
     registerSoulbondChecks(*this);
     registerCharmMemoryChecks(*this);
     registerExtraTurnChecks(*this);
-    registerAlterAttributeChecks(*this); // ALTER-ATTRIBUTE
+    registerAlterAttributeChecks(*this);
     registerMustBlockChecks(*this);
-    registerConniveChecks(*this);       // API-SMALL-3
-    registerDetainChecks(*this);        // API-SMALL-4
-    registerEndureChecks(*this);        // API-SMALL-3
-    registerProtectionAllChecks(*this); // API-SMALL-3
+    registerConniveChecks(*this);
+    registerDetainChecks(*this);
+    registerEndureChecks(*this);
+    registerProtectionAllChecks(*this);
     registerLearnChecks(*this);
     registerEachDamageChecks(*this);
     registerRemoveFromCombatChecks(*this);
-    registerAddPhaseChecks(*this); // API-ADD-PHASE
+    registerAddPhaseChecks(*this);
     registerStoreSvarChecks(*this);
     registerPutStickerChecks(*this); // STICKERSHEET
     {

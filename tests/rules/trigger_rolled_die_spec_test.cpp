@@ -62,7 +62,7 @@ TEST(RolledDieSpec, UnsetResultNeverSatisfiesFilters)
 
 TEST(RolledDieSpec, UntrackedFormsStayManual)
 {
-    // automated by #2228: ValidResult$ Highest is the die's top face, judged from the event's result and sides.
+    // automated: ValidResult$ Highest is the die's top face, judged from the event's result and sides.
     EXPECT_TRUE(specOf(QStringLiteral("Mode$ RolledDie | ValidResult$ Highest | Execute$ X")).supported());
     // Number$ N is automated: the server counts the dice each player rolled this turn (the Nth die).
     EXPECT_TRUE(specOf(QStringLiteral("Mode$ RolledDie | Number$ 3 | Execute$ X")).supported());
@@ -74,7 +74,7 @@ TEST(RolledDieSpec, UntrackedFormsStayManual)
     EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDie | TriggerZones$ Ante | Execute$ X")).supported());
     EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDieOnce | ValidPlayer$ Elf | Execute$ X")).supported());
     EXPECT_FALSE(specOf(QStringLiteral("Mode$ RolledDieOnce | ValidResult$ 6 | Execute$ X")).supported());
-    // FlippedCoinOnce is automated by #1948 (batched per watcher like RolledDieOnce); an untracked result stays manual.
+    // FlippedCoinOnce is automated (batched per watcher like RolledDieOnce); an untracked result stays manual.
     EXPECT_TRUE(specOf(QStringLiteral("Mode$ FlippedCoinOnce | ValidPlayer$ You | Execute$ X")).supported());
     EXPECT_FALSE(specOf(QStringLiteral("Mode$ FlippedCoinOnce | ValidResult$ Heads | Execute$ X")).supported());
     EXPECT_FALSE(specOf(QStringLiteral("Mode$ FlippedCoin | ValidResult$ Heads | Execute$ X")).supported());

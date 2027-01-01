@@ -124,7 +124,7 @@ TEST(T6GateSvarCompareA, BranchLegacyCountFormsStayManual)
                               QStringLiteral("param:Branch.BranchConditionSVar")))
             << body;
     }
-    // Whether the spell was foretold is read since #3253.
+    // Whether the spell was foretold is read.
     CardFace foretold;
     foretold.svars.insert(QStringLiteral("X"), QStringLiteral("Count$Foretold.1.0"));
     foretold.svars.insert(QStringLiteral("Side"), QStringLiteral("DB$ Draw | NumCards$ 1"));
@@ -157,7 +157,7 @@ TEST(T6GateSvarCompareA, RuntimeStoredSVarGates)
 
 TEST(T6GateSvarCompareA, ModuloCompareIsReadWhenTheRemainderIsPossible)
 {
-    // Chaos Moon: `ConditionSVarCompare$ M21` holds for an odd count (#3551).
+    // Chaos Moon: `ConditionSVarCompare$ M21` holds for an odd count.
     const QMap<QString, QString> svars = {{QStringLiteral("X"), QStringLiteral("Count$Valid Permanent")}};
     const QString line = QStringLiteral("DB$ Effect | Duration$ Permanent | ConditionCheckSVar$ X | "
                                         "ConditionSVarCompare$ %1");

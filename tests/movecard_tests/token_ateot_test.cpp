@@ -1,5 +1,5 @@
 /** @file token_ateot_test.cpp
- *  @brief TOKEN-ATEOT: Token links with AtEOT$ (exile or sacrifice at the next end step) and RememberTokens$ (counters
+ *  @brief Token links with AtEOT$ (exile or sacrifice at the next end step) and RememberTokens$ (counters
  *         on the new token), with undo and automation off.
  *  @ingroup Tests
  */
@@ -57,7 +57,7 @@ const char *kScripts[][2] = {
              "SVar:DBCounters:DB$ PutCounter | Defined$ Remembered | CounterType$ P1P1 | CounterNum$ 3 | SubAbility$ "
              "DBCleanup\n"
              "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
-    // TOKEN-MEMORY: a delayed trigger reads the token an earlier link remembered; the resolve pauses after the
+    // A delayed trigger reads the token an earlier link remembered; the resolve pauses after the
     // Token link so the trigger is planned on the real token.
     {"token delay",
      "Name:Test Token Delay\nManaCost:1 G\nTypes:Sorcery\n"

@@ -1,4 +1,4 @@
-// W22-8: `IsImprinted` / `!IsImprinted` selector properties: the card is among the cards imprinted on the source.
+// `IsImprinted` / `!IsImprinted` selector properties: the card is among the cards imprinted on the source.
 // Facts are hand-built; the server fills them in imprint_effect_test.
 
 #include <gtest/gtest.h>
@@ -92,7 +92,7 @@ TEST(ImprintEffectSpecTest, EachKindOfStaticStillNeedsItsOwnSet)
                     .reasons.contains("static:remembered"));
     EXPECT_TRUE(parseLink("DB$ Effect | RememberObjects$ Self | StaticAbilities$ OnlyImp", kSvars)
                     .reasons.contains("static:imprinted"));
-    // An imprint read from an earlier link runs beside a remembered set now (#3553).
+    // An imprint read from an earlier link runs beside a remembered set now.
     EXPECT_TRUE(
         parseLink("DB$ Effect | RememberObjects$ Self | ImprintCards$ Imprinted | StaticAbilities$ OnlyImp", kSvars)
             .supported());

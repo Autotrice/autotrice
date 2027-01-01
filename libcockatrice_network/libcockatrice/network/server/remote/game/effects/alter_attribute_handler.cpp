@@ -5,11 +5,11 @@
 // captured by undo snapshots, and read by combat (menace in combatKeywordsOf, can't-block in the block command).
 // Generic over every card: it reads the link's `Defined$` / `ValidTgts$` and never a card name.
 //
-// PREPARED-1 (CR 723): `Attributes$ Prepared` gives a permanent that has a prepare spell (a script with
+// CR 723: `Attributes$ Prepared` gives a permanent that has a prepare spell (a script with
 // `AlternateMode:Prepare`) the prepared designation, `Activate$ False` removes it. Server_Card's `prepared` flag:
 // cleared when the permanent leaves the battlefield, kept through a change of control, captured by undo snapshots. A
 // permanent without a prepare spell, or one that already has the designation, is left alone and nothing is undone for
-// it. PREPARED-3: the cast of the copy of the prepare spell (Server_Player::castPreparedFromTable) is undone here too.
+// it. The cast of the copy of the prepare spell (Server_Player::castPreparedFromTable) is undone here too.
 
 #include "../defined_resolver.h"
 #include "../effect_handler.h"
@@ -49,7 +49,7 @@ const QString kHarnessed = QStringLiteral("Harnessed");
 const QString kSaddledBeforeKey = QStringLiteral("saddledBefore");
 const QString kSaddledNowKey = QStringLiteral("saddledNow");
 const QString kZoneKey = QStringLiteral("zone");
-const QString kCastKey = QStringLiteral("castPrepared"); ///< PREPARED-3: the step undoes a cast of the prepare spell
+const QString kCastKey = QStringLiteral("castPrepared"); ///< The step undoes a cast of the prepare spell
 const QString kCopyKey = QStringLiteral("copyId");
 const QString kPaidKey = QStringLiteral("paid");
 
@@ -117,7 +117,7 @@ private:
     bool suspect;
 };
 
-/// t8-781: makes one card its owner's commander (registerCommander: list, tax counter, opponents' damage counters).
+/// Makes one card its owner's commander (registerCommander: list, tax counter, opponents' damage counters).
 /// A card that already is one changes nothing and is not undone. Undo is unregisterCommander.
 class CommanderEffect : public PlannedEffect
 {
@@ -229,7 +229,7 @@ public:
         }
         setFlag(card, attribute, true);
         if (attribute == kPlotted) {
-            card->setPlottedEpoch(epoch); // KW-PLOT: castable without paying its mana cost on a later turn
+            card->setPlottedEpoch(epoch); // Castable without paying its mana cost on a later turn
             if (!card->getFaceDown() && !card->isOfferedTrigger() && controller->getGame()) {
                 controller->getGame()->noteCardEvent(rules::TriggerSpec::Event::BecomesPlotted, card);
             }
@@ -336,7 +336,7 @@ public:
             } else {
                 reason = definedresolver::resolveCards(spec, ctx, ZoneNames::TABLE, subjects);
                 if (!reason.isEmpty() && ctx.remembered && !ctx.remembered->returningToBattlefield.isEmpty()) {
-                    // #2555: an earlier link returns the named card to the battlefield ("return it ... and suspect
+                    // An earlier link returns the named card to the battlefield ("return it ... and suspect
                     // it"): it is still in the graveyard while this link is planned. The effect looks for it on that
                     // battlefield when it runs, and does nothing if it never got there.
                     QList<EffectTarget> named;
@@ -409,7 +409,7 @@ public:
         Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
         const Server_Card *permanent = table ? table->getCard(step.cardId) : nullptr;
         if (step.data.value(kCastKey).toBool()) {
-            // PREPARED-3: the copy must still be on its caster's stack, its permanent still there and unprepared.
+            // The copy must still be on its caster's stack, its permanent still there and unprepared.
             Server_CardZone *stack = p ? p->getZones().value(ZoneNames::STACK) : nullptr;
             const int copyId = step.data.value(kCopyKey).toInt();
             if (!permanent || permanent->isPrepared()) {
@@ -474,7 +474,7 @@ public:
         Server_Player *p = findLivePlayer(game, step.playerId);
         Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
         if (step.data.value(kCastKey).toBool()) {
-            // PREPARED-3: one unit. The payment goes first (it needs the spell on the stack), then the copy, then the
+            // One unit. The payment goes first (it needs the spell on the stack), then the copy, then the
             // designation comes back.
             Server_CardZone *stack = p ? p->getZones().value(ZoneNames::STACK) : nullptr;
             Server_CardZone *grave = p ? p->getZones().value(ZoneNames::GRAVE) : nullptr;

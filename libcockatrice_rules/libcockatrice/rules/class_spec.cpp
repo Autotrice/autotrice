@@ -165,7 +165,7 @@ QStringList ClassSpec::problems(const CardFace &face)
 
 void ClassSpec::synthesize(CardFace &face)
 {
-    // KW-RECONFIGURE: CardScript::parse calls this once per face, so the Reconfigure expansion rides along here.
+    // CardScript::parse calls this once per face, so the Reconfigure expansion rides along here.
     AttachSpec::synthesizeReconfigure(face);
     if (!present(face)) {
         return;

@@ -1,5 +1,5 @@
 /** @file t8_1049_copypermanent_imprinttokens_test.cpp
- *  @brief t8-1049: CopyPermanent ImprintTokens$ and Defined$ TriggeredAttackerLKICopy (Shredder, Shadow Master;
+ *  @brief CopyPermanent ImprintTokens$ and Defined$ TriggeredAttackerLKICopy (Shredder, Shadow Master;
  * Kharasha Foothills; Form of the Stax Player): t8-1049: CopyPermanent ImprintTokens$ and Defined$
  * TriggeredAttackerLKICopy (Shredder, Shadow Master; Kharasha Foothills; Form of the Stax Player) Uses made-up scripts
  * only.

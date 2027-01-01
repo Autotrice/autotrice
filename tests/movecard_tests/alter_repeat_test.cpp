@@ -369,7 +369,7 @@ TEST_F(AlterRepeatTest, TheRepeatsOwnTargetIsPickedOnceAndEveryPassUsesIt)
 
 TEST_F(AlterRepeatTest, OptionalRepeatAsksBetweenPasses)
 {
-    // T8-514: the first pass runs, then the caster is asked whether another runs; MaxRepeat$ 2 caps it.
+    // The first pass runs, then the caster is asked whether another runs; MaxRepeat$ 2 caps it.
     startGame();
     Server_Card *spell = put(players[0], "Test Optional", ZoneNames::STACK);
     ASSERT_NE(spell, nullptr);

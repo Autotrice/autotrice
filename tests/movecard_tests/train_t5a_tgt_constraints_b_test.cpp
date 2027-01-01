@@ -158,7 +158,7 @@ TEST(T5TgtConstraintsB, UnreadTargetConstraintsStayManual)
     expectSupported(head() + QStringLiteral("A:SP$ ChangeZone | ValidTgts$ Creature | Origin$ Graveyard | "
                                             "Destination$ Hand | TargetsWithSameCreatureType$ True | "
                                             "TargetMin$ 2 | TargetMax$ 2\n"));
-    // Radiance$ True is read now (t8-099): the server spreads the chosen target before any effect runs.
+    // Radiance$ True is read now: the server spreads the chosen target before any effect runs.
     expectSupported(head() + QStringLiteral("A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +1 | NumDef$ +1 | "
                                             "Radiance$ True\n"));
     blocked(QStringLiteral("A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +1 | NumDef$ +1 | Radiance$ False"),
@@ -166,10 +166,10 @@ TEST(T5TgtConstraintsB, UnreadTargetConstraintsStayManual)
     // TargetsAtRandom$ is read now (t5a-tgt-constraints-a): the server picks the targets itself.
     expectSupported(head() + QStringLiteral("A:SP$ DealDamage | ValidTgts$ Player.Opponent | NumDmg$ 5 | "
                                             "TargetsAtRandom$ True\n"));
-    // MaxTotalTargetCMC on Destroy is read now (t8-130): the Destroy arm enforces the cap at plan time.
+    // MaxTotalTargetCMC on Destroy is read now: the Destroy arm enforces the cap at plan time.
     expectSupported(head() + QStringLiteral("A:SP$ Destroy | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 4 | "
                                             "MaxTotalTargetCMC$ 6\n"));
-    // TargetValidTargeting$ on a copied spell is read now (#2686); a filter the selector reader can't judge is not.
+    // TargetValidTargeting$ on a copied spell is read now; a filter the selector reader can't judge is not.
     expectSupported(head() + QStringLiteral("A:SP$ CopySpellAbility | ValidTgts$ Instant,Sorcery | "
                                             "TargetType$ Spell | TargetValidTargeting$ You\n"));
     blocked(QStringLiteral("A:SP$ CopySpellAbility | ValidTgts$ Instant,Sorcery | TargetType$ Spell | "

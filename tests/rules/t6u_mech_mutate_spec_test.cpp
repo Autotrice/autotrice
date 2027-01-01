@@ -1,4 +1,4 @@
-// U-MECH-MUTATE: the Mutates trigger (Mode$ Mutates) parses as a supported event trigger.
+// The Mutates trigger (Mode$ Mutates) parses as a supported event trigger.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

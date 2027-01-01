@@ -1,5 +1,5 @@
 /** @file train_t8_415_face_down_options_on_dig_setstate_and_test.cpp
- *  @brief t8-415: `FaceDownSetType$` / `FaceDownPower$` / `FaceDownToughness$` on a SetState `Mode$ TurnFaceDown`
+ *  @brief `FaceDownSetType$` / `FaceDownPower$` / `FaceDownToughness$` on a SetState `Mode$ TurnFaceDown`
  *         (Cyber Conversion): the extra types while face down, the 2/2 default, and the forms that stay manual.
  *  @ingroup Tests
  */

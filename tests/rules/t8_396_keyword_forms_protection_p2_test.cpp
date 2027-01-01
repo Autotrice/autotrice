@@ -1,4 +1,4 @@
-// T8-396: Protection keyword forms (part 2). Protection from the holder's own colours (`cardColors`) and from the
+// Protection keyword forms (part 2). Protection from the holder's own colours (`cardColors`) and from the
 // colours of the permanents its "you" controls (`colorsYouCtrl`, `Card.ColorsYouCtrl` with the host exception) are
 // read by ProtectionSpec against facts of the holder; without the holder they answer Unknown. Scripts are the real
 // card shapes, not card names.

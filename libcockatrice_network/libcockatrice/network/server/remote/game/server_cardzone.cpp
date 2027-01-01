@@ -452,7 +452,7 @@ void Server_CardZone::getInfo(ServerInfo_Zone *info, Server_AbstractParticipant 
     info->set_always_reveal_top_card(getAlwaysRevealTopCard());
     info->set_always_look_at_top_card(getAlwaysLookAtTopCard());
 
-    // #2325: the admin controlling a test player sees its zones as that player would.
+    // The admin controlling a test player sees its zones as that player would.
     const Server_Game *game = recipient && player ? player->getGame() : nullptr;
     const bool controlledView = game && name != QLatin1String(ZoneNames::SIDEBOARD) &&
                                 // CR 722.2: the turn's controller and the controller of a search see what that player
@@ -467,7 +467,7 @@ void Server_CardZone::getInfo(ServerInfo_Zone *info, Server_AbstractParticipant 
     const bool otherPlayerAsking = recipient != player;
     const bool zonesOthersCanSee = type == ServerInfo_Zone::PublicZone;
     if ((selfPlayerAsking && zonesSelfCanSee) || (otherPlayerAsking && zonesOthersCanSee)) {
-        // DIG-WITHMAYLOOK: a player a Dig let look at a face-down exiled card sees its face in their zone view.
+        // A player a Dig let look at a face-down exiled card sees its face in their zone view.
         const int recipientId = recipient ? recipient->getPlayerId() : -1;
         const int turnControlled = game ? game->turnControlledBy(recipient) : -1;
         const int searchControlled = game ? game->searchControlledBy(recipient) : -1;

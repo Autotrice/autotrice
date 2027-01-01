@@ -90,7 +90,7 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        // t8-488: RegenerationAbility$ is carried on the shield and run once the shield is used (after the destroy
+        // RegenerationAbility$ is carried on the shield and run once the shield is used (after the destroy
         // finishes). Its SVar has to be readable now; the chain itself is judged by the support check.
         const QString followUp = rules::RegenerateLinkSpec(link).regenerationAbility().trimmed();
         if (!followUp.isEmpty() && (!ctx.svars || !ctx.svars->contains(followUp))) {
@@ -117,7 +117,7 @@ public:
             subjects.append({nullptr, ctx.targetCard, ctx.targetController});
         } else if (rules::RegenerateLinkSpec(link).hasDefined() &&
                    rules::RegenerateLinkSpec(link).defined().trimmed() != QLatin1String("Self")) {
-            // COMBAT-REQS: Enchanted, Equipped, ParentTarget, Remembered, `Valid <selector>`: one shield each.
+            // Enchanted, Equipped, ParentTarget, Remembered, `Valid <selector>`: one shield each.
             if (const QString reason = definedresolver::resolveCards(
                     rules::DefinedSpec::parse(rules::RegenerateLinkSpec(link).defined().trimmed()), ctx,
                     ZoneNames::TABLE, subjects);

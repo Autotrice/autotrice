@@ -1,5 +1,5 @@
 /** @file t8_237_selector_terms_x_binding_combat_groups_shares_p4_test.cpp
- *  @brief t8-237 part 4: `sharesNameWith` references to exiled-with / remembered cards in `CantBeCast`, and
+ *  @brief `sharesNameWith` references to exiled-with / remembered cards in `CantBeCast`, and
  *         `sharesCreatureTypeWith ValidGraveyard/ValidLibrary` in trigger valids. Lines are Forge script syntax;
  *         the cards themselves are not copied.
  *  @ingroup Tests

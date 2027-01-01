@@ -62,7 +62,7 @@ TEST(T8320CostPartsUnlessCostP4, VariableXAnyPlayer)
 TEST(T8320CostPartsUnlessCostP4, StillManualForms)
 {
     // Draw<N/Player.targetedBy> beside other parts needs the targeted player's library checked; it is not paid by the
-    // server yet. t8-1037: a literal generic Waterbend<N> the caster pays is now supported (taps pay {1} each).
+    // server yet. A literal generic Waterbend<N> the caster pays is now supported (taps pay {1} each).
     const UnlessSpec waterbend =
         specOf(QStringLiteral("Waterbend<2>"), QStringLiteral("You"), QStringLiteral("DB$ Discard"));
     EXPECT_TRUE(waterbend.isSupported()) << waterbend.unsupported.join(",").toStdString();

@@ -1,5 +1,5 @@
 /** @file t8_770_trigger_static_delayed_phase_test.cpp
- *  @brief T8-770: a `Static$ True` delayed Phase trigger whose Effect keeps the carried player
+ *  @brief A `Static$ True` delayed Phase trigger whose Effect keeps the carried player
  * (`RememberObjects$ DelayTriggerRemembered`): Taunt and Gideon Jura. Real Forge scripts (FORGE_CARDSFOLDER;
  * skipped when unset).
  *  @ingroup Tests

@@ -327,7 +327,7 @@ TEST(TriggerFiltersSpecTest, AbilityCastCostKindsAreRead)
     EXPECT_EQ(exhaust.unsupported, QStringList{});
     EXPECT_TRUE(activationMatches(exhaust, {"Exhaust"}));
     EXPECT_FALSE(activationMatches(exhaust, {}));
-    // Ninjutsu is activated from the hand (#3607).
+    // Ninjutsu is activated from the hand.
     const TriggerSpec ninjutsu = specOf("Mode$ AbilityCast | ValidSA$ Activated.Ninjutsu | Execute$ X");
     EXPECT_EQ(ninjutsu.unsupported, QStringList{});
     EXPECT_TRUE(activationMatches(ninjutsu, {"Ninjutsu"}, "hand"));

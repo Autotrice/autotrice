@@ -52,9 +52,9 @@ TEST(AltCostDiscardTapSpec, WhatTheServerCannotPayStaysManual)
                              "tapXType<X/Creature>", "tapXType<1/CARDNAME>"}) {
         EXPECT_FALSE(alt(cost).isSupported()) << cost;
     }
-    // A list of types is read since #3110.
+    // A list of types is read.
     EXPECT_TRUE(alt("tapXType<1/Artifact;Creature>").isSupported());
-    // sharesCreatureTypeWith Targeted is a readable selector since E3 (#1401); a bare SharesColorWith names the spell.
+    // sharesCreatureTypeWith Targeted is a readable selector since E3; a bare SharesColorWith names the spell.
     EXPECT_TRUE(alt("tapXType<2/Creature.sharesCreatureTypeWith Targeted>").isSupported());
     EXPECT_TRUE(alt("Discard<1/Card.SharesColorWith/color sharing>").isSupported());
 }
@@ -79,7 +79,7 @@ TEST(AltCostDiscardTapSpec, RealScripts)
         EXPECT_TRUE(supported(file)) << file;
     }
     EXPECT_FALSE(supported("f/foil.txt"));
-    // Dream Halls grants its cost to other spells: it is no cost of its own, and the payment reads it (#3338).
+    // Dream Halls grants its cost to other spells: it is no cost of its own, and the payment reads it.
     QFile halls(folder + QStringLiteral("/d/dream_halls.txt"));
     ASSERT_TRUE(halls.open(QIODevice::ReadOnly));
     const CardFace face = CardScript::parse(QString::fromUtf8(halls.readAll())).faces.value(0);

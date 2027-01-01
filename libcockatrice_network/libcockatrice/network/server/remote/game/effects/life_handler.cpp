@@ -635,7 +635,7 @@ private:
                 return why;
             }
         }
-        // REMEMBER-LIFE: the numbers the following links read as `Count$RememberedNumber`. The exchange is planned
+        // The numbers the following links read as `Count$RememberedNumber`. The exchange is planned
         // from the totals it reads now, so both are known before it runs; a locked half leaves the resolve by hand.
         if (ctx.remembered) {
             if (linkSpec.rememberDifference().trimmed() == QLatin1String("True")) {
@@ -721,7 +721,7 @@ private:
             return refuse(why);
         }
         if (stat == player->getLifeTotal()) {
-            return {}; // #4493: an exchange of equal numbers is done and changes nothing
+            return {}; // An exchange of equal numbers is done and changes nothing
         }
         const QString sourceName = ctx.sourceLabel();
         out.effects.append(std::make_shared<ExchangeLifeVariantEffect>(ctx.game, player, source, ctx.library, power,

@@ -84,7 +84,7 @@ TEST(T8341ReplacementBodiesDrawP3, RememberedPlayerDrawBodyIsReadButTheEffectSta
 
 TEST(T8341ReplacementBodiesDrawP3, DigThenDrawIsRead)
 {
-    // Aladdin's Lamp (t8-438d): the Dig takes its count from `Count$ChosenNumber`, puts the pick back on top and the
+    // Aladdin's Lamp: the Dig takes its count from `Count$ChosenNumber`, puts the pick back on top and the
     // rest on the bottom in a random order, and the draw that follows ends the Effect two links down. The tail is the
     // draw gate's to retire after the body, so the whole chain is read.
     const CardFace card = face(QStringLiteral(

@@ -177,7 +177,7 @@ TEST(T6RememberZoneMoveProducersA, ForgetOtherRememberedOnATargetedPlayersHandPi
 
 TEST(T6RememberZoneMoveProducersA, PlayCopyRememberPlayedIsReadUnlessThePoolIsRemembered)
 {
-    // Kaervek, the Punisher (#2791): the resolver pauses before the link that reads the copy, so the copy exists.
+    // Kaervek, the Punisher: the resolver pauses before the link that reads the copy, so the copy exists.
     EXPECT_TRUE(noReason("Name:Test Kaervek\nManaCost:2 B\nTypes:Legendary Creature Human\nPT:3/3\n"
                          "T:Mode$ CommitCrime | ValidPlayer$ You | Execute$ TrigExile\n"
                          "SVar:TrigExile:DB$ ChangeZone | ValidTgts$ Card.Black+YouOwn | Origin$ Graveyard | "
@@ -211,7 +211,7 @@ TEST(T6RememberZoneMoveProducersA, PlayFromAnotherResolvesMemoryStaysManual)
 
 TEST(T6RememberZoneMoveProducersA, ChangeZoneAllRememberedFilterMustBeReadable)
 {
-    // Collision of Realms (#2803): only the nontoken creatures stay remembered.
+    // Collision of Realms: only the nontoken creatures stay remembered.
     EXPECT_TRUE(noReason("Name:Test Collision\nManaCost:5 R\nTypes:Sorcery\n"
                          "A:SP$ ChangeZoneAll | ChangeType$ Creature | RememberChanged$ Card.!token | "
                          "Origin$ Battlefield | Destination$ Library | Shuffle$ True\n",
@@ -225,7 +225,7 @@ TEST(T6RememberZoneMoveProducersA, ChangeZoneAllRememberedFilterMustBeReadable)
 
 TEST(T6RememberZoneMoveProducersA, ImprintLastIsReadOnlyBesideAnImprint)
 {
-    // Duplicant (#2762): ImprintLast$ keeps only the last card of the move imprinted.
+    // Duplicant: ImprintLast$ keeps only the last card of the move imprinted.
     EXPECT_TRUE(noReason("Name:Test Duplicant\nManaCost:6\nTypes:Artifact Creature Shapeshifter\nPT:2/4\n"
                          "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
                          "Execute$ TrigExile\n"

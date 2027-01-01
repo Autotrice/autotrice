@@ -1,5 +1,5 @@
 /** @file mana_any_color_test.cpp
- *  @brief MANA-CONVERT: "spend mana as though it were mana of any color/type", from `ManaConvert` statics and from the
+ *  @brief "spend mana as though it were mana of any color/type", from `ManaConvert` statics and from the
  *  permission a card was cast with (`MayPlayIgnoreColor$`, `MayPlayIgnoreType$`). Made-up cards with real lines.
  *  @ingroup Tests
  */
@@ -176,7 +176,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)

@@ -169,7 +169,7 @@ protected:
 
 } // namespace
 
-// COMBAT-REFS: every combat-reference form is refused by default and accepted where the call site opts in, so an
+// Every combat-reference form is refused by default and accepted where the call site opts in, so an
 // ability reading them anywhere else stays manual.
 TEST(CombatRefsParse, GatedByTheCallSite)
 {

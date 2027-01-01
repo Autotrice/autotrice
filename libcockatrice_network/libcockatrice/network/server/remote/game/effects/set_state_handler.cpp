@@ -309,7 +309,7 @@ public:
         cmd.set_face_down(false);
         ResponseContainer rc(-1);
         if (controller->cmdFlipCard(cmd, rc, ges) == Response::RespOk) {
-            // T8-412: the counters the turn-up replacement put on are undone with the turn-down.
+            // The counters the turn-up replacement put on are undone with the turn-down.
             QStringList encoded;
             for (const auto &[type, amount] : controller->getLastFlipCounters()) {
                 encoded << type + QLatin1Char('|') + QString::number(amount);
@@ -379,7 +379,7 @@ Server_Card *exiledCard(Server_Game *game, const ResolveUndoStep &step)
     return exile ? exile->getCard(step.cardId) : nullptr;
 }
 
-/// MELD (#2067): exiles both halves, then returns the source to the battlefield showing the meld face as one new
+/// MELD: exiles both halves, then returns the source to the battlefield showing the meld face as one new
 /// object (CR 701.37a, 712.4). The other half stays in exile, linked to the melded permanent: exiled with it
 /// (Defined$ ExiledWith) and melded with it, so it follows the melded permanent when that leaves the battlefield
 /// (exilelinks::followMelded). `Tapped$` / `Attacking$` are applied to the melded permanent; it attacks what the
@@ -557,7 +557,7 @@ private:
     QStringList after;
 };
 
-/// SETSTATE-CHOICES: the permanent a turn-up link's `Choices$` selector lists, picked by the caster instead of
+/// The permanent a turn-up link's `Choices$` selector lists, picked by the caster instead of
 /// targeted (Bustle, Ugin's Mastery). One candidate is taken without asking, unless the link is optional: its "may"
 /// is the pick, so it always asks. None does nothing. @p picked stays empty while a question is open.
 QString planChoicesTurnUp(const rules::ScriptAbility &link,
@@ -636,7 +636,7 @@ public:
         return {QStringLiteral("SetState"), QStringLiteral("Meld"), QStringLiteral("UnlockDoor")};
     }
 
-    /// T8-474: plan() turns every entry of EffectPlanContext::targets over, one effect each. Meld and UnlockDoor
+    /// plan() turns every entry of EffectPlanContext::targets over, one effect each. Meld and UnlockDoor
     /// links keep one target: their bounds are refused by their own checks.
     bool multipleTargets() const override
     {
@@ -683,7 +683,7 @@ public:
             }
             subjects.append({nullptr, card, owner});
         } else if (!spec.choices.isEmpty()) {
-            // SETSTATE-CHOICES: the caster picks the face-down permanent; the turn-up checks below still apply.
+            // The caster picks the face-down permanent; the turn-up checks below still apply.
             EffectTarget picked;
             if (const QString reason = planChoicesTurnUp(link, spec, ctx, picked); !reason.isEmpty()) {
                 return reason;
@@ -694,7 +694,7 @@ public:
             subjects.append(picked);
         } else if (spec.target == rules::SetStateSpec::Other ||
                    (spec.target == rules::SetStateSpec::Targeted && spec.validTgts.isEmpty())) {
-            // TARGETS-NONE-2: Defined$ Targeted / Enchanted / Equipped / Remembered, read by the shared resolver.
+            // Defined$ Targeted / Enchanted / Equipped / Remembered, read by the shared resolver.
             if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(spec.defined), ctx,
                                                                      ZoneNames::TABLE, subjects);
                 !reason.isEmpty()) {
@@ -704,7 +704,7 @@ public:
                 return {}; // nothing remembered: nothing to turn over
             }
         } else if (spec.target == rules::SetStateSpec::Targeted) {
-            // T8-474: the link may take several arrows ("turn any number of target creatures face down"); each one
+            // The link may take several arrows ("turn any number of target creatures face down"); each one
             // is a subject. A player target is not a permanent the server can turn over.
             if (!ctx.targeted || ctx.targets.isEmpty() || ctx.targetZone != ZoneNames::TABLE) {
                 return QStringLiteral("this effect needs a permanent as its target");
@@ -894,7 +894,7 @@ public:
             }
             planned.append(std::make_shared<SetStateEffect>(controller, card, layout.faceNames, flip));
             if (!flip) {
-                // t8-1052: what the face it turns to says happens as it transforms (CR 614.1c) runs after the turn and
+                // What the face it turns to says happens as it transforms (CR 614.1c) runs after the turn and
                 // undoes with it. A line that can't be worked out is left to the players and never stops the turn.
                 int current = layout.faceNames.indexOf(card->getActiveFace());
                 if (current < 0) {
@@ -1135,7 +1135,7 @@ private:
         return true;
     }
 
-    /// UNLOCK-DOOR-CHOICES: the Room an UnlockDoor link's `Choices$` selector lists, picked by the controller
+    /// The Room an UnlockDoor link's `Choices$` selector lists, picked by the controller
     /// (Ghostly Dancers) instead of targeted. One candidate is taken without asking, unless the link is optional.
     /// None does nothing. @p picked stays empty while a question is open.
     static QString
@@ -1306,7 +1306,7 @@ private:
         return {};
     }
 
-    /// MELD (#2067): only when both named halves are on the activator's battlefield and the source can show the meld
+    /// MELD: only when both named halves are on the activator's battlefield and the source can show the meld
     /// face. Anything else is refused with a gap reason rather than automated wrongly.
     static QString planMeld(const rules::ScriptAbility &link,
                             const rules::SetStateSpec &spec,
@@ -1451,7 +1451,7 @@ private:
     static void undoTurnFaceUp(Server_Player *p, const ResolveUndoStep &step, GameEventStorage &ges)
     {
         Server_Card *card = p->getZones().value(ZoneNames::TABLE)->getCard(step.cardId);
-        // T8-412: the counters the turn-up replacement put on go off with the turn-down.
+        // The counters the turn-up replacement put on go off with the turn-down.
         for (const QString &entry : step.data.value(kTurnUpCounters).toStringList()) {
             const QString type = entry.section(QLatin1Char('|'), 0, 0);
             const int amount = entry.section(QLatin1Char('|'), 1, 1).toInt();

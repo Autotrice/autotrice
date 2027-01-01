@@ -1,6 +1,6 @@
 /** @file must_block_chooser_test.cpp
  *  @brief MustBlock with Choices$ / Chooser$: the defending player picks which untapped creature they control must
- *         block the attacker (W24-10). Made-up cards; three players.
+ *         block the attacker. Made-up cards; three players.
  *  @ingroup Tests
  */
 

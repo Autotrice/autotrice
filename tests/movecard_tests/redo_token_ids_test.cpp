@@ -1,5 +1,5 @@
 /** @file redo_token_ids_test.cpp
- *  @brief #4500: undoing a resolve that created tokens hands their ids back so the redo makes the same objects, the
+ *  @brief Undoing a resolve that created tokens hands their ids back so the redo makes the same objects, the
  *         same token ids and the same combat records. Synthetic scripts cover Token, TokenBlocking and CopyPermanent
  *         links; with FORGE_CARDSFOLDER set, the real Hero of Bladehold and Brimaz scripts are checked too.
  *  @ingroup Tests

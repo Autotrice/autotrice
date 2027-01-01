@@ -573,7 +573,7 @@ TEST_F(ControlPlayerTest, ControllerCannotMakeOutOfGameChoicesForTheControlledPl
     castWorstFears();
     ASSERT_EQ(command(alice, nextTurn()), Response::RespOk);
     ASSERT_EQ(game->turnControllerOf(bobSeat), players[0]->getPlayerId());
-    // A match game, where a draw can be offered and accepted (cockatrice-commander#721).
+    // A match game, where a draw can be offered and accepted.
     game->setMatchResultStrategy(new Server_PrereleaseMatchResult({}, "alice", "bob"));
     ASSERT_EQ(command(alice, offerDraw()), Response::RespOk); // alice's own offer
     // CR 722.4: the controller makes no choice outside the game for the player: no draw, no rewind vote, no shortcut.
@@ -600,7 +600,7 @@ TEST_F(ControlPlayerTest, ControllerSeesWhatTheControlledPlayerMayLookAt)
     startGame();
     const int bobSeat = players[1]->getPlayerId();
     castWorstFears();
-    // A face-down exiled card of bob's that only bob may look at (DIG-WITHMAYLOOK).
+    // A face-down exiled card of bob's that only bob may look at.
     Server_CardZone *deck = zone(players[1], ZoneNames::DECK);
     ASSERT_FALSE(deck->getCards().isEmpty());
     CardToMove move;
@@ -1121,7 +1121,7 @@ TEST_F(ControlPlayerTest, SecretOfBloodbendingUnpaidControlsOnlyTheCombat)
     EXPECT_TRUE(game->pendingTurnControlCombatOnly(bobSeat));
 }
 
-/// SEARCH-CONTROL (CR 722.2, 701.19): Opposition Agent's static makes its controller answer an opponent's searches.
+/// CR 722.2, 701.19: Opposition Agent's static makes its controller answer an opponent's searches.
 class SearchControlTest : public ControlPlayerTest
 {
 protected:
@@ -1332,7 +1332,7 @@ TEST_F(SearchControlTest, TheControllersOwnSearchIsNotControlled)
     EXPECT_EQ(prompt->responderId, players[0]->getPlayerId());
 }
 
-/// t8-984: the Agent's `FoundSearchingLibrary$` line (body without the Effect follow-up, which stays refused until
+/// The Agent's `FoundSearchingLibrary$` line (body without the Effect follow-up, which stays refused until
 /// t8-985) exiles the card an opponent's own-library search found, and only that.
 static const char *kFoundLines =
     "Name:Test Agent\nManaCost:1\nTypes:Creature Human\nPT:1/1\n"

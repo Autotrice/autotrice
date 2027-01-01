@@ -1,5 +1,5 @@
 /** @file t8_597_damage_replacements_with_triggers_and_new_vict_test.cpp
- *  @brief t8-597: a DamageDone body that destroys the victim (Effect-held), starts a reflexive trigger on a
+ *  @brief A DamageDone body that destroys the victim (Effect-held), starts a reflexive trigger on a
  *         creature-or-player target, or removes counters and sacrifices when it cannot. Made-up cards.
  *  @ingroup Tests
  */

@@ -14,7 +14,7 @@ class CardToMove;
 struct ResolveUndoStep;
 
 /**
- * The authoritative mutators (MUTATION-HOOKS): every change to a card's tapped state, zone, counters or damage, and
+ * The authoritative mutators: every change to a card's tapped state, zone, counters or damage, and
  * to a player's life, goes through one of these. Each one applies the same primitive the caller used before, so the
  * events a client sees are unchanged, and adds the three cross-cutting duties in one place:
  *

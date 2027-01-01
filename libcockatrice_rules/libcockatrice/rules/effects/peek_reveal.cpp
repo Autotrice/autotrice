@@ -62,7 +62,7 @@ QStringList checkPeekAndReveal(const ScriptAbility &ability, bool playerChosen, 
             reasons.append(QStringLiteral("valid:%1").arg(ability.param(QStringLiteral("ValidTgts"))));
         }
         if (ability.has(QStringLiteral("Defined"))) {
-            // ACTING-PLAYER: Defined$ may name the libraries looked at too, beside the target that looks
+            // Defined$ may name the libraries looked at too, beside the target that looks
             // (Phyrexian Portal: "target opponent looks at the top ten cards of your library"; Keen Duelist:
             // "you and target opponent each reveal"). The handler reads it in place of the target when it
             // names players; another form stays manual.
@@ -99,7 +99,7 @@ void registerPeekAndRevealChecks(EffectRegistry &registry)
 {
     EffectCheck check;
     check.check = listCheck(checkPeekAndReveal);
-    check.definedNamesPlayers = true; // #2283: Defined$ names players; a damaged permanent is no player
+    check.definedNamesPlayers = true; // Defined$ names players; a damaged permanent is no player
     registry.add(QStringLiteral("PeekAndReveal"), check);
 }
 

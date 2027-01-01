@@ -1,5 +1,5 @@
 /** @file miracle_test.cpp
- *  @brief Tests for K:Miracle (KW-MIRACLE): the first card a player draws in a turn, if it has miracle (printed, or
+ *  @brief Tests for K:Miracle: the first card a player draws in a turn, if it has miracle (printed, or
  *         granted in hand by a Lorehold-style static), may be revealed and cast for its miracle cost.
  *         Uses made-up scripts only.
  *  @ingroup Tests
@@ -529,7 +529,7 @@ TEST_F(MiracleTest, AnOpponentsHistorianGrantsNothing)
     EXPECT_EQ(game->getPendingResolve(), nullptr);
 }
 
-// #3104: a modal card cast through its miracle says which face it is, so no client takes the spell for its land.
+// A modal card cast through its miracle says which face it is, so no client takes the spell for its land.
 TEST_F(MiracleTest, AModalCardIsCastAsItsSpellFace)
 {
     startGame();
@@ -557,7 +557,7 @@ TEST_F(MiracleTest, ACardWithOneFaceNamesNone)
     EXPECT_EQ(spell->getActiveFace(), QString());
 }
 
-// #3105: a split card in hand has no single face, but both halves are instants, so the static reaches it.
+// A split card in hand has no single face, but both halves are instants, so the static reaches it.
 TEST_F(MiracleTest, ASplitCardIsOfferedAsEitherHalf)
 {
     startGame();

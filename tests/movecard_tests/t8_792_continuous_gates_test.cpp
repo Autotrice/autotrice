@@ -1,5 +1,5 @@
 /** @file t8_792_continuous_gates_test.cpp
- *  @brief t8-792: Continuous statics behind a `Condition$` gate. A maximum-hand-size line (Delirium) and a graveyard
+ *  @brief Continuous statics behind a `Condition$` gate. A maximum-hand-size line (Delirium) and a graveyard
  *         keyword grant (your turn only) run while the gate holds. Real Forge scripts from FORGE_CARDSFOLDER.
  *  @ingroup Tests
  */

@@ -1,4 +1,4 @@
-// t8-201: choices: spells and defined choosers. A RepeatEach pass over players lets its player make a ChooseType or
+// choices: spells and defined choosers. A RepeatEach pass over players lets its player make a ChooseType or
 // ChooseNumber choice (`Defined$ Player.IsRemembered`, written as `RepeatEachPlayer[:<id>]` in the chain), and a
 // spell's chosen type is read by a Bookkeeping `RememberAll$ <type>.ChosenType`. Scripts are made-up cards written
 // in Forge's syntax, shaped like Harsh Mercy's and Mind Bomb's.
@@ -80,7 +80,7 @@ TEST(T8_201Choices, ChooseNumberByTheIterationPlayerIsRead)
     EXPECT_TRUE(pass.reasons.isEmpty()) << joined(pass.reasons).toStdString();
     EXPECT_EQ(pass.chooserId, 4);
 
-    // The enchanted card's controller is read since #3086.
+    // The enchanted card's controller is read.
     EXPECT_TRUE(ChooseNumberSpec::parse(link("DB$ ChooseNumber | Defined$ EnchantedController | Min$ 0 | Max$ 3"))
                     .reasons.isEmpty());
     for (const char *defined : {"Opponent", "TargetedAndYou", "Remembered"}) {
@@ -94,7 +94,7 @@ TEST(T8_201Choices, ChooseNumberByTheIterationPlayerIsRead)
     EXPECT_TRUE(ChooseNumberSpec::parse(link("DB$ ChooseNumber | Defined$ You | Min$ 1 | Max$ 3")).reasons.isEmpty());
 }
 
-// CHOOSE-TYPE-SPELLS: a Bookkeeping that remembers the board by the spell's chosen type is handed the choice, like
+// A Bookkeeping that remembers the board by the spell's chosen type is handed the choice, like
 // the mass move and the mass destroy. A link that reads the type but has no handler for it still raises the reason.
 TEST(T8_201Choices, BookkeepingRememberAllReadsTheSpellsChosenType)
 {

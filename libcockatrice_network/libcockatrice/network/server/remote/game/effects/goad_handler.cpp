@@ -246,7 +246,7 @@ public:
             }
             out.effects.append(std::make_shared<GrantEffect>(ctx.game, each.card, each.controller,
                                                              ctx.caster->getPlayerId(), source, permanent));
-            // REMEMBER-GOADED: the permanents this link goads, for a later `Defined$ Remembered`.
+            // The permanents this link goads, for a later `Defined$ Remembered`.
             if (rememberGoaded && !goaded.contains(each.card)) {
                 goaded.append(each.card);
             }

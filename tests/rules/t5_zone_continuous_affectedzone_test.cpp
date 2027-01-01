@@ -91,7 +91,7 @@ TEST(T5ZoneContinuousAffectedZoneTest, AStackGrantWithAKeyTheZoneReaderCannotTak
 
 TEST(T5ZoneContinuousAffectedZoneTest, AGraveyardLineWithNoZoneReaderStaysManual)
 {
-    // RemoveAllAbilities$ on cards in a graveyard is read (t8-614a); a P/T change on the same line is not.
+    // RemoveAllAbilities$ on cards in a graveyard is read; a P/T change on the same line is not.
     const QString line = graveyardLine(QStringLiteral("RemoveAllAbilities$ True"));
     EXPECT_FALSE(vetoOf(line).contains(zoneReason("Graveyard"))) << vetoOf(line).join(',').toStdString();
     const QString withPt = graveyardLine(QStringLiteral("RemoveAllAbilities$ True | AddPower$ 1"));
@@ -120,7 +120,7 @@ TEST(T5ZoneContinuousAffectedZoneTest, EffectZoneAllColourStaticIsReadOnlyOnItsO
     const QStringList own = vetoOf(QStringLiteral(
         "Mode$ Continuous | Affected$ Card.Self | CharacteristicDefining$ False | EffectZone$ All | SetColor$ All"));
     EXPECT_TRUE(own.isEmpty()) << own.join(',').toStdString();
-    // #2302: the server's colour walk (applyColorStatics) reads a line on other cards from the battlefield only, so
+    // The server's colour walk (applyColorStatics) reads a line on other cards from the battlefield only, so
     // one hosted in every zone would do nothing from a graveyard or exile: it names its host zone.
     const QStringList others =
         vetoOf(QStringLiteral("Mode$ Continuous | Affected$ Creature | EffectZone$ All | SetColor$ Black"));

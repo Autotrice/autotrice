@@ -14,7 +14,7 @@ class Server_AbstractParticipant;
 class DeckList;
 
 /**
- * GAP-LOG: a silent, structured record of every place the rules engine could not automate something because it
+ * A silent, structured record of every place the rules engine could not automate something because it
  * is not implemented. It is separate from the game chat and log: nothing here reaches a player. Each game keeps
  * one aggregate (deduplicated by code + card + ability, with a count) and hands it to a GapSink when the game
  * ends or the server shuts down. Records carry card names (data) and script text, never player names or ids.

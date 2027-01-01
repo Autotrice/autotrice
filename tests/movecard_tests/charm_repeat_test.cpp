@@ -1,5 +1,5 @@
 /** @file charm_repeat_test.cpp
- *  @brief CHARM-REPEAT: CanRepeatModes$ lets the same Charm mode be picked more than once (support check, repeatable PICK_MODE, each pick runs, undo).
+ *  @brief CanRepeatModes$ lets the same Charm mode be picked more than once (support check, repeatable PICK_MODE, each pick runs, undo).
  *  @ingroup Tests
  */
 

@@ -81,7 +81,7 @@ TEST(CardScriptParse, ReadsHeaderAndSplitsOnFirstColonOnly)
 
 TEST(CardScriptParse, LivingWeaponBecomesItsEntersTrigger)
 {
-    // KW-LIVING-WEAPON: the keyword is written as the enters trigger that makes the Germ and attaches the Equipment
+    // The keyword is written as the enters trigger that makes the Germ and attaches the Equipment
     // to it, in one chain (the Germ is 0/0, so the attach must be part of the same resolve).
     const CardScript script = CardScript::parse(
         QStringLiteral("Name:Test Living Weapon\nManaCost:2\nTypes:Artifact Equipment\nK:Living Weapon\nK:Equip:1\n"));
@@ -264,7 +264,7 @@ TEST(ScriptSupport, DiscardAndSacrificeNeedAPlayerPickedChoice)
     EXPECT_EQ(spellReasons("SP$ Sacrifice | SacValid$ Creature | Amount$ X"), QStringList{"expr:Sacrifice.Amount"});
 }
 
-// EXPR-AMOUNTS-3: a Sacrifice's Amount can be a count the server works out, like the other amounts.
+// A Sacrifice's Amount can be a count the server works out, like the other amounts.
 TEST(ScriptSupport, SacrificeAmountIsComputed)
 {
     CardFace face;
@@ -317,7 +317,7 @@ TEST(ScriptSupport, ExileCardnameFromTheStackIsASelfExileLink)
     face.svars.insert("DBX", "DB$ ChangeZone | Origin$ Stack | Destination$ Exile");
     EXPECT_TRUE(checkSupport(face).abilities[0].reasons.isEmpty());
     face.svars["DBX"] = "DB$ ChangeZone | Origin$ Stack | Destination$ Exile | WithCountersType$ TIME";
-    EXPECT_TRUE(checkSupport(face).abilities[0].reasons.isEmpty()); // CHANGEZONE-V3
+    EXPECT_TRUE(checkSupport(face).abilities[0].reasons.isEmpty());
     face.svars["DBX"] = "DB$ ChangeZone | Origin$ Stack | Destination$ Exile | WithCountersType$ Flying";
     EXPECT_FALSE(checkSupport(face).abilities[0].reasons.isEmpty());
 }
@@ -496,7 +496,7 @@ TEST(ReplacementSpec, ClassifiesEventKindsAndSelfOnly)
     EXPECT_EQ(damage.events, int(ReplacementSpec::DamageEvent));
     EXPECT_FALSE(damage.selfOnly);
     EXPECT_EQ(damage.kind,
-              ReplacementSpec::DamagePrevention); // REPL-UNTAP-PREVENT: a permanent's own shield is applied
+              ReplacementSpec::DamagePrevention); // A permanent's own shield is applied
 
     EXPECT_TRUE(
         ReplacementSpec::parse(face, ScriptAbility::parse("Event$ Moved | ValidCard$ Card.Self+kicked")).selfOnly);
@@ -631,7 +631,7 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw | "
                       "OptionalDecider$ Opponent"),
               QStringList{"trigger-param:ChangesZone.OptionalDecider"});
-    // ACTIVATION-LIMIT: a whole-number limit is counted per turn by the server (TRIGGER-GATES-3); any other stays
+    // A whole-number limit is counted per turn by the server; any other stays
     // manual.
     EXPECT_TRUE(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw | "
                         "ActivationLimit$ 1")
@@ -850,7 +850,7 @@ TEST(ScriptSupport, TriggerScopeGatesTriggeredPlayersAndLifeAmount)
 
 TEST(ScriptSupport, TriggerScopeGatesDamageAmountAndTriggeredCardProps)
 {
-    // TRIG-CTX-b: DamageAmount only on DamageDone triggers, TriggeredCard$ props only where the entered card is known.
+    // DamageAmount only on DamageDone triggers, TriggeredCard$ props only where the entered card is known.
     CardFace dmg;
     dmg.triggers.append(ScriptAbility::parse(
         "Mode$ DamageDone | ValidSource$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigDraw"));
@@ -881,11 +881,11 @@ TEST(ScriptSupport, TriggerScopeGatesDamageAmountAndTriggeredCardProps)
     CardFace counters;
     counters.svars.insert("X", "TriggeredCard$CardCounters.P1P1");
     EXPECT_TRUE(
-        CountExpr::parseAmount("X", counters.svars).isSupported()); // EXPR-AMOUNTS: read from the event card's counters
+        CountExpr::parseAmount("X", counters.svars).isSupported()); // Read from the event card's counters
     counters.svars.insert("Y", "TriggeredCard$Bogus");
     EXPECT_FALSE(CountExpr::parseAmount("Y", counters.svars).isSupported());
 
-    // EXPR-AMOUNTS: TriggeredSpellAbility$CardManaCostLKI only where a spell set the trigger off (Bounteous Kirin).
+    // TriggeredSpellAbility$CardManaCostLKI only where a spell set the trigger off (Bounteous Kirin).
     CardFace kirin;
     kirin.triggers.append(ScriptAbility::parse("Mode$ SpellCast | ValidCard$ Spirit,Arcane | ValidActivatingPlayer$ "
                                                "You | TriggerZones$ Battlefield | Execute$ TrigGain"));
@@ -1132,7 +1132,7 @@ TEST(ScriptSupport, CardEffectsWithoutArrowOrDefinedActOnSelf)
 
 TEST(ScriptSupport, ValidTgtsOnEffectsThatActOnAPlayerOrTheirSubjects)
 {
-    // TGT-VALIDTGTS-ON-UNTARGETED: Investigate and Blight name one player with ValidTgts$; that player makes the
+    // Investigate and Blight name one player with ValidTgts$; that player makes the
     // token / chooses the creature to blight.
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Investigate | ValidTgts$ Player")).isEmpty());
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("SP$ Blight | Num$ 2 | ValidTgts$ Opponent")).isEmpty());
@@ -1225,7 +1225,7 @@ TEST(ValidSelector, ReportsWhatItCannotEvaluate)
     EXPECT_FALSE(ValidSelector::parse("Player").isSupported());
 }
 
-// MEMORY-REFS: `Remembered.sameName` compares with the remembered cards, read through the reference set the
+// `Remembered.sameName` compares with the remembered cards, read through the reference set the
 // resolving caller hands in; a bare `Remembered` base is the remembered cards themselves.
 TEST(ValidSelector, MemoryRefsReadTheLinkMemory)
 {
@@ -1471,7 +1471,7 @@ TEST(TokenEffectParse, EndStepAndRememberedTokens)
     const TokenEffect counted = parse("DB$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ Counter");
     EXPECT_TRUE(counted.rememberTokens);
     EXPECT_TRUE(counted.unsupported.isEmpty());
-    // TOKEN-TAIL: a plain attach of the new token (either direction) is read; `Optional$` runs too, a card pick does
+    // A plain attach of the new token (either direction) is read; `Optional$` runs too, a card pick does
     // not.
     const TokenEffect attach = parse("DB$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ Attach");
     EXPECT_TRUE(attach.unsupported.isEmpty());
@@ -1482,7 +1482,7 @@ TEST(TokenEffectParse, EndStepAndRememberedTokens)
         parse("DB$ Token | TokenScript$ a | RememberTokens$ True | SubAbility$ AttachOptional").unsupported.isEmpty());
     EXPECT_TRUE(parse("AB$ Token | TokenScript$ a | ActivationZone$ Hand | Cost$ 1").unsupported.isEmpty());
     EXPECT_TRUE(parse("AB$ Token | TokenScript$ a | ActivationZone$ Graveyard,Exile").unsupported.isEmpty());
-    // TOKEN-GENERIC-GATES: ActivationZone$ is read by the activation command (every zone the server has), so the
+    // ActivationZone$ is read by the activation command (every zone the server has), so the
     // token reader leaves it alone.
     EXPECT_TRUE(parse("AB$ Token | TokenScript$ a | ActivationZone$ Library").unsupported.isEmpty());
 }
@@ -1498,9 +1498,9 @@ TEST(TokenEffectParse, UnsupportedPartsAreNamed)
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenAmount$ 0"), QStringList{"expr:Token.TokenAmount"});
     EXPECT_EQ(reasons("SP$ Token | TokenAmount$ 2"), QStringList{"token-script:"});
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a b!"), QStringList{"token-script:a b!"});
-    // EXPR-COUNT-2: integer power and toughness parse; one without the other, or a computed one without SVars, doesn't.
+    // Integer power and toughness parse; one without the other, or a computed one without SVars, doesn't.
     EXPECT_TRUE(reasons("SP$ Token | TokenScript$ a | TokenPower$ 3 | TokenToughness$ 3").isEmpty());
-    // T8-078: one side alone is read; the other stays the token script's printed value.
+    // One side alone is read; the other stays the token script's printed value.
     EXPECT_TRUE(reasons("SP$ Token | TokenScript$ a | TokenPower$ 3").isEmpty());
     EXPECT_EQ(reasons("SP$ Token | TokenScript$ a | TokenPower$ X | TokenToughness$ X"),
               (QStringList{"token-param:Token.TokenPower", "token-param:Token.TokenToughness"}));
@@ -1779,7 +1779,7 @@ TEST(CountExpr, AmountsNameAnSvarOrAreInline)
     EXPECT_FALSE(CountExpr::parseAmount("Q", svars).evaluate(noX).has_value());
     noX.xPaid = 4;
     EXPECT_EQ(CountExpr::parseAmount("Q", svars).evaluate(noX), 4);
-    // K-TAIL: the mana spent to cast it, known only once the server charged the cost.
+    // The mana spent to cast it, known only once the server charged the cost.
     const CountExpr converge = CountExpr::parseAmount("Count$Converge", svars);
     const CountExpr total = CountExpr::parseAmount("Count$CastTotalManaSpent", svars);
     ASSERT_TRUE(converge.isSupported());
@@ -1803,7 +1803,7 @@ TEST(CountExpr, ComputedAmountsPassTheLinkCheckOnlyWhenTheServerCanWorkThemOut)
     EXPECT_TRUE(check("SP$ GainLife | LifeAmount$ X").isEmpty());
     EXPECT_TRUE(check("SP$ Draw | NumCards$ X").isEmpty());
     EXPECT_TRUE(check("SP$ Pump | ValidTgts$ Creature | NumAtt$ X | NumDef$ X").isEmpty());
-    // EXPR-COUNT-2: Bulk Up "double target creature's power".
+    // Bulk Up "double target creature's power".
     EXPECT_TRUE(check("SP$ Pump | ValidTgts$ Creature | NumAtt$ Double").isEmpty());
     EXPECT_TRUE(check("SP$ Pump | Defined$ Self | NumAtt$ Double | NumDef$ Double").isEmpty());
     EXPECT_TRUE(check("SP$ PumpAll | ValidCards$ Creature.YouCtrl | NumAtt$ Double").isEmpty());
@@ -1929,8 +1929,8 @@ TEST(CountExpr, ReportsWhatItCannotCount)
     EXPECT_TRUE(reasonsFor("Count$Valid Creature.YouCtrl/Bogus").contains("count-math:Bogus"));
     EXPECT_TRUE(reasonsFor("Count$Valid Creature.YouCtrl/Plus").contains("count-math:Plus"));
     EXPECT_TRUE(
-        reasonsFor("Count$ValidGraveyard Permanent.YouOwn").isEmpty()); // REDUCECOST-X: permanent cards in a graveyard
-    // ATTACHED-BY-STATIC (#376): attachment selectors are countable now.
+        reasonsFor("Count$ValidGraveyard Permanent.YouOwn").isEmpty()); // Permanent cards in a graveyard
+    // attachment selectors are countable now.
     EXPECT_TRUE(reasonsFor("Count$Valid Creature.EquippedBy").isEmpty());
     EXPECT_TRUE(reasonsFor("SVar$Nope").contains("svar-missing:Nope"));
     EXPECT_TRUE(reasonsFor("Count$Valid Land.YouCtrl/Plus.Nope").contains("svar-missing:Nope"));
@@ -2009,7 +2009,7 @@ TEST(PtStaticParse, CdaThatTheServerCannotEvaluateIsUnsupportedAndScopedToItself
         EXPECT_EQ(s.affected.matches(self), Match::Yes) << line;
         EXPECT_EQ(s.affected.matches(known({"Creature"})), Match::No) << line;
     }
-    // CDA-LAYERS: a type grant on the line is another layer's (TypeGrant reads it), so the P/T half is still read.
+    // A type grant on the line is another layer's (TypeGrant reads it), so the P/T half is still read.
     const PtStatic typed = PtStatic::parse(
         ScriptAbility::parse("Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Y | AddType$ Artifact"),
         svars);
@@ -2092,7 +2092,7 @@ TEST(ScriptSupport, CharacteristicDefiningPtIsSupportedWhenTheServerCanCountIt)
                     .contains("cda:no-base.toughness"));
     EXPECT_TRUE(reasons("*/*", "Mode$ Continuous | CharacteristicDefining$ True | SetToughness$ X")
                     .contains("cda:no-base.power"));
-    // CDA-CONDITION: a gated CDA reads the same Condition$ an additive static does.
+    // A gated CDA reads the same Condition$ an additive static does.
     EXPECT_TRUE(reasons("*/*", cda + " | Condition$ PlayerTurn").isEmpty());
     EXPECT_TRUE(reasons("*/*", cda + " | Condition$ TestNeverSupported").contains("cda:param.Condition"));
     EXPECT_TRUE(reasons("*/*", cda + " | EffectZone$ Graveyard").contains("zone:Continuous.EffectZone.Graveyard"));
@@ -2100,7 +2100,7 @@ TEST(ScriptSupport, CharacteristicDefiningPtIsSupportedWhenTheServerCanCountIt)
                     .contains("count:BogusCount"));
     EXPECT_TRUE(reasons("*/*", "Mode$ Continuous | CharacteristicDefining$ True | SetPower$ Nope | SetToughness$ 1")
                     .contains("svar-missing:Nope"));
-    // not characteristic-defining: setting P/T is layer 7b (SET-PT-STATION); beside a color change it is also supported
+    // not characteristic-defining: setting P/T is layer 7b; beside a color change it is also supported
     EXPECT_TRUE(reasons("2/2", "Mode$ Continuous | Affected$ Creature | SetPower$ 1 | SetToughness$ 1").isEmpty());
     EXPECT_TRUE(reasons("2/2", "Mode$ Continuous | Affected$ Creature | SetPower$ 1 | SetColor$ Blue").isEmpty());
     EXPECT_TRUE(reasons("2/2", "Mode$ Continuous | Affected$ Creature | SetPower$ 1 | Bogus$ Foo")
@@ -2237,7 +2237,7 @@ TEST(PtStaticParse, AffectedDefinedSelfIsASelfPump)
     EXPECT_FALSE(
         checkSupport(cdaFace("1/1", {"Mode$ Continuous | AffectedDefined$ Self | AddPower$ X"}, svars)).vetoed);
 
-    // Self narrowed by Affected$ reads as that filter on the source itself (CONT-S1).
+    // Self narrowed by Affected$ reads as that filter on the source itself.
     EXPECT_EQ(
         PtStatic::parse(
             ScriptAbility::parse("Mode$ Continuous | AffectedDefined$ Self | Affected$ Creature | AddPower$ 1"), svars)
@@ -2265,7 +2265,7 @@ TEST(ScriptSupport, CounterEffectsAcceptIntegerCountsAndRefuseThePlayerAndExpres
     EXPECT_TRUE(reasons("AB$ PutCounter | Defined$ Self | CounterType$ LORE").isEmpty());
     EXPECT_TRUE(reasons("SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ P1P1 | CounterNum$ 1").isEmpty());
     EXPECT_TRUE(reasons("SP$ PutCounterAll | ValidCards$ Creature.YouCtrl | CounterType$ P1P1").isEmpty());
-    // DEFINED-GAPS (#378): player counter kinds go on the players Defined$ names; card kinds still need a card.
+    // Player counter kinds go on the players Defined$ names; card kinds still need a card.
     EXPECT_TRUE(reasons("SP$ PutCounter | Defined$ You | CounterType$ POISON").isEmpty());
     EXPECT_TRUE(reasons("SP$ PutCounter | Defined$ You | CounterType$ P1P1").contains("defined:PutCounter.You"));
     EXPECT_TRUE(reasons("SP$ PutCounter | ValidTgts$ Any | CounterType$ P1P1").contains("valid:Player"));
@@ -2277,7 +2277,7 @@ TEST(ScriptSupport, CounterEffectsAcceptIntegerCountsAndRefuseThePlayerAndExpres
         reasons("SP$ RemoveCounter | ValidTgts$ Creature | CounterType$ All").contains("counter:RemoveCounter.type"));
     EXPECT_TRUE(reasons("SP$ PutCounter | CounterType$ P1P1").isEmpty())
         << "no Defined$ and no arrow: Forge defaults to Self";
-    // ACTOR-PARAMS: the placer is the server's counter actor only when it is the controller.
+    // The placer is the server's counter actor only when it is the controller.
     EXPECT_TRUE(reasons("SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | Placer$ You").isEmpty());
     EXPECT_TRUE(reasons("SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | Placer$ Controller").isEmpty());
     EXPECT_TRUE(reasons("SP$ PutCounter | ValidTgts$ Creature | CounterType$ P1P1 | Placer$ TriggeredPlayer")
@@ -2401,7 +2401,7 @@ TEST(ReplacementClassTest, SelfEnterStateLinesAreSupportedAndOthersAreNot)
     CardFace others = face("Event$ Untap | ActiveZones$ Battlefield | ValidCard$ Creature.EnchantedBy | "
                            "ValidStepTurnToController$ You | Layer$ CantHappen",
                            {});
-    EXPECT_FALSE(checkSupport(others).vetoed); // REPL-UNTAP-PREVENT: an aura's untap line is applied
+    EXPECT_FALSE(checkSupport(others).vetoed); // An aura's untap line is applied
     EXPECT_EQ(ReplacementSpec::parse(others, others.replacements[0]).kind, ReplacementSpec::UntapPrevention);
 }
 
@@ -2493,7 +2493,7 @@ TEST(HandSizeStaticTest, ParsesSupportedAndRejectsUnsupported)
             .isSupported());
     EXPECT_FALSE(HandSizeStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ You | SetMaxHandSize$ X"))
                      .isSupported());
-    // T8-157: the player the permanent chose as it entered is read (Cursed Rack).
+    // The player the permanent chose as it entered is read (Cursed Rack).
     EXPECT_TRUE(
         HandSizeStatic::parse(ScriptAbility::parse("Mode$ Continuous | Affected$ Player.Chosen | SetMaxHandSize$ 4"))
             .isSupported());
@@ -2518,7 +2518,7 @@ TEST(HandSizeStaticTest, ParsesSupportedAndRejectsUnsupported)
 
 TEST(ScriptSupport, CombinedCombatRestrictionKeepsItsOtherModesManual)
 {
-    // COMBAT-RESTRICT-2 + CAST-RESTRICT: Arrest's CantBeActivated (Activated.!ManaAbility) is now supported,
+    // Arrest's CantBeActivated (Activated.!ManaAbility) is now supported,
     // so Test Arrest is no longer vetoed, while an unsupported combined mode still stays manual.
     const CardScript arrest =
         CardScript::parse("Name:Test Arrest\nManaCost:2 W\nTypes:Enchantment Aura\nK:Enchant:Creature\n"
@@ -2597,7 +2597,7 @@ TEST(ImmediateTriggerAndPlaySupport, RejectsMissingRememberedOrInvalidContext)
     ASSERT_EQ(bareCmcX.faces.size(), 1);
     EXPECT_FALSE(checkSupport(bareCmcX.faces[0]).abilities[0].supported);
 
-    // Play that keeps its mana cost (PLAY-PAY) is automated: the caster pays by hand.
+    // Play that keeps its mana cost is automated: the caster pays by hand.
     const CardScript playNoFree =
         CardScript::parse("Name:Test Play Paid\nManaCost:U\nTypes:Sorcery\n"
                           "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Instant.YouOwn | "
@@ -2614,7 +2614,7 @@ TEST(ImmediateTriggerAndPlaySupport, RejectsMissingRememberedOrInvalidContext)
 
 TEST(ScriptSupport, PutCounterAmountFromAnEarlierLinksTarget)
 {
-    // PUTCOUNTER-NUM: Exile target permanent; put X +1/+1 counters on target creature you control, X its mana value.
+    // Exile target permanent; put X +1/+1 counters on target creature you control, X its mana value.
     CardFace spell;
     spell.abilities.append(ScriptAbility::parse(
         "SP$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Artifact | SubAbility$ DBPut"));
@@ -2746,7 +2746,7 @@ TEST(ScriptSupport, ContinuousLayersAddTypeConditionAddAbility)
     EXPECT_TRUE(checkSupport(face).vetoReasons.contains("static-param:Continuous.AddAbility.Damage"));
 }
 
-// LIB-UNKNOWN: the deck-file names that didn't reach a script.
+// The deck-file names that didn't reach a script.
 TEST(CardScriptLibrary, JoinedNameOfATwoFacedCardIsItsFrontFace)
 {
     CardScriptLibrary library;
@@ -2779,7 +2779,7 @@ TEST(CardScriptLibrary, JoinedNameUsesCopyFaceFromForAnUnnamedBackFace)
     EXPECT_EQ(own.script->faces[0].name, "Test Return");
 }
 
-// #4302: a printing's alternate title reaches the card's script.
+// A printing's alternate title reaches the card's script.
 TEST(CardScriptLibrary, AlternateNamesFindTheRealCard)
 {
     CardScriptLibrary library;
@@ -2936,7 +2936,7 @@ TEST(ManualTokenTypes, MatchManualTokenResolvesUniqueAgreedDisambiguatedAndFallb
     EXPECT_EQ(wrongColorHeartwood.agreedTypes, (QStringList{"Artifact", "Heartwood"}));
 }
 
-// CONT-BECOMES: a line that turns a permanent into another kind of permanent (types, colour, no abilities, and a
+// A line that turns a permanent into another kind of permanent (types, colour, no abilities, and a
 // granted ability) runs when each layer's reader runs.
 TEST(CardScriptParse, CombinedBecomesStaticRunsWhenEachLayerRuns)
 {
@@ -3481,7 +3481,7 @@ TEST(ScriptSupport, TokenAmountReadingATarget)
     EXPECT_TRUE(checkSupport(chain).abilities[0].supported);
 }
 
-// STORE-SVAR: a later amount reads the SVar an earlier link stores; the handler keeps it for the rest of the plan.
+// A later amount reads the SVar an earlier link stores; the handler keeps it for the rest of the plan.
 TEST(ScriptSupport, StoredSVarFeedsALaterAmount)
 {
     CardFace face;
@@ -3809,7 +3809,7 @@ TEST(ScriptSupport, DestroyedModeRidesTheDiesEvent)
     context.destinationZone = "grave";
     context.facts.youControl = false;
     EXPECT_FALSE(rule->matches(spec, context));
-    // ValidCauser$ Player.Opponent / Player.You is read (T8-738); any other causer word keeps its reason.
+    // ValidCauser$ Player.Opponent / Player.You is read; any other causer word keeps its reason.
     EXPECT_TRUE(TriggerSpec::parse(ScriptAbility::parse("Mode$ Destroyed | ValidCauser$ Player.Opponent | "
                                                         "Execute$ TrigDraw"))
                     .unsupported.isEmpty());

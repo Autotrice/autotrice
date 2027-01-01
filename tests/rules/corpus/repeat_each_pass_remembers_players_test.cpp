@@ -1,5 +1,5 @@
 /** @file repeat_each_pass_remembers_players_test.cpp
- *  @brief t8-978: a noted-player pass that remembers the caster (`Bookkeeping | RememberObjects$ You`) plans only
+ *  @brief A noted-player pass that remembers the caster (`Bookkeeping | RememberObjects$ You`) plans only
  *         for the noted splice and only for the Token owner / Draw target reads; other forms stay refused.
  *  @ingroup Tests
  */

@@ -1,5 +1,5 @@
 /** @file t8_816_chosen_card_gated_library_move_test.cpp
- *  @brief T8-816: a link gated on the ChosenCard after an optional Library->Battlefield move (Planar Genesis shape).
+ *  @brief A link gated on the ChosenCard after an optional Library->Battlefield move (Planar Genesis shape).
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

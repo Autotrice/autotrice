@@ -1,6 +1,6 @@
 /** @file train_t8_558_spell_copy_and_cast_triggers_demonstrate_grave_test.cpp
- *  @brief KW-GRAVESTORM (CR 702.69a): one copy per permanent put into a graveyard from the battlefield this turn.
- *         KW-DEMONSTRATE (CR 702.144a): you may copy it; if you do, an opponent of your choice also copies it.
+ *  @brief CR 702.69a: one copy per permanent put into a graveyard from the battlefield this turn.
+ *         CR 702.144a: you may copy it; if you do, an opponent of your choice also copies it.
  *  @ingroup Tests
  */
 

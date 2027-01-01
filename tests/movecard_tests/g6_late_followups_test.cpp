@@ -1,5 +1,5 @@
 /** @file g6_late_followups_test.cpp
- *  @brief review-G6 follow-ups (#4384, #4401): the LateLink records (seg.lateLinks) through the plan loop. A RepeatEach
+ *  @brief review-G6 follow-ups: the LateLink records (seg.lateLinks) through the plan loop. A RepeatEach
  *         splice before late links moves their chain indexes by the splice's shift, and a pause saves the records
  *         and the resume reads them back unchanged. Uses made-up scripts only.
  *  @ingroup Tests
@@ -88,12 +88,12 @@ const char *kScripts[][2] = {
                  "SVar:DBVote:DB$ Vote | Defined$ Player | Choices$ DBUp,DBDown\n"
                  "SVar:DBUp:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ Up\n"
                  "SVar:DBDown:DB$ LoseLife | Defined$ You | LifeAmount$ 2 | SpellDescription$ Down\n"},
-    // review-G6 (#4413): the two chosen Discard modes with no Defined$ (the affected player is the target).
+    // review-G6: the two chosen Discard modes with no Defined$ (the affected player is the target).
     {"lookdiscard", "Name:Test Look Discard\nManaCost:B\nTypes:Sorcery\n"
                     "A:SP$ Discard | ValidTgts$ Opponent | NumCards$ 1 | Mode$ LookYouChoose\n"},
     {"revealdiscard", "Name:Test Reveal Discard\nManaCost:B\nTypes:Sorcery\n"
                       "A:SP$ Discard | ValidTgts$ Opponent | NumCards$ 1 | Mode$ RevealTgtChoose\n"},
-    // #4412: a search, then a vote that waits for it, then a link after the vote (each player gains 1 life).
+    // A search, then a vote that waits for it, then a link after the vote (each player gains 1 life).
     {"seekvotegain", "Name:Test Seek Vote Gain\nManaCost:B\nTypes:Sorcery\n"
                      "A:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | ChangeNum$ 1 | "
                      "SubAbility$ DBVote\n"
@@ -101,7 +101,7 @@ const char *kScripts[][2] = {
                      "SVar:DBUp:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ Up\n"
                      "SVar:DBDown:DB$ LoseLife | Defined$ You | LifeAmount$ 2 | SpellDescription$ Down\n"
                      "SVar:DBGain:DB$ GainLife | Defined$ Player | LifeAmount$ 1\n"},
-    // #4412: the passes of the loop can pause themselves, so the chain can't pause before the vote.
+    // The passes of the loop can pause themselves, so the chain can't pause before the vote.
     {"eachscryseek", "Name:Test Each Scry Seek\nManaCost:B\nTypes:Sorcery\n"
                      "A:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | ChangeNum$ 1 | "
                      "SubAbility$ DBEach\n"
@@ -267,7 +267,7 @@ int handSize(Server_Player *player)
     return player->getZones().value(ZoneNames::HAND)->getCards().size();
 }
 
-/// review-G6 (#4401): the RepeatEach splice (shift 2: three passes for one link) moves both late unless records
+/// review-G6: the RepeatEach splice (shift 2: three passes for one link) moves both late unless records
 /// past it. Each is asked at its own link, in order: the Draw's payment, then the GainLife's. A record left at its
 /// old index would sit on a pass link, and the Draw would run (or be dropped) without its question.
 TEST_F(G6LateFollowupsTest, LateUnlessRecordsAfterARepeatEachSpliceMoveWithIt)
@@ -308,7 +308,7 @@ TEST_F(G6LateFollowupsTest, LateUnlessRecordsAfterARepeatEachSpliceMoveWithIt)
     }
 }
 
-/// #4412: a RepeatEach over players ahead of a late vote is a chain the plan can pause in: the search is asked,
+/// A RepeatEach over players ahead of a late vote is a chain the plan can pause in: the search is asked,
 /// then every player's vote in turn order, and undo puts everything back.
 TEST_F(G6LateFollowupsTest, LateVoteAfterARepeatEachSplicePausesForTheVotes)
 {
@@ -355,7 +355,7 @@ TEST_F(G6LateFollowupsTest, LateVoteAfterARepeatEachSplicePausesForTheVotes)
     EXPECT_EQ(game->getPendingResolve(), nullptr);
 }
 
-/// #4412: a late vote followed by more links pauses at the vote, and the links after it run after the votes.
+/// A late vote followed by more links pauses at the vote, and the links after it run after the votes.
 TEST_F(G6LateFollowupsTest, LateVoteFollowedByALinkPausesAndRunsTheLinkAfterTheVotes)
 {
     startGame();
@@ -404,7 +404,7 @@ TEST_F(G6LateFollowupsTest, LateVoteFollowedByALinkPausesAndRunsTheLinkAfterTheV
     }
 }
 
-/// #4412: a chain that still can't pause (the loop's passes can pause themselves) is refused when it resolves, before
+/// A chain that still can't pause (the loop's passes can pause themselves) is refused when it resolves, before
 /// the search asks its question.
 TEST_F(G6LateFollowupsTest, ANonPausableLateVoteChainIsRefusedBeforeTheSearchIsAsked)
 {
@@ -425,7 +425,7 @@ TEST_F(G6LateFollowupsTest, ANonPausableLateVoteChainIsRefusedBeforeTheSearchIsA
         << "the spell waits to be resolved by hand";
 }
 
-/// review-G6 (#4384): the pause at the late vote saves its record (resume->lateLinks) and the resume reads it back
+/// review-G6: the pause at the late vote saves its record (resume->lateLinks) and the resume reads it back
 /// (seg.lateLinks): the vote is expanded at the paused link and asked of every player, after the search. Undo of the
 /// two segments puts everything back.
 TEST_F(G6LateFollowupsTest, LateVoteRecordIsSavedWithThePauseAndReadBackByTheResume)
@@ -474,7 +474,7 @@ TEST_F(G6LateFollowupsTest, LateVoteRecordIsSavedWithThePauseAndReadBackByTheRes
     EXPECT_EQ(game->getPendingResolve(), nullptr);
 }
 
-/// review-G6 (#4413): Discard Mode$ LookYouChoose and Mode$ RevealTgtChoose are supported without a Defined$ (the
+/// review-G6: Discard Mode$ LookYouChoose and Mode$ RevealTgtChoose are supported without a Defined$ (the
 /// affected player is the target); asks_at_resolve_test pins RevealTgtChoose only with a Defined$ You.
 TEST_F(G6LateFollowupsTest, ChosenDiscardModesWithoutDefinedAreSupported)
 {

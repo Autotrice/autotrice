@@ -1,5 +1,5 @@
 /** @file t8_829_triggering_spell_readers_test.cpp
- *  @brief t8-324: `Count$Bargain.A.B`, `Collected$Amount` read as "was evidence collected", and `AffectedX` over the
+ *  @brief `Count$Bargain.A.B`, `Collected$Amount` read as "was evidence collected", and `AffectedX` over the
  *         Equipment attached to each affected creature. Scripts are made-up cards.
  *  @ingroup Tests
  */
@@ -98,7 +98,7 @@ protected:
         if (HasFatalFailure()) {
             return;
         }
-        game->setActivePhase(3); // FLASH-TIMING: first main phase, so sorcery-speed casts are allowed
+        game->setActivePhase(3); // First main phase, so sorcery-speed casts are allowed
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)

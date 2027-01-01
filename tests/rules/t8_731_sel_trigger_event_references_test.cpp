@@ -1,4 +1,4 @@
-// t8-731: selector words that name an object of the firing trigger or the parent target. Scripts are made-up cards.
+// Selector words that name an object of the firing trigger or the parent target. Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

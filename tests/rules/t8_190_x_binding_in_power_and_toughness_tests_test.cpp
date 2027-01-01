@@ -1,4 +1,4 @@
-// t8-190: X binding in power and toughness tests. A count selector that compares a card's power or toughness
+// X binding in power and toughness tests. A count selector that compares a card's power or toughness
 // against an SVar (`Creature.powerLEY`, `Creature.toughnessLTX`) is readable when the count that names it can read
 // the SVar, and the value is bound when the count is evaluated (never at parse time). Scripts are made-up cards
 // shaped like the Forge ones; the CardFacts are built by hand.

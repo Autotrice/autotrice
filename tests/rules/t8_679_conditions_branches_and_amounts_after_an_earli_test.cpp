@@ -1,4 +1,4 @@
-// t8-679: amounts read after an earlier effect. Scripts are copies of the card shapes.
+// Amounts read after an earlier effect. Scripts are copies of the card shapes.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>

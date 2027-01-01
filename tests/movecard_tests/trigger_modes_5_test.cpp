@@ -1,6 +1,6 @@
 /**
  * @file trigger_modes_5_test.cpp
- * @brief Mode$ Transformed and CounterAdded triggers (TRIGGER-MODES-5).
+ * @brief Mode$ Transformed and CounterAdded triggers.
  *        Made-up cards in Forge syntax plus real-card scenarios (FORGE_CARDSFOLDER; skipped when unset).
  * @ingroup Tests
  */
@@ -756,7 +756,7 @@ TEST_F(TriggerModes5Test, FacesDilemmaOffersWhenAModeIsChosen)
     EXPECT_EQ(offers(players[0]).size(), 1);
 }
 
-// t8-949: Mode$ DamagePreventedOnce is supported (Selfless Squire's shape), not refused as an unknown mode.
+// Mode$ DamagePreventedOnce is supported (Selfless Squire's shape), not refused as an unknown mode.
 TEST_F(TriggerModes5Test, DamagePreventedOnceTriggerIsSupported)
 {
     const rules::CardScript script = rules::CardScript::parse(
@@ -776,7 +776,7 @@ TEST_F(TriggerModes5Test, DamagePreventedOnceTriggerIsSupported)
     EXPECT_TRUE(found);
 }
 
-// t8-949: a prevented burn at its controller puts that many counters on the Squire, once per damage event.
+// A prevented burn at its controller puts that many counters on the Squire, once per damage event.
 TEST_F(TriggerModes5Test, PreventedDamageToYouPutsThatManyCountersAndAgainOnTheNextEvent)
 {
     startGame();
@@ -794,7 +794,7 @@ TEST_F(TriggerModes5Test, PreventedDamageToYouPutsThatManyCountersAndAgainOnTheN
     EXPECT_EQ(players[0]->getCounters().value(0)->getCount(), life) << "the damage was prevented";
 }
 
-// t8-949: with nothing preventing the damage, or no Squire on the battlefield, nothing triggers.
+// With nothing preventing the damage, or no Squire on the battlefield, nothing triggers.
 TEST_F(TriggerModes5Test, DamageThatIsNotPreventedOffersNoDamagePreventedTrigger)
 {
     startGame();

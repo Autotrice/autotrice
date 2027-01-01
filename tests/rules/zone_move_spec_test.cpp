@@ -208,7 +208,7 @@ TEST(ZoneMoveSupport, EachTargetedPlayerSearchesTheirOwnLibrary)
 
 TEST(ZoneMoveSupport, EachTargetedPlayerSearchShapesStayManual)
 {
-    // Another chooser is read since #3084; imprinted picks and other forms keep the refusal.
+    // Another chooser is read; imprinted picks and other forms keep the refusal.
     EXPECT_EQ(zoneReasons("DefinedPlayer$ Targeted | ValidTgts$ Player | Origin$ Library | Destination$ Hand | "
                           "ChangeType$ Card | Chooser$ Opponent"),
               QStringList{});
@@ -331,11 +331,11 @@ TEST(ZoneMoveJ4d, ConditionedSearchAndAllOriginCountersAreAutomated)
          "Destination$ Battlefield | WithCountersType$ P1P1 | SubAbility$ C\nSVar:C:DB$ Cleanup | ClearRemembered$ "
          "True\n",
          ""},
-        // #2612: a library search places the counters on the card it puts onto the battlefield
+        // A library search places the counters on the card it puts onto the battlefield
         {"A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic | Tapped$ True | "
          "WithCountersType$ STUN\n",
          ""},
-        // #3216: the found card enters under the targeted player's control
+        // The found card enters under the targeted player's control
         {"A:SP$ TargetOnly | ValidTgts$ Player | SubAbility$ D\nSVar:D:DB$ ChangeZone | Origin$ Library | "
          "Destination$ Battlefield | ChangeType$ Forest | ChangeNum$ 1 | GainControl$ Targeted | Tapped$ True\n",
          ""},
@@ -346,7 +346,7 @@ TEST(ZoneMoveJ4d, ConditionedSearchAndAllOriginCountersAreAutomated)
         {"A:AB$ ChangeZone | Cost$ 1 | ChangeType$ Card.IsCommander+YouOwn | ChangeNum$ 1 | Mandatory$ True | "
          "Origin$ Command | Destination$ Battlefield | Hidden$ True | RememberChanged$ True\n",
          ""},
-        // #4050: exiling the Effects a permanent imprinted ends them (Furious Rise)
+        // Exiling the Effects a permanent imprinted ends them (Furious Rise)
         {"A:AB$ ChangeZone | Cost$ T | Defined$ Imprinted | Origin$ Command | Destination$ Exile\n", ""},
     };
     for (const auto &c : supported) {
@@ -358,13 +358,13 @@ TEST(ZoneMoveJ4d, ConditionedSearchAndAllOriginCountersAreAutomated)
 TEST(ZoneMoveJ4d, FormsThatStayManualKeepTheirReason)
 {
     const J4dCase refused[] = {
-        // a library search reads counters only onto the battlefield (#2612), and never a keyword it doesn't run
+        // a library search reads counters only onto the battlefield, and never a keyword it doesn't run
         {"A:SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Land.Basic | WithCountersType$ STUN\n",
          "ChangeZone.WithCounters"},
         {"A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Creature | "
          "WithCountersType$ Decayed\n",
          "ChangeZone.WithCounters"},
-        // the steal-from-hand pick onto the battlefield is automated by #1813; to another zone it stays manual
+        // the steal-from-hand pick onto the battlefield is automated; to another zone it stays manual
         {"A:SP$ ChangeZone | Origin$ Hand | Destination$ Exile | ValidTgts$ Opponent | ChangeType$ Creature | "
          "GainControl$ True | RememberChanged$ True\n",
          "GainControl"},
@@ -396,7 +396,7 @@ TEST(ZoneMoveJ4d, HandPickNoRevealAndExiledWithGainControlAreAutomated)
         // T5A-REVEAL-VISIBILITY: a pick from a graveyard shows nothing to the table either, so NoReveal$ True is
         // already what happens.
         {"A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Card | NoReveal$ True\n", ""},
-        // automated by #1813: a creature from the targeted opponent's hand onto the battlefield under your control
+        // automated: a creature from the targeted opponent's hand onto the battlefield under your control
         {"A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ValidTgts$ Opponent | ChangeType$ Creature | "
          "GainControl$ True | RememberChanged$ True\n",
          ""},

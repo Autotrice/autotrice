@@ -154,11 +154,11 @@ TEST(T5ChooseReaders, ASpellsLaterTypeLinks)
     EXPECT_TRUE(typeReaderReasons("SP$ ChooseType | Type$ Creature | SubAbility$ DBD",
                                   {{"DBD", "DB$ Play | Valid$ Card.ChosenType | Amount$ 1"}})
                     .contains("choose:spell-reader"));
-    // #2378: AnimateAll takes Types$ ChosenType into its buff the way Animate does, so it reads the spell's choice.
+    // AnimateAll takes Types$ ChosenType into its buff the way Animate does, so it reads the spell's choice.
     EXPECT_TRUE(typeReaderReasons("SP$ ChooseType | Type$ Creature | SubAbility$ DBD",
                                   {{"DBD", "DB$ AnimateAll | ValidCards$ Creature | Types$ ChosenType"}})
                     .isEmpty());
-    // t8-473: a mass GainControl is handed the spell's choice too.
+    // A mass GainControl is handed the spell's choice too.
     EXPECT_TRUE(typeReaderReasons("SP$ ChooseType | Type$ Creature | SubAbility$ DBD",
                                   {{"DBD", "DB$ GainControl | AllValid$ Creature.ChosenType"}})
                     .isEmpty());

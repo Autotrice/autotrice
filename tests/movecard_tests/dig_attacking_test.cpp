@@ -1,5 +1,5 @@
 /** @file dig_attacking_test.cpp
- *  @brief W22-13 Dig/DigUntil Attacking$: Put creatures onto battlefield attacking via combat::enterAttacking
+ *  @brief Dig/DigUntil Attacking$: Put creatures onto battlefield attacking via combat::enterAttacking
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

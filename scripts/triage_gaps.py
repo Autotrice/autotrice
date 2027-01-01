@@ -68,7 +68,7 @@ def run_gh(args):
     return p.stdout
 
 
-# Only these codes' `detail` is always card script text. Others hold refusal wording, which can name a player (#4092).
+# Only these codes' `detail` is always card script text. Others hold refusal wording, which can name a player.
 SCRIPT_TEXT_CODES = ("valid:", "amount:")
 DETAIL_LINE_RE = re.compile(r"^- `[^`]*` \(\d+\)\r?$", re.M)
 MAX_DETAILS = 5

@@ -65,7 +65,7 @@ TEST(GuardedBranchSpec, AStepWithAFollowerThatReadsItsResultStaysManual)
     // a later link that is neither neutral nor under the same condition could be built on a result that never happened
     EXPECT_TRUE(afterReason(reasonsOf(kWipe, {{"B", "DB$ GainLife | LifeAmount$ 2" + kGate + " | SubAbility$ C"},
                                               {"C", "DB$ LoseLife | LifeAmount$ 1"}})));
-    // one that touches nothing the step writes works the same either way (#3210)
+    // one that touches nothing the step writes works the same either way
     EXPECT_FALSE(afterReason(reasonsOf(
         kWipe, {{"B", "DB$ GainLife | LifeAmount$ 2" + kGate + " | SubAbility$ C"}, {"C", "DB$ Draw | NumCards$ 1"}})));
     EXPECT_FALSE(afterReason(reasonsOf(kWipe, {{"B", "DB$ GainLife | LifeAmount$ 2" + kGate + " | SubAbility$ C"},

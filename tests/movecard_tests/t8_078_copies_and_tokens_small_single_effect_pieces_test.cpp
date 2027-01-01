@@ -1,5 +1,5 @@
 /** @file t8_078_copies_and_tokens_small_single_effect_pieces_test.cpp
- *  @brief TRAIN-T8-078: Token options (TokenPower / TokenToughness read alone or from a count, TokenBlocking
+ *  @brief Token options (TokenPower / TokenToughness read alone or from a count, TokenBlocking
  *         $ TriggeredAttacker) and the counts they read (TriggeredDevoured, greatest cast mana value). Uses made-up
  *         scripts only.
  *  @ingroup Tests

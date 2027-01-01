@@ -1,4 +1,4 @@
-// T8-332 (part 3 of 3): Effect memory, Remembered and Imprinted, RememberObjects.
+// Effect memory, Remembered and Imprinted, RememberObjects.
 // The delayed-trigger Execute chain reads its carried set through memory links and sweeps (Corrosive Ooze's
 // Bookkeeping + DestroyAll), through a reflexive trigger (Goblin Crash Pilot) and the `Spawner>` card form (Infinite
 // Authority), and an ImmediateTrigger on an entering trigger carries the entering card (Remnant of the Rising Star).

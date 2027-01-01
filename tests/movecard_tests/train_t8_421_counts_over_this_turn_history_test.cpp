@@ -1,5 +1,5 @@
 /** @file train_t8_421_counts_over_this_turn_history_test.cpp
- *  @brief t8-421: counts over this turn's history. Regeneration is tallied per source for
+ *  @brief Counts over this turn's history. Regeneration is tallied per source for
  *         `Count$RegeneratedThisTurn` (Spiny Starfish's `SVar:X:Count$RegeneratedThisTurn`). Made-up cards only.
  *  @ingroup Tests
  */

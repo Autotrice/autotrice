@@ -1,5 +1,5 @@
 /** @file equip_effect_test.cpp
- *  @brief Tests for Equip and `AB$ Attach` through Command_ActivateAbility (ATT-S3): the ability goes on the
+ *  @brief Tests for Equip and `AB$ Attach` through Command_ActivateAbility: the ability goes on the
  *         stack, resolving it attaches the permanent to the chosen creature, undo restores the old host, and
  *         sorcery speed is only an advisory. Scripts are made-up cards.
  *  @ingroup Tests
@@ -232,12 +232,12 @@ TEST_F(EquipEffectTest, ActivatedAttachAndDbAttachAreSupported)
     EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse(
                                             "AB$ Attach | Cost$ 2 | ValidTgts$ Creature.YouCtrl | SorcerySpeed$ True"))
                     .isEmpty());
-    // ATTACH-NONSPELL: a `DB$ Attach` step is automated (attach_nonspell_test).
+    // A `DB$ Attach` step is automated (attach_nonspell_test).
     EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse("DB$ Attach | ValidTgts$ Creature")).isEmpty());
     // Moving an Aura and untargeted shapes stay manual.
     EXPECT_FALSE(rules::checkAbilityLink(rules::ScriptAbility::parse("AB$ Attach | Cost$ 2 | ValidTgts$ Creature | Move$ True"))
                      .isEmpty());
-    // ATTACH-SELF: a Self host whose object is also Self (absent here) would attach the permanent to itself; naming
+    // A Self host whose object is also Self (absent here) would attach the permanent to itself; naming
     // another card as the object still attaches it to the source.
     EXPECT_FALSE(rules::checkAbilityLink(rules::ScriptAbility::parse("AB$ Attach | Cost$ 2 | Defined$ Self")).isEmpty());
     EXPECT_TRUE(rules::checkAbilityLink(rules::ScriptAbility::parse(

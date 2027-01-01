@@ -243,7 +243,7 @@ TEST(T6RepeateachRememberedValuesA, InnerSelectorLinksReadTheIterationPlayer)
 
 TEST(T6RepeateachRememberedValuesA, ValidCardsAndChangeTypeReadTheIterationPlayer)
 {
-    // #2527: each of these is resolved in a game below, not only read.
+    // Each of these is resolved in a game below, not only read.
     for (const char *script : {kPumpScript, kChangeScript, kDamageAllScript, kCounterAllScript, kTapAllScript,
                                kDestroyAllScript, kSacrificeAllScript, kChangeAllScript}) {
         EXPECT_TRUE(supported(script)) << script << ": " << reasonsOf(script).toStdString();

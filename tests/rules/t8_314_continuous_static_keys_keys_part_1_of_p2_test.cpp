@@ -95,7 +95,7 @@ TEST(ContinuousGrantedCosts, LoyaltyEffectWithStaticGrant)
 }
 
 // A granted Pump paid with the untap symbol: `{3}, {Q}` (Umbral Mantle).
-// The activation untaps the receiving creature for the `Q` (#3657).
+// The activation untaps the receiving creature for the `Q`.
 TEST(ContinuousGrantedCosts, PumpWithUntapCost)
 {
     const CardFace f =
@@ -106,7 +106,7 @@ TEST(ContinuousGrantedCosts, PumpWithUntapCost)
 }
 
 // A granted Token paid by removing two counters of a named type from the receiving permanent
-// (Sporoloth Ancient). The activation takes the counters off the receiver (#3657). Two such parts in one cost
+// (Sporoloth Ancient). The activation takes the counters off the receiver. Two such parts in one cost
 // are not paid, so that line stays manual.
 TEST(ContinuousGrantedCosts, TokenWithCounterCost)
 {
@@ -124,7 +124,7 @@ TEST(ContinuousGrantedCosts, TokenWithCounterCost)
 }
 
 // A granted Effect that hosts a prevention replacement for the cards it imprints and remembers
-// (Torrent of Lava): the granting card is imprinted (`ImprintCards$ OriginalHost`, #3546), the receiving
+// (Torrent of Lava): the granting card is imprinted (`ImprintCards$ OriginalHost`), the receiving
 // creature is remembered, and the line prevents 1 damage from the one to the other. An imprint form no
 // reader knows keeps the grant manual.
 TEST(ContinuousGrantedCosts, EffectWithPreventionReplacementReadsTheGrantorAsImprint)

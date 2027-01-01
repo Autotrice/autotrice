@@ -79,7 +79,7 @@ TEST(T6GateActivationRestrictionsB, ChainedLinksIgnoreActivationOnlyKeys)
     // A sub-ability is never activated, so an activation key on it says nothing about the effect.
     expectSupported("A:SP$ Draw | NumCards$ 1 | SubAbility$ DBDraw\n"
                     "SVar:DBDraw:DB$ Draw | NumCards$ 1 | PlayerTurn$ True");
-    // #2464: AlterAttribute's `Activate$` is not an activation key: it is the effect (False un-suspects), which the
+    // AlterAttribute's `Activate$` is not an activation key: it is the effect (False un-suspects), which the
     // handler now runs, so the chain is supported.
     EXPECT_TRUE(reasonsOf("A:SP$ Draw | NumCards$ 1 | SubAbility$ DBAlter\n"
                           "SVar:DBAlter:DB$ AlterAttribute | Defined$ Self | Attributes$ Suspected | Activate$ False")
@@ -105,18 +105,18 @@ TEST(T6GateActivationRestrictionsB, UninterpretedActivationValuesStayManual)
     expectReason("A:AB$ Draw | Cost$ 1 | NumCards$ 1 | PlayerTurn$ Maybe", "param:Draw.PlayerTurn");
     expectReason("A:AB$ Draw | Cost$ 1 | NumCards$ 1 | PlayerTurn$ True | OpponentTurn$ True", "param:Draw.PlayerTurn");
     expectReason("A:AB$ Draw | Cost$ 1 | NumCards$ 1 | GameActivationLimit$ 2", "param:Draw.GameActivationLimit");
-    // A count the activation gate can work out is enforced per turn like a number (t8-096).
+    // A count the activation gate can work out is enforced per turn like a number.
     expectSupported("A:AB$ DamageAll | Cost$ B | NumDmg$ 1 | ValidCards$ Creature | ActivationLimit$ X\n"
                     "SVar:X:Count$Valid Creature.YouCtrl");
     expectReason("A:AB$ DamageAll | Cost$ B | NumDmg$ 1 | ValidCards$ Creature | ActivationLimit$ X",
                  "param:DamageAll.ActivationLimit");
-    // Player.EnchantedController is the host's controller (t8-370); Player.Owner is the owner (t8-372).
+    // Player.EnchantedController is the host's controller; Player.Owner is the owner.
     expectSupported("A:AB$ RemoveCounter | Cost$ 1 | CounterType$ P1P1 | CounterNum$ 1 | "
                     "Activator$ Player.EnchantedController");
     expectSupported("A:AB$ RemoveCounter | Cost$ 1 | CounterType$ P1P1 | CounterNum$ 1 | Activator$ Player.Owner");
     expectReason("A:AB$ RemoveCounter | Cost$ 1 | CounterType$ P1P1 | CounterNum$ 1 | Activator$ Player.Nobody",
                  "param:RemoveCounter.Activator");
-    // A Case's solved designation is read (#2684); a word nothing reads is not.
+    // A Case's solved designation is read; a word nothing reads is not.
     expectSupported("A:AB$ ChangeZone | Cost$ 1 | Defined$ Self | Origin$ Battlefield | Destination$ Hand | "
                     "Activation$ Solved");
     expectReason("A:AB$ Animate | Cost$ 1 | Defined$ Self | Activation$ NoSuchWord", "param:Animate.Activation");
@@ -125,7 +125,7 @@ TEST(T6GateActivationRestrictionsB, UninterpretedActivationValuesStayManual)
 TEST(T6GateActivationRestrictionsB, ValidAfterStackIsAStackTimeTargetRestriction)
 {
     // ValidAfterStack$ narrows the targets by a property they had as the ability was activated. The shared target
-    // reader judges `Ability.IsTargeting <player selector>` beside ValidTgts$ (t8-159).
+    // reader judges `Ability.IsTargeting <player selector>` beside ValidTgts$.
     expectSupported("A:AB$ DealDamage | Cost$ 1 | ValidTgts$ Opponent | "
                     "ValidAfterStack$ Ability.IsTargeting Player.hasMoreLife | NumDmg$ 2");
     expectSupported("A:AB$ TargetOnly | Cost$ 1 | ValidTgts$ Opponent | "

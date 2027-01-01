@@ -523,7 +523,7 @@ TEST_F(GenericChoiceTest, ABranchTheChooserCanPayIsOfferedBesideTheOther)
 TEST_F(GenericChoiceTest, UnsupportedShapesStayManualWithAReason)
 {
     startGame();
-    // Test Random (AtRandom$ True) is no longer manual (automated by #1922): see AtRandomPicksABranchWithoutAsking.
+    // Test Random (AtRandom$ True) is no longer manual: see AtRandomPicksABranchWithoutAsking.
     for (const char *name : {"Test Gated", "Test Remember"}) {
         CAST(spell, name, players[0]);
         GameEventStorage ges;
@@ -534,7 +534,7 @@ TEST_F(GenericChoiceTest, UnsupportedShapesStayManualWithAReason)
     }
 }
 
-// automated by #1922 (RANDOM-PICKS): `AtRandom$ True` picks one of the Choices$ with the server's RNG, so nobody is
+// automated: `AtRandom$ True` picks one of the Choices$ with the server's RNG, so nobody is
 // asked and exactly one branch runs.
 TEST_F(GenericChoiceTest, AtRandomPicksABranchWithoutAsking)
 {

@@ -8,7 +8,7 @@
 // mana ability or a non-mana one whose Mana effect resolved (CR 605.1a), and Produced$ the mana.
 //
 // A trigger with `Static$ True` is a triggered mana ability (rule 605.1b): it adds its mana at once, never on a stack.
-// The server does that in the mana path (manaBonuses, MANA-S7), so such a trigger is never offered here; it counts as
+// The server does that in the mana path (manaBonuses), so such a trigger is never offered here; it counts as
 // supported only when manaBonuses can read it (see checkTrigger). Any other effect goes on the stack as an offer.
 
 #include "../rules_primitives.h"

@@ -1,5 +1,5 @@
 /** @file train_t8_594_choices_votes_and_chosen_numbers_test.cpp
- *  @brief t8-594: a chosen number read by an Effect damage line, a Bobblehead count, a chosen number picked by
+ *  @brief A chosen number read by an Effect damage line, a Bobblehead count, a chosen number picked by
  *         another player. Made-up cards.
  *  @ingroup Tests
  */

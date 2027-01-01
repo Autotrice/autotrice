@@ -14,7 +14,7 @@ struct ScriptAbility;
 } // namespace rules
 
 /**
- * CAST-RESTRICT: the `CantBeCast`, `CantBeActivated` and `CastWithFlash` statics (rules::CastRestrictionStatic) read
+ * The `CantBeCast`, `CantBeActivated` and `CastWithFlash` statics (rules::CastRestrictionStatic) read
  * from the live board on every call. Nothing is stored, so there is nothing to clear on a zone change, undo or
  * reconnect. Every answer is empty/false with automation off, and a static whose condition or selector can't be
  * answered restricts nothing.
@@ -55,7 +55,7 @@ QString castRestriction(Server_Game *game,
                         const QString &originZone,
                         bool alreadyCounted = false);
 
-/// FLASH-TIMING: why @p spell, which @p casterId is casting, may not be cast now (it is not an instant, has no Flash
+/// Why @p spell, which @p casterId is casting, may not be cast now (it is not an instant, has no Flash
 /// keyword, and no `CastWithFlash` static covers it, yet it is outside the caster's own main phase or the stack holds
 /// something else); empty when the timing is fine. Only the automated pay step asks; moving a card to the stack by
 /// hand is never refused. @p payingAltCost: the cast asks for an alternative cost (`alt_cost`), which is what a printed
@@ -68,11 +68,11 @@ QString castTimingRefusal(Server_Game *game,
                           bool payingAltCost = false,
                           int xValue = -1);
 
-/// FLASH-TIMING: whether casting @p spell now needs flash: it is not @p casterId's own main phase, or the stack
+/// Whether casting @p spell now needs flash: it is not @p casterId's own main phase, or the stack
 /// holds something else (the spell itself and its own cast triggers don't count).
 bool castNeedsFlash(Server_Game *game, int casterId, const Server_Card *spell);
 
-/// FLASH-FOR-A-PRICE: whether @p spell may be cast now only because of a MayFlashCost/MayFlashSac keyword: it is no
+/// Whether @p spell may be cast now only because of a MayFlashCost/MayFlashSac keyword: it is no
 /// instant, the cast needs flash, and no other permission (printed or granted Flash, a CastWithFlash static, a play
 /// permission) gives it. @p xValue and @p payingAltCost as in castTimingRefusal (a Sneak cast at declare blockers
 /// needs no flash either).
@@ -83,7 +83,7 @@ bool mayFlashKeywordIsUsed(Server_Game *game,
                            int xValue = -1,
                            bool payingAltCost = false);
 
-/// KW-MAYFLASHSAC: as mayFlashKeywordIsUsed, for `K:MayFlashSac`: the cast used the keyword's flash, so the permanent
+/// As mayFlashKeywordIsUsed, for `K:MayFlashSac`: the cast used the keyword's flash, so the permanent
 /// it becomes is sacrificed at the end of the turn.
 bool mayFlashSacIsUsed(Server_Game *game,
                        const rules::CardScriptLibrary &library,

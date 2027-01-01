@@ -61,7 +61,7 @@ QString forgeZoneName(const QString &zoneName)
 bool activationZoneAllows(const rules::ScriptAbility &ability, const QString &zoneName)
 {
     const QString declared = rules::AbilitiesLinkSpec(ability).activationZone().trimmed();
-    // t8-779: AdditionalActivationZone$ names more zones the ability may also be activated from; without
+    // AdditionalActivationZone$ names more zones the ability may also be activated from; without
     // ActivationZone$ the base zone is the battlefield.
     const QString extra = rules::AbilitiesLinkSpec(ability).additionalActivationZone().trimmed();
     if (declared.isEmpty() && (zoneName == QLatin1String(ZoneNames::TABLE))) {
@@ -186,7 +186,7 @@ QString phaseRefusal(const Server_Game *game,
     return {};
 }
 
-/// MANA-TARGET: whether ability @p abilityIndex of @p face is one the mana path runs: a `Mana`/`ManaReflected` line
+/// Whether ability @p abilityIndex of @p face is one the mana path runs: a `Mana`/`ManaReflected` line
 /// that rules::manaAbilities lists. A mana ability that targets is not a mana ability (CR 605.1a), so it is
 /// activated on the stack like any other ability.
 bool isManaAbilityLine(const rules::CardFace &face, int abilityIndex)
@@ -231,7 +231,7 @@ AbilityRefusal checkAbility(const rules::CardFace &face, int abilityIndex)
         return r;
     }
     if (abilityIndex >= face.abilities.size()) {
-        // An Equip keyword (ATT-S3). The attach itself is automated whatever else the card says: statics the
+        // An Equip keyword. The attach itself is automated whatever else the card says: statics the
         // server does not run only affect the bonuses, not the attaching, so the face veto does not apply.
         if (!equip.isSupported()) {
             r.unsupported = true;
@@ -245,7 +245,7 @@ AbilityRefusal checkAbility(const rules::CardFace &face, int abilityIndex)
         return r;
     }
     if (isManaAbilityLine(face, abilityIndex)) {
-        // MANA-TARGET: a mana ability that targets is not one (CR 605.1a), so isManaAbilityLine leaves it out and it
+        // A mana ability that targets is not one (CR 605.1a), so isManaAbilityLine leaves it out and it
         // is activated on the stack like any other ability, where its target is chosen and its cost paid.
         r.mana = true;
         r.unsupported = true;
@@ -295,7 +295,7 @@ static bool isTapOnly(const rules::Cost &cost)
     return cost.tap && !cost.untap && cost.mana.isEmpty() && cost.parts.isEmpty() && cost.unknownTokens.isEmpty();
 }
 
-/// COMBAT-SAC-SOURCE: whether the cost may move the source off the battlefield (a Sac part), so its block relations
+/// Whether the cost may move the source off the battlefield (a Sac part), so its block relations
 /// have to be copied onto the ability before the payment.
 bool costSacrifices(const rules::Cost &cost)
 {
@@ -348,7 +348,7 @@ void noteActivation(Server_Player *player,
                     bool equipAbility = false)
 {
     // A mana ability is noted where it is tapped for mana (server_mana). A Mana line that targets or is a loyalty
-    // ability is not one (CR 605.1a) and is noted here like any other (#2846).
+    // ability is not one (CR 605.1a) and is noted here like any other.
     if (rules::isManaAbility(face, ability)) {
         return;
     }
@@ -381,7 +381,7 @@ void noteActivation(Server_Player *player,
     noteAbilityActivated(player, library, source, token, kinds);
 }
 
-/// GAP-LOG: the structured reasons (checkSupport codes) an ability the server won't run was refused for.
+/// The structured reasons (checkSupport codes) an ability the server won't run was refused for.
 void recordActivationGap(Server_Player *player,
                          const rules::CardScriptLibrary &library,
                          Server_Card *source,
@@ -609,7 +609,7 @@ QString crewCandidates(Server_Player *player,
         if (c == vehicle || c->getTapped() || c->getFaceDown() || !serverrules::exists(c)) {
             continue;
         }
-        // CANT-ACTION: a `CantCrew` static (e.g. "enchanted creature can't crew Vehicles") removes the candidate.
+        // A `CantCrew` static (e.g. "enchanted creature can't crew Vehicles") removes the candidate.
         if (!serverrules::canCrew(c)) {
             continue;
         }
@@ -626,7 +626,7 @@ QString crewCandidates(Server_Player *player,
         if (!facts.powerKnown) {
             return QStringLiteral("can't tell %1's power; crew by hand").arg(c->getName());
         }
-        // TAP-POWER-VALUE: a face-up creature's own `Mode$ TapPowerValue` statics for this kind of payment.
+        // A face-up creature's own `Mode$ TapPowerValue` statics for this kind of payment.
         int power = facts.power;
         bool useToughness = false;
         const int bonus = tapPowerValueBonus(library, c, kind, useToughness);
@@ -655,7 +655,7 @@ AbilityActivation activateAbility(Server_Player *player,
                                   GameEventStorage &ges,
                                   bool payCost)
 {
-    // GAP-LOG: every refusal of Command_ActivateAbility passes through here.
+    // Every refusal of Command_ActivateAbility passes through here.
     gaplog::GapScope scope(player ? player->getGame() : nullptr, source ? source->getName() : QString(),
                            QStringLiteral("A:%1").arg(abilityIndex), {}, player);
     const AbilityActivation result = activateAbilityImpl(player, library, source, abilityIndex, ges, payCost);
@@ -722,7 +722,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     rules::AttachSpec::activatedAbility(face, abilityIndex, ability);
     const rules::ActivationRestriction restriction = rules::ActivationRestriction::parse(ability, &face.svars);
     if (rules::AbilitiesLinkSpec(ability).hasActivationGameTypes() && !player->getGame()->getCommanderRules()) {
-        // FORMAT-ACTIVATION: the line is legal only in Commander (the one format the server models).
+        // The line is legal only in Commander (the one format the server models).
         return refused(result, QStringLiteral("%1 can only be activated in a Commander game").arg(source->getName()),
                        false);
     }
@@ -768,11 +768,11 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     if (const QString forbidden = serverrules::activationRefusal(player->getGame(), library, player->getPlayerId(),
                                                                  source, &ability, false, &face);
         !forbidden.isEmpty()) {
-        // CAST-RESTRICT: CantBeActivated. Manual play still works; only the automated activation is refused.
+        // CantBeActivated. Manual play still works; only the automated activation is refused.
         return refused(result, forbidden, false);
     }
     {
-        // KW-CLASS: an activation condition (IsPresent$ / CheckSVar$), e.g. the level a Class must be at to gain the
+        // An activation condition (IsPresent$ / CheckSVar$), e.g. the level a Class must be at to gain the
         // next one, is judged when the ability is activated. Manual play still works; only the automated activation is
         // refused.
         const rules::StaticCondition gate = rules::StaticCondition::parseParams(ability);
@@ -814,7 +814,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                        false);
     }
     {
-        // t8-1042: `Mill<N>` in the cost (CR 118.3, 602.2b): the library must hold N cards to pay it.
+        // `Mill<N>` in the cost (CR 118.3, 602.2b): the library must hold N cards to pay it.
         const int millCost = serverrules::millCostOf(rules::Cost::parse(rules::AbilitiesLinkSpec(ability).cost()));
         if (millCost > 0 && serverrules::millableCards(player) < millCost) {
             return refused(result,
@@ -827,7 +827,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     const int epoch = player->getGame()->getTurnEpoch();
     int activationLimit = restriction.limit;
     if (!restriction.limitText.isEmpty()) {
-        // ACTIVATION-LIMIT: a count limit is worked out against the board as it is now.
+        // A count limit is worked out against the board as it is now.
         const QList<Server_Player *> players = serverrules::livePlayers(player->getGame());
         rules::BoardView board = serverrules::buildBoard(players, library, player, source,
                                                          serverrules::anyTypeChangingStatic(players, library));
@@ -844,7 +844,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     }
     if ((activationLimit > 0 || !restriction.limitText.isEmpty()) &&
         source->getActivationCount(abilityIndex, epoch) >= activationLimit) {
-        // ACTIVATION-LIMIT: refused like the loyalty limit; the counters are not touched, and play by hand still works.
+        // Refused like the loyalty limit; the counters are not touched, and play by hand still works.
         return refused(result,
                        QStringLiteral("%1 can only activate this ability %2 time(s) each turn")
                            .arg(source->getName())
@@ -857,7 +857,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         return refused(result, QStringLiteral("%1 already used that exhaust ability").arg(source->getName()), false);
     }
     if (restriction.powerUp && exhaustUses(source, exhaustKey) >= activationsAllowed(player, library, source, 3)) {
-        // POWER-UP: once per object, like Exhaust; play by hand still works.
+        // Once per object, like Exhaust; play by hand still works.
         return refused(result, QStringLiteral("%1 already used that power-up ability").arg(source->getName()), false);
     }
     if (restriction.oncePerGame && source->isExhausted(exhaustKey)) {
@@ -904,7 +904,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     }
     if (ability.api == QLatin1String("Crew") || ability.api == QLatin1String("Saddle")) {
         // KW-SADDLE shares this cost: the same tap-creatures-of-total-power-N payment (CR 702.171a).
-        // KW-CREW-COST (CR 702.122, 602.2b): tapping the crew is the cost, so it is chosen as the ability is activated
+        // CR 702.122, 602.2b: tapping the crew is the cost, so it is chosen as the ability is activated
         // and an activation that cannot be paid never reaches the stack. Manual play (tapping by hand) is untouched.
         bool numeric = false;
         const int needed = rules::AbilitiesLinkSpec(ability).crewPower().trimmed().toInt(&numeric);
@@ -939,7 +939,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     if (source->getZone() && source->getZone()->getName() == ZoneNames::TABLE && !source->getFaceDown()) {
         token->setOfferedSourceFacts(serverrules::factsOf(library, source, source->getZone()->getPlayer() == player));
     }
-    // COMBAT-SAC-SOURCE: a cost that may sacrifice the source still lets the target check read its block relations:
+    // A cost that may sacrifice the source still lets the target check read its block relations:
     // copy them onto the ability now, before the payment (fillCombatRelations reads them once it is gone).
     if (costSacrifices(rules::Cost::parse(rules::AbilitiesLinkSpec(ability).cost()))) {
         serverrules::snapshotCombatRelations(token, source, player->getGame());
@@ -1045,7 +1045,7 @@ QString grantedAbilityRefusal(Server_Game *game,
             return QStringLiteral("%1 does not have enough loyalty counters").arg(source->getName());
         }
     }
-    // GRANTED-COST: the untap symbol and counter removal can't be paid: nothing to activate (CR 602.1a).
+    // The untap symbol and counter removal can't be paid: nothing to activate (CR 602.1a).
     const rules::Cost cost = rules::Cost::parse(rules::AbilitiesLinkSpec(granted.line).cost());
     if (const auto *activator = qobject_cast<Server_Player *>(game->getPlayer(activatorId))) {
         return grantedSelfCostRefusal(game, library, activator, source, cost);
@@ -1086,8 +1086,8 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     if (!found) {
         return refused(result, QStringLiteral("%1 does not have that ability right now").arg(source->getName()), false);
     }
-    // ACTIVATION-ZONE: the line's own ActivationZone$ says where it may be activated (an Effect's emblem ability in
-    // the command zone, an Animate's grant on a card kept in exile, t8-507); without one it is the battlefield.
+    // The line's own ActivationZone$ says where it may be activated (an Effect's emblem ability in
+    // the command zone, an Animate's grant on a card kept in exile); without one it is the battlefield.
     const QString sourceZone = source->getZone() ? source->getZone()->getName() : QString();
     if (sourceZone.isEmpty() || !activationZoneAllows(granted.line, sourceZone)) {
         return refused(result,
@@ -1111,7 +1111,7 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     // R2c1: a planeswalker's loyalty cost has nothing to choose, so the server pays it (CR 606.4).
     const bool loyaltyAbility = rules::isLoyaltyAbility(granted.line);
     const rules::Cost loyaltyCost = rules::Cost::parse(rules::AbilitiesLinkSpec(granted.line).cost());
-    // LOYALTY-X: a `SubCounter<X/LOYALTY>` cost is paid here too, with the X sent with the activation.
+    // A `SubCounter<X/LOYALTY>` cost is paid here too, with the X sent with the activation.
     const bool loyaltyOnly = loyaltyAbility && (loyaltyCost.loyaltyDelta().has_value() ||
                                                 (loyaltyCost.hasLoyaltyX() && loyaltyCost.mana.xCount() == 0));
     Server_CardZone *stack = player->getZones().value(ZoneNames::STACK, nullptr);
@@ -1127,12 +1127,12 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     if (source->getZone() && source->getZone()->getName() == ZoneNames::TABLE && !source->getFaceDown()) {
         token->setOfferedSourceFacts(serverrules::factsOf(library, source, source->getZone()->getPlayer() == player));
     }
-    // COMBAT-SAC-SOURCE: the same copy as a printed ability, before a cost that may sacrifice the source is paid.
+    // The same copy as a printed ability, before a cost that may sacrifice the source is paid.
     if (costSacrifices(rules::Cost::parse(rules::AbilitiesLinkSpec(granted.line).cost()))) {
         serverrules::snapshotCombatRelations(token, source, player->getGame());
     }
     result.token = token;
-    // GRANTED-COST: a cost that is only `Q` / counter removal has nothing to choose either, so it is paid here too.
+    // A cost that is only `Q` / counter removal has nothing to choose either, so it is paid here too.
     const rules::Cost selfCost = rules::Cost::parse(rules::AbilitiesLinkSpec(granted.line).cost());
     const rules::Cost selfRest = selfCost.withoutGrantPaid();
     result.loyaltyOnlyCost = loyaltyOnly || (selfRest.parts.isEmpty() && !selfRest.tap && selfRest.mana.isEmpty() &&
@@ -1172,7 +1172,7 @@ CyclingCheck checkCycling(const rules::CardScriptLibrary &library, Server_Card *
         check.unsupported = true;
         return check;
     }
-    // #3911: only reads, so the board is worked out once for the card's own face and what it is granted.
+    // Only reads, so the board is worked out once for the card's own face and what it is granted.
     const Server_CardZone *checkedZone = card->getZone();
     const serverrules::BoardEvalScope evalScope(
         checkedZone && checkedZone->getPlayer() ? checkedZone->getPlayer()->getGame() : nullptr, library);
@@ -1191,7 +1191,7 @@ CyclingCheck checkCycling(const rules::CardScriptLibrary &library, Server_Card *
     QStringList problems;
     int typeIndex = 0;
     bool firstType = true;
-    // ZONE-KEYWORDS: the Cycling a static on the battlefield gives this card in hand, after its printed keywords.
+    // The Cycling a static on the battlefield gives this card in hand, after its printed keywords.
     QStringList lines = face.keywords;
     const qsizetype printedLines = lines.size();
     if (card->getZone() && card->getZone()->getPlayer()) {

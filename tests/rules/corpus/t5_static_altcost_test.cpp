@@ -177,7 +177,7 @@ TEST(T5StaticAltCost, RealTrapScriptsReadTheirAltCost)
     }
 }
 
-// #2718 / T8-641: forSpell is the card's own costs; a battlefield permanent's cost for other spells is read at payment
+// forSpell is the card's own costs; a battlefield permanent's cost for other spells is read at payment
 // (server_mana grantedAltCostsFor), so it is supported, and one from another source zone stays manual.
 TEST(T5StaticAltCost, CostsGrantedToOtherSpellsAreReadAtPaymentFromTheBattlefieldOnly)
 {

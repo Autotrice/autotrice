@@ -1623,7 +1623,7 @@ TEST_F(CombatDamageTest, UndoIsRefusedOncePlayersChangeTheBoardOrAnotherUnitIsOn
     Command_UndoResolve undo;
     ResponseContainer urc(0);
     GameEventStorage byOther;
-    // #2131 (UNDO-S4): another player's undo asks the unit's owner instead of being refused; it opens a rewind
+    // Another player's undo asks the unit's owner instead of being refused; it opens a rewind
     // request and changes nothing until the owner approves.
     EXPECT_EQ(players[2]->cmdUndoResolve(undo, urc, byOther), Response::RespOk);
     EXPECT_TRUE(rewindvote::isPending(game));

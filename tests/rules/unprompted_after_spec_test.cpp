@@ -54,7 +54,7 @@ TEST(UnpromptedAfter, OtherChosenPicksStayRefused)
     EXPECT_EQ(reasonsOf(kFetch, "DB$ Discard | Defined$ Player.Opponent | Mode$ TgtChoose | Optional$ True"),
               afterFetch);
     EXPECT_EQ(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ TgtChoose | AnyNumber$ True"), afterFetch);
-    // Remembering what the pick took asks nothing more (#3294).
+    // Remembering what the pick took asks nothing more.
     EXPECT_TRUE(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ TgtChoose | RememberDiscarded$ True").isEmpty());
     EXPECT_EQ(reasonsOf(kToken, "DB$ Sacrifice | SacValid$ Creature | Optional$ True"),
               QStringList{"prompt:after-token"});
@@ -63,7 +63,7 @@ TEST(UnpromptedAfter, OtherChosenPicksStayRefused)
                     .contains("prompt:after-changezone"));
     // A random discard with a restricted pool asks nobody: the pick handler runs it against the live hand.
     EXPECT_TRUE(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ Random | DiscardValid$ Land").isEmpty());
-    // Remembering an unprompted discard asks nothing (automated by #1719): the hand discard still runs on the live hand.
+    // Remembering an unprompted discard asks nothing: the hand discard still runs on the live hand.
     EXPECT_TRUE(reasonsOf(kFetch, "DB$ Discard | Defined$ You | Mode$ Hand | RememberDiscarded$ True").isEmpty());
 }
 
@@ -138,7 +138,7 @@ TEST(UnpromptedAfter, RevealYouChooseAfterAnEarlierLinkIsAccepted)
 {
     EXPECT_TRUE(
         reasonsOf(kFetch, "DB$ Discard | Defined$ Player.Opponent | Mode$ RevealYouChoose | NumCards$ 1").isEmpty());
-    // The "may" is the opponent's, and the server asks that player only for a Mode$ TgtChoose pick (#3838).
+    // The "may" is the opponent's, and the server asks that player only for a Mode$ TgtChoose pick.
     QStringList optional =
         reasonsOf(kFetch, "DB$ Discard | Defined$ Player.Opponent | Mode$ RevealYouChoose | Optional$ True");
     optional.sort();

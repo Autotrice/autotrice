@@ -1,4 +1,4 @@
-// t8-066: card and player filters, small single-effect pieces 1 of 2 (a filter passed to an effect,
+// Card and player filters, small single-effect pieces 1 of 2 (a filter passed to an effect,
 // combat relationships, history this turn). One test per coverage reason this slice is measured on: the
 // form the server reads, or the exact reason that keeps it manual. Scripts are made-up cards in Forge's
 // syntax; no card names are branched on.
@@ -45,7 +45,7 @@ QStringList presenceReasons(const QString &present, bool withX)
 } // namespace
 
 // History this turn: a card that dealt damage to you. The turn history's damage events keep the recipient, so the
-// server reads it (t8-634).
+// server reads it.
 TEST(T8_066Filters, DealtDamageToYouThisTurnIsRead)
 {
     const ValidSelector sel = ValidSelector::parse(QStringLiteral("Creature.dealtDamageToYouThisTurn"));

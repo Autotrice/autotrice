@@ -170,7 +170,7 @@ TEST(T5DefcardTriggeredLkiA, EveryTriggeredLkiShape)
         {"pump new card",
          triggered("ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | Execute$ Trig",
                    "Pump | Defined$ TriggeredNewCardLKICopy | PumpZone$ Graveyard | NumAtt$ -1")},
-        // t8-208: the host of the trigger card, from the record its leaving kept.
+        // The host of the trigger card, from the record its leaving kept.
         {"destroy attached-by card",
          triggeredWith("ChangesZone", "Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self",
                        "Destroy | Defined$ AttachedBy TriggeredCardLKICopy")},

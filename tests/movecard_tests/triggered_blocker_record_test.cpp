@@ -1,5 +1,5 @@
 /** @file triggered_blocker_record_test.cpp
- *  @brief TRIGGERED-BLOCKER: an AttackerBlockedByCreature offer records its own blocker, the blocker's zone count and
+ *  @brief An AttackerBlockedByCreature offer records its own blocker, the blocker's zone count and
  * its controller; copies and undo keep them, and no other mode records one. Scripts are made-up cards.
  *  @ingroup Tests
  */
@@ -462,7 +462,7 @@ TEST_F(TriggeredBlockerRecordTest, OtherCombatModesRecordNoBlockerButBlocksRecor
     for (Server_Card *offer : offers(players[0])) {
         expectNoBlocker(offer->getOfferedEvent());
     }
-    // automated by #1958: a Blocks event's subject is the blocker, so its record names the blocker and its controller.
+    // automated: a Blocks event's subject is the blocker, so its record names the blocker and its controller.
     const TriggerEventRecord &blocks = offers(players[1]).first()->getOfferedEvent();
     EXPECT_EQ(blocks.attackerPtr(), snarler);
     EXPECT_EQ(blocks.blockerPtr(), wall);
@@ -474,7 +474,7 @@ TEST(TriggeredBlockerScope, OnlyTheModesNamingOneBlockerHaveTheFlag)
     using Event = rules::TriggerSpec::Event;
     EXPECT_FALSE(rules::TriggerScope().hasTriggeredBlocker);
     EXPECT_TRUE(rules::triggerScopeFor(Event::AttackerBlockedByCreature).hasTriggeredBlocker);
-    // automated by #1958: a Blocks event's subject is the blocker, so it has the flag too.
+    // automated: a Blocks event's subject is the blocker, so it has the flag too.
     EXPECT_TRUE(rules::triggerScopeFor(Event::Blocks).hasTriggeredBlocker);
     for (const Event event : {Event::AttackerBlocked, Event::AttackerUnblocked, Event::Attacks,
                               Event::AttackersDeclared, Event::DamageDone, Event::Entered, Event::Dies}) {

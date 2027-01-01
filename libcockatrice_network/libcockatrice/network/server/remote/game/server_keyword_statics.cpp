@@ -206,7 +206,7 @@ QStringList keywordsSoFar(Server_Game *game,
         list = faceDownBaseKeywords(library, card); // CR 708.2a: never the hidden face's keywords
     } else if (loss.kind == AbilityLossKind::None) {
         if (const rules::CardFace *swapped = serverrules::swappedTextBoxFaceOf(game, card)) {
-            list = swapped->keywords; // EXCHANGE-TEXT-BOX: the exchanged text box's keywords
+            list = swapped->keywords; // The exchanged text box's keywords
         } else if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
             list = chosen.script->faces[qMax(0, chosen.face)].keywords;
         }
@@ -255,7 +255,7 @@ QStringList keywordsSoFar(Server_Game *game,
     return list;
 }
 
-/// GRANT-PARAM-KEYWORDS: the keywords @p line gives for the written @p keyword. `Protection:Card.ChosenColor` and
+/// The keywords @p line gives for the written @p keyword. `Protection:Card.ChosenColor` and
 /// `Protection:...ChosenType` read the grantor's choice now; `Landwalk:ChosenType` and `Landwalk:YourBasic` expand to
 /// concrete `Landwalk:<type>` entries; `Ward:<SVar>` evaluates the grantor's CountExpr. Unresolved choices or
 /// undecidable boards fall back to the unknown marker or set @p unknown so callers leave them to the players.
@@ -357,7 +357,7 @@ QStringList grantedKeywordsFor(const rules::CardScriptLibrary &library,
         return out;
     }
     if (line.ability && rules::isDefinedManaValueProtection(*line.ability, keyword)) {
-        // KEYWORD-DEFINED: protection from each mana value among the permanents KeywordDefined$ names now.
+        // Protection from each mana value among the permanents KeywordDefined$ names now.
         const rules::ValidSelector defined =
             rules::ValidSelector::parse(rules::KeywordStaticsLinkSpec(*line.ability).keywordDefined().trimmed());
         QList<int> values;
@@ -447,7 +447,7 @@ QStringList printedKeywordsOf(const rules::CardScriptLibrary &library, const Ser
     const Server_CardZone *zone = card->getZone();
     Server_Game *game = zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr;
     if (const rules::CardFace *swapped = serverrules::swappedTextBoxFaceOf(game, card)) {
-        return swapped->keywords; // EXCHANGE-TEXT-BOX
+        return swapped->keywords;
     }
     if (const serverrules::FaceChoice chosen = serverrules::chooseFace(library, card); chosen.script) {
         return chosen.script->faces[qMax(0, chosen.face)].keywords;
@@ -467,7 +467,7 @@ bool anyProtection(const QStringList &keywords)
 
 } // namespace
 
-/// SHARED-KEYWORDS: whether a card in one of the grant's SharedKeywordsZone$ zones matches its SharedRestrictions$ and
+/// Whether a card in one of the grant's SharedKeywordsZone$ zones matches its SharedRestrictions$ and
 /// has @p keyword (Cairn Wanderer: "as long as a creature card with flying is in a graveyard"). Unknown when a card
 /// that might match can't be judged (face down, an ability-loss effect that may remove its keywords).
 rules::Match sharedKeywordAmong(Server_Game *game,
@@ -493,7 +493,7 @@ rules::Match sharedKeywordAmong(Server_Game *game,
                                    : zoneWord == QLatin1String("Command")   ? ZoneNames::COMMAND
                                    : zoneWord == QLatin1String("Stack")     ? ZoneNames::STACK
                                    : zoneWord == QLatin1String("Hand")      ? ZoneNames::HAND
-                                   // SHARED-KEYWORDS-PINNED: the rules side lets a library through only when the
+                                   // The rules side lets a library through only when the
                                    // restriction names one card (the triggering one or a remembered one).
                                    : zoneWord == QLatin1String("Library") ? ZoneNames::DECK
                                                                           : nullptr;
@@ -651,7 +651,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     if (!game || !card) {
         return result;
     }
-    // ZONE-SET: a keyword line applies only in the zones its AffectedZone$ names; All reaches every zone.
+    // A keyword line applies only in the zones its AffectedZone$ names; All reaches every zone.
     const Server_CardZone *cardZone = card->getZone();
     const QString zoneWord = cardZone ? serverrules::affectedZoneWordOf(cardZone->getName()) : QString();
     if (zoneWord.isEmpty()) {
@@ -671,7 +671,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     }
     const serverrules::KeepableRead keepable;
     auto storeAndReturn = [cache, key, &keepable, &reads](GrantedKeywords out) {
-        // #4651: not a grant judged from greatestPower's board with a comparison left out
+        // Not a grant judged from greatestPower's board with a comparison left out
         if (cache && keepable.keep()) {
             cache->grantedKeywords.insert(key, out, reads.bits());
         }
@@ -714,11 +714,11 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         }
     }
     if (loss.kind == AbilityLossKind::None) {
-        // ETB-CLONE-MODS: a copy's "except it has haste" applies in Layer 1 (CR 707.9b, 613.1a), so it carries no
+        // A copy's "except it has haste" applies in Layer 1 (CR 707.9b, 613.1a), so it carries no
         // Layer 6 timestamp: any RemoveKeyword$ static takes it (CR 613.1f), as an ability loss strips it.
         result.keywords = card->getCopyMods().addKeywords;
     }
-    // KW-SUSPEND (CR 702.62e): a creature cast with suspend has haste while the player who cast it controls it.
+    // CR 702.62e: a creature cast with suspend has haste while the player who cast it controls it.
     if (card->getSuspendCastBy() >= 0) {
         const Server_CardZone *zone = card->getZone();
         if (zone && zone->getName() == ZoneNames::TABLE && zone->getPlayer() &&
@@ -735,7 +735,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
             }
         }
     }
-    // KW-RIOT: a creature that entered with haste by its choice keeps it, whoever controls it.
+    // A creature that entered with haste by its choice keeps it, whoever controls it.
     if (card->hasEnterHaste()) {
         const GrantedSurvival survival = grantedSurvives(loss, card->getTimestamp());
         if (survival == GrantedSurvival::Survives) {
@@ -869,7 +869,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     }
     const KeywordWalkGuard guard; // factsOf answers printed keywords until we leave
     ContinuousWalk walk(game, library, card);
-    // CANT-HAVE-KEYWORD: `CantHaveKeyword$ Flying` ("can't have or gain flying") wins over every grant, whatever its
+    // `CantHaveKeyword$ Flying` ("can't have or gain flying") wins over every grant, whatever its
     // timestamp: the keywords are taken off after all grants. An undecidable selector makes the list incomplete.
     QStringList cantHave;
     QStringList mayNotHave; // what a line with an undecided selector would take off
@@ -908,7 +908,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     if (cachedGrants && cachedGrants->entries.isEmpty()) {
         return finish();
     }
-    // KEYWORD-FACTS: a grant whose selector or gate reads a keyword waits for the second pass (see below).
+    // A grant whose selector or gate reads a keyword waits for the second pass (see below).
     struct Deferred
     {
         QStringList reads;     ///< keywords its selector tests
@@ -934,7 +934,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     const auto visitParsed = [&](const ContinuousStatic &line, const rules::KeywordGrant &parsedGrant,
                                  const QStringList &selectorReads, const QStringList &gateReads, bool reader,
                                  bool secondPass, bool precollected) {
-        // SHARED-KEYWORDS: each written keyword is granted only while a card in SharedKeywordsZone$ matching
+        // Each written keyword is granted only while a card in SharedKeywordsZone$ matching
         // SharedRestrictions$ has it (Cairn Wanderer). A keyword that may be there stays, marked unknown.
         rules::KeywordGrant grant = parsedGrant;
         if (grant.shared) {
@@ -975,7 +975,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
             }
             return;
         }
-        // TOP-CARD-GATE: "as long as the top card of your library is a Goblin card, ..." is read from the live library.
+        // "as long as the top card of your library is a Goblin card, ..." is read from the live library.
         if (grant.hasTopCard) {
             const rules::Match top = serverrules::topCardOfLibraryMatches(library, line.player, grant.topCard);
             if (top == rules::Match::No) {
@@ -1004,7 +1004,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         if (survival == GrantedSurvival::Lost) {
             return;
         }
-        // #4724: a line about its own permanent (or what that is attached to) gives any other card nothing, whatever
+        // A line about its own permanent (or what that is attached to) gives any other card nothing, whatever
         // its condition says. The condition may count the whole board, so it isn't asked for them.
         if (!line.effect && line.ability && line.source) {
             const QString defined = rules::KeywordStaticsLinkSpec(*line.ability).affectedDefined().trimmed();
@@ -1264,7 +1264,7 @@ GrantedKeywords grantedHandKeywordsOf(Server_Game *game,
     if (!game || !card || !zone || zone->getName() != ZoneNames::HAND || (!asHand && card->getFaceDown())) {
         return result;
     }
-    // #3911: the walk only reads, and each line judges the same card on the same board.
+    // The walk only reads, and each line judges the same card on the same board.
     const serverrules::BoardEvalScope evalScope(game, library);
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
@@ -1378,7 +1378,7 @@ grantedGraveyardKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &li
             }
         }
     });
-    // GRAVEYARD-KEYWORDS: a resolved Pump that gave a graveyard card Escape or Unearth keeps the keyword in the play
+    // A resolved Pump that gave a graveyard card Escape or Unearth keeps the keyword in the play
     // book's cast keywords (FlashbackGrantHandler), which outlive the card leaving the graveyard. They read like a
     // static's grant while the card is the one they were put on (or the spell cast from it), and end with the turn.
     for (const serverrules::CastKeyword &cast : game->getPlayBook().allCastKeywords()) {
@@ -1431,7 +1431,7 @@ grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &librar
         if (line.effect ? !rules::effectStackKeywordGrantSupported(grant) : (!grant.supported() || !grant.stack)) {
             return;
         }
-        // STACK-GATE: read from the board on every call; a gate that fails grants nothing, one that can't be decided
+        // Read from the board on every call; a gate that fails grants nothing, one that can't be decided
         // leaves the list incomplete.
         if (grant.condition.conditional) {
             const rules::Match gate = walk.gate(line, grant.condition);
@@ -1523,7 +1523,7 @@ void syncCardEffects(Server_Game *game, const rules::CardScriptLibrary &library,
         buffed.insert({buff.targetPlayerId, buff.targetCardId});
         shieldForAll = shieldForAll || (buff.preventAmount > 0 && buff.preventAnyVictim);
     }
-    // ATTACK-REQ (#4306): the goaded_by / must_attack markers, computed in one pass over the board.
+    // The goaded_by / must_attack markers, computed in one pass over the board.
     const QHash<const Server_Card *, AttackRequirementMarker> markers = attackRequirementMarkers(game, library);
     Event_CardEffectsChanged event;
     for (const Server_Player *player : serverrules::livePlayers(game)) {
@@ -1612,7 +1612,7 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
     const QStringList keywords = combatKeywordsOf(library, card, &kwUnknown);
     const bool opponent = controller != caster;
     bool unknown = false;
-    // IGNORE-PROTECTION: an Effect lets the caster target this card as though it had no shroud / hexproof.
+    // An Effect lets the caster target this card as though it had no shroud / hexproof.
     Server_Game *ignoreGame =
         card && card->getZone() && card->getZone()->getPlayer() ? card->getZone()->getPlayer()->getGame() : nullptr;
     const bool ignoreShroud =
@@ -1666,7 +1666,7 @@ TargetKeywordVerdict targetKeywordVerdict(const rules::CardScriptLibrary &librar
             }
         }
     }
-    // KW-PROTECTION: protection from a quality the targeting object has stops it targeting this permanent.
+    // Protection from a quality the targeting object has stops it targeting this permanent.
     switch (protectedFrom(library, card, targeting)) {
         case rules::Match::Yes:
             reason = QStringLiteral("%1 has protection from %2 and can't be targeted by it")

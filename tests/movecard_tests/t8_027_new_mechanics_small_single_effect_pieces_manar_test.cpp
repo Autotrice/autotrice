@@ -1,5 +1,5 @@
 /** @file t8_027_new_mechanics_small_single_effect_pieces_manar_test.cpp
- *  @brief TRAIN-T8-027-NEW-MECHANICS-SMALL-SINGLE-EFFECT-PIECES-MANAR: Focused slice tests
+ *  @brief Focused slice tests
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

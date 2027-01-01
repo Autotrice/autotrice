@@ -1,5 +1,5 @@
 /** @file t8_475_targeted_player_words_and_count_over_all_test.cpp
- *  @brief t8-475: `Count$ValidAll` names every zone of the game (Cactus Preserve), `DefinedPlayer$ Targeted`
+ *  @brief `Count$ValidAll` names every zone of the game (Cactus Preserve), `DefinedPlayer$ Targeted`
  *         is the Manifest link's own player targets (Kozilek, the Broken Reality), and a Play pool reads
  *         `Card.ControlledBy Player.targetedBy` (Kuroki, Thief of Talents). Made-up cards; the count reads a
  *         commander in the command zone, on the battlefield, in your hand and in your library.
@@ -214,7 +214,7 @@ protected:
     }
 };
 
-// VALID-ALL: the greatest mana value among the commanders you own reads the battlefield, the command zone (both
+// The greatest mana value among the commanders you own reads the battlefield, the command zone (both
 // partners), your hand and your library, so the animated land is 7/7 (the partner in the command zone).
 TEST_F(T8475TargetedPlayerWordsAndCountOverAllTest, ValidAllCountsCommandersInEveryZone)
 {
@@ -255,7 +255,7 @@ TEST_F(T8475TargetedPlayerWordsAndCountOverAllTest, ValidAllWithoutTheLibrarySta
     EXPECT_EQ(expr.evaluate(board), 4);
 }
 
-// MANIFEST-TARGETS: the target players of a Manifest link may name themselves as the manifesters
+// The target players of a Manifest link may name themselves as the manifesters
 // (`DefinedPlayer$ Targeted`). Kozilek still needs the hand picker (`Choices$` / `ChoiceZone$`), which stays manual.
 TEST_F(T8475TargetedPlayerWordsAndCountOverAllTest, ManifestDefinedPlayerTargetedIsAccepted)
 {
@@ -270,7 +270,7 @@ TEST_F(T8475TargetedPlayerWordsAndCountOverAllTest, ManifestDefinedPlayerTargete
     EXPECT_FALSE(reasons.contains(QStringLiteral("param:Manifest.DefinedPlayer")))
         << reasons.join(QLatin1Char(',')).toStdString();
 
-    // The hand variant: each targeted player picks from their own hand, read since #4063.
+    // The hand variant: each targeted player picks from their own hand, read.
     const rules::CardScript fromHand = rules::CardScript::parse(
         "Name:Test Manifest Hand\nManaCost:5\nTypes:Sorcery\n"
         "A:SP$ Manifest | ValidTgts$ Player | TargetMin$ 0 | TargetMax$ 2 | Amount$ 2 | Choices$ "
@@ -280,7 +280,7 @@ TEST_F(T8475TargetedPlayerWordsAndCountOverAllTest, ManifestDefinedPlayerTargete
         << handReasons.join(QLatin1Char(',')).toStdString();
 }
 
-// CONTROLLER-REFS: `Card.ControlledBy Player.targetedBy` is the hand of the player this effect targeted, so the
+// `Card.ControlledBy Player.targetedBy` is the hand of the player this effect targeted, so the
 // caster casts a spell from that player's hand (Kuroki, Thief of Talents).
 TEST_F(T8475TargetedPlayerWordsAndCountOverAllTest, ControlledByTargetedByCastsFromTheTargetedHand)
 {

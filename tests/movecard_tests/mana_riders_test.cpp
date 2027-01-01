@@ -1,5 +1,5 @@
 /** @file mana_riders_test.cpp
- *  @brief W19-1: Mana ability riders and restricted spend riders.
+ *  @brief Mana ability riders and restricted spend riders.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

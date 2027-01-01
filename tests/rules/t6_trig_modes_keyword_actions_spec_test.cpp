@@ -1,4 +1,4 @@
-// T6-TRIG-MODES-KEYWORD-ACTIONS: the second pass over the keyword-action trigger modes. GiveGift reads the player
+// The second pass over the keyword-action trigger modes. GiveGift reads the player
 // who gave the gift (the gift a spell promised at cast time is given during its resolve). The modes whose keyword
 // action the server still does not perform (plot, solve a Case, champion, bend, enlist, evolve, mentor, a new game,
 // train) stay refused with their mode reason until the mechanic exists; the last test records exactly that and is

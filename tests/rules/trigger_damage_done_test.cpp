@@ -96,7 +96,7 @@ TEST(TriggerDamageDone, NonCombatAndOptionalAndZones)
                "CombatDamage$ False | OptionalDecider$ You | TriggerZones$ Battlefield | Execute$ X");
     EXPECT_TRUE(spec.unsupported.isEmpty());
     EXPECT_EQ(spec.damageDone.combat, DamageDoneSpec::Combat::NonCombat);
-    // #2541: OptionalDecider$ is read by the shared trigger-level reader into the TriggerSpec (the decider is the
+    // OptionalDecider$ is read by the shared trigger-level reader into the TriggerSpec (the decider is the
     // watcher's controller), no longer into DamageDoneSpec.
     EXPECT_TRUE(spec.optional);
     EXPECT_EQ(spec.optionalDecider, TriggerSpec::TriggerPlayer::Watcher);
@@ -126,7 +126,7 @@ TEST(TriggerDamageDone, DealtOnceIsMarkedReadsTurnAndRefusesUnknownParams)
     EXPECT_FALSE(spec.damageDone.once);
     EXPECT_EQ(spec.turn, TriggerSpec::TurnFilter::YourTurn);
     EXPECT_TRUE(spec.unsupported.isEmpty());
-    // #2944: AtLeastOneInstance$ is compared with each hit. A value that isn't a number, or another mode, is refused.
+    // AtLeastOneInstance$ is compared with each hit. A value that isn't a number, or another mode, is refused.
     const TriggerSpec instance =
         specOf("Mode$ DamageDealtOnce | ValidSource$ Card.Self | AtLeastOneInstance$ EQ2 | Execute$ X");
     EXPECT_TRUE(instance.unsupported.isEmpty()) << instance.unsupported.join(' ').toStdString();
@@ -144,7 +144,7 @@ TEST(TriggerDamageDone, DealtOnceIsMarkedReadsTurnAndRefusesUnknownParams)
 
 TEST(TriggerDamageDone, ShapesTheServerCannotJudgeNameTheirReason)
 {
-    // ATTACHED-BY-VALID: EquippedBy is judged now.
+    // EquippedBy is judged now.
     EXPECT_TRUE(specOf("Mode$ DamageDone | ValidSource$ Creature.EquippedBy | ValidTarget$ Player | Execute$ X")
                     .unsupported.isEmpty());
     // Emblems are not modelled: the alternative matches nothing and the card one still reads.
@@ -168,7 +168,7 @@ TEST(TriggerDamageDone, ShapesTheServerCannotJudgeNameTheirReason)
     EXPECT_TRUE(atLeast.damageDone.amountMatches(3));
     EXPECT_EQ(specOf("Mode$ DamageDealtOnce | ValidSource$ Card.Self | DamageAmount$ GE3 | Execute$ X").unsupported,
               (QStringList{"trigger-param:DamageDealtOnce.DamageAmount"}));
-    // IsPresent$ alone is the shared intervening-if gate since TRIG-COND (#282). A gate it cannot judge (PresentZone$
+    // IsPresent$ alone is the shared intervening-if gate. A gate it cannot judge (PresentZone$
     // Hand) keeps the trigger manual and names each gate parameter.
     EXPECT_TRUE(
         specOf("Mode$ DamageDoneOnce | ValidTarget$ Player | IsPresent$ Creature | Execute$ X").unsupported.isEmpty());

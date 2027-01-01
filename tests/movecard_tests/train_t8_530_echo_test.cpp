@@ -1,6 +1,6 @@
 /** @file train_t8_530_echo_test.cpp
  *  @brief K:Echo expands to an upkeep trigger gated on cameUnderControlSinceLastUpkeep: sacrifice unless the echo cost
- * is paid (KW-ECHO). Scripts are made-up cards in Forge syntax plus real cards when FORGE_CARDSFOLDER is set.
+ * is paid. Scripts are made-up cards in Forge syntax plus real cards when FORGE_CARDSFOLDER is set.
  *  @ingroup Tests
  */
 

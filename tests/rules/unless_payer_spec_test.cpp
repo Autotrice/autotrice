@@ -80,7 +80,7 @@ TEST(UnlessPayerSpec, LifeCostPerCounterIsOneLifePartOwedPerCounter)
 TEST(UnlessPayerSpec, OtherCostsPerCounterStayManual)
 {
     // A per-counter cost repeats the whole cost, so every part whose payment link reads its amount scales
-    // (t8-077: mana plus life, a sacrifice); a part that is not linear and someone else paying do not.
+    // (mana plus life, a sacrifice); a part that is not linear and someone else paying do not.
     EXPECT_TRUE(
         parse("DB$ Sacrifice | Defined$ Self | UnlessCost$ 1 PayLife<1> | UnlessPerCounter$ AGE").isSupported());
     EXPECT_TRUE(
@@ -99,7 +99,7 @@ TEST(UnlessPayerSpec, TriggeredSourceControllersAreReadWhereTheTriggerRecordsOne
     // The triggering spell ability's controller is the controller of its source.
     EXPECT_EQ(parse("DB$ Draw | UnlessCost$ 1 | UnlessPayer$ TriggeredSourceSAController").payerText,
               QStringLiteral("TriggeredSourceController"));
-    // The controller of a trigger's target is read from the trigger record (automated by #2118).
+    // The controller of a trigger's target is read from the trigger record.
     const UnlessSpec target = parse("DB$ Draw | UnlessCost$ 1 | UnlessPayer$ TriggeredTargetController");
     EXPECT_TRUE(target.isSupported()) << target.unsupported.join(",").toStdString();
     EXPECT_EQ(target.payer, UnlessSpec::Payer::Defined);

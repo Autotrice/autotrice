@@ -271,7 +271,7 @@ TEST(PlayLinksSpecTest, ExileOnlyPoolWithoutAnOwnershipTermIsAccepted)
                       "ValidSA$ Spell\n"));
 }
 
-// --- Defined$ Remembered.<filter> (#2620) --------------------------------------------------------------------------
+// --- Defined$ Remembered.<filter> --------------------------------------------------------------------------
 
 TEST(PlayLinksSpecTest, AnUnreadRememberedFilterStaysRefused)
 {

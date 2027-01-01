@@ -24,7 +24,7 @@ QStringList checkFight(const ScriptAbility &ability, bool playerChosen)
     static const QSet<QString> allowed = {"ValidTgts",  "TargetMin",           "TargetMax",          "Defined",
                                           "ExcessSVar", "ExcessSVarCondition", "ReplaceDyingDefined"};
     QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-    // EXCESS-DAMAGE: the excess damage dealt to a fighter is stored in an SVar later links read; the condition
+    // The excess damage dealt to a fighter is stored in an SVar later links read; the condition
     // (a Valid$ selector on the damaged fighter) gates the store.
     if (ability.has(QStringLiteral("ExcessSVar")) && ability.param(QStringLiteral("ExcessSVar")).trimmed().isEmpty()) {
         reasons.append(QStringLiteral("param:Fight.ExcessSVar"));
@@ -40,7 +40,7 @@ QStringList checkFight(const ScriptAbility &ability, bool playerChosen)
     if (hasDefined) {
         const DefinedSpec defined = DefinedSpec::parse(ability.param(QStringLiteral("Defined")));
         reasons.append(defined.reasons(QStringLiteral("Fight"), false));
-        // FIGHT-DIVIDED: `Defined$ ParentTarget` with a target of its own is the earlier link's card fighting this
+        // `Defined$ ParentTarget` with a target of its own is the earlier link's card fighting this
         // link's ("... fights up to one target creature"). `Defined$ Targeted` has no second creature to name.
         const bool parent = ability.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ParentTarget");
         if (hasTgts && defined.needsTarget() && !parent) {

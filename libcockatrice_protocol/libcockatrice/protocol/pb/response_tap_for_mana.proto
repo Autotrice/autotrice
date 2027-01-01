@@ -16,7 +16,7 @@ message Response_TapForMana {
     // Set when the mana carries a restriction the counters cannot keep; it is added as plain mana.
     optional bool restriction_not_tracked = 5;
     optional string reason = 6;
-    // The key of the granted mana ability this answers (GRANTED-ABILITIES S2); absent for a printed one.
+    // The key of the granted mana ability this answers; absent for a printed one.
     optional string ability_key = 8;
     // The permanent this answers (Command_TapForMana.card_id). A client tapping several lands at once can
     // match each prompt, result or refusal to its own land.
@@ -34,7 +34,7 @@ message Response_TapForMana {
         optional sint32 trigger_damage = 7 [default = 0];
         // Set when this option is a granted ability; send it back as Command_TapForMana.ability_key.
         optional string ability_key = 8;
-        // MANA-SAC: the option's cost also sacrifices another permanent (the cost's words, e.g. "Creature");
+        // The option's cost also sacrifices another permanent (the cost's words, e.g. "Creature");
         // choosing it is answered with sacrifice_candidates.
         optional string sacrifice_cost = 9;
         // The mana the ability itself costs, as the script writes it (`1`, `U B`); absent when it costs none. Two options
@@ -42,7 +42,7 @@ message Response_TapForMana {
         optional string mana_cost = 10;
     }
     repeated Option detailed_options = 7;
-    // MANA-SAC: with needs_choice, the ids of the permanents on the sender's battlefield the ability may sacrifice.
+    // With needs_choice, the ids of the permanents on the sender's battlefield the ability may sacrifice.
     // Send one back as Command_TapForMana.sacrifice_card_id (with the same ability_index / ability_key and choice).
     repeated sint32 sacrifice_candidates = 9;
     // With needs_choice: the ways the pool can pay the ability's own mana cost, each a different spend (paying a

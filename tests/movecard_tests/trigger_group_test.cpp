@@ -728,7 +728,7 @@ TEST_F(TriggerGroupFixture, ACountOtherThanOneOnANonOfferIsRefused)
     EXPECT_NE(zone(players[0], ZoneNames::STACK)->getCard(bear->getId()), nullptr) << "nothing changed";
 }
 
-/// #1761: a Resolve sent again after the first one finished names a stack entry that is gone. It is refused and
+/// A Resolve sent again after the first one finished names a stack entry that is gone. It is refused and
 /// touches nothing else, whichever of the two entries was resolved.
 TEST_F(TriggerGroupFixture, ARepeatedResolveOfASingleTriggerIsRefusedAndLeavesTheNextEntry)
 {

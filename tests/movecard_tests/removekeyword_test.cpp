@@ -53,7 +53,7 @@ const char *kScripts[][2] = {
      "Name:Test Suppressor\nManaCost:2\nTypes:Enchantment\n"
      "S:Mode$ Continuous | Affected$ Creature.OppCtrl | RemoveKeyword$ Trample | Description$ Opponents' creatures "
      "lose trample.\n"},
-    // t8-316: one line that grants a keyword and removes another (Sky Tether's shape, on opponents' creatures)
+    // One line that grants a keyword and removes another (Sky Tether's shape, on opponents' creatures)
     {"swapper", "Name:Test Swapper\nManaCost:2\nTypes:Enchantment\n"
                 "S:Mode$ Continuous | Affected$ Creature.OppCtrl | AddKeyword$ Defender | RemoveKeyword$ Trample\n"},
     {"granter",
@@ -174,7 +174,7 @@ TEST_F(RemovekeywordTest, KeywordReturnsWhenTheStaticLeaves)
     EXPECT_TRUE(combatKeywordsOf(server.library, theirs).contains("Trample"));
 }
 
-// t8-316: the grant half and the removal half of one line both apply, and both end with the static.
+// The grant half and the removal half of one line both apply, and both end with the static.
 TEST_F(RemovekeywordTest, AddKeywordBesideRemoveKeywordBothApply)
 {
     startGame();

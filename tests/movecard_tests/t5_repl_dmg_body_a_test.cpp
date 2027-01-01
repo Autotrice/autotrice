@@ -384,7 +384,7 @@ TEST_F(DamageRunChainTest, DrawBodyDrawsForTheSourceControllerAndUndoes)
     EXPECT_EQ(players[0]->cmdUndoDraw(cmd, rc, after), Response::RespContextError);
 }
 
-// #4432: the draws of one combat damage step share the library: with two cards both attackers' draws are made, with one
+// The draws of one combat damage step share the library: with two cards both attackers' draws are made, with one
 // the second would be from an empty library, which Laboratory Maniac changes, so the damage is left to the players.
 TEST_F(DamageRunChainTest, DrawBodiesOfOneCombatStepShareTheLibrary)
 {
@@ -567,7 +567,7 @@ TEST(DamageRunChainSpec, MoreLinksAndTokenBodiesAreApplied)
 TEST(DamageRunChainSpec, LaterSlicesReadTheseShapes)
 {
     const QString amount = QStringLiteral("\nSVar:X:ReplaceCount$DamageAmount");
-    // A card victim (#2810).
+    // A card victim.
     EXPECT_EQ(parseLine(QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Card.Self | "
                                        "ReplaceWith$ Hit"),
                         QStringLiteral("SVar:Hit:DB$ GainLife | Defined$ You | LifeAmount$ X") + amount)
@@ -597,7 +597,7 @@ TEST(DamageRunChainSpec, ShapesTheServerDoesNotRunStayUnsupported)
                               QStringLiteral("\nSVar:X:ReplaceCount$DamageAmount\nSVar:Y:Count$CardsInYourHand");
         EXPECT_EQ(parseLine(line, svars).kind, rules::ReplacementSpec::Unsupported) << body;
     }
-    // A line naming a remembered card is read only when an Effect holds it (Gatta and Luzzu, #2823), not as the
+    // A line naming a remembered card is read only when an Effect holds it (Gatta and Luzzu), not as the
     // permanent's own.
     EXPECT_EQ(parseLine(QStringLiteral("Event$ DamageDone | ActiveZones$ Command | ValidTarget$ Card.IsRemembered | "
                                        "ReplaceWith$ Hit | PreventionEffect$ True"),

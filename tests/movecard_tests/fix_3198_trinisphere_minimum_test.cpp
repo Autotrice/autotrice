@@ -1,5 +1,5 @@
 /** @file fix_3198_trinisphere_minimum_test.cpp
- *  @brief #3198: Trinisphere's minimum of three is for spells only, and what pays for a spell (Delve, Improvise,
+ *  @brief Trinisphere's minimum of three is for spells only, and what pays for a spell (Delve, Improvise,
  * Convoke) pays part of that minimum. The real scripts without their descriptions, through real commands.
  *  @ingroup Tests
  */

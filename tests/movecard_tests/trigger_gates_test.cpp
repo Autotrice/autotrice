@@ -1,5 +1,5 @@
 /** @file trigger_gates_test.cpp
- *  @brief TRIGGER-GATES-2: Phase triggers from the graveyard, "End Of Turn" spelling, Player.Opponent, and the werewolf
+ *  @brief Phase triggers from the graveyard, "End Of Turn" spelling, Player.Opponent, and the werewolf
  *         transform conditions (no spells / two or more spells cast last turn). Made-up cards in Forge syntax.
  *  @ingroup Tests
  */

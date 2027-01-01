@@ -94,7 +94,7 @@ TEST(T8_006ReplacementBodies, AChainOutsideTheAllowListKeepsTheSVarLabel)
     EXPECT_FALSE(p.spec.bodySupported(p.face));
     EXPECT_TRUE(p.spec.firstUnsupportedBodyApi(p.face).isEmpty());
     EXPECT_EQ(p.spec.label, "Draw.Body");
-    // An event with no row takes no body at all (#2391), so there the body API is the reason.
+    // An event with no row takes no body at all, so there the body API is the reason.
     const Parsed untap =
         parseCard("Event$ Untap | ValidCard$ Card.Self | ReplaceWith$ Body", "DB$ GenericChoice | Choices$ OnlyOne");
     EXPECT_EQ(untap.spec.label, "Untap.GenericChoice");

@@ -187,7 +187,7 @@ TEST(DamageRunchainSpecTest, OnceEffectLineOtherBodiesStayUnread)
 
 TEST(DamageRunchainSpecTest, GainLifeBodyWithNoTailGainsLifeAndDoesNotRetire)
 {
-    // Chant of Vitu-Ghazi (#2780): with no self-exile tail the shield lasts the turn.
+    // Chant of Vitu-Ghazi: with no self-exile tail the shield lasts the turn.
     const EffectReplacementLine read =
         effectReplacementLine(kOnceLine, onceSvars(QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ X")));
     EXPECT_TRUE(read.gainsLife);
@@ -356,7 +356,7 @@ TEST(DamageRunchainSpecTest, DoublingBodyReadsTheFilterShapesTheServerEvaluates)
              "ValidSource$ Card.YouCtrl,Emblem.YouCtrl | ValidTarget$ Permanent,Player | Hellbent$ True",
              // Anthem of Rakdos
              "ValidSource$ Creature.YouCtrl+counters_GE1_P1P1 | ValidTarget$ Permanent,Player", // Uncivil Unrest
-             "ValidTarget$ Player.EnchantedBy",              // Curse of Bloodletting (#3119)
+             "ValidTarget$ Player.EnchantedBy",              // Curse of Bloodletting
              "ValidSource$ Creature.EquippedBy",             // Mjölnir
              "ValidSource$ Instant.YouCtrl,Sorcery.YouCtrl", // Fire Servant
          }) {
@@ -381,7 +381,7 @@ TEST(DamageRunchainSpecTest, DoublingBodyStaysRefusedWhereTheServerCantReadTheFi
               ReplacementSpec::Unsupported);
     // The Countdown Is at One, Lightning, Army of One.
     EXPECT_EQ(twice(QStringLiteral("ValidTarget$ Player.IsRemembered")).kind, ReplacementSpec::Unsupported);
-    // Sawhorn Nemesis: the player its controller chose is read since #4040.
+    // Sawhorn Nemesis: the player its controller chose is read.
     EXPECT_EQ(twice(QStringLiteral("ValidSource$ Card,Emblem | ValidTarget$ Permanent.ChosenCtrl,Player.Chosen")).kind,
               ReplacementSpec::DamageAmountLine);
     // Obosh, the Preypiercer: the CMC filter is read now.

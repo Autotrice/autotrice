@@ -1,4 +1,4 @@
-// T8-759: Phases with a mass AllValid$ selector that leaves out the source (`Other`) and the cards an earlier link
+// Phases with a mass AllValid$ selector that leaves out the source (`Other`) and the cards an earlier link
 // remembered (`!IsRemembered`) - Disciple of Caelus Nin. WontPhaseInNormal$ on the swap form stays manual.
 
 #include <gtest/gtest.h>

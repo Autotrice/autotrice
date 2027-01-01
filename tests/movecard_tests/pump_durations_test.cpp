@@ -1,5 +1,5 @@
 /** @file pump_durations_test.cpp
- *  @brief PUMP-DURATIONS: `Duration$ UntilUntaps`, `AsLongAsControl` and `UntilEndOfCombat` on a Pump. Made-up cards.
+ *  @brief `Duration$ UntilUntaps`, `AsLongAsControl` and `UntilEndOfCombat` on a Pump. Made-up cards.
  *  @ingroup Tests
  */
 

@@ -1,5 +1,5 @@
 /** @file effect_static_remember_combat_test.cpp
- *  @brief An Effect that remembers an offered trigger's event player (`RememberObjects$ TriggeredPlayer`, FX-S4-PLAYER)
+ *  @brief An Effect that remembers an offered trigger's event player (`RememberObjects$ TriggeredPlayer`)
  *         and a combat static that reads it back as `ControlledBy Remembered`; F3-10: an effect's `SpellCast` and
  *         `LandPlayed` triggers that name `ValidCard$ ...IsRemembered`; `DamageDone` triggers on a remembered source
  *         or target; `Phase` triggers on a remembered player; F3-8: delayed triggers that remember the card that set

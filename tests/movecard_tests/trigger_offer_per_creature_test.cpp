@@ -1,5 +1,5 @@
 /** @file trigger_offer_per_creature_test.cpp
- *  @brief Several creatures entering at once under an optional trigger that reads the creature (#3103): one offer
+ *  @brief Several creatures entering at once under an optional trigger that reads the creature: one offer
  *         each, named, and accepted or declined alone. Played with the commands a client sends
  *         (processGameCommand). Uses made-up scripts only.
  *  @ingroup Tests

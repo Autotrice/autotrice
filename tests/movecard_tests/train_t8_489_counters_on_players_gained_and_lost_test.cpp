@@ -321,7 +321,7 @@ TEST_F(PlayerCountersTest, UndoOfTheEnergyGainTakesTheOfferBack)
     ASSERT_EQ(offers(players[0]).size(), 1);
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty());
-    EXPECT_EQ(counterOf(players[0], "energy"), -1); // created by the gain, so gone (#4657)
+    EXPECT_EQ(counterOf(players[0], "energy"), -1); // created by the gain, so gone
 }
 
 TEST_F(PlayerCountersTest, CardCounterValidPlayerJudgesThePermanentController)

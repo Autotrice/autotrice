@@ -1,4 +1,4 @@
-// t8-655: static grants and cost statics. Dash cost reductions are read; the grants and statics below stay manual
+// Static grants and cost statics. Dash cost reductions are read; the grants and statics below stay manual
 // until the server can run them, and each test pins the exact reason so a half-accepted script cannot slip through.
 // Scripts are copies of the card shapes; the checks go through checkSupport only.
 

@@ -12,7 +12,7 @@
 namespace rules
 {
 
-/// Saga chapter offers (SAGA-S2). A Saga has no `T:` lines: its chapters come from `K:Chapter`, and an offered token
+/// Saga chapter offers. A Saga has no `T:` lines: its chapters come from `K:Chapter`, and an offered token
 /// names what it runs by an index no `T:` line can have. Indexes below `kChapterOfferBase` are real trigger indexes.
 constexpr int kReadAheadOffer = 998;    ///< "choose a chapter to start on" (a Read ahead Saga as it enters)
 constexpr int kLoreOffer = 999;         ///< "add a lore counter" (as the Saga enters, after its controller's draw step)

@@ -1,4 +1,4 @@
-// t8-038: the shared cost-part reader. `Mana<...>` is mana and joins the mana cost (a `\NumTimes` repeat is
+// The shared cost-part reader. `Mana<...>` is mana and joins the mana cost (a `\NumTimes` repeat is
 // multiplied out only when its count is a literal); the kinds nothing pays yet stay manual with the trigger-cost
 // reason instead of running free. Scripts are made-up cards.
 
@@ -105,11 +105,11 @@ TEST(T8CostPartsTriggerCost, AnnouncedXThroughAManaPart)
 
 TEST(T8CostPartsTriggerCost, ChoiceOfTwoPaymentsIsReadOnlyForTheTriggerCost)
 {
-    // t8-838: Forage is a choice between two payments; the server asks which when it pays a trigger's own cost.
+    // Forage is a choice between two payments; the server asks which when it pays a trigger's own cost.
     const UnlessSpec forage = specOf("Forage");
     EXPECT_TRUE(forage.isSupported()) << forage.unsupported.join(',').toStdString();
     EXPECT_EQ(forage.paymentLinks().size(), 1);
-    // Beholding one card is one ChooseCard over the hand and the battlefield since #2543; beholding more stays manual.
+    // Beholding one card is one ChooseCard over the hand and the battlefield; beholding more stays manual.
     const UnlessSpec behold = specOf("Behold<1/Dragon>");
     EXPECT_TRUE(behold.isSupported()) << behold.unsupported.join(',').toStdString();
     EXPECT_EQ(behold.paymentLinks().size(), 1);
@@ -118,7 +118,7 @@ TEST(T8CostPartsTriggerCost, ChoiceOfTwoPaymentsIsReadOnlyForTheTriggerCost)
 
 TEST(T8CostPartsTriggerCost, CollectEvidenceTakesACountedAmount)
 {
-    // The amount is worked out when the cost is paid, like PayLife<X> (#4219), also after another supported part.
+    // The amount is worked out when the cost is paid, like PayLife<X>, also after another supported part.
     const char *counted = "SVar:X:Count$Valid Artifact.YouCtrl\n";
     for (const char *cost : {"CollectEvidence<X>", "ExileAnyGrave<1/Card.TriggeredNewCard> CollectEvidence<X>"}) {
         const UnlessSpec spec = specOf(cost, counted);
@@ -140,7 +140,7 @@ TEST(T8CostPartsTriggerCost, RememberedPicksStayManual)
 TEST(T8CostPartsTriggerCost, ACounterSelectorStaysManualAndTheTriggeredAttackerIsRead)
 {
     expectManual(kAttacks, "RemoveAnyCounter<3/QUEST/Permanent/permanents>");
-    // Saw, read since #3456; attached_by_trigger_test pays it. An unknown word beside it still refuses the cost.
+    // Saw, read; attached_by_trigger_test pays it. An unknown word beside it still refuses the cost.
     EXPECT_TRUE(triggerSupported(kAttacks, "AB$ Draw | Cost$ Sac<1/Permanent.Other+NotDefinedTriggeredAttacker/"
                                            "permanent other than the triggered attacker or CARDNAME>"));
     expectManual(kAttacks, "Sac<1/Permanent.Other+NotDefinedParentTarget/another permanent>");

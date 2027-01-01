@@ -471,7 +471,7 @@ checkParams(const ScriptAbility &trigger, TriggerSpec &spec, const QString &mode
 /// The combat-reference properties a trigger selector may name but no server path fills a fact for yet (goad,
 /// enlist, the attack requirement: CardFacts::combat goadedKnown / enlistedKnown / hadToAttackKnown). The matcher
 /// answers them Unknown in every real game, so a trigger reading one would be counted automated and never offered:
-/// it keeps a reason until the facts are filled (#2426).
+/// it keeps a reason until the facts are filled.
 /// @p goadFilled: the caller judges facts that carry `IsGoaded` from the server's goad fill: battlefield attackers
 /// (Attacks, AttackersDeclared), and damage sources (DamageDone), whose goad buffs and statics are read the same way.
 inline QStringList unfilledCombatProps(const ValidSelector &selector, bool goadFilled = false)
@@ -522,7 +522,7 @@ inline void appendSelectorReasons(const ValidSelector &selector, QStringList &ou
 inline ValidSelector cardSelector(const QString &text, TriggerSpec &spec, const QString &key)
 {
     Q_UNUSED(key); // the failing property is what the reason names now; naming the parameter is its own slice
-    // COMBAT-REFS: a trigger's card selector reads the combat-reference forms the facts can answer
+    // a trigger's card selector reads the combat-reference forms the facts can answer
     // (gotBlockedThisTurn, blockingSource, ...). A form no server fact fills yet (IsGoaded, enlisted,
     // hadToAttackThisCombat) keeps its reason through appendSelectorReasons, so the trigger is reported manual.
     const ValidSelector selector = ValidSelector::parse(text.trimmed(), {.allowCombatRefs = true});

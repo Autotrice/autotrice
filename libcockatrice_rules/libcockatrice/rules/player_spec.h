@@ -11,7 +11,7 @@ namespace rules
 {
 
 /**
- * PLAYER-SUBJECTS S1: the player-valued `Defined$` forms the server resolves, parsed once. The server reads it in
+ * The player-valued `Defined$` forms the server resolves, parsed once. The server reads it in
  * definedresolver::resolvePlayers. Parse-time only: no state, nothing to serialize or undo. A form the parser does
  * not know is Unsupported and the resolver refuses it (it never means "every opponent").
  */
@@ -100,8 +100,8 @@ struct PlayerSpec
         /// `OppNonTriggeredTarget`: the trigger controller's opponents except the player the damage went to ("each
         /// other opponent"). Several players, so it is not a usesTriggered() form (ChangeZone wants one player).
         OppNonTriggeredTarget,
-        /// ENCHANTED-PLAYER: `EnchantedPlayer` (or `Player.EnchantedBy`), a Curse's directly-attached player
-        /// (enchantedPlayerId, PR #665). Forge's card scripts use this only on `K:Enchant:Player` Auras; one never also
+        /// `EnchantedPlayer` (or `Player.EnchantedBy`), a Curse's directly-attached player
+        /// (enchantedPlayerId). Forge's card scripts use this only on `K:Enchant:Player` Auras; one never also
         /// has a host permanent (server_card.h's enchantedPlayerId and parentCard are mutually exclusive), so there is
         /// no fallback.
         EnchantedPlayer,
@@ -267,7 +267,7 @@ struct PlayerSpec
     {
         return kind == Kind::Opponents;
     }
-    /// review-G1 (#4426): true for a form built on the opponents and narrowed by a property
+    /// review-G1: true for a form built on the opponents and narrowed by a property
     /// (`Opponent.withMoreLandsThanYou`, `Opponent.IsCorrupted`, `OppNonRememberedController`), not the plain
     /// every-opponent words: the chooser gates and the server's chooser reader both refuse it.
     bool isNarrowedOpponents() const
@@ -285,9 +285,9 @@ struct PlayerSpec
     /// top card of one player's library. Returns the player form <P> (which namesOnePlayer accepts), or an empty
     /// string for any other `Defined$` value. <P> says whose library the card comes from, not who acts on it.
     static QString topOfLibraryPlayer(const QString &defined);
-    /// OWNED-BY: true for the forms matchesOwner answers; any other form stays unsupported in `OwnedBy <spec>`.
+    /// True for the forms matchesOwner answers; any other form stays unsupported in `OwnedBy <spec>`.
     bool namesOwner() const;
-    /// OWNED-BY: whether the owner the facts name is one of the players this spec names, with the same meaning the
+    /// Whether the owner the facts name is one of the players this spec names, with the same meaning the
     /// words have everywhere else. Unknown (never No) when the facts don't carry the owner or an id the spec reads.
     Match matchesOwner(const CardFacts &facts) const;
 };

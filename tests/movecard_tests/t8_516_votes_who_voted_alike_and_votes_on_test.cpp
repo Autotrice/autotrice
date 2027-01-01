@@ -1,5 +1,5 @@
 /** @file t8_516_votes_who_voted_alike_and_votes_on_test.cpp
- *  @brief T8-516: a vote over cards judges "you" as the effect's controller (not the voter), and reads the zone
+ *  @brief A vote over cards judges "you" as the effect's controller (not the voter), and reads the zone
  *         `Zone$` names (a graveyard), so Council's Judgment and Custodi Squire play. Scripts are made up.
  *  @ingroup Tests
  */

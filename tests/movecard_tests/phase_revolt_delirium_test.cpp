@@ -1,5 +1,5 @@
 /** @file phase_revolt_delirium_test.cpp
- *  @brief TRIG-PHASE: Revolt$ True and Delirium$ True intervening-ifs on Mode$ Phase triggers. Scripts
+ *  @brief Revolt$ True and Delirium$ True intervening-ifs on Mode$ Phase triggers. Scripts
  *         are made-up cards in Forge syntax.
  *  @ingroup Tests
  */

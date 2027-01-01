@@ -13,7 +13,7 @@
 // (`Defined$ Self`) or the link's target (`ValidTgts$ Creature.attacking`). `Attacking$ True` lets the controller pick
 // any other player or planeswalker; `Attacking$ Player.OpponentOf CardController` is the same pick, since every other
 // player is an opponent (no teams). Battles are not offered.
-// `Defined$ Remembered` is read in one chain only (MADE-CARD-ATTACKING, makeCardEntersAttacking in make_card.cpp): the
+// `Defined$ Remembered` is read in one chain only (makeCardEntersAttacking in make_card.cpp): the
 // `MakeCard | RememberMade$ True` just before it conjures its card onto the battlefield, which enters combat attacking
 // the player the controller picks. Reassigning blockers (`Blockers$`) and every other value stay manual.
 
@@ -97,7 +97,7 @@ checkChangeCombatants(const ScriptAbility &ability, bool playerChosen, const QMa
             reasons.append(QStringLiteral("targets:ChangeCombatants.defined"));
         }
     } else if (defined == QLatin1String("Remembered") && svars && changeCombatantsAfterMadeCard(ability, *svars)) {
-        // MADE-CARD-ATTACKING: the card the MakeCard just before conjured enters combat attacking.
+        // The card the MakeCard just before conjured enters combat attacking.
     } else if (defined != QLatin1String("Self")) {
         // A `Valid <selector>` subject names every matching creature on the battlefield; the handler reselects each
         // attacking one in turn (the shared Defined$ reader, definedresolver::resolveCards).
@@ -125,13 +125,13 @@ void registerRemoveFromCombatChecks(EffectRegistry &registry)
 {
     EffectCheck change;
     change.check = listCheck(checkChangeCombatants);
-    // #2283: the handler reads only the source or the link's target (planChange), never another Defined$ form.
+    // The handler reads only the source or the link's target (planChange), never another Defined$ form.
     change.readsDefined = [](const ScriptAbility &, const QString &) { return false; };
     change.changesBoard = true;
     registry.add(QStringLiteral("ChangeCombatants"), change);
     EffectCheck check;
     check.check = listCheck(checkRemoveFromCombat);
-    // #2283: the handler reads card-valued Defined$ forms only (definedresolver::resolveCards); a player keeps its
+    // The handler reads card-valued Defined$ forms only (definedresolver::resolveCards); a player keeps its
     // reason.
     check.readsDefined = [](const ScriptAbility &, const QString &form) {
         return DefinedSpec::parse(form).isSupported();

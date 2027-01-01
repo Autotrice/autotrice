@@ -326,7 +326,7 @@ void Server::removeClient(Server_ProtocolHandler *client)
     // A session that never completed login (for example one that still owes a password change)
     // has no session id: it was never announced as joined, so it must not be announced as leaving.
     if (data && data->has_session_id()) {
-        // A newer session may already have taken this name (login elsewhere, #2006): the old session then leaves
+        // A newer session may already have taken this name (login elsewhere): the old session then leaves
         // quietly, so the user stays online in every list here and on ISL peers, and keeps their name mapping.
         const QString userName = QString::fromStdString(data->name());
         if (users.value(userName) == client) {
@@ -376,7 +376,7 @@ void Server::externalUserJoined(const ServerInfo_User &userInfo)
     // This function is always called from the main thread via signal/slot.
     clientsLock.lockForWrite();
 
-    // A second login of a user an ISL peer already reported (#2006): the peer no longer sends a user-left for the old
+    // A second login of a user an ISL peer already reported: the peer no longer sends a user-left for the old
     // session, so the old remote user is retired here, without a user-left broadcast, before the new one replaces it.
     Server_AbstractUserInterface *previous = externalUsers.take(QString::fromStdString(userInfo.name()));
     if (previous) {
@@ -512,7 +512,7 @@ void Server::externalRoomSay(int roomId, const QString &userName, const QString 
         qDebug() << "externalRoomSay: unknown channel" << channelId << "for room id=" << roomId << "dropping";
         return;
     }
-    const QString capped = textFromStdString(message.toStdString()); // #4682: another server's cap is not ours to trust
+    const QString capped = textFromStdString(message.toStdString()); // Another server's cap is not ours to trust
     room->say(userName, capped, channelId, false);
 
     if (channelId.isEmpty()) {

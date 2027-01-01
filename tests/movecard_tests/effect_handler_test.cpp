@@ -407,7 +407,7 @@ protected:
     }
 };
 
-// #4677: these three used to be added by the first game that resolved one, while other games read the registry. They
+// These three used to be added by the first game that resolved one, while other games read the registry. They
 // are there before any game now. instance() is const, so the server can't add one later.
 TEST(EffectHandlerRegistryTest, EveryHandlerIsRegisteredBeforeAGameStarts)
 {
@@ -478,9 +478,9 @@ TEST_F(EffectHandlerTest, TapAndUntapAreRegisteredBuiltIns)
     EXPECT_NE(EffectHandlerRegistry::instance().find(QStringLiteral("Untap")), nullptr);
     // Same reasons as before the move into effects/tap_untap.cpp.
     EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse("SP$ Tap | ValidTgts$ Creature")), QStringList{});
-    // TAP-DEFINED: Defined$ Self is read now; a form the resolver does not read keeps a reason naming it.
+    // Defined$ Self is read now; a form the resolver does not read keeps a reason naming it.
     EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse("SP$ Tap | Defined$ Self")), QStringList{});
-    // CHOSEN-STATE (#232) made ChosenCard a read form; ChosenPlayer is still not read.
+    // CHOSEN-STATE made ChosenCard a read form; ChosenPlayer is still not read.
     EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse("SP$ Tap | Defined$ ChosenCard")), QStringList{});
     EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse("SP$ Tap | Defined$ ChosenPlayer")),
               QStringList{QStringLiteral("defined:Tap.ChosenPlayer")});

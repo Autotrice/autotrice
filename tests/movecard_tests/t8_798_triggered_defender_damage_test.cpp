@@ -1,5 +1,5 @@
 /** @file attacks_triggers_test.cpp
- *  @brief Attacks triggers offered when the attackers are confirmed (TRIG-S5b).
+ *  @brief Attacks triggers offered when the attackers are confirmed.
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -118,12 +118,12 @@ const char *kScripts[][2] = {
     {"pinger", "Name:Test Pinger\nManaCost:2\nTypes:Artifact\n"
                "T:Mode$ Attacks | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigDmg\n"
                "SVar:TrigDmg:DB$ DealDamage | Defined$ TriggeredDefendingPlayer | NumDmg$ 3\n"},
-    // PLAYER-SUBJECTS S2 / MINIGAMES-2: Clash's Defined$ picks the attacked player, not any opponent.
+    // Clash's Defined$ picks the attacked player, not any opponent.
     {"clasher", "Name:Test Clasher\nManaCost:2\nTypes:Artifact\n"
                 "T:Mode$ Attacks | ValidCard$ Creature.YouCtrl | TriggerZones$ Battlefield | Execute$ TrigClash\n"
                 "SVar:TrigClash:DB$ Clash | Defined$ TriggeredDefendingPlayer\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // LKI-TRIGGERED: Defined$ TriggeredAttackerLKICopy pumps the attacking creature.
+    // Defined$ TriggeredAttackerLKICopy pumps the attacking creature.
     {"samurai",
      "Name:Test Samurai\nManaCost:1 W\nTypes:Creature Human Samurai\nPT:2/1\n"
      "T:Mode$ Attacks | ValidCard$ Samurai.YouCtrl | Alone$ True | TriggerZones$ Battlefield | Execute$ TrigPump\n"

@@ -22,7 +22,7 @@ struct ScriptAbility;
 /**
  * The replacement gates every automated event goes through: blockingReplacer, eventGate, replacementRefusal and the
  * counter shield check.
- * Part of effect_support.h (#4657); include this header for these helpers alone.
+ * Part of effect_support.h; include this header for these helpers alone.
  */
 namespace effectsupport
 {
@@ -62,7 +62,7 @@ struct DamageParties
     bool combat = false;
 };
 
-/// #4372: what an event is about when it isn't a card, for the lines that name a player, a step or damage.
+/// What an event is about when it isn't a card, for the lines that name a player, a step or damage.
 struct EventSubject
 {
     static EventSubject ofDamage(const QList<DamageParties> &hits)
@@ -130,7 +130,7 @@ struct EventGateResult
     }
 };
 
-/// REPL-STUN: the refusal for an automated RemoveCounter / RemoveCounterAll / MoveCounter / AddOrRemoveCounter link
+/// The refusal for an automated RemoveCounter / RemoveCounterAll / MoveCounter / AddOrRemoveCounter link
 /// that could take a stun counter off a permanent while a face-up `StunRemovalPrevention` line is live (the server
 /// enforces those lines only at the untap step). Empty when the link's counter kind is certainly not stun or nothing
 /// blocks.

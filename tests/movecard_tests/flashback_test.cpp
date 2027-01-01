@@ -1,5 +1,5 @@
 /** @file flashback_test.cpp
- *  @brief Tests for Flashback, Escape and Unearth (ALT-S2): a spell cast from the graveyard is priced with its
+ *  @brief Tests for Flashback, Escape and Unearth: a spell cast from the graveyard is priced with its
  *         alternative cost and, with Flashback, exiled when it leaves the stack; Unearth returns the card with haste
  *         and exiles it at the end step or when it would leave. Scripts are made-up cards.
  *  @ingroup Tests

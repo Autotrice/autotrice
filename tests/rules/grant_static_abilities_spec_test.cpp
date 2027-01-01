@@ -60,7 +60,7 @@ TEST(GrantStaticAbilitiesSpecTest, OtherStaticsStayManual)
 
 TEST(GrantStaticAbilitiesSpecTest, KeywordOnYourTurnIsKeptApart)
 {
-    // Restless Spire, read since #4055: the keyword holds on its controller's turn only, so it is not a plain grant.
+    // Restless Spire, read: the keyword holds on its controller's turn only, so it is not a plain grant.
     const AnimateSpec s = parse(
         kAnimate, {{"St", "Mode$ Continuous | Affected$ Card.Self | AddKeyword$ Flying | Condition$ PlayerTurn"}});
     EXPECT_TRUE(s.isSupported()) << s.unsupported.join(",").toStdString();

@@ -1,5 +1,5 @@
 /** @file t8_685_zone_parameters_on_effects_test.cpp
- *  @brief t8-685: zone parameters on effects. Mana abilities activated from the hand or graveyard
+ *  @brief Zone parameters on effects. Mana abilities activated from the hand or graveyard
  *         (`ActivationZone$` with a cost that exiles the card itself).
  *  @ingroup Tests
  */

@@ -1,6 +1,6 @@
 /** @file changezone_exiled_with_test.cpp
- *  @brief EXILED-WITH: `Defined$ ExiledWith | Origin$ Exile`: the record an exile leaves, the return once the source
- * has left, undo, and the support check. Also `ManaReflected | Valid$ Defined.ExiledWith` reading that record (#2609).
+ *  @brief `Defined$ ExiledWith | Origin$ Exile`: the record an exile leaves, the return once the source
+ * has left, undo, and the support check. Also `ManaReflected | Valid$ Defined.ExiledWith` reading that record.
  *  @ingroup Tests
  */
 
@@ -343,7 +343,7 @@ TEST_F(ChangeZoneExiledWithTest, ReflectedManaIsNotSharedWithAnotherSourceOfTheS
     EXPECT_EQ(pool(players[1], "g"), 0);
 }
 
-// #4660: a record whose address hint points at another Pit (a freed token's address taken by a later card) is still the
+// A record whose address hint points at another Pit (a freed token's address taken by a later card) is still the
 // first Pit's: the second Pit, with the same id and zone-change count, gets nothing from it.
 TEST_F(ChangeZoneExiledWithTest, ReflectedManaIgnoresARecordWhoseAddressHintNowHoldsAnotherCard)
 {
@@ -357,7 +357,7 @@ TEST_F(ChangeZoneExiledWithTest, ReflectedManaIgnoresARecordWhoseAddressHintNowH
     EXPECT_EQ(pool(players[1], "g"), 0);
 }
 
-// #4660: the exile link of a card is found by its serial when the record's address hint is stale.
+// The exile link of a card is found by its serial when the record's address hint is stale.
 TEST_F(ChangeZoneExiledWithTest, TheLinkOfAnExiledCardIsFoundWhenTheRecordsAddressHintIsStale)
 {
     startGame();
@@ -371,7 +371,7 @@ TEST_F(ChangeZoneExiledWithTest, TheLinkOfAnExiledCardIsFoundWhenTheRecordsAddre
     EXPECT_EQ(link->cardId, pit->getId());
 }
 
-// #4660: undoing the cast of an exiled card puts its exiled-with record back with the source's serial, even though the
+// Undoing the cast of an exiled card puts its exiled-with record back with the source's serial, even though the
 // source (a token, here simulated by deleting the card) no longer exists to read it off.
 TEST_F(ChangeZoneExiledWithTest, UndoingACastRestoresTheRecordsSourceSerial)
 {

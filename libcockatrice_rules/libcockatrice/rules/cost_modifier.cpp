@@ -204,7 +204,7 @@ void parseActivator(const QString &text, CostModifier &mod)
     } else if (mod.activatorText == QLatin1String("You")) {
         mod.activator = Activator::You;
     } else if (mod.activatorText == QLatin1String("Player")) {
-        mod.activator = Activator::Any; // W23-1: every player who casts or activates
+        mod.activator = Activator::Any; // Every player who casts or activates
     } else if (PlayerSpec::parse(mod.activatorText).isOpponentsOnly()) {
         mod.activator = Activator::Opponent;
     } else if (mod.activatorText == QLatin1String("You.Active")) {
@@ -453,7 +453,7 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
         mod.reasons.append(QStringLiteral("no-amount"));
     }
 
-    // COST-COND: IsPresent$ / CheckSVar$ / named Condition$ are read by StaticCondition and measured at cast time;
+    // IsPresent$ / CheckSVar$ / named Condition$ are read by StaticCondition and measured at cast time;
     // ValidTarget$ is matched against the arrows. The rest still keeps the modifier manual.
     mod.condition = StaticCondition::parseParams(ability);
     for (const QString &why : mod.condition.reasons) {

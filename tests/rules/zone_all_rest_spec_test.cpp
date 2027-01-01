@@ -1,4 +1,4 @@
-// W21-10 + W21-11 + W24-8: Remaining ChangeZoneAll forms (library, attacking, attached, shuffle, Hurkyl's Recall).
+// Remaining ChangeZoneAll forms (library, attacking, attached, shuffle, Hurkyl's Recall).
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -33,7 +33,7 @@ TEST(ZoneAllRestSpecTest, HurkylsRecallTargetedPlayerOwnIsSupported)
     EXPECT_TRUE(supported("ChangeZoneAll | ValidTgts$ Opponent | ChangeType$ Artifact.TargetedPlayerOwn | "
                           "Origin$ Battlefield | Destination$ Hand"));
     // TargetedPlayerOwn without a player target stays manual.
-    // TargetedPlayerOwn is read relative to the target since J5a (#1499).
+    // TargetedPlayerOwn is read relative to the target since J5a.
     EXPECT_TRUE(supported("ChangeZoneAll | ChangeType$ Artifact.TargetedPlayerOwn | "
                           "Origin$ Battlefield | Destination$ Hand"));
 }

@@ -56,7 +56,7 @@ TEST(TokenAmountSpecTest, OpponentsAttackedCountsDistinctOtherPlayers)
 TEST(TokenAmountSpecTest, UnreadableAmountsStayRefused)
 {
     EXPECT_EQ(reasonsOf("Token | TokenScript$ a | TokenAmount$ X", "SVar:X:Count$CastTotalManaSpent Cave"),
-              QStringList{}); // typed mana-spent totals are read since CS9 (#1608)
+              QStringList{}); // typed mana-spent totals are read since CS9
     EXPECT_EQ(reasonsOf("Mana | Produced$ C | Amount$ X", "SVar:X:Count$NoSuchCount"),
               QStringList{QStringLiteral("expr:Mana.Amount")});
 }
@@ -88,7 +88,7 @@ TEST(TokenAmountSpecTest, RememberedTokensSpareThemselvesInACounterSweep)
 TEST(TokenAmountSpecTest, RememberedTokensAreReadWhenASweepCountsThemIn)
 {
     // The resolve pauses after the Token link and plans the sweep on the real tokens (readsTokensAfterPause;
-    // automated by #1776).
+    // automated).
     const char *sweep =
         "SVar:S:DB$ PutCounterAll | ValidCards$ Wizard.IsRemembered | CounterType$ P1P1 | CounterNum$ 1 | "
         "SubAbility$ C\nSVar:C:DB$ Cleanup | ClearRemembered$ True";
@@ -118,7 +118,7 @@ TEST(TokenAmountSpecTest, TokenSizeFromACountStillWorks)
             .isEmpty());
 }
 
-// Inscription of Insight: the size reads the link's own target since #3032. Without a target it stays refused, below.
+// Inscription of Insight: the size reads the link's own target. Without a target it stays refused, below.
 TEST(TokenAmountSpecTest, TokenSizeReadsItsOwnTarget)
 {
     EXPECT_EQ(reasonsOf("Token | ValidTgts$ Player | TokenOwner$ TargetedPlayer | TokenScript$ a | TokenPower$ Z | "

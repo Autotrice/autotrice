@@ -59,7 +59,7 @@ struct Step
         Counter,
         Handler,
         Regenerate, ///< a regeneration shield replaces the destruction of `card` on `controller`'s battlefield
-        Prevent,    ///< prevention shields on `card` (on `controller`'s battlefield) stop `amount` damage (REPL-S4)
+        Prevent,    ///< prevention shields on `card` (on `controller`'s battlefield) stop `amount` damage
         Umbra,      ///< an Aura with Umbra armor replaces the destruction of `card` (its damage is removed and
                     ///< `umbraAura` is destroyed); not regeneration, so nothing taps (CR 702.89a)
     } kind;
@@ -100,7 +100,7 @@ struct Step
     bool shuffle = false;
     /// LeaveBattlefield: the cards are sacrificed (noted for Mode$ Sacrificed triggers and TurnHistory::sacrifices)
     bool sacrificed = false;
-    /// LeaveBattlefield: the cards are destroyed (a Destroy effect or lethal damage), for Mode$ Destroyed (#2269)
+    /// LeaveBattlefield: the cards are destroyed (a Destroy effect or lethal damage), for Mode$ Destroyed
     bool destroyed = false;
     /// LeaveBattlefield: the player who controls the spell or ability destroying them (-1 unknown), for ValidCauser$
     int causerId = -1;
@@ -133,10 +133,10 @@ struct Step
     /// NamedCounter: RemovePhase$ End of Turn: a rules::TokenEffect::EndStep value (0 for none). The counters this step
     /// really puts on `card` come off again at the next end step, by an end-step duty.
     int removeAction = 0;
-    /// IMPRINT-TOKENS: the tokens this CreateTokens step makes are imprinted on the resolving source permanent, where
+    /// The tokens this CreateTokens step makes are imprinted on the resolving source permanent, where
     /// a later link of the resolve reads them as `Defined$ Imprinted` (`ImprintTokens$ True`).
     bool imprintOnSource = false;
-    /// TOKEN-REMEMBER-SOURCE: the tokens this CreateTokens step makes remember the resolving source permanent
+    /// The tokens this CreateTokens step makes remember the resolving source permanent
     /// (`RememberSource$ True`), so their own static reads that card as `Remembered`.
     bool rememberSourceOnTokens = false;
     /// `TokenRemembered$ ExiledCards`: the cards the cost exiled earlier in the resolve; each token this CreateTokens
@@ -158,7 +158,7 @@ struct Step
     int blockAttackerCardId = -1;
     /// Pump: the until-end-of-turn buffs to add
     QList<EndOfTurnBuff> buffs = {};
-    /// Pump: (player id, card id) of the permanents marked to skip their controller's next untap step (PUMP-HIDDEN-KW)
+    /// Pump: (player id, card id) of the permanents marked to skip their controller's next untap step
     QList<std::pair<int, int>> noUntap = {};
     /// Handler: an effect planned by a registered EffectHandler
     std::shared_ptr<PlannedEffect> effect = {};

@@ -487,7 +487,7 @@ TEST_F(DrawBodyTest, LaterDrawLinkSeesWhatAnEarlierLinksBodyTook)
     EXPECT_EQ(size(players[2], ZoneNames::HAND), hand2);
 }
 
-// #4441: a body that uses no library leaves a later RememberDrawn draw alone.
+// A body that uses no library leaves a later RememberDrawn draw alone.
 TEST_F(DrawBodyTest, BodyWithoutALibraryAllowsALaterRememberedDraw)
 {
     startGame();

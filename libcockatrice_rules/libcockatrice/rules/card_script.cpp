@@ -71,7 +71,7 @@ ScriptAbility::FlagState ScriptAbility::flagState(const QString &key, Qt::CaseSe
 
 namespace
 {
-/// SUPPORT-N (CR 701.41): "support N" puts a +1/+1 counter on each of up to N other target creatures ("other" is the
+/// CR 701.41: "support N" puts a +1/+1 counter on each of up to N other target creatures ("other" is the
 /// source itself, so only a permanent's ability says it; an instant or sorcery may target any creature). Written out
 /// as the targeted form it is, so targeting, the count of targets and the counter placement are the built-in
 /// PutCounter's.
@@ -104,7 +104,7 @@ QString abilityText(const ScriptAbility &ability)
     return text;
 }
 
-/// REPEAT-TARGETED: `RepeatEach | ValidTgts$ ... | RepeatTargeted$ True` (or `DefinedCards$ Targeted`) picks its
+/// `RepeatEach | ValidTgts$ ... | RepeatTargeted$ True` (or `DefinedCards$ Targeted`) picks its
 /// targets on the link itself and then runs the body once per target. Written out as the pair the engine already runs:
 /// a TargetOnly link (the targets, the cost and the description) followed by the RepeatEach over `DefinedCards$
 /// Targeted`. Returns the RepeatEach half's text and rewrites @p ability into the TargetOnly head; empty (and
@@ -155,7 +155,7 @@ QString splitRepeatTargets(ScriptAbility &ability, const QString &eachName)
 /// Bolster$, Adapt$ and similar) keep their own refusal reasons.
 void addImplicitSelfZone(ScriptAbility &ability)
 {
-    // ZONE-SELF: "return this card to its owner's hand", "put this card onto the battlefield" from the battlefield, a
+    // "return this card to its owner's hand", "put this card onto the battlefield" from the battlefield, a
     // graveyard or exile. Searches and picks (ChangeType$, Hidden$, chooser/player params) name their cards another
     // way, and the self exile that is followed by a return of the remembered card keeps its own reading.
     static const QStringList other = {"ValidTgts", "Defined", "ChangeType", "Hidden",    "Choices",  "DefinedPlayer",
@@ -227,7 +227,7 @@ void addImplicitSelf(ScriptAbility &ability)
     ability.params.append({QStringLiteral("Defined"), QStringLiteral("Self")});
 }
 
-/// W23-8: `Radiation` puts radiation counters on players (`Num$` is the amount, `Defined$` defaults to You), which
+/// `Radiation` puts radiation counters on players (`Num$` is the amount, `Defined$` defaults to You), which
 /// is a player-counter PutCounter. Rewritten here so support checks and resolution read the one form.
 /// T5B-API-VILLAINOUS-CHOICE: `VillainousChoice` asks each `Defined$` player (or the player `ValidTgts$` targeted) to
 /// pick one `Choices$` SVar; the picked chain runs for the spell's controller, and `Remembered` names the chooser.
@@ -264,7 +264,7 @@ void canonicalizeAlias(ScriptAbility &ability)
 }
 } // namespace
 
-/// KW-ATTACH-TOKEN: the "when this Equipment enters, create a <token>, then attach this to it" shape shared by Living
+/// The "when this Equipment enters, create a <token>, then attach this to it" shape shared by Living
 /// weapon (CR 702.92a), Job select and For Mirrodin. Written as the enters trigger, the token remembered and the Attach
 /// that puts the source onto it: one resolve chain, so the token is never on the battlefield unattached (a state-based
 /// action would bin a 0/0 Germ). @p prefix keeps each keyword's SVars its own, so two of them on one card do not share
@@ -482,7 +482,7 @@ int CardScript::faceIndex(const QString &name) const
 namespace
 {
 
-/// KW-EARTHBEND: `Earthbend$ N` is "target land you control becomes a 0/0 creature with haste that's still a land; put
+/// `Earthbend$ N` is "target land you control becomes a 0/0 creature with haste that's still a land; put
 /// N +1/+1 counters on it; when it dies or is exiled, return it to the battlefield tapped". Written as the links it
 /// stands for: a permanent Animate (which carries the line's cost and timing), PutCounter, a DelayedTrigger, then the
 /// line's own SubAbility. @p key keeps the SVars of several Earthbend lines on one face apart.
@@ -527,7 +527,7 @@ QString expandEarthbend(CardFace &face, const ScriptAbility &line, const QString
 
 } // namespace
 
-/// t8-721: `Announce$ NumTimes` makes the payer announce a count when the cost is paid, and the script then reads it
+/// `Announce$ NumTimes` makes the payer announce a count when the cost is paid, and the script then reads it
 /// as `NumTimes` without ever defining the SVar. It is the announced number the server records on the card as the paid
 /// X, so it reads as `Count$xPaid` (the same way `SVar:X:Count$xPaid` does).
 void declareAnnouncedCounts(CardFace &face)
@@ -544,7 +544,7 @@ void declareAnnouncedCounts(CardFace &face)
     }
 }
 
-/// T8-297: `Cost$ SubCounter<X/LOYALTY>` makes the payer announce X, and the script may read it as a bare `X` without
+/// `Cost$ SubCounter<X/LOYALTY>` makes the payer announce X, and the script may read it as a bare `X` without
 /// defining the SVar (Dyfed, the Guiding Hand: `TargetMin$ X | TargetMax$ X`). The announced X is what the server
 /// records as the paid X, so the face reads it as `Count$xPaid`, as `SVar:X:Count$xPaid` does. A face that defines X
 /// itself keeps its own definition.
@@ -903,7 +903,7 @@ bool hasCountedCost(const CardFace &face)
     return false;
 }
 
-/// ANNOUNCED-COST: see the call in CardScript::parse.
+/// See the call in CardScript::parse.
 void rewriteAnnouncedCosts(CardFace &face)
 {
     int spellIndex = -1;
@@ -1054,7 +1054,7 @@ void rewriteHandExileDiscount(CardFace &face)
 
 } // namespace
 
-// KW-EVOKE: `K:Evoke:<cost>` (CR 702.74) is a way to cast the spell for <cost> instead of its mana cost, plus a
+// `K:Evoke:<cost>` (CR 702.74) is a way to cast the spell for <cost> instead of its mana cost, plus a
 // triggered ability that sacrifices the permanent when it enters, but only if it was cast that way. The trigger is
 // offered only for an evoked card (`Card.Self+evoked`) and rechecks on resolution (`Condition$ Evoked`), both read
 // from the card. The alternative cost is the generic AlternativeCost static the payer picks with alt_cost.
@@ -1079,7 +1079,7 @@ static void expandEvoke(CardScript &script, const QString & /*text*/)
     }
 }
 
-// t8-638: "as this enters, pay any amount of life" keeps the amount in an SVar (`StoreSVar`) that the card's other
+// "as this enters, pay any amount of life" keeps the amount in an SVar (`StoreSVar`) that the card's other
 // lines read. The permanent holds it as its chosen number, so the SVar reads that. Only for a face that names no
 // number of its own.
 static void expandStoredChosenAmount(CardScript &script, const QString &text)
@@ -1101,7 +1101,7 @@ static void expandStoredChosenAmount(CardScript &script, const QString &text)
     }
 }
 
-// KW-SPECTACLE: `K:Spectacle:<cost>` (CR 702.137) is a way to cast the spell for <cost> if an opponent lost life
+// `K:Spectacle:<cost>` (CR 702.137) is a way to cast the spell for <cost> if an opponent lost life
 // this turn: the generic AlternativeCost static gated by the turn's life-lost count (measured only with automation
 // on).
 static void expandSpectacle(CardScript &script, const QString & /*text*/)
@@ -1122,7 +1122,7 @@ static void expandSpectacle(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-EMERGE: `K:Emerge:<cost>[:<valid>]` (CR 702.119) is a way to cast the spell by sacrificing a creature (or the
+// `K:Emerge:<cost>[:<valid>]` (CR 702.119) is a way to cast the spell by sacrificing a creature (or the
 // <valid> permanent) and paying <cost> reduced by its mana value. The sacrifice is the one pick of the generic
 // AlternativeCost static (Emerge$ marks it); the payment prices the reduction once the pick is made.
 static void expandEmerge(CardScript &script, const QString & /*text*/)
@@ -1144,7 +1144,7 @@ static void expandEmerge(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-MUTATE: `K:Mutate:<cost>` (CR 702.140) is a way to cast a creature spell for <cost>, targeting a non-Human
+// `K:Mutate:<cost>` (CR 702.140) is a way to cast a creature spell for <cost>, targeting a non-Human
 // creature its caster owns; as it resolves it merges with that creature instead of entering. The alternative cost
 // is the generic AlternativeCost static (Mutate$ marks it); the target is the spell's arrow, read on resolution.
 static void expandMutate(CardScript &script, const QString & /*text*/)
@@ -1163,7 +1163,7 @@ static void expandMutate(CardScript &script, const QString & /*text*/)
     }
 }
 
-// BEGINPHASE-OPTIONAL: "You may skip your draw step. If you do, <body>" (a BeginPhase replacement with Optional$)
+// "You may skip your draw step. If you do, <body>" (a BeginPhase replacement with Optional$)
 // is offered as the step begins: an optional Phase trigger whose chain skips the rest of the step (SkipPhase
 // Duration$ CurrentStep) and then runs the line's ReplaceWith$ body. Declining the offer leaves the step.
 static void expandBeginPhaseOptional(CardScript &script, const QString & /*text*/)
@@ -1189,7 +1189,7 @@ static void expandBeginPhaseOptional(CardScript &script, const QString & /*text*
     }
 }
 
-// KW-BLITZ: `K:Blitz:<cost>` (CR 702.152) is a way to cast the spell for <cost> instead of its mana cost. The
+// `K:Blitz:<cost>` (CR 702.152) is a way to cast the spell for <cost> instead of its mana cost. The
 // permanent gains haste, "when this creature dies, draw a card", and is sacrificed at the next end step. Like
 // Evoke, the alternative cost is the generic AlternativeCost static the payer picks with alt_cost (marked Blitz$),
 // which the payment records on the card. Both triggers are offered only for a blitzed card (`Card.Self+blitzed`).
@@ -1232,7 +1232,7 @@ static void expandBlitz(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-DASH: `K:Dash:<cost>` (CR 702.109) is a way to cast the spell from hand for <cost> instead of its mana cost.
+// `K:Dash:<cost>` (CR 702.109) is a way to cast the spell from hand for <cost> instead of its mana cost.
 // The permanent has haste and is returned to its owner's hand at the beginning of the next end step. The cost is
 // the generic AlternativeCost static (marked Dash$, hand only) and the payment records it on the card; the haste
 // and the return are offered only for a dashed card (`Card.Self+dashed`). The return finds the card by what the
@@ -1268,7 +1268,7 @@ static void expandDash(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-IMPENDING (CR 702.176): `K:Impending:<N>:<cost>` is a way to cast the permanent from hand for <cost>; cast so,
+// CR 702.176: `K:Impending:<N>:<cost>` is a way to cast the permanent from hand for <cost>; cast so,
 // it enters with N time counters (the etbCounter keyword, judged on the cast record), is not a creature while it
 // has a time counter, and at the beginning of its controller's end step loses one. The cost is the generic
 // AlternativeCost static (marked Impending$, hand only) and the payment records it on the card, so everything else
@@ -1308,7 +1308,7 @@ static void expandImpending(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-BESTOW: `K:Bestow:<cost>[:<extra>]` (CR 702.103) is a way to cast the spell for <cost> instead of its mana
+// `K:Bestow:<cost>[:<extra>]` (CR 702.103) is a way to cast the spell for <cost> instead of its mana
 // cost; the spell is then an Aura spell with enchant creature. The cost is the generic AlternativeCost static
 // (marked Bestow$, any zone) and the payment records it on the card; the server reads that record to give the spell
 // and the attached permanent the Aura face, and to turn it back into a creature when it is unattached.
@@ -1328,7 +1328,7 @@ static void expandBestow(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-WARP: `K:Warp:<cost>` (CR 702.185) is a way to cast the spell from hand for <cost> instead of its mana cost.
+// `K:Warp:<cost>` (CR 702.185) is a way to cast the spell from hand for <cost> instead of its mana cost.
 // The permanent is exiled at the beginning of the next end step, and its owner may cast it from exile on a later
 // turn. The cost is the generic AlternativeCost static (marked Warp$, hand, or the graveyard through a Warp
 // permission), the payment records it on the card, and the exile is offered only for a warped card
@@ -1376,7 +1376,7 @@ static void expandWarp(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-PROTOTYPE (CR 702.160): `K:Prototype:<cost>:<P>:<T>` is a way to cast the spell from hand for <cost> instead
+// CR 702.160: `K:Prototype:<cost>:<P>:<T>` is a way to cast the spell from hand for <cost> instead
 // of its mana cost; the permanent then has that mana cost (so its colour and mana value) and that power and
 // toughness (CR 718.3b). The cost is the generic AlternativeCost static (marked Prototype$, hand only) and the
 // payment records it on the card; the server reads the prototype values from the keyword while it is recorded.
@@ -1400,7 +1400,7 @@ static void expandPrototype(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-OVERLOAD (CR 702.96): `K:Overload:<cost>` is a way to cast the spell for <cost> instead of its mana cost, and
+// CR 702.96: `K:Overload:<cost>` is a way to cast the spell for <cost> instead of its mana cost, and
 // if you do its text says "each" where it said "target". The cost is the generic AlternativeCost static (marked
 // Overload$ so paying it marks the spell overloaded); the "each" text is stored as an SVar the resolver runs in
 // place of the `SP$` line. A spell with no such form gets neither, so it is cast only the normal way.
@@ -1438,7 +1438,7 @@ static void expandOverload(CardScript &script, const QString &text)
     }
 }
 
-// KW-AWAKEN (CR 702.113): `K:Awaken:<N>:<cost>` is a way to cast the spell for <cost> instead of its mana cost; if
+// CR 702.113: `K:Awaken:<N>:<cost>` is a way to cast the spell for <cost> instead of its mana cost; if
 // it was, put N +1/+1 counters on a land you control and it becomes a 0/0 Elemental creature with haste that's
 // still a land. Written as the generic AlternativeCost static (marked Awaken$ so the payer records the cast as
 // "kicked") and two `Condition$ Kicked` links at the end of the spell's chain. A shape this can't write (a second
@@ -1518,7 +1518,7 @@ static void expandAwaken(CardScript &script, const QString & /*text*/)
     }
 }
 
-// PSEUDO-KICKER: "as an additional cost to cast this spell, you may pay <cost> any number of times" is written as a
+// "as an additional cost to cast this spell, you may pay <cost> any number of times" is written as a
 // self `Mode$ RaiseCost | Type$ Spell | Cost$ <cost> | Amount$ N` static plus `Announce$ N` on the one spell line,
 // with `SVar:N:Number$0` as the placeholder the announce fills. It is not kicker (CR 702.33), so the spell must
 // never count as kicked. Written as `K:RepeatedCost:<cost>` (the payer charges it the announced number of times)
@@ -1561,7 +1561,7 @@ static void expandPseudoKicker(CardScript &script, const QString & /*text*/)
     }
 }
 
-// ANNOUNCED-COST: the same shape with two or more names (`Announce$ N,M`, one RaiseCost static each). One payment
+// The same shape with two or more names (`Announce$ N,M`, one RaiseCost static each). One payment
 // count can't carry several, so each becomes `K:AnnouncedCost:<cost>`, asked as the spell is cast, and its name
 // reads `Count$AnnouncedNumber.<index>`. All names must fit, or the face is left as it was.
 static void expandAnnouncedCost(CardScript &script, const QString & /*text*/)
@@ -1571,7 +1571,7 @@ static void expandAnnouncedCost(CardScript &script, const QString & /*text*/)
     }
 }
 
-// HAND-EXILE-DISCOUNT: the March cycle's "exile any number of <colour> cards from your hand, {2} less each".
+// The March cycle's "exile any number of <colour> cards from your hand, {2} less each".
 static void expandHandExileDiscount(CardScript &script, const QString & /*text*/)
 {
     for (CardFace &face : script.faces) {
@@ -1579,7 +1579,7 @@ static void expandHandExileDiscount(CardScript &script, const QString & /*text*/
     }
 }
 
-// KW-EVOLVE (CR 702.100a): "whenever a creature enters the battlefield under your control, if that creature's
+// CR 702.100a: "whenever a creature enters the battlefield under your control, if that creature's
 // power is greater than this creature's power or that creature's toughness is greater than this creature's
 // toughness, put a +1/+1 counter on this creature". The comparison is the existing `Condition$ Evolve` (the server
 // fills the entering card and the source's P/T); the counter is an ordinary PutCounter.
@@ -1600,7 +1600,7 @@ static void expandEvolve(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-LIVING-WEAPON (CR 702.92a): on entering, make a 0/0 black Phyrexian Germ token and attach this Equipment to
+// CR 702.92a: on entering, make a 0/0 black Phyrexian Germ token and attach this Equipment to
 // it. KW-JOB-SELECT and KW-FOR-MIRRODIN are the same shape with their own token (a 1/1 Hero, a 2/2 red Rebel).
 // The token's stats and abilities come from the token script, not from here.
 static void expandLivingWeapon(CardScript &script, const QString & /*text*/)
@@ -1620,7 +1620,7 @@ static void expandLivingWeapon(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-LIVING-METAL (CR 702.148): "During your turn, this permanent is a creature in addition to its other types."
+// CR 702.148: "During your turn, this permanent is a creature in addition to its other types."
 // The printed type line stays and the existing AddType static adds Creature while its controller's turn it is, so
 // combat, blocking and the printed P/T read a Vehicle as a creature. Only the face that prints the keyword gets
 // the line (a transforming card's back face has its own keywords), and a script that already writes the static
@@ -1645,7 +1645,7 @@ static void expandLivingMetal(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-EXPLOIT (CR 702.110): "when this creature enters, you may sacrifice a creature". Exploit$ marks the sacrifice
+// CR 702.110: "when this creature enters, you may sacrifice a creature". Exploit$ marks the sacrifice
 // so the server notes it for Mode$ Exploited triggers.
 static void expandExploit(CardScript &script, const QString & /*text*/)
 {
@@ -1685,7 +1685,7 @@ static void expandSoulbond(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-FABRICATE (CR 702.123): `K:Fabricate:<N>` (integer N >= 1) is "when this permanent enters, put N +1/+1
+// CR 702.123: `K:Fabricate:<N>` (integer N >= 1) is "when this permanent enters, put N +1/+1
 // counters on it or create N 1/1 colorless Servo artifact creature tokens", a choice made by its controller.
 // Written as the enters trigger and the GenericChoice it stands for; anything else is left for checkKeywords.
 static void expandFabricate(CardScript &script, const QString & /*text*/)
@@ -1728,7 +1728,7 @@ static void expandFabricate(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-CHAMPION (CR 702.72): `K:Champion:<types>` is "when this enters, sacrifice it unless you exile another <type>
+// CR 702.72: `K:Champion:<types>` is "when this enters, sacrifice it unless you exile another <type>
 // you control; when it leaves, return the exiled card". `<types>` is `Creature` or comma-separated creature types.
 // Written as the two triggers and the SVars they stand for; a type that is not a plain word is left for
 // checkKeywords.
@@ -1785,7 +1785,7 @@ static void expandChampion(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-HAND-SELF-COST (CR 702.87, 702.53, 702.57, 702.95): `Level up`, `Transmute`, `Transfigure` and `Reinforce` are
+// CR 702.87, 702.53, 702.57, 702.95: `Level up`, `Transmute`, `Transfigure` and `Reinforce` are
 // activated abilities whose cost discards or sacrifices this card. Written as the ability each stands for; the
 // paid card's mana value is read back through the cost-paid record (`Discarded$` / `Sacrificed$`). A cost that is
 // not plain mana is left for checkKeywords.
@@ -1902,7 +1902,7 @@ static void expandSpecialize(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-GRAVE-SELF-EXILE (CR 702.97): `Scavenge` is a sorcery-speed ability activated from the graveyard whose cost
+// CR 702.97: `Scavenge` is a sorcery-speed ability activated from the graveyard whose cost
 // exiles this card. Written as the ability it stands for; the exiled card's printed power is read back through the
 // cost-paid record. Embalm (CR 702.128a) is written through graveyardTokenCopyAbility, which t8-553a2 (Eternalize)
 // and t8-553b (granted Embalm) reuse; Eternalize (CR 702.129a) goes through the same helper.
@@ -1953,7 +1953,7 @@ static void expandGraveTokenCopy(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-ENCORE (CR 702.141): `K:Encore:<cost>` is "<cost>, exile this card from your graveyard: for each opponent,
+// CR 702.141: `K:Encore:<cost>` is "<cost>, exile this card from your graveyard: for each opponent,
 // create a token copy that attacks that opponent this turn if able. They gain haste. Sacrifice them at the next
 // end step. Activate only as a sorcery." Written as the RepeatEach over opponents it stands for: each pass copies
 // the exiled card (the cost-paid record) with Haste and an end-step sacrifice, and `MustAttackPlayer$` binds
@@ -1988,7 +1988,7 @@ static void expandEncore(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-NINJUTSU (CR 702.49): `K:Ninjutsu:<cost>` is "<cost>, return an unblocked attacker you control to hand: put
+// CR 702.49: `K:Ninjutsu:<cost>` is "<cost>, return an unblocked attacker you control to hand: put
 // this card onto the battlefield from your hand tapped and attacking", an activated ability from the hand. Written
 // as the ChangeZone it stands for; the Return cost part is paid with the usual cost pick (and only an unblocked
 // attacker qualifies), and `Attacking$ True` joins the defender of the attacker returned. Commander ninjutsu
@@ -2025,7 +2025,7 @@ static void expandNinjutsu(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-CUMULATIVE-UPKEEP (CR 702.24): `K:Cumulative upkeep:<cost>[:<description>]` is "at the beginning of your
+// CR 702.24: `K:Cumulative upkeep:<cost>[:<description>]` is "at the beginning of your
 // upkeep, put an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for each age
 // counter on it". Expanded into an Upkeep trigger: PutCounter AGE, then a Sacrifice of the card gated by
 // UnlessCost$ with the synthetic UnlessPerCounter$ AGE (the server multiplies the cost by the age counters, the new
@@ -2070,7 +2070,7 @@ static void expandCumulativeUpkeep(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-CUMULATIVE-UPKEEP-GRANT: `S:Mode$ Continuous | AddKeyword$ Cumulative upkeep:<cost>` gives the affected
+// `S:Mode$ Continuous | AddKeyword$ Cumulative upkeep:<cost>` gives the affected
 // permanents the same upkeep trigger. The keyword is taken out of AddKeyword$ and the grantor's face holds the
 // trigger and its chain, granted through AddTrigger$ (the host's controller pays, Self is the host).
 static void expandCumulativeUpkeepGrant(CardScript &script, const QString & /*text*/)
@@ -2153,7 +2153,7 @@ static void expandCumulativeUpkeepGrant(CardScript &script, const QString & /*te
     }
 }
 
-// KW-ECHO (CR 702.30): `K:Echo:<cost>[:<description>]` is "at the beginning of your upkeep, if this permanent came
+// CR 702.30: `K:Echo:<cost>[:<description>]` is "at the beginning of your upkeep, if this permanent came
 // under your control since your last upkeep, sacrifice it unless you pay its echo cost". The cost is the Echo
 // cost, never the mana cost. Only the cost shapes UnlessSpec reads are kept (so Echo:X stays manual).
 static void expandEcho(CardScript &script, const QString & /*text*/)
@@ -2285,7 +2285,7 @@ static void expandPersistUndying(CardScript &script, const QString &text)
     }
 }
 
-// KW-AFTERLIFE (CR 702.99): `K:Afterlife:<N>` is "when this permanent dies, create N 1/1 white and black Spirit
+// CR 702.99: `K:Afterlife:<N>` is "when this permanent dies, create N 1/1 white and black Spirit
 // creature tokens with flying".
 static void expandAfterlife(CardScript &script, const QString &text)
 {
@@ -2318,7 +2318,7 @@ static void expandAfterlife(CardScript &script, const QString &text)
     }
 }
 
-// KW-SPLIT-SECOND (CR 702.61): while the spell is on the stack, players can't cast spells or activate abilities
+// CR 702.61: while the spell is on the stack, players can't cast spells or activate abilities
 // that aren't mana abilities. Triggered abilities, mana abilities and special actions stay allowed.
 static void expandSplitSecond(CardScript &script, const QString & /*text*/)
 {
@@ -2336,7 +2336,7 @@ static void expandSplitSecond(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-SOULSHIFT (CR 702.95): `K:Soulshift:<N>` is "when this permanent dies, you may return target Spirit card
+// CR 702.95: `K:Soulshift:<N>` is "when this permanent dies, you may return target Spirit card
 // with mana value N or less from your graveyard to your hand".
 static void expandSoulshift(CardScript &script, const QString &text)
 {
@@ -2371,7 +2371,7 @@ static void expandSoulshift(CardScript &script, const QString &text)
     }
 }
 
-// KW-RECOVER (CR 702.84): `K:Recover:<cost>` is "when a creature is put into your graveyard from the
+// CR 702.84: `K:Recover:<cost>` is "when a creature is put into your graveyard from the
 // battlefield, you may pay <cost>. If you do, return this card from your graveyard to your hand. Otherwise, exile
 // this card." The trailing text after a second colon is Forge's description, as for Cumulative upkeep. Only a
 // cost UnlessSpec can ask for is expanded (Garza's Assassin's half-your-life cost stays manual).
@@ -2423,7 +2423,7 @@ static void expandRecover(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-STORM (CR 702.40a): `K:Storm` is "when you cast this spell, copy it for each other spell cast before it this
+// CR 702.40a: `K:Storm` is "when you cast this spell, copy it for each other spell cast before it this
 // turn", by any player. A SpellCast trigger the spell has while on the stack (the same shape SPELLCAST-SELF
 // offers). The count is taken when the spell is cast (TriggerCount$CurrentStormCount), so spells cast in response
 // to the trigger don't add copies.
@@ -2640,7 +2640,7 @@ static void expandReflect(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-GRAVESTORM (CR 702.69a): `K:Gravestorm` is "when you cast this spell, copy it for each permanent put into a
+// CR 702.69a: `K:Gravestorm` is "when you cast this spell, copy it for each permanent put into a
 // graveyard from the battlefield this turn". Storm's SpellCast trigger with the count read from this turn's moves
 // (read when the trigger resolves, so a permanent that dies in response to the trigger adds a copy too).
 static void expandGravestorm(CardScript &script, const QString & /*text*/)
@@ -2662,7 +2662,7 @@ static void expandGravestorm(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-CLASS: each Class face's levels become a gated level-up ability and gated triggers and statics (class_spec.h).
+// Each Class face's levels become a gated level-up ability and gated triggers and statics (class_spec.h).
 static void expandClass(CardScript &script, const QString & /*text*/)
 {
     for (CardFace &face : script.faces) {
@@ -2670,7 +2670,7 @@ static void expandClass(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-PROWESS: each plain `K:Prowess` line is the triggered ability it stands for (CR 702.108), written the way
+// Each plain `K:Prowess` line is the triggered ability it stands for (CR 702.108), written the way
 // Forge scripts it: a noncreature spell cast by this card's controller pumps the card +1/+1 until end of turn.
 // Several instances are separate triggers, each with its own SVar. The generic trigger and Pump paths run it.
 static void expandProwess(CardScript &script, const QString & /*text*/)
@@ -2695,9 +2695,9 @@ static void expandProwess(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-COMBAT-SENTENCE: a printed combat sentence the hidden-keyword reader knows
+// A printed combat sentence the hidden-keyword reader knows
 // (CombatRestriction::fromHiddenKeyword) is the `Mode$ Continuous | AddHiddenKeyword$` static it stands for.
-// KW-DECAYED (CR 702.147): Decayed is "can't block" plus an Attacks trigger that sets up an end-of-combat sacrifice
+// CR 702.147: Decayed is "can't block" plus an Attacks trigger that sets up an end-of-combat sacrifice
 // of itself; each instance has its own SVars, and a second sacrifice of a card that is already gone is a no-op.
 static void expandCombatSentence(CardScript &script, const QString &text)
 {
@@ -2736,7 +2736,7 @@ static void expandCombatSentence(CardScript &script, const QString &text)
     }
 }
 
-// KW-BLOODTHIRST / KW-SUNBURST / KW-RAVENOUS (CR 702.54 / 702.44 / 702.156): enters-with-counters keywords written
+// CR 702.54 / 702.44 / 702.156: enters-with-counters keywords written
 // as the `etbCounter` line the server already applies as the permanent enters, with its own SVars. Each is written
 // only when its whole shape parses and none of its SVar names is already taken by the face (otherwise the keyword
 // stays manual). The lines are collected first and appended after the loop over the keywords.
@@ -2794,7 +2794,7 @@ static void expandCounterEntry(CardScript &script, const QString & /*text*/)
                                   QStringLiteral("DB$ Draw | Defined$ You | NumCards$ 1"));
             } else if (family == QLatin1String("Modular") && !modular && parts.size() == 2 && free(u"ModularPut") &&
                        free(u"ModularCount")) {
-                // KW-MODULAR (CR 702.43): enters with N counters; when it dies, its counters may move onto a target
+                // CR 702.43: enters with N counters; when it dies, its counters may move onto a target
                 // artifact creature. The count is the dying card's counters as last known (TriggeredCard).
                 const QString amount = parts.value(1).trimmed();
                 bool isInt = false;
@@ -2825,7 +2825,7 @@ static void expandCounterEntry(CardScript &script, const QString & /*text*/)
                                                  "CounterNum$ __kw_ModularCount"));
                 addedSvars.insert(keywordSVar(u"ModularCount"), QStringLiteral("TriggeredCard$CardCounters.P1P1"));
             } else if (family == QLatin1String("Graft") && !graft && parts.size() == 2 && free(u"GraftMove")) {
-                // KW-GRAFT (CR 702.58): enters with N counters; whenever another creature enters, a counter may move
+                // CR 702.58: enters with N counters; whenever another creature enters, a counter may move
                 // from this permanent onto it (any controller's creature).
                 bool isInt = false;
                 const int n = parts.value(1).trimmed().toInt(&isInt);
@@ -2857,7 +2857,7 @@ static void expandCounterEntry(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-RIOT (CR 702.136): "this creature enters with your choice of a +1/+1 counter or haste", written the way Forge
+// CR 702.136: "this creature enters with your choice of a +1/+1 counter or haste", written the way Forge
 // scripts it: an enters replacement asking a GenericChoice whose branches put the counter or grant haste. Written
 // for a face with exactly one plain `Riot` line, and only while the face has none of the SVar names (otherwise
 // manual).
@@ -2886,7 +2886,7 @@ static void expandRiot(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-UNLEASH (CR 702.98): "you may have this creature enter with a +1/+1 counter on it. It can't block as long as
+// CR 702.98: "you may have this creature enter with a +1/+1 counter on it. It can't block as long as
 // it has a +1/+1 counter on it." An enters replacement asking a choice between the counter and nothing, plus a
 // static that reads the creature's current counters (so a counter put on it later stops its blocking too). Written
 // for a face with exactly one plain `Unleash` line, and only while the face has none of the SVar names (otherwise
@@ -2917,7 +2917,7 @@ static void expandUnleash(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-TRIBUTE (CR 702.104): "as this creature enters, an opponent of your choice may put N +1/+1 counters on it",
+// CR 702.104: "as this creature enters, an opponent of your choice may put N +1/+1 counters on it",
 // and "when it enters, if tribute wasn't paid, <TrigNotTribute>". Written the way Forge scripts it: an enters
 // replacement asking an opponent a GenericChoice (the counters, or nothing) plus the enters trigger gated on the
 // `tributeDeclined` property the "no counters" branch sets. Written for a face with exactly one `Tribute:N` line (N
@@ -2961,7 +2961,7 @@ static void expandTribute(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-EXALTED: each plain `K:Exalted` line is "whenever a creature you control attacks alone, that
+// Each plain `K:Exalted` line is "whenever a creature you control attacks alone, that
 // creature gets +1/+1 until end of turn". Written the way Forge scripts it, so the generic Attacks trigger
 // (Alone$) and Pump paths run it. Several instances are separate triggers, each with its own SVar.
 static void expandExalted(CardScript &script, const QString & /*text*/)
@@ -2986,7 +2986,7 @@ static void expandExalted(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-INGEST (CR 701.13): each plain `K:Ingest` line is the combat-damage trigger it stands for: that player
+// CR 701.13: each plain `K:Ingest` line is the combat-damage trigger it stands for: that player
 // exiles the top card of their library. Written the way Forge scripts it, so the generic DamageDone trigger path
 // and Dig play it. Several instances are separate triggers, each with its own SVar.
 static void expandIngest(CardScript &script, const QString & /*text*/)
@@ -3012,7 +3012,7 @@ static void expandIngest(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-EXTORT: each plain `K:Extort` line is the spell-cast trigger it stands for: whenever you cast a spell, you may
+// Each plain `K:Extort` line is the spell-cast trigger it stands for: whenever you cast a spell, you may
 // pay {W/B}; if you do, each opponent loses 1 life and you gain that much life. The unless link is the payment
 // (UnlessSwitched$: the drain only happens when it is paid); the gain reads `Count$AFLifeLost`, the life the drain
 // actually took, which the LoseLife link records for the chain. Several instances are separate triggers.
@@ -3044,7 +3044,7 @@ static void expandExtort(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-INCREMENT: each plain `K:Increment` line is the spell-cast trigger it stands for: when you cast a spell that
+// Each plain `K:Increment` line is the spell-cast trigger it stands for: when you cast a spell that
 // cost more mana than this creature's power (the threshold capped at its toughness), put a +1/+1 counter on it.
 // Written the way Forge scripts it, so the generic SpellCast trigger path, the CheckSVar gate and PutCounter play
 // it. Several instances are separate triggers, each with its own SVars.
@@ -3075,7 +3075,7 @@ static void expandIncrement(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-BUSHIDO: `K:Bushido:<N>` is "whenever this creature blocks or becomes blocked, it gets +N/+N
+// `K:Bushido:<N>` is "whenever this creature blocks or becomes blocked, it gets +N/+N
 // until end of turn". Both events share one Pump SVar; AttackerBlocked is offered once per attacker however
 // many creatures block it. Only a plain positive N is expanded; an X amount stays a bare keyword (manual).
 static void expandBushido(CardScript &script, const QString & /*text*/)
@@ -3108,7 +3108,7 @@ static void expandBushido(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-RAMPAGE: `K:Rampage:<N>` is "whenever this creature becomes blocked, it gets +N/+N for each
+// `K:Rampage:<N>` is "whenever this creature becomes blocked, it gets +N/+N for each
 // creature blocking it beyond the first". The count reads the blockers named by the offered AttackerBlocked
 // event. Only a plain positive N is expanded.
 static void expandRampage(CardScript &script, const QString & /*text*/)
@@ -3148,7 +3148,7 @@ static void expandRampage(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-HIDEAWAY (CR 702.75a): `K:Hideaway:<N>` is "when this permanent enters, look at the top N cards of your
+// CR 702.75a: `K:Hideaway:<N>` is "when this permanent enters, look at the top N cards of your
 // library, exile one face down, then put the rest on the bottom in a random order". Written the way Forge scripts
 // it, so the generic ChangesZone trigger path and Dig play it. Several instances (Evercoat Ursine has two
 // Hideaway:3) are separate triggers, each with its own SVar.
@@ -3178,7 +3178,7 @@ static void expandHideaway(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-HAUNT (CR 702.55): `K:Haunt:<SVar>` on a creature is "when this creature enters or the creature it haunts
+// CR 702.55: `K:Haunt:<SVar>` on a creature is "when this creature enters or the creature it haunts
 // dies, <SVar>" plus "when this creature dies, exile it haunting target creature". Written the way Forge scripts
 // it: the entry and the haunt-host triggers both run the card's own SVar, and the exile is a ChangeZone carrying
 // `Haunting$ True` (the server links the exiled card to the target). A Haunt on a spell stays manual: it needs a
@@ -3223,7 +3223,7 @@ static void expandHaunt(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-CIPHER (CR 702.99): a bare `K:Cipher` on an instant or sorcery. After the spell resolves into the graveyard
+// CR 702.99: a bare `K:Cipher` on an instant or sorcery. After the spell resolves into the graveyard
 // its controller may exile it encoded on a creature they control (the Haunt link: the exiled card is linked to the
 // creature). While the card sits in exile, whenever the encoded creature deals combat damage to a player, its
 // controller may cast a copy of the card without paying its mana cost. The encode is untargeted and optional (no
@@ -3259,7 +3259,7 @@ static void expandCipher(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-EPIC (CR 702.50): a bare `K:Epic` on an instant or sorcery with one `SP$` line. As the spell resolves its
+// CR 702.50: a bare `K:Epic` on an instant or sorcery with one `SP$` line. As the spell resolves its
 // controller can't cast spells for the rest of the game (a permanent Effect carrying the CantBeCast static) and the
 // Effect's upkeep trigger copies the spell each of their upkeeps (CopySpellAbility of the remembered spell card,
 // new targets allowed). A copy is a token and doesn't add the Effect again, so it has no epic ability.
@@ -3322,7 +3322,7 @@ static void expandEpic(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-FLANKING: each plain `K:Flanking` line is "whenever a creature without flanking blocks this
+// Each plain `K:Flanking` line is "whenever a creature without flanking blocks this
 // creature, the blocking creature gets -1/-1 until end of turn". AttackerBlockedByCreature offers one event per
 // blocker, so each blocking creature is pumped on its own.
 static void expandFlanking(CardScript &script, const QString & /*text*/)
@@ -3348,7 +3348,7 @@ static void expandFlanking(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-PROVOKE (CR 702.112): each plain `K:Provoke` line is "whenever this creature attacks, you may have target
+// CR 702.112: each plain `K:Provoke` line is "whenever this creature attacks, you may have target
 // creature defending player controls untap and block it if able". Written the way Forge scripts it, so the
 // generic Attacks trigger (OptionalDecider$) and the Untap/MustBlock chain run it. The target is written
 // `ControlledBy TriggeredDefendingPlayer`, the attack event's defending player: `Creature.DefenderCtrl` is only
@@ -3383,7 +3383,7 @@ static void expandProvoke(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-PARTNER-WITH (CR 702.124j): `K:Partner with:<name>[:<short>]` is also "when this creature enters, target
+// CR 702.124j: `K:Partner with:<name>[:<short>]` is also "when this creature enters, target
 // player may search their library for a card named <name>, reveal it, put it into their hand, then shuffle".
 // Written the way Forge scripts a targeted tutor, so the generic ChangesZone trigger and the library search paths
 // run it; the target player is the searcher and may find nothing. A comma in the name is escaped for the `named`
@@ -3421,7 +3421,7 @@ static void expandPartnerWith(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-MOBILIZE (CR 702.181): `K:Mobilize:<N>` is "whenever this creature attacks, create N tapped and attacking 1/1
+// CR 702.181: `K:Mobilize:<N>` is "whenever this creature attacks, create N tapped and attacking 1/1
 // red Warrior tokens; sacrifice them at the beginning of the next end step". Written the way Forge scripts the
 // pieces, so the generic Attacks trigger and Token paths run it. Only a plain positive N is expanded; an X amount
 // or anything extra stays a bare keyword (manual). Several instances are separate triggers.
@@ -3454,7 +3454,7 @@ static void expandMobilize(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-FIREBENDING: `K:Firebending:<N>` is "whenever this creature attacks, add N {R}. Until end of combat, you
+// `K:Firebending:<N>` is "whenever this creature attacks, add N {R}. Until end of combat, you
 // don't lose this mana as steps and phases end". Written the way Forge scripts it, so the generic Attacks trigger
 // and the Mana effect (CombatMana$ True) run it. An amount that can't be read still gets the trigger, with an
 // amount the effect check refuses: a keyword line alone never changes the card's verdict, so without it the card
@@ -3613,7 +3613,7 @@ static void expandAttackTriggers(CardScript &script, const QString &text)
     }
 }
 
-// KW-DOUBLE-TEAM (CR 702.153): each face with a plain `K:Double team` line gets the trigger Forge builds for it:
+// CR 702.153: each face with a plain `K:Double team` line gets the trigger Forge builds for it:
 // when it attacks and is not a token, conjure a duplicate of it into its controller's hand, then both cards
 // perpetually lose the keyword. The keyword line stays, so the face still lists it; the Animate takes it away. A
 // second line is the same keyword (it would only duplicate the trigger), so only the first is expanded.
@@ -3644,7 +3644,7 @@ static void expandDoubleTeam(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-MYRIAD (CR 702.116): each plain `K:Myriad` line is "whenever this creature attacks, for each opponent other
+// CR 702.116: each plain `K:Myriad` line is "whenever this creature attacks, for each opponent other
 // than defending player, you may create a token that's a copy of this creature tapped and attacking that player
 // or a planeswalker they control; exile the tokens at end of combat". Written the way Forge scripts it, so the
 // generic Attacks trigger, RepeatEach over players and CopyPermanent run it. Any parameter is another shape and
@@ -3678,7 +3678,7 @@ static void expandMyriad(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-ENLIST (CR 702.154): each plain `K:Enlist` line is the optional attack cost it stands for: as this creature
+// CR 702.154: each plain `K:Enlist` line is the optional attack cost it stands for: as this creature
 // attacks, you may tap a nonattacking creature you control without summoning sickness; if you do, this creature
 // gets +X/+0 until end of turn, X being the tapped creature's power. Written as Forge's attack-cost static
 // (`Mode$ OptionalAttackCost | Cost$ Enlist`), so the attack-cost offer path runs it; the server resolves it as
@@ -3694,7 +3694,7 @@ static void expandEnlist(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-CASCADE: each plain `K:Cascade` line is the triggered ability it stands for (CR 702.85): when this spell is
+// Each plain `K:Cascade` line is the triggered ability it stands for (CR 702.85): when this spell is
 // cast, its controller exiles from the top of their library until a nonland card with a lesser mana value, may cast
 // it for free, and puts the rest on the bottom at random. Several instances are separate triggers.
 static void expandCascade(CardScript &script, const QString & /*text*/)
@@ -3720,7 +3720,7 @@ static void expandCascade(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-RIPPLE (CR 702.60): `K:Ripple:<N>` is "when you cast this spell, you may reveal the top N cards of your
+// CR 702.60: `K:Ripple:<N>` is "when you cast this spell, you may reveal the top N cards of your
 // library; you may cast spells with the same name from among them without paying their mana costs; put the rest
 // on the bottom". A SpellCast self trigger running `DB$ Ripple`; each instance is its own trigger.
 static void expandRipple(CardScript &script, const QString & /*text*/)
@@ -3746,7 +3746,7 @@ static void expandRipple(CardScript &script, const QString & /*text*/)
     }
 }
 
-// STACK-CASCADE / STACK-STORM: `S:Mode$ Continuous | AffectedZone$ Stack | AddKeyword$ Cascade|Storm` gives the
+// `S:Mode$ Continuous | AffectedZone$ Stack | AddKeyword$ Cascade|Storm` gives the
 // spells it names the cast trigger. The grantor's face holds the trigger and its chain; the server offers it, in
 // the grantor's name, when an affected spell is cast (the same SVar shape an Animate-granted trigger uses). An
 // Effect's static lives in an SVar (`DB$ Effect | StaticAbilities$ GrantCascade|GrantStorm`), so the SVar lines
@@ -3812,7 +3812,7 @@ static void expandStackCascadeStatics(CardScript &script, const QString & /*text
     }
 }
 
-// KW-REBOUND (CR 702.88): a bare `K:Rebound`. The server exiles a spell cast from hand as it resolves and puts a
+// CR 702.88: a bare `K:Rebound`. The server exiles a spell cast from hand as it resolves and puts a
 // REBOUND counter on it (CardEffectResolver, ReboundExile). The card then has an upkeep trigger in exile: clear the
 // marker (so it fires once whether or not the player casts) and offer a free cast. Not cast: it stays in exile.
 static void expandRebound(CardScript &script, const QString & /*text*/)
@@ -3835,7 +3835,7 @@ static void expandRebound(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-PARADIGM (CR 702.192a): a bare `K:Paradigm`. The server exiles the resolving spell and, the first time its
+// CR 702.192a: a bare `K:Paradigm`. The server exiles the resolving spell and, the first time its
 // controller resolves a spell of that name, makes a permanent effect for the rest of the game (controller + name,
 // not tied to any card). The effect's trigger SVar below runs at the beginning of each of that player's first main
 // phases and offers a free cast of a copy. The face has no card-bound trigger: the effect carries it.
@@ -3855,7 +3855,7 @@ static void expandParadigm(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-AMPLIFY (CR 702.38): `K:Amplify:N` is "as this enters, reveal any number of cards from your hand that share a
+// CR 702.38: `K:Amplify:N` is "as this enters, reveal any number of cards from your hand that share a
 // creature type with it; it enters with N +1/+1 counters for each". Written out as the enter prompt line the
 // server asks (ReplacementSpec::EnterPrompt Reveal). A second Amplify is not expanded; checkKeywords refuses it.
 static void expandAmplify(CardScript &script, const QString & /*text*/)
@@ -3887,7 +3887,7 @@ static void expandAmplify(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-SUSPEND (CR 702.62): `K:Suspend:<N>:<cost>` is a hand ability (pay <cost>, exile this card with N time
+// CR 702.62: `K:Suspend:<N>:<cost>` is a hand ability (pay <cost>, exile this card with N time
 // counters; sorcery speed unless the card is an instant or has flash) plus an upkeep trigger the card has while in
 // exile: remove a time counter, and when that removes the last one, its owner may cast it without paying its mana
 // cost. The cast is a Play flagged SuspendCast$, which gives a creature haste while its caster controls it. The
@@ -3910,7 +3910,7 @@ static void expandSuspend(CardScript &script, const QString & /*text*/)
             const QString timeText = rest.left(colon).trimmed();
             const int time = timeText.toInt(&isInt);
             const QString cost = rest.mid(colon + 1).trimmed();
-            // SUSPEND-X (CR 702.62a): `Suspend:X:<cost with X>` with `SVar:X:Count$xPaid`: the player picks X when
+            // CR 702.62a: `Suspend:X:<cost with X>` with `SVar:X:Count$xPaid`: the player picks X when
             // paying the cost and the card enters exile with that many time counters.
             const bool xTime = timeText == QLatin1String("X") &&
                                cost.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QLatin1String("X")) &&
@@ -3955,7 +3955,7 @@ static void expandSuspend(CardScript &script, const QString & /*text*/)
     }
 }
 
-// DELAYED-ABILITY-LINE: an `AB$` / `SP$` / `DB$ DelayedTrigger` line registers its trigger when the ability
+// An `AB$` / `SP$` / `DB$ DelayedTrigger` line registers its trigger when the ability
 // resolves. The trigger offer path reads the trigger line back as an SVar of the face, so the trigger part of the
 // line (without its cost, targets and SubAbility chain) is stored under a synthetic name. Equal lines share one
 // SVar. The line may itself live in an SVar (a SubAbility chain link), so the face's SVars are scanned too.
@@ -4010,7 +4010,7 @@ static void expandNameCardLine(CardScript &script, const QString & /*text*/)
     }
 }
 
-// COPY-ADDED-TRIGGER: the end-step trigger `AtEOTTrig$` gives a token copy is read from the card that made it.
+// The end-step trigger `AtEOTTrig$` gives a token copy is read from the card that made it.
 static void expandCopyAddedTrigger(CardScript &script, const QString &text)
 {
     for (CardFace &face : script.faces) {
@@ -4088,7 +4088,7 @@ CardScript CardScript::parse(const QString &text)
             const int split = value.indexOf(QLatin1Char(':'));
             if (split > 0) {
                 QString svarValue = value.mid(split + 1);
-                // DELAY-S1: inside a delayed trigger's Execute chain, the cards the trigger carries are the chain's
+                // Inside a delayed trigger's Execute chain, the cards the trigger carries are the chain's
                 // remembered set; the server reads both forms as `Remembered` (the last-known-information copy is the
                 // same card object).
                 if (svarValue.contains(QLatin1String("DelayTriggerRemembered"))) {
@@ -4118,7 +4118,7 @@ CardScript CardScript::parse(const QString &text)
         }
     }
     if (script.alternateMode == QLatin1String("Prepare") && script.faces.size() >= 2) {
-        script.faces[1].prepareSpell = true; // PREPARED-1: the inset frame defines the prepare spell
+        script.faces[1].prepareSpell = true; // The inset frame defines the prepare spell
     }
     for (CardFace &face : script.faces) {
         declareRollResults(face);
@@ -4138,7 +4138,7 @@ CardScript CardScript::parse(const QString &text)
                 face.abilities[i] = ScriptAbility::parse(expandEarthbend(face, line, QString::number(i)));
             }
         }
-        // REPEAT-TARGETED: the loop's own targets become a TargetOnly link ahead of the RepeatEach.
+        // The loop's own targets become a TargetOnly link ahead of the RepeatEach.
         for (int i = 0; i < face.abilities.size(); ++i) {
             const QString eachName = keywordSVar(u"RepeatEachTargets") + QString::number(i);
             ScriptAbility line = face.abilities[i];
@@ -4157,7 +4157,7 @@ CardScript CardScript::parse(const QString &text)
                 face.svars.insert(name, abilityText(line));
             }
         }
-        // SUPPORT-N: a Support$ count is written out as targets once the face's SVars are known; the number of
+        // A Support$ count is written out as targets once the face's SVars are known; the number of
         // targets is worked out when targets are picked (TargetMax$ X).
         const auto expandSupportCount = [&face](ScriptAbility &ability) {
             if (!ability.has(QStringLiteral("Support"))) {

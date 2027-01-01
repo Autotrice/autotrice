@@ -74,7 +74,7 @@ TEST(AnnounceX, AnnounceXIsTheAmountTheCostCharged)
     // X paid as life is recorded too.
     EXPECT_TRUE(supported("DealDamage | ValidTgts$ Creature | NumDmg$ X | Cost$ PayLife<X> | Announce$ X",
                           "SVar:X:Count$xPaid\n"));
-    // X taken by a sacrifice of a card with mana value X is the card's mana value: the server records it (t8-377).
+    // X taken by a sacrifice of a card with mana value X is the card's mana value: the server records it.
     EXPECT_TRUE(
         supported("DealDamage | ValidTgts$ Creature | NumDmg$ X | Cost$ 1 R Sac<1/Creature.cmcEQX> | Announce$ X",
                   "SVar:X:Count$xPaid\n"));

@@ -1,4 +1,4 @@
-// RANDOM-PICKS: Random/AtRandom on the choice APIs (Charm, GenericChoice, ChoosePlayer, ChooseNumber): the server
+// Random/AtRandom on the choice APIs (Charm, GenericChoice, ChoosePlayer, ChooseNumber): the server
 // draws the answer itself instead of prompting. Scripts are made-up cards.
 
 #include <QMap>
@@ -123,7 +123,7 @@ TEST(RandomPicks, ZoneMoveRandomFormsStillManual)
         reasonsOf(QStringLiteral("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | "
                                  "ChangeNum$ 2 | AtRandom$ True | DifferentNames$ True"))
             .contains(QStringLiteral("param:ChangeZone.AtRandom")));
-    // RandomOrder$ is read for the bottom of a library (#3754), not for a move to the top.
+    // RandomOrder$ is read for the bottom of a library, not for a move to the top.
     EXPECT_FALSE(reasonsOf(QStringLiteral("SP$ ChangeZone | Defined$ Imprinted | Origin$ Library | "
                                           "Destination$ Library | LibraryPosition$ -1 | RandomOrder$ True"))
                      .contains(QStringLiteral("param:ChangeZone.RandomOrder")));

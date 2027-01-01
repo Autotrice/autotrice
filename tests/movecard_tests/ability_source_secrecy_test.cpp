@@ -1,5 +1,5 @@
 /** @file ability_source_secrecy_test.cpp
- *  @brief #4133: an ability on the stack doesn't say which face-down or hidden card its source has become, except to a
+ *  @brief An ability on the stack doesn't say which face-down or hidden card its source has become, except to a
  *         player who may know it: in the state a reconnect or a late spectator gets, and after an undo. Made-up cards.
  *  @ingroup Tests
  */

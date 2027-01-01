@@ -16,7 +16,7 @@ namespace rules
 
 /**
  * What one `S:Mode$ Continuous | AddAbility$ / AddTrigger$ / AddStaticAbility$ / AddSVar$ ...` line grants, as far as
- * the server understands it (GRANTED-ABILITIES S1: parser only; the server does not run granted lines yet).
+ * the server understands it (parser only; the server does not run granted lines yet).
  *
  * The named SVars live on the **grantor's** face, so every granted line is checked against that face. A line that
  * fails keeps the reason names `checkContinuous` has always reported (`static-param:Continuous.AddAbility.<api>`,
@@ -37,33 +37,33 @@ struct AbilityGrant
     QStringList replacements; ///< SVar names from AddReplacementEffect$
     QStringList addSvars;     ///< names from AddSVar$; fine when each is an SVar of the grantor face
     QStringList unsupported;  ///< stable reasons
-    /// GRANTED-ABILITIES S2: the grant adds only `AB$ Mana` lines the mana path can run for the affected permanent
+    /// the grant adds only `AB$ Mana` lines the mana path can run for the affected permanent
     /// (no triggers, statics, SVars, riders or conditions), so the server runs it.
     bool manaOnly = false;
-    /// CONT-ADDTRIGGER: the grant adds only triggers (AddTrigger$, with at most AddSVar$ beside it), each of which the
+    /// The grant adds only triggers (AddTrigger$, with at most AddSVar$ beside it), each of which the
     /// trigger path can judge; the server offers them for the affected permanent while the static is on.
     bool triggerOnly = false;
-    /// CONT-ADDABILITY: the grant adds only activated abilities (`AB$`, not mana) the activate path can run for the
+    /// The grant adds only activated abilities (`AB$`, not mana) the activate path can run for the
     /// affected permanent: a cost the payer reads, no zone or per-turn limit, a chain the grantor face passes.
     bool activatedOnly = false;
-    /// CONT-GRANTS-2: the AddAbility$ names split by the reader that runs them (mana path, activate path).
+    /// The AddAbility$ names split by the reader that runs them (mana path, activate path).
     QStringList manaAbilities;
     QStringList activatedAbilities;
     /// T5b-CONT-ADDABILITY: every AddAbility$ line is run by one of those readers and none of them is refused (the
     /// granted line's own reasons are empty). The outer line's other keys may still be unsupported: they are the
     /// line's blockers then, not the grant.
     bool abilitiesRun = false;
-    /// CONT-GRANTS-2: the grant adds only AddSVar$ names the grantor face holds and no line, so it changes nothing the
+    /// The grant adds only AddSVar$ names the grantor face holds and no line, so it changes nothing the
     /// rules engine reads (AI hints such as `SVar:HasAttackEffect:TRUE`).
     bool hintOnly = false;
-    /// STATION-ADDSTATIC: every AddStaticAbility$ line is one the server reads as the source's own static while its
+    /// Every AddStaticAbility$ line is one the server reads as the source's own static while its
     /// `Station$ N` threshold holds: keywords, P/T or land plays, on an `AffectedDefined$ Self` Station line.
     bool stationStatics = false;
-    /// GRANT-STATIC: every AddStaticAbility$ line is a keyword or P/T static (never land plays) the server reads as the
+    /// Every AddStaticAbility$ line is a keyword or P/T static (never land plays) the server reads as the
     /// receiver's own static, on a line without `Station$`. The grantor's face holds the names and SVars; "Self",
     /// "You" and "Equipped" in the granted line mean the receiver's.
     bool otherStatics = false;
-    /// GRANT-COST: every AddStaticAbility$ line is a `ReduceCost` / `RaiseCost` mode, on a line without `Station$`,
+    /// Every AddStaticAbility$ line is a `ReduceCost` / `RaiseCost` mode, on a line without `Station$`,
     /// from the battlefield. The server prices spells and abilities with it as the receiver's own cost static ("Self"
     /// is the receiver). Never set together with otherStatics: the keyword and P/T readers do not see these lines.
     bool costStatics = false;
@@ -81,7 +81,7 @@ struct AbilityGrant
     /// R6a: every AddReplacementEffect$ line names an `Event$ ...` replacement the server applies, on a line without
     /// `Station$`, from the battlefield. The replacement readers see it as the receiver's own replacement.
     bool replacementStatics = false;
-    /// CONT-GRANTS-2: the server runs every part of the grant: each AddAbility$ line is a mana or activated line its
+    /// The server runs every part of the grant: each AddAbility$ line is a mana or activated line its
     /// reader runs, each AddTrigger$ line passes, AddStaticAbility$ only as stationStatics or otherStatics (mixed
     /// grants included). AddSVar$ is fine beside them: the granted lines are always read from the grantor face, where
     /// those SVars already are.
@@ -118,14 +118,14 @@ constexpr bool kActivatedGrantsRun = true;
 /// static's `GainsAbilitiesLimitPerTurn$`. 0 means no limit, and a limit on one side does not loosen the other.
 int grantedActivationLimit(int lineLimit, int grantLimit);
 
-/// CONT-GRANTS-2: whether the activate path pays @p costText for a granted ability: a cost v1 pays, or one with a
+/// Whether the activate path pays @p costText for a granted ability: a cost v1 pays, or one with a
 /// single `Sac<N/...>` / `Discard<N/...>` / `Return<N/...>` part the ability-cost picker reads (`Sac<1/CARDNAME>` is
 /// the affected permanent) and the rest v1 pays. A part naming `OriginalHost` (the grantor) is not read. `Q` and
-/// `SubCounter<N/TYPE>` are paid on the receiver (GRANTED-COST); #3026: a counter put on it (`AddCounter<1/M1M1>`)
+/// `SubCounter<N/TYPE>` are paid on the receiver; a counter put on it (`AddCounter<1/M1M1>`)
 /// is not.
 bool grantedCostPayable(const QString &costText);
 
-/// GRANTED-ABILITIES-REST: the line the grantor face's SVar @p svar holds, without a `Secondary$ True` marker (it only
+/// The line the grantor face's SVar @p svar holds, without a `Secondary$ True` marker (it only
 /// says the text is printed elsewhere). `#<n>` names the face's n-th printed ability instead: a gained one.
 ScriptAbility grantedAbilityLine(const CardFace &grantor, const QString &svar);
 
@@ -141,7 +141,7 @@ ScriptAbility grantedAbilityLine(const CardFace &grantor, const QString &svar);
 bool grantedActivationRuns(const CardFace &grantor, const ScriptAbility &line, bool allowLoyalty = false);
 
 /**
- * GRANTED-ABILITIES-REST: `GainsAbilitiesOf$ <selector> | GainsAbilitiesOfZones$ <zones>`: the affected permanent has
+ * `GainsAbilitiesOf$ <selector> | GainsAbilitiesOfZones$ <zones>`: the affected permanent has
  * the activated abilities of every card the selector matches (Necrotic Ooze). Only the battlefield, graveyards and
  * exile are read, and only selectors that need no link between the source and the card. `GainsAbilitiesOfDefined$
  * Self|ChosenCard` names the source or its chosen cards instead, and `GainsValidAbilities$` narrows the gained set

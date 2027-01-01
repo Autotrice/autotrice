@@ -1,5 +1,5 @@
 /** @file choices_namecard_test.cpp
- *  @brief W19-14 + W22-9: ChooseNumber, hand choices, and non-proto choice forms: W19-14 + W22-9: ChooseNumber, hand
+ *  @brief ChooseNumber, hand choices, and non-proto choice forms: W19-14 + W22-9: ChooseNumber, hand
  * choices, and non-proto choice forms Uses made-up scripts only.
  *  @ingroup Tests
  */

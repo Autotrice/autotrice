@@ -1,5 +1,5 @@
 /** @file mana_effect_test.cpp
- *  @brief Tests for SP$ Mana / DB$ Mana (MANA-S9): the support check, adding the mana to the caster's pool on
+ *  @brief Tests for SP$ Mana / DB$ Mana: the support check, adding the mana to the caster's pool on
  *         resolve and undoing it. Scripts are made-up cards.
  *  @ingroup Tests
  */
@@ -313,7 +313,7 @@ TEST_F(ManaEffectTest, CounterPlannedEarlierIsCountedByTheManaAmount)
 }
 } // namespace
 
-/// #2596: the amount is counted before the +1/+1 counter is on, so the server must not add that mana itself.
+/// The amount is counted before the +1/+1 counter is on, so the server must not add that mana itself.
 TEST_F(ManaEffectTest, ManaEqualToPowerAfterACounterFromTheSameAbilityIsLeftToThePlayer)
 {
     startGame();
@@ -342,7 +342,7 @@ TEST_F(ManaEffectTest, RestrictedManaIsAddedAsALot)
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdResolveCard(cmd, rc, ges), Response::RespOk);
     EXPECT_EQ(pool(players[0], "r"), 2);
-    // F4-S5: the restriction is enforced by the ledger now, so no "spend it only" notice is posted.
+    // The restriction is enforced by the ledger now, so no "spend it only" notice is posted.
     for (const GameEventStorageItem *item : ges.getGameEventList()) {
         const GameEvent &event = item->getGameEvent();
         if (event.HasExtension(Event_GameLogNotice::ext)) {

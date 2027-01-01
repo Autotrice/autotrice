@@ -182,7 +182,7 @@ struct Parser
         static const QSet<QString> permanent = {"Self",           "Targeted",  "TriggeredCard", "TriggeredCardLKICopy",
                                                 "TriggeredCards", "Remembered"};
         static const QSet<QString> spell = {"TriggeredSpellAbility", "Targeted"};
-        // STACK-OBJECTS: another spell or ability on a stack, a remembering, or the ability that spawned this link.
+        // Another spell or ability on a stack, a remembering, or the ability that spawned this link.
         static const QSet<QString> stack = {"TriggeredSourceSA", "Parent", "Remembered"};
         // Q5a: a Clone names the card it copies from more places than a CopyPermanent does (cards an earlier link
         // remembered, imprinted or chose), and never a batch (`TriggeredCards`).
@@ -202,11 +202,11 @@ struct Parser
             }
         }
         const bool shared = CopySpec::isSubjectForm(value);
-        // STACK-OBJECTS: `ValidStack <selector>` names stack objects; the selector is judged by the resolve.
+        // `ValidStack <selector>` names stack objects; the selector is judged by the resolve.
         const bool validStackForm =
             spec.api == CopySpec::Api::CopySpellAbility && subject.kind == DefinedSpec::StackObject &&
             subject.stackRef == DefinedSpec::StackRef::ValidStack && subject.selectorErrors.isEmpty();
-        // SPAWNER-REF: `Spawner>TriggeredSpellAbility` names the spell that spawned a reflex trigger, read from
+        // `Spawner>TriggeredSpellAbility` names the spell that spawned a reflex trigger, read from
         // the spawning trigger's record the offer carries.
         const bool spawnerSpell = spec.api == CopySpec::Api::CopySpellAbility && subject.spawner &&
                                   subject.kind == DefinedSpec::StackObject &&
@@ -278,7 +278,7 @@ struct Parser
             spec.duration = CopySpec::Duration::UntilHostLeavesPlay;
         } else if (value.compare(QLatin1String("UntilFacedown"), Qt::CaseInsensitive) == 0 &&
                    spec.api == CopySpec::Api::Clone) {
-            // T8-511: the copy ends when the permanent is turned face down (the turn-up path reads it; the ordinary
+            // The copy ends when the permanent is turned face down (the turn-up path reads it; the ordinary
             // Clone handler still refuses it, as it has no face-down hook).
             spec.duration = CopySpec::Duration::UntilFaceDown;
         } else {
@@ -300,7 +300,7 @@ struct Parser
         // SELX: a targeted copy reads the SVar its selector names (`Creature.cmcLEX`), which the server works out
         // from the ability's SVar when it reads the legal targets. Other selector slots (Choices$, CloneTarget$)
         // have no X binding, so they keep the plain parse.
-        // COMBAT-REFS: a CopyPermanent targets a battlefield permanent, whose combat entry the target picker fills
+        // A CopyPermanent targets a battlefield permanent, whose combat entry the target picker fills
         // (`Creature.attacking TriggeredAttackedTarget`), so its target may read them.
         out = allowX ? ValidSelector::parseWithSVars(text, &svars, allowCombatRefs)
                      : ValidSelector::parse(text, {.allowCombatRefs = allowCombatRefs});
@@ -736,7 +736,7 @@ struct Parser
             defined(value);
         } else if (key == QLatin1String("ValidTgts")) {
             spec.validTgts = value;
-            // COPY-SPELL: a copied ability's source may be a card or an emblem. The server's stack objects all come
+            // A copied ability's source may be a card or an emblem. The server's stack objects all come
             // from cards, so the Emblem alternative is read as one that never matches rather than as an unknown
             // selector.
             QString cards = value;
@@ -754,7 +754,7 @@ struct Parser
         } else if (key == QLatin1String("DefinedName")) {
             definedName(value);
         } else if (key == QLatin1String("ValidSupportedCopy")) {
-            // POOL-COPY: the copy source is picked from the card scripts by a selector (Momir, Pool of Vigorous
+            // The copy source is picked from the card scripts by a selector (Momir, Pool of Vigorous
             // Growth). Only a random pick (RandomCopied$ True, one card) is run; a chosen pick stays manual.
             spec.validSupportedCopy = value;
         } else if (key == QLatin1String("RandomCopied")) {
@@ -1100,7 +1100,7 @@ bool CopySpec::numCopiesComputable() const
            !n.usesTriggeredSpell() && !n.usesTriggeredDefendingPlayer() && !n.usesTriggeredPlayer();
 }
 
-/// COPY-PLAYER-TARGET: `ValidTgts$ Player | Defined$ Valid Creature.TargetedPlayerCtrl` targets a player and copies
+/// `ValidTgts$ Player | Defined$ Valid Creature.TargetedPlayerCtrl` targets a player and copies
 /// that player's cards. The arrow is a player, not a card, so the card selector never reads it; the copy handler
 /// matches the cards with the targeted player set.
 bool CopySpec::targetsPlayerOfDefined() const
@@ -1121,7 +1121,7 @@ bool CopySpec::isSubjectForm(const QString &value)
     }
     const DefinedSpec subject = DefinedSpec::parse(value);
     switch (subject.kind) {
-        // T6-COPY-SUBJECT: the card-valued subject forms the shared reader names and a copy can act on: the host of
+        // The card-valued subject forms the shared reader names and a copy can act on: the host of
         // the source's attachment, an earlier link's chosen / imprinted / remembered / sacrificed card, this link's
         // own or the previous link's target, and the cards a selector names.
         case DefinedSpec::Enchanted:
@@ -1163,13 +1163,13 @@ enum class RememberedTail
 {
     None,
     CountersOnly,
-    /// T8-593: a Goad / Animate link that names the tokens (`Defined$ Remembered`). The resolve pauses before it and
+    /// A Goad / Animate link that names the tokens (`Defined$ Remembered`). The resolve pauses before it and
     /// plans it in the resumed segment, once the tokens exist and are remembered (the Token link's TOKEN-MEMORY path).
     Paused,
     Other
 };
 
-/// t8-927: true for a link whose only read of the remembered tokens is `ConditionDefined$ Remembered` with a
+/// True for a link whose only read of the remembered tokens is `ConditionDefined$ Remembered` with a
 /// `ConditionPresent$ Card.<Type>` test (one capitalised type word, no count compare, no other condition key).
 static bool gatesOnRememberedType(const ScriptAbility &link)
 {

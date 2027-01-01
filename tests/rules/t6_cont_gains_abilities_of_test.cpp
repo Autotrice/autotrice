@@ -48,7 +48,7 @@ TEST(T6ContGainsAbilitiesOfTest, EveryKeyTheGainReadsIsQuiet)
 
 TEST(T6ContGainsAbilitiesOfTest, AnUnreadSiblingKeyNamesOnlyItself)
 {
-    // The gain reads ManaConversion$ (#3750), but not this value: the keys it did read stay quiet.
+    // The gain reads ManaConversion$, but not this value: the keys it did read stay quiet.
     const QStringList reasons =
         reasonsOf(kGains + QStringLiteral("GainsAbilitiesOf$ Creature | GainsValidAbilities$ Activated | "
                                           "ManaConversion$ Nonsense"));

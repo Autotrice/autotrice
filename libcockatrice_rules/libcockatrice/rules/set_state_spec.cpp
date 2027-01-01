@@ -122,7 +122,7 @@ bool SetStateSpec::parseAbility(const CardFace *face, const ScriptAbility &line,
     } else if (out.defined == QLatin1String("Targeted") || out.defined == QLatin1String("ParentTarget")) {
         out.target = Targeted;
     } else {
-        // Enchanted, Equipped and Remembered are read by the server's Defined$ resolver (TARGETS-NONE-2).
+        // Enchanted, Equipped and Remembered are read by the server's Defined$ resolver.
         out.target = Other;
         const DefinedSpec named = DefinedSpec::parse(out.defined);
         if (!named.isSupported() || named.kind == DefinedSpec::Self ||
@@ -234,7 +234,7 @@ bool SetStateSpec::parseAbility(const CardFace *face, const ScriptAbility &line,
         } else if (key == QLatin1String("Secondary")) {
             out.meldSecondary = value;
         } else if (key == QLatin1String("TargetMin") || key == QLatin1String("TargetMax")) {
-            // TGT-COUNT-BOUNDS: SetState turns every arrowed permanent over, so several arrows are read. The shared
+            // SetState turns every arrowed permanent over, so several arrows are read. The shared
             // reader judges the bounds: an integer pair must make sense, and an amount (`X`, `Count$...`) must be
             // one the face's SVars can count. Without a face the SVars are unknown (the resolve side already has
             // the chosen arrows); the audit judges them with the face.
@@ -245,7 +245,7 @@ bool SetStateSpec::parseAbility(const CardFace *face, const ScriptAbility &line,
                 out.reasons.append(QStringLiteral("targets:many"));
             }
         } else if (key == QLatin1String("Choices")) {
-            // SETSTATE-CHOICES: `Choices$ <selector>` picks the face-down permanent to turn face up instead of
+            // `Choices$ <selector>` picks the face-down permanent to turn face up instead of
             // targeting it (Bustle, Ugin's Mastery). Only the turn-up mode has a pick in the server's plan; a
             // transform/flip/turn-down with Choices stays manual. The selector's own unsupported terms stay
             // `valid:<term>`, like a target's.

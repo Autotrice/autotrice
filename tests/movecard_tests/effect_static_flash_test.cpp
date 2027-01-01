@@ -1,5 +1,5 @@
 /** @file effect_static_flash_test.cpp
- *  @brief CAST-FLASH-EFFECT: an Effect hosting `Mode$ CastWithFlash` lets its controller cast at instant speed.
+ *  @brief An Effect hosting `Mode$ CastWithFlash` lets its controller cast at instant speed.
  *  @ingroup Tests
  */
 

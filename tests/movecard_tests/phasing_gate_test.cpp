@@ -1,5 +1,5 @@
 /** @file phasing_gate_test.cpp
- *  @brief #4367: one phasing existence gate for rules reads of the battlefield (CR 702.26b).
+ *  @brief One phasing existence gate for rules reads of the battlefield (CR 702.26b).
  *         Aetherling, Crucible of Worlds and a source scan that keeps new raw table walks out.
  *  @ingroup Tests
  */
@@ -263,7 +263,7 @@ protected:
     }
 };
 
-// #4191 / #4367: Aetherling's own exile ability does nothing to it once it has phased out.
+// Aetherling's own exile ability does nothing to it once it has phased out.
 TEST_F(PhasingGateTest, AetherlingsExileAbilityDoesNothingWhenItsSourcePhasedOut)
 {
     NEED_FORGE();
@@ -294,7 +294,7 @@ TEST_F(PhasingGateTest, AetherlingsExileAbilityDoesNothingWhenItsSourcePhasedOut
     })) << notices.join(" | ").toStdString();
 }
 
-// #4350 / #4367: a phased-out Crucible of Worlds grants no permission to play lands from the graveyard.
+// A phased-out Crucible of Worlds grants no permission to play lands from the graveyard.
 TEST_F(PhasingGateTest, PhasedOutCrucibleOfWorldsGrantsNoGraveyardLandPlay)
 {
     NEED_FORGE();
@@ -318,7 +318,7 @@ TEST_F(PhasingGateTest, PhasedOutCrucibleOfWorldsGrantsNoGraveyardLandPlay)
     EXPECT_TRUE(hasForest(players[0]->getPlayerId()));
 }
 
-// #4367 review: Remembered cards may belong to another player. Untapping them must act on their own controller's
+// Remembered cards may belong to another player. Untapping them must act on their own controller's
 // battlefield, never on the caster's card that happens to share the card id.
 TEST_F(PhasingGateTest, UntapRememberedUntapsTheCardsOwnController)
 {
@@ -344,7 +344,7 @@ TEST_F(PhasingGateTest, UntapRememberedUntapsTheCardsOwnController)
     EXPECT_TRUE(ownBear->getTapped()) << "the caster's card with the same id was not touched";
 }
 
-// #4367 review: a Sneak-Attack-style sacrifice duty finds nothing while its creature is phased out at the end step.
+// A Sneak-Attack-style sacrifice duty finds nothing while its creature is phased out at the end step.
 TEST_F(PhasingGateTest, AnEndStepDutySkipsAPhasedOutPermanent)
 {
     startGame();
@@ -369,7 +369,7 @@ TEST_F(PhasingGateTest, AnEndStepDutySkipsAPhasedOutPermanent)
     EXPECT_TRUE(game->getEndStepDuties().isEmpty()) << "the duty is spent without finding the phased-out card";
 }
 
-// PHASING-GATE GUARD: every rules read of the battlefield goes through the one existence gate (permanentsOf,
+// GUARD: every rules read of the battlefield goes through the one existence gate (permanentsOf,
 // onBattlefield or tableCardsOf). A raw table walk or id lookup in a file outside the allowlist fails this scan.
 namespace gate_guard
 {

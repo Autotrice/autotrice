@@ -1,4 +1,4 @@
-// T8-273 (part 3 of 3): Trigger parameters: Static. A `Static$ True` trigger resolves inside its event, without the
+// Trigger parameters: Static. A `Static$ True` trigger resolves inside its event, without the
 // stack, when its chain asks nothing. Part 3 covers the AbilityCast, Attached, Attacks and BecomeMonarch events
 // (Vodalian War Machine, Metamorphic Alteration, Territorial Hellkite, Palace Jailer). Always stays manual: it is a
 // state trigger whose condition is checked again after a run, so a chain that leaves it true would run per command
@@ -133,7 +133,7 @@ TEST(T8_273TriggerParametersStaticP3, AlwaysLibraryGateStaysManual)
 
 TEST(T8_273TriggerParametersStaticP3, AlwaysDefinedPlayerNeedsARememberedPlayer)
 {
-    // Miss Highwater: the counter count is read (t8-771), but only of a player the hosting Effect remembers.
+    // Miss Highwater: the counter count is read, but only of a player the hosting Effect remembers.
     EXPECT_FALSE(runsStatic(kAlwaysDefined));
     const QStringList reasons = effectReasonsFor(kAlwaysDefined, kHighwaterChain, false);
     EXPECT_TRUE(reasons.contains(staticReason(QStringLiteral("Always")))) << reasons.join(",").toStdString();
@@ -154,7 +154,7 @@ TEST(T8_273TriggerParametersStaticP3, AttachedBookkeepingRuns)
 TEST(T8_273TriggerParametersStaticP3, AttachedCloneUntilUnattachedIsReadNow)
 {
     // Metamorphic Alteration: a Clone lasting UntilUnattached is a duration the copy handler reverts now (T8-506,
-    // Server_Game::endSourceTempCopies); the card still waits for its ChooseCard replacement (t8-411).
+    // Server_Game::endSourceTempCopies); the card still waits for its ChooseCard replacement.
     EXPECT_TRUE(runsStatic(kAttached));
     const QStringList reasons = reasonsFor(kAttached, kCloneEnchanted);
     EXPECT_FALSE(reasons.contains(QStringLiteral("duration:UntilUnattached"))) << reasons.join(",").toStdString();

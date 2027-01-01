@@ -18,7 +18,7 @@ struct CardFace;
 }
 
 /**
- * Saga chapters as offers (SAGA-S2). Everything is generic: a face is a Saga when its script has a supported
+ * Saga chapters as offers. Everything is generic: a face is a Saga when its script has a supported
  * `K:Chapter` line, and each chapter runs the SVar that line names. Offers are tokens on the Saga controller's stack
  * (resolve to run, move away to decline), with the Saga as their source, and follow the trigger flood caps.
  *

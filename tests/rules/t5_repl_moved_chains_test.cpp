@@ -126,7 +126,7 @@ TEST(T5ReplMovedChains, UnreadFoundFlagValuesStayManual)
 
 TEST(T5ReplMovedChains, ExileThenDelayedTriggerRunsTheFollowUp)
 {
-    // Cosmic Intervention: exile the permanent, return it at the beginning of the next end step. #2547: the returning
+    // Cosmic Intervention: exile the permanent, return it at the beginning of the next end step. The returning
     // ChangeZone moves a plain remembered card out of its listed origin (Exile), which the zone reader now reads.
     const ReplacementSpec s = parseLine(
         "Event$ Moved | ValidCard$ Permanent.YouCtrl | Origin$ Battlefield | Destination$ Graveyard | ReplaceWith$ "
@@ -145,7 +145,7 @@ TEST(T5ReplMovedChains, ExileThenDelayedTriggerRunsTheFollowUp)
 TEST(T5ReplMovedChains, ExileThenSelfExileStaysManual)
 {
     // An Effect that exiles a card and then exiles itself. The follow-up is planned by the ChangeZone handler, which
-    // can't move a card out of the command zone except onto the battlefield, so the line stays manual (#2298).
+    // can't move a card out of the command zone except onto the battlefield, so the line stays manual.
     const ReplacementSpec s = parseLine(
         "Event$ Moved | ValidCard$ Card.IsRemembered | Origin$ Stack | Destination$ Graveyard | ReplaceWith$ DBExile",
         "DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Exile | SubAbility$ ExileSelf",
@@ -209,7 +209,7 @@ TEST(T5ReplMovedChains, SpellCastThroughTheSourceIsRead)
 {
     // Eelectrocute / Glimpse the Cosmos: `Card.CastSa Spell.MayPlaySource` names a spell cast through this
     // card's own play permission. The server keeps which permissions let a spell be cast and compares them at the move
-    // (#3006).
+    //.
     const ReplacementSpec s =
         parseLine("Event$ Moved | ValidLKI$ Card.CastSa Spell.MayPlaySource | Origin$ Stack | Destination$ Graveyard | "
                   "ReplaceWith$ MoveExile",

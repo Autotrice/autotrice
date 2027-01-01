@@ -1,6 +1,6 @@
 /** @file t8_1042_targeted_mana_mill_cost_test.cpp
- *  @brief t8-1042: Mana ability with a Mill<N> cost and ValidTgts (stack path) pays the mill (The Warring Triad):
- * t8-1042: Mana ability with a Mill<N> cost and ValidTgts (stack path) pays the mill (The Warring Triad) Uses made-up
+ *  @brief Mana ability with a Mill<N> cost and ValidTgts (stack path) pays the mill (The Warring Triad):
+ * Mana ability with a Mill<N> cost and ValidTgts (stack path) pays the mill (The Warring Triad) Uses made-up
  * scripts only.
  *  @ingroup Tests
  */

@@ -1,5 +1,5 @@
 /** @file attached_by_trigger_test.cpp
- *  @brief ATTACHED-BY-VALID: `Card.AttachedBy` / `EquippedBy` / `EnchantedBy` in trigger Valid* selectors, with the
+ *  @brief `Card.AttachedBy` / `EquippedBy` / `EnchantedBy` in trigger Valid* selectors, with the
  *         real Drossclaw (Attacks) and Bequeathal (dies) scripts; skipped when FORGE_CARDSFOLDER is unset.
  *  @ingroup Tests
  */

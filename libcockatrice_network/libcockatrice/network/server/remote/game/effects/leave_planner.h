@@ -3,7 +3,7 @@
 #ifndef SERVER_LEAVE_PLANNER_H
 #define SERVER_LEAVE_PLANNER_H
 
-// RESOLVER-SPLIT B5: the leave-the-battlefield planning of CardEffectResolver::resolve(): which cards already leave,
+// The leave-the-battlefield planning of CardEffectResolver::resolve(): which cards already leave,
 // where each goes, the cards a regeneration shield saves (claimSave), saveByUmbra, the steps a graveyard redirect
 // splits off, and leave(), the one place a permanent is planned to leave. It is the resolver's own code moved out as
 // is, its captured locals now members. The resolver keeps references to the state it reads afterwards.

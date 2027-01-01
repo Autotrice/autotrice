@@ -1,6 +1,6 @@
 /** @file undo_removed_attacker_test.cpp
  *  @brief Undoing a spell that took an attacker or a blocker off the battlefield gives it its place in the combat back
- *         (#3617), played with the commands a client sends (processGameCommand). Uses made-up scripts only.
+ *, played with the commands a client sends (processGameCommand). Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -797,7 +797,7 @@ TEST_F(UndoRemovedAttackerTest, CombatBegunAgainAfterAnUndoHasANewNumber)
     EXPECT_NE(game->getCombatSerial(), first);
 }
 
-/// #3686: the tap's entry names the creature and what was attached to it, and restores no zone.
+/// The tap's entry names the creature and what was attached to it, and restores no zone.
 TEST_F(UndoRemovedAttackerTest, UndoOfATapIsRefusedWhileTheEquippedCreatureIsSacrificedForMana)
 {
     startGame();
@@ -834,7 +834,7 @@ TEST_F(UndoRemovedAttackerTest, UndoOfATapIsRefusedWhileTheEquippedCreatureIsSac
     EXPECT_EQ(sword->getParentCard() == bear, bear->getAttachedCards().contains(sword));
 }
 
-/// #3688: the land's entry was made while the creature was in the graveyard.
+/// The land's entry was made while the creature was in the graveyard.
 TEST_F(UndoRemovedAttackerTest, CreatureBackFromAManaSacrificeStaysWhenAnOlderActionIsUndone)
 {
     startGame();
@@ -975,7 +975,7 @@ TEST_F(UndoAfterAPlayerIsOutTest, Kicked)
     undoAllAndEnd(0);
 }
 
-/// #3687: the zones a withdrawn concession makes anew hold a full deck, which an undo must not delete.
+/// The zones a withdrawn concession makes anew hold a full deck, which an undo must not delete.
 TEST_F(UndoAfterAPlayerIsOutTest, ConcessionTakenBack)
 {
     setUpBoard();
@@ -999,7 +999,7 @@ TEST_F(UndoAfterAPlayerIsOutTest, ConcessionTakenBack)
     EXPECT_FALSE(game->getGameStarted());
 }
 
-/// #3689: a spell of the player who left stays out of the stack order.
+/// A spell of the player who left stays out of the stack order.
 TEST_F(UndoAfterAPlayerIsOutTest, SpellOfAPlayerWhoLeftStaysOffTheStack)
 {
     startGame();

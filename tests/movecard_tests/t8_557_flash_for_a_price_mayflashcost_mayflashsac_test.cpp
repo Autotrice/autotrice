@@ -1,5 +1,5 @@
 /** @file t8_557_flash_for_a_price_mayflashcost_mayflashsac_test.cpp
- *  @brief T8-557 FLASH-FOR-A-PRICE: `K:MayFlashCost:<n>` lets a spell be cast as though it had flash, charging
+ *  @brief FLASH-FOR-A-PRICE: `K:MayFlashCost:<n>` lets a spell be cast as though it had flash, charging
  *         {n} more only when the cast is outside its caster's sorcery timing. `K:MayFlashSac` has no cleanup-step
  *         duty the server can run yet, so it stays manual (see the PR).
  *         Uses made-up scripts only.

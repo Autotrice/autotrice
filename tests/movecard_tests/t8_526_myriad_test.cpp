@@ -1,5 +1,5 @@
 /** @file t8_526_myriad_test.cpp
- *  @brief KW-MYRIAD: a creature with Myriad makes one tapped attacking token copy for each opponent other than the
+ *  @brief A creature with Myriad makes one tapped attacking token copy for each opponent other than the
  *         defending player, and the copies are exiled at end of combat. Made-up cards.
  *  @ingroup Tests
  */

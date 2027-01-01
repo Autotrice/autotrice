@@ -1,4 +1,4 @@
-// t8-234 part 1: shares-with references to a nested `Valid <selector>`, plain `ExiledWithSource` contexts and
+// Shares-with references to a nested `Valid <selector>`, plain `ExiledWithSource` contexts and
 // the glued `DamagedBy<selector>` form. Scripts are made-up cards; the CardFacts are built by hand to judge the
 // selector itself.
 

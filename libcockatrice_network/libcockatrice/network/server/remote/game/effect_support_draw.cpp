@@ -1,4 +1,4 @@
-// Draw replacements and revealed-draw notices, split out of effect_support.cpp (#4657).
+// Draw replacements and revealed-draw notices, split out of effect_support.cpp.
 
 #include "effect_support_draw.h"
 
@@ -110,7 +110,7 @@ struct DrawLine
     QString kind;
     const Server_Card *holder = nullptr;
     bool prevent = false;  ///< t5b: `Prevent$ True`: the draw is skipped
-    bool optional = false; ///< t8-339: `Prevent$ True | Optional$ True`: the controller is asked first
+    bool optional = false; ///< `Prevent$ True | Optional$ True`: the controller is asked first
     const Server_Player *controller = nullptr; ///< who answers an optional line
     /// `FirstExtraCardDrawnThisTurn$ True`: 0 not such a line (or it does not apply), 1 applies to the first card of
     /// the draw, 2 would apply but the plan cannot tell which card of a multi-card draw is the extra one.
@@ -211,7 +211,7 @@ bool drawLineMayApply(const Server_Game *game,
     const QString validPlayer = rules::EffectSupportDrawLinkSpec(line).validPlayer().trimmed();
     const bool holderIsDrawer = holder == drawer;
     if (validPlayer == QLatin1String("Player.IsRemembered") || validPlayer == QLatin1String("RememberedPlayer")) {
-        // t8-341: the line replaces the draws of the player the holder remembered (Plagiarize). A printed line has no
+        // The line replaces the draws of the player the holder remembered (Plagiarize). A printed line has no
         // remembered set, so it never applies; an Effect's line is checked against what it remembered.
         return rememberedPlayers.contains(drawer->getPlayerId());
     }
@@ -457,9 +457,9 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
         /// D3: the EffectStatic that holds the line (-1: a permanent's own line); it is retired after the body.
         int effectId = -1;
         QList<const Server_Card *> remembered; ///< D3: what that Effect remembers (the body may read it)
-        QList<int> rememberedPlayers;          ///< t8-341: the players it remembered (ValidPlayer$ Player.IsRemembered)
+        QList<int> rememberedPlayers;          ///< The players it remembered (ValidPlayer$ Player.IsRemembered)
         const rules::CardFace *face = nullptr; ///< the face the line was read from
-        bool lineHeld = false; ///< t8-341: the line is granted by a static, not one of @ref face replacements
+        bool lineHeld = false; ///< The line is granted by a static, not one of @ref face replacements
     };
     QList<DrawLine> lines;
     QList<Candidate> unsupported;
@@ -846,7 +846,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
             }
             const DrawLine &preventor = lines.first();
             if (preventor.optional) {
-                // t8-339: "you may skip that draw" (Obstinate Familiar): one question per card, asked by the
+                // "you may skip that draw" (Obstinate Familiar): one question per card, asked by the
                 // resolver; "no" draws the card normally.
                 for (int i = 0; i < count; ++i) {
                     DrawOutcome outcome;

@@ -78,7 +78,7 @@ TEST(PlayerSpecT6u, DefendingPlayerIsTheTriggeredDefender)
 
 TEST(PlayerSpecT6u, NotedPlayersAreReadByName)
 {
-    // Noted-for-* players are Forge's Bookkeeping notes, which the server keeps by name (#3261).
+    // Noted-for-* players are Forge's Bookkeeping notes, which the server keeps by name.
     for (const char *name : {"ExileDraw", "Discard", "Stargate"}) {
         const PlayerSpec spec = PlayerSpec::parse(QStringLiteral("Player.NotedFor") + QString::fromLatin1(name));
         EXPECT_EQ(spec.kind, PlayerSpec::Kind::NotedFor) << name;

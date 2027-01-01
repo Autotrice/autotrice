@@ -251,7 +251,7 @@ Response::ResponseCode Server_AbstractParticipant::cmdQueryValidTargets(const Co
 
 namespace
 {
-/// CYCLE-OFFER: the Cycling a battlefield static gives a card in the asker's own hand. Anything else (no library, not a
+/// The Cycling a battlefield static gives a card in the asker's own hand. Anything else (no library, not a
 /// player, an id outside the asker's hand, a different name) leaves @p out as the by-name answer. The entry is the one
 /// checkCycling would run for ability_index 0, so the listed entry and the accepted command agree.
 void appendGrantedCycling(Server_Game *game,
@@ -357,7 +357,7 @@ Response::ResponseCode Server_AbstractParticipant::cmdQueryCardSupport(const Com
     auto *re = new Response_CardSupport;
     // The card the id names among the asker's own cards, when the name matches too. The command zone is where an
     // Effect's emblem card (and a commander) keeps its activated abilities, so it is asked like the battlefield; a
-    // card kept in exile can hold abilities an Animate granted it (t8-507).
+    // card kept in exile can hold abilities an Animate granted it.
     const auto *asker = dynamic_cast<const Server_AbstractPlayer *>(this);
     Server_Card *ownCard = nullptr;
     if (cmd.has_card_id() && asker) {
@@ -370,7 +370,7 @@ Response::ResponseCode Server_AbstractParticipant::cmdQueryCardSupport(const Com
             }
         }
     }
-    // cockatrice-commander#1199: a token on the table made from a script is described by that script, not its name.
+    // A token on the table made from a script is described by that script, not its name.
     std::shared_ptr<const rules::CardScript> tokenScript;
     if (ownCard && library && !ownCard->getTokenScript().isEmpty()) {
         tokenScript = library->findToken(ownCard->getTokenScript());
@@ -575,7 +575,7 @@ Server_AbstractParticipant::cmdJudge(const Command_Judge &cmd, ResponseContainer
     }
 
     if (cmd.game_command_size() > MaxGameCommandsPerContainer) {
-        return Response::RespInvalidCommand; // #4662
+        return Response::RespInvalidCommand;
     }
 
     auto *player = this->game->getPlayer(cmd.target_id());
@@ -585,7 +585,7 @@ Server_AbstractParticipant::cmdJudge(const Command_Judge &cmd, ResponseContainer
         return Response::RespContextError;
     }
 
-    // #4681: a judge changes the game through the target's seat, never who sits in it. Checked before any runs.
+    // A judge changes the game through the target's seat, never who sits in it. Checked before any runs.
     for (const GameCommand &nested : cmd.game_command()) {
         if (changesSeating(nested)) {
             return Response::RespFunctionNotAllowed;
@@ -593,7 +593,7 @@ Server_AbstractParticipant::cmdJudge(const Command_Judge &cmd, ResponseContainer
     }
 
     for (int i = 0; i < cmd.game_command_size(); ++i) {
-        // #4662: a player the judge removed has no zones left for the commands after it.
+        // A player the judge removed has no zones left for the commands after it.
         if (!player->isSeatedInGame() || !isSeatedInGame()) {
             break;
         }
@@ -658,7 +658,7 @@ Server_AbstractParticipant::cmdGameSay(const Command_GameSay &cmd, ResponseConta
         }
     }
 
-    // A test player (#2325) has no session: its controlling admin speaks for it, on the admin's flood budget and
+    // A test player has no session: its controlling admin speaks for it, on the admin's flood budget and
     // under the admin's name in the chat log.
     const Server_AbstractParticipant *speaker = this;
     if (isTestPlayer()) {
@@ -672,7 +672,7 @@ Server_AbstractParticipant::cmdGameSay(const Command_GameSay &cmd, ResponseConta
         return Response::RespChatFlood;
     }
     Event_GameSay event;
-    event.set_message(textFromStdString(cmd.message()).toStdString()); // #4682
+    event.set_message(textFromStdString(cmd.message()).toStdString());
     ges.enqueueGameEvent(event, playerId);
 
     const ServerInfo_User *speakerInfo = speaker->getUserInfo();
@@ -1085,7 +1085,7 @@ MovedPermanentSpell movedPermanentSpell(Server_Game *game, int playerId, const G
     moved.card = card;
     moved.stackIndex = qMax(0, int(stack->getCards().indexOf(card)));
     moved.globalIndex = game->globalStackIndexOf(playerId, card->getId());
-    // #2017: the history is published to every player; a face-down spell stays nameless (CR 708.5).
+    // The history is published to every player; a face-down spell stays nameless (CR 708.5).
     const serverrules::CardPublicIdentity identity =
         serverrules::publicIdentityOf(card, move.cards_to_move().card(0).face_down());
     moved.name = identity.faceDown ? QStringLiteral("a face-down spell") : identity.name;
@@ -1234,7 +1234,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         }
         return response;
     }
-    // KW-OPENING-HAND: opening-hand draws and mulligan bottom moves run without recording a keep. A player's first
+    // Opening-hand draws and mulligan bottom moves run without recording a keep. A player's first
     // other game action records their keep (for clients without an explicit keep command) and is carried out. A kept
     // player may keep acting. The first step change or turn pass fixes the hands and asks opening-hand effects, while
     // unkept players may still mulligan until their own keep or first action.
@@ -1255,7 +1255,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
             }
         }
     }
-    // UNDO-S4: any other state-changing command cancels a pending rewind request.
+    // Any other state-changing command cancels a pending rewind request.
     const bool isUndo = type == GameCommand::UNDO_RESOLVE || type == GameCommand::REWIND_VOTE;
     if (!isUndo && type != GameCommand::GAME_SAY && !isSpectator()) {
         rewindvote::cancelOnAction(game, playerId, ges);
@@ -1281,11 +1281,11 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     QList<QPair<int, int>> sagaOffers; // offers made after a resolve or mana tap; undo withdraws them with the rest
     const serverrules::PlayCheck playCheck = serverrules::beginManualPlay(g, getPlayerId(), command);
     const ServerJournal::Pending journaled = ServerJournal::begin(g, getPlayerId(), command);
-    // UNDO-S3: a command that pushes no record of its own is undone from the difference it made. An undo, a mana tap
+    // A command that pushes no record of its own is undone from the difference it made. An undo, a mana tap
     // and the mana undo have their own stacks.
     const bool promptWasOpen = undoentries::promptMakesRecord(g);
     std::optional<undoentries::Scope> undoScope;
-    // #2445: chat changes nothing on the board; an entry for its post-command recompute would make Undo take back the
+    // Chat changes nothing on the board; an entry for its post-command recompute would make Undo take back the
     // chat instead of the last action.
     if (!isUndo && type != GameCommand::UNDO_MANA && type != GameCommand::TAP_FOR_MANA &&
         type != GameCommand::GAME_SAY && type != GameCommand::KEEP_HAND) {
@@ -1316,7 +1316,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         offerEnterCopies(g, ges); // a card entering as a copy becomes one before its replacements and triggers
     }
     if (response == Response::RespOk) {
-        g->openCastChoices(ges); // MODES-AT-CAST: the modes of a Charm spell cast by this command
+        g->openCastChoices(ges); // The modes of a Charm spell cast by this command
     }
     const bool justPaused = response == Response::RespOk && resolvepause::justPaused(g);
     if (justPaused) {
@@ -1404,19 +1404,19 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         ((type == GameCommand::SET_CARD_ATTR && command.GetExtension(Command_SetCardAttr::ext).attribute() == AttrPT) ||
          type == GameCommand::SET_CARD_COUNTER || type == GameCommand::INC_CARD_COUNTER ||
          undoentries::keepsEntry(g))) {
-        // #3230: a creature this kills below is a record of its own, so the change gets its entry before that.
+        // A creature this kills below is a record of its own, so the change gets its entry before that.
         undoentries::closeSegment(g);
     }
     if (!justPaused) { // no state-based action in the middle of a resolve (CR 704.4); a later hand move runs its own
         g->applyAdvisorySbas(ges, isUndo);
     }
     g->settleEffectsOfDeal(); // before the step advance below, which makes its own changes
-    // HAND-SIZE-HOLD: a discard (or any change) that brings the held hand within its limit lets the turn go on.
-    // CLEANUP-WAIT: the same once an offered cleanup trigger is dealt with.
+    // a discard (or any change) that brings the held hand within its limit lets the turn go on.
+    // The same once an offered cleanup trigger is dealt with.
     bool cleanupHoldReleased = false;
     if (response == Response::RespOk && type != GameCommand::NEXT_TURN && type != GameCommand::KEEP_HAND_SIZE &&
         (g->handSizeHeldPlayer() != -1 || g->cleanupTriggerHeldPlayer() != -1)) {
-        // #3903: a release changes the turn, and the view of the board read above belongs to the turn that ends. The
+        // A release changes the turn, and the view of the board read above belongs to the turn that ends. The
         // steps of the new turn open their own, as they do for a passed turn.
         postCmdScope.reset();
         if (g->handSizeHeldPlayer() != -1) {
@@ -1438,7 +1438,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     g->flushRulesState(ges);
     const qint64 flushNs = stageTimer.nsecsElapsed();
     if (response == Response::RespOk) {
-        // KW-OPENING-HAND: once every player has kept, the opening hands and the starting player are fixed and the
+        // Once every player has kept, the opening hands and the starting player are fixed and the
         // opening-hand effects are asked in turn order from the starting player (once per game).
         if (g->isPregameComplete()) {
             g->offerOpeningHandEffects(ges);
@@ -1480,7 +1480,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
         // action
         // A refused command is kept when it changed something anyway (finish pushes nothing for an empty delta): a
         // half-done command's changes must stay undoable.
-        // #3313: a refused pass changed nothing, while the comparison takes a waiting trigger for a change (#4364).
+        // A refused pass changed nothing, while the comparison takes a waiting trigger for a change.
         const bool refusedPass =
             response != Response::RespOk && (type == GameCommand::NEXT_TURN || type == GameCommand::SET_ACTIVE_PHASE ||
                                              type == GameCommand::KEEP_HAND_SIZE);
@@ -1498,7 +1498,7 @@ Response::ResponseCode Server_AbstractParticipant::processGameCommand(const Game
     if (response == Response::RespOk && journaled.gated && g->getGameStarted()) {
         g->getJournal().record(g, getPlayerId(), command, journaled); // L1: after this command's own offers and prompts
     }
-    g->flushRewindResync(ges); // UNDO-S5: after every event this command queued
+    g->flushRewindResync(ges); // After every event this command queued
     if (!isUndo) {
         undoScope.reset(); // finished above: the restart starts a new game's history, no scope may diff across it
         g->runPendingRestart(ges);

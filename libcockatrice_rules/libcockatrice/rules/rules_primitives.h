@@ -11,7 +11,7 @@
 
 /**
  * Small tables that many readers of Forge scripts share: the five colours and the zone names. Each was spelled
- * inline in a dozen places (#4656); keep one copy here. Every lookup is exact and case-sensitive, as Forge writes
+ * inline in a dozen places; keep one copy here. Every lookup is exact and case-sensitive, as Forge writes
  * these words in scripts (`White`, `Battlefield`).
  */
 namespace rules

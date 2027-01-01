@@ -29,7 +29,7 @@ class CardScriptLibrary;
 /**
  * Small helpers shared by the resolver and handlers: plan contexts, yes/no questions, kept random picks, link
  * targets, live subjects and card refs.
- * Part of effect_support.h (#4657); include this header for these helpers alone.
+ * Part of effect_support.h; include this header for these helpers alone.
  */
 namespace effectsupport
 {

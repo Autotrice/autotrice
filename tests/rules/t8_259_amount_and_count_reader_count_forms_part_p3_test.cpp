@@ -1,4 +1,4 @@
-// TRAIN-T8-259-AMOUNT-AND-COUNT-READER-COUNT-FORMS-PART-P3: Focused slice tests
+// Focused slice tests
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/turn_history.h>

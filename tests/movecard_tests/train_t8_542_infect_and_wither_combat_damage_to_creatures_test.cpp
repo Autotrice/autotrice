@@ -1,5 +1,5 @@
 /** @file train_t8_542_infect_and_wither_combat_damage_to_creatures_test.cpp
- *  @brief T8-542: combat damage from a creature with Infect or Wither to another creature is dealt as
+ *  @brief Combat damage from a creature with Infect or Wither to another creature is dealt as
  *         -1/-1 counters instead of marked damage (CR 120.3d), through the counter replacements; deathtouch
  *         still makes it lethal, lifelink still gains the life, and one undo takes the counters back.
  *         Made-up cards.

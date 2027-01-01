@@ -544,7 +544,7 @@ TEST_F(EmptyManaPoolsStepTest, ManaBurnLifeLossUndoesWithPoolEmptied)
 
 TEST_F(EmptyManaPoolsStepTest, DoubledManaBurnUndoesInFull)
 {
-    // #1976: the burn record keeps what the loss really took, so a doubler's extra is given back too.
+    // The burn record keeps what the loss really took, so a doubler's extra is given back too.
     startGame();
     game->setActivePhase(3);
     ASSERT_NE(put(players[0], "Test Burn"), nullptr);

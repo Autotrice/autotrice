@@ -1,5 +1,5 @@
 /** @file play_duration_proto_test.cpp
- *  @brief Every PlayDuration is sent to the clients as a value the protocol has (#4495): a client drops one it doesn't
+ *  @brief Every PlayDuration is sent to the clients as a value the protocol has: a client drops one it doesn't
  *         know. The card scripts are the real ones, without their texts.
  *  @ingroup Tests
  */

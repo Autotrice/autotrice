@@ -1,5 +1,5 @@
 /** @file peek_reveal_test.cpp
- *  @brief Tests for PeekAndReveal (CHOICE-APIS): the support check, the pick and order prompts, who sees the
+ *  @brief Tests for PeekAndReveal: the support check, the pick and order prompts, who sees the
  *         cards, stale answers and undo. Scripts are made-up cards.
  *  @ingroup Tests
  */
@@ -228,12 +228,12 @@ TEST_F(PeekRevealTest, SupportCheck)
         QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | RevealValid$ Card.sharesCreatureTypeWith")),
               QStringList{});
-    // sharesCreatureTypeWith Targeted is a readable selector since E3 (#1401).
+    // sharesCreatureTypeWith Targeted is a readable selector since E3.
     EXPECT_TRUE(
         checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | RevealValid$ Card.sharesCreatureTypeWith Targeted"))
             .isEmpty());
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | RevealOptional$ Maybe")).isEmpty());
-    // A spell keeps the imprinted cards in the resolve's memory (automated by #1953).
+    // A spell keeps the imprinted cards in the resolve's memory.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ PeekAndReveal | PeekAmount$ 10 | ImprintRevealed$ True")),
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ PeekAndReveal | PeekAmount$ 10 | ImprintRevealed$ True")),

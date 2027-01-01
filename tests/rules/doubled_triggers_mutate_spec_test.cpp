@@ -1,4 +1,4 @@
-// W21-13: Doubled triggers and mutate trigger conditions.
+// Doubled triggers and mutate trigger conditions.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>

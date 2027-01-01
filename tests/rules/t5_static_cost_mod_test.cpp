@@ -108,7 +108,7 @@ TEST(StaticCostMod, PricingSeamLeftoversStayManual)
                         "AffectedZone$ Exile | Type$ Spell | Amount$ 2")
                     .isEmpty());
 
-    // The activator is the player the Aura enchants: read since #3454. A player the seam can't name stays listed.
+    // The activator is the player the Aura enchants: read. A player the seam can't name stays listed.
     EXPECT_TRUE(reasons("Mode$ RaiseCost | ValidCard$ Card.NamedCard | Type$ Spell | Activator$ Player.EnchantedBy | "
                         "Amount$ 2")
                     .isEmpty());
@@ -121,7 +121,7 @@ TEST(StaticCostMod, PricingSeamLeftoversStayManual)
                                   "Relative$ True | Cost$ W U | EffectZone$ All"),
                           "static:RaiseCost:amount:IncreaseCost"));
 
-    // "for each target they have": the spell's own targets, read since #3454, but only with `Relative$ True`.
+    // "for each target they have": the spell's own targets, read, but only with `Relative$ True`.
     EXPECT_TRUE(reasons("Mode$ RaiseCost | Activator$ Opponent | Type$ Spell | Amount$ X | Relative$ True",
                         {{"X", "TargetedObjectsDistinct$Amount"}})
                     .isEmpty());
@@ -151,7 +151,7 @@ TEST(StaticCostMod, BoardCountsAndTalliesAreAlreadyRead)
                     .isEmpty());
 }
 
-// #2533: X isn't known where a cost is priced, so a filter on it stays manual.
+// X isn't known where a cost is priced, so a filter on it stays manual.
 TEST(StaticCostMod, AnXCostSpellFilterStaysManual)
 {
     EXPECT_FALSE(reasons("Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Spell.XCostGE3 | Activator$ You | Amount$ 1")

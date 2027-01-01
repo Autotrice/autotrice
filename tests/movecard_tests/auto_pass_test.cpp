@@ -503,7 +503,7 @@ TEST_F(AutoPassCommands, EndOfCombatTriggerHoldsTheHopToMain2)
     EXPECT_TRUE(game->stepsWaitOnPlayer());
 }
 
-// cockatrice-commander#640: a hop a trigger held back finishes once the stack is empty, however it was emptied.
+// A hop a trigger held back finishes once the stack is empty, however it was emptied.
 TEST_F(AutoPassCommands, EndOfCombatTriggerMovedOffTheStackResumesTheHopToMain2)
 {
     startGame();

@@ -69,7 +69,7 @@ TEST(GraveyardKeywordGrantSpecTest, OtherKeywordsStayManualWithAReason)
 
 TEST(GraveyardKeywordGrantSpecTest, AReadableGateIsReadAndOtherHostZonesStayManual)
 {
-    // The gate is measured where the grant is collected (#3756); one that can't be read stays manual.
+    // The gate is measured where the grant is collected; one that can't be read stays manual.
     EXPECT_TRUE(
         grant("Mode$ Continuous | Affected$ Creature.YouOwn | AffectedZone$ Graveyard | AddKeyword$ Unearth:2 | "
               "Condition$ PlayerTurn")

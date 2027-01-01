@@ -45,12 +45,12 @@ TEST(RemoveCreatureTypesLayers, CreatureSelectorIsStableWhileTheTypeStays)
 
 TEST(RemoveCreatureTypesLayers, WhatStaysManual)
 {
-    // A keyword on the same line is granted after the line's own RemoveAllAbilities$: automated by #1669.
+    // A keyword on the same line is granted after the line's own RemoveAllAbilities$: automated.
     EXPECT_FALSE(supportOf("S:Mode$ Continuous | AffectedDefined$ Enchanted | SetPower$ 1 | SetToughness$ 1 | "
                            "AddType$ Citizen | RemoveCreatureTypes$ True | RemoveAllAbilities$ True | "
                            "AddKeyword$ Defender")
                      .vetoed);
-    // A written name is read since #3766 and the source's chosen name since #4075; no other choice is.
+    // A written name is read and the source's chosen name; no other choice is.
     EXPECT_FALSE(supportOf("S:Mode$ Continuous | AffectedDefined$ Enchanted | Affected$ Creature | AddType$ Citizen | "
                            "RemoveCreatureTypes$ True | SetName$ ChosenName")
                      .vetoed);
@@ -67,7 +67,7 @@ TEST(RemoveCreatureTypesLayers, SecondaryAloneStaysManual)
                              "Mode$ Continuous | AffectedDefined$ Enchanted | SetPower$ 1 | SetToughness$ 1",
                              "Mode$ Continuous | Affected$ Creature | AddPower$ 1 | AddType$ Newt"}) {
         EXPECT_FALSE(supportOf("S:" + QString(line)).vetoed) << line;
-        // A lone Secondary$ True marker is ignored by granted statics since J2c (#1536).
+        // A lone Secondary$ True marker is ignored by granted statics since J2c.
         EXPECT_FALSE(supportOf("S:" + QString(line) + " | Secondary$ True").vetoed) << line;
     }
     // Beside RemoveAllAbilities$ the LoseAbilities reader claims it.

@@ -1,5 +1,5 @@
 /** @file t8_468_counts_over_hands_libraries_and_remembered_per_test.cpp
- *  @brief TRAIN-T8-468-COUNTS-OVER-HANDS-LIBRARIES-AND-REMEMBERED-PER: Focused slice tests.
+ *  @brief Focused slice tests.
  *         `PlayerCountOpponents$HasPropertycontrolsPermanent.IsRemembered` counts the opponents controlling a
  *         permanent an earlier link of the resolve remembered, and `OriginalHost$...` counts the card that
  *         granted the resolving ability. Uses made-up scripts only.
@@ -90,7 +90,7 @@ const char *kScripts[][2] = {
                "A:SP$ TargetOnly | ValidTgts$ Opponent | SubAbility$ DBDraw\n"
                "SVar:DBDraw:DB$ Draw | NumCards$ Count$ValidHand Mountain.TargetedPlayerCtrl\n"},
     {"goblin", "Name:Test Goblin\nManaCost:R\nTypes:Creature Goblin\nPT:1/1\n"},
-    // #2758: returns permanents, then counts the opponents who control one of them (Sudden Salvation's lines).
+    // Returns permanents, then counts the opponents who control one of them (Sudden Salvation's lines).
     {"salvation",
      "Name:Test Salvation\nManaCost:2 W W\nTypes:Instant\n"
      "A:SP$ ChangeZone | ValidTgts$ Permanent.ThisTurnEnteredFrom_Battlefield | TargetMin$ 0 | "
@@ -110,7 +110,7 @@ const char *kScripts[][2] = {
                   "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ X | SubAbility$ DBCleanup\n"
                   "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
                   "SVar:X:Count$ValidGraveyard Land.IsRemembered\n"},
-    // T8-651: exiles the top three cards of its caster's library, then counts the exiled lands where they landed.
+    // Exiles the top three cards of its caster's library, then counts the exiled lands where they landed.
     {"exiler",
      "Name:Test Exiler\nManaCost:3 U\nTypes:Sorcery\n"
      "A:SP$ Dig | Defined$ You | DigNum$ 3 | ChangeNum$ All | DestinationZone$ Exile | RememberChanged$ True | "
@@ -489,7 +489,7 @@ TEST_F(T8468CountsOverHandsLibrariesAndRememberedPerTest, UnrevealedTargetHandIs
     EXPECT_FALSE(noticeText(ges).isEmpty()) << "the player is told";
 }
 
-// #2758: the returned permanents are counted once they are on the battlefield, not while they are still in graveyards.
+// The returned permanents are counted once they are on the battlefield, not while they are still in graveyards.
 TEST_F(T8468CountsOverHandsLibrariesAndRememberedPerTest, ReturnedPermanentsCountTheirControllers)
 {
     startGame();
@@ -548,7 +548,7 @@ TEST_F(T8468CountsOverHandsLibrariesAndRememberedPerTest, RememberedCardsAreAske
     expectDrawPerMilledLand("Test Confession");
 }
 
-// T8-651: a Dig that takes everything exiles its cards, then the draw counts the exiled lands.
+// A Dig that takes everything exiles its cards, then the draw counts the exiled lands.
 TEST_F(T8468CountsOverHandsLibrariesAndRememberedPerTest, ExiledCardsOfADigAreCountedWhereTheyLanded)
 {
     startGame();
@@ -569,7 +569,7 @@ TEST_F(T8468CountsOverHandsLibrariesAndRememberedPerTest, ExiledCardsOfADigAreCo
     EXPECT_EQ(handSize(players[0]), before + lands);
 }
 
-// #2758: which chains the server says it can run.
+// Which chains the server says it can run.
 TEST(RememberedCountsAfterAMove, OnlyAChainTheResolverCanPauseIsAccepted)
 {
     const auto reasons = [](const char *count, const char *first, const char *second) {
@@ -586,7 +586,7 @@ TEST(RememberedCountsAfterAMove, OnlyAChainTheResolverCanPauseIsAccepted)
     const char *inGrave = "Count$ValidGraveyard Creature.IsRemembered";
     EXPECT_EQ(reasons(inGrave, mill, "DB$ GainLife | LifeAmount$ X"), "");
     EXPECT_EQ(reasons(inGrave, mill, "DB$ Token | TokenScript$ w_1_1_soldier | TokenAmount$ X"), "");
-    // T8-651: the resolver pauses behind a Dig (Discerning Taste, Dihada's -3) and counts once the cards have moved.
+    // The resolver pauses behind a Dig (Discerning Taste, Dihada's -3) and counts once the cards have moved.
     EXPECT_EQ(reasons(inGrave, dig, "DB$ GainLife | LifeAmount$ X"), "");
     EXPECT_EQ(reasons(inGrave, dig, "DB$ GainLife | LifeAmount$ 3 | ConditionCheckSVar$ X"), "");
     EXPECT_EQ(reasons("Remembered$Valid Creature.inZoneGraveyard", mill, "DB$ GainLife | LifeAmount$ X"), "");

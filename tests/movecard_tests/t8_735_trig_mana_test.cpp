@@ -1,5 +1,5 @@
 /** @file t8_735_trig_mana_test.cpp
- *  @brief T8-735: a `Static$ True` TapsForMana trigger that an `SP$ Effect` grants until end of turn (High Tide,
+ *  @brief A `Static$ True` TapsForMana trigger that an `SP$ Effect` grants until end of turn (High Tide,
  * Bubbling Muck, Molten Tide) is a triggered mana ability, added by the mana path. Real Forge scripts
  * (FORGE_CARDSFOLDER; skipped when unset).
  *  @ingroup Tests
@@ -374,7 +374,7 @@ TEST(TrigManaSupport, EffectGrantedManaTriggersParseFully)
     EXPECT_EQ(supportReasons("p/pyre_rhymer_molten_tide.txt", 1), QStringList());
 }
 
-// Its search used to be refused for ShareLandType$, which is read now (t8-701).
+// Its search used to be refused for ShareLandType$, which is read now.
 TEST(TrigManaSupport, MyriadLandscapeParsesFully)
 {
     NEED_SCRIPTS();

@@ -8,7 +8,7 @@ using namespace resolveinternal;
 namespace resolveinternal
 {
 
-/// #2351: the answer keys of the re-ask after a "pay" the server couldn't take. They name the unless question (its
+/// The answer keys of the re-ask after a "pay" the server couldn't take. They name the unless question (its
 /// place in the resolve) and the payer, so a stored re-ask answer is only ever read as that question's re-ask, never
 /// another unless cost's or another payer's.
 QString unlessRetryKey(bool pay, int question, int payerId)
@@ -45,7 +45,7 @@ unlessPayment(const rules::Cost &cost, const rules::ManaPool &pool, const rules:
     return {};
 }
 
-/// True when @p pool can pay every reading of @p cost's mana (#2351). A total-against-mana-value check is wrong
+/// True when @p pool can pay every reading of @p cost's mana. A total-against-mana-value check is wrong
 /// both ways: a twobrid shard is one mana of its colour, and mana that can't pay a coloured shard still adds to the
 /// total. Only the mana is judged (the other parts are judged on their own), an unannounced X counts as none, and a
 /// Phyrexian shard needs its colour.
@@ -71,7 +71,7 @@ bool unlessManaCovers(const rules::Cost &cost, const rules::ManaPool &pool, cons
 namespace
 {
 
-/// True when no reading of @p cost's mana is payable from @p pool (#2351). The inverse of unlessManaCovers.
+/// True when no reading of @p cost's mana is payable from @p pool. The inverse of unlessManaCovers.
 bool unlessManaShort(const rules::Cost &cost, const rules::ManaPool &pool, const rules::ManaConversion &conversion)
 {
     return !unlessManaCovers(cost, pool, conversion);
@@ -82,7 +82,7 @@ bool unlessManaShort(const rules::Cost &cost, const rules::ManaPool &pool, const
 namespace resolveinternal
 {
 
-/// #4238: whether @p payer might still pay a short mana pool while asked. A permanent can make mana if it is untapped
+/// Whether @p payer might still pay a short mana pool while asked. A permanent can make mana if it is untapped
 /// and has a mana ability the server knows or cannot read, or if it is tapped but has a mana ability that does not
 /// tap it (a sacrificed Eldrazi Spawn, for example). A non-empty hand also counts: asking whenever the hand is not
 /// empty keeps the question from revealing which card they hold (Elvish Spirit Guide can pay from hand).
@@ -142,7 +142,7 @@ unlessChosenSpend(const rules::Cost &cost, const rules::ManaPool &pool, const ru
     rules::ManaPool rest = pool;
     rules::ManaPool spend;
     int generic = 0;
-    // #2351: the fixed shards are paid first, then the ones with a choice (hybrid, twobrid, Phyrexian), so a choice
+    // The fixed shards are paid first, then the ones with a choice (hybrid, twobrid, Phyrexian), so a choice
     // never takes the mana a fixed shard needs.
     QList<const rules::ManaShard *> choices;
     for (const rules::ManaShard &shard : cost.mana.shards) {
@@ -239,7 +239,7 @@ unlessChosenSpend(const rules::Cost &cost, const rules::ManaPool &pool, const ru
     return pick(0, rest, spend, generic);
 }
 
-/// The ways @p payer may spend mana as though it were another kind on an unless cost or ward (MANA-CONVERT).
+/// The ways @p payer may spend mana as though it were another kind on an unless cost or ward.
 rules::ManaConversion unlessConv(Server_Player *payer, const rules::CardScriptLibrary &library)
 {
     return CostPayer::unlessConversion(payer->getGame(), &library, payer);
@@ -305,7 +305,7 @@ manaCostToPrice(const rules::CardScriptLibrary &library, const Server_Card *card
 namespace resolveinternal
 {
 
-/// UNLESS-VARIABLE-MANA: what the payer owes for @p unless, with the text the prompt shows. A literal cost is
+/// What the payer owes for @p unless, with the text the prompt shows. A literal cost is
 /// @p literalText as written; a variable one is the generic mana its SVar works out to now. Returns false when that
 /// amount can't be known (a manual cast that charged no X). @p free is set when the amount is zero or less: nothing
 /// is owed, so the payer has paid. @p unpayable is set when the cost is priced from a card with no mana cost. A cost
@@ -330,14 +330,14 @@ bool unlessOwed(const rules::UnlessSpec &unless,
         *unpayable = false;
     }
     if (!unless.perCounter.isEmpty() && !unless.hasPart) {
-        // KW-CUMULATIVE-UPKEEP: the literal mana cost is owed once per counter (@p times, worked out by the caller).
+        // The literal mana cost is owed once per counter (@p times, worked out by the caller).
         free = times <= 0;
         cost = rules::Cost().plus(unless.cost, qMax(0, times));
         text = QStringLiteral("%1 x%2").arg(literalText).arg(qMax(0, times));
         return true;
     }
     if (!unless.variable) {
-        // t8-077: a per-counter cost repeats the whole cost, mana included. The caller already multiplied the
+        // A per-counter cost repeats the whole cost, mana included. The caller already multiplied the
         // part's amount, so the mana is multiplied here; none of it is owed when there are no counters.
         cost = unless.perCounter.isEmpty() ? unless.cost : rules::Cost().plus(unless.cost, qMax(0, times));
         if (!unless.perCounter.isEmpty()) {
@@ -349,14 +349,14 @@ bool unlessOwed(const rules::UnlessSpec &unless,
             cost = cost.withX(ctx.spell ? qMax(0, ctx.spell->getXPaid()) : 0);
         }
         if (unless.manaTimes) {
-            // t8-721: `Mana<..\NumTimes>` with `Announce$ NumTimes`: the announced count is stored as the paid X by
+            // `Mana<..\NumTimes>` with `Announce$ NumTimes`: the announced count is stored as the paid X by
             // the prompt above; the unit cost is owed that many times (none when the payer announced zero).
             const int announced = ctx.spell ? qMax(0, ctx.spell->getXPaid()) : 0;
             cost = rules::Cost().plus(unless.cost, announced);
             free = announced <= 0;
         }
-        // t8-318: `DefinedCost_Self` is the source permanent's own mana cost ("pay its mana cost"), read now from
-        // the card that bears the cost. t8-321: the chosen card, the remembered card (less {N}) and the triggering
+        // `DefinedCost_Self` is the source permanent's own mana cost ("pay its mana cost"), read now from
+        // the card that bears the cost. The chosen card, the remembered card (less {N}) and the triggering
         // spell are priced the same way, from the card the part's Defined$ word names.
         bool ownManaCost = false;
         bool namedNothing = false;
@@ -490,7 +490,7 @@ bool unlessOwed(const rules::UnlessSpec &unless,
     return true;
 }
 
-/// t8-318: a part priced from the board when the cost is planned (`DefinedCost_Self`: the source's own mana cost)
+/// A part priced from the board when the cost is planned (`DefinedCost_Self`: the source's own mana cost)
 /// has no effect link but still owes mana, so the payer is asked like a mana-only cost.
 bool unlessPricesOwnMana(const rules::UnlessSpec &unless)
 {

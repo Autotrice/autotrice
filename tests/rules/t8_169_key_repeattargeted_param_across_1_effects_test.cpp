@@ -1,4 +1,4 @@
-// t8-169: `RepeatEach | RepeatTargeted$ ...` and the target keys (ValidTgts / TgtPrompt / TargetMin / TargetMax) on a
+// `RepeatEach | RepeatTargeted$ ...` and the target keys (ValidTgts / TgtPrompt / TargetMin / TargetMax) on a
 // RepeatEach link. The link picks its target cards, then the body runs once per target, exactly like a TargetOnly link
 // followed by `RepeatEach | DefinedCards$ Targeted`. Loops over targeted players stay manual.
 

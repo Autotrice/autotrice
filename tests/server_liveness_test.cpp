@@ -251,7 +251,7 @@ TEST_F(ServerLivenessTest, LastCommandTimeReportsRealSeconds)
 
 } // namespace
 
-// #2006: logging in again elsewhere removes the old session after the new one took the name. The old session leaves
+// Logging in again elsewhere removes the old session after the new one took the name. The old session leaves
 // quietly: no UserLeft for a user who is still online, and the name stays with the new session.
 TEST_F(ServerLivenessTest, ASupersededSessionLeavesWithoutAnnouncingTheUserLeft)
 {

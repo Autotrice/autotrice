@@ -1,5 +1,5 @@
 /** @file molten_impact_test.cpp
- *  @brief The number an Effect is given (`SetChosenNumber$ Excess`) is read by the trigger that Effect hosts (#2605).
+ *  @brief The number an Effect is given (`SetChosenNumber$ Excess`) is read by the trigger that Effect hosts.
  *         Plays Molten Impact from the damage to its next-spell trigger.
  *  @ingroup Tests
  */

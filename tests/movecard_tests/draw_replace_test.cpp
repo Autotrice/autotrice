@@ -147,13 +147,13 @@ const char *kScripts[][2] = {
                "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | IsPresent$ Card.YouOwn | "
                "PresentZone$ Library | PresentCompare$ EQ0 | ReplaceWith$ Win\n"
                "SVar:Win:DB$ WinsGame | Defined$ You\n"},
-    // #4432: Notion Thief's shape, and effects that make several players draw (Temple Bell).
+    // Notion Thief's shape, and effects that make several players draw (Temple Bell).
     {"thief", "Name:Test Thief\nManaCost:2 U B\nTypes:Creature Human Rogue\nPT:3/1\n"
               "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ReplaceWith$ RepYouDraw | "
               "NotFirstCardInDrawStep$ True\n"
               "SVar:RepYouDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
     {"bell", "Name:Test Bell\nManaCost:3\nTypes:Sorcery\nA:SP$ Draw | Defined$ Player | NumCards$ 1\n"},
-    // #4433: Underrealm Lich's shape.
+    // Underrealm Lich's shape.
     {"lich", "Name:Test Lich\nManaCost:3 B G\nTypes:Creature Zombie\nPT:4/3\n"
              "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ DBDig\n"
              "SVar:DBDig:DB$ Dig | DigNum$ 3 | ChangeNum$ 1 | ChangeValid$ Card | DestinationZone2$ Graveyard | "
@@ -502,7 +502,7 @@ TEST_F(DrawReplaceTest, MonarchWithThoughtReflectionDrawsTwo)
     EXPECT_EQ(uis[0]->noticeCount(Event_GameLogNotice::RESOLVE_REFUSED), 0);
 }
 
-// #3913: a phased-out Laboratory Maniac changes no draw, so the empty library is announced.
+// A phased-out Laboratory Maniac changes no draw, so the empty library is announced.
 TEST_F(DrawReplaceTest, AnEmptyLibraryIsAnnouncedWhileTheReplacerIsPhasedOut)
 {
     startGame(true);
@@ -1162,7 +1162,7 @@ TEST_F(DrawReplaceTest, WinBodyOnlyAppliesToItsControllersDraws)
     }
 }
 
-// #4432: with Notion Thief and Laboratory Maniac, "each player draws a card" makes the holder draw twice. Two cards are
+// With Notion Thief and Laboratory Maniac, "each player draws a card" makes the holder draw twice. Two cards are
 // enough for that in both player orders, so nobody wins.
 TEST_F(DrawReplaceTest, AReplacedDrawTakesOneCardFromTheLibraryNotTwo)
 {
@@ -1277,7 +1277,7 @@ TEST_F(DrawReplaceTest, ARememberedReplacedDrawCountsOnceForTheNextLink)
     EXPECT_EQ(size(players[0], ZoneNames::DECK), 0);
 }
 
-// #4433: Temple Bell with Underrealm Lich, in both player orders: the holder looks at three cards of their own library
+// Temple Bell with Underrealm Lich, in both player orders: the holder looks at three cards of their own library
 // and the other player draws, since neither uses the other's library.
 TEST_F(DrawReplaceTest, ADigBodyRunsBesideAnotherPlayersDraw)
 {

@@ -1,5 +1,5 @@
 /** @file one_draw_path_test.cpp
- *  @brief #4144: every game draw goes through Server_Player::drawCardsWithUndo, which records the Draw undo step
+ *  @brief Every game draw goes through Server_Player::drawCardsWithUndo, which records the Draw undo step
  *         and notes the Drawn trigger events: Nefarious Lich's replaced life gain (undo and triggers), the monarch's
  *         end-step draw (triggers), and a source guard that no server file calls drawCards() elsewhere.
  *  @ingroup Tests

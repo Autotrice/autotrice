@@ -1226,7 +1226,7 @@ TEST_F(ObjectMemoryTest, ImmediateTriggerRememberedLKIGateOffersTheTrigger)
 
 } // namespace
 
-// #3928: a player who takes an offer off the stack did its effect by hand (or skipped it): the memory is unknown.
+// A player who takes an offer off the stack did its effect by hand (or skipped it): the memory is unknown.
 TEST_F(ObjectMemoryTest, OfferTakenOffTheStackByHandMakesTheMemoryUnknown)
 {
     startGame();
@@ -1258,7 +1258,7 @@ TEST_F(ObjectMemoryTest, OfferTakenOffTheStackByHandMakesTheMemoryUnknown)
     EXPECT_EQ(life(players[0]), before);
 }
 
-// #3928: moving an optional trigger off the stack is how its player declines it: nothing was remembered, and what the
+// Moving an optional trigger off the stack is how its player declines it: nothing was remembered, and what the
 // permanent already remembers stays known.
 TEST_F(ObjectMemoryTest, DecliningAnOptionalTriggerKeepsTheMemory)
 {
@@ -1290,7 +1290,7 @@ TEST_F(ObjectMemoryTest, DecliningAnOptionalTriggerKeepsTheMemory)
     EXPECT_EQ(life(players[0]), before + 3);
 }
 
-// #3928: undoing an older write puts back what was remembered before it, but the step missed since stays missed.
+// Undoing an older write puts back what was remembered before it, but the step missed since stays missed.
 TEST_F(ObjectMemoryTest, UndoOfAnOlderWriteKeepsTheMemoryUnknown)
 {
     startGame();
@@ -1309,7 +1309,7 @@ TEST_F(ObjectMemoryTest, UndoOfAnOlderWriteKeepsTheMemoryUnknown)
     EXPECT_EQ(activateAndResolve(source, 1, readGes), Response::RespContextError);
 }
 
-// #3928: the server records the step done as a permanent enters even when it exiled nothing.
+// The server records the step done as a permanent enters even when it exiled nothing.
 TEST_F(ObjectMemoryTest, StepDoneByTheServerAsItEntersIsKnown)
 {
     startGame();
@@ -1323,7 +1323,7 @@ TEST_F(ObjectMemoryTest, StepDoneByTheServerAsItEntersIsKnown)
     EXPECT_EQ(life(players[0]), before);
 }
 
-// #3928: when the server did not do that step, a player did it by hand: unknown, while a permanent whose remembering
+// When the server did not do that step, a player did it by hand: unknown, while a permanent whose remembering
 // ability simply was not used yet remembers nothing.
 TEST_F(ObjectMemoryTest, StepNotDoneByTheServerAsItEntersIsUnknown)
 {

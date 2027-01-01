@@ -66,7 +66,7 @@ const char *kScripts[][2] = {
     {"mirror", "Name:Test Mirror\nManaCost:U U\nTypes:Instant\n"
                "A:SP$ TargetOnly | TargetType$ Spell | TgtZone$ Stack | ValidTgts$ Instant | SubAbility$ DBCopy\n"
                "SVar:DBCopy:DB$ CopySpellAbility | Defined$ Targeted | MayChooseTarget$ True\n"},
-    // t8-1003: mana tagged `TriggersWhenSpent$` whose line copies the spell it was spent on.
+    // Mana tagged `TriggersWhenSpent$` whose line copies the spell it was spent on.
     {"goggles", "Name:Test Goggles\nManaCost:2\nTypes:Artifact\n"
                 "A:AB$ Mana | Cost$ T | Produced$ R | TriggersWhenSpent$ TrigCopy\n"
                 "SVar:TrigCopy:Mode$ SpellCast | ValidCard$ Instant.Red,Sorcery.Red | ValidActivatingPlayer$ You | "

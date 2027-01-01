@@ -276,7 +276,7 @@ class SubmissionTests(unittest.TestCase):
             self.assertEqual(s.main(["--out-dir", out, "--no-issues", "--from-inbox", inbox, "--apply"]), 0)
             with open(os.path.join(out, "kambal-tokens.txt"), encoding="utf-8") as f:
                 self.assertIn("# votes: 2", f.read())
-            # Also recognizes "# submission: <id>" headers written by manual server folds (#647)
+            # Also recognizes "# submission: <id>" headers written by manual server folds
             with open(os.path.join(out, "already.txt"), "w", encoding="utf-8") as f:
                 f.write("# name: Already\n# commander: Y\n# submission: deck-manual-1\n1 Y\n1 Mox Diamond\n")
             ex = s.load_existing(out)

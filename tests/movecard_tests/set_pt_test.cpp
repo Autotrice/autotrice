@@ -1,5 +1,5 @@
 /** @file set_pt_test.cpp
- *  @brief SET-PT-STATION: a Continuous static that sets base power and toughness (layer 7b) on the cards it affects,
+ *  @brief A Continuous static that sets base power and toughness (layer 7b) on the cards it affects,
  *         gated by level counters or by `Station$ N` (CR 702.184c: N or more charge counters), with real Forge
  *         scripts. Station also gates the static's AddType$ and AddKeyword$.
  *  @ingroup Tests

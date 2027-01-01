@@ -1,5 +1,5 @@
 /** @file condition_x_gate_test.cpp
- *  @brief CONDITION-GATE: a `ConditionDefined$ Targeted` gate whose selector reads SVar X (`Card.cmcLEX`), as on a
+ *  @brief A `ConditionDefined$ Targeted` gate whose selector reads SVar X (`Card.cmcLEX`), as on a
  *         "return it to the battlefield if its mana value is at most your experience, else to hand" chain.
  *  @ingroup Tests
  */
@@ -247,7 +247,7 @@ TEST(ConditionXGateSupportTest, CastFixedCountsDoNotChangeAfterLinks)
     EXPECT_FALSE(rules::LinkGate::xStableAfter(QStringLiteral("Count$Valid Creature.YouCtrl"), false, destroy));
 }
 
-// PHASE-STEPS: a Phase$ names any step the server numbers, as a comma list or an A->B range, plus the
+// A Phase$ names any step the server numbers, as a comma list or an A->B range, plus the
 // first-upkeep forms and the watcher zone.
 namespace
 {
@@ -302,7 +302,7 @@ TEST(PhaseStepList, BothMainsAndAnOpenRange)
 TEST(PhaseStepList, OnlyUntapStillNeedsStaticTrue)
 {
     using namespace rules;
-    // No player gets priority in the untap step. A cleanup line is read since #2897, because the turn can wait for its
+    // No player gets priority in the untap step. A cleanup line is read, because the turn can wait for its
     // trigger (CR 514.3a).
     const TriggerSpec untap = phaseSpec(QStringLiteral("Phase$ Untap | Execute$ X"));
     EXPECT_TRUE(untap.unsupported.contains(QStringLiteral("trigger-param:Phase.Phase")));
@@ -329,7 +329,7 @@ TEST(PhaseStepList, FirstUpkeepIsTheFirstUpkeepOfTheTurn)
     EXPECT_TRUE(phaseRule()->matches(spec, context));
     context.phaseCount = 2; // an extra upkeep
     EXPECT_FALSE(phaseRule()->matches(spec, context));
-    // #2209: the game-wide first upkeep is read; the server knows it from the turn number and the phase tally.
+    // The game-wide first upkeep is read; the server knows it from the turn number and the phase tally.
     const TriggerSpec game = phaseSpec("FirstUpkeepThisGame$ True | Execute$ X");
     EXPECT_TRUE(game.unsupported.isEmpty()) << game.unsupported.join(' ').toStdString();
     EXPECT_TRUE(game.firstUpkeepThisGame);

@@ -71,11 +71,11 @@ struct ReplacementSpec
         /// CounterType$ T[,T...] | CounterNum$ N>` (a morph or disguise permanent turned up with counters). The
         /// server puts the counters as the permanent is turned face up.
         TurnFaceUpCounterLine,
-        /// T8-511: `Event$ TurnFaceUp | ValidCard$ Card.Self | ReplaceWith$ <SVar>` where the SVar asks the
+        /// `Event$ TurnFaceUp | ValidCard$ Card.Self | ReplaceWith$ <SVar>` where the SVar asks the
         /// controller something as the permanent turns up (a morph form, an Aura's attach, a copy). The server asks
         /// the question in both flip paths and applies the answer; see @ref TurnFaceUpPrompt.
         TurnFaceUpPromptLine,
-        /// t8-411: `Event$ Attached | ValidCard$ Card.Self | ReplaceWith$ <SVar: DB$ ChooseColor | Defined$ You>` on an
+        /// `Event$ Attached | ValidCard$ Card.Self | ReplaceWith$ <SVar: DB$ ChooseColor | Defined$ You>` on an
         /// Equipment (Sanctuary Blade: "as this becomes attached to a creature, choose a color"). The attach handler
         /// plans the choice with every attach of the Equipment (its Equip or another card's `Attach`) and makes it only
         /// once the attach really happens (CR 701.3b). Read only when Equip is the face's one way to attach.
@@ -85,7 +85,7 @@ struct ReplacementSpec
         /// damage, fights).
         DamagePrevention,
         /// `Event$ CreateToken | ValidToken$ <selector> | ReplaceWith$ <SVar: DB$ ReplaceToken | Type$ Amount [|
-        /// Amount$ Thrice]>` (DOUBLE-TOKEN: "twice / three times that many tokens"). The server applies it to the
+        /// Amount$ Thrice]>` ("twice / three times that many tokens"). The server applies it to the
         /// tokens an effect creates under its controller's control; several lines multiply, so their order does not
         /// change the result.
         TokenAmountLine,
@@ -199,17 +199,17 @@ struct ReplacementSpec
         /// permanent enters under that player's control. The enter plan asks and the permanent spell path moves it onto
         /// that player's battlefield; any other route refuses.
         EnterUnderChosenControl,
-        /// t8-958: an Effect-held `Event$ Moved | Destination$ Battlefield | ValidCard$ <selector> | Layer$ Copy` line
+        /// An Effect-held `Event$ Moved | Destination$ Battlefield | ValidCard$ <selector> | Layer$ Copy` line
         /// whose body is `DB$ Clone | Defined$ Remembered | CloneTarget$ ReplacedCard` (Mystic Reflection): every
         /// matching card entering becomes a copy of the remembered creature, once. effect_static.cpp reads the body
         /// and tail and marks the line (`EffectEnterCopy$ True | RetiresEffect$ True`). The enter path applies it
         /// (server_enter_event.cpp applyEffectEnterCopy), so the card no longer stays manual.
         EffectEnterCopyLine,
-        /// LOSEMANA-CONVERT: `Event$ LoseMana | [ValidPlayer$ You |] ReplaceWith$ <SVar: DB$ ReplaceMana | ReplaceType$
+        /// `Event$ LoseMana | [ValidPlayer$ You |] ReplaceWith$ <SVar: DB$ ReplaceMana | ReplaceType$
         /// <colour>>` (Horizon Stone, Kruphix, Omnath, Ozai): unspent mana that would be lost becomes that type
         /// instead. The server applies it in emptyManaPools.
         LoseManaConvertLine,
-        /// MANA-PRODUCE-REPLACE: `Event$ ProduceMana | ... | ReplaceWith$ <SVar: DB$ ReplaceMana | ReplaceType$ B |
+        /// `Event$ ProduceMana | ... | ReplaceWith$ <SVar: DB$ ReplaceMana | ReplaceType$ B |
         /// ReplaceColor$ White | ReplaceAmount$ 2 | ReplaceOnly$ W>>` whose body the server applies to the mana a
         /// mana ability makes (Contamination, Mana Reflection, Nyxbloom Ancient, Quarum Trench Gnomes style). A body
         /// that needs a colour choice (`Any`, `Chosen`) or a filter the server can't judge stays Unsupported.
@@ -252,12 +252,12 @@ struct ReplacementSpec
         /// (Topography Tracker): the holder's proliferate, or a creature the holder controls exploring, happens twice.
         /// The server multiplies the rounds in the Proliferate and Explore handlers (`repeatTimes`).
         RepeatEventLine,
-        /// t8-638b: `Event$ Cascade | ValidPlayer$ You | ActiveZones$ Battlefield | ReplaceWith$ <SVar: DB$ ChangeZone
+        /// `Event$ Cascade | ValidPlayer$ You | ActiveZones$ Battlefield | ReplaceWith$ <SVar: DB$ ChangeZone
         /// | Hidden$ True | Origin$ Exile | ChooseFromDefined$ ReplacedCards.Land | ChangeNum$ 1 | Destination$
         /// Battlefield | Tapped$ True>` (Averna, the Chaos Bloom): as its holder's controller cascades, they may put a
         /// land among the exiled cards onto the battlefield tapped, before the cast question. The cascade handler asks.
         CascadeLandLine,
-        /// t8-638c: `Event$ Learn | ActiveZones$ Graveyard | ValidPlayer$ You | Optional$ True | ReplaceWith$ <SVar:
+        /// `Event$ Learn | ActiveZones$ Graveyard | ValidPlayer$ You | Optional$ True | ReplaceWith$ <SVar:
         /// DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | Destination$ Battlefield> | IsPresent$ Card.Self |
         /// PresentZone$ Graveyard` (Retriever Phoenix): while the card is in its owner's graveyard, that player may
         /// return it to the battlefield instead of learning. The learn handler asks.
@@ -414,7 +414,7 @@ struct ReplacementSpec
         ValidSelector validCard;          ///< which cards, when not selfOnly
         bool ownerFilterOpponent = false; ///< the selector restricts to cards an opponent owns (`OppOwn`)
         bool excludeHolder = false;       ///< `Other` property: every match except the permanent holding the line
-        /// CAST-VIA-MAYPLAY: the subject is `Card.CastSa Spell.MayPlaySource` — the moved card is a spell cast through
+        /// the subject is `Card.CastSa Spell.MayPlaySource` — the moved card is a spell cast through
         /// a play permission (a may-play static), which the move verdict judges against the cast's sources.
         bool castMayPlay = false;
         QString newDestination;  ///< `Exile` or `Library` (Forge names)
@@ -432,7 +432,7 @@ struct ReplacementSpec
         /// The body's first `SubAbility$` SVar: the links after the move. The planner rewrites `ReplacedCard` to the
         /// `Remembered` card (and `ReplacedCardController` to `ReplacedPlayer`).
         QString followUpSvar;
-        /// T8-003: `WithCountersType$` / `WithCountersAmount$` on the body: counters put on the card where it lands
+        /// `WithCountersType$` / `WithCountersAmount$` on the body: counters put on the card where it lands
         /// (Darigaaz Reincarnated's egg counters, a void counter on a card exiled by Dauthi Voidwalker). One literal
         /// counter type; the amount is 1 when left out.
         QString counterType;
@@ -463,7 +463,7 @@ struct ReplacementSpec
     } movePrevention;
 
     /**
-     * COUNTER-REPLACE: a "that many plus one / twice / half / one fewer counters are put on it instead" line for
+     * A "that many plus one / twice / half / one fewer counters are put on it instead" line for
      * counters placed on permanents or players. ValidCard$ (and an optional ValidCounterType$) is read, plus
      * REPLACE-QW-2's `ValidPlayer$ You` (counters you get), `ValidSource$ You`/`Opponent` (counters you or an opponent
      * put) and `ValidObject$` (cards, a bare `You` for yourself, and `Player` for any player). Other players, other
@@ -503,12 +503,12 @@ struct ReplacementSpec
         }
     } counterAmount;
 
-    /// #4372: what an `Event$ AddCounter` line is about, supported or not: the zone it works in, the cards or players,
+    /// What an `Event$ AddCounter` line is about, supported or not: the zone it works in, the cards or players,
     /// the counter type, who puts them and what makes them. Ask it with LineFilters::matches(), not field by field.
     LineFilters filters;
 
     /**
-     * DOUBLE-TOKEN: a "creates twice (or three times) that many of those tokens instead" line. Only ValidToken$ is read
+     * A "creates twice (or three times) that many of those tokens instead" line. Only ValidToken$ is read
      * (against the planned token, with `YouCtrl` meaning the line's controller); lines about players (`ValidPlayer$`),
      * other replacement bodies (`AddToken`, `ReplaceToken`), Command-zone effect lines and conditions stay Unsupported.
      */
@@ -544,10 +544,10 @@ struct ReplacementSpec
         /// `Type$ ReplaceController | NewController$ You` with `Layer$ Control` (Crafty Cutpurse): the matching tokens
         /// are created under the holder's controller instead. The count and kinds do not change.
         bool controllerYou = false;
-        /// t8-438b `TokenScript$ Chosen | ValidChoices$ Card.EquippedBy|Card.EnchantedBy` (Mirrormind Crown, Moonlit
+        /// `TokenScript$ Chosen | ValidChoices$ Card.EquippedBy|Card.EnchantedBy` (Mirrormind Crown, Moonlit
         /// Meditation): the tokens become copies of the permanent the holder is attached to. Always optional.
         bool copyOfAttached = false;
-        /// t8-438c `ValidChoices$ Creature.Other` (Esix): copyOfAttached, but the player picks the permanent to copy
+        /// `ValidChoices$ Creature.Other` (Esix): copyOfAttached, but the player picks the permanent to copy
         /// from those @ref copyPick matches (the holder itself is "Other").
         bool copyPicked = false;
         /// `PlayerTurn$ True` (Esix): only during the turn of the holder's controller.
@@ -574,7 +574,7 @@ struct ReplacementSpec
     } tokenAmount;
 
     /**
-     * BEGIN-TURN-SKIP: a `Event$ BeginTurn | ActiveZones$ Battlefield | [ValidPlayer$ <You|Opponent>] | ExtraTurn$
+     * A `Event$ BeginTurn | ActiveZones$ Battlefield | [ValidPlayer$ <You|Opponent>] | ExtraTurn$
      * True | Skip$ True` line ("if a player would begin an extra turn, that player skips that turn instead").
      * The server drops that extra turn from the queue when it would begin. Any other key (IsPresent$, Optional$,
      * ReplaceWith$, a body) is not read.
@@ -613,16 +613,16 @@ struct ReplacementSpec
     } extraTurnSkip;
 
     /**
-     * FX-PREVENT: a "prevent all damage" line (`Event$ DamageDone | Prevent$ True`), applied only when an Effect holds
+     * A "prevent all damage" line (`Event$ DamageDone | Prevent$ True`), applied only when an Effect holds
      * it (the server's effect replacement list). The kind stays Unsupported for a permanent's own line.
      */
     struct Prevention
     {
         bool present = false; ///< `Event$ DamageDone | Prevent$ True` with no ReplaceWith, or the token form
-        /// PREVENT-TOKEN: `PreventionEffect$ True | ReplaceWith$ <DB$ Token>` whose amount is the damage: the combat
+        /// `PreventionEffect$ True | ReplaceWith$ <DB$ Token>` whose amount is the damage: the combat
         /// damage is prevented and that many tokens of this script are made. Empty for a plain prevention.
         QString tokenScript;
-        /// CHOOSESOURCE-PREVENT: `ValidSource$ Card.ChosenCardStrict,Emblem.ChosenCard`: the source a ChooseSource link
+        /// `ValidSource$ Card.ChosenCardStrict,Emblem.ChosenCard`: the source a ChooseSource link
         /// of the same resolve chose (@ref source then holds only the extra colour / type words, if any).
         bool chosenSource = false;
         /// With @ref chosenSource: the prevented damage is dealt by the Effect's card to the controller of the chosen
@@ -640,7 +640,7 @@ struct ReplacementSpec
         /// used up once the line prevented a damage event. For a chosen-source shield it only means @ref nextOnly.
         bool retiresEffect = false;
         /// RX2: the Effect's controller also gains life equal to the damage prevented. With @ref retiresEffect the
-        /// life is gained once and the Effect ends; without it (t8-487) the shield lasts and each prevented amount
+        /// life is gained once and the Effect ends; without it the shield lasts and each prevented amount
         /// gains life.
         bool gainsLife = false;
         /// RX3: with @ref retiresEffect: the damage is not prevented but dealt to this player instead: `You` (the
@@ -691,7 +691,7 @@ struct ReplacementSpec
     } prevention;
 
     /**
-     * DAMAGE-AMOUNT: the amount change of a `DamageAmountLine`. The filters (source, target, combat) are the
+     * The amount change of a `DamageAmountLine`. The filters (source, target, combat) are the
      * Prevention ones read for a permanent's own line (`filter.permanentSupported()`).
      */
     struct DamageAmount
@@ -799,7 +799,7 @@ struct ReplacementSpec
         ScriptAbility tail;
     } damageRemoval;
 
-    /// LIFE-GAIN-REPLACE: a `LifeGainAmountLine` makes the life gained `gained * multiplier + add`
+    /// A `LifeGainAmountLine` makes the life gained `gained * multiplier + add`
     /// (`Twice`: multiplier 2; `Plus.N`: add N). `ValidPlayer$ You` names the holder's own gain, `Opponent` an
     /// opponent's, and no player filter every gain. A `Prevent$ True` line (Sulfuric Vortex) makes the gain 0
     /// instead, and a `CheckSVar$`/`SVarCompare$` gate (Phial of Galadriel, on your life total) is measured by the
@@ -824,7 +824,7 @@ struct ReplacementSpec
         StaticCondition condition;
     } lifeGain;
 
-    /// MILL-REPLACE: a `MillAmountLine` mills `count * multiplier + add` cards instead (`Twice`: multiplier 2;
+    /// A `MillAmountLine` mills `count * multiplier + add` cards instead (`Twice`: multiplier 2;
     /// `Plus.N`: add N). `ValidPlayer$ You` names the holder's own mill, `Opponent`/`Player.Opponent` an opponent's,
     /// and no player filter every mill. Several lines apply as the milling player orders them; the server uses the
     /// order that mills the fewest cards.
@@ -857,7 +857,7 @@ struct ReplacementSpec
         bool firstExtra = false;
         /// t5b: `Prevent$ True`: the draw is skipped instead of drawn (numCards is then 0).
         bool prevent = false;
-        /// t8-339: `Prevent$ True | Optional$ True`: the controller is asked whether to skip this draw.
+        /// `Prevent$ True | Optional$ True`: the controller is asked whether to skip this draw.
         bool optional = false;
     } drawAmount;
 
@@ -978,7 +978,7 @@ struct ReplacementSpec
         int tapUnlessPayLife = 0;
     } enterPrompt;
 
-    /// `EffectEnterCopy`: the entering cards an Effect's enter-as-a-copy line covers (t8-958).
+    /// `EffectEnterCopy`: the entering cards an Effect's enter-as-a-copy line covers.
     struct EffectEnterCopy
     {
         bool present = false;
@@ -1006,7 +1006,7 @@ struct ReplacementSpec
         Value value = Day; ///< the `DB$ DayTime | Value$` of the body
     } enterDayTime;
 
-    /// LOSEMANA-CONVERT: a `LoseMana` line whose body turns the mana that would be lost into one type instead
+    /// A `LoseMana` line whose body turns the mana that would be lost into one type instead
     /// (`DB$ ReplaceMana | ReplaceType$ <colour>`). Applied by emptyManaPools: the mana moves to that pool counter.
     struct LoseManaConvert
     {
@@ -1150,7 +1150,7 @@ struct ReplacementSpec
     } rememberedCounters;
 
     /**
-     * MANA-PRODUCE-GATE / MANA-PRODUCE-REPLACE: the filters and `ReplaceWith$` body of an `Event$ ProduceMana` line
+     * The filters and `ReplaceWith$` body of an `Event$ ProduceMana` line
      * ("if a land is tapped for mana, it produces B instead", Contamination, Mana Reflection, Ritual of Subdual
      * style). A line whose filters and body the server reads is applied to the mana a mana ability makes
      * (@ref ManaProduceLine); one it can't read stays Unsupported and the tap is refused when it could apply.
@@ -1178,7 +1178,7 @@ struct ReplacementSpec
         bool saUnreadable = false; ///< a ValidSA$ form the server does not read
         bool unreadable = false;   ///< a parameter or value the server does not read
         QStringList activeZones;   ///< ActiveZones$; empty = the line works where its card is on the battlefield
-        /// MANA-PRODUCE-REPLACE: the `ReplaceWith$` body, read so the tap path can apply it instead of refusing.
+        /// the `ReplaceWith$` body, read so the tap path can apply it instead of refusing.
         bool bodyRead = false;    ///< the body is a `ReplaceMana` the server read
         int type = -1;            ///< ReplaceType$/ReplaceMana$: WUBRGC index every produced mana becomes, -1 none
         int color = -1;           ///< ReplaceColor$: WUBRGC index every coloured mana becomes, -1 none
@@ -1279,7 +1279,7 @@ struct ReplacementSpec
         QString counterExpr;      ///< a computed amount (`Count$...`), read against the permanent at apply time
     } turnFaceUpCounters;
 
-    /// T8-511: `Event$ TurnFaceUp | ValidCard$ Card.Self | ReplaceWith$ <SVar>` where the SVar is a question asked
+    /// `Event$ TurnFaceUp | ValidCard$ Card.Self | ReplaceWith$ <SVar>` where the SVar is a question asked
     /// as the permanent turns up. Only the shapes the server can ask and apply are read.
     struct TurnFaceUpPrompt
     {
@@ -1388,7 +1388,7 @@ struct ReplacementSpec
     /// GameWin must move it out of this set in the same change.
     static const QSet<QString> &inertEvents();
 
-    /// C1-2: true only if `runChain` is set, the server runs a body for the line's event (a draw or damage, #2391) and
+    /// C1-2: true only if `runChain` is set, the server runs a body for the line's event (a draw or damage) and
     /// every link of the body (followed through `SubAbility$`) has an API on the allow-list. The allow-list is keyed by
     /// event (one row per event, not one reader per SVar name).
     [[nodiscard]] bool bodySupported(const CardFace &face) const;
@@ -1402,9 +1402,9 @@ struct ReplacementSpec
     static bool parseDayNightKeywordEnter(const CardFace &face, EnterDayTime &out);
 
     static ReplacementSpec parse(const CardFace &face, const ScriptAbility &line);
-    /// t8-411: the SVar naming the `DB$ ChooseColor` body of the face's applied @ref AttachedChooseColorLine, or empty.
+    /// The SVar naming the `DB$ ChooseColor` body of the face's applied @ref AttachedChooseColorLine, or empty.
     static QString attachedChooseColorSvar(const CardFace &face);
-    /// t8-965: every SVar of the applied attach choice chain (1-2 of ChooseColor / ChooseType / NameCard) in the order
+    /// Every SVar of the applied attach choice chain (1-2 of ChooseColor / ChooseType / NameCard) in the order
     /// they are asked, or empty. @ref attachedChooseColorSvar is its first.
     static QStringList attachedChooseSvars(const CardFace &face);
     /// True when @p face carries the applied self-regeneration replacement (see @ref SelfRegeneration): the server

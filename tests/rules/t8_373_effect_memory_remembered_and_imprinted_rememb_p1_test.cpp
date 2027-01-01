@@ -1,4 +1,4 @@
-// T8-373 (part 1 of 4): Effect memory, Remembered and Imprinted, RememberObjects.
+// Effect memory, Remembered and Imprinted, RememberObjects.
 // One `RememberObjects$` value may name several subjects joined by `&`: a card form and/or a player form. The
 // player is kept beside the cards (`TargetedPlayer & RememberedCard`, `ThisTargetedCard & ThisTargetedPlayer`), and
 // a player named by the offered trigger's record (`TriggeredActivator`) is remembered too. Scripts are made-up

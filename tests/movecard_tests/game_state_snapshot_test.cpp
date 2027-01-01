@@ -1,5 +1,5 @@
 /** @file game_state_snapshot_test.cpp
- *  @brief UNDO-S1: GameStateSnapshot captures a whole game, restore() puts it back in place, and a diff of two
+ *  @brief GameStateSnapshot captures a whole game, restore() puts it back in place, and a diff of two
  *  snapshots applied to the later state gives the earlier one. Prints sizes of a card, a snapshot and a delta.
  */
 
@@ -296,7 +296,7 @@ protected:
         return parts.join(',').toStdString();
     }
 
-    /// UNDO-S2: runs @p change and checks that restore() and diff + apply() take the game back and forward again, and
+    /// Runs @p change and checks that restore() and diff + apply() take the game back and forward again, and
     /// returns the delta (held by the registry) so a test can check which part of it changed.
     GameStateDelta &roundTrip(const std::function<void()> &change, const char *what)
     {
@@ -582,7 +582,7 @@ TEST_F(GameStateSnapshotTest, TokenDestroyedAfterSnapshotComesBackAndIsParkedNot
     char *argv[] = {name, nullptr};                                                                                    \
     QCoreApplication app(argc, argv) // deleteLater is only carried out while there is one
 
-// #2143: restoring past a token that stashes a captured card retires the token, and must not free the card with it.
+// Restoring past a token that stashes a captured card retires the token, and must not free the card with it.
 TEST_F(GameStateSnapshotTest, RestorePastATokenThatStashesACapturedCardKeepsTheCard)
 {
     WITH_APP;
@@ -604,7 +604,7 @@ TEST_F(GameStateSnapshotTest, RestorePastATokenThatStashesACapturedCardKeepsTheC
     EXPECT_FALSE(land.isNull());
 }
 
-// #2143: the game destroying a token parks the held card stashed behind it rather than freeing it with the token.
+// The game destroying a token parks the held card stashed behind it rather than freeing it with the token.
 TEST_F(GameStateSnapshotTest, DestroyingATokenParksTheHeldCardStashedBehindIt)
 {
     WITH_APP;
@@ -626,7 +626,7 @@ TEST_F(GameStateSnapshotTest, DestroyingATokenParksTheHeldCardStashedBehindIt)
     EXPECT_TRUE(before.sameAs(GameStateSnapshot::capture(game)));
 }
 
-// #2149: transforming into a token retires it through the snapshot registry: a held snapshot keeps it alive, and
+// Transforming into a token retires it through the snapshot registry: a held snapshot keeps it alive, and
 // restoring that snapshot brings it back instead of writing to a freed object.
 TEST_F(GameStateSnapshotTest, TransformingIntoAHeldTokenParksItAndRestoreBringsItBack)
 {
@@ -653,7 +653,7 @@ TEST_F(GameStateSnapshotTest, TransformingIntoAHeldTokenParksItAndRestoreBringsI
     flushDeletes();
 }
 
-// #2143: release() deletes a parked token; the card once stashed behind it is back in play and must survive.
+// release() deletes a parked token; the card once stashed behind it is back in play and must survive.
 TEST_F(GameStateSnapshotTest, ReleasingAParkedTokenKeepsTheCardOnceStashedBehindIt)
 {
     WITH_APP;
@@ -700,7 +700,7 @@ TEST_F(GameStateSnapshotTest, RestoringADestroyedTokenPutsItsStashBack)
     EXPECT_TRUE(before.sameAs(GameStateSnapshot::capture(game)));
 }
 
-// #2143: a delta that names a card but not its unchanged stash still keeps the stash alive, since apply() points
+// A delta that names a card but not its unchanged stash still keeps the stash alive, since apply() points
 // the card back at it.
 TEST_F(GameStateSnapshotTest, ADeltaHoldsTheUnchangedStashOfACardItNames)
 {
@@ -727,7 +727,7 @@ TEST_F(GameStateSnapshotTest, ADeltaHoldsTheUnchangedStashOfACardItNames)
     EXPECT_TRUE(land.isNull());
 }
 
-// #2149: transforming a token gives it up rather than stashing it; a held snapshot that names it parks it, so a
+// Transforming a token gives it up rather than stashing it; a held snapshot that names it parks it, so a
 // restore brings it back instead of writing to a freed card.
 TEST_F(GameStateSnapshotTest, TransformingAHeldTokenParksItAndRestoreBringsItBack)
 {
@@ -753,7 +753,7 @@ TEST_F(GameStateSnapshotTest, TransformingAHeldTokenParksItAndRestoreBringsItBac
     EXPECT_TRUE(before.sameAs(GameStateSnapshot::capture(game)));
 }
 
-// #2149: with no snapshot holding it, a transformed token is still deleted.
+// With no snapshot holding it, a transformed token is still deleted.
 TEST_F(GameStateSnapshotTest, TransformingAnUnheldTokenDeletesIt)
 {
     WITH_APP;
@@ -765,7 +765,7 @@ TEST_F(GameStateSnapshotTest, TransformingAnUnheldTokenDeletesIt)
     EXPECT_TRUE(soldier.isNull());
 }
 
-// #2149: transforming a token that stashes a card moves the stash to the new token and gives up the old token; a
+// Transforming a token that stashes a card moves the stash to the new token and gives up the old token; a
 // held snapshot naming the old token keeps it, and a restore puts the old token back with its stash.
 TEST_F(GameStateSnapshotTest, TransformingAHeldTokenThatStashesACardKeepsBoth)
 {
@@ -1290,7 +1290,7 @@ TEST_F(GameStateSnapshotTest, PlaceKeptGridCardDoesNotStackOnCollision)
     EXPECT_EQ(tableState.coordinateMap.value(second->getY()).value(second->getX()), second);
 }
 
-// #4644: a field the snapshot comparison left out made a change to it look like no change, so undo kept it.
+// A field the snapshot comparison left out made a change to it look like no change, so undo kept it.
 
 TEST_F(GameStateSnapshotTest, EveryEndOfTurnBuffFieldIsSeenAndRestored)
 {

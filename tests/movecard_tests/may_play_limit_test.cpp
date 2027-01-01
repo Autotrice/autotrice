@@ -395,7 +395,7 @@ void moveFrom(Server_Player *player, const char *from, Server_Card *card, const 
 }
 } // namespace
 
-// LIVE-LIMIT: MayPlayLimit$ 2 on a permanent's own static is a budget of two plays, not one. The third card is
+// MayPlayLimit$ 2 on a permanent's own static is a budget of two plays, not one. The third card is
 // hidden once both are spent, and the next turn gives the budget back.
 TEST_F(MayPlayLimitTest, LimitOfTwoOffersTwoPlaysThenStopsUntilTheNextTurn)
 {
@@ -426,7 +426,7 @@ TEST_F(MayPlayLimitTest, LimitOfTwoOffersTwoPlaysThenStopsUntilTheNextTurn)
     EXPECT_EQ(after.first().cardId, c->getId());
 }
 
-// LIVE-LIMIT: a card that was played and came back (a resolved spell, a destroyed permanent) stays spent for the
+// A card that was played and came back (a resolved spell, a destroyed permanent) stays spent for the
 // turn. Only a cast actually taken back gives its slot to the group again, and the next turn starts over.
 TEST_F(MayPlayLimitTest, APlayedCardThatComesBackStaysSpent)
 {
@@ -448,7 +448,7 @@ TEST_F(MayPlayLimitTest, APlayedCardThatComesBackStaysSpent)
     EXPECT_EQ(permissions(me).size(), 3) << "the next turn gives the budget back";
 }
 
-// LIVE-LIMIT: the reported repro. Test Keeper offers cards from the graveyard; a sorcery cast from there and
+// The reported repro. Test Keeper offers cards from the graveyard; a sorcery cast from there and
 // resolved back to the graveyard must not be offered again in the same turn.
 TEST_F(MayPlayLimitTest, ACastSorceryThatResolvesBackToTheGraveyardIsNotOfferedAgain)
 {
@@ -474,7 +474,7 @@ TEST_F(MayPlayLimitTest, ACastSorceryThatResolvesBackToTheGraveyardIsNotOfferedA
     EXPECT_FALSE(isOffered(gather)) << "the played card is spent for the turn";
 }
 
-// LIVE-LIMIT: a creature cast from the graveyard and then destroyed is spent too, not offered again.
+// A creature cast from the graveyard and then destroyed is spent too, not offered again.
 TEST_F(MayPlayLimitTest, ACreatureCastFromTheGraveyardAndDestroyedIsNotOfferedAgain)
 {
     startGameWith(makeLimitDeck());
@@ -495,7 +495,7 @@ TEST_F(MayPlayLimitTest, ACreatureCastFromTheGraveyardAndDestroyedIsNotOfferedAg
     EXPECT_FALSE(isOffered(bear)) << "the played card is spent for the turn";
 }
 
-// LIVE-LIMIT: an Effect's `MayPlayLimit$ 2` over remembered exiled cards is also a budget of two.
+// An Effect's `MayPlayLimit$ 2` over remembered exiled cards is also a budget of two.
 TEST_F(MayPlayLimitTest, AnEffectsLimitOfTwoAllowsTwoCasts)
 {
     startGameWith(makeLimitDeck());
@@ -587,7 +587,7 @@ TEST_F(MayPlayLimitTest, ASharedTypeWithAnExiledCardReducesTheCost)
     EXPECT_EQ(costOf(p, spell), "1");
 }
 
-// MAYPLAY-ALT: a static hosted by another player still prices the cast it permits (`MayPlayPlayer$`).
+// A static hosted by another player still prices the cast it permits (`MayPlayPlayer$`).
 TEST_F(MayPlayLimitTest, AnotherPlayersAltCostAppliesToTheActivePlayer)
 {
     startGameWith(makeLimitDeck());

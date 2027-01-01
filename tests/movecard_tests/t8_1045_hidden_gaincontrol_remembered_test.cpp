@@ -1,5 +1,5 @@
 /** @file t8_1045_hidden_gaincontrol_remembered_test.cpp
- *  @brief t8-1045: ChangeZone Hidden Exile to Battlefield with GainControl$ for a remembered card (Rona, Tolarian
+ *  @brief ChangeZone Hidden Exile to Battlefield with GainControl$ for a remembered card (Rona, Tolarian
  * Obliterator): t8-1045: ChangeZone Hidden Exile to Battlefield with GainControl$ for a remembered card (Rona, Tolarian
  * Obliterator) Uses made-up scripts only.
  *  @ingroup Tests

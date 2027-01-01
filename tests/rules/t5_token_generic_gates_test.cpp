@@ -75,7 +75,7 @@ TEST(T5TokenGenericGates, TargetKeysAreRead)
               "targets:many");
     // With no TokenOwner$ a player target is the owner ("target player creates a token").
     EXPECT_TRUE(supported("SP$ Token | ValidTgts$ Player | TokenScript$ g_1_1_squirrel"));
-    // The owner is you and nothing reads the target: the token can't use it. The tag names the API (#1878).
+    // The owner is you and nothing reads the target: the token can't use it. The tag names the API.
     EXPECT_EQ(reasons("SP$ Token | ValidTgts$ Player | TokenOwner$ You | TokenScript$ g_1_1_squirrel"),
               "token-param:Token.ValidTgts");
 }
@@ -83,7 +83,7 @@ TEST(T5TokenGenericGates, TargetKeysAreRead)
 TEST(T5TokenGenericGates, GatesOutsideAnActivatedAbilityStayManual)
 {
     // A spell's IsPresent$ is its cast restriction (castTimingRefusal), so it is read, not manual. A sub-ability's
-    // named Condition is the link gate's (LinkGate measures it at resolution; automated by #1921); a name the
+    // named Condition is the link gate's (LinkGate measures it at resolution); a name the
     // gate can't read stays manual.
     EXPECT_TRUE(reasons("SP$ Token | TokenScript$ w_1_1_soldier | IsPresent$ Creature.attackingYou").isEmpty());
     EXPECT_TRUE(supported("DB$ Token | TokenScript$ w_1_1_soldier | Condition$ Delirium"));
@@ -93,7 +93,7 @@ TEST(T5TokenGenericGates, GatesOutsideAnActivatedAbilityStayManual)
 
 TEST(T5TokenGenericGates, TokenSpecificParametersAreStillJudged)
 {
-    EXPECT_EQ(reasons("DB$ Token | TokenScript$ g_1_1_saproling | Bogus$ 1"), "token-param:Token.Bogus"); // #1878
+    EXPECT_EQ(reasons("DB$ Token | TokenScript$ g_1_1_saproling | Bogus$ 1"), "token-param:Token.Bogus");
     EXPECT_EQ(reasons("DB$ Token | TokenAmount$ 1"), "token-script:");
     EXPECT_EQ(reasons("DB$ Token | TokenAmount$ X | TokenScript$ g_1_1_saproling"), "expr:Token.TokenAmount");
     EXPECT_EQ(reasons("DB$ Token | TokenScript$ g_1_1_saproling | TokenOwner$ ChosenPlayer"),
@@ -104,7 +104,7 @@ TEST(T5TokenGenericGates, TextMarkersChangeNothing)
 {
     EXPECT_TRUE(supported("DB$ Token | TokenScript$ g_1_1_saproling | Secondary$ True"));
     EXPECT_EQ(reasons("DB$ Token | TokenScript$ g_1_1_saproling | Secondary$ False"),
-              "token-param:Token.Secondary"); // the tag names the API (#1878)
+              "token-param:Token.Secondary"); // the tag names the API
     EXPECT_TRUE(supported("DB$ Token | TokenScript$ wasp | LockInText$ True"));
     EXPECT_TRUE(supported("SP$ Token | Cost$ U B Sac<X/Creature/creature> | TokenScript$ ub_x_x_zombie_menace | "
                           "AnnounceTitle$ number of creatures to sacrifice",

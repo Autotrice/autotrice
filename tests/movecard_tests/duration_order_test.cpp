@@ -1,5 +1,5 @@
 /** @file duration_order_test.cpp
- *  @brief DURATION-RECORD: pins the order and notices in which temporary effects end (turn end, next turn's start,
+ *  @brief Pins the order and notices in which temporary effects end (turn end, next turn's start,
  *  end of combat, a source that left / untapped / changed controller). Made-up cards. Every effect is built through
  *  the helpers below, so the expectations stay the same when the way a buff records its duration changes.
  *  @ingroup Tests

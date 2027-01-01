@@ -1,5 +1,5 @@
 /** @file fix_4100_board_eval_scope_test.cpp
- *  @brief #4100: read-only board passes share one BoardEvalScope, counted through board index builds.
+ *  @brief Read-only board passes share one BoardEvalScope, counted through board index builds.
  *  @ingroup Tests
  */
 

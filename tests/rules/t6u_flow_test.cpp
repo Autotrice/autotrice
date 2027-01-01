@@ -24,7 +24,7 @@ QString reasonsOf(const rules::RepeatEachPlan &plan)
 
 TEST(T6uFlow, ScopedBattlefieldCountWithThePassesOwnSacrificeIsBaked)
 {
-    // Zodiark, Umbral God: each player sacrifices half the non-God creatures they control. #2801: a pass changes only
+    // Zodiark, Umbral God: each player sacrifices half the non-God creatures they control. A pass changes only
     // its own player's board, so no other pass's count or pick goes stale.
     const QMap<QString, QString> svars{
         {"DBSacrifice", "DB$ Sacrifice | Amount$ Y | SacValid$ Creature.nonGod | Defined$ Remembered"},
@@ -37,7 +37,7 @@ TEST(T6uFlow, ScopedBattlefieldCountWithThePassesOwnSacrificeIsBaked)
 
 TEST(T6uFlow, PlayerCountRememberedFormWithThePassesOwnSacrificeIsBaked)
 {
-    // Pox Plague: Defined$ Player.IsRemembered names the pass player; the count is that player's permanents (#2801).
+    // Pox Plague: Defined$ Player.IsRemembered names the pass player; the count is that player's permanents.
     const QMap<QString, QString> svars{
         {"DBSac", "DB$ Sacrifice | SacValid$ Permanent | Amount$ Z | Defined$ Player.IsRemembered"},
         {"Z", "PlayerCountRemembered$Valid Permanent.RememberedPlayerCtrl/HalfDown"}};
@@ -104,7 +104,7 @@ TEST(T6uFlow, AMillStillDisturbsACountOfTheGraveyard)
 
 TEST(T6uFlow, AScopedWriteBeforeTheCountStillRefusesAfterThePass)
 {
-    // #2249: the pass is counted before any of its links run, so a sacrifice ahead of the count's own link leaves
+    // The pass is counted before any of its links run, so a sacrifice ahead of the count's own link leaves
     // that player's count stale (3 creatures: sacrifice one, then 3 Cats instead of 2).
     const QMap<QString, QString> svars{
         {"DBSac", "DB$ Sacrifice | Defined$ Remembered | SacValid$ Creature | Amount$ 1 | SubAbility$ DBToken"},
@@ -133,9 +133,9 @@ TEST(T6uFlow, PoxsCountsBesideASacrificeStayManual)
     EXPECT_TRUE(reasonsOf(both).contains(QLatin1String("repeat:Sacrifice.Amount.after-iteration")))
         << reasonsOf(both).toStdString();
 
-    // #2801: the land count alone is read, since each pass changes only its own player's board. The creature count
+    // The land count alone is read, since each pass changes only its own player's board. The creature count
     // followed by a fixed-size land sacrifice stays manual: the server refuses a second sacrifice by the same player
-    // (prompt:after-sacrifice, #2451).
+    // (prompt:after-sacrifice).
     const auto landsAlone = planFor("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBLand", svars);
     EXPECT_TRUE(landsAlone.isSupported()) << reasonsOf(landsAlone).toStdString();
     svars["DBLand"] = "DB$ Sacrifice | SacValid$ Land | Amount$ 1 | Defined$ Player.IsRemembered";

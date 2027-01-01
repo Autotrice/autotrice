@@ -1,4 +1,4 @@
-// t8-139: the mana-ability predicates a selector can name on a card or a targeted permanent:
+// The mana-ability predicates a selector can name on a card or a targeted permanent:
 // hasManaAbility / !hasManaAbility, canProduceManaColor <colour>, canProduceSameManaTypeWith and
 // hasAbility Activated[.hasTapCost]. One test per reason this slice is measured on, plus the answers the reader
 // gives from CardFacts. Scripts are made-up cards in Forge's syntax; no card name is branched on.

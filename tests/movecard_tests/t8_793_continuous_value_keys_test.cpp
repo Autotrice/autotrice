@@ -1,5 +1,5 @@
 /** @file t8_793_continuous_value_keys_test.cpp
- *  @brief t8-793: `SetName$` (the layer 3 name static) and `KeywordDefined$` (protection from each mana value
+ *  @brief `SetName$` (the layer 3 name static) and `KeywordDefined$` (protection from each mana value
  *         among the defined permanents) on Mode$ Continuous lines. Server tests use made-up scripts.
  *  @ingroup Tests
  */

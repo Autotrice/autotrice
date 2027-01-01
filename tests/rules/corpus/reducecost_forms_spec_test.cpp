@@ -171,7 +171,7 @@ TEST(ReducecostFormsSpecTest, EffectHostedCostStaticsKeepTheSameReasons)
     EXPECT_EQ(effectReasons("Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Amount$ X",
                             {{"X", "Count$ValidLibrary Dragon.OppOwn"}}),
               QStringList{"static:ReduceCost:amount:X"});
-    // Your own library is counted (#3434).
+    // Your own library is counted.
     EXPECT_TRUE(effectReasons("Mode$ ReduceCost | ValidCard$ Card | Type$ Spell | Activator$ You | Amount$ X",
                               {{"X", "Count$ValidLibrary Dragon.YouOwn"}})
                     .isEmpty());

@@ -145,7 +145,7 @@ TEST(T6GateSvarCompareB, TheCombatCountIsExactOnlyInTheFirstCombat)
 
 TEST(T6GateSvarCompareB, CountsWithNoHistoryStillStayManual)
 {
-    // Izzet Generatorium: the energy paid or lost this turn is counted since #2814.
+    // Izzet Generatorium: the energy paid or lost this turn is counted.
     const QMap<QString, QString> energy = {
         {QStringLiteral("X"), QStringLiteral("Count$CountersRemovedThisTurn ENERGY You")}};
     EXPECT_FALSE(hasReason(linkReasons(QStringLiteral("AB$ Draw | Cost$ T | CheckSVar$ X | SVarCompare$ GE4"), energy),

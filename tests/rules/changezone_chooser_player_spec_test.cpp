@@ -91,7 +91,7 @@ TEST(ChangezoneChooserPlayerSpecTest, OtherChooserSearchPutsThePickOntoTheOwners
 
 TEST(ChangezoneChooserPlayerSpecTest, TheCasterTakesTheCardTheyFindInAnotherLibrary)
 {
-    // #2956: the card enters under the caster's control.
+    // The card enters under the caster's control.
     EXPECT_TRUE(
         reasons(
             search("Battlefield", "DefinedPlayer$ Opponent | Chooser$ You | GainControl$ True").toLatin1().constData())

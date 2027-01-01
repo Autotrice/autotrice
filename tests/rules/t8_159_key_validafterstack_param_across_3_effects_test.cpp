@@ -1,4 +1,4 @@
-// AFTER-STACK: `ValidAfterStack$ Ability.IsTargeting <selector>` on an effect link. The chosen player target must
+// `ValidAfterStack$ Ability.IsTargeting <selector>` on an effect link. The chosen player target must
 // also satisfy the selector, read against the caster as of activation. Scripts are made-up cards.
 
 #include <gtest/gtest.h>

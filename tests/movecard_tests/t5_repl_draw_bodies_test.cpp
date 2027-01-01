@@ -142,16 +142,16 @@ const char *kScripts[][2] = {
     {"opponents", "Name:Test Opponents\nManaCost:1 U\nTypes:Enchantment\n"
                   "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ OppDraws\n"
                   "SVar:OppDraws:DB$ Draw | Defined$ Opponent | NumCards$ 1\n"},
-    // #2054: Notion Thief's shape: an opponent's draw is skipped and the holder draws instead.
+    // Notion Thief's shape: an opponent's draw is skipped and the holder draws instead.
     {"thief", "Name:Test Thief\nManaCost:2 U B\nTypes:Creature Human Rogue\nPT:3/1\n"
               "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ReplaceWith$ RepYouDraw | "
               "NotFirstCardInDrawStep$ True\n"
               "SVar:RepYouDraw:DB$ Draw | Defined$ You | NumCards$ 1\n"},
-    // #2054: Thought Reflection's shape: the holder draws two instead.
+    // Thought Reflection's shape: the holder draws two instead.
     {"reflection", "Name:Test Reflection\nManaCost:4 U U U\nTypes:Enchantment\n"
                    "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ DrawTwo\n"
                    "SVar:DrawTwo:DB$ Draw | Defined$ You | NumCards$ 2\n"},
-    // #2054: Laboratory Maniac's shape: drawing from an empty library wins instead.
+    // Laboratory Maniac's shape: drawing from an empty library wins instead.
     {"maniac", "Name:Test Maniac\nManaCost:2 U\nTypes:Creature Human Wizard\nPT:2/2\n"
                "R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | IsPresent$ Card.YouOwn | "
                "PresentZone$ Library | PresentCompare$ EQ0 | ReplaceWith$ Win\n"
@@ -541,7 +541,7 @@ TEST_F(DrawBodyTest, DefinedOpponentDrawsForTheOpponents)
     EXPECT_EQ(size(players[1], ZoneNames::HAND), hand1);
 }
 
-// #2054: a chain's Draw link is a new draw, so the replacements of whoever draws apply to it. Here each opponent's
+// A chain's Draw link is a new draw, so the replacements of whoever draws apply to it. Here each opponent's
 // draw is replaced by the holder's Notion Thief shape, so the holder draws both cards instead.
 TEST_F(DrawBodyTest, ChainDrawForAnOpponentGoesThroughTheirDrawReplacement)
 {
@@ -566,7 +566,7 @@ TEST_F(DrawBodyTest, ChainDrawForAnOpponentGoesThroughTheirDrawReplacement)
     EXPECT_EQ(size(players[2], ZoneNames::HAND), hand2);
 }
 
-// #2054: the line a chain came from is used up for its own Draw links (CR 614.5), so the holder's own draw is an
+// The line a chain came from is used up for its own Draw links (CR 614.5), so the holder's own draw is an
 // ordinary one, while the holder's Notion Thief shape still replaces each opponent's draw.
 TEST_F(DrawBodyTest, ChainDrawSkipsItsOwnLineButNotAnotherReplacement)
 {
@@ -589,7 +589,7 @@ TEST_F(DrawBodyTest, ChainDrawSkipsItsOwnLineButNotAnotherReplacement)
     EXPECT_EQ(size(players[0], ZoneNames::HAND), hand0);
 }
 
-// #2054: a two-card draw runs the body twice. The second run's Draw link sees the card the first one took, so the
+// A two-card draw runs the body twice. The second run's Draw link sees the card the first one took, so the
 // opponent's empty-library skip (Living Conundrum's shape) applies to it instead of a draw from an empty library.
 TEST_F(DrawBodyTest, SecondBodyRunSeesTheFirstRunsDraw)
 {
@@ -618,7 +618,7 @@ TEST_F(DrawBodyTest, SecondBodyRunSeesTheFirstRunsDraw)
     EXPECT_EQ(size(players[2], ZoneNames::HAND), hand2);
 }
 
-// #2054: a replacement of the chain's draw that runs its own body is not planned inside the chain: the whole draw stays
+// A replacement of the chain's draw that runs its own body is not planned inside the chain: the whole draw stays
 // manual and nothing changes.
 TEST_F(DrawBodyTest, ChainDrawReplacedByAnotherBodyRefuses)
 {

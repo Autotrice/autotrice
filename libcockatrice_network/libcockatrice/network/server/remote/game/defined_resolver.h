@@ -17,7 +17,7 @@ struct PlayerSpec;
 } // namespace rules
 
 /**
- * One reader for the card-valued `Defined$` forms (DEFINED-S1; the parser is rules::DefinedSpec). It works on the
+ * One reader for the card-valued `Defined$` forms (the parser is rules::DefinedSpec). It works on the
  * EffectPlanContext a link is planned with, so the resolver's built-in effects and the effect handlers share it.
  * Planning only: it changes nothing.
  */
@@ -58,7 +58,7 @@ QString resolvePartsBesideTargets(const rules::ScriptAbility &link,
 /// the parser does not know: an unknown form never means "every opponent".
 QString resolvePlayers(const rules::PlayerSpec &spec, const EffectPlanContext &ctx, QList<Server_Player *> &out);
 
-/// IMPRINT-TOKENS: the cards an `Imprinted` reader of @p ctx sees. While an earlier link of this resolve imprinted
+/// The cards an `Imprinted` reader of @p ctx sees. While an earlier link of this resolve imprinted
 /// cards (a look's `Imprint` or the tokens its `ImprintTokens$` link made, including a look that imprinted nothing),
 /// that set alone; otherwise the cards kept on the source permanent (@p fallbackSource when @p ctx has none). nullopt
 /// when neither is known. A reader after a later resolve gets the source permanent's full set again.

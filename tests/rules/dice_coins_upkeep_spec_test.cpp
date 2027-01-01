@@ -1,4 +1,4 @@
-// W24-12: Dice rolls, coin flips, and cumulative upkeep: support and refusal parity checks.
+// Dice rolls, coin flips, and cumulative upkeep: support and refusal parity checks.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -121,7 +121,7 @@ TEST(DiceCoinsUpkeepSpecTest, CumulativeUpkeepAndUnsupportedTriggersAndReplaceme
                                        "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n")
                          .faces[0]);
     ASSERT_EQ(payTrig.abilities.size(), 1);
-    // Mode$ PayCumulativeUpkeep is read now (t8-499).
+    // Mode$ PayCumulativeUpkeep is read now.
     EXPECT_TRUE(payTrig.abilities[0].supported) << payTrig.abilities[0].reasons.join(",").toStdString();
 
     const FaceSupport plusRoll = checkSupport(

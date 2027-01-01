@@ -127,7 +127,7 @@ ImmediateTriggerCheck checkImmediateTriggerInContextImpl(const ScriptAbility &ab
                                           "ConditionZone", "IsPresent", "PresentCompare", "PresentZone",
                                           "PresentDefined", "RememberObjects", "RememberDiscarded", "TriggerAmount",
                                           "RememberSVarAmount",
-                                          // REMEMBER-EACH: one "when you do" trigger per remembered object; the
+                                          // One "when you do" trigger per remembered object; the
                                           // handler builds one offer per carried object.
                                           "RememberEach",
                                           // Markers that change nothing the server does: Secondary$ True only says
@@ -150,7 +150,7 @@ ImmediateTriggerCheck checkImmediateTriggerInContextImpl(const ScriptAbility &ab
             keys.insert(QString::fromLatin1(key));
         }
     }
-    // t8-721: `Announce$ NumTimes` (with `AnnounceMax$`) is the count the payer announces for a `Cost$
+    // `Announce$ NumTimes` (with `AnnounceMax$`) is the count the payer announces for a `Cost$
     // Mana<..\\NumTimes>` repeat; `ConditionCheckSVar$ NumTimes` then gates the reflexive trigger on it (it reads as
     // the paid X). Both are read only when the trigger's own cost is that announced repeat, which UnlessSpec judges
     // (manaTimes). The trigger's own cost is judged by the caller (checkAbilityLinkInChain: the repeat must be this
@@ -245,7 +245,7 @@ ImmediateTriggerCheck checkImmediateTriggerInContextImpl(const ScriptAbility &ab
     reasons = checkLinkParams(ability, keys, playerChosen);
 
     if (ability.has(QStringLiteral("RememberSVarAmount")) && context.carriesNumber) {
-        // REMEMBER-SVAR: the number an SVar holds is carried into the reflexive trigger as its RememberedNumber
+        // The number an SVar holds is carried into the reflexive trigger as its RememberedNumber
         // (`Count$TriggerRememberAmount`). Only an amount the server can work out is read, and one number at a time.
         const QString name = ability.param(QStringLiteral("RememberSVarAmount")).trimmed();
         bool literal = false;

@@ -75,31 +75,31 @@ const char *kScripts[][2] = {
      "Name:Test Player Gate\nManaCost:1\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ "
      "2 | ConditionPlayerDefined$ You | ConditionPlayerContains$ You | SubAbility$ DBDraw\n"
      "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
-    // #1911: a Self presence count over a zone list that includes the stack: the resolving spell is skipped.
+    // A Self presence count over a zone list that includes the stack: the resolving spell is skipped.
     // #2142 made a spell line's IsPresent$ its cast restriction, so the resolve gate sits on the DB link.
     {"Test Stack Self Gate",
      "Name:Test Stack Self Gate\nManaCost:1\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1 | SubAbility$ DBGain\n"
      "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 2 | IsPresent$ Card.Self | PresentZone$ "
      "Stack,Graveyard\n"},
-    // #1924: the second compare reads its SVar operand.
+    // The second compare reads its SVar operand.
     {"Test Compare2 Gate",
      "Name:Test Compare2 Gate\nManaCost:1\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 2 "
      "| ConditionPresent$ Artifact.YouCtrl | ConditionPresent2$ Enchantment.YouCtrl | ConditionCompare2$ LTX "
      "| SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | NumCards$ 1\nSVar:X:Count$Valid Artifact.YouCtrl\n"},
-    // #1924: every named player's life is tested, not only the first.
+    // Every named player's life is tested, not only the first.
     {"Test Multi Life Gate",
      "Name:Test Multi Life Gate\nManaCost:1\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 2 "
      "| ConditionLifeTotal$ Opponent | ConditionLifeAmount$ LE40 | SubAbility$ DBDraw\n"
      "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
-    // #1924: first combat is judged from the combat count.
+    // First combat is judged from the combat count.
     {"Test First Combat Gate",
      "Name:Test First Combat Gate\nManaCost:1\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 2 "
      "| ConditionFirstCombat$ True | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
-    // #1924: mana not spent is the negated colour check.
+    // Mana not spent is the negated colour check.
     {"Test Mana Not Spent Gate",
      "Name:Test Mana Not Spent Gate\nManaCost:1\nTypes:Sorcery\nA:SP$ GainLife | Defined$ You | LifeAmount$ 2 "
      "| ConditionManaNotSpent$ U | SubAbility$ DBDraw\nSVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
-    // #1924: two named cards must share one colour set.
+    // Two named cards must share one colour set.
     {"Test Same Colors Gate",
      "Name:Test Same Colors Gate\nManaCost:1\nTypes:Sorcery\nA:SP$ TargetOnly | ValidTgts$ Creature | "
      "TargetMin$ 2 | TargetMax$ 2 | SubAbility$ DBGain\n"
@@ -302,7 +302,7 @@ TEST_F(LinkGateConditionResolveTest, LifeAndPlayerConditions)
     EXPECT_EQ(resolveGate(caster, "Test Player Gate"), 2); // you are in the set you name
 }
 
-// #1911: the stack loop skips the resolving spell, so a Self count over a zone list that includes the stack can't
+// The stack loop skips the resolving spell, so a Self count over a zone list that includes the stack can't
 // be measured: the link stays manual instead of silently skipping.
 TEST_F(LinkGateConditionResolveTest, SelfPresenceOverAZoneListContainingStackStaysManual)
 {
@@ -328,7 +328,7 @@ TEST_F(LinkGateConditionResolveTest, SelfPresenceOverAZoneListContainingStackSta
     EXPECT_EQ(handSize(caster), hand);
 }
 
-// #1924: ConditionManaNotSpent$ runs only when the named colours were not all spent, and stays manual when the
+// ConditionManaNotSpent$ runs only when the named colours were not all spent, and stays manual when the
 // payment is not recorded.
 TEST_F(LinkGateConditionResolveTest, ManaNotSpentIsTheNegatedColourCheck)
 {
@@ -353,7 +353,7 @@ TEST_F(LinkGateConditionResolveTest, ManaNotSpentIsTheNegatedColourCheck)
     EXPECT_EQ(caster->getLifeTotal(), 42);
 }
 
-// #1924: the second compare's operand is an SVar, read when the link resolves.
+// The second compare's operand is an SVar, read when the link resolves.
 TEST_F(LinkGateConditionResolveTest, Compare2ReadsItsSVarOperand)
 {
     startGame();
@@ -367,7 +367,7 @@ TEST_F(LinkGateConditionResolveTest, Compare2ReadsItsSVarOperand)
     EXPECT_EQ(resolveGate(caster, "Test Compare2 Gate"), 2); // 2 < 3
 }
 
-// #1924: every player ConditionLifeTotal$ names is tested, not only the first.
+// Every player ConditionLifeTotal$ names is tested, not only the first.
 TEST_F(LinkGateConditionResolveTest, EveryNamedPlayersLifeIsTested)
 {
     startGame();
@@ -380,7 +380,7 @@ TEST_F(LinkGateConditionResolveTest, EveryNamedPlayersLifeIsTested)
     EXPECT_EQ(resolveGate(caster, "Test Multi Life Gate"), 2);
 }
 
-// #1924: ConditionFirstCombat$ is the turn's first combat only, judged from the combat count: not before it, not in
+// ConditionFirstCombat$ is the turn's first combat only, judged from the combat count: not before it, not in
 // the main phase after it, and not an extra combat.
 TEST_F(LinkGateConditionResolveTest, FirstCombatIsOnlyTheFirstCombat)
 {
@@ -396,7 +396,7 @@ TEST_F(LinkGateConditionResolveTest, FirstCombatIsOnlyTheFirstCombat)
     EXPECT_EQ(resolveGate(caster, "Test First Combat Gate"), 0);
 }
 
-// #1924: the cards ConditionNoDifferentColors$ names share a colour set whatever the list order.
+// The cards ConditionNoDifferentColors$ names share a colour set whatever the list order.
 TEST_F(LinkGateConditionResolveTest, NoDifferentColorsComparesTheColourSets)
 {
     startGame();
@@ -423,7 +423,7 @@ TEST_F(LinkGateConditionResolveTest, NoDifferentColorsComparesTheColourSets)
     EXPECT_EQ(caster->getLifeTotal(), 42); // Blue,Black differs: the link is skipped
 }
 
-// #1924: a skipped link is still part of the resolve history, so undo puts everything back.
+// A skipped link is still part of the resolve history, so undo puts everything back.
 TEST_F(LinkGateConditionResolveTest, UndoOfASkippedLinkPutsTheSpellBack)
 {
     startGame();

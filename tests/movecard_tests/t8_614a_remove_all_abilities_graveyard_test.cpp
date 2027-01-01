@@ -1,5 +1,5 @@
 /** @file t8_614a_remove_all_abilities_graveyard_test.cpp
- *  @brief t8-614a: `AffectedZone$ Graveyard | RemoveAllAbilities$ True` (Yixlid Jailer) strips cards in graveyards of
+ *  @brief `AffectedZone$ Graveyard | RemoveAllAbilities$ True` (Yixlid Jailer) strips cards in graveyards of
  *         their abilities, on the board and only while the card stays there. Made-up scripts.
  *  @ingroup Tests
  */

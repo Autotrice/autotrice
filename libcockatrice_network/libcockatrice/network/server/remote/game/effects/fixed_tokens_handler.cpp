@@ -166,7 +166,7 @@ public:
             if (const QString reason = effectsupport::planTokens(*ctx.library, token, tokenPlan); !reason.isEmpty()) {
                 return reason;
             }
-            // DOUBLE-TOKEN: the maker of these tokens is the caster, or the named player.
+            // The maker of these tokens is the caster, or the named player.
             bool asking = false;
             if (const QString reason = effectsupport::applyTokenReplacements(*ctx.library, ctx.players, tokenMaker,
                                                                              tokenPlan, ctx.ask, &asking);

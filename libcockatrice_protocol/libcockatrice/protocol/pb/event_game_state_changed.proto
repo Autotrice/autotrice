@@ -65,14 +65,14 @@ message Event_GameStateChanged {
     // resolved Effect; empty when there are none. Cleared when the turn ends.
     repeated string effect_statics = 31;
 
-    // EXTRA-TURNS: the players of the extra turns still to come, the next one first; empty when there are none.
+    // The players of the extra turns still to come, the next one first; empty when there are none.
     repeated sint32 extra_turn_players = 33;
-    // EXTRA-TURNS: one entry per turn a player will skip (a player skipping two turns appears twice).
+    // One entry per turn a player will skip (a player skipping two turns appears twice).
     repeated sint32 skip_turn_players = 34;
-    // EXTRA-PHASES: additional phases queued for the current turn (one startPhase per remaining copy); empty when none.
+    // Additional phases queued for the current turn (one startPhase per remaining copy); empty when none.
     repeated sint32 extra_phases = 35;
 
-    // TURN-NUMBER: how many turns the game has had, counting the current one (1 on the first turn); 0 before it.
+    // How many turns the game has had, counting the current one (1 on the first turn); 0 before it.
     optional uint32 turn_number = 36;
 
     // The undoable resolves (oldest first, at most 50), for a client joining mid-game; later changes arrive as
@@ -83,7 +83,7 @@ message Event_GameStateChanged {
     // statuses). Absent when the game is not a Commander Party.
     optional ServerInfo_CommanderParty commander_party = 40;
 
-    // HAND-SIZE-HOLD: set while the active player's cleanup is held for a hand over their limit (they discard down or send
+    // Set while the active player's cleanup is held for a hand over their limit (they discard down or send
     // Command_KeepHandSize); absent otherwise. Lets a reconnecting client show the prompt again.
     optional HandSizeHold hand_size_hold = 42;
 }

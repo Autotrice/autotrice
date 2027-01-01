@@ -1,5 +1,5 @@
 /** @file train_t8_736_must_target_test.cpp
- *  @brief T8-736: `Mode$ MustTarget` (Flagbearer) statics. Made-up cards.
+ *  @brief `Mode$ MustTarget` (Flagbearer) statics. Made-up cards.
  *  @ingroup Tests
  */
 

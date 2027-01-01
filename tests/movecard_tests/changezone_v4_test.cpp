@@ -1,5 +1,5 @@
 /** @file changezone_v4_test.cpp
- *  @brief CHANGEZONE-V4: `Tapped$ True` and `Shuffle$ True` on targeted ChangeZone links, with the real Helping Hand
+ *  @brief `Tapped$ True` and `Shuffle$ True` on targeted ChangeZone links, with the real Helping Hand
  * and Deglamer scripts: the tapped return, the owner's shuffle, undo of each, and the support check.
  *  @ingroup Tests
  */
@@ -462,7 +462,7 @@ TEST_F(ChangeZoneV4Test, SupportCheck)
                                                     "Origin$ Graveyard | Destination$ Battlefield | Hidden$ True | "
                                                     "Mandatory$ True")),
               QStringList{});
-    // The top third of the library is read since #3115.
+    // The top third of the library is read.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | ChooseFromDefined$ TopThirdOfLibrary | "
                                                     "Origin$ Library | Destination$ Hand | Hidden$ True")),
               QStringList{});
@@ -526,7 +526,7 @@ TEST_F(ChangeZoneV4Test, DeglamerShufflesTheOwnersLibraryAndUndoRestoresTheOrder
     }
     EXPECT_GE(rocks, 1);
     EXPECT_GT(testRng.calls, draws) << "the owner's library was shuffled";
-    // The Shuffle handler keeps the order it replaced (#1830), so the undo restores it and takes the artifact back out.
+    // The Shuffle handler keeps the order it replaced, so the undo restores it and takes the artifact back out.
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk) << "undo restores the order the shuffle replaced";
     EXPECT_EQ(library->getCards().size(), before) << "undo takes the artifact back out of the library";
     EXPECT_EQ(library->getCards(), order);

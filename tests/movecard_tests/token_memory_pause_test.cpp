@@ -1,5 +1,5 @@
 /** @file token_memory_pause_test.cpp
- *  @brief #4241: a later link that acts on tokens made earlier in the same resolve is planned after the Token link runs
+ *  @brief A later link that acts on tokens made earlier in the same resolve is planned after the Token link runs
  * (CR 608.2c).
  *  @ingroup Tests
  */

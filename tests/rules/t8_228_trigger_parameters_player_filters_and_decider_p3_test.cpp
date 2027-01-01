@@ -1,4 +1,4 @@
-// t8-228 part 3: trigger parameters that name a player or decide a may, continued: OptionalDecider$,
+// Trigger parameters that name a player or decide a may, continued: OptionalDecider$,
 // ValidPlayer$, TriggerController$ and CheckDefinedPlayer$ on the modes whose cards still raise them.
 // Each line is the shape a real card raises; a form the server does not run yet is pinned to its exact reason so
 // the gap cannot change silently.

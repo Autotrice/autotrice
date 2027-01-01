@@ -274,7 +274,7 @@ protected:
         return nullptr;
     }
 
-    /// REPLACE-QW-2: casts @p spellName for @p caster aimed at @p target (or untargeted when null) and resolves it.
+    /// Casts @p spellName for @p caster aimed at @p target (or untargeted when null) and resolves it.
     static void castAndResolve(Server_Player *caster, const char *spellName, Server_Card *target)
     {
         Server_Card *spell = put(caster, spellName, ZoneNames::STACK);
@@ -518,7 +518,7 @@ TEST_F(ReplaceQwTest, AutomationOffAddsNothingAndPromptsNothing)
     EXPECT_EQ(countOf(bear, "+1/+1"), 2);
 }
 
-/// REPLACE-QW-2: the player's counter called @p name (case-insensitive), 0 when they have none.
+/// The player's counter called @p name (case-insensitive), 0 when they have none.
 int playerCounter(const Server_Player *player, const QString &name)
 {
     for (const Server_Counter *counter : player->getCounters()) {

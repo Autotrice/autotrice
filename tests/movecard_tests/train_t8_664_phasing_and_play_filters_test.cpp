@@ -1,5 +1,5 @@
 /** @file train_t8_664_phasing_and_play_filters_test.cpp
- *  @brief t8-664: a Play whose `ValidSA$` names a land alternative (`SpellAbility.Land`) next to a spell with a
+ *  @brief A Play whose `ValidSA$` names a land alternative (`SpellAbility.Land`) next to a spell with a
  *         trigger-supplied mana value bound. The scripts reuse the Forge text of made-up cards.
  *  @ingroup Tests
  */

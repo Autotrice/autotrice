@@ -1,5 +1,5 @@
 /** @file prevent_damage_test.cpp
- *  @brief Tests for PreventDamage (REPL-S4): the shield as an end-of-turn buff, the resolver's damage stopped and
+ *  @brief Tests for PreventDamage: the shield as an end-of-turn buff, the resolver's damage stopped and
  *         partly stopped by it, the notice, the support check and undo. Made-up cards.
  *  @ingroup Tests
  */

@@ -1,5 +1,5 @@
 /** @file fix_3232_phyresis_outbreak_test.cpp
- *  @brief #3232: Phyresis Outbreak counts the poison counters it has just given, which the server can't read while it
+ *  @brief Phyresis Outbreak counts the poison counters it has just given, which the server can't read while it
  *         plans the spell. It gives the counters and tells the players to do the rest. The real script, real commands.
  *  @ingroup Tests
  */

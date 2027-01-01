@@ -5,7 +5,7 @@
  *  A test takes the ones it uses with `using rules_test::supported;` (and so on) inside its own unnamed namespace.
  *  The reasonsOf() helpers differ in what they read, so each has its own namespace. A test that needs something else
  *  keeps its own function. scripts/rules_helpers_codemod.py moves the tests whose copy is the same as one here
- *  (#4655).
+ *.
  */
 
 #pragma once

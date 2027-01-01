@@ -54,6 +54,6 @@ TEST(StoreSvarFormsSpecTest, UnreadableConditionsRefused)
 TEST(StoreSvarFormsSpecTest, UnrelatedParamsStillRefused)
 {
     EXPECT_FALSE(supported("StoreSVar | SVar$ Y | Type$ Number | Expression$ 4 | Bogus$ Black", kSvars));
-    // XColor$ only says how X is paid: read since #1882.
+    // XColor$ only says how X is paid: read.
     EXPECT_TRUE(supported("StoreSVar | SVar$ Y | Type$ Number | Expression$ 4 | XColor$ Black", kSvars));
 }

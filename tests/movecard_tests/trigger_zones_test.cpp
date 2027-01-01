@@ -1,5 +1,5 @@
 /** @file trigger_zones_test.cpp
- *  @brief TriggerZones$ Graveyard / Command watchers and NoResolvingCheck$ (TRIGGER-PARAMS-REST).
+ *  @brief TriggerZones$ Graveyard / Command watchers and NoResolvingCheck$.
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */

@@ -808,7 +808,7 @@ TEST_F(FightKeywordsTest, MixedEachDamageSpendsTheShieldOnThePreventableHitAndJu
     EXPECT_EQ(shields(), 0) << "the bear's damage was prevented by the shield counter";
 }
 
-// #4840: -1/-1 counters are damage the creature deals, not the spell that made it fight.
+// -1/-1 counters are damage the creature deals, not the spell that made it fight.
 TEST_F(FightKeywordsTest, WitherAndInfectDamageIsRecordedForTheFighterAndItsController)
 {
     startGame();
@@ -827,7 +827,7 @@ TEST_F(FightKeywordsTest, WitherAndInfectDamageIsRecordedForTheFighterAndItsCont
 
 } // namespace
 
-/// #4372: a line the server can't apply only stops the damage it may be about.
+/// A line the server can't apply only stops the damage it may be about.
 TEST_F(FightKeywordsTest, AFightAsksEachLineAboutTheDamageItDeals)
 {
     const struct

@@ -1,5 +1,5 @@
 /** @file pump_tail_test.cpp
- *  @brief PUMP-TAIL: Pump links with AtEOT$ (sacrifice, destroy or exile the pumped permanent at the next end step) and
+ *  @brief Pump links with AtEOT$ (sacrifice, destroy or exile the pumped permanent at the next end step) and
  *         Animate RemoveKeywords$, with undo and automation off.
  *  @ingroup Tests
  */
