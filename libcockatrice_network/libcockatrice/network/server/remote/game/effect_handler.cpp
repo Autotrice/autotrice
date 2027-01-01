@@ -282,10 +282,12 @@ ResolveUndoStep &addEotBuffsWithUndo(Server_Game *game,
                                      ResolveUndoStep::Kind kind,
                                      const QString &family)
 {
+    const qsizetype before = game->buffs().getEotBuffs().size();
     detail::addEotBuffs(game, buffs);
+    const QList<EndOfTurnBuff> &live = game->buffs().getEotBuffs();
     ResolveUndoStep step = handlerStep(family, buffs.first().targetPlayerId, buffs.first().targetCardId);
     step.kind = kind;
-    step.addedBuffs = buffs;
+    step.addedBuffs = live.size() >= before ? live.mid(before) : buffs;
     undoSteps.append(step);
     return undoSteps.last();
 }
