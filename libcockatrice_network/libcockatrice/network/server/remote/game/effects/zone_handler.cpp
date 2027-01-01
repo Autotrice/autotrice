@@ -1802,7 +1802,7 @@ QString planPreMoveBatch(const EffectPlanContext &ctx,
         for (Server_Player *p : ctx.players) {
             Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
             for (Server_Card *c : table ? table->getCards() : QList<Server_Card *>()) {
-                if (ctx.isLeaving(c)) {
+                if (ctx.leaving(c)) {
                     excludedFromBoard.insert(c);
                 }
             }

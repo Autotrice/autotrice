@@ -72,6 +72,11 @@ const char *kScripts[][2] = {
                    "SubAbility$ DBSecond\n"
                    "SVar:DBSecond:DB$ ChangeZoneAll | ChangeType$ Enchantment | Origin$ Battlefield | "
                    "Destination$ Exile\n"},
+    {"multibounce", "Name:Test Exile Then Bounce\nManaCost:3 W U\nTypes:Sorcery\n"
+                    "A:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Battlefield | Destination$ Exile | "
+                    "SubAbility$ DBSecond\n"
+                    "SVar:DBSecond:DB$ ChangeZoneAll | ChangeType$ Permanent | Origin$ Battlefield | "
+                    "Destination$ Hand\n"},
     {"multisplit", "Name:Test Exile Then Sacrifice\nManaCost:3 W B\nTypes:Sorcery\n"
                    "A:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Battlefield | Destination$ Exile | "
                    "SubAbility$ DBSecond\n"
@@ -96,7 +101,7 @@ std::string makeDeck(bool alternateTitles)
     }
     for (const char *name : {"Test Replenish", "Test Exile Graves", "Test Bounce All", "Test Sacrifice All",
                              "Test Sacrifice Yours", "Test Rise", "Test Aura", "Mystery Card", "Test Multi Exile",
-                             "Test Exile Then Sacrifice", "Test Enchantment Bear"}) {
+                             "Test Exile Then Sacrifice", "Test Exile Then Bounce", "Test Enchantment Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -604,6 +609,17 @@ TEST_F(ZoneAllTest, ExileThenSacrificeAllMovesTheCardOnceWithoutRefusing)
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Enchantment Bear"), 1);
     EXPECT_EQ(count(players[1], ZoneNames::EXILE), 0);
+}
+
+// An earlier instruction moves a card away; a later ChangeZoneAll to another zone finds nothing of it (CR 608.2c).
+TEST_F(ZoneAllTest, LaterInstructionSkipsACardAnEarlierOneMovedAway)
+{
+    startGame();
+    put(players[1], "Test Enchantment Bear", ZoneNames::TABLE);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Exile Then Bounce", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE), 0);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::EXILE, "Test Enchantment Bear"), 1);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::HAND, "Test Enchantment Bear"), 0);
 }
 
 } // namespace
