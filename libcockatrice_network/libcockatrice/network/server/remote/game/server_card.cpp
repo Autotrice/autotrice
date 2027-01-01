@@ -30,6 +30,7 @@
 #include "server_exile_by.h"
 #include "server_game.h"
 #include "server_keyword_statics.h"
+#include "server_player.h"
 #include "server_rules_support.h"
 #include "server_trigger_offers.h"
 
@@ -773,6 +774,14 @@ RememberedObject recordObject(Server_Card *card)
     out.recorded = true;
     out.serial = card->getSerial();
     return out;
+}
+
+Server_Player *battlefieldHolder(const RememberedObject &object)
+{
+    const Server_Card *card = sameObject(object);
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    return zone && zone->getName() == QLatin1String(ZoneNames::TABLE) ? qobject_cast<Server_Player *>(zone->getPlayer())
+                                                                      : nullptr;
 }
 
 QList<Server_Card *> Server_Card::getChosenCards() const

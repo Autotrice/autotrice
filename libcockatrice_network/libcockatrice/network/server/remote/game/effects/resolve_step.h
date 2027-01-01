@@ -5,6 +5,7 @@
 // Split out of resolve_arms.h so an EffectPlan (effect_handler.h) can carry steps: a handler may plan the shared step
 // kinds, and the resolver gives them the link's guard and late amount, as it does for the built-in steps.
 
+#include "../remembered_object.h"
 #include "../server_card_effects.h"
 
 #include <QList>
@@ -52,6 +53,10 @@ struct Step
     /// on, and (CardCounter) which counter
     Server_Card *card = nullptr;
     Server_Player *controller = nullptr;
+    /// NamedCounter: `card` as it was on the battlefield before the first step ran
+    /// (EffectPlanContext::plannedPermanent). An earlier step may change its controller, so the step reads whose
+    /// battlefield it is on from this.
+    RememberedObject subject = {};
     int counterId = 0;
     /// Prevent: the card dealing the damage, for a shield tied to one chosen source (null: unknown)
     const Server_Card *source = nullptr;

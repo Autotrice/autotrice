@@ -332,6 +332,15 @@ struct EffectPlanContext
     /// Forgets a leaving mark: an earlier link returned the card, so it is a new object (CR 400.7) later links may
     /// move.
     std::function<void(const Server_Card *)> unmarkLeaving;
+    /// A permanent an earlier link of this resolve sends away and brings back: later links mean the card that returns.
+    std::function<bool(const Server_Card *)> comesBack;
+    /// @p c as the permanent a step planned now acts on, so the step can follow it through a control change
+    /// (battlefieldHolder). Not recorded when it is no permanent now, or when the resolve itself brings it back.
+    RememberedObject plannedPermanent(Server_Card *c) const
+    {
+        const bool permanent = c && c->getZone() && c->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+        return permanent && !(comesBack && comesBack(c)) ? recordObject(c) : RememberedObject{};
+    }
     std::function<void(const Server_Card *, const QString &destination)>
         markLeaving; ///< records that this link does so
     /// A card an earlier link of this resolve exiles from a graveyard. Kept apart from isLeaving: such a card may still
