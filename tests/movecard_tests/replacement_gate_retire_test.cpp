@@ -1007,7 +1007,7 @@ TEST_F(ReplacementGateRetireTest, ADirectCounterWriteNeedsAReason)
         {"server_abstract_player.cpp|Server_AbstractPlayer::processMoveCard",
          {2, "keeps the counters a card moves with"}},
         {"resolve_segment_support.cpp|moveSpellOffStack", {1, offBoard}},
-        {"resolve_segment.cpp|runResolveSegment",
+        {"step_effects.cpp|NamedCounterOp::execute",
          {2, "counted when planned and put ALREADY REPLACED, and one is for a card in another zone"}},
         {"resolve_undo.cpp|CardEffectResolver::undo", {3, undo}},
         {"server_combat.cpp|CombatResolver::undo", {1, undo}},

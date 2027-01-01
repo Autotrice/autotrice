@@ -376,7 +376,7 @@ private:
     int startingPlayerId = -1;         ///< S2a2: the starting player, fixed when every player has kept
     int pregameStartingPlayerId = -1;  ///< the first turn's player, kept while pregame actions may move activePlayer
     QHash<int, int> turnsTaken;        ///< S2a2: turns each player has taken (Forge `Count$YourTurns`)
-    /// Winner of the start-of-game d20 roll-off; the the first turn starts with them, then it is cleared.
+    /// Winner of the start-of-game d20 roll-off; the first turn starts with them, then it is cleared.
     int rolledFirstPlayer = -1;
     bool onlyBuddies, onlyRegistered;
     bool spectatorsAllowed;
