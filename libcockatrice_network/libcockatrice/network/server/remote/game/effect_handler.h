@@ -661,6 +661,14 @@ void notice(GameEventStorage &ges,
             const char *zone = nullptr);
 /// A Handler undo step for @p family on one card (the shared header every handler step starts with).
 ResolveUndoStep handlerStep(const QString &family, int playerId, int cardId);
+/// Adds end-of-turn buffs for a caller that records their undo itself (they join a step it already builds, its own
+/// record, or there is no undo list at all). A caller with an undo list and no such step uses addBuffsWithUndo.
+void addBuffsRecordedByCaller(Server_Game *game, const QList<EndOfTurnBuff> &buffs);
+namespace detail
+{
+/// The raw add, for putting back the buffs an undo restores (they keep their timestamps).
+void addEotBuffs(Server_Game *game, const QList<EndOfTurnBuff> &buffs);
+} // namespace detail
 /// Adds end-of-turn buffs and appends the Handler undo step that removes exactly them again (addedBuffs). The step
 /// names the first buff's player and card; @p buffs must not be empty.
 ResolveUndoStep &addBuffsWithUndo(Server_Game *game,

@@ -1469,7 +1469,7 @@ private:
                 buff.targetPlayerId = step.playerId;
                 buff.targetCardId = card->getId();
             }
-            p->getGame()->buffs().addEotBuffs(back);
+            effecthandlers::detail::addEotBuffs(p->getGame(), back);
         }
         Event_FlipCard event;
         event.set_zone_name(ZoneNames::TABLE);

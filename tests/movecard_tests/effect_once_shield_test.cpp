@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -351,7 +352,7 @@ TEST_F(EffectOnceShieldTest, OnceLineWithShieldContestRefusesCombatDamage)
     shield.targetCardId = -1;
     shield.preventAmount = 1;
     shield.sourceName = "Test Ward";
-    game->buffs().addEotBuffs({shield});
+    effecthandlers::addBuffsRecordedByCaller(game, {shield});
 
     GameEventStorage dealt;
     EXPECT_NE(attackAndDeal(game, players[0], {bear}, 1, dealt), Response::RespOk);

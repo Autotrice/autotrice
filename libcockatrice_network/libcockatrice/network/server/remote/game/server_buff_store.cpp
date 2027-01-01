@@ -579,6 +579,12 @@ const QList<EndOfTurnBuff> &BuffStore::getEotBuffs() const
     return game.rules->eotBuffs;
 }
 
+void BuffStore::replaceEotBuffs(const QList<EndOfTurnBuff> &remove, const QList<EndOfTurnBuff> &add)
+{
+    removeEotBuffs(remove);
+    addEotBuffs(add);
+}
+
 void BuffStore::addEotBuffs(const QList<EndOfTurnBuff> &buffs)
 {
     quint64 stamp = 0;

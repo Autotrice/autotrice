@@ -231,19 +231,12 @@ bool voteCastCount(Server_Player *caster, Server_Player *voter, Ask &&ask, int &
     const serverrules::VoteExtras extras = serverrules::voteExtrasFor(game, *library, voter);
     count += extras.mandatory;
     for (int i = 0; i < extras.optional; ++i) {
-        PromptSpec spec;
-        spec.kind = PromptSpec::PickMode;
         // The voter decides whether to vote again; ControlVote$ only chooses how each vote is cast.
-        spec.responderId = voter->getPlayerId();
-        spec.text = (message.isEmpty() ? QString() : message + QStringLiteral(": ")) +
-                    QStringLiteral("Vote an additional time?");
-        PromptOption yes;
-        yes.key = QStringLiteral("yes");
-        yes.label = QStringLiteral("Yes");
-        PromptOption no;
-        no.key = QStringLiteral("no");
-        no.label = QStringLiteral("No");
-        spec.options = {yes, no};
+        const PromptSpec spec =
+            twoOptionPrompt(PromptSpec::PickMode, voter->getPlayerId(),
+                            (message.isEmpty() ? QString() : message + QStringLiteral(": ")) +
+                                QStringLiteral("Vote an additional time?"),
+                            QStringLiteral("yes"), QStringLiteral("no"), QStringLiteral("Yes"), QStringLiteral("No"));
         QStringList keys;
         if (!ask(spec, keys)) {
             return false;

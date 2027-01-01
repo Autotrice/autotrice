@@ -167,7 +167,7 @@ protected:
         shield.targetCardId = cardId;
         shield.preventAmount = amount;
         shield.sourceName = "Test Ward";
-        game->buffs().addEotBuffs({shield});
+        effecthandlers::addBuffsRecordedByCaller(game, {shield});
     }
     static int countOf(const Server_Card *card, const char *type)
     {

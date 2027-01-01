@@ -643,7 +643,7 @@ public:
                 buff.targetCardId = token->getId();
                 buff.removeKeywords = removeKeywords;
                 buff.duration = serverrules::Duration::permanent(); // kept until the token leaves the battlefield
-                game->buffs().addEotBuffs({buff});
+                effecthandlers::addBuffsRecordedByCaller(game, {buff});
                 undoStep.addedBuffs.append(buff);
             }
             if (game && mustAttackPlayerId >= 0) {
@@ -651,7 +651,7 @@ public:
                 buff.targetPlayerId = caster->getPlayerId();
                 buff.targetCardId = token->getId();
                 buff.mustAttackPlayerId = mustAttackPlayerId;
-                game->buffs().addEotBuffs({buff});
+                effecthandlers::addBuffsRecordedByCaller(game, {buff});
                 undoStep.addedBuffs.append(buff);
             }
             if (game && attackPlayerId >= 0) {

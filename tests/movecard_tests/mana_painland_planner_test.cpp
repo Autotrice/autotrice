@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
@@ -344,7 +345,7 @@ TEST_F(PainlandPlannerTest, AUsedOnceOnlyShieldIsRetiredAtTheEndOfTheDamageEvent
     shield.preventAmount = 1;
     shield.preventOnce = true;
     shield.sourceName = "Test Salve";
-    game->buffs().addEotBuffs({shield});
+    effecthandlers::addBuffsRecordedByCaller(game, {shield});
     const int lifeBefore = players[0]->getLifeTotal();
 
     GameEventStorage ges;

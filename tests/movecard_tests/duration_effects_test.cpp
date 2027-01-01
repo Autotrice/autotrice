@@ -346,7 +346,7 @@ TEST_F(DurationEffectsTest, UntilYourNextTurnInAThreePlayerGameEndsWhenThatPlaye
 {
     startGame();
     Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
-    game->buffs().addEotBuffs({buffUntilTurnOf(bear, 0, 0)});
+    effecthandlers::addBuffsRecordedByCaller(game, {buffUntilTurnOf(bear, 0, 0)});
     const int id = game->addEffectStatic(staticUntilNextTurn(bear, 0));
     const int other = game->addEffectStatic(staticUntilNextTurn(bear, 1)); // player 1's own: ends on their turn
     advance(1); // player 1's turn begins: their effect lapses, player 0's stays
@@ -557,11 +557,11 @@ TEST_F(DurationEffectsTest, UntilTheNextTurnOfAPlayerWhoLeftEndsWhenThatTurnWoul
 {
     startGame();
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
-    game->buffs().addEotBuffs({buffUntilTurnOf(bear, 1, 0)});
+    effecthandlers::addBuffsRecordedByCaller(game, {buffUntilTurnOf(bear, 1, 0)});
     game->removeParticipant(players[0], Event_Leave::OTHER); // the active player leaves: player 1's turn starts
     ASSERT_EQ(game->turn().getActivePlayer(), 1);
     EXPECT_EQ(game->buffs().getEotBuffs().size(), 1); // not at once
-    advance(1);                               // player 2's turn
+    advance(1);                                       // player 2's turn
     ASSERT_EQ(game->turn().getActivePlayer(), 2);
     EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);
     advance(1); // the seat of the player who left comes up and is passed over
@@ -574,7 +574,7 @@ TEST_F(DurationEffectsTest, UntilTheNextTurnOfAPlayerWhoLeftWithTheTurnOrderReve
     startGame();
     game->reverseTurnOrder(); // 0, 2, 1
     Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
-    game->buffs().addEotBuffs({buffUntilTurnOf(bear, 1, 0)});
+    effecthandlers::addBuffsRecordedByCaller(game, {buffUntilTurnOf(bear, 1, 0)});
     game->removeParticipant(players[0], Event_Leave::OTHER);
     ASSERT_EQ(game->turn().getActivePlayer(), 2);
     EXPECT_EQ(game->buffs().getEotBuffs().size(), 1);

@@ -1736,28 +1736,18 @@ QString askOptionalShuffle(const EffectPlanContext &ctx, Server_Player *owner, b
     if (!owner || owner->getConceded()) {
         return {};
     }
-    PromptSpec prompt;
-    prompt.kind = PromptSpec::PickMode;
-    prompt.responderId = owner->getPlayerId();
-    prompt.min = 1;
-    prompt.max = 1;
-    prompt.text = QStringLiteral("Shuffle your library?");
-    PromptOption yes;
-    yes.key = QStringLiteral("shuffle");
-    yes.label = QStringLiteral("Shuffle your library");
-    PromptOption no;
-    no.key = QStringLiteral("keep");
-    no.label = QStringLiteral("Don't shuffle");
-    prompt.options = {yes, no};
+    const PromptSpec prompt = twoOptionPrompt(
+        PromptSpec::PickMode, owner->getPlayerId(), QStringLiteral("Shuffle your library?"), QStringLiteral("shuffle"),
+        QStringLiteral("keep"), QStringLiteral("Shuffle your library"), QStringLiteral("Don't shuffle"));
     QStringList keys;
     if (!ctx.ask(prompt, keys)) {
         pending = true;
         return {};
     }
-    if (keys.size() != 1 || (keys.first() != yes.key && keys.first() != no.key)) {
+    if (keys.size() != 1 || (keys.first() != QLatin1String("shuffle") && keys.first() != QLatin1String("keep"))) {
         return QStringLiteral("pick shuffle or don't shuffle");
     }
-    shuffle = keys.first() == yes.key;
+    shuffle = keys.first() == QLatin1String("shuffle");
     return {};
 }
 
@@ -4442,39 +4432,32 @@ private:
             return QStringLiteral("the player who chooses the position of %1 has left the game; resolve it by hand")
                 .arg(nameOf(target.card));
         }
-        PromptSpec prompt;
-        prompt.kind = PromptSpec::PickMode;
-        prompt.responderId = decider->getPlayerId();
-        prompt.min = 1;
-        prompt.max = 1;
         // "second from the top" (LibraryPosition$ 1) is the top choice's index; only a permanent's undo
         // records it, so a spell on the stack is refused.
         const int topX = spec.hasLibraryPosition && spec.libraryPosition >= 1 ? spec.libraryPosition : 0;
         if (topX > 0 && onStack) {
             return QStringLiteral("a spell can't be put second from the top by the server yet; resolve it by hand");
         }
-        prompt.text =
+        const QString question =
             decider == owner
                 ? QStringLiteral("Put %1 on the top or the bottom of your library?").arg(nameOf(target.card))
                 : QStringLiteral("Put %1 on the top or the bottom of its owner's library?").arg(nameOf(target.card));
-        PromptOption top;
-        top.key = QStringLiteral("top");
-        top.label = topX > 1   ? QStringLiteral("%1 cards from the top of library").arg(topX)
-                    : topX > 0 ? QStringLiteral("Second from the top of library")
-                               : QStringLiteral("Top of library");
-        PromptOption bottom;
-        bottom.key = QStringLiteral("bottom");
-        bottom.label = QStringLiteral("Bottom of library");
-        prompt.options = {top, bottom};
+        const QString topKey = QStringLiteral("top");
+        const QString bottomKey = QStringLiteral("bottom");
+        const QString topLabel = topX > 1   ? QStringLiteral("%1 cards from the top of library").arg(topX)
+                                 : topX > 0 ? QStringLiteral("Second from the top of library")
+                                            : QStringLiteral("Top of library");
+        const PromptSpec prompt = twoOptionPrompt(PromptSpec::PickMode, decider->getPlayerId(), question, topKey,
+                                                  bottomKey, topLabel, QStringLiteral("Bottom of library"));
         QStringList keys;
         if (!ctx.ask(prompt, keys)) {
             x = kNoAnswer;
             return {};
         }
-        if (keys.size() != 1 || (keys.first() != top.key && keys.first() != bottom.key)) {
+        if (keys.size() != 1 || (keys.first() != topKey && keys.first() != bottomKey)) {
             return QStringLiteral("pick the top or the bottom of the library");
         }
-        x = keys.first() == bottom.key ? spec.libraryPositionAlternative : topX;
+        x = keys.first() == bottomKey ? spec.libraryPositionAlternative : topX;
         return {};
     }
 
@@ -5479,11 +5462,11 @@ private:
                                       : fromAnyone     ? QStringLiteral("a graveyard")
                                                        : whose + (!zonesText.isEmpty() ? zonesText
                                                                   : fromHand           ? QStringLiteral(" hand")
-                                                                  : sideOrExile        ? QStringLiteral(" sideboard or exile")
-                                                                  : fromSideboard      ? QStringLiteral(" sideboard")
-                                                                  : graveOrExile       ? QStringLiteral(" graveyard or exile")
-                                                                  : commandOnly        ? QStringLiteral(" command zone")
-                                                                                       : QStringLiteral(" graveyard"));
+                                                                  : sideOrExile   ? QStringLiteral(" sideboard or exile")
+                                                                  : fromSideboard ? QStringLiteral(" sideboard")
+                                                                  : graveOrExile  ? QStringLiteral(" graveyard or exile")
+                                                                  : commandOnly   ? QStringLiteral(" command zone")
+                                                                                  : QStringLiteral(" graveyard"));
                 prompt.text =
                     revealPick ? QStringLiteral("Reveal exactly %1 cards you own with different names from outside the "
                                                 "game, or none")

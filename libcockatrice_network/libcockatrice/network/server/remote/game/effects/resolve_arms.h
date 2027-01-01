@@ -158,6 +158,9 @@ void runLeaveStep(Server_Game *game,
                   QList<ResolveUndoStep> &undoSteps,
                   QList<Event_GameLogNotice> &notices,
                   const std::function<bool(int controllerId, int cardId)> &forget = {});
+/// Keys the creatures of a lethal damage step (Step::dying) by the battlefield they are on now: an earlier step may
+/// have changed their controller. Their owners stay.
+void followDyingPermanents(Step &step);
 
 /// The stepkind::Discard execute case, the ResolveUndoStep::Discard check and undo cases.
 void executeDiscardStep(Server_Game *game,

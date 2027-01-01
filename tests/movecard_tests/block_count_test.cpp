@@ -3,6 +3,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_card_effects.h"
@@ -389,7 +390,7 @@ TEST_F(BlockCountTest, PumpBuffAddsOneBlockedAttackerThisTurn)
     buff.targetPlayerId = 1;
     buff.targetCardId = plain->getId();
     buff.canBlockExtra = 1;
-    game->buffs().addEotBuffs({buff});
+    effecthandlers::addBuffsRecordedByCaller(game, {buff});
     attackAndAdvance({bear, ogre, other});
     GameEventStorage b;
     ASSERT_EQ(block(players[1], plain, 0, bear->getId(), b), Response::RespOk);

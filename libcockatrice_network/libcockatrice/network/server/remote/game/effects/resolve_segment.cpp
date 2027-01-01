@@ -3394,6 +3394,7 @@ QString runResolveSegment(SegmentContext &seg,
                         resolvearms::leaveOrExile(armContext, creature, damageController.value(creature), lethal);
                     if (reason.isEmpty()) {
                         killed.insert(creature);
+                        lethal.dying.append(handlerContext.plannedPermanent(creature));
                     } else {
                         flags.append({creature, reason});
                     }
@@ -3794,7 +3795,8 @@ QString runResolveSegment(SegmentContext &seg,
         }
     };
     for (Step &plannedStep : steps) {
-        if (plannedStep.op == stepkind::NamedCounter) {
+        if (plannedStep.op == stepkind::NamedCounter || plannedStep.op == stepkind::Damage ||
+            plannedStep.op == stepkind::CardCounter) {
             plannedStep.subject = handlerContext.plannedPermanent(plannedStep.card);
         } else if (plannedStep.op == stepkind::Pump && plannedStep.tokenGroup < 0) {
             for (const EndOfTurnBuff &buff : std::as_const(plannedStep.buffs)) {
@@ -3859,6 +3861,7 @@ QString runResolveSegment(SegmentContext &seg,
                 continue;
             }
         }
+        resolvearms::followDyingPermanents(step);
         // A creature planned to die of damage that was not dealt after all stays (CR 704.5g reads what is
         // marked).
         const auto survives = [&](const Server_Card *creature) {

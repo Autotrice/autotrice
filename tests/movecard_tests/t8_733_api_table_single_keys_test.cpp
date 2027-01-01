@@ -3,6 +3,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -313,7 +314,7 @@ TEST_F(T8733Test, SereneSleuthInvestigatesPerGoadedCreatureThenUngoads)
         buff.targetCardId = bear->getId();
         buff.goadedBy = players[1]->getPlayerId();
         buff.duration = serverrules::Duration::untilTurnOf(players[1]->getPlayerId());
-        game->buffs().addEotBuffs({buff});
+        effecthandlers::addBuffsRecordedByCaller(game, {buff});
     }
     ASSERT_EQ(goadIssues(sleuth, players[0]->getPlayerId()), 2);
 

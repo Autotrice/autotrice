@@ -784,6 +784,14 @@ Server_Player *battlefieldHolder(const RememberedObject &object)
                                                                       : nullptr;
 }
 
+bool followSubject(const RememberedObject &subject, Server_Player *&controller)
+{
+    if (subject.recorded) {
+        controller = battlefieldHolder(subject);
+    }
+    return controller != nullptr;
+}
+
 QList<Server_Card *> Server_Card::getChosenCards() const
 {
     return liveCards(rules.chosenCards);

@@ -2,6 +2,7 @@
  *  @brief The undo of a cast takes its payment back too, or changes nothing. Made-up cards.
  */
 
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/game_state_snapshot.h"
 #include "game/remembered_object.h"
@@ -505,7 +506,7 @@ TEST_F(UndoPaidSpellTest, TwoCapturesOfAnUnchangedGameAreTheSame)
     buff.targetPlayerId = p->getPlayerId();
     buff.targetCardId = den->getId();
     buff.addPower = 1;
-    game->buffs().addEotBuffs({buff});
+    effecthandlers::addBuffsRecordedByCaller(game, {buff});
 
     const GameStateSnapshot before = GameStateSnapshot::capture(game);
     EXPECT_TRUE(before.sameAs(GameStateSnapshot::capture(game)));

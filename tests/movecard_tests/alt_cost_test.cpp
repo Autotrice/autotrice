@@ -6,6 +6,7 @@
  */
 
 // RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_card_effects.h"
@@ -1036,7 +1037,7 @@ TEST_F(AltCostTest, UndoingASacrificeForACostGivesThePumpBackOnce)
     pump.targetCardId = bear->getId();
     pump.addPower = 3;
     pump.addToughness = 3;
-    game->buffs().addEotBuffs({pump});
+    effecthandlers::addBuffsRecordedByCaller(game, {pump});
     GameEventStorage ges;
     game->recomputeStatics(ges);
     ASSERT_EQ(bear->getPT(), "5/5");

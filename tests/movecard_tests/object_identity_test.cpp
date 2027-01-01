@@ -236,7 +236,7 @@ protected:
         entry.addPower = power;
         entry.sourceName = QStringLiteral("test");
         entry.duration = duration;
-        game->buffs().addEotBuffs({entry});
+        effecthandlers::addBuffsRecordedByCaller(game, {entry});
     }
     EffectStatic entryFrom(const Server_Card *source, int controller)
     {
@@ -358,7 +358,7 @@ TEST_F(ObjectIdentityTest, AMustBlockNamesItsAttackerWhereverItIsUntilItIsANewOb
     entry.targetCardId = blocker->getId();
     entry.mustBlockAttackerPlayerId = 1;
     entry.mustBlockAttackerCardId = attacker->getId();
-    game->buffs().addEotBuffs({entry});
+    effecthandlers::addBuffsRecordedByCaller(game, {entry});
     steal(0, attacker);
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     EXPECT_EQ(game->buffs().getEotBuffs().first().mustBlockAttackerPlayerId, 0);

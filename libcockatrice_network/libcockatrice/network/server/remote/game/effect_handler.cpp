@@ -261,13 +261,26 @@ ResolveUndoStep handlerStep(const QString &family, int playerId, int cardId)
     return step;
 }
 
+namespace detail
+{
+void addEotBuffs(Server_Game *game, const QList<EndOfTurnBuff> &buffs)
+{
+    game->buffs().addEotBuffs(buffs);
+}
+} // namespace detail
+
+void addBuffsRecordedByCaller(Server_Game *game, const QList<EndOfTurnBuff> &buffs)
+{
+    detail::addEotBuffs(game, buffs);
+}
+
 ResolveUndoStep &addEotBuffsWithUndo(Server_Game *game,
                                      const QList<EndOfTurnBuff> &buffs,
                                      QList<ResolveUndoStep> &undoSteps,
                                      ResolveUndoStep::Kind kind,
                                      const QString &family)
 {
-    game->buffs().addEotBuffs(buffs);
+    detail::addEotBuffs(game, buffs);
     ResolveUndoStep step = handlerStep(family, buffs.first().targetPlayerId, buffs.first().targetCardId);
     step.kind = kind;
     step.addedBuffs = buffs;

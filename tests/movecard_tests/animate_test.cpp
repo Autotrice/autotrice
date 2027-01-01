@@ -615,21 +615,21 @@ TEST_F(AnimateTest, ALaterCreatureTypeRemovalWinsOverAddAllCreatureTypes)
     all.targetPlayerId = 0;
     all.targetCardId = bear->getId();
     all.allCreatureTypes = true;
-    game->buffs().addEotBuffs({all});
+    effecthandlers::addBuffsRecordedByCaller(game, {all});
     EXPECT_TRUE(serverrules::factsOf(server.library, bear, true).changeling);
     EndOfTurnBuff lose;
     lose.targetPlayerId = 0;
     lose.targetCardId = bear->getId();
     lose.removeCreatureTypes = true;
-    game->buffs().addEotBuffs({lose});
+    effecthandlers::addBuffsRecordedByCaller(game, {lose});
     EXPECT_FALSE(game->buffs().eotAllCreatureTypesOf(0, bear->getId()));
     EXPECT_FALSE(serverrules::factsOf(server.library, bear, true).changeling);
-    game->buffs().addEotBuffs({all}); // and a still later one gives them back
+    effecthandlers::addBuffsRecordedByCaller(game, {all}); // and a still later one gives them back
     EXPECT_TRUE(serverrules::factsOf(server.library, bear, true).changeling);
 
     EndOfTurnBuff land = all;
     land.targetCardId = forest->getId();
-    game->buffs().addEotBuffs({land});
+    effecthandlers::addBuffsRecordedByCaller(game, {land});
     EXPECT_FALSE(serverrules::factsOf(server.library, forest, true).changeling);
 }
 
