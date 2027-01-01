@@ -3785,6 +3785,11 @@ QString runResolveSegment(SegmentContext &seg,
                              card,        library,    players, sourcePermanent, pausing,
                              damageOrder, dealt,      notices, stepRemaps,      tokenGroupCards,
                              noteDamage,  leaveRunner};
+    for (Step &plannedStep : steps) {
+        if (plannedStep.op == stepkind::NamedCounter && serverrules::onBattlefield(plannedStep.card)) {
+            plannedStep.subject = recordObject(plannedStep.card);
+        }
+    }
     for (const Step &plannedStep : steps) {
         ++stepIndex;
         const auto nextStart = std::upper_bound(linkStarts.cbegin(), linkStarts.cend(), stepIndex);

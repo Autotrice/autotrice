@@ -175,10 +175,20 @@ public:
               const rules::CardScriptLibrary *_library = nullptr)
         : card(_card), controller(_controller), tap(_tap), library(_library)
     {
+        if (serverrules::onBattlefield(card)) {
+            subject = recordObject(card);
+        }
     }
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
+        if (subject.recorded) {
+            // An earlier step may have changed its controller; one that left is a new object (CR 400.7).
+            controller = battlefieldHolder(subject);
+            if (!controller) {
+                return;
+            }
+        }
         if (card->getTapped() == tap) {
             return; // already as asked: nothing to change or undo
         }
@@ -202,6 +212,7 @@ private:
     Server_Player *controller;
     bool tap;
     const rules::CardScriptLibrary *library;
+    RememberedObject subject = {}; ///< the permanent when planned; not recorded for a card that isn't one yet
 };
 
 /// KW-SADDLE (CR 702.171): the Mount becomes saddled until end of turn (Server_Card::saddledEpoch). Undo puts the
