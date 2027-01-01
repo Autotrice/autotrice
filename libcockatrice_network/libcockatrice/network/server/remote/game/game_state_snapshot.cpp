@@ -2525,11 +2525,12 @@ bool GameStateDelta::reconcile(Server_Game *game,
             }
         }
         if (before.arrows && !same(cur.arrows, *before.arrows)) {
-            const auto placeStillHere = [&](const Server_Card *card) {
-                if (!card) {
+            // @p card is the one the arrow named, @p current the same card now.
+            const auto placeStillHere = [&](const Server_Card *card, const Server_Card *current) {
+                if (!current) {
                     return true;
                 }
-                if (now.cards.constFind(const_cast<Server_Card *>(card)) == now.cards.constEnd()) {
+                if (now.cards.constFind(const_cast<Server_Card *>(current)) == now.cards.constEnd()) {
                     return false; // the card it named is gone
                 }
                 const auto place = this->places.constFind(card);
@@ -2538,17 +2539,27 @@ bool GameStateDelta::reconcile(Server_Game *game,
                 }
                 const Server_AbstractPlayer *owner = game->getPlayers().value(place.value().first, nullptr);
                 const Server_CardZone *zone = owner ? owner->getZones().value(place.value().second, nullptr) : nullptr;
-                return zone && card->getZone() == zone;
+                return zone && current->getZone() == zone;
             };
             bool stale = false;
-            for (const ArrowValue &arrow : *before.arrows) {
-                if (!placeStillHere(arrow.startCard) || !placeStillHere(arrow.targetCard)) {
+            QList<ArrowValue> arrows = *before.arrows;
+            for (ArrowValue &arrow : arrows) {
+                // #4615: a token (a spell copy too) that a hand-written step made again is another object now. Its
+                // arrow goes to or from that one; taking it for gone would leave the player's whole list as it is.
+                Server_Card *start = arrow.startCard ? resolveMadeAgain(arrow.startCard) : nullptr;
+                Server_Card *target = arrow.targetCard ? resolveMadeAgain(arrow.targetCard) : nullptr;
+                if (!placeStillHere(arrow.startCard, start) || !placeStillHere(arrow.targetCard, target)) {
                     stale = true;
                     break;
                 }
+                arrow.startCard = start;
+                if (target) {
+                    arrow.targetCard = target;
+                    arrow.targetItem = target;
+                }
             }
-            if (!stale) {
-                pd.arrows = before.arrows;
+            if (!stale && !same(cur.arrows, arrows)) {
+                pd.arrows = arrows;
             }
         }
         if (before.ps && !(cur.ps == *before.ps)) {

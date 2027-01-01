@@ -738,6 +738,36 @@ QString planPumpArm(PlanArmContext &arm,
     return {};
 }
 
+void followPumpedPermanents(Step &step)
+{
+    // False: the recorded permanent is on no battlefield now.
+    const auto follow = [&step](int &playerId, int &cardId) {
+        const auto planned = step.pumped.constFind({playerId, cardId});
+        if (planned == step.pumped.constEnd()) {
+            return true;
+        }
+        const Server_Player *holder = battlefieldHolder(*planned);
+        if (!holder) {
+            return false;
+        }
+        playerId = holder->getPlayerId();
+        cardId = sameObject(*planned)->getId();
+        return true;
+    };
+    for (int i = int(step.buffs.size()) - 1; i >= 0; --i) {
+        EndOfTurnBuff &buff = step.buffs[i];
+        // A perpetual buff follows its card through every zone by itself (Duration::card).
+        if (!follow(buff.targetPlayerId, buff.targetCardId) && !buff.duration.card) {
+            step.buffs.removeAt(i);
+        }
+    }
+    for (int i = int(step.noUntap.size()) - 1; i >= 0; --i) {
+        if (!follow(step.noUntap[i].first, step.noUntap[i].second)) {
+            step.noUntap.removeAt(i);
+        }
+    }
+}
+
 void executePumpStep(Server_Game *game, const Step &step, QList<ResolveUndoStep> &recordSteps, GameEventStorage &ges)
 {
     if (!step.buffs.isEmpty()) {

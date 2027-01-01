@@ -268,6 +268,10 @@ QString planPumpArm(PlanArmContext &arm,
                     const QString &api,
                     bool targeted,
                     ArmOutcome &outcome);
+/// Points the buffs and untap marks of a Pump step at the battlefields its recorded permanents (Step::pumped) are on
+/// now, and drops those of a permanent that left the battlefield (CR 400.7). Players, perpetual buffs of a card that is
+/// elsewhere and permanents that were not recorded stay as planned.
+void followPumpedPermanents(Step &step);
 /// The stepkind::Pump execute case and the ResolveUndoStep::EotBuff undo case.
 void executePumpStep(Server_Game *game, const Step &step, QList<ResolveUndoStep> &recordSteps, GameEventStorage &ges);
 void undoPumpStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);

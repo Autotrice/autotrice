@@ -118,6 +118,24 @@ const char *kScripts[][2] = {
     {"rouse", "Name:Test Rouse\nManaCost:2 R\nTypes:Sorcery\n"
               "A:SP$ GainControl | ValidTgts$ Creature | SubAbility$ DBUntap\n"
               "SVar:DBUntap:DB$ Untap | Defined$ Targeted\n"},
+    // #4877: the same with pumps.
+    {"instinct", "Name:Test Instinct\nManaCost:3 R\nTypes:Sorcery\n"
+                 "A:SP$ GainControl | ValidTgts$ Creature | Untap$ True | LoseControl$ EOT | SubAbility$ DBPump\n"
+                 "SVar:DBPump:DB$ Pump | Defined$ Targeted | NumAtt$ +2 | KW$ Haste\n"},
+    {"fling", "Name:Test Doomed Loan\nManaCost:3 R\nTypes:Sorcery\n"
+              "A:SP$ GainControl | ValidTgts$ Creature | SubAbility$ DBPump\n"
+              "SVar:DBPump:DB$ Pump | Defined$ Targeted | KW$ Haste | AtEOT$ Sacrifice\n"},
+    {"freeze", "Name:Test Cold Loan\nManaCost:3 U\nTypes:Sorcery\n"
+               "A:SP$ GainControl | ValidTgts$ Creature | SubAbility$ DBPump\n"
+               "SVar:DBPump:DB$ Pump | Defined$ Targeted | "
+               "KW$ HIDDEN This card doesn't untap during your next untap step. | Duration$ Permanent\n"},
+    {"flickpump",
+     "Name:Test Flicker Pump\nManaCost:U\nTypes:Sorcery\n"
+     "A:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Battlefield | Destination$ Exile | "
+     "RememberChanged$ True | SubAbility$ DBReturn\n"
+     "SVar:DBReturn:DB$ ChangeZoneAll | ChangeType$ Card.IsRemembered | Origin$ Exile | Destination$ Battlefield | "
+     "SubAbility$ DBPump\n"
+     "SVar:DBPump:DB$ PumpAll | ValidCards$ Creature | NumAtt$ +2 | KW$ Haste\n"},
     {"rock", "Name:Test Rock\nManaCost:2\nTypes:Artifact\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
 };
@@ -134,6 +152,7 @@ const char *kRealScripts[][2] = {
     {"a/aladdin.txt", "realaladdin"},
     {"w/wrong_turn.txt", "realwrongturn"},
     {"m/mark_of_mutiny.txt", "realmarkofmutiny"},
+    {"t/traitorous_instinct.txt", "realtraitorousinstinct"},
 };
 
 std::string makeDeck()
@@ -165,6 +184,11 @@ std::string makeDeck()
                              "Mark of Mutiny",
                              "Test Flicker Tap",
                              "Test Flicker All",
+                             "Test Instinct",
+                             "Test Doomed Loan",
+                             "Test Cold Loan",
+                             "Test Flicker Pump",
+                             "Traitorous Instinct",
                              "Test Bear"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
@@ -1469,4 +1493,92 @@ TEST_F(CounterAfterControlTest, ACreatureTheResolveBringsBackGetsItsCounterAndTa
             EXPECT_TRUE(bear->getTapped());
         }
     }
+}
+
+namespace
+{
+
+// #4877: a pump planned for a permanent follows it to its new controller's battlefield.
+class PumpAfterControlTest : public CounterAfterControlTest
+{
+protected:
+    /// Whether @p card has +2/+0 and haste where it is now.
+    void expectPumped(const Server_Card *card)
+    {
+        const int playerId = card->getZone()->getPlayer()->getPlayerId();
+        int power = 0;
+        int toughness = 0;
+        game->buffs().eotDeltaOf(playerId, card->getId(), power, toughness);
+        EXPECT_EQ(power, 2);
+        EXPECT_EQ(toughness, 0);
+        EXPECT_TRUE(game->buffs().eotKeywordsOf(playerId, card->getId()).contains("Haste"));
+    }
+
+    void stealWithPumpAndUndo(const QString &name)
+    {
+        startGame();
+        put(players[0], "Test Rock", ZoneNames::TABLE); // the creature gets another card id on this battlefield
+        Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+        bear->setTapped(true);
+        ASSERT_EQ(castAt(players[0], name, bear), Response::RespOk);
+        expectHeldBy(0, bear);
+        EXPECT_FALSE(bear->getTapped());
+        expectPumped(bear);
+        ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+        expectHeldBy(1, bear);
+        EXPECT_TRUE(bear->getTapped());
+        EXPECT_TRUE(game->buffs().getEotBuffs().isEmpty());
+    }
+};
+
+} // namespace
+
+TEST_F(PumpAfterControlTest, APumpFollowsTheStolenCreatureAndUndoTakesItOffFirst)
+{
+    stealWithPumpAndUndo("Test Instinct");
+}
+
+TEST_F(PumpAfterControlTest, RealTraitorousInstinctPumpsTheCreature)
+{
+    if (realScript("t/traitorous_instinct.txt").isEmpty()) {
+        GTEST_SKIP() << "FORGE_CARDSFOLDER not set";
+    }
+    stealWithPumpAndUndo("Traitorous Instinct");
+}
+
+TEST_F(PumpAfterControlTest, TheEndStepDutyIsOnTheStolenCreature)
+{
+    startGame();
+    put(players[0], "Test Rock", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(castAt(players[0], "Test Doomed Loan", bear), Response::RespOk);
+    expectHeldBy(0, bear);
+    ASSERT_EQ(game->getEndStepDuties().size(), 1);
+    EXPECT_EQ(game->getEndStepDuties().first().playerId, players[0]->getPlayerId());
+    EXPECT_EQ(game->getEndStepDuties().first().cardId, bear->getId());
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    expectHeldBy(1, bear);
+    EXPECT_TRUE(game->getEndStepDuties().isEmpty());
+}
+
+TEST_F(PumpAfterControlTest, TheUntapMarkIsOnTheStolenCreature)
+{
+    startGame();
+    put(players[0], "Test Rock", ZoneNames::TABLE);
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(castAt(players[0], "Test Cold Loan", bear), Response::RespOk);
+    expectHeldBy(0, bear);
+    EXPECT_TRUE(bear->getDoesntUntap());
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    expectHeldBy(1, bear);
+    EXPECT_FALSE(bear->getDoesntUntap());
+}
+
+TEST_F(PumpAfterControlTest, ACreatureTheResolveBringsBackGetsItsPump)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::TABLE);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Flicker Pump", ZoneNames::STACK)), Response::RespOk);
+    expectHeldBy(0, bear);
+    expectPumped(bear);
 }
