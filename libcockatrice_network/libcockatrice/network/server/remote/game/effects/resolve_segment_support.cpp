@@ -721,11 +721,7 @@ resolvepause::SavedCardRef resolveMovedSnap(Server_Game *game,
 {
     // The object itself, wherever the steps left it (drawn and then discarded, say). Only one that is gone is looked
     // for by the moves the steps recorded.
-    for (Server_AbstractPlayer *p : game->getPlayers()) {
-        auto *player = qobject_cast<Server_Player *>(p);
-        if (!pre.ptr || !player || player->getConceded()) {
-            continue;
-        }
+    for (Server_Player *player : pre.ptr ? serverrules::livePlayers(game) : QList<Server_Player *>()) {
         for (const Server_CardZone *zone : player->getZones()) {
             for (const Server_Card *card : zone->getCards()) {
                 if (card == pre.ptr) {

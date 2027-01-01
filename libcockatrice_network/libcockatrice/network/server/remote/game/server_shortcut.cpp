@@ -112,11 +112,7 @@ Response::ResponseCode refuse(Server_Game *game,
 
 int alivePlayers(const Server_Game *game)
 {
-    int alive = 0;
-    for (const Server_AbstractPlayer *player : game->getPlayers()) {
-        alive += player->getConceded() ? 0 : 1;
-    }
-    return alive;
+    return static_cast<int>(serverrules::livePlayers(game).size());
 }
 
 /// Every card the command names is still the object the journal saw.

@@ -352,12 +352,10 @@ public:
                 : (spec.conditionZone.isEmpty() ? QString() : rules::ZoneMoveSpec::serverZoneName(spec.conditionZone));
         if (spec.conditionOnZone) {
             judged.clear();
-            for (auto *each : ctx.game->getPlayers()) {
+            for (Server_Player *each : serverrules::livePlayers(ctx.game)) {
                 if (conditionZone == QLatin1String(ZoneNames::TABLE)) {
                     // PHASING: the battlefield is walked through permanentsOf, leaving phased-out permanents out.
-                    if (const auto *player = qobject_cast<Server_Player *>(each)) {
-                        judged.append(serverrules::permanentsOf(player));
-                    }
+                    judged.append(serverrules::permanentsOf(each));
                 } else if (const Server_CardZone *zone = each->getZones().value(conditionZone)) {
                     judged.append(zone->getCards());
                 }

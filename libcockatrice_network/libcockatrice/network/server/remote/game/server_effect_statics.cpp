@@ -511,11 +511,7 @@ QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const
 
 Server_Card *findCardByObject(Server_Game *game, const Server_Card *card)
 {
-    for (Server_AbstractPlayer *abstractPlayer : game->getPlayers()) {
-        auto *player = qobject_cast<Server_Player *>(abstractPlayer);
-        if (!player || player->getConceded()) {
-            continue;
-        }
+    for (Server_Player *player : serverrules::livePlayers(game)) {
         for (Server_CardZone *zone : player->getZones()) {
             for (Server_Card *candidate : zone->getCards()) {
                 if (candidate == card) {
@@ -999,11 +995,7 @@ ResolveUndoStep effectEndedStep(Server_Game *game, const EffectStatic &entry, in
 
 bool witherDamageActive(Server_Game *game, const rules::CardScriptLibrary &library)
 {
-    for (Server_AbstractPlayer *each : game->getPlayers()) {
-        auto *player = qobject_cast<Server_Player *>(each);
-        if (!player || player->getConceded()) {
-            continue;
-        }
+    for (Server_Player *player : serverrules::livePlayers(game)) {
         for (const Server_Card *holder : permanentsOf(player)) {
             if (holder->getFaceDown()) {
                 continue;

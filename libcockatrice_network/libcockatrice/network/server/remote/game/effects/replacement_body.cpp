@@ -2498,11 +2498,7 @@ bool hasDamageRedirectBody(Server_Game *game, const rules::CardScriptLibrary &li
         }
     }
     bool found = false;
-    for (Server_AbstractPlayer *each : game->getPlayers()) {
-        auto *player = qobject_cast<Server_Player *>(each);
-        if (!player || player->getConceded()) {
-            continue;
-        }
+    for (Server_Player *player : serverrules::livePlayers(game)) {
         for (const Server_Card *permanent : serverrules::permanentsOf(player)) {
             const rules::CardFace *printed = serverrules::printedFaceOf(library, permanent);
             if (!printed || printed->replacements.isEmpty() || permanent->getFaceDown()) {

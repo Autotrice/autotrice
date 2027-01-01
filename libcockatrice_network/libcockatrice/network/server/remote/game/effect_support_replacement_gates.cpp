@@ -89,11 +89,7 @@ bool cantPreventConditionHolds(Server_Game *game,
 template <typename Covers>
 bool anyCantPrevent(Server_Game *game, const rules::CardScriptLibrary &library, const Covers &covers)
 {
-    for (Server_AbstractPlayer *each : game->getPlayers()) {
-        auto *player = qobject_cast<Server_Player *>(each);
-        if (!player || player->getConceded()) {
-            continue;
-        }
+    for (Server_Player *player : serverrules::livePlayers(game)) {
         for (const Server_Card *holder : serverrules::permanentsOf(player)) {
             const rules::CardFace *face = holder->getFaceDown() ? nullptr : faceOf(library, holder);
             for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
@@ -121,10 +117,8 @@ bool anyCantPrevent(Server_Game *game, const rules::CardScriptLibrary &library, 
     }
     // S5a: a spell's own line on the stack (`ValidSource$ Spell.Self | EffectZone$ Stack`): its damage can't be
     // prevented while it resolves.
-    for (Server_AbstractPlayer *each : game->getPlayers()) {
-        auto *player = qobject_cast<Server_Player *>(each);
-        const Server_CardZone *stack =
-            (player && !player->getConceded()) ? player->getZones().value(ZoneNames::STACK) : nullptr;
+    for (Server_Player *player : serverrules::livePlayers(game)) {
+        const Server_CardZone *stack = player->getZones().value(ZoneNames::STACK);
         for (const Server_Card *spell : stack ? stack->getCards() : QList<Server_Card *>()) {
             if (spell->getFaceDown() || spell->isOfferedTrigger()) {
                 continue;
@@ -181,12 +175,7 @@ bool stopsPreventionItself(Server_Game *game, const rules::CardScriptLibrary &li
     ctx.library = &library;
     ctx.spell = const_cast<Server_Card *>(card);
     ctx.caster = qobject_cast<Server_Player *>(card->getZone()->getPlayer());
-    for (auto *participant : game->getPlayers()) {
-        auto *player = qobject_cast<Server_Player *>(participant);
-        if (player && !player->getConceded()) {
-            ctx.players.append(player);
-        }
-    }
+    ctx.players = serverrules::livePlayers(game);
     return linkgate::check({*link}, 0, ctx).isEmpty();
 }
 } // namespace
@@ -266,12 +255,7 @@ rules::Match counterConditionHolds(Server_Game *game,
     ctx.caster = controller;
     ctx.spell = const_cast<Server_Card *>(spell);
     ctx.sourcePermanent = const_cast<Server_Card *>(holder);
-    for (Server_AbstractPlayer *participant : game->getPlayers()) {
-        auto *player = qobject_cast<Server_Player *>(participant);
-        if (player && !player->getConceded()) {
-            ctx.players.append(player);
-        }
-    }
+    ctx.players = serverrules::livePlayers(game);
     const rules::BoardView board = boardFor(ctx, false);
     return condition.evaluate(condition.measure(board, face->svars));
 }

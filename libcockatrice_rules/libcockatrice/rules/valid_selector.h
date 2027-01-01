@@ -1154,11 +1154,16 @@ public:
     /// `!EnchantedBy`): the one `Any.<props>` of a `ValidTgts$` may keep the players for.
     [[nodiscard]] static bool isPlayerNeutralProp(const QString &prop);
 
-    /// VALID-TAIL: the value of `X` for `cmcLEX` style tests, worked out by the resolver from the ability's SVar. Used
-    /// when the card's own facts carry no xValue; without either, an X test answers Unknown.
-    /// A copy whose nested selectors are not precompiled, so matching parses their text each time. Lets a test
+    /// A copy whose own terms lose their precompiled nested selectors, so matching parses their text each time. Only
+    /// this top level is stripped: a selector nested inside a property keeps its own precompiled form. Lets a test
     /// compare the precompiled path with the text-parsing one.
     [[nodiscard]] ValidSelector withoutPrecompiledNested() const;
+    /// The texts of the nested selectors precompiled on this selector's terms, for a test to check that each is the
+    /// exact text matching will look up.
+    [[nodiscard]] QStringList precompiledNestedTexts() const;
+
+    /// VALID-TAIL: the value of `X` for `cmcLEX` style tests, worked out by the resolver from the ability's SVar. Used
+    /// when the card's own facts carry no xValue; without either, an X test answers Unknown.
     void bindX(int value)
     {
         boundX = value;
