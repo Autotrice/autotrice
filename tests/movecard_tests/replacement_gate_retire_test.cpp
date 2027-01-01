@@ -971,7 +971,6 @@ TEST_F(ReplacementGateRetireTest, ADirectCounterWriteNeedsAReason)
         int writes;
         const char *reason;
     };
-    const char *counted = "writes what replacedCounterCount made of it";
     const char *planned = "plan() works out what lands";
     const char *undo = "puts back the number from before";
     const char *offBoard = "the card isn't on the battlefield, and counter lines are about permanents and players";
@@ -980,19 +979,16 @@ TEST_F(ReplacementGateRetireTest, ADirectCounterWriteNeedsAReason)
     const char *cost = "a loyalty cost, or a cost that takes every counter off";
     const QMap<QString, Reason> reasons = {
         {"effect_support.cpp|addCounters", {2, "the shared path itself"}},
+        {"effect_support.cpp|addCountersById", {1, "the shared path itself"}},
         {"effect_support_counter_mill.cpp|putMinusOneCounters",
          {1, "callers pass what replacedCounterCount made of it"}},
         {"effect_support_card_snapshot.cpp|restoreCardState", {2, undo}},
         {"effect_support_untap_face_up.cpp|undoTurnFaceUpCounters", {1, undo}},
-        {"counter_defined_handler.cpp|execute", {1, planned}},
-        {"counter_pick_handler.cpp|changeCounter", {2, "the callers work out what lands"}},
+        {"counter_pick_handler.cpp|changeCounter", {1, "for a card in exile"}},
         {"designation_handler.cpp|execute", {1, marker}},
         {"designation_handler.cpp|undo", {2, undo}},
-        {"fight_handler.cpp|putCounters", {1, planned}},
         {"library_look_handler.cpp|execute", {1, "for cards in exile"}},
         {"library_look_handler.cpp|undo", {1, undo}},
-        {"multiply_counter_handler.cpp|execute", {1, counted}},
-        {"proliferate_handler.cpp|execute", {1, counted}},
         {"proliferate_handler.cpp|undo", {1, undo}},
         {"replacement_body.cpp|execute", {1, "part of a move to exile"}},
         {"ring_tempts_handler.cpp|execute", {1, marker}},
