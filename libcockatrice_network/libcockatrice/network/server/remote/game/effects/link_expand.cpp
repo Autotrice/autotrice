@@ -626,10 +626,17 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     }
     // #4241: a Repeat gated on the number an earlier ChooseNumber link picks (Squee's Revenge): the number is only
     // known when the plan reaches the Repeat, so it stays whole in the chain, recorded as late, and is expanded then.
-    if (link.api == QLatin1String("Repeat") && link.has(QStringLiteral("ConditionCheckSVar")) &&
-        state.lateUnlessAllowed &&
-        expandedSvars.value(link.param(QStringLiteral("ConditionCheckSVar")).trimmed())
-            .contains(QLatin1String("Count$ChosenNumber")) &&
+    // The gate, the loop count (MaxRepeat$) or the loop check (RepeatCheckSVar$ and its compare value) may be the one
+    // reading the pick.
+    const auto repeatReadsPick = [&]() {
+        QStringList keys{link.param(QStringLiteral("ConditionCheckSVar")), link.param(QStringLiteral("RepeatCheckSVar")),
+                         link.param(QStringLiteral("MaxRepeat")), link.param(QStringLiteral("RepeatSVarCompare")).mid(2)};
+        return std::any_of(keys.cbegin(), keys.cend(), [&](const QString &key) {
+            return !key.trimmed().isEmpty() &&
+                   expandedSvars.value(key.trimmed()).contains(QLatin1String("Count$ChosenNumber"));
+        });
+    };
+    if (link.api == QLatin1String("Repeat") && state.lateUnlessAllowed && repeatReadsPick() &&
         std::any_of(chain.cbegin(), chain.cend(),
                     [](const rules::ScriptAbility &each) { return each.api == QLatin1String("ChooseNumber"); })) {
         resolvesegment::setLateLink(state.lateLinks, int(chain.size()),
@@ -652,7 +659,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         gateContext.sourcePermanent = sourcePermanent;
         gateContext.players = players;
         gateContext.plannedAscend = spellAscends;
-        gateContext.remembered = &expansionRemembered; // the number an earlier ChooseNumber picked
+        if (state.lateRepeatGate) {
+            gateContext.remembered = &expansionRemembered; // the number an earlier ChooseNumber picked
+        }
         int left = 0;
         if (!effectsupport::amountOf(link, QStringLiteral("ConditionCheckSVar"), gateContext, &left)) {
             halted = true;
@@ -1250,6 +1259,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
         bool lazy = false;
         EffectPlanContext repeatContext{game, caster, &library, card, &expandedSvars, sourcePermanent};
         repeatContext.plannedAscend = spellAscends;
+        if (state.lateRepeatGate) {
+            repeatContext.remembered = &expansionRemembered; // the number an earlier ChooseNumber picked
+        }
         effectsupport::repeatPasses(
             link, repeatContext, players, &halted, &prompts.refusal,
             [&](const rules::ScriptAbility &pass) { expandLink(state, pass, depth + 1); }, &lazy);

@@ -16,6 +16,9 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QByteArray>
+#include <QDir>
+#include <QFile>
 #include <QList>
 #include <QString>
 #include <gtest/gtest.h>
@@ -64,18 +67,20 @@ using movecard_test::ScriptedServer;
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"karn",
-     "Name:Karn, Living Legacy\nManaCost:4\nTypes:Legendary Planeswalker Karn\nLoyalty:4\n"
-     "A:AB$ Token | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | TokenTapped$ True | TokenScript$ c_a_powerstone "
-     "| "
-     "TokenOwner$ You | SpellDescription$ Create a tapped Powerstone token.\n"
-     "A:AB$ ChooseNumber | Cost$ SubCounter<1/LOYALTY> | Planeswalker$ True | Defined$ You | ChooseAnyNumber$ True | "
-     "ListTitle$ amount of mana to pay | SubAbility$ DBDig | SpellDescription$ Pay any amount of mana. Look at that "
-     "many cards from the top of your library, then put one of those cards into your hand and the rest on the bottom "
-     "of "
-     "your library in a random order.\n"
-     "SVar:DBDig:DB$ Dig | DigNum$ Y | ChangeNum$ 1 | RestRandomOrder$ True | UnlessCost$ Y | UnlessPayer$ You | "
-     "UnlessSwitched$ True\n"
-     "SVar:Y:Count$ChosenNumber\n"},
+     "Name:Karn, Living Legacy\n"
+     "ManaCost:4\n"
+     "Types:Legendary Planeswalker Karn\n"
+     "Loyalty:4\n"
+     "A:AB$ Token | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | TokenTapped$ True | TokenScript$ c_a_powerstone | TokenOwner$ You | SpellDescription$ Create a tapped Powerstone token. (It's an artifact with \"{T}: Add {C}. This mana can't be spent to cast a nonartifact spell.\")\n"
+     "A:AB$ ChooseNumber | Cost$ SubCounter<1/LOYALTY> | Planeswalker$ True | Defined$ You | ChooseAnyNumber$ True | ListTitle$ amount of mana to pay | SubAbility$ DBDig | SpellDescription$ Pay any amount of mana. Look at that many cards from the top of your library, then put one of those cards into your hand and the rest on the bottom of your library in a random order.\n"
+     "SVar:DBDig:DB$ Dig | DigNum$ Y | ChangeNum$ 1 | RestRandomOrder$ True | UnlessCost$ Y | UnlessPayer$ You | UnlessSwitched$ True\n"
+     "A:AB$ Effect | Cost$ SubCounter<7/LOYALTY> | Planeswalker$ True | Ultimate$ True | AILogic$ Always | Stackable$ False | Name$ Emblem — Karn, Living Legacy | Image$ emblem_karn_living_legacy | Duration$ Permanent | Abilities$ KarnPing | SpellDescription$ You get an emblem with \"Tap an untapped artifact you control: This emblem deals 1 damage to any target.\"\n"
+     "SVar:KarnPing:AB$ DealDamage | Cost$ tapXType<1/Artifact> | ActivationZone$ Command | ValidTgts$ Any | NumDmg$ 1\n"
+     "SVar:PlayMain1:TRUE\n"
+     "SVar:Y:Count$ChosenNumber\n"
+     "DeckHas:Ability$Token & Type$Artifact\n"
+     "DeckNeeds:Type$Artifact\n"
+     "Oracle:[+1]: Create a tapped Powerstone token. (It's an artifact with \"{T}: Add {C}. This mana can't be spent to cast a nonartifact spell.\")\\n[-1]: Pay any amount of mana. Look at that many cards from the top of your library, then put one of those cards into your hand and the rest on the bottom of your library in a random order.\\n[-7]: You get an emblem with \"Tap an untapped artifact you control: This emblem deals 1 damage to any target.\"\n"},
 };
 
 std::string makeDeck()
@@ -104,6 +109,15 @@ public:
         rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
+        }
+        // Prefer the real Forge script so the test pins the actual card; the inline copy (the same text) is the
+        // fallback where the cards folder isn't available.
+        const QByteArray folder = qgetenv("FORGE_CARDSFOLDER");
+        if (!folder.isEmpty()) {
+            QFile file(QDir(QString::fromLocal8Bit(folder)).filePath("k/karn_living_legacy.txt"));
+            if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+                server.library.addScript("karn", QString::fromUtf8(file.readAll()));
+            }
         }
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -312,6 +326,62 @@ TEST_F(KarnGame, MinusAbilityAsksForTheAmountOfMana)
     EXPECT_TRUE(noticeText(g2).isEmpty()) << noticeText(g2).toStdString();
     ASSERT_NE(game->getPendingResolve(), nullptr);
     EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickAmounts);
+}
+
+TEST_F(KarnGame, PayingTheAmountDigsThatManyCardsAndUndoPutsThemBack)
+{
+    startGame();
+    Server_Card *karn = put(players[0], "Karn, Living Legacy");
+    ASSERT_NE(karn, nullptr);
+    {
+        GameEventStorage enter;
+        game->applyEnterReplacements(enter);
+    }
+    Command_ActivateAbility act;
+    act.set_card_id(karn->getId());
+    act.set_ability_index(1);
+    act.set_pay_cost(false);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->cmdActivateAbility(act, rc, ges), Response::RespOk);
+    Server_Card *token = zone(players[0], ZoneNames::STACK)->getCards().last();
+    const int colorless = ManaTapper::counterIdFor(players[0], QLatin1Char('C'));
+    ASSERT_GE(colorless, 0);
+    ASSERT_TRUE(players[0]->getCounters().value(colorless)->setCount(3));
+    const int hand = handSize(players[0]);
+    const int library = zone(players[0], ZoneNames::DECK)->getCards().size();
+    GameEventStorage g2;
+    ASSERT_EQ(resolve(players[0], token, g2), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    ASSERT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::PickAmounts);
+
+    // Pick 2: the payment is asked next, and paying lets the Dig happen.
+    GameEventStorage picked;
+    Command_PromptResponse pick;
+    pick.set_prompt_id(pendingId());
+    pick.add_amount(2);
+    ResponseContainer prc(0);
+    ASSERT_EQ(players[0]->cmdPromptResponse(pick, prc, picked), Response::RespOk);
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "the payer is asked once the number is known";
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    GameEventStorage paid;
+    ASSERT_EQ(answer(0, paid), Response::RespOk); // pay {2}
+
+    // Dig result: with two cards looked at, one is chosen for the hand.
+    for (int guard = 0; game->getPendingResolve() && guard < 4; ++guard) {
+        GameEventStorage next;
+        ASSERT_EQ(answer(0, next), Response::RespOk);
+    }
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(players[0]->getCounters().value(colorless)->getCount(), 1);
+    EXPECT_EQ(handSize(players[0]), hand + 1);
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), library - 1);
+
+    GameEventStorage undone;
+    ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
+    EXPECT_EQ(handSize(players[0]), hand);
+    EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), library);
+    EXPECT_EQ(players[0]->getCounters().value(colorless)->getCount(), 3);
 }
 
 } // namespace

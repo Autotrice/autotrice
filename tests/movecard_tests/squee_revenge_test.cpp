@@ -16,6 +16,9 @@
 #include "server_room.h"
 #include "server_test_helpers.h"
 
+#include <QByteArray>
+#include <QDir>
+#include <QFile>
 #include <QList>
 #include <QString>
 #include <gtest/gtest.h>
@@ -63,23 +66,24 @@ using movecard_test::ScriptedServer;
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"squee",
-     "Name:Squee's Revenge\nManaCost:1 U R\nTypes:Sorcery\n"
-     "A:SP$ ChooseNumber | SubAbility$ RepeatFlip | SpellDescription$ Choose a number. Flip a coin that many times or "
-     "until you lose a flip, whichever comes first. If you win all the flips, draw two cards for each flip.\n"
-     "SVar:RepeatFlip:DB$ Repeat | RepeatSubAbility$ FlipAgain | ConditionCheckSVar$ TimesToFlip | "
-     "ConditionSVarCompare$ GT0 | RepeatCheckSVar$ FlipsDone | RepeatSVarCompare$ LTTimesToFlip | SubAbility$ "
-     "DrawIfWin\n"
+     "Name:Squee's Revenge\n"
+     "ManaCost:1 U R\n"
+     "Types:Sorcery\n"
+     "A:SP$ ChooseNumber | SubAbility$ RepeatFlip | SpellDescription$ Choose a number. Flip a coin that many times or until you lose a flip, whichever comes first. If you win all the flips, draw two cards for each flip.\n"
+     "# Repeat flip\n"
+     "SVar:RepeatFlip:DB$ Repeat | RepeatSubAbility$ FlipAgain | ConditionCheckSVar$ TimesToFlip | ConditionSVarCompare$ GT0 | RepeatCheckSVar$ FlipsDone | RepeatSVarCompare$ LTTimesToFlip | SubAbility$ DrawIfWin\n"
      "SVar:FlipAgain:DB$ FlipCoin | WinSubAbility$ IncrementFlips | LoseSubAbility$ IncrementLoss\n"
      "SVar:IncrementFlips:DB$ StoreSVar | SVar$ FlipsDone | Type$ CountSVar | Expression$ FlipsDone/Plus.1\n"
-     "SVar:IncrementLoss:DB$ StoreSVar | SVar$ Loss | Type$ CountSVar | Expression$ Loss/Plus.1 | SubAbility$ "
-     "SetFlipsDone\n"
+     "SVar:IncrementLoss:DB$ StoreSVar | SVar$ Loss | Type$ CountSVar | Expression$ Loss/Plus.1 | SubAbility$ SetFlipsDone\n"
      "SVar:SetFlipsDone:DB$ StoreSVar | SVar$ FlipsDone | Type$ CountSVar | Expression$ TimesToFlip\n"
-     "SVar:DrawIfWin:DB$ Draw | Defined$ You | NumCards$ CardsToDraw | ConditionCheckSVar$ Loss | "
-     "ConditionSVarCompare$ EQ0\n"
+     "# Draw cards\n"
+     "SVar:DrawIfWin:DB$ Draw | Defined$ You | NumCards$ CardsToDraw | ConditionCheckSVar$ Loss | ConditionSVarCompare$ EQ0\n"
      "SVar:TimesToFlip:Count$ChosenNumber\n"
      "SVar:FlipsDone:Number$0\n"
      "SVar:Loss:Number$0\n"
-     "SVar:CardsToDraw:Count$ChosenNumber/Times.2\n"},
+     "SVar:CardsToDraw:Count$ChosenNumber/Times.2\n"
+     "AI:RemoveDeck:All\n"
+     "Oracle:Choose a number. Flip a coin that many times or until you lose a flip, whichever comes first. If you win all the flips, draw two cards for each flip.\n"},
 };
 
 std::string makeDeck()
@@ -108,6 +112,15 @@ public:
         rng = &testRng;
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
+        }
+        // Prefer the real Forge script so the test pins the actual card; the inline copy (the same text) is the
+        // fallback where the cards folder isn't available.
+        const QByteArray folder = qgetenv("FORGE_CARDSFOLDER");
+        if (!folder.isEmpty()) {
+            QFile file(QDir(QString::fromLocal8Bit(folder)).filePath("s/squees_revenge.txt"));
+            if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+                server.library.addScript("squee", QString::fromUtf8(file.readAll()));
+            }
         }
         for (int i = 0; i < 3; ++i) {
             users[i].set_name(std::string(1, char('A' + i)));
@@ -337,6 +350,20 @@ TEST_F(SqueeGame, UndoPutsTheDrawnCardsBack)
     EXPECT_EQ(handSize(players[0]), hand);
     EXPECT_EQ(zone(players[0], ZoneNames::DECK)->getCards().size(), library);
     EXPECT_EQ(zone(players[0], ZoneNames::STACK)->getCards().size(), 1);
+}
+
+TEST_F(SqueeGame, PickingZeroFlipsNothingAndDrawsNothing)
+{
+    startGame();
+    Server_Card *spell = put(players[0], "Squee's Revenge", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    const int hand = handSize(players[0]);
+    testRng.queued = {1, 1};
+    std::string notice;
+    ASSERT_EQ(runWithPick(*this, spell, 0, notice), Response::RespOk) << notice;
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(handSize(players[0]), hand);
+    EXPECT_EQ(testRng.queued.size(), 2); // no flip happened
 }
 
 } // namespace
