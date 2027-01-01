@@ -132,3 +132,9 @@ TEST(TrigCentralLimits, EveryModeApiDropsTheCentralLimits)
         }
     }
 }
+
+TEST(TrigCentralLimits, SpellCastOrCopyWithACentralKeyIsSupported)
+{
+    const TriggerSpec spec = specOf("Mode$ SpellCastOrCopy | ValidCard$ Card | Stackable$ False | Execute$ X");
+    EXPECT_EQ(spec.unsupported, QStringList());
+}
