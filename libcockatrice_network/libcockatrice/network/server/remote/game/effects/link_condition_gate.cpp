@@ -13,7 +13,6 @@
 #include "guarded_effect.h"
 
 #include <QSet>
-#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
@@ -24,6 +23,7 @@
 #include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace linkgate

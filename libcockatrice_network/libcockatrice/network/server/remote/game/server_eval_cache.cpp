@@ -11,7 +11,6 @@
 #include "server_rules_support.h"
 
 #include <algorithm>
-#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/keyword_grant.h>
@@ -19,6 +18,7 @@
 #include <libcockatrice/rules/lose_abilities.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace serverrules
@@ -375,8 +375,7 @@ void ensureStaticIndex(BoardEvalCache &cache)
         }
     }
 
-    const char *const offBoard[] = {ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::COMMAND,
-                                    ZoneNames::STACK};
+    const char *const offBoard[] = {ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::COMMAND, ZoneNames::STACK};
     for (Server_Player *player : players) {
         for (const char *zoneName : offBoard) {
             const QString zoneWord = rules::forgeWordOf(QString::fromLatin1(zoneName));

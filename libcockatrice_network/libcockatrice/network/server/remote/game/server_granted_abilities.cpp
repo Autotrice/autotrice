@@ -534,8 +534,7 @@ void ContinuousWalk::forEach(const std::function<void(const ContinuousStatic &)>
             }
         }
     } else {
-        const char *const offBoard[] = {ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::COMMAND,
-                                        ZoneNames::STACK};
+        const char *const offBoard[] = {ZoneNames::GRAVE, ZoneNames::EXILE, ZoneNames::COMMAND, ZoneNames::STACK};
         for (const Server_Player *player : players) {
             for (const char *zoneName : offBoard) {
                 const QString zoneWord = rules::forgeWordOf(QString::fromLatin1(zoneName));

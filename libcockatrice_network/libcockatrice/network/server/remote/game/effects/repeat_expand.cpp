@@ -11,7 +11,6 @@
 
 #include <QRegularExpression>
 #include <algorithm>
-#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/link_specs/repeat_link_spec.h>
@@ -20,6 +19,7 @@
 #include <libcockatrice/rules/repeat_each.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace effectsupport
