@@ -8,7 +8,9 @@
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
+#include "game/server_combat.h"
 #include "game/server_game.h"
+#include "game/server_keyword_statics.h"
 #include "game/server_player.h"
 #include "game/server_prompt.h"
 #include "movecard_test_fixture.h"
@@ -266,6 +268,8 @@ TEST_F(GoldwardensMaelstromTest, GambitMakesFiveRebelsAndAttachesTheEquipmentToO
     int equipped = 0;
     for (const Server_Card *rebel : rebels(players[0])) {
         equipped += rebel->getAttachedCards().contains(blade) ? 1 : 0;
+        EXPECT_TRUE(combatKeywordsOf(server.library, rebel, nullptr).contains("Haste", Qt::CaseInsensitive)) << trail;
+        EXPECT_TRUE(rebel->getHasteReported()) << "clients are told the Rebel has haste: " << trail;
     }
     EXPECT_EQ(equipped, 1) << trail;
     EXPECT_NE(blade->getParentCard(), nullptr) << trail;
@@ -291,11 +295,12 @@ TEST_F(GoldwardensMaelstromTest, AwakenTheMaelstromResolvesEveryStep)
 {
     Server_Card *bear = put(players[0], QStringLiteral("Test Bear"), ZoneNames::TABLE);
     Server_Card *victim = put(players[1], QStringLiteral("Test Bear"), ZoneNames::TABLE);
-    put(players[0], QStringLiteral("Test Relic"), ZoneNames::HAND);
+    Server_Card *relic = put(players[0], QStringLiteral("Test Relic"), ZoneNames::HAND);
     put(players[0], QStringLiteral("Invasion of Alara"), ZoneNames::HAND);
     Server_Card *spell = put(players[0], QStringLiteral("Invasion of Alara"), ZoneNames::STACK, "Awaken the Maelstrom");
     ASSERT_NE(bear, nullptr);
     ASSERT_NE(victim, nullptr);
+    ASSERT_NE(relic, nullptr);
     ASSERT_NE(spell, nullptr);
     ASSERT_EQ(arrow(players[0], spell, players[0]), Response::RespOk);
     ASSERT_EQ(arrow(players[0], spell, victim), Response::RespOk);
@@ -304,7 +309,15 @@ TEST_F(GoldwardensMaelstromTest, AwakenTheMaelstromResolvesEveryStep)
     ASSERT_EQ(resolveAll(spell, notice, trail), Response::RespOk) << notice << " | " << trail;
     EXPECT_EQ(notice, "") << trail;
     EXPECT_EQ(game->getPendingResolve(), nullptr);
-    EXPECT_GE(count(players[0], ZoneNames::HAND), hand + 1) << "two cards drawn, one artifact put onto the table";
+    EXPECT_EQ(count(players[0], ZoneNames::HAND), hand + 1) << "two cards drawn, one artifact put onto the table: " << trail;
+    EXPECT_EQ(relic->getZone()->getName(), QString(ZoneNames::TABLE)) << "the artifact was put onto the battlefield: " << trail;
+    int copies = 0;
+    for (const Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        const bool original = card == bear || card == relic;
+        const QString name = card->getName();
+        copies += (!original && (name == QLatin1String("Test Bear") || name == QLatin1String("Test Relic"))) ? 1 : 0;
+    }
+    EXPECT_EQ(copies, 1) << "exactly one token copy of the chosen permanent: " << trail;
     EXPECT_EQ(count(players[1], ZoneNames::TABLE), 0) << "the opponent's permanent is destroyed: " << trail;
     EXPECT_EQ(bear->getCounter(bear->counterIdForType("+1/+1")), 3) << trail;
 }
