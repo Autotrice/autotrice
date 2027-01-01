@@ -7,7 +7,9 @@
 #include "resolve_internal.h"
 
 #include <libcockatrice/rules/link_builder.h>
+#include <libcockatrice/rules/link_specs/guarded_effect_link_spec.h>
 #include <libcockatrice/rules/link_specs/link_expand_link_spec.h>
+#include <libcockatrice/rules/link_specs/repeat_link_spec.h>
 #include <libcockatrice/rules/rules_primitives.h>
 
 using namespace resolveinternal;
@@ -630,12 +632,11 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
     }
     // #4241: a Repeat gated on the number an earlier ChooseNumber link picks (Squee's Revenge): the number is only
     // known when the plan reaches the Repeat, so it stays whole in the chain, recorded as late, and is expanded then.
-    // The gate, the loop count (MaxRepeat$) or the loop check (RepeatCheckSVar$ and its compare value) may be the one
+    // The gate, the loop count (MaxRepeat$) or the loop check (RepeatCheckSVar$) may be the one
     // reading the pick.
     const auto repeatReadsPick = [&]() {
-        QStringList keys{link.param(QStringLiteral("ConditionCheckSVar")),
-                         link.param(QStringLiteral("RepeatCheckSVar")), link.param(QStringLiteral("MaxRepeat")),
-                         link.param(QStringLiteral("RepeatSVarCompare")).mid(2)};
+        const QStringList keys{rules::GuardedEffectLinkSpec(link).conditionCheckSVar(),
+                               rules::RepeatLinkSpec(link).repeatCheckSVar(), rules::RepeatLinkSpec(link).maxRepeat()};
         return std::any_of(keys.cbegin(), keys.cend(), [&](const QString &key) {
             return !key.trimmed().isEmpty() &&
                    expandedSvars.value(key.trimmed()).contains(QLatin1String("Count$ChosenNumber"));
