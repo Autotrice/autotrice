@@ -21,6 +21,8 @@
 #include <QString>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
 #include <libcockatrice/protocol/pb/command_deal_combat_damage.pb.h>
 #include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
@@ -36,17 +38,20 @@ using movecard_test::ScriptedServer;
 
 const QList<QPair<QString, QString>> kScripts = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Flying\nK:Deathtouch\n"},
+    {"grunt", "Name:Test Grunt\nManaCost:1 R\nTypes:Creature Goblin\nPT:2/2\n"},
     {"hammer", "Name:Test Warhammer\nManaCost:3\nTypes:Artifact Equipment\n"
                "S:Mode$ Continuous | Affected$ Creature.EquippedBy | AddKeyword$ Lifelink\n"},
     {"banner", "Name:Test Banner\nManaCost:2 W\nTypes:Enchantment\n"
                "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying\n"},
+    {"lodge", "Name:Test Lodge\nManaCost:2 W\nTypes:Enchantment\n"
+              "S:Mode$ Continuous | Affected$ Creature.YouCtrl | CanBlockAmount$ 1\n"},
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Warhammer", "Test Banner"}) {
+    for (const char *name : {"Test Bear", "Test Grunt", "Test Grunt", "Test Warhammer", "Test Banner", "Test Lodge"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -190,4 +195,79 @@ TEST_F(FaceDownGrantedKeywordsTest, AFaceDownCreatureWithoutGrantsDealsPlainDama
     attackUnblocked(down);
     EXPECT_EQ(players[1]->getLifeTotal(), 38);
     EXPECT_EQ(players[0]->getLifeTotal(), 40);
+}
+
+TEST_F(FaceDownGrantedKeywordsTest, ACloakedFaceDownCreatureHasWardAndGainsGrantedKeywordsOnTop)
+{
+    startGame();
+    Server_Card *down = put(players[0], "Test Bear");
+    ASSERT_TRUE(down);
+    down->setFaceDown(true);
+    down->setCloaked(true);
+    EXPECT_EQ(keywordsOf(down), QStringList{QStringLiteral("Ward:2")});
+    put(players[0], "Test Banner");
+    const QStringList keywords = keywordsOf(down);
+    EXPECT_TRUE(keywords.contains(QStringLiteral("Ward:2")));
+    EXPECT_TRUE(keywords.contains(QStringLiteral("Flying")));
+    EXPECT_FALSE(keywords.contains(QStringLiteral("Deathtouch")));
+}
+
+TEST_F(FaceDownGrantedKeywordsTest, ACounterOnAFaceDownCreatureIsAddedToItsTwoByTwoBase)
+{
+    startGame();
+    Server_Card *down = put(players[0], "Test Bear");
+    ASSERT_TRUE(down);
+    down->setFaceDown(true);
+    down->setPT(QString());
+    GameCommand command;
+    auto *cmd = command.MutableExtension(Command_SetCardCounter::ext);
+    cmd->set_zone(ZoneNames::TABLE);
+    cmd->set_card_id(down->getId());
+    cmd->set_counter_type("+1/+1");
+    cmd->set_counter_value(1);
+    ResponseContainer rc(0);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->processGameCommand(command, rc, ges), Response::RespOk);
+    EXPECT_EQ(down->getPT(), QStringLiteral("3/3")); // CR 708.2a base 2/2, CR 613.4 counters on top
+}
+
+TEST_F(FaceDownGrantedKeywordsTest, AFaceDownBlockerBlocksAnAdditionalAttackerWhenAStaticGrantsIt)
+{
+    startGame();
+    Server_Card *first = put(players[0], "Test Grunt");
+    Server_Card *second = put(players[0], "Test Grunt");
+    Server_Card *blocker = put(players[1], "Test Bear");
+    ASSERT_TRUE(first && second && blocker);
+    blocker->setFaceDown(true);
+    game->setActivePhase(5);
+    for (Server_Card *attacker : {first, second}) {
+        Command_DeclareAttacker cmd;
+        cmd.set_card_id(attacker->getId());
+        cmd.set_defender_player_id(1);
+        cmd.set_defender_card_id(-1);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->cmdDeclareAttacker(cmd, rc, ges), Response::RespOk);
+    }
+    Command_ConfirmCombat confirm;
+    confirm.set_step(Command_ConfirmCombat::ATTACKERS);
+    ResponseContainer crc(0);
+    GameEventStorage cges;
+    ASSERT_EQ(players[0]->cmdConfirmCombat(confirm, crc, cges), Response::RespOk);
+    game->setActivePhase(6);
+    const auto blockAttacker = [&](const Server_Card *attacker) {
+        Command_DeclareBlocker cmd;
+        cmd.set_card_id(blocker->getId());
+        cmd.set_attacker_player_id(0);
+        cmd.set_attacker_card_id(attacker->getId());
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        return players[1]->cmdDeclareBlocker(cmd, rc, ges);
+    };
+    ASSERT_EQ(blockAttacker(first), Response::RespOk);
+    ASSERT_EQ(blockAttacker(second), Response::RespOk); // without the grant the block moves to the second attacker
+    EXPECT_EQ(game->getCombat().blockedAttackCount(1, blocker->getId()), 1);
+    put(players[1], "Test Lodge");
+    ASSERT_EQ(blockAttacker(first), Response::RespOk);
+    EXPECT_EQ(game->getCombat().blockedAttackCount(1, blocker->getId()), 2);
 }

@@ -865,10 +865,7 @@ int blockCapacity(Server_Game *game, const rules::CardScriptLibrary &library, co
         buffExtra += buff.canBlockExtra;
     }
     capacity += buffExtra;
-    if (card->getFaceDown()) {
-        return capacity; // a resolved effect reaches a face-down creature; its hidden lines and the statics are not
-                         // read
-    }
+    // CR 708.2a: a face-down creature has no lines of its own, but a static that grants extra blocks still reaches it.
     std::optional<bool> typesMutable;
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
