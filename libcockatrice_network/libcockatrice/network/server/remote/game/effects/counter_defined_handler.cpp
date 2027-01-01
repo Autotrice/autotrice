@@ -698,7 +698,7 @@ public:
             if (m == rules::Match::Unknown) {
                 return QStringLiteral("can't tell whether %1 is a creature; bolster by hand").arg(nameOf(permanent));
             }
-            if (m != rules::Match::Yes || (ctx.isLeaving && ctx.isLeaving(permanent))) {
+            if (m != rules::Match::Yes || (ctx.leaving(permanent))) {
                 continue;
             }
             int toughness = 0;
@@ -887,7 +887,7 @@ public:
                 if (!holds) {
                     continue;
                 }
-                if (ctx.isLeaving && ctx.isLeaving(permanent)) {
+                if (ctx.leaving(permanent)) {
                     return QStringLiteral("%1 is leaving the battlefield; remove its counters by hand")
                         .arg(nameOf(permanent));
                 }
@@ -1052,7 +1052,7 @@ public:
                             return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
                                 .arg(nameOf(permanent), valid);
                         }
-                        if (m != rules::Match::Yes || (ctx.isLeaving && ctx.isLeaving(permanent))) {
+                        if (m != rules::Match::Yes || (ctx.leaving(permanent))) {
                             continue;
                         }
                         PromptOption o;

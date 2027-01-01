@@ -601,8 +601,7 @@ public:
         if (isName && ctx.remembered) {
             ctx.remembered->plannedChosenName = value; // E7: later links of this resolve read it as `NamedCard`
         }
-        if (isName && (sourceGoneName || (ctx.remembered && ctx.sourcePermanent && ctx.isLeaving &&
-                                          ctx.isLeaving(ctx.sourcePermanent)))) {
+        if (isName && (sourceGoneName || (ctx.remembered && ctx.sourcePermanent && ctx.leaving(ctx.sourcePermanent)))) {
             // An earlier link of this chain sacrifices the source, or its cost already moved it off the battlefield,
             // so there is no permanent left to keep the name on: it lasts for this resolve only, like a spell's name
             // (The Heron Moon, The Stone Brain).
@@ -740,8 +739,7 @@ public:
             // Checked before anyone is asked: the number is kept on the source permanent, which must still be on the
             // battlefield (a QPointer stays set after the card moves zones).
             const Server_Card *source = ctx.sourcePermanent;
-            if (!source || !source->getZone() || source->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
-                (ctx.isLeaving && ctx.isLeaving(source))) {
+            if (!ctx.staysOnBattlefield(source)) {
                 return refuseBounds(QStringLiteral("the source is not on the battlefield to keep the number"));
             }
         }
@@ -891,28 +889,18 @@ public:
         }
         if (rules::ChooseLinkSpec(link).subAbility().trimmed().isEmpty()) {
             const Server_Card *source = ctx.sourcePermanent;
-            if (!source || !source->getZone() || source->getZone()->getName() != QLatin1String(ZoneNames::TABLE) ||
-                (ctx.isLeaving && ctx.isLeaving(source))) {
+            if (!ctx.staysOnBattlefield(source)) {
                 return QStringLiteral("the source is not on the battlefield to keep the direction");
             }
         }
-        PromptSpec prompt;
-        prompt.kind = PromptSpec::PickMode;
-        prompt.min = 1;
-        prompt.max = 1;
-        prompt.text = QStringLiteral("Choose left or right");
-        PromptOption left;
-        left.key = QStringLiteral("left");
-        left.label = QStringLiteral("Left");
-        PromptOption right;
-        right.key = QStringLiteral("right");
-        right.label = QStringLiteral("Right");
-        prompt.options = {left, right};
+        const PromptSpec prompt =
+            twoOptionPrompt(PromptSpec::PickMode, -1, QStringLiteral("Choose left or right"), QStringLiteral("left"),
+                            QStringLiteral("right"), QStringLiteral("Left"), QStringLiteral("Right"));
         QStringList keys;
         if (!ctx.ask(prompt, keys)) {
             return {};
         }
-        ctx.remembered->chosenRight = keys.value(0) == right.key;
+        ctx.remembered->chosenRight = keys.value(0) == QLatin1String("right");
         if (rules::ChooseLinkSpec(link).subAbility().trimmed().isEmpty()) {
             // The check only lets a closing link through when the source keeps the choice for its statics. The link
             // changes state (the stored direction), so it counts as a change and out.counts stays true.
@@ -957,23 +945,14 @@ public:
         if (!check || !rules::runCheck(*check, link, false, ctx.svars).isEmpty() || !ctx.caster || !ctx.remembered) {
             return QStringLiteral("choose odd or even by hand");
         }
-        PromptSpec prompt;
-        prompt.kind = PromptSpec::PickMode;
-        prompt.min = 1;
-        prompt.max = 1;
-        prompt.text = QStringLiteral("Choose odd or even");
-        PromptOption odd;
-        odd.key = QStringLiteral("odd");
-        odd.label = QStringLiteral("Odd");
-        PromptOption even;
-        even.key = QStringLiteral("even");
-        even.label = QStringLiteral("Even");
-        prompt.options = {odd, even};
+        const PromptSpec prompt =
+            twoOptionPrompt(PromptSpec::PickMode, -1, QStringLiteral("Choose odd or even"), QStringLiteral("odd"),
+                            QStringLiteral("even"), QStringLiteral("Odd"), QStringLiteral("Even"));
         QStringList keys;
         if (!ctx.ask(prompt, keys)) {
             return {};
         }
-        ctx.remembered->chosenEvenOdd = keys.value(0) == even.key;
+        ctx.remembered->chosenEvenOdd = keys.value(0) == QLatin1String("even");
         out.counts = false; // a choice alone changes nothing on the board
         return {};
     }
@@ -1580,7 +1559,7 @@ public:
                 if (!player || zone->getName() == QLatin1String(ZoneNames::STACK)) {
                     continue;
                 }
-                if (!spec.exile && !spec.library && ctx.isLeaving && ctx.isLeaving(card)) {
+                if (!spec.exile && !spec.library && ctx.leaving(card)) {
                     continue;
                 }
                 if (fromDefined) {
@@ -1993,8 +1972,7 @@ public:
             for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::STACK}) {
                 Server_CardZone *zone = player->getZones().value(QString::fromLatin1(zoneName));
                 for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
-                    if (!serverrules::exists(card) || card->isOfferedTrigger() ||
-                        (ctx.isLeaving && ctx.isLeaving(card))) {
+                    if (!serverrules::exists(card) || card->isOfferedTrigger() || (ctx.leaving(card))) {
                         continue;
                     }
                     const rules::CardFacts facts =

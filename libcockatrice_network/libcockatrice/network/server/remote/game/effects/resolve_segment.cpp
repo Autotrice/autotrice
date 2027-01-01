@@ -305,6 +305,10 @@ QString runResolveSegment(SegmentContext &seg,
     };
     handlerContext.isLeaving = [&leaving](const Server_Card *c) { return leaving.contains(c); };
     handlerContext.leavingDestination = [&leavingTo](const Server_Card *c) { return leavingTo.value(c); };
+    handlerContext.unmarkLeaving = [&leaving, &leavingTo](const Server_Card *c) {
+        leaving.remove(c);
+        leavingTo.remove(c);
+    };
     handlerContext.markLeaving = [&leaving, &leavingTo](const Server_Card *c, const QString &destination) {
         leaving.insert(c);
         leavingTo.insert(c, destination);
@@ -2371,12 +2375,8 @@ QString runResolveSegment(SegmentContext &seg,
             if (!caster) {
                 return QStringLiteral("no player can answer this \"you may\"; resolve it by hand");
             }
-            PromptSpec may;
-            may.kind = PromptSpec::Confirm;
-            may.responderId = caster->getPlayerId();
-            may.text = QStringLiteral("Do you want to %1?").arg(desc.isEmpty() ? api : desc);
-            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                           {QStringLiteral("no"), QStringLiteral("No")}};
+            const PromptSpec may = confirmPrompt(caster->getPlayerId(),
+                                                 QStringLiteral("Do you want to %1?").arg(desc.isEmpty() ? api : desc));
             QStringList mayKeys;
             if (!ask(may, mayKeys)) {
                 return prompts.refusal; // the question is open: the resolve is planned again with the answer

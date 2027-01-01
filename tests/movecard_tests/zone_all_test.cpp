@@ -72,6 +72,23 @@ const char *kScripts[][2] = {
                    "SubAbility$ DBSecond\n"
                    "SVar:DBSecond:DB$ ChangeZoneAll | ChangeType$ Enchantment | Origin$ Battlefield | "
                    "Destination$ Exile\n"},
+    {"multibounce", "Name:Test Exile Then Bounce\nManaCost:3 W U\nTypes:Sorcery\n"
+                    "A:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Battlefield | Destination$ Exile | "
+                    "SubAbility$ DBSecond\n"
+                    "SVar:DBSecond:DB$ ChangeZoneAll | ChangeType$ Permanent | Origin$ Battlefield | "
+                    "Destination$ Hand\n"},
+    {"multireturn", "Name:Test Exile Return Sacrifice\nManaCost:3 W B\nTypes:Sorcery\n"
+                    "A:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Battlefield | Destination$ Exile | "
+                    "SubAbility$ DBBack\n"
+                    "SVar:DBBack:DB$ ChangeZoneAll | ChangeType$ Creature | Origin$ Exile | "
+                    "Destination$ Battlefield | SubAbility$ DBSac\n"
+                    "SVar:DBSac:DB$ SacrificeAll | ValidCards$ Creature\n"},
+    {"multiremember", "Name:Test Exile Remember Sacrifice\nManaCost:3 W B\nTypes:Sorcery\n"
+                      "A:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Battlefield | Destination$ Exile | "
+                      "RememberChanged$ True | SubAbility$ DBBack\n"
+                      "SVar:DBBack:DB$ ChangeZoneAll | ChangeType$ Card.IsRemembered | Origin$ Exile | "
+                      "Destination$ Battlefield | SubAbility$ DBSac\n"
+                      "SVar:DBSac:DB$ SacrificeAll | ValidCards$ Creature\n"},
     {"multisplit", "Name:Test Exile Then Sacrifice\nManaCost:3 W B\nTypes:Sorcery\n"
                    "A:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Battlefield | Destination$ Exile | "
                    "SubAbility$ DBSecond\n"
@@ -96,7 +113,8 @@ std::string makeDeck(bool alternateTitles)
     }
     for (const char *name : {"Test Replenish", "Test Exile Graves", "Test Bounce All", "Test Sacrifice All",
                              "Test Sacrifice Yours", "Test Rise", "Test Aura", "Mystery Card", "Test Multi Exile",
-                             "Test Exile Then Sacrifice", "Test Enchantment Bear"}) {
+                             "Test Exile Then Sacrifice", "Test Exile Then Bounce", "Test Exile Return Sacrifice",
+                             "Test Exile Remember Sacrifice", "Test Enchantment Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -591,15 +609,61 @@ TEST_F(ZoneAllTest, ModesMatchingTheSameCardExileItOnceAndUndo)
     EXPECT_EQ(count(players[1], ZoneNames::EXILE), 0);
 }
 
-// The same card twice with different destinations stays manual: the plan can't pick one.
-TEST_F(ZoneAllTest, ModesSendingOneCardToDifferentZonesStillRefuse)
+// An earlier instruction's move takes the card away before a later one looks at it (CR 608.2c, 400.7): exile
+// then SacrificeAll resolves, exiles the card, and does not also sacrifice it.
+TEST_F(ZoneAllTest, ExileThenSacrificeAllMovesTheCardOnceWithoutRefusing)
 {
     startGame();
     put(players[1], "Test Enchantment Bear", ZoneNames::TABLE);
-    EXPECT_EQ(resolve(players[0], put(players[0], "Test Exile Then Sacrifice", ZoneNames::STACK)),
-              Response::RespContextError);
-    EXPECT_EQ(count(players[1], ZoneNames::TABLE), 1);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Exile Then Sacrifice", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE), 0);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::EXILE, "Test Enchantment Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Enchantment Bear"), 1);
     EXPECT_EQ(count(players[1], ZoneNames::EXILE), 0);
+}
+
+// An earlier instruction moves a card away; a later ChangeZoneAll to another zone finds nothing of it (CR 608.2c).
+TEST_F(ZoneAllTest, LaterInstructionSkipsACardAnEarlierOneMovedAway)
+{
+    startGame();
+    put(players[1], "Test Enchantment Bear", ZoneNames::TABLE);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Exile Then Bounce", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE), 0);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::EXILE, "Test Enchantment Bear"), 1);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::HAND, "Test Enchantment Bear"), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Enchantment Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::HAND), 0);
+}
+
+// Exile, return, then SacrificeAll: the returned card is a new object (CR 400.7). The return can't be planned while the
+// card is still on the battlefield, so the chain stays manual rather than skip it.
+TEST_F(ZoneAllTest, ExileReturnThenSacrificeAllDoesNotHideTheReturnedCard)
+{
+    startGame();
+    put(players[1], "Test Enchantment Bear", ZoneNames::TABLE);
+    EXPECT_EQ(resolve(players[0], put(players[0], "Test Exile Return Sacrifice", ZoneNames::STACK)),
+              Response::RespContextError);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Enchantment Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE), 0);
+}
+
+// The return follows the remembered card, so the returned object is a new one (CR 400.7) and the sacrifice takes it.
+TEST_F(ZoneAllTest, ExileRememberedReturnThenSacrificeAllSacrificesTheReturnedCard)
+{
+    startGame();
+    put(players[1], "Test Enchantment Bear", ZoneNames::TABLE);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Exile Remember Sacrifice", ZoneNames::STACK)),
+              Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE), 0);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Enchantment Bear"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Enchantment Bear"), 1);
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE), 0);
 }
 

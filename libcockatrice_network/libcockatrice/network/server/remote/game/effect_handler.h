@@ -3,6 +3,7 @@
 
 #include "effects/resolve_step.h"
 #include "server_card_effects.h"
+#include "server_cardzone.h"
 #include "server_prompt.h"
 
 #include <QHash>
@@ -15,6 +16,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/utility/zone_names.h>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -30,6 +32,7 @@ namespace effecthandlers
 {
 struct ChainLibraryUse;
 } // namespace effecthandlers
+struct EndStepDuty;
 class Server_Arrow;
 class Server_Card;
 class Server_Game;
@@ -312,9 +315,17 @@ struct EffectPlanContext
     {
         return isLeaving && isLeaving(c);
     }
-    /// Where a leaving card goes (ZoneNames), or empty when no link planned a zone move for it. A card matched by
-    /// several modes of one spell leaves once: a later link with the same destination plans nothing.
+    /// A card that is on the battlefield now and no earlier link of this resolve sends away (null-safe).
+    bool staysOnBattlefield(const Server_Card *c) const
+    {
+        return c && c->getZone() && c->getZone()->getName() == QLatin1String(ZoneNames::TABLE) && !leaving(c);
+    }
+    /// Where a leaving card goes (ZoneNames), or empty when no link planned a zone move for it. A card an earlier
+    /// link sends away is skipped by a later link that would move it from the battlefield (CR 608.2c, 400.7).
     std::function<QString(const Server_Card *)> leavingDestination;
+    /// Forgets a leaving mark: an earlier link returned the card, so it is a new object (CR 400.7) later links may
+    /// move.
+    std::function<void(const Server_Card *)> unmarkLeaving;
     std::function<void(const Server_Card *, const QString &destination)>
         markLeaving; ///< records that this link does so
     /// A card an earlier link of this resolve exiles from a graveyard. Kept apart from isLeaving: such a card may still
@@ -630,6 +641,19 @@ ResolveUndoStep &addBuffsWithUndo(Server_Game *game,
                                   const QList<EndOfTurnBuff> &buffs,
                                   const QString &family,
                                   QList<ResolveUndoStep> &undoSteps);
+/// addBuffsWithUndo for any step kind: adds @p buffs and appends a step of @p kind (default EotBuff, the framework's
+/// own undo) whose addedBuffs are exactly them; a Handler step also names @p family. @p buffs must not be empty.
+ResolveUndoStep &addEotBuffsWithUndo(Server_Game *game,
+                                     const QList<EndOfTurnBuff> &buffs,
+                                     QList<ResolveUndoStep> &undoSteps,
+                                     ResolveUndoStep::Kind kind = ResolveUndoStep::EotBuff,
+                                     const QString &family = {});
+/// Whether the game already holds an end-step duty for (@p playerId, @p cardId); a non-empty @p source narrows it to
+/// the duties that name that source.
+bool hasEndStepDuty(const Server_Game *game, int playerId, int cardId, const QString &source = {});
+/// Adds @p duty unless its permanent already has one (a second pump or move on the same permanent leaves the first
+/// duty and its undo alone), and then appends the EotBuff step whose undo drops it. Returns whether it was added.
+bool addEndStepDutyWithUndo(Server_Game *game, const EndStepDuty &duty, QList<ResolveUndoStep> &undoSteps);
 /// ENTER-COUNTERS: how many counters of @p type a permanent that just entered under @p enterer gets when the effect
 /// puts @p amount on it, after the board's counter lines.
 int enterCounterCount(Server_Game *game,

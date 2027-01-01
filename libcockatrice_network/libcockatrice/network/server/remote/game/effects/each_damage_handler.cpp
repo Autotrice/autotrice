@@ -3,8 +3,8 @@
 // "Each of these creatures deals damage to that creature" (a one-sided fight, many damagers). The damagers are
 // DefinedDamagers$ or ValidCards$; the recipients are the link's target, Defined$ cards, or with EachToItself$ each
 // damager itself. A planeswalker or battle recipient loses loyalty or defense counters instead of taking marked
-// damage. Damage is marked at once (like Fight) and undone through the ordinary Damage step. Damage replacement
-// and prevention send the link back to the player; Lifelink and Deathtouch (CR 702.15, 702.2), and Infect and
+// damage. Damage is marked at once (like Fight) and undone through the ordinary Damage step. The DamagePlanner
+// applies damage replacement and prevention, whoever is hit; Lifelink and Deathtouch (CR 702.15, 702.2), and Infect and
 // Wither (T8-543: -1/-1 counters on a creature and, for Infect, poison counters on a player), are applied.
 
 #include "../defined_resolver.h"

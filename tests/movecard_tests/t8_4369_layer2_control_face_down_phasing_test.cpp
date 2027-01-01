@@ -356,7 +356,7 @@ TEST_F(T8_4369Layer2ControlTest, FaceDownCreatureIsANamelessNonLegendaryTwoTwoFo
     EXPECT_EQ(aura->getParentCard(), legend);
 }
 
-TEST_F(T8_4369Layer2ControlTest, UnreadableFaceDownAffectedLeavesControlAsItIsAndRecordsTheGap)
+TEST_F(T8_4369Layer2ControlTest, FaceDownAffectedWithoutFlyingIsNoLongerControlled)
 {
     startGame(2);
     Server_Card *flyer = put(players[1], "Test Flyer");
@@ -366,24 +366,14 @@ TEST_F(T8_4369Layer2ControlTest, UnreadableFaceDownAffectedLeavesControlAsItIsAn
     ASSERT_EQ(attachCmd(players[0], aura, flyer), Response::RespOk);
     ASSERT_EQ(controllerOf(flyer), players[0]->getPlayerId());
 
+    // CR 708.2a: face down, the creature has no abilities, so it no longer has flying and the aura's
+    // Affected$ Creature.withFlying no longer matches it: control returns to its owner. The face-down keyword set is
+    // readable now, so nothing is a gap.
     const int gapsBefore = game->gapRecorder().total();
     flyer->setFaceDown(true);
     recompute();
-    EXPECT_EQ(controllerOf(flyer), players[0]->getPlayerId())
-        << "with the keywords unreadable face down, control is left as it is";
-    EXPECT_GT(game->gapRecorder().total(), gapsBefore);
-    const int gapsAfterFirst = game->gapRecorder().total();
-    recompute();
-    recompute();
-    EXPECT_EQ(game->gapRecorder().total(), gapsAfterFirst) << "the same situation records the gap only once";
-    bool recorded = false;
-    for (const gaplog::GapRecord &gap : game->gapRecorder().snapshot().gaps) {
-        if (gap.code == QLatin1String("manual:control-facedown")) {
-            recorded = true;
-            EXPECT_EQ(gap.count, 1) << "recomputing while the situation lasts doesn't inflate the count";
-        }
-    }
-    EXPECT_TRUE(recorded);
+    EXPECT_EQ(controllerOf(flyer), players[1]->getPlayerId());
+    EXPECT_EQ(game->gapRecorder().total(), gapsBefore);
 }
 
 TEST_F(T8_4369Layer2ControlTest, ControlMagicOnBreezekeeperStaysOnItsControllerAcrossPhasing)
