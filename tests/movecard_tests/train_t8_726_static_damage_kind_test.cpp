@@ -38,8 +38,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// The server library refers to the global RNG; a standalone test defines its own (the grouped suite shares one).
-RNG_Abstract *rng = nullptr;
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {

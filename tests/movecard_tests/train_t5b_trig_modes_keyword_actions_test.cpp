@@ -34,7 +34,8 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library; the fixture points it at its test RNG
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it); the fixture points it at
+// its test RNG.
 
 namespace
 {
@@ -150,6 +151,7 @@ protected:
     Response::ResponseCode send(Server_Player *player, const GameCommand &command)
     {
         GameEventStorage ges;
+        asJudgeIfBuried(player, command, ges);
         const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
         ges.sendToGame(game);
         return response;

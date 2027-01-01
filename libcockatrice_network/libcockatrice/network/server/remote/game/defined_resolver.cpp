@@ -11,6 +11,7 @@
 #include "server_combat.h"
 #include "server_counter.h"
 #include "server_effect_statics.h"
+#include "server_exiled_with.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_player.h"
@@ -924,57 +925,17 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                 }
                 return {};
             }
-            // EXILED-WITH: read from the source object recorded on the offer token (CR 400.7). Its identity is the
-            // card (by its never-reused serial when recorded, so a retired/deleted token still matches without
-            // dereferencing a dangling pointer) plus the zone-change count it had when the trigger/ability was offered;
-            // never the event's card or a name match.
+            // EXILED-WITH: read from the source object recorded on the offer token (CR 400.7), never the event's card
+            // or a name match, and only what the abilities of this one's own card exiled (CR 607.2a).
             const bool offered = ctx.spell && (ctx.spell->isOfferedTrigger() || ctx.spell->isOfferedAbility());
-            const Server_Card *host = offered ? ctx.spell->getOfferedTriggerSource() : ctx.spell;
-            const quintptr hostSerial =
-                offered ? (ctx.spell->getOfferedSourceSerial() != 0 ? ctx.spell->getOfferedSourceSerial()
-                                                                    : (host ? host->getSerial() : 0))
-                        : (host ? host->getSerial() : 0);
-            const int hostChanges =
-                offered ? ctx.spell->getOfferedSourceZoneChanges() : (host ? host->getZoneChanges() : -1);
-            const QList<EffectStatic> entries = ctx.game->getEffectStatics();
-            // A delayed trigger names the object that made it, which may be a spell (including a destroyed token
-            // copy on the stack); match its exiled-with records by sourceCardId without dereferencing entry.sourceCard.
-            int delayedId = -1;
-            int delayedChanges = -1;
-            if (offered && ctx.spell->isOfferedTrigger() &&
-                rules::isEffectTriggerOffer(ctx.spell->getOfferedTrigger())) {
-                const int effectId = rules::effectIdOfOffer(ctx.spell->getOfferedTrigger());
-                for (const EffectStatic &entry : entries) {
-                    if (entry.delayed && entry.id == effectId) {
-                        delayedId = entry.sourceCardId;
-                        delayedChanges = entry.sourceZoneChanges;
-                        break;
-                    }
-                }
+            const serverrules::ExiledWithReader reader = serverrules::exiledWithReaderOfAbility(
+                ctx.game, ctx.library, ctx.spell, offered ? ctx.spell->getOfferedTriggerSource() : ctx.spell);
+            if (!reader.card) {
+                return kUnclearExiledWith;
             }
             bool recorded = false;
-            for (const EffectStatic &entry : entries) {
-                const bool hostMatches = delayedId >= 0 ? entry.sourceCardId == delayedId
-                                         : (hostSerial != 0 && entry.sourceSerial != 0)
-                                             ? entry.sourceSerial == hostSerial
-                                             : serverrules::isEffectSource(entry, host);
-                const bool sameObject = delayedId >= 0 ? (delayedChanges < 0 || entry.sourceZoneChanges < 0 ||
-                                                          entry.sourceZoneChanges == delayedChanges)
-                                                       : (hostChanges >= 0 && entry.sourceZoneChanges >= 0
-                                                              ? entry.sourceZoneChanges == hostChanges
-                                                              : (host && entry.sourceCardId == host->getId()));
-                if (!hostMatches || !entry.exiledWith || !sameObject) {
-                    continue;
-                }
-                recorded = true;
-                if (entry.remembered.isEmpty()) {
-                    continue; // a known-empty record: the host exiled only tokens that ceased to exist
-                }
-                if (!serverrules::rememberedObjectPresent(ctx.game, entry.remembered.first())) {
-                    continue;
-                }
-                if (const QString reason = add(serverrules::rememberedCard(ctx.game, entry.remembered.first()));
-                    !reason.isEmpty()) {
+            for (Server_Card *card : serverrules::exiledWithCards(ctx.game, reader, &recorded)) {
+                if (const QString reason = add(card); !reason.isEmpty()) {
                     return reason;
                 }
             }

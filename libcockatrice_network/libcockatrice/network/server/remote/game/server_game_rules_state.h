@@ -126,10 +126,13 @@ struct Server_Game::RulesState
     int lastCombatSerial = 0; ///< the last number given out; no undo takes it back
     QList<StackRef> stackOrder;
     bool stackDirty = false;
+    quint64 commandSerial = 0;          ///< Server_Game::markCommandStart counts commands; no undo takes it back
     QList<int> publishedStackResolvers; ///< Server_Game::stackResolvers as clients were last told
     bool hasLastRemovedStack = false;
     StackRef lastRemovedStack;
     int lastRemovedStackIndex = 0;
+    /// (player, card) -> the StackRef batch the card last left a stack with, for an undo that puts it back.
+    QHash<QPair<int, int>, quint64> leftStackBatches;
     QList<QPair<int, int>> pendingCastChoices;
     EnterPromptQueue enterPrompts;
     QSet<QPair<const QObject *, int>> manualTappedOnMove;

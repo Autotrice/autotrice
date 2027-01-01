@@ -39,7 +39,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -297,7 +297,7 @@ TEST_F(CombatToxicTest, ToxicWithoutAReadableAmountStaysManual)
     EXPECT_EQ(poisonOf(players[1]), 0);
 }
 
-TEST_F(CombatToxicTest, ExplicitAssignmentsLeaveThePoisonToThePlayers)
+TEST_F(CombatToxicTest, ExplicitAssignmentsAddThePoisonToo)
 {
     startGame(true);
     Server_Card *rat = attacker("Test Rat", "2/2");
@@ -313,7 +313,7 @@ TEST_F(CombatToxicTest, ExplicitAssignmentsLeaveThePoisonToThePlayers)
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdDealCombatDamage(cmd, rc, ges), Response::RespOk);
     EXPECT_EQ(players[1]->getLifeTotal(), 38);
-    EXPECT_EQ(poisonOf(players[1]), 0);
+    EXPECT_EQ(poisonOf(players[1]), 1); // CR 702.164, #4679
 }
 
 TEST_F(CombatToxicTest, ToxicPoisonsOutsideCommanderToo)

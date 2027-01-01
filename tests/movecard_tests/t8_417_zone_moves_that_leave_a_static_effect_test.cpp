@@ -34,7 +34,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -165,6 +165,7 @@ protected:
         cmd.set_card_id(card->getId());
         ResponseContainer rc(0);
         GameEventStorage ges;
+        asJudgeIfBuried(player, cmd.card_id(), ges);
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
@@ -183,6 +184,7 @@ protected:
         resolveCmd.set_card_id(onStack->getId());
         ResponseContainer resolveRc(0);
         GameEventStorage resolved;
+        asJudgeIfBuried(caster, resolveCmd.card_id(), resolved);
         const Response::ResponseCode code = caster->cmdResolveCard(resolveCmd, resolveRc, resolved);
         const PendingResolve *pending = game->getPendingResolve();
         if (code != Response::RespOk) {

@@ -8,6 +8,7 @@
 #include "effect_support_offer_lifecycle.h"
 #include "effect_support_replacement_gates.h"
 #include "effect_support_untap_face_up.h"
+#include "effects/damage_planner.h"
 #include "effects/exiled_with.h"
 #include "server_abilities.h"
 #include "server_arrow.h"
@@ -16,12 +17,14 @@
 #include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_cast_options.h"
+#include "server_cast_preview.h"
 #include "server_cast_restrictions.h"
 #include "server_combat.h"
 #include "server_cost_parts.h"
 #include "server_counter.h"
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
+#include "server_exiled_with.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
@@ -883,27 +886,20 @@ QString reflectedOptions(const rules::ManaAbility &ability,
     }
     if (ability.reflectExiledWith) {
         // MANA-REFLECT-EXILED-WITH: the colours of the cards the source's own exiled-with records hold (Pit of
-        // Offerings). A record is this card's (ids repeat between players and change with the controller), so one
-        // that left and came back (another zone-change count) is skipped. An unstamped record compares the id too.
+        // Offerings), as this object: one that left and came back starts anew (CR 400.7).
         if (!self) {
             known = false;
             return QString();
         }
-        for (const EffectStatic &entry : game->getEffectStatics()) {
-            if (!entry.exiledWith || !serverrules::isEffectSource(entry, self)) {
-                continue;
-            }
-            const bool sameObject = entry.sourceZoneChanges >= 0 ? entry.sourceZoneChanges == self->getZoneChanges()
-                                                                 : entry.sourceCardId == self->getId();
-            if (!sameObject) {
-                continue;
-            }
-            for (const RememberedObject &object : entry.remembered) {
-                Server_Card *live = serverrules::rememberedCard(game, object);
-                if (!live || !live->getZone() || live->getZone()->getName() != ZoneNames::EXILE ||
-                    live->getFaceDown()) {
-                    continue;
-                }
+        serverrules::ExiledWithReader reader = serverrules::exiledWithReaderOfText(game, library, self, nullptr);
+        reader.hostId = self->getId();
+        reader.hostChanges = self->getZoneChanges();
+        if (!reader.card) {
+            known = false; // several merged cards read what they exiled
+            return QString();
+        }
+        for (const Server_Card *live : serverrules::exiledWithCards(game, reader)) {
+            if (live->getZone()->getName() == QLatin1String(ZoneNames::EXILE) && !live->getFaceDown()) {
                 addColors(serverrules::factsOf(library, live, true, false));
             }
         }
@@ -2411,41 +2407,39 @@ void ManaTapper::apply(ManaTapResult &checked, GameEventStorage &ges) const
         // True` life-loss replacements (Worship, Archon of Coronation) apply, and DamageDone watchers hear it.
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
         Server_Card *source = table ? table->getCard(checked.record.cardId) : nullptr;
-        // t8-1010 (CR 615): a prevention shield on the player stops the damage first, as in the resolver; the
-        // steps it records are held in the rider record so undo gives the shield back.
-        int dealt = checked.record.selfDamage;
+        // CR 605.3: a mana ability resolves at once, so its damage is one event dealt now by the planner that
+        // decides every other damage: shields, prevention effects, "can't be prevented" (CR 615.12) and amount lines.
+        // The life it takes is given back through lifePaid (applyKeepingLifeLost), so the Life steps are dropped; the
+        // rest (a shield used up, a once-only Effect retired) is held in the rider record so undo restores it.
+        damageplanner::DamageEventHit hit;
+        hit.source = source;
+        hit.sourceController = player;
+        hit.sourceControllerId = player->getPlayerId();
+        hit.victim = player;
+        hit.amount = checked.record.selfDamage;
+        damageplanner::ImmediateDamageOutcome outcome;
+        QString notDealt;
         {
-            ResolveRecord shieldRecord;
-            // CR 615.12: damage that can't be prevented ignores the shield, which is not spent.
-            const bool unpreventable =
-                effectsupport::damageCantBePrevented(game, library, source, player->getPlayerId(), false, nullptr);
-            const int prevented = unpreventable
-                                      ? 0
-                                      : effectsupport::usePreventShields(game, player, nullptr, dealt, shieldRecord,
-                                                                         ges, player->getPlayerId(), source, &library);
-            if (!shieldRecord.steps.isEmpty()) {
-                if (!checked.record.riderRecord) {
-                    checked.record.riderRecord = std::make_shared<ResolveRecord>();
-                    checked.record.riderRecord->noSpell = true;
-                    checked.record.riderRecord->casterPlayerId = player->getPlayerId();
-                }
-                for (const ResolveUndoStep &step : shieldRecord.steps) {
-                    checked.record.riderRecord->steps.append(step);
-                }
-            }
-            dealt = qMax(0, dealt - prevented);
-        }
-        if (dealt > 0) {
             // ValidCause$: damage has no cause (CR 119.3a), whatever effect may be running around this tap.
             const Server_Game::LifeLossCauseScope noCause(game, -1);
-            mutators::changeLife(player, ges, -dealt, nullptr, true);
+            notDealt = damageplanner::dealImmediateDamage(game, library, ges, hit, outcome);
         }
-        if (source && dealt > 0) {
-            checked.record.offeredTokens +=
-                effectsupport::offerDamage(game,
-                                           {effectsupport::damageEvent(library, source, player->getPlayerId(), player,
-                                                                       nullptr, false, false, dealt)},
-                                           ges);
+        if (!notDealt.isEmpty()) {
+            noteRiderNotRun(game, ges, player, source ? source->getName() : QString(), notDealt);
+        }
+        for (const ResolveUndoStep &step : std::as_const(outcome.steps)) {
+            if (step.kind == ResolveUndoStep::Life) {
+                continue;
+            }
+            if (!checked.record.riderRecord) {
+                checked.record.riderRecord = std::make_shared<ResolveRecord>();
+                checked.record.riderRecord->noSpell = true;
+                checked.record.riderRecord->casterPlayerId = player->getPlayerId();
+            }
+            checked.record.riderRecord->steps.append(step);
+        }
+        if (!outcome.events.isEmpty()) {
+            checked.record.offeredTokens += effectsupport::offerDamage(game, outcome.events, ges);
         }
     }
     // CS10: a mana ability is an activated ability too (CR 605.1a). Watchers that name no ValidSA$, or only hasTapCost
@@ -3100,11 +3094,16 @@ ManaTapper::check(Server_Card *card, int abilityIndex, const QStringList &rawCho
         if (!player->hasLifeCounter()) {
             return refused(QStringLiteral("this player has no life counter"));
         }
-        if (const Server_Card *replacer = effectsupport::blockingReplacer(
-                library, serverrules::livePlayers(game), rules::ReplacementSpec::DamageEvent, nullptr, {}, {}, false,
-                false, nullptr, effectsupport::EventSubject::ofDamage({{card, player->getPlayerId(), player}}))) {
-            return refused(QStringLiteral("%1 changes how damage is dealt; tap it by hand").arg(replacer->getName()),
-                           true);
+        // CR 605.3: the damage is dealt as the ability resolves, so one the planner would need a prompt for is left
+        // to the player (DamagePlanner's immediateDamageRefusal).
+        damageplanner::DamageEventHit riderHit;
+        riderHit.source = card;
+        riderHit.sourceController = player;
+        riderHit.sourceControllerId = player->getPlayerId();
+        riderHit.victim = player;
+        riderHit.amount = ability.selfDamage;
+        if (const QString why = damageplanner::immediateDamageRefusal(game, library, riderHit); !why.isEmpty()) {
+            return refused(why, true);
         }
     }
     const rules::Match cond = conditionHolds(ability, checkFace, card, player, game, library);
@@ -5577,7 +5576,11 @@ std::optional<int> costTally(const rules::CostModifier &mod,
             return std::nullopt;
         }
         QSet<QString> exiledTypes;
-        for (const Server_Card *card : serverrules::exiledWithHost(game, source)) {
+        const auto exiled = serverrules::exiledWithHost(game, library, source);
+        if (!exiled) {
+            return std::nullopt;
+        }
+        for (const Server_Card *card : *exiled) {
             const rules::CardFacts facts = serverrules::factsOf(library, card, true, false, false, source);
             if (!facts.typesKnown || card->getFaceDown()) {
                 return std::nullopt;
@@ -6236,12 +6239,8 @@ CostChanges costChanges(Server_Game *game,
         }
         // KW-UNDAUNTED (CR 702.125): the bare keyword makes the spell cost {1} less for each opponent.
         if (keyword.trimmed() == QLatin1String("Undaunted")) {
-            int opponents = 0;
-            for (const Server_Player *other : serverrules::livePlayers(game)) {
-                if (other != caster) {
-                    ++opponents;
-                }
-            }
+            // CR 800.4a: a player who left the game is no longer an opponent.
+            const int opponents = int(serverrules::liveOpponents(game, caster).size());
             if (opponents > 0) {
                 rules::CostModifier undaunted;
                 undaunted.kind = rules::CostModifier::Kind::Reduce;
@@ -7652,40 +7651,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     CostPayResult result;
     result.cardName = effecthandlers::sourceLabelOf(spell);
     bool escapeApplied = false; // priced with its Escape cost
-    // KW-PROTOTYPE: the prototyped state is set as soon as the prototype cost is chosen, so the cost changes and the
-    // spend restrictions that follow read the spell's prototyped colour, mana value and P/T (CR 601.2b, 718.3a). Any
-    // way out of the payment before it is committed puts it back.
-    struct PrototypeProbe
-    {
-        Server_Card *card;
-        Server_Game *game;
-        bool before;
-        bool keep = false;
-        ~PrototypeProbe()
-        {
-            // #4651: an outer BoardEvalScope still holds the prototyped facts (mana value 3, not 7), so drop them.
-            if (!keep && card->isPrototyped() != before) {
-                card->setPrototyped(before);
-                serverrules::invalidateActiveEvalCache(game);
-            }
-        }
-    } prototypeProbe{spell, game, spell->isPrototyped()};
-    // KW-BESTOW (CR 702.103b): likewise the spell is an Aura, not a creature spell, as soon as the bestow cost is
-    // chosen.
-    struct BestowProbe
-    {
-        Server_Card *card;
-        Server_Game *game;
-        bool before;
-        bool keep = false;
-        ~BestowProbe()
-        {
-            if (!keep && card->isBestowed() != before) {
-                card->setBestowed(before);
-                serverrules::invalidateActiveEvalCache(game);
-            }
-        }
-    } bestowProbe{spell, game, spell->isBestowed()};
+    // KW-PROTOTYPE / KW-BESTOW (CR 601.2b, 702.103b, 718.3a): the prototyped and bestowed marks, and the back face,
+    // are set as soon as that cost is chosen, so the cost changes and spend restrictions that follow read them. Any way
+    // out of the payment before it is committed puts them back.
+    CastPreviewOverlay overlay(game, spell);
+    overlay.watchMarks();
     // What a life cost paid here is for: an offered ability (or a keyword ability such as cycling) is an activated
     // ability, a special action (foretell, turning face up) is no spell or ability cost, and anything else is a spell.
     rules::LifePayment lifeCause = rules::LifePayment::Spell;
@@ -7933,21 +7903,6 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     bool onBackFace = false; ///< the spell is the back face of a transforming card (Disturb / More Than Meets the Eye)
     const rules::CardFace *backFace = nullptr; ///< the back face a CastFace$ Back cost casts (CR 712.11a pricing)
     QString backFaceName; ///< the back face of a transforming spell card: what a CastFace$ Back cost makes it
-    /// CR 712.11a: from pricing on, a Disturb / More Than Meets the Eye cast is the back face, so every later check of
-    /// the payment (kicker, convoke, gift, restricted mana, spend conversion) reads it. Any refusal puts the face back.
-    struct BackFaceHold
-    {
-        Server_Card *card = nullptr;
-        Server_Game *game = nullptr;
-        QString before;
-        ~BackFaceHold()
-        {
-            if (card) {
-                card->setActiveFace(before);
-                serverrules::invalidateActiveEvalCache(game);
-            }
-        }
-    } backFaceHold;
     rules::ScriptAbility spellAbility;
     bool cleaveAlt = selectedOption && selectedOption->cleave; ///< the cast pays a Cleave line's alternative cost
     CostChanges changes;
@@ -8415,18 +8370,13 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                 // CR 712.11a: a Disturb / More Than Meets the Eye cast is the back face, so the cost modifiers judge it
                 // (its types, colors and mana value), not the front face the card sits as in the hand or graveyard.
                 const rules::CardFace *pricedFace = spellFace;
-                const QString faceBeforePricing = spell->getActiveFace();
                 if (altSelected && !onBackFace && backFace) {
                     const QList<rules::AlternativeCostStatic> backAlts =
                         forcedAlt ? QList<rules::AlternativeCostStatic>{*forcedAlt}
                                   : rules::AlternativeCostStatic::forSpell(*spellFace);
                     if (backAlts.size() == 1 && backAlts.first().castBack) {
                         pricedFace = backFace;
-                        spell->setActiveFace(backFace->name);
-                        serverrules::invalidateActiveEvalCache(game); // the printed face is cached per card
-                        backFaceHold.card = spell;
-                        backFaceHold.game = game;
-                        backFaceHold.before = faceBeforePricing;
+                        overlay.previewFace(backFace->name); // CR 712.11a: every later check reads the back face
                     }
                 }
                 if (hasSquadOrOffspring(*spellFace)) {
@@ -8802,10 +8752,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             altPickIsOwn = !selectedOption || selectedOption->kind != serverrules::CastOptionKind::GrantedAlternative;
             if (pick.kind == rules::AltCostPick::OpponentGainsLife) {
                 QList<Server_Player *> opponents;
-                for (Server_Player *other : serverrules::livePlayers(game)) {
-                    if (other == player) {
-                        continue;
-                    }
+                for (Server_Player *other : serverrules::liveOpponents(game, player)) {
                     // `Player.Other`: every other player gains the life, so none of them is skipped.
                     if (pick.eachOther || serverrules::canGainLife(other)) {
                         opponents.append(other);
@@ -10710,12 +10657,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     // manual.
     if (spellFace && !spell->isOfferedAbility() && rules::hasGiftKeyword(*spellFace) &&
         spell->getGiftPromisedTo() == -2 && !request.preview && !altPickSpec && !behold) {
-        QList<Server_Player *> opponents;
-        for (Server_Player *other : serverrules::livePlayers(game)) {
-            if (other != player) {
-                opponents.append(other);
-            }
-        }
+        const QList<Server_Player *> opponents = serverrules::liveOpponents(game, player);
         if (request.hasAltPicks) {
             bool ok = request.altPicks.size() == 1 && request.altPicks.first() == -1;
             for (Server_Player *other : opponents) {
@@ -11097,13 +11039,13 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         record.blitzRecorded = true;
     }
     if (result.bestowCharged) {
-        bestowProbe.keep = true;
+        overlay.keepBestowed();
         record.bestowRecorded = true;
         rejudgeArrows(game, player, spell);
     }
     if (result.prototypeCharged) {
         spell->setPrototyped(true);
-        prototypeProbe.keep = true;
+        overlay.keepPrototyped();
         record.prototypeRecorded = true;
     }
     if (result.dashCharged) {
@@ -11130,8 +11072,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         // Disturb / More Than Meets the Eye: the spell is the back face from now on (CR 712.11); undo puts the face
         // it was cast as back.
         record.faceRecorded = true;
-        record.faceBefore = backFaceHold.card ? backFaceHold.before : spell->getActiveFace();
-        backFaceHold.card = nullptr; // committed: the face stays
+        record.faceBefore = overlay.faceBeforePreview();
+        overlay.keepFace(); // committed: the face stays
         spell->setActiveFace(result.backFaceCharged);
         player->setCardAttrHelper(*ges, player->getPlayerId(), ZoneNames::STACK, spell->getId(), AttrActiveFace,
                                   result.backFaceCharged);
@@ -11369,10 +11311,12 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         const bool offered = spell->isOfferedTrigger() || spell->isOfferedAbility();
         Server_Card *host = offered ? spell->getOfferedTriggerSource() : spell;
         if (host && effecthandlers::hostReadsExiledWith(*library, spell, host)) {
+            const QString exiledByCard = serverrules::linkedCardOfAbility(*library, spell, host).value_or(QString());
             for (const RememberedObject &object : ownCostExiled) {
                 if (Server_Card *exiled = serverrules::sameObject(game, object)) {
-                    record.exiledWithIds.append(effecthandlers::addExiledWithRecord(
-                        game, host, effectsupport::zoneChangesAsSource(spell, host), player, exiled, true));
+                    record.exiledWithIds.append(
+                        effecthandlers::addExiledWithRecord(game, host, effectsupport::zoneChangesAsSource(spell, host),
+                                                            exiledByCard, player, exiled, true));
                 }
             }
         }

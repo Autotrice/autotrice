@@ -21,6 +21,7 @@
 #define SERVERGAME_H
 
 #include "../server_response_containers.h"
+#include "copy_origin_ptr.h"
 #include "effect_duration.h"
 #include "libcockatrice/protocol/pb/game_event_context.pb.h"
 #include "libcockatrice/rules/trigger_spec.h"
@@ -125,11 +126,12 @@ class Message;
 } // namespace protobuf
 } // namespace google
 
-/// A card on some player's stack zone. Card ids are per player, so the pair is the identity.
+/// A card on some player's stack zone. Card ids are per player, so the pair is the identity; `batch` is not part of it.
 struct StackRef
 {
     int playerId = -1;
     int cardId = -1;
+    quint64 batch = 0; ///< the command that put it on the stack: what one command put there is simultaneous (CR 603.3b)
     bool operator==(const StackRef &other) const
     {
         return playerId == other.playerId && cardId == other.cardId;
@@ -240,6 +242,8 @@ class Server_Game : public QObject
     friend struct gamestate::RulesAccess; // game_state_rules.cpp: whole game and rules state capture and restore
     friend struct SimGameAccess;          // tests/sim/sim_runner reads the reconnect snapshot
 public:
+    /// #4682: the most players a game may be created for (the client's spin box stops there too).
+    static constexpr int kMaxPlayers = 100;
     /// S2a2: the game's day/night state (CR 730). Only a `DayTime$ Neither` enter line changes it so far; it is kept
     /// for the game and taken back with the resolve that set it.
     enum class DayTime
@@ -913,7 +917,8 @@ public:
     void stackCardRemoved(int playerId, int cardId);
     /// Drops every entry of one player (their stack zone was emptied or destroyed).
     void stackPurgePlayer(int playerId);
-    /// Moves an existing entry to index (clamped); no effect if the card is not on a stack or index < 0.
+    /// An undo's restore: moves the entry to index (clamped) with the batch it left with; no effect if the card is
+    /// not on a stack or index < 0.
     void setStackSlot(int playerId, int cardId, int index);
     /// Renames an entry in place when an undo gives a card back its old id after it returned to the stack.
     void renameStackCard(int playerId, int oldCardId, int newCardId);
@@ -1620,6 +1625,9 @@ public:
     /// P/T, keyword and combat-restriction computes, dropped when the turn ends and when their source or
     /// controller leaves.
     const QList<EffectStatic> &getEffectStatics() const;
+    /// CR 608.2h: @p card is about to leave the battlefield; keeps @p origin for the effects that copy it (the one
+    /// permanent they remember) after it has gone.
+    void noteLeftCopyOrigin(const Server_Card *card, const CopyOriginPtr &origin);
     /// EXCHANGE-TEXT-BOX: the live text-box exchanges (server_text_box_swap.h); entries whose permanents are gone are
     /// ignored by serverrules::faceOf.
     QList<TextBoxSwap> &textBoxSwaps();
@@ -2002,6 +2010,13 @@ public:
     void setMatchResultStrategy(Server_MatchResultStrategy *strategy);
     /** @brief The prerelease match's draw offer (cockatrice-commander#721). Refused outside a prerelease match. */
     Response::ResponseCode offerDraw(int playerId, GameEventStorage &ges);
+
+private:
+    /// Why @p playerId cannot take part in a draw: no game has started yet, or they are out of it. RespOk when they
+    /// can.
+    Response::ResponseCode drawVoteRefusal(int playerId) const;
+
+public:
     /** @brief Accepts the opponent's pending draw offer: the match ends as a draw and the game closes. */
     Response::ResponseCode acceptDraw(int playerId, GameEventStorage &ges);
     /** @brief Any other game action withdraws a pending draw offer. */

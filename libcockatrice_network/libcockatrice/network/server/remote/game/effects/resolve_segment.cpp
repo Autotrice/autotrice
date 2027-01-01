@@ -2749,6 +2749,7 @@ QString runResolveSegment(SegmentContext &seg,
             }
             handlerContext.libraryChangedBefore = libraryMovedAlready;
             handlerContext.libraryTouchedLater = false;
+            handlerContext.linkFollows = linkIndex + 1 < supportedLinks.size();
             handlerContext.canPauseAfter = allowPause && !guardCheckSvar && !guardGate && seg.repeatPass.isEmpty();
             for (int earlier = 0; earlier < linkIndex && earlier < supportedLinks.size(); ++earlier) {
                 handlerContext.libraryChangedBefore =

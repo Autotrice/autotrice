@@ -90,33 +90,6 @@ struct CombatHit
     int amount = 0;
 };
 
-/// RESOLVER-SPLIT 19b: one assignment of a combat damage step to apply. @p victimCard is null for damage to a player.
-/// @p deathtouch and @p lifelink are the source's keywords as the combat plan read them; @p asCounters says Infect or
-/// Wither (CR 120.3d) turns the damage to a creature into -1/-1 counters; @p poison says Infect damage to a player
-/// is poison counters instead of life loss.
-struct CombatAssignment
-{
-    const Server_Card *source = nullptr;
-    Server_Player *controller = nullptr;
-    Server_Player *victim = nullptr;
-    Server_Card *victimCard = nullptr;
-    int amount = 0;
-    bool deathtouch = false;
-    bool lifelink = false;
-    bool asCounters = false;
-    bool poison = false;
-};
-
-/// What applying one CombatAssignment did. @p marked is the damage now marked on the creature (0 for counters);
-/// @p lethal says deathtouch made it lethal (CR 702.2b); @p dealt is the damage dealt (and the lifelink gain).
-struct CombatApplied
-{
-    int dealt = 0;
-    int marked = 0;
-    bool lethal = false;
-    int lifeGained = 0;
-};
-
 /// One hit of a simultaneous damage event (CR 510.2, 120.3): combat damage, redirected damage or an Effect's
 /// damage. The real source's keywords are read by the planner; @p poison, @p deathtouch, @p lifelink and
 /// @p asCounters are explicit inputs (a plan or a replacement may already have fixed them, e.g. for a manual
@@ -136,7 +109,6 @@ struct DamageEventHit
     bool deathtouch = false;
     bool lifelink = false;
     bool asCounters = false;
-    bool explicitAssignment = false; ///< a hand-sent combat assignment keeps its own poison/lifelink/deathtouch flags
     bool commander = false;
     bool redirected = false; ///< the hit was sent to a different victim by a redirect
     int retireEffectId = -1; ///< RX3: once-only Effect used up by the redirect that produced this hit
@@ -170,6 +142,10 @@ struct DamageEventOptions
     QList<TriggerEvent> *damageEvents = nullptr;
     QString *summary = nullptr;
     bool combat = false;
+    /// CR 605.3: the damage is dealt where no prompt can wait (a mana ability's own damage). checkDamageEvent then
+    /// also refuses a replacement line the planner can't apply, a redirect and a replacement body (each is a fresh
+    /// event that may ask the player, CR 614.12, 616.1), so the player does it by hand.
+    bool immediate = false;
     int noticePlayerId = -1;
     bool addDamageUndo = true;
     bool retireSpentShields = true;
@@ -196,6 +172,31 @@ QString applyDamageEvent(Server_Game *game,
                          const QList<DamageEventHit> &hits,
                          const DamageEventOptions &options,
                          QList<DamageEventResult> *results = nullptr);
+
+/// What dealImmediateDamage did. @p steps are every undo step the damage recorded, life changes included (the caller
+/// keeps the ones its own undo does not already cover); @p events are the DamageDone events for the caller to offer.
+struct ImmediateDamageOutcome
+{
+    int dealt = 0;
+    QList<ResolveUndoStep> steps;
+    QList<TriggerEvent> events;
+};
+
+/// Damage dealt where no prompt can wait: a mana ability's own damage (a painland's "deals 1 damage to you") resolves
+/// as it is activated, with no stack and no player choice (CR 605.3). Why @p hit can't be dealt that way, or empty.
+/// Reads the board only. Prevention shields and effects, "can't be prevented" (CR 615.12) and amount lines such as
+/// doubling are the planner's own, applied by dealImmediateDamage. A redirect or a replacement body would be a fresh
+/// event that may ask the player something (CR 614.12, 616.1), and a replacement line the planner can't apply is
+/// unreadable: each of those is refused so the player does it by hand.
+QString immediateDamageRefusal(Server_Game *game, const rules::CardScriptLibrary &library, const DamageEventHit &hit);
+
+/// Deals @p hit as one damage event right now (applyDamageEvent), after immediateDamageRefusal said it can. Returns the
+/// refusal, or empty.
+QString dealImmediateDamage(Server_Game *game,
+                            const rules::CardScriptLibrary &library,
+                            GameEventStorage &ges,
+                            const DamageEventHit &hit,
+                            ImmediateDamageOutcome &outcome);
 
 /// The redirects of a combat damage step, found before anything changes. All the damage of the step is one event, so a
 /// once-only Effect line that two hits would both redirect is refused. @p hasRemoval says whether a counter-removal
@@ -341,22 +342,6 @@ public:
     void beginLink(const rules::ScriptAbility &link);
     /// Plans a batch of hits, each dealt by its own source; stops at the first refusal.
     QString dealBatch(const QList<DamageHit> &hits);
-    /// Applies one combat damage assignment now (CR 510.2): marks damage (or puts -1/-1 counters for Infect/Wither) on
-    /// a creature, or makes the player lose life (or get poison); Deathtouch makes damage lethal even when none is
-    /// marked (CR 702.2b); Lifelink gains the controller that much life (CR 702.15). Undo steps are appended to
-    /// @p undoSteps. Creatures that were damaged are listed in combatDamaged for the state-based check.
-    CombatApplied
-    applyCombatAssignment(const CombatAssignment &assignment, GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps);
-
-    /// A creature a combat assignment damaged: @p lethal is set for Deathtouch damage (CR 702.2b).
-    struct CombatDamaged
-    {
-        Server_Card *card;
-        Server_Player *holder;
-        int marked;
-        bool lethal;
-    };
-    QList<CombatDamaged> combatDamaged;
 
     /// The once-only Effects used up so far, or the link's snapshot of them while a link runs.
     QList<int> linkRetired() const;

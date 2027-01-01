@@ -625,7 +625,7 @@ private:
                 for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
                     // CR 702.26b: a phased-out permanent is treated as though it doesn't exist.
                     if (!serverrules::exists(card) || card->isOfferedTrigger() ||
-                        (ctx.isLeaving && ctx.isLeaving(card))) {
+                        ctx.leaving(card)) {
                         continue;
                     }
                     rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, player == ctx.caster, false,

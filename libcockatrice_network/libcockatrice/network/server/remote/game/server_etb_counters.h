@@ -35,6 +35,13 @@ class CardScriptLibrary;
  */
 QSet<const Server_Card *> enteringWith(const Server_Game *game, const Server_Card *card);
 
+/**
+ * Compleated (CR 702.150a): how many loyalty counters @p card, cast with Phyrexian mana paid with life, enters with
+ * fewer: 2 for each. 0 for a copy or token, one paid with mana, or a manual cast. It lowers the number it enters with,
+ * so it comes off before the counter replacements (CR 614.1c).
+ */
+[[nodiscard]] int compleatedLoyaltyReduction(const Server_Card *card, const rules::CardFace &face);
+
 /** @p enteringSet is enteringWith(@p card): amounts do not count them and their counter lines do not apply. */
 void applyEtbCounters(Server_Game *game,
                       const rules::CardScriptLibrary &library,

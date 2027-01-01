@@ -63,7 +63,8 @@ private:
     /// The only way to add to manaHistory: records a mana action for undo and counts it, so that the trigger offers of
     /// the command that made it are kept with it and withdrawn when it is undone.
     void recordManaAction(const ManaRecord &record);
-    /// MADNESS-MORE: exiled madness cards (state Pending) not yet asked, in discard order; ids are re-checked when asked.
+    /// MADNESS-MORE: exiled madness cards (state Pending) not yet asked, in discard order; ids are re-checked when
+    /// asked.
     QList<int> madnessQueue;
     /// MADNESS-MORE: set while an undone discard takes its madness cards back, so no new question opens meanwhile.
     bool madnessHold = false;
@@ -132,6 +133,8 @@ protected:
     void getPlayerProperties(ServerInfo_PlayerProperties &result) override;
 
 public:
+    /// #4682: the most counters one player holds; creating more is refused.
+    static constexpr int MaxCounters = 100;
     bool isCompanionActionUsed() const
     {
         return companionActionUsed;
@@ -397,7 +400,8 @@ public:
     cmdPromptResponse(const Command_PromptResponse &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode
     cmdActivateAbility(const Command_ActivateAbility &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
-    /// KW-MORPH: `pay_cost` pays the permanent's Morph or Disguise cost first (server_morph.cpp); otherwise the base flip.
+    /// KW-MORPH: `pay_cost` pays the permanent's Morph or Disguise cost first (server_morph.cpp); otherwise the base
+    /// flip.
     Response::ResponseCode
     cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode
@@ -439,10 +443,12 @@ public:
     void recordPayment(Server_Card *spell, const CostPayResult &result, GameEventStorage &ges);
     /// Asks an optional additional cost again when the payment was refused because nothing is left to pay it with.
     void reaskOptionalCost(Server_Card *spell, const CostPayResult &result, GameEventStorage &ges);
-    /// Opens the prompt a PayCost result asks for (an alternative-cost pick, or the convoke creatures); false when another question is open.
+    /// Opens the prompt a PayCost result asks for (an alternative-cost pick, or the convoke creatures); false when
+    /// another question is open.
     bool openCostPrompt(Server_Card *spell, const CostPayResult &result, CostPayRequest request, GameEventStorage &ges);
     /// ALT-COST-PICK: the answer to the pick prompt of a spell's alternative cost: pays the cost with it.
-    Response::ResponseCode answerAltCostPay(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
+    Response::ResponseCode
+    answerAltCostPay(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
     /// KW-MADNESS: a card just discarded to exile for its madness (state Pending) asks its owner to cast it for the
     /// madness cost; when the question can't be asked the card goes to the graveyard as the rule says.
     void openMadnessPrompt(Server_Card *card, GameEventStorage &ges);
@@ -468,18 +474,23 @@ public:
     {
         madnessQueue.append(cardId);
     }
-    /// MADNESS-MORE: asks the next waiting madness card (discarding player's in discard order, then the other players in
-    /// turn order from the active player) unless another question is open. A card that can't be asked goes to the
+    /// MADNESS-MORE: asks the next waiting madness card (discarding player's in discard order, then the other players
+    /// in turn order from the active player) unless another question is open. A card that can't be asked goes to the
     /// graveyard and the one after it is tried.
     void askNextMadness(GameEventStorage &ges);
     /// MADNESS-MORE: an undone discard takes the card back out of exile: closes its question if it is the open one and
     /// puts it in the graveyard without asking the next waiting card.
     void withdrawMadness(int cardId, GameEventStorage &ges);
     /// KW-CREW-COST: opens the question that pays a Crew ability's cost, on the ability @p token of @p vehicle.
-    bool openCrewPrompt(Server_Card *vehicle, Server_Card *token, int needed, const QList<CrewCandidate> &options,
+    bool openCrewPrompt(Server_Card *vehicle,
+                        Server_Card *token,
+                        int needed,
+                        const QList<CrewCandidate> &options,
                         GameEventStorage &ges);
-    /// KW-CREW-COST: the answer to that question: taps the chosen creatures as the cost (one undo unit, Command_UndoMana).
-    Response::ResponseCode answerCrewCost(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
+    /// KW-CREW-COST: the answer to that question: taps the chosen creatures as the cost (one undo unit,
+    /// Command_UndoMana).
+    Response::ResponseCode
+    answerCrewCost(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
     Response::ResponseCode
     cmdDeclareAttacker(const Command_DeclareAttacker &cmd, ResponseContainer &rc, GameEventStorage &ges) override;
     Response::ResponseCode
@@ -509,7 +520,8 @@ public:
     /// PROMPT-AFTER: @p pending (already closed unanswered) listed cards an earlier Draw link would draw. Performs the
     /// links up to and including that draw as one undoable resolve and leaves the spell on the stack for the rest.
     /// MODES-AT-CAST: asks the caster of @p spell (just put on the stack) for the modes a Charm spell takes, as part of
-    /// casting it (CR 601.2b). Opens nothing unless the spell is a Charm that needs the choice and no other prompt is open.
+    /// casting it (CR 601.2b). Opens nothing unless the spell is a Charm that needs the choice and no other prompt is
+    /// open.
     void openCastChoice(Server_Card *spell, GameEventStorage &ges);
     /// ANNOUNCED-NUMBER / ANNOUNCED-COST: true while @p spell still has a number its caster must announce.
     bool castNumberUnanswered(const Server_Card *spell) const;
@@ -518,9 +530,11 @@ public:
     bool chorusApplies(const Server_Card *spell) const;
     /// Asks the next of those numbers (CR 601.2b); false when there is none to ask.
     bool openCastNumber(Server_Card *spell, GameEventStorage &ges);
-    Response::ResponseCode answerCastChoice(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
+    Response::ResponseCode
+    answerCastChoice(const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
     /// SPLICE: records the chosen cards on the spell and reveals them, and only them, to the table.
-    Response::ResponseCode answerSpliceOffer(const PendingResolve &offer, const QStringList &keys, GameEventStorage &ges);
+    Response::ResponseCode
+    answerSpliceOffer(const PendingResolve &offer, const QStringList &keys, GameEventStorage &ges);
     void drawThenManual(const PendingResolve &pending, const QString &why, GameEventStorage &ges);
     /// OPPONENT-RESOLVES: the opponent whose click the next cmdResolveCard of this player carries out (-1: their own).
     void setResolvePressedBy(int id)

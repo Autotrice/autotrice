@@ -1288,7 +1288,8 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             }
         } else if (key == QLatin1String("RemoveTypes")) {
             // ANIM-SPEC-KEYS: named types go (layer 4), the counterpart of Types$.
-            for (const QString &raw : value.split(QRegularExpression(QStringLiteral("[&,]")))) {
+            static const QRegularExpression listSep(QStringLiteral("[&,]"));
+            for (const QString &raw : value.split(listSep)) {
                 const QString name = raw.trimmed();
                 if (name.isEmpty()) {
                     continue;

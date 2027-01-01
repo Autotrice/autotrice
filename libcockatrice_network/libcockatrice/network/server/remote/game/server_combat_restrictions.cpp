@@ -128,7 +128,7 @@ int declarerOf(Server_Game *game,
                const rules::CardFace *face)
 {
     if (declares.condition.conditional) {
-        if (!face || !declares.condition.unmeasurable(face->svars).isEmpty()) {
+        if (!face || !declares.condition.measurable(face->svars)) {
             return -1;
         }
         const QList<Server_Player *> players = serverrules::livePlayers(game);
@@ -1530,7 +1530,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
                         // "As long as CARDNAME is tapped ...": judged now, from the board.
                         const rules::CardFace *gateFace =
                             holder.face ? holder.face : serverrules::faceOf(library, source);
-                        if (!gateFace || !cap.condition.unmeasurable(gateFace->svars).isEmpty()) {
+                        if (!gateFace || !cap.condition.measurable(gateFace->svars)) {
                             continue;
                         }
                         if (!typesMutable) {
@@ -2969,7 +2969,7 @@ bool staticAppliesTo(Server_Game *game,
                 const rules::CardFace *face = entry.face;
                 const rules::CombatRestriction restriction = rules::CombatRestriction::parse(ability);
                 if (restriction.kind != kind || !restriction.isSupported() ||
-                    !restriction.condition.unmeasurable(face->svars).isEmpty()) {
+                    !restriction.condition.measurable(face->svars)) {
                     continue;
                 }
                 if (restriction.condition.conditional) {

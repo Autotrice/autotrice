@@ -25,7 +25,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -57,8 +57,6 @@ std::string makeDeck()
     }
     return deck.writeToString_Native().toStdString();
 }
-
-} // namespace
 
 class T8_236SelectorSharesP3Test
     : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>
@@ -130,6 +128,8 @@ protected:
     }
 };
 
+} // namespace
+
 // The white top card gives the white creature +1/+1; the black one shares no colour with it.
 TEST_F(T8_236SelectorSharesP3Test, TopOfLibrarySharesAColour)
 {
@@ -156,10 +156,4 @@ TEST_F(T8_236SelectorSharesP3Test, TopOfLibraryWithoutASharedColour)
     recompute();
     EXPECT_EQ(bear->getPT(), QStringLiteral("2/2"));
     EXPECT_EQ(shade->getPT(), QStringLiteral("2/2"));
-}
-
-int main(int argc, char **argv)
-{
-    ::testing::InitGoogleTest(&argc, argv);
-    return RUN_ALL_TESTS();
 }

@@ -36,7 +36,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -149,6 +149,9 @@ const char *kScripts[][2] = {
     {"raisecounters", "Name:Test Raise With Counters\nManaCost:2 B\nTypes:Sorcery\n"
                       "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | TargetMin$ 1 | TargetMax$ 1 "
                       "| ValidTgts$ Creature,Planeswalker | WithCountersType$ P1P1 | WithCountersAmount$ 2\n"},
+    {"raisetwo", "Name:Test Raise Two\nManaCost:2 B\nTypes:Sorcery\n"
+                 "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | TargetMin$ 2 | TargetMax$ 2 | "
+                 "ValidTgts$ Creature\n"},
     {"raisecharge", "Name:Test Raise With Charge\nManaCost:2 G\nTypes:Sorcery\n"
                     "A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | TargetMin$ 1 | TargetMax$ 1 | "
                     "ValidTgts$ Land | WithCountersType$ CHARGE | WithCountersAmount$ 2\n"},
@@ -505,6 +508,26 @@ TEST_F(S43EnterPlanTest, CopyToAnotherCopyAppliesEachCopyLineOnce)
     EXPECT_EQ(graveClone->getCopyOf(), QStringLiteral("Test Bear"));
 }
 
+// CR 614.12a: the choice is made before anything enters, so a creature card that one effect returns together with Body
+// Double is still in its graveyard and can be copied. (CR 614.13a is only about a choice that moves the chosen card.)
+TEST_F(S43EnterPlanTest, GraveyardCopyMayChooseACardThatEntersWithIt)
+{
+    startGame();
+    Server_Card *bear = put(players[0], "Test Bear", ZoneNames::GRAVE);
+    Server_Card *graveClone = put(players[0], "Test Grave Clone", ZoneNames::GRAVE);
+    resolve(aim("Test Raise Two", {bear, graveClone}));
+    ASSERT_NE(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(game->getPendingResolve()->spec.options.size(), 1) << "not itself";
+    answer({"Test Bear"});
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(bear->getZone()->getName(), QString(ZoneNames::TABLE));
+    EXPECT_EQ(graveClone->getZone()->getName(), QString(ZoneNames::TABLE));
+    EXPECT_EQ(graveClone->getCopyOf(), QStringLiteral("Test Bear"));
+    undo();
+    EXPECT_TRUE(graveClone->getCopyOf().isEmpty());
+    EXPECT_EQ(graveClone->getZone()->getName(), QString(ZoneNames::GRAVE));
+}
+
 // CR 616.1c -> 616.1e -> 616.1f: Clone copying a 0/0 Devourer prompts to sacrifice and survives SBA with +1/+1
 // counters.
 TEST_F(S43EnterPlanTest, CopyToDevourerReEvaluatesSacrificePrompt)
@@ -676,13 +699,15 @@ TEST_F(S43EnterPlanTest, ClosePromptFallbacksOnPostCopyPromptsStayIntact)
 TEST_F(S43EnterPlanTest, RefusedEtbReplacementLogsOnceAndLeavesManual)
 {
     startGame();
-    // Copy-blocked battlefield: only a copy creature exists, so Test Clone refuses once without SBA killing it.
+    // Copy-blocked battlefield: only a prototyped creature (CR 718.3b) exists, so Test Clone refuses once without SBA
+    // killing it.
     Server_Card *bear = put(players[1], "Test Bear");
     Server_Card *firstClone = put(players[1], "Test Clone", ZoneNames::HAND);
     drag(firstClone, ZoneNames::TABLE);
     answer({"Test Bear"});
     ASSERT_EQ(game->getPendingResolve(), nullptr);
-    // Remove Test Bear so only the copy creature remains on the battlefield.
+    firstClone->setPrototyped(true);
+    // Remove Test Bear so only the prototyped creature remains on the battlefield.
     CardToMove toGrave;
     toGrave.set_card_id(bear->getId());
     GameEventStorage ges;

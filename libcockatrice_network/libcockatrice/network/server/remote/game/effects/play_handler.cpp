@@ -263,6 +263,7 @@ public:
                     exiledRecord.insert(QStringLiteral("sourceCard"), qulonglong(entry.sourceSerial));
                     exiledRecord.insert(QStringLiteral("duration"), serverrules::toVariant(entry.duration));
                     exiledRecord.insert(QStringLiteral("sourceZoneChanges"), entry.sourceZoneChanges);
+                    exiledRecord.insert(QStringLiteral("exiledByCard"), entry.exiledByCard);
                     break;
                 }
             }
@@ -1305,6 +1306,7 @@ public:
             entry.sourceCard = serverrules::findCardBySerial(game, entry.sourceSerial);
             entry.exiledWith = true;
             entry.sourceZoneChanges = record.value(QStringLiteral("sourceZoneChanges"), -1).toInt();
+            entry.exiledByCard = record.value(QStringLiteral("exiledByCard")).toString();
             // A record written before durations were recorded has only the flag.
             entry.duration = record.contains(QStringLiteral("duration"))
                                  ? serverrules::durationFrom(record.value(QStringLiteral("duration")))

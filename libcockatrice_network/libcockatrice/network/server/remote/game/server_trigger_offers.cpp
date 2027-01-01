@@ -12,6 +12,7 @@
 #include "server_counter.h"
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
+#include "server_exiled_with.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
@@ -232,6 +233,7 @@ TriggerEventRecord eventRecordFor(const TriggerEvent &event,
         if (seen.typesKnown || seen.powerKnown || seen.cmcKnown) {
             record.cardLki = seen;
             record.cardLkiController = event.controllerId;
+            record.cardCopyOrigin = event.copyOrigin;
         }
     }
     if (scope.hasTriggeredCard) {
@@ -1709,7 +1711,8 @@ void offerTriggers(Server_Game *game,
         // that are in exile now. Without a watcher card, or with neither memory kept, the slot stays Unknown.
         spell.card.exiledRef = rules::CardFacts::CardSetRef();
         if (source && game) {
-            QSet<const Server_Card *> held = serverrules::exiledWithHost(game, source);
+            const auto exiledWith = serverrules::exiledWithHost(game, *library, source, &face);
+            QSet<const Server_Card *> held = exiledWith.value_or(QSet<const Server_Card *>());
             const bool remembersKnown = source->isRememberedKnown();
             if (remembersKnown) {
                 for (const Server_Card *remembered : source->getRememberedCards()) {
@@ -1720,7 +1723,7 @@ void offerTriggers(Server_Game *game,
                 }
             }
             rules::CardFacts::NameRef &names = spell.card.exiledRef.names;
-            names.known = remembersKnown || !held.isEmpty();
+            names.known = exiledWith && (remembersKnown || !held.isEmpty());
             names.manaValues.known = true;
             for (const Server_Card *exiled : held) {
                 const rules::CardFacts cf =

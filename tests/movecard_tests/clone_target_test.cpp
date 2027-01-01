@@ -35,7 +35,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -552,7 +552,9 @@ TEST_F(CloneTargetTest, ACopyOverARunningTemporaryCopyIsRefusedAndTheTemporaryCo
                              "AB$ Clone | Cost$ 2 | CloneTarget$ Targeted | Choices$ Creature.Other | "
                              "ValidTgts$ Creature.YouCtrl | Duration$ UntilYourNextTurn"}) {
         EffectPlan later;
-        EXPECT_FALSE(planLine(*this, line, nullptr, bear, {}, later, nullptr).isEmpty()) << line;
+        EXPECT_TRUE(planLine(*this, line, nullptr, bear, {}, later, nullptr)
+                        .contains(QStringLiteral("is already a temporary copy; copy by hand")))
+            << line;
         EXPECT_TRUE(later.effects.isEmpty()) << line;
     }
     EXPECT_EQ(bear->getCopyOf(), copied);

@@ -24,6 +24,9 @@ struct PlayerSpec;
 namespace definedresolver
 {
 
+/// The refusal resolveCards gives when several cards merged into the source each read what they exiled.
+inline const QString kUnclearExiledWith = QStringLiteral(
+    "the server can't tell which of the merged cards exiled what with this permanent; resolve it by hand");
 /// The refusal resolveCards gives when `ExiledWith` names no card (nothing recorded, or all left exile).
 inline const QString kNoExiledWithRecord =
     QStringLiteral("the server has no record of a card exiled with this; resolve it by hand");

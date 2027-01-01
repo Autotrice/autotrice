@@ -32,7 +32,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -107,6 +107,9 @@ TEST(T8738Despoiler, ALineThatAsksSomethingElseStaysRefused)
     }
     EXPECT_TRUE(any);
 }
+
+namespace
+{
 
 class DespoilerTest : public movecard_test::MoveCardTestBase<2, QuietRng, QuietUserInterface, ScriptedServer>
 {
@@ -227,6 +230,8 @@ protected:
         return total;
     }
 };
+
+} // namespace
 
 TEST_F(DespoilerTest, PaysTwoOpponentExileCardsAndGetsFourCountersThenUndoes)
 {

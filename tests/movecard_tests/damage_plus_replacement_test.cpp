@@ -277,8 +277,6 @@ protected:
     }
 };
 
-} // namespace
-
 /// Player 0 bolts (1 damage) @p victim with the given permanents out; returns the life @p victim lost.
 class DamagePlusBolt : public DamagePlusTest
 {
@@ -299,6 +297,8 @@ protected:
         return 40 - life(players[victim]);
     }
 };
+
+} // namespace
 
 #define NEEDS_CARDS()                                                                                                  \
     if (realCardsLoaded < int(std::size(kRealCards))) {                                                                \

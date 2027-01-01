@@ -24,6 +24,7 @@
 #include "../server_protocolhandler.h"
 #include "../server_room.h"
 #include "effect_duration.h"
+#include "game/copy_origin.h"
 #include "game/effect_handler.h"
 #include "game/effect_support.h"
 #include "game/effects/gain_control_duration.h"
@@ -1723,6 +1724,7 @@ void Server_Game::resetRulesForNewGame()
     rules->pendingRestart.reset();
     rules->spliceOffers.clear();
     rules->stackOrder.clear();
+    rules->leftStackBatches.clear();
     rules->publishedStackResolvers.clear();
     rules->pendingCastChoices.clear();
     rules->spellsCastThisTurn.clear();
@@ -2837,6 +2839,7 @@ void Server_Game::noteSacrificed(QObject *card, int controllerId)
     {
         serverrules::BoardEvalScope evalScope(this, *library);
         event.facts = serverrules::factsOf(*library, c, true, true);
+        event.copyOrigin = effecthandlers::recordCopyOrigin(*library, c);
     }
     noteTriggerEvent(event);
 }
@@ -6690,7 +6693,7 @@ void Server_Game::holdUntapRestricted()
                         continue;
                     }
                     if (spec.condition.conditional) {
-                        if (!spec.condition.isSupported() || !spec.condition.unmeasurable(face->svars).isEmpty()) {
+                        if (!spec.condition.measurable(face->svars)) {
                             continue;
                         }
                         rules::BoardView board =
@@ -10167,10 +10170,11 @@ int Server_Game::rollForFirstPlayer(const QList<int> &seatedIds, GameEventStorag
 
 void Server_Game::stackCardAdded(int playerId, int cardId)
 {
-    const StackRef ref{playerId, cardId};
+    StackRef ref{playerId, cardId, rules->commandSerial};
     rules->stackOrder.removeAll(ref);
     if (rules->hasLastRemovedStack && rules->lastRemovedStack == ref) {
         // Same card re-entering a stack in this command (an owner reordering): keep its slot.
+        ref.batch = rules->lastRemovedStack.batch;
         rules->stackOrder.insert(qBound(0, rules->lastRemovedStackIndex, int(rules->stackOrder.size())), ref);
     } else {
         rules->stackOrder.append(ref);
@@ -10186,11 +10190,11 @@ void Server_Game::stackCardRemoved(int playerId, int cardId)
     if (index < 0) {
         return;
     }
-    rules->stackOrder.removeAt(index);
     rules->hasLastRemovedStack = true;
-    rules->lastRemovedStack = ref;
+    rules->lastRemovedStack = rules->stackOrder.takeAt(index);
     rules->lastRemovedStackIndex = index;
     rules->stackDirty = true;
+    rules->leftStackBatches.insert({playerId, cardId}, rules->lastRemovedStack.batch);
 }
 
 void Server_Game::stackPurgePlayer(int playerId)
@@ -10209,8 +10213,10 @@ void Server_Game::setStackSlot(int playerId, int cardId, int index)
     if (index < 0 || !rules->stackOrder.contains(ref)) {
         return;
     }
-    rules->stackOrder.removeAll(ref);
-    rules->stackOrder.insert(qBound(0, index, int(rules->stackOrder.size())), ref);
+    StackRef entry = rules->stackOrder.takeAt(rules->stackOrder.indexOf(ref));
+    // An undo puts an object back: it is still simultaneous with what it was put on the stack with (CR 603.3b).
+    entry.batch = rules->leftStackBatches.value({playerId, cardId}, entry.batch);
+    rules->stackOrder.insert(qBound(0, index, int(rules->stackOrder.size())), entry);
     rules->stackDirty = true;
 }
 
@@ -10224,7 +10230,7 @@ void Server_Game::renameStackCard(int playerId, int oldCardId, int newCardId)
     if (index < 0) {
         return;
     }
-    const StackRef newRef{playerId, newCardId};
+    const StackRef newRef{playerId, newCardId, rules->stackOrder[index].batch};
     rules->stackOrder[index] = newRef;
     if (rules->hasLastRemovedStack && rules->lastRemovedStack == oldRef) {
         rules->lastRemovedStack = newRef;
@@ -10861,6 +10867,16 @@ void Server_Game::setMatchResultStrategy(Server_MatchResultStrategy *strategy)
     matchResultStrategy.reset(strategy);
 }
 
+Response::ResponseCode Server_Game::drawVoteRefusal(int playerId) const
+{
+    // Between the games of a match the players may still agree to a draw; before the first game they may not.
+    if (!firstGameStarted) {
+        return Response::RespGameNotStarted;
+    }
+    const Server_AbstractPlayer *player = getPlayer(playerId);
+    return player && !player->getConceded() ? Response::RespOk : Response::RespContextError;
+}
+
 Response::ResponseCode Server_Game::offerDraw(int playerId, GameEventStorage &ges)
 {
     QMutexLocker locker(&gameMutex);
@@ -10868,6 +10884,9 @@ Response::ResponseCode Server_Game::offerDraw(int playerId, GameEventStorage &ge
     auto *pod = dynamic_cast<Server_CommanderPodMatchResult *>(matchResultStrategy.data());
     if ((!match && !pod) || (match && match->isDecided()) || (pod && pod->isDecided())) {
         return Response::RespFunctionNotAllowed;
+    }
+    if (const Response::ResponseCode verdict = drawVoteRefusal(playerId); verdict != Response::RespOk) {
+        return verdict;
     }
     if (drawOfferedBy == playerId) {
         return Response::RespOk;
@@ -10888,8 +10907,14 @@ Response::ResponseCode Server_Game::acceptDraw(int playerId, GameEventStorage &g
     if ((!match && !pod) || (match && match->isDecided()) || (pod && pod->isDecided())) {
         return Response::RespFunctionNotAllowed;
     }
+    if (const Response::ResponseCode verdict = drawVoteRefusal(playerId); verdict != Response::RespOk) {
+        return verdict;
+    }
     if (drawOfferedBy < 0 || drawOfferedBy == playerId) {
         return Response::RespContextError; // nothing to accept, or your own offer
+    }
+    if (drawVoteRefusal(drawOfferedBy) != Response::RespOk) {
+        return Response::RespContextError; // the player who offered is out of the game since
     }
     if (pod) {
         // A pod draw needs every remaining player: each accepts once, and the last acceptance ends it.
@@ -11822,6 +11847,7 @@ void Server_Game::markCommandStart()
 {
     rules->historyAtCommandStart = rules->turnHistory;
     rules->commandResolveDepth = rules->resolveDepth;
+    ++rules->commandSerial;
 }
 
 QList<rules::SpellFacts> Server_Game::recordSpellCast(int playerId, const rules::SpellFacts &spell)
@@ -12379,6 +12405,20 @@ void Server_Game::clearDepartedTriggerBuffs()
 const QList<EffectStatic> &Server_Game::getEffectStatics() const
 {
     return rules->effectStatics;
+}
+
+void Server_Game::noteLeftCopyOrigin(const Server_Card *card, const CopyOriginPtr &origin)
+{
+    for (EffectStatic &entry : rules->effectStatics) {
+        if (entry.replacements.isEmpty() || entry.remembered.size() != 1) {
+            continue;
+        }
+        const RememberedObject &object = entry.remembered.first();
+        if (object.zone == ZoneNames::TABLE && object.zoneChanges == card->getZoneChanges() &&
+            serverrules::isRememberedCard(object, card)) {
+            entry.leftCopyOrigin = origin;
+        }
+    }
 }
 
 QList<TextBoxSwap> &Server_Game::textBoxSwaps()

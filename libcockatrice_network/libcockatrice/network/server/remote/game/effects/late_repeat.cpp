@@ -741,8 +741,8 @@ std::optional<QString> planEachRemembered(Context &ctx, int linkIndex, bool *sto
                 const rules::ScriptAbility pickLink = spliced.at(pickAt);
                 const auto choosable = [&]() {
                     QList<Server_Player *> out;
-                    for (Server_Player *p : players) {
-                        if (p != caster && !p->getConceded() && !pickedOpponents.contains(p)) {
+                    for (Server_Player *p : serverrules::liveOpponents(game, caster)) {
+                        if (!pickedOpponents.contains(p)) {
                             out.append(p);
                         }
                     }

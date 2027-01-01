@@ -60,11 +60,7 @@ void retireSpentPreventShields(Server_Game *game, ResolveRecord &record)
             continue;
         }
         game->removeEotBuffs({buff});
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = QStringLiteral("PreventDamage");
-        undoStep.playerId = buff.targetPlayerId;
-        undoStep.cardId = buff.targetCardId;
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(QStringLiteral("PreventDamage"), buff.targetPlayerId, buff.targetCardId);
         undoStep.delta = 0; // nothing was left over to take back: undo only puts the spent shield back
         undoStep.addedBuffs = {buff};
         record.steps.append(undoStep);
@@ -129,11 +125,7 @@ int usePreventShields(Server_Game *game,
             rest.preventAmount = left >= EndOfTurnBuff::kPreventAll ? EndOfTurnBuff::kPreventAll : left;
             game->addEotBuffs({rest});
         }
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = QStringLiteral("PreventDamage");
-        undoStep.playerId = playerId;
-        undoStep.cardId = cardId;
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(QStringLiteral("PreventDamage"), playerId, cardId);
         undoStep.delta = left; // what the shield had left; the step's buff is the shield as it was
         undoStep.addedBuffs = {buff};
         record.steps.append(undoStep);
@@ -652,11 +644,7 @@ bool retireEffectStatic(Server_Game *game, int effectId, ResolveUndoStep &step)
         const EffectStatic entry = entries[i];
         game->removeEffectStaticById(effectId);
         serverrules::invalidateActiveEvalCache(game);
-        step = ResolveUndoStep();
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = QStringLiteral("EffectStatic");
-        step.playerId = entry.controllerId;
-        step.cardId = entry.sourceCardId;
+        step = effecthandlers::handlerStep(QStringLiteral("EffectStatic"), entry.controllerId, entry.sourceCardId);
         step.data.insert(QStringLiteral("ended"), true);
         step.data.insert(QStringLiteral("endedIndex"), i);
         step.data.insert(QStringLiteral("endedMoment"), game->effectsNextMoment());

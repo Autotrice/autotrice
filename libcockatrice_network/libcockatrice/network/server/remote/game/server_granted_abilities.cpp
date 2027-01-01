@@ -5,6 +5,7 @@
 #include "server_combat.h"
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
+#include "server_exiled_with.h"
 #include "server_game.h"
 #include "server_keyword_statics.h"
 #include "server_lost_abilities.h"
@@ -860,7 +861,7 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
         QSet<QString> seen;
         // EXILED-WITH: the cards exiled with the static's source, from the records its own exile abilities made.
         // Read once for the whole static; a card in exile then answers `ExiledWithSource` exactly.
-        const QSet<const Server_Card *> exiledWithCards = serverrules::exiledWithHost(game, line.source);
+        const auto exiledWithCards = serverrules::exiledWithHost(game, library, line.source, line.face);
         const auto add = [&](const rules::CardFace *face, const QString &svar, const rules::ScriptAbility &ability,
                              const Server_Card *printedOn) {
             const QString name = face->name + svar;
@@ -887,8 +888,8 @@ QList<GainedAbility> gainedAbilitiesOf(Server_Game *game,
                 // EXILED-WITH: a card in exile is one the source exiled when the record says so. A host that
                 // exiled nothing has an empty record, so the answer is a real No there.
                 if (from->getZone() && from->getZone()->getName() == QLatin1String(ZoneNames::EXILE)) {
-                    facts.exiledWithSourceKnown = true;
-                    facts.exiledWithSource = exiledWithCards.contains(from);
+                    facts.exiledWithSourceKnown = exiledWithCards.has_value();
+                    facts.exiledWithSource = exiledWithCards && exiledWithCards->contains(from);
                 }
             }
             bool gainsActivated = gains.hasFrom;

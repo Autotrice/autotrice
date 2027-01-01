@@ -4,6 +4,7 @@
 
 #include "../server.h"
 #include "../server_room.h"
+#include "copy_origin.h"
 #include "effect_handler.h"
 #include "effect_support_board_eval.h"
 #include "effect_support_card_snapshot.h"
@@ -65,56 +66,6 @@ void refuse(Server_Game *game,
     game->enqueueRefusal(gaplog::resolveRefusedNotice(card->getId(), effecthandlers::nameOf(card), ZoneNames::TABLE,
                                                       QStringLiteral("%1 by hand: %2").arg(what, reason), true),
                          controller->getPlayerId(), card, ges);
-}
-
-/// The permanents @p entering could become a copy of, and whether some permanent the choice allows is one the server
-/// can't copy.
-QList<Server_Card *> candidatesFor(Server_Game *game,
-                                   const rules::CardScriptLibrary &library,
-                                   const rules::EtbCopySpec &spec,
-                                   Server_Player *controller,
-                                   Server_Card *entering,
-                                   bool &blocked)
-{
-    QList<Server_Card *> candidates;
-    blocked = false;
-    const QSet<const Server_Card *> batch = enteringWith(game, entering); // CR 614.12: not on the battlefield yet
-    for (Server_Player *player : serverrules::livePlayers(game)) {
-        const bool grave = spec.clone.choiceZone == QLatin1String("Graveyard");
-        const Server_CardZone *table = player->getZones().value(grave ? ZoneNames::GRAVE : ZoneNames::TABLE);
-        for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
-            if (!serverrules::exists(card)) {
-                continue;
-            }
-            if (batch.contains(card)) {
-                continue;
-            }
-            rules::CardFacts facts = serverrules::factsOf(library, card, player == controller, card == entering);
-            if (grave) {
-                facts.ownerKnown = true;
-                facts.youOwn = player == controller;
-                facts.offBattlefield = true;
-            }
-            if (spec.clone.choicesSelector.matches(facts) != rules::Match::Yes) {
-                continue;
-            }
-            // A card in a graveyard is always its plain printed self; it only needs a script to be copied.
-            const rules::CardFace *graveFace = grave ? serverrules::faceOf(library, card) : nullptr;
-            if (EnterBatch::entersUnderChosenControl(library, card)) {
-                blocked = true;
-                continue;
-            }
-            const bool copyable = grave ? (!card->getFaceDown() && card->getCopyOf().isEmpty() && graveFace &&
-                                           graveFace->copyFaceFrom.isEmpty() && card->getTokenScript().isEmpty())
-                                        : effecthandlers::copyBlockReason(library, card).isEmpty();
-            if (copyable) {
-                candidates.append(card);
-            } else {
-                blocked = true;
-            }
-        }
-    }
-    return candidates;
 }
 
 /// Per-card enter work joins the batch or resolve record it belongs to; a prompt answer outside one keeps its own
@@ -393,7 +344,8 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
             record.noSpell = true;
             record.spellName = QStringLiteral("Enters as a choice");
             record.casterPlayerId = controller->getPlayerId();
-            effecthandlers::applyCloneCopy(card, controller, card->getName(), ges, record.steps, &branchSpec);
+            effecthandlers::applyCloneCopy(card, controller, effecthandlers::ownCopyOrigin(*library, card), ges,
+                                           record.steps, &branchSpec);
             game->pushResolveRecord(record);
         }
         game->openDeferredEnterPrompt(ges);
@@ -467,13 +419,13 @@ rules::ReplacementSpec::TurnFaceUpPrompt turnUpPromptOf(const rules::CardFace &f
 }
 
 /// The permanents @p selector names on any battlefield, with @p source judged as the source (so `Other` leaves it
-/// out). With @p copyable only ones the server can copy are offered.
+/// out). With @p leftOut only ones the server can copy are offered, and it says whether another one was left out.
 QList<Server_Card *> turnUpCandidates(Server_Game *game,
                                       const rules::CardScriptLibrary &library,
                                       Server_Player *controller,
                                       Server_Card *source,
                                       const rules::ValidSelector &selector,
-                                      bool copyable)
+                                      bool *leftOut = nullptr)
 {
     QList<Server_Card *> out;
     for (Server_Player *p : serverrules::livePlayers(game)) {
@@ -482,13 +434,18 @@ QList<Server_Card *> turnUpCandidates(Server_Game *game,
             if (!serverrules::exists(candidate) || candidate->isOfferedTrigger()) {
                 continue;
             }
-            if (copyable && !effecthandlers::copyBlockReason(library, candidate).isEmpty()) {
-                continue;
-            }
             const rules::CardFacts facts =
                 serverrules::factsOf(library, candidate, p == controller, candidate == source);
-            if (selector.matches(facts) == rules::Match::Yes) {
+            const rules::Match match = selector.matches(facts);
+            if (match == rules::Match::No) {
+                continue;
+            }
+            CopyOrigin origin;
+            if (match == rules::Match::Yes &&
+                (!leftOut || effecthandlers::copyOriginOf(library, candidate, origin).isEmpty())) {
                 out.append(candidate);
+            } else if (leftOut) {
+                *leftOut = true;
             }
         }
     }
@@ -510,11 +467,12 @@ void appendCardOptions(PromptSpec &spec, const QList<Server_Card *> &candidates)
 }
 
 /// T8-511: the question a permanent's turn-up replacement asks, or nullopt when there is nothing to ask (or no
-/// candidate for it).
+/// candidate for it; a copy that the server can't make is then refused with a notice).
 std::optional<PendingResolve> turnUpQuestionFor(Server_Game *game,
                                                 const rules::CardScriptLibrary &library,
                                                 Server_Player *controller,
-                                                Server_Card *card)
+                                                Server_Card *card,
+                                                GameEventStorage &ges)
 {
     const rules::CardFace *face = serverrules::faceOf(library, card);
     if (!face) {
@@ -539,7 +497,7 @@ std::optional<PendingResolve> turnUpQuestionFor(Server_Game *game,
     }
     if (spec.kind == rules::ReplacementSpec::TurnFaceUpPrompt::Kind::Attach) {
         const QList<Server_Card *> candidates =
-            turnUpCandidates(game, library, controller, card, rules::ValidSelector::parse(spec.choices), false);
+            turnUpCandidates(game, library, controller, card, rules::ValidSelector::parse(spec.choices));
         if (candidates.isEmpty()) {
             return std::nullopt;
         }
@@ -550,13 +508,19 @@ std::optional<PendingResolve> turnUpQuestionFor(Server_Game *game,
         appendCardOptions(pending.spec, candidates);
         return pending;
     }
+    bool leftOut = false;
     const QList<Server_Card *> candidates =
-        turnUpCandidates(game, library, controller, card, spec.clone.choicesSelector, true);
+        turnUpCandidates(game, library, controller, card, spec.clone.choicesSelector, &leftOut);
     if (candidates.isEmpty()) {
+        if (leftOut) {
+            refuse(game, controller, card, QStringLiteral("the server can't copy what is on the battlefield"), ges,
+                   QStringLiteral("turns face up as a copy"));
+        }
         return std::nullopt;
     }
     pending.spec.kind = PromptSpec::PickCards;
     pending.spec.text = QStringLiteral("Choose a permanent for %1 to become a copy of").arg(card->getName());
+    pending.spec.text += enterCopyLeftOutText(leftOut);
     appendCardOptions(pending.spec, candidates);
     return pending;
 }
@@ -1258,7 +1222,8 @@ std::optional<PendingResolve> evaluateEtbCopyPrompt(Server_Game *game,
         }
     }
     bool blocked = false;
-    const QList<Server_Card *> candidates = candidatesFor(game, library, spec, controller, card, blocked);
+    const QList<Server_Card *> candidates =
+        enterCopyCandidates(game, library, spec, controller, card, enteringWith(game, card), blocked);
     const bool grave = spec.clone.choiceZone == QLatin1String("Graveyard");
     if (candidates.isEmpty()) {
         if (blocked) {
@@ -1278,6 +1243,7 @@ std::optional<PendingResolve> evaluateEtbCopyPrompt(Server_Game *game,
     pending.spec.text =
         grave ? QStringLiteral("Choose a card in a graveyard for %1 to enter as a copy of").arg(card->getName())
               : QStringLiteral("Choose a permanent for %1 to enter as a copy of").arg(card->getName());
+    pending.spec.text += enterCopyLeftOutText(blocked);
     for (const Server_Card *candidate : candidates) {
         PromptOption o;
         o.key = effectsupport::cardOptionKey(candidate);
@@ -1290,9 +1256,56 @@ std::optional<PendingResolve> evaluateEtbCopyPrompt(Server_Game *game,
     return pending;
 }
 
+QList<Server_Card *> enterCopyCandidates(Server_Game *game,
+                                         const rules::CardScriptLibrary &library,
+                                         const rules::EtbCopySpec &spec,
+                                         Server_Player *controller,
+                                         const Server_Card *entering,
+                                         const QSet<const Server_Card *> &notThereYet,
+                                         bool &blocked)
+{
+    QList<Server_Card *> candidates;
+    blocked = false;
+    const bool grave = spec.clone.choiceZone == QLatin1String("Graveyard");
+    for (Server_Player *player : serverrules::livePlayers(game)) {
+        const Server_CardZone *zone = player->getZones().value(grave ? ZoneNames::GRAVE : ZoneNames::TABLE);
+        for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
+            if (card == entering || notThereYet.contains(card) || !serverrules::exists(card)) {
+                continue;
+            }
+            rules::CardFacts facts = serverrules::factsOf(library, card, player == controller, false);
+            if (grave) {
+                facts.ownerKnown = true;
+                facts.youOwn = player == controller;
+                facts.offBattlefield = true;
+            }
+            const rules::Match match = spec.clone.choicesSelector.matches(facts);
+            if (match == rules::Match::No) {
+                continue;
+            }
+            CopyOrigin origin;
+            if (match == rules::Match::Yes && effecthandlers::copyOriginOf(library, card, origin).isEmpty()) {
+                candidates.append(card);
+            } else {
+                blocked = true;
+            }
+        }
+    }
+    return candidates;
+}
+
+QString enterCopyLeftOutText(bool blocked)
+{
+    return blocked
+               ? QStringLiteral(" (something here can't be copied by the server and is not listed; to copy that, do "
+                                "it by hand)")
+               : QString();
+}
+
 /// Molten Sentry: flips the coin as @p card enters and gives it the form of that face, as its own undoable record.
 /// False when a branch can't be read, and nothing happened.
 bool enterAsFlippedForm(Server_Game *game,
+                        const rules::CardScriptLibrary &library,
                         const rules::CardFace &face,
                         const rules::EtbChooseSpec &spec,
                         Server_Player *controller,
@@ -1307,7 +1320,8 @@ bool enterAsFlippedForm(Server_Game *game,
         return false;
     }
     effecthandlers::makeUncalledCoinFlipEffect(controller, side)->execute(ges, undoSteps);
-    effecthandlers::applyCloneCopy(card, controller, card->getName(), ges, undoSteps, &form);
+    effecthandlers::applyCloneCopy(card, controller, effecthandlers::ownCopyOrigin(library, card), ges, undoSteps,
+                                   &form);
     if (form.setsPower && form.setsToughness) {
         // The face's own `*/*` is no base for the form's exception, so the form's P/T is written on the permanent.
         undoSteps.last().data.insert(QStringLiteral("beforePt"), card->getPT());
@@ -1381,7 +1395,7 @@ std::optional<PendingResolve> evaluateEtbChoicePrompt(Server_Game *game,
         record.noSpell = true;
         record.spellName = QStringLiteral("Enters as a coin flip");
         record.casterPlayerId = controller->getPlayerId();
-        if (enterAsFlippedForm(game, *face, spec, controller, card, record.steps, ges)) {
+        if (enterAsFlippedForm(game, library, *face, spec, controller, card, record.steps, ges)) {
             recordChoiceWork(game, record);
         } else {
             refuse(game, controller, card, QStringLiteral("etbflip:branch"), ges, what);
@@ -2584,7 +2598,7 @@ void EnterPromptQueue::askTurnUp(Server_Game *game, TurnUpEntry &entry, GameEven
         runTransform(game, entry, ges);
         return;
     }
-    std::optional<PendingResolve> question = turnUpQuestionFor(game, *library, controller, card);
+    std::optional<PendingResolve> question = turnUpQuestionFor(game, *library, controller, card, ges);
     if (!question) {
         return; // nothing to ask: it turns up with no choice
     }
@@ -2606,21 +2620,17 @@ void EnterPromptQueue::runTransform(Server_Game *game, TurnUpEntry &entry, GameE
     }
     PromptCursor cursor(entry.answers);
     QList<std::shared_ptr<PlannedEffect>> planned;
-    QString reason;
     {
         // Planning only reads the board; the scope ends before anything changes it.
         const serverrules::BoardEvalScope evalScope(game, library);
         EffectPlanContext ctx = effectsupport::makePlanContext(game, library, controller, nullptr, card, &face->svars,
                                                                serverrules::livePlayers(game));
         ctx.ask = [&cursor](const PromptSpec &spec, QStringList &keys) { return cursor.ask(spec, keys); };
-        reason = effecthandlers::planTransformLines(ctx, card, controller, *face, planned);
+        effecthandlers::planTransformLines(ctx, card, controller, *face, planned);
     }
-    if (reason.isEmpty()) {
-        reason = cursor.refusal;
-    }
-    if (!reason.isEmpty()) {
+    if (!cursor.refusal.isEmpty()) {
         // The permanent has already turned, so nothing can be refused: the players are told what is left to them.
-        effecthandlers::emitManualEnterNotice(ges, controller->getPlayerId(), card, reason);
+        effecthandlers::emitManualEnterNotice(ges, controller->getPlayerId(), card, cursor.refusal);
         return;
     }
     if (cursor.needed.valid) {
@@ -2757,7 +2767,8 @@ answerTurnUpChoice(Server_Game *game, const PendingResolve &pending, const QStri
         record.spellName = QStringLiteral("Turned face up as a choice");
         record.casterPlayerId = controller->getPlayerId();
         QList<ResolveUndoStep> steps; // the answer command's own snapshot is the undo unit
-        effecthandlers::applyCloneCopy(card, controller, card->getName(), ges, steps, &branchSpec);
+        effecthandlers::applyCloneCopy(card, controller, effecthandlers::ownCopyOrigin(*library, card), ges, steps,
+                                       &branchSpec);
         if (branchSpec.setsPower && branchSpec.setsToughness) {
             // The face's own `*` gives no base for the copy's exception to apply to, so the chosen form's P/T is
             // written as the permanent's P/T.
@@ -2771,7 +2782,7 @@ answerTurnUpChoice(Server_Game *game, const PendingResolve &pending, const QStri
     if (spec.kind == rules::ReplacementSpec::TurnFaceUpPrompt::Kind::Attach) {
         Server_Card *host = nullptr;
         const QList<Server_Card *> candidates =
-            turnUpCandidates(game, *library, controller, card, rules::ValidSelector::parse(spec.choices), false);
+            turnUpCandidates(game, *library, controller, card, rules::ValidSelector::parse(spec.choices));
         if (!keys.isEmpty()) {
             for (Server_Card *candidate : candidates) {
                 if (effectsupport::cardOptionKey(candidate) == keys.first()) {
@@ -2798,8 +2809,9 @@ answerTurnUpChoice(Server_Game *game, const PendingResolve &pending, const QStri
         return Response::RespOk;
     }
     Server_Card *chosen = nullptr;
+    bool leftOut = false;
     const QList<Server_Card *> candidates =
-        turnUpCandidates(game, *library, controller, card, spec.clone.choicesSelector, true);
+        turnUpCandidates(game, *library, controller, card, spec.clone.choicesSelector, &leftOut);
     if (!keys.isEmpty()) {
         for (Server_Card *candidate : candidates) {
             if (effectsupport::cardOptionKey(candidate) == keys.first()) {
@@ -2812,12 +2824,13 @@ answerTurnUpChoice(Server_Game *game, const PendingResolve &pending, const QStri
             return Response::RespContextError;
         }
     }
-    if (chosen) {
+    CopyOrigin origin;
+    if (chosen && effecthandlers::copyOriginOf(*library, chosen, origin).isEmpty()) {
         const QString beforeCopy = card->getCopyOf();
         const CardRulesState::CopyMods beforeMods = card->getCopyMods();
         const QString beforeNote = card->getAnnotation();
         QList<ResolveUndoStep> steps; // the answer command's own snapshot is the undo unit
-        effecthandlers::applyCloneCopy(card, controller, chosen->getName(), ges, steps, &spec.clone);
+        effecthandlers::applyCloneCopy(card, controller, origin, ges, steps, &spec.clone);
         if (spec.clone.duration == rules::CopySpec::Duration::UntilFaceDown) {
             // Ends when it is turned face down (Server_Game::sweepDurations, FaceDown), not at cleanup or a turn start.
             card->setTempCopy(beforeCopy, beforeMods, beforeNote, serverrules::Duration::untilFaceDown());
@@ -2862,14 +2875,16 @@ answerEnterCopy(Server_Game *game, const PendingResolve &pending, const QStringL
         return Response::RespContextError;
     }
     Server_Card *chosen = nullptr;
+    CopyOrigin origin;
     if (!keys.isEmpty()) {
         bool blocked = false;
-        for (Server_Card *candidate : candidatesFor(game, *library, spec, controller, card, blocked)) {
+        for (Server_Card *candidate :
+             enterCopyCandidates(game, *library, spec, controller, card, enteringWith(game, card), blocked)) {
             if (effectsupport::cardOptionKey(candidate) == keys.first()) {
                 chosen = candidate;
             }
         }
-        if (!chosen) {
+        if (!chosen || !effecthandlers::copyOriginOf(*library, chosen, origin).isEmpty()) {
             game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the chosen permanent can no longer be copied"),
                               ges);
             return Response::RespContextError;
@@ -2882,7 +2897,7 @@ answerEnterCopy(Server_Game *game, const PendingResolve &pending, const QStringL
         record.noSpell = true;
         record.spellName = QStringLiteral("Enters as a copy");
         record.casterPlayerId = controller->getPlayerId();
-        effecthandlers::applyCloneCopy(card, controller, chosen->getName(), ges, record.steps, &spec.clone);
+        effecthandlers::applyCloneCopy(card, controller, origin, ges, record.steps, &spec.clone);
         game->pushResolveRecord(record);
     }
     game->openDeferredEnterPrompt(ges); // CR 616.1f: re-evaluate against the copied profile before finishing entry

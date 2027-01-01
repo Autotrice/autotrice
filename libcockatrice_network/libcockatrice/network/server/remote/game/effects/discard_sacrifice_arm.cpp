@@ -568,12 +568,11 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                 if (int(candidates.size()) < amount) {
                     strictNone = true;
                 } else if (optionalPick) {
-                    PromptSpec confirm;
-                    confirm.kind = PromptSpec::Confirm;
-                    confirm.responderId = p->getPlayerId();
-                    confirm.text = QStringLiteral("Sacrifice %1 permanent(s)?").arg(amount);
-                    confirm.options.append({QStringLiteral("yes"), QStringLiteral("Sacrifice")});
-                    confirm.options.append({QStringLiteral("no"), QStringLiteral("Don't")});
+                    const PromptSpec confirm =
+                        twoOptionPrompt(PromptSpec::Confirm, p->getPlayerId(),
+                                        QStringLiteral("Sacrifice %1 permanent(s)?").arg(amount),
+                                        QStringLiteral("yes"), QStringLiteral("no"), QStringLiteral("Sacrifice"),
+                                        QStringLiteral("Don't"));
                     QStringList answer;
                     if (!ask(confirm, answer)) {
                         return prompts.refusal; // empty when cursor->needed holds the question to ask
@@ -587,12 +586,10 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                 // Each player in the group (turn order from the active player) is asked whether to discard their
                 // hand; a no keeps it. A player with nothing to discard is asked too, so the prompts do not
                 // show who holds cards.
-                PromptSpec confirm;
-                confirm.kind = PromptSpec::Confirm;
-                confirm.responderId = p->getPlayerId();
-                confirm.text = QStringLiteral("Discard your hand?");
-                confirm.options.append({QStringLiteral("yes"), QStringLiteral("Discard")});
-                confirm.options.append({QStringLiteral("no"), QStringLiteral("Don't")});
+                const PromptSpec confirm =
+                    twoOptionPrompt(PromptSpec::Confirm, p->getPlayerId(), QStringLiteral("Discard your hand?"),
+                                    QStringLiteral("yes"), QStringLiteral("no"), QStringLiteral("Discard"),
+                                    QStringLiteral("Don't"));
                 QStringList answer;
                 if (!ask(confirm, answer)) {
                     return prompts.refusal; // empty when cursor->needed holds the question to ask

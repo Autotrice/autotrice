@@ -7,6 +7,7 @@
 #include "server_combat.h"
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
+#include "server_exiled_with.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_keyword_statics.h"
@@ -316,9 +317,10 @@ bool cardMatches(Server_Game *game,
         }
     };
     if (!p.effect && game && p.card) {
-        facts.exiledRef.names.known = true;
-        facts.exiledRef.names.manaValues.known = true;
-        for (const Server_Card *exiled : exiledWithHost(game, p.card)) {
+        const auto held = exiledWithHost(game, library, p.card, p.face);
+        facts.exiledRef.names.known = held.has_value();
+        facts.exiledRef.names.manaValues.known = held.has_value();
+        for (const Server_Card *exiled : held.value_or(QSet<const Server_Card *>())) {
             const rules::CardFacts cf = factsOf(library, const_cast<Server_Card *>(exiled), false, false, false);
             appendNameFacts(facts.exiledRef.names, cf);
         }
@@ -873,7 +875,7 @@ QString castTimingRefusal(Server_Game *game,
         }
         // A gate whose count the rules can't measure at all is already a manual reason on the card (script_support),
         // so the players judge it; only a measurable gate the board can't answer now refuses.
-        if (verdict == rules::Match::Unknown && gate.unmeasurable(face->svars).isEmpty()) {
+        if (verdict == rules::Match::Unknown && gate.measurable(face->svars)) {
             return QStringLiteral("Can't tell whether %1's cast condition is met; cast it by hand")
                 .arg(spell->getName());
         }

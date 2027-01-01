@@ -118,10 +118,7 @@ public:
         if (created.isEmpty()) {
             return;
         }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
-        step.playerId = player->getPlayerId();
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, player->getPlayerId(), -1);
         step.data.insert(QStringLiteral("ids"), created);
         step.data.insert(QStringLiteral("zone"), zoneName);
         undoSteps.append(step);

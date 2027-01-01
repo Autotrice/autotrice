@@ -85,6 +85,15 @@ TEST(ServerDraft, PacksMustBeCompleteOneCopyAndTheSameSize)
     EXPECT_EQ(draft.submitPacks("b", packs(3, {"b1", "b2"})), Server_Draft::Status::Ok);
 }
 
+// #4682: a card's text fields are bounded.
+TEST(ServerDraft, AnOversizedCardNameIsRefused)
+{
+    Server_Draft draft({"a", "b"}, 3);
+    const std::string name(256, 'x');
+    EXPECT_EQ(draft.submitPacks("a", {pack({name.c_str()}), pack({"a2"}), pack({"a3"})}),
+              Server_Draft::Status::BadPacks);
+}
+
 TEST(ServerDraft, ARefusedSubmissionDoesNotPinThePackSize)
 {
     Server_Draft draft({"a", "b"});

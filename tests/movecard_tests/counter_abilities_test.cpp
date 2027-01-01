@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
+#include "game/server_mana.h"
 #include "game/server_player.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
@@ -20,49 +21,48 @@
 #include <QFile>
 #include <QList>
 #include <QProcessEnvironment>
-#include <iostream>
 #include <QString>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_attach_card.pb.h>
-#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_concede.pb.h>
+#include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
 #include <libcockatrice/protocol/pb/command_draw_cards.pb.h>
-#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_flip_card.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_inc_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
-#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
-#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
-#include <libcockatrice/rules/unless_spec.h>
-#include "game/server_mana.h"
+#include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
+#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_prompt_request.pb.h>
+#include <libcockatrice/protocol/pb/event_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/game_commands.pb.h>
-#include <libcockatrice/protocol/pb/command_next_turn.pb.h>
-#include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
-#include <libcockatrice/protocol/pb/command_set_phase_stops.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/utility/game_role_info.h>
-#include <libcockatrice/utility/zone_names.h>
-#include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/triggers/chapter.h>
+#include <libcockatrice/rules/unless_spec.h>
+#include <libcockatrice/utility/game_role_info.h>
+#include <libcockatrice/utility/zone_names.h>
 
-// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -108,8 +108,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Sink", "Test Snuff", "Test Stifle", "Test Ruin", "Test Scrap", "Test Seer",
-                             "Test Idol", "Test Limiter", "Test Decay", "Test Insight", "Test Short Saga", "Test Meddling", "Test Warden"}) {
+    for (const char *name :
+         {"Test Sink", "Test Snuff", "Test Stifle", "Test Ruin", "Test Scrap", "Test Seer", "Test Idol", "Test Limiter",
+          "Test Decay", "Test Insight", "Test Short Saga", "Test Meddling", "Test Warden"}) {
         for (int copy = 0; copy < 3; ++copy) {
             deck.addCard(name, "main");
         }
@@ -171,6 +172,7 @@ protected:
     Response::ResponseCode send(Server_Player *player, const GameCommand &command)
     {
         GameEventStorage ges;
+        asJudgeIfBuried(player, command, ges);
         const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
         ges.sendToGame(game);
         return response;
@@ -227,9 +229,9 @@ protected:
     {
         GameEventStorage ges;
         Server_CardZone *stack = zone(player, ZoneNames::STACK);
-        Server_Card *token = player->createTokenCard(stack, {source->getName(), source->getProviderId()},
-                                                     stack->getCards().size(), 0, QString(), true, ges, false,
-                                                     QString(), QString(), AbilityTokenMark{source, -1, 0});
+        Server_Card *token =
+            player->createTokenCard(stack, {source->getName(), source->getProviderId()}, stack->getCards().size(), 0,
+                                    QString(), true, ges, false, QString(), QString(), AbilityTokenMark{source, -1, 0});
         ges.sendToGame(game);
         return token;
     }
@@ -339,18 +341,15 @@ TEST(CounterAbilities, SupportCheckReadsTheTargetTypeWords)
     for (const char *type : {"Spell", "Activated", "Triggered", "Activated,Triggered", "Spell,Activated,Triggered",
                              "Activated,Triggered,Spell", "Activated.YouDontCtrl,Triggered.YouDontCtrl",
                              "Spell.nonCreature", "Instant,Sorcery"}) {
-        EXPECT_TRUE(reasons((QStringLiteral("SP$ Counter | TargetType$ %1 | ValidTgts$ Card").arg(type))
-                                .toUtf8()
-                                .constData())
-                        .isEmpty())
+        EXPECT_TRUE(
+            reasons((QStringLiteral("SP$ Counter | TargetType$ %1 | ValidTgts$ Card").arg(type)).toUtf8().constData())
+                .isEmpty())
             << type;
     }
     // Dotted forms the reader can't enforce, other words and a missing TargetType$ stay manual.
     for (const char *type : {"Activated.Frobnicated", "Spell.Frobnicated", "Bogus", ""}) {
-        const QStringList out = reasons((QStringLiteral("SP$ Counter | TargetType$ %1 | ValidTgts$ Card")
-                                             .arg(type))
-                                            .toUtf8()
-                                            .constData());
+        const QStringList out =
+            reasons((QStringLiteral("SP$ Counter | TargetType$ %1 | ValidTgts$ Card").arg(type)).toUtf8().constData());
         EXPECT_FALSE(out.isEmpty()) << type;
         EXPECT_TRUE(out.contains(QStringLiteral("targets:Counter.TargetType.") + type)) << type;
     }

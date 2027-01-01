@@ -9,11 +9,12 @@
 /// arrow, must not put back what they were then. Left OUT on purpose:
 ///   resolveHistory, nextResolveRecordId, publishedResolveIds, resolvesRecorded (S3 decides how they interact),
 ///   publishedStackResolvers (what clients were last told, not what is so),
-///   nextMomentId, lastCombatSerial, nextTimestamp, nextChoiceSequence (what a rewind leaves alone, such as a kept mana
-///   record or a control effect an undo made again, has its number, so a number must not come twice), gapRecorderPtr,
-///   gapFlushDeadline (diagnostics), sentEffectLines (what clients last got, resynced after undo), resolveDepth,
-///   commandResolveDepth, resolveEntered, evaluatingLayer2, automatedControlChangeDepth, counterActor, leavingPlayer
-///   (live only inside a command), turnHooks (callbacks registered once in the constructor).
+///   nextMomentId, lastCombatSerial, commandSerial, nextTimestamp, nextChoiceSequence (what a rewind leaves alone, such
+///   as a kept mana record or a control effect an undo made again, has its number, so a number must not come twice),
+///   leftStackBatches (read by the undo that puts a card back on the stack, so a rewind must not drop it),
+///   gapRecorderPtr, gapFlushDeadline (diagnostics), sentEffectLines (what clients last got, resynced after undo),
+///   resolveDepth, commandResolveDepth, resolveEntered, evaluatingLayer2, automatedControlChangeDepth, counterActor,
+///   leavingPlayer (live only inside a command), turnHooks (callbacks registered once in the constructor).
 /// Equality (rsame) is exact for every captured field except in three types nobody can compare field by field: a held
 /// trigger event and a spell's facts leave out their captured CardFacts (see their rsame), and the enter-prompt queue
 /// counts as equal only while it has no entries. Shared pointers (the turn histories, the combat
@@ -284,7 +285,7 @@ inline bool rsame(const TriggerEvent &a, const TriggerEvent &b)
                                       destroyed, causerId, enterReplaced, enterHeld, factsFrozen, controllerId, ownerId,
                                       priorThisTurn, rollSides, voteVoters, voteChoices, rollHighest, rollNumber,
                                       eventAmount, scryBottom, firstCardInDrawStep, abilityToken, tappedCostPaid, facts,
-                                      spell, spellTargetEvent, spellPaidEvent, abilityPaidEvent, target,
+                                      copyOrigin, spell, spellTargetEvent, spellPaidEvent, abilityPaidEvent, target,
                                       spellOnlyTarget, priorTargets, eventCmc, castHistory, counterType,
                                       activationKinds, phase, batch, originZone, destinationZone, spellResolved,
                                       sourceControllerId, playerSubject, sourceCard, turnPlayerId, defenderPlayerId,
@@ -302,7 +303,7 @@ inline bool rsame(const TriggerEvent &a, const TriggerEvent &b)
             departedGrants, kind, subject, subjectZoneChanges, newCardZoneChanges, name, activeFace, providerId,
             faceDown, abilitiesLost, abilitiesLossUnknown, token, destroyed, causerId, enterReplaced, enterHeld,
             factsFrozen, controllerId, ownerId, priorThisTurn, rollSides, voteVoters, voteChoices, rollHighest,
-            rollNumber, eventAmount, scryBottom, firstCardInDrawStep, abilityToken, tappedCostPaid, spell,
+            rollNumber, eventAmount, scryBottom, firstCardInDrawStep, abilityToken, tappedCostPaid, copyOrigin, spell,
             spellTargetEvent, spellPaidEvent, abilityPaidEvent, target, spellOnlyTarget, priorTargets, eventCmc,
             castHistory, counterType, activationKinds, phase, batch, originZone, destinationZone, spellResolved,
             sourceControllerId, playerSubject, sourceCard, turnPlayerId, defenderPlayerId, defenderCardId,
@@ -320,29 +321,30 @@ inline bool rsame(const EffectStatic &a, const EffectStatic &b)
 {
     const auto fields = [](const EffectStatic &x) {
         const auto &[controllerId, sourcePlayerId, sourceCardId, statics, replacements, id, triggers, abilities,
-                     emblemCardId, emblemName, emblemText, duration, remembered, rememberedNames, exileOnMoved,
-                     forgetOnMoved, forgetOnPhasedIn, phaseInTapped, exileOnMovedSource, exileOnMovedSourceZones,
-                     watchedSourceZoneChanges, boon, boonRemaining, exileOnImprintedMoved, forgetOnCast, castBound,
-                     boundSpell, forgetUntapped, forgetCounter, remembers, imprints, imprinted, rememberedNumber,
-                     chosenNumber, chosenName, chosenColor, chosenPlayerId, remembersPlayer, rememberedPlayers, delayed,
-                     extraTurnDelayed, delayedExecute, detachedSource, sourceName, sourceProviderId, sourceActiveFace,
-                     sourceCopyOf, sourceTokenScript, faceScript, faceName, spawnerEvent, spellCopy, armed, fired,
-                     oneOffTriggers, spentTriggers, sourceCard, sourceObject, sourceRecorded, sourceSerial,
-                     hostZoneChanges, exileLink, returnSvar, returnValid, returnText, returnName, returnProviderId,
-                     returnFace, returnPlayerId, exiledWith, fromCost, hauntLink, melded, sourceZoneChanges,
-                     lkiZoneChanges, lkiPower, lkiToughness, lkiCounters, timestamp] = x;
-        return std::tie(controllerId, sourcePlayerId, sourceCardId, statics, replacements, id, triggers, abilities,
-                        emblemCardId, emblemName, emblemText, duration, remembered, rememberedNames, exileOnMoved,
-                        forgetOnMoved, forgetOnPhasedIn, phaseInTapped, exileOnMovedSource, exileOnMovedSourceZones,
-                        watchedSourceZoneChanges, boon, boonRemaining, exileOnImprintedMoved, forgetOnCast, castBound,
-                        boundSpell, forgetUntapped, forgetCounter, remembers, imprints, imprinted, rememberedNumber,
-                        chosenNumber, chosenName, chosenColor, chosenPlayerId, remembersPlayer, rememberedPlayers,
-                        delayed, extraTurnDelayed, delayedExecute, detachedSource, sourceName, sourceProviderId,
-                        sourceActiveFace, sourceCopyOf, sourceTokenScript, faceScript, faceName, spawnerEvent,
-                        spellCopy, armed, fired, oneOffTriggers, spentTriggers, sourceCard, sourceObject,
-                        sourceRecorded, sourceSerial, hostZoneChanges, exileLink, returnSvar, returnValid, returnText,
-                        returnName, returnProviderId, returnFace, returnPlayerId, exiledWith, fromCost, hauntLink,
-                        melded, sourceZoneChanges, lkiZoneChanges, lkiPower, lkiToughness, lkiCounters, timestamp);
+                     emblemCardId, emblemName, emblemText, duration, remembered, leftCopyOrigin, rememberedNames,
+                     exileOnMoved, forgetOnMoved, forgetOnPhasedIn, phaseInTapped, exileOnMovedSource,
+                     exileOnMovedSourceZones, watchedSourceZoneChanges, boon, boonRemaining, exileOnImprintedMoved,
+                     forgetOnCast, castBound, boundSpell, forgetUntapped, forgetCounter, remembers, imprints, imprinted,
+                     rememberedNumber, chosenNumber, chosenName, chosenColor, chosenPlayerId, remembersPlayer,
+                     rememberedPlayers, delayed, extraTurnDelayed, delayedExecute, detachedSource, sourceName,
+                     sourceProviderId, sourceActiveFace, sourceCopyOf, sourceTokenScript, faceScript, faceName,
+                     spawnerEvent, spellCopy, armed, fired, oneOffTriggers, spentTriggers, sourceCard, sourceObject,
+                     sourceRecorded, sourceSerial, hostZoneChanges, exileLink, returnSvar, returnValid, returnText,
+                     returnName, returnProviderId, returnFace, returnPlayerId, exiledWith, fromCost, exiledByCard,
+                     hauntLink, melded, sourceZoneChanges, lkiZoneChanges, lkiPower, lkiToughness, lkiCounters,
+                     timestamp] = x;
+        return std::tie(
+            controllerId, sourcePlayerId, sourceCardId, statics, replacements, id, triggers, abilities, emblemCardId,
+            emblemName, emblemText, duration, remembered, leftCopyOrigin, rememberedNames, exileOnMoved, forgetOnMoved,
+            forgetOnPhasedIn, phaseInTapped, exileOnMovedSource, exileOnMovedSourceZones, watchedSourceZoneChanges,
+            boon, boonRemaining, exileOnImprintedMoved, forgetOnCast, castBound, boundSpell, forgetUntapped,
+            forgetCounter, remembers, imprints, imprinted, rememberedNumber, chosenNumber, chosenName, chosenColor,
+            chosenPlayerId, remembersPlayer, rememberedPlayers, delayed, extraTurnDelayed, delayedExecute,
+            detachedSource, sourceName, sourceProviderId, sourceActiveFace, sourceCopyOf, sourceTokenScript, faceScript,
+            faceName, spawnerEvent, spellCopy, armed, fired, oneOffTriggers, spentTriggers, sourceCard, sourceObject,
+            sourceRecorded, sourceSerial, hostZoneChanges, exileLink, returnSvar, returnValid, returnText, returnName,
+            returnProviderId, returnFace, returnPlayerId, exiledWith, fromCost, exiledByCard, hauntLink, melded,
+            sourceZoneChanges, lkiZoneChanges, lkiPower, lkiToughness, lkiCounters, timestamp);
     };
     return rsame(fields(a), fields(b));
 }

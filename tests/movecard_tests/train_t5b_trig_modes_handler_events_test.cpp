@@ -37,7 +37,8 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library; the fixture points it at its test RNG
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it); the fixture points it at
+// its test RNG.
 
 namespace
 {
@@ -101,8 +102,9 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Host", "Test Brawler", "Test Leaver", "Test Phaser", "Test Sticker", "Test Fighty",
-                             "Test Inquisitor", "Test Counterspell", "Test Plain Spell", "Test Counter Watch", "Test Conniver", "Test Connive Spell"}) {
+    for (const char *name :
+         {"Test Host", "Test Brawler", "Test Leaver", "Test Phaser", "Test Sticker", "Test Fighty", "Test Inquisitor",
+          "Test Counterspell", "Test Plain Spell", "Test Counter Watch", "Test Conniver", "Test Connive Spell"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -335,7 +337,8 @@ TEST_F(TriggerModesHandlerEventsTest, ConnivesOffersWhenAConniveStopsForTheDisca
         CardToMove move;
         move.set_card_id(card->getId());
         GameEventStorage ges;
-        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::HAND), {&move}, zone(players[0], ZoneNames::EXILE), 0, 0),
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::HAND), {&move},
+                                       zone(players[0], ZoneNames::EXILE), 0, 0),
                   Response::RespOk);
     }
     ASSERT_TRUE(zone(players[0], ZoneNames::HAND)->getCards().isEmpty());

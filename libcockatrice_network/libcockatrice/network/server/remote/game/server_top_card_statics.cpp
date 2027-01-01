@@ -6,6 +6,7 @@
 #include "server_cardzone.h"
 #include "server_effect_statics.h"
 #include "server_eval_cache.h"
+#include "server_exiled_with.h"
 #include "server_game.h"
 #include "server_player.h"
 #include "server_rules_support.h"
@@ -95,9 +96,6 @@ void markFaceDownPermanents(const rules::CardScriptLibrary &library,
     }
 }
 
-/// The cards recorded as exiled with @p host (EXILED-WITH EffectStatic entries), for `Card.ExiledWithSource`.
-/// Nothing is recorded: the set is empty, and no hidden card is taken for the host's.
-
 /// Shows the hidden exiled cards a selector names to the lookers (`AffectedZone$ Exile`). The permission is kept on
 /// the card and cleared when it changes zone, as a play grant's look is.
 void markExiledCards(Server_Game *game,
@@ -105,13 +103,14 @@ void markExiledCards(Server_Game *game,
                      const rules::LookTopStatic &spec,
                      Server_Player *controller,
                      const Server_Card *host,
+                     const rules::CardFace *face,
                      const QList<Server_Player *> &players,
                      const EffectStaticSource *effect = nullptr)
 {
     const QList<Server_Player *> lookers = lookersOf(spec, controller, players);
     // ExiledWithSource is judged from the host's own exile records, never assumed: card.ExiledWithSource must not
     // show an opponent's foretold or hideaway card (exile is a public zone once a card is face up).
-    const QSet<const Server_Card *> recorded = serverrules::exiledWithHost(game, host);
+    const auto recorded = serverrules::exiledWithHost(game, library, host, face);
     for (Server_Player *owner : players) {
         const Server_CardZone *exile = owner->getZones().value(ZoneNames::EXILE, nullptr);
         for (Server_Card *card : exile ? exile->getCards() : QList<Server_Card *>()) {
@@ -122,8 +121,8 @@ void markExiledCards(Server_Game *game,
             facts.ownerKnown = true; // in exile "YouCtrl" and "YouOwn" both mean the owner
             facts.youOwn = owner == controller;
             facts.offBattlefield = true;
-            facts.exiledWithSourceKnown = true;
-            facts.exiledWithSource = recorded.contains(card);
+            facts.exiledWithSourceKnown = recorded.has_value();
+            facts.exiledWithSource = recorded && recorded->contains(card);
             if (effect) {
                 markRemembered(facts, *effect, card);
             }
@@ -241,7 +240,7 @@ void applyTopCardStatics(Server_Game *game, GameEventStorage &ges, bool resend)
                 markFaceDownPermanents(*library, spec, controller, host, players, effect);
             }
             if (spec.coversZone(QStringLiteral("Exile"))) {
-                markExiledCards(game, *library, spec, controller, host, players, effect);
+                markExiledCards(game, *library, spec, controller, host, face, players, effect);
             }
         };
         auto scanHost = [&](Server_Player *controller, const Server_Card *host, const rules::CardFace *printed) {

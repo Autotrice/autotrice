@@ -51,7 +51,8 @@ void parseUntaps(const ScriptAbility &trigger, TriggerSpec &spec, bool all)
     if (trigger.has(QStringLiteral("TriggerController"))) {
         bool youCtrlOnly = !valid.isEmpty();
         for (const QString &alt : valid.split(QLatin1Char(','))) {
-            const QStringList tokens = alt.trimmed().split(QRegularExpression(QStringLiteral("[.+]")));
+            static const QRegularExpression selectorSep(QStringLiteral("[.+]"));
+            const QStringList tokens = alt.trimmed().split(selectorSep);
             youCtrlOnly = youCtrlOnly && (tokens.contains(QStringLiteral("YouCtrl")) ||
                                           tokens.contains(QStringLiteral("EffectSource")));
         }

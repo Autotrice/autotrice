@@ -254,7 +254,8 @@ CheckShape classifyBody(const QString &body, const CheckRead &read, QString &why
             }
             // the planned set reaches that zone: read it as the planned set, filtered by the rest of the selector
             QString filter = text;
-            filter.remove(QRegularExpression(QStringLiteral("\\.?Is(?:Remembered|Imprinted)")));
+            static const QRegularExpression rememberedTerm(QStringLiteral("\\.?Is(?:Remembered|Imprinted)"));
+            filter.remove(rememberedTerm);
             const QString selector = filter.mid(filter.indexOf(QLatin1Char(' ')) + 1).trimmed();
             if (!ValidSelector::parse(selector).isSupported()) {
                 why = QStringLiteral("zone-set");

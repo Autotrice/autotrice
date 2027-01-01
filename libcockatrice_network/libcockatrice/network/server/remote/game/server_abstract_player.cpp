@@ -2,6 +2,7 @@
 
 #include "../server.h"
 #include "../server_room.h"
+#include "copy_origin.h"
 #include "dump_zone_range.h"
 #include "effect_handler.h"
 #include "effect_support_card_snapshot.h"
@@ -720,6 +721,7 @@ struct PreMoveLki
 {
     bool hasDiesFacts = false;
     rules::CardFacts diesFacts;
+    CopyOriginPtr copyOrigin; ///< what the permanent can be copied as (CR 608.2h)
     bool hasZoneFacts = false;
     rules::CardFacts zoneFacts;
     bool hasAbilityLoss = false;
@@ -811,6 +813,7 @@ static TriggerEvent zoneBatchBefore(Server_Game *game,
             if (!toTable) {
                 lki.hasDiesFacts = true;
                 lki.diesFacts = serverrules::factsOf(*library, card, true, true);
+                lki.copyOrigin = effecthandlers::recordCopyOrigin(*library, card);
                 if (!lki.abilitiesLost && !lki.abilitiesLossUnknown) {
                     for (const GrantedTriggerSet::Line &grant : grantedTriggersOf(game, *library, card).lines) {
                         if (!grant.gained && grant.grantor && grant.face) {
@@ -1121,6 +1124,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                 diesEv.ownerId = targetzone->getPlayer()->getPlayerId();
                 if (lki && lki->hasDiesFacts) {
                     diesEv.facts = lki->diesFacts;
+                    diesEv.copyOrigin = lki->copyOrigin;
                 }
                 if (lki && lki->hasAbilityLoss) {
                     diesEv.abilitiesLost = lki->abilitiesLost;
@@ -1151,6 +1155,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
                 if (shown && !zcEv.faceDown) {
                     if (lki && lki->hasZoneFacts) {
                         zcEv.facts = lki->zoneFacts;
+                        zcEv.copyOrigin = lki->copyOrigin;
                     }
                     if (fromTable && lki && lki->hasAbilityLoss) {
                         zcEv.abilitiesLost = lki->abilitiesLost;
@@ -1163,6 +1168,7 @@ Response::ResponseCode Server_AbstractPlayer::moveCard(GameEventStorage &ges,
         }
         if (lki && lki->hasDiesFacts && !card.card->getFaceDown()) {
             recordOfferedSourceFacts(game, card.card, lki->diesFacts);
+            game->noteLeftCopyOrigin(card.card, lki->copyOrigin);
         }
         const bool keepsCounters = countersRemainOnLeaving(game, startzone, card.card, lki);
         return processMoveCard(ges, startzone, targetzone, card, xCoord, cardY, xIndex, revealTopStart, revealTopTarget,
@@ -2109,6 +2115,11 @@ Server_AbstractPlayer::cmdReadyStart(const Command_ReadyStart &cmd, ResponseCont
         return Response::RespContextError;
     }
 
+    // Only the host forces the start; anyone else is refused before anything changes.
+    if (cmd.force_start() && game->getHostId() != playerId) {
+        return Response::RespFunctionNotAllowed;
+    }
+
     setReadyStart(cmd.ready());
 
     Event_PlayerPropertiesChanged event;
@@ -2117,9 +2128,6 @@ Server_AbstractPlayer::cmdReadyStart(const Command_ReadyStart &cmd, ResponseCont
     ges.setGameEventContext(Context_ReadyStart());
 
     if (cmd.force_start()) {
-        if (game->getHostId() != playerId) {
-            return Response::RespFunctionNotAllowed;
-        }
         game->startGameIfReady(true);
     } else if (cmd.ready()) {
         game->startGameIfReady(false);
@@ -3350,6 +3358,12 @@ Server_AbstractPlayer::cmdCreateArrow(const Command_CreateArrow &cmd, ResponseCo
         return Response::RespContextError;
     }
 
+    // Phases 0..10, and 11 for "until after the last one" (the client's end of the current phase group).
+    constexpr int lastDeletionPhase = Server_Game::END_PHASE + 1;
+    if (cmd.has_delete_in_phase() && (cmd.delete_in_phase() < 0 || cmd.delete_in_phase() > lastDeletionPhase)) {
+        return Response::RespContextError;
+    }
+
     Server_AbstractPlayer *startPlayer = game->getPlayer(cmd.start_player_id());
     Server_AbstractPlayer *targetPlayer = game->getPlayer(cmd.target_player_id());
     if (!startPlayer || !targetPlayer) {
@@ -3709,6 +3723,9 @@ Server_AbstractPlayer::cmdDumpZone(const Command_DumpZone &cmd, ResponseContaine
     }
 
     int numberCards = cmd.number_cards();
+    if (numberCards < -1) {
+        return Response::RespContextError; // -1 is the whole zone; the number is logged to everyone as it is
+    }
     const QList<Server_Card *> &cards = zone->getCards();
     const auto cardRange = dumpZoneCardRange(cards.size(), numberCards, cmd.is_reversed());
 
@@ -3767,7 +3784,8 @@ Server_AbstractPlayer::cmdDumpZone(const Command_DumpZone &cmd, ResponseContaine
         }
     }
     if (zone->getType() == ServerInfo_Zone::HiddenZone) {
-        zone->setCardsBeingLookedAt(numberCards);
+        // -1 asks for the whole zone, so every card in it counts as looked at.
+        zone->setCardsBeingLookedAt(numberCards == -1 ? int(cards.size()) : numberCards);
 
         Event_DumpZone event;
         event.set_zone_owner_id(otherPlayer->getPlayerId());
@@ -3841,6 +3859,10 @@ Server_AbstractPlayer::cmdRevealCards(const Command_RevealCards &cmd, ResponseCo
         resolveRevealZone(cmd.zone_name(), cmd.has_player_id(), cmd.player_id(), zone);
     if (result != Response::RespOk) {
         return result;
+    }
+
+    if (cmd.top_cards() < -1) {
+        return Response::RespContextError;
     }
 
     QList<Server_Card *> cardsToReveal;
@@ -3955,9 +3977,9 @@ Response::ResponseCode Server_AbstractPlayer::revealCards(Server_CardZone *zone,
         ges.enqueueGameEvent(eventOthers, playerId, GameEventStorageItem::SendToOthers);
     } else {
         if (grantWriteAccess) {
-            const QList<int> &participantIds = game->getParticipants().keys();
-            for (int anyParticipantId : participantIds) {
-                zone->addWritePermission(anyParticipantId);
+            const QList<int> playerIds = game->getPlayers().keys();
+            for (int anyPlayerId : playerIds) {
+                zone->addWritePermission(anyPlayerId);
             }
         }
 
@@ -3971,6 +3993,12 @@ Response::ResponseCode Server_AbstractPlayer::cmdChangeZoneProperties(const Comm
                                                                       ResponseContainer & /* rc */,
                                                                       GameEventStorage &ges)
 {
+    if (!game->getGameStarted()) {
+        return Response::RespGameNotStarted;
+    }
+    if (conceded) {
+        return Response::RespContextError;
+    }
     Server_CardZone *zone = zones.value(nameFromStdString(cmd.zone_name()));
     if (!zone) {
         return Response::RespNameNotFound;

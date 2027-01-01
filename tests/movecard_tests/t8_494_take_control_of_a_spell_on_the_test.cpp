@@ -44,8 +44,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// The server code's RNG entry point. Grouped movecard tests share movecard_rng.cpp; a standard test defines it here.
-RNG_Abstract *rng = nullptr;
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -128,10 +127,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bolt", "Test Snatch", "Test Snatch Link", "Test Bear", "Test Exchanger",
-                             "Test Twin Bolt", "Test Ward Counter", "Test Bear", "Test Snatch Turn",
-                             "Test Snatch Player", "Test Own Bolt", "Test Thief", "Test Snatch Twice", "Test Snatch Counter",
-                             "Test Snatch Copy"}) {
+    for (const char *name :
+         {"Test Bolt", "Test Snatch", "Test Snatch Link", "Test Bear", "Test Exchanger", "Test Twin Bolt",
+          "Test Ward Counter", "Test Bear", "Test Snatch Turn", "Test Snatch Player", "Test Own Bolt", "Test Thief",
+          "Test Snatch Twice", "Test Snatch Counter", "Test Snatch Copy"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -222,6 +221,7 @@ protected:
             ui->sentEvents.clear();
         }
         GameEventStorage ges;
+        asJudgeIfBuried(player, command, ges);
         const Response::ResponseCode response = player->processGameCommand(command, rc, ges);
         // A rewind resync (for example when an undo gives a card back its old id) sends the events and full state
         // inside processGameCommand; otherwise they stay in ges until the caller sends them.

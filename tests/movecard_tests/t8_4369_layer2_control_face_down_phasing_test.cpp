@@ -43,7 +43,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -334,7 +334,7 @@ TEST_F(T8_4369Layer2ControlTest, GarlandControlStaysWhenItsCreatureIsTurnedFaceD
     EXPECT_FALSE(game->getControlEffects().isEmpty());
 
     // When the remembered player stops being the monarch, the face-down creature still returns to its owner.
-    setMonarch(players[2], players[2]);
+    setMonarch(players[2], players[0]); // CR 724, #4680: the active player moves the monarch
     EXPECT_EQ(controllerOf(bear), players[1]->getPlayerId());
 }
 

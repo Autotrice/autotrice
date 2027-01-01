@@ -78,8 +78,9 @@ const char *kScripts[][2] = {
              "A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Library | ValidTgts$ Creature\n"},
     {"jab", "Name:Test Jab\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Opponent | NumDmg$ 2\n"},
     {"wardbear", "Name:Test Ward Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Hexproof\n"},
-    {"mantle", "Name:Test Mantle\nManaCost:2 W\nTypes:Enchantment\n"
-               "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player | Prevent$ True | PlayerTurn$ False\n"},
+    {"mantle",
+     "Name:Test Mantle\nManaCost:2 W\nTypes:Enchantment\n"
+     "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player | Prevent$ True | PlayerTurn$ False\n"},
     {"maybe", "Name:Test Maybe\nManaCost:B\nTypes:Instant\n"
               "A:SP$ Destroy | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ 1\n"},
 };
@@ -197,6 +198,7 @@ protected:
         Command_ResolveCard cmd;
         cmd.set_card_id(card ? card->getId() : 12345);
         ResponseContainer rc(0);
+        asJudgeIfBuried(player, cmd.card_id(), ges);
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
@@ -301,6 +303,7 @@ TEST_F(StackOrderTest, CommandProcessingFlushesAfterTheCommandsOwnEvents)
     cmd->mutable_cards_to_move()->add_card()->set_card_id(a->getId());
     ResponseContainer rc(0);
     GameEventStorage ges;
+    asJudgeIfBuried(players[0], gc, ges);
     ASSERT_EQ(players[0]->processGameCommand(gc, rc, ges), Response::RespOk);
     const Event_StackChanged *event = stackChangedIn(ges);
     ASSERT_NE(event, nullptr);

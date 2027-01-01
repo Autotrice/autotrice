@@ -153,10 +153,9 @@ QString prepareDamageHits(Server_Game *game,
                 it = sourceKeywords.insert(hit.source, keywords);
             }
             const effectsupport::KeywordDamage kind = effectsupport::keywordDamageOf(it.value());
-            const bool useSource = !hit.explicitAssignment;
-            out.poison = out.poison || (useSource && kind.poison);
-            out.deathtouch = out.deathtouch || (useSource && kind.deathtouch);
-            out.lifelink = out.lifelink || (useSource && kind.lifelink);
+            out.poison = out.poison || kind.poison;
+            out.deathtouch = out.deathtouch || kind.deathtouch;
+            out.lifelink = out.lifelink || kind.lifelink;
             out.asCounters = out.asCounters || kind.minusCounters;
         }
         out.active = hit.amount > 0 && hit.victim &&
@@ -288,6 +287,48 @@ QString preflightDamageEvent(Server_Game *game,
     return {};
 }
 
+/// CR 605.3: why a hit can't be dealt where no prompt can wait. Supported prevention and amount lines are applied by
+/// the event itself (appliesPrevention / appliesDamageAmount true); any other replacement line, a redirect and a
+/// replacement body are refused.
+QString immediateRefusal(Server_Game *game,
+                         const rules::CardScriptLibrary &library,
+                         const QList<DamageEventHit> &hits,
+                         const QList<PreparedDamageHit> &prepared)
+{
+    for (int i = 0; i < hits.size() && i < prepared.size(); ++i) {
+        if (!prepared.at(i).active) {
+            continue;
+        }
+        const DamageEventHit &hit = hits.at(i);
+        const int controllerId = hit.sourceController ? hit.sourceController->getPlayerId() : hit.sourceControllerId;
+        const effectsupport::DamageParties parties{hit.source, controllerId, hit.victim, hit.victimCard, hit.combat};
+        if (const Server_Card *replacer =
+                blockingReplacer(library, serverrules::livePlayers(game), rules::ReplacementSpec::DamageEvent, nullptr,
+                                 {}, {}, true, true, nullptr, effectsupport::EventSubject::ofDamage({parties}))) {
+            return QStringLiteral("%1 changes how damage is dealt; tap it by hand").arg(replacer->getName());
+        }
+        const effectsupport::DamageRedirect redirect = effectsupport::damageRedirect(
+            game, library, hit.source, controllerId, hit.victim, hit.victimCard, hit.amount, hit.combat);
+        if (!redirect.refusal.isEmpty()) {
+            return redirect.refusal;
+        }
+        if (redirect.applies()) {
+            return QStringLiteral("%1 sends this damage elsewhere; tap it by hand")
+                .arg(redirect.holder ? redirect.holder->getName() : redirect.name);
+        }
+        const effectsupport::DamageBodyHit body = effectsupport::damageBody(
+            game, library, hit.source, controllerId, hit.victim, hit.victimCard, hit.amount, hit.combat);
+        if (!body.refusal.isEmpty()) {
+            return body.refusal;
+        }
+        if (body.holder || body.effectId >= 0) {
+            return QStringLiteral("%1 replaces this damage; tap it by hand")
+                .arg(body.holder ? body.holder->getName() : QStringLiteral("an effect"));
+        }
+    }
+    return {};
+}
+
 } // namespace
 
 QString checkDamageEvent(Server_Game *game,
@@ -301,6 +342,12 @@ QString checkDamageEvent(Server_Game *game,
     QString refusal = prepareDamageHits(game, library, hits, prepared);
     if (!refusal.isEmpty()) {
         return refusal;
+    }
+    if (options.immediate) {
+        refusal = immediateRefusal(game, library, hits, prepared);
+        if (!refusal.isEmpty()) {
+            return refusal;
+        }
     }
     return preflightDamageEvent(game, library, hits, options, prepared, true);
 }
@@ -763,6 +810,33 @@ QString applyDamageEvent(Server_Game *game,
     return {};
 }
 
+QString immediateDamageRefusal(Server_Game *game, const rules::CardScriptLibrary &library, const DamageEventHit &hit)
+{
+    DamageEventOptions options;
+    options.immediate = true;
+    return checkDamageEvent(game, library, {hit}, options);
+}
+
+QString dealImmediateDamage(Server_Game *game,
+                            const rules::CardScriptLibrary &library,
+                            GameEventStorage &ges,
+                            const DamageEventHit &hit,
+                            ImmediateDamageOutcome &outcome)
+{
+    DamageEventOptions options;
+    options.ges = &ges;
+    options.undoSteps = &outcome.steps;
+    options.damageEvents = &outcome.events;
+    options.noticePlayerId = hit.victim ? hit.victim->getPlayerId() : -1;
+    options.retireSpentShields = true;
+    QList<DamageEventResult> results;
+    const QString refusal = applyDamageEvent(game, library, {hit}, options, &results);
+    if (refusal.isEmpty() && !results.isEmpty()) {
+        outcome.dealt = results.first().dealt;
+    }
+    return refusal;
+}
+
 QString DamagePlanner::refusal(const Server_Card *source, bool sourceMine, const QString &damageApi)
 {
     return damageRefusal(source, sourceMine, damageApi);
@@ -781,47 +855,6 @@ QString DamagePlanner::toPlayers(const QList<Server_Player *> &to, int amount)
 bool DamagePlanner::divide(const QList<Target> &targets, int total, QList<int> &split)
 {
     return divideAmong(targets, total, QStringLiteral("damage"), split);
-}
-
-CombatApplied DamagePlanner::applyCombatAssignment(const CombatAssignment &a,
-                                                   GameEventStorage &ges,
-                                                   QList<ResolveUndoStep> &undoSteps)
-{
-    CombatApplied applied;
-    if (!a.victim || a.amount <= 0) {
-        return applied;
-    }
-    DamageEventHit hit;
-    hit.source = a.source;
-    hit.sourceController = a.controller;
-    hit.sourceControllerId = a.controller ? a.controller->getPlayerId() : -1;
-    hit.victim = a.victim;
-    hit.victimCard = a.victimCard;
-    hit.amount = a.amount;
-    hit.combat = false;
-    hit.poison = a.poison;
-    hit.deathtouch = a.deathtouch;
-    hit.lifelink = a.lifelink;
-    hit.asCounters = a.asCounters;
-    DamageEventOptions options;
-    options.ges = &ges;
-    options.undoSteps = &undoSteps;
-    options.addDamageUndo = false;
-    options.retireSpentShields = false;
-    QList<DamageEventResult> results;
-    const QString refusal = damageplanner::applyDamageEvent(game, library, {hit}, options, &results);
-    if (!refusal.isEmpty() || results.isEmpty()) {
-        return applied;
-    }
-    const DamageEventResult &result = results.first();
-    applied.dealt = result.dealt;
-    applied.marked = result.marked;
-    applied.lethal = result.deathtouchDamage;
-    applied.lifeGained = result.lifeGained;
-    if (a.victimCard && result.cardDamage) {
-        combatDamaged.append({a.victimCard, a.victim, result.marked, result.deathtouchDamage});
-    }
-    return applied;
 }
 
 void DamagePlanner::beginLink(const rules::ScriptAbility &link)

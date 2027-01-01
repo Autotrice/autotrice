@@ -37,7 +37,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -241,6 +241,37 @@ TEST_F(CloneGainAbilityTest, TheCopyKeepsTheAbilityThatMadeItAndUndoGivesItBack)
     EXPECT_EQ(abilityCount(*this, stage, "Mana"), 0);
 }
 
+/// The Volrath shape on a scripted card, so CI (no cardsfolder) checks what the players are told: a second copy that
+/// ends at another time, or never, is refused with the temporary-copy reason and changes nothing.
+TEST_F(CloneGainAbilityTest, ASecondCopyWithAnotherDurationIsRefusedWithTheTemporaryCopyReason)
+{
+    startGame();
+    Server_Card *stage = put(players[0], "Test Stage");
+    Server_Card *forest = put(players[1], "Test Forest");
+    Server_Card *plains = put(players[2], "Test Plains");
+    ASSERT_NE(stage, nullptr);
+    const QString line = QStringLiteral("AB$ Clone | Cost$ 1 | ValidTgts$ Land | Duration$ UntilYourNextTurn | "
+                                        "GainThisAbility$ True");
+    GameEventStorage ges;
+    EffectPlan first;
+    ASSERT_EQ(planClone(*this, line, stage, forest, first).toStdString(), std::string());
+    QList<ResolveUndoStep> steps;
+    first.effects.first()->execute(ges, steps);
+    ASSERT_TRUE(stage->isTempCopy());
+    EffectPlan same; // the same ending time: allowed
+    ASSERT_EQ(planClone(*this, line, stage, plains, same).toStdString(), std::string());
+    const QString wording = QStringLiteral("is already a temporary copy; copy by hand");
+    EffectPlan other;
+    EXPECT_TRUE(planClone(*this, QString(line).replace("UntilYourNextTurn", "UntilEndOfTurn"), stage, plains, other)
+                    .contains(wording));
+    EXPECT_TRUE(
+        planClone(*this, QString(line).remove(QStringLiteral("Duration$ UntilYourNextTurn | ")), stage, plains, other)
+            .contains(wording));
+    EXPECT_TRUE(other.effects.isEmpty());
+    EXPECT_EQ(stage->getCopyOf(), QString("Test Forest"));
+    EXPECT_TRUE(stage->isTempCopy());
+}
+
 TEST_F(CloneGainAbilityTest, RealVolrathActivatedTwiceInTheWindowRevertsToVolrathAtMyNextTurn)
 {
     if (realScript(QStringLiteral("v/volrath_the_shapestealer.txt")).isEmpty()) {
@@ -266,11 +297,11 @@ TEST_F(CloneGainAbilityTest, RealVolrathActivatedTwiceInTheWindowRevertsToVolrat
     EXPECT_EQ(volrath->getCopyOf(), QString("Test Plains"));
     // another ending time or a permanent copy is not
     EffectPlan other;
-    EXPECT_FALSE(planClone(*this, QString(line).replace("UntilYourNextTurn", "UntilEndOfTurn"), volrath, forest, other)
-                     .isEmpty());
-    EXPECT_FALSE(
+    EXPECT_TRUE(planClone(*this, QString(line).replace("UntilYourNextTurn", "UntilEndOfTurn"), volrath, forest, other)
+                    .contains(QStringLiteral("is already a temporary copy; copy by hand")));
+    EXPECT_TRUE(
         planClone(*this, QString(line).remove(QStringLiteral("Duration$ UntilYourNextTurn | ")), volrath, forest, other)
-            .isEmpty());
+            .contains(QStringLiteral("is already a temporary copy; copy by hand")));
     const int mine = players[0]->getPlayerId();
     game->setActivePlayer(players[1]->getPlayerId());
     EXPECT_EQ(volrath->getCopyOf(), QString("Test Plains"));

@@ -19,6 +19,7 @@
 #include "../server_effect_statics.h"
 #include "../server_eval_cache.h"
 #include "../server_exile_links.h"
+#include "../server_exiled_with.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_mutators.h"
@@ -392,10 +393,11 @@ public:
                Server_Card *_source,
                Server_Card *_other,
                QString _meldFace,
+               QString _meldedByCard,
                bool _tapped,
                bool _attacking)
         : game(_game), controller(_controller), source(_source), other(_other), meldFace(std::move(_meldFace)),
-          tapped(_tapped), attacking(_attacking)
+          meldedByCard(std::move(_meldedByCard)), tapped(_tapped), attacking(_attacking)
     {
     }
 
@@ -463,6 +465,7 @@ public:
         entry.sourceSerial = source->getSerial();
         entry.exiledWith = true;
         entry.melded = true;
+        entry.exiledByCard = meldedByCard;
         entry.sourceZoneChanges = source->getZoneChanges();
         entry.duration = serverrules::Duration::permanent();
         entry.remembered.append({other, other->getId(), ZoneNames::EXILE});
@@ -478,6 +481,7 @@ private:
     Server_Card *source;
     Server_Card *other;
     QString meldFace;
+    QString meldedByCard; ///< the card whose ability melds them (EffectStatic::exiledByCard)
     bool tapped;
     bool attacking;
 };
@@ -891,7 +895,7 @@ public:
             planned.append(std::make_shared<SetStateEffect>(controller, card, layout.faceNames, flip));
             if (!flip) {
                 // t8-1052: what the face it turns to says happens as it transforms (CR 614.1c) runs after the turn and
-                // undoes with it.
+                // undoes with it. A line that can't be worked out is left to the players and never stops the turn.
                 int current = layout.faceNames.indexOf(card->getActiveFace());
                 if (current < 0) {
                     current = qMax(0, int(layout.faceNames.indexOf(card->getName())));
@@ -899,12 +903,7 @@ public:
                 const int to = lookup.script->faceIndex(layout.faceNames.value(1 - current));
                 auto *player = qobject_cast<Server_Player *>(controller);
                 if (to >= 0 && to < lookup.script->faces.size() && player) {
-                    if (const QString why =
-                            effecthandlers::planTransformLines(ctx, card, player, lookup.script->faces.at(to), planned);
-                        !why.isEmpty()) {
-                        planned.clear();
-                        return why;
-                    }
+                    effecthandlers::planTransformLines(ctx, card, player, lookup.script->faces.at(to), planned);
                 }
             }
             return {};
@@ -1404,8 +1403,10 @@ private:
         const auto isTrue = [&link](const char *key) {
             return link.flag(QString::fromLatin1(key), Qt::CaseInsensitive);
         };
-        out.effects.append(std::make_shared<MeldEffect>(ctx.game, ctx.caster, source, other, spec.meldName,
-                                                        isTrue("Tapped"), isTrue("Attacking")));
+        out.effects.append(std::make_shared<MeldEffect>(
+            ctx.game, ctx.caster, source, other, spec.meldName,
+            serverrules::linkedCardOfAbility(*ctx.library, ctx.spell, source).value_or(QString()), isTrue("Tapped"),
+            isTrue("Attacking")));
         return {};
     }
 

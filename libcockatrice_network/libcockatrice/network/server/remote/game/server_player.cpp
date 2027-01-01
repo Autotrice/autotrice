@@ -31,6 +31,7 @@
 #include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_cast_options.h"
+#include "server_cast_preview.h"
 #include "server_cast_restrictions.h"
 #include "server_combat.h"
 #include "server_commander_party.h"
@@ -2379,6 +2380,9 @@ Server_Player::cmdMulligan(const Command_Mulligan &cmd, ResponseContainer & /*rc
     if (!game->canMulligan(playerId)) {
         return Response::RespFunctionNotAllowed; // this player already kept
     }
+    if (cmd.number() > static_cast<quint32>(std::numeric_limits<int>::max())) {
+        return Response::RespContextError; // it would turn negative
+    }
 
     game->suspendOpeningHandQuestionForMulligan(playerId, ges);
 
@@ -2700,7 +2704,11 @@ Server_Player::cmdDrawCards(const Command_DrawCards &cmd, ResponseContainer & /*
         return Response::RespContextError;
     }
 
-    drawCardsWithUndo(ges, cmd.number(), nullptr, &ges);
+    if (cmd.number() > static_cast<quint32>(std::numeric_limits<int>::max())) {
+        return Response::RespContextError; // it would turn negative
+    }
+
+    drawCardsWithUndo(ges, static_cast<int>(cmd.number()), nullptr, &ges);
     return Response::RespOk;
 }
 
@@ -2787,6 +2795,10 @@ Server_Player::cmdCreateCounter(const Command_CreateCounter &cmd, ResponseContai
         return Response::RespContextError;
     }
 
+    if (counters.size() >= MaxCounters) {
+        return Response::RespContextError; // #4682
+    }
+
     auto *c = new Server_Counter(newCounterId(), nameFromStdString(cmd.counter_name()), cmd.counter_color(),
                                  cmd.radius(), cmd.value());
     addCounter(c);
@@ -2854,6 +2866,9 @@ Server_Player::cmdDelCounter(const Command_DelCounter &cmd, ResponseContainer & 
     Server_Counter *counter = counters.value(counterId, nullptr);
     if (!counter) {
         return Response::RespNameNotFound;
+    }
+    if (counterId == LIFE_COUNTER_ID) {
+        return Response::RespContextError; // CR 704.5a: without it the player never loses for life
     }
     counters.remove(counterId);
     delete counter;
@@ -3024,6 +3039,25 @@ Server_Player::cmdSetDesignation(const Command_SetDesignation &cmd, ResponseCont
         Server_AbstractPlayer *targetPlayer = game->getPlayers().value(target, nullptr);
         if (!targetPlayer || targetPlayer->getConceded()) {
             return Response::RespNameNotFound;
+        }
+    }
+    // CR 724, CR 725: outside a judge, only the active player or the holder moves the monarch or the initiative,
+    // except that a player takes it for themselves while something they control is resolving. Combat damage to the
+    // holder needs no case of its own: only the active player's creatures attack (CR 508.1).
+    // CR 702.131: the city's blessing is a player's own.
+    if (!isJudge() && ges.getForcedByJudge() == -1) {
+        // With automation off the top of the stack, or the waiting prompt, is what is resolving.
+        const PendingResolve *pending = game->getPendingResolve();
+        const bool resolving =
+            (!game->getStackOrder().isEmpty() && game->getStackOrder().last().playerId == playerId) ||
+            (pending && pending->casterId == playerId);
+        const bool allowed = cmd.designation() == Command_SetDesignation::CITYS_BLESSING
+                                 ? target == playerId
+                                 : game->getActivePlayer() == playerId ||
+                                       game->getDesignationHolder(cmd.designation()) == playerId ||
+                                       (target == playerId && resolving);
+        if (!allowed) {
+            return Response::RespContextError;
         }
     }
     if (cmd.designation() == Command_SetDesignation::CITYS_BLESSING) {
@@ -3339,6 +3373,35 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
             ges.enqueueGameEvent(event, playerId);
             return Response::RespContextError;
         }
+    }
+    // CR 405.5, CR 608.1: the top object resolves first. A judge may resolve out of order; a resolve that is already
+    // asking about this card carries on.
+    const QList<StackRef> &order = game->getStackOrder(); // bottom to top; a grouped offer is one entry
+    const int position = order.indexOf(StackRef{playerId, card->getId()});
+    const PendingResolve *asking = game->getPendingResolve();
+    // CR 603.3b: a player orders their own triggers that are put on the stack together, and nothing here reorders the
+    // stack, so one of them may resolve from under the others of its batch. A later one resolves first (CR 405.5).
+    const auto onlyOwnBatchTriggersAbove = [&](int from) {
+        for (int i = from; i < order.size(); ++i) {
+            Server_AbstractPlayer *owner = game->getPlayers().value(order[i].playerId);
+            Server_CardZone *theirStack = owner ? owner->getZones().value(ZoneNames::STACK) : nullptr;
+            const Server_Card *entry = theirStack ? theirStack->getCard(order[i].cardId) : nullptr;
+            if (order[i].playerId != playerId || order[i].batch != order[from].batch || !entry ||
+                !entry->isOfferedTrigger() || entry->isOfferedAbility()) {
+                return false;
+            }
+        }
+        return true;
+    };
+    if (!isJudge() && ges.getForcedByJudge() == -1 && position >= 0 && position != order.size() - 1 &&
+        !(asking && asking->cardId == card->getId()) && !onlyOwnBatchTriggersAbove(position)) {
+        const Event_GameLogNotice event =
+            gaplog::resolveRefusedNotice(-1, serverrules::publicIdentityOf(card).name, {},
+                                         QStringLiteral("what is above it on the stack resolves first"), true);
+        ges.enqueueGameEvent(event, playerId);
+        return Response::RespContextError;
+    }
+    if (asking) {
         game->closePrompt(Event_PromptClosed::SUPERSEDED, QStringLiteral("replaced by a new resolve"), ges);
     }
     const QString faceName = nameFromStdString(cmd.face_name());
@@ -4372,6 +4435,9 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
             return Response::RespContextError;
         }
     } else {
+        if (cmd.option_size() > pending.spec.max) {
+            return Response::RespContextError; // before the keys are collected: a repeatable spec has no other bound
+        }
         for (const quint32 index : cmd.option()) {
             if (index >= quint32(pending.spec.options.size()) ||
                 (!pending.spec.repeatable && keys.contains(pending.spec.options[index].key))) {
@@ -4379,7 +4445,7 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
             }
             keys.append(pending.spec.options[index].key);
         }
-        if (keys.size() < pending.spec.min || keys.size() > pending.spec.max || !pending.spec.withinBudget(keys)) {
+        if (keys.size() < pending.spec.min || !pending.spec.withinBudget(keys)) {
             return Response::RespContextError;
         }
     }
@@ -5633,48 +5699,6 @@ void fillManaPool(ServerInfo_ManaPool *out, const rules::ManaPool &pool)
     out->set_g(pool.g);
     out->set_c(pool.c);
 }
-class ScopedPreviewCastInfo
-{
-public:
-    ScopedPreviewCastInfo(Server_Card *card, const QString &previewZone, int taxOwed, const QString &previewActiveFace)
-        : card(card), active(card && !previewZone.isEmpty()), savedZone(card ? card->getCastFromZone() : QString()),
-          savedTax(card ? card->getCastTaxOwed() : 0), savedFace(card ? card->getActiveFace() : QString())
-    {
-        if (!active) {
-            return;
-        }
-        card->setCastInfo(previewZone, taxOwed);
-        if (!previewActiveFace.isEmpty()) {
-            card->setActiveFace(previewActiveFace);
-        }
-        invalidate();
-    }
-
-    ~ScopedPreviewCastInfo()
-    {
-        if (!active) {
-            return;
-        }
-        card->setCastInfo(savedZone, savedTax);
-        card->setActiveFace(savedFace);
-        invalidate();
-    }
-
-private:
-    void invalidate() const
-    {
-        if (const Server_CardZone *zone = card ? card->getZone() : nullptr) {
-            if (Server_AbstractPlayer *owner = zone->getPlayer()) {
-                serverrules::invalidateActiveEvalCache(owner->getGame());
-            }
-        }
-    }
-    Server_Card *card;
-    bool active;
-    QString savedZone;
-    int savedTax;
-    QString savedFace;
-};
 } // namespace
 
 Response::ResponseCode
@@ -5764,7 +5788,13 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
         }
     }
     const QString previewActiveFace = cmd.has_active_face() ? QString::fromStdString(cmd.active_face()) : QString();
-    ScopedPreviewCastInfo previewScope(spell, previewZone, previewTax, previewActiveFace);
+    CastPreviewOverlay previewScope(game, spell);
+    if (spell && !previewZone.isEmpty()) {
+        previewScope.previewCastInfo(previewZone, previewTax);
+        if (!previewActiveFace.isEmpty()) {
+            previewScope.previewFace(previewActiveFace);
+        }
+    }
 
     CostPayRequest request;
     request.preview = cmd.preview();
@@ -5810,8 +5840,7 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
             !spell->getFaceDown() && (castFrom == ZoneNames::HAND || castFrom == ZoneNames::COMMAND);
         // CR 712.11a: a Disturb / More Than Meets the Eye cast is the back face, so the restrictions and timing grants
         // judge the back face, not the front face the card sits as (the payer flips the face only once it pays).
-        const QString faceBeforeChecks = spell->getActiveFace();
-        bool faceSwapped = false;
+        QString why;
         bool altTiming = request.altCost;
         if (library && request.hasCastOption && !spell->getFaceDown() && !spell->isOfferedAbility() &&
             !spell->isOfferedTrigger()) {
@@ -5824,27 +5853,24 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
                 }
             }
         }
-        if (altTiming && !spell->getFaceDown()) {
-            const serverrules::FaceChoice chosenFace = serverrules::chooseFace(*library, spell);
-            if (chosenFace && chosenFace.face == 0 && chosenFace.script->faces.size() > 1 &&
-                chosenFace.script->alternateMode == QLatin1String("DoubleFaced")) {
-                const QList<rules::AlternativeCostStatic> alts =
-                    rules::AlternativeCostStatic::forSpell(chosenFace.script->faces[0]);
-                if (alts.size() == 1 && alts.first().castBack) {
-                    spell->setActiveFace(chosenFace.script->faces[1].name);
-                    serverrules::invalidateActiveEvalCache(game);
-                    faceSwapped = true;
+        {
+            CastPreviewOverlay backFaceCheck(game, spell); // the face goes back when the checks are done
+            if (altTiming && !spell->getFaceDown()) {
+                const serverrules::FaceChoice chosenFace = serverrules::chooseFace(*library, spell);
+                if (chosenFace && chosenFace.face == 0 && chosenFace.script->faces.size() > 1 &&
+                    chosenFace.script->alternateMode == QLatin1String("DoubleFaced")) {
+                    const QList<rules::AlternativeCostStatic> alts =
+                        rules::AlternativeCostStatic::forSpell(chosenFace.script->faces[0]);
+                    if (alts.size() == 1 && alts.first().castBack) {
+                        backFaceCheck.previewFace(chosenFace.script->faces[1].name);
+                    }
                 }
             }
-        }
-        QString why = serverrules::castRestriction(game, *library, getPlayerId(), spell, castFrom, alreadyCounted);
-        if (why.isEmpty()) {
-            why = serverrules::castTimingRefusal(game, *library, getPlayerId(), spell, altTiming,
-                                                 request.hasX ? request.x : -1); // FLASH-TIMING
-        }
-        if (faceSwapped) {
-            spell->setActiveFace(faceBeforeChecks);
-            serverrules::invalidateActiveEvalCache(game);
+            why = serverrules::castRestriction(game, *library, getPlayerId(), spell, castFrom, alreadyCounted);
+            if (why.isEmpty()) {
+                why = serverrules::castTimingRefusal(game, *library, getPlayerId(), spell, altTiming,
+                                                     request.hasX ? request.x : -1); // FLASH-TIMING
+            }
         }
         if (!why.isEmpty()) {
             Event_GameLogNotice refusal;
@@ -6672,6 +6698,9 @@ Response::ResponseCode Server_Player::cmdChangeZoneProperties(const Command_Chan
                                                               GameEventStorage &ges)
 {
     auto ret = Server_AbstractPlayer::cmdChangeZoneProperties(cmd, rc, ges);
+    if (ret != Response::RespOk) {
+        return ret; // a refused change reveals nothing either
+    }
 
     Server_CardZone *zone = zones.value(nameFromStdString(cmd.zone_name()));
     if (!zone) {

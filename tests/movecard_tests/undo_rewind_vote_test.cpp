@@ -45,7 +45,7 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <optional>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -440,6 +440,23 @@ TEST_F(UndoRewindVoteTest, OnlyAskedPlayersMayAnswerAndTheRequesterMayWithdraw)
     expectSame(now);
 }
 
+// #4683: an answer to an earlier request does not count for this one, and a player who conceded has no say.
+TEST_F(UndoRewindVoteTest, AStaleOrConcededAnswerIsRefused)
+{
+    const auto s = setup();
+    ASSERT_EQ(undo(s.a, s.landEntry), Response::RespOk);
+    const int requestId = game->undoState().rewind->id;
+    GameCommand stale;
+    auto *answer = stale.MutableExtension(Command_RewindVote::ext);
+    answer->set_vote(Command_RewindVote::APPROVE);
+    answer->set_request_id(requestId + 1);
+    EXPECT_EQ(run(s.b, stale), Response::RespContextError);
+    ASSERT_TRUE(rewindvote::isPending(game));
+    s.b->setConceded(true);
+    EXPECT_EQ(vote(s.b, Command_RewindVote::APPROVE), Response::RespContextError);
+    EXPECT_TRUE(rewindvote::isPending(game));
+}
+
 TEST_F(UndoRewindVoteTest, AStateChangingCommandCancelsTheRequest)
 {
     const auto s = setup();
@@ -578,8 +595,6 @@ TEST_F(UndoRewindVoteTest, AStateBasedActionAfterAnotherPlayersCommandStillAsksT
     EXPECT_TRUE(rewindvote::isPending(game));
 }
 
-} // namespace
-
 class UndoRewindVoteJudgeTest : public UndoRewindVoteTest
 {
 public:
@@ -588,6 +603,8 @@ public:
         thirdIsJudge = true;
     }
 };
+
+} // namespace
 
 TEST_F(UndoRewindVoteJudgeTest, AJudgeRewindOverAnotherPlayersActionRunsAtOnceWithoutAsking)
 {

@@ -167,6 +167,16 @@ TEST_F(PrereleasePoolTest, ARestoredEventKeepsItsTradingWindow)
     EXPECT_FALSE(server.getPrereleasePools().tradingWindowOpen(kEvent));
 }
 
+// #4682: a card's text fields are bounded.
+TEST_F(PrereleasePoolTest, AnOversizedCardTextIsRefused)
+{
+    EXPECT_EQ(submit(alice, {poolCard(std::string(256, 'x'))}).status(), Response_PrereleasePool::INVALID);
+    PrereleasePoolCard card = poolCard("Grunt");
+    card.set_provider_id(std::string(100000, 'x'));
+    EXPECT_EQ(submit(alice, {card}).status(), Response_PrereleasePool::INVALID);
+    EXPECT_EQ(submit(alice, {poolCard(std::string(255, 'x'))}).status(), Response_PrereleasePool::OK);
+}
+
 TEST_F(PrereleasePoolTest, SubmitThenFetchOwnPool)
 {
     EXPECT_EQ(submit(alice, {poolCard("Grunt", 3), poolCard("Dragon")}).status(), Response_PrereleasePool::OK);

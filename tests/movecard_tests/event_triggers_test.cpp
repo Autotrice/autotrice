@@ -58,7 +58,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -1277,10 +1277,13 @@ TEST_F(EventTriggersTest, TriggeredCardCounterFizzlesWhenTheCardLeftAndCameBack)
     Server_Card *first = offers(players[0]).first();
     ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::TABLE, ZoneNames::HAND), Response::RespOk);
     ASSERT_EQ(moveCmd(players[0], {bear}, ZoneNames::HAND, ZoneNames::TABLE), Response::RespOk);
+    // CR 405.5: the second entry's trigger is above the first's, so it resolves first.
+    ASSERT_EQ(offers(players[0]).size(), 2);
+    ASSERT_EQ(resolveCmd(players[0], offers(players[0]).last()), Response::RespOk);
     ASSERT_EQ(resolveCmd(players[0], first), Response::RespOk);
     EXPECT_EQ(
-        bear->getCounter(Server_Card::canonicalCounterId(Server_Card::normalizeCounterType(QStringLiteral("P1P1")))), 0)
-        << "the bear that came back is a new object (rule 400.7)";
+        bear->getCounter(Server_Card::canonicalCounterId(Server_Card::normalizeCounterType(QStringLiteral("P1P1")))), 1)
+        << "the bear that came back is a new object (rule 400.7), so only its own trigger counts";
 }
 
 TEST_F(EventTriggersTest, TriggeredCardControllerOwnsTheTokensEvenAfterTheCardLeft)

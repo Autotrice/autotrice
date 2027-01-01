@@ -65,6 +65,9 @@ struct Standing
 /** Random integer in [0, bound). */
 using RandBelow = std::function<int(int bound)>;
 
+/** Fisher-Yates shuffle of @p list in place, drawing each swap index from @p randBelow. */
+void shuffle(QStringList &list, const RandBelow &randBelow);
+
 /**
  * A Swiss event: register players, pair a round, record the round's results, repeat. Round 1 pairs at random; later
  * rounds pair by match points (ties in random order), avoiding rematches where any pairing allows. With an odd

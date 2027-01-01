@@ -36,8 +36,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// The server code links against one shared RNG handle (the deck is shuffled when the game starts).
-RNG_Abstract *rng = nullptr;
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -51,12 +50,10 @@ using movecard_test::ScriptedServer;
 const char *kScripts[][2] = {
     {"forest", "Name:Forest\nTypes:Basic Land Forest\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    {"wurm",
-     "Name:Panglacial Wurm\nManaCost:5 G G\nTypes:Creature Wurm\nPT:9/5\nK:Trample\n"
-     "K:While you're searching your library, you may cast CARDNAME from your library.\n"},
-    {"tutor",
-     "Name:Test Tutor\nManaCost:1 G\nTypes:Sorcery\n"
-     "A:SP$ ChangeZone | Cost$ 1 G | Origin$ Library | Destination$ Hand | ChangeType$ Land | ChangeNum$ 1\n"},
+    {"wurm", "Name:Panglacial Wurm\nManaCost:5 G G\nTypes:Creature Wurm\nPT:9/5\nK:Trample\n"
+             "K:While you're searching your library, you may cast CARDNAME from your library.\n"},
+    {"tutor", "Name:Test Tutor\nManaCost:1 G\nTypes:Sorcery\n"
+              "A:SP$ ChangeZone | Cost$ 1 G | Origin$ Library | Destination$ Hand | ChangeType$ Land | ChangeNum$ 1\n"},
     {"ctutor",
      "Name:Creature Tutor\nManaCost:1 B\nTypes:Sorcery\n"
      "A:SP$ ChangeZone | Cost$ 1 B | Origin$ Library | Destination$ Hand | ChangeType$ Creature | ChangeNum$ 1 | "
@@ -204,8 +201,10 @@ protected:
 
 TEST(PanglacialWurmSupport, TheKeywordIsPartlyAutomatedNotUnknown)
 {
-    const rules::FaceSupport s = rules::checkSupport(rules::CardScript::parse(QString::fromLatin1(kScripts[2][1])).faces[0]);
-    const QList<rules::KeywordGap> gaps = rules::keywordGaps(rules::CardScript::parse(QString::fromLatin1(kScripts[2][1])).faces[0], s);
+    const rules::FaceSupport s =
+        rules::checkSupport(rules::CardScript::parse(QString::fromLatin1(kScripts[2][1])).faces[0]);
+    const QList<rules::KeywordGap> gaps =
+        rules::keywordGaps(rules::CardScript::parse(QString::fromLatin1(kScripts[2][1])).faces[0], s);
     ASSERT_EQ(gaps.size(), 1);
     EXPECT_EQ(gaps[0].code, QStringLiteral("manual:partly"));
 }

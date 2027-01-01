@@ -244,6 +244,15 @@ bool entersWithNoLoyalty(Server_Game *game,
     return number == 0 && hasLine; // a bare 0 is set by text the server doesn't read
 }
 
+int compleatedLoyaltyReduction(const Server_Card *card, const rules::CardFace &face)
+{
+    if (!face.keywords.contains(QStringLiteral("Compleated")) || card->getEnteredCastFrom().isEmpty() ||
+        card->getManaSpent().isEmpty()) {
+        return 0;
+    }
+    return 2 * qMax(0, card->getSpentFrom().phyrexianLife);
+}
+
 void applyEtbCounters(Server_Game *game,
                       const rules::CardScriptLibrary &library,
                       Server_Player *controller,
@@ -282,11 +291,10 @@ void applyEtbCounters(Server_Game *game,
     EffectPlanContext ctx = effectsupport::makePlanContext(game, library, controller, card, card, &face.svars,
                                                            serverrules::livePlayers(game));
     ctx.excludeFromBoard = enteringSet; // it counts what was on the battlefield before they entered
-    // Compleated: the starting loyalty was put on first; 2 fewer for each Phyrexian symbol paid with life (never below
-    // 0). A copy or token was not cast, so it keeps all of it; a manual cast says nothing about how it was paid.
+    // Compleated: it entered with 2 fewer loyalty counters for each Phyrexian symbol paid with life (lowered before the
+    // counter replacements, in server_enter_event). A copy or token was not cast, so it keeps all of it; a manual cast
+    // says nothing about how it was paid.
     if (face.keywords.contains(QStringLiteral("Compleated"))) {
-        const int loyaltyId = card->counterIdForType(QStringLiteral("loyalty"));
-        const int loyalty = card->getCounter(loyaltyId);
         const bool cast = !card->getEnteredCastFrom().isEmpty();
         if (cast && card->getManaSpent().isEmpty()) {
             gaplog::noteResolveGap(game, QStringLiteral("refused:compleated"), card->getName(), {}, {},
@@ -298,24 +306,15 @@ void applyEtbCounters(Server_Game *game,
                     "Compleated by hand: lower its loyalty by 2 for each Phyrexian mana symbol paid with life"),
                 true);
             ges.enqueueGameEvent(notice, controller->getPlayerId());
-        } else if (cast && card->getSpentFrom().phyrexianLife > 0 && loyalty > 0) {
-            const int lowered = qMax(0, loyalty - 2 * card->getSpentFrom().phyrexianLife);
-            Command_SetCardCounter cmd;
-            cmd.set_zone(ZoneNames::TABLE);
-            cmd.set_card_id(card->getId());
-            cmd.set_counter_type("loyalty");
-            cmd.set_counter_value(lowered);
-            ResponseContainer rc(0);
-            controller->cmdSetCardCounter(cmd, rc, ges);
-            serverrules::invalidateActiveEvalCache(game);
+        } else if (const int reduction = compleatedLoyaltyReduction(card, face); reduction > 0) {
+            // The starting loyalty was already lowered before its counter replacements (server_enter_event).
             Event_GameLogNotice notice;
             notice.set_notice_type(Event_GameLogNotice::CARD_RESOLVED);
             notice.set_card_id(card->getId());
             notice.set_card_name(effecthandlers::nameOf(card).toStdString());
             notice.set_zone_name(ZoneNames::TABLE);
-            notice.set_reason(QStringLiteral("Compleated: enters with %1 fewer loyalty counters")
-                                  .arg(loyalty - lowered)
-                                  .toStdString());
+            notice.set_reason(
+                QStringLiteral("Compleated: enters with %1 fewer loyalty counters").arg(reduction).toStdString());
             ges.enqueueGameEvent(notice, controller->getPlayerId());
         }
     }

@@ -35,7 +35,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -251,10 +251,6 @@ TEST_F(T8_612StunTest, AutomatedCounterRemovalRefusesWhileAWardenIsOnTheBattlefi
         removalRefusal(game, server.library, "DB$ RemoveCounter | Defined$ Targeted | CounterType$ P1P1").isEmpty());
 }
 
-} // namespace
-
-namespace
-{
 QList<int> deckIds(Server_Player *p)
 {
     QList<int> ids;
@@ -263,8 +259,6 @@ QList<int> deckIds(Server_Player *p)
     }
     return ids;
 }
-} // namespace
-
 class T8_612SinkUndoTest : public T8_612StunTest
 {
 public:
@@ -298,6 +292,8 @@ public:
         EXPECT_EQ(static_cast<int>(zone(players[1], ZoneNames::GRAVE)->getCards().size()), graveSize);
     }
 };
+
+} // namespace
 
 TEST_F(T8_612SinkUndoTest, ASinkedSpellGoesToTheBottomOfItsOwnersLibraryAndUndoRestoresTheOrder)
 {

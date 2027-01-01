@@ -83,11 +83,7 @@ public:
             stack->getCard(auraId) == aura) {
             return;
         }
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = caster->getPlayerId();
-        undoStep.cardId = auraId;
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, caster->getPlayerId(), auraId);
         undoStep.data.insert(QStringLiteral("hostPlayer"), hostController->getPlayerId());
         undoStep.data.insert(QStringLiteral("hostCard"), host->getId());
         undoStep.data.insert(QStringLiteral("stackIndex"), stackIndex);
@@ -150,11 +146,7 @@ public:
             stack->getCard(auraId) == aura) {
             return;
         }
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = caster->getPlayerId();
-        undoStep.cardId = auraId;
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, caster->getPlayerId(), auraId);
         undoStep.data.insert(QStringLiteral("mode"), QStringLiteral("player"));
         undoStep.data.insert(QStringLiteral("hostPlayer"), hostPlayer->getPlayerId());
         undoStep.data.insert(QStringLiteral("stackIndex"), stackIndex);
@@ -218,11 +210,7 @@ public:
             stack->getCard(auraId) == aura) {
             return;
         }
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = caster->getPlayerId();
-        undoStep.cardId = auraId;
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, caster->getPlayerId(), auraId);
         undoStep.data.insert(QStringLiteral("mode"), QStringLiteral("grave"));
         undoStep.data.insert(QStringLiteral("stackIndex"), stackIndex);
         undoStep.data.insert(QStringLiteral("globalIndex"), globalIndex);
@@ -336,11 +324,7 @@ public:
             return; // the board moved on, or it is already attached there: nothing to do
         }
         const Server_Card *before = source->getParentCard();
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = controller->getPlayerId();
-        undoStep.cardId = source->getId();
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), source->getId());
         undoStep.data.insert(QStringLiteral("mode"), QStringLiteral("equip"));
         undoStep.data.insert(QStringLiteral("hostPlayer"), hostController->getPlayerId());
         undoStep.data.insert(QStringLiteral("hostCard"), host->getId());
@@ -471,11 +455,7 @@ public:
             !before->getZone()->getPlayer()) {
             return; // the board moved on, or it is already unattached: nothing to do
         }
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
-        undoStep.playerId = controller->getPlayerId();
-        undoStep.cardId = source->getId();
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), source->getId());
         undoStep.data.insert(QStringLiteral("mode"), QStringLiteral("unattach"));
         undoStep.data.insert(QStringLiteral("beforePlayer"), before->getZone()->getPlayer()->getPlayerId());
         undoStep.data.insert(QStringLiteral("beforeCard"), before->getId());
@@ -529,11 +509,7 @@ public:
                 continue;
             }
             const Server_Card *beforeCard = card->getParentCard();
-            ResolveUndoStep undoStep;
-            undoStep.kind = ResolveUndoStep::Handler;
-            undoStep.handler = kFamily;
-            undoStep.playerId = holder->getPlayerId();
-            undoStep.cardId = card->getId();
+            ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, holder->getPlayerId(), card->getId());
             undoStep.data.insert(QStringLiteral("mode"), QStringLiteral("playerstep"));
             undoStep.data.insert(QStringLiteral("hostPlayer"), host->getPlayerId());
             if (card->getEnchantedPlayerId() >= 0) {
@@ -891,7 +867,7 @@ public:
             }
             host = source;
             hostController = qobject_cast<Server_Player *>(sourceZone->getPlayer());
-            if (ctx.isLeaving && ctx.isLeaving(host)) {
+            if (ctx.leaving(host)) {
                 return QStringLiteral("%1 is leaving the battlefield; attach by hand").arg(nameOf(host));
             }
             return {};
@@ -919,7 +895,7 @@ public:
             return QStringLiteral("this names more than one permanent to attach to; attach it by hand");
         }
         host = hosts.first();
-        if (ctx.isLeaving && ctx.isLeaving(host)) {
+        if (ctx.leaving(host)) {
             return QStringLiteral("%1 is leaving the battlefield; attach by hand").arg(nameOf(host));
         }
         return {};
@@ -1155,9 +1131,8 @@ public:
         prompt.text = QStringLiteral("Choose a permanent to move the Auras to");
         QHash<QString, Server_Card *> hosts;
         QHash<QString, QList<EffectTarget>> movers;
-        for (Server_Card *card : table->getCards()) {
-            if (!serverrules::exists(card) || card == ctx.targetCard || card->getParentCard() ||
-                card->isOfferedTrigger() || card->getFaceDown() || (ctx.isLeaving && ctx.isLeaving(card))) {
+        for (Server_Card *card : effectsupport::livePermanentsOf(ctx, side)) {
+            if (card == ctx.targetCard || card->getParentCard() || card->isOfferedTrigger() || card->getFaceDown()) {
                 continue;
             }
             const rules::Match match = selector.matches(serverrules::factsOf(
@@ -1336,9 +1311,8 @@ public:
         prompt.text =
             linkSpec.hasChoiceTitle() ? linkSpec.choiceTitle() : QStringLiteral("Choose a permanent to attach");
         for (Server_Player *p : ctx.players) {
-            for (Server_Card *card : serverrules::permanentsOf(p)) {
-                if (card == fixed || (ctx.isLeaving && ctx.isLeaving(card)) || card->isOfferedTrigger() ||
-                    card->getFaceDown()) {
+            for (Server_Card *card : effectsupport::livePermanentsOf(ctx, p)) {
+                if (card == fixed || card->isOfferedTrigger() || card->getFaceDown()) {
                     continue;
                 }
                 if (sharesControllerWithHost) {
@@ -1419,13 +1393,10 @@ public:
         // A deferred RepeatEach pass skips expandLink, so its `Optional$ True` was not asked yet; ask now that a legal
         // choice exists (no pointless question when nothing can be attached).
         if (linkSpec.hasOptionalChoiceUnasked()) {
-            PromptSpec may;
-            may.kind = PromptSpec::Confirm;
-            may.responderId = chooser ? chooser->getPlayerId() : ctx.caster->getPlayerId();
             const QString desc = linkSpec.spellDescription().trimmed();
-            may.text = QStringLiteral("Do you want to %1?").arg(desc.isEmpty() ? QStringLiteral("attach") : desc);
-            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                           {QStringLiteral("no"), QStringLiteral("No")}};
+            const PromptSpec may = confirmPrompt(
+                chooser ? chooser->getPlayerId() : ctx.caster->getPlayerId(),
+                QStringLiteral("Do you want to %1?").arg(desc.isEmpty() ? QStringLiteral("attach") : desc));
             QStringList mayKeys;
             if (!ctx.ask || !ctx.ask(may, mayKeys)) {
                 return {}; // asked: the resolver reports the question
@@ -1465,8 +1436,7 @@ public:
             if (const QString reason = appendEquip(ctx, out, attach); !reason.isEmpty()) {
                 return reason;
             }
-            if (remembersAttached(link, ctx) && fixed->getParentCard() != chosen.card &&
-                !(ctx.isLeaving && ctx.isLeaving(fixed))) {
+            if (remembersAttached(link, ctx) && fixed->getParentCard() != chosen.card && !ctx.leaving(fixed)) {
                 rememberAttached(ctx, fixed);
             }
         }
@@ -1643,7 +1613,7 @@ public:
             }
             // Only a real attach is remembered: an already-attached or leaving card is a no-op.
             if (remembersAttached(link, ctx) && card->getParentCard() != host &&
-                !(ctx.isLeaving && (ctx.isLeaving(card) || ctx.isLeaving(host)))) {
+                !(ctx.leaving(card) || ctx.leaving(host))) {
                 rememberAttached(ctx, card);
             }
         }

@@ -43,7 +43,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -626,6 +626,30 @@ TEST_F(CommanderRulesTest, DeletingDamageCounterDropsMapping)
     EXPECT_EQ(playerB->getCommanderDamageCounterId(commander), -1);
 }
 
+// A seat corrects its own commander damage without a judge; lowering it gives the life back.
+TEST_F(CommanderRulesTest, ASeatLowersItsOwnCommanderDamageAndGetsTheLifeBack)
+{
+    startGame(true);
+    const Server_Card *commander = commanderOf(playerA);
+    const int damageId = playerB->getCommanderDamageCounterId(commander);
+    ASSERT_NE(damageId, -1);
+    GameEventStorage ges;
+    ASSERT_EQ(incCounter(playerB, damageId, 5, ges), Response::RespOk);
+    ASSERT_EQ(life(playerB), 35);
+
+    EXPECT_EQ(incCounter(playerB, damageId, -1, ges), Response::RespOk);
+    EXPECT_EQ(counterValue(playerB, damageId), 4);
+    EXPECT_EQ(life(playerB), 36);
+
+    ResponseContainer rc(0);
+    Command_SetCounter set;
+    set.set_counter_id(damageId);
+    set.set_value(0);
+    EXPECT_EQ(playerB->cmdSetCounter(set, rc, ges), Response::RespOk);
+    EXPECT_EQ(counterValue(playerB, damageId), 0);
+    EXPECT_EQ(life(playerB), 40);
+}
+
 TEST_F(CommanderRulesTest, NoCommandZoneWithoutCommanderRules)
 {
     startGame(false);
@@ -773,7 +797,7 @@ TEST_F(CommanderRulesTest, DesignationsAreExclusiveAndPassOnWhenHolderConcedes)
 {
     startGame(true, 3);
     Server_Player *active = activePlayer();
-    ASSERT_EQ(setDesignation(playerB, Command_SetDesignation::INITIATIVE, playerB->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(setDesignation(active, Command_SetDesignation::INITIATIVE, playerB->getPlayerId()), Response::RespOk);
     ASSERT_EQ(setDesignation(playerB, Command_SetDesignation::INITIATIVE, playerC->getPlayerId()), Response::RespOk);
     EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::INITIATIVE), playerC->getPlayerId());
 
@@ -789,7 +813,8 @@ TEST_F(CommanderRulesTest, DesignationsAreExclusiveAndPassOnWhenHolderConcedes)
 
     // A non-active holder conceding hands it to the active player.
     Server_Player *holder = playerC == activePlayer() ? playerB : playerC;
-    ASSERT_EQ(setDesignation(holder, Command_SetDesignation::INITIATIVE, holder->getPlayerId()), Response::RespOk);
+    ASSERT_EQ(setDesignation(activePlayer(), Command_SetDesignation::INITIATIVE, holder->getPlayerId()),
+              Response::RespOk);
     ASSERT_EQ(holder->cmdConcede(Command_Concede(), rc, ges), Response::RespOk);
     EXPECT_FALSE(game->getGameStarted()); // only one player left
 }

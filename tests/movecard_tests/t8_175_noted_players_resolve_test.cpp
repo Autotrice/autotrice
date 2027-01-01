@@ -41,7 +41,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -579,6 +579,9 @@ TEST_F(NotedPlayersResolveTest, SeizeTheSpotlightCoverageNoLongerRefuses)
     EXPECT_TRUE(all.isEmpty()) << all.join(",").toStdString();
 }
 
+namespace
+{
+
 class SeizeTest : public NotedPlayersResolveTest
 {
 protected:
@@ -611,6 +614,8 @@ protected:
         return zone(p, ZoneNames::TABLE)->getCards().size();
     }
 };
+
+} // namespace
 
 TEST_F(SeizeTest, FameStealsOneCreatureUntappedWithHasteAndFortuneDrawsAndMakesATreasure)
 {

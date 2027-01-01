@@ -41,7 +41,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -164,6 +164,7 @@ public:
     static Response::ResponseCode send(Server_Player *player, const GameCommand &command, GameEventStorage &ges)
     {
         ResponseContainer rc(0);
+        asJudgeIfBuried(player, command, ges);
         return player->processGameCommand(command, rc, ges);
     }
 

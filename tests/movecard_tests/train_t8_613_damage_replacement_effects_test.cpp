@@ -43,7 +43,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -344,6 +344,9 @@ std::string unsupportedReasons(const char *text)
         EXPECT_NE(unsupportedReasons(k##Name), std::string());                                                         \
     }
 
+namespace
+{
+
 STILL_MANUAL(BoneMask)
 STILL_MANUAL(Samite)
 STILL_MANUAL(Judgment)
@@ -353,6 +356,8 @@ TEST(T8613, PalmIsSupported)
 {
     EXPECT_EQ(unsupportedReasons(kPalm), std::string());
 }
+
+} // namespace
 
 // The generic shapes the cards are made of, without the chosen source, are supported.
 TEST(T8613, DigThenSelfExileTailIsASupportedBody)

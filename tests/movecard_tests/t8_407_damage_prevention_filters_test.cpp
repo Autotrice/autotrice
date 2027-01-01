@@ -39,7 +39,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -143,6 +143,7 @@ protected:
         Command_ResolveCard cmd;
         cmd.set_card_id(card ? card->getId() : 12345);
         ResponseContainer rc(0);
+        asJudgeIfBuried(player, cmd.card_id(), ges);
         return player->cmdResolveCard(cmd, rc, ges);
     }
 };
@@ -193,6 +194,7 @@ void chooseSource(Server_Game *game, Server_Player *caster, Server_Card *ward, c
     cmd.set_card_id(ward->getId());
     ResponseContainer rc(0);
     GameEventStorage ges;
+    asJudgeIfBuried(caster, cmd.card_id(), ges);
     ASSERT_EQ(caster->cmdResolveCard(cmd, rc, ges), Response::RespOk);
     ASSERT_NE(game->getPendingResolve(), nullptr);
     GameEventStorage done;

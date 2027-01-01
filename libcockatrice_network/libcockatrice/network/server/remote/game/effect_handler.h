@@ -395,6 +395,8 @@ struct EffectPlanContext
     /// top of the library is refused when another link would make those cards stale.
     bool libraryChangedBefore = false;
     bool libraryTouchedLater = false;
+    /// Another link of the resolve's chain comes after this one (set by the resolver while it plans each link).
+    bool linkFollows = false;
     /// P1b: the resolver may pause right after this link's effects and plan the next link against the board they
     /// leave (the chain is a plain list and this link runs unconditionally). A handler whose second half reads what
     /// its first half changed (a connive's discard reads the drawn card) returns that half as a continuation then.
@@ -680,9 +682,6 @@ void attachEnteredCard(GameEventStorage &ges,
 /// Emits Event_GameLogNotice::CARD_PARTIALLY_RESOLVED for @p card on the battlefield with manual follow-up @p reason.
 void emitManualEnterNotice(GameEventStorage &ges, int casterPlayerId, const Server_Card *card, const QString &reason);
 
-/// Why the server can't copy @p card (not on the battlefield, face down, a token or a copy, no script), or an empty
-/// string (effects/copy_permanent_handler.cpp).
-QString copyBlockReason(const rules::CardScriptLibrary &library, const Server_Card *card);
 /// t8-438b: a planned effect that creates @p amount token copies of the battlefield permanent @p copied under
 /// @p controller's control (Mirrormind Crown, Moonlit Meditation: "create that many tokens that are copies of equipped
 /// creature"). Null with @p reason set when the permanent can't be copied by the server.
@@ -691,15 +690,6 @@ std::shared_ptr<PlannedEffect> makeCopyTokensOfPermanent(const rules::CardScript
                                                          Server_Card *copied,
                                                          int amount,
                                                          QString *reason);
-/// Makes @p card, on @p controller's battlefield, a copy of the card named @p copiedName and appends the undo step
-/// (the Clone effect, and a card entering as a copy). @p exceptions (ETB-CLONE-MODS) makes its AddTypes, AddKeywords
-/// and SetPower/SetToughness part of the copiable values (CR 707.9); the undo step restores the previous ones.
-void applyCloneCopy(Server_Card *card,
-                    Server_Player *controller,
-                    const QString &copiedName,
-                    GameEventStorage &ges,
-                    QList<ResolveUndoStep> &undoSteps,
-                    const rules::CopySpec *exceptions = nullptr);
 /// Undo step for a temporary copy that @p card ended (its duration or its source's presence lapsed); undo puts the
 /// copy back when the resolve that ended it is taken back.
 ResolveUndoStep makeTempCopyEndedStep(const Server_Card *card, int playerId);

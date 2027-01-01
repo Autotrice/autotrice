@@ -38,7 +38,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -96,12 +96,11 @@ const char *kScripts[][2] = {
      "SVar:X:TriggerObjectsAttackers$CardPower\n"},
     {"brute", "Name:Test Brute\nManaCost:3 G\nTypes:Creature Beast\nPT:4/4\n"},
     // Aloy, Savior of Meridian: discover the greatest power among attacking artifact creatures.
-    {"aloy",
-     "Name:Test Aloy\nManaCost:3 G U\nTypes:Creature Human\nPT:2/3\n"
-     "T:Mode$ AttackersDeclared | ValidAttackers$ Artifact.Creature.YouCtrl | TriggerZones$ Battlefield | "
-     "Execute$ TrigDiscover\n"
-     "SVar:TrigDiscover:DB$ Discover | Num$ X\n"
-     "SVar:X:TriggerObjectsAttackers$GreatestCardPower\n"},
+    {"aloy", "Name:Test Aloy\nManaCost:3 G U\nTypes:Creature Human\nPT:2/3\n"
+             "T:Mode$ AttackersDeclared | ValidAttackers$ Artifact.Creature.YouCtrl | TriggerZones$ Battlefield | "
+             "Execute$ TrigDiscover\n"
+             "SVar:TrigDiscover:DB$ Discover | Num$ X\n"
+             "SVar:X:TriggerObjectsAttackers$GreatestCardPower\n"},
     {"artifact_bear", "Name:Test Artifact Bear\nManaCost:2\nTypes:Artifact Creature Construct\nPT:2/2\n"},
     {"giant", "Name:Test Giant\nManaCost:4 R R\nTypes:Creature Giant\nPT:6/6\n"},
     // TriggerObjectsAttackers$Valid still reads the full declaration list, not only ValidAttackers$ matches.

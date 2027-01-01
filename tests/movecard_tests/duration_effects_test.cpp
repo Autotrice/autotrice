@@ -43,7 +43,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 namespace
 {
 
@@ -167,6 +167,7 @@ protected:
         cmd.set_card_id(card->getId());
         ResponseContainer rc(0);
         GameEventStorage ges;
+        asJudgeIfBuried(player, cmd.card_id(), ges);
         return player->cmdResolveCard(cmd, rc, ges);
     }
 
@@ -666,6 +667,7 @@ TEST_F(DurationEffectsTest, ClientsAreToldWhenAnEmblemArrivesAndLeaves)
     auto run = [this](GameCommand command, QList<QStringList> &sent) {
         ResponseContainer rc(0);
         GameEventStorage ges;
+        asJudgeIfBuried(players[0], command, ges);
         const Response::ResponseCode code = players[0]->processGameCommand(command, rc, ges);
         for (const auto *item : ges.getGameEventList()) {
             const GameEvent &event = item->getGameEvent();

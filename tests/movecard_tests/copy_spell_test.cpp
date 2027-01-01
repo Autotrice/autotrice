@@ -57,7 +57,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-// RNG_Abstract *rng is provided by movecard_rng.cpp (this test is in grouped-tests.cmake).
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -125,10 +125,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name :
-         {"Test Bolt", "Test Twin", "Test Twin Instant", "Test Twin Instant", "Test Rite", "Test Twin Ctrl",
-          "Test Mimic", "Test Spirit Mimic", "Test Echo", "Test Gainer", "Test Resonator", "Test Herald", "Test Bear",
-          "Test Bear", "Test Bear", "Test Fork", "Test Chorus", "Test Growth", "Test Warden", "Test Bolt"}) {
+    for (const char *name : {"Test Bolt",      "Test Twin",   "Test Twin Instant", "Test Twin Instant", "Test Rite",
+                             "Test Twin Ctrl", "Test Mimic",  "Test Spirit Mimic", "Test Echo",         "Test Gainer",
+                             "Test Resonator", "Test Herald", "Test Bear",         "Test Bear",         "Test Bear",
+                             "Test Fork",      "Test Chorus", "Test Growth",       "Test Warden",       "Test Bolt"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -529,8 +529,10 @@ TEST_F(CopySpellTest, AbilityCopiesATriggeredAbility)
     ASSERT_EQ(offers(players[0]).size(), 2) << "the copied trigger is on the stack";
 
     const int before = life(players[0]);
-    for (Server_Card *offer : offers(players[0])) {
-        ASSERT_EQ(resolveCmd(players[0], offer), Response::RespOk);
+    // CR 405.5: the copy is above the original, so it resolves first.
+    const QList<Server_Card *> gained = offers(players[0]);
+    for (auto it = gained.crbegin(); it != gained.crend(); ++it) {
+        ASSERT_EQ(resolveCmd(players[0], *it), Response::RespOk);
     }
     EXPECT_EQ(life(players[0]), before + 2);
 }

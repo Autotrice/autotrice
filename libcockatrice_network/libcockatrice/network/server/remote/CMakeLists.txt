@@ -1,5 +1,7 @@
 set(HEADERS
     game/dump_zone_range.h
+    game/copy_origin.h
+    game/copy_origin_ptr.h
     game/effect_handler.h
     game/defined_resolver.h
     game/effect_support.h
@@ -51,6 +53,7 @@ set(HEADERS
     game/server_abilities.h
     game/server_mana.h
     game/server_cast_options.h
+    game/server_cast_preview.h
     game/server_granted_abilities.h
     game/server_keyword_statics.h
     game/server_lost_abilities.h
@@ -231,7 +234,9 @@ add_library(
   game/server_combat.cpp
   game/server_phasing.cpp
   game/server_exile_by.cpp
+  game/server_exiled_with.cpp
   game/server_combat_restrictions.cpp
+  game/server_cast_preview.cpp
   game/server_cast_restrictions.cpp
   game/server_cant_actions.cpp
   game/server_cant_target.cpp

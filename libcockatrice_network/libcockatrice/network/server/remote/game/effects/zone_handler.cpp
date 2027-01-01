@@ -28,6 +28,7 @@
 #include "../server_enter_event.h"
 #include "../server_etb_counters.h"
 #include "../server_exile_links.h"
+#include "../server_exiled_with.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_keyword_statics.h"
@@ -38,6 +39,7 @@
 #include "defined_choosers.h"
 #include "exiled_with.h"
 #include "library_moves.h"
+#include "notice_only_effect.h"
 #include "server_response_containers.h"
 
 #include <QPointer>
@@ -574,11 +576,12 @@ public:
     ExiledWithRecordEffect(Server_Game *_game,
                            Server_Card *_host,
                            int _hostZoneChanges,
+                           QString _exiledByCard,
                            Server_Player *_controller,
                            std::shared_ptr<QList<Server_Card *>> _before,
                            std::shared_ptr<QList<QPointer<Server_Card>>> _tokensBefore = nullptr)
-        : game(_game), host(_host), hostZoneChanges(_hostZoneChanges), controller(_controller),
-          before(std::move(_before)), tokensBefore(std::move(_tokensBefore))
+        : game(_game), host(_host), hostZoneChanges(_hostZoneChanges), exiledByCard(std::move(_exiledByCard)),
+          controller(_controller), before(std::move(_before)), tokensBefore(std::move(_tokensBefore))
     {
     }
 
@@ -586,8 +589,9 @@ public:
     {
         const auto record = [&](Server_Card *card) {
             ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, controller->getPlayerId(), -1);
-            undoStep.data.insert(QStringLiteral("exileLinkId"),
-                                 effecthandlers::addExiledWithRecord(game, host, hostZoneChanges, controller, card));
+            undoStep.data.insert(
+                QStringLiteral("exileLinkId"),
+                effecthandlers::addExiledWithRecord(game, host, hostZoneChanges, exiledByCard, controller, card));
             undoSteps.append(undoStep);
         };
         for (Server_Card *card : cardsInExile(game)) {
@@ -611,6 +615,7 @@ private:
     Server_Game *game;
     Server_Card *host;
     int hostZoneChanges;
+    QString exiledByCard;
     Server_Player *controller;
     std::shared_ptr<QList<Server_Card *>> before;
     std::shared_ptr<QList<QPointer<Server_Card>>> tokensBefore;
@@ -1713,37 +1718,6 @@ private:
     const char *reason;
 };
 
-/// Tells the caster when a ChangeZone target outside the named player's zone was skipped (CR 608.2b), naming the
-/// skipped card so a misdrawn arrow is visible instead of the spell silently doing less.
-class DroppedTargetNoticeEffect : public PlannedEffect
-{
-public:
-    DroppedTargetNoticeEffect(Server_Game *_game, Server_Player *_caster, QString _name, QString _reason)
-        : game(_game), caster(_caster), name(std::move(_name)), reason(std::move(_reason))
-    {
-    }
-
-    void execute(GameEventStorage &ges, QList<ResolveUndoStep> & /*undoSteps*/) override
-    {
-        if (!caster || reason.isEmpty()) {
-            return;
-        }
-        gaplog::noteResolveGap(game, QStringLiteral("partial:step-skipped"), name, {}, QStringLiteral("ChangeZone"),
-                               reason, QStringLiteral("resolve"));
-        Event_GameLogNotice notice;
-        notice.set_notice_type(Event_GameLogNotice::CARD_PARTIALLY_RESOLVED);
-        notice.set_card_name(name.toStdString());
-        notice.set_reason(reason.toStdString());
-        ges.enqueueGameEvent(notice, caster->getPlayerId());
-    }
-
-private:
-    Server_Game *game;
-    Server_Player *caster;
-    QString name;
-    QString reason;
-};
-
 PreMoveEnterItem makePreMoveEnterItem(Server_Card *card,
                                       Server_Player *controller,
                                       const QString &initialFace,
@@ -2411,8 +2385,10 @@ public:
                     std::make_shared<LeaveGraveyardEffect>(ctx.game, card, owner, QString(ZoneNames::EXILE), 0));
             }
         }
-        out.effects.append(std::make_shared<ExiledWithRecordEffect>(ctx.game, source, source->getZoneChanges(),
-                                                                    ctx.caster, before, tokensBefore));
+        out.effects.append(std::make_shared<ExiledWithRecordEffect>(
+            ctx.game, source, source->getZoneChanges(),
+            serverrules::linkedCardOfAbility(*ctx.library, ctx.spell, source).value_or(QString()), ctx.caster, before,
+            tokensBefore));
         const EffectHandler *setState = EffectHandlerRegistry::instance().find(QStringLiteral("SetState"));
         if (!setState) {
             return QStringLiteral("turning the card over is not available; craft by hand");
@@ -3258,11 +3234,7 @@ public:
                 const QString where = to == QLatin1String("Hand")          ? QStringLiteral("into your hand")
                                       : to == QLatin1String("Battlefield") ? QStringLiteral("onto the battlefield")
                                                                            : QStringLiteral("into your graveyard");
-                PromptSpec may;
-                may.kind = PromptSpec::Confirm;
-                may.text = QStringLiteral("Put %1 %2?").arg(names.join(QStringLiteral(", ")), where);
-                may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                               {QStringLiteral("no"), QStringLiteral("No")}};
+                const PromptSpec may = confirmPrompt(-1, QStringLiteral("Put %1 %2?").arg(names.join(QStringLiteral(", ")), where));
                 if (!ctx.ask) {
                     // nobody can be asked the "may" here: refused rather than planned as a decline
                     return QStringLiteral("zone:Imprinted.may-unasked: %1 may be moved; resolve it by hand")
@@ -3581,8 +3553,11 @@ public:
                         : QStringLiteral("%1 were outside the zone of the player this effect names and were skipped; "
                                          "change the arrows")
                               .arg(skipped.join(QStringLiteral(", ")));
-                out.effects.append(
-                    std::make_shared<DroppedTargetNoticeEffect>(ctx.game, ctx.caster, ctx.sourceLabel(), reason));
+                if (ctx.caster) {
+                    out.effects.append(std::make_shared<effecthandlers::NoticeOnlyEffect>(
+                        ctx.game, ctx.caster->getPlayerId(), ctx.sourceLabel(), QStringLiteral("ChangeZone"), reason,
+                        reason));
+                }
             }
             targets = kept;
         }
@@ -6238,11 +6213,8 @@ private:
             for (const Server_Card *card : std::as_const(cards)) {
                 names.append(card->getName());
             }
-            PromptSpec may;
-            may.kind = PromptSpec::Confirm;
-            may.text = QStringLiteral("Put %1 onto the battlefield?").arg(names.join(QStringLiteral(", ")));
-            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                           {QStringLiteral("no"), QStringLiteral("No")}};
+            const PromptSpec may =
+                confirmPrompt(-1, QStringLiteral("Put %1 onto the battlefield?").arg(names.join(QStringLiteral(", "))));
             QStringList keys;
             if (!ctx.ask || !ctx.ask(may, keys) || keys.value(0) != QLatin1String("yes")) {
                 return {};
@@ -7237,11 +7209,10 @@ effecthandlers::exiledWithSourceCards(const EffectPlanContext &ctx, QSet<const S
     }
     bool costRecorded = false;
     if (host) {
-        const int hostZoneChanges = effectsupport::zoneChangesAsSource(ctx.spell, host);
+        const serverrules::ExiledWithReader reader =
+            serverrules::exiledWithReaderOfAbility(ctx.game, ctx.library, ctx.spell, host);
         for (const EffectStatic &entry : ctx.game->getEffectStatics()) {
-            costRecorded =
-                costRecorded || (entry.exiledWith && entry.fromCost && serverrules::isEffectSource(entry, host) &&
-                                 entry.sourceZoneChanges == hostZoneChanges);
+            costRecorded = costRecorded || (entry.fromCost && serverrules::readsExiledWithRecord(reader, entry));
         }
     }
     // The reader's own face says how its card exiles, whatever the host is a copy of by now (CR 607.2a).
@@ -7286,7 +7257,9 @@ QString effecthandlers::planRecordingExile(const rules::ScriptAbility &link,
     out.effects.append(std::make_shared<ExileSnapshotEffect>(ctx.game, before, tokensBefore));
     const QString reason = planMove();
     out.effects.append(std::make_shared<ExiledWithRecordEffect>(
-        ctx.game, host, effectsupport::zoneChangesAsSource(ctx.spell, host), ctx.caster, before, tokensBefore));
+        ctx.game, host, effectsupport::zoneChangesAsSource(ctx.spell, host),
+        serverrules::linkedCardOfAbility(*ctx.library, ctx.spell, host).value_or(QString()), ctx.caster, before,
+        tokensBefore));
     return reason;
 }
 
@@ -7316,9 +7289,15 @@ bool effecthandlers::hostReadsExiledWith(const rules::CardScriptLibrary &library
                        [](const rules::CardFace &face) { return readsExiledWith(&face); });
 }
 
+bool effecthandlers::faceReadsExiledWith(const rules::CardFace *face)
+{
+    return readsExiledWith(face);
+}
+
 int effecthandlers::addExiledWithRecord(Server_Game *game,
                                         Server_Card *host,
                                         int hostZoneChanges,
+                                        const QString &exiledByCard,
                                         Server_Player *controller,
                                         Server_Card *card,
                                         bool fromCost)
@@ -7331,6 +7310,7 @@ int effecthandlers::addExiledWithRecord(Server_Game *game,
     entry.sourceSerial = host->getSerial();
     entry.exiledWith = true;
     entry.fromCost = fromCost;
+    entry.exiledByCard = exiledByCard;
     // The object whose ability this is, not what the host is now (CR 400.7, 607.2a).
     entry.sourceZoneChanges = hostZoneChanges;
     entry.duration = serverrules::Duration::permanent();
