@@ -19,6 +19,7 @@
 #include "../server_effect_statics.h"
 #include "../server_eval_cache.h"
 #include "../server_exile_links.h"
+#include "../server_exiled_with.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
 #include "../server_mutators.h"
@@ -390,10 +391,11 @@ public:
                Server_Card *_source,
                Server_Card *_other,
                QString _meldFace,
+               QString _meldedByCard,
                bool _tapped,
                bool _attacking)
         : game(_game), controller(_controller), source(_source), other(_other), meldFace(std::move(_meldFace)),
-          tapped(_tapped), attacking(_attacking)
+          meldedByCard(std::move(_meldedByCard)), tapped(_tapped), attacking(_attacking)
     {
     }
 
@@ -461,6 +463,7 @@ public:
         entry.sourceSerial = source->getSerial();
         entry.exiledWith = true;
         entry.melded = true;
+        entry.exiledByCard = meldedByCard;
         entry.sourceZoneChanges = source->getZoneChanges();
         entry.duration = serverrules::Duration::permanent();
         entry.remembered.append({other, other->getId(), ZoneNames::EXILE});
@@ -476,6 +479,7 @@ private:
     Server_Card *source;
     Server_Card *other;
     QString meldFace;
+    QString meldedByCard; ///< the card whose ability melds them (EffectStatic::exiledByCard)
     bool tapped;
     bool attacking;
 };
@@ -1390,8 +1394,10 @@ private:
         const auto isTrue = [&link](const char *key) {
             return link.flag(QString::fromLatin1(key), Qt::CaseInsensitive);
         };
-        out.effects.append(std::make_shared<MeldEffect>(ctx.game, ctx.caster, source, other, spec.meldName,
-                                                        isTrue("Tapped"), isTrue("Attacking")));
+        out.effects.append(std::make_shared<MeldEffect>(
+            ctx.game, ctx.caster, source, other, spec.meldName,
+            serverrules::linkedCardOfAbility(*ctx.library, ctx.spell, source).value_or(QString()), isTrue("Tapped"),
+            isTrue("Attacking")));
         return {};
     }
 

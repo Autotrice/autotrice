@@ -5,6 +5,7 @@
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_counter.h"
+#include "server_exiled_with.h"
 #include "server_game.h"
 #include "server_life_statics.h"
 #include "server_player.h"
@@ -178,7 +179,11 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
                 return true; // the source is gone from view: the ChangeZone link judges and refuses with its reason
             }
             int recorded = 0;
-            for (const Server_Card *card : serverrules::exiledWithHost(payer->getGame(), sourcePermanent)) {
+            const auto exiled = serverrules::exiledWithHost(payer->getGame(), library, sourcePermanent);
+            if (!exiled) {
+                return true; // the link refuses with its reason
+            }
+            for (const Server_Card *card : *exiled) {
                 const Server_CardZone *zone = card->getZone();
                 recorded += zone && zone->getName() == QLatin1String(ZoneNames::EXILE) ? 1 : 0;
             }

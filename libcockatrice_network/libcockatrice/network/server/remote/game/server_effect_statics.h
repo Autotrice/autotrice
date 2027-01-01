@@ -182,6 +182,10 @@ struct EffectStatic
     /// EXILED-WITH: this record was written by CostPayer for a card exiled to pay the host's own cost (so the host's
     /// cost exiles are known, not paid by hand).
     bool fromCost = false;
+    /// EXILED-WITH (CR 607.2a): the card whose ability exiled remembered[0], by its script's front face
+    /// (serverrules::linkedCardOfAbility). Not the host's name: the host may be, or have been, a copy of that card.
+    /// Empty: not known. Read only through serverrules::readsExiledWithRecord.
+    QString exiledByCard;
     /// KW-HAUNT: sourceCard is the creature remembered[0] haunts (the exiled card stays in exile). Kept while the
     /// haunting card sits in exile and the haunted creature is the same object on a battlefield; the `HauntedBy`
     /// selector reads it.
