@@ -319,7 +319,7 @@ struct CardRulesState
     bool attackMustAttack = false;
     QStringList attackGoadedByReported;
     bool attackMustAttackReported = false;
-    /// web#854: the mana summary clients were last told (ServerInfo_Card.mana, Event_CardEffectsChanged);
+    /// The mana summary clients were last told (ServerInfo_Card.mana, Event_CardEffectsChanged);
     /// manaReportedValid false: they were told none. Derived from the board by syncCardEffects. Z: any reset, leaving
     /// the battlefield, turning face down; R: mana; U: kept live.
     ManaSummary manaReported;

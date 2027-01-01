@@ -417,7 +417,7 @@ struct ManaTapResult
         Refused,     ///< nothing changed; `reason` says why
     } status = Refused;
     bool unsupported = false; ///< Refused because the server does not model it (the client may fall back)
-    ManaRefusal refusalKind = ManaRefusal::Other; ///< Refused: the kind of reason (web#854)
+    ManaRefusal refusalKind = ManaRefusal::Other; ///< Refused: the kind of reason
     QString reason;
     QStringList options;                     ///< letters to choose each mana from
     QList<ManaChoiceOption> detailedOptions; ///< per-option ability index and secondary effects (NeedsChoice)
@@ -456,7 +456,7 @@ struct ManaSource
 
 struct InspectedManaSource;
 
-/// web#854: what summary() asks check() for in place of a tap's answer. The dry run applies every check of the tap
+/// What summary() asks check() for in place of a tap's answer. The dry run applies every check of the tap
 /// except being (un)tapped and the pool paying the ability's own mana cost, asks nothing and changes nothing.
 struct ManaDryRun
 {
@@ -499,7 +499,7 @@ public:
                         ManaDryRun *dry = nullptr) const;
     /// Evaluates all activatable mana abilities on @p card when no specific abilityIndex was chosen.
     ManaTapResult checkAny(Server_Card *card, const QStringList &choice) const;
-    /// web#854: every mana ability of @p card as clients are told it, the free ones first, whether or not it is
+    /// Every mana ability of @p card as clients are told it, the free ones first, whether or not it is
     /// tapped. Nullopt (the server says nothing) unless card effects are automated, @p card is a face-up permanent on
     /// the battlefield and it has a script. A tapper caches board facts for this, so it serves one pass over a board
     /// that doesn't change.

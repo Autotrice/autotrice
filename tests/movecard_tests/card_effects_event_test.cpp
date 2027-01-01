@@ -369,7 +369,7 @@ TEST_F(CardEffectsEventTest, ACardThatComesBackStartsWithoutEffects)
     }
     forgetCounts();
     moveByCommand(players[0], bear, ZoneNames::TABLE);
-    // Its one entry is its mana summary (web#854); it has no effects.
+    // Its one entry is its mana summary; it has no effects.
     for (auto *ui : uis) {
         EXPECT_EQ(ui->entries, 1);
     }
@@ -399,7 +399,7 @@ TEST_F(CardEffectsEventTest, NothingIsSentWhileNothingChanges)
     for (auto *ui : uis) {
         EXPECT_EQ(ui->events, 0);
     }
-    // A permanent without effects is told only its own mana summary (web#854), and nothing else is told again.
+    // A permanent without effects is told only its own mana summary, and nothing else is told again.
     put(players[1], "Test Bear", ZoneNames::TABLE);
     for (auto *ui : uis) {
         EXPECT_EQ(ui->entries, 1);

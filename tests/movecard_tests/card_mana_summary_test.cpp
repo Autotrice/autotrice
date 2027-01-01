@@ -1,5 +1,5 @@
 /** @file card_mana_summary_test.cpp
- *  @brief web#854: the per-card mana summary (ServerInfo_Card.mana, Event_CardEffectsChanged) says what the server's
+ *  @brief The per-card mana summary (ServerInfo_Card.mana, Event_CardEffectsChanged) says what the server's
  *         mana rules would offer, follows the board, and matches what a rejoining client gets. Made-up cards, and real
  * Forge scripts (skipped without FORGE_CARDSFOLDER).
  *  @ingroup Tests
@@ -386,10 +386,10 @@ protected:
         return mana;
     }
 
-    /// web#854's "no second rule", both ways: a usable entry is one the tap takes, with the same colours and amount, a
-    /// refused one is one it refuses, and every ability the tap takes is shown as usable. @p pickedBonus: a
-    /// TapsForMana bonus rides on a colour the player picks, which the entry leaves out, so the tap may add more.
-    void expectSameAsTheTap(Server_Card *card, bool pickedBonus = false)
+    /// No second rule, both ways: a usable entry is one the tap takes, with the same colours and amount, a
+    /// refused one is one it refuses, and every ability the tap takes is shown as usable. @p bonus: the mana a
+    /// TapsForMana bonus adds that the entry leaves out; where the bonus asks for its colour, this answers it.
+    void expectSameAsTheTap(Server_Card *card, const QString &bonus = QString())
     {
         ASSERT_FALSE(card->getTapped());
         const std::string name = card->getName().toStdString();
@@ -410,7 +410,7 @@ protected:
             if (a.amount() == 0 && a.dynamic() && unpicked.status == ManaTapResult::NeedsChoice) {
                 continue; // what is picked decides the amount
             }
-            if (a.choose() && unpicked.status == ManaTapResult::NeedsChoice && !pickedBonus) {
+            if (a.choose() && unpicked.status == ManaTapResult::NeedsChoice && bonus.isEmpty()) {
                 EXPECT_EQ(sorted(unpicked.options.join(QString())), sorted(produces)) << name;
             }
             if (a.different_colors()) {
@@ -439,32 +439,24 @@ protected:
             }
             if (picks.isEmpty()) {
                 // A replacement that fixes the colour (Contamination) leaves the tap asking: any answer adds that.
-                picks << (unpicked.status == ManaTapResult::NeedsChoice && !pickedBonus ? unpicked.options.first()
-                                                                                        : QString());
+                picks << (unpicked.status == ManaTapResult::NeedsChoice && bonus.isEmpty() ? unpicked.options.first()
+                                                                                           : QString());
             }
             for (const QString &pick : std::as_const(picks)) {
                 QStringList choice;
                 for (int n = 0; !pick.isEmpty() && n < (a.combination() ? a.amount() : 1); ++n) {
                     choice << pick;
                 }
-                const ManaTapResult tap = tapper.check(card, a.ability_index(), choice, key);
-                if (pickedBonus && tap.status == ManaTapResult::NeedsChoice) {
-                    continue; // the bonus's own colour is asked for
+                ManaTapResult tap = tapper.check(card, a.ability_index(), choice, key);
+                if (!bonus.isEmpty() && tap.status == ManaTapResult::NeedsChoice) {
+                    EXPECT_TRUE(tap.options.contains(bonus)) << name; // the bonus's own colour is asked for
+                    choice << bonus;
+                    tap = tapper.check(card, a.ability_index(), choice, key);
                 }
                 ASSERT_EQ(tap.status, ManaTapResult::Done) << name << " " << pick.toStdString() << ": "
                                                            << a.ShortDebugString() << " " << tap.reason.toStdString();
                 const QString told = a.choose() ? pick.repeated(a.amount()) : produces.repeated(a.amount());
-                QString added = tap.produced;
-                if (pickedBonus) {
-                    for (const QChar letter : told) {
-                        const int at = static_cast<int>(added.indexOf(letter));
-                        EXPECT_GE(at, 0) << name << ": " << tap.produced.toStdString() << " lacks "
-                                         << told.toStdString();
-                        added.remove(at, at >= 0 ? 1 : 0);
-                    }
-                } else {
-                    EXPECT_EQ(sorted(added), sorted(told)) << name << ": " << a.ShortDebugString();
-                }
+                EXPECT_EQ(sorted(tap.produced), sorted(told + bonus)) << name << ": " << a.ShortDebugString();
             }
         }
         for (int i = 0; i < 4; ++i) {
@@ -502,7 +494,7 @@ protected:
         return {};
     }
 
-    /// Each usable ability shown for @p card is one checkAny() offers for it (web#854's "no second rule").
+    /// Each usable ability shown for @p card is one checkAny() offers for it.
     void expectOfferedByCheckAny(Server_Card *card)
     {
         ASSERT_FALSE(card->getTapped());
@@ -1145,7 +1137,7 @@ TEST_F(CardManaSummaryForgeTest, ABonusWithItsOwnColourPickIsLeftOut)
     EXPECT_FALSE(only(forest).choose());
     EXPECT_TRUE(only(forest).dynamic());
     EXPECT_EQ(only(forest).refusal(), ServerInfo_CardMana::NONE);
-    expectSameAsTheTap(forest, true);
+    expectSameAsTheTap(forest, "R");
 }
 
 TEST_F(CardManaSummaryForgeTest, APickedColourBesideAFixedBonusSaysTheAbilitysOwnMana)
@@ -1160,7 +1152,7 @@ TEST_F(CardManaSummaryForgeTest, APickedColourBesideAFixedBonusSaysTheAbilitysOw
     EXPECT_EQ(only(tower).amount(), 1);
     EXPECT_TRUE(only(tower).choose());
     EXPECT_TRUE(only(tower).dynamic());
-    expectSameAsTheTap(tower, true);
+    expectSameAsTheTap(tower, "G");
 }
 
 TEST_F(CardManaSummaryTest, AnAbilityThatNeedsDifferentColoursSaysSo)
@@ -1187,10 +1179,16 @@ TEST_F(CardManaSummaryForgeTest, EverySummaryAgreesWithTheTap)
           "Test Bear",   "Test Tower",  "Test Ring",    "Test Drawland", "Test Nugget",    "Test Vault",
           "Test Spy",    "Test Twin",   "Test Front",   "Test Steppe",   "Test Grove",     "Test Blank",
           "Test Grant",  "Wild Growth", "Test Vessel"}) {
-        Server_Card *card = onTable(name);
-        ASSERT_NE(card, nullptr);
-        if (uis[0]->shown.contains(keyOf(card))) {
-            cards.append(card);
+        cards.append(onTable(name));
+        ASSERT_NE(cards.last(), nullptr);
+    }
+    // Only these have nothing to say; any other card without mana is a summary gone missing.
+    const QStringList silent = {"Test Blank"};
+    for (Server_Card *card : QList<Server_Card *>(cards)) {
+        const bool shown = uis[0]->shown.contains(keyOf(card));
+        EXPECT_EQ(shown, !silent.contains(card->getName())) << card->getName().toStdString();
+        if (!shown) {
+            cards.removeOne(card);
         }
     }
     cards.append(put(players[0], "Test Elf", ZoneNames::TABLE)); // summoning sick

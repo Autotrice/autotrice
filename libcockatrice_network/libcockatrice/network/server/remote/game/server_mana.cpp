@@ -2663,7 +2663,7 @@ QString inWubrgcOrder(const QString &letters)
     return ordered;
 }
 
-/// web#854: whether anything in play could change or add to what a tap makes (a `ProduceMana` replacement or a
+/// Whether anything in play could change or add to what a tap makes (a `ProduceMana` replacement or a
 /// TapsForMana bonus). Without one, summary() has no need to work through them card by card.
 bool anyTapModifier(Server_Game *game, const rules::CardScriptLibrary &library)
 {

@@ -1,6 +1,6 @@
 syntax = "proto2";
 
-// What a battlefield permanent can add, as the server's mana rules see it (web#854). Sent only in games with
+// What a battlefield permanent can add, as the server's mana rules see it. Sent only in games with
 // automated card effects, and only for face-up permanents on the battlefield.
 //
 // The summary ignores the mana pool: mana abilities may be activated while paying for one another (CR 605.3a), so an

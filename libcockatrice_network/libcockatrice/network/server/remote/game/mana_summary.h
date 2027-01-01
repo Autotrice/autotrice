@@ -19,7 +19,7 @@ enum class ManaRefusal
     Other = 6,
 };
 
-/// One mana ability of a battlefield permanent: ServerInfo_CardMana::Ability in Qt types (web#854).
+/// One mana ability of a battlefield permanent: ServerInfo_CardMana::Ability in Qt types.
 struct ManaSummaryAbility
 {
     int abilityIndex = -1;

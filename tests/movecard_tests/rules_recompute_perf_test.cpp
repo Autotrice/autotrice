@@ -1436,7 +1436,7 @@ TEST_F(RulesRecomputePerfTest, ActivationRestrictionsAreTheSameCachedAndUncached
     EXPECT_EQ(forbidden(false), forbidden(true));
 }
 
-// web#854: the mana summaries of 800 permanents, half of them mana sources: a recompute that changes nothing sends
+// The mana summaries of 800 permanents, half of them mana sources: a recompute that changes nothing sends
 // nothing and stays within the limit above.
 TEST_F(RulesRecomputePerfTest, ManaSummariesOnAnEightHundredPermanentBoard)
 {
@@ -1461,8 +1461,9 @@ TEST_F(RulesRecomputePerfTest, ManaSummariesOnAnEightHundredPermanentBoard)
     }
     std::cerr << "[PERF] 800 permanents, 400 mana sources, quiet recompute: " << quietMs << " ms" << std::endl;
     if (kTimeAndSizeHold) {
-        // 170 to 200 ms idle and up to 460 ms on a loaded machine in an MSVC Debug build; the Release build CI runs is
-        // several times faster. Without the walk's shared facts it took about 1.5 s in Debug, which still fails.
+        // 170 to 315 ms locally in an MSVC Debug build, and up to 460 ms seen on a loaded machine; the Release build CI
+        // runs is several times faster. Without the walk's shared facts it took about 1.5 s in Debug, which still
+        // fails.
         EXPECT_LT(quietMs, 600.0);
     }
 }
