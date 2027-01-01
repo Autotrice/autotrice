@@ -497,6 +497,7 @@ int removeCounters(GameEventStorage &ges,
     ResolveUndoStep step;
     step.kind = ResolveUndoStep::CardCounter;
     step.playerId = controller->getPlayerId();
+    step.counterIdExact = true;
     if (zone->getName() != QLatin1String(ZoneNames::TABLE)) {
         step.counterZone = zone->getName(); // undo finds a card outside the battlefield there
     }
