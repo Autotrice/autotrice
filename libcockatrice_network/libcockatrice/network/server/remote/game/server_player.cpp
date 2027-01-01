@@ -3205,20 +3205,10 @@ void Server_Player::setSpeed(int value, GameEventStorage &ges)
     }
 }
 
-void Server_Player::raiseSpeed(int value, GameEventStorage &ges)
-{
-    const int before = getSpeed();
-    setSpeed(value, ges);
-    if (getSpeed() != before) {
-        // Inside a resolve the rise is undone with it; elsewhere the command's snapshot entry takes it back.
-        game->recordUndoStep(effecthandlers::speedStep(playerId, before, getSpeed()));
-    }
-}
-
 void Server_Player::startYourEngines(GameEventStorage &ges)
 {
     if (game->getAutomateCardEffects() && getSpeed() == 0) {
-        raiseSpeed(1, ges);
+        setSpeed(1, ges);
     }
 }
 
@@ -3238,7 +3228,7 @@ void Server_Player::noteLifeLost(int amount, GameEventStorage &ges)
     if (speed >= 1 && speed < MAX_SPEED) {
         turnPlayer->speedRaisedTurn = game->getTurnNumber();
         turnPlayer->speedRaisedTo = speed + 1;
-        turnPlayer->raiseSpeed(speed + 1, ges);
+        turnPlayer->setSpeed(speed + 1, ges);
     }
 }
 

@@ -36,7 +36,11 @@ public:
     {
         for (const Change &change : changes) {
             change.player->setSpeed(change.after, ges);
-            undoSteps.append(effecthandlers::speedStep(change.player->getPlayerId(), change.before, change.after));
+            ResolveUndoStep step = effecthandlers::handlerStep(kFamily, -1, -1);
+            step.data.insert(QStringLiteral("player"), change.player->getPlayerId());
+            step.data.insert(QStringLiteral("before"), change.before);
+            step.data.insert(QStringLiteral("after"), change.after);
+            undoSteps.append(step);
         }
     }
 
@@ -115,15 +119,6 @@ public:
 };
 
 } // namespace
-
-ResolveUndoStep effecthandlers::speedStep(int playerId, int before, int after)
-{
-    ResolveUndoStep step = handlerStep(kFamily, -1, -1);
-    step.data.insert(QStringLiteral("player"), playerId);
-    step.data.insert(QStringLiteral("before"), before);
-    step.data.insert(QStringLiteral("after"), after);
-    return step;
-}
 
 std::shared_ptr<const EffectHandler> effecthandlers::makeChangeSpeedHandler()
 {

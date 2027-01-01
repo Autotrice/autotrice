@@ -623,9 +623,6 @@ void notice(GameEventStorage &ges,
             const char *zone = nullptr);
 /// A Handler undo step for @p family on one card (the shared header every handler step starts with).
 ResolveUndoStep handlerStep(const QString &family, int playerId, int cardId);
-/// The ChangeSpeed Handler step for @p playerId's speed going from @p before to @p after (CR 702.179): the one record
-/// of a speed change, whether a ChangeSpeed effect made it or the player's own speed rose (Server_Player::raiseSpeed).
-ResolveUndoStep speedStep(int playerId, int before, int after);
 /// Adds end-of-turn buffs and appends the Handler undo step that removes exactly them again (addedBuffs). The step
 /// names the first buff's player and card; @p buffs must not be empty.
 ResolveUndoStep &addBuffsWithUndo(Server_Game *game,
