@@ -10,6 +10,11 @@
 #include "../effect_support_replacement_gates.h"
 #include "resolve_internal.h"
 
+#include <libcockatrice/rules/link_builder.h>
+#include <libcockatrice/rules/link_specs/fight_link_spec.h>
+#include <libcockatrice/rules/link_specs/resolve_segment_link_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
+
 using namespace resolveinternal;
 
 namespace resolveinternal
@@ -316,8 +321,8 @@ QString runResolveSegment(SegmentContext &seg,
     handlerContext.dealDamage = [&](const QList<EffectPlanContext::DamageBatchHit> &batch,
                                     const rules::ScriptAbility &link, QList<Step> &out, bool &asking) -> QString {
         damage.beginLink(link);
-        damage.excessSVar = link.param(QStringLiteral("ExcessSVar")).trimmed();
-        damage.excessSVarCondition = link.param(QStringLiteral("ExcessSVarCondition")).trimmed();
+        damage.excessSVar = rules::FightLinkSpec(link).excessSVar().trimmed();
+        damage.excessSVarCondition = rules::FightLinkSpec(link).excessSVarCondition().trimmed();
         damage.excessDamageTo.clear();
         damage.excessDamageCondition.clear();
         damage.dealExcessToPlayer = nullptr;
@@ -513,8 +518,9 @@ QString runResolveSegment(SegmentContext &seg,
     // t8-763: a trigger cost that picks which source to sacrifice makes that card the `Sacrificed` one.
     const bool picksPayment =
         std::any_of(supportedLinks.cbegin(), supportedLinks.cend(), [](const rules::ScriptAbility &link) {
-            const rules::DefinedSpec defined = rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")));
-            return link.api == QLatin1String("Sacrifice") && link.has(QStringLiteral("Amount")) &&
+            const rules::ResolveSegmentLinkSpec linkSpec{link};
+            const rules::DefinedSpec defined = rules::DefinedSpec::parse(linkSpec.defined());
+            return link.api == QLatin1String("Sacrifice") && linkSpec.hasAmount() &&
                    defined.kind == rules::DefinedSpec::Kind::TriggeredSource && defined.plural;
         });
     if (paidSacrificed || paidDiscarded || usesResolveRefs()) {
@@ -779,10 +785,8 @@ QString runResolveSegment(SegmentContext &seg,
             if (candidate.api != QLatin1String("Fight")) {
                 return false;
             }
-            QStringList pieces = candidate.param(QStringLiteral("Defined")).split(QStringLiteral(" & "));
-            for (QString &piece : pieces) {
-                piece = piece.trimmed();
-            }
+            QStringList pieces = rules::splitTrimmed(rules::ResolveSegmentLinkSpec(candidate).defined(),
+                                                     QStringLiteral(" & "), Qt::KeepEmptyParts);
             pieces.sort();
             return pieces == QStringList{QStringLiteral("Imprinted"), QStringLiteral("Remembered")};
         };
@@ -800,12 +804,13 @@ QString runResolveSegment(SegmentContext &seg,
                     if (one.api == QLatin1String("Cleanup")) {
                         continue;
                     }
-                    if (one.has(QStringLiteral("ConditionCheckSVar")) || one.has(QStringLiteral("ConditionDefined"))) {
+                    if (rules::ResolveSegmentLinkSpec(one).hasConditionCheckSVar() ||
+                        rules::ResolveSegmentLinkSpec(one).hasConditionDefined()) {
                         tokenFight = false;
                         break;
                     }
                     if (one.api == QLatin1String("Token") &&
-                        one.param(QStringLiteral("RememberTokens")).trimmed() == QLatin1String("True")) {
+                        rules::ResolveSegmentLinkSpec(one).rememberTokens().trimmed() == QLatin1String("True")) {
                         ++tokens;
                     } else if (isImprintedRememberedFight(one)) {
                         ++fights;
@@ -1084,11 +1089,11 @@ QString runResolveSegment(SegmentContext &seg,
     QList<rules::ScriptAbility> armCleanups;
     const auto applyCleanup = [&](const rules::ScriptAbility &cleanup) {
         // T8-675: a spell has no stored memory, so what nothing remembered is known to be empty (Whirlpool Whelm).
-        if (cleanup.param(QStringLiteral("EmptyRemembered")) == QLatin1String("True") && !sourcePermanent &&
+        if (rules::ResolveSegmentLinkSpec(cleanup).emptyRemembered() == QLatin1String("True") && !sourcePermanent &&
             !remembered.produced) {
             remembered.cleared = true;
         }
-        if (cleanup.param(QStringLiteral("ClearRemembered")).trimmed() == QLatin1String("True")) {
+        if (rules::ResolveSegmentLinkSpec(cleanup).clearRemembered().trimmed() == QLatin1String("True")) {
             remembered.cleared = true;
             remembered.cards.clear();
             remembered.lkiFacts.clear();
@@ -1103,15 +1108,16 @@ QString runResolveSegment(SegmentContext &seg,
             remembered.playersProduced = false;
             remembered.damageSkipped = false;
         }
-        if (cleanup.param(QStringLiteral("ClearNamedCard")).trimmed() == QLatin1String("True") && sourcePermanent &&
-            sourcePermanent->getZone() && sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+        if (rules::ResolveSegmentLinkSpec(cleanup).clearNamedCard().trimmed() == QLatin1String("True") &&
+            sourcePermanent && sourcePermanent->getZone() &&
+            sourcePermanent->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
             // The name a permanent chose ends with the resolve: forget it (and its annotation line) for the next one.
             Step step{Step::Handler, {}, 0};
             step.effect = effecthandlers::makeClearNameEffect(sourcePermanent);
             steps.append(step);
             ++supportedEffects;
         }
-        if (cleanup.param(QStringLiteral("ClearImprinted")).trimmed() == QLatin1String("True")) {
+        if (rules::ResolveSegmentLinkSpec(cleanup).clearImprinted().trimmed() == QLatin1String("True")) {
             // The source permanent keeps what earlier activations imprinted (and this resolve's dig adds more
             // when the plan runs), so a clear drops those too: a later activation must not offer them again.
             QList<Server_Card *> forgetImprint = remembered.imprinted;
@@ -1204,7 +1210,7 @@ QString runResolveSegment(SegmentContext &seg,
         // seeks into the hand isn't there yet and would stay behind.
         if (const rules::ScriptAbility &sweep = supportedLinks.at(linkIndex);
             sweep.api == QLatin1String("ChangeZoneAll") &&
-            sweep.param(QStringLiteral("Origin")).contains(QLatin1String("Hand"))) {
+            rules::ResolveSegmentLinkSpec(sweep).origin().contains(QLatin1String("Hand"))) {
             for (int earlier = seg.startLinkIndex; earlier < linkIndex; ++earlier) {
                 const QString &added = supportedLinks.at(earlier).api;
                 if (added == QLatin1String("Seek") || added == QLatin1String("MakeCard")) {
@@ -1284,7 +1290,7 @@ QString runResolveSegment(SegmentContext &seg,
             if (rules::UnlessSpec::parse(lateLink, &lateState.expandedSvars).payer ==
                 rules::UnlessSpec::Payer::Targeted) {
                 QList<Target> found = linkTargets.value(linkIndex);
-                if (found.isEmpty() && !lateLink.has(QStringLiteral("ValidTgts"))) {
+                if (found.isEmpty() && !rules::ResolveSegmentLinkSpec(lateLink).hasValidTgts()) {
                     found = latestTargets;
                 }
                 if (found.size() == 1) {
@@ -1500,7 +1506,8 @@ QString runResolveSegment(SegmentContext &seg,
         // arm, #3941), so the plan pauses here; where it can't (no pausing allowed, a repeat pass, a no-op link), the
         // Branch stays manual with the old reason.
         QString branchArmWrittenBy;
-        if (!steps.isEmpty() && link.has(rules::BranchPlan::sideKey()) && !branchTags.contains(linkIndex)) {
+        if (!steps.isEmpty() && rules::ResolveSegmentLinkSpec(link).hasNamed(rules::BranchPlan::sideKey()) &&
+            !branchTags.contains(linkIndex)) {
             bool armsBefore = false;
             rules::linkfacts::Writes written;
             QString firstWriter;
@@ -1513,9 +1520,9 @@ QString runResolveSegment(SegmentContext &seg,
                 written.add(before);
             }
             if (!armsBefore && written.any) {
-                rules::ScriptAbility probe = rules::ScriptAbility::parse(QStringLiteral("DB$ Branch"));
+                rules::ScriptAbility probe = rules::LinkBuilder::db("Branch").build();
                 probe.params.append({QStringLiteral("BranchConditionSVar"),
-                                     link.param(QStringLiteral("ConditionCheckSVar")).trimmed()});
+                                     rules::ResolveSegmentLinkSpec(link).conditionCheckSVar().trimmed()});
                 // liveSvars, not face.svars: a value an earlier link stored (ExcessSVar$, StoreSVar$) is worked out
                 // when that link is planned, so it already holds the result (the excess of the planned damage) and no
                 // step changes it. The card's own SVars don't name it, so it would read as unknown.
@@ -1540,10 +1547,10 @@ QString runResolveSegment(SegmentContext &seg,
                                   "ask; resolve it by hand");
         }
         if (!steps.isEmpty() && allowPause && !isNoOpLink) {
-            const QString definedParam = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
-            const bool targetedLink = link.has(QStringLiteral("ValidTgts"));
-            const bool hasGate = link.has(QStringLiteral("ConditionCheckSVar")) ||
-                                 link.has(QStringLiteral("OrOtherConditionSVarCompare")) ||
+            const QString definedParam = rules::ResolveSegmentLinkSpec(link).defined(QStringLiteral("You")).trimmed();
+            const bool targetedLink = rules::ResolveSegmentLinkSpec(link).hasValidTgts();
+            const bool hasGate = rules::ResolveSegmentLinkSpec(link).hasConditionCheckSVar() ||
+                                 rules::ResolveSegmentLinkSpec(link).hasOrOtherConditionSVarCompare() ||
                                  rules::LinkGate::parse(linkGates.at(linkIndex)).present;
             bool shouldPause = false;
             if (api == QLatin1String("Scry") || api == QLatin1String("Surveil")) {
@@ -1552,10 +1559,10 @@ QString runResolveSegment(SegmentContext &seg,
             } else if (api == QLatin1String("GenericChoice")) {
                 // REVEAL-THEN-CHOICE: the choosers are asked once the reveal before this link has run.
                 shouldPause = true;
-            } else if (api == QLatin1String("Connive") && link.has(QStringLiteral("ConniveStage"))) {
+            } else if (api == QLatin1String("Connive") && rules::ResolveSegmentLinkSpec(link).hasConniveStage()) {
                 shouldPause =
                     true; // CY3: the discard half of a connive whose draw was replaced, asked on the live hand
-            } else if (api == QLatin1String("SetState") && link.has(QStringLiteral("TurnUpStage"))) {
+            } else if (api == QLatin1String("SetState") && rules::ResolveSegmentLinkSpec(link).hasTurnUpStage()) {
                 shouldPause = true; // the revealed card is shown before the caster is asked to turn it up
             } else if ((api == QLatin1String("Discard") || api == QLatin1String("Sacrifice")) &&
                        rules::pausedPick(link, &face.svars)) {
@@ -1570,7 +1577,7 @@ QString runResolveSegment(SegmentContext &seg,
                     const QList<Target> savedParent = parentTargets;
                     Server_Player *savedCtrl = targetedController;
                     Server_Player *savedOwn = targetedOwner;
-                    if (!link.has(QStringLiteral("ValidTgts"))) {
+                    if (!rules::ResolveSegmentLinkSpec(link).hasValidTgts()) {
                         parentTargets = latestTargets;
                     }
                     const QString prevRefusal = definedRefusal;
@@ -1681,36 +1688,40 @@ QString runResolveSegment(SegmentContext &seg,
         if (linkShufflesLibrary(link)) {
             libraryShuffled = true; // a later link reading a library is planned after this shuffle runs
         }
-        if (!link.has(QStringLiteral("ValidTgts"))) {
+        if (!rules::ResolveSegmentLinkSpec(link).hasValidTgts()) {
             parentTargets = latestTargets; // an untargeted link's parent is the latest targeted link
             // "Choose up to one target ... create a token that's a copy of it" with no target chosen: nothing to copy.
             // A chain that never targets anything still reaches the handler, which refuses it.
             const bool copiesEarlierTarget =
                 (api == QLatin1String("CopyPermanent") || api == QLatin1String("Clone")) &&
-                link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Targeted");
+                rules::ResolveSegmentLinkSpec(link).defined().trimmed() == QLatin1String("Targeted");
             if (copiesEarlierTarget && parentTargets.isEmpty() && chainTargets.isEmpty() &&
                 std::any_of(supportedLinks.cbegin(), supportedLinks.cbegin() + linkIndex,
-                            [](const rules::ScriptAbility &each) { return each.has(QStringLiteral("ValidTgts")); })) {
+                            [](const rules::ScriptAbility &each) {
+                                return rules::ResolveSegmentLinkSpec(each).hasValidTgts();
+                            })) {
                 choiceResolvedToNoOp = true;
                 continue;
             }
             // "Exile up to one target ... return that card": with no target chosen, the delayed trigger has no card
             // or owner to carry and is not set up.
-            const QString delayedRemember = link.param(QStringLiteral("RememberObjects"));
+            const QString delayedRemember = rules::ResolveSegmentLinkSpec(link).rememberObjects();
             const bool delayedNeedsTarget =
                 api == QLatin1String("DelayedTrigger") &&
                 (delayedRemember.contains(QLatin1String("Targeted")) ||
                  delayedRemember.contains(QLatin1String("Remembered")) ||
                  delayedRemember.contains(QLatin1String("ParentTarget")) ||
-                 link.param(QStringLiteral("ValidPlayer")).contains(QLatin1String("IsTriggerRemembered")));
+                 rules::ResolveSegmentLinkSpec(link).validPlayer().contains(QLatin1String("IsTriggerRemembered")));
             if (delayedNeedsTarget && parentTargets.isEmpty() && chainTargets.isEmpty() &&
                 std::any_of(supportedLinks.cbegin(), supportedLinks.cbegin() + linkIndex,
-                            [](const rules::ScriptAbility &each) { return each.has(QStringLiteral("ValidTgts")); })) {
+                            [](const rules::ScriptAbility &each) {
+                                return rules::ResolveSegmentLinkSpec(each).hasValidTgts();
+                            })) {
                 choiceResolvedToNoOp = true;
                 continue;
             }
         }
-        if (link.has(QStringLiteral("ValidTgts"))) {
+        if (rules::ResolveSegmentLinkSpec(link).hasValidTgts()) {
             // TGT-LINKS: this link acts on its own targets; one with none left does nothing.
             allTargets = linkTargets.value(linkIndex);
             parentTargets = latestTargets;
@@ -1754,14 +1765,14 @@ QString runResolveSegment(SegmentContext &seg,
             const bool resolveHasTargets = std::any_of(linkTargets.cbegin(), linkTargets.cend(),
                                                        [](const QList<Target> &each) { return !each.isEmpty(); });
             const bool actsWithoutTargets =
-                namesItselfBesideTargets(link) && !link.has(QStringLiteral("UnlessCost")) &&
+                namesItselfBesideTargets(link) && !rules::ResolveSegmentLinkSpec(link).hasUnlessCost() &&
                 (resolveHasTargets || (droppedTargets.isEmpty() && card->getVanishedTargets() == 0));
             if (allTargets.isEmpty() && !actsWithoutTargets) {
                 choiceResolvedToNoOp = true; // an amount that worked out to no targets: a resolution that does nothing
                 // A Manifest that remembers its cards with no target player remembers nothing: the set is known
                 // (empty), so a later `Remembered$Amount` link reads 0 instead of an unknown amount.
                 if (api == QLatin1String("Manifest") &&
-                    link.param(QStringLiteral("RememberManifested")).trimmed() == QLatin1String("True")) {
+                    rules::ResolveSegmentLinkSpec(link).rememberManifested().trimmed() == QLatin1String("True")) {
                     remembered.produced = true;
                 }
                 // Up to one target with none chosen: nothing is removed and the remembered total is 0.
@@ -1772,7 +1783,7 @@ QString runResolveSegment(SegmentContext &seg,
                 // An up-to target link that remembers what it targets/affects remembers nothing: the set is known
                 // (empty), so a later `ConditionDefined$ Remembered` reads 0 instead of an unknown memory.
                 bool remembersNothing = false;
-                bool imprintsNothing = link.has(QStringLiteral("ImprintCards"));
+                bool imprintsNothing = rules::ResolveSegmentLinkSpec(link).hasImprintCards();
                 for (const auto &param : link.params) {
                     if (param.second.trimmed() == QLatin1String("True")) {
                         if (param.first.startsWith(QLatin1String("Remember"))) {
@@ -1783,7 +1794,7 @@ QString runResolveSegment(SegmentContext &seg,
                         }
                     }
                 }
-                if (link.has(QStringLiteral("RememberObjects"))) {
+                if (rules::ResolveSegmentLinkSpec(link).hasRememberObjects()) {
                     remembersNothing = true;
                 }
                 if (remembersNothing || imprintsNothing) {
@@ -1804,12 +1815,13 @@ QString runResolveSegment(SegmentContext &seg,
         // t8-601: a head Effect with no target of its own that remembers `Targeted` names the target the next
         // targeting link of the chain chose (all targets are chosen before the first link runs).
         QList<Target> effectParentTargets = parentTargets;
-        if (effectParentTargets.isEmpty() && api == QLatin1String("Effect") && !link.has(QStringLiteral("ValidTgts"))) {
-            const QString remembered = link.param(QStringLiteral("RememberObjects")).trimmed();
+        if (effectParentTargets.isEmpty() && api == QLatin1String("Effect") &&
+            !rules::ResolveSegmentLinkSpec(link).hasValidTgts()) {
+            const QString remembered = rules::ResolveSegmentLinkSpec(link).rememberObjects().trimmed();
             if (remembered == QLatin1String("Targeted") || remembered == QLatin1String("ParentTarget") ||
-                link.param(QStringLiteral("ImprintCards")).trimmed() == QLatin1String("Targeted")) {
+                rules::ResolveSegmentLinkSpec(link).imprintCards().trimmed() == QLatin1String("Targeted")) {
                 for (int later = linkIndex + 1; later < int(supportedLinks.size()); ++later) {
-                    if (supportedLinks.at(later).has(QStringLiteral("ValidTgts"))) {
+                    if (rules::ResolveSegmentLinkSpec(supportedLinks.at(later)).hasValidTgts()) {
                         effectParentTargets = linkTargets.value(later);
                         break;
                     }
@@ -1828,15 +1840,15 @@ QString runResolveSegment(SegmentContext &seg,
         const rules::EffectCheck *registeredCheck = rules::EffectRegistry::instance().find(api);
         // A1: Destroy and DealDamage with neither ValidTgts$ nor Defined$ act on the effect's own permanent (Defined$
         // Self); every other effect still reads a missing Defined$ as You.
-        QString defined =
-            link.param(QStringLiteral("Defined"),
-                       (api == QLatin1String("Destroy") || api == QLatin1String("DealDamage")) ? QStringLiteral("Self")
-                                                                                               : QStringLiteral("You"))
-                .trimmed();
+        QString defined = rules::ResolveSegmentLinkSpec(link)
+                              .defined((api == QLatin1String("Destroy") || api == QLatin1String("DealDamage"))
+                                           ? QStringLiteral("Self")
+                                           : QStringLiteral("You"))
+                              .trimmed();
         if (defined == QLatin1String("ParentTarget") && rules::playerDefinedApis().contains(api)) {
             defined = QStringLiteral("Targeted"); // H10a/DR2c: the lone targeting parent is the chain's target
         }
-        const bool targeted = link.has(QStringLiteral("ValidTgts"));
+        const bool targeted = rules::ResolveSegmentLinkSpec(link).hasValidTgts();
         if (api == QLatin1String("Nothing")) {
             choiceResolvedToNoOp = true;
             continue; // an explicit no-op link
@@ -1860,26 +1872,26 @@ QString runResolveSegment(SegmentContext &seg,
             // sees it. RememberAll$ remembers every card of RememberZone$ matching a selector (the battlefield when
             // no zone is given), ImprintCards$ keeps cards as imprinted. A forget needs no run: a remembered card
             // that moved is a new object and is already dropped.
-            const QString remember = link.param(QStringLiteral("RememberObjects")).trimmed();
-            const QString rememberAll = link.param(QStringLiteral("RememberAll")).trimmed();
-            const QString imprint = link.param(QStringLiteral("ImprintCards")).trimmed();
-            const QString forget = link.param(QStringLiteral("ForgetObjects")).trimmed();
+            const QString remember = rules::ResolveSegmentLinkSpec(link).rememberObjects().trimmed();
+            const QString rememberAll = rules::ResolveSegmentLinkSpec(link).rememberAll().trimmed();
+            const QString imprint = rules::ResolveSegmentLinkSpec(link).imprintCards().trimmed();
+            const QString forget = rules::ResolveSegmentLinkSpec(link).forgetObjects().trimmed();
             // Noted players: `NoteCards$ Self | NoteCardsFor$ <name>` records the Defined$ players under the name;
             // `ClearNotedCardsFor$ a,b` drops those names (the game keeps them across the chain's links).
-            if (link.has(QStringLiteral("NoteCardsFor")) && handlerContext.game) {
+            if (rules::ResolveSegmentLinkSpec(link).hasCardsNotedFor() && handlerContext.game) {
                 QList<Server_Player *> noting;
                 const rules::PlayerSpec noteWho =
-                    rules::PlayerSpec::parse(link.param(QStringLiteral("Defined")).trimmed());
+                    rules::PlayerSpec::parse(rules::ResolveSegmentLinkSpec(link).defined().trimmed());
                 if (const QString reason = definedresolver::resolvePlayers(noteWho, handlerContext, noting);
                     !reason.isEmpty()) {
                     return reason;
                 }
                 // __DropNotedFor (set by the choice splice): these players leave the other names first.
                 for (const QString &dropName :
-                     link.param(QStringLiteral("__DropNotedFor")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                    QSet<int> kept = remembered.notedPlanned.contains(dropName.trimmed())
-                                         ? remembered.notedPlanned.value(dropName.trimmed())
-                                         : handlerContext.game->notedPlayers(dropName.trimmed());
+                     rules::splitTrimmed(rules::ResolveSegmentLinkSpec(link).__DropNotedFor(), QLatin1Char(','))) {
+                    QSet<int> kept = remembered.notedPlanned.contains(dropName)
+                                         ? remembered.notedPlanned.value(dropName)
+                                         : handlerContext.game->notedPlayers(dropName);
                     QList<int> dropped;
                     for (const Server_Player *each : noting) {
                         if (kept.remove(each->getPlayerId())) {
@@ -1898,7 +1910,7 @@ QString runResolveSegment(SegmentContext &seg,
                     steps.append(dropStep);
                     ++supportedEffects;
                 }
-                const QString noteName = link.param(QStringLiteral("NoteCardsFor")).trimmed();
+                const QString noteName = rules::ResolveSegmentLinkSpec(link).cardsNotedFor().trimmed();
                 QSet<int> now = remembered.notedPlanned.contains(noteName)
                                     ? remembered.notedPlanned.value(noteName)
                                     : handlerContext.game->notedPlayers(noteName);
@@ -1913,12 +1925,12 @@ QString runResolveSegment(SegmentContext &seg,
                 steps.append(step);
                 ++supportedEffects;
             }
-            if (link.has(QStringLiteral("ClearNotedCardsFor")) && handlerContext.game) {
+            if (rules::ResolveSegmentLinkSpec(link).hasClearNotedCardsFor() && handlerContext.game) {
                 for (const QString &name :
-                     link.param(QStringLiteral("ClearNotedCardsFor")).split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                    remembered.notedPlanned.insert(name.trimmed(), {});
+                     rules::splitTrimmed(rules::ResolveSegmentLinkSpec(link).clearNotedCardsFor(), QLatin1Char(','))) {
+                    remembered.notedPlanned.insert(name, {});
                     Step step{Step::Handler, {}, 0};
-                    step.effect = effecthandlers::makeNotedPlayersEffect(handlerContext.game, name.trimmed(), {}, true);
+                    step.effect = effecthandlers::makeNotedPlayersEffect(handlerContext.game, name, {}, true);
                     steps.append(step);
                     ++supportedEffects;
                 }
@@ -1951,7 +1963,7 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
             if (!rememberAll.isEmpty()) {
-                const QString zoneWord = link.param(QStringLiteral("RememberZone")).trimmed();
+                const QString zoneWord = rules::ResolveSegmentLinkSpec(link).rememberZone().trimmed();
                 const bool battlefield = zoneWord.isEmpty() || zoneWord == QLatin1String("Battlefield");
                 const QString zoneName = battlefield ? QString::fromLatin1(ZoneNames::TABLE)
                                          : zoneWord == QLatin1String("Graveyard")
@@ -2183,12 +2195,13 @@ QString runResolveSegment(SegmentContext &seg,
         // (CR 608.2c): it is read once, at the first arm link the plan reaches (on the live board, the pause has run
         // the earlier links), and that verdict holds for both arms' later links, whatever the arm's planned steps do.
         bool pausedBranchRead = false;
-        if (link.has(rules::pausedBranchKey()) && link.has(QStringLiteral("ConditionCheckSVar"))) {
-            const QString side = link.param(rules::BranchPlan::sideKey()).trimmed();
+        if (rules::ResolveSegmentLinkSpec(link).hasNamed(rules::pausedBranchKey()) &&
+            rules::ResolveSegmentLinkSpec(link).hasConditionCheckSVar()) {
+            const QString side = rules::ResolveSegmentLinkSpec(link).named(rules::BranchPlan::sideKey()).trimmed();
             const bool trueSide = side.startsWith(QLatin1String("true "));
             // One verdict per Branch (its id in the chain), not per count: two Branches on one count with different
             // thresholds must not share it.
-            const QString branchId = link.param(rules::pausedBranchKey()).trimmed();
+            const QString branchId = rules::ResolveSegmentLinkSpec(link).named(rules::pausedBranchKey()).trimmed();
             bool branchHolds = false;
             if (const auto found = pausedBranchVerdicts.constFind(branchId); found != pausedBranchVerdicts.constEnd()) {
                 branchHolds = *found;
@@ -2230,7 +2243,7 @@ QString runResolveSegment(SegmentContext &seg,
         // A link gated on the size of what a guarded remembering step remembers follows that step's verdict: when the
         // step was skipped the set is empty, and the guard measures its size as 0.
         const bool followsRememberedStep = rememberBound && guardedeffect::rememberedSizeGate(link, &face.svars);
-        if (link.has(QStringLiteral("ConditionCheckSVar")) && !pausedBranchRead) {
+        if (rules::ResolveSegmentLinkSpec(link).hasConditionCheckSVar() && !pausedBranchRead) {
             int left = 0;
             if (!guardedeffect::conditionAmount(link, handlerContext, &left)) {
                 return QStringLiteral("this effect's condition can't be counted; resolve it by hand");
@@ -2293,14 +2306,14 @@ QString runResolveSegment(SegmentContext &seg,
         } else if (!gate.isEmpty()) {
             return gate;
         }
-        if (link.has(QStringLiteral("OptionalLateDescription"))) {
+        if (rules::ResolveSegmentLinkSpec(link).hasOptionalLateDescription()) {
             // t8-1008: the "you may" of an arm link of a Branch planned after a pause (rules::lateOptionalArmForm). Its
             // gates have held above, on the board the earlier links left (CR 608.2c), so the caster is asked now (CR
             // 608.2d). No: the link does nothing (a RememberAmount$ link leaves the known 0 the expansion recorded).
-            QString desc = link.param(QStringLiteral("SpellDescription")).trimmed();
+            QString desc = rules::ResolveSegmentLinkSpec(link).spellDescription().trimmed();
             if (desc.isEmpty() && (api == QLatin1String("RemoveCounter") || api == QLatin1String("PutCounter"))) {
-                const QString kind = link.param(QStringLiteral("CounterType")).trimmed().toLower();
-                const QString on = link.param(QStringLiteral("Defined")).trimmed();
+                const QString kind = rules::ResolveSegmentLinkSpec(link).counterType().trimmed().toLower();
+                const QString on = rules::ResolveSegmentLinkSpec(link).defined().trimmed();
                 const QString where = on.isEmpty() || on == QLatin1String("Self") ? nameOf(card) : QStringLiteral("it");
                 desc = api == QLatin1String("RemoveCounter")
                            ? QStringLiteral("remove the %1 counters from %2").arg(kind, where)
@@ -2333,29 +2346,31 @@ QString runResolveSegment(SegmentContext &seg,
                 return QStringLiteral("this choice follows a reveal the server can't stop at; resolve it by hand");
             }
             const rules::ScriptAbility choice = link;
-            const QString whoChooses = choice.param(QStringLiteral("Defined")).trimmed();
+            const QString whoChooses = rules::ResolveSegmentLinkSpec(choice).defined().trimmed();
             const QList<Server_Player *> choosers =
                 whoChooses.isEmpty() ? QList<Server_Player *>{caster} : definedPlayers(whoChooses);
             if (!definedRefusal.isEmpty()) {
                 return definedRefusal;
             }
-            const bool tempRemember = choice.has(QStringLiteral("TempRemember"));
-            const QStringList choiceNames = choice.param(QStringLiteral("Choices")).split(',', Qt::SkipEmptyParts);
+            const bool tempRemember = rules::ResolveSegmentLinkSpec(choice).hasTempRemember();
+            const QStringList choiceNames =
+                rules::ResolveSegmentLinkSpec(choice).choices().split(',', Qt::SkipEmptyParts);
             // A card the choice is gated on (ConditionDefined$ Imprinted) is spent once a picked branch clears or moves
             // it; the choosers after that one have nothing left to decide.
-            const bool gatedOnImprinted = linkGates.at(linkIndex).param(QStringLiteral("ConditionDefined")).trimmed() ==
-                                          QLatin1String("Imprinted");
+            const bool gatedOnImprinted =
+                rules::ResolveSegmentLinkSpec(linkGates.at(linkIndex)).conditionDefined().trimmed() ==
+                QLatin1String("Imprinted");
             QList<rules::ScriptAbility> spliced;
             for (Server_Player *chooser : choosers) {
                 PromptSpec spec;
                 spec.kind = PromptSpec::PickMode;
                 spec.responderId = chooser->getPlayerId();
-                spec.text =
-                    choice.param(QStringLiteral("ChoicePrompt"), QStringLiteral("Choose one for %1").arg(nameOf(card)));
+                spec.text = rules::ResolveSegmentLinkSpec(choice).choicePrompt(
+                    QStringLiteral("Choose one for %1").arg(nameOf(card)));
                 for (const QString &name : choiceNames) {
                     const QString key = name.trimmed();
                     const rules::ScriptAbility option = rules::ScriptAbility::parse(face.svars.value(key));
-                    spec.options.append({key, option.param(QStringLiteral("SpellDescription"), key)});
+                    spec.options.append({key, rules::ResolveSegmentLinkSpec(option).spellDescription(key)});
                 }
                 spec.min = 1;
                 spec.max = 1;
@@ -2377,21 +2392,22 @@ QString runResolveSegment(SegmentContext &seg,
                         return QStringLiteral("this effect's choices can't be read; resolve it by hand");
                     }
                     spent = spent ||
-                            parsed.param(QStringLiteral("ClearImprinted")).trimmed() == QLatin1String("True") ||
+                            rules::ResolveSegmentLinkSpec(parsed).clearImprinted().trimmed() == QLatin1String("True") ||
                             (parsed.api == QLatin1String("ChangeZone") &&
-                             parsed.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Imprinted"));
+                             rules::ResolveSegmentLinkSpec(parsed).defined().trimmed() == QLatin1String("Imprinted"));
                     rules::ScriptAbility bound =
                         rules::bindTempRememberedChooser(parsed, chooser->getPlayerId(), tempRemember);
-                    if (tempRemember && links == 0 && bound.has(QStringLiteral("NoteCardsFor"))) {
+                    if (tempRemember && links == 0 && rules::ResolveSegmentLinkSpec(bound).hasCardsNotedFor()) {
                         // Stale notes: the chooser's pick replaces what they chose before, so a note an earlier cast
                         // left under another branch's name does not count again (Seize the Spotlight never clears).
                         QStringList others;
                         for (const QString &other : choiceNames) {
                             const rules::ScriptAbility sibling =
                                 rules::ScriptAbility::parse(face.svars.value(other.trimmed()));
-                            const QString siblingName = sibling.param(QStringLiteral("NoteCardsFor")).trimmed();
+                            const QString siblingName =
+                                rules::ResolveSegmentLinkSpec(sibling).cardsNotedFor().trimmed();
                             if (!siblingName.isEmpty() &&
-                                siblingName != bound.param(QStringLiteral("NoteCardsFor")).trimmed()) {
+                                siblingName != rules::ResolveSegmentLinkSpec(bound).cardsNotedFor().trimmed()) {
                                 others << siblingName;
                             }
                         }
@@ -2400,14 +2416,14 @@ QString runResolveSegment(SegmentContext &seg,
                         }
                     }
                     spliced.append(bound);
-                    key = parsed.param(QStringLiteral("SubAbility")).trimmed();
+                    key = rules::ResolveSegmentLinkSpec(parsed).subAbility().trimmed();
                 }
                 if (gatedOnImprinted && spent) {
                     break;
                 }
             }
             if (spliced.isEmpty()) {
-                spliced.append(rules::ScriptAbility::parse(QStringLiteral("DB$ Nothing")));
+                spliced.append(rules::LinkBuilder::db("Nothing").build());
             }
             spliceAt(linkIndex, spliced, nullptr, 0);
             --linkIndex; // the loop's ++ lands on the first spliced link
@@ -2485,7 +2501,7 @@ QString runResolveSegment(SegmentContext &seg,
                                  (!passPlayer || handChangedPlayers.covers(passPlayer->getPlayerId()));
         QString landMoveBlockedBy;
         if (api == QLatin1String("Sacrifice") && boardChangedBy.isEmpty()) {
-            const QString sacValid = link.param(QStringLiteral("SacValid"));
+            const QString sacValid = rules::ResolveSegmentLinkSpec(link).sacValid();
             for (const rules::ScriptAbility &moved : std::as_const(landMoves)) {
                 if (!rules::linkfacts::selectorSkipsBasicLands(sacValid, rules::linkfacts::basicLandsMoved(moved)) ||
                     basicLandMoveTouches(game, library, caster, moved, sacValid)) {
@@ -2565,13 +2581,13 @@ QString runResolveSegment(SegmentContext &seg,
             }
             int pickAmount = 0;
             if (randomLink) {
-                pickAmount = link.param(QStringLiteral("NumCards"), QStringLiteral("1")).trimmed().toInt();
+                pickAmount = rules::ResolveSegmentLinkSpec(link).numCards(QStringLiteral("1")).trimmed().toInt();
             }
             // Q8a: `RememberDiscarded$ True` remembers the cards this late pick takes. For a discard of the
             // whole hand they are the hand it will have, known here when no earlier step changed that player's
             // hand (steps name their player).
             if (discardLink && !randomLink &&
-                link.param(QStringLiteral("RememberDiscarded")).trimmed() == QLatin1String("True")) {
+                rules::ResolveSegmentLinkSpec(link).rememberDiscarded().trimmed() == QLatin1String("True")) {
                 for (const int id : pickPlayers) {
                     Server_Player *pick = nullptr;
                     for (Server_Player *candidate : players) {
@@ -2749,7 +2765,8 @@ QString runResolveSegment(SegmentContext &seg,
             }
             int sign = 1;
             const QString amountKey = guardedeffect::lateAmountKey(api, sign);
-            const QString amountText = amountKey.isEmpty() ? QString() : link.param(amountKey).trimmed();
+            const QString amountText =
+                amountKey.isEmpty() ? QString() : rules::ResolveSegmentLinkSpec(link).named(amountKey).trimmed();
             bool literal = false;
             amountText.toInt(&literal);
             if (!amountText.isEmpty() && !literal && guardedeffect::earlierLinkWrites(supportedLinks, linkIndex)) {
@@ -2861,8 +2878,7 @@ QString runResolveSegment(SegmentContext &seg,
             if (!planReason.isEmpty()) {
                 return planReason;
             }
-            if (!plan.continuation.isEmpty() &&
-                (!allowPause || guardCheckSvar || guardGate || !seg.repeatPass.isEmpty())) {
+            if (plan.continuation && (!allowPause || guardCheckSvar || guardGate || !seg.repeatPass.isEmpty())) {
                 gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), card->getName(), {}, api,
                                        plan.continuationRefusal, QStringLiteral("resolve"));
                 return plan.continuationRefusal;
@@ -2929,7 +2945,9 @@ QString runResolveSegment(SegmentContext &seg,
                 if (stepGuard) {
                     int sign = 1;
                     const QString amountKey = guardedeffect::lateAmountKey(api, sign);
-                    const QString amountText = amountKey.isEmpty() ? QString() : link.param(amountKey).trimmed();
+                    const QString amountText = amountKey.isEmpty()
+                                                   ? QString()
+                                                   : rules::ResolveSegmentLinkSpec(link).named(amountKey).trimmed();
                     bool literal = false;
                     amountText.toInt(&literal);
                     if (!amountText.isEmpty() && !literal &&
@@ -2960,11 +2978,11 @@ QString runResolveSegment(SegmentContext &seg,
             if (plan.endsChain) {
                 break;
             }
-            if (!plan.continuation.isEmpty()) {
+            if (plan.continuation) {
                 // CY3: the handler's second half becomes the next link; the loop pauses before it. `link` is not read
                 // again, so the list may move.
                 const int at = linkIndex + 1;
-                const rules::ScriptAbility next = rules::ScriptAbility::parse(plan.continuation);
+                const rules::ScriptAbility next = *plan.continuation;
                 QHash<int, QList<Target>> shifted;
                 for (auto it = seg.linkTargets.cbegin(); it != seg.linkTargets.cend(); ++it) {
                     shifted.insert(it.key() >= at ? it.key() + 1 : it.key(), it.value());
@@ -3016,7 +3034,7 @@ QString runResolveSegment(SegmentContext &seg,
             if (!armReason.isEmpty() || halted) {
                 return armReason;
             }
-        } else if (api == QLatin1String("Counter") && (targeted || link.has(QStringLiteral("Defined")))) {
+        } else if (api == QLatin1String("Counter") && (targeted || rules::ResolveSegmentLinkSpec(link).hasDefined())) {
             bool skipLink = false;
             const QString armReason =
                 resolvearms::planCounterSpellArm(armContext, link, api, defined, targeted, skipLink);
@@ -3089,20 +3107,20 @@ QString runResolveSegment(SegmentContext &seg,
                 restoreChangedIfNoStep();
                 break;
             }
-        } else if ((api == QLatin1String("Pump") &&
-                    (targeted || link.has(QStringLiteral("Defined")) || !link.has(QStringLiteral("ValidCard")))) ||
+        } else if ((api == QLatin1String("Pump") && (targeted || rules::ResolveSegmentLinkSpec(link).hasDefined() ||
+                                                     !rules::ResolveSegmentLinkSpec(link).hasValidCard())) ||
                    (api == QLatin1String("PumpAll"))) {
             // An amount that counts the caster's counters of a kind an earlier step gives (Razorfield Ripper's energy)
             // is read before that step has run: the players do it.
             for (int before = seg.startLinkIndex; before < linkIndex; ++before) {
                 const rules::ScriptAbility &gives = supportedLinks.at(before);
-                const QString kind = gives.param(QStringLiteral("CounterType")).trimmed();
+                const QString kind = rules::ResolveSegmentLinkSpec(gives).counterType().trimmed();
                 if (gives.api != QLatin1String("PutCounter") || kind.isEmpty()) {
                     continue;
                 }
                 static const QRegularExpression ownCounters(QStringLiteral("YourCounters([A-Za-z]+)"));
                 for (const char *key : {"NumAtt", "NumDef"}) {
-                    QString amount = link.param(QString::fromLatin1(key)).trimmed();
+                    QString amount = rules::ResolveSegmentLinkSpec(link).named(QString::fromLatin1(key)).trimmed();
                     amount.remove(QLatin1Char('+'));
                     const QRegularExpressionMatch counted = ownCounters.match(face.svars.value(amount));
                     if (counted.hasMatch() &&

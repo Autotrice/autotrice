@@ -31,6 +31,7 @@
 #include <QSet>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/flow_spec.h>
+#include <libcockatrice/rules/link_specs/draw_link_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::nameOf;
@@ -83,7 +84,8 @@ private:
 /// "Each opponent of the remembered owner draws": the players it skips are asked nothing and draw nothing.
 bool drawsAbstainers(const rules::ScriptAbility &link)
 {
-    return link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("OppNonRememberedOwner");
+    const rules::DrawLinkSpec linkSpec{link};
+    return linkSpec.defined().trimmed() == QLatin1String("OppNonRememberedOwner");
 }
 
 class DrawHandler : public EffectHandler
@@ -112,7 +114,7 @@ public:
             if (const QString why = definedresolver::affectedPlayers(link, ctx, affected); !why.isEmpty()) {
                 return why;
             }
-            if (ctx.targeted && link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("TargetedAndYou") &&
+            if (ctx.targeted && rules::DrawLinkSpec(link).defined().trimmed() == QLatin1String("TargetedAndYou") &&
                 ctx.caster && ctx.caster != ctx.targetPlayer) {
                 affected.prepend(ctx.caster);
             }
@@ -171,8 +173,8 @@ private:
         QSet<const Server_Player *> dugBefore;
 
         DrawState(const rules::ScriptAbility &_link, const EffectPlanContext &_ctx)
-            : link(_link), ctx(_ctx), remember(_ctx.remembered && _link.has(QStringLiteral("RememberDrawn"))),
-              reveal(_link.has(QStringLiteral("Reveal"))),
+            : link(_link), ctx(_ctx), remember(_ctx.remembered && rules::DrawLinkSpec(_link).hasRememberDrawn()),
+              reveal(rules::DrawLinkSpec(_link).hasReveal()),
               touched(_ctx.libraryTouched ? *_ctx.libraryTouched : ownTouched),
               bodies(_ctx.chainUse ? *_ctx.chainUse : ownBodies)
         {
@@ -359,8 +361,8 @@ private:
     {
         const EffectPlanContext &ctx = st.ctx;
         const rules::ScriptAbility &link = st.link;
-        const QString decider = link.param(QStringLiteral("OptionalDecider")).trimmed();
-        const bool upto = link.param(QStringLiteral("Upto")).trimmed() == QLatin1String("True");
+        const QString decider = rules::DrawLinkSpec(link).optionalDecider().trimmed();
+        const bool upto = rules::DrawLinkSpec(link).upto().trimmed() == QLatin1String("True");
         amount = numCards;
         skip = false;
         if ((!decider.isEmpty() || upto) && !ctx.ask) {
@@ -546,5 +548,6 @@ std::shared_ptr<const EffectHandler> effecthandlers::makeDrawHandler()
 
 bool effecthandlers::drawNeedsHandlerInBody(const rules::ScriptAbility &link)
 {
-    return link.has(QStringLiteral("RememberDrawn")) || drawsAbstainers(link);
+    const rules::DrawLinkSpec linkSpec{link};
+    return linkSpec.hasRememberDrawn() || drawsAbstainers(link);
 }

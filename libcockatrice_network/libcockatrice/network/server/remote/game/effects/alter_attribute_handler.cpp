@@ -26,6 +26,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/link_specs/alter_attribute_link_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -290,9 +291,9 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        const QString attribute = link.param(QStringLiteral("Attributes")).trimmed();
-        const bool activate = link.has(QStringLiteral("Activate"));
-        const QString activateValue = link.param(QStringLiteral("Activate")).trimmed();
+        const QString attribute = rules::AlterAttributeLinkSpec(link).attributes().trimmed();
+        const bool activate = rules::AlterAttributeLinkSpec(link).hasActivate();
+        const QString activateValue = rules::AlterAttributeLinkSpec(link).activate().trimmed();
         const bool suspect = attribute == QLatin1String("Suspected") &&
                              (!activate || activateValue.compare(QLatin1String("True"), Qt::CaseInsensitive) == 0);
         const bool unsuspect = attribute == QLatin1String("Suspected") &&
@@ -309,9 +310,9 @@ public:
             return QStringLiteral("this change is done by hand");
         }
         QList<EffectTarget> subjects;
-        if (link.has(QStringLiteral("ValidTgts"))) {
+        if (rules::AlterAttributeLinkSpec(link).hasValidTgts()) {
             if (!ctx.targeted || !ctx.targetCard) {
-                if (link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
+                if (rules::AlterAttributeLinkSpec(link).targetMin().trimmed() == QLatin1String("0")) {
                     return {}; // "up to one target" with none chosen
                 }
                 return QStringLiteral("this effect needs a permanent as its target");
@@ -321,8 +322,9 @@ public:
             }
             subjects.append({nullptr, ctx.targetCard, ctx.targetController});
         } else {
-            const QString defined =
-                link.has(QStringLiteral("Defined")) ? link.param(QStringLiteral("Defined")) : QStringLiteral("Self");
+            const QString defined = rules::AlterAttributeLinkSpec(link).hasDefined()
+                                        ? rules::AlterAttributeLinkSpec(link).defined()
+                                        : QStringLiteral("Self");
             const rules::DefinedSpec spec = rules::DefinedSpec::parse(defined);
             QString reason;
             if (attribute == kPlotted || commander) {
@@ -389,7 +391,8 @@ public:
             out.effects.append(effect);
         }
         // RememberAltered: the changed cards, for the later links of this resolve (`Defined$ Remembered`).
-        if (link.param(QStringLiteral("RememberAltered")).trimmed() == QLatin1String("True") && ctx.remembered) {
+        if (rules::AlterAttributeLinkSpec(link).rememberAltered().trimmed() == QLatin1String("True") &&
+            ctx.remembered) {
             for (Server_Card *card : altered) {
                 if (!ctx.remembered->cards.contains(card)) {
                     ctx.remembered->cards.append(card);

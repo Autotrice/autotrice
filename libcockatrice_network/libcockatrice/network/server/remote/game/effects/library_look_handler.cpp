@@ -40,7 +40,9 @@
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/gap_report.h>
+#include <libcockatrice/rules/link_specs/library_look_link_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/set_constraint.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/rules/zone_move_spec.h>
@@ -489,8 +491,9 @@ QString digChooser(const rules::ScriptAbility &link,
                    Server_Player *&out,
                    bool &pending)
 {
+    const rules::LibraryLookLinkSpec linkSpec{link};
     pending = false;
-    const QString who = link.param(QStringLiteral("Choser")).trimmed();
+    const QString who = linkSpec.choser().trimmed();
     if (who.isEmpty()) {
         // T6-VALIDTGTS: a Scry's target player orders their own top cards; a targeted Dig's caster picks unless
         // Choser$ Targeted asks the target.
@@ -501,7 +504,7 @@ QString digChooser(const rules::ScriptAbility &link,
     if ((who == QLatin1String("Targeted") || who == QLatin1String("TargetedPlayer")) && !ctx.targeted) {
         return QStringLiteral("Choser$ Targeted needs a player target; resolve it by hand");
     }
-    if (who == link.param(QStringLiteral("Defined")).trimmed()) {
+    if (who == linkSpec.defined().trimmed()) {
         out = owner; // the player whose library is looked at makes the pick
         return {};
     }
@@ -548,19 +551,20 @@ public:
                        // 701.25c)
         }
         int change = 1;
-        const QString changeText = link.param(QStringLiteral("ChangeNum")).trimmed();
+        const QString changeText = rules::LibraryLookLinkSpec(link).changeNum().trimmed();
         const bool takeAll = isDig && changeText == QLatin1String("All");
         const bool takeAny = isDig && changeText == QLatin1String("Any");
         if (takeAll || takeAny) {
             change = count; // as many as were looked at
-        } else if (isDig && link.has(QStringLiteral("ChangeNum"))) {
+        } else if (isDig && rules::LibraryLookLinkSpec(link).hasChangeNum()) {
             if (!effectsupport::amountOf(link, QStringLiteral("ChangeNum"), ctx, &change) || change < 0) {
                 return QStringLiteral("Dig needs a number of cards to take the server can read; resolve it by hand");
             }
         }
-        QString changeValid = link.param(QStringLiteral("ChangeValid")).trimmed();
+        QString changeValid = rules::LibraryLookLinkSpec(link).changeValid().trimmed();
         if (changeValid.isEmpty()) {
-            changeValid = link.param(QStringLiteral("ChangeType")).trimmed(); // Forge's older spelling of the filter
+            changeValid =
+                rules::LibraryLookLinkSpec(link).changeType().trimmed(); // Forge's older spelling of the filter
         }
         // The cap bounds what a player is offered to choose from. Exiling every card looked at ("all but the bottom
         // N") offers nothing, so a library of any size can be done.
@@ -571,9 +575,9 @@ public:
         // One selector, or one per kind of a DigMultiple (`Creature,Land`).
         QList<rules::ValidSelector> kinds;
         if (multiple) {
-            for (const QString &kind : changeValid.split(QLatin1Char(','))) {
-                if (!kind.trimmed().isEmpty()) {
-                    kinds.append(rules::ValidSelector::parseWithSVars(kind.trimmed(), ctx.svars));
+            for (const QString &kind : rules::splitTrimmed(changeValid, QLatin1Char(','), Qt::KeepEmptyParts)) {
+                if (!kind.isEmpty()) {
+                    kinds.append(rules::ValidSelector::parseWithSVars(kind, ctx.svars));
                 }
             }
             if (kinds.isEmpty()) {
@@ -610,41 +614,42 @@ public:
             }
             selectorX = xv;
         }
-        const bool noReveal = link.param(QStringLiteral("NoReveal")).trimmed() == QLatin1String("True");
+        const bool noReveal = rules::LibraryLookLinkSpec(link).noReveal().trimmed() == QLatin1String("True");
         const QString pickedZone =
-            zoneOfForge(link.param(QStringLiteral("DestinationZone"), QStringLiteral("Hand")).trimmed());
+            zoneOfForge(rules::LibraryLookLinkSpec(link).destinationZone(QStringLiteral("Hand")).trimmed());
         QString restZone =
-            zoneOfForge(link.param(QStringLiteral("DestinationZone2"), QStringLiteral("Library")).trimmed());
+            zoneOfForge(rules::LibraryLookLinkSpec(link).destinationZone2(QStringLiteral("Library")).trimmed());
         // A DigMultiple has one LibraryPosition$, for the rest.
         // -1 is the bottom, 0 the top, N >= 1 the place N cards down.
         auto libraryPosition = [&](const QString &key) {
             bool ok = false;
-            const int value = link.param(key, QStringLiteral("-1")).trimmed().toInt(&ok);
+            const int value = rules::LibraryLookLinkSpec(link).named(key, QStringLiteral("-1")).trimmed().toInt(&ok);
             return (ok && value >= -1 && value <= kMaxLook) ? value : -1;
         };
         const int pickedPos = multiple ? -1 : libraryPosition(QStringLiteral("LibraryPosition"));
         int restPos =
             libraryPosition(multiple ? QStringLiteral("LibraryPosition") : QStringLiteral("LibraryPosition2"));
         const bool restOnTop = restPos == 0;
-        const bool revealAll = link.param(QStringLiteral("Reveal")).trimmed() == QLatin1String("True");
+        const bool revealAll = rules::LibraryLookLinkSpec(link).reveal().trimmed() == QLatin1String("True");
         // MEMORY-REFS: RevealOptional$ asks the digger whether to show the looked cards. With RememberRevealed$
         // and DigNum$ 1 (the parser accepts only that), the one card is remembered exactly when they say yes, so
         // ChangeValid$ ...IsRemembered reads "the revealed card".
-        const bool revealOptional = isDig && !revealAll &&
-                                    link.param(QStringLiteral("RevealOptional")).trimmed() == QLatin1String("True") &&
-                                    link.param(QStringLiteral("RememberRevealed")).trimmed() == QLatin1String("True");
-        const bool randomRest = link.param(QStringLiteral("RestRandomOrder")).trimmed() == QLatin1String("True");
-        const bool skipReorder = link.param(QStringLiteral("SkipReorder")).trimmed() == QLatin1String("True");
-        const bool remember = link.param(QStringLiteral("RememberChanged")).trimmed() == QLatin1String("True");
+        const bool revealOptional =
+            isDig && !revealAll &&
+            rules::LibraryLookLinkSpec(link).revealOptional().trimmed() == QLatin1String("True") &&
+            rules::LibraryLookLinkSpec(link).rememberRevealed().trimmed() == QLatin1String("True");
+        const bool randomRest = rules::LibraryLookLinkSpec(link).restRandomOrder().trimmed() == QLatin1String("True");
+        const bool skipReorder = rules::LibraryLookLinkSpec(link).skipReorder().trimmed() == QLatin1String("True");
+        const bool remember = rules::LibraryLookLinkSpec(link).rememberChanged().trimmed() == QLatin1String("True");
         // ImprintRevealed$ is only supported when every looked card is picked (the support check), so it keeps the
         // same cards Imprint$ does.
-        const bool imprint = link.param(QStringLiteral("Imprint")).trimmed() == QLatin1String("True") ||
-                             link.param(QStringLiteral("ImprintRevealed")).trimmed() == QLatin1String("True");
+        const bool imprint = rules::LibraryLookLinkSpec(link).imprint().trimmed() == QLatin1String("True") ||
+                             rules::LibraryLookLinkSpec(link).imprintRevealed().trimmed() == QLatin1String("True");
         QList<Server_Card *> imprintCards;
         // T8-778: `ChangeLater$ True` only picks: every looked card stays where it is for a later link to move;
         // `ImprintRest$ True` keeps the unpicked ones for it.
-        const bool changeLater = link.param(QStringLiteral("ChangeLater")).trimmed() == QLatin1String("True");
-        const bool imprintRest = link.param(QStringLiteral("ImprintRest")).trimmed() == QLatin1String("True");
+        const bool changeLater = rules::LibraryLookLinkSpec(link).changeLater().trimmed() == QLatin1String("True");
+        const bool imprintRest = rules::LibraryLookLinkSpec(link).imprintRest().trimmed() == QLatin1String("True");
         if ((changeLater && (!remember || !ctx.remembered)) || (imprintRest && !changeLater)) {
             const QString reason = QStringLiteral("this pick has no later move to make; resolve it by hand");
             gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api, reason,
@@ -659,13 +664,13 @@ public:
                                    : pickedZone == QLatin1String(ZoneNames::TABLE) ? QStringLiteral("battlefield")
                                    : pickedZone == QLatin1String(ZoneNames::DECK)  ? QStringLiteral("library")
                                                                                    : QStringLiteral("hand");
-        const bool optional = link.param(QStringLiteral("Optional")).trimmed() == QLatin1String("True");
-        const QString defined = link.param(QStringLiteral("Defined"), QStringLiteral("You")).trimmed();
+        const bool optional = rules::LibraryLookLinkSpec(link).optional().trimmed() == QLatin1String("True");
+        const QString defined = rules::LibraryLookLinkSpec(link).defined(QStringLiteral("You")).trimmed();
         const QString spellName = nameOf(ctx.spell);
         // DIG-PARAMS: a targeted Dig looks at the target player's library and the caster chooses (Forge's default).
         QList<Server_Player *> lookers;
         // Defined$ beside a target may name another library (`ValidTgts$ Opponent | Defined$ You`).
-        const QString definedWord = link.param(QStringLiteral("Defined")).trimmed();
+        const QString definedWord = rules::LibraryLookLinkSpec(link).defined().trimmed();
         if (ctx.targeted && (definedWord.isEmpty() || definedWord == QLatin1String("Targeted") ||
                              definedWord == QLatin1String("TargetedPlayer"))) {
             if (!ctx.targetPlayer) {
@@ -677,8 +682,8 @@ public:
             lookers.append(ctx.targetPlayer);
         } else {
             rules::ScriptAbility who = link;
-            if (link.has(QStringLiteral("Defined"))) {
-                who.params.prepend({QStringLiteral("DefinedPlayer"), link.param(QStringLiteral("Defined"))});
+            if (rules::LibraryLookLinkSpec(link).hasDefined()) {
+                who.params.prepend({QStringLiteral("DefinedPlayer"), rules::LibraryLookLinkSpec(link).defined()});
             }
             const QString playerReason = effecthandlers::definedChoosers(who, ctx, lookers);
             if (!playerReason.isEmpty() || lookers.isEmpty()) {
@@ -696,11 +701,11 @@ public:
         Server_Player *exiler = nullptr;
         for (const auto &[key, out] : {std::pair{QStringLiteral("ForceReveal"), &revealTo},
                                        std::pair{QStringLiteral("DefinedExiler"), &exiler}}) {
-            if (!isDig || !link.has(key)) {
+            if (!isDig || !rules::LibraryLookLinkSpec(link).hasNamed(key)) {
                 continue;
             }
             rules::ScriptAbility who = link;
-            who.params.prepend({QStringLiteral("DefinedPlayer"), link.param(key)});
+            who.params.prepend({QStringLiteral("DefinedPlayer"), rules::LibraryLookLinkSpec(link).named(key)});
             QList<Server_Player *> named;
             QString reason = effecthandlers::definedChoosers(who, ctx, named);
             if (reason.isEmpty() && named.size() != 1) {
@@ -715,16 +720,16 @@ public:
         }
         // ForgetOtherRemembered$: what earlier links remembered is forgotten once, before any player's dig adds to it.
         if (isDig && ctx.remembered &&
-            link.param(QStringLiteral("ForgetOtherRemembered")).trimmed() == QLatin1String("True")) {
+            rules::LibraryLookLinkSpec(link).forgetOtherRemembered().trimmed() == QLatin1String("True")) {
             ctx.remembered->cards.clear();
         }
-        const bool tapped = link.param(QStringLiteral("Tapped")).trimmed() == QLatin1String("True");
-        const bool hasAttacking = link.has(QStringLiteral("Attacking"));
+        const bool tapped = rules::LibraryLookLinkSpec(link).tapped().trimmed() == QLatin1String("True");
+        const bool hasAttacking = rules::LibraryLookLinkSpec(link).hasAttacking();
         // DIG-ATTACKING-DEFENDER: the creature attacks the player the trigger's event defended (Hans Eriksson).
-        const bool attackingDefender =
-            isDig && link.param(QStringLiteral("Attacking")).trimmed() == rules::attackingDefenderOrPlaneswalkerForm();
-        const bool attacking =
-            attackingDefender || (isDig && link.param(QStringLiteral("Attacking")).trimmed() == QLatin1String("True"));
+        const bool attackingDefender = isDig && rules::LibraryLookLinkSpec(link).attacking().trimmed() ==
+                                                    rules::attackingDefenderOrPlaneswalkerForm();
+        const bool attacking = attackingDefender || (isDig && rules::LibraryLookLinkSpec(link).attacking().trimmed() ==
+                                                                  QLatin1String("True"));
         if (hasAttacking && (!attacking || pickedZone != QLatin1String(ZoneNames::TABLE))) {
             const QString reason =
                 QStringLiteral("Dig Attacking$ is only supported for Battlefield; resolve it by hand");
@@ -772,46 +777,50 @@ public:
                 return reason;
             }
         }
-        const bool exileFaceDown = link.param(QStringLiteral("ExileFaceDown")).trimmed() == QLatin1String("True");
+        const bool exileFaceDown = rules::LibraryLookLinkSpec(link).exileFaceDown().trimmed() == QLatin1String("True");
         // DIG-FACEDOWN: the picked cards enter the battlefield face down (the support check allows it for a Dig that
         // ends on the battlefield only); GainControl$ True puts them under the caster's control.
-        const bool faceDown = isDig && link.param(QStringLiteral("FaceDown")).trimmed() == QLatin1String("True");
-        const bool gainControl = isDig && link.param(QStringLiteral("GainControl")).trimmed() == QLatin1String("True");
+        const bool faceDown = isDig && rules::LibraryLookLinkSpec(link).faceDown().trimmed() == QLatin1String("True");
+        const bool gainControl =
+            isDig && rules::LibraryLookLinkSpec(link).gainControl().trimmed() == QLatin1String("True");
         bool hasFaceDownPT = false;
         int faceDownPower = 0;
         int faceDownToughness = 0;
         if (isDig && (faceDown || gainControl) && pickedZone != QLatin1String(ZoneNames::TABLE)) {
             return QStringLiteral("Dig FaceDown$/GainControl$ is only supported for Battlefield; resolve it by hand");
         }
-        if (faceDown && link.has(QStringLiteral("FaceDownPower"))) {
+        if (faceDown && rules::LibraryLookLinkSpec(link).hasFaceDownPower()) {
             bool powerOk = false;
             bool toughnessOk = false;
-            faceDownPower = link.param(QStringLiteral("FaceDownPower")).trimmed().toInt(&powerOk);
-            faceDownToughness = link.param(QStringLiteral("FaceDownToughness")).trimmed().toInt(&toughnessOk);
+            faceDownPower = rules::LibraryLookLinkSpec(link).faceDownPower().trimmed().toInt(&powerOk);
+            faceDownToughness = rules::LibraryLookLinkSpec(link).faceDownToughness().trimmed().toInt(&toughnessOk);
             if (!powerOk || !toughnessOk) {
                 return QStringLiteral("this Dig's face-down power and toughness aren't numbers; resolve it by hand");
             }
             hasFaceDownPT = true;
         }
         // DIG-PARAMS: FromBottom$ looks at the bottom cards of the library; ExileWithCounters$ marks the exiled ones.
-        const bool fromBottom = isDig && link.param(QStringLiteral("FromBottom")).trimmed() == QLatin1String("True");
-        const QString exileCountersType = isDig ? link.param(QStringLiteral("ExileWithCounters")).trimmed() : QString();
+        const bool fromBottom =
+            isDig && rules::LibraryLookLinkSpec(link).fromBottom().trimmed() == QLatin1String("True");
+        const QString exileCountersType =
+            isDig ? rules::LibraryLookLinkSpec(link).exileWithCounters().trimmed() : QString();
         // DIG-WITHMAYLOOK: the activator may look at the face-down exiled cards, whoever's library they came from
         // (the permission is kept per card). ForceRevealToController$ / ForceRevealToChoser$ show the looked cards to
         // them privately.
         const bool withMayLook = isDig && exileFaceDown && pickedZone == QLatin1String(ZoneNames::EXILE) &&
-                                 link.param(QStringLiteral("WithMayLook")).trimmed() == QLatin1String("True");
+                                 rules::LibraryLookLinkSpec(link).withMayLook().trimmed() == QLatin1String("True");
         const bool forceRevealToController =
-            link.param(QStringLiteral("ForceRevealToController")).trimmed() == QLatin1String("True");
+            rules::LibraryLookLinkSpec(link).forceRevealToController().trimmed() == QLatin1String("True");
         const bool forceRevealToChoser =
-            link.param(QStringLiteral("ForceRevealToChoser")).trimmed() == QLatin1String("True");
+            rules::LibraryLookLinkSpec(link).forceRevealToChoser().trimmed() == QLatin1String("True");
         QString withCountersType;
         int withCountersAmount = 0;
-        if (isDig && (link.has(QStringLiteral("WithCounters")) || link.has(QStringLiteral("WithCountersAmount")))) {
-            withCountersType = link.param(QStringLiteral("WithCounters")).trimmed().toUpper();
+        if (isDig && (rules::LibraryLookLinkSpec(link).hasWithCounters() ||
+                      rules::LibraryLookLinkSpec(link).hasWithCountersAmount())) {
+            withCountersType = rules::LibraryLookLinkSpec(link).withCounters().trimmed().toUpper();
             bool counterOk = true;
-            withCountersAmount = link.has(QStringLiteral("WithCountersAmount"))
-                                     ? link.param(QStringLiteral("WithCountersAmount")).trimmed().toInt(&counterOk)
+            withCountersAmount = rules::LibraryLookLinkSpec(link).hasWithCountersAmount()
+                                     ? rules::LibraryLookLinkSpec(link).withCountersAmount().trimmed().toInt(&counterOk)
                                      : 1;
             if (pickedZone != QLatin1String(ZoneNames::TABLE) || withCountersType.isEmpty() || !counterOk ||
                 withCountersAmount < 1) {
@@ -912,8 +921,8 @@ public:
             const int n = int(looked.size());
             if (n == 0) {
                 if (isDig && ctx.remembered &&
-                    (remember || link.has(QStringLiteral("RememberRevealed")) ||
-                     link.has(QStringLiteral("RememberMovedToZone")))) {
+                    (remember || rules::LibraryLookLinkSpec(link).hasRememberRevealed() ||
+                     rules::LibraryLookLinkSpec(link).hasRememberMovedToZone())) {
                     ctx.remembered->produced = true;
                 }
                 continue; // nothing to look at
@@ -933,10 +942,10 @@ public:
             bool revealAnswered = false;
             if (revealOptional) {
                 revealAnswered = true;
-                PromptSpec confirm = confirmPrompt(chooser->getPlayerId(),
-                                                   looked.size() == 1
-                                                       ? QStringLiteral("Reveal %1?").arg(looked[0]->getName())
-                                                       : QStringLiteral("Reveal these %1 cards?").arg(looked.size()));
+                PromptSpec confirm =
+                    confirmPrompt(chooser->getPlayerId(),
+                                  looked.size() == 1 ? QStringLiteral("Reveal %1?").arg(looked[0]->getName())
+                                                     : QStringLiteral("Reveal these %1 cards?").arg(looked.size()));
                 confirm.hidesAmounts = true; // the looked-at card is named only to the player who looks (#3761)
                 QStringList reply;
                 if (!ctx.ask(confirm, reply)) {
@@ -1079,8 +1088,8 @@ public:
                 }
                 // `ForEachColorPair$` / `WithDifferentPowers$`: what the cards taken must be like as a set.
                 rules::SetConstraint constraint;
-                constraint.onePerColorPair = link.has(QStringLiteral("ForEachColorPair"));
-                constraint.differentPowers = link.has(QStringLiteral("WithDifferentPowers"));
+                constraint.onePerColorPair = rules::LibraryLookLinkSpec(link).hasForEachColorPair();
+                constraint.differentPowers = rules::LibraryLookLinkSpec(link).hasWithDifferentPowers();
                 auto factsFor = [&](const Server_Card *c) {
                     return serverrules::factsOf(*ctx.library, c, p == ctx.caster, false);
                 };
@@ -1137,7 +1146,8 @@ public:
                     // nothing to take
                 } else if (!hasCmcLimit && unchecked.isEmpty() && least == eligible.size() && least == take) {
                     chosen = eligible; // nothing to choose
-                } else if (!multiple && link.param(QStringLiteral("RandomChange")).trimmed() == QLatin1String("True")) {
+                } else if (!multiple &&
+                           rules::LibraryLookLinkSpec(link).randomChange().trimmed() == QLatin1String("True")) {
                     // RandomChange$: the cards taken are drawn at random from the matching ones, not picked.
                     QList<Server_Card *> pool = eligible;
                     // Each draw is kept on the spell, so a replan (after the OrderCards prompt) or an undo takes the
@@ -1220,12 +1230,12 @@ public:
             // DIG-PARAMS: DestZone2Optional$ asks whether the rest goes to DestinationZone2$; declined, it stays
             // where the look found it (the top, or the bottom with FromBottom$), in the order it was looked at.
             if (isDig && !rest.isEmpty() &&
-                link.param(QStringLiteral("DestZone2Optional")).trimmed() == QLatin1String("True")) {
-                const PromptSpec confirm = twoOptionPrompt(
-                    PromptSpec::Confirm, chooser->getPlayerId(),
-                    QStringLiteral("Put the rest into %1?").arg(effectsupport::forgeZone(restZone)),
-                    QStringLiteral("yes"), QStringLiteral("no"), QStringLiteral("Yes"),
-                    QStringLiteral("No, leave them in the library"));
+                rules::LibraryLookLinkSpec(link).destZone2Optional().trimmed() == QLatin1String("True")) {
+                const PromptSpec confirm =
+                    twoOptionPrompt(PromptSpec::Confirm, chooser->getPlayerId(),
+                                    QStringLiteral("Put the rest into %1?").arg(effectsupport::forgeZone(restZone)),
+                                    QStringLiteral("yes"), QStringLiteral("no"), QStringLiteral("Yes"),
+                                    QStringLiteral("No, leave them in the library"));
                 QStringList answer;
                 if (!ctx.ask(confirm, answer)) {
                     return {};
@@ -1281,7 +1291,7 @@ public:
             }
             if (isDig && ctx.remembered) {
                 // RememberMovedToZone$ N: the cards put in the Nth destination (1: the picked one, 2: the rest).
-                const QString movedTo = link.param(QStringLiteral("RememberMovedToZone")).trimmed();
+                const QString movedTo = rules::LibraryLookLinkSpec(link).rememberMovedToZone().trimmed();
                 if (movedTo == QLatin1String("1") || movedTo == QLatin1String("2")) {
                     for (Server_Card *c : movedTo == QLatin1String("1") ? chosen : ordered) {
                         ctx.remembered->cards.append(c);
@@ -1291,7 +1301,7 @@ public:
                 // RememberRevealed$: the cards this Dig revealed (Reveal$ True shows every looked card). The
                 // optional reveal already remembered them when it was answered.
                 if (!revealAnswered &&
-                    link.param(QStringLiteral("RememberRevealed")).trimmed() == QLatin1String("True")) {
+                    rules::LibraryLookLinkSpec(link).rememberRevealed().trimmed() == QLatin1String("True")) {
                     for (Server_Card *c : looked) {
                         ctx.remembered->cards.append(c);
                     }
@@ -1351,8 +1361,8 @@ public:
             };
             // ChosenZone$ (DigMultiple): of the chosen cards one goes there and the others to DestinationZone$.
             const Server_Card *chosenZoneCard = nullptr;
-            const QString chosenZone = multiple && link.has(QStringLiteral("ChosenZone"))
-                                           ? zoneOfForge(link.param(QStringLiteral("ChosenZone")).trimmed())
+            const QString chosenZone = multiple && rules::LibraryLookLinkSpec(link).hasChosenZone()
+                                           ? zoneOfForge(rules::LibraryLookLinkSpec(link).chosenZone().trimmed())
                                            : QString();
             if (!chosenZone.isEmpty() && !chosen.isEmpty()) {
                 if (chosen.size() == 1) {
@@ -1420,8 +1430,10 @@ public:
                 // SURVEIL-REMEMBER: the cards the surveil put into the graveyard (`RememberMoved`) or left on top
                 // (`RememberKept`), for the next links of this resolve.
                 if (api == QLatin1String("Surveil")) {
-                    const bool moved = link.param(QStringLiteral("RememberMoved")).trimmed() == QLatin1String("True");
-                    const bool kept = link.param(QStringLiteral("RememberKept")).trimmed() == QLatin1String("True");
+                    const bool moved =
+                        rules::LibraryLookLinkSpec(link).rememberMoved().trimmed() == QLatin1String("True");
+                    const bool kept =
+                        rules::LibraryLookLinkSpec(link).rememberKept().trimmed() == QLatin1String("True");
                     if (moved || kept) {
                         for (Server_Card *c : moved ? chosen : ordered) {
                             if (!ctx.remembered->cards.contains(c)) {
@@ -1454,10 +1466,10 @@ public:
                 // DIG-STATIC: the picked cards that enter the battlefield get the lasting change a `StaticEffect$`
                 // SVar names. The buff sits right after the look, so one undo takes back both; it skips a card that
                 // is not on the battlefield when it runs.
-                if (isDig && link.has(QStringLiteral("StaticEffect")) &&
+                if (isDig && rules::LibraryLookLinkSpec(link).hasStaticEffect() &&
                     pickedZone == QLatin1String(ZoneNames::TABLE) && !chosen.isEmpty()) {
                     rules::ZoneMoveSpec staticSpec;
-                    staticSpec.staticEffect = link.param(QStringLiteral("StaticEffect")).trimmed();
+                    staticSpec.staticEffect = rules::LibraryLookLinkSpec(link).staticEffect().trimmed();
                     staticSpec.destination = rules::ZoneMoveSpec::Zone::Battlefield;
                     return effecthandlers::planStaticEffectBuff(staticSpec, ctx, chosen, out);
                 }
@@ -1474,13 +1486,14 @@ public:
             } else {
                 planLook();
             }
-            if (isDig && link.has(QStringLiteral("FaceDownSetType")) && !chosen.isEmpty()) {
+            if (isDig && rules::LibraryLookLinkSpec(link).hasFaceDownSetType() && !chosen.isEmpty()) {
                 // The types beyond the face-down Creature, put on the cards once they have entered.
                 rules::ZoneMoveSpec typeSpec;
                 typeSpec.destination = rules::ZoneMoveSpec::Zone::Battlefield;
                 typeSpec.hasDestination = true;
-                for (const QString &part : link.param(QStringLiteral("FaceDownSetType")).split(QLatin1Char('&'))) {
-                    typeSpec.faceDownSetType.append(part.trimmed());
+                for (const QString &part : rules::splitTrimmed(rules::LibraryLookLinkSpec(link).faceDownSetType(),
+                                                               QLatin1Char('&'), Qt::KeepEmptyParts)) {
+                    typeSpec.faceDownSetType.append(part);
                 }
                 QList<Server_Card *> enteredCards;
                 for (Server_Card *c : chosen) {
@@ -1494,11 +1507,11 @@ public:
             // T8-467: `StaticEffect$ <SVar>` on a Dig to the battlefield: the picked cards get the permanent change
             // once they are on it (ChangeZone's buff, in the same resolve so one undo takes both back). A card that
             // was declined or did not reach the battlefield gets nothing.
-            if (isDig && pickedZone == QLatin1String(ZoneNames::TABLE) && link.has(QStringLiteral("StaticEffect")) &&
-                !chosen.isEmpty()) {
+            if (isDig && pickedZone == QLatin1String(ZoneNames::TABLE) &&
+                rules::LibraryLookLinkSpec(link).hasStaticEffect() && !chosen.isEmpty()) {
                 rules::ZoneMoveSpec staticSpec;
                 staticSpec.destination = rules::ZoneMoveSpec::Zone::Battlefield;
-                staticSpec.staticEffect = link.param(QStringLiteral("StaticEffect")).trimmed();
+                staticSpec.staticEffect = rules::LibraryLookLinkSpec(link).staticEffect().trimmed();
                 if (const QString reason = effecthandlers::planStaticEffectBuff(staticSpec, ctx, chosen, out);
                     !reason.isEmpty()) {
                     gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, api,
@@ -1514,11 +1527,11 @@ public:
         // in this resolve's memory when the source is a spell (no permanent to keep them on).
         if (isDig && imprint) {
             // ImprintRevealed$ is only read for a Dig that takes every looked card to exile with Reveal$ True.
-            if (link.param(QStringLiteral("ImprintRevealed")).trimmed() == QLatin1String("True") &&
-                link.param(QStringLiteral("Imprint")).trimmed() != QLatin1String("True") &&
+            if (rules::LibraryLookLinkSpec(link).imprintRevealed().trimmed() == QLatin1String("True") &&
+                rules::LibraryLookLinkSpec(link).imprint().trimmed() != QLatin1String("True") &&
                 (changeText != QLatin1String("All") ||
-                 link.param(QStringLiteral("DestinationZone")).trimmed() != QLatin1String("Exile") ||
-                 link.param(QStringLiteral("Reveal")).trimmed() != QLatin1String("True"))) {
+                 rules::LibraryLookLinkSpec(link).destinationZone().trimmed() != QLatin1String("Exile") ||
+                 rules::LibraryLookLinkSpec(link).reveal().trimmed() != QLatin1String("True"))) {
                 return QStringLiteral("this imprints revealed cards in a form the server does not read; resolve it by "
                                       "hand");
             }

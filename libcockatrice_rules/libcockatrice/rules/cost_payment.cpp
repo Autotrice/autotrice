@@ -15,7 +15,7 @@ namespace rules
 namespace
 {
 
-const char kTypeLetters[] = "WUBRGC";
+const QString &kTypeLetters = rules::wubrgColorlessLetters();
 
 /// One way to read a cost's mana shards once every choice (hybrid side, twobrid, Phyrexian life) is made.
 struct Alt
@@ -343,13 +343,13 @@ ManaPool nonNegative(const ManaPool &pool)
 
 QChar ManaPool::letter(int index)
 {
-    return index >= 0 && index < TypeCount ? QLatin1Char(kTypeLetters[index]) : QChar();
+    return index >= 0 && index < TypeCount ? kTypeLetters.at(index) : QChar();
 }
 
 int ManaPool::indexOf(QChar letter)
 {
     for (int i = 0; i < TypeCount; ++i) {
-        if (letter == QLatin1Char(kTypeLetters[i])) {
+        if (letter == kTypeLetters.at(i)) {
             return i;
         }
     }

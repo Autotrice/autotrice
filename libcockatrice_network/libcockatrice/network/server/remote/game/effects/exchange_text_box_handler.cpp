@@ -20,6 +20,7 @@
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/link_specs/exchange_text_box_link_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::nameOf;
@@ -39,9 +40,7 @@ public:
 
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, -1, -1);
         step.data.insert(kSwapId, store(swap));
         undoSteps.append(step);
     }
@@ -112,7 +111,7 @@ public:
             return {}; // with fewer than two creatures there is nothing to exchange
         }
         const bool lastsWithSource =
-            link.param(QStringLiteral("Duration")).trimmed() == QLatin1String("AsLongAsInPlay");
+            rules::ExchangeTextBoxLinkSpec(link).duration().trimmed() == QLatin1String("AsLongAsInPlay");
         Server_Card *source = ctx.sourcePermanent;
         if (lastsWithSource && (!serverrules::onBattlefield(source) || (ctx.isLeaving && ctx.isLeaving(source)))) {
             return {}; // the source left already: "for as long as" it remains is over

@@ -1,0 +1,411 @@
+[
+ {
+  "name": "issue-4829-prowler-only-an-opponents-graveyard",
+  "origin": "#4829: the pick read only the controller's own graveyard, so Prowler's attack exiled nothing",
+  "players": 3,
+  "cards": [
+   {
+    "name": "Cemetery Prowler",
+    "file": "c/cemetery_prowler.txt"
+   },
+   "Grizzly Bears",
+   "Hill Giant",
+   "Plains"
+  ],
+  "setup": {
+   "A": {
+    "battlefield": [
+     {
+      "name": "Cemetery Prowler",
+      "ready": true
+     }
+    ]
+   },
+   "B": {
+    "graveyard": [
+     "Grizzly Bears",
+     "Hill Giant"
+    ]
+   },
+   "C": {},
+   "active": "A",
+   "phase": "main1"
+  },
+  "steps": [
+   {
+    "do": "set_phase",
+    "phase": "declare_attackers"
+   },
+   {
+    "do": "declare_attacker",
+    "card": "Cemetery Prowler",
+    "defender": {
+     "player": "B"
+    }
+   },
+   {
+    "do": "confirm_combat"
+   },
+   {
+    "do": "snapshot",
+    "name": "offered"
+   },
+   {
+    "do": "resolve_offer",
+    "source": "Cemetery Prowler",
+    "expect": {
+     "prompt": {
+      "min": 1,
+      "max": 1
+     }
+    }
+   },
+   {
+    "do": "answer_prompt",
+    "pick": [
+     "Hill Giant"
+    ],
+    "expect": {
+     "zones": {
+      "B.exile": [
+       "Hill Giant"
+      ],
+      "B.graveyard": [
+       "Grizzly Bears"
+      ],
+      "A.exile": []
+     }
+    }
+   },
+   {
+    "do": "snapshot",
+    "name": "exiled"
+   },
+   {
+    "do": "undo",
+    "what": "resolve",
+    "expect": {
+     "matches_snapshot": "offered"
+    }
+   },
+   {
+    "do": "resolve_offer",
+    "source": "Cemetery Prowler"
+   },
+   {
+    "do": "answer_prompt",
+    "pick": [
+     "Hill Giant"
+    ],
+    "expect": {
+     "matches_snapshot": "exiled"
+    }
+   }
+  ]
+ },
+ {
+  "name": "issue-4829-prowler-every-graveyard-filled",
+  "origin": "#4829: the picker chooses among all graveyards",
+  "players": 3,
+  "cards": [
+   {
+    "name": "Cemetery Prowler",
+    "file": "c/cemetery_prowler.txt"
+   },
+   "Grizzly Bears",
+   "Hill Giant",
+   "Plains"
+  ],
+  "setup": {
+   "A": {
+    "battlefield": [
+     {
+      "name": "Cemetery Prowler",
+      "ready": true
+     }
+    ],
+    "graveyard": [
+     "Plains"
+    ]
+   },
+   "B": {
+    "graveyard": [
+     "Grizzly Bears"
+    ]
+   },
+   "C": {
+    "graveyard": [
+     "Hill Giant"
+    ]
+   },
+   "active": "A",
+   "phase": "main1"
+  },
+  "steps": [
+   {
+    "do": "set_phase",
+    "phase": "declare_attackers"
+   },
+   {
+    "do": "declare_attacker",
+    "card": "Cemetery Prowler",
+    "defender": {
+     "player": "B"
+    }
+   },
+   {
+    "do": "confirm_combat"
+   },
+   {
+    "do": "snapshot",
+    "name": "offered"
+   },
+   {
+    "do": "resolve_offer",
+    "source": "Cemetery Prowler"
+   },
+   {
+    "do": "answer_prompt",
+    "pick": [
+     "Hill Giant"
+    ],
+    "expect": {
+     "zones": {
+      "C.exile": [
+       "Hill Giant"
+      ],
+      "C.graveyard": [],
+      "A.graveyard": [
+       "Plains"
+      ],
+      "B.graveyard": [
+       "Grizzly Bears"
+      ]
+     }
+    }
+   },
+   {
+    "do": "undo",
+    "what": "resolve",
+    "expect": {
+     "matches_snapshot": "offered"
+    }
+   },
+   {
+    "do": "resolve_offer",
+    "source": "Cemetery Prowler"
+   },
+   {
+    "do": "answer_prompt",
+    "pick": [
+     "Plains"
+    ],
+    "expect": {
+     "zones": {
+      "A.exile": [
+       "Plains"
+      ],
+      "A.graveyard": [],
+      "C.graveyard": [
+       "Hill Giant"
+      ]
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "issue-4829-prowler-no-graveyard-filled",
+  "origin": "#4829: nothing to exile asks nothing",
+  "players": 3,
+  "cards": [
+   {
+    "name": "Cemetery Prowler",
+    "file": "c/cemetery_prowler.txt"
+   },
+   "Grizzly Bears",
+   "Hill Giant",
+   "Plains"
+  ],
+  "setup": {
+   "A": {
+    "battlefield": [
+     {
+      "name": "Cemetery Prowler",
+      "ready": true
+     }
+    ]
+   },
+   "B": {},
+   "C": {},
+   "active": "A",
+   "phase": "main1"
+  },
+  "steps": [
+   {
+    "do": "set_phase",
+    "phase": "declare_attackers"
+   },
+   {
+    "do": "declare_attacker",
+    "card": "Cemetery Prowler",
+    "defender": {
+     "player": "B"
+    }
+   },
+   {
+    "do": "confirm_combat"
+   },
+   {
+    "do": "resolve_offer",
+    "source": "Cemetery Prowler",
+    "expect": {
+     "accepted": true,
+     "zones": {
+      "A.exile": [],
+      "B.exile": [],
+      "C.exile": []
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "issue-4829-dermotaxi-as-enters",
+  "origin": "#4829: Dermotaxi's as-enters exile must not be skipped silently",
+  "players": 3,
+  "cards": [
+   "Dermotaxi",
+   "Grizzly Bears"
+  ],
+  "setup": {
+   "A": {
+    "hand": [
+     "Dermotaxi"
+    ]
+   },
+   "B": {
+    "graveyard": [
+     "Grizzly Bears"
+    ]
+   },
+   "C": {},
+   "active": "A",
+   "phase": "main1"
+  },
+  "steps": [
+   {
+    "do": "move",
+    "card": "Dermotaxi",
+    "from": "hand",
+    "to": "stack"
+   },
+   {
+    "do": "resolve",
+    "card": "Dermotaxi",
+    "expect": {
+     "zones": {
+      "B.exile": []
+     },
+     "gaps": [
+      {
+       "card": "Dermotaxi"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "name": "issue-4829-fossil-find-own-graveyard-only",
+  "origin": "#4829: 'from your graveyard' with no ChangeType$ stays in your own",
+  "players": 3,
+  "cards": [
+   "Fossil Find",
+   "Grizzly Bears"
+  ],
+  "setup": {
+   "A": {
+    "hand": [
+     "Fossil Find"
+    ]
+   },
+   "B": {
+    "graveyard": [
+     "Grizzly Bears"
+    ]
+   },
+   "C": {},
+   "active": "A",
+   "phase": "main1"
+  },
+  "steps": [
+   {
+    "do": "move",
+    "card": "Fossil Find",
+    "from": "hand",
+    "to": "stack"
+   },
+   {
+    "do": "resolve",
+    "card": "Fossil Find",
+    "expect": {
+     "zones": {
+      "B.graveyard": [
+       "Grizzly Bears"
+      ],
+      "A.hand": []
+     }
+    }
+   }
+  ]
+ },
+ {
+  "name": "issue-4829-deadly-cover-up-stays-manual",
+  "origin": "#4829: the pick after \"if evidence was collected\" can't be read yet (Defined$ Collected); it is left to the player with a gap record, not skipped",
+  "players": 3,
+  "cards": [
+   {
+    "name": "Deadly Cover-Up",
+    "file": "d/deadly_cover_up.txt"
+   },
+   "Grizzly Bears"
+  ],
+  "setup": {
+   "A": {
+    "stack": [
+     "Deadly Cover-Up"
+    ]
+   },
+   "B": {
+    "graveyard": [
+     "Grizzly Bears"
+    ]
+   },
+   "C": {},
+   "active": "A",
+   "phase": "main1"
+  },
+  "steps": [
+   {
+    "do": "resolve",
+    "card": "Deadly Cover-Up",
+    "expect": {
+     "zones": {
+      "B.graveyard": [
+       "Grizzly Bears"
+      ]
+     },
+     "gaps": [
+      {
+       "code": "defined:Collected"
+      },
+      {
+       "code": "expr:ChangeZone.ChangeNum"
+      }
+     ]
+    }
+   }
+  ]
+ }
+]

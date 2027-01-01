@@ -15,7 +15,9 @@
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/link_specs/target_only_link_spec.h>
 #include <libcockatrice/rules/player_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace effecthandlers
@@ -82,11 +84,11 @@ public:
         if (!ctx.targeted) {
             // A1: no ValidTgts$: `Defined$` Self / Targeted / Remembered / TriggeredCard (the forms the parser accepts)
             // name the cards; a bare `You` names a player and has nothing to remember.
-            const QString text = link.param(QStringLiteral("Defined")).trimmed();
+            const QString text = rules::TargetOnlyLinkSpec(link).defined().trimmed();
             const rules::DefinedSpec defined = rules::DefinedSpec::parse(text);
             using Kind = rules::DefinedSpec::Kind;
             QString reason;
-            if (link.has(QStringLiteral("ValidTgts")) || !link.has(QStringLiteral("Defined"))) {
+            if (rules::TargetOnlyLinkSpec(link).hasValidTgts() || !rules::TargetOnlyLinkSpec(link).hasDefined()) {
                 reason = QStringLiteral("TargetOnly needs targets; resolve it by hand");
             } else if (rules::PlayerSpec::parse(text).kind == rules::PlayerSpec::Kind::You) {
                 named.clear();
@@ -108,8 +110,9 @@ public:
         // `RememberObjects$` remembers this link's own targets: `Targeted` / `ThisTargetedCard` (cards, and the
         // players a player target made) and `TargetedController` (the player whose zone the target is in).
         // `RememberTargets$ True` keeps the card targets, as it always did.
-        const QString objects = link.param(QStringLiteral("RememberObjects")).trimmed();
-        const bool rememberTargets = link.param(QStringLiteral("RememberTargets")).trimmed() == QLatin1String("True");
+        const QString objects = rules::TargetOnlyLinkSpec(link).rememberObjects().trimmed();
+        const bool rememberTargets =
+            rules::TargetOnlyLinkSpec(link).rememberTargets().trimmed() == QLatin1String("True");
         const bool rememberCards = objects == QLatin1String("Targeted") || objects == QLatin1String("ThisTargetedCard");
         const bool rememberController = objects == QLatin1String("TargetedController");
         const bool remember = rememberTargets || rememberCards || rememberController;
@@ -136,7 +139,7 @@ public:
         }
         // `ImprintCards$ Targeted` / `ThisTargetedCard`: the same own card targets go into the imprinted set, which a
         // later link reads as `Defined$ Imprinted` (and a static as `Card.IsImprinted`).
-        const QString imprint = link.param(QStringLiteral("ImprintCards")).trimmed();
+        const QString imprint = rules::TargetOnlyLinkSpec(link).imprintCards().trimmed();
         if ((imprint == QLatin1String("Targeted") || imprint == QLatin1String("ThisTargetedCard") ||
              imprint == QLatin1String("TargetedSource")) &&
             ctx.remembered) {
@@ -146,7 +149,7 @@ public:
                 }
             }
         }
-        const QString grants = link.param(QStringLiteral("staticAbilities")).trimmed();
+        const QString grants = rules::TargetOnlyLinkSpec(link).staticAbilities().trimmed();
         if (!grants.isEmpty()) {
             // The SVars are the granting card's: the offer is a token of that card, as for an Animate.
             if (!ctx.spell || ctx.spell->getFaceDown() || !ctx.spell->getActiveFace().isEmpty()) {
@@ -157,8 +160,8 @@ public:
                 return reason;
             }
             QStringList names;
-            for (const QString &name : grants.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-                names.append(name.trimmed());
+            for (const QString &name : rules::splitTrimmed(grants, QLatin1Char(','))) {
+                names.append(name);
             }
             QList<EndOfTurnBuff> buffs;
             for (const EffectTarget &each : named) {

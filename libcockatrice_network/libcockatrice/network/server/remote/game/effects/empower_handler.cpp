@@ -21,6 +21,8 @@
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/link_builder.h>
+#include <libcockatrice/rules/link_specs/empower_link_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -116,7 +118,7 @@ public:
         if (ctx.targeted || !ctx.library || !ctx.caster) {
             return QStringLiteral("Empower with a target is not resolved by the server yet");
         }
-        const QString type = link.param(QStringLiteral("Type")).trimmed();
+        const QString type = rules::EmpowerLinkSpec(link).type().trimmed();
         if (type.isEmpty()) {
             return QStringLiteral("this Empower names no planeswalker type; empower by hand");
         }
@@ -157,7 +159,7 @@ public:
             return QStringLiteral("a token made earlier in this resolve could be the %1; empower by hand").arg(type);
         }
         const rules::ScriptAbility token =
-            rules::ScriptAbility::parse(QStringLiteral("DB$ Token | TokenScript$ %1 | TokenAmount$ 1").arg(script));
+            rules::LinkBuilder::db("Token").param("TokenScript", script).param("TokenAmount", "1").build();
         effectsupport::TokenPlan tokenPlan;
         tokenPlan.total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;
         if (const QString reason = effectsupport::planTokens(*ctx.library, token, tokenPlan); !reason.isEmpty()) {

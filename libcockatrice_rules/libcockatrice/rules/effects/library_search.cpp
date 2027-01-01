@@ -21,6 +21,7 @@
 
 #include <QSet>
 #include <algorithm>
+#include <libcockatrice/rules/link_specs/library_search_link_spec.h>
 
 namespace rules
 {
@@ -155,11 +156,12 @@ QString libraryOwner(const QString &who)
 /// on (`DefinedPlayer$` first, then `Defined$`), else the caster's.
 QString shuffledLibrary(const ScriptAbility &link)
 {
-    const QString player = link.param(QStringLiteral("DefinedPlayer")).trimmed();
+    const rules::LibrarySearchLinkSpec linkSpec{link};
+    const QString player = linkSpec.definedPlayer().trimmed();
     if (!player.isEmpty()) {
         return libraryOwner(player);
     }
-    return libraryOwner(link.param(QStringLiteral("Defined")));
+    return libraryOwner(linkSpec.defined());
 }
 
 /// RAMP-SEARCH: whether every path from @p next to the end of the chain shuffles the searched library (@p searched,
@@ -177,35 +179,35 @@ bool chainShuffles(const QString &next, const QMap<QString, QString> &svars, int
     if (!link.isValid()) {
         return false;
     }
-    if (link.has(QStringLiteral("Optional")) || link.has(QStringLiteral("UnlessCost")) ||
+    if (rules::LibrarySearchLinkSpec(link).hasOptional() || rules::LibrarySearchLinkSpec(link).hasUnlessCost() ||
         std::any_of(link.params.cbegin(), link.params.cend(),
                     [](const auto &pair) { return pair.first.startsWith(QLatin1String("Condition")); })) {
-        return chainShuffles(link.param(QStringLiteral("SubAbility")), svars, depth + 1, searched);
+        return chainShuffles(rules::LibrarySearchLinkSpec(link).subAbility(), svars, depth + 1, searched);
     }
-    if (link.api == QLatin1String("Shuffle") && !link.has(QStringLiteral("ValidTgts")) &&
+    if (link.api == QLatin1String("Shuffle") && !rules::LibrarySearchLinkSpec(link).hasValidTgts() &&
         shuffledLibrary(link) == searched) {
         return true;
     }
     if (link.api == QLatin1String("Branch")) {
-        return chainShuffles(link.param(QStringLiteral("TrueSubAbility")), svars, depth + 1, searched) &&
-               chainShuffles(link.param(QStringLiteral("FalseSubAbility")), svars, depth + 1, searched);
+        return chainShuffles(rules::LibrarySearchLinkSpec(link).trueSubAbility(), svars, depth + 1, searched) &&
+               chainShuffles(rules::LibrarySearchLinkSpec(link).falseSubAbility(), svars, depth + 1, searched);
     }
     if ((link.api == QLatin1String("ChangeZone") || link.api == QLatin1String("ChangeZoneAll")) &&
-        link.param(QStringLiteral("Shuffle")).trimmed() == QLatin1String("True") &&
-        (link.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Library") ||
-         link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library")) &&
+        rules::LibrarySearchLinkSpec(link).shuffle().trimmed() == QLatin1String("True") &&
+        (rules::LibrarySearchLinkSpec(link).destination().trimmed() == QLatin1String("Library") ||
+         rules::LibrarySearchLinkSpec(link).origin().trimmed() == QLatin1String("Library")) &&
         shuffledLibrary(link) == searched) {
         return true;
     }
-    if (link.api == QLatin1String("ChangeZone") && !link.has(QStringLiteral("ValidTgts")) &&
-        !link.has(QStringLiteral("Defined")) &&
-        link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") &&
-        link.param(QStringLiteral("Shuffle")).trimmed() != QLatin1String("False") &&
-        link.param(QStringLiteral("NoShuffle")).trimmed() != QLatin1String("True") &&
+    if (link.api == QLatin1String("ChangeZone") && !rules::LibrarySearchLinkSpec(link).hasValidTgts() &&
+        !rules::LibrarySearchLinkSpec(link).hasDefined() &&
+        rules::LibrarySearchLinkSpec(link).origin().trimmed() == QLatin1String("Library") &&
+        rules::LibrarySearchLinkSpec(link).shuffle().trimmed() != QLatin1String("False") &&
+        rules::LibrarySearchLinkSpec(link).noShuffle().trimmed() != QLatin1String("True") &&
         shuffledLibrary(link) == searched) {
         return true;
     }
-    return chainShuffles(link.param(QStringLiteral("SubAbility")), svars, depth + 1, searched);
+    return chainShuffles(rules::LibrarySearchLinkSpec(link).subAbility(), svars, depth + 1, searched);
 }
 
 bool laterLinkShuffles(const ScriptAbility &ability, const QMap<QString, QString> *svars)
