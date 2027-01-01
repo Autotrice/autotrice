@@ -13,6 +13,7 @@
 #include "../effect_support_token_planner.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_etb_counters.h"
 #include "../server_eval_cache.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
@@ -2016,12 +2017,12 @@ public:
         for (const Batch &batch : batches) {
             for (int i = 0; i < batch.amount; ++i) {
                 const rules::TokenAppearance &look = batch.look;
-                Server_Card *token =
-                    owner->createTokenCard(table, {look.name, QString(), batch.script, look.types}, -1, look.row,
-                                           look.annotation, true, ges, false, look.color, pt.isEmpty() ? look.pt : pt);
-                if (!token) {
+                const QList<Server_Card *> created =
+                    effecthandlers::createTokens(ges, owner, table, look, batch.script, 1, nullptr, pt);
+                if (created.isEmpty()) {
                     break;
                 }
+                Server_Card *token = created.first();
                 undoStep.createdTokenIds.append(token->getId());
                 made.append(token);
                 if (hostPlayer) {

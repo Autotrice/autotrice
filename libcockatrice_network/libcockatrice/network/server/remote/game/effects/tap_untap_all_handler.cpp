@@ -8,6 +8,7 @@
 #include "../server_cardzone.h"
 #include "../server_combat.h"
 #include "../server_game.h"
+#include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
 
@@ -60,8 +61,7 @@ public:
             if (!card || card->getTapped() == tap) {
                 continue; // it left, or something earlier in the chain already did this: skip, never refuse
             }
-            entry.controller->setCardAttrHelper(ges, entry.controller->getPlayerId(), ZoneNames::TABLE, entry.cardId,
-                                                AttrTapped, flag(tap));
+            mutators::setCardTapped(entry.controller, ges, card, tap, false);
             if (card->getTapped() == tap && !card->getFaceDown() && !card->isOfferedTrigger()) {
                 entry.controller->getGame()->noteCardEvent(
                     tap ? rules::TriggerSpec::Event::Taps : rules::TriggerSpec::Event::Untaps, card);
@@ -270,8 +270,7 @@ public:
         const bool tapped = step.data.value(QStringLiteral("tapped")).toBool();
         for (int i = 0; i + 1 < cards.size(); i += 2) {
             Server_Player *p = findLivePlayer(game, cards[i].toInt());
-            p->setCardAttrHelper(ges, p->getPlayerId(), ZoneNames::TABLE, cards[i + 1].toInt(), AttrTapped,
-                                 flag(!tapped));
+            mutators::setCardTapped(p, ges, cards[i + 1].toInt(), !tapped, false);
         }
     }
 };

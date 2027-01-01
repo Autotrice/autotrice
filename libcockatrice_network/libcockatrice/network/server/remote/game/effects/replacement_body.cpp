@@ -16,6 +16,7 @@
 #include "../server_combat.h"
 #include "../server_cost_parts.h"
 #include "../server_effect_statics.h"
+#include "../server_etb_counters.h"
 #include "../server_eval_cache.h"
 #include "../server_game.h"
 #include "../server_gap_recorder.h"
@@ -101,13 +102,12 @@ public:
         for (const Batch &batch : batches) {
             for (int i = 0; i < batch.amount; ++i) {
                 const rules::TokenAppearance &look = batch.look;
-                Server_Card *token =
-                    owner->createTokenCard(table, {look.name, QString(), batch.script, look.types}, -1, look.row,
-                                           look.annotation, true, ges, false, look.color, look.pt);
-                if (!token) {
+                const QList<Server_Card *> made =
+                    effecthandlers::createTokens(ges, owner, table, look, batch.script, 1, nullptr);
+                if (made.isEmpty()) {
                     break;
                 }
-                undoStep.createdTokenIds.append(token->getId());
+                undoStep.createdTokenIds.append(made.first()->getId());
             }
         }
         if (!undoStep.createdTokenIds.isEmpty()) {

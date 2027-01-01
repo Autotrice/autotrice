@@ -2274,14 +2274,7 @@ void ManaTapper::apply(ManaTapResult &checked, GameEventStorage &ges) const
     player->syncRestrictedMana(); // before the counters rise: lots a hook-less change left behind must not be revived
     // Everything checked: tap and add the mana in one batch.
     if (!checked.record.notTapped) {
-        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
-        Server_Card *card = table ? table->getCard(checked.record.cardId) : nullptr;
-        if (card) {
-            mutators::setCardTapped(player, ges, card, true, true);
-        } else {
-            player->setCardAttrHelper(ges, player->getPlayerId(), ZoneNames::TABLE, checked.record.cardId, AttrTapped,
-                                      QStringLiteral("1"));
-        }
+        mutators::setCardTapped(player, ges, checked.record.cardId, true, true);
     }
     // MANA-Q: a `Q` cost untaps the permanent instead of tapping it.
     if (checked.record.untappedSource) {

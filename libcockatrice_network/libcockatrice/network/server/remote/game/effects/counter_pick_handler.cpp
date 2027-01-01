@@ -101,19 +101,8 @@ bool changeCounter(Server_AbstractPlayer *controller,
     }
     const int counterId = card->counterIdForType(type);
     const int before = card->getCounter(counterId);
-    if (zoneName != QLatin1String(ZoneNames::TABLE)) {
-        // A card in exile has no coordinates, so no client command: set the counter directly.
-        (void)mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, type,
-                                             qMax(0, before + delta));
-    } else {
-        Command_SetCardCounter cmd;
-        cmd.set_zone(zoneName.toStdString());
-        cmd.set_card_id(card->getId());
-        cmd.set_counter_type(type.toStdString());
-        cmd.set_counter_value(qMax(0, before + delta));
-        ResponseContainer rc(0);
-        controller->cmdSetCardCounter(cmd, rc, ges);
-    }
+    // A card in exile (a battlefield permanent was handled above).
+    (void)mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, type, qMax(0, before + delta));
     const int change = card->getCounter(counterId) - before;
     if (change != 0) {
         ResolveUndoStep undoStep;

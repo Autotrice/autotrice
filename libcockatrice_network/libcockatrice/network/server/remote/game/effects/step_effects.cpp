@@ -13,6 +13,8 @@
 #include "../effect_support_offer_lifecycle.h"
 #include "../effect_support_repeat.h"
 #include "../effect_support_replacement_gates.h"
+#include "../server_etb_counters.h"
+#include "../server_mutators.h"
 #include "resolve_internal.h"
 
 #include <libcockatrice/rules/link_builder.h>
@@ -442,10 +444,15 @@ void CreateTokensOp::execute(Step &step, StepRun &run) const
                              step.tokenChosenType;
                 tokenName = step.tokenChosenType + QStringLiteral(" Token");
             }
-            Server_Card *token = owner->createTokenCard(
-                table, {tokenName, QString(), name, tokenTypes}, -1, look.row, look.annotation, true, ges, false,
-                step.tokenChosenColor.isEmpty() ? look.color : step.tokenChosenColor,
-                step.tokenPt.isEmpty() ? look.pt : step.tokenPt);
+            rules::TokenAppearance made = look;
+            made.name = tokenName;
+            made.types = tokenTypes;
+            if (!step.tokenChosenColor.isEmpty()) {
+                made.color = step.tokenChosenColor;
+            }
+            const QList<Server_Card *> created =
+                effecthandlers::createTokens(ges, owner, table, made, name, 1, nullptr, step.tokenPt);
+            Server_Card *token = created.isEmpty() ? nullptr : created.first();
             if (!token) {
                 break; // refused: the token would enter under a chosen opponent's control
             }

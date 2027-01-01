@@ -133,26 +133,11 @@ public:
             }
             const int counterId = subject.card->counterIdForType(type);
             const int before = subject.card->getCounter(counterId);
-            Command_SetCardCounter cmd;
-            cmd.set_zone(ZoneNames::TABLE);
-            cmd.set_card_id(subject.card->getId());
-            cmd.set_counter_type(type.toStdString());
-            cmd.set_counter_value(before + subject.count);
-            ResponseContainer rc(0);
             {
+                // The plan already ran the counter replacements on subject.count.
                 const PlacerScope scope(subject.controller->getGame(), placerId);
-                subject.controller->cmdSetCardCounter(cmd, rc, ges);
-            }
-            const int delta = subject.card->getCounter(counterId) - before;
-            if (delta != 0) {
-                ResolveUndoStep undoStep;
-                undoStep.kind = ResolveUndoStep::CardCounter;
-                undoStep.playerId = subject.controller->getPlayerId();
-                undoStep.cardId = subject.card->getId();
-                undoStep.counterId = counterId;
-                undoStep.counterType = Server_Card::normalizeCounterType(type);
-                undoStep.delta = delta;
-                undoSteps.append(undoStep);
+                effecthandlers::addCounters(ges, subject.controller, table, subject.card, type, subject.count,
+                                            &undoSteps, nullptr, false, false, true);
             }
             if (adapt) {
                 // P5d: Mode$ Adapt triggers see the permanent that adapted (the check above says it had no +1/+1

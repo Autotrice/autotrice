@@ -24,6 +24,7 @@
 #include "../effect_support_token_planner.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"
+#include "../server_etb_counters.h"
 #include "../server_game.h"
 #include "../server_mutators.h"
 #include "../server_player.h"
@@ -265,11 +266,12 @@ public:
         if (!table) {
             return;
         }
-        Server_Card *token = caster->createTokenCard(table, {look.name, QString(), kIncubatorScript, look.types}, -1,
-                                                     look.row, look.annotation, true, ges, false, look.color, look.pt);
-        if (!token) {
+        const QList<Server_Card *> made =
+            effecthandlers::createTokens(ges, caster, table, look, kIncubatorScript, 1, nullptr);
+        if (made.isEmpty()) {
             return;
         }
+        Server_Card *token = made.first();
         ResolveUndoStep tokenStep;
         tokenStep.kind = ResolveUndoStep::CreateTokens;
         tokenStep.playerId = caster->getPlayerId();

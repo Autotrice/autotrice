@@ -6286,7 +6286,7 @@ void Server_Game::untapOptionalCard(const PendingResolve &pending, GameEventStor
     }
     owner->setCardAttrHelper(ges, pending.casterId, ZoneNames::TABLE, card->getId(), AttrDoesntUntap,
                              QStringLiteral("0"));
-    owner->setCardAttrHelper(ges, pending.casterId, ZoneNames::TABLE, card->getId(), AttrTapped, QStringLiteral("0"));
+    mutators::setCardTapped(owner, ges, card, false, false);
     serverUntapKeptTapped.remove(card->getId());
     if (!card->getTapped()) {
         noteCardEvent(rules::TriggerSpec::Event::Untaps, card);
@@ -6456,8 +6456,7 @@ void Server_Game::untapForOtherPlayerStatics()
         if (!card->getTapped()) {
             continue;
         }
-        owner->setCardAttrHelper(ges, owner->getPlayerId(), ZoneNames::TABLE, card->getId(), AttrTapped,
-                                 QStringLiteral("0"));
+        mutators::setCardTapped(owner, ges, card, false, false);
         noteCardEvent(rules::TriggerSpec::Event::Untaps, card);
     }
     offerTriggers(ges); // #2013: as untapActivePlayer; the turn's command would clear them unoffered
