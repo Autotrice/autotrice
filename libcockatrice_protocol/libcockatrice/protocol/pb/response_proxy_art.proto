@@ -22,7 +22,7 @@ message Response_UploadProxyArt {
         FAILED = 6;
     }
     optional Status status = 1;
-    // The image's id, set on OK (also when the caller had already uploaded the same picture).
+    // The image's id, set on OK (also when the caller had already uploaded the same picture for this card).
     optional string id = 2;
     optional uint32 limit = 3;
     optional uint32 count = 4;

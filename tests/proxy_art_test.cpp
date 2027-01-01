@@ -39,7 +39,7 @@ TEST(ProxyArt, AcceptsAPngAndReturnsACleanJpeg)
     ASSERT_EQ(p.rejection, Rejection::None);
     EXPECT_TRUE(p.jpeg.startsWith(QByteArray("\xff\xd8\xff", 3)));
     EXPECT_EQ(decode(p.jpeg).size(), QSize(745, 1040));
-    EXPECT_TRUE(isValidId(p.id)) << p.id.toStdString();
+    EXPECT_TRUE(isValidId(p.pictureId)) << p.pictureId.toStdString();
 }
 
 TEST(ProxyArt, AcceptsAJpeg)
@@ -51,8 +51,30 @@ TEST(ProxyArt, AcceptsAJpeg)
 TEST(ProxyArt, TheSamePictureGetsTheSameId)
 {
     const QByteArray png = encode(card(Qt::red), "PNG");
-    EXPECT_EQ(prepare(png).id, prepare(png).id);
-    EXPECT_NE(prepare(png).id, prepare(encode(card(Qt::yellow), "PNG")).id);
+    EXPECT_EQ(prepare(png).pictureId, prepare(png).pictureId);
+    EXPECT_NE(prepare(png).pictureId, prepare(encode(card(Qt::yellow), "PNG")).pictureId);
+}
+
+// An upload belongs to one account and one card, so no other upload shares its id.
+TEST(ProxyArt, AnUploadsIdIsItsOwn)
+{
+    const QByteArray red = prepare(encode(card(Qt::red), "PNG")).jpeg;
+    const QByteArray blue = prepare(encode(card(Qt::blue), "PNG")).jpeg;
+    const QString id = uploadId(red, 7, QStringLiteral("Forest"));
+    EXPECT_TRUE(isValidId(id)) << id.toStdString();
+    EXPECT_EQ(id, uploadId(red, 7, QStringLiteral("Forest")));
+    EXPECT_EQ(id, uploadId(red, 7, QStringLiteral("  forest ")));
+    EXPECT_NE(id, uploadId(red, 7, QStringLiteral("Snow-Covered Forest"))) << "the same picture for another card";
+    EXPECT_NE(id, uploadId(red, 8, QStringLiteral("Forest"))) << "the same picture from another account";
+    EXPECT_NE(id, uploadId(blue, 7, QStringLiteral("Forest")));
+    EXPECT_NE(id, prepare(encode(card(Qt::red), "PNG")).pictureId);
+    EXPECT_NE(uploadId(red, 1, QStringLiteral("1 Forest")), uploadId(red, 11, QStringLiteral("Forest")));
+}
+
+TEST(ProxyArt, SameCardName)
+{
+    EXPECT_TRUE(sameCardName(QStringLiteral("Sol Ring"), QStringLiteral(" sol  RING ")));
+    EXPECT_FALSE(sameCardName(QStringLiteral("Forest"), QStringLiteral("Snow-Covered Forest")));
 }
 
 TEST(ProxyArt, RefusesTheWrongSize)
@@ -127,13 +149,25 @@ TEST(ProxyArtStore, WritesReadsAndRemovesByIdOnly)
     const Store store(dir.filePath(QStringLiteral("proxies")));
     ASSERT_TRUE(store.isUsable());
     const Prepared p = prepare(encode(card(Qt::magenta), "PNG"));
-    ASSERT_TRUE(store.write(p.id, p.jpeg));
-    EXPECT_TRUE(store.write(p.id, p.jpeg)) << "writing the same picture again is fine";
-    EXPECT_EQ(store.read(p.id), p.jpeg);
-    EXPECT_TRUE(store.read(QStringLiteral("../proxies/") + p.id).isEmpty());
+    ASSERT_TRUE(store.write(p.pictureId, p.jpeg));
+    EXPECT_TRUE(store.write(p.pictureId, p.jpeg)) << "writing the same picture again is fine";
+    EXPECT_EQ(store.read(p.pictureId), p.jpeg);
+    EXPECT_TRUE(store.read(QStringLiteral("../proxies/") + p.pictureId).isEmpty());
     EXPECT_FALSE(store.write(QStringLiteral("../escape"), p.jpeg));
-    EXPECT_TRUE(store.remove(p.id));
-    EXPECT_TRUE(store.read(p.id).isEmpty());
+    EXPECT_TRUE(store.remove(p.pictureId));
+    EXPECT_TRUE(store.read(p.pictureId).isEmpty());
+}
+
+TEST(ProxyArtStore, NeverReplacesAnotherPicture)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const Store store(dir.path());
+    const Prepared first = prepare(encode(card(Qt::magenta), "PNG"));
+    const Prepared second = prepare(encode(card(Qt::blue), "PNG"));
+    ASSERT_TRUE(store.write(first.pictureId, first.jpeg));
+    EXPECT_FALSE(store.write(first.pictureId, second.jpeg));
+    EXPECT_EQ(store.read(first.pictureId), first.jpeg);
 }
 
 TEST(ProxyArtStore, AnUnconfiguredStoreIsNotUsable)
