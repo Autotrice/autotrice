@@ -4260,13 +4260,14 @@ std::optional<ManaSummary> ManaTapper::summary(Server_Card *card) const
         const ManaTapResult checked = check(card, i, {}, key, &dry);
         if (checked.unsupported) {
             out.unmodelled = true; // the tap is left to the player
+            continue;
         }
 
         ManaSummaryAbility entry;
-        if (ability.taps && !sick) {
+        if ((ability.taps || ability.untaps) && !sick) {
             sick = tapBlockedBySickness(game, library, card);
         }
-        if (ability.taps && *sick) {
+        if ((ability.taps || ability.untaps) && *sick) {
             entry.refusalKind = ManaRefusal::SummoningSick;
         } else if (conditionHolds(ability, *inspected.face, card, player, game, library) == rules::Match::No) {
             entry.refusalKind = ManaRefusal::ConditionFalse;
@@ -4301,6 +4302,7 @@ std::optional<ManaSummary> ManaTapper::summary(Server_Card *card) const
                         ability.eachColor || ability.doublePool || !ability.xCounter.isEmpty() || ability.sacToExile ||
                         dry.changed || dry.partial;
         entry.taps = ability.taps;
+        entry.untaps = ability.untaps;
 
         // As in checkAny(): one that is the same in all the player can see is listed once. Two gated differently stay
         // two entries even while both gates answer the same, so the list doesn't change shape with the board.
@@ -4362,6 +4364,9 @@ void ManaSummary::fillProto(ServerInfo_CardMana *out) const
             a->set_dynamic(true);
         }
         a->set_taps(ability.taps);
+        if (ability.untaps) {
+            a->set_untaps(true);
+        }
         a->set_refusal(static_cast<ServerInfo_CardMana::Refusal>(ability.refusalKind));
     }
     if (unmodelled) {
@@ -4736,8 +4741,8 @@ QList<rules::AutoTapPermanent> ManaTapper::autoTapSources(const rules::SpendPurp
             if (!ability.isSupported()) {
                 continue;
             }
-            if (ability.taps && sickBlocked) {
-                continue; // CR 302.6: summoning-sick creatures cannot {T} for mana
+            if ((ability.taps || ability.untaps) && sickBlocked) {
+                continue; // CR 302.6: summoning-sick creatures cannot {T} or {Q} for mana
             }
             bool sorceryOnly = false;
             if (ability.sorcerySpeed) {
