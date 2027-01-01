@@ -385,7 +385,9 @@ TEST_F(DigMultipleTest, TheRestGoesToTheBottomWhenTheScriptSaysNothingAndRevealS
     GameEventStorage done;
     ASSERT_EQ(answer(players[0], requestOf(ges).prompt().prompt_id(), {1, 2}, done), Response::RespOk);
     QList<int> expected = before.mid(4);
-    expected << before[0] << before[3]; // the Dryad and the Rock, in a random (here the first) order
+    QList<int> rest{before[0], before[3]}; // the Dryad and the Rock, in a random order
+    randompick::shuffleRange(rest, 0, 1, [](int) { return 0; }); // the server RNG draws its lowest
+    expected += rest;
     EXPECT_EQ(library(players[0]), expected);
     const QList<Event_GameLogNotice> notices = noticesOf(done, Event_GameLogNotice::LIBRARY_LOOKED);
     ASSERT_FALSE(notices.isEmpty());
