@@ -842,7 +842,7 @@ QString castTimingRefusal(Server_Game *game,
         if (line.kind != QLatin1String("SP")) {
             continue;
         }
-        const bool ownTurn = game->getActivePlayer() == casterId;
+        const bool ownTurn = game->turn().getActivePlayer() == casterId;
         const auto saysTrue = [](const QString &value) {
             return value.trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
         };

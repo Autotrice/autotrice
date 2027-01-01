@@ -181,7 +181,7 @@ protected:
         }
         MoveCardTestBase::SetUp();
         startSeatedGame({.deck = makeDeck(), .automate = true});
-        game->setActivePhase(3);
+        game->turn().setActivePhase(3);
     }
 
     static Server_CardZone *zone(Server_Player *player, const char *name)
@@ -306,7 +306,7 @@ protected:
 
     void declareAttacker(const Server_Card *attacker, int defender = 1, int defenderCard = -1)
     {
-        game->setActivePhase(5);
+        game->turn().setActivePhase(5);
         Command_DeclareAttacker decl;
         decl.set_card_id(attacker->getId());
         decl.set_defender_player_id(defender);
@@ -316,7 +316,7 @@ protected:
         GameEventStorage ges;
         ASSERT_EQ(players[0]->cmdDeclareAttacker(decl, rc, ges), Response::RespOk);
         confirm(players[0], Command_ConfirmCombat::ATTACKERS);
-        game->setActivePhase(6);
+        game->turn().setActivePhase(6);
     }
 
     static void confirm(Server_Player *player, Command_ConfirmCombat::Step step)
@@ -415,7 +415,7 @@ TEST_F(Fix4358Test, GlyphOfReincarnationDestroysWhatItsWallBlocked)
     ASSERT_TRUE(attacker && bystander && wall);
     declareAttacker(attacker);
     block(wall, attacker);
-    game->setActivePhase(9); // the second main phase, after the combat record of the board is gone
+    game->turn().setActivePhase(9); // the second main phase, after the combat record of the board is gone
     Server_Card *glyph = put(players[1], "Glyph of Reincarnation", ZoneNames::STACK);
     ASSERT_NE(glyph, nullptr);
     arrow(players[1], glyph, wall);
@@ -484,7 +484,7 @@ protected:
         first = put(players[1], "Grizzly Bears");
         second = put(players[1], "Walking Corpse");
         ASSERT_TRUE(path && left && right && first && second);
-        game->setActivePhase(5);
+        game->turn().setActivePhase(5);
         ResponseContainer rc(0);
         GameEventStorage ges;
         for (const Server_Card *attacker : {left, right}) {
@@ -496,7 +496,7 @@ protected:
             ASSERT_EQ(players[0]->cmdDeclareAttacker(decl, rc, ges), Response::RespOk);
         }
         confirm(players[0], Command_ConfirmCombat::ATTACKERS);
-        game->setActivePhase(6);
+        game->turn().setActivePhase(6);
         for (const auto &[blocker, attacker] : {std::pair{first, left}, std::pair{second, right}}) {
             Command_DeclareBlocker decl;
             decl.set_card_id(blocker->getId());
@@ -548,7 +548,7 @@ TEST_F(Fix4358SorrowsPathTest, SwitchesTheBlockers)
 TEST_F(Fix4358SorrowsPathTest, ABlockMadeByAnEffectIsSeenByBlockedThisTurn)
 {
     ASSERT_NO_FATAL_FAILURE(switchBlockers());
-    game->setActivePhase(9);
+    game->turn().setActivePhase(9);
     Server_Card *reflect = put(players[0], "Time to Reflect", ZoneNames::STACK);
     ASSERT_NE(reflect, nullptr);
     arrow(players[0], reflect, left);
@@ -574,7 +574,7 @@ TEST_F(Fix4358Test, BlockedValidThisTurnIsAnsweredFromHistory)
     ASSERT_TRUE(attacker && blocker && bystander);
     declareAttacker(attacker);
     block(blocker, attacker);
-    game->setActivePhase(9);
+    game->turn().setActivePhase(9);
     Server_Card *miss = put(players[0], "Time to Reflect", ZoneNames::STACK);
     ASSERT_NE(miss, nullptr);
     arrow(players[0], miss, bystander);

@@ -458,11 +458,11 @@ TEST_F(TrainT5aSelCombatRefsTest, SpellTurnKeysGateTheCast)
     startGame();
     Server_Card mine({QStringLiteral("Test Mine"), QString()}, 900, 0, 0, zone(players[0], ZoneNames::HAND));
     Server_Card theirs({QStringLiteral("Test Theirs"), QString()}, 901, 0, 0, zone(players[0], ZoneNames::HAND));
-    game->setActivePlayer(players[0]->getPlayerId());
+    game->turn().setActivePlayer(players[0]->getPlayerId());
     const int me = players[0]->getPlayerId();
     EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, me, &mine).isEmpty());
     EXPECT_FALSE(serverrules::castTimingRefusal(game, server.library, me, &theirs).isEmpty());
-    game->setActivePlayer(players[1]->getPlayerId());
+    game->turn().setActivePlayer(players[1]->getPlayerId());
     EXPECT_FALSE(serverrules::castTimingRefusal(game, server.library, me, &mine).isEmpty());
     EXPECT_TRUE(serverrules::castTimingRefusal(game, server.library, me, &theirs).isEmpty());
 }

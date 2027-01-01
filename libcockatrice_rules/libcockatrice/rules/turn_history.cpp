@@ -462,9 +462,7 @@ std::optional<int> TurnHistory::countActivations(const ValidSelector &selector, 
     return total;
 }
 
-std::optional<int> TurnHistory::countLandPlays(const ValidSelector &selector,
-                                              int viewerId,
-                                              SacrificeScope scope) const
+std::optional<int> TurnHistory::countLandPlays(const ValidSelector &selector, int viewerId, SacrificeScope scope) const
 {
     int total = 0;
     for (const TurnLandPlay &play : landPlayList) {

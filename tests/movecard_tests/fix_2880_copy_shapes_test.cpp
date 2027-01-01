@@ -589,7 +589,11 @@ void CopyShapesTest::expectCopyPickerRefusesAnUnlistableChoice(const QString &sp
     Server_Card *other = put(players[0], "Test Giant", ZoneNames::TABLE);
     for (const bool prototyped : {false, true}) {
         other->setFaceDown(!prototyped);
-        other->setPrototyped(prototyped);
+        if (prototyped) {
+            other->setCastMode(CastMode::Prototype);
+        } else {
+            other->clearCastMode(CastMode::Prototype);
+        }
         Server_Card *spell = put(players[0], spellName, ZoneNames::STACK);
         ASSERT_EQ(arrow(players[0], spell, bear), Response::RespOk);
         GameEventStorage ges;
