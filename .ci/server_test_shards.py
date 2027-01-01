@@ -29,13 +29,20 @@ from pathlib import Path
 NOT_BUILT = "_NOT_BUILT"  # gtest_discover_tests() registers <program>_NOT_BUILT until the program is built
 SERVER_LIB = "liblibcockatrice_network_server_remote.a"
 SIM_PROGRAM = "sim_runner"
-GATE = "TierASyntheticPod"  # part of the names of the sim gate's tests
+GATE = "TierASyntheticPod"  # part of the names of the plain Tier A games, which every sim gate has
+# Part of the names of every test of the sim gate: the plain games and the Tier A undo probe games (Suite 3), which the
+# gate step plays with SIM_SUITE3=1. Plain words, so each is also a regular expression for ctest -R.
+GATE_TESTS = (GATE, "Suite3ProbeUndoTierA", "Suite3AdversarialTierA")
 
 # Rough costs in hundredths of a CPU second. They only decide how even the shards are, never what is built or run.
 # Whole numbers on purpose: every job works the plan out again, and the rounding of a sum of fractions depends on
 # the order of the terms, which differs from one Python process to the next.
 LINK_COST = 60
-SIM_COST = 60000  # three long games, one after the other, while the other cores idle
+SIM_COST = 60000  # nine games, one after the other, while the other cores idle (81 s in CI Release)
+
+
+def in_gate(name):
+    return any(part in name for part in GATE_TESTS)
 
 
 def fail(message):
@@ -256,8 +263,8 @@ def run_shard(args):
         seen.update(program_of(t, plan) for _, t in found)
         found = [(n, t) for n, t in found if not is_bench(t)]
         owned.update(t["name"] for _, t in found)
-        gate += [t["name"] for _, t in found if GATE in t["name"]]
-        numbers = [n for n, t in found if GATE not in t["name"]]
+        gate += [t["name"] for _, t in found if in_gate(t["name"])]
+        numbers = [n for n, t in found if not in_gate(t["name"])]
         if numbers:
             r, f, s, code = run_ctest(args, f"batch-{number}", numbers)
             ran, failed, skipped = ran + r, failed + f, skipped + s
@@ -336,7 +343,7 @@ def disk_usage(build_dir, when):
 
 def run_gate(args):
     """Plays the sim gate's games one at a time and shows all of their output."""
-    ran, failed, skipped, code = run_ctest(args, "gate", None, "-V", "-R", GATE)
+    ran, failed, skipped, code = run_ctest(args, "gate", None, "-V", "-R", "|".join(GATE_TESTS))
     report = {"ran": ran, "failed": failed, "skipped": skipped, "ctest_exit": code}
     (Path(args.reports) / "sim-gate.json").write_text(json.dumps(report))
     if not ran:
