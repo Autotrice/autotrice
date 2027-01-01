@@ -1732,7 +1732,9 @@ rules::Match protectedFrom(const rules::CardScriptLibrary &library,
 {
     const Server_CardZone *zone = protectedCard ? protectedCard->getZone() : nullptr;
     Server_Game *game = zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr;
-    if (!game || !game->getAutomateCardEffects() || protectedCard->getFaceDown()) {
+    // CR 708.2a: a face-down permanent has no protection of its own, but combatKeywordsOf still returns what it is
+    // granted from outside (an anthem, an Aura), and its facts are the face-down ones (colourless, nameless).
+    if (!game || !game->getAutomateCardEffects()) {
         return rules::Match::No;
     }
     const QStringList keywords = combatKeywordsOf(library, protectedCard);
