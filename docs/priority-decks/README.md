@@ -117,7 +117,7 @@ python scripts/triage_gaps.py --gaps export.json --out triage.md --file   # file
 
 Entries are grouped by reason code and card, with game, deck and distinct-player counts. Each group is classified
 `existing-issue` (open or closed issue carries its dedupe marker or the reason code; number shown), `covered-by-plan`
-(code appears in `--plan`, default the wiki `Plan.md`, or in `--audit`, default `deck-audit.md`) or `new`. With
+(code appears in the plan file given by `--plan` or `$TRIAGE_PLAN`, or in `--audit`, default `deck-audit.md`) or `new`. With
 `--file`, `new` groups with at least `--min-games` (default 3) games get an issue titled
 `Unautomated: <reason> (<n> games)` with labels `gap-report` and `needs-triage`; existing issues get a comment only
 when the game count grew since the last one. `--state-file` (default `triage-state.json`) remembers counts. The
