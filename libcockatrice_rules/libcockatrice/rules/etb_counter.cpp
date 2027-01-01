@@ -10,6 +10,7 @@
 #include "valid_selector.h"
 
 #include <QRegularExpression>
+#include <QSet>
 
 namespace rules
 {
@@ -280,6 +281,36 @@ QStringList backupGrantProblems(const QString &svar, const QMap<QString, QString
 namespace rules
 {
 
+namespace
+{
+/// Whether @p text is an amount the server can work out from the permanent with the line and the board. One that reads
+/// the entering card (`ReplacedCard$...`, also through another SVar) is not.
+bool isOwnAmount(const QString &text, const QMap<QString, QString> &svars)
+{
+    if (text.isEmpty()) {
+        return false;
+    }
+    QStringList open{text};
+    QSet<QString> seen;
+    while (!open.isEmpty()) {
+        const QString part = open.takeLast();
+        if (part.contains(QLatin1String("ReplacedCard"))) {
+            return false;
+        }
+        static const QRegularExpression word(QStringLiteral("\\w+"));
+        for (auto it = word.globalMatch(part); it.hasNext();) {
+            const QString name = it.next().captured();
+            if (svars.contains(name) && !seen.contains(name)) {
+                seen.insert(name);
+                open.append(svars.value(name));
+            }
+        }
+    }
+    const auto amount = CountExpr::parseAmount(text, svars);
+    return amount.isSupported() && !amount.usesLibraryCards();
+}
+} // namespace
+
 EtbOtherCounter EtbOtherCounter::parse(const QString &keyword, const QMap<QString, QString> &svars)
 {
     EtbOtherCounter out;
@@ -295,16 +326,21 @@ EtbOtherCounter EtbOtherCounter::parse(const QString &keyword, const QMap<QStrin
     }
     out.present = true;
     bool ok = false;
-    out.count = link.param(QStringLiteral("CounterNum")).trimmed().toInt(&ok);
+    const QString countText = link.param(QStringLiteral("CounterNum")).trimmed();
+    out.count = countText.toInt(&ok);
+    if (!ok && isOwnAmount(countText, svars)) {
+        out.countExpr = countText;
+    }
     out.type = link.param(QStringLiteral("CounterType")).trimmed();
-    if (!ok || out.count <= 0 || out.type.isEmpty() || out.type.contains(QLatin1Char(','))) {
+    if ((out.count <= 0 && out.countExpr.isEmpty()) || out.type.isEmpty() || out.type.contains(QLatin1Char(','))) {
         out.unsupported.append(QStringLiteral("keyword:ETBReplacement.counter"));
     }
     bool unexpectedParam = false;
     for (const auto &entry : link.params) {
         const QString key = entry.first.trimmed();
         if (key != QLatin1String("Defined") && key != QLatin1String("CounterType") &&
-            key != QLatin1String("CounterNum") && key != QLatin1String("ETB")) {
+            key != QLatin1String("CounterNum") && key != QLatin1String("ETB") &&
+            key != QLatin1String("SpellDescription")) { // the last one is only text
             unexpectedParam = true;
             break;
         }

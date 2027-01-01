@@ -66,3 +66,33 @@ TEST(EtbOtherCounter, OptionalAndExtraPutCounterParamsStayManual)
     EXPECT_FALSE(badSupport.keywordLines.first().parsed);
     EXPECT_TRUE(badSupport.keywordLines.first().reasons.contains(QStringLiteral("keyword:ETBReplacement.variant")));
 }
+
+// #4901: the lines as the real cards have them.
+TEST(EtbOtherCounter, DescriptionTextAndCountedAmountsAreRead)
+{
+    const auto parsed = [](const QString &number, const QString &amount = {}, const QString &extra = {}) {
+        QMap<QString, QString> svars;
+        svars["AddExtraCounter"] = QStringLiteral("DB$ PutCounter | ETB$ True | Defined$ ReplacedCard | CounterType$ "
+                                                  "P1P1 | CounterNum$ %1%2 | SpellDescription$ Each other creature.")
+                                       .arg(number, extra);
+        svars["X"] = amount;
+        return EtbOtherCounter::parse(
+            "ETBReplacement:Other:AddExtraCounter:Mandatory:Battlefield:Creature.Other+YouCtrl", svars);
+    };
+    const EtbOtherCounter one = parsed("1"); // Renata, Called to the Hunt
+    EXPECT_TRUE(one.isValid());
+    EXPECT_EQ(one.count, 1);
+    EXPECT_TRUE(one.countExpr.isEmpty());
+    const EtbOtherCounter angels = parsed("X", "Count$Valid Angel.YouCtrl"); // Giada, Font of Hope
+    EXPECT_TRUE(angels.isValid());
+    EXPECT_EQ(angels.count, 0);
+    EXPECT_EQ(angels.countExpr, QStringLiteral("X"));
+    EXPECT_TRUE(parsed("X", "Count$CardToughness").isValid()); // Arwen, Weaver of Hope
+
+    // About the entering card: Thunderous Velocipede, Coin of Mastery.
+    EXPECT_FALSE(parsed("X", "Count$Compare ReplacedCard$CardManaCost LE4.1.3").isValid());
+    EXPECT_FALSE(parsed("X", "ReplacedCard$CastTotalManaSpent Artifact").isValid());
+    EXPECT_FALSE(parsed("X", "Count$NoSuchAmount").isValid());
+    EXPECT_FALSE(parsed("0").isValid());
+    EXPECT_FALSE(parsed("1", {}, " | ConditionCheckSVar$ X").isValid()); // Vampire Socialite
+}
