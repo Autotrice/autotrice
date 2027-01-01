@@ -1,4 +1,5 @@
 syntax = "proto2";
+import "serverinfo_card_mana.proto";
 import "serverinfo_cardcounter.proto";
 import "serverinfo_eot_summary.proto";
 
@@ -143,7 +144,9 @@ message ServerInfo_Card {
     optional sint32 exiled_by_card_id = 54 [default = -1];
     optional bool exiled_until_leaves = 55;
 
-    // 56 is reserved for MANA-SUMMARY (web#854).
+    // What this permanent can add. Only for a face-up permanent on the battlefield in a game with automated
+    // card effects. Present: the server computed it (no abilities: it makes no mana); absent: the server says nothing.
+    optional ServerInfo_CardMana mana = 56;
 
     // web#856: the players of goaded_by, by id: same order.
     repeated sint32 goaded_by_player_ids = 57;

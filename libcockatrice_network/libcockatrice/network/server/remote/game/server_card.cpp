@@ -29,6 +29,7 @@
 #include "server_annotation.h"
 #include "server_cardzone.h"
 #include "server_combat.h"
+#include "server_eval_cache.h"
 #include "server_exile_by.h"
 #include "server_game.h"
 #include "server_keyword_statics.h"
@@ -338,6 +339,8 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     attackMustAttack = false;
     attackGoadedByReported.clear();
     attackMustAttackReported = false;
+    manaReported = {};
+    manaReportedValid = false;
     doesntUntapOnce = false;
     damage = 0;
     activeFace.clear();
@@ -632,6 +635,8 @@ void CardRulesState::restore(const CardRulesState &snap)
     const bool liveAttackMustAttack = attackMustAttack;
     const QStringList liveAttackGoadedByReported = attackGoadedByReported;
     const bool liveAttackMustAttackReported = attackMustAttackReported;
+    const ManaSummary liveManaReported = manaReported;
+    const bool liveManaReportedValid = manaReportedValid;
     const int liveDamage = damage;
     const bool liveResolving = resolving;
     const bool livePhasedOut = phasedOut; // an undo never changes whether a permanent exists
@@ -652,6 +657,8 @@ void CardRulesState::restore(const CardRulesState &snap)
     attackMustAttack = liveAttackMustAttack;
     attackGoadedByReported = liveAttackGoadedByReported;
     attackMustAttackReported = liveAttackMustAttackReported;
+    manaReported = liveManaReported;
+    manaReportedValid = liveManaReportedValid;
     damage = liveDamage;
     resolving = liveResolving;
 }
@@ -701,6 +708,7 @@ void Server_Card::resetOnZoneChange(const QString &fromZone, const QString &toZo
     }
     rules.resetOnZoneChange(fromZone, toZone);
     if (toZone != ZoneNames::TABLE) {
+        forgetManaReported();
         lastTablePlayerId = -1;
     }
     // CURSE-ATTACH: the same condition the caller clears parentCard under (a move within the same zone name, such as
@@ -1254,6 +1262,28 @@ void setAnnotationFields(Event_SetCardAttr &event,
     }
 }
 
+void Server_Card::invalidateEvalCache() const
+{
+    if (zone && zone->getPlayer() && zone->getPlayer()->getGame()) {
+        serverrules::invalidateActiveEvalCache(zone->getPlayer()->getGame());
+    }
+}
+
+void Server_Card::setCopyOf(const QString &value)
+{
+    if (rules.copyOf == value) {
+        return;
+    }
+    rules.copyOf = value;
+    invalidateEvalCache();
+}
+
+void Server_Card::setCopyMods(const CardRulesState::CopyMods &mods)
+{
+    rules.copyMods = mods;
+    invalidateEvalCache();
+}
+
 void Server_Card::setFaceDown(bool _facedown)
 {
     if (facedown == _facedown) {
@@ -1264,6 +1294,7 @@ void Server_Card::setFaceDown(bool _facedown)
     if (facedown) {
         rules.mayLookFaceDownPlayers.clear(); // DIG-WITHMAYLOOK: a newly hidden card is shown to nobody yet
     }
+    invalidateEvalCache();
     if (zone && zone->getName() == ZoneNames::TABLE && zone->getPlayer() && zone->getPlayer()->getGame()) {
         rules.timestamp = zone->getPlayer()->getGame()->nextTimestamp();
     }
@@ -1275,6 +1306,7 @@ void Server_Card::setActiveFace(const QString &_activeFace)
         return;
     }
     rules.activeFace = _activeFace;
+    invalidateEvalCache();
     if (!facedown && zone && zone->getName() == ZoneNames::TABLE && zone->getPlayer() && zone->getPlayer()->getGame()) {
         rules.timestamp = zone->getPlayer()->getGame()->nextTimestamp();
     }
@@ -1310,6 +1342,7 @@ void Server_Card::setParentCard(Server_Card *_parentCard)
             game->noteTriggerEvent(event);
         }
     }
+    const bool changed = parentCard != _parentCard;
     if (parentCard) {
         parentCard->removeAttachedCard(this);
     }
@@ -1317,6 +1350,9 @@ void Server_Card::setParentCard(Server_Card *_parentCard)
     if (parentCard) {
         parentCard->addAttachedCard(this);
         hostLeftBattlefield = false;
+    }
+    if (changed) {
+        invalidateEvalCache();
     }
 }
 
@@ -1444,6 +1480,9 @@ void Server_Card::getInfo(ServerInfo_Card *info, bool revealFaceDown, bool knows
                 if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
                     for (const QString &keyword : shownGrantedKeywords(game, *library, this)) {
                         info->add_granted_keywords(keyword.toStdString());
+                    }
+                    if (rules.manaReportedValid) {
+                        rules.manaReported.fillProto(info->mutable_mana());
                     }
                     // Haste from the script, until-end-of-turn grants and statics (the combat keyword list).
                     const QStringList keywords = combatKeywordsOf(*library, this, nullptr);

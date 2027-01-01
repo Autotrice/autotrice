@@ -22,6 +22,7 @@
 
 #include "copy_origin_ptr.h"
 #include "effect_duration.h"
+#include "mana_summary.h"
 #include "remembered_object.h"
 #include "server_arrowtarget.h"
 #include "server_cast_choice.h"
@@ -319,6 +320,11 @@ struct CardRulesState
     bool attackMustAttack = false;
     QStringList attackGoadedByReported;
     bool attackMustAttackReported = false;
+    /// The mana summary clients were last told (ServerInfo_Card.mana, Event_CardEffectsChanged);
+    /// manaReportedValid false: they were told none. Derived from the board by syncCardEffects. Z: any reset, leaving
+    /// the battlefield, turning face down; R: mana; U: kept live.
+    ManaSummary manaReported;
+    bool manaReportedValid = false;
     /// Damage marked this turn. Z: any reset; R: damage; U: no, kept live (restoreCardState re-sends it as an attribute
     /// event).
     int damage = 0;
@@ -1121,6 +1127,9 @@ public:
     }
 
 private:
+    /// Drops an open BoardEvalScope's cached answers: the face, the copied card or the host of this card changed.
+    void invalidateEvalCache() const;
+
     /// The per-card rules state (see CardRulesState): everything the rules engine tracks on a card beyond its
     /// board attributes.
     CardRulesState rules;
@@ -2407,10 +2416,7 @@ public:
     {
         return rules.copyOf;
     }
-    void setCopyOf(const QString &value)
-    {
-        rules.copyOf = value;
-    }
+    void setCopyOf(const QString &value);
     /// The copy this card was when it left the battlefield at zone-change count @p zoneChangesThen (the count its
     /// leaving event recorded); empty when it was no copy or has moved again since.
     QString departedCopyOf(int zoneChangesThen) const
@@ -2433,10 +2439,7 @@ public:
     {
         return rules.copyMods;
     }
-    void setCopyMods(const CardRulesState::CopyMods &mods)
-    {
-        rules.copyMods = mods;
-    }
+    void setCopyMods(const CardRulesState::CopyMods &mods);
     bool isTempCopy() const
     {
         return rules.tempCopy;
@@ -2782,6 +2785,17 @@ public:
                              const QStringList &grantedKeywords,
                              const QStringList &goadedBy,
                              bool mustAttack);
+    /// Notes the mana summary clients are told; false when they were told the same before.
+    bool noteManaReported(const ManaSummary &mana);
+    /// Clients hold no mana summary for this card (it left the battlefield or is face down).
+    /// True when they had been told one.
+    bool forgetManaReported()
+    {
+        const bool told = rules.manaReportedValid;
+        rules.manaReported = {};
+        rules.manaReportedValid = false;
+        return told;
+    }
     quint64 getControlStamp() const
     {
         return rules.controlStamp;
