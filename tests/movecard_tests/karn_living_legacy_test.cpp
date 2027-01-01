@@ -66,21 +66,34 @@ using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    {"karn",
-     "Name:Karn, Living Legacy\n"
-     "ManaCost:4\n"
-     "Types:Legendary Planeswalker Karn\n"
-     "Loyalty:4\n"
-     "A:AB$ Token | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | TokenTapped$ True | TokenScript$ c_a_powerstone | TokenOwner$ You | SpellDescription$ Create a tapped Powerstone token. (It's an artifact with \"{T}: Add {C}. This mana can't be spent to cast a nonartifact spell.\")\n"
-     "A:AB$ ChooseNumber | Cost$ SubCounter<1/LOYALTY> | Planeswalker$ True | Defined$ You | ChooseAnyNumber$ True | ListTitle$ amount of mana to pay | SubAbility$ DBDig | SpellDescription$ Pay any amount of mana. Look at that many cards from the top of your library, then put one of those cards into your hand and the rest on the bottom of your library in a random order.\n"
-     "SVar:DBDig:DB$ Dig | DigNum$ Y | ChangeNum$ 1 | RestRandomOrder$ True | UnlessCost$ Y | UnlessPayer$ You | UnlessSwitched$ True\n"
-     "A:AB$ Effect | Cost$ SubCounter<7/LOYALTY> | Planeswalker$ True | Ultimate$ True | AILogic$ Always | Stackable$ False | Name$ Emblem — Karn, Living Legacy | Image$ emblem_karn_living_legacy | Duration$ Permanent | Abilities$ KarnPing | SpellDescription$ You get an emblem with \"Tap an untapped artifact you control: This emblem deals 1 damage to any target.\"\n"
-     "SVar:KarnPing:AB$ DealDamage | Cost$ tapXType<1/Artifact> | ActivationZone$ Command | ValidTgts$ Any | NumDmg$ 1\n"
-     "SVar:PlayMain1:TRUE\n"
-     "SVar:Y:Count$ChosenNumber\n"
-     "DeckHas:Ability$Token & Type$Artifact\n"
-     "DeckNeeds:Type$Artifact\n"
-     "Oracle:[+1]: Create a tapped Powerstone token. (It's an artifact with \"{T}: Add {C}. This mana can't be spent to cast a nonartifact spell.\")\\n[-1]: Pay any amount of mana. Look at that many cards from the top of your library, then put one of those cards into your hand and the rest on the bottom of your library in a random order.\\n[-7]: You get an emblem with \"Tap an untapped artifact you control: This emblem deals 1 damage to any target.\"\n"},
+    {"karn", "Name:Karn, Living Legacy\n"
+             "ManaCost:4\n"
+             "Types:Legendary Planeswalker Karn\n"
+             "Loyalty:4\n"
+             "A:AB$ Token | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | TokenTapped$ True | TokenScript$ "
+             "c_a_powerstone | TokenOwner$ You | SpellDescription$ Create a tapped Powerstone token. (It's an artifact "
+             "with \"{T}: Add {C}. This mana can't be spent to cast a nonartifact spell.\")\n"
+             "A:AB$ ChooseNumber | Cost$ SubCounter<1/LOYALTY> | Planeswalker$ True | Defined$ You | ChooseAnyNumber$ "
+             "True | ListTitle$ amount of mana to pay | SubAbility$ DBDig | SpellDescription$ Pay any amount of mana. "
+             "Look at that many cards from the top of your library, then put one of those cards into your hand and the "
+             "rest on the bottom of your library in a random order.\n"
+             "SVar:DBDig:DB$ Dig | DigNum$ Y | ChangeNum$ 1 | RestRandomOrder$ True | UnlessCost$ Y | UnlessPayer$ You "
+             "| UnlessSwitched$ True\n"
+             "A:AB$ Effect | Cost$ SubCounter<7/LOYALTY> | Planeswalker$ True | Ultimate$ True | AILogic$ Always | "
+             "Stackable$ False | Name$ Emblem — Karn, Living Legacy | Image$ emblem_karn_living_legacy | Duration$ "
+             "Permanent | Abilities$ KarnPing | SpellDescription$ You get an emblem with \"Tap an untapped artifact "
+             "you control: This emblem deals 1 damage to any target.\"\n"
+             "SVar:KarnPing:AB$ DealDamage | Cost$ tapXType<1/Artifact> | ActivationZone$ Command | ValidTgts$ Any | "
+             "NumDmg$ 1\n"
+             "SVar:PlayMain1:TRUE\n"
+             "SVar:Y:Count$ChosenNumber\n"
+             "DeckHas:Ability$Token & Type$Artifact\n"
+             "DeckNeeds:Type$Artifact\n"
+             "Oracle:[+1]: Create a tapped Powerstone token. (It's an artifact with \"{T}: Add {C}. This mana can't be "
+             "spent to cast a nonartifact spell.\")\\n[-1]: Pay any amount of mana. Look at that many cards from the "
+             "top of your library, then put one of those cards into your hand and the rest on the bottom of your "
+             "library in a random order.\\n[-7]: You get an emblem with \"Tap an untapped artifact you control: This "
+             "emblem deals 1 damage to any target.\"\n"},
 };
 
 std::string makeDeck()

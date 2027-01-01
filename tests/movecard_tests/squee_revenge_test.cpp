@@ -69,21 +69,27 @@ const char *kScripts[][2] = {
      "Name:Squee's Revenge\n"
      "ManaCost:1 U R\n"
      "Types:Sorcery\n"
-     "A:SP$ ChooseNumber | SubAbility$ RepeatFlip | SpellDescription$ Choose a number. Flip a coin that many times or until you lose a flip, whichever comes first. If you win all the flips, draw two cards for each flip.\n"
+     "A:SP$ ChooseNumber | SubAbility$ RepeatFlip | SpellDescription$ Choose a number. Flip a coin that many times or "
+     "until you lose a flip, whichever comes first. If you win all the flips, draw two cards for each flip.\n"
      "# Repeat flip\n"
-     "SVar:RepeatFlip:DB$ Repeat | RepeatSubAbility$ FlipAgain | ConditionCheckSVar$ TimesToFlip | ConditionSVarCompare$ GT0 | RepeatCheckSVar$ FlipsDone | RepeatSVarCompare$ LTTimesToFlip | SubAbility$ DrawIfWin\n"
+     "SVar:RepeatFlip:DB$ Repeat | RepeatSubAbility$ FlipAgain | ConditionCheckSVar$ TimesToFlip | "
+     "ConditionSVarCompare$ GT0 | RepeatCheckSVar$ FlipsDone | RepeatSVarCompare$ LTTimesToFlip | SubAbility$ "
+     "DrawIfWin\n"
      "SVar:FlipAgain:DB$ FlipCoin | WinSubAbility$ IncrementFlips | LoseSubAbility$ IncrementLoss\n"
      "SVar:IncrementFlips:DB$ StoreSVar | SVar$ FlipsDone | Type$ CountSVar | Expression$ FlipsDone/Plus.1\n"
-     "SVar:IncrementLoss:DB$ StoreSVar | SVar$ Loss | Type$ CountSVar | Expression$ Loss/Plus.1 | SubAbility$ SetFlipsDone\n"
+     "SVar:IncrementLoss:DB$ StoreSVar | SVar$ Loss | Type$ CountSVar | Expression$ Loss/Plus.1 | SubAbility$ "
+     "SetFlipsDone\n"
      "SVar:SetFlipsDone:DB$ StoreSVar | SVar$ FlipsDone | Type$ CountSVar | Expression$ TimesToFlip\n"
      "# Draw cards\n"
-     "SVar:DrawIfWin:DB$ Draw | Defined$ You | NumCards$ CardsToDraw | ConditionCheckSVar$ Loss | ConditionSVarCompare$ EQ0\n"
+     "SVar:DrawIfWin:DB$ Draw | Defined$ You | NumCards$ CardsToDraw | ConditionCheckSVar$ Loss | "
+     "ConditionSVarCompare$ EQ0\n"
      "SVar:TimesToFlip:Count$ChosenNumber\n"
      "SVar:FlipsDone:Number$0\n"
      "SVar:Loss:Number$0\n"
      "SVar:CardsToDraw:Count$ChosenNumber/Times.2\n"
      "AI:RemoveDeck:All\n"
-     "Oracle:Choose a number. Flip a coin that many times or until you lose a flip, whichever comes first. If you win all the flips, draw two cards for each flip.\n"},
+     "Oracle:Choose a number. Flip a coin that many times or until you lose a flip, whichever comes first. If you win "
+     "all the flips, draw two cards for each flip.\n"},
 };
 
 std::string makeDeck()
