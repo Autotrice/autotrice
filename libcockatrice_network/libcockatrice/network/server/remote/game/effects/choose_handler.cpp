@@ -1990,8 +1990,7 @@ public:
             for (const char *zoneName : {ZoneNames::TABLE, ZoneNames::STACK}) {
                 Server_CardZone *zone = player->getZones().value(QString::fromLatin1(zoneName));
                 for (Server_Card *card : zone ? zone->getCards() : QList<Server_Card *>()) {
-                    if (!serverrules::exists(card) || card->isOfferedTrigger() ||
-                        (ctx.leaving(card))) {
+                    if (!serverrules::exists(card) || card->isOfferedTrigger() || (ctx.leaving(card))) {
                         continue;
                     }
                     const rules::CardFacts facts =

@@ -443,8 +443,7 @@ public:
                 // ANIMATE-HAND-PERPETUAL: `Zone$ Hand` looks through each hand instead of the battlefield.
                 Server_CardZone *table = p->getZones().value(spec.zoneHand ? ZoneNames::HAND : ZoneNames::TABLE);
                 for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
-                    if (permanent->getFaceDown() || !serverrules::exists(permanent) ||
-                        (ctx.leaving(permanent))) {
+                    if (permanent->getFaceDown() || !serverrules::exists(permanent) || (ctx.leaving(permanent))) {
                         continue;
                     }
                     rules::CardFacts facts =

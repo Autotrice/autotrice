@@ -489,8 +489,7 @@ public:
         }
         const rules::ControlSpec spec = rules::ControlSpec::parse(link);
         QList<EffectTarget> subjects;
-        if (spec.defined == QLatin1String("Self") &&
-            (!ctx.staysOnBattlefield(ctx.sourcePermanent))) {
+        if (spec.defined == QLatin1String("Self") && (!ctx.staysOnBattlefield(ctx.sourcePermanent))) {
             return {}; // the source has left the battlefield: nothing is exchanged (CR 701.12a)
         }
         if (!spec.defined.isEmpty()) {

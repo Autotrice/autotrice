@@ -5118,8 +5118,7 @@ private:
                     }
                     const bool emblem = extraName == QLatin1String(ZoneNames::COMMAND) && !card->isCommander();
                     // A permanent already set to leave this resolve can't be picked a second time.
-                    const bool leaving =
-                        extraName == QLatin1String(ZoneNames::TABLE) && ctx.leaving(card);
+                    const bool leaving = extraName == QLatin1String(ZoneNames::TABLE) && ctx.leaving(card);
                     if (!emblem && !leaving && !cards.contains(card)) {
                         otherZone.insert(card, extraName);
                         cards.append(card);
