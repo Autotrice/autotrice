@@ -19,6 +19,7 @@
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/cost_words.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/flow_spec.h>
@@ -907,8 +908,9 @@ namespace effecthandlers
 QString triggerAnnotation(const EffectPlanContext &ctx, const QString &desc)
 {
     const QString sourceName = ctx.sourceLabelOr(QStringLiteral("a face-down card"));
-    return (desc.isEmpty() ? QStringLiteral("Trigger: %1. Resolve it, or move it away to decline.").arg(sourceName)
-                           : QStringLiteral("Trigger: %1 — %2").arg(sourceName, desc))
+    return (desc.isEmpty()
+                ? QStringLiteral("Trigger: %1. Resolve it, or move it away to decline.").arg(sourceName)
+                : QStringLiteral("Trigger: %1 — %2").arg(sourceName, rules::proseCostInWords(desc, sourceName)))
         .left(kMaxAnnotationLength);
 }
 

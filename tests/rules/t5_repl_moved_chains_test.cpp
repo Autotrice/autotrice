@@ -209,7 +209,6 @@ TEST(T5ReplMovedChains, SpellCastThroughTheSourceIsRead)
 {
     // Eelectrocute / Glimpse the Cosmos: `Card.CastSa Spell.MayPlaySource` names a spell cast through this
     // card's own play permission. The server keeps which permissions let a spell be cast and compares them at the move
-    //.
     const ReplacementSpec s =
         parseLine("Event$ Moved | ValidLKI$ Card.CastSa Spell.MayPlaySource | Origin$ Stack | Destination$ Graveyard | "
                   "ReplaceWith$ MoveExile",

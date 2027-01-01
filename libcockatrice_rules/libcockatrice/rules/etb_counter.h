@@ -112,15 +112,17 @@ QStringList backupGrantProblems(const QString &svar, const QMap<QString, QString
  * A permanent's "other creatures enter with an extra counter" replacement:
  * `K:ETBReplacement:Other:<SVar>:Mandatory:Battlefield:<ValidSelector>` where the SVar is
  * `DB$ PutCounter | ETB$ True | Defined$ ReplacedCard | CounterType$ <T> | CounterNum$ <n>`. The selector is judged
- * against the entering card with this permanent as the source (`Other`, `YouCtrl`, `ChosenType`). Anything else
- * is listed in `unsupported` as `keyword:ETBReplacement.*`.
+ * against the entering card with this permanent as the source (`Other`, `YouCtrl`, `ChosenType`). `CounterNum$` is a
+ * number or an amount about this permanent or the board (Giada, Font of Hope); an amount about the entering card
+ * (`ReplacedCard$...`) isn't read. Anything else is listed in `unsupported` as `keyword:ETBReplacement.*`.
  */
 struct EtbOtherCounter
 {
     bool present = false; ///< the line is an `ETBReplacement:Other` with the five-part counter shape
     QString selector;
     QString type;
-    int count = 0;
+    int count = 0;     ///< the fixed number of counters; 0 when countExpr is set
+    QString countExpr; ///< an amount worked out as the other permanent enters, without it
     QStringList unsupported;
 
     bool isValid() const

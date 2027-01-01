@@ -159,11 +159,6 @@ public:
         return {};
     }
 
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
-    {
-        game->buffs().removeEotBuffs(step.addedBuffs);
-    }
-
 private:
     static QString
     refuseExchangePower(const EffectPlanContext &ctx, const rules::ScriptAbility &link, const Server_Card *card)
@@ -254,11 +249,6 @@ public:
             }
         }
         return QStringLiteral("the keyword loss has already lapsed or been undone");
-    }
-
-    void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
-    {
-        game->buffs().removeEotBuffs(step.addedBuffs);
     }
 };
 

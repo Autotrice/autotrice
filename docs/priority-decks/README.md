@@ -19,7 +19,6 @@ One deck per file, `docs/priority-decks/<slug>.txt`:
 1 Sol Ring
 1 Panharmonicon
 ```
-export TRIAGE_PLAN=<wiki clone>/Plan.md   # or pass --plan to each command
 
 - `# name:` and `# commander:` are required. Partners / backgrounds: separate with ` / ` or ` + `.
 - `# url:`, `# submitted_by:`, `# issue:` are optional. `# votes: N` is added by the sync script when the same deck is
@@ -110,6 +109,7 @@ Download the gap reports from the submissions web page as one JSON file (or keep
 as a folder of `<id>.json` files written by `scripts/fetch_submissions.py`), then compare them with the plan, the deck audit and the GitHub issues:
 
 ```
+export TRIAGE_PLAN=<wiki clone>/Plan.md   # or pass --plan to each command
 python scripts/triage_gaps.py --gaps export.json --out triage.md          # dry run: report only (a folder works too)
 python scripts/triage_gaps.py --pull ws://host:4747/servatrice --cursor-file gap-cursor.json --out triage.md   # incremental pre-auth pull
 python scripts/triage_gaps.py --gaps export.json --out triage.md --file   # file issues, comment on grown ones

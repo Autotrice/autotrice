@@ -40,7 +40,8 @@ struct ManaAbility
     /// `Produced$ Chosen` / `Combo W Chosen`: the colour the permanent chose (ChooseColor) joins `options`, read at tap
     /// time.
     bool chosenColor = false;
-    /// `Produced$ Special LastNotedType`: one mana of the type the permanent noted (RememberCostMana), read at tap time.
+    /// `Produced$ Special LastNotedType`: one mana of the type the permanent noted (RememberCostMana), read at tap
+    /// time.
     bool notedType = false;
     bool singleColor = false;  ///< `Combo G W | Each$ X`: all `amount` mana are of the one colour picked
     bool anyDifferent = false; ///< `Produced$ Combo AnyDifferent`: each of `amount` mana must be a distinct colour
@@ -129,6 +130,7 @@ struct ManaAbility
         /// `Discard<0/Hand>`: the whole hand is discarded, with nothing to pick.
         bool wholeHand = false;
         QString description; ///< the cost's own words, empty when it has none
+        QString raw;         ///< the whole cost part as written
     };
     CardPick cardPick;
     /// `Exert<1/CARDNAME>` in the cost (with `T`): the permanent is exerted, so it skips its controller's
@@ -320,7 +322,7 @@ struct ManaBonus
     bool activatorYou = false; ///< `Activator$ You`: only when the trigger's controller taps
     /// `Mode$ ManaAdded`: fires for any mana ability of the permanent, not only one with {T} in its cost.
     bool manaAdded = false;
-    QString fixed;             ///< letters added, already multiplied by Amount$
+    QString fixed; ///< letters added, already multiplied by Amount$
     /// `Produced$ Chosen` / `ChosenColor` on the trigger: it applies only when the tap added the colour the
     /// trigger's source chose. `producedMatch` is `Produced$ R` (only when R was added).
     bool producedChosen = false;

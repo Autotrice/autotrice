@@ -1121,6 +1121,7 @@ bool parseManaLine(const CardFace &face, const ScriptAbility &ability, const QSt
             mana.cardPick.selector = ValidSelector::parse(shape.pickValid);
         }
         mana.cardPick.description = shape.pickDescription;
+        mana.cardPick.raw = shape.pickRaw;
     }
     mana.xCounter = shape.xCounter;
     mana.counterCostType = shape.counterType;

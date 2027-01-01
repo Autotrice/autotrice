@@ -346,6 +346,11 @@ const char *kScripts[][2] = {
     {"test_tide", "Name:Test Tide\nManaCost:U\nTypes:Instant\nA:SP$ Effect | Triggers$ ForestTrigger\n"
                   "SVar:ForestTrigger:Mode$ TapsForMana | ValidCard$ Forest | Execute$ TrigMana | Static$ True\n"
                   "SVar:TrigMana:DB$ Mana | Produced$ U | Amount$ 1 | Defined$ TriggeredActivator\n"},
+    {"test_cmd_bonus",
+     "Name:Test Cmd Bonus\nTypes:Vanguard\n"
+     "T:Mode$ TapsForMana | ValidCard$ Forest | Activator$ You | TriggerZones$ Command | Execute$ TrigMana | "
+     "Static$ True\n"
+     "SVar:TrigMana:DB$ Mana | Produced$ W | Amount$ 1 | Defined$ TriggeredActivator\n"},
     {"test_lantern", "Name:Test Lantern\nManaCost:3\nTypes:Artifact\n"
                      "S:Mode$ Continuous | Affected$ Land.YouCtrl | AddAbility$ AnyMana\n"
                      "SVar:AnyMana:AB$ Mana | Cost$ T | Produced$ Any | Amount$ 1\n"
@@ -1693,6 +1698,86 @@ TEST_F(RulesRecomputePerfTest, OneScopeSeesATapBonusComeAndGo)
     EXPECT_EQ(says(), "G1");
     resolveSpell(QStringLiteral("Test Tide"));
     EXPECT_EQ(says(), "UG1");
+}
+
+// Command-zone tap bonuses are cached in TapModifierLines; command-zone inserts, removes and clears drop it.
+TEST_F(RulesRecomputePerfTest, OneScopeSeesACommandZoneBonusComeAndGo)
+{
+    Server_Card *forest = makeCard(players[0], QStringLiteral("Test Forest"));
+    ASSERT_NE(forest, nullptr);
+    const serverrules::BoardEvalScope scope(game, server.library);
+    const auto says = [&] {
+        ServerInfo_CardMana mana;
+        if (const auto summary = ManaTapper(game, players[0], server.library).summary(forest)) {
+            summary->fillProto(&mana);
+        }
+        return mana.abilities_size() == 1 ? mana.abilities(0).produces() + std::to_string(mana.abilities(0).amount())
+                                          : std::string();
+    };
+    EXPECT_EQ(says(), "G1");
+    Server_Card *cmd = makeCard(players[0], QStringLiteral("Test Cmd Bonus"), ZoneNames::COMMAND);
+    ASSERT_NE(cmd, nullptr);
+    EXPECT_EQ(says(), "WG1");
+    {
+        CardToMove move;
+        move.set_card_id(cmd->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::COMMAND), {&move},
+                                       zone(players[0], ZoneNames::GRAVE), 0, 0),
+                  Response::RespOk);
+    }
+    EXPECT_EQ(says(), "G1");
+    {
+        CardToMove move;
+        move.set_card_id(cmd->getId());
+        GameEventStorage ges;
+        ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::GRAVE), {&move},
+                                       zone(players[0], ZoneNames::COMMAND), 0, 0),
+                  Response::RespOk);
+    }
+    EXPECT_EQ(says(), "WG1");
+    zone(players[0], ZoneNames::COMMAND)->clear();
+    EXPECT_EQ(says(), "G1");
+}
+
+// Direct Server_Game EffectStatic mutations drop the active eval cache inside one BoardEvalScope.
+TEST_F(RulesRecomputePerfTest, OneScopeSeesEffectStaticsAddedAndRemoved)
+{
+    Server_Card *forest = makeCard(players[0], QStringLiteral("Test Forest"));
+    Server_Card *tide = makeCard(players[0], QStringLiteral("Test Tide"), ZoneNames::GRAVE);
+    ASSERT_NE(forest, nullptr);
+    ASSERT_NE(tide, nullptr);
+    const serverrules::BoardEvalScope scope(game, server.library);
+    const auto says = [&] {
+        ServerInfo_CardMana mana;
+        if (const auto summary = ManaTapper(game, players[0], server.library).summary(forest)) {
+            summary->fillProto(&mana);
+        }
+        return mana.abilities_size() == 1 ? mana.abilities(0).produces() + std::to_string(mana.abilities(0).amount())
+                                          : std::string();
+    };
+    EXPECT_EQ(says(), "G1");
+
+    EffectStatic effect;
+    effect.controllerId = players[0]->getPlayerId();
+    effect.sourcePlayerId = players[0]->getPlayerId();
+    effect.sourceCardId = tide->getId();
+    effect.sourceCard = tide;
+    effect.sourceObject = tide;
+    effect.sourceRecorded = true;
+    effect.triggers = {QStringLiteral("ForestTrigger")};
+
+    const int firstId = game->addEffectStatic(effect);
+    EXPECT_EQ(says(), "UG1");
+    EffectStatic added = effect;
+    added.id = firstId;
+    game->removeEffectStatic(added);
+    EXPECT_EQ(says(), "G1");
+
+    const int secondId = game->addEffectStatic(effect);
+    EXPECT_EQ(says(), "UG1");
+    game->removeEffectStaticById(secondId);
+    EXPECT_EQ(says(), "G1");
 }
 
 // One scope held over the changes never serves the granted mana abilities of the board as it was.

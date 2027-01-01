@@ -73,6 +73,11 @@ class Generator(unittest.TestCase):
         self.write(PROTO.replace("1300", "1301"))
         self.assertEqual(self.run_main("--check"), 1)
 
+    def test_malformed_extend_field_raises_value_error(self):
+        self.write("extend GameCommand { ext = 1300; }\n")
+        with self.assertRaises(ValueError):
+            g.read_registry(self.dir)
+
 
 if __name__ == "__main__":
     unittest.main()

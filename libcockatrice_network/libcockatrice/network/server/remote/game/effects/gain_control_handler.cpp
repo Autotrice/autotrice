@@ -277,6 +277,9 @@ public:
             effecthandlers::addBuffsRecordedByCaller(game, {buff});
             step.data.insert(QStringLiteral("keywords"), keywords);
             step.data.insert(QStringLiteral("source"), sourceName);
+            if (const QList<EndOfTurnBuff> &live = game->buffs().getEotBuffs(); !live.isEmpty()) {
+                step.data.insert(QStringLiteral("buffTimestamp"), static_cast<qulonglong>(live.last().timestamp));
+            }
         }
         if (moves) {
             noteControl(ges, card, takerId, "gained");
@@ -1183,6 +1186,7 @@ public:
             buff.targetCardId = cardId;
             buff.addKeywords = keywords;
             buff.sourceName = step.data.value(QStringLiteral("source")).toString();
+            buff.timestamp = step.data.value(QStringLiteral("buffTimestamp")).toULongLong();
             game->buffs().removeEotBuffs({buff});
         }
         if (step.data.value(QStringLiteral("wasTapped")).toBool()) {

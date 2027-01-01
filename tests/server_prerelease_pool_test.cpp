@@ -3,12 +3,14 @@
  *  @ingroup Tests
  */
 
+#include "game/server_game.h"
 #include "libcockatrice/protocol/pb/response.pb.h"
 #include "libcockatrice/protocol/pb/server_message.pb.h"
 #include "libcockatrice/server/dev/servatrice_in_memory_database_interface.h"
 #include "server.h"
 #include "server_prerelease_pools.h"
 #include "server_protocolhandler.h"
+#include "server_room.h"
 
 #include <gtest/gtest.h>
 #include <libcockatrice/protocol/pb/command_prerelease_pool.pb.h>
@@ -17,6 +19,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/protocol/pb/session_commands.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
+#include <libcockatrice/utility/game_role_info.h>
 
 RNG_Abstract *rng = nullptr; // referenced by the server_remote library
 
@@ -29,6 +32,10 @@ public:
     explicit FakeServer(Server_DatabaseInterface *db) : Server()
     {
         setDatabaseInterface(db);
+    }
+    void insertRoom(Server_Room *newRoom)
+    {
+        addRoom(newRoom);
     }
 };
 
@@ -82,6 +89,7 @@ protected:
     static constexpr int kEvent = 7;
     Servatrice_InMemoryDatabaseInterface db;
     FakeServer server{&db};
+    Server_Room *room = nullptr;
     PoolHandler host{&server, &db};
     PoolHandler alice{&server, &db};
     PoolHandler bob{&server, &db};
@@ -91,7 +99,26 @@ protected:
         host.authenticate("host");
         alice.authenticate("alice");
         bob.authenticate("bob");
+        room = new Server_Room(1, 1000, "test room", "", "", "", false, "Welcome", QStringList(), &server);
+        server.insertRoom(room);
+        GameConfig config{.creatorInfo = host.copyUserInfo(false),
+                          .gameId = kEvent,
+                          .description = "pool test",
+                          .maxPlayers = 4,
+                          .prereleaseEvent = true};
+        auto *lobby = new Server_Game(config, room);
+        for (PoolHandler *who : {&host, &alice, &bob}) {
+            ResponseContainer rc(0);
+            lobby->addPlayer(who, rc, GameRoleInfo{.isJudge = false, .isSpectator = false}, false);
+        }
+        room->addGame(lobby);
         server.getPrereleasePools().registerEvent(kEvent, "host");
+    }
+
+    void TearDown() override
+    {
+        delete room;
+        room = nullptr;
     }
 
     template <class Cmd> const Response_PrereleasePool &send(PoolHandler &who, const Cmd &cmd)
@@ -233,6 +260,17 @@ TEST_F(PrereleasePoolTest, RefusesUnknownEventsAndMalformedPools)
     EXPECT_EQ(submit(alice, {poolCard("Grunt", Server_PrereleasePools::kMaxPoolCopies + 1)}).status(),
               Response_PrereleasePool::INVALID);
     EXPECT_EQ(get(alice).status(), Response_PrereleasePool::NO_POOL);
+}
+
+TEST_F(PrereleasePoolTest, RefusesSubmitWhenEventHasNoLobbyGame)
+{
+    constexpr int kOrphanEvent = kEvent + 2;
+    server.getPrereleasePools().registerEvent(kOrphanEvent, "host");
+    EXPECT_EQ(submit(alice, {poolCard("Grunt")}, kOrphanEvent).status(), Response_PrereleasePool::INVALID);
+    EXPECT_EQ(alice.last.response_code(), Response::RespContextError);
+    QList<PrereleasePoolCard> pool;
+    EXPECT_EQ(server.getPrereleasePools().fetch(kOrphanEvent, "alice", "alice", pool),
+              Server_PrereleasePools::Status::NoPool);
 }
 
 TEST_F(PrereleasePoolTest, EndingTheEventDropsItsPools)

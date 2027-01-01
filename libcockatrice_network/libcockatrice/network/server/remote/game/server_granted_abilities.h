@@ -225,7 +225,6 @@ QList<GrantedActivatedAbility>
 grantedAbilitiesOf(Server_Game *game, const rules::CardScriptLibrary &library, const Server_Card *card);
 
 /// A printed activated ability of another card that a `GainsAbilitiesOf$` static gives a permanent right now
-///.
 struct GainedAbility
 {
     const Server_Card *grantor = nullptr;  ///< the static's source, not the card the ability is printed on

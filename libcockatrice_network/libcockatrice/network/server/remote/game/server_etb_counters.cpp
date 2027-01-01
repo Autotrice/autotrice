@@ -447,6 +447,8 @@ void applyEtbCounters(Server_Game *game,
                 return;
             }
             const rules::CardFace *holderFace = serverrules::faceOf(library, holder);
+            // Every line is worked out before any counter is added: adding one clears the cache the face is from.
+            QList<QPair<QString, int>> extra;
             for (const QString &keyword : holderFace ? holderFace->keywords : QStringList()) {
                 const rules::EtbOtherCounter other = rules::EtbOtherCounter::parse(keyword, holderFace->svars);
                 if (!other.isValid()) {
@@ -458,11 +460,25 @@ void applyEtbCounters(Server_Game *game,
                 if (selector.matches(facts) != rules::Match::Yes) {
                     continue;
                 }
-                if (other.count <= 0) {
-                    continue;
+                int amount = other.count;
+                if (!other.countExpr.isEmpty()) {
+                    // CR 614.12: counted before the creature, and what enters with it, is on the battlefield.
+                    EffectPlanContext counted = effectsupport::makePlanContext(
+                        game, library, holderController, const_cast<Server_Card *>(holder),
+                        const_cast<Server_Card *>(holder), &holderFace->svars, ctx.players);
+                    counted.excludeFromBoard = enteringSet;
+                    counted.excludeFromBoard.insert(card);
+                    if (!effectsupport::evalAmount(other.countExpr, counted, &amount)) {
+                        continue;
+                    }
                 }
-                effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card,
-                                            other.type, other.count, nullptr, holderController);
+                if (amount > 0) {
+                    extra.append({other.type, amount});
+                }
+            }
+            for (const auto &[type, amount] : extra) {
+                effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card, type,
+                                            amount, nullptr, holderController);
             }
         };
         if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(game, library)) {

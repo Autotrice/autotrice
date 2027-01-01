@@ -117,6 +117,10 @@ const char *kScripts[][2] = {
              "A:AB$ Mana | Cost$ T | Produced$ C\nSVar:DBPain:DB$ DealDamage | Defined$ You | NumDmg$ 1\n"},
     {"hoard", "Name:Test Hoard\nTypes:Artifact Treasure\nA:AB$ Mana | Cost$ T Sac<1/CARDNAME> | Produced$ Any\n"},
     {"elf", "Name:Test Elf\nManaCost:G\nTypes:Creature Elf\nPT:1/1\nA:AB$ Mana | Cost$ T | Produced$ G\n"},
+    {"untapper", "Name:Test Untapper\nManaCost:2\nTypes:Artifact Creature Scarecrow\nPT:1/1\nA:AB$ Mana | Cost$ 2 Q | "
+                 "Produced$ Any\n"},
+    {"uncolor", "Name:Test Uncolor\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Produced$ ChosenColor\nA:AB$ Mana | Cost$ T "
+                "| Produced$ C\n"},
     {"ruin", "Name:Test Ruin\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ U | IsPresent$ Plains.YouCtrl\n"},
     {"vessel", "Name:Test Vessel\nTypes:Artifact\nA:AB$ Mana | Cost$ T | Amount$ 2 | Produced$ Combo AnyDifferent\n"},
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
@@ -223,7 +227,9 @@ const char *kDeck[] = {"Test Grove",
                        "Test Lizard",
                        "Test Zap",
                        "Deranged Assistant",
-                       "Anafenza, the Foremost"};
+                       "Anafenza, the Foremost",
+                       "Test Untapper",
+                       "Test Uncolor"};
 
 class CardManaSummaryTest : public ::testing::Test
 {
@@ -684,6 +690,7 @@ TEST_F(CardManaSummaryTest, ABasicLandHasOneAbility)
     ASSERT_EQ(mana.abilities_size(), 1);
     EXPECT_EQ(mana.abilities(0).produces(), "G");
     EXPECT_TRUE(mana.abilities(0).taps());
+    EXPECT_FALSE(mana.abilities(0).untaps());
     EXPECT_FALSE(mana.abilities(0).choose());
     EXPECT_EQ(mana.abilities(0).amount(), 1);
     EXPECT_EQ(mana.abilities(0).refusal(), ServerInfo_CardMana::NONE);
@@ -775,6 +782,52 @@ TEST_F(CardManaSummaryTest, AManaCreatureIsSickUntilItsControllersNextTurn)
     EXPECT_EQ(ability(shownMana(elf), "G").refusal(), ServerInfo_CardMana::NONE);
     expectOfferedByCheckAny(elf);
     expectSameAsRejoining();
+}
+
+TEST_F(CardManaSummaryTest, AnUntapManaCreatureIsSickUntilItsControllersNextTurn)
+{
+    Server_Card *untapper = put(players[0], "Test Untapper", ZoneNames::TABLE);
+    ASSERT_NE(untapper, nullptr);
+    ASSERT_TRUE(untapper->getSummoningSick());
+    const ServerInfo_CardMana sickMana = shownMana(untapper);
+    ASSERT_EQ(sickMana.abilities_size(), 1);
+    EXPECT_FALSE(sickMana.abilities(0).taps());
+    EXPECT_TRUE(sickMana.abilities(0).untaps());
+    EXPECT_EQ(sickMana.abilities(0).mana_cost(), "{2}");
+    EXPECT_EQ(sickMana.abilities(0).refusal(), ServerInfo_CardMana::SUMMONING_SICK);
+    EXPECT_FALSE(sickMana.unmodelled());
+
+    bool hasManualOnly = true;
+    const ManaTapper tapper(game, players[0], server.library);
+    EXPECT_TRUE(tapper.autoTapSources(nullptr, {}, &hasManualOnly, nullptr).isEmpty());
+    EXPECT_FALSE(hasManualOnly);
+
+    nextTurn(); // the opponent's turn
+    nextTurn();
+    ASSERT_EQ(game->turn().getActivePlayer(), players[0]->getPlayerId());
+    const ServerInfo_CardMana readyMana = shownMana(untapper);
+    ASSERT_EQ(readyMana.abilities_size(), 1);
+    EXPECT_FALSE(readyMana.abilities(0).taps());
+    EXPECT_TRUE(readyMana.abilities(0).untaps());
+    EXPECT_EQ(readyMana.abilities(0).refusal(), ServerInfo_CardMana::NONE);
+
+    hasManualOnly = false;
+    EXPECT_TRUE(tapper.autoTapSources(nullptr, {}, &hasManualOnly, nullptr).isEmpty());
+    EXPECT_TRUE(hasManualOnly);
+    expectSameAsRejoining();
+}
+
+TEST_F(CardManaSummaryTest, AnUnmodelledDryRunAbilityEmitsNoStubEntry)
+{
+    Server_Card *uncolor = put(players[0], "Test Uncolor", ZoneNames::TABLE);
+    ASSERT_NE(uncolor, nullptr);
+    const ServerInfo_CardMana mana = shownMana(uncolor);
+    EXPECT_TRUE(mana.unmodelled());
+    ASSERT_EQ(mana.abilities_size(), 1);
+    EXPECT_EQ(mana.abilities(0).produces(), "C");
+    EXPECT_EQ(mana.abilities(0).amount(), 1);
+    EXPECT_EQ(mana.abilities(0).refusal(), ServerInfo_CardMana::NONE);
+    expectSameAsTheTap(uncolor);
 }
 
 TEST_F(CardManaSummaryTest, AConditionIsReportedAndSentOncePerFlip)

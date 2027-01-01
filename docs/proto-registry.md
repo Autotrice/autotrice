@@ -1058,6 +1058,32 @@ here: check open PRs before picking one.
 - 5 `WRONG_TIME`
 - 6 `OTHER`
 
+### `ServerInfo_CostPart.Kind`
+
+- 0 `OTHER`
+- 1 `MANA`
+- 2 `TAP`
+- 3 `UNTAP`
+- 10 `PAY_LIFE`
+- 11 `PAY_ENERGY`
+- 12 `GAIN_LIFE`
+- 13 `SACRIFICE`
+- 14 `DISCARD`
+- 15 `RETURN_TO_HAND`
+- 16 `EXILE`
+- 17 `EXILE_FROM_GRAVE`
+- 18 `EXILE_FROM_HAND`
+- 19 `TAP_TYPE`
+- 20 `UNTAP_TYPE`
+- 21 `REVEAL`
+- 22 `REVEAL_HAND`
+- 23 `BEHOLD`
+- 24 `UNATTACH`
+- 25 `ADD_COUNTER`
+- 26 `SUB_COUNTER`
+- 27 `MILL`
+- 28 `EXERT`
+
 ### `ServerInfo_PlayPermission.Duration`
 
 - 1 `THIS_TURN`
@@ -2840,6 +2866,7 @@ here: check open PRs before picking one.
 - 5 `abilities`
 - 6 `alt_costs`
 - 7 `tokens`
+- 8 `ignore_effect_cost`
 
 ### `Response_CardSupport.Ability`
 
@@ -2852,6 +2879,9 @@ here: check open PRs before picking one.
 - 7 `is_cycling`
 - 8 `zone`
 - 9 `ability_key`
+- 10 `cost_parts`
+- 11 `has_sacrifice_cost`
+- 12 `has_x_cost`
 
 ### `Response_CardSupport.AltCost`
 
@@ -2863,6 +2893,7 @@ here: check open PRs before picking one.
 - 6 `option`
 - 7 `kind`
 - 8 `zone`
+- 9 `cost_parts`
 
 ### `Response_CardSupport.Token`
 
@@ -3156,6 +3187,11 @@ here: check open PRs before picking one.
 - 20 `restricted_pool`
 - 21 `cast_option`
 - 22 `auto_tap`
+- 23 `has_x_cost`
+- 24 `cost_parts`
+- 25 `issue_details`
+- 26 `restriction_refusal_details`
+- 27 `base_cost_parts`
 
 ### `Response_PayCost.Adjustment`
 
@@ -3340,6 +3376,7 @@ here: check open PRs before picking one.
 - 8 `ability_key`
 - 9 `sacrifice_cost`
 - 10 `mana_cost`
+- 11 `sacrifice_cost_parts`
 
 ### `Response_UploadPlaymatArt`
 
@@ -3524,6 +3561,7 @@ here: check open PRs before picking one.
 - 15 `taps`
 - 16 `refusal`
 - 17 `different_colors`
+- 18 `untaps`
 
 ### `ServerInfo_ChatMessage`
 
@@ -3584,6 +3622,17 @@ here: check open PRs before picking one.
 - 14 `setup`
 - 15 `ring`
 - 16 `position_enabled`
+
+### `ServerInfo_CostPart`
+
+- 1 `kind`
+- 2 `amount`
+- 3 `amount_is_x`
+- 4 `mana_shards`
+- 5 `selector`
+- 6 `description`
+- 7 `raw`
+- 8 `text`
 
 ### `ServerInfo_Counter`
 
@@ -3859,6 +3908,12 @@ here: check open PRs before picking one.
 - 6 `group`
 - 7 `suggested`
 - 8 `max`
+
+### `ServerInfo_Prose`
+
+- 1 `code`
+- 2 `args`
+- 3 `text`
 
 ### `ServerInfo_Replay`
 

@@ -1370,6 +1370,52 @@ TEST_F(ServerInputValidationTest, AResolvingCardsControllerTakesADesignation)
     EXPECT_EQ(set(waiting[0], Command_SetDesignation::MONARCH, waiting[0]), Response::RespContextError);
 }
 
+TEST_F(ServerInputValidationTest, AutomatedGameBlocksClaimingDesignationsFromTheStack)
+{
+    server.hasLibrary = true;
+    server.library.addScript("forest", "Name:Forest\nManaCost:0\nTypes:Instant\nA:SP$ GainLife | Defined$ You | "
+                                       "LifeAmount$ 1 | SpellDescription$ gain\n");
+    Server_Game *game = startThreeSeatGame(true, true);
+    ASSERT_NE(game, nullptr);
+    const int active = game->turn().getActivePlayer();
+    int waiting = -1;
+    for (const char *name : {"admin", "plain", "other-admin"}) {
+        if (ownPlayerId(game, name) != active) {
+            waiting = ownPlayerId(game, name);
+            break;
+        }
+    }
+    ASSERT_NE(waiting, -1);
+
+    GameCommand draw;
+    draw.MutableExtension(Command_DrawCards::ext)->set_number(1);
+    ASSERT_EQ(gameCommand(handlerFor(game, waiting), game, draw), Response::RespOk);
+    auto &zones = game->getPlayer(waiting)->getZones();
+    GameCommand move;
+    auto *moveCard = move.MutableExtension(Command_MoveCard::ext);
+    moveCard->set_start_player_id(waiting);
+    moveCard->set_start_zone(ZoneNames::HAND);
+    moveCard->mutable_cards_to_move()->add_card()->set_card_id(
+        zones.value(ZoneNames::HAND)->getCards().first()->getId());
+    moveCard->set_target_player_id(waiting);
+    moveCard->set_target_zone(ZoneNames::STACK);
+    ASSERT_EQ(gameCommand(handlerFor(game, waiting), game, move), Response::RespOk);
+
+    const auto set = [&](int by, Command_SetDesignation::Designation which, int target) {
+        GameCommand command;
+        auto *designation = command.MutableExtension(Command_SetDesignation::ext);
+        designation->set_designation(which);
+        designation->set_player_id(target);
+        return gameCommand(handlerFor(game, by), game, command);
+    };
+    EXPECT_EQ(set(waiting, Command_SetDesignation::MONARCH, waiting), Response::RespContextError);
+    EXPECT_EQ(set(waiting, Command_SetDesignation::INITIATIVE, waiting), Response::RespContextError);
+    EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), -1);
+    EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::INITIATIVE), -1);
+    EXPECT_EQ(set(active, Command_SetDesignation::MONARCH, active), Response::RespOk);
+    EXPECT_EQ(game->getDesignationHolder(Command_SetDesignation::MONARCH), active);
+}
+
 TEST_F(ServerInputValidationTest, TheCitysBlessingIsAPlayersOwn)
 {
     Server_Game *game = startThreeSeatGame(false, true);

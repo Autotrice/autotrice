@@ -106,6 +106,8 @@ def parse(toks, source, registry):
                 elif kind == "message":
                     registry["message"][outer].append((number, name))
                 elif kind == "extend":
+                    if eq < 2:
+                        raise ValueError("%s: malformed extend field near %r" % (source, words))
                     type_name = words[eq - 2]
                     registry["extend"].setdefault(block[-1][1], []).append((number, type_name, name, source))
         i = j + 1 if toks[j] != "}" else j

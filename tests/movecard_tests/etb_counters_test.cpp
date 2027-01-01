@@ -96,6 +96,18 @@ const char *kScripts[][2] = {
                   "K:ETBReplacement:Other:AddExtraCounter:Mandatory:Battlefield:Creature.Other+YouCtrl\n"
                   "SVar:AddExtraCounter:DB$ PutCounter | ETB$ True | Defined$ ReplacedCard | CounterType$ P1P1 | "
                   "CounterNum$ 1\n"},
+    {"font", "Name:Test Font\nManaCost:1 W\nTypes:Legendary Creature Angel\nPT:2/2\nK:Flying\n"
+             "K:ETBReplacement:Other:AddExtraCounter:Mandatory:Battlefield:Creature.Angel+YouCtrl+Other\n"
+             "SVar:AddExtraCounter:DB$ PutCounter | ETB$ True | Defined$ ReplacedCard | CounterType$ P1P1 | "
+             "CounterNum$ X | SpellDescription$ Each other Angel you control enters with an additional +1/+1 counter "
+             "on it for each Angel you already control.\n"
+             "SVar:X:Count$Valid Angel.YouCtrl\n"},
+    {"weaver", "Name:Test Weaver\nManaCost:1 G G\nTypes:Legendary Creature Elf\nPT:2/1\n"
+               "K:ETBReplacement:Other:AddExtraCounter:Mandatory:Battlefield:Creature.Other+YouCtrl\n"
+               "SVar:AddExtraCounter:DB$ PutCounter | ETB$ True | Defined$ ReplacedCard | CounterType$ P1P1 | "
+               "CounterNum$ X | SpellDescription$ Counters equal to CARDNAME's toughness.\n"
+               "SVar:X:Count$CardToughness\n"},
+    {"angel", "Name:Test Angel\nManaCost:4 W\nTypes:Creature Angel\nPT:4/4\n"},
     {"minusone", "Name:Test Minus Stone\nManaCost:3\nTypes:Enchantment\n"
                  "R:Event$ AddCounter | ActiveZones$ Battlefield | ValidCard$ Creature.YouCtrl+inZoneBattlefield | "
                  "ValidCounterType$ P1P1 | ReplaceWith$ Rep\n"
@@ -143,6 +155,12 @@ std::string makeDeck()
                              "Test Present",
                              "Test FromCount",
                              "Test Banner Bear",
+                             "Test Font",
+                             "Test Weaver",
+                             "Test Angel",
+                             "Test Angel",
+                             "Test Angel",
+                             "Test Angel",
                              "Test Minus Stone",
                              "Test Big",
                              "Test Backup Fly",
@@ -802,6 +820,85 @@ TEST_F(EtbCountersTest, EtbOtherCounterAddsExtraCounterSkipsPhasedAndBatchAndHon
             EXPECT_EQ(entered->getCounter(entered->counterIdForType("P1P1")), 0);
         }
     }
+}
+
+// Giada, Font of Hope counts the Angels that were there before the new one.
+TEST_F(EtbCountersTest, AnExtraCounterForEachAngelAlreadyThere)
+{
+    const auto counters = [](const Server_Card *card) { return card->getCounter(card->counterIdForType("P1P1")); };
+    Server_Card *before = put(players[0], "Test Angel");
+    ASSERT_NE(before, nullptr);
+    EXPECT_EQ(counters(before), 0);
+    Server_Card *font = put(players[0], "Test Font");
+    ASSERT_NE(font, nullptr);
+    EXPECT_EQ(counters(font), 0);
+
+    Server_Card *third = put(players[0], "Test Angel");
+    ASSERT_NE(third, nullptr);
+    EXPECT_EQ(counters(third), 2);
+    EXPECT_EQ(third->getPT(), QString("6/6"));
+    Server_Card *fourth = put(players[0], "Test Angel");
+    ASSERT_NE(fourth, nullptr);
+    EXPECT_EQ(counters(fourth), 3);
+    EXPECT_EQ(counters(third), 2);
+
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_EQ(counters(bear), 0);
+    Server_Card *theirs = put(players[1], "Test Angel");
+    ASSERT_NE(theirs, nullptr);
+    EXPECT_EQ(counters(theirs), 0);
+}
+
+TEST_F(EtbCountersTest, AngelsEnteringTogetherDoNotCountEachOther)
+{
+    ASSERT_NE(put(players[0], "Test Font"), nullptr);
+    Server_CardZone *deck = zone(players[0], ZoneNames::DECK);
+    QList<CardToMove> moves;
+    for (int i = 0; i < deck->getCards().size() && moves.size() < 2; ++i) {
+        if (deck->getCards()[i]->getName() == QLatin1String("Test Angel")) {
+            CardToMove cardMove;
+            cardMove.set_card_id(i);
+            moves.append(cardMove);
+        }
+    }
+    ASSERT_EQ(moves.size(), 2);
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, deck, {&moves[0], &moves[1]}, zone(players[0], ZoneNames::TABLE), 0, 0),
+              Response::RespOk);
+    say(players[0]);
+    int angels = 0;
+    for (const Server_Card *card : zone(players[0], ZoneNames::TABLE)->getCards()) {
+        if (card->getName() == QLatin1String("Test Angel")) {
+            ++angels;
+            EXPECT_EQ(card->getCounter(card->counterIdForType("P1P1")), 1);
+        }
+    }
+    EXPECT_EQ(angels, 2);
+}
+
+TEST_F(EtbCountersTest, ExtraCountersReadTheToughnessOfThePermanentWithTheLine)
+{
+    Server_Card *weaver = put(players[0], "Test Weaver");
+    ASSERT_NE(weaver, nullptr);
+    Server_Card *big = put(players[0], "Test Big"); // 4/4: its own toughness is not what counts
+    ASSERT_NE(big, nullptr);
+    EXPECT_EQ(big->getCounter(big->counterIdForType("P1P1")), 1);
+    ASSERT_EQ(weaver->getPT(), QString("2/1"));
+    GameEventStorage ges;
+    effecthandlers::addCounters(ges, players[0], zone(players[0], ZoneNames::TABLE), weaver, QStringLiteral("P1P1"), 2);
+    ASSERT_EQ(weaver->getPT(), QString("4/3"));
+    Server_Card *bear = put(players[0], "Test Bear");
+    ASSERT_NE(bear, nullptr);
+    EXPECT_EQ(bear->getCounter(bear->counterIdForType("P1P1")), 3);
+}
+
+// The line changes other permanents only, so lethal damage is still worked out for the creature that has it.
+TEST_F(EtbCountersTest, ACreatureThatGivesExtraCountersHasATrustedToughness)
+{
+    Server_Card *font = put(players[0], "Test Font");
+    ASSERT_NE(font, nullptr);
+    EXPECT_EQ(ptUntrustedReason(server.library, font, game->getSbaState()), QString());
 }
 
 TEST_F(EtbCountersTest, BackupGivesTheTargetCountersAndGrantsTheAbilitiesUntilEndOfTurn)

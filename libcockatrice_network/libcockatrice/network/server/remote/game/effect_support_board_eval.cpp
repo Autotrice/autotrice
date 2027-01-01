@@ -1,5 +1,4 @@
 // Card facts for the board, boardFor, and amount evaluation (evalAmount, amountOf), split out of effect_support.cpp
-//.
 
 #include "effect_support_board_eval.h"
 

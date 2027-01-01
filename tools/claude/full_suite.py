@@ -5,7 +5,8 @@ For a PR into develop, from a checkout of its head merged with the newest develo
 
   full_suite.py run --pr 123 --by NAME [--build-dir build] [-- COMMAND]
       announce, build and test, report. If it can't report a result, GitHub starts its own run again.
-      COMMAND replaces the build and test commands. It has to write CTest's results to <build-dir>/full-suite.xml.
+      COMMAND replaces the build and test commands. It has to run with SIM_SUITE3=1 and write CTest's results to
+      <build-dir>/full-suite.xml.
   full_suite.py announce --pr 123 --by NAME    say that a local run is coming and cancel the runs on GitHub
   full_suite.py report --pr 123                check the finished local run and set the status green or red
   full_suite.py release --pr 123               give up: GitHub starts its run again
@@ -277,8 +278,15 @@ def read_results(build_dir, since):
         raise Refused(f"{sum((wanted - ran).values())} tests didn't run, such as {min(wanted - ran)}")
     if ran - known or not ran:
         raise Refused("the results aren't from this build")
-    if not any(shards.GATE in name for name in ran) or any(shards.GATE in name for name in skipped):
-        raise Refused("the sim gate didn't run")
+    missing_gate = [part for part in shards.GATE_TESTS if not any(part in name for name in ran)]
+    skipped_gate = sorted(name for name in skipped if shards.in_gate(name))
+    if missing_gate or skipped_gate:
+        details = []
+        if missing_gate:
+            details.append(f"missing {', '.join(missing_gate)}")
+        if skipped_gate:
+            details.append(f"skipped {', '.join(skipped_gate)}")
+        raise Refused(f"the sim gate didn't run ({'; '.join(details)})")
     return ran, failed, skipped
 
 
@@ -342,12 +350,14 @@ def build_and_test(build_dir, command):
         ["ctest", "--test-dir", str(build_dir), "-LE", "bench", "--output-on-failure", *jobs,
          "--output-junit", str(results.resolve())],
     ]  # fmt: skip
+    env = {**os.environ, "SIM_SUITE3": "1"}
     print(f"Building and testing; the output goes to {log}")
     deadline = time.time() + EXPIRES
     with open(log, "w") as output:
         for step in steps:
             left = deadline - time.time()
-            code = subprocess.run(step, stdout=output, stderr=subprocess.STDOUT, timeout=left).returncode
+            step_env = env if step[0] == "ctest" else None
+            code = subprocess.run(step, stdout=output, stderr=subprocess.STDOUT, timeout=left, env=step_env).returncode
             if code and step[0] == "cmake":
                 raise Refused(f"the build failed; see {log}")
     return code

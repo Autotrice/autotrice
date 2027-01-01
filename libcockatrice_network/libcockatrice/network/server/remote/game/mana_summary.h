@@ -38,6 +38,7 @@ struct ManaSummaryAbility
     QString restriction;
     bool dynamic = false;
     bool taps = true;
+    bool untaps = false;
     ManaRefusal refusalKind = ManaRefusal::None;
 
     bool operator==(const ManaSummaryAbility &other) const
@@ -45,7 +46,7 @@ struct ManaSummaryAbility
         const auto parts = [](const ManaSummaryAbility &a) {
             return std::tie(a.abilityIndex, a.abilityKey, a.produces, a.choose, a.amount, a.combination,
                             a.differentColors, a.manaCost, a.lifeCost, a.selfDamage, a.triggerDamage, a.sacrificesSelf,
-                            a.sacrificeCost, a.restriction, a.dynamic, a.taps, a.refusalKind);
+                            a.sacrificeCost, a.restriction, a.dynamic, a.taps, a.untaps, a.refusalKind);
         };
         return parts(*this) == parts(other);
     }

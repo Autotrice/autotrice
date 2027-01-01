@@ -184,7 +184,6 @@ SVar:X:Remembered$CardManaCost
 TEST(T8ZoneMoveOptionsZone, CreepingDreadsLoopAfterForgettingTheImprintedCardsIsSupported)
 {
     // The real chain (c/creeping_dread.txt): forgetting the imprinted cards only narrows the set the loop runs over
-    //.
     const RepeatEachPlan plan = loopOf(R"(Name:Creeping Dread
 Types:Enchantment
 SVar:TrigDiscard:DB$ Discard | Defined$ Player | NumCards$ 1 | Mode$ TgtChoose | RememberDiscarded$ True | SubAbility$ DBImprint

@@ -2479,7 +2479,6 @@ QString runResolveSegment(SegmentContext &seg,
         }
         // One reading of the guard serves the guarded link and a tail that only moves the cards it remembered: a
         // skipped guard moves nothing, so the tail (planned from the same remembered cards) must not run either
-        //.
         guardedeffect::Reader sharedGuard;
         guardedeffect::VerdictCell sharedMeasured; // the guarded link's own reading; empty for a tail
         if (guardCheckSvar || guardGate) {

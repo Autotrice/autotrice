@@ -1,6 +1,7 @@
 syntax = "proto2";
 import "response.proto";
 import "serverinfo_mana_pool.proto";
+import "serverinfo_cost_part.proto";
 
 // Answer to Command_TapForMana when the server needs a choice or refuses without a notice-only path.
 message Response_TapForMana {
@@ -40,6 +41,7 @@ message Response_TapForMana {
         // The mana the ability itself costs, as the script writes it (`1`, `U B`); absent when it costs none. Two options
         // may add the same mana: they then differ in a cost, an effect or a restriction, and the player picks.
         optional string mana_cost = 10;
+        repeated ServerInfo_CostPart sacrifice_cost_parts = 11; // `sacrifice_cost` in parts
     }
     repeated Option detailed_options = 7;
     // With needs_choice, the ids of the permanents on the sender's battlefield the ability may sacrifice.

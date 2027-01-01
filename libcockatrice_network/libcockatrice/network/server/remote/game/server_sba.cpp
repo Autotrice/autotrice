@@ -659,6 +659,10 @@ QString ptUntrustedReason(const rules::CardScriptLibrary &library, const Server_
                 if (etbCopyDone && lower.startsWith(QLatin1String("etbreplacement:copy"))) {
                     continue;
                 }
+                // Extra counters for other permanents as they enter: nothing about this one's own power and toughness.
+                if (rules::EtbOtherCounter::parse(keyword, face->svars).isValid()) {
+                    continue;
+                }
                 // DEVOUR: a readable keyword the server asked about (answered, declined or nothing to sacrifice).
                 if (card->getEtbReplacementApplied() && lower.startsWith(QLatin1String("devour")) &&
                     rules::EtbDevour::parse(keyword).isValid()) {

@@ -1485,7 +1485,7 @@ TEST_F(AltCostTest, PayingTheAlternativeCostSendsALogNotice)
     ASSERT_EQ(notices.size(), 1);
     EXPECT_EQ(notices.first().card_id(), spell->getId());
     EXPECT_EQ(notices.first().card_name(), "Test Life");
-    EXPECT_EQ(notices.first().reason(), "PayLife<3>");
+    EXPECT_EQ(notices.first().reason(), "Pay 3 life");
 }
 
 TEST_F(AltCostTest, PayingTheManaCostSendsNoAltNotice)
