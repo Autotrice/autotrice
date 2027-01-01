@@ -50,8 +50,9 @@ const char *kScripts[][2] = {
     {"cathar", "Name:Test Cathar\nManaCost:1 W\nTypes:Creature Human Soldier\nPT:2/2\nK:Daybound\n"},
     {"racer", "Name:Test Racer\nManaCost:2 R\nTypes:Creature Human Pilot\nPT:2/2\nK:Start your engines\n"},
     {"hurt", "Name:Test Hurt\nManaCost:B\nTypes:Sorcery\nA:SP$ LoseLife | Defined$ Opponent | LifeAmount$ 3\n"},
-    {"daynight", "Name:Test Day Then Night\nManaCost:1 B\nTypes:Sorcery\nA:SP$ DayTime | Value$ Day | SubAbility$ DBNight\n"
-                 "SVar:DBNight:DB$ DayTime | Value$ Night\n"},
+    {"daynight",
+     "Name:Test Day Then Night\nManaCost:1 B\nTypes:Sorcery\nA:SP$ DayTime | Value$ Day | SubAbility$ DBNight\n"
+     "SVar:DBNight:DB$ DayTime | Value$ Night\n"},
     {"twocrown", "Name:Test Two Crowns\nManaCost:2 W\nTypes:Sorcery\nA:SP$ BecomeMonarch | Defined$ You | "
                  "SubAbility$ DBFoe\nSVar:DBFoe:DB$ BecomeMonarch | Defined$ Opponent\n"},
     {"night", "Name:Test Night\nManaCost:1 B\nTypes:Sorcery\nA:SP$ DayTime | Value$ Night\n"},
@@ -60,7 +61,8 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Cathar", "Test Racer", "Test Hurt", "Test Night", "Test Day Then Night", "Test Two Crowns"}) {
+    for (const char *name :
+         {"Test Cathar", "Test Racer", "Test Hurt", "Test Night", "Test Day Then Night", "Test Two Crowns"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 24; ++i) {
