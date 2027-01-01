@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <memory>
+#include <set>
 
 using namespace rules;
 
@@ -91,4 +92,91 @@ TEST(ValidSelectorPrecompile, NestedSelectorsAnswerForEveryCard)
         EXPECT_EQ(damaged.matches(hurt), Match::Yes);
         EXPECT_EQ(damaged.matches(scratched), Match::No);
     }
+}
+
+namespace
+{
+std::shared_ptr<CardFacts> shared(CardFacts f)
+{
+    return std::make_shared<CardFacts>(std::move(f));
+}
+
+/// A spread of cards: facts with every nested reader answered, facts with none answered, and in-between ones, so
+/// Yes, No and Unknown all show up on the nested paths.
+QList<CardFacts> cardSpread()
+{
+    QList<CardFacts> out;
+    for (const int power : {1, 4}) {
+        for (const bool answered : {false, true}) {
+            CardFacts c = creature(power, power + 1);
+            c.name = QStringLiteral("Grizzly Bears");
+            c.toughness = power;
+            if (answered) {
+                c.stackTargetsKnown = true;
+                c.targetCardFacts = {shared(creature(power, 1))};
+                c.attachedKnown = true;
+                c.attached = true;
+                c.attachedToFacts = shared(creature(power, 1));
+                c.attachedCardsKnown = true;
+                c.attachedCardFacts = {shared(creature(power, 3))};
+                c.damagedByKnown = true;
+                c.damagedBySources = {shared(creature(power, 1))};
+                c.controllerDamagersKnown = true;
+                c.controllerDamagers = {creature(power, 1), creature(power + 1, 1)};
+                c.sourceChosenKnown = true;
+                c.sourceChosenType = QStringLiteral("Elf");
+                c.nameKnown = true;
+            }
+            out.append(c);
+        }
+    }
+    CardFacts other = creature(2, 2);
+    other.name = QStringLiteral("Llanowar Elves");
+    other.nameKnown = true;
+    other.attachedKnown = true; // attached to nothing
+    out.append(other);
+    return out;
+}
+} // namespace
+
+// The precompiled path (nested selectors parsed once with the outer selector) must answer exactly as the path that
+// parses each nested selector's text on every match.
+TEST(ValidSelectorPrecompile, PrecompiledPathMatchesTheUnprecompiledPath)
+{
+    const char *texts[] = {
+        "Card.IsTargeting Creature.powerGE3",
+        "Card.!IsTargeting Creature.powerGE3",
+        "Creature.AttachedTo Creature.powerGE3",
+        "Creature.!AttachedTo Creature.powerGE3",
+        "Creature.EnchantedBy Aura.cmcGE2",
+        "Creature.!EnchantedBy Aura.cmcGE2",
+        "Creature.DamagedBy Creature.powerGE3",
+        "Creature.!DamagedBy Creature.powerGE3",
+        "Creature.ControlledBy Player.wasDealtCombatDamageThisTurnBy Creature.powerGE2 GE2",
+        "Creature.!ControlledBy Player.wasDealtCombatDamageThisTurnBy Creature.powerGE2 GE1",
+        "Creature.toughnessGE2",
+        "Creature.powerLEX",
+        "Creature.cmcLEY",
+        "Creature.ChosenType",
+        "Creature.IsNotChosenType",
+        "Creature.namedGrizzly Bears",
+        "Creature.!namedGrizzly Bears",
+    };
+    const QList<CardFacts> cards = cardSpread();
+    std::set<Match> seen;
+    for (const char *text : texts) {
+        ValidSelector pre = ValidSelector::parse(QString::fromLatin1(text),
+                                                 {.allowX = true, .allowY = true, .allowNamedVar = true});
+        ASSERT_TRUE(pre.isSupported()) << text;
+        ValidSelector plain = pre.withoutPrecompiledNested();
+        pre.bindX(3);
+        plain.bindX(3);
+        for (const CardFacts &card : cards) {
+            const Match expected = plain.matches(card);
+            seen.insert(expected);
+            EXPECT_EQ(pre.matches(card), expected) << text;
+            EXPECT_EQ(pre.matches(card), expected) << text << " (asked again)";
+        }
+    }
+    EXPECT_TRUE(seen.count(Match::Yes) && seen.count(Match::No) && seen.count(Match::Unknown));
 }

@@ -1156,6 +1156,9 @@ public:
 
     /// VALID-TAIL: the value of `X` for `cmcLEX` style tests, worked out by the resolver from the ability's SVar. Used
     /// when the card's own facts carry no xValue; without either, an X test answers Unknown.
+    /// A copy whose nested selectors are not precompiled, so matching parses their text each time. Lets a test
+    /// compare the precompiled path with the text-parsing one.
+    [[nodiscard]] ValidSelector withoutPrecompiledNested() const;
     void bindX(int value)
     {
         boundX = value;
@@ -1166,7 +1169,7 @@ private:
     {
         QString base;
         QStringList props;
-        /// Nested selectors of each prop (parallel to `props`), compiled by parse() so matching parses no text.
+        /// Nested selectors of each prop (parallel to `props`), compiled by parse() so matching looks them up instead of parsing them.
         QList<QList<PrecompiledNested>> nested;
         /// STACK-OBJECTS: the base names a stack ability (`Ability`, `Activated`, `Triggered`), accepted only for a
         /// ValidStack-style caller.
