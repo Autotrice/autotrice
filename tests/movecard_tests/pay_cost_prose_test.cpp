@@ -36,12 +36,14 @@ const char *kScripts[][2] = {
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
     {"tax", "Name:Test Tax\nTypes:Artifact\nS:Mode$ RaiseCost | ValidCard$ Card | Type$ Spell | Amount$ 1\n"},
     {"xbolt", "Name:Test Xbolt\nManaCost:X R\nTypes:Instant\nA:SP$ Draw | NumCards$ X\nSVar:X:Count$xPaid\n"},
+    {"escp", "Name:Test Escp\nManaCost:R\nTypes:Instant\nK:Escape:1 R ExileFromGrave<5/Card.Other/other>\n"
+             "A:SP$ Draw | NumCards$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Cache", "Test Insta", "Test Bolt", "Test Xbolt", "Test Tax"}) {
+    for (const char *name : {"Test Cache", "Test Insta", "Test Bolt", "Test Xbolt", "Test Tax", "Test Escp"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -87,13 +89,16 @@ protected:
         return nullptr;
     }
 
-    Response_PayCost pay(const Server_Card *spell, int greenPayment = -1)
+    Response_PayCost pay(const Server_Card *spell, int greenPayment = -1, int x = -1)
     {
         Command_PayCost cmd;
         cmd.set_card_id(spell->getId());
         if (greenPayment >= 0) {
             cmd.mutable_payment()->set_g(greenPayment);
             cmd.set_understands_restriction_refusal(true);
+        }
+        if (x >= 0) {
+            cmd.set_x(x);
         }
         ResponseContainer rc(0);
         GameEventStorage ges;
@@ -175,6 +180,50 @@ TEST_F(PayCostProseTest, AnXSpellSaysSo)
     const Response_PayCost out = pay(put(players[0], "Test Xbolt", ZoneNames::STACK));
     expectDetailsMatchLines(out);
     EXPECT_TRUE(out.has_x_cost());
+}
+
+TEST_F(PayCostProseTest, AnXSpellWithXSentStillSaysSo)
+{
+    Server_Card *spell = put(players[0], "Test Xbolt", ZoneNames::STACK);
+    const Response_PayCost out = pay(spell, -1, 3);
+    expectDetailsMatchLines(out);
+    EXPECT_TRUE(out.has_x_cost());
+    EXPECT_EQ(out.x_paid(), 3);
+
+    put(players[0], "Test Tax", ZoneNames::TABLE);
+    const Response_PayCost taxed = pay(spell, -1, 3);
+    expectDetailsMatchLines(taxed);
+    EXPECT_TRUE(taxed.has_x_cost());
+    EXPECT_EQ(taxed.x_paid(), 3);
+}
+
+TEST_F(PayCostProseTest, EscapeExileMissingUsesWordsInArgsAndText)
+{
+    Server_Card *card = put(players[0], "Test Escp", ZoneNames::GRAVE);
+    ASSERT_NE(card, nullptr);
+    CardToMove move;
+    move.set_card_id(card->getId());
+    GameEventStorage ges;
+    ASSERT_EQ(players[0]->moveCard(ges, zone(players[0], ZoneNames::GRAVE), {&move}, zone(players[0], ZoneNames::STACK),
+                                   0, 0),
+              Response::RespOk);
+    Server_Card *spell = zone(players[0], ZoneNames::STACK)->getCard(card->getId());
+    ASSERT_NE(spell, nullptr);
+
+    const Response_PayCost out = pay(spell);
+    expectDetailsMatchLines(out);
+    bool found = false;
+    for (const auto &detail : out.issue_details()) {
+        if (detail.code() == "cost.escape_exile_missing") {
+            found = true;
+            ASSERT_EQ(detail.args_size(), 1);
+            EXPECT_EQ(detail.args(0), "Exile 5 other cards from your graveyard");
+            EXPECT_EQ(detail.args(0).find('<'), std::string::npos);
+            EXPECT_EQ(detail.text(), "Escape: not enough matching cards in your graveyard "
+                                     "(Exile 5 other cards from your graveyard); exile the cards by hand");
+        }
+    }
+    EXPECT_TRUE(found) << out.DebugString();
 }
 
 } // namespace

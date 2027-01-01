@@ -5949,7 +5949,8 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
                                     effecthandlers::nameOf(spell));
         }
     }
-    re->set_has_x_cost(costinfo::costHasX(result.baseCost) || result.plan.reasons.contains(QStringLiteral("cost:X")));
+    re->set_has_x_cost(result.xCharged || costinfo::costHasX(result.baseCost) ||
+                       result.plan.reasons.contains(QStringLiteral("cost:X")));
     for (const CostAdjustment &adjustment : result.adjustments) {
         auto *out = re->add_adjustments();
         out->set_card_id(adjustment.cardId);

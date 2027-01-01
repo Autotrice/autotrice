@@ -78,7 +78,7 @@ is the value as the server wrote it (a name, a number, or an English word such a
 | `cost.counter_source_gone` | the ability's permanent is not on your battlefield; adjust the counters by hand |
 | `cost.emerge_reduced` | emerge: %1 is sacrificed, the cost is %2 less |
 | `cost.equip_cost_replaced` | paying {0} rather than the equip cost |
-| `cost.escape_exile_missing` | Escape: %1 isn't there to exile; exile the cards by hand |
+| `cost.escape_exile_missing` | Escape: not enough matching cards in your graveyard (%1); exile the cards by hand |
 | `cost.face_down_changes_not_applied` | priced as a face-down spell ({3}); cost changes are not applied |
 | `cost.face_down_changes_partly_applied` | priced as a face-down spell ({3}); only cost changes naming a face-down cast are applied |
 | `cost.hand_exile_reduced` | %1 card(s) exiled from your hand: {2} less each |

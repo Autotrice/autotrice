@@ -57,6 +57,7 @@
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/cast_number.h>
+#include <libcockatrice/rules/cost_words.h>
 #include <libcockatrice/rules/defined_spec.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/flow_spec.h>
@@ -9689,8 +9690,9 @@ std::optional<CostPayResult> CostPayer::totalCost(PayWork &work) const
                     QStringLiteral("%1: nothing to discard or return for it: pay by hand").arg(result.cardName));
             }
             result.issues << serverProse(QStringLiteral("cost.escape_exile_missing"),
-                                         QStringLiteral("Escape: %1 isn't there to exile; exile the cards by hand"),
-                                         {graveyardPick->raw});
+                                         QStringLiteral("Escape: not enough matching cards in your graveyard (%1); "
+                                                        "exile the cards by hand"),
+                                         {rules::costInWords(graveyardPick->raw, result.cardName)});
         } else {
             altPickSpec = graveyardPick;
             altPickIsOwn = !selectedOption || !selectedOption->grantedKeyword;
