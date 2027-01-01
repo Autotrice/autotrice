@@ -73,13 +73,14 @@ public:
                 if (added <= 0) {
                     continue;
                 }
-                if (!kind.isEmpty()) {
+                // A second counter with the same name (set by hand under its own id) is put by its id.
+                if (!kind.isEmpty() && subject.card->counterIdForType(kind) == id) {
                     // addCounters applies the counter replacements (CR 614.1); a named kind is put by name.
                     effecthandlers::addCounters(ges, subject.controller, table, subject.card, kind, added, &undoSteps,
                                                 caster, false);
                     continue;
                 }
-                // A counter with no name is put by its id, as it was before: no counter line names it.
+                // A counter with no name, or a second one of a name, is put by its id, as before.
                 Command_SetCardCounter cmd;
                 cmd.set_zone(ZoneNames::TABLE);
                 cmd.set_card_id(subject.card->getId());

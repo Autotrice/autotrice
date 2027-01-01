@@ -143,12 +143,14 @@ public:
                     }
                     const int before = card->getCounter(it.key());
                     const QString kind = effectsupport::counterKindOf(card, it.key());
-                    if (!kind.isEmpty()) {
+                    // A name put by kind lands on the first counter of that name; a second counter with the same name
+                    // (set by hand under its own id) is put by its id like an unnamed one.
+                    if (!kind.isEmpty() && card->counterIdForType(kind) == it.key()) {
                         // addCounters applies the counter replacements (CR 614.1) to the one counter.
                         (void)effecthandlers::addCounters(ges, pick.controller, table, card, kind, 1, nullptr, caster,
                                                           false);
                     } else {
-                        // A counter with no name is put by its id: no counter line names it.
+                        // A counter with no name, or a second one of a name, is put by its id.
                         const int added = addedCounters(library, players, card, pick.controller, it.key(), caster);
                         if (added <= 0) {
                             continue;
