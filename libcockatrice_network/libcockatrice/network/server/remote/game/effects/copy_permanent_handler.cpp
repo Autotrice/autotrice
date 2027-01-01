@@ -694,7 +694,7 @@ public:
         imprintMade(undoStep);
         undoSteps.append(undoStep);
         if (game && !hasteSource.isNull() && !undoStep.createdTokenIds.isEmpty()) {
-            resolvearms::Step grant{resolvearms::Step::Pump, {}, 0};
+            resolvearms::Step grant{stepkind::Pump, {}, 0};
             for (int tokenId : undoStep.createdTokenIds) {
                 EndOfTurnBuff buff;
                 buff.addKeywords = {QStringLiteral("Haste")};

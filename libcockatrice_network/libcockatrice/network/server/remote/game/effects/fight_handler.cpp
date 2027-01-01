@@ -325,7 +325,7 @@ public:
         if (dying.isEmpty()) {
             return;
         }
-        resolvearms::Step leave{resolvearms::Step::LeaveBattlefield, {}, 0};
+        resolvearms::Step leave{stepkind::LeaveBattlefield, {}, 0};
         leave.destination = ZoneNames::GRAVE;
         leave.destroyed = true; // lethal damage destroys (CR 704.5g)
         leave.cards = dying;

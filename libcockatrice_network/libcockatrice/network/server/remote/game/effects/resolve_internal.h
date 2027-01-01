@@ -629,7 +629,7 @@ public:
                 }
             }
             if (!chosen.isEmpty()) {
-                Step step{Step::Discard, {p}, 0};
+                Step step{stepkind::Discard, {p}, 0};
                 step.discarded = chosen;
                 step.causeControllerId = noticePlayerId; // the caster controls the spell or ability that discards
                 discards.append(step);
@@ -690,7 +690,7 @@ private:
             skipped(ges, QStringLiteral("a replacement effect changes where it goes"));
             return;
         }
-        Step step{Step::LeaveBattlefield, {}, 0};
+        Step step{stepkind::LeaveBattlefield, {}, 0};
         step.sacrificed = true;
         step.cards[{controller, owner}].append(source);
         (*leaveStep)(step);
@@ -902,7 +902,7 @@ public:
     /// Appends a commit step for @p plans now.
     void commitNow(QList<Step> &steps, QList<EnterPlan> plans, int createSteps)
     {
-        Step commitStep{Step::Handler, {}, 0};
+        Step commitStep{stepkind::Handler, {}, 0};
         commitStep.effect = std::make_shared<CommitTokenEnterEffect>(game, library, createSteps, std::move(plans));
         steps.append(commitStep);
     }

@@ -303,7 +303,7 @@ QString planPumpArm(PlanArmContext &arm,
         proto.targetCardId = offTable && follows ? EndOfTurnBuff::kOffBattlefield : subject->getId();
         proto.duration.card = follows ? subject : nullptr;
     };
-    Step step{Step::Pump, {}, endStepAction};
+    Step step{stepkind::Pump, {}, endStepAction};
     QString doubleFailure;
     auto addSubject = [&]() {
         if (offBattlefieldSubject) {
@@ -407,7 +407,7 @@ QString planPumpArm(PlanArmContext &arm,
         }
         if (hasBuff && !durationOver) {
             for (int group : arm.remembered.pendingTokenGroups) {
-                Step grant{Step::Pump, {}, 0};
+                Step grant{stepkind::Pump, {}, 0};
                 grant.tokenGroup = group;
                 grant.buffs.append(proto);
                 steps.append(grant);
@@ -647,7 +647,7 @@ QString planPumpArm(PlanArmContext &arm,
         QList<Step> tokenPumpSteps;
         if (pumpZones.contains(QLatin1String(ZoneNames::TABLE))) {
             for (const Step &prev : std::as_const(steps)) {
-                if (prev.kind != Step::CreateTokens || prev.tokenGroup < 0 || prev.tokens.isEmpty()) {
+                if (prev.op != stepkind::CreateTokens || prev.tokenGroup < 0 || prev.tokens.isEmpty()) {
                     continue;
                 }
                 Server_Player *tokenOwner = prev.controller ? prev.controller : caster;
@@ -680,7 +680,7 @@ QString planPumpArm(PlanArmContext &arm,
                     return QStringLiteral("this pumps tokens made earlier in this resolve; resolve it by hand");
                 }
                 if (hasBuff && !durationOver) {
-                    Step grant{Step::Pump, {}, 0};
+                    Step grant{stepkind::Pump, {}, 0};
                     grant.tokenGroup = prev.tokenGroup;
                     if (!allMatched) {
                         grant.tokenScripts = matchedScripts;

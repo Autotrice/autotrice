@@ -500,11 +500,11 @@ private:
         if (!anyBody && !st.remember) {
             // A plain draw is the resolver's own step, so a late amount or guard applies to it.
             for (const Drawer &drawer : drawers) {
-                resolvearms::Step drawStep{resolvearms::Step::Draw, {drawer.who}, drawer.draws};
+                resolvearms::Step drawStep{stepkind::Draw, {drawer.who}, drawer.draws};
                 drawStep.reveal = st.reveal;
                 out.steps.append(drawStep);
                 if (drawer.loseLife > 0) {
-                    resolvearms::Step lossStep{resolvearms::Step::Life, {drawer.who}, -drawer.loseLife};
+                    resolvearms::Step lossStep{stepkind::Life, {drawer.who}, -drawer.loseLife};
                     lossStep.noLossCause = true;
                     out.steps.append(lossStep);
                 }

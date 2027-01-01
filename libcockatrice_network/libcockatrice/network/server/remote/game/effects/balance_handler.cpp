@@ -84,7 +84,7 @@ public:
             }
         }
         for (auto it = sacrificed.cbegin(); it != sacrificed.cend(); ++it) {
-            resolvearms::Step step{resolvearms::Step::LeaveBattlefield, {}, 0};
+            resolvearms::Step step{stepkind::LeaveBattlefield, {}, 0};
             step.sacrificed = true;
             step.destination = it.key();
             step.cards = it.value();
@@ -96,7 +96,7 @@ public:
             }
         }
         for (Server_Player *p : discarders) {
-            resolvearms::Step step{resolvearms::Step::Discard, {p}, 0};
+            resolvearms::Step step{stepkind::Discard, {p}, 0};
             step.discarded = discarded.value(p);
             step.causeControllerId = casterId;
             resolvearms::executeDiscardStep(game, step, ges, undoSteps);

@@ -1,5 +1,5 @@
-// Counter a spell: the plan of a Counter link, the resolve side of Step::Counter (the spell leaves the stack for its
-// destination zone) and the check and undo of the ResolveUndoStep::CounterSpell it records. The support side is in
+// Counter a spell: the plan of a Counter link, the resolve side of stepkind::Counter (the spell leaves the stack for
+// its destination zone) and the check and undo of the ResolveUndoStep::CounterSpell it records. The support side is in
 // libcockatrice/rules.
 
 #include "../defined_resolver.h"
@@ -314,7 +314,7 @@ QString planCounterSpellArm(PlanArmContext &arm,
             destination = QStringLiteral("Library");
             destinationX = -1;
         }
-        Step step{Step::Counter, {}, 0};
+        Step step{stepkind::Counter, {}, 0};
         if (linkSpec.rememberCounteredCMC().trimmed() == QLatin1String("True")) {
             // The countered spell's mana value, read while it is still on the stack, for
             // `Count$RememberedNumber`. An ability on the stack has none, so the number stays unrecorded and a

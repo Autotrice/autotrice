@@ -160,7 +160,7 @@ void runLeaveStep(Server_Game *game,
                   QList<Event_GameLogNotice> &notices,
                   const std::function<bool(int controllerId, int cardId)> &forget = {});
 
-/// The Step::Discard execute case, the ResolveUndoStep::Discard check and undo cases.
+/// The stepkind::Discard execute case, the ResolveUndoStep::Discard check and undo cases.
 void executeDiscardStep(Server_Game *game,
                         const Step &step,
                         GameEventStorage &ges,
@@ -208,8 +208,8 @@ QString planDestroyArm(PlanArmContext &arm,
                        bool targeted,
                        const DestroyDeps &deps);
 
-/// GainLife and LoseLife links (effects/life_handler.cpp), the Step::Life execute case, and the ResolveUndoStep::Life
-/// check and undo cases. @p noteDamage hears a damage step's life loss (step, victim, amount).
+/// GainLife and LoseLife links (effects/life_handler.cpp), the stepkind::Life execute case, and the
+/// ResolveUndoStep::Life check and undo cases. @p noteDamage hears a damage step's life loss (step, victim, amount).
 QString planLifeArm(PlanArmContext &arm,
                     const rules::ScriptAbility &link,
                     const QString &api,
@@ -269,7 +269,7 @@ QString planPumpArm(PlanArmContext &arm,
                     const QString &api,
                     bool targeted,
                     ArmOutcome &outcome);
-/// The Step::Pump execute case and the ResolveUndoStep::EotBuff undo case.
+/// The stepkind::Pump execute case and the ResolveUndoStep::EotBuff undo case.
 void executePumpStep(Server_Game *game, const Step &step, QList<ResolveUndoStep> &recordSteps, GameEventStorage &ges);
 void undoPumpStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
 
@@ -277,7 +277,7 @@ void undoPumpStep(Server_Game *game, const ResolveUndoStep &step, GameEventStora
 using RedirectNoticeFn = std::function<
     Event_GameLogNotice(const Server_Card *redirector, const QString &zone, const QList<ResolveSnapshotCard> &)>;
 
-/// The Step::Counter execute case, the ResolveUndoStep::CounterSpell check and undo cases
+/// The stepkind::Counter execute case, the ResolveUndoStep::CounterSpell check and undo cases
 /// (effects/counter_spell_handler.cpp). undoCounterSpellStep returns the spell it put back on the stack (null when
 /// none), for the caller to restore arrows.
 /// Plans a Counter link on a spell or ability on a stack. @p skipLink: the link is done and does nothing more.
@@ -298,7 +298,7 @@ void executeCounterStep(Server_Game *game,
 QString checkCounterSpellUndo(Server_Game *game, const QList<ResolveUndoStep> &recordSteps, int stepIndex);
 Server_Card *undoCounterSpellStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
 
-/// The Step::Mill execute case, and the ResolveUndoStep::Mill and MillExile check and undo cases
+/// The stepkind::Mill execute case, and the ResolveUndoStep::Mill and MillExile check and undo cases
 /// (effects/mill_handler.cpp). milledZone is where a Mill or MillExile step's cards are; milledCardRef is where the
 /// milled card @p id sits in @p holder as a move addresses it (its id, or its position in a library; -1 gone).
 /// The resolver's bookkeeping a Mill plan reads and writes, beyond PlanArmContext.

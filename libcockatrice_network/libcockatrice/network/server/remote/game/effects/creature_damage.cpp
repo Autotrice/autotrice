@@ -476,7 +476,7 @@ DestructionSave destroyOutcome(Server_Game *game,
 /// The step that takes the shield counter off @p card in place of its destruction.
 Step shieldStep(Server_Card *card, Server_Player *controller)
 {
-    Step step{Step::Handler, {}, 0};
+    Step step{stepkind::Handler, {}, 0};
     step.effect = std::make_shared<ShieldCounterEffect>(controller, card);
     return step;
 }
@@ -485,7 +485,7 @@ Step shieldStep(Server_Card *card, Server_Player *controller)
 /// @p aura only removes the damage: the Aura is indestructible, or leaves in the same step as everything else.
 Step umbraStep(Server_Card *card, Server_Player *controller, Server_Card *aura, bool sacrifice)
 {
-    Step step{Step::Umbra, {}, 0};
+    Step step{stepkind::Umbra, {}, 0};
     step.umbraSacrifice = sacrifice;
     step.card = card;
     step.controller = controller;
@@ -728,7 +728,7 @@ QString umbraSave(Server_Game *game,
         grant.targetCardId = card->getId();
         grant.addKeywords = {QStringLiteral("Indestructible")};
         grant.sourceName = nameOf(aura);
-        Step pump{Step::Pump, {}, 0};
+        Step pump{stepkind::Pump, {}, 0};
         pump.buffs.append(grant);
         resolvearms::executePumpStep(game, pump, record.steps, ges);
     } else if (card->getDamage() > 0) {

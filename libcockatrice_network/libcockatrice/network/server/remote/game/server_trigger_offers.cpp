@@ -4222,7 +4222,7 @@ bool offeredByAutomation(const TriggerEvent &event)
         Event::Championed,
         // A manifest dread and a library search are performed by their handler during a resolve.
         Event::ManifestDread, Event::SearchedLibrary,
-        // A counterspell resolved by an effect (Step::Counter in the resolver).
+        // A counterspell resolved by an effect (stepkind::Counter in the resolver).
         Event::Countered,
         // ETB: a token an effect created, or a card an effect moved there, entered the battlefield.
         Event::Entered};

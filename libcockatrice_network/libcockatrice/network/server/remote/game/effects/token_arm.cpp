@@ -257,7 +257,7 @@ QString planTokenArm(PlanArmContext &arm,
                 facts.controllerId = tokenOwner->getPlayerId();
                 plannedTokenFacts.append(facts);
             }
-            Step copyStep{Step::Handler, {}, 0};
+            Step copyStep{stepkind::Handler, {}, 0};
             copyStep.effect = copyEffect;
             steps.append(copyStep);
             continue;
@@ -271,7 +271,7 @@ QString planTokenArm(PlanArmContext &arm,
                 plannedTokenFacts.append(facts);
             }
         }
-        Step step{Step::CreateTokens, {}, 0};
+        Step step{stepkind::CreateTokens, {}, 0};
         step.controller = tokenOwner;
         step.endStepAction = static_cast<int>(perOwnerPlan.atEot);
         step.endStepCondition = static_cast<int>(perOwnerPlan.atEotCondition);

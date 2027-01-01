@@ -1289,14 +1289,14 @@ bool DamagePlanner::preventedByEffect(Server_Player *victim, Server_Card *victim
         noteOnceOnly(once.effectId);
         if (once.effectId >= 0 && !retiredEffects.contains(once.effectId)) {
             retiredEffects.append(once.effectId);
-            Step retire{Step::Handler, {}, 0};
+            Step retire{stepkind::Handler, {}, 0};
             retire.effect = std::make_shared<RetireEffectEffect>(game, once.effectId);
             steps.append(retire);
         }
         // RX2: "you gain life equal to the damage prevented this way". t8-487: a turn-long shield has no Effect
         // to retire but still gains the life.
         if (once.gainLifePlayerId >= 0) {
-            Step gain{Step::Handler, {}, 0};
+            Step gain{stepkind::Handler, {}, 0};
             gain.effect = std::make_shared<GainPreventedLifeEffect>(game, once.gainLifePlayerId, amount);
             steps.append(gain);
         }
@@ -1350,7 +1350,7 @@ int DamagePlanner::replacedByPermanents(Server_Player *victim,
             noteOnceOnly(effectId);
         }
         if (!retiredEffects.contains(effectId)) {
-            Step retire{Step::Handler, {}, 0};
+            Step retire{stepkind::Handler, {}, 0};
             retire.effect = std::make_shared<RetireEffectEffect>(game, effectId);
             steps.append(retire);
             retiredEffects.append(effectId);
@@ -1365,7 +1365,7 @@ int DamagePlanner::replacedByPermanents(Server_Player *victim,
         if (merged != eventShieldStep.end()) {
             steps[merged.value()].amount += shieldUsed;
         } else {
-            Step prevent{Step::Prevent, {}, shieldUsed};
+            Step prevent{stepkind::Prevent, {}, shieldUsed};
             prevent.card = victimCard;
             prevent.controller = victim;
             prevent.source = effectDamageSource;
@@ -1385,7 +1385,7 @@ int DamagePlanner::replacedByPermanents(Server_Player *victim,
         // COUNTER-REPLACE: they are put on, so "that many plus one" / doubling lines apply (CR 614.5).
         const int landing =
             effectsupport::replacedCounterCount(library, players, victimCard, victim, counterType, counters, caster);
-        Step put{Step::NamedCounter, {}, landing};
+        Step put{stepkind::NamedCounter, {}, landing};
         put.card = victimCard;
         put.controller = victim;
         put.counterType = counterType == QLatin1String("+1/+1") ? QStringLiteral("P1P1") : QStringLiteral("M1M1");
@@ -1475,7 +1475,7 @@ void DamagePlanner::flushLifelink()
             continue;
         }
         if (Server_Player *gainer = findLivePlayer(game, entry.controllerId)) {
-            Step gain{Step::Life, {gainer}, entry.amount};
+            Step gain{stepkind::Life, {gainer}, entry.amount};
             steps.append(gain);
         }
     }
@@ -1559,7 +1559,7 @@ QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *b
             amount = 0;
         }
         if (removal.removed > 0) {
-            Step lose{Step::NamedCounter, {}, -removal.removed};
+            Step lose{stepkind::NamedCounter, {}, -removal.removed};
             lose.card = permanent;
             lose.controller = battlefield;
             lose.counterType = removal.counterType;
@@ -1575,7 +1575,7 @@ QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *b
         // t8-484: the rest of the removal line's body (a token, a reflexive trigger, a sacrifice) runs after
         // the counters come off, with the removed count remembered.
         for (const std::shared_ptr<PlannedEffect> &effect : removal.followUp) {
-            Step step{Step::Handler, {}, 0};
+            Step step{stepkind::Handler, {}, 0};
             step.effect = effect;
             steps.append(step);
         }
@@ -1667,7 +1667,7 @@ QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *b
                 const int landing = effectsupport::replacedCounterCount(library, players, permanent, battlefield,
                                                                         QStringLiteral("M1M1"), amount,
                                                                         sourceController ? sourceController : caster);
-                Step step{Step::NamedCounter, {}, landing};
+                Step step{stepkind::NamedCounter, {}, landing};
                 step.card = permanent;
                 step.controller = battlefield;
                 step.counterType = QStringLiteral("M1M1");
@@ -1701,7 +1701,7 @@ QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *b
             if (!damagedByLink.contains(permanent)) {
                 damagedByLink.append(permanent);
             }
-            Step step{Step::Damage, {}, amount};
+            Step step{stepkind::Damage, {}, amount};
             step.card = permanent;
             step.controller = battlefield;
             appendDamage(step);
@@ -1719,7 +1719,7 @@ QString DamagePlanner::damageCardDirect(Server_Card *permanent, Server_Player *b
         if (amount > 0 && !damagedByLink.contains(permanent)) {
             damagedByLink.append(permanent);
         }
-        Step step{Step::CardCounter, {}, amount};
+        Step step{stepkind::CardCounter, {}, amount};
         step.card = permanent;
         step.controller = battlefield;
         step.counterId = counterId;
@@ -1772,7 +1772,7 @@ QString DamagePlanner::applyPlayerDamage(const QList<Server_Player *> &to, int h
             }
             const int landing =
                 effectsupport::replacedPlayerCounterCount(library, players, p, QStringLiteral("poison"), hurt, giver);
-            Step step{Step::PlayerCounter, {p}, landing};
+            Step step{stepkind::PlayerCounter, {p}, landing};
             step.counterType = QStringLiteral("poison");
             step.damageAmount = hurt;
             appendDamage(step);
@@ -1786,7 +1786,7 @@ QString DamagePlanner::applyPlayerDamage(const QList<Server_Player *> &to, int h
         }
         return QString();
     }
-    Step hurtStep{Step::Life, to, -hurt};
+    Step hurtStep{stepkind::Life, to, -hurt};
     appendDamage(hurtStep);
     damageDealtByLink += hurt * static_cast<int>(to.size());
     for (Server_Player *p : to) {
@@ -1805,7 +1805,7 @@ void DamagePlanner::useUpEffect(int effectId)
     noteOnceOnly(effectId);
     if (effectId >= 0 && !retiredEffects.contains(effectId)) {
         retiredEffects.append(effectId);
-        Step retire{Step::Handler, {}, 0};
+        Step retire{stepkind::Handler, {}, 0};
         retire.effect = std::make_shared<RetireEffectEffect>(game, effectId);
         steps.append(retire);
     }
@@ -1913,7 +1913,7 @@ QString DamagePlanner::damagePlayers(const QList<Server_Player *> &to, int amoun
             }
             if (body.applied) {
                 for (const std::shared_ptr<PlannedEffect> &effect : body.effects) {
-                    Step step{Step::Handler, {}, 0};
+                    Step step{stepkind::Handler, {}, 0};
                     step.effect = effect;
                     steps.append(step);
                 }
@@ -1987,7 +1987,7 @@ QString DamagePlanner::damageCard(Server_Card *permanent, Server_Player *battlef
         }
         if (body.applied) {
             for (const std::shared_ptr<PlannedEffect> &effect : body.effects) {
-                Step step{Step::Handler, {}, 0};
+                Step step{stepkind::Handler, {}, 0};
                 step.effect = effect;
                 steps.append(step);
             }

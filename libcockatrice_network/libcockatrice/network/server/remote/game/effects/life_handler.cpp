@@ -1,9 +1,9 @@
-// Life totals: GainLife and LoseLife (the plan arm, the Step::Life execute case, and the ResolveUndoStep::Life check
-// and undo), plus SetLife, ExchangeLife and ExchangeLifeVariant (LifeHandler, below). A life step changes each affected
-// player's life through mutators::changeLife (so life replacements and LifeGained / LifeLost offers apply) and records
-// the delta that really landed; undo puts exactly that delta back, offering no LifeLost watchers. SetLife and the
-// exchanges land their totals through the same changeLife and record the same Life undo step, so they share this file;
-// Poison is not a life total and lives in game_end_handler.cpp.
+// Life totals: GainLife and LoseLife (the plan arm, the stepkind::Life execute case, and the ResolveUndoStep::Life
+// check and undo), plus SetLife, ExchangeLife and ExchangeLifeVariant (LifeHandler, below). A life step changes each
+// affected player's life through mutators::changeLife (so life replacements and LifeGained / LifeLost offers apply) and
+// records the delta that really landed; undo puts exactly that delta back, offering no LifeLost watchers. SetLife and
+// the exchanges land their totals through the same changeLife and record the same Life undo step, so they share this
+// file; Poison is not a life total and lives in game_end_handler.cpp.
 
 #include "../../server.h"
 #include "../../server_response_containers.h"
@@ -177,7 +177,7 @@ QString planLifeArm(PlanArmContext &arm,
         }
         remembered.lifeLost = taken;
     }
-    steps.append({Step::Life, affected, sign * amount});
+    steps.append({stepkind::Life, affected, sign * amount});
     steps.last().amountIsDamageDealt = readsOwnDamage ? sign : 0;
     steps.last().lateAmount = guardedeffect::afterEnteringReader(supportedLinks, linkIndex,
                                                                  QStringLiteral("LifeAmount"), sign, handlerContext);

@@ -1,5 +1,5 @@
-// Mill: the plan of a Mill link, the resolve side of Step::Mill (top cards of a library to the graveyard, or where a
-// redirect sends them) and the check and undo of the ResolveUndoStep::Mill and MillExile it records. The support side
+// Mill: the plan of a Mill link, the resolve side of stepkind::Mill (top cards of a library to the graveyard, or where
+// a redirect sends them) and the check and undo of the ResolveUndoStep::Mill and MillExile it records. The support side
 // is in libcockatrice/rules.
 
 #include "../../server_response_containers.h"
@@ -124,7 +124,7 @@ QString planMillArm(PlanArmContext &arm,
         }
         deps.milledSoFar[p] = already + taken;
         // One step per player: a replacement may mill a different number from the same event.
-        steps.append({Step::Mill, {p}, millAmount});
+        steps.append({stepkind::Mill, {p}, millAmount});
     }
     if (rememberMilled) {
         remembered.produced = true;
@@ -134,7 +134,7 @@ QString planMillArm(PlanArmContext &arm,
         remembered.imprinted.append(imprintCards);
     }
     if (imprint && !imprintCards.isEmpty()) {
-        Step imprintStep{Step::Handler, {}, 0};
+        Step imprintStep{stepkind::Handler, {}, 0};
         imprintStep.effect = effecthandlers::makeImprintEffect(sourcePermanent, imprintCards, true);
         steps.append(imprintStep);
     }

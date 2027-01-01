@@ -212,7 +212,7 @@ public:
                 return;
             }
         }
-        resolvearms::Step discarding{resolvearms::Step::Discard, {controller}, 0};
+        resolvearms::Step discarding{stepkind::Discard, {controller}, 0};
         discarding.discarded = pickedCards;
         discarding.causeControllerId = controller->getPlayerId();
         QVariantList

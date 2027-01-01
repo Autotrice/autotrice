@@ -682,7 +682,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
             }
         }
         if (showsHand && !asked && !nothingToShow && (revealsHand || p != caster)) {
-            Step show{Step::Handler};
+            Step show{stepkind::Handler};
             show.effect = std::make_shared<ShowHandEffect>(p, shownIds, revealsHand, caster->getPlayerId());
             steps.append(show);
         }
@@ -713,7 +713,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
         }
         if (discard) {
             if (!chosen.isEmpty()) {
-                Step step{Step::Discard, {p}, 0};
+                Step step{stepkind::Discard, {p}, 0};
                 step.discarded = chosen;
                 step.causeControllerId = caster->getPlayerId(); // ValidCause$: this link's spell or ability
                 // F2-5: a card two replacement lines move differently (madness against exile, exile against hand):
@@ -732,8 +732,8 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                         // declined to, are fine.
                         bool refuse = false;
                         for (const Step &earlier : steps) {
-                            refuse = refuse || (earlier.kind != Step::Draw && earlier.kind != Step::Life &&
-                                                earlier.kind != Step::Discard);
+                            refuse = refuse || (earlier.op != stepkind::Draw && earlier.op != stepkind::Life &&
+                                                earlier.op != stepkind::Discard);
                         }
                         for (const effectsupport::MoveChoice &option : verdict.choices) {
                             const bool exile = option.zone == QLatin1String(ZoneNames::EXILE);
@@ -778,7 +778,7 @@ QString planDiscardSacrificeArm(PlanArmContext &arm,
                 steps.append(step);
             }
         } else {
-            Step step{Step::LeaveBattlefield, {}, 0};
+            Step step{stepkind::LeaveBattlefield, {}, 0};
             step.sacrificed = !destroy;
             step.destroyed = destroy;
             step.causerId = caster ? caster->getPlayerId() : -1;

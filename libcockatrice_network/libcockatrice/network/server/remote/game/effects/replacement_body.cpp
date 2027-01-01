@@ -185,7 +185,7 @@ public:
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
         Server_CardZone *hand = player->getZones().value(ZoneNames::HAND);
-        resolvearms::Step step{resolvearms::Step::Discard, {player}, 0};
+        resolvearms::Step step{stepkind::Discard, {player}, 0};
         for (Server_Card *card : cards) {
             if (hand && hand->getCard(card->getId()) == card) {
                 step.discarded.append(card);
@@ -224,7 +224,7 @@ private:
     int amount;
 };
 
-/// t5b: a Mill link of a DamageDone replacement body. Like Step::Mill, each card goes through the graveyard
+/// t5b: a Mill link of a DamageDone replacement body. Like stepkind::Mill, each card goes through the graveyard
 /// replacements: a redirect changes where it goes and is recorded as MillExile with that zone, so undo finds it.
 class MillBodyEffect : public PlannedEffect
 {

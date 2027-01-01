@@ -766,7 +766,7 @@ TEST_F(UmbraSweepTest, AConditionalDestroyOnlyRefusesWhenTheUmbraIsSentElsewhere
 TEST_F(UmbraSweepTest, ACardThatAlreadyLeftDoesNotKeepTheOthersAndIsReported)
 {
     ASSERT_NO_FATAL_FAILURE(board());
-    resolvearms::Step step{resolvearms::Step::LeaveBattlefield, {}, 0};
+    resolvearms::Step step{stepkind::LeaveBattlefield, {}, 0};
     Server_CardZone *table = players[1]->getZones().value(ZoneNames::TABLE);
     Server_CardZone *grave = players[1]->getZones().value(ZoneNames::GRAVE);
     step.cards[{players[1], players[1]}] = table->getCards();
