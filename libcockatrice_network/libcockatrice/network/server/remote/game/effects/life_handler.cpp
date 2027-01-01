@@ -761,3 +761,39 @@ std::shared_ptr<const EffectHandler> effecthandlers::makeLifeHandler()
 {
     return std::make_shared<LifeHandler>();
 }
+
+namespace resolvearms
+{
+namespace
+{
+
+class LifeArmHandler : public ArmHandler
+{
+public:
+    [[nodiscard]] QString family() const override
+    {
+        return QStringLiteral("LifeArm");
+    }
+    [[nodiscard]] QStringList apis() const override
+    {
+        return {QStringLiteral("GainLife"), QStringLiteral("LoseLife")};
+    }
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &) const override
+    {
+        ArmLink &at = *ctx.arm;
+        ArmOutcome outcome;
+        const QString reason =
+            planLifeArm(at.context, link, at.api, at.defined, at.targeted, at.supportedLinks, at.linkIndex, outcome);
+        at.returns = outcome == ArmOutcome::Return;
+        return reason;
+    }
+};
+
+} // namespace
+
+std::shared_ptr<const ArmHandler> makeLifeArmHandler()
+{
+    return std::make_shared<LifeArmHandler>();
+}
+
+} // namespace resolvearms

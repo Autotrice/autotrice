@@ -3047,138 +3047,76 @@ QString runResolveSegment(SegmentContext &seg,
             deferTokenFightLinkSteps();
             continue;
         }
-        if (api == QLatin1String("Mill")) {
-            const resolvearms::MillDeps millDeps{milledSoFar, handChangedBy, [&](const Server_Player *p) {
-                                                     handChangedByOther = true;
-                                                     handChangedPlayers.add({p->getPlayerId()});
-                                                     handChangedBy = QStringLiteral("mill");
-                                                 }};
-            const QString armReason = resolvearms::planMillArm(armContext, link, supportedLinks, linkIndex, millDeps);
-            if (!armReason.isEmpty()) {
+        // The plan arms, behind the registry: one lookup for what no registered handler covers.
+        const resolvearms::ArmHandler *arm = EffectHandlerRegistry::instance().findArm(api);
+        const resolvearms::MillDeps millDeps{milledSoFar, handChangedBy, [&](const Server_Player *p) {
+                                                 handChangedByOther = true;
+                                                 handChangedPlayers.add({p->getPlayerId()});
+                                                 handChangedBy = QStringLiteral("mill");
+                                             }};
+        const resolvearms::DestroyDeps destroyDeps{
+            leavePlanner,
+            leaving,
+            [&]() { return halted; },
+            [&](Server_Player *ctl, Server_Card *c, bool allowRegenerate) {
+                const DestructionSave s = destroyOutcome(game, library, ctl, c, allowRegenerate);
+                return resolvearms::DestroySave{static_cast<resolvearms::DestroySave::Kind>(s.kind), s.umbra,
+                                                s.sacrifice, s.reason};
+            },
+            [&](const Server_Card *c) { return destroyKeywordsOf(library, c) == DestroyKeywords::Indestructible; },
+            [&](Server_Card *c, Server_Player *ctl) { return shieldStep(c, ctl); },
+            [&](Server_Card *c, Server_Player *ctl, Step &step) { return leaveAsking(c, ctl, step); }};
+        const resolvearms::DealDamageDeps damageDeps{damage,
+                                                     handlerContext,
+                                                     game,
+                                                     supportedLinks,
+                                                     linkIndex,
+                                                     repeatPass,
+                                                     seg.repeatPassPlayers,
+                                                     chainUse,
+                                                     libraryLedger,
+                                                     parentTargets,
+                                                     skippedTargetedBefore,
+                                                     leaving,
+                                                     planPreventionStopped,
+                                                     [&]() { return halted; }};
+        const std::function<bool(int)> onlyMakesTokensFn = onlyMakesTokens;
+        resolvearms::TokenArmState tokenState{tokenBatcher, leaving, repeatPass, onlyMakesTokensFn,
+                                              tokenImprintPending};
+        resolvearms::ArmLink armLink{armContext,
+                                     game,
+                                     api,
+                                     defined,
+                                     targeted,
+                                     countsTargetedPlayers,
+                                     api == QLatin1String("Token") && tokenOwnerReadsTarget(link, handlerContext.svars),
+                                     linkIndex,
+                                     seg.startLinkIndex,
+                                     stepsBeforeLink,
+                                     supportedLinks,
+                                     face.svars,
+                                     nameOf(card),
+                                     halted,
+                                     millDeps,
+                                     destroyDeps,
+                                     damageDeps,
+                                     tokenState,
+                                     plannedDiscarded};
+        if (arm && arm->claims(link, armLink)) {
+            EffectPlan armPlan;
+            handlerContext.arm = &armLink;
+            const QString armReason = arm->plan(link, handlerContext, armPlan);
+            handlerContext.arm = nullptr;
+            if (armLink.returns) {
                 return armReason;
             }
-        } else if (api == QLatin1String("GainLife") || api == QLatin1String("LoseLife")) {
-            resolvearms::ArmOutcome outcome;
-            const QString armReason =
-                resolvearms::planLifeArm(armContext, link, api, defined, targeted, supportedLinks, linkIndex, outcome);
-            if (outcome == resolvearms::ArmOutcome::Return) {
-                return armReason;
-            }
-        } else if (api == QLatin1String("DestroyAll") || api == QLatin1String("Destroy")) {
-            const resolvearms::DestroyDeps destroyDeps{
-                leavePlanner,
-                leaving,
-                [&]() { return halted; },
-                [&](Server_Player *ctl, Server_Card *c, bool allowRegenerate) {
-                    const DestructionSave s = destroyOutcome(game, library, ctl, c, allowRegenerate);
-                    return resolvearms::DestroySave{static_cast<resolvearms::DestroySave::Kind>(s.kind), s.umbra,
-                                                    s.sacrifice, s.reason};
-                },
-                [&](const Server_Card *c) { return destroyKeywordsOf(library, c) == DestroyKeywords::Indestructible; },
-                [&](Server_Card *c, Server_Player *ctl) { return shieldStep(c, ctl); },
-                [&](Server_Card *c, Server_Player *ctl, Step &step) { return leaveAsking(c, ctl, step); }};
-            const QString armReason =
-                api == QLatin1String("DestroyAll")
-                    ? resolvearms::planDestroyAllArm(armContext, link, targeted, destroyDeps)
-                    : resolvearms::planDestroyArm(armContext, link, api, defined, targeted, destroyDeps);
-            if (!armReason.isEmpty() || halted) {
-                return armReason;
-            }
-        } else if (api == QLatin1String("Counter") && (targeted || rules::ResolveSegmentLinkSpec(link).hasDefined())) {
-            bool skipLink = false;
-            const QString armReason =
-                resolvearms::planCounterSpellArm(armContext, link, api, defined, targeted, skipLink);
-            if (!armReason.isEmpty()) {
-                return armReason;
-            }
-            if (skipLink) {
+            if (armLink.skipLink) {
                 continue;
             }
-        } else if (api == QLatin1String("DealDamage") || api == QLatin1String("DamageAll")) {
-            const resolvearms::DealDamageDeps damageDeps{damage,
-                                                         handlerContext,
-                                                         game,
-                                                         supportedLinks,
-                                                         linkIndex,
-                                                         repeatPass,
-                                                         seg.repeatPassPlayers,
-                                                         chainUse,
-                                                         libraryLedger,
-                                                         parentTargets,
-                                                         skippedTargetedBefore,
-                                                         leaving,
-                                                         planPreventionStopped,
-                                                         [&]() { return halted; }};
-            bool skipLink = false;
-            if (const std::optional<QString> refused =
-                    resolvearms::planDealDamageArm(armContext, link, api, defined, targeted, damageDeps, skipLink)) {
-                return *refused;
+            if (armPlan.counts) {
+                ++supportedEffects;
             }
-            if (skipLink) {
-                continue;
-            }
-        } else if (api == QLatin1String("Token") &&
-                   (!targeted || countsTargetedPlayers || tokenOwnerReadsTarget(link, handlerContext.svars))) {
-            const std::function<bool(int)> onlyMakesTokensFn = onlyMakesTokens;
-            resolvearms::TokenArmState tokenState{tokenBatcher, leaving, repeatPass, onlyMakesTokensFn,
-                                                  tokenImprintPending};
-            resolvearms::ArmOutcome tokenOutcome;
-            const QString tokenReason =
-                resolvearms::planTokenArm(armContext, link, countsTargetedPlayers, tokenState, linkIndex, tokenOutcome);
-            if (tokenOutcome == resolvearms::ArmOutcome::Return) {
-                return tokenReason;
-            }
-            ++supportedEffects;
-        } else if ((api == QLatin1String("Discard") || api == QLatin1String("Sacrifice")) &&
-                   (!targeted || target.player)) {
-            resolvearms::ArmOutcome outcome;
-            const QString armReason =
-                resolvearms::planDiscardSacrificeArm(armContext, link, api, defined, targeted, outcome);
-            if (outcome == resolvearms::ArmOutcome::Return) {
-                return armReason;
-            }
-            for (int i = stepsBeforeLink; i < int(steps.size()); ++i) {
-                for (const Server_Card *each : steps.at(i).discarded) {
-                    plannedDiscarded.insert(each);
-                }
-            }
-            if (outcome == resolvearms::ArmOutcome::Break) {
-                restoreChangedIfNoStep();
-                break;
-            }
-        } else if ((api == QLatin1String("Pump") && (targeted || rules::ResolveSegmentLinkSpec(link).hasDefined() ||
-                                                     !rules::ResolveSegmentLinkSpec(link).hasValidCard())) ||
-                   (api == QLatin1String("PumpAll"))) {
-            // An amount that counts the caster's counters of a kind an earlier step gives (Razorfield Ripper's energy)
-            // is read before that step has run: the players do it.
-            for (int before = seg.startLinkIndex; before < linkIndex; ++before) {
-                const rules::ScriptAbility &gives = supportedLinks.at(before);
-                const QString kind = rules::ResolveSegmentLinkSpec(gives).counterType().trimmed();
-                if (gives.api != QLatin1String("PutCounter") || kind.isEmpty()) {
-                    continue;
-                }
-                static const QRegularExpression ownCounters(QStringLiteral("YourCounters([A-Za-z]+)"));
-                for (const char *key : {"NumAtt", "NumDef"}) {
-                    QString amount = rules::ResolveSegmentLinkSpec(link).named(QString::fromLatin1(key)).trimmed();
-                    amount.remove(QLatin1Char('+'));
-                    const QRegularExpressionMatch counted = ownCounters.match(face.svars.value(amount));
-                    if (counted.hasMatch() &&
-                        rules::playerCounterKey(counted.captured(1)) == rules::playerCounterKey(kind)) {
-                        const QString why = QStringLiteral("this pump counts %1 counters that an earlier part of it "
-                                                           "gives; resolve it by hand")
-                                                .arg(kind.toLower());
-                        gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), nameOf(card), {}, api, why,
-                                               QStringLiteral("resolve"));
-                        return why;
-                    }
-                }
-            }
-            resolvearms::ArmOutcome outcome;
-            const QString armReason = resolvearms::planPumpArm(armContext, link, api, targeted, outcome);
-            if (outcome == resolvearms::ArmOutcome::Return) {
-                return halted ? prompts.refusal : armReason; // PUMP-PARAMS: KWChoice asked a question
-            }
-            if (outcome == resolvearms::ArmOutcome::Break) {
+            if (armPlan.endsChain) {
                 restoreChangedIfNoStep();
                 break;
             }

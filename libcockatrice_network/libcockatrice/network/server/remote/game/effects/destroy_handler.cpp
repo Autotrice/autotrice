@@ -434,3 +434,39 @@ QString planDestroyArm(PlanArmContext &arm,
 }
 
 } // namespace resolvearms
+
+namespace resolvearms
+{
+namespace
+{
+
+class DestroyArmHandler : public ArmHandler
+{
+public:
+    [[nodiscard]] QString family() const override
+    {
+        return QStringLiteral("DestroyArm");
+    }
+    [[nodiscard]] QStringList apis() const override
+    {
+        return {QStringLiteral("DestroyAll"), QStringLiteral("Destroy")};
+    }
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &) const override
+    {
+        ArmLink &at = *ctx.arm;
+        const QString reason = at.api == QLatin1String("DestroyAll")
+                                   ? planDestroyAllArm(at.context, link, at.targeted, at.destroy)
+                                   : planDestroyArm(at.context, link, at.api, at.defined, at.targeted, at.destroy);
+        at.returns = !reason.isEmpty() || at.halted;
+        return reason;
+    }
+};
+
+} // namespace
+
+std::shared_ptr<const ArmHandler> makeDestroyArmHandler()
+{
+    return std::make_shared<DestroyArmHandler>();
+}
+
+} // namespace resolvearms

@@ -209,6 +209,12 @@ struct RememberedCards
     QHash<QString, QSet<int>> notedPlanned;
 };
 
+namespace resolvearms
+{
+struct ArmLink;
+class ArmHandler;
+} // namespace resolvearms
+
 struct EffectPlanContext
 {
     Server_Game *game = nullptr;
@@ -454,6 +460,7 @@ struct EffectPlanContext
     QString sourceLabel() const;
     /// sourceLabel(), or @p fallback when that is empty (for text that must read as a sentence).
     QString sourceLabelOr(const QString &fallback) const;
+    resolvearms::ArmLink *arm = nullptr; ///< set only while an arm handler plans a built-in link
 };
 
 /// One board change a handler planned. Runs after every link of the chain has been planned.
@@ -595,6 +602,8 @@ public:
 
     [[nodiscard]] const EffectHandler *find(const QString &api) const;
     [[nodiscard]] const EffectHandler *findFamily(const QString &family) const;
+    /// The plan arm for @p api: asked for a link no registered handler covers (find() is null or handles() says no).
+    [[nodiscard]] const resolvearms::ArmHandler *findArm(const QString &api) const;
     /// Every API a handler is registered for (what a guard test must cover).
     [[nodiscard]] QStringList apis() const;
 
@@ -607,6 +616,8 @@ private:
     void remove(const QString &family);
     QHash<QString, std::shared_ptr<const EffectHandler>> byApi;
     QHash<QString, std::shared_ptr<const EffectHandler>> byFamily;
+    void addArm(const std::shared_ptr<const resolvearms::ArmHandler> &arm);
+    QHash<QString, std::shared_ptr<const resolvearms::ArmHandler>> armByApi;
 };
 
 /// Helpers handler files share with the resolver.

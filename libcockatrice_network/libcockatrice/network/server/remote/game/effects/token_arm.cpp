@@ -522,3 +522,44 @@ QString planTokenArm(PlanArmContext &arm,
 }
 
 } // namespace resolvearms
+
+namespace resolvearms
+{
+namespace
+{
+
+class TokenArmHandler : public ArmHandler
+{
+public:
+    [[nodiscard]] QString family() const override
+    {
+        return QStringLiteral("TokenArm");
+    }
+    [[nodiscard]] QStringList apis() const override
+    {
+        return {QStringLiteral("Token")};
+    }
+    [[nodiscard]] bool claims(const rules::ScriptAbility &, const ArmLink &at) const override
+    {
+        return !at.targeted || at.countsTargetedPlayers || at.tokenOwnerReadsTarget;
+    }
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
+    {
+        ArmLink &at = *ctx.arm;
+        ArmOutcome outcome;
+        const QString reason =
+            planTokenArm(at.context, link, at.countsTargetedPlayers, at.token, at.linkIndex, outcome);
+        at.returns = outcome == ArmOutcome::Return;
+        out.counts = !at.returns;
+        return reason;
+    }
+};
+
+} // namespace
+
+std::shared_ptr<const ArmHandler> makeTokenArmHandler()
+{
+    return std::make_shared<TokenArmHandler>();
+}
+
+} // namespace resolvearms

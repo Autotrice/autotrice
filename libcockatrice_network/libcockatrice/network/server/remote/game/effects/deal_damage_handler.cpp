@@ -821,3 +821,38 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
 }
 
 } // namespace resolvearms
+
+namespace resolvearms
+{
+namespace
+{
+
+class DealDamageArmHandler : public ArmHandler
+{
+public:
+    [[nodiscard]] QString family() const override
+    {
+        return QStringLiteral("DealDamageArm");
+    }
+    [[nodiscard]] QStringList apis() const override
+    {
+        return {QStringLiteral("DealDamage"), QStringLiteral("DamageAll")};
+    }
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &) const override
+    {
+        ArmLink &at = *ctx.arm;
+        const std::optional<QString> refused =
+            planDealDamageArm(at.context, link, at.api, at.defined, at.targeted, at.damage, at.skipLink);
+        at.returns = refused.has_value();
+        return refused.value_or(QString());
+    }
+};
+
+} // namespace
+
+std::shared_ptr<const ArmHandler> makeDealDamageArmHandler()
+{
+    return std::make_shared<DealDamageArmHandler>();
+}
+
+} // namespace resolvearms

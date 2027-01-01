@@ -299,3 +299,37 @@ void undoMillStep(Server_Game *game, const ResolveUndoStep &step, GameEventStora
 }
 
 } // namespace resolvearms
+
+namespace resolvearms
+{
+namespace
+{
+
+class MillArmHandler : public ArmHandler
+{
+public:
+    [[nodiscard]] QString family() const override
+    {
+        return QStringLiteral("MillArm");
+    }
+    [[nodiscard]] QStringList apis() const override
+    {
+        return {QStringLiteral("Mill")};
+    }
+    QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &) const override
+    {
+        ArmLink &at = *ctx.arm;
+        const QString reason = planMillArm(at.context, link, at.supportedLinks, at.linkIndex, at.mill);
+        at.returns = !reason.isEmpty();
+        return reason;
+    }
+};
+
+} // namespace
+
+std::shared_ptr<const ArmHandler> makeMillArmHandler()
+{
+    return std::make_shared<MillArmHandler>();
+}
+
+} // namespace resolvearms

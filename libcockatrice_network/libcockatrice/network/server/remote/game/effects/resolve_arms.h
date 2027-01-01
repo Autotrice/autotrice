@@ -327,6 +327,58 @@ void executeMillStep(Server_Game *game,
 QString checkMillUndo(Server_Game *game, const ResolveUndoStep &step);
 void undoMillStep(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &ges);
 
+struct TokenArmState; // resolve_internal.h
+
+/// The built-in link an arm handler is asked to plan (EffectPlanContext::arm): the resolver's facts about it, what the
+/// arm takes beyond PlanArmContext, and what the resolver does next.
+struct ArmLink
+{
+    PlanArmContext &context;
+    Server_Game *game;
+    const QString &api;
+    const QString &defined;
+    bool targeted;
+    bool countsTargetedPlayers;
+    bool tokenOwnerReadsTarget; ///< only worked out for a Token link
+    int linkIndex;
+    int startLinkIndex;
+    int stepsBeforeLink;
+    const QList<rules::ScriptAbility> &supportedLinks;
+    const QMap<QString, QString> &svars;
+    QString cardName;
+    const bool &halted;
+    // What the arms take from the resolver.
+    const MillDeps &mill;
+    const DestroyDeps &destroy;
+    const DealDamageDeps &damage;
+    TokenArmState &token;
+    QSet<const Server_Card *> &plannedDiscarded;
+    // What the arm decided.
+    bool returns = false;  ///< the resolver returns plan()'s string (empty: a question is waiting)
+    bool skipLink = false; ///< the link is done: on to the next one
+};
+
+/// A plan arm behind the effect handler registry (EffectHandlerRegistry::findArm()). plan() reads ctx.arm, appends to
+/// its context's steps and sets EffectPlan::counts and EffectPlan::endsChain.
+class ArmHandler : public EffectHandler
+{
+public:
+    /// Whether this arm resolves @p link here; when it does not, the resolver refuses the link.
+    [[nodiscard]] virtual bool claims(const rules::ScriptAbility &, const ArmLink &) const
+    {
+        return true;
+    }
+};
+
+std::shared_ptr<const ArmHandler> makeMillArmHandler();
+std::shared_ptr<const ArmHandler> makeLifeArmHandler();
+std::shared_ptr<const ArmHandler> makeDestroyArmHandler();
+std::shared_ptr<const ArmHandler> makeCounterSpellArmHandler();
+std::shared_ptr<const ArmHandler> makeDealDamageArmHandler();
+std::shared_ptr<const ArmHandler> makeTokenArmHandler();
+std::shared_ptr<const ArmHandler> makeDiscardSacrificeArmHandler();
+std::shared_ptr<const ArmHandler> makePumpArmHandler();
+
 } // namespace resolvearms
 
 #endif
