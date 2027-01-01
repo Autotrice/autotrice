@@ -151,6 +151,15 @@ const char *kScripts[][2] = {
                   "K:Bestow:4 B\n"
                   "K:ETBReplacement:Other:C\n"
                   "SVar:C:DB$ ChooseEvenOdd | Defined$ You\n"},
+    // #4646 fizzle tests: vanished target and Ward-countered target for GiveGift / FacesDilemma.
+    {"wardbear", "Name:Test Ward Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nK:Ward:2\n"},
+    {"gifttgt", "Name:Test Gift Target\nManaCost:1 U\nTypes:Sorcery\nK:Gift\n"
+                "SVar:GiftAbility:DB$ Draw | Defined$ Promised | NumCards$ 1\n"
+                "A:SP$ DealDamage | ValidTgts$ Creature | NumDmg$ 2\n"},
+    {"charmtgt", "Name:Test Charm Target\nManaCost:1 B\nTypes:Sorcery\n"
+                 "A:SP$ Charm | Choices$ ModeA,ModeB\n"
+                 "SVar:ModeA:DB$ DealDamage | ValidTgts$ Creature | NumDmg$ 2\n"
+                 "SVar:ModeB:DB$ GainLife | LifeAmount$ 3\n"},
 };
 
 std::string makeDeck()
@@ -158,7 +167,8 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name :
          {"Test Two Dilemmas", "Test Dilemma Watch", "Test Random Asker", "Test Blight Asker", "Test Gift Watcher",
-          "Test Gift Asker", "Test Upkeep Asker", "Test X Asker", "Test Kicked Bear", "Test Bestow Asker"}) {
+          "Test Gift Asker", "Test Upkeep Asker", "Test X Asker", "Test Kicked Bear", "Test Bestow Asker",
+          "Test Ward Bear", "Test Gift Target", "Test Charm Target"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 30; ++i) {
@@ -171,6 +181,7 @@ class PlanningSideEffectsTest : public movecard_test::MoveCardTestBase<3, Lowest
 {
 protected:
     ResponseContainer rc{0};
+    QString lastNotice;
 
     void SetUp() override
     {
@@ -228,6 +239,9 @@ protected:
             const GameEvent &event = item->getGameEvent();
             if (said && event.HasExtension(Event_GameSay::ext)) {
                 said->append(QString::fromStdString(event.GetExtension(Event_GameSay::ext).message()));
+            }
+            if (event.HasExtension(Event_GameLogNotice::ext)) {
+                lastNotice = QString::fromStdString(event.GetExtension(Event_GameLogNotice::ext).reason());
             }
         }
         ges.sendToGame(game);
@@ -560,6 +574,46 @@ TEST_F(PlanningSideEffectsTest, ALostTargetBestowIsKeptWhilePaused)
     ASSERT_EQ(undo(players[0]), Response::RespOk);
     EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::STACK));
     EXPECT_TRUE(spell->castAs().mode == CastMode::Bestow) << "undo restores the bestowed spell";
+}
+
+// #4646: a targeted Gift spell that fizzles (all targets gone) does not give the gift or offer GiveGift.
+TEST_F(PlanningSideEffectsTest, FizzledGiveGiftDoesNotOfferGiveGift)
+{
+    startGame();
+    place(players[0], "Test Gift Watcher", ZoneNames::TABLE);
+    Server_Card *spell = place(players[0], "Test Gift Target", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    spell->setGiftPromisedTo(players[1]->getPlayerId());
+    spell->setVanishedTargets(1); // targeted creature left before resolve (CR 608.2b)
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk) << lastNotice.toStdString();
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::GRAVE));
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "a fizzled spell must not fire GiveGift triggers";
+    EXPECT_FALSE(game->hasPendingTriggerEvents());
+}
+
+// #4646: a targeted Charm spell countered by inline Ward drops FacesDilemma instead of firing triggers.
+TEST_F(PlanningSideEffectsTest, FizzledFacesDilemmaDoesNotOfferFacesDilemma)
+{
+    startGame();
+    place(players[0], "Test Dilemma Watch", ZoneNames::TABLE);
+    Server_Card *warded = place(players[1], "Test Ward Bear", ZoneNames::TABLE);
+    ASSERT_NE(warded, nullptr);
+    Server_Card *spell = place(players[0], "Test Charm Target", ZoneNames::STACK);
+    ASSERT_NE(spell, nullptr);
+    // No arrow drawn: Charm asks its mode and target at resolve time so inline Ward runs.
+    ASSERT_EQ(resolve(players[0], spell), Response::RespOk) << lastNotice.toStdString();
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "Charm chooses its mode";
+    ASSERT_EQ(answer(players[0], 0), Response::RespOk); // ModeA (targeted DealDamage)
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "ModeA chooses its target";
+    ASSERT_EQ(answer(players[0], 0), Response::RespOk); // Test Ward Bear
+    ASSERT_NE(game->getPendingResolve(), nullptr) << "Ward asks whether to pay {2}";
+    EXPECT_EQ(game->getPendingResolve()->spec.kind, PromptSpec::UnlessPay);
+    ASSERT_EQ(answer(players[0], 1), Response::RespOk); // decline Ward
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(spell->getZone()->getName(), QString(ZoneNames::GRAVE));
+    EXPECT_TRUE(offers(players[0]).isEmpty()) << "a Ward-countered spell must not fire FacesDilemma triggers";
+    EXPECT_FALSE(game->hasPendingTriggerEvents());
 }
 
 } // namespace

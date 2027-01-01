@@ -3635,9 +3635,14 @@ QString runResolveSegment(SegmentContext &seg,
         record.spellPlaced = true; // #2790: a link behind the pause moved the spell; undo must not look for it
     }
     // #4646: the plan is final: what planning noted for the table (trigger events, a random pick's chat line) happens
-    // now, once, before any step runs, and the answers planning wrote on the card stay.
+    // now, once, before any step runs, and the answers planning wrote on the card stay. A fizzled spell or ability
+    // never resolves, so its deferred notes (e.g. GiveGift, FacesDilemma) are dropped instead.
     planCommitted = true;
-    resolvesegment::flushDeferredNotes(seg.deferredNotes, ges);
+    if (!fizzled) {
+        resolvesegment::flushDeferredNotes(seg.deferredNotes, ges);
+    } else {
+        seg.deferredNotes.clear();
+    }
 
     QMap<const Server_Card *, int> dealt; // damage actually marked by this resolve, per card
     QSet<const Server_Card *> undealt;    // #3057: a damage step planned for it was skipped

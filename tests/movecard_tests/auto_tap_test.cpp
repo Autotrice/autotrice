@@ -823,4 +823,32 @@ TEST_F(AutoTapServerTest, FaceDownBasicLandAppearsInAutoTapAndExecutes)
     EXPECT_TRUE(hidden->getTapped());
 }
 
+TEST_F(AutoTapServerTest, FaceDownBasicLandRefusalDoesNotLeakHiddenName)
+{
+    Server_Player *p0 = players[0];
+    Server_Card *hidden = put(p0, "Test Bear");
+    hidden->setFaceDown(true);
+    EndOfTurnBuff landBuff;
+    landBuff.targetPlayerId = p0->getPlayerId();
+    landBuff.targetCardId = hidden->getId();
+    landBuff.removeCardTypes = true;
+    landBuff.addTypes = {QStringLiteral("Land"), QStringLiteral("Forest")};
+    landBuff.duration = serverrules::Duration::permanent();
+    effecthandlers::addBuffsRecordedByCaller(game, {landBuff});
+    put(p0, "Test Unknown Ability Loss");
+
+    ManaTapper tapper(game, p0, server.library);
+    const ManaTapResult unknownLoss = tapper.check(hidden, 0, {});
+    EXPECT_EQ(unknownLoss.status, ManaTapResult::Refused);
+    EXPECT_TRUE(unknownLoss.reason.contains(QStringLiteral("a face-down permanent")))
+        << unknownLoss.reason.toStdString();
+    EXPECT_FALSE(unknownLoss.reason.contains(QStringLiteral("Test Bear"))) << unknownLoss.reason.toStdString();
+
+    hidden->setPhasedOut(true);
+    const ManaTapResult phasedOut = tapper.check(hidden, 0, {});
+    EXPECT_EQ(phasedOut.status, ManaTapResult::Refused);
+    EXPECT_TRUE(phasedOut.reason.contains(QStringLiteral("a face-down permanent"))) << phasedOut.reason.toStdString();
+    EXPECT_FALSE(phasedOut.reason.contains(QStringLiteral("Test Bear"))) << phasedOut.reason.toStdString();
+}
+
 } // namespace

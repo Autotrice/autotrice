@@ -98,7 +98,9 @@ bool RulesAccess::sameCombat(const CombatState &a, const CombatState &b)
 
 bool RulesAccess::sameEnterQueue(const EnterPromptQueue &a, const EnterPromptQueue &b)
 {
-    // The entries carry trigger events and enter plans nobody compares field by field: equal only while empty.
+    // Binds every field, so one added or removed fails to compile here. The entries carry trigger events, enter plans
+    // and turn-up answers nobody compares field by field: equal only while empty.
+    [[maybe_unused]] const auto &[entries, turnUps, refusedPlans, lastBatch, finishingBatch, advancing] = a;
     return a.entries.isEmpty() && b.entries.isEmpty() && a.refusedPlans.isEmpty() && b.refusedPlans.isEmpty() &&
            a.turnUps.isEmpty() && b.turnUps.isEmpty() && a.lastBatch == b.lastBatch &&
            a.finishingBatch == b.finishingBatch && a.advancing == b.advancing;
