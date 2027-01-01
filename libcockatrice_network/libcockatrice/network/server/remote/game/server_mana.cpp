@@ -5172,6 +5172,7 @@ QString ManaTapper::undo(Server_Game *game,
             effectsupport::undoTurnFaceUpCounters(ges, player->getPlayerId(), table, permanent, record.turnUpCounters);
             game->forgetTurnedFaceUp(permanent);
             permanent->setFaceDown(true);
+            permanent->setFaceDownBy(record.faceDownByBefore);
             Event_FlipCard event;
             event.set_zone_name(ZoneNames::TABLE);
             event.set_card_id(permanent->getId());

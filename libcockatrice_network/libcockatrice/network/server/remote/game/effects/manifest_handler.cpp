@@ -96,7 +96,7 @@ public:
                 where = QStringLiteral("t");
                 if (now >= 0 && cloaked) {
                     if (Server_Card *card = table->getCard(now)) {
-                        card->setCloaked(true);
+                        card->setFaceDownBy(FaceDownBy::Cloak);
                     }
                 }
             } else if (graveyard.contains(id)) {
@@ -194,7 +194,7 @@ public:
                 continue;
             }
             if (cloaked) {
-                entered->setCloaked(true);
+                entered->setFaceDownBy(FaceDownBy::Cloak);
             }
             ResolveUndoStep step = effecthandlers::handlerStep(kManifest, ownerId, card->getId());
             step.data.insert(QStringLiteral("origin"), from->getName());
@@ -586,8 +586,7 @@ public:
             }
             // Already a permanent: nothing to manifest. A permanent an earlier link of this resolve exiles is not one
             // by the time this link runs (t8-954: exile it face down, then cloak it).
-            if (card->getZone()->getName() == QLatin1String(ZoneNames::TABLE) &&
-                !ctx.leaving(card)) {
+            if (card->getZone()->getName() == QLatin1String(ZoneNames::TABLE) && !ctx.leaving(card)) {
                 continue;
             }
             picked.append(card);

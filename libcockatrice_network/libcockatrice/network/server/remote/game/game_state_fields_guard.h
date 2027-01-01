@@ -24,7 +24,7 @@ concept HasAllCardRulesStateFields = requires(const T &s) {
                      charmPicks, chosenCards, imprintedCards, rememberedCards, rememberedPlayers, rememberedKnown,
                      rememberedMissed, departedMemory, departedStats, notedCards, castFromZone, castTaxOwed,
                      castInOwnMainPhase, castOption, castOptionExilesOnLeave, castOptionLeaveReason, madness,
-                     foretoldEpoch, foretoldGrantedCost, plottedEpoch, cloaked, suspendCastBy, exiledByPlayerId,
+                     foretoldEpoch, foretoldGrantedCost, plottedEpoch, faceDownBy, suspendCastBy, exiledByPlayerId,
                      surveilledEpoch, exileInsteadOfGrave, escapeCast, spellResolved, enteredCastFrom,
                      enteredAnnouncedCounts, castModes, castModesChosen, extraCostChoice, announcedNumber,
                      announcedCounts, splicedCardIds, splicedCardNames, spliceChosen, unearthed, xPaid,

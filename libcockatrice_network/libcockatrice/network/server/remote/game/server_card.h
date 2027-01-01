@@ -271,6 +271,14 @@ struct CombatBlockSnapshot
     QList<CardRef> blockedBySource;  ///< the attackers the source blocks (`blockedBySource`)
 };
 
+/// How a face-down permanent came to be face down, where the rules give it something for that.
+enum class FaceDownBy
+{
+    Other,    ///< morph, manifest, an effect that turned it face down, or by hand: nothing more than a 2/2 creature
+    Disguise, ///< cast face down for its disguise cost (CR 702.168a): ward {2}
+    Cloak,    ///< cloaked (CR 701.58a): ward {2}
+};
+
 /// Per-card rules state: everything the rules engine tracks on a Server_Card beyond its board attributes (tapped,
 /// counters, P/T, annotation...). Server-only except what fillInfo() sends. Grouped so that clearing on a zone
 /// change, serialising for a client and capturing for undo each have one place (docs/forge-rules.md, "Card state
@@ -563,12 +571,12 @@ struct CardRulesState
     /// exile: on a later turn it is cast without paying its mana cost. Z: cleared on any zone change except exile ->
     /// stack (the spell stays plotted while it is cast); R: no; U: yes (whole-struct snapshot).
     int plottedEpoch = -1;
-    /// KW-CLOAK (CR 701.58), server-only: this card was put onto the battlefield face down by `DB$ Cloak`, so it is a
-    /// 2/2 creature and its controller may turn it face up for its mana cost if it is a creature card. Its ward {2}
-    /// is read where a face-down permanent's keywords are (#1986). A manual face-down flip clears it. Read only while
-    /// the card is face down; a turn-face-up leaves it set so undoing that flip brings the state back. Z: any reset (a
-    /// new object is not cloaked); R: no (the face-down card is all a client sees); U: yes (whole-struct snapshot).
-    bool cloaked = false;
+    /// KW-CLOAK, KW-MORPH, server-only: how this permanent came to be face down. Its ward {2} (CR 701.58a, 702.168a)
+    /// and a cloaked creature's turn-up for its mana cost follow from this, never from the hidden card.
+    /// Server_Card::setFaceDown clears it on every flip, so whoever turns the card face down sets it afterwards, and an
+    /// undo that hides the card again puts the old one back. Z: any reset; R: no (the face-down card is all a client
+    /// sees); U: yes (whole-struct snapshot).
+    FaceDownBy faceDownBy = FaceDownBy::Other;
     /// KW-SUSPEND, server-only: the id of the player who cast this card with suspend (CR 702.62e: the creature has
     /// haste while that player controls it), -1 otherwise. Set by the suspend Play once the card is on the stack. Z:
     /// cleared on any zone change except stack -> battlefield; R: no (server-only; grantedKeywordsOf recomputes haste
@@ -1674,15 +1682,19 @@ public:
     {
         rules.foretoldGrantedCost = cost;
     }
-    /// KW-CLOAK: this face-down permanent was cloaked (CR 701.58); it has ward {2} while face down and may be turned
-    /// face up for its mana cost if it is a creature card.
+    FaceDownBy getFaceDownBy() const
+    {
+        return rules.faceDownBy;
+    }
+    void setFaceDownBy(FaceDownBy by)
+    {
+        rules.faceDownBy = by;
+    }
+    /// KW-CLOAK: this face-down permanent was cloaked (CR 701.58); it may be turned face up for its mana cost if it is
+    /// a creature card.
     bool isCloaked() const
     {
-        return rules.cloaked;
-    }
-    void setCloaked(bool value)
-    {
-        rules.cloaked = value;
+        return rules.faceDownBy == FaceDownBy::Cloak;
     }
     int getSuspendCastBy() const
     {
