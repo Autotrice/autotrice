@@ -35,9 +35,7 @@ public:
     {
         for (const Change &change : changes) {
             change.player->setSpeed(change.after, ges);
-            ResolveUndoStep step;
-            step.kind = ResolveUndoStep::Handler;
-            step.handler = kFamily;
+            ResolveUndoStep step = effecthandlers::handlerStep(kFamily, -1, -1);
             step.data.insert(QStringLiteral("player"), change.player->getPlayerId());
             step.data.insert(QStringLiteral("before"), change.before);
             step.data.insert(QStringLiteral("after"), change.after);

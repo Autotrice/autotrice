@@ -1116,9 +1116,7 @@ public:
             return;
         }
         combat::sendChanged(game, ges);
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::Handler;
-        undoStep.handler = kFamily;
+        ResolveUndoStep undoStep = effecthandlers::handlerStep(kFamily, -1, -1);
         undoStep.combatBefore = snapshot;
         undoSteps.append(undoStep);
         const rules::CardScriptLibrary *library =
@@ -3230,7 +3228,8 @@ public:
                 const QString where = to == QLatin1String("Hand")          ? QStringLiteral("into your hand")
                                       : to == QLatin1String("Battlefield") ? QStringLiteral("onto the battlefield")
                                                                            : QStringLiteral("into your graveyard");
-                const PromptSpec may = confirmPrompt(-1, QStringLiteral("Put %1 %2?").arg(names.join(QStringLiteral(", ")), where));
+                const PromptSpec may =
+                    confirmPrompt(-1, QStringLiteral("Put %1 %2?").arg(names.join(QStringLiteral(", ")), where));
                 if (!ctx.ask) {
                     // nobody can be asked the "may" here: refused rather than planned as a decline
                     return QStringLiteral("zone:Imprinted.may-unasked: %1 may be moved; resolve it by hand")

@@ -102,9 +102,7 @@ public:
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
         const int id = game->addExtraPhase(afterPhase, startPhase, exitPhase, followedByPhase, count, onStart);
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, -1, -1);
         step.data.insert(QStringLiteral("id"), id);
         undoSteps.append(step);
     }

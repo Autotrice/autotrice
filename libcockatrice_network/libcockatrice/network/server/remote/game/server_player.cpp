@@ -5242,11 +5242,7 @@ Response::ResponseCode Server_Player::castPreparedFromTable(const Command_Activa
     record.noSpell = true;
     record.casterPlayerId = playerId;
     record.spellName = spellName;
-    ResolveUndoStep step;
-    step.kind = ResolveUndoStep::Handler;
-    step.handler = QStringLiteral("AlterAttribute");
-    step.playerId = playerId;
-    step.cardId = card->getId();
+    ResolveUndoStep step = effecthandlers::handlerStep(QStringLiteral("AlterAttribute"), playerId, card->getId());
     step.data.insert(QStringLiteral("castPrepared"), true);
     step.data.insert(QStringLiteral("copyId"), copyId);
     step.data.insert(QStringLiteral("paid"), paidNow);
