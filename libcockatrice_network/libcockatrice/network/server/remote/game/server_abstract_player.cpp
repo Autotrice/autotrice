@@ -522,8 +522,7 @@ void syncEotBuffsOnControlChange(Server_Game *game, int fromPlayerId, int oldCar
         toAdd.append(updated);
     }
     if (!toRemove.isEmpty()) {
-        game->buffs().removeEotBuffs(toRemove);
-        game->buffs().addEotBuffs(toAdd);
+        game->buffs().replaceEotBuffs(toRemove, toAdd);
     }
 }
 

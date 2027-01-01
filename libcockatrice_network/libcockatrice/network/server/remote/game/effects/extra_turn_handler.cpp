@@ -77,8 +77,6 @@ private:
     std::optional<EffectStatic> delayedTrigger;
 };
 
-using PhaseSkipSpan = PhaseSkipSpan;
-
 /// What a SkipPhase link skips and when. False for the shapes the support side (extra_turn.cpp) refuses.
 bool readPhaseSkip(const rules::ScriptAbility &link, quint32 &phaseMask, PhaseSkipSpan &span)
 {

@@ -512,6 +512,26 @@ bool pausableChain(const rules::CardFace &face,
 
 } // namespace resolveinternal
 
+void resolvearms::followDyingPermanents(Step &step)
+{
+    for (const RememberedObject &planned : std::as_const(step.dying)) {
+        Server_Player *holder = battlefieldHolder(planned);
+        Server_Card *creature = holder ? sameObject(planned) : nullptr;
+        if (!creature) {
+            continue; // runLeaveStep reports it
+        }
+        for (const auto &key : step.cards.keys()) {
+            if (key.first != holder && step.cards[key].removeOne(creature)) {
+                step.cards[{holder, key.second}].append(creature);
+                if (step.cards[key].isEmpty()) {
+                    step.cards.remove(key);
+                }
+                break;
+            }
+        }
+    }
+}
+
 // The LeaveBattlefield step of a resolve, also run by the last pick of a paused one (F1-6).
 void resolvearms::runLeaveStep(Server_Game *game,
                                const rules::CardScriptLibrary &library,
@@ -650,7 +670,8 @@ void resolvearms::runLeaveStep(Server_Game *game,
                 shuffle.set_zone_name(ZoneNames::DECK);
                 ResponseContainer rc(0);
                 owner->cmdShuffle(shuffle, rc, ges);
-                ResolveUndoStep shuffleStep = effecthandlers::handlerStep(QStringLiteral("Shuffle"), owner->getPlayerId(), -1);
+                ResolveUndoStep shuffleStep =
+                    effecthandlers::handlerStep(QStringLiteral("Shuffle"), owner->getPlayerId(), -1);
                 shuffleStep.data.insert(QStringLiteral("order"), order);
                 undoSteps.append(shuffleStep);
             }
@@ -1008,7 +1029,8 @@ void moveSpellOffStack(Server_Game *game,
                 }
                 entry.duration = serverrules::Duration::permanent();
                 entry.remembered.append({exiled, exiled->getId(), ZoneNames::EXILE});
-                ResolveUndoStep linkStep = effecthandlers::handlerStep(QStringLiteral("ChangeZone"), caster->getPlayerId(), -1);
+                ResolveUndoStep linkStep =
+                    effecthandlers::handlerStep(QStringLiteral("ChangeZone"), caster->getPlayerId(), -1);
                 linkStep.data.insert(QStringLiteral("exileLinkId"), game->addEffectStatic(entry));
                 record.steps.append(linkStep);
             }
@@ -1035,7 +1057,8 @@ void moveSpellOffStack(Server_Game *game,
     if (paradigmArm) {
         const int effectId = armParadigm(game, caster, armedName, armedProviderId, armedFace);
         if (effectId >= 0) {
-            ResolveUndoStep undoStep = effecthandlers::handlerStep(QStringLiteral("DelayedTrigger"), caster->getPlayerId(), -1); // its undo removes the effect by id
+            ResolveUndoStep undoStep = effecthandlers::handlerStep(
+                QStringLiteral("DelayedTrigger"), caster->getPlayerId(), -1); // its undo removes the effect by id
             undoStep.data.insert(QStringLiteral("effectId"), effectId);
             record.steps.append(undoStep);
         }

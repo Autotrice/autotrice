@@ -27,23 +27,28 @@ namespace
 
 const QString kFamily = QStringLiteral("Goad");
 
-/// Grants the buff to one permanent. Undo drops it again; it is refused once the buff has lapsed.
+/// Grants the buff to one permanent, wherever an earlier step of the resolve moved control of it. Undo drops it again;
+/// it is refused once the buff has lapsed.
 class GrantEffect : public PlannedEffect
 {
 public:
     GrantEffect(Server_Game *_game,
+                const RememberedObject &_subject,
                 Server_Card *_card,
-                Server_AbstractPlayer *_controller,
+                Server_Player *_controller,
                 int _casterId,
                 const QString &_sourceName,
                 bool _permanent = false)
-        : game(_game), card(_card), controller(_controller), casterId(_casterId), sourceName(_sourceName),
-          permanent(_permanent)
+        : game(_game), subject(_subject), card(_card), controller(_controller), casterId(_casterId),
+          sourceName(_sourceName), permanent(_permanent)
     {
     }
 
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
+        if (!followSubject(subject, controller)) {
+            return;
+        }
         EndOfTurnBuff buff;
         buff.targetPlayerId = controller->getPlayerId();
         buff.targetCardId = card->getId();
@@ -56,8 +61,9 @@ public:
 
 private:
     Server_Game *game;
+    RememberedObject subject; ///< the permanent when planned (EffectPlanContext::plannedPermanent)
     Server_Card *card;
-    Server_AbstractPlayer *controller;
+    Server_Player *controller;
     int casterId;
     QString sourceName;
     bool permanent;
@@ -69,13 +75,16 @@ private:
 class UngoadEffect : public PlannedEffect
 {
 public:
-    UngoadEffect(Server_Game *_game, Server_Card *_card, Server_AbstractPlayer *_controller)
-        : game(_game), card(_card), controller(_controller)
+    UngoadEffect(Server_Game *_game, const RememberedObject &_subject, Server_Card *_card, Server_Player *_controller)
+        : game(_game), subject(_subject), card(_card), controller(_controller)
     {
     }
 
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
+        if (!followSubject(subject, controller)) {
+            return;
+        }
         QList<EndOfTurnBuff> ended;
         for (const EndOfTurnBuff &buff : game->buffs().getEotBuffs()) {
             if (buff.goadedBy >= 0 && buff.targetCardId == card->getId() &&
@@ -94,8 +103,9 @@ public:
 
 private:
     Server_Game *game;
+    RememberedObject subject; ///< the permanent when planned (EffectPlanContext::plannedPermanent)
     Server_Card *card;
-    Server_AbstractPlayer *controller;
+    Server_Player *controller;
 };
 
 /// Goads a card an earlier link of the same resolve puts onto the battlefield: its controller is only known once it
@@ -119,7 +129,7 @@ public:
         for (Server_Player *player : players) {
             const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
             if (table && table->getCards().contains(card)) {
-                GrantEffect(game, card, player, casterId, sourceName, permanent).execute(ges, undoSteps);
+                GrantEffect(game, {}, card, player, casterId, sourceName, permanent).execute(ges, undoSteps);
                 return;
             }
         }
@@ -241,11 +251,13 @@ public:
         }
         for (const EffectTarget &each : live) {
             if (noLonger) {
-                out.effects.append(std::make_shared<UngoadEffect>(ctx.game, each.card, each.controller));
+                out.effects.append(std::make_shared<UngoadEffect>(ctx.game, ctx.plannedPermanent(each.card), each.card,
+                                                                  each.controller));
                 continue;
             }
-            out.effects.append(std::make_shared<GrantEffect>(ctx.game, each.card, each.controller,
-                                                             ctx.caster->getPlayerId(), source, permanent));
+            out.effects.append(std::make_shared<GrantEffect>(ctx.game, ctx.plannedPermanent(each.card), each.card,
+                                                             each.controller, ctx.caster->getPlayerId(), source,
+                                                             permanent));
             // REMEMBER-GOADED: the permanents this link goads, for a later `Defined$ Remembered`.
             if (rememberGoaded && !goaded.contains(each.card)) {
                 goaded.append(each.card);
@@ -290,7 +302,7 @@ public:
     void undo(Server_Game *game, const ResolveUndoStep &step, GameEventStorage &) const override
     {
         if (!step.endedBuffs.isEmpty()) {
-            game->buffs().addEotBuffs(step.endedBuffs);
+            effecthandlers::detail::addEotBuffs(game, step.endedBuffs);
             return;
         }
         game->buffs().removeEotBuffs(step.addedBuffs);

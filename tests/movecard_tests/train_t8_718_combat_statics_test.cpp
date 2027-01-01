@@ -5,6 +5,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_card.h"
 #include "game/server_card_effects.h"
@@ -327,7 +328,7 @@ TEST_F(CombatStaticsTest, PlayerMustAttackSkipsADetainedCreature)
     detain.targetPlayerId = 0;
     detain.targetCardId = bear->getId();
     detain.detainedBy = 1;
-    game->buffs().addEotBuffs({detain});
+    effecthandlers::addBuffsRecordedByCaller(game, {detain});
     EXPECT_TRUE(issues({}).isEmpty());
 }
 

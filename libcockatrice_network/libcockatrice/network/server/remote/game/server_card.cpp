@@ -32,6 +32,7 @@
 #include "server_exile_by.h"
 #include "server_game.h"
 #include "server_keyword_statics.h"
+#include "server_player.h"
 #include "server_rules_support.h"
 #include "server_trigger_offers.h"
 
@@ -781,6 +782,22 @@ RememberedObject recordObject(Server_Card *card)
     return out;
 }
 
+Server_Player *battlefieldHolder(const RememberedObject &object)
+{
+    const Server_Card *card = sameObject(object);
+    const Server_CardZone *zone = card ? card->getZone() : nullptr;
+    return zone && zone->getName() == QLatin1String(ZoneNames::TABLE) ? qobject_cast<Server_Player *>(zone->getPlayer())
+                                                                      : nullptr;
+}
+
+bool followSubject(const RememberedObject &subject, Server_Player *&controller)
+{
+    if (subject.recorded) {
+        controller = battlefieldHolder(subject);
+    }
+    return controller != nullptr;
+}
+
 QList<Server_Card *> Server_Card::getChosenCards() const
 {
     return liveCards(rules.chosenCards);
@@ -1450,4 +1467,247 @@ void Server_Card::getInfo(ServerInfo_Card *info, bool revealFaceDown, bool knows
         // from a card host.
         info->set_attach_player_id(enchantedPlayerId);
     }
+}
+
+void Server_Card::adoptSerial(quintptr oldSerial)
+{
+    if (oldSerial != 0) {
+        serial = oldSerial;
+    }
+}
+
+void Server_Card::removeLastSticker()
+{
+    if (!stickers.isEmpty()) {
+        stickers.removeLast();
+    }
+}
+
+void Server_Card::addMayLookFaceDown(int playerId)
+{
+    if (playerId >= 0) {
+        rules.mayLookFaceDownPlayers.insert(playerId);
+    }
+}
+
+void Server_Card::setSaddlerRecord(int epoch, const QList<int> &mountIds)
+{
+    rules.saddlerEpoch = epoch;
+    rules.saddledMountIds = mountIds;
+}
+
+void Server_Card::setCastInfo(const QString &fromZone, int taxOwed)
+{
+    rules.castFromZone = fromZone;
+    rules.castTaxOwed = taxOwed;
+}
+
+void Server_Card::setCastOption(const QString &key, bool exilesOnLeave, const QString &leaveReason)
+{
+    rules.castOption = key;
+    rules.castOptionExilesOnLeave = exilesOnLeave;
+    rules.castOptionLeaveReason = leaveReason;
+}
+
+void Server_Card::setCastModes(const QStringList &modes)
+{
+    rules.castModes = modes;
+    rules.castModesChosen = true;
+}
+
+void Server_Card::setSplicedCardIds(const QList<int> &ids, const QStringList &names)
+{
+    rules.splicedCardIds = ids;
+    rules.splicedCardNames = names;
+    rules.spliceChosen = true;
+}
+
+void Server_Card::setCostRollResult(const QString &name, int value)
+{
+    rules.costRollName = value < 0 ? QString() : name;
+    rules.costRollResult = value;
+}
+
+void Server_Card::setConvoked(int value, QList<RememberedObject> objects)
+{
+    rules.convoked = value;
+    rules.convokedObjects = std::move(objects);
+}
+
+void Server_Card::recordLoyaltyAct(int epoch)
+{
+    rules.loyaltyPaidCount = rules.loyaltyPaidEpoch == epoch ? rules.loyaltyPaidCount + 1 : 1;
+    rules.loyaltyPaidEpoch = epoch;
+}
+
+void Server_Card::unexhaust(const QString &key, int zoneChangesThen)
+{
+    if (zoneChangesThen == rules.zoneChanges) {
+        rules.exhausted.remove(key);
+    }
+}
+
+void Server_Card::exhaust(const QString &key, Server_Card *token)
+{
+    rules.exhausted.insert(key);
+    token->rules.exhaustKey = key;
+    token->rules.exhaustSourceZoneChanges = rules.zoneChanges;
+}
+
+void Server_Card::unexhaust(const Server_Card *token)
+{
+    if (!token->rules.exhaustKey.isEmpty() && token->rules.exhaustSourceZoneChanges == rules.zoneChanges) {
+        rules.exhausted.remove(token->rules.exhaustKey);
+    }
+}
+
+void Server_Card::setActivationCounted(bool value, int epoch)
+{
+    rules.activationCounted = value;
+    rules.activationCountedEpoch = epoch;
+}
+
+void Server_Card::clearCastMode(CastMode mode)
+{
+    if (rules.castAs_.mode == mode) {
+        rules.castAs_.mode = CastMode::Normal;
+    }
+}
+
+void Server_Card::setPaidTapped(std::optional<QList<rules::CardFacts>> tapped, QList<RememberedObject> objects)
+{
+    rules.paidTapped = std::move(tapped);
+    rules.paidTappedObjects = std::move(objects);
+}
+
+void Server_Card::setPaidCards(std::optional<QList<rules::CardFacts>> sacrificed,
+                               std::optional<QList<rules::CardFacts>> discarded,
+                               QList<RememberedObject> sacrificedObjects,
+                               QList<RememberedObject> discardedObjects,
+                               std::optional<QList<rules::CardFacts>> exiled,
+                               QList<RememberedObject> exiledObjects)
+{
+    rules.paidSacrificed = std::move(sacrificed);
+    rules.paidDiscarded = std::move(discarded);
+    rules.paidExiled = std::move(exiled);
+    rules.paidSacrificedObjects = std::move(sacrificedObjects);
+    rules.paidDiscardedObjects = std::move(discardedObjects);
+    rules.paidExiledObjects = std::move(exiledObjects);
+}
+
+void Server_Card::setKickerPaid(int kicks, bool buyback)
+{
+    rules.timesKicked = kicks;
+    rules.buybackPaid = buyback;
+}
+
+void Server_Card::rememberPreviousCardId(int playerId, int cardId)
+{
+    if (playerId >= 0 && cardId >= 0) {
+        previousCardIds.insert(playerId, cardId);
+    }
+}
+
+void Server_Card::setCoords(int x, int y)
+{
+    coord_x = x;
+    coord_y = y;
+}
+
+void Server_Card::setFreePosition(int x, int y)
+{
+    freeX = x;
+    freeY = y;
+}
+
+void Server_Card::setManualPtDelta(int power, int toughness)
+{
+    manualPowerDelta = power;
+    manualToughnessDelta = toughness;
+}
+
+void Server_Card::setChosenNumber(std::optional<int> value, bool secret)
+{
+    rules.chosenNumber = value;
+    rules.chosenNumberSecret = secret;
+}
+
+void Server_Card::addChosenName(const QString &name)
+{
+    if (!name.isEmpty() && !rules.chosenNames.contains(name)) {
+        rules.chosenNames.append(name);
+    }
+}
+
+void Server_Card::markRememberedMissed()
+{
+    rules.rememberedMissed = true;
+    rules.rememberedKnown = false;
+}
+
+void Server_Card::setSpawnerEvent(const TriggerEventRecord &event)
+{
+    offerMut().spawnerEvent = event;
+    offerMut().spawnerEventSet = true;
+}
+
+void Server_Card::setAttackRequirementMarker(const QStringList &goadedBy,
+                                             const QList<int> &goadedByIds,
+                                             bool mustAttack)
+{
+    rules.attackGoadedBy = goadedBy;
+    rules.attackGoadedByIds = goadedByIds;
+    rules.attackMustAttack = mustAttack;
+}
+
+void Server_Card::setPhasedOut(bool out, bool indirectly)
+{
+    rules.phasedOut = out;
+    rules.phasedOutIndirectly = out && indirectly;
+    rules.phasedOutHeld = out && rules.phasedOutHeld;
+}
+
+Server_Card *Server_Card::takeStashedCard()
+{
+    Server_Card *oldStashedCard = stashedCard;
+    stashedCard = nullptr;
+    return oldStashedCard;
+}
+
+QList<Server_Card *> TriggerEventRecord::batchPtrs() const
+{
+    QList<Server_Card *> result;
+    for (int i = 0; i < batch.size(); ++i) {
+        auto *seen = static_cast<Server_Card *>(batch[i].data());
+        const int zoneChanges = i < batchZoneChanges.size() ? batchZoneChanges[i] : -1;
+        if (!seen || zoneChanges < 0 || seen->getZoneChanges() != zoneChanges) {
+            return {};
+        }
+        result.append(seen);
+    }
+    return result;
+}
+
+QList<Server_Card *> TriggerEventRecord::sameObjects(const QList<QPointer<Server_ArrowTarget>> &objects,
+                                                     const QList<int> &zoneChanges)
+{
+    QList<Server_Card *> result;
+    for (int i = 0; i < objects.size(); ++i) {
+        auto *seen = static_cast<Server_Card *>(objects[i].data());
+        const int changes = i < zoneChanges.size() ? zoneChanges[i] : -1;
+        if (!seen || changes < 0 || seen->getZoneChanges() != changes) {
+            return {};
+        }
+        result.append(seen);
+    }
+    return result;
+}
+
+QList<Server_Card *> TriggerEventRecord::remainingEventSources() const
+{
+    QList<Server_Card *> result;
+    for (int i = 0; i < eventSources.size(); ++i) {
+        result += sameObjects({eventSources[i]}, {eventSourceZoneChanges.value(i, -1)});
+    }
+    return result;
 }

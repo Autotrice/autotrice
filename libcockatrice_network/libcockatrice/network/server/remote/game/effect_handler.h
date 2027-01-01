@@ -332,6 +332,15 @@ struct EffectPlanContext
     /// Forgets a leaving mark: an earlier link returned the card, so it is a new object (CR 400.7) later links may
     /// move.
     std::function<void(const Server_Card *)> unmarkLeaving;
+    /// A permanent an earlier link of this resolve sends away and brings back: later links mean the card that returns.
+    std::function<bool(const Server_Card *)> comesBack;
+    /// @p c as the permanent a step planned now acts on, so the step can follow it through a control change
+    /// (battlefieldHolder). Not recorded when it is no permanent now, or when the resolve itself brings it back.
+    RememberedObject plannedPermanent(Server_Card *c) const
+    {
+        const bool permanent = c && c->getZone() && c->getZone()->getName() == QLatin1String(ZoneNames::TABLE);
+        return permanent && !(comesBack && comesBack(c)) ? recordObject(c) : RememberedObject{};
+    }
     std::function<void(const Server_Card *, const QString &destination)>
         markLeaving; ///< records that this link does so
     /// A card an earlier link of this resolve exiles from a graveyard. Kept apart from isLeaving: such a card may still
@@ -652,6 +661,14 @@ void notice(GameEventStorage &ges,
             const char *zone = nullptr);
 /// A Handler undo step for @p family on one card (the shared header every handler step starts with).
 ResolveUndoStep handlerStep(const QString &family, int playerId, int cardId);
+/// Adds end-of-turn buffs for a caller that records their undo itself (they join a step it already builds, its own
+/// record, or there is no undo list at all). A caller with an undo list and no such step uses addBuffsWithUndo.
+void addBuffsRecordedByCaller(Server_Game *game, const QList<EndOfTurnBuff> &buffs);
+namespace detail
+{
+/// The raw add, for putting back the buffs an undo restores (they keep their timestamps).
+void addEotBuffs(Server_Game *game, const QList<EndOfTurnBuff> &buffs);
+} // namespace detail
 /// Adds end-of-turn buffs and appends the Handler undo step that removes exactly them again (addedBuffs). The step
 /// names the first buff's player and card; @p buffs must not be empty.
 ResolveUndoStep &addBuffsWithUndo(Server_Game *game,

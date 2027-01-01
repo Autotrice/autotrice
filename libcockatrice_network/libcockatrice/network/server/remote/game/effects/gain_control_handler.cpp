@@ -274,7 +274,7 @@ public:
             buff.targetCardId = card->getId();
             buff.addKeywords = keywords;
             buff.sourceName = sourceName;
-            game->buffs().addEotBuffs({buff});
+            effecthandlers::addBuffsRecordedByCaller(game, {buff});
             step.data.insert(QStringLiteral("keywords"), keywords);
             step.data.insert(QStringLiteral("source"), sourceName);
         }
@@ -1105,6 +1105,12 @@ public:
                 return QStringLiteral("the player the spell was taken from has left the game");
             }
             return {};
+        }
+        if (step.data.value(QStringLiteral("putBackFirst")).toBool()) {
+            // It died later in the same resolve: that step's undo puts it back where it was taken to before this one.
+            return findLivePlayer(game, step.data.value(QStringLiteral("from")).toInt())
+                       ? QString()
+                       : QStringLiteral("the player a permanent was taken from has left the game");
         }
         const Server_Card *card = stepCard(game, step);
         if (!card) {
