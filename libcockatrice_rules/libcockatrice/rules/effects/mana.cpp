@@ -17,6 +17,7 @@
 #include "../check_context.h"
 #include "../count_expr.h"
 #include "../effect_registry.h"
+#include "../rules_primitives.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
 
@@ -104,12 +105,12 @@ QStringList checkMana(const ScriptAbility &ability, bool playerChosen, const QMa
         const QStringList colours = tokens.mid(1);
         if (colours != QStringList{QStringLiteral("Any")}) {
             for (const QString &t : colours) {
-                fixed = fixed && t.size() == 1 && QStringLiteral("WUBRGC").contains(t);
+                fixed = fixed && t.size() == 1 && rules::wubrgColorlessLetters().contains(t);
             }
         }
     } else if (tokens != QStringList{QStringLiteral("Any")} && tokens != QStringList{QStringLiteral("Chosen")}) {
         for (const QString &t : tokens) {
-            fixed = fixed && t.size() == 1 && QStringLiteral("WUBRGC").contains(t);
+            fixed = fixed && t.size() == 1 && rules::wubrgColorlessLetters().contains(t);
         }
     }
     if (!fixed) {

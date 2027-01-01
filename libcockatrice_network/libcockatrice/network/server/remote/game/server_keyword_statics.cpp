@@ -26,6 +26,7 @@
 #include <libcockatrice/rules/count_expr.h>
 #include <libcockatrice/rules/effects/effect_static.h>
 #include <libcockatrice/rules/keyword_grant.h>
+#include <libcockatrice/rules/link_specs/keyword_statics_link_spec.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/play_permission_static.h>
@@ -356,7 +357,7 @@ QStringList grantedKeywordsFor(const rules::CardScriptLibrary &library,
     if (line.ability && rules::isDefinedManaValueProtection(*line.ability, keyword)) {
         // KEYWORD-DEFINED: protection from each mana value among the permanents KeywordDefined$ names now.
         const rules::ValidSelector defined =
-            rules::ValidSelector::parse(line.ability->param(QStringLiteral("KeywordDefined")).trimmed());
+            rules::ValidSelector::parse(rules::KeywordStaticsLinkSpec(*line.ability).keywordDefined().trimmed());
         QList<int> values;
         bool unread = false;
         for (const Server_Player *player : players) {
@@ -419,7 +420,7 @@ QStringList selfExemptQualities(Server_Game *game, const rules::CardScriptLibrar
     const QList<Server_Player *> players = serverrules::livePlayers(game);
     std::optional<bool> typesMutable;
     for (const rules::ScriptAbility &ability : liveStaticsOf(attached, *face)) {
-        if (!ability.has(QStringLiteral("AddKeyword"))) {
+        if (!rules::KeywordStaticsLinkSpec(ability).hasAddKeyword()) {
             continue;
         }
         const ContinuousStatic line{controller, attached, face, &ability, nullptr, false, attached->getTimestamp()};
@@ -598,8 +599,10 @@ bool anyKeywordLine(Server_Game *game, const rules::CardScriptLibrary &library)
         return found;
     };
     const auto isKeywordLine = [](const rules::ScriptAbility &line) {
-        return line.has(QStringLiteral("AddKeyword")) || line.has(QStringLiteral("AddStaticAbility")) ||
-               line.has(QStringLiteral("RemoveAllAbilities")) || line.has(QStringLiteral("CantHaveKeyword"));
+        return rules::KeywordStaticsLinkSpec(line).hasAddKeyword() ||
+               rules::KeywordStaticsLinkSpec(line).hasAddStaticAbility() ||
+               rules::KeywordStaticsLinkSpec(line).hasRemoveAllAbilities() ||
+               rules::KeywordStaticsLinkSpec(line).hasCantHaveKeyword();
     };
     for (const Server_Player *player : serverrules::livePlayers(game)) {
         for (const char *name :
@@ -784,7 +787,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                 auto addEntry = [&](const Server_Player *player, const Server_Card *source, const rules::CardFace *face,
                                     const rules::ScriptAbility &ability, int effectIdx, bool uncertain,
                                     quint64 timestamp) {
-                    if (!ability.has(QStringLiteral("AddKeyword"))) {
+                    if (!rules::KeywordStaticsLinkSpec(ability).hasAddKeyword()) {
                         return;
                     }
                     rules::KeywordGrant grant = rules::cachedKeywordGrant(*face, ability, effectIdx < 0);
@@ -803,7 +806,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                         entry.selectorReads = grant.affected.keywordsRead();
                         entry.gateReads = gateKeywordsRead(grant.condition);
                         entry.reader = !entry.selectorReads.isEmpty() || !entry.gateReads.isEmpty();
-                        const QString affectedDef = ability.param(QStringLiteral("AffectedDefined")).trimmed();
+                        const QString affectedDef = rules::KeywordStaticsLinkSpec(ability).affectedDefined().trimmed();
                         entry.onlySelf = affectedDef == QLatin1String("Self");
                         entry.onlyAttached =
                             affectedDef == QLatin1String("Enchanted") || affectedDef == QLatin1String("Equipped");
@@ -841,7 +844,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
                 }
                 for (const serverrules::BoardEvalCache::OffBoardStaticRef &ref : cache->offBoardStaticCards) {
                     for (const rules::ScriptAbility &ability : ref.printedFace->statics) {
-                        if (ability.has(QStringLiteral("EffectZone")) &&
+                        if (rules::KeywordStaticsLinkSpec(ability).hasEffectZone() &&
                             rules::effectZoneNames(ability, ref.zoneWord)) {
                             addEntry(ref.player, ref.card, ref.printedFace, ability, -1, false, 0);
                         }
@@ -865,7 +868,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
     QStringList mayNotHave; // what a line with an undecided selector would take off
     bool cantUnknown = false;
     walk.forEach([&](const ContinuousStatic &line) {
-        if (!line.ability->has(QStringLiteral("CantHaveKeyword"))) {
+        if (!rules::KeywordStaticsLinkSpec(*line.ability).hasCantHaveKeyword()) {
             return;
         }
         const rules::KeywordRemoval removal = rules::KeywordRemoval::parse(*line.ability);
@@ -950,7 +953,8 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
             grant.keywords = kept;
         }
         // R2c2: a keyword on a `RemoveAllAbilities$` line is granted after that line's own removal.
-        const bool sameLine = !line.effect && line.ability && line.ability->has(QStringLiteral("RemoveAllAbilities"));
+        const bool sameLine =
+            !line.effect && line.ability && rules::KeywordStaticsLinkSpec(*line.ability).hasRemoveAllAbilities();
         const GrantedSurvival survival = grantedSurvives(loss, line.timestamp, sameLine);
         if (!grant.supported()) {
             const bool mayAffect = grant.affected.source.isEmpty() || !grant.affected.isSupported() ||
@@ -996,7 +1000,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         // #4724: a line about its own permanent (or what that is attached to) gives any other card nothing, whatever
         // its condition says. The condition may count the whole board, so it isn't asked for them.
         if (!line.effect && line.ability && line.source) {
-            const QString defined = line.ability->param(QStringLiteral("AffectedDefined")).trimmed();
+            const QString defined = rules::KeywordStaticsLinkSpec(*line.ability).affectedDefined().trimmed();
             if ((defined == QLatin1String("Self") && line.source != card) ||
                 ((defined == QLatin1String("Enchanted") || defined == QLatin1String("Equipped")) &&
                  line.source->getParentCard() != card)) {
@@ -1084,7 +1088,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
         }
     };
     const auto visitGrant = [&](const ContinuousStatic &line, bool secondPass) {
-        if (!line.ability->has(QStringLiteral("AddKeyword"))) {
+        if (!rules::KeywordStaticsLinkSpec(*line.ability).hasAddKeyword()) {
             return;
         }
         // Off the battlefield the line is read for any zone it names (the cached parse only keeps battlefield lines).
@@ -1217,12 +1221,12 @@ void addDependentKeywords(Server_Game *game,
                                [&doubted](const QString &name) { return anyKeywordIs(doubted, name); });
         };
         walk.forEach([&](const ContinuousStatic &line) {
-            if (!line.ability->has(QStringLiteral("AddKeyword"))) {
+            if (!rules::KeywordStaticsLinkSpec(*line.ability).hasAddKeyword()) {
                 return;
             }
             const rules::KeywordGrant grant =
                 rules::cachedKeywordGrant(*line.face, *line.ability, line.effect == nullptr);
-            const bool sameLine = !line.effect && line.ability->has(QStringLiteral("RemoveAllAbilities"));
+            const bool sameLine = !line.effect && rules::KeywordStaticsLinkSpec(*line.ability).hasRemoveAllAbilities();
             // A line the server can't read has its keywords on the list already (grantedKeywordsOf).
             if (!grant.present || !grant.supported() ||
                 !(inDoubt(grant.affected.keywordsRead()) || inDoubt(gateKeywordsRead(grant.condition))) ||

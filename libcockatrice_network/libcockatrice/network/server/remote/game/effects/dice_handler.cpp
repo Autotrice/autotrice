@@ -29,6 +29,7 @@
 #include <libcockatrice/protocol/pb/event_roll_die.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/dice_spec.h>
+#include <libcockatrice/rules/link_specs/dice_link_spec.h>
 #include <libcockatrice/rules/roll_adjust_static.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -265,12 +266,12 @@ public:
             return {};
         }
         bool ok = false;
-        const int value = link.param(rules::rolledParam()).toInt(&ok);
+        const int value = rules::DiceLinkSpec(link).named(rules::rolledParam()).toInt(&ok);
         if (!ok || !ctx.caster) {
             return QStringLiteral("this roll has no result to announce; resolve it by hand");
         }
         const rules::DiceSpec dice = rules::DiceSpec::parse(link);
-        const QString stored = link.param(rules::rolledStoreParam());
+        const QString stored = rules::DiceLinkSpec(link).named(rules::rolledStoreParam());
         if (!dice.resultSVar.isEmpty() || !stored.isEmpty()) {
             auto svars = std::make_shared<QMap<QString, QString>>(ctx.svars ? *ctx.svars : QMap<QString, QString>());
             if (!dice.resultSVar.isEmpty()) {
@@ -293,13 +294,15 @@ public:
         }
         QList<int> each;
         if (!dice.isCoin) {
-            for (const QString &part : link.param(rules::rolledDiceParam()).split(',', Qt::SkipEmptyParts)) {
+            for (const QString &part :
+                 rules::DiceLinkSpec(link).named(rules::rolledDiceParam()).split(',', Qt::SkipEmptyParts)) {
                 each.append(part.toInt());
             }
         }
         QList<int> kept;
         if (!dice.isCoin) {
-            for (const QString &part : link.param(rules::rolledKeptParam()).split(',', Qt::SkipEmptyParts)) {
+            for (const QString &part :
+                 rules::DiceLinkSpec(link).named(rules::rolledKeptParam()).split(',', Qt::SkipEmptyParts)) {
                 kept.append(part.toInt());
             }
         }
@@ -312,14 +315,15 @@ public:
                 announced += one;
             }
         }
-        if (!dice.isCoin && each.isEmpty() && link.has(rules::rolledDiceParam())) {
+        if (!dice.isCoin && each.isEmpty() && rules::DiceLinkSpec(link).hasNamed(rules::rolledDiceParam())) {
             return {}; // no dice were rolled
         }
         bool hasHighest = false;
-        const int highest = link.param(rules::rolledHighestParam()).toInt(&hasHighest);
+        const int highest = rules::DiceLinkSpec(link).named(rules::rolledHighestParam()).toInt(&hasHighest);
         QList<EndOfTurnBuff> basePt;
         QStringList adjusts;
-        for (const QString &entry : link.param(rules::rolledBasePtParam()).split(',', Qt::SkipEmptyParts)) {
+        for (const QString &entry :
+             rules::DiceLinkSpec(link).named(rules::rolledBasePtParam()).split(',', Qt::SkipEmptyParts)) {
             const QStringList parts = entry.split(':');
             if (parts.size() != 4) {
                 return QStringLiteral("this roll's exchange can't be read; resolve it by hand");
@@ -342,13 +346,14 @@ public:
         }
         int hostPlayerId = -1;
         int hostCardId = -1;
-        const QStringList host = link.param(rules::rolledHostParam()).split(':');
+        const QStringList host = rules::DiceLinkSpec(link).named(rules::rolledHostParam()).split(':');
         if (host.size() == 2) {
             hostPlayerId = host.at(0).toInt();
             hostCardId = host.at(1).toInt();
         }
         QList<QPair<int, int>> rerolls;
-        for (const QString &entry : link.param(rules::rolledRerollParam()).split(',', Qt::SkipEmptyParts)) {
+        for (const QString &entry :
+             rules::DiceLinkSpec(link).named(rules::rolledRerollParam()).split(',', Qt::SkipEmptyParts)) {
             const QStringList parts = entry.split('=');
             if (parts.size() != 2) {
                 return QStringLiteral("this reroll can't be read; resolve it by hand");
@@ -357,7 +362,7 @@ public:
         }
         out.effects.append(std::make_shared<RollEffect>(
             ctx.caster, dice.sides, announced, link.api == QLatin1String("RollDice"), each, kept,
-            link.param(QStringLiteral("NoCall")).trimmed() != QLatin1String("True"), hasHighest ? highest : -1, basePt,
+            rules::DiceLinkSpec(link).noCall().trimmed() != QLatin1String("True"), hasHighest ? highest : -1, basePt,
             hostPlayerId, hostCardId, dice.storeResults, rerolls, adjusts));
         return {};
     }
@@ -414,13 +419,13 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &) const override
     {
-        const QString name = link.param(QStringLiteral("SVar")).trimmed();
+        const QString name = rules::DiceLinkSpec(link).sVar().trimmed();
         static const QRegularExpression nameRe(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
         if (!nameRe.match(name).hasMatch()) {
             return QStringLiteral("this SVar store has no valid SVar name; resolve it by hand");
         }
-        const QString type = link.param(QStringLiteral("Type")).trimmed();
-        const QString expr = link.param(QStringLiteral("Expression")).trimmed();
+        const QString type = rules::DiceLinkSpec(link).type().trimmed();
+        const QString expr = rules::DiceLinkSpec(link).expression().trimmed();
         int value = 0;
         if (type == QLatin1String("Number")) {
             bool ok = false;

@@ -26,7 +26,9 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/link_specs/fight_link_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -373,7 +375,7 @@ QString validateTokenFight(const EffectPlanContext &ctx,
         for (const Server_Card *card : serverrules::permanentsOf(player)) {
             const rules::CardFace *face = card->getFaceDown() ? nullptr : serverrules::faceOf(*ctx.library, card);
             for (const rules::ScriptAbility &line : face ? face->statics : QList<rules::ScriptAbility>()) {
-                const QString affectedText = line.param(QStringLiteral("Affected"));
+                const QString affectedText = rules::FightLinkSpec(line).affected();
                 if (!changesPt) {
                     for (const char *key : {"AddPower", "AddToughness", "SetPower", "SetToughness"}) {
                         if (!line.has(QString::fromLatin1(key))) {
@@ -387,12 +389,13 @@ QString validateTokenFight(const EffectPlanContext &ctx,
                         break;
                     }
                 }
-                if (line.has(QStringLiteral("AddKeyword"))) {
+                if (rules::FightLinkSpec(line).hasAddKeyword()) {
                     // Evasion and similar keywords do not change what a fight does; anything else may.
                     static const QStringList harmless{"Flying",  "Reach",    "Vigilance",    "Haste",        "Menace",
                                                       "Trample", "Defender", "First Strike", "Double Strike"};
-                    for (const QString &word : line.param(QStringLiteral("AddKeyword")).split(QStringLiteral(" & "))) {
-                        if (!harmless.contains(word.trimmed())) {
+                    for (const QString &word : rules::splitTrimmed(rules::FightLinkSpec(line).addKeyword(),
+                                                                   QStringLiteral(" & "), Qt::KeepEmptyParts)) {
+                        if (!harmless.contains(word)) {
                             keywordStatics.append({&line, player});
                             break;
                         }
@@ -420,7 +423,7 @@ QString validateTokenFight(const EffectPlanContext &ctx,
     // touch either leaves the fight alone. An answer the selector cannot give counts as reaching.
     for (const auto &entry : keywordStatics) {
         const rules::ValidSelector affected =
-            rules::ValidSelector::parse(entry.first->param(QStringLiteral("Affected")));
+            rules::ValidSelector::parse(rules::FightLinkSpec(*entry.first).affected());
         rules::CardFacts fighterFacts =
             serverrules::factsOf(*ctx.library, targetCard, targetController == entry.second);
         rules::CardFacts tokenFacts = token;
@@ -492,10 +495,7 @@ public:
     /// Names exactly the pass's imprinted card and the remembered tokens (either order).
     static bool namesImprintedAndRemembered(const QString &defined)
     {
-        QStringList pieces = defined.split(QStringLiteral(" & "));
-        for (QString &piece : pieces) {
-            piece = piece.trimmed();
-        }
+        QStringList pieces = rules::splitTrimmed(defined, QStringLiteral(" & "), Qt::KeepEmptyParts);
         pieces.sort();
         return pieces == QStringList{QStringLiteral("Imprinted"), QStringLiteral("Remembered")};
     }
@@ -508,8 +508,9 @@ public:
                                    QStringLiteral("resolve"));
             return reason;
         };
-        if (ctx.targeted || link.has(QStringLiteral("ValidTgts")) || ctx.remembered->pendingTokenGroups.size() != 1 ||
-            !ctx.remembered->cards.isEmpty() || !ctx.plannedTokenFacts || ctx.plannedTokenFacts->isEmpty()) {
+        if (ctx.targeted || rules::FightLinkSpec(link).hasValidTgts() ||
+            ctx.remembered->pendingTokenGroups.size() != 1 || !ctx.remembered->cards.isEmpty() ||
+            !ctx.plannedTokenFacts || ctx.plannedTokenFacts->isEmpty()) {
             return refuse(QStringLiteral("this fights tokens made earlier in this resolve; resolve it by hand"));
         }
         QList<EffectTarget> named;
@@ -551,7 +552,7 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         if (ctx.remembered && !ctx.remembered->pendingTokenGroups.isEmpty() &&
-            namesImprintedAndRemembered(link.param(QStringLiteral("Defined")))) {
+            namesImprintedAndRemembered(rules::FightLinkSpec(link).defined())) {
             return planTokenFight(link, ctx, out);
         }
         // The fighters: the Defined$ cards (TARGETS-NONE-2), then the link's own targets.
@@ -559,7 +560,7 @@ public:
         // FIGHT-DIVIDED: Defined$ ParentTarget plus this link's own target: the earlier link's card fights it. With
         // TargetMin$ 0 ("up to one") and nothing chosen there is no fight.
         const bool parentFights =
-            ctx.targeted && link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("ParentTarget");
+            ctx.targeted && rules::FightLinkSpec(link).defined().trimmed() == QLatin1String("ParentTarget");
         if (parentFights) {
             if (ctx.targets.isEmpty()) {
                 return {};
@@ -569,10 +570,11 @@ public:
                     "the earlier target is not one creature on the battlefield; resolve the fight by hand");
             }
             fighterTargets.append({nullptr, ctx.parentTargetCard, ctx.parentTargetController});
-        } else if (link.has(QStringLiteral("Defined")) || !ctx.targeted) {
+        } else if (rules::FightLinkSpec(link).hasDefined() || !ctx.targeted) {
             // A1: with neither Defined$ nor a target the fighter is Defined$ Self, as the support side reads it.
-            const rules::DefinedSpec defined = rules::DefinedSpec::parse(
-                link.has(QStringLiteral("Defined")) ? link.param(QStringLiteral("Defined")) : QStringLiteral("Self"));
+            const rules::DefinedSpec defined =
+                rules::DefinedSpec::parse(rules::FightLinkSpec(link).hasDefined() ? rules::FightLinkSpec(link).defined()
+                                                                                  : QStringLiteral("Self"));
             if (ctx.targeted && defined.needsTarget()) {
                 return QStringLiteral("a fight can't name its own targets twice; resolve it by hand");
             }
@@ -583,7 +585,7 @@ public:
         }
         // "Up to one target" with none chosen: there is no fight (the earlier cases return the same way).
         if (ctx.targeted && ctx.targets.isEmpty() &&
-            link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
+            rules::FightLinkSpec(link).targetMin().trimmed() == QLatin1String("0")) {
             return {};
         }
         if (ctx.targeted) {
@@ -649,7 +651,7 @@ public:
         // "If that creature would die this turn, exile it instead": the link's own targets (the creature fought
         // besides the Defined$ one), marked like DealDamage's ReplaceDyingDefined$.
         QList<EndOfTurnBuff> exileBuffs;
-        const QString dying = link.param(QStringLiteral("ReplaceDyingDefined")).trimmed();
+        const QString dying = rules::FightLinkSpec(link).replaceDyingDefined().trimmed();
         if (!dying.isEmpty()) {
             if (dying != QLatin1String("Targeted") && dying != QLatin1String("ThisTargetedCard")) {
                 const QString reason =

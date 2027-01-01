@@ -9,6 +9,7 @@
 #include "../server_player.h"
 
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/link_specs/day_time_link_spec.h>
 
 namespace
 {
@@ -59,7 +60,7 @@ public:
             return QStringLiteral("nobody is resolving this; change the time of day by hand");
         }
         const Server_Game::DayTime before = ctx.game->getDayTime();
-        const QString value = link.param(QStringLiteral("Value")).trimmed();
+        const QString value = rules::DayTimeLinkSpec(link).value().trimmed();
         Server_Game::DayTime after = before;
         if (value == QLatin1String("Day")) {
             after = Server_Game::DayTime::Day;
