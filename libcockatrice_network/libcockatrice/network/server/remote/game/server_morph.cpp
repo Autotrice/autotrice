@@ -154,6 +154,7 @@ Server_Player::cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, G
     record.cardId = card->getId();
     record.cardName = card->getName();
     record.turnedUpRecorded = true;
+    record.faceDownByBefore = card->getFaceDownBy();
     recordManaAction(record);
     const Response::ResponseCode flipped = Server_AbstractPlayer::cmdFlipCard(cmd, rc, ges);
     QList<std::pair<QString, int>> megamorphCounters;

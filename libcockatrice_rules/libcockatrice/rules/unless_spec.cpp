@@ -72,7 +72,7 @@ bool isDefinedPayer(const QString &payer)
 /// G9b: `CARDNAME` / `NICKNAME`, the source of the ability.
 bool isSourceSelector(const QString &selector)
 {
-    return selector == QLatin1String("CARDNAME") || selector == QLatin1String("NICKNAME");
+    return isSourceName(selector);
 }
 
 /// The plural `Card.TriggeredSources`: every source of a damage batch, not the one object `Card.TriggeredSource` names.
@@ -102,13 +102,13 @@ QString normalizedCostSelector(const QString &selector)
 /// t8-038: one kind of non-mana cost part, and the piece still missing when the server cannot pay its shape yet.
 /// `unless:cost`, `trigger-cost` and `mana-cost` all read parts through this one table, so a later slice of the
 /// mechanism adds a form by changing an entry here (and its payment in linkOf/textOf), never by branching in a caller.
-struct CostPartKind
+struct UnlessKindRow
 {
     const char *kind;
     const char *missing; ///< why the shape is not paid yet; empty when payablePart reads it
 };
 
-const CostPartKind kCostPartKinds[] = {
+const UnlessKindRow kCostPartKinds[] = {
     // Paid through paymentLink(): each shape is judged in payablePart.
     {"Sac", ""},
     {"Discard", ""},
@@ -145,12 +145,12 @@ const CostPartKind kCostPartKinds[] = {
     // Known shapes nothing pays yet. The missing piece is what a later slice of this mechanism adds.
     // t8-838: a trigger's own `Forage` is paid (paymentLinks takes the payer's choice of the two payments).
     {"Forage", ""},
-    {"Exile", "a pick of the remembered card from the battlefield"},
+    {"Exile", ""}, // CR 118.3: the payer exiles N permanents they control (`Exile<1/Creature>`)
 };
 
-const CostPartKind *costPartKind(const QString &kind)
+const UnlessKindRow *costPartKind(const QString &kind)
 {
-    for (const CostPartKind &each : kCostPartKinds) {
+    for (const UnlessKindRow &each : kCostPartKinds) {
         if (kind == QLatin1String(each.kind)) {
             return &each;
         }
@@ -164,7 +164,7 @@ const CostPartKind *costPartKind(const QString &kind)
 bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nullptr)
 {
     // The shared table's unpaid kinds are refused here, before any shape is read: nothing pays them yet.
-    if (const CostPartKind *known = costPartKind(part.kind); known && *known->missing) {
+    if (const UnlessKindRow *known = costPartKind(part.kind); known && *known->missing) {
         return false;
     }
     if (part.kind == QLatin1String("Forage")) {
@@ -183,7 +183,7 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
         return part.selector.isEmpty() && part.description.isEmpty();
     }
     // t5b-cost-trigger: `Discard<0/Hand>` discards the whole hand, so its number is not a count to check (or pay).
-    if (part.kind == QLatin1String("Discard") && part.selector == QLatin1String("Hand")) {
+    if (classifyCostPart(part).kind == CostPartKind::Discard && part.selector == QLatin1String("Hand")) {
         return true;
     }
     if (UnlessSpec::isVariableAmount(part)) {
@@ -194,11 +194,12 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
             !CountExpr::parseAmount(part.amountText, *svars).isSupported()) {
             return false;
         }
-        const bool takesAmount = part.kind == QLatin1String("PayLife") || part.kind == QLatin1String("PayEnergy") ||
-                                 part.kind == QLatin1String("DamageYou") || part.kind == QLatin1String("Discard") ||
-                                 part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Draw") ||
-                                 part.kind == QLatin1String("Reveal") || part.kind == QLatin1String("tapXType") ||
-                                 part.kind == QLatin1String("SubCounter") ||
+        using K = rules::CostPartKind;
+        const K amountKind = classifyCostPart(part).kind;
+        const bool takesAmount = amountKind == K::PayLife || amountKind == K::PayEnergy ||
+                                 part.kind == QLatin1String("DamageYou") || amountKind == K::Discard ||
+                                 amountKind == K::Sacrifice || part.kind == QLatin1String("Draw") ||
+                                 amountKind == K::Reveal || amountKind == K::TapType || amountKind == K::SubCounter ||
                                  part.kind == QLatin1String("CollectEvidence"); // t8-967: `CollectEvidence<X>`
         if (!takesAmount || isSourceSelector(part.selector) || part.selector == QLatin1String("Hand") ||
             part.selector == QLatin1String("Random")) {
@@ -207,8 +208,8 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
     } else if (part.amountIsX || part.amount < 1) {
         return false;
     }
-    if (part.kind == QLatin1String("PayLife") || part.kind == QLatin1String("DamageYou") ||
-        part.kind == QLatin1String("PayEnergy")) {
+    if (classifyCostPart(part).kind == CostPartKind::PayLife || part.kind == QLatin1String("DamageYou") ||
+        classifyCostPart(part).kind == CostPartKind::PayEnergy) {
         return part.selector.isEmpty();
     }
     if (part.kind == QLatin1String("Blight")) {
@@ -231,7 +232,7 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
         // exiled that are still in exile (the server's exiled-with record); each goes to its owner's graveyard.
         return part.selector == QLatin1String("Card.OppOwn") || part.selector == QLatin1String("Card.ExiledWithSource");
     }
-    if (part.kind == QLatin1String("ExileFromHand")) {
+    if (classifyCostPart(part).kind == CostPartKind::ExileFromHand) {
         // t5b-cost-trigger: exile N cards of a type from the payer's hand (`All` is any card).
         for (const QString &each : part.selector.split(QLatin1Char(';'))) {
             const QString one = each == QLatin1String("All") ? QStringLiteral("Card") : normalizedCostSelector(each);
@@ -272,7 +273,7 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
         }
         return part.amount >= 1;
     }
-    if (part.kind == QLatin1String("GainLife")) {
+    if (classifyCostPart(part).kind == CostPartKind::GainLife) {
         // t8-317: an opponent gains the life (Wall of Shards); the payer picks which opponent.
         return part.description.isEmpty() &&
                (part.selector == QLatin1String("Player.Opponent") || part.selector == QLatin1String("Opponent"));
@@ -290,7 +291,7 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
         const QString own = where.contains(QLatin1String("YouCtrl")) ? where : where + QStringLiteral(".YouCtrl");
         return ValidSelector::parse(own).isSupported();
     }
-    if (part.kind == QLatin1String("Sac") && isTriggeredSourceSelector(part.selector)) {
+    if (classifyCostPart(part).kind == CostPartKind::Sacrifice && isTriggeredSourceSelector(part.selector)) {
         // A plural `TriggeredSources` is one pick among the sources (t8-763).
         return part.amount == 1;
     }
@@ -305,11 +306,11 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
                 part.selector == QLatin1String("Player.targetedBy")) &&
                part.description.isEmpty();
     }
-    if (part.kind == QLatin1String("Mill")) {
+    if (classifyCostPart(part).kind == CostPartKind::Mill) {
         // The payer mills N cards of their own library (Deep Spawn).
         return part.selector.isEmpty() && part.description.isEmpty();
     }
-    if (part.kind == QLatin1String("Reveal")) {
+    if (classifyCostPart(part).kind == CostPartKind::Reveal) {
         // The payer shows N cards of a type from their hand (the Reveal link, RevealValid$); nothing moves.
         for (const QString &each : part.selector.split(QLatin1Char(';'))) {
             if (each.isEmpty() || !ValidSelector::parse(each).isSupported()) {
@@ -318,7 +319,7 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
         }
         return !part.selector.isEmpty();
     }
-    if (part.kind == QLatin1String("tapXType")) {
+    if (classifyCostPart(part).kind == CostPartKind::TapType) {
         // The payer taps N untapped permanents of a type they control (Tap, CardChoices$).
         for (const QString &each : part.selector.split(QLatin1Char(';'))) {
             if (each.isEmpty() || !ValidSelector::parse(each).isSupported()) {
@@ -327,13 +328,13 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
         }
         return !part.selector.isEmpty();
     }
-    if (part.kind == QLatin1String("Sac") && isSourceSelector(part.selector)) {
+    if (classifyCostPart(part).kind == CostPartKind::Sacrifice && isSourceSelector(part.selector)) {
         return true; // G9b: sacrifice the source itself; the payer must be its controller (see parse)
     }
-    if (part.kind == QLatin1String("SubCounter")) {
+    if (classifyCostPart(part).kind == CostPartKind::SubCounter) {
         return plainCounterType(part.selector) && part.description.isEmpty();
     }
-    if (part.kind == QLatin1String("AddCounter")) {
+    if (classifyCostPart(part).kind == CostPartKind::AddCounter) {
         // On the source (`CARDNAME`, or no third argument: Forge's default), or on another permanent of a type the
         // payer picks (`AddCounter<1/M1M1/Creature.YouCtrl/a creature you control>`, ChooseCard then PutCounter).
         if (!plainCounterType(part.selector)) {
@@ -365,7 +366,7 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
         // type and takes control of it. One ChooseCard asks for it, so a larger count is not one choice.
         return part.amount == 1 && !part.selector.isEmpty() && ValidSelector::parse(part.selector).isSupported();
     }
-    if (part.kind == QLatin1String("Behold")) {
+    if (classifyCostPart(part).kind == CostPartKind::Behold) {
         // t8-318: behold one matching card from the payer's hand or a matching permanent they control (Elven
         // Passage: `Behold<1/Elf>`). One ChooseCard asks for it; several cards are not one choice.
         if (part.amount != 1 || part.selector.isEmpty()) {
@@ -378,26 +379,35 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
         }
         return true;
     }
-    if (part.kind == QLatin1String("Discard") &&
+    if (classifyCostPart(part).kind == CostPartKind::Discard &&
         (part.selector == QLatin1String("Hand") || part.selector == QLatin1String("Random"))) {
         return true;
     }
-    if (part.kind != QLatin1String("Discard") && part.kind != QLatin1String("Sac") &&
-        part.kind != QLatin1String("Return") && part.kind != QLatin1String("ExileFromGrave")) {
+    if (classifyCostPart(part).kind != CostPartKind::Discard &&
+        classifyCostPart(part).kind != CostPartKind::Sacrifice &&
+        classifyCostPart(part).kind != CostPartKind::ReturnToHand &&
+        classifyCostPart(part).kind != CostPartKind::ExileFromGrave &&
+        classifyCostPart(part).kind != CostPartKind::Exile) {
         return false;
     }
-    if ((part.kind == QLatin1String("Return") || part.kind == QLatin1String("ExileFromGrave")) &&
+    if ((classifyCostPart(part).kind == CostPartKind::ReturnToHand ||
+         classifyCostPart(part).kind == CostPartKind::ExileFromGrave) &&
         isSourceSelector(part.selector)) {
         return true; // t5b-cost-trigger: return / exile the source itself
     }
-    if (part.kind == QLatin1String("Return") && isTriggeredSourceSelector(part.selector)) {
+    if (classifyCostPart(part).kind == CostPartKind::ReturnToHand && isTriggeredSourceSelector(part.selector)) {
         return true; // t5b-cost-trigger: the event's source object(s) go back to their owner's hand
     }
     if (part.selector.isEmpty() || part.targetsSelf()) {
         return false;
     }
-    if (part.kind == QLatin1String("Return") || part.kind == QLatin1String("ExileFromGrave") ||
-        part.kind == QLatin1String("Sac")) {
+    if (classifyCostPart(part).kind == CostPartKind::Exile &&
+        (isSourceSelector(part.selector) || isTriggeredSourceSelector(part.selector))) {
+        return false; // the source itself or the event's object stays manual
+    }
+    if (classifyCostPart(part).kind == CostPartKind::ReturnToHand ||
+        classifyCostPart(part).kind == CostPartKind::ExileFromGrave ||
+        classifyCostPart(part).kind == CostPartKind::Sacrifice || classifyCostPart(part).kind == CostPartKind::Exile) {
         // The cost words alternatives with `;`, a ChangeType$ or SacValid$ with `,`; every alternative must be one the
         // server reads (L1c: Sac<1/Artifact;Creature>).
         for (const QString &each : part.selector.split(QLatin1Char(';'))) {
@@ -423,10 +433,11 @@ bool payablePart(const CostPart &part, const QMap<QString, QString> *svars = nul
 bool payerPaysOwnParts(const QList<CostPart> &parts)
 {
     return !parts.isEmpty() && std::all_of(parts.cbegin(), parts.cend(), [](const CostPart &each) {
-        if (each.kind == QLatin1String("DamageYou") || each.kind == QLatin1String("PayLife") ||
-            each.kind == QLatin1String("PayEnergy") || each.kind == QLatin1String("Draw") ||
-            each.kind == QLatin1String("Reveal") || each.kind == QLatin1String("Discard") ||
-            each.kind == QLatin1String("Mill") || each.kind == QLatin1String("ExileFromHand") ||
+        if (each.kind == QLatin1String("DamageYou") || classifyCostPart(each).kind == CostPartKind::PayLife ||
+            classifyCostPart(each).kind == CostPartKind::PayEnergy || each.kind == QLatin1String("Draw") ||
+            classifyCostPart(each).kind == CostPartKind::Reveal ||
+            classifyCostPart(each).kind == CostPartKind::Discard || classifyCostPart(each).kind == CostPartKind::Mill ||
+            classifyCostPart(each).kind == CostPartKind::ExileFromHand ||
             each.kind == QLatin1String("PutCardToLibFromGrave") || each.kind == QLatin1String("PutCardToLibFromHand") ||
             each.kind == QLatin1String("LifeTotalHalfUp")) {
             return true;
@@ -436,8 +447,10 @@ bool payerPaysOwnParts(const QList<CostPart> &parts)
         }
         // The payer's own cards are named through paymentLinks(payerId): a sacrifice, a return or an
         // exile from their graveyard.
-        return (each.kind == QLatin1String("Sac") || each.kind == QLatin1String("Return") ||
-                each.kind == QLatin1String("ExileFromGrave")) &&
+        return (classifyCostPart(each).kind == CostPartKind::Sacrifice ||
+                classifyCostPart(each).kind == CostPartKind::ReturnToHand ||
+                classifyCostPart(each).kind == CostPartKind::ExileFromGrave ||
+                classifyCostPart(each).kind == CostPartKind::Exile) &&
                !isSourceSelector(each.selector);
     });
 }
@@ -477,27 +490,28 @@ namespace
 bool amountScalesPerCounter(const CostPart &part)
 {
     const QString &kind = part.kind;
-    if (kind == QLatin1String("Sac")) {
+    const CostPartKind cls = classifyCostPart(part).kind;
+    if (cls == CostPartKind::Sacrifice) {
         return !isSourceSelector(part.selector) && !isTriggeredSourceSelector(part.selector);
     }
-    if (kind == QLatin1String("Discard")) {
+    if (cls == CostPartKind::Discard) {
         return part.selector != QLatin1String("Hand");
     }
     if (kind == QLatin1String("GainControl")) {
         return true; // t8-319: each counter is its own pick of a permanent, repeated like AddCounter on another
     }
-    if (kind == QLatin1String("AddCounter")) {
+    if (cls == CostPartKind::AddCounter) {
         // t8-644: on another permanent each counter is its own pick: paymentLinks() repeats the ChooseCard and
         // PutCounter pair repeatPayments times, so the part's amount stays the per-counter one.
         return true;
     }
-    if ((kind == QLatin1String("Return") || kind == QLatin1String("ExileFromGrave")) &&
+    if ((cls == CostPartKind::ReturnToHand || cls == CostPartKind::ExileFromGrave) &&
         (isSourceSelector(part.selector) || isTriggeredSourceSelector(part.selector))) {
         return false;
     }
     return kind != QLatin1String("ExileAnyGrave") && kind != QLatin1String("CollectEvidence") &&
            kind != QLatin1String("RemoveAnyCounter") && kind != QLatin1String("LifeTotalHalfUp") &&
-           kind != QLatin1String("Behold") && !definedCostSource(kind) && kind != QLatin1String("ExileFromStack") &&
+           cls != CostPartKind::Behold && !definedCostSource(kind) && kind != QLatin1String("ExileFromStack") &&
            kind != QLatin1String("Mana");
 }
 } // namespace
@@ -620,9 +634,9 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
     // L1b: an energy cost on any link may say `Mandatory` too: it is paid without a question when the payer has it.
     QList<CostPart> realParts = partCost.parts;
     realParts.removeIf([](const CostPart &each) { return each.raw == QLatin1String("Mandatory"); });
-    const bool energyOnly = realParts.size() == 1 && realParts.first().kind == QLatin1String("PayEnergy") &&
-                            partCost.mana.isEmpty() &&
-                            partCost.unknownTokens == QStringList{QStringLiteral("Mandatory")};
+    const bool energyOnly =
+        realParts.size() == 1 && classifyCostPart(realParts.first()).kind == CostPartKind::PayEnergy &&
+        partCost.mana.isEmpty() && partCost.unknownTokens == QStringList{QStringLiteral("Mandatory")};
     // t8-317: `Mandatory <part>` on a lone payable part is paid without a question too (Egon, God of Death:
     // `Mandatory ExileFromGrave<2/Card>`); the server already skips the pay question for a Mandatory part it can pay.
     const bool lonePayablePart = realParts.size() == 1 && partCost.mana.isEmpty() &&
@@ -651,8 +665,9 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
     for (const CostPart &each : partCost.parts) {
         partsPayable = partsPayable && payablePart(each, svars) && !kinds.contains(each.kind);
         kinds.append(each.kind);
-        pickers += each.kind == QLatin1String("Sac") || each.kind == QLatin1String("Return") ||
-                           each.kind == QLatin1String("Blight")
+        pickers += classifyCostPart(each).kind == CostPartKind::Sacrifice ||
+                           classifyCostPart(each).kind == CostPartKind::ReturnToHand ||
+                           classifyCostPart(each).kind == CostPartKind::Exile || each.kind == QLatin1String("Blight")
                        ? 1
                        : 0;
     }
@@ -673,7 +688,8 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
         const bool freeAmount = UnlessSpec::isVariableAmount(each) && svars &&
                                 svars->value(each.amountText).trimmed() == QLatin1String("Count$xPaid");
         const bool energyAmount =
-            !several && (each.kind == QLatin1String("PayEnergy") || each.kind == QLatin1String("DamageYou")) &&
+            !several &&
+            (classifyCostPart(each).kind == CostPartKind::PayEnergy || each.kind == QLatin1String("DamageYou")) &&
             !freeAmount; // L1d: `DamageYou<X>` reads its amount the same way
         if (!ownTriggerCost && (((several && !manaWithOnePart && !spellExile) || freeAmount) && !energyAmount)) {
             partsPayable = false; // only a trigger's own cost is asked as one whole cost (G9c)
@@ -765,11 +781,12 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
         }
     }
     const bool sacksSource = std::any_of(everyPart.cbegin(), everyPart.cend(), [](const CostPart &each) {
-        return each.kind == QLatin1String("Sac") && isSourceSelector(each.selector);
+        return classifyCostPart(each).kind == CostPartKind::Sacrifice && isSourceSelector(each.selector);
     });
     // t5b-cost-trigger: a return / graveyard exile of the source is also the controller's to pay.
     const bool movesSource = std::any_of(everyPart.cbegin(), everyPart.cend(), [](const CostPart &each) {
-        return (each.kind == QLatin1String("Return") || each.kind == QLatin1String("ExileFromGrave")) &&
+        return (classifyCostPart(each).kind == CostPartKind::ReturnToHand ||
+                classifyCostPart(each).kind == CostPartKind::ExileFromGrave) &&
                isSourceSelector(each.selector);
     });
     const bool picksOppExile = std::any_of(everyPart.cbegin(), everyPart.cend(), [](const CostPart &each) {
@@ -792,7 +809,7 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
     }
     // t8-763: the pick among several trigger sources is only run for a trigger's own cost.
     const bool picksSource = std::any_of(everyPart.cbegin(), everyPart.cend(), [](const CostPart &each) {
-        return each.kind == QLatin1String("Sac") && isTriggeredSourceSelector(each.selector) &&
+        return classifyCostPart(each).kind == CostPartKind::Sacrifice && isTriggeredSourceSelector(each.selector) &&
                isTriggeredSourceList(each.selector);
     });
     if (picksSource && !link.has(QStringLiteral("UnlessTriggerCost"))) {
@@ -845,11 +862,12 @@ UnlessSpec UnlessSpec::parse(const ScriptAbility &link, const QMap<QString, QStr
     if (spec.hasPart && spec.payer != Payer::You) {
         for (const CostPart &each : everyPart) {
             const QString where = each.description.section(QLatin1Char('/'), 0, 0);
-            const bool otherPermanent =
-                each.kind == QLatin1String("AddCounter") && !where.isEmpty() && where != QLatin1String("CARDNAME");
+            const bool otherPermanent = classifyCostPart(each).kind == CostPartKind::AddCounter && !where.isEmpty() &&
+                                        where != QLatin1String("CARDNAME");
             const bool picksAtPayment =
                 (each.kind == QLatin1String("RemoveAnyCounter") && !where.isEmpty() && !isSourceSelector(where)) ||
-                each.kind == QLatin1String("GainLife") || each.kind == QLatin1String("PutCardToLibFromSameGrave");
+                classifyCostPart(each).kind == CostPartKind::GainLife ||
+                each.kind == QLatin1String("PutCardToLibFromSameGrave");
             // t8-318: an AddCounter on another permanent is paid by the trigger's player too, since its ChooseCard
             // link names that payer (`Defined$ TriggeredCardController`).
             const bool addCounterByTriggerPlayer = otherPermanent && spec.payer == Payer::Triggering;
@@ -908,18 +926,18 @@ ScriptAbility linkOf(const CostPart &part, const QString &payerText)
     const QString who = payerText.isEmpty() ? QStringLiteral("You") : payerText;
     const QString amount = QString::number(part.amount);
     QString text;
-    if (part.kind == QLatin1String("PayLife")) {
+    if (classifyCostPart(part).kind == CostPartKind::PayLife) {
         // Paying life is losing it (rule 119.4): the LoseLife link, so life-loss triggers see it.
         text = QStringLiteral("DB$ LoseLife | Defined$ %1 | LifeAmount$ %2").arg(who, amount);
     } else if (part.kind == QLatin1String("LifeTotalHalfUp")) {
         // t8-317: half the payer's life, rounded up; the amount was worked out when the cost was planned.
         text = QStringLiteral("DB$ LoseLife | Defined$ %1 | LifeAmount$ %2").arg(who, amount);
-    } else if (part.kind == QLatin1String("GainLife")) {
+    } else if (classifyCostPart(part).kind == CostPartKind::GainLife) {
         // t8-317: the opponent the payer picked gains the life (Wall of Shards).
         text = QStringLiteral("DB$ GainLife | Defined$ ChosenPlayer | LifeAmount$ %1").arg(amount);
     } else if (part.kind == QLatin1String("DamageYou")) {
         text = QStringLiteral("DB$ DealDamage | Defined$ %1 | NumDmg$ %2").arg(who, amount);
-    } else if (part.kind == QLatin1String("PayEnergy")) {
+    } else if (classifyCostPart(part).kind == CostPartKind::PayEnergy) {
         // G9b: the PutCounter handler's player form, Subtract$ True taking the counters off.
         text = QStringLiteral("DB$ PutCounter | Defined$ %1 | CounterType$ ENERGY | CounterNum$ %2 | Subtract$ True")
                    .arg(who, amount);
@@ -940,7 +958,7 @@ ScriptAbility linkOf(const CostPart &part, const QString &payerText)
             QStringLiteral("DB$ ChangeZone | Origin$ Exile | Destination$ Graveyard | Hidden$ True | Mandatory$ True | "
                            "ChangeType$ %2 | ChangeNum$ %1")
                 .arg(amount, part.selector);
-    } else if (part.kind == QLatin1String("ExileFromHand")) {
+    } else if (classifyCostPart(part).kind == CostPartKind::ExileFromHand) {
         // t5b-cost-trigger: the payer exiles N cards of a type from their own hand (`All` is any card).
         QString valid = part.selector;
         valid.replace(QLatin1Char(';'), QLatin1Char(','));
@@ -995,15 +1013,15 @@ ScriptAbility linkOf(const CostPart &part, const QString &payerText)
             draws = QStringLiteral("TriggeredTarget");
         }
         text = QStringLiteral("DB$ Draw | Defined$ %1 | NumCards$ %2").arg(draws, amount);
-    } else if (part.kind == QLatin1String("Mill")) {
+    } else if (classifyCostPart(part).kind == CostPartKind::Mill) {
         text = QStringLiteral("DB$ Mill | Defined$ %1 | NumCards$ %2").arg(who, amount);
-    } else if (part.kind == QLatin1String("Reveal")) {
+    } else if (classifyCostPart(part).kind == CostPartKind::Reveal) {
         // The payer shows N cards of the type from their hand; nothing moves, so there is nothing to undo.
         QString valid = part.selector;
         valid.replace(QLatin1Char(';'), QLatin1Char(','));
         text = QStringLiteral("DB$ Reveal | Defined$ %1 | RevealValid$ %2 | NumCards$ %3 | PayerIsYou$ True")
                    .arg(who, valid, amount);
-    } else if (part.kind == QLatin1String("tapXType")) {
+    } else if (classifyCostPart(part).kind == CostPartKind::TapType) {
         // N untapped permanents of the type, picked by the link's Defined player (the payer; the caster when
         // there is none). Each alternative is narrowed to that player's own permanents.
         QStringList alternatives;
@@ -1013,9 +1031,9 @@ ScriptAbility linkOf(const CostPart &part, const QString &payerText)
         text = QStringLiteral("DB$ Tap | Defined$ %1 | CardChoices$ %2 | AnyNumber$ True | ChoiceAmount$ %3 | "
                               "ChoiceExactly$ True | ChoicePrompt$ Tap %3 permanent(s)")
                    .arg(who, alternatives.join(QLatin1Char(',')), amount);
-    } else if (part.kind == QLatin1String("Sac") && isSourceSelector(part.selector)) {
+    } else if (classifyCostPart(part).kind == CostPartKind::Sacrifice && isSourceSelector(part.selector)) {
         text = QStringLiteral("DB$ Sacrifice | Defined$ Self");
-    } else if (part.kind == QLatin1String("Sac") && isTriggeredSourceSelector(part.selector)) {
+    } else if (classifyCostPart(part).kind == CostPartKind::Sacrifice && isTriggeredSourceSelector(part.selector)) {
         // t5b-cost-trigger: "sacrifice that creature": the object the trigger event names.
         QString defined = part.selector;
         if (defined.startsWith(QLatin1String("Card."))) {
@@ -1024,17 +1042,17 @@ ScriptAbility linkOf(const CostPart &part, const QString &payerText)
         // t8-763: `Amount$` beside a plural source list makes the Sacrifice arm ask which one is paid.
         text = QStringLiteral("DB$ Sacrifice | Defined$ %1%2 | SacValid$ Permanent")
                    .arg(defined, isTriggeredSourceList(part.selector) ? QStringLiteral(" | Amount$ 1") : QString());
-    } else if (part.kind == QLatin1String("Sac")) {
+    } else if (classifyCostPart(part).kind == CostPartKind::Sacrifice) {
         QString valid = part.selector;
         valid.replace(QLatin1Char(';'), QLatin1Char(','));
         // CR 118.3: "you" in a cost is the payer, so `Sac<1/Creature.YouCtrl>` names the payer's own creature even when
         // the payer is not the link's controller (PayerIsYou$).
         text = QStringLiteral("DB$ Sacrifice | Defined$ %1 | Amount$ %2 | SacValid$ %3 | PayerIsYou$ True")
                    .arg(who, amount, valid);
-    } else if (part.kind == QLatin1String("SubCounter")) {
+    } else if (classifyCostPart(part).kind == CostPartKind::SubCounter) {
         text = QStringLiteral("DB$ RemoveCounter | Defined$ Self | CounterType$ %1 | CounterNum$ %2")
                    .arg(part.selector, amount);
-    } else if (part.kind == QLatin1String("AddCounter")) {
+    } else if (classifyCostPart(part).kind == CostPartKind::AddCounter) {
         const QString where = part.description.section(QLatin1Char('/'), 0, 0);
         if (where.isEmpty() || where == QLatin1String("CARDNAME")) {
             text = QStringLiteral("DB$ PutCounter | Defined$ Self | CounterType$ %1 | CounterNum$ %2")
@@ -1063,7 +1081,7 @@ ScriptAbility linkOf(const CostPart &part, const QString &payerText)
         if (who != QLatin1String("You")) {
             text += QStringLiteral(" | Defined$ %1").arg(who);
         }
-    } else if (part.kind == QLatin1String("Behold")) {
+    } else if (classifyCostPart(part).kind == CostPartKind::Behold) {
         // t8-318: one matching card from the payer's hand or one matching permanent they control.
         QString valid = part.selector;
         valid.replace(QLatin1Char(';'), QLatin1Char(','));
@@ -1088,28 +1106,32 @@ ScriptAbility linkOf(const CostPart &part, const QString &payerText)
     } else if (definedCostSource(part.kind)) {
         // t8-318: the source's own mana cost is paid from the pool, so there is no effect link to run.
         return ScriptAbility();
-    } else if (part.kind == QLatin1String("Return") && isTriggeredSourceSelector(part.selector)) {
+    } else if (classifyCostPart(part).kind == CostPartKind::ReturnToHand && isTriggeredSourceSelector(part.selector)) {
         // t5b-cost-trigger: return the object(s) the trigger event names to hand.
         QString defined = part.selector;
         if (defined.startsWith(QLatin1String("Card."))) {
             defined = defined.mid(5);
         }
         text = QStringLiteral("DB$ ChangeZone | Defined$ %1 | Origin$ Battlefield | Destination$ Hand").arg(defined);
-    } else if ((part.kind == QLatin1String("Return") || part.kind == QLatin1String("ExileFromGrave")) &&
+    } else if ((classifyCostPart(part).kind == CostPartKind::ReturnToHand ||
+                classifyCostPart(part).kind == CostPartKind::ExileFromGrave) &&
                isSourceSelector(part.selector)) {
         // t5b-cost-trigger: the source itself goes back to hand or from the graveyard to exile.
-        const bool back = part.kind == QLatin1String("Return");
+        const bool back = classifyCostPart(part).kind == CostPartKind::ReturnToHand;
         text = QStringLiteral("DB$ ChangeZone | Defined$ Self | Origin$ %1 | Destination$ %2")
                    .arg(back ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"),
                         back ? QStringLiteral("Hand") : QStringLiteral("Exile"));
-    } else if (part.kind == QLatin1String("Return") || part.kind == QLatin1String("ExileFromGrave")) {
+    } else if (classifyCostPart(part).kind == CostPartKind::ReturnToHand ||
+               classifyCostPart(part).kind == CostPartKind::ExileFromGrave ||
+               classifyCostPart(part).kind == CostPartKind::Exile) {
         // The payer picks exactly N of their own cards (Mandatory$ keeps the pick from being short).
-        const bool back = part.kind == QLatin1String("Return");
+        const bool back = classifyCostPart(part).kind == CostPartKind::ReturnToHand;
+        const bool fromBattlefield = back || classifyCostPart(part).kind == CostPartKind::Exile;
         QString type = part.selector;
         type.replace(QLatin1Char(';'), QLatin1Char(','));
         text = QStringLiteral("DB$ ChangeZone | Origin$ %1 | Destination$ %2 | Hidden$ True | Mandatory$ True | "
                               "ChangeType$ %3 | ChangeNum$ %4 | DefinedPlayer$ %5")
-                   .arg(back ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"),
+                   .arg(fromBattlefield ? QStringLiteral("Battlefield") : QStringLiteral("Graveyard"),
                         back ? QStringLiteral("Hand") : QStringLiteral("Exile"), type, amount, who);
     } else if (part.selector == QLatin1String("Hand")) {
         text = QStringLiteral("DB$ Discard | Defined$ %1 | Mode$ Hand").arg(who);
@@ -1168,15 +1190,15 @@ QList<ScriptAbility> UnlessSpec::paymentLinks(int payerId, ForageChoice forage) 
             each.amountText = QString::number(each.amount);
         }
         if (each.amount >= 1 || each.kind == QLatin1String("LifeTotalHalfUp") ||
-            (each.kind == QLatin1String("Sac") && isSourceSelector(each.selector)) ||
-            (each.kind == QLatin1String("Discard") && each.selector == QLatin1String("Hand"))) {
+            (classifyCostPart(each).kind == CostPartKind::Sacrifice && isSourceSelector(each.selector)) ||
+            (classifyCostPart(each).kind == CostPartKind::Discard && each.selector == QLatin1String("Hand"))) {
             if (each.kind == QLatin1String("PutCardToLibFromSameGrave")) {
                 // t8-317: the payer picks the one graveyard both cards come from.
                 links.append(ScriptAbility::parse(
                     QStringLiteral("DB$ ChoosePlayer | Defined$ %1 | Choices$ Player | ChoiceTitle$ Choose a graveyard")
                         .arg(who)));
             }
-            if (each.kind == QLatin1String("GainLife")) {
+            if (classifyCostPart(each).kind == CostPartKind::GainLife) {
                 // t8-317: the payer picks which opponent gains the life.
                 links.append(ScriptAbility::parse(
                     QStringLiteral(
@@ -1185,8 +1207,8 @@ QList<ScriptAbility> UnlessSpec::paymentLinks(int payerId, ForageChoice forage) 
             }
             const QString where = each.description.section(QLatin1Char('/'), 0, 0);
             const bool takesControl = each.kind == QLatin1String("GainControl");
-            const bool counterOnOther = takesControl || (each.kind == QLatin1String("AddCounter") && !where.isEmpty() &&
-                                                         where != QLatin1String("CARDNAME"));
+            const bool counterOnOther = takesControl || (classifyCostPart(each).kind == CostPartKind::AddCounter &&
+                                                         !where.isEmpty() && where != QLatin1String("CARDNAME"));
             // t8-644: a per-counter cost on another permanent is one pick and PutCounter for each counter.
             // t8-319: control of several permanents is one ChooseCard of that many distinct ones (a pick per counter
             // would each be planned against the board before any of them changed hands, so one could repeat).
@@ -1238,13 +1260,13 @@ QString textOf(const CostPart &part)
     bool numeric = false;
     part.amountText.toInt(&numeric);
     const QString number = numeric || part.amount >= 1 ? QString::number(part.amount) : part.amountText;
-    if (part.kind == QLatin1String("PayLife")) {
+    if (classifyCostPart(part).kind == CostPartKind::PayLife) {
         return QStringLiteral("%1 life").arg(number);
     }
     if (part.kind == QLatin1String("LifeTotalHalfUp")) {
         return QStringLiteral("pay half your life, rounded up");
     }
-    if (part.kind == QLatin1String("GainLife")) {
+    if (classifyCostPart(part).kind == CostPartKind::GainLife) {
         return QStringLiteral("%1 gains %2 life")
             .arg(part.selector == QLatin1String("Player.Opponent") || part.selector == QLatin1String("Opponent")
                      ? QStringLiteral("an opponent")
@@ -1254,7 +1276,7 @@ QString textOf(const CostPart &part)
     if (part.kind == QLatin1String("DamageYou")) {
         return QStringLiteral("take %1 damage").arg(number);
     }
-    if (part.kind == QLatin1String("PayEnergy")) {
+    if (classifyCostPart(part).kind == CostPartKind::PayEnergy) {
         return QStringLiteral("pay %1 energy").arg(number);
     }
     if (part.kind == QLatin1String("Blight")) {
@@ -1278,22 +1300,22 @@ QString textOf(const CostPart &part)
     if (part.kind == QLatin1String("Draw")) {
         return QStringLiteral("draw %1 card(s)").arg(number);
     }
-    if (part.kind == QLatin1String("Mill")) {
+    if (classifyCostPart(part).kind == CostPartKind::Mill) {
         return QStringLiteral("mill %1 card(s)").arg(number);
     }
-    if (part.kind == QLatin1String("Reveal")) {
+    if (classifyCostPart(part).kind == CostPartKind::Reveal) {
         return QStringLiteral("reveal %1 %2").arg(number).arg(what);
     }
-    if (part.kind == QLatin1String("tapXType")) {
+    if (classifyCostPart(part).kind == CostPartKind::TapType) {
         return QStringLiteral("tap %1 %2").arg(number).arg(what);
     }
-    if (part.kind == QLatin1String("Sac") && isSourceSelector(part.selector)) {
+    if (classifyCostPart(part).kind == CostPartKind::Sacrifice && isSourceSelector(part.selector)) {
         return QStringLiteral("sacrifice this permanent");
     }
-    if (part.kind == QLatin1String("Sac")) {
+    if (classifyCostPart(part).kind == CostPartKind::Sacrifice) {
         return QStringLiteral("sacrifice %1 %2").arg(number).arg(what);
     }
-    if (part.kind == QLatin1String("SubCounter")) {
+    if (classifyCostPart(part).kind == CostPartKind::SubCounter) {
         return QStringLiteral("remove %1 %2 counter(s) from this permanent").arg(number).arg(part.selector);
     }
     if (part.kind == QLatin1String("RemoveAnyCounter")) {
@@ -1306,7 +1328,7 @@ QString textOf(const CostPart &part)
     if (part.kind == QLatin1String("PutCardToLibFromSameGrave")) {
         return QStringLiteral("put %1 card(s) from one graveyard into their owner's library").arg(number);
     }
-    if (part.kind == QLatin1String("AddCounter")) {
+    if (classifyCostPart(part).kind == CostPartKind::AddCounter) {
         const QString where = part.description.section(QLatin1Char('/'), 0, 0);
         if (where.isEmpty() || where == QLatin1String("CARDNAME")) {
             return QStringLiteral("put %1 %2 counter(s) on this permanent").arg(number).arg(part.selector);
@@ -1333,18 +1355,21 @@ QString textOf(const CostPart &part)
     if (part.kind == QLatin1String("AddMana")) {
         return QStringLiteral("add {%1}").arg(part.selector);
     }
-    if (part.kind == QLatin1String("Behold")) {
+    if (classifyCostPart(part).kind == CostPartKind::Behold) {
         return QStringLiteral("behold %1").arg(what);
     }
     if (const std::optional<DefinedCostSource> priced = definedCostSource(part.kind)) {
         return priced->reduce > 0 ? QStringLiteral("its mana cost reduced by {%1}").arg(priced->reduce)
                                   : QStringLiteral("its mana cost");
     }
-    if (part.kind == QLatin1String("Return")) {
+    if (classifyCostPart(part).kind == CostPartKind::ReturnToHand) {
         return QStringLiteral("return %1 %2 you control to your hand").arg(number).arg(what);
     }
-    if (part.kind == QLatin1String("ExileFromGrave")) {
+    if (classifyCostPart(part).kind == CostPartKind::ExileFromGrave) {
         return QStringLiteral("exile %1 %2 from your graveyard").arg(number).arg(what);
+    }
+    if (classifyCostPart(part).kind == CostPartKind::Exile) {
+        return QStringLiteral("exile %1 %2 you control").arg(number).arg(what);
     }
     if (part.selector == QLatin1String("Hand")) {
         return QStringLiteral("discard your hand");
@@ -1361,8 +1386,8 @@ QString UnlessSpec::partText() const
     for (const CostPart &each : allParts()) {
         if (each.amount >= 1 || UnlessSpec::isVariableAmount(each) || each.kind == QLatin1String("LifeTotalHalfUp") ||
             definedCostSource(each.kind) || each.kind == QLatin1String("Forage") ||
-            (each.kind == QLatin1String("Sac") && isSourceSelector(each.selector)) ||
-            (each.kind == QLatin1String("Discard") && each.selector == QLatin1String("Hand"))) {
+            (classifyCostPart(each).kind == CostPartKind::Sacrifice && isSourceSelector(each.selector)) ||
+            (classifyCostPart(each).kind == CostPartKind::Discard && each.selector == QLatin1String("Hand"))) {
             texts.append(textOf(each));
         }
     }

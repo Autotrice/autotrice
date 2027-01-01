@@ -212,7 +212,7 @@ TEST_F(FaceDownGrantedKeywordsTest, ACloakedFaceDownCreatureHasWardAndGainsGrant
     Server_Card *down = put(players[0], "Test Bear");
     ASSERT_TRUE(down);
     down->setFaceDown(true);
-    down->setCloaked(true);
+    down->setFaceDownBy(FaceDownBy::Cloak);
     EXPECT_EQ(keywordsOf(down), QStringList{QStringLiteral("Ward:2")});
     put(players[0], "Test Banner");
     const QStringList keywords = keywordsOf(down);
@@ -287,6 +287,8 @@ TEST_F(FaceDownGrantedKeywordsTest, AFaceDownDisguiseCreatureHasWardButNotItsOth
     Server_Card *down = put(players[0], "Test Disguiser");
     ASSERT_TRUE(down);
     down->setFaceDown(true);
+    EXPECT_TRUE(keywordsOf(down).isEmpty()) << "the hidden Disguise alone gives nothing";
+    down->setFaceDownBy(FaceDownBy::Disguise);
     EXPECT_EQ(keywordsOf(down), QStringList{QStringLiteral("Ward:2")});
     put(players[0], "Test Banner");
     const QStringList keywords = keywordsOf(down);

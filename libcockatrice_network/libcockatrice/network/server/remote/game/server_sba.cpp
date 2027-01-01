@@ -132,7 +132,7 @@ QString auraHostIllegality(const rules::CardScriptLibrary &library,
     // "This effect doesn't remove this Aura" (White Ward) is counted.
     if (host && protectedFrom(library, host, card, true) == rules::Match::Yes) {
         isProtected = true;
-        return QStringLiteral("is attached to %1, which has protection from it").arg(host->getName());
+        return QStringLiteral("is attached to %1, which has protection from it").arg(effecthandlers::nameOf(host));
     }
     // The effective list: an Animate may have swapped or dropped the printed `Enchant:` (Animate Dead).
     rules::AttachSpec spec;
@@ -204,9 +204,9 @@ QString auraHostIllegality(const rules::CardScriptLibrary &library,
     if (unreadable) {
         return {};
     }
-    return (host || graveHost)
-               ? QStringLiteral("is attached to %1, which it can't enchant").arg((host ? host : graveHost)->getName())
-               : QStringLiteral("is attached to a player it can't enchant");
+    return (host || graveHost) ? QStringLiteral("is attached to %1, which it can't enchant")
+                                     .arg(effecthandlers::nameOf(host ? host : graveHost))
+                               : QStringLiteral("is attached to a player it can't enchant");
 }
 
 /// A bestowed Aura whose host leaves stays on the battlefield as a creature (CR 702.103f); a Bestow card that was
@@ -223,7 +223,7 @@ bool hasBestow(const rules::CardFace &face)
 
 QString cardLabel(const Server_Card *card)
 {
-    return card->getName();
+    return effecthandlers::nameOf(card);
 }
 
 /// Keywords (lower case, by prefix) that put counters on a card as it enters, replace how it enters, or change its

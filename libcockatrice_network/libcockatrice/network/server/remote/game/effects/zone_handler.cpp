@@ -7119,21 +7119,18 @@ static bool exilesUnrecorded(const rules::CardFace *face, bool costExilesRecorde
 
 int effecthandlers::costPickParts(const rules::Cost &paid)
 {
+    using K = rules::CostPartKind;
     int count = 0;
     for (const rules::CostPart &part : paid.parts) {
-        if (part.kind == QLatin1String("Reveal") || part.kind == QLatin1String("Behold")) {
+        const K kind = rules::classifyCostPart(part).kind;
+        if (kind == K::Reveal || kind == K::Behold) {
             // Only one the server can ask for; another (`Reveal<X/Card.White>`) is left to the player.
             rules::AltCostPick readable;
             QStringList unread;
             count += rules::AltCostPick::fromAbilityCostPart(part, readable, unread) ? 1 : 0;
             continue;
         }
-        count += (part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Discard") ||
-                  part.kind == QLatin1String("Return") || part.kind == QLatin1String("Exile") ||
-                  part.kind == QLatin1String("ExileFromGrave") || part.kind == QLatin1String("ExileFromHand") ||
-                  part.kind == QLatin1String("tapXType") || part.kind == QLatin1String("Unattach"))
-                     ? 1
-                     : 0;
+        count += rules::isPickCostKind(kind) ? 1 : 0;
     }
     return count;
 }

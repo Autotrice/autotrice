@@ -91,10 +91,14 @@ const char *kScripts[][2] = {
     {"blue", "Name:Test Blue Card\nManaCost:U\nTypes:Instant\nA:SP$ Draw | NumCards$ 1\n"},
     {"sacalt", "Name:Test Sac\nManaCost:2 R\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
                "EffectZone$ All | Cost$ Sac<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
+    {"revpick", "Name:Test Reveal Pick\nManaCost:2 R\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
+                "EffectZone$ All | Cost$ Reveal<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
+    {"behpick", "Name:Test Behold Pick\nManaCost:2 R\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
+                "EffectZone$ All | Cost$ Behold<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
     {"retalt", "Name:Test Return\nManaCost:2 R\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
                "EffectZone$ All | Cost$ R Return<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
     {"revealalt", "Name:Test Reveal Alt\nManaCost:2 R\nTypes:Instant\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
-                  "EffectZone$ All | Cost$ Reveal<1/Creature> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
+                  "EffectZone$ All | Cost$ Reveal<2/SameColor> | Description$ x\nA:SP$ Draw | NumCards$ 1\n"},
     {"kick", "Name:Test Kick\nManaCost:2 G\nTypes:Instant\nK:Kicker:1\nS:Mode$ AlternativeCost | ValidSA$ Spell.Self | "
              "EffectZone$ All | Cost$ G\nA:SP$ Draw | NumCards$ 1\n"},
     // ALT-COST-DESC: StackDescription$ is Forge's text for the stack, not a part of the cost.
@@ -232,6 +236,8 @@ std::string makeDeck()
                              "Test Sac",
                              "Test Return",
                              "Test Reveal Alt",
+                             "Test Reveal Pick",
+                             "Test Behold Pick",
                              "Force of Vigor",
                              "Fierce Guardianship",
                              "Deadly Rollick",
@@ -1065,6 +1071,50 @@ TEST_F(AltCostTest, ReturnPaysItsManaAndSendsThePermanentToHand)
     EXPECT_EQ(undoMana(p, ges), Response::RespOk);
     EXPECT_NE(zone(p, ZoneNames::TABLE)->getCard(bear->getId()), nullptr);
     EXPECT_EQ(pool(p, "r"), 1);
+}
+
+TEST_F(AltCostTest, ARevealAlternativeCostShowsTheCardAndCastsTheSpell)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    CAST(spell, "Test Reveal Pick", p);
+    GameEventStorage ges;
+    Paid asked = pay(p, spell, ges, Pay{.alt = true});
+    EXPECT_FALSE(asked.hasIssueContaining("alt-cost:unreadable"));
+    const PendingResolve *prompt = game->getPendingResolve();
+    ASSERT_NE(prompt, nullptr);
+    ASSERT_EQ(prompt->spec.options.size(), 1);
+    EXPECT_EQ(prompt->spec.options.first().cardId, bear->getId());
+    answer(p, 0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_NE(zone(p, ZoneNames::HAND)->getCard(bear->getId()), nullptr) << "a shown card stays in hand";
+    ASSERT_TRUE(spell->getPaidRevealed().has_value());
+    ASSERT_EQ(spell->getPaidRevealed()->size(), 1);
+    EXPECT_EQ(spell->getPaidRevealed()->first().name, QStringLiteral("Test Bear"));
+}
+
+TEST_F(AltCostTest, ABeholdAlternativeCostShowsTheCardAndCastsTheSpell)
+{
+    startGame();
+    Server_Player *p = players[0];
+    Server_Card *bear = put(p, "Test Bear", ZoneNames::HAND);
+    ASSERT_NE(bear, nullptr);
+    CAST(spell, "Test Behold Pick", p);
+    GameEventStorage ges;
+    Paid asked = pay(p, spell, ges, Pay{.alt = true});
+    EXPECT_FALSE(asked.hasIssueContaining("alt-cost:unreadable"));
+    const PendingResolve *prompt = game->getPendingResolve();
+    ASSERT_NE(prompt, nullptr);
+    ASSERT_EQ(prompt->spec.options.size(), 1);
+    EXPECT_EQ(prompt->spec.options.first().cardId, bear->getId());
+    answer(p, 0);
+    EXPECT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_NE(zone(p, ZoneNames::HAND)->getCard(bear->getId()), nullptr) << "a beheld card stays in hand";
+    ASSERT_TRUE(spell->getPaidRevealed().has_value());
+    ASSERT_EQ(spell->getPaidRevealed()->size(), 1);
+    EXPECT_EQ(spell->getPaidRevealed()->first().name, QStringLiteral("Test Bear"));
 }
 
 TEST_F(AltCostTest, SacrificeWithNoCreatureIsRefused)

@@ -1540,6 +1540,15 @@ Server_Card *Server_AbstractPlayer::processMoveCard(GameEventStorage &ges,
         bool sourceHiddenToOthers = card->getFaceDown() || (startzone->getType() != ServerInfo_Zone::PublicZone);
 
         card->setFaceDown(faceDown);
+        if (faceDown && startzone->getName() == ZoneNames::STACK && targetzone->getName() == ZoneNames::TABLE) {
+            // CR 702.168a: a face-down spell of a card with Disguise was cast for its disguise cost. A card put on the
+            // battlefield any other way was not, and is not asked.
+            const rules::CardScriptLibrary *library =
+                game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
+            if (library && hasDisguise(*library, card)) {
+                card->setFaceDownBy(FaceDownBy::Disguise);
+            }
+        }
 
         enqueueMoveCardEvents(ges, playerId, startzone, targetzone, card, oldCardId, position, sourceBeingLookedAt,
                               sourceKnownToPlayer, targetHiddenToOthers, sourceHiddenToOthers, newX, yCoord, faceDown);
@@ -2696,8 +2705,6 @@ Server_AbstractPlayer::cmdFlipCard(const Command_FlipCard &cmd, ResponseContaine
     card->setFaceDown(faceDown);
     if (!faceDown) {
         card->setPtOverride(false);
-    } else {
-        card->setCloaked(false); // #1986: turned face down by hand, it is not cloaked (no ward {2}, CR 701.58)
     }
     card->setManualPtDelta(0, 0); // #1212: a hand adjustment belonged to the face that was showing
     if (faceDown && card->isTempCopy()) {

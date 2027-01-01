@@ -223,6 +223,7 @@ struct ManaRecord
     /// PayCost (KW-MORPH): the payment turned permanent `cardId` on the payer's battlefield face up (Command_FlipCard
     /// pay_cost); undoing it turns the permanent face down again, while it is still face up there.
     bool turnedUpRecorded = false;
+    FaceDownBy faceDownByBefore = FaceDownBy::Other; ///< how it had come to be face down, for that undo
     /// PayCost (ROOM-UNLOCK): the payment unlocked `unlockedDoor` of Room `cardId`; undoing it locks only that door
     /// again (keeping doors unlocked later) and restores the resulting face, while the door is still open.
     bool unlockedRecorded = false;
