@@ -11,7 +11,6 @@
 
 #include <algorithm>
 #include <functional>
-#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/cant_target.h>
 #include <libcockatrice/rules/card_script.h>
@@ -20,6 +19,7 @@
 #include <libcockatrice/rules/protection_spec.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/target_spec.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace serverrules

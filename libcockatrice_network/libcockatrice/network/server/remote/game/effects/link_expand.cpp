@@ -365,8 +365,9 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             return false;
         }
         const QString zoneWord = linkSpec.zone().trimmed();
-        const QString zoneName = zoneWord.isEmpty() ? QString::fromLatin1(ZoneNames::TABLE)
-                                                    : rules::forgeZoneToServerZoneIn(zoneWord, {"Battlefield", "Graveyard"});
+        const QString zoneName = zoneWord.isEmpty()
+                                     ? QString::fromLatin1(ZoneNames::TABLE)
+                                     : rules::forgeZoneToServerZoneIn(zoneWord, {"Battlefield", "Graveyard"});
         if (zoneName.isEmpty()) {
             why = QStringLiteral("this vote reads cards from a zone the server does not read; resolve it by hand");
             return false;

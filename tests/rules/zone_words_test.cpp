@@ -1,5 +1,5 @@
-// The one zone-word table (zone_words.h): every Forge-word to server-zone mapper reads it, so these pin that the mappers
-// agree and that a site's own fallback only answers for a word the table lacks.
+// The one zone-word table (zone_words.h): every Forge-word to server-zone mapper reads it, so these pin that the
+// mappers agree and that a site's own fallback only answers for a word the table lacks.
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/zone_move_spec.h>

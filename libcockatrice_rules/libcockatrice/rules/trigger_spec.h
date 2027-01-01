@@ -5,12 +5,12 @@
 
 #include "card_script.h"
 #include "static_condition.h"
-#include "zone_words.h"
 #include "trigger_attacks.h"
 #include "trigger_self_state.h"
 #include "trigger_spellcast.h"
 #include "triggers/damage_done.h"
 #include "valid_selector.h"
+#include "zone_words.h"
 
 #include <QStringList>
 

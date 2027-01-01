@@ -23,8 +23,9 @@ QString makeCardZone(const QString &forgeZone)
 {
     // The zones a conjured card can be made in, named by the shared zone-word reader (ZoneMoveSpec): the server's
     // make_card_handler knows these five and nothing else.
-    static const QStringList conjurable = {QString::fromLatin1(ZoneNames::HAND), QString::fromLatin1(ZoneNames::GRAVE), QString::fromLatin1(ZoneNames::EXILE),
-                                           QString::fromLatin1(ZoneNames::TABLE), QString::fromLatin1(ZoneNames::DECK)};
+    static const QStringList conjurable = {QString::fromLatin1(ZoneNames::HAND), QString::fromLatin1(ZoneNames::GRAVE),
+                                           QString::fromLatin1(ZoneNames::EXILE), QString::fromLatin1(ZoneNames::TABLE),
+                                           QString::fromLatin1(ZoneNames::DECK)};
     const QString zone = ZoneMoveSpec::serverZoneName(forgeZone);
     return conjurable.contains(zone) ? zone : QString();
 }

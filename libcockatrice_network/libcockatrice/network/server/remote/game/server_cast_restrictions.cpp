@@ -16,7 +16,6 @@
 #include "server_rules_support.h"
 
 #include <functional>
-#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/card_script.h>
@@ -28,6 +27,7 @@
 #include <libcockatrice/rules/spell_ability_selector.h>
 #include <libcockatrice/rules/static_condition.h>
 #include <libcockatrice/rules/turn_history.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace serverrules

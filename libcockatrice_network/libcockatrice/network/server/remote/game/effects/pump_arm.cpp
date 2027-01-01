@@ -260,7 +260,8 @@ QString planPumpArm(PlanArmContext &arm,
     const bool perpetual = linkSpec.duration().trimmed() == QLatin1String("Perpetual");
     QStringList pumpZones;
     for (const QString &zone : rules::splitTrimmed(linkSpec.pumpZone(), QLatin1Char(','))) {
-        const QString named = rules::forgeZoneToServerZoneIn(zone, {"Battlefield", "Hand", "Graveyard", "Exile", "Library", "Stack"});
+        const QString named =
+            rules::forgeZoneToServerZoneIn(zone, {"Battlefield", "Hand", "Graveyard", "Exile", "Library", "Stack"});
         if (!named.isEmpty()) {
             pumpZones.append(named);
         } else if (zone == QLatin1String("All")) {

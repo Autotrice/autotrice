@@ -3,12 +3,12 @@
 #ifndef COCKATRICE_RULES_RULES_PRIMITIVES_H
 #define COCKATRICE_RULES_RULES_PRIMITIVES_H
 
+#include "zone_words.h"
+
 #include <QChar>
 #include <QHash>
 #include <QString>
 #include <QStringList>
-#include "zone_words.h"
-
 #include <initializer_list>
 
 /**

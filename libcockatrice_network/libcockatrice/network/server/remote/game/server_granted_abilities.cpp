@@ -16,7 +16,6 @@
 #include <QMap>
 #include <QSet>
 #include <algorithm>
-#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/rules/ability_facts.h>
 #include <libcockatrice/rules/ability_grant.h>
 #include <libcockatrice/rules/attach_spec.h>
@@ -29,6 +28,7 @@
 #include <libcockatrice/rules/link_specs/granted_abilities_link_spec.h>
 #include <libcockatrice/rules/mana_ability.h>
 #include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/zone_words.h>
 #include <libcockatrice/utility/zone_names.h>
 #include <map>
 #include <memory>

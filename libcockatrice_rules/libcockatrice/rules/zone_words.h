@@ -15,8 +15,8 @@ struct Entry
     const char *server;
 };
 inline constexpr Entry kEntries[] = {
-    {"Battlefield", ZoneNames::TABLE}, {"Graveyard", ZoneNames::GRAVE}, {"Exile", ZoneNames::EXILE},
-    {"Hand", ZoneNames::HAND},         {"Library", ZoneNames::DECK},    {"Stack", ZoneNames::STACK},
+    {"Battlefield", ZoneNames::TABLE}, {"Graveyard", ZoneNames::GRAVE},     {"Exile", ZoneNames::EXILE},
+    {"Hand", ZoneNames::HAND},         {"Library", ZoneNames::DECK},        {"Stack", ZoneNames::STACK},
     {"Command", ZoneNames::COMMAND},   {"Sideboard", ZoneNames::SIDEBOARD},
 };
 } // namespace zonewords
