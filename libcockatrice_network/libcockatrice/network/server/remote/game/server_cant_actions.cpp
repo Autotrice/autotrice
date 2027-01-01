@@ -39,25 +39,20 @@ bool anyStatic(Server_Game *game,
         return false;
     }
     BoardEvalScope evalScope(game, library);
-    for (Server_Player *controller : livePlayers(game)) {
-        const Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE, nullptr);
-        if (!table) {
-            continue;
-        }
-        for (const Server_Card *card : table->getCards()) {
-            if (card->getFaceDown() || card->isOfferedTrigger() || !exists(card)) {
+    // The scope's static index lists every face-up permanent printing a static line (#4654), so a board of
+    // vanilla permanents costs nothing here.
+    if (const BoardEvalCache *index = scopeStaticIndex(game, library)) {
+        for (const BoardEvalCache::StaticCardRef &ref : index->cardsWithStatics) {
+            // The index only narrows which cards are looked at; each is rechecked as the full scan did.
+            if (ref.card->getFaceDown() || ref.card->isOfferedTrigger() || !exists(ref.card)) {
                 continue;
             }
-            const rules::CardFace *printed = textBoxFaceOf(library, card);
-            if (!printed || printed->statics.isEmpty()) {
-                continue;
-            }
-            const rules::CardFace *face = faceOf(library, card);
+            const rules::CardFace *face = faceOf(library, ref.card);
             if (!face) {
                 continue;
             }
             for (const rules::ScriptAbility &ability : face->statics) {
-                if (visit(ability, *face, controller, card, nullptr)) {
+                if (visit(ability, *face, ref.player, ref.card, nullptr)) {
                     return true;
                 }
             }

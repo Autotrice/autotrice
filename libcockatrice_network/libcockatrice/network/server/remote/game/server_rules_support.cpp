@@ -6220,7 +6220,7 @@ void fillBoardPowerExtremes(rules::BoardView &board)
     apply(board.oppExiles);
 }
 
-/// What counts can see from @p source's side of the table. Face-down permanents carry no types.
+/// buildBoardShared for a board read on behalf of @p game: `yourTurn` follows @p game's active player.
 std::shared_ptr<const rules::BoardView> buildBoardSharedForGame(Server_Game *game,
                                                                 const QList<Server_Player *> &players,
                                                                 const rules::CardScriptLibrary &library,
@@ -6238,6 +6238,7 @@ std::shared_ptr<const rules::BoardView> buildBoardSharedForGame(Server_Game *gam
     return copy;
 }
 
+/// What counts can see from @p source's side of the table. Face-down permanents carry no types.
 std::shared_ptr<const rules::BoardView> buildBoardShared(const QList<Server_Player *> &players,
                                                          const rules::CardScriptLibrary &library,
                                                          const Server_Player *controller,

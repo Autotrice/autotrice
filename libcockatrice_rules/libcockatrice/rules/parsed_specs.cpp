@@ -77,12 +77,14 @@ std::shared_ptr<const ParsedSpecs> build(const CardFace &face)
         fresh->typeGrants.reserve(staticCount);
         fresh->ptStatics.reserve(staticCount);
         fresh->colorStatics.reserve(staticCount);
+        fresh->lifeStatics.reserve(staticCount);
         fresh->keywordGrantsPlain.reserve(staticCount);
         fresh->keywordGrantsBattlefield.reserve(staticCount);
         fresh->loseAbilities.reserve(staticCount);
         fresh->abilityChanges.reserve(staticCount);
         for (const ScriptAbility &s : face.statics) {
             fresh->abilityChanges.append(AbilityChangeSpec::of(face, s));
+            fresh->lifeStatics.append(LifeStatic::parse(s));
             if (s.kind == QLatin1String("Mode") && s.api == QLatin1String("Continuous")) {
                 fresh->typeGrants.append(TypeGrant::parse(s, face.svars));
                 fresh->ptStatics.append(PtStatic::parse(s, face.svars));
@@ -166,6 +168,12 @@ ColorStatic cachedColorStatic(const CardFace &face, const ScriptAbility &line)
 {
     const int index = indexInOrEqual(face.statics, line);
     return index >= 0 ? parsedSpecsPtr(face)->colorStatics.at(index) : ColorStatic::parse(line, face.svars);
+}
+
+LifeStatic cachedLifeStatic(const CardFace &face, const ScriptAbility &line)
+{
+    const int index = indexInOrEqual(face.statics, line);
+    return index >= 0 ? parsedSpecsPtr(face)->lifeStatics.at(index) : LifeStatic::parse(line);
 }
 
 KeywordGrant cachedKeywordGrant(const CardFace &face, const ScriptAbility &line, bool battlefieldStatic)
