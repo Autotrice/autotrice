@@ -84,6 +84,11 @@ bool changeCounter(Server_AbstractPlayer *controller,
     if (!table || table->getCard(card->getId()) != card) {
         return false;
     }
+    if (delta < 0) {
+        // A removal has one chokepoint (it also records the undo step, with the zone for a card outside the battlefield).
+        effecthandlers::removeCounters(ges, controller, table, card, type, -delta, &undoSteps);
+        return true;
+    }
     const int counterId = card->counterIdForType(type);
     const int before = card->getCounter(counterId);
     if (zoneName != QLatin1String(ZoneNames::TABLE)) {

@@ -3988,6 +3988,15 @@ QString runResolveSegment(SegmentContext &seg,
                 }
                 const int counterId = step.card->counterIdForType(step.counterType);
                 const int before = step.card->getCounter(counterId);
+                if (step.amount < 0) {
+                    // A removal has one chokepoint, on the battlefield or in exile / a graveyard alike.
+                    Server_CardZone *cardZone = step.card->getZone();
+                    if (cardZone && cardZone->getPlayer() == step.controller) {
+                        effecthandlers::removeCounters(ges, step.controller, cardZone, step.card, step.counterType,
+                                                       -step.amount, &record.steps);
+                    }
+                    break;
+                }
                 if (Server_CardZone *cardZone = step.card->getZone();
                     cardZone && cardZone->getName() != QLatin1String(ZoneNames::TABLE)) {
                     // KW-SUSPEND / L6c: a card in exile or a graveyard (no coordinates, so no client command): set it

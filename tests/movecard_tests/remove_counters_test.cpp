@@ -197,6 +197,25 @@ TEST_F(RemoveCountersTest, UndoingTheStepPutsTheCountersBack)
     EXPECT_EQ(held(beast, "P1P1"), 4);
 }
 
+TEST_F(RemoveCountersTest, UndoingARemovalFromExileFindsTheCardThere)
+{
+    Server_Card *beast = place(players[0], "Test Beast", ZoneNames::EXILE);
+    ASSERT_NE(beast, nullptr);
+    Server_CardZone *exile = zone(players[0], ZoneNames::EXILE);
+    give(players[0], exile, beast, "TIME", 3);
+
+    GameEventStorage ges;
+    ResolveRecord record;
+    record.noSpell = true;
+    record.casterPlayerId = players[0]->getPlayerId();
+    EXPECT_EQ(effecthandlers::removeCounters(ges, players[0], exile, beast, "TIME", 2, &record.steps), 2);
+    ASSERT_EQ(held(beast, "TIME"), 1);
+    ASSERT_EQ(record.steps.size(), 1);
+    EXPECT_EQ(record.steps[0].counterZone, QString(ZoneNames::EXILE));
+    EXPECT_TRUE(CardEffectResolver::undo(game, record, ges).isEmpty());
+    EXPECT_EQ(held(beast, "TIME"), 3);
+}
+
 TEST_F(RemoveCountersTest, TheLastTimeCounterOffersTheSuspendCastAndAnEarlierOneDoesNot)
 {
     Server_Card *beast = place(players[0], "Test Beast", ZoneNames::EXILE);
