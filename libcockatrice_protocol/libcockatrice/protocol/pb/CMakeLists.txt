@@ -263,6 +263,7 @@ set(PROTO_FILES
     serverinfo_arrow.proto
     serverinfo_ban.proto
     serverinfo_card.proto
+    serverinfo_card_mana.proto
     serverinfo_combat.proto
     serverinfo_combat_assignment.proto
     serverinfo_mana_pool.proto

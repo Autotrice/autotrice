@@ -1375,6 +1375,35 @@ TEST_F(RulesRecomputePerfTest, MassTokenCreationLatency)
     }
 }
 
+// web#854: the mana summaries of 800 permanents, half of them mana sources: a recompute that changes nothing sends
+// nothing and stays within the limit above.
+TEST_F(RulesRecomputePerfTest, ManaSummariesOnAnEightHundredPermanentBoard)
+{
+    // Put straight onto the battlefield: 800 moves would each recompute the board, and an established board has no
+    // summoning-sick creatures.
+    const QStringList names{QStringLiteral("Test Forest"), QStringLiteral("Test Mana Elf"), QStringLiteral("Test Bear"),
+                            QStringLiteral("Test Bear")};
+    for (int p = 0; p < 4; ++p) {
+        Server_CardZone *table = zone(players[p], ZoneNames::TABLE);
+        for (int i = 0; i < 200; ++i) {
+            table->insertCard(new Server_Card({names[i % 4], QString()}, players[p]->newCardId(), 0, 0), i * 3, 0);
+        }
+    }
+    GameEventStorage settle;
+    game->recomputeStatics(settle);
+    GameEventStorage quiet;
+    const auto start = std::chrono::steady_clock::now();
+    game->recomputeStatics(quiet);
+    const double quietMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    for (const auto *item : quiet.getGameEventList()) {
+        EXPECT_FALSE(item->getGameEvent().HasExtension(Event_CardEffectsChanged::ext));
+    }
+    std::cerr << "[PERF] 800 permanents, 400 mana sources, quiet recompute: " << quietMs << " ms" << std::endl;
+    if (kTimeAndSizeHold) {
+        EXPECT_LT(quietMs, 500.0); // ten times the board of CardEffectsEventOnALargeBoard
+    }
+}
+
 // Event_CardEffectsChanged: with many tokens, four devotion gods and keyword lords, a recompute that changes nothing
 // sends nothing, a pump on every creature sends each changed card once, and both stay within the limits above.
 TEST_F(RulesRecomputePerfTest, CardEffectsEventOnALargeBoard)

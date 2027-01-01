@@ -12,6 +12,7 @@
 #include "server_game.h"
 #include "server_granted_abilities.h"
 #include "server_lost_abilities.h"
+#include "server_mana.h"
 #include "server_play_permissions.h"
 #include "server_player.h"
 #include "server_rules_support.h"
@@ -1521,7 +1522,10 @@ void syncCardEffects(Server_Game *game, const rules::CardScriptLibrary &library,
     // ATTACK-REQ (#4306): the goaded_by / must_attack markers, computed in one pass over the board.
     const QHash<const Server_Card *, AttackRequirementMarker> markers = attackRequirementMarkers(game, library);
     Event_CardEffectsChanged event;
-    for (const Server_Player *player : serverrules::livePlayers(game)) {
+    const bool automate = game->getAutomateCardEffects();
+    serverrules::BoardEvalScope evalScope(game, library);
+    for (Server_Player *player : serverrules::livePlayers(game)) {
+        const ManaTapper tapper(game, player, library);
         const int playerId = player->getPlayerId();
         const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
         for (Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
@@ -1534,7 +1538,16 @@ void syncCardEffects(Server_Game *game, const rules::CardScriptLibrary &library,
             const QStringList goadedBy = hidden ? QStringList() : marker.goadedBy;
             const bool mustAttack = hidden ? false : marker.mustAttack;
             card->setAttackRequirementMarker(goadedBy, mustAttack);
-            if (!card->noteEffectsReported(eotBuffs, keywords, goadedBy, mustAttack) || !ges) {
+            const bool tellsMana = automate && !hidden;
+            const ManaSummary mana = tellsMana ? tapper.summary(card) : ManaSummary();
+            // Both are noted, so no short circuit.
+            bool changedSinceTold = card->noteEffectsReported(eotBuffs, keywords, goadedBy, mustAttack);
+            if (tellsMana) {
+                changedSinceTold = card->noteManaReported(mana) || changedSinceTold;
+            } else {
+                card->forgetManaReported();
+            }
+            if (!changedSinceTold || !ges) {
                 continue;
             }
             auto *changed = event.add_cards();
@@ -1551,6 +1564,9 @@ void syncCardEffects(Server_Game *game, const rules::CardScriptLibrary &library,
             }
             if (mustAttack) {
                 changed->set_must_attack(true);
+            }
+            if (tellsMana) {
+                mana.fillProto(changed->mutable_mana());
             }
         }
     }

@@ -333,6 +333,8 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     attackMustAttack = false;
     attackGoadedByReported.clear();
     attackMustAttackReported = false;
+    manaReported = {};
+    manaReportedValid = false;
     doesntUntapOnce = false;
     damage = 0;
     activeFace.clear();
@@ -634,6 +636,8 @@ void CardRulesState::restore(const CardRulesState &snap)
     const bool liveAttackMustAttack = attackMustAttack;
     const QStringList liveAttackGoadedByReported = attackGoadedByReported;
     const bool liveAttackMustAttackReported = attackMustAttackReported;
+    const ManaSummary liveManaReported = manaReported;
+    const bool liveManaReportedValid = manaReportedValid;
     const int liveDamage = damage;
     const bool liveResolving = resolving;
     const bool livePhasedOut = phasedOut; // an undo never changes whether a permanent exists
@@ -653,6 +657,8 @@ void CardRulesState::restore(const CardRulesState &snap)
     attackMustAttack = liveAttackMustAttack;
     attackGoadedByReported = liveAttackGoadedByReported;
     attackMustAttackReported = liveAttackMustAttackReported;
+    manaReported = liveManaReported;
+    manaReportedValid = liveManaReportedValid;
     damage = liveDamage;
     resolving = liveResolving;
 }
@@ -702,6 +708,7 @@ void Server_Card::resetOnZoneChange(const QString &fromZone, const QString &toZo
     }
     rules.resetOnZoneChange(fromZone, toZone);
     if (toZone != ZoneNames::TABLE) {
+        forgetManaReported();
         lastTablePlayerId = -1;
     }
     // CURSE-ATTACH: the same condition the caller clears parentCard under (a move within the same zone name, such as
@@ -1354,6 +1361,9 @@ void Server_Card::getInfo(ServerInfo_Card *info, bool revealFaceDown, bool knows
                 if (const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary()) {
                     for (const QString &keyword : shownGrantedKeywords(game, *library, this)) {
                         info->add_granted_keywords(keyword.toStdString());
+                    }
+                    if (rules.manaReportedValid) {
+                        rules.manaReported.fillProto(info->mutable_mana());
                     }
                     // Haste from the script, until-end-of-turn grants and statics (the combat keyword list).
                     const QStringList keywords = combatKeywordsOf(*library, this, nullptr);

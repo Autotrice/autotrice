@@ -1,5 +1,6 @@
 syntax = "proto2";
 import "game_event.proto";
+import "serverinfo_card_mana.proto";
 
 // Automated card effects: what a client shows as applied to a permanent changed. Lists only the battlefield cards whose
 // values differ from what clients were last told, each with its whole new values; a card that is not listed is
@@ -25,6 +26,8 @@ message Event_CardEffectsChanged {
         repeated string goaded_by = 5;
         // see ServerInfo_Card.must_attack; omitted: false
         optional bool must_attack = 6;
+        // see ServerInfo_Card.mana; set on every entry for a face-up card while card effects are automated
+        optional ServerInfo_CardMana mana = 7;
     }
 
     repeated CardEffects cards = 1;

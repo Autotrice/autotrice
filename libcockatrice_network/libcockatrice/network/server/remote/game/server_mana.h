@@ -1,6 +1,7 @@
 #ifndef SERVER_MANA_H
 #define SERVER_MANA_H
 
+#include "mana_summary.h"
 #include "server_card_effects.h"
 
 #include <QList>
@@ -424,6 +425,7 @@ struct ManaTapResult
         Refused,     ///< nothing changed; `reason` says why
     } status = Refused;
     bool unsupported = false; ///< Refused because the server does not model it (the client may fall back)
+    ManaRefusal refusal = ManaRefusal::Other; ///< Refused: the kind of reason (web#854)
     QString reason;
     QStringList options;                     ///< letters to choose each mana from
     QList<ManaChoiceOption> detailedOptions; ///< per-option ability index and secondary effects (NeedsChoice)
@@ -481,10 +483,18 @@ public:
                       const QString &abilityKey = QString()) const;
 
     /// What tap() would do, changing nothing. Done means apply() can make it happen.
-    ManaTapResult
-    check(Server_Card *card, int abilityIndex, const QStringList &choice, const QString &abilityKey = QString()) const;
+    /// @p gatesOnly (summary()): only answer whether the ability may be activated. It stops before what it adds is
+    /// worked out, and doesn't refuse because @p card is (un)tapped or the pool can't pay the ability's mana cost now.
+    ManaTapResult check(Server_Card *card,
+                        int abilityIndex,
+                        const QStringList &choice,
+                        const QString &abilityKey = QString(),
+                        bool gatesOnly = false) const;
     /// Evaluates all activatable mana abilities on @p card when no specific abilityIndex was chosen.
     ManaTapResult checkAny(Server_Card *card, const QStringList &choice) const;
+    /// web#854: every mana ability of @p card as clients are told it, the free ones first, whether or not it is
+    /// tapped. Empty unless card effects are automated and @p card is a face-up permanent on the battlefield.
+    ManaSummary summary(Server_Card *card) const;
     /// KW-CONVOKE (CR 702.51): an untapped creature the player controls, tapped to pay {1} or one mana of its colour.
     /// @p letter is the pool type the payment gets (`WUBRG`, or `C` for a colourless creature); null: the server picks,
     /// taking the first of @p preferred the creature can pay. Done means it can be tapped.

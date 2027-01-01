@@ -22,6 +22,7 @@
 
 #include "copy_origin_ptr.h"
 #include "effect_duration.h"
+#include "mana_summary.h"
 #include "remembered_object.h"
 #include "server_arrowtarget.h"
 
@@ -317,6 +318,11 @@ struct CardRulesState
     bool attackMustAttack = false;
     QStringList attackGoadedByReported;
     bool attackMustAttackReported = false;
+    /// web#854: the mana summary clients were last told (ServerInfo_Card.mana, Event_CardEffectsChanged);
+    /// manaReportedValid false: they were told none. Derived from the board by syncCardEffects. Z: any reset, leaving
+    /// the battlefield, turning face down; R: mana; U: kept live.
+    ManaSummary manaReported;
+    bool manaReportedValid = false;
     /// Damage marked this turn. Z: any reset; R: damage; U: no, kept live (restoreCardState re-sends it as an attribute
     /// event).
     int damage = 0;
@@ -3015,6 +3021,14 @@ public:
                              const QStringList &grantedKeywords,
                              const QStringList &goadedBy,
                              bool mustAttack);
+    /// Notes the mana summary clients are told; false when they were told the same before.
+    bool noteManaReported(const ManaSummary &mana);
+    /// Clients hold no mana summary for this card (it left the battlefield or is face down).
+    void forgetManaReported()
+    {
+        rules.manaReported = {};
+        rules.manaReportedValid = false;
+    }
     quint64 getControlStamp() const
     {
         return rules.controlStamp;
