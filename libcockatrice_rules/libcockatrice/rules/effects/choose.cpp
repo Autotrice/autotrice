@@ -812,7 +812,7 @@ static bool isEnterGraveyardExile(const ScriptAbility &link)
         !is("RememberChanged", "True") || !is("Mandatory", "True")) {
         return false;
     }
-    // Card types only, each restricted to cards you own: the server reads your graveyard alone.
+    // Card types only, each restricted to cards you own.
     static const QRegularExpression ownCard(
         QStringLiteral("^(Card|Artifact|Creature|Enchantment|Instant|Land|Planeswalker|Sorcery)\\.YouOwn$"));
     const QStringList alternatives = link.param(QStringLiteral("ChangeType")).trimmed().split(QLatin1Char(','));

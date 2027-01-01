@@ -111,6 +111,9 @@ bool amountOf(const rules::ScriptAbility &link,
               int *out,
               const QString &fallback = {});
 
+/// The SVars @p ctx reads: its own, or those of the resolving spell's printed face. Null without a script.
+const QMap<QString, QString> *svarsOf(const EffectPlanContext &ctx);
+
 /// Evaluates an amount string (plain integer, SVar name such as "X", or Count$ expression) against @p ctx.
 bool evalAmount(const QString &text,
                 const EffectPlanContext &ctx,
