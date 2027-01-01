@@ -344,9 +344,6 @@ public:
                 effecthandlers::removeCounters(ges, entry.controller, table, entry.card, counterId,
                                                number < 0 ? before : number, &undoSteps);
             }
-                effecthandlers::removeCounters(ges, entry.controller, table, entry.card, type,
-                                               number < 0 ? before : number, &undoSteps);
-            }
         }
     }
 
