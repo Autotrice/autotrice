@@ -1,0 +1,45 @@
+syntax = "proto2";
+
+// What a battlefield permanent can add, as the server's mana rules see it. Sent only in games with
+// automated card effects, and only for face-up permanents on the battlefield.
+//
+// The summary ignores the mana pool: mana abilities may be activated while paying for one another (CR 605.3a), so an
+// ability with its own mana cost reads `refusal = NONE` even while the pool can't pay it. A client must check
+// `mana_cost` itself before offering it.
+message ServerInfo_CardMana {
+    enum Refusal {
+        NONE = 0;            // activatable now (ignoring whether the card is tapped, and the pool: see mana_cost)
+        SUMMONING_SICK = 1;  // {T} ability on a creature without haste that came under control this turn
+        CONDITION_FALSE = 2; // the ability's condition does not hold (e.g. "Activate only if you control ...")
+        CANNOT_PAY = 3;      // the non-tap part of the cost can't be paid now (no sacrifice candidate, not enough life,
+                             // ...)
+        LIMIT_REACHED = 4;   // activation limit for this turn used up
+        WRONG_TIME = 5;      // sorcery-speed or phase-limited ability outside its window
+        OTHER = 6;           // any other refusal the server's mana path returns
+    }
+    message Ability {
+        optional sint32 ability_index = 1 [default = -1]; // same meaning as Command_TapForMana.ability_index
+        optional string ability_key = 2;                  // same as Command_TapForMana.ability_key (granted abilities)
+        optional string produces = 3;                     // mana letters in WUBRGC order, e.g. "G", "CC", "WU"
+        optional bool choose = 4; // true: add `amount` of ONE letter in produces; false: add all of produces
+        optional sint32 amount = 5 [default = 1]; // mana per letter (choose) or multiplier (all)
+        optional bool combination = 6;            // choose: `amount` may be split among the letters
+        optional string mana_cost = 7;            // the ability's own mana cost, e.g. "{1}" (Signets); empty = none
+        optional sint32 life_cost = 8;
+        optional sint32 self_damage = 9;
+        optional sint32 trigger_damage = 10; // damage a trigger on tap deals to the controller
+        optional bool sacrifices_self = 11;
+        optional string sacrifice_cost = 12; // description of another permanent to sacrifice; empty = none
+        optional string restriction = 13;    // spend restriction text; empty = unrestricted
+        optional bool dynamic = 14;          // produces/amount depend on board state
+        optional bool taps = 15;             // the cost includes {T}
+        optional Refusal refusal = 16 [default = NONE];
+        // choose: the colors picked for it must all be different ("two mana of different colors"); the tap refuses a
+        // repeat. Without `combination` a replacement multiplies each pick (Mana Reflection), so the tap asks for fewer
+        // than `amount`. A replacement that fixes the color leaves one letter in `produces`; the tap still asks for
+        // different ones.
+        optional bool different_colors = 17;
+    }
+    repeated Ability abilities = 1;
+    optional bool unmodelled = 2; // the card has a mana ability the server does not model; play it by hand
+}
