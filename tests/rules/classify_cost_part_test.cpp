@@ -106,8 +106,9 @@ TEST(ClassifyCostPart, RevealHandStaysManualOnEveryCostPath)
     EXPECT_FALSE(Cost::parse(QStringLiteral("2 Reveal<1/Hand>")).unsupportedReasons().isEmpty());
     EXPECT_FALSE(Cost::parse(QStringLiteral("Reveal<2/SameColor>")).isSupported());
     const QMap<QString, QString> svars;
-    EXPECT_FALSE(UnlessSpec::parse(ScriptAbility::parse(QStringLiteral("DB$ Draw | UnlessCost$ Reveal<1/Hand>")), &svars)
-                     .isSupported());
+    EXPECT_FALSE(
+        UnlessSpec::parse(ScriptAbility::parse(QStringLiteral("DB$ Draw | UnlessCost$ Reveal<1/Hand>")), &svars)
+            .isSupported());
 }
 
 namespace
