@@ -20,6 +20,11 @@ class Server_Card;
 class Server_Game;
 class Server_Player;
 
+namespace damageplanner
+{
+struct DamageForecastUse;
+}
+
 namespace rules
 {
 class CardScriptLibrary;
@@ -142,8 +147,8 @@ struct ManaRecord
         bool operator==(const UntappedPick &) const = default;
     };
     QList<UntappedPick> untappedPicks;
-    /// TapForMana: the life the cost itself paid (a `PayLife<N>` cost, or life a payment spent). `lifePaid` is measured
-    /// after apply() too, so it also carries what self-damage really cost; undo gives all of it back.
+    /// TapForMana: the life the cost asks for (a `PayLife<N>` cost, or the mana cost's life). What was really lost (a
+    /// replacement may change it) is a Life step in costSteps(), and only that is undone.
     int lifePaid = 0;
     /// TapForMana (#1985): the painland rider's `DealDamage | Defined$ You` amount. It is damage dealt by the
     /// permanent, not life paid, so it is applied separately from `lifePaid` (damage replacements see it).
@@ -309,6 +314,10 @@ struct ManaRecord
     /// the resolver's record of it, so undoing the mana undoes the rider (life, cards drawn, counters) first.
     QString riderSvar;
     std::shared_ptr<ResolveRecord> riderRecord;
+    /// The undo steps of riderRecord for what the costs and the permanent's own damage did, made when there is none:
+    /// every life change of every player (paid, lost to damage, gained by a prevention shield or lifelink), a used up
+    /// shield, milled cards. Undoing the mana undoes them newest first. @p player is the one whose mana it is.
+    QList<ResolveUndoStep> &costSteps(const Server_Player *player);
     /// TapForMana (T8-445): one entry per `T:Mode$ TapsForMana` bonus whose `SubAbility$` rider fired (Barbflare
     /// Gremlin's damage). @c svar is the rider to run, @c sourceId the enchantment holding the trigger, and @c record
     /// the resolver's record, so undoing the mana undoes the rider too. Kept apart from @c riderSvar: a bonus's source
@@ -482,9 +491,6 @@ public:
     /// Taps the card and adds the mana of a Done result from check(), applying its self-damage as damage and
     /// recording the trigger offers it made in @p checked.
     void apply(ManaTapResult &checked, GameEventStorage &ges) const;
-    /// apply(), then record the life the payment really cost (#1976: a replacement such as Bloodletter's doubling
-    /// may change it), so undo gives back exactly what was lost.
-    void applyKeepingLifeLost(ManaTapResult &checked, GameEventStorage &ges) const;
     /// Like apply(), and records what a sacrifice cost moved and what a `SubAbility$` rider did in @p record (for
     /// undo).
     void applyRecording(ManaTapResult &checked, GameEventStorage &ges) const;
@@ -495,10 +501,34 @@ public:
     /// without a purpose no restricted source is listed.
     QList<ManaSource> sources(const rules::SpendPurpose *purpose = nullptr) const;
 
-    /// AUTO-TAP: permanent candidates and their cost-free/life-costed mana options for the auto-tap solver.
+    /// AUTO-TAP: an option of autoTapSources() whose tap deals damage to the player, and what that damage comes from.
+    struct AutoTapPain
+    {
+        const Server_Card *card = nullptr;
+        int abilityIndex = 0;
+        QString abilityKey;
+        int lifeCost = 0;
+        int selfDamage = 0;  ///< the mana ability's own damage (a painland)
+        int tapDamage = 0;   ///< the damage of its "whenever this becomes tapped" trigger (City of Brass)
+        bool usesUp = false; ///< a shield or a once-only line changes the damage: the next tap may not have it
+    };
+
+    /// AUTO-TAP: permanent candidates and their cost-free/life-costed mana options for the auto-tap solver. Each
+    /// option's life loss and warning are those of a first tap now; @p pains gets the ones that deal damage.
     QList<rules::AutoTapPermanent> autoTapSources(const rules::SpendPurpose *purpose,
                                                   const QSet<int> &excludedIds = {},
-                                                  bool *hasManualOnly = nullptr) const;
+                                                  bool *hasManualOnly = nullptr,
+                                                  QList<AutoTapPain> *pains = nullptr) const;
+
+    /// AUTO-TAP: the plan for @p cost from autoTapSources(). The life it costs and its warnings are judged for its taps
+    /// one after the other, so a prevention shield is counted only for as many of them as it covers.
+    rules::AutoTapPlan autoTap(const rules::Cost &cost,
+                               const rules::AutoTapFloating &floating,
+                               const rules::SpendPurpose *purpose,
+                               const QSet<int> &excludedIds,
+                               const rules::ManaConversion &conversion,
+                               int maxPayableLife,
+                               bool *hasManualOnly) const;
 
     /// MANA-SAC: the permanent a `Sac<1/Valid>` cost sacrifices, or a `tapXType<1/Valid>` cost taps
     /// (Command_TapForMana::sacrifice_card_id); -1: not chosen, so check() answers NeedsChoice with the candidates.
@@ -525,6 +555,16 @@ public:
                         bool checkOnly = false);
 
 private:
+    /// AUTO-TAP: what one tap of @p pain costs, after the events in @p use.
+    struct AutoTapPrice
+    {
+        int lifeLoss = 0;
+        QString warning;
+        bool usesUp = false;
+        bool refused = false; ///< the tap would be left to the player (immediateDamageRefusal)
+    };
+    AutoTapPrice autoTapPrice(const AutoTapPain &pain, damageplanner::DamageForecastUse &use) const;
+
     /// MANA-SUB: resolves the rider through the generic resolver on a throwaway trigger token, filling
     /// record.riderRecord.
     void runRider(ManaTapResult &checked, GameEventStorage &ges) const;
