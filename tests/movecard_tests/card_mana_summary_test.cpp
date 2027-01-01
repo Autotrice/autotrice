@@ -35,8 +35,8 @@
 #include <libcockatrice/protocol/pb/game_event.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
-#include <libcockatrice/protocol/pb/serverinfo_card_mana.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_card_mana.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_zone.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
@@ -119,8 +119,8 @@ const char *kScripts[][2] = {
                  "SVar:DBDraw:DB$ Sacrifice | SacValid$ Self\n"},
 };
 
-const char *kDeck[] = {"Test Grove",  "Test Grove", "Test Steppe", "Test Tower", "Test Ring",
-                       "Test Signet", "Test Pain",  "Test Hoard",  "Test Elf",   "Test Ruin",
+const char *kDeck[] = {"Test Grove",  "Test Grove", "Test Steppe",  "Test Tower", "Test Ring",
+                       "Test Signet", "Test Pain",  "Test Hoard",   "Test Elf",   "Test Ruin",
                        "Test Bear",   "Test Grant", "Test Drawland"};
 
 class CardManaSummaryTest : public ::testing::Test
@@ -298,8 +298,7 @@ protected:
         const QPair<int, int> key = keyOf(card);
         EXPECT_TRUE(uis[0]->shown.contains(key)) << card->getName().toStdString() << " was told no mana";
         for (int viewer = 1; viewer < 3; ++viewer) {
-            EXPECT_EQ(uis[viewer]->shown.value(key).SerializeAsString(),
-                      uis[0]->shown.value(key).SerializeAsString());
+            EXPECT_EQ(uis[viewer]->shown.value(key).SerializeAsString(), uis[0]->shown.value(key).SerializeAsString());
         }
         return uis[0]->shown.value(key);
     }
@@ -569,7 +568,8 @@ TEST_F(CardManaSummaryTest, EachUsableAbilityIsOneCheckAnyOffers)
     nextTurn();
     // The Signet's own {1} must be in the pool for checkAny() to offer it.
     GameCommand command;
-    command.MutableExtension(Command_TapForMana::ext)->set_card_id(put(players[0], "Test Grove", ZoneNames::TABLE)->getId());
+    command.MutableExtension(Command_TapForMana::ext)
+        ->set_card_id(put(players[0], "Test Grove", ZoneNames::TABLE)->getId());
     send(players[0], command);
 
     int usable = 0;

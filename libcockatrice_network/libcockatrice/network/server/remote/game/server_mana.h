@@ -425,7 +425,7 @@ struct ManaTapResult
         Refused,     ///< nothing changed; `reason` says why
     } status = Refused;
     bool unsupported = false; ///< Refused because the server does not model it (the client may fall back)
-    ManaRefusal refusal = ManaRefusal::Other; ///< Refused: the kind of reason (web#854)
+    ManaRefusal refusalKind = ManaRefusal::Other; ///< Refused: the kind of reason (web#854)
     QString reason;
     QStringList options;                     ///< letters to choose each mana from
     QList<ManaChoiceOption> detailedOptions; ///< per-option ability index and secondary effects (NeedsChoice)

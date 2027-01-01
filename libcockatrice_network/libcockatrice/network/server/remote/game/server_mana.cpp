@@ -62,6 +62,7 @@
 #include <libcockatrice/rules/flow_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/line_filters.h>
+#include <libcockatrice/rules/link_specs/abilities_link_spec.h>
 #include <libcockatrice/rules/link_specs/mana_link_spec.h>
 #include <libcockatrice/rules/lose_abilities.h>
 #include <libcockatrice/rules/mana_ability.h>
@@ -1368,7 +1369,7 @@ payableSpends(const rules::Cost &cost, const rules::ManaPool &pool, int life, co
 ManaTapResult refused(const QString &reason, bool unsupported = false, ManaRefusal kind = ManaRefusal::Other)
 {
     ManaTapResult r;
-    r.refusal = kind;
+    r.refusalKind = kind;
     r.status = ManaTapResult::Refused;
     r.reason = reason;
     r.unsupported = unsupported;
@@ -2661,7 +2662,7 @@ QString inWubrgcOrder(const QString &letters)
 bool hasRefusedManaLine(const rules::CardFace &face)
 {
     for (int i = 0; i < face.abilities.size(); ++i) {
-        const QString zone = face.abilities[i].param(QStringLiteral("ActivationZone")).trimmed();
+        const QString zone = rules::AbilitiesLinkSpec(face.abilities[i]).activationZone().trimmed();
         if (zone != QLatin1String("Hand") && zone != QLatin1String("Graveyard") &&
             !rules::manaAbilityReasons(face, i).isEmpty()) {
             return true;
@@ -3999,19 +4000,19 @@ ManaSummary ManaTapper::summary(Server_Card *card) const
         const QString key = isGranted(ability) ? ability.source : QString();
         ManaSummaryAbility entry;
         if (ability.taps && tapBlockedBySickness(game, library, card)) {
-            entry.refusal = ManaRefusal::SummoningSick;
+            entry.refusalKind = ManaRefusal::SummoningSick;
         } else if (conditionHolds(ability, *inspected.face, card, player, game, library) == rules::Match::No) {
-            entry.refusal = ManaRefusal::ConditionFalse;
+            entry.refusalKind = ManaRefusal::ConditionFalse;
         } else {
             const ManaTapResult checked = check(card, i, {}, key, true);
             if (checked.status == ManaTapResult::Refused) {
-                entry.refusal = checked.refusal;
+                entry.refusalKind = checked.refusalKind;
             }
         }
 
         const ResolvedManaOutput output = resolveManaOutput(ability, card, player, game, library);
         if (!output.ok) {
-            if (entry.refusal == ManaRefusal::None) {
+            if (entry.refusalKind == ManaRefusal::None) {
                 out.unmodelled = true; // it can be activated, but what it adds is only known once it is paid
                 continue;
             }
@@ -4103,7 +4104,7 @@ void ManaSummary::fillProto(ServerInfo_CardMana *out) const
             a->set_dynamic(true);
         }
         a->set_taps(ability.taps);
-        a->set_refusal(static_cast<ServerInfo_CardMana::Refusal>(ability.refusal));
+        a->set_refusal(static_cast<ServerInfo_CardMana::Refusal>(ability.refusalKind));
     }
     if (unmodelled) {
         out->set_unmodelled(true);
