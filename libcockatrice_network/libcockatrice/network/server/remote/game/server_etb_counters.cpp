@@ -265,7 +265,8 @@ void applyEtbCounters(Server_Game *game,
                       const rules::CardFace &face,
                       GameEventStorage &ges,
                       const QSet<const Server_Card *> &enteringSet,
-                      QList<ResolveUndoStep> *undoSteps)
+                      QList<ResolveUndoStep> *undoSteps,
+                      QList<ResolveUndoStep> *buffUndoSteps)
 {
     if (card->getEtbCountersApplied()) {
         return;
@@ -511,7 +512,7 @@ void applyEtbCounters(Server_Game *game,
             }
         }
     }
-    applyEtbRollPt(game, library, controller, card, face, ges, enteringSet, undoSteps);
+    applyEtbRollPt(game, library, controller, card, face, ges, enteringSet, undoSteps ? undoSteps : buffUndoSteps);
     card->setEtbCountersApplied(true);
 }
 

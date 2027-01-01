@@ -162,7 +162,8 @@ public:
 
     /// Executes the non-interactive CR 616.1e replacements (final tap/untap state, SelfDoesntUntap, PW-LOYALTY,
     /// ETB counters, prepared, RememberedEntersWithCounters, vivid/depletion counters) not yet recorded in
-    /// @p plan.usedLines.
+    /// @p plan.usedLines. @p undoSteps records all of it; a caller that records the counters, tap and prepared state
+    /// itself passes @p buffUndoSteps, which takes only the die-roll base P/T buff (see applyEtbCounters).
     static void applyNonInteractive(Server_Game *game,
                                     const rules::CardScriptLibrary &library,
                                     Server_Player *controller,
@@ -170,7 +171,8 @@ public:
                                     EnterPlan &plan,
                                     const QSet<const Server_Card *> &enteringSet,
                                     GameEventStorage &ges,
-                                    QList<ResolveUndoStep> *undoSteps = nullptr);
+                                    QList<ResolveUndoStep> *undoSteps = nullptr,
+                                    QList<ResolveUndoStep> *buffUndoSteps = nullptr);
 
     using AskFn = std::function<bool(const PromptSpec &spec, QStringList &keys)>;
 
