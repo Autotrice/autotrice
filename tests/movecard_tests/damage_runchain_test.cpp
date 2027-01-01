@@ -79,6 +79,18 @@ const char *kScripts[][2] = {
      "Name:Test Voidstone\nManaCost:2\nTypes:Enchantment\n"
      "R:Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card | Destination$ Graveyard | ReplaceWith$ Exiled\n"
      "SVar:Exiled:DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard\n"},
+    // Bodies of a damage replacement held by the attacker's side, so the damaged player isn't the holder's controller.
+    {"leechgain", "Name:Test Leech Gain\nManaCost:1\nTypes:Creature Bear\nPT:1/1\n"
+                  "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Opponent | ReplaceWith$ Hit | "
+                  "PreventionEffect$ True | AlwaysReplace$ True\n"
+                  "SVar:Hit:DB$ GainLife | Defined$ You | LifeAmount$ X\nSVar:X:ReplaceCount$DamageAmount\n"},
+    {"leechcounter", "Name:Test Leech Counter\nManaCost:1\nTypes:Enchantment\n"
+                     "R:Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Opponent | ReplaceWith$ Hit | "
+                     "PreventionEffect$ True | AlwaysReplace$ True\n"
+                     "SVar:Hit:DB$ PutCounter | Defined$ Self | CounterType$ DEPLETION | CounterNum$ X\n"
+                     "SVar:X:ReplaceCount$DamageAmount\n"},
+    {"nocounters", "Name:Test No Counters\nManaCost:1\nTypes:Enchantment\n"
+                   "S:Mode$ CantPutCounter | ValidCard$ Enchantment | CounterType$ DEPLETION | Description$ x\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n"},
     // S2b: damage to you is dealt to the card this permanent remembers instead.
     {"redirector", "Name:Test Redirector\nManaCost:1 W\nTypes:Creature Human\nPT:1/6\n"
@@ -120,10 +132,11 @@ std::string makeDeck()
     DeckList deck;
     for (const char *name : {"Test Mind", "Test Soother", "Test Chain", "Test Bubble", "Test Lives", "Test Bolt",
                              "Test Bolt", "Test Redirector", "Test Mirror", "Test Backlash", "Test Splitter",
-                             "Test Sponge", "Test Doubler", "Test Doubler All", "Test Voidstone"}) {
+                             "Test Sponge", "Test Doubler", "Test Doubler All", "Test Voidstone", "Test Leech Gain",
+                             "Test Leech Counter", "Test No Counters"}) {
         deck.addCard(name, "main");
     }
-    for (int i = 0; i < 25; ++i) {
+    for (int i = 0; i < 22; ++i) {
         deck.addCard("Test Bear", "main");
     }
     return deck.writeToString_Native().toStdString();
@@ -346,6 +359,51 @@ TEST_F(DamageRunchainTest, DamageToYouPutsThatManyCountersOnTheHolderAndUndoes)
     GameEventStorage undone;
     ASSERT_EQ(undoResolve(players[0], undone), Response::RespOk);
     EXPECT_EQ(lifeOf(players[1]), before);
+    EXPECT_EQ(countersOn(bubble, QStringLiteral("depletion")), 0);
+}
+
+// The GainLife and PutCounter bodies run the shared body effects: the holder's controller (the attacker here, not
+// the damaged player) is who gains the life and whose permanent gets the counters.
+TEST_F(DamageRunchainTest, GainLifeBodyGoesToTheHolderControllerNotTheDamagedPlayer)
+{
+    startGame();
+    put(players[0], "Test Leech Gain");
+    Server_Card *bear = put(players[0], "Test Bear");
+    typePt(bear, "2/2");
+    const int attackerBefore = lifeOf(players[0]);
+    const int defenderBefore = lifeOf(players[1]);
+    GameEventStorage ges;
+    ASSERT_EQ(fight(game, players[0], players[1], {bear}, ges), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[0]), attackerBefore + 2);
+    EXPECT_EQ(lifeOf(players[1]), defenderBefore); // replaced, and nothing gained there
+    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    EXPECT_EQ(lifeOf(players[0]), attackerBefore);
+    EXPECT_EQ(lifeOf(players[1]), defenderBefore);
+}
+
+TEST_F(DamageRunchainTest, PutCounterBodyLandsOnTheHolderOfTheAttackersSide)
+{
+    startGame();
+    Server_Card *leech = put(players[0], "Test Leech Counter");
+    Server_Card *bear = put(players[0], "Test Bear");
+    typePt(bear, "3/3");
+    GameEventStorage ges;
+    ASSERT_EQ(fight(game, players[0], players[1], {bear}, ges), Response::RespOk);
+    EXPECT_EQ(leech->getZone()->getPlayer(), players[0]);
+    EXPECT_EQ(countersOn(leech, QStringLiteral("depletion")), 3);
+    ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
+    EXPECT_EQ(countersOn(leech, QStringLiteral("depletion")), 0);
+}
+
+TEST_F(DamageRunchainTest, AnAddCounterGateStopsTheCountersOfTheBody)
+{
+    startGame();
+    Server_Card *bubble = put(players[1], "Test Bubble");
+    put(players[0], "Test No Counters");
+    Server_Card *bear = put(players[0], "Test Bear");
+    typePt(bear, "3/3");
+    GameEventStorage ges;
+    fight(game, players[0], players[1], {bear}, ges);
     EXPECT_EQ(countersOn(bubble, QStringLiteral("depletion")), 0);
 }
 

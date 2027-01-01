@@ -5006,8 +5006,6 @@ private:
             serverrules::fillSelectorRefFacts(selectorRefs, selector, ctx.game, *ctx.library,
                                               ctx.caster ? ctx.caster->getPlayerId() : -1, ctx.sourcePermanent);
         }
-        // W15-GAINCONTROL: "put a creature card from a graveyard onto the battlefield under your control": every
-        // graveyard, unless the script names a player (DefinedPlayer$, a player target) or says the cards are yours.
         const QStringList alternatives = each.isEmpty() ? valid.split(QLatin1Char(',')) : each;
         // J4d: "put a creature card exiled with this onto the battlefield under your control": the cards the source's
         // exiled-with records name, in any player's exile (a card exiled from an opponent's zone stays there).
@@ -5019,19 +5017,9 @@ private:
                                     spec.gainControl && !linkSpec.hasDefinedPlayer() && !linkSpec.hasValidTgts() &&
                                     !spec.atRandom && destination == QLatin1String(ZoneNames::TABLE) &&
                                     valid.contains(QLatin1String("ExiledWithSource"));
-        const bool anyGrave =
-            !fromHand && !exiledWithPick && !boundedPool && spec.gainControl && !linkSpec.hasDefinedPlayer() &&
-            !linkSpec.hasValidTgts() &&
-            !std::all_of(alternatives.cbegin(), alternatives.cend(), [](const QString &each) {
-                return each.contains(QLatin1String("YouOwn")) || each.contains(QLatin1String("YouCtrl"));
-            });
-        // SHARES-OWNER: `sharesOwnerWith TriggeredCard` names the trigger card's owner, who may be an opponent
-        // (Reincarnation on their creature): the pick reads every graveyard, and the owner filter narrows it.
-        const bool sharesOwnerPick = !fromHand && (ctx.triggeredCard || (ctx.spell && ctx.spell->isOfferedTrigger())) &&
-                                     origin == QLatin1String(ZoneNames::GRAVE) &&
-                                     std::any_of(alternatives.cbegin(), alternatives.cend(), [](const QString &each) {
-                                         return each.contains(QLatin1String("sharesOwnerWith TriggeredCard"));
-                                     });
+        // "a card from a graveyard" with no player named: every graveyard, and ChangeType$ narrows it (YouOwn, OppCtrl,
+        // `sharesOwnerWith TriggeredCard`).
+        const bool anyGrave = rules::picksFromEveryGraveyard(link, effectsupport::svarsOf(ctx));
         const bool rememberedPick =
             !fromHand && std::all_of(alternatives.cbegin(), alternatives.cend(), [](const QString &each) {
                 // T8-799: `IsImprinted` names the cards a Mill link kept on the source (Blanchwood Prowler); it is
@@ -5075,9 +5063,9 @@ private:
         const bool commandOnly = origin == QLatin1String(ZoneNames::COMMAND);
         const bool exileOnly = (origin == QLatin1String(ZoneNames::EXILE) || commandOnly) && !graveOrExile;
         if (exileOnly &&
-            (anyGrave || (spec.gainControl && !exiledWithPick && !boundedPool) || (spec.atRandom && !boundedPool) ||
-             spec.reorder || spec.shuffle || !spec.withCountersType.isEmpty() ||
-             destination == QLatin1String(ZoneNames::EXILE) || destination == QLatin1String(ZoneNames::DECK))) {
+            ((spec.gainControl && !exiledWithPick && !boundedPool) || (spec.atRandom && !boundedPool) || spec.reorder ||
+             spec.shuffle || !spec.withCountersType.isEmpty() || destination == QLatin1String(ZoneNames::EXILE) ||
+             destination == QLatin1String(ZoneNames::DECK))) {
             return manual;
         }
         QList<QList<Server_Card *>> matching(selectors.size()); // per type of EACH; one list otherwise
@@ -5093,7 +5081,7 @@ private:
                     owners.append(p);
                 }
             }
-        } else if (anyGrave || sharesOwnerPick || exiledWithPick || graveExilePick || !choosePool.isEmpty()) {
+        } else if (anyGrave || exiledWithPick || graveExilePick || !choosePool.isEmpty()) {
             for (Server_Player *p : ctx.players) {
                 if (p != caster) {
                     owners.append(p);
@@ -5499,9 +5487,14 @@ private:
                     }
                     zonesText = QStringLiteral(" ") + zoneNames.join(QStringLiteral(" or "));
                 }
+                // The cards this resolve milled or imprinted can all be the picker's own: "your graveyard" then.
+                const bool fromAnyone =
+                    anyGrave &&
+                    (!rememberedPick || std::any_of(candidates.cbegin(), candidates.cend(),
+                                                    [&](const Server_Card *card) { return holderOf(card) != caster; }));
                 const QString where = oppExilePick     ? QStringLiteral("an opponent's exile")
                                       : graveExilePick ? QStringLiteral("exile")
-                                      : anyGrave       ? QStringLiteral("a graveyard")
+                                      : fromAnyone     ? QStringLiteral("a graveyard")
                                                        : whose + (!zonesText.isEmpty() ? zonesText
                                                                   : fromHand           ? QStringLiteral(" hand")
                                                                   : sideOrExile        ? QStringLiteral(" sideboard or exile")
