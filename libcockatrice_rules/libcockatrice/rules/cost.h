@@ -104,7 +104,7 @@ struct CostPart
     [[nodiscard]] bool isRollDice() const;
     [[nodiscard]] int rollSides() const;
 
-    /// The part names its own source (`CARDNAME`, or `NICKNAME` for a short name: CR 201.4), not a card to pick.
+    /// The part names its own source (`CARDNAME`, or `NICKNAME` for a short name: CR 201.5c), not a card to pick.
     [[nodiscard]] bool targetsSelf() const;
 };
 
@@ -128,7 +128,7 @@ enum class CostPartKind
     TapType,    ///< `tapXType<N/Valid>`
     UntapType,  ///< `untapYType<N/Valid>`
     Reveal,     ///< `Reveal<N/Valid>`: matching hand cards are shown, and stay
-    RevealHand, ///< `Reveal<N/Hand>`: the whole hand is shown; nothing to pick or pay (CR 118.3)
+    RevealHand, ///< `Reveal<N/Hand>`: the whole hand is shown; no pick, and not paid yet (CR 701.20a)
     Behold,     ///< `Behold<N/Valid>`
     Unattach,   ///< `Unattach<Valid/text>`: takes something off the ability's own permanent
     AddCounter,
@@ -136,6 +136,10 @@ enum class CostPartKind
     Mill,
     Exert,
 };
+
+/// Whether a cost part of @p kind is one the server asks the payer to pick a card, permanent or player for (what
+/// `costPickParts` counts). Support checks and the payment share this list.
+[[nodiscard]] bool isPickCostKind(CostPartKind kind);
 
 /// One cost part, classified. The parameters are the ones every caller needs; anything else is in `part`.
 struct ClassifiedCostPart

@@ -60,9 +60,6 @@ QStringList extraCostOptionProblems(const Cost &cost)
         if (cls.kind == CostPartKind::PayLife && !cls.amountIsX && cls.amountLiteral && cls.amount > 0) {
             continue; // paid from life like any PayLife
         }
-        if (cls.kind == CostPartKind::RevealHand) {
-            continue; // the whole hand is shown and nothing moves: nothing to pay
-        }
         AltCostPick pick;
         QStringList why;
         if (AltCostPick::fromAbilityCostPart(part, pick, why)) {
@@ -929,11 +926,6 @@ void readPicks(AlternativeCostStatic &out)
     for (const CostPart &part : out.cost.parts) {
         AltCostPick pick;
         const ClassifiedCostPart cls = classifyCostPart(part);
-        if (cls.kind == CostPartKind::RevealHand) {
-            // `Reveal<1/Hand>`: the whole hand is shown and nothing moves, so there is nothing to pick or pay
-            // (Land Grant).
-            continue;
-        }
         if (cls.kind == CostPartKind::Unattach || (cls.kind == CostPartKind::Reveal && cls.selector == "SameColor") ||
             !setPickKind(cls, pick)) {
             rest.append(part);
@@ -1416,7 +1408,7 @@ bool AltCostPick::fromAbilityCostPart(const CostPart &part, AltCostPick &out, QS
 {
     const ClassifiedCostPart cls = classifyCostPart(part);
     if (cls.kind == CostPartKind::RevealHand) {
-        return false; // nothing to pick or pay: `Cost::unsupportedReasons` lets it through
+        return false; // no pick; `Cost::unsupportedReasons` refuses it (nothing shows the hand, CR 701.20a)
     }
     if (cls.kind == CostPartKind::Reveal && cls.selector == QLatin1String("SameColor")) {
         // "two cards that share a color": not a card filter; the player reveals them.

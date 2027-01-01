@@ -7154,11 +7154,7 @@ int effecthandlers::costPickParts(const rules::Cost &paid)
             count += rules::AltCostPick::fromAbilityCostPart(part, readable, unread) ? 1 : 0;
             continue;
         }
-        count += (kind == K::Sacrifice || kind == K::Discard || kind == K::ReturnToHand || kind == K::Exile ||
-                  kind == K::ExileFromGrave || kind == K::ExileFromHand || kind == K::TapType || kind == K::Unattach ||
-                  kind == K::GainLife)
-                     ? 1
-                     : 0;
+        count += rules::isPickCostKind(kind) ? 1 : 0;
     }
     return count;
 }

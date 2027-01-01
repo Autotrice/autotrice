@@ -9,6 +9,8 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/cost.h>
 #include <libcockatrice/rules/mana_ability.h>
+#include <libcockatrice/rules/script_support.h>
+#include <libcockatrice/rules/unless_spec.h>
 
 using namespace rules;
 
@@ -95,14 +97,53 @@ TEST(ClassifyCostPart, AlternativeCostRefusesUnattach)
     EXPECT_TRUE(AltCostPick::fromAbilityCostPart(partOf("Unattach<Equipment.Attached/text>"), pick, why));
 }
 
-// CR 118.3: showing your hand needs no resources and no choice, so every cost path accepts it and it pays nothing.
-TEST(ClassifyCostPart, RevealHandIsAcceptedEverywhere)
+// CR 701.20a: nothing here shows the hand to the opponents, so `Reveal<1/Hand>` is not paid by the server on any cost
+// path: the cost stays manual rather than being waved through as a no-op.
+TEST(ClassifyCostPart, RevealHandStaysManualOnEveryCostPath)
 {
-    EXPECT_TRUE(altWith("Reveal<1/Hand>").isSupported());
-    EXPECT_TRUE(Cost::parse(QStringLiteral("T Reveal<1/Hand>")).isSupported());
-    EXPECT_TRUE(Cost::parse(QStringLiteral("2 Reveal<1/Hand>")).unsupportedReasons().isEmpty());
-    // Two cards that share a colour is a choice the server does not read.
+    EXPECT_FALSE(altWith("Reveal<1/Hand>").isSupported());
+    EXPECT_FALSE(Cost::parse(QStringLiteral("T Reveal<1/Hand>")).isSupported());
+    EXPECT_FALSE(Cost::parse(QStringLiteral("2 Reveal<1/Hand>")).unsupportedReasons().isEmpty());
     EXPECT_FALSE(Cost::parse(QStringLiteral("Reveal<2/SameColor>")).isSupported());
+    const QMap<QString, QString> svars;
+    EXPECT_FALSE(UnlessSpec::parse(ScriptAbility::parse(QStringLiteral("DB$ Draw | UnlessCost$ Reveal<1/Hand>")), &svars)
+                     .isSupported());
+}
+
+namespace
+{
+QStringList sacrificedReasons(const char *cost)
+{
+    const QString text = QStringLiteral("Name:Test\nManaCost:1\nTypes:Artifact\n"
+                                        "A:AB$ DealDamage | Cost$ ") +
+                         QString::fromLatin1(cost) +
+                         QStringLiteral(" | NumDmg$ Y | Defined$ Player.Opponent | SubAbility$ DBExile\n"
+                                        "SVar:X:Count$xPaid\nSVar:Y:Sacrificed$CardPower\n"
+                                        "SVar:DBExile:DB$ ChangeZone | Defined$ SacrificedCards | Origin$ Graveyard | "
+                                        "Destination$ Exile\n");
+    QStringList out;
+    for (const AbilitySupport &a : checkSupport(CardScript::parse(text).faces[0]).abilities) {
+        out.append(a.reasons);
+    }
+    return out;
+}
+} // namespace
+
+// CR 201.5c: the short name is the source like CARDNAME is, in the sacrifice-with-self check too.
+TEST(ClassifyCostPart, SacrificeOfTheShortNameRecordsTheSacrificedCardLikeCardname)
+{
+    EXPECT_TRUE(sacrificedReasons("Sac<1/CARDNAME> Sac<X/Creature.Other/creature>").isEmpty());
+    EXPECT_TRUE(sacrificedReasons("Sac<1/NICKNAME> Sac<X/Creature.Other/creature>").isEmpty());
+}
+
+// Support and the server count the same parts as picks: a Sac next to a GainLife pick is two picks on both sides.
+TEST(ClassifyCostPart, SupportCountsGainLifeAsAPickLikeTheServer)
+{
+    EXPECT_TRUE(sacrificedReasons("Sac<1/Creature>").isEmpty());
+    EXPECT_FALSE(sacrificedReasons("Sac<1/Creature> GainLife<2/Player.Opponent>").isEmpty());
+    EXPECT_TRUE(isPickCostKind(CostPartKind::GainLife));
+    EXPECT_TRUE(isPickCostKind(CostPartKind::Exile));
+    EXPECT_FALSE(isPickCostKind(CostPartKind::RevealHand));
 }
 
 // CR 118.1: an opponent gaining life is a legal payment wherever a cost is; one reading serves both paths.

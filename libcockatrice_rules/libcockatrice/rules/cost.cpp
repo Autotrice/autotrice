@@ -531,6 +531,14 @@ Cost Cost::plus(const Cost &extra, int times) const
     return out;
 }
 
+bool isPickCostKind(CostPartKind kind)
+{
+    using K = CostPartKind;
+    return kind == K::Sacrifice || kind == K::Discard || kind == K::ReturnToHand || kind == K::Exile ||
+           kind == K::ExileFromGrave || kind == K::ExileFromHand || kind == K::TapType || kind == K::Reveal ||
+           kind == K::Behold || kind == K::Unattach || kind == K::GainLife;
+}
+
 bool isSourceName(const QString &name)
 {
     return name == QLatin1String("CARDNAME") || name == QLatin1String("NICKNAME");
@@ -618,7 +626,7 @@ QStringList Cost::unsupportedReasons(bool allowRollDice) const
                    cls.kind == CostPartKind::PayLife && !cls.amountIsX && cls.amountLiteral && cls.amount > 0) {
             continue; // v1
         } else if (cls.kind == CostPartKind::RevealHand) {
-            continue; // the whole hand is shown and nothing moves: nothing to pay (CR 118.3, 701.20)
+            add(QStringLiteral("cost:Reveal")); // nothing shows the hand to the opponents yet (CR 701.20a): manual
         } else if (p.loyaltyDelta().has_value() || p.isLoyaltyX()) {
             continue; // PW-LOYALTY (and LOYALTY-X): CostPayer moves the loyalty counters itself
         } else if (p.isCountersAll()) {
