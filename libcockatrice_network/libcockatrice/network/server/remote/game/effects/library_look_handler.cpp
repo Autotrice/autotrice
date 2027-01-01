@@ -326,14 +326,9 @@ public:
             for (int id : movedTable) {
                 if (Server_Card *card = tableZone->getCard(id)) {
                     // COUNTER-WRITERS: the card enters with these counters, so the board's counter lines change them.
-                    const int counters = library ? effectsupport::replacedCounterCount(
-                                                       *library, players, card, enterer, result.withCountersType,
-                                                       result.withCountersAmount, enterer, enteringWith(game, card))
-                                                 : result.withCountersAmount;
-                    if (counters > 0) {
-                        (void)mutators::setCardCounterByType(ges, enterer->getPlayerId(), tableZone, card,
-                                                             result.withCountersType, counters);
-                    }
+                    // addCounters applies the board's counter lines, then puts them.
+                    (void)effecthandlers::addCounters(ges, enterer, tableZone, card, result.withCountersType,
+                                                      result.withCountersAmount);
                 }
             }
         }

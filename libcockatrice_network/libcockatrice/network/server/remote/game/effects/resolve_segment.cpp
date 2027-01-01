@@ -4055,14 +4055,16 @@ QString runResolveSegment(SegmentContext &seg,
                     }
                     break;
                 }
-                Command_SetCardCounter cmd;
-                cmd.set_zone(ZoneNames::TABLE);
-                cmd.set_card_id(step.card->getId());
-                cmd.set_counter_type(step.counterType.toStdString());
-                cmd.set_counter_value(qMax(0, before + step.amount));
-                ResponseContainer rc(0);
                 const int placerBefore = step.placerId >= 0 ? game->setCounterActor(step.placerId) : -1;
-                step.controller->cmdSetCardCounter(cmd, rc, ges);
+                // ALREADY REPLACED: the plan ran the counter replacements on step.amount (it shows, remembers and
+                // divides that number), so addCounters must not apply them again.
+                // A card that is no longer on this player's battlefield (it changed hands or left) gets nothing.
+                Server_CardZone *controllerTable = step.controller->getZones().value(ZoneNames::TABLE);
+                if (step.card->getZone() == controllerTable) {
+                    effecthandlers::addCounters(
+                        ges, step.controller, controllerTable, step.card, step.counterType, step.amount, nullptr,
+                        step.placerId >= 0 ? findLivePlayer(game, step.placerId) : nullptr, false, false, true);
+                }
                 if (step.placerId >= 0) {
                     game->setCounterActor(placerBefore);
                 }
@@ -4260,13 +4262,8 @@ QString runResolveSegment(SegmentContext &seg,
                         // token is checked for lethal damage, so a 0/0 token with +1/+1 counters survives, and undo
                         // removes them with the token.
                         if (!step.tokenCounterType.isEmpty() && step.tokenCounterAmount > 0) {
-                            const int counters = effectsupport::replacedCounterCount(
-                                library, players, token, owner, step.tokenCounterType, step.tokenCounterAmount, owner,
-                                enteringWith(game, token));
-                            if (counters > 0) {
-                                (void)mutators::setCardCounterByType(ges, owner->getPlayerId(), table, token,
-                                                                     step.tokenCounterType, counters);
-                            }
+                            (void)effecthandlers::addCounters(ges, owner, table, token, step.tokenCounterType,
+                                                              step.tokenCounterAmount);
                         }
                         undoStep.createdTokenIds.append(token->getId());
                         if (!step.tokenGainedTriggers.isEmpty()) {

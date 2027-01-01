@@ -276,19 +276,9 @@ public:
         tokenStep.createdTokenIds.append(token->getId());
         undoSteps.append(tokenStep);
         // COUNTER-WRITERS: the token enters with its counters, so the counter lines of the battlefield change them.
-        const int counters = library ? effectsupport::replacedCounterCount(*library, players, token, caster,
-                                                                           QStringLiteral("+1/+1"), amount, caster)
-                                     : amount;
-        if (counters < 1) {
-            return; // incubate 0: the Incubator token with no counters (CR 701.53a)
-        }
-        Command_SetCardCounter cmd;
-        cmd.set_zone(ZoneNames::TABLE);
-        cmd.set_card_id(token->getId());
-        cmd.set_counter_type("+1/+1");
-        cmd.set_counter_value(counters);
-        ResponseContainer rc(0);
-        caster->cmdSetCardCounter(cmd, rc, ges); // the counters go with the token on undo
+        // addCounters applies them; incubate 0 is the Incubator token with no counters (CR 701.53a). The counters go
+        // with the token on undo.
+        effecthandlers::addCounters(ges, caster, table, token, QStringLiteral("+1/+1"), amount, nullptr, caster, false);
     }
 
 private:

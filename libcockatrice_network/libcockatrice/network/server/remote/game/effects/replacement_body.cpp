@@ -363,31 +363,15 @@ public:
             return;
         }
         const QString kind = Server_Card::normalizeCounterType(counterType);
-        const QList<Server_Player *> livePlayers = serverrules::livePlayers(game);
-        // #2297: the counters are an AddCounter event. A counter line the server can't apply to it keeps this by
-        // hand: nothing is placed and the gap is recorded.
-        if (const effectsupport::EventGateResult gate =
-                effectsupport::counterGate(game, *library, livePlayers,
-                                           effectsupport::CounterPlacement::onCard(card, battlefield, kind, controller),
-                                           nameOf(card), QStringLiteral("PutCounter"));
-            !gate.allowed()) {
-            return;
-        }
-        const int landing =
-            effectsupport::replacedCounterCount(*library, livePlayers, card, battlefield, kind, amount, controller);
-        if (landing <= 0) {
-            return;
-        }
-        const int before = card->getCounter(card->counterIdForType(kind));
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::CardCounter;
-        step.playerId = battlefield->getPlayerId();
-        if (mutators::setCardCounterByType(ges, battlefield->getPlayerId(), zone, card, kind, before + landing,
-                                           &step)) {
+        // #2297: the counters are an AddCounter event: addCounters keeps a counter line the server can't apply by
+        // hand (nothing is placed, the gap is recorded) and applies the lines it can.
+        QList<ResolveUndoStep> steps;
+        effecthandlers::addCounters(ges, battlefield, zone, card, kind, amount, &steps, controller, false);
+        if (!steps.isEmpty()) {
             if (inMovedZone) {
-                step.counterZone = zone->getName();
+                steps.first().counterZone = zone->getName();
             }
-            undoSteps.append(step);
+            undoSteps.append(steps.first());
         }
     }
 
@@ -474,9 +458,9 @@ private:
     Server_Card *card;
 };
 
-/// T8-003: the counters a Moved body's ChangeZone puts on the card where it lands (`WithCountersType$`). They belong
-/// to the move itself, not to a counter-placing effect, so no AddCounter replacement applies; the step names the zone
-/// so the undo takes the counters back before the card is moved back.
+/// T8-003: the counters a Moved body's ChangeZone puts on the card where it lands (`WithCountersType$`). On the
+/// battlefield they go through addCounters (counter replacements apply); elsewhere the card is no permanent and none
+/// do. The step names the zone so the undo takes the counters back before the card is moved back.
 class MovedCountersBodyEffect : public PlannedEffect
 {
 public:
@@ -492,6 +476,12 @@ public:
             return;
         }
         const QString kind = Server_Card::normalizeCounterType(counterType);
+        if (zone->getName() == QLatin1String(ZoneNames::TABLE)) {
+            // It enters the battlefield with them: that is a put of counters, so the replacements apply (CR 614.1,
+            // 122.6). In exile or a graveyard the card is no permanent and none do.
+            effecthandlers::addCounters(ges, holder, zone, card, kind, amount, &undoSteps, holder);
+            return;
+        }
         const int before = card->getCounter(card->counterIdForType(kind));
         ResolveUndoStep step;
         step.kind = ResolveUndoStep::CardCounter;

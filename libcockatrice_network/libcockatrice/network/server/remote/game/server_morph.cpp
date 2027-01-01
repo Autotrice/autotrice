@@ -162,9 +162,7 @@ Server_Player::cmdFlipCard(const Command_FlipCard &cmd, ResponseContainer &rc, G
         // CR 702.37b, 614.1e: a permanent turned face up for its megamorph cost gets a +1/+1 counter from its own
         // replacement effect, or what the board's counter lines make of it.
         const QString plusOne = QStringLiteral("+1/+1");
-        const int landing =
-            effectsupport::replacedCounterCount(*library, serverrules::livePlayers(game), card, this, plusOne, 1, this);
-        megamorphCounters = effectsupport::applyTurnFaceUpCounters(ges, this, table, card, {{plusOne, landing}});
+        megamorphCounters = effectsupport::applyTurnFaceUpCounters(ges, this, table, card, {{plusOne, 1}});
     }
     if (flipped == Response::RespOk && !manaHistory.isEmpty() && manaHistory.last().turnedUpRecorded &&
         manaHistory.last().cardId == card->getId()) {

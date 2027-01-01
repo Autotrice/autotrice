@@ -68,26 +68,9 @@ public:
         if (!subject || table->getCard(subject->getId()) != subject) {
             return; // it left since the question was asked: skip, never refuse
         }
-        const int counterId = subject->counterIdForType(kPlusCounter);
-        const int before = subject->getCounter(counterId);
-        Command_SetCardCounter cmd;
-        cmd.set_zone(ZoneNames::TABLE);
-        cmd.set_card_id(subject->getId());
-        cmd.set_counter_type(kPlusCounter.toStdString());
-        cmd.set_counter_value(before + amount);
-        ResponseContainer rc(0);
-        controller->cmdSetCardCounter(cmd, rc, ges);
-        const int delta = subject->getCounter(counterId) - before;
-        if (delta != 0) {
-            ResolveUndoStep step;
-            step.kind = ResolveUndoStep::CardCounter;
-            step.playerId = controller->getPlayerId();
-            step.cardId = subject->getId();
-            step.counterId = counterId;
-            step.counterType = Server_Card::normalizeCounterType(kPlusCounter);
-            step.delta = delta;
-            undoSteps.append(step);
-        }
+        // addCounters applies the counter replacements (CR 614.1) to the counters it puts.
+        effecthandlers::addCounters(ges, controller, table, subject, kPlusCounter, amount, &undoSteps, controller,
+                                    false);
     }
 
 private:
@@ -172,9 +155,6 @@ public:
                                                      effectsupport::CounterPlacement::onCard(
                                                          subject, controller, kPlusCounter, controller, ctx.spell))) {
             counterWhy = QStringLiteral("%1 changes how counters are put").arg(nameOf(replacer));
-        } else {
-            counters = effectsupport::replacedCounterCount(*ctx.library, ctx.players, subject, controller, kPlusCounter,
-                                                           amount, controller);
         }
         bool token = false;
         if (counterWhy.isEmpty() && tokenWhy.isEmpty()) {

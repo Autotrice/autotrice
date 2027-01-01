@@ -399,22 +399,23 @@ bool budgetPromptByManaValue(PromptSpec &prompt,
 
 namespace effecthandlers
 {
-void addCounters(GameEventStorage &ges,
-                 Server_Player *controller,
-                 Server_CardZone *table,
-                 Server_Card *card,
-                 const QString &counterType,
-                 int delta,
-                 QList<ResolveUndoStep> *undoSteps,
-                 const Server_Player *source,
-                 bool asItEnters,
-                 bool byGameRule)
+int addCounters(GameEventStorage &ges,
+                Server_Player *controller,
+                Server_CardZone *table,
+                Server_Card *card,
+                const QString &counterType,
+                int delta,
+                QList<ResolveUndoStep> *undoSteps,
+                const Server_Player *source,
+                bool asItEnters,
+                bool byGameRule,
+                bool amountReplaced)
 {
     if (delta <= 0) {
-        return;
+        return 0;
     }
     // A counter line about these counters that the server can't apply leaves them to the players, with a notice. The
-    // lines it can apply were applied by the caller.
+    // lines it can apply are applied below, unless the caller already did (@p amountReplaced).
     if (Server_Game *game = controller->getGame()) {
         Server_Room *room = game->getRoom();
         if (const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr) {
@@ -434,9 +435,17 @@ void addCounters(GameEventStorage &ges,
                            .arg(delta)
                            .arg(Server_Card::normalizeCounterType(counterType), nameOf(card)),
                        0, card->getId(), ZoneNames::TABLE);
-                return;
+                return 0;
+            }
+            // COUNTER-REPLACE (CR 614.1, 122.6): Hardened Scales, Doubling Season, a Solemnity stop. The one place a
+            // put of counters is replaced.
+            if (!amountReplaced && game->getAutomateCardEffects()) {
+                delta = effectsupport::replacedCounterCount(*library, serverrules::livePlayers(game), placement, delta);
             }
         }
+    }
+    if (delta <= 0) {
+        return 0;
     }
     const int before = card->getCounter(card->counterIdForType(counterType));
     bool changed = false;
@@ -456,6 +465,7 @@ void addCounters(GameEventStorage &ges,
     if (changed && controller->getGame()) {
         serverrules::invalidateActiveEvalCache(controller->getGame());
     }
+    return changed ? delta : 0;
 }
 
 int removeCounters(GameEventStorage &ges,

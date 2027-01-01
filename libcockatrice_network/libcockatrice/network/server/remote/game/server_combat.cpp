@@ -4825,31 +4825,18 @@ QString CombatResolver::deal(Server_Player *dealer,
                                           QStringLiteral("refused:combat-damage"), QStringLiteral("combat"));
                     summary += QStringLiteral("; ") + why;
                 } else {
-                    const int landing = effectsupport::replacedCounterCount(library, livePlayers, hero, controller,
-                                                                            kind, renown, controller);
-                    const int before = hero->getCounter(hero->counterIdForType(kind));
-                    ResolveUndoStep counterStep;
-                    counterStep.kind = ResolveUndoStep::CardCounter;
-                    counterStep.playerId = controller->getPlayerId();
-                    bool becomesRenowned = true;
-                    if (landing > 0) {
-                        if (mutators::setCardCounterByType(ges, controller->getPlayerId(), heroTable, hero, kind,
-                                                           before + landing, &counterStep)) {
-                            record.steps.append(counterStep);
-                        } else {
-                            becomesRenowned = false;
-                        }
-                    }
-                    if (becomesRenowned) {
-                        hero->setRenowned(true);
-                        ResolveUndoStep renownStep;
-                        renownStep.kind = ResolveUndoStep::Renowned;
-                        renownStep.playerId = controller->getPlayerId();
-                        renownStep.cardId = hero->getId();
-                        record.steps.append(renownStep);
-                        game->noteCardEvent(rules::TriggerSpec::Event::BecomeRenowned, hero);
-                        summary += QStringLiteral("; %1 becomes renowned").arg(nameOf(hero));
-                    }
+                    // addCounters applies the counter replacements. The creature becomes renowned whether or not
+                    // any counters land: both are the same ability's instructions (CR 702.112a).
+                    effecthandlers::addCounters(ges, controller, heroTable, hero, kind, renown, &record.steps,
+                                                controller, false);
+                    hero->setRenowned(true);
+                    ResolveUndoStep renownStep;
+                    renownStep.kind = ResolveUndoStep::Renowned;
+                    renownStep.playerId = controller->getPlayerId();
+                    renownStep.cardId = hero->getId();
+                    record.steps.append(renownStep);
+                    game->noteCardEvent(rules::TriggerSpec::Event::BecomeRenowned, hero);
+                    summary += QStringLiteral("; %1 becomes renowned").arg(nameOf(hero));
                 }
             }
         }

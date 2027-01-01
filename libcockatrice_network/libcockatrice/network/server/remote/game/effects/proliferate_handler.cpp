@@ -142,17 +142,27 @@ public:
                         continue;
                     }
                     const int before = card->getCounter(it.key());
-                    const int added = addedCounters(library, players, card, pick.controller, it.key(), caster);
-                    if (added <= 0) {
-                        continue;
+                    const QString kind = effectsupport::counterKindOf(card, it.key());
+                    // A name put by kind lands on the first counter of that name; a second counter with the same name
+                    // (set by hand under its own id) is put by its id like an unnamed one.
+                    if (!kind.isEmpty() && card->counterIdForType(kind) == it.key()) {
+                        // addCounters applies the counter replacements (CR 614.1) to the one counter.
+                        (void)effecthandlers::addCounters(ges, pick.controller, table, card, kind, 1, nullptr, caster,
+                                                          false);
+                    } else {
+                        // A counter with no name, or a second one of a name, is put by its id.
+                        const int added = addedCounters(library, players, card, pick.controller, it.key(), caster);
+                        if (added <= 0) {
+                            continue;
+                        }
+                        Command_SetCardCounter cmd;
+                        cmd.set_zone(ZoneNames::TABLE);
+                        cmd.set_card_id(card->getId());
+                        cmd.set_counter_id(it.key());
+                        cmd.set_counter_value(before + added);
+                        ResponseContainer rc(0);
+                        pick.controller->cmdSetCardCounter(cmd, rc, ges);
                     }
-                    Command_SetCardCounter cmd;
-                    cmd.set_zone(ZoneNames::TABLE);
-                    cmd.set_card_id(card->getId());
-                    cmd.set_counter_id(it.key());
-                    cmd.set_counter_value(before + added);
-                    ResponseContainer rc(0);
-                    pick.controller->cmdSetCardCounter(cmd, rc, ges);
                     const int after = card->getCounter(it.key());
                     if (after != before) {
                         auto &total = cardTotals[{pick.controller->getPlayerId(), card->getId(), it.key()}];
