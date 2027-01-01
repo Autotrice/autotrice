@@ -3045,6 +3045,7 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
                                       card ? card->getZoneChanges() : event.subjectZoneChanges);
             attacker.facts = event.facts;
             attacker.combat = history.combatsBegun;
+            attacker.attackedBattle = event.defenderIsBattle;
             history.addAttacker(attacker);
             break;
         }
@@ -11836,6 +11837,7 @@ void Server_Game::noteBlocksLocked(bool locked)
     };
     if (!locked) {
         history.blockersByCombat.remove(combat);
+        history.blockPairsByCombat.remove(combat);
         eachBlocked([&history](int playerId, QPair<quintptr, int> key) {
             auto it = history.blockedSinceUpkeep.find(playerId);
             if (it != history.blockedSinceUpkeep.end()) {
@@ -11853,7 +11855,12 @@ void Server_Game::noteBlocksLocked(bool locked)
     for (const auto &attack : getCombat().getAttacks()) {
         for (const auto &entry : attack.blockers) {
             if (Server_Card *blocker = onTable(entry.first, entry.second)) {
-                blockers.insert(qMakePair(blocker->getSerial(), blocker->getZoneChanges()));
+                const auto blockerKey = qMakePair(blocker->getSerial(), blocker->getZoneChanges());
+                blockers.insert(blockerKey);
+                if (const Server_Card *attacker = onTable(attack.attackerPlayerId, attack.attackerCardId)) {
+                    history.blockPairsByCombat[combat].insert(
+                        qMakePair(qMakePair(attacker->getSerial(), attacker->getZoneChanges()), blockerKey));
+                }
             }
         }
     }

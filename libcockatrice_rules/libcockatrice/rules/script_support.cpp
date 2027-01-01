@@ -112,6 +112,30 @@ const QSet<QString> &commonParams()
     return params;
 }
 
+/// Whether every entry of an `ActivationZone$` / `AdditionalActivationZone$` comma list is a zone the activation
+/// command knows (activationZoneAllows).
+bool activationZonesReadable(const QString &value)
+{
+    static const QStringList zones = {QStringLiteral("Battlefield"), QStringLiteral("Hand"),
+                                      QStringLiteral("Graveyard"),   QStringLiteral("Exile"),
+                                      QStringLiteral("Command"),     QStringLiteral("Stack")};
+    const QStringList parts = value.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    bool known = !parts.isEmpty();
+    for (const QString &part : parts) {
+        known = known && zones.contains(part.trimmed(), Qt::CaseInsensitive);
+    }
+    return known;
+}
+
+/// `XColor$` is enforced only where the announced X of a cast spell or an activated ability is paid; an X paid while
+/// something resolves (ImmediateTrigger) is not held to it.
+bool xColorEnforced(const ScriptAbility &ability)
+{
+    return (ability.kind == QLatin1String("SP") || ability.kind == QLatin1String("AB")) &&
+           ability.api != QLatin1String("ImmediateTrigger") &&
+           !xColorLetters(ability.param(QStringLiteral("XColor"))).isEmpty();
+}
+
 /// Parameters whose value must be a plain integer until expressions (X, Count$...) exist.
 const QSet<QString> &numericParams()
 {
@@ -2467,7 +2491,8 @@ void checkParams(const ScriptAbility &ability,
                 continue;
             }
         }
-        if (key == QLatin1String("ActivationZone") && ability.kind == QLatin1String("AB")) {
+        if (key == QLatin1String("ActivationZone") && ability.kind == QLatin1String("AB") &&
+            activationZonesReadable(value)) {
             // ACTIVATION-ZONE: where the ability may be activated is read by the activation command (server_abilities),
             // not by the effect.
             continue;
@@ -2476,15 +2501,7 @@ void checkParams(const ScriptAbility &ability,
             ability.api == QLatin1String("ChangeZone")) {
             // t8-779: a second zone the ability may also be activated from (a comma list of zone names the
             // activation command knows); the activation command reads it beside ActivationZone$.
-            static const QStringList zones = {QStringLiteral("Battlefield"), QStringLiteral("Hand"),
-                                              QStringLiteral("Graveyard"),   QStringLiteral("Exile"),
-                                              QStringLiteral("Command"),     QStringLiteral("Stack")};
-            const QStringList parts = ability.param(key).split(QLatin1Char(','), Qt::SkipEmptyParts);
-            bool known = !parts.isEmpty();
-            for (const QString &part : parts) {
-                known = known && zones.contains(part.trimmed(), Qt::CaseInsensitive);
-            }
-            if (known) {
+            if (activationZonesReadable(ability.param(key))) {
                 continue;
             }
         }
@@ -4051,8 +4068,8 @@ void settleCostAnnounce(const ScriptAbility &ability,
     const auto drop = [&](const QString &key) {
         settleIf(reasons, [&](const QString &reason) { return namesKey(reason, key); });
     };
-    if (ability.has(QStringLiteral("XColor"))) {
-        drop(QStringLiteral("XColor")); // only how the X is paid; the effect reads the number
+    if (xColorEnforced(ability)) {
+        drop(QStringLiteral("XColor")); // only how the X is paid (the pay step holds it); the effect reads the number
     }
     if (ability.param(QStringLiteral("LockInText")).trimmed() == QLatin1String("True")) {
         drop(QStringLiteral("LockInText")); // the line's text is printed elsewhere
@@ -7593,7 +7610,8 @@ void checkTrigger(const CardFace &face,
     for (const QString &key :
          {QStringLiteral("ActivationLimit"), QStringLiteral("SorcerySpeed"), QStringLiteral("Exhaust"),
           QStringLiteral("Boast"), QStringLiteral("GameActivationLimit"), QStringLiteral("ActivationPhases"),
-          QStringLiteral("ActivationFirstCombat")}) {
+          QStringLiteral("ActivationFirstCombat"), QStringLiteral("PowerUp"), QStringLiteral("AlternateCost"),
+          QStringLiteral("Forecast")}) {
         const QString reason = QStringLiteral("trigger-param:") + trigger.api + QLatin1Char('.') + key;
         const bool counted = (key == QLatin1String("ActivationLimit") && spec.activationLimit > 0) ||
                              (key == QLatin1String("GameActivationLimit") && spec.gameActivationLimit > 0);
@@ -7881,7 +7899,7 @@ bool isActivationRestrictionKey(const QString &key)
 {
     static const QSet<QString> keys = {
         "PlayerTurn", "OpponentTurn", "ActivationZone", "Activator", "ActivationLimit", "SorcerySpeed",
-        "GameActivationLimit", "Activation",
+        "GameActivationLimit", "Activation", "Exhaust", "PowerUp", "Boast", "AlternateCost", "Forecast",
         // Not `Activate$`: on AlterAttribute it is the effect itself (set or clear the attribute), judged by
         // checkAlterAttribute against what alter_attribute_handler runs (#2464).
         "ActivationPhases", "ActivationFirstCombat", "ActivationAfterBlockers"};
@@ -7932,7 +7950,7 @@ bool activationKeyValueReadable(const ScriptAbility &ability, const QString &key
         return value == QLatin1String("1");
     }
     if (key == QLatin1String("ActivationZone")) {
-        return !value.isEmpty();
+        return activationZonesReadable(value);
     }
     if (key == QLatin1String("Activator")) {
         return value == QLatin1String("Player") || value == QLatin1String("Player.Opponent") ||
@@ -7943,11 +7961,25 @@ bool activationKeyValueReadable(const ScriptAbility &ability, const QString &key
     return false;
 }
 
-/// ACTIVATION-RESTRICTION: drops reasons naming an activation key of a link that is never activated or cast.
-/// A sub-ability is neither, so Forge ignores the key there; a spell is cast, so it keeps only the keys that
-/// shape an activation a cast does not have, while readable ActivationPhases$ go (they are judged at the
-/// cast step) and PlayerTurn$ / OpponentTurn$ go too (cast timing, never an effect). An activated ability is
-/// judged by checkSupport against the activation gate.
+/// Whether the key's value on a chained sub-ability is one Forge would read on an activated ability. A sub-ability
+/// is neither activated nor cast, so a readable value there means nothing; anything else stays a reason.
+bool chainKeyValueReadable(const ScriptAbility &ability, const QString &key)
+{
+    const QString value = ability.param(key).trimmed();
+    if (key == QLatin1String("ActivationFirstCombat") || key == QLatin1String("ActivationAfterBlockers")) {
+        return value.compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+    }
+    if (key == QLatin1String("ActivationPhases")) {
+        return !detail::activationPhaseNumbers(value).isEmpty();
+    }
+    return activationKeyValueReadable(ability, key);
+}
+
+/// ACTIVATION-RESTRICTION: drops reasons naming an activation key that nothing has to enforce. A sub-ability is
+/// neither activated nor cast, so Forge ignores a readable key there. A spell is cast: readable ActivationPhases$ /
+/// ActivationAfterBlockers$ and PlayerTurn$ / OpponentTurn$ True are enforced at the cast step (castTimingRefusal),
+/// and every other key shapes an activation a cast does not have, so it stays. An activated ability is judged by
+/// checkSupport against the activation gate.
 void dropUnreadActivationReasons(const ScriptAbility &ability, QStringList &reasons)
 {
     if (ability.kind == QLatin1String("AB")) {
@@ -7960,32 +7992,20 @@ void dropUnreadActivationReasons(const ScriptAbility &ability, QStringList &reas
         if (key.isEmpty() || !isActivationRestrictionKey(key)) {
             return false;
         }
-        // PlayerTurn$ / OpponentTurn$ on a spell only say when it may be cast; the cast step does not read
-        // them, and they never change what the effect does (t6-gate-activation-restrictions-b). The other
-        // keys stay manual on a spell: they shape an activation a cast does not have.
-        if (spell && (key == QLatin1String("Activation") || key == QLatin1String("GameActivationLimit") ||
-                      key == QLatin1String("ActivationZone") || key == QLatin1String("Activator") ||
-                      key == QLatin1String("ActivationLimit") || key == QLatin1String("SorcerySpeed"))) {
-            return false;
+        if (!spell) {
+            // GameActivationLimit$ stays manual on every link that is not activated.
+            return key != QLatin1String("GameActivationLimit") && chainKeyValueReadable(ability, key);
         }
-        if (spell && (key == QLatin1String("ActivationPhases") || key == QLatin1String("ActivationFirstCombat"))) {
-            if (!timing.phases.isEmpty() && (key == QLatin1String("ActivationPhases") ||
-                                             (key == QLatin1String("ActivationFirstCombat") && timing.firstCombat))) {
-                return true; // castTimingRefusal judges it
-            }
-            return false;
+        if (key == QLatin1String("PlayerTurn") || key == QLatin1String("OpponentTurn")) {
+            return activationKeyValueReadable(ability, key);
         }
-        if (spell && key == QLatin1String("ActivationAfterBlockers")) {
-            // "Only during combat after blockers are declared": the cast-time phase check reads it (phaseRefusal).
-            if (timing.afterBlockers) {
-                return true;
-            }
-            return false; // another value is kept manual
+        if (key == QLatin1String("ActivationPhases")) {
+            return !timing.phases.isEmpty();
         }
-        if (key == QLatin1String("GameActivationLimit")) {
-            return false; // existing behavior for non-activated links
+        if (key == QLatin1String("ActivationFirstCombat")) {
+            return !timing.phases.isEmpty() && timing.firstCombat;
         }
-        return true;
+        return key == QLatin1String("ActivationAfterBlockers") && timing.afterBlockers;
     });
 }
 
@@ -8021,6 +8041,16 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         reasons.append(QStringLiteral("unparsed"));
         return reasons;
     }
+    // A value the server would not enforce is a reason whatever the API's own parameter list says: a zone the
+    // activation command does not know, an X colour the pay step can't hold, a second cost it never offers.
+    const auto refuseKey = [&reasons, &withUnless](const char *key, bool enforced) {
+        if (withUnless.has(QLatin1String(key)) && !enforced) {
+            reasons.append(QStringLiteral("param:%1.%2").arg(withUnless.api, QLatin1String(key)));
+        }
+    };
+    refuseKey("ActivationZone", activationZonesReadable(withUnless.param(QStringLiteral("ActivationZone"))));
+    refuseKey("XColor", xColorEnforced(withUnless));
+    refuseKey("AlternateCost", false);
     // SHARES-VALID-REF: only a search's or a look's own filter gets the cards of a `With Valid <selector>` reference.
     // In a target, a condition or a cost nothing fills them in.
     for (const char *key : {"ValidTgts", "ConditionPresent", "ConditionPresent2", "Cost"}) {
@@ -9268,6 +9298,15 @@ ActivationRestriction ActivationRestriction::parse(const ScriptAbility &ability,
             r.activator = ActivationRestriction::Activator::Controller;
         }
     }
+    // AlternateCost$ offers a second cost the server never asks about, so the players pay this ability by hand.
+    if (ability.has(QStringLiteral("AlternateCost"))) {
+        r.reasons.append(QStringLiteral("param:%1.AlternateCost").arg(ability.api));
+    }
+    // Forecast$ True is enforced through the timing keys CardScript::parse writes on an activated ability.
+    if (ability.has(QStringLiteral("Forecast")) &&
+        !(ability.kind == QLatin1String("AB") && isTrue(QStringLiteral("Forecast")))) {
+        r.reasons.append(QStringLiteral("param:%1.Forecast").arg(ability.api));
+    }
     r.firstCombat = isTrue(QStringLiteral("ActivationFirstCombat"));
     r.afterBlockers = isTrue(QStringLiteral("ActivationAfterBlockers"));
     printedOnly(QStringLiteral("ActivationFirstCombat"), r.firstCombat && !r.phases.isEmpty());
@@ -9344,7 +9383,7 @@ bool countersRemainStatic(const ScriptAbility &ability, QStringList *reasons)
     return why.isEmpty();
 }
 
-bool isIgnoredParam(const QString &key)
+bool isCosmeticOrAiParam(const QString &key)
 {
     static const QSet<QString> ignored = {
         "TgtPrompt", "SacMessage", "PrecostDesc", "CostDesc", "IsCurse", "DeckHints",
@@ -9365,21 +9404,23 @@ bool isIgnoredParam(const QString &key)
         // PW-LOYALTY: marks a loyalty ability; the loyalty cost and the once-per-turn
         // limit are enforced where the ability is activated and paid
         "Planeswalker", "Ultimate",
-        // ACTIVATION-LIMIT: timing restrictions, enforced where the ability is
-        // activated (server_abilities.cpp); values judged by ActivationRestriction
-        "ActivationLimit", "SorcerySpeed", "Exhaust", "PowerUp", "Activation", "Boast", "GameActivationLimit",
-        "ActivationPhases", "ActivationFirstCombat",
-        // ABILITY-HEADER: how a spell is cast or an ability activated, not what its
-        // effect does. NonBasicSpell marks the alternate (cleave) line of a spell,
-        // AlternateCost a second way to pay an activated cost (the printed cost is
-        // still paid), and Forecast the hand/upkeep ability (CardScript::parse writes
-        // its timing as the activation keys the server enforces).
-        "NonBasicSpell", "AlternateCost", "Forecast",
+        // ABILITY-HEADER: marks the alternate (cleave) line of a spell.
+        "NonBasicSpell",
         // RING-VENTURE: a dungeon room's name and the rooms it leads to,
         // read by the Venture handler from the dungeon token script
         "RoomName", "NextRoom"};
     return key.startsWith(QLatin1String("AI")) || key.endsWith(QLatin1String("Description")) ||
            key.endsWith(QLatin1String("Desc")) || ignored.contains(key);
+}
+
+bool isIgnoredParam(const QString &key)
+{
+    // The activation keys are no part of what an effect does, so the effect readers skip them; they are not free to
+    // drop. ActivationRestriction::parse, the cast step and checkSupport judge each one.
+    return isCosmeticOrAiParam(key) ||
+           (isActivationRestrictionKey(key) && key != QLatin1String("ActivationZone") &&
+            key != QLatin1String("Activator") && key != QLatin1String("PlayerTurn") &&
+            key != QLatin1String("OpponentTurn") && key != QLatin1String("ActivationAfterBlockers"));
 }
 
 bool staticZoneOk(const ScriptAbility &ability,
@@ -11845,7 +11886,7 @@ FaceSupport checkSupport(const CardFace &face)
                 }
                 // ActivationZone$ is checked when it activates, and a whole-number ActivationLimit$ and a
                 // True/False SorcerySpeed$ are read there too.
-                if (a.has(QStringLiteral("ActivationZone"))) {
+                if (activationZonesReadable(a.param(QStringLiteral("ActivationZone")))) {
                     readKeys.insert(QStringLiteral("ActivationZone"));
                 }
                 if (restriction.limit > 0) {
@@ -11883,6 +11924,7 @@ FaceSupport checkSupport(const CardFace &face)
                 dropUnreadActivationReasons(a, restrictionReasons);
             }
             entry.reasons.append(restrictionReasons);
+            entry.reasons.removeDuplicates();
         }
         entry.supported = entry.reasons.isEmpty() && !result.abilitiesVetoed;
         result.abilities.append(entry);

@@ -232,6 +232,13 @@ QStringList targetLimitReasons(const ScriptAbility &ability, const QMap<QString,
 /// value that mentions Remembered/Imprinted there changes no rule.
 bool isIgnoredParam(const QString &key);
 
+/// The part of isIgnoredParam that is only prompt/title text, AI hints or card-header markers: no rule reads it.
+bool isCosmeticOrAiParam(const QString &key);
+
+/// Keys that say when, from where, by whom, how often or at what other cost an ability is used. An effect reader
+/// skips them, but none may be dropped unless something enforces it.
+bool isActivationRestrictionKey(const QString &key);
+
 /// A `Static$ True` line on a permanent entering the battlefield whose chain is one `AB$ PutCounter` on itself paying a
 /// Cost$ (an as-enters optional cost). The server offers it as an ordinary enters trigger instead of a static run.
 bool staticEntersCostTrigger(const CardFace &face, const ScriptAbility &trigger);

@@ -9294,7 +9294,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         if (request.x < cost.xMin) {
             return refusedPayment(result, QStringLiteral("X must be at least %1").arg(cost.xMin));
         }
-        // X-PAID: the payer chose X, so every X in the cost is that amount.
+        // X-PAID: the payer chose X, so every X in the cost is that amount. `XColor$` holds that mana to its colours.
+        cost.xColors = rules::xColorLetters(rules::ManaLinkSpec(spellAbility).xColor());
         cost = cost.withX(request.x);
         for (rules::CostModifier &mod : changes.modifiers) {
             if (!mod.xPartsAreAnnounced) {

@@ -59,8 +59,7 @@ const char *kCombatProps[] = {"blockingSource",
                               "blockedBySourceThisTurn",
                               "blockedByThisTurn",
                               "gotBlockedThisTurn",
-                              "attackedYouThisTurn",
-                              "attackedBattleThisTurn"};
+                              "attackedYouThisTurn"};
 } // namespace
 
 // COMBAT-REFS: a combat-state property is refused unless the caller reads the combat state, and accepted when it

@@ -40,6 +40,7 @@ struct TurnAttacker
     QPair<quintptr, int> card = {0, 0}; ///< identity and zone-change count
     CardFacts facts;                    ///< the attacker as declared
     int combat = 0;                     ///< the combat it was declared in (TurnHistory::combatsBegun)
+    bool attackedBattle = false;        ///< it was declared as attacking a battle
     bool operator==(const TurnAttacker &) const = default;
 };
 
@@ -339,6 +340,9 @@ struct TurnHistory
     /// identity and zone-change count. A set only grows while its combat is locked (a blocker that leaves combat
     /// still blocked this turn); it is dropped when the blocks are unconfirmed.
     QHash<int, QSet<QPair<quintptr, int>>> blockersByCombat;
+    /// BLOCK-PARTNERS: who blocked whom, per combat, as (attacker, blocker) by identity and zone-change count. Kept
+    /// like blockersByCombat (`blockedValidThisTurn`, `blockedByValidThisTurn`).
+    QHash<int, QSet<QPair<QPair<quintptr, int>, QPair<quintptr, int>>>> blockPairsByCombat;
     /// TURNED-FACE-UP-THIS-TURN: the permanents turned face up this turn, by identity and zone-change count
     /// (`turnedFaceUpThisTurn`, Kaust, Eyes of the Glade).
     QSet<QPair<quintptr, int>> turnedFaceUp;

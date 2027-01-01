@@ -2466,6 +2466,15 @@ void snapshotCombatRelations(Server_Card *token, const Server_Card *source, Serv
     token->setCombatBlockSnapshot(snapshot);
 }
 
+namespace
+{
+void fillBlockPartnerFacts(rules::CardFacts &facts,
+                           const Server_Card *card,
+                           const Server_Card *source,
+                           const CombatState &combat,
+                           int youId);
+} // namespace
+
 /// COMBAT-SELECTOR-PROPS: fills `blockingSource`, `blockedBySource` and `blockingTriggeredAttacker` on @p facts, the
 /// facts of battlefield card @p card. Each stays unknown unless the reference it reads is a permanent on a battlefield
 /// (a source that died or left combat has no entry to read) and the blocks are settled. @p triggerAttacker is the
@@ -2548,9 +2557,21 @@ void fillCombatRelations(rules::CardFacts &facts,
             }
         }
     }
+    // `attackingSame`: attackers are declared before blockers, so this is readable early. A creature that isn't
+    // attacking attacks nothing the source does; a source with no attack leaves nothing to compare with.
+    {
+        const CombatAttack *cardAttack = combat.findAttack(keyOf(card).first, keyOf(card).second);
+        const CombatAttack *sourceAttack =
+            onBattlefield(source) ? combat.findAttack(keyOf(source).first, keyOf(source).second) : nullptr;
+        facts.combat.attackingSameKnown = !cardAttack || sourceAttack;
+        facts.combat.attackingSame = cardAttack && sourceAttack &&
+                                     cardAttack->defenderPlayerId == sourceAttack->defenderPlayerId &&
+                                     cardAttack->defenderCardId == sourceAttack->defenderCardId;
+    }
     if (!combat.getBlockersConfirmed() && !combat.getAttacks().isEmpty()) {
         return; // blockers are still being chosen
     }
+    fillBlockPartnerFacts(facts, card, source, combat, youPlayer ? youPlayer->getPlayerId() : -1);
     if (onBattlefield(source)) {
         const CombatAttack *sourceAttack = combat.findAttack(keyOf(source).first, keyOf(source).second);
         facts.blockingSourceKnown = true;
@@ -3907,6 +3928,16 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             facts.combat.attackersThisCombat = history && !history->attackersTruncated
                                                    ? history->attackersByCombat.value(history->combatsBegun, 0)
                                                    : -1;
+            // ATTACKED-BATTLE: a declared attack on a battle this turn. A truncated record may have lost one.
+            if (history) {
+                const auto attackerKey = qMakePair(card->getSerial(), card->getZoneChanges());
+                facts.attackedBattleThisTurn =
+                    std::any_of(history->attackers.cbegin(), history->attackers.cend(),
+                                [&attackerKey](const rules::TurnAttacker &attacker) {
+                                    return attacker.card == attackerKey && attacker.attackedBattle;
+                                });
+                facts.attackedBattleKnown = facts.attackedBattleThisTurn || !history->attackersTruncated;
+            }
             // BLOCKED-THIS-TURN: the blockers recorded when the blocks locked, kept past the combat. Unknown only
             // when there is no history (automation off), never a guess.
             facts.turnedFaceUpKnown = true;
@@ -5323,6 +5354,81 @@ rules::CardFacts relatedFacts(const rules::CardScriptLibrary &library,
     bool youKnown = false;
     const bool you = controlledByPlayer(youId, card, youKnown);
     return buildFacts(library, card, you, isSource, sourceAttachedTo, nullptr, false, nullptr, false, youKnown);
+}
+
+/// BLOCK-PARTNERS: the cards @p card blocks now and blocked this turn, and the cards that blocked it this turn, as
+/// nested facts: the live blocks plus the turn history's record of who blocked whom. A partner that left the
+/// battlefield is a null entry. Nothing is filled without the turn history.
+void fillBlockPartnerFacts(rules::CardFacts &facts,
+                           const Server_Card *card,
+                           const Server_Card *source,
+                           const CombatState &combat,
+                           int youId)
+{
+    const auto *player = qobject_cast<const Server_Player *>(card->getZone()->getPlayer());
+    Server_Game *game = player ? player->getGame() : nullptr;
+    const auto history = game ? game->getTurnHistory() : nullptr;
+    if (!history || !game->getRoom() || !game->getRoom()->getServer()->getCardScriptLibrary()) {
+        return;
+    }
+    const rules::CardScriptLibrary &library = *game->getRoom()->getServer()->getCardScriptLibrary();
+    using Key = QPair<quintptr, int>;
+    auto onTable = [game](int playerId, int cardId) -> const Server_Card * {
+        Server_AbstractPlayer *owner = game->getPlayers().value(playerId, nullptr);
+        Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE) : nullptr;
+        return table ? table->getCard(cardId) : nullptr;
+    };
+    auto keyFor = [](const Server_Card *c) { return Key(c->getSerial(), c->getZoneChanges()); };
+    const Key cardKey = keyFor(card);
+    QSet<Key> blocking;
+    QSet<Key> blocked;
+    QSet<Key> blockedBy;
+    for (const CombatAttack &attack : combat.getAttacks()) {
+        const Server_Card *attacker = onTable(attack.attackerPlayerId, attack.attackerCardId);
+        if (!attacker) {
+            continue;
+        }
+        for (const QPair<int, int> &entry : attack.blockers) {
+            const Server_Card *blocker = onTable(entry.first, entry.second);
+            if (!blocker) {
+                continue;
+            }
+            if (blocker == card) {
+                blocking.insert(keyFor(attacker));
+                blocked.insert(keyFor(attacker));
+            }
+            if (attacker == card) {
+                blockedBy.insert(keyFor(blocker));
+            }
+        }
+    }
+    for (const auto &pairs : history->blockPairsByCombat) {
+        for (const auto &pair : pairs) {
+            if (pair.second == cardKey) {
+                blocked.insert(pair.first);
+            }
+            if (pair.first == cardKey) {
+                blockedBy.insert(pair.second);
+            }
+        }
+    }
+    auto factsOfAll = [&](const QSet<Key> &keys) {
+        QList<std::shared_ptr<const rules::CardFacts>> out;
+        for (const Key &key : keys) {
+            const Server_Card *partner = findCardBySerial(game, key.first);
+            if (!partner || partner->getZoneChanges() != key.second || !onBattlefield(partner)) {
+                out.append(nullptr);
+                continue;
+            }
+            out.append(std::make_shared<rules::CardFacts>(relatedFacts(library, partner, youId, partner == source,
+                                                                       source && source->getParentCard() == partner)));
+        }
+        return out;
+    };
+    facts.blockPartnersKnown = true;
+    facts.blockingNow = factsOfAll(blocking);
+    facts.blockedThisTurnPartners = factsOfAll(blocked);
+    facts.blockedByThisTurnPartners = factsOfAll(blockedBy);
 }
 
 /// Fills the nested attachment facts `AttachedTo <sel>` / `EnchantedBy <sel>` / ... and the source-relative ones

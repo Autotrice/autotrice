@@ -394,6 +394,7 @@ set_source_files_properties(
 cockatrice_add_test(NAME face_cache_contents_test SOURCES face_cache_contents_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME primitives_guard_test SOURCES primitives_guard_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME refusal_guard_test SOURCES refusal_guard_test.cpp LIBS libcockatrice_rules)
+cockatrice_add_test(NAME selector_script_params_test SOURCES selector_script_params_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME keyword_registry_test SOURCES keyword_registry_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME link_builder_test SOURCES link_builder_test.cpp LIBS libcockatrice_rules)
 cockatrice_add_test(NAME link_spec_test SOURCES link_spec_test.cpp LIBS libcockatrice_rules)

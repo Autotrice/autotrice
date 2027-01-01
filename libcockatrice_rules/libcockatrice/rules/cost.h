@@ -61,7 +61,7 @@ struct ManaCost
     void addGeneric(int n);
     /// Folds every Generic shard into one leading shard ("2 G", not "1 G 1"); none is left when the total is 0.
     void foldGeneric();
-    [[nodiscard]] int xCount() const;        ///< number of X shards
+    [[nodiscard]] int xCount() const; ///< number of X shards
     [[nodiscard]] int count(ManaShard::Kind kind) const;
     /// How many shards of exactly this colour letter (Colored shards only).
     [[nodiscard]] int coloredCount(QChar color) const;
@@ -129,6 +129,9 @@ struct Cost
     /// Generic mana already paid (Delve, Improvise) that `mana` has no generic shard for: only a reading that owes this
     /// much generic mana, such as `{2/B}` paid with two or `{R/P}` paid with life under a minimum, can be picked.
     int genericPaid = 0;
+    /// `XColor$`: the only colours the mana of each `X` may be (one or two of `WUBRG`); empty = any mana. The payer
+    /// sets it before withX().
+    QString xColors;
 
     /// Parses a `Cost$` value.
     static Cost parse(const QString &text);
@@ -153,7 +156,8 @@ struct Cost
     [[nodiscard]] bool hasGrantPaidPart() const;
     /// How many `PayLife<X>` parts the cost has (the announced X is paid as life).
     [[nodiscard]] int lifeXCount() const;
-    /// This cost with every `X` in it fixed to @p x (X >= 0): each `X` mana shard as @p x generic mana, each
+    /// This cost with every `X` in it fixed to @p x (X >= 0): each `X` mana shard as @p x generic mana (with xColors,
+    /// as @p x shards of that colour, or two-colour hybrid ones), each
     /// `PayLife<X>` as @p x life, and each `Sac<X/...>`, `Discard<X/...>`, `Exile...<X/...>`, `SubCounter<X/TYPE>`,
     /// `tapXType<X/...>` and other `<X/...>` cost part as that many cards, counters or permanents. The same cost when
     /// it has none.
@@ -173,6 +177,10 @@ struct Cost
         return unsupportedReasons().isEmpty();
     }
 };
+
+/// The colour letters (in `WUBRG` order) an `XColor$` value names: `Black`, `R`, `Black,Red`. Empty when the value is
+/// not one or two colours, so the server can't hold the X to it.
+[[nodiscard]] QString xColorLetters(const QString &value);
 
 /// Whether @p line is a loyalty ability: `Planeswalker$ True`, or the source's loyalty counters in its `Cost$`. It is
 /// counted as one and is never a mana ability (CR 605.1a).

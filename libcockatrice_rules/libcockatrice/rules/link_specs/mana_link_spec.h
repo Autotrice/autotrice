@@ -79,6 +79,11 @@ public:
         return link.param(QStringLiteral("Type"), fallback);
     }
 
+    [[nodiscard]] QString xColor(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("XColor"), fallback);
+    }
+
     [[nodiscard]] bool hasAddAbility() const
     {
         return link.has(QStringLiteral("AddAbility"));

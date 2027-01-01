@@ -367,6 +367,10 @@ struct CardFacts
         /// T6-SEL-COMBAT-REFS: the card blocks an attacker controlled by the resolving player
         /// (`blockingCreatureYouCtrl`), or an attacker the source is attached to (`blockingEnchanted` /
         /// `blockingEquipped`; the facts carry one attachment relation, the call site's source).
+        /// `attackingSame`: it attacks the player, planeswalker or battle the source attacks. Unknown while the
+        /// source has no attack to compare with.
+        bool attackingSameKnown = false;
+        bool attackingSame = false;
         bool blockingYouCtrlKnown = false;
         bool blockingYouCtrl = false;
         bool blockingAttachedSourceKnown = false;
@@ -579,6 +583,18 @@ struct CardFacts
     /// unanswerable rather than "no".
     bool damagedByKnown = false;
     QList<std::shared_ptr<const CardFacts>> damagedBySources;
+    /// BLOCK-PARTNERS: the other side of the card's blocks, as facts of those cards. blockingNow holds the attackers
+    /// it blocks now (`blockingValid <sel>`), blockedThisTurnPartners the attackers it blocked this turn
+    /// (`blockedValidThisTurn <sel>`) and blockedByThisTurnPartners its blockers this turn
+    /// (`blockedByValidThisTurn <sel>`). A null entry is a partner that has left the battlefield, so it can't be
+    /// judged. blockPartnersKnown is false where the blocks are not read or not settled.
+    bool blockPartnersKnown = false;
+    QList<std::shared_ptr<const CardFacts>> blockingNow;
+    QList<std::shared_ptr<const CardFacts>> blockedThisTurnPartners;
+    QList<std::shared_ptr<const CardFacts>> blockedByThisTurnPartners;
+    /// `attackedBattleThisTurn`: it was declared as an attacker of a battle this turn.
+    bool attackedBattleKnown = false;
+    bool attackedBattleThisTurn = false;
     /// `equipped`: an Equipment is attached to the card. equippedKnown is false when an attached card's types are
     /// unknown.
     bool equippedKnown = false;

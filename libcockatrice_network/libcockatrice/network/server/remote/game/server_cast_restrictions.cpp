@@ -829,6 +829,24 @@ QString castTimingRefusal(Server_Game *game,
     if (const QString why = spellPhaseRefusal(game, *face, spell->getName()); !why.isEmpty()) {
         return why;
     }
+    // "Cast this spell only during your turn / an opponent's turn" (PlayerTurn$ / OpponentTurn$ True on the SP line).
+    for (const rules::ScriptAbility &line : face->abilities) {
+        if (line.kind != QLatin1String("SP")) {
+            continue;
+        }
+        const bool ownTurn = game->getActivePlayer() == casterId;
+        const auto saysTrue = [](const QString &value) {
+            return value.trimmed().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+        };
+        const rules::CastRestrictionsLinkSpec spec(line);
+        const bool mine = saysTrue(spec.playerTurn());
+        const bool theirs = saysTrue(spec.opponentTurn());
+        // Both on one line is not a form the support check reads, so it refuses nothing here.
+        if (mine != theirs && ownTurn != mine) {
+            return mine ? QStringLiteral("%1 can be cast only during your turn").arg(spell->getName())
+                        : QStringLiteral("%1 can be cast only during an opponent's turn").arg(spell->getName());
+        }
+    }
     // CAST-SVAR: "Cast this spell only if ..." (CheckSVar$ / SVarCompare$, IsPresent$ / PresentCompare$ ... on the SP
     // line) is measured when the spell is cast, like an activated ability's activation gate (server_abilities).
     // `Condition$` (Kicked, Delirium, OptionalCost ...) is not: it is judged when the spell resolves, so it never
