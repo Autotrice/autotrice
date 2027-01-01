@@ -10,6 +10,7 @@
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_effect_statics.h"
+#include "game/server_exiled_with.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
@@ -406,12 +407,12 @@ TEST_F(HostIdentityTest, AnOldObjectsExileIsNotTheReturnedHosts)
     ASSERT_EQ(resolveOld(), Response::RespOk);
     ASSERT_EQ(exileLinks(), 2);
     EXPECT_EQ(game->getEffectStatics().last().sourceZoneChanges, oldChanges);
-    EXPECT_EQ(serverrules::exiledWithHost(game, warden), QSet<const Server_Card *>{second});
+    EXPECT_EQ(serverrules::exiledWithHost(game, server.library, warden), QSet<const Server_Card *>{second});
 
     // Only the second card returns when the host leaves; the old object's stays exiled for good.
     dropOffers(players[0]);
     die(players[0], warden);
-    EXPECT_EQ(serverrules::exiledWithHost(game, warden), QSet<const Server_Card *>{second});
+    EXPECT_EQ(serverrules::exiledWithHost(game, server.library, warden), QSet<const Server_Card *>{second});
     Server_Card *leaves = offerOf(players[0], 1);
     ASSERT_NE(leaves, nullptr);
     ASSERT_EQ(resolve(players[0], leaves), Response::RespOk);

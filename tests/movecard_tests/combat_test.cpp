@@ -47,7 +47,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -174,7 +174,8 @@ protected:
 
     /// Moves the first card called @p name from hand or library to the battlefield. A permanent a test puts there
     /// counts as having been on the battlefield since the turn began (CR 302.6) unless @p sick is set.
-    static Server_Card *put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE, bool sick = false)
+    static Server_Card *
+    put(Server_Player *player, const QString &name, const char *to = ZoneNames::TABLE, bool sick = false)
     {
         for (const char *from : {ZoneNames::HAND, ZoneNames::DECK}) {
             const QList<Server_Card *> cards = zone(player, from)->getCards();

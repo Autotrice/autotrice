@@ -42,7 +42,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -137,6 +137,27 @@ TEST(SerialIdentityGuard, TextBoxSwapHoldsNoCardPointer)
         EXPECT_FALSE(cardPointer.match(line).hasMatch())
             << "TextBoxSwap names its permanents by serial, not by Server_Card pointer: " << line.toStdString();
     }
+}
+
+// #4804 (CR 607.2a): who exiled a card is judged in one place, serverrules::readsExiledWithRecord. A reader that tests
+// `exiledWith` itself would mix up what a permanent exiled as a copy and what its own abilities exiled.
+TEST(SerialIdentityGuard, ExiledWithRecordsAreReadThroughTheSharedMatcher)
+{
+    const QMap<QString, int> allowed = {
+        {QStringLiteral("server_exiled_with.cpp"), 1},   // the matcher
+        {QStringLiteral("server_rules_support.cpp"), 1}, // lastExilingObject: which object it last was, not which cards
+        {QStringLiteral("server_game.cpp"), 3},          // prunes and restamps every record, whoever reads it
+        {QStringLiteral("server_exile_by.cpp"), 1},      // tells clients which permanent holds a card
+        {QStringLiteral("effects/play_handler.cpp"), 2}, // keeps a cast card's record and puts it back on undo
+    };
+    // `board.exiledWith` is a count's list of cards, filled from the matcher; `= true` is a writer.
+    const auto sites = sitesOf(QRegularExpression(QStringLiteral("(?:(?<!board)\\.|->)exiledWith\\b(?!\\s*=[^=])")));
+    for (auto it = sites.constBegin(); it != sites.constEnd(); ++it) {
+        EXPECT_LE(it.value().size(), allowed.value(it.key(), 0))
+            << "use serverrules::exiledWithCards / exiledWithHost:\n"
+            << it.value().join(QLatin1Char('\n')).toStdString();
+    }
+    EXPECT_TRUE(sites.contains(QStringLiteral("server_exiled_with.cpp"))) << "the scan finds the matcher itself";
 }
 
 // An EffectStatic's sourceCard may be a deleted token by the time a trigger is offered: compare sourceSerial.

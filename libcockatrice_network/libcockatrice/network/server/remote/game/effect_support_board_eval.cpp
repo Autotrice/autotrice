@@ -26,6 +26,7 @@
 #include "server_effect_statics.h"
 #include "server_etb_counters.h"
 #include "server_eval_cache.h"
+#include "server_exiled_with.h"
 #include "server_game.h"
 #include "server_gap_recorder.h"
 #include "server_granted_abilities.h"
@@ -540,32 +541,17 @@ static std::optional<QList<rules::CardFacts>> exiledWithFacts(const EffectPlanCo
     if (!ctx.game || !host || !ctx.library) {
         return std::nullopt;
     }
-    const QList<EffectStatic> entries = ctx.game->getEffectStatics();
     // The host's id and zone-change count: while it is on a battlefield those of the object the resolving ability came
     // from, else those of the last object it was that exiled a card.
-    int hostId = host->getZone() && host->getZone()->getName() == QLatin1String(ZoneNames::TABLE) ? host->getId() : -1;
-    int hostChanges = hostId >= 0 ? effectsupport::zoneChangesAsSource(ctx.spell, host) : -1;
-    if (hostId < 0) {
-        serverrules::lastExilingObject(entries, host, hostId, hostChanges);
+    serverrules::ExiledWithReader reader = serverrules::exiledWithReaderOfText(ctx.game, *ctx.library, host, nullptr);
+    if (host->getZone() && host->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
+        reader.hostChanges = effectsupport::zoneChangesAsSource(ctx.spell, host);
     }
+    reader.card = serverrules::linkedCardOfAbility(*ctx.library, ctx.spell, host);
     QList<rules::CardFacts> out;
-    for (const EffectStatic &entry : entries) {
-        if (!entry.exiledWith || entry.remembered.isEmpty() || !serverrules::isEffectSource(entry, host)) {
-            continue;
-        }
-        const bool sameObject = hostChanges >= 0 && entry.sourceZoneChanges >= 0
-                                    ? entry.sourceZoneChanges == hostChanges
-                                    : entry.sourceCardId == hostId;
-        if (!sameObject || !serverrules::rememberedObjectPresent(ctx.game, entry.remembered.first())) {
-            continue;
-        }
-        Server_Card *card = serverrules::rememberedCard(ctx.game, entry.remembered.first());
-        if (!card) {
-            continue;
-        }
-        rules::CardFacts facts =
-            serverrules::factsOf(*ctx.library, card, card->getZone() && card->getZone()->getPlayer() == ctx.caster);
-        out.append(facts);
+    for (const Server_Card *card : serverrules::exiledWithCards(ctx.game, reader)) {
+        out.append(
+            serverrules::factsOf(*ctx.library, card, card->getZone() && card->getZone()->getPlayer() == ctx.caster));
     }
     if (out.isEmpty()) {
         return std::nullopt;

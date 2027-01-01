@@ -1,15 +1,15 @@
 /** @file illegal_blocks_test.cpp
  *  @brief Tests for ILLEGAL-BLOCKS: declareBlocker refuses a block the server is certain is illegal (static can't
- *         block / can't be blocked by, shadow, landwalk); force still declares it and it is listed; uncertain cases only
- *         advise. Scripts are made-up cards in Forge syntax.
+ *         block / can't be blocked by, shadow, landwalk); force still declares it and it is listed; uncertain cases
+ * only advise. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
 
 #include "game/game_config.h"
 #include "game/server_card.h"
+#include "game/server_cardzone.h"
 #include "game/server_combat.h"
 #include "game/server_combat_restrictions.h"
-#include "game/server_cardzone.h"
 #include "game/server_counter.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
@@ -24,23 +24,23 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>
+#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_confirm_combat.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
-#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
-#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
-#include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
-#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
-#include <libcockatrice/protocol/pb/event_game_joined.pb.h>
 #include <libcockatrice/protocol/pb/command_create_arrow.pb.h>
 #include <libcockatrice/protocol/pb/command_create_token.pb.h>
-#include <libcockatrice/protocol/pb/command_concede.pb.h>
 #include <libcockatrice/protocol/pb/command_deck_select.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_attacker.pb.h>
+#include <libcockatrice/protocol/pb/command_declare_blocker.pb.h>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
+#include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
+#include <libcockatrice/protocol/pb/event_combat_changed.pb.h>
 #include <libcockatrice/protocol/pb/event_delete_arrow.pb.h>
+#include <libcockatrice/protocol/pb/event_game_joined.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
+#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_event_container.pb.h>
 #include <libcockatrice/protocol/pb/response.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
@@ -49,7 +49,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -72,9 +72,11 @@ const char *kScripts[][2] = {
     {"shade", "Name:Test Shade\nManaCost:2 B\nTypes:Creature Shade\nPT:1/1\nK:Shadow\n"},
     {"fog", "Name:Test Fog Bank\nManaCost:1 W\nTypes:Enchantment\nS:Mode$ CantBlock | ValidCard$ Creature.Other\n"},
     {"forestwalker", "Name:Test Forestwalker\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\nK:Landwalk:Forest\n"},
-    {"ignoreforest", "Name:Test Ignore Forest\nManaCost:2\nTypes:Enchantment\nS:Mode$ IgnoreLandWalk | ValidKeyword$ Landwalk:Forest\n"},
-    {"oppveil", "Name:Test Opp Veil\nManaCost:1 U\nTypes:Enchantment\nS:Mode$ CantBlockBy | ValidAttacker$ Creature.YouCtrl | "
-                "ValidBlocker$ Creature.OppCtrl\n"},
+    {"ignoreforest", "Name:Test Ignore Forest\nManaCost:2\nTypes:Enchantment\nS:Mode$ IgnoreLandWalk | ValidKeyword$ "
+                     "Landwalk:Forest\n"},
+    {"oppveil",
+     "Name:Test Opp Veil\nManaCost:1 U\nTypes:Enchantment\nS:Mode$ CantBlockBy | ValidAttacker$ Creature.YouCtrl | "
+     "ValidBlocker$ Creature.OppCtrl\n"},
     {"veil", "Name:Test Veil\nManaCost:1 U\nTypes:Enchantment\nS:Mode$ CantBlockBy | ValidAttacker$ Creature.YouCtrl | "
              "ValidBlocker$ Creature.Wall\n"},
     {"mist", "Name:Test Mist\nManaCost:1 U\nTypes:Enchantment\nS:Mode$ CantBlock | ValidCard$ Creature.Other | "
@@ -87,9 +89,10 @@ const char *kScripts[][2] = {
 std::string makeDeck()
 {
     DeckList deck;
-    for (const char *name : {"Test Bear", "Test Bear", "Test Bear", "Test Wall", "Test Wall", "Test Flyer", "Test Spider",
-                             "Test Ogre", "Test Shade", "Test Shade", "Test Fog Bank", "Test Forestwalker",
-                             "Test Ignore Forest", "Test Veil", "Test Opp Veil", "Test Mist", "Test Lure Wall"}) {
+    for (const char *name :
+         {"Test Bear", "Test Bear", "Test Bear", "Test Wall", "Test Wall", "Test Flyer", "Test Spider", "Test Ogre",
+          "Test Shade", "Test Shade", "Test Fog Bank", "Test Forestwalker", "Test Ignore Forest", "Test Veil",
+          "Test Opp Veil", "Test Mist", "Test Lure Wall"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 20; ++i) {
@@ -204,9 +207,13 @@ protected:
         return player->cmdConfirmCombat(cmd, rc, ges);
     }
 
-    static Response::ResponseCode
-    block(Server_Player *player, const Server_Card *card, int attackerPlayer, int attackerCard, GameEventStorage &ges,
-          bool force = false, bool remove = false)
+    static Response::ResponseCode block(Server_Player *player,
+                                        const Server_Card *card,
+                                        int attackerPlayer,
+                                        int attackerCard,
+                                        GameEventStorage &ges,
+                                        bool force = false,
+                                        bool remove = false)
     {
         Command_DeclareBlocker cmd;
         cmd.set_card_id(card->getId());

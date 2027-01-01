@@ -41,7 +41,7 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <memory>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -407,7 +407,7 @@ TEST_F(T8257Test, DistinctUnlockedDoorsStaysManualWhileATypeChangingStaticIsOut)
     const int lifeBefore = players[0]->getLifeTotal();
     put(players[0], "Test Stairs");
     EXPECT_NE(tryResolveOffer(*this, players[0]), Response::RespOk); // the count is left to the player
-    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore); // unknown types: not read as a count of 0 or 2
+    EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);               // unknown types: not read as a count of 0 or 2
 }
 
 TEST_F(T8257Test, DistinctUnlockedDoorsStaysManualForARoomCopy)

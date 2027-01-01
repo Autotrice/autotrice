@@ -10,7 +10,8 @@
 #   BUILD_DIR=build-debug tools/claude/check.sh ...
 #
 # A grouped test target (tests/CMakeLists.txt, cockatrice_add_grouped_tests) has no program of its own: its tests are
-# run from the group's program. If a named target or a -R filter runs no test, that is an error.
+# run from the group's program. The movecard tests are always grouped, unless the build is configured with
+# -DCOCKATRICE_GROUP_TESTS=OFF. If a named target or a -R filter runs no test, that is an error.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 BUILD_DIR=${BUILD_DIR:-build}

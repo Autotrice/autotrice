@@ -6,7 +6,7 @@
 
 #include "opposition_agent_fixture.h"
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -46,8 +46,7 @@ TEST_F(AgentEdgeCasesTest, WithTwoAgentsTheLatestControlsTheSearchAndItsControll
         return !ui || ui->prompts.isEmpty() ? -1 : ui->prompts.last().options_size();
     };
     EXPECT_EQ(lastPromptOptions(c), 2) << "the chooser sees both replacement choices";
-    EXPECT_EQ(lastPromptOptions(b), 2)
-        << "the searcher still sees the choices while the two-Agent question is open";
+    EXPECT_EQ(lastPromptOptions(b), 2) << "the searcher still sees the choices while the two-Agent question is open";
     EXPECT_EQ(lastPromptOptions(a), 0) << "the other Agent's controller gets the stripped question";
     ServerInfo_Zone searcherHand;
     zone(b, ZoneNames::HAND)->getInfo(&searcherHand, c, false);

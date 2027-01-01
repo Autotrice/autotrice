@@ -20,7 +20,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rng/rng_abstract.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {

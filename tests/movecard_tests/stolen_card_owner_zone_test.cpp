@@ -43,7 +43,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr;
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -124,8 +124,9 @@ protected:
         CardToMove fromDeck;
         fromDeck.set_card_id(0); // a library position
         GameEventStorage ges;
-        EXPECT_EQ(player->moveCard(ges, zone(player, ZoneNames::DECK), {&fromDeck}, zone(player, ZoneNames::TABLE), 0, 0),
-                  Response::RespOk);
+        EXPECT_EQ(
+            player->moveCard(ges, zone(player, ZoneNames::DECK), {&fromDeck}, zone(player, ZoneNames::TABLE), 0, 0),
+            Response::RespOk);
         return zone(player, ZoneNames::TABLE)->getCards().first();
     }
 

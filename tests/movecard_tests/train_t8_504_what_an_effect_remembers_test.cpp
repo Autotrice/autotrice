@@ -41,7 +41,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -61,11 +61,12 @@ const char *kStrands = "Name:Test Strands\nManaCost:1 W\nTypes:Instant\n"
                        "colour would deal this turn.\n";
 
 // Comply: the spell chooses a card name, and the Effect it makes bans casting spells with that name.
-const char *kComply = "Name:Test Comply\nManaCost:U\nTypes:Instant\n"
-                      "A:SP$ NameCard | Defined$ You | ChooseFromList$ Test Bolt,Test Green Bolt | SubAbility$ DBEffect\n"
-                      "SVar:DBEffect:DB$ Effect | StaticAbilities$ STBan\n"
-                      "SVar:STBan:Mode$ CantBeCast | ValidCard$ Card.NamedCard | Caster$ Opponent | "
-                      "Description$ No player may cast a spell with the chosen name.\n";
+const char *kComply =
+    "Name:Test Comply\nManaCost:U\nTypes:Instant\n"
+    "A:SP$ NameCard | Defined$ You | ChooseFromList$ Test Bolt,Test Green Bolt | SubAbility$ DBEffect\n"
+    "SVar:DBEffect:DB$ Effect | StaticAbilities$ STBan\n"
+    "SVar:STBan:Mode$ CantBeCast | ValidCard$ Card.NamedCard | Caster$ Opponent | "
+    "Description$ No player may cast a spell with the chosen name.\n";
 
 const char *kScripts[][2] = {
     {"strands", kStrands},
@@ -120,8 +121,7 @@ protected:
                 CardToMove move;
                 move.set_card_id(qstrcmp(from, ZoneNames::DECK) == 0 ? i : cards[i]->getId());
                 GameEventStorage ges;
-                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0),
-                          Response::RespOk);
+                EXPECT_EQ(player->moveCard(ges, zone(player, from), {&move}, zone(player, to), 0, 0), Response::RespOk);
                 for (Server_Card *moved : zone(player, to)->getCards()) {
                     if (!before.contains(moved)) {
                         return moved;
@@ -331,19 +331,16 @@ TEST_F(RememberedEffectTest, TheChosenNameBansCastingOnlyThatName)
     ASSERT_NO_FATAL_FAILURE(resolveChoosing(comply, {QStringLiteral("Test Bolt")}));
     ASSERT_EQ(count(players[0], ZoneNames::GRAVE, "Test Comply"), 1) << "the spell left before the ban is read";
 
-    EXPECT_FALSE(serverrules::castRestriction(game, server.library, players[1]->getPlayerId(), named,
-                                              ZoneNames::HAND)
-                     .isEmpty())
+    EXPECT_FALSE(
+        serverrules::castRestriction(game, server.library, players[1]->getPlayerId(), named, ZoneNames::HAND).isEmpty())
         << "the named spell is banned";
-    EXPECT_TRUE(serverrules::castRestriction(game, server.library, players[1]->getPlayerId(), other,
-                                            ZoneNames::HAND)
-                    .isEmpty())
+    EXPECT_TRUE(
+        serverrules::castRestriction(game, server.library, players[1]->getPlayerId(), other, ZoneNames::HAND).isEmpty())
         << "another name is not";
 
     game->nextTurn();
-    EXPECT_TRUE(serverrules::castRestriction(game, server.library, players[1]->getPlayerId(), named,
-                                            ZoneNames::HAND)
-                    .isEmpty())
+    EXPECT_TRUE(
+        serverrules::castRestriction(game, server.library, players[1]->getPlayerId(), named, ZoneNames::HAND).isEmpty())
         << "the Effect lapsed with the turn";
 }
 

@@ -40,7 +40,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
-RNG_Abstract *rng = nullptr; // referenced by the server_remote library
+// RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 
 namespace
 {
@@ -323,6 +323,9 @@ TEST(NotedManaParse, JeweledAmuletIsSupported)
     EXPECT_TRUE(supportReasons(kScripts[2][1]).isEmpty()) << supportReasons(kScripts[2][1]).join(", ").toStdString();
 }
 
+namespace
+{
+
 class NotedManaTest : public CollectEvidenceTest
 {
 protected:
@@ -352,6 +355,8 @@ protected:
         return card->getCounters().value(card->counterIdForType("CHARGE"), 0);
     }
 };
+
+} // namespace
 
 TEST_F(NotedManaTest, RedSpentAddsRedLaterAndColourlessAddsColourless)
 {
