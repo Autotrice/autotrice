@@ -30,6 +30,8 @@ struct CardFace;
 namespace serverrules
 {
 
+struct TapModifierLines;
+
 /// #4651: the one key of every per-card facts answer a BoardEvalCache keeps: the card, and the walk state it was read
 /// in (factsCacheWalk()). Built only by factsKey(), so no cache can key on its own subset of the walk flags.
 struct FactsKey
@@ -245,6 +247,9 @@ struct BoardEvalCache
     /// The permanents with a static line in their text box, in board order: a cast restriction can only be on one of
     /// these, and is looked for once per card.
     std::optional<QList<QPair<Server_Player *, const Server_Card *>>> textStaticHolders;
+    /// #4887: what in play adds to or changes the mana of a tap, collected once: every mana source asks for it, for
+    /// each colour it can make. Read and written by tapModifierLines() (server_mana.cpp), outside any walk only.
+    std::shared_ptr<const TapModifierLines> tapModifiers;
     bool anyStaticGrantor = false;
     /// R6a: some permanent's static has `AddReplacementEffect$`: granted replacement lines exist to read.
     bool anyReplacementGrantor = false;
