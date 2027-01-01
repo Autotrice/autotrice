@@ -27,6 +27,7 @@
 #include "libcockatrice/protocol/pb/serverinfo_zone.pb.h"
 #include "libcockatrice/utility/card_ref.h"
 #include "libcockatrice/utility/playmat_params.h"
+#include "server_annotation.h"
 #include "server_arrow.h"
 #include "server_cant_actions.h"
 #include "server_card.h"
@@ -524,33 +525,6 @@ void syncEotBuffsOnControlChange(Server_Game *game, int fromPlayerId, int oldCar
         game->buffs().removeEotBuffs(toRemove);
         game->buffs().addEotBuffs(toAdd);
     }
-}
-
-/// The player an "Owner: name" line of @p annotation names, or nothing.
-static QString ownerNameIn(const QString &annotation)
-{
-    static const QRegularExpression ownerRegex{QStringLiteral("Owner: ?([^\n]+)")};
-    return ownerRegex.match(annotation).captured(1).trimmed();
-}
-
-/// @p annotation without any "Owner: name" line, keeping the other lines. The note is added as the first line with a
-/// blank line after it; removing it drops that separator too.
-static QString annotationWithoutOwner(const QString &annotation)
-{
-    if (!annotation.contains(QLatin1String("Owner:"))) {
-        return annotation;
-    }
-    static const QRegularExpression ownerLineRegex{QStringLiteral("^[ \\t]*Owner: ?[^\\n]*(?:\\n{1,2})?"),
-                                                   QRegularExpression::MultilineOption};
-    QString cleaned = annotation;
-    cleaned.remove(ownerLineRegex);
-    while (cleaned.startsWith(QLatin1Char('\n'))) {
-        cleaned.remove(0, 1);
-    }
-    while (cleaned.endsWith(QLatin1Char('\n'))) {
-        cleaned.chop(1);
-    }
-    return cleaned;
 }
 
 /// Whether no card in any of @p player's zones currently uses id @p cardId.
@@ -1857,7 +1831,8 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
 
     QString result;
     QList<Server_Card *> keptTapped; // PHASING: phased-out cards an untap-all left tapped
-    QList<Server_Card *> usedMarks;  // PUMP-HIDDEN-KW: cards whose one-shot doesn't-untap mark this untap-all used up
+    const Server_Card *singleCard = nullptr;
+    QList<Server_Card *> usedMarks; // PUMP-HIDDEN-KW: cards whose one-shot doesn't-untap mark this untap-all used up
     if (cardId == -1) {
         QListIterator<Server_Card *> CardIterator(zone->getCards());
         while (CardIterator.hasNext()) {
@@ -1901,6 +1876,7 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
         if (!card) {
             return Response::RespNameNotFound;
         }
+        singleCard = card;
         result = card->setAttribute(attribute, attrValue, false);
         if (result.isNull()) {
             return Response::RespInvalidCommand;
@@ -1917,6 +1893,9 @@ Response::ResponseCode Server_AbstractPlayer::setCardAttrHelper(GameEventStorage
     }
     event.set_attribute(attribute);
     event.set_attr_value(result.toStdString());
+    if (attribute == AttrAnnotation && singleCard) {
+        setAnnotationFields(event, game, *singleCard, result);
+    }
     ges.enqueueGameEvent(event, targetPlayerId);
     for (const Server_Card *used : usedMarks) {
         Event_SetCardAttr markEvent;
@@ -1968,6 +1947,7 @@ Server_AbstractPlayer::cmdConcede(const Command_Concede & /*cmd*/, ResponseConta
         game->markRewindResync();
     }
     undoentries::forgetHistory(game);
+    game->forgetNotices(playerId);
     game->cancelPromptFor(playerId, ges);
     if (game->getAutomateCardEffects()) {
         // Mode$ LosesGame is offered now: the losing player's zones are gone by the end of the command.

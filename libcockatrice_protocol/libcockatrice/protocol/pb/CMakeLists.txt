@@ -267,6 +267,7 @@ set(PROTO_FILES
     serverinfo_combat_assignment.proto
     serverinfo_mana_pool.proto
     serverinfo_cardcounter.proto
+    serverinfo_eot_summary.proto
     serverinfo_chat_message.proto
     serverinfo_commander_party.proto
     serverinfo_counter.proto

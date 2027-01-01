@@ -130,6 +130,7 @@
 #include <libcockatrice/protocol/pb/event_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_stack_changed.pb.h>
 #include <libcockatrice/protocol/pb/game_replay.pb.h>
+#include <libcockatrice/protocol/pb/serverinfo_eot_summary.pb.h>
 #include <libcockatrice/protocol/pb/serverinfo_prompt.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/ability_grant.h>
@@ -364,18 +365,14 @@ QStringList BuffStore::eotTypesOf(int playerId, int cardId) const
     return types;
 }
 
-QString BuffStore::eotSummaryOf(int playerId, int cardId) const
+void BuffStore::eotSummaryInfoOf(int playerId, int cardId, ServerInfo_EotSummary &out) const
 {
     int power = 0;
     int toughness = 0;
     eotDeltaOf(playerId, cardId, power, toughness);
-    QStringList parts;
     if (power != 0 || toughness != 0) {
-        parts.append(QStringLiteral("%1%2/%3%4")
-                         .arg(power >= 0 ? QStringLiteral("+") : QString())
-                         .arg(power)
-                         .arg(toughness >= 0 ? QStringLiteral("+") : QString())
-                         .arg(toughness));
+        out.set_power_delta(power);
+        out.set_toughness_delta(toughness);
     }
     int setPower = 0;
     int setToughness = 0;
@@ -388,12 +385,13 @@ QString BuffStore::eotSummaryOf(int playerId, int cardId) const
                 setsToughness = setsToughness || (buff.setsToughness && !buff.liveToughness);
             }
         }
-        if (setsPower && setsToughness) {
-            parts.append(QStringLiteral("becomes %1/%2").arg(setPower).arg(setToughness));
-        } else if (setsPower) {
-            parts.append(QStringLiteral("power becomes %1").arg(setPower));
-        } else if (setsToughness) {
-            parts.append(QStringLiteral("toughness becomes %1").arg(setToughness));
+        if (setsPower) {
+            out.set_sets_power(true);
+            out.set_set_power(setPower);
+        }
+        if (setsToughness) {
+            out.set_sets_toughness(true);
+            out.set_set_toughness(setToughness);
         }
     }
     const QStringList types = eotTypesOf(playerId, cardId);
@@ -413,34 +411,37 @@ QString BuffStore::eotSummaryOf(int playerId, int cardId) const
         }
     }
     if (eotAllCreatureTypesOf(playerId, cardId)) {
-        parts.append(QStringLiteral("is every creature type"));
+        out.set_every_creature_type(true);
     }
     if (removesCardTypes) {
-        parts.append(QStringLiteral("loses its card types"));
+        out.set_loses_card_types(true);
     } else if (removesSubTypes) {
-        parts.append(QStringLiteral("loses its subtypes"));
+        out.set_loses_subtypes(true);
     }
-    if (!removedTypes.isEmpty()) {
-        parts.append(QStringLiteral("loses ") + removedTypes.join(QLatin1Char(' ')));
+    for (const QString &type : removedTypes) {
+        out.add_removed_types(type.toStdString());
     }
-    if (!types.isEmpty()) {
-        parts.append((removesCardTypes ? QStringLiteral("becomes ") : QStringLiteral("is also ")) +
-                     types.join(QLatin1Char(' ')));
+    for (const QString &type : types) {
+        out.add_added_types(type.toStdString());
     }
     for (const EndOfTurnBuff &buff : getEotBuffs()) {
         if (buff.changesColors && buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
-            const QString names =
-                buff.colors.isEmpty() ? QStringLiteral("colorless") : buff.colors.join(QLatin1Char(' '));
-            parts.append((buff.overwriteColors ? QStringLiteral("becomes ") : QStringLiteral("is also ")) + names);
+            ServerInfo_EotSummary::ColorChange *change = out.add_color_changes();
+            for (const QString &color : buff.colors) {
+                change->add_colors(color.toStdString());
+            }
+            change->set_overwrite(buff.overwriteColors);
         }
     }
-    parts.append(eotKeywordsOf(playerId, cardId));
+    for (const QString &keyword : eotKeywordsOf(playerId, cardId)) {
+        out.add_keywords(keyword.toStdString());
+    }
     if (regenShieldsOf(playerId, cardId) > 0) {
-        parts.append(QStringLiteral("regeneration shield"));
+        out.set_regeneration_shield(true);
     }
     if (const int shield = preventShieldOf(playerId, cardId); shield > 0) {
-        parts.append(shield >= EndOfTurnBuff::kPreventAll ? QStringLiteral("prevents all damage")
-                                                          : QStringLiteral("prevents the next %1 damage").arg(shield));
+        out.set_prevent_damage(shield);
+        out.set_prevent_all_threshold(EndOfTurnBuff::kPreventAll);
     }
     if (!game.combatDamageStep) {
         // A combat-only shield is not counted by preventShieldOf outside the combat damage step; show it anyway.
@@ -452,12 +453,80 @@ QString BuffStore::eotSummaryOf(int playerId, int cardId) const
             }
         }
         if (combatOnly > 0) {
-            parts.append(combatOnly >= EndOfTurnBuff::kPreventAll
-                             ? QStringLiteral("prevents all combat damage")
-                             : QStringLiteral("prevents the next %1 combat damage").arg(combatOnly));
+            out.set_prevent_combat_damage(static_cast<int>(qMin<qint64>(combatOnly, EndOfTurnBuff::kPreventAll)));
+            out.set_prevent_all_threshold(EndOfTurnBuff::kPreventAll);
         }
     }
+}
+
+QString BuffStore::eotSummaryText(const ServerInfo_EotSummary &summary)
+{
+    const auto joined = [](const auto &values) {
+        QStringList out;
+        for (const std::string &value : values) {
+            out.append(QString::fromStdString(value));
+        }
+        return out;
+    };
+    QStringList parts;
+    if (summary.has_power_delta() || summary.has_toughness_delta()) {
+        const int power = summary.power_delta();
+        const int toughness = summary.toughness_delta();
+        parts.append(QStringLiteral("%1%2/%3%4")
+                         .arg(power >= 0 ? QStringLiteral("+") : QString())
+                         .arg(power)
+                         .arg(toughness >= 0 ? QStringLiteral("+") : QString())
+                         .arg(toughness));
+    }
+    if (summary.sets_power() && summary.sets_toughness()) {
+        parts.append(QStringLiteral("becomes %1/%2").arg(summary.set_power()).arg(summary.set_toughness()));
+    } else if (summary.sets_power()) {
+        parts.append(QStringLiteral("power becomes %1").arg(summary.set_power()));
+    } else if (summary.sets_toughness()) {
+        parts.append(QStringLiteral("toughness becomes %1").arg(summary.set_toughness()));
+    }
+    if (summary.every_creature_type()) {
+        parts.append(QStringLiteral("is every creature type"));
+    }
+    if (summary.loses_card_types()) {
+        parts.append(QStringLiteral("loses its card types"));
+    } else if (summary.loses_subtypes()) {
+        parts.append(QStringLiteral("loses its subtypes"));
+    }
+    if (summary.removed_types_size() > 0) {
+        parts.append(QStringLiteral("loses ") + joined(summary.removed_types()).join(QLatin1Char(' ')));
+    }
+    if (summary.added_types_size() > 0) {
+        parts.append((summary.loses_card_types() ? QStringLiteral("becomes ") : QStringLiteral("is also ")) +
+                     joined(summary.added_types()).join(QLatin1Char(' ')));
+    }
+    for (const auto &change : summary.color_changes()) {
+        const QString names =
+            change.colors_size() == 0 ? QStringLiteral("colorless") : joined(change.colors()).join(QLatin1Char(' '));
+        parts.append((change.overwrite() ? QStringLiteral("becomes ") : QStringLiteral("is also ")) + names);
+    }
+    parts.append(joined(summary.keywords()));
+    if (summary.regeneration_shield()) {
+        parts.append(QStringLiteral("regeneration shield"));
+    }
+    if (const int shield = summary.prevent_damage(); shield > 0) {
+        parts.append(shield >= summary.prevent_all_threshold()
+                         ? QStringLiteral("prevents all damage")
+                         : QStringLiteral("prevents the next %1 damage").arg(shield));
+    }
+    if (const int combatOnly = summary.prevent_combat_damage(); combatOnly > 0) {
+        parts.append(combatOnly >= summary.prevent_all_threshold()
+                         ? QStringLiteral("prevents all combat damage")
+                         : QStringLiteral("prevents the next %1 combat damage").arg(combatOnly));
+    }
     return parts.join(QStringLiteral(", "));
+}
+
+QString BuffStore::eotSummaryOf(int playerId, int cardId) const
+{
+    ServerInfo_EotSummary summary;
+    eotSummaryInfoOf(playerId, cardId, summary);
+    return eotSummaryText(summary);
 }
 
 bool BuffStore::eotApplyTypes(int playerId, int cardId, QStringList &types) const

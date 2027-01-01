@@ -315,6 +315,7 @@ struct CardRulesState
     /// clients were last told (Event_CardEffectsChanged). Derived from the board by syncCardEffects; not compared by
     /// the snapshot undo equality (they say nothing the board doesn't). Z: any reset; R: no; U: kept live.
     QStringList attackGoadedBy;
+    QList<int> attackGoadedByIds; ///< the goaders' player ids, in the same order
     bool attackMustAttack = false;
     QStringList attackGoadedByReported;
     bool attackMustAttackReported = false;
@@ -2890,9 +2891,10 @@ public:
         rules.exiledByReported = value;
     }
     /// ATTACK-REQ (#4306): the markers syncCardEffects computed for this card.
-    void setAttackRequirementMarker(const QStringList &goadedBy, bool mustAttack)
+    void setAttackRequirementMarker(const QStringList &goadedBy, const QList<int> &goadedByIds, bool mustAttack)
     {
         rules.attackGoadedBy = goadedBy;
+        rules.attackGoadedByIds = goadedByIds;
         rules.attackMustAttack = mustAttack;
     }
     const QStringList &getAttackGoadedBy() const

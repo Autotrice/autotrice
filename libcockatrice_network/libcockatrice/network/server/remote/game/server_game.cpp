@@ -1201,12 +1201,14 @@ void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
     if (automateCardEffects &&
         (!rules->effectStatics.isEmpty() || !rules->endStepDuties.isEmpty() || !buffs().getEotBuffs().isEmpty())) {
         if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
-            for (const QString &effectText :
-                 serverrules::effectDescriptions(const_cast<Server_Game *>(this), *library)) {
-                event.add_effect_statics(effectText.toStdString());
+            for (const serverrules::EffectStaticLine &line :
+                 serverrules::effectStaticLines(const_cast<Server_Game *>(this), *library)) {
+                event.add_effect_statics(line.text.toStdString());
+                *event.add_effect_static_details() = line.info;
             }
         }
     }
+    noticeState.fill(event, *this, recipient, omniscient);
 }
 
 Server_Player *Server_Game::searchControllerOf(const Server_Player *searcher) const
@@ -1269,6 +1271,7 @@ Event_GameStateChanged Server_Game::createGameStateChangedEvent(Server_AbstractP
         }
     }
     Event_GameStateChanged event;
+    event.set_is_full_state(true); // web#856: the whole picture, not a partial refresh
 
     event.set_seconds_elapsed(secondsElapsed);
     if (gameStarted) {
@@ -1596,6 +1599,7 @@ void Server_Game::enterKeptCards(int activatorId, const QList<Server_Card *> &ke
 
 void Server_Game::resetRulesForNewGame()
 {
+    noticeState.clearAll();
     // Audit of RulesState and the Server_Game members against a new game. Reset here: the turn, extra-turn, phase-skip
     // and turn-control state, the designations, noted players, ignored effects, the resolve history, spell counts, the
     // turn history, combat, and (leaks a second start used to keep) the open resolve and splice offers, the stack
@@ -1855,6 +1859,7 @@ void Server_Game::reseatPlayers(const QList<Server_AbstractParticipant *> &order
     for (auto *participant : orderedParticipants) {
         if (!participant->isSpectator()) {
             event.add_player_names(QString::fromStdString(participant->getUserInfo()->name()).toStdString());
+            event.add_player_ids(participant->getPlayerId());
         }
     }
     event.set_randomized(randomized);
@@ -1896,6 +1901,7 @@ void Server_Game::stopGameIfFinished()
     drawOfferedBy = -1;
     flushGaps(QStringLiteral("ended"));
     gameStarted = false;
+    noticeState.clearAll();
     rules->handSizeHold = -1; // a game that ended holds no cleanup
     rules->handSizeHoldLimit = -1;
     rules->cleanupTriggerHold = -1;
@@ -4846,6 +4852,9 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
         openDeferredEnterPrompt(ges); // what they were still asked is settled; the others' questions go on
     }
 
+    if (!participant->isSpectator()) {
+        noticeState.clearPlayer(participant->getPlayerId());
+    }
     Event_Leave event;
     event.set_reason(reason);
     ges.enqueueGameEvent(event, participant->getPlayerId());
@@ -8895,6 +8904,7 @@ void Server_Game::createGameJoinedEvent(Server_AbstractParticipant *joiningParti
     rc.enqueuePostResponseItem(ServerMessage::SESSION_EVENT, Server_AbstractUserInterface::prepareSessionEvent(event1));
 
     Event_GameStateChanged event2;
+    event2.set_is_full_state(true); // web#856: the whole picture, not a partial refresh
     event2.set_seconds_elapsed(secondsElapsed);
     event2.set_game_started(gameStarted);
     event2.set_active_player_id(activePlayer);

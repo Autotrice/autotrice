@@ -243,6 +243,8 @@ public:
     {
         return poisonCounterId;
     }
+    /// web#856: whether some opposing commander has dealt this player lethal damage (CR 903.10a).
+    bool hasLethalCommanderDamage() const;
     const QStringList &getCompletedDungeons() const
     {
         return completedDungeons;

@@ -12,6 +12,7 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <memory>
@@ -65,8 +66,8 @@ struct EffectStatic
     /// The names the remembered cards had when the effect was made: `sharesNameWith Remembered` in a "can't be cast"
     /// line keeps them after the card has moved on (Reflector Mage). Empty when a card that leaves is forgotten.
     QStringList rememberedNames;
-    bool exileOnMoved = false;          ///< FX-S4: the effect ends when a remembered card leaves its zone
-    bool forgetOnMoved = false;         ///< FX-S4: a remembered card that leaves its zone is dropped from the set
+    bool exileOnMoved = false;  ///< FX-S4: the effect ends when a remembered card leaves its zone
+    bool forgetOnMoved = false; ///< FX-S4: a remembered card that leaves its zone is dropped from the set
     bool forgetOnPhasedIn =
         false;                  ///< a remembered card that is phased in is dropped; the effect ends when none is left
     bool phaseInTapped = false; ///< forgetOnPhasedIn: the cards it holds phase in tapped when its source is gone
@@ -141,9 +142,9 @@ struct EffectStatic
     /// SPAWNER-REF: the event record of the trigger that made this delayed trigger, read by `Spawner>` subjects of
     /// its chain when the offer resolves. Null for an effect no trigger spawned.
     std::shared_ptr<const TriggerEventRecord> spawnerEvent;
-    /// #3083, #3403: the last known information of a copy of a spell, or of a token whose ability made this effect (both
-    /// stop existing when they leave their zone). In no zone's card list; effectSourceCard returns it once the source is
-    /// gone. Null for every other source and for an effect tied to its host. Not part of an entry's identity.
+    /// #3083, #3403: the last known information of a copy of a spell, or of a token whose ability made this effect
+    /// (both stop existing when they leave their zone). In no zone's card list; effectSourceCard returns it once the
+    /// source is gone. Null for every other source and for an effect tied to its host. Not part of an entry's identity.
     std::shared_ptr<Server_Card> spellCopy;
     bool armed =
         true; ///< false until the end of the turn it was made in (NextTurn$): a lapsing entry is kept till then
@@ -250,8 +251,8 @@ const rules::CardFace *detachedFaceOf(const rules::CardScriptLibrary &library, c
 
 /// The face @p entry's lines are read from while its source @p card still exists: the face recorded when the effect
 /// resolved (@ref EffectStatic::faceName), else @p card's printed face.
-const rules::CardFace *entryFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card,
-                                   const EffectStatic &entry);
+const rules::CardFace *
+entryFaceOf(const rules::CardScriptLibrary &library, const Server_Card *card, const EffectStatic &entry);
 
 /// An active effect static with its card and script resolved.
 struct EffectStaticSource
@@ -278,8 +279,8 @@ struct EffectStaticSource
     QList<const Server_Card *> imprinted = {}; ///< CE5: the imprinted cards still in their zones
     /// Remembered cards now on the stack as a spell cast from their remembered zone (see rememberedObjectCast).
     QList<const Server_Card *> rememberedCast = {};
-    /// Remembered battlefield cards that left it since (one zone change on): their dies / leaves-the-battlefield triggers
-    /// still look back at the static (CR 603.6c / 603.10a). Identity only; never read as a live permanent.
+    /// Remembered battlefield cards that left it since (one zone change on): their dies / leaves-the-battlefield
+    /// triggers still look back at the static (CR 603.6c / 603.10a). Identity only; never read as a live permanent.
     QList<const Server_Card *> rememberedLeft = {};
     QStringList rememberedNames = {}; ///< from EffectStatic::rememberedNames
 };
@@ -460,6 +461,15 @@ PermanentMemory permanentMemoryOf(const Server_Card *permanent);
 /// The effects with replacement lines whose controller and source card are still there and whose script still has
 /// every SVar. Read by the move verdict beside the permanents' own replacement lines.
 QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const rules::CardScriptLibrary &library);
+
+/// web#856: one active effect of the game state, as typed fields and as the text stock clients show.
+struct EffectStaticLine
+{
+    EffectStaticInfo info;
+    QString text;
+};
+/// The lines of effectDescriptions with their typed form (Event_GameStateChanged.effect_static_details), same order.
+QList<EffectStaticLine> effectStaticLines(Server_Game *game, const rules::CardScriptLibrary &library);
 
 /// The text shown for each active effect in the game state: statics and triggers alike.
 QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary &library);

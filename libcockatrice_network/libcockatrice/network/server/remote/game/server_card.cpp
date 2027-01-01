@@ -23,8 +23,10 @@
 #include "../server_room.h"
 #include "game/server_abstract_player.h"
 #include "libcockatrice/protocol/pb/card_attributes.pb.h"
+#include "libcockatrice/protocol/pb/event_set_card_attr.pb.h"
 #include "libcockatrice/protocol/pb/serverinfo_cardcounter.pb.h"
 #include "libcockatrice/utility/card_ref.h"
+#include "server_annotation.h"
 #include "server_cardzone.h"
 #include "server_combat.h"
 #include "server_exile_by.h"
@@ -35,6 +37,7 @@
 
 #include <QHash>
 #include <QMapIterator>
+#include <QRegularExpression>
 #include <QSharedPointer>
 #include <QVariant>
 #include <QtGlobal>
@@ -330,6 +333,7 @@ void CardRulesState::resetPermanent(bool keepAnnotations)
     eotBuffsReported.clear();
     grantedKeywordsReported.clear();
     attackGoadedBy.clear();
+    attackGoadedByIds.clear();
     attackMustAttack = false;
     attackGoadedByReported.clear();
     attackMustAttackReported = false;
@@ -623,6 +627,7 @@ void CardRulesState::restore(const CardRulesState &snap)
     const QString liveEotBuffsReported = eotBuffsReported;
     const QStringList liveGrantedKeywordsReported = grantedKeywordsReported;
     const QStringList liveAttackGoadedBy = attackGoadedBy;
+    const QList<int> liveAttackGoadedByIds = attackGoadedByIds;
     const bool liveAttackMustAttack = attackMustAttack;
     const QStringList liveAttackGoadedByReported = attackGoadedByReported;
     const bool liveAttackMustAttackReported = attackMustAttackReported;
@@ -642,6 +647,7 @@ void CardRulesState::restore(const CardRulesState &snap)
     eotBuffsReported = liveEotBuffsReported;
     grantedKeywordsReported = liveGrantedKeywordsReported;
     attackGoadedBy = liveAttackGoadedBy;
+    attackGoadedByIds = liveAttackGoadedByIds;
     attackMustAttack = liveAttackMustAttack;
     attackGoadedByReported = liveAttackGoadedByReported;
     attackMustAttackReported = liveAttackMustAttackReported;
@@ -1165,6 +1171,72 @@ void Server_Card::setZone(Server_CardZone *_zone)
     }
 }
 
+QString ownerNameIn(const QString &annotation)
+{
+    static const QRegularExpression ownerRegex{QStringLiteral("Owner: ?([^\n]+)")};
+    return ownerRegex.match(annotation).captured(1).trimmed();
+}
+
+// The owner note is added as the first line with a blank line after it; removing it drops that separator too.
+QString annotationWithoutOwner(const QString &annotation)
+{
+    if (!annotation.contains(QLatin1String("Owner:"))) {
+        return annotation;
+    }
+    static const QRegularExpression ownerLineRegex{QStringLiteral("^[ \\t]*Owner: ?[^\\n]*(?:\\n{1,2})?"),
+                                                   QRegularExpression::MultilineOption};
+    QString cleaned = annotation;
+    cleaned.remove(ownerLineRegex);
+    while (cleaned.startsWith(QLatin1Char('\n'))) {
+        cleaned.remove(0, 1);
+    }
+    while (cleaned.endsWith(QLatin1Char('\n'))) {
+        cleaned.chop(1);
+    }
+    return cleaned;
+}
+
+int annotationOwnerId(const Server_Game *game, const QString &annotation)
+{
+    const QString owner = ownerNameIn(annotation);
+    if (!game || owner.isEmpty()) {
+        return -1;
+    }
+    for (Server_AbstractPlayer *player : game->getPlayers()) {
+        if (player->getUserInfo() && QString::compare(QString::fromStdString(player->getUserInfo()->name()).trimmed(),
+                                                      owner, Qt::CaseInsensitive) == 0) {
+            return player->getPlayerId();
+        }
+    }
+    return -1;
+}
+
+QString annotationDisplayText(const Server_Card &card, const QString &annotation)
+{
+    QString text = annotationWithoutOwner(annotation);
+    // The same condition refreshOfferGroupText writes the count under.
+    if (card.isOfferedTrigger() && card.getOfferCount() > 1) {
+        static const QRegularExpression countSuffix(QStringLiteral(" x\\d+$"));
+        text.remove(countSuffix);
+    }
+    return text;
+}
+
+void setAnnotationFields(Event_SetCardAttr &event,
+                         const Server_Game *game,
+                         const Server_Card &card,
+                         const QString &annotation)
+{
+    event.set_owner_player_id(annotationOwnerId(game, annotation));
+    const QString text = annotationDisplayText(card, annotation);
+    if (text != annotation) {
+        event.set_annotation_text(text.toStdString());
+    }
+    if (card.isOfferedTrigger()) {
+        event.set_offer_count(card.getOfferCount());
+    }
+}
+
 void Server_Card::setFaceDown(bool _facedown)
 {
     if (facedown == _facedown) {
@@ -1279,6 +1351,13 @@ void Server_Card::getInfo(ServerInfo_Card *info, bool revealFaceDown, bool knows
     }
     if (!annotation.isEmpty()) {
         info->set_annotation(annotation.toStdString());
+        const Server_Game *ownerGame = zone && zone->getPlayer() ? zone->getPlayer()->getGame() : nullptr;
+        if (const int ownerId = annotationOwnerId(ownerGame, annotation); ownerId >= 0) {
+            info->set_owner_player_id(ownerId);
+        }
+        if (const QString text = annotationDisplayText(*this, annotation); text != annotation) {
+            info->set_annotation_text(text.toStdString());
+        }
     }
     if (isOfferedTrigger()) {
         info->set_ability_token(true);
@@ -1332,10 +1411,14 @@ void Server_Card::getInfo(ServerInfo_Card *info, bool revealFaceDown, bool knows
             const QString eot = game->buffs().eotSummaryOf(zone->getPlayer()->getPlayerId(), id);
             if (!eot.isEmpty()) {
                 info->set_eot_buffs(eot.toStdString());
+                game->buffs().eotSummaryInfoOf(zone->getPlayer()->getPlayerId(), id, *info->mutable_eot_summary());
             }
             if (!hidden && game->getAutomateCardEffects()) {
                 for (const QString &goader : rules.attackGoadedBy) {
                     info->add_goaded_by(goader.toStdString());
+                }
+                for (const int goaderId : rules.attackGoadedByIds) {
+                    info->add_goaded_by_player_ids(goaderId);
                 }
                 if (rules.attackMustAttack) {
                     info->set_must_attack(true);

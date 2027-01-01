@@ -5,6 +5,7 @@
 #include "effect_support_identity.h"
 #include "effect_support_replacement_gates.h"
 #include "effect_support_utils.h"
+#include "server_annotation.h"
 #include "server_arrow.h"
 #include "server_cant_actions.h"
 #include "server_cant_target.h"
@@ -252,6 +253,7 @@ void sendAnnotation(GameEventStorage &ges, int playerId, Server_CardZone *zone, 
     event.set_card_id(card->getId());
     event.set_attribute(AttrAnnotation);
     event.set_attr_value(text.toStdString());
+    setAnnotationFields(event, zone->getPlayer()->getGame(), *card, text);
     ges.enqueueGameEvent(event, playerId);
 }
 

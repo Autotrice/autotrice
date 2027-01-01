@@ -10,4 +10,7 @@ message Event_PlayerOrderChanged {
 
     // Whether the order was obtained by randomizing rather than set explicitly.
     optional bool randomized = 2;
+
+    // web#856: the players of player_names, by id: same order and length.
+    repeated sint32 player_ids = 3;
 }

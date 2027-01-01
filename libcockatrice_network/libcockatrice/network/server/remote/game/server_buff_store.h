@@ -7,6 +7,7 @@
 #include <QStringList>
 #include <QtGlobal>
 
+class ServerInfo_EotSummary;
 class Server_Game;
 class Server_Card;
 struct EndOfTurnBuff;
@@ -53,6 +54,9 @@ public:
     QStringList eotTypesOf(int playerId, int cardId) const;
     /// "+3/+3, Trample" for the card, or an empty string when no buff applies (ServerInfo_Card.eot_buffs).
     QString eotSummaryOf(int playerId, int cardId) const;
+    /// web#856: the same, part by part (ServerInfo_Card.eot_summary); the string is written from it.
+    void eotSummaryInfoOf(int playerId, int cardId, ServerInfo_EotSummary &out) const;
+    static QString eotSummaryText(const ServerInfo_EotSummary &summary);
     /// ANIM-POLISH: runs the card's Animate type changes over @p types in the order they were made (layer 4: removals,
     /// then additions). Returns true when any buff changed the types.
     bool eotApplyTypes(int playerId, int cardId, QStringList &types) const;

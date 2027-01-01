@@ -52,15 +52,23 @@ void GameEventStorage::enqueueGameEvent(const ::google::protobuf::Message &event
                                         GameEventStorageItem::EventRecipients recipients,
                                         int _privatePlayerId)
 {
-    const auto *notice = resolvedById != -1 && playerId == resolveControllerId
-                             ? dynamic_cast<const Event_GameLogNotice *>(&event)
-                             : nullptr;
-    if (notice && (notice->notice_type() == Event_GameLogNotice::CARD_RESOLVED ||
-                   notice->notice_type() == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED ||
-                   notice->notice_type() == Event_GameLogNotice::RESOLVE_REFUSED ||
-                   notice->notice_type() == Event_GameLogNotice::OFFER_GROUP_STOPPED)) {
+    const auto *notice = dynamic_cast<const Event_GameLogNotice *>(&event);
+    const bool resolvedBy = notice && resolvedById != -1 && playerId == resolveControllerId &&
+                            (notice->notice_type() == Event_GameLogNotice::CARD_RESOLVED ||
+                             notice->notice_type() == Event_GameLogNotice::CARD_PARTIALLY_RESOLVED ||
+                             notice->notice_type() == Event_GameLogNotice::RESOLVE_REFUSED ||
+                             notice->notice_type() == Event_GameLogNotice::OFFER_GROUP_STOPPED);
+    // web#856: a refused move by hand leaves nothing open, so clients need not read the reason to know that.
+    const bool moveNotice = notice && notice->notice_type() == Event_GameLogNotice::RESOLVE_REFUSED &&
+                            NoticeState::isMoveNoticeReason(QString::fromStdString(notice->reason()));
+    if (resolvedBy || moveNotice) {
         Event_GameLogNotice named = *notice;
-        named.set_resolved_by_player_id(resolvedById);
+        if (resolvedBy) {
+            named.set_resolved_by_player_id(resolvedById);
+        }
+        if (moveNotice) {
+            named.set_move_notice(true);
+        }
         gameEventList.append(new GameEventStorageItem(named, playerId, recipients, _privatePlayerId));
     } else {
         gameEventList.append(new GameEventStorageItem(event, playerId, recipients, _privatePlayerId));
@@ -119,6 +127,16 @@ void GameEventStorage::sendToGame(Server_Game *game)
         }
         game->sendGameEventContainer(contOthers, GameEventStorageItem::SendToOthers, id);
     };
+
+    // web#856: the game keeps what a late joiner still has to act on, with each copy's audience.
+    for (const auto &i : gameEventList) {
+        const GameEvent &event = i->getGameEvent();
+        if (event.HasExtension(Event_GameLogNotice::ext)) {
+            const int named = i->getPrivatePlayerId();
+            const int id = judgeOwnsAll ? forcedByJudge : named != -1 ? named : privatePlayerId;
+            game->recordNotice(event.GetExtension(Event_GameLogNotice::ext), event.player_id(), i->getRecipients(), id);
+        }
+    }
 
     startBatch();
     for (const auto &i : gameEventList) {

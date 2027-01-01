@@ -937,6 +937,14 @@ void Server_Player::onCounterChanged(int counterId, int oldValue, int newValue, 
     }
 }
 
+bool Server_Player::hasLethalCommanderDamage() const
+{
+    return std::any_of(commanderDamageCounters.begin(), commanderDamageCounters.end(), [this](int counterId) {
+        const Server_Counter *damage = getCounters().value(counterId, nullptr);
+        return damage && damage->getCount() >= COMMANDER_DAMAGE_LETHAL;
+    });
+}
+
 // Rule 704.5a/c: a player at 0 or less life, or with 10 or more poison counters, would lose. Every such route goes
 // through the one loss point, which applies can't-lose shields and held "would lose" bodies before the notice;
 // conceding stays the player's call (rules-assisted, not enforced).

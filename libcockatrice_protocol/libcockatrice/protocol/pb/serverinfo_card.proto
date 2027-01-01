@@ -1,5 +1,6 @@
 syntax = "proto2";
 import "serverinfo_cardcounter.proto";
+import "serverinfo_eot_summary.proto";
 
 // Container for all the properties of a single card
 message ServerInfo_Card {
@@ -141,4 +142,16 @@ message ServerInfo_Card {
     optional sint32 exiled_by_player_id = 53 [default = -1];
     optional sint32 exiled_by_card_id = 54 [default = -1];
     optional bool exiled_until_leaves = 55;
+
+    // 56 is reserved for MANA-SUMMARY (web#854).
+
+    // web#856: the players of goaded_by, by id: same order.
+    repeated sint32 goaded_by_player_ids = 57;
+    // web#856: the player the annotation's "Owner:" line names; -1 or omitted when there is none.
+    optional sint32 owner_player_id = 58 [default = -1];
+    // web#856: eot_buffs, part by part. Omitted when eot_buffs is.
+    optional ServerInfo_EotSummary eot_summary = 59;
+    // web#856: the annotation without the "Owner:" line and without the " xN" offer suffix; only set when it differs
+    // from annotation.
+    optional string annotation_text = 60;
 }

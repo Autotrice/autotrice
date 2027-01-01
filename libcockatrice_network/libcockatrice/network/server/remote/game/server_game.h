@@ -26,6 +26,7 @@
 #include "libcockatrice/protocol/pb/game_event_context.pb.h"
 #include "libcockatrice/rules/trigger_spec.h"
 #include "server_buff_store.h"
+#include "server_notice_state.h"
 #include "server_stack_service.h"
 #include "server_turn_service.h"
 
@@ -329,6 +330,10 @@ private:
     std::unique_ptr<RulesState> rules;
     struct HeldMembers;
     std::unique_ptr<HeldMembers> held;
+    /// web#856: what a late joiner still has to act on. Not part of GameStateSnapshot (NoticeState::fill checks it
+    /// against the board instead).
+    NoticeState noticeState;
+    friend class NoticeState;
     StackService stackService{*this};
     friend class StackService;
     TurnService turnService{*this};
@@ -808,6 +813,19 @@ public:
                         GameEventStorage &ges,
                         RefusalAbout about = RefusalAbout::Public,
                         const QString &nameForOthers = {}) const;
+    /// web#856: one copy of a log notice as it is sent (GameEventStorage::sendToGame).
+    void recordNotice(const Event_GameLogNotice &notice,
+                      int playerId,
+                      GameEventStorageItem::EventRecipients recipients,
+                      int privatePlayerId)
+    {
+        noticeState.record(*this, notice, playerId, recipients, privatePlayerId);
+    }
+    /// web#856: drops what is kept for a player who conceded or left.
+    void forgetNotices(int playerId)
+    {
+        noticeState.clearPlayer(playerId);
+    }
     /// Cancels the pending prompt when @p playerId is its caster or responder (left or conceded).
     void cancelPromptFor(int playerId, GameEventStorage &ges);
     /// SPLICE: the open splice offers (which cards from hand to splice onto a spell being cast). Only the caster, and

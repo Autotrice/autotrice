@@ -21,6 +21,7 @@ set(HEADERS
     game/effect_support_internal.h
     game/server_abstract_participant.h
     game/server_abstract_player.h
+    game/server_annotation.h
     game/server_arrow.h
     game/server_arrowtarget.h
     game/server_card.h
@@ -34,6 +35,7 @@ set(HEADERS
     game/server_card_effects.h
     game/left_effects.h
     game/server_effect_statics.h
+    game/server_notice_state.h
     game/server_combat.h
     game/server_turn_hooks.h
     game/server_combat_restrictions.h
@@ -239,6 +241,7 @@ add_library(
   game/server_combat.cpp
   game/server_phasing.cpp
   game/server_exile_by.cpp
+  game/server_notice_state.cpp
   game/server_exiled_with.cpp
   game/server_combat_restrictions.cpp
   game/server_cast_preview.cpp

@@ -1533,8 +1533,9 @@ void syncCardEffects(Server_Game *game, const rules::CardScriptLibrary &library,
             const AttackRequirementMarker marker = markers.value(card);
             const bool hidden = card->getFaceDown();
             const QStringList goadedBy = hidden ? QStringList() : marker.goadedBy;
+            const QList<int> goadedByIds = hidden ? QList<int>() : marker.goadedByIds;
             const bool mustAttack = hidden ? false : marker.mustAttack;
-            card->setAttackRequirementMarker(goadedBy, mustAttack);
+            card->setAttackRequirementMarker(goadedBy, goadedByIds, mustAttack);
             if (!card->noteEffectsReported(eotBuffs, keywords, goadedBy, mustAttack) || !ges) {
                 continue;
             }
@@ -1543,12 +1544,16 @@ void syncCardEffects(Server_Game *game, const rules::CardScriptLibrary &library,
             changed->set_card_id(card->getId());
             if (!eotBuffs.isEmpty()) {
                 changed->set_eot_buffs(eotBuffs.toStdString());
+                game->buffs().eotSummaryInfoOf(playerId, card->getId(), *changed->mutable_eot_summary());
             }
             for (const QString &keyword : keywords) {
                 changed->add_granted_keywords(keyword.toStdString());
             }
             for (const QString &goader : goadedBy) {
                 changed->add_goaded_by(goader.toStdString());
+            }
+            for (const int goaderId : goadedByIds) {
+                changed->add_goaded_by_player_ids(goaderId);
             }
             if (mustAttack) {
                 changed->set_must_attack(true);
