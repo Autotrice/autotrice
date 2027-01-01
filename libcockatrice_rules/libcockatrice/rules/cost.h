@@ -36,6 +36,8 @@ struct ManaShard
     int generic = 0; ///< Generic: the amount. TwoBrid: 2.
     QString colors;  ///< Colored, Hybrid, TwoBrid, Phyrexian: the colour letters in `WUBRGC`, in order
     QString text;    ///< As written
+    /// A mana of an `XColor$` X: its colour is fixed, but it is still generic for a cost reduction.
+    bool fromRestrictedX = false;
 
     /// Mana value contribution (X counts 0, twobrid 2, hybrid and Phyrexian 1).
     [[nodiscard]] int manaValue() const;

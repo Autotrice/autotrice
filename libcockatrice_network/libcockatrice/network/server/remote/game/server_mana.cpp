@@ -9228,6 +9228,8 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         }
     }
     constexpr int kMaxX = 1000000;
+    // An `XColor$` X becomes one shard per mana (Cost::withX), so it is bounded far lower.
+    constexpr int kMaxRestrictedX = 1000;
     // X-PAID: any X in a cost part (counters, cards, permanents or life) is announced by the payer the same way as
     // mana X (CR 601.2b), and the payment records it with setXPaid. A `Sac<X/...>` "any number" cost still takes its
     // X from the cards picked when the payer sent no x (Plumb the Forbidden, Sword of the Ages); every other X part
@@ -9269,6 +9271,9 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         int maxX = kMaxX;
         if (cost.mana.xCount() > 0) {
             maxX = qMin(maxX, kMaxX / cost.mana.xCount());
+        }
+        if (!rules::ManaLinkSpec(spellAbility).xColor().isEmpty()) {
+            maxX = qMin(maxX, kMaxRestrictedX);
         }
         if (lifeXParts > 0) {
             // `PayLife<X>`: X is paid as life, so it is 0 up to the life the player can pay (CR 119.4).

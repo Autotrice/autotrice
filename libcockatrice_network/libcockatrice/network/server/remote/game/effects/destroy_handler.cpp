@@ -73,7 +73,8 @@ QString planDestroyAllArm(PlanArmContext &arm, const rules::ScriptAbility &link,
     selectorText.replace(QLatin1String("TargetedCard.Self"), QLatin1String("Targeted"));
     selectorText.replace(QLatin1String("Targeted.Self"), QLatin1String("Targeted"));
     rules::ValidSelector selector = rules::ValidSelector::parse(
-        selectorText, {.allowX = true, .allowY = true, .allowCombatRefs = true, .allowNamedVar = true});
+        selectorText,
+        {.allowX = true, .allowY = true, .allowCombatRefs = true, .allowNamedVar = true, .allowTargetRefs = true});
     if (const QString why = effectsupport::bindSelectorX(selector, valid, handlerContext); !why.isEmpty()) {
         return why;
     }

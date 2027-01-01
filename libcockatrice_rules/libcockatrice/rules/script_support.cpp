@@ -3470,6 +3470,8 @@ void checkParams(const ScriptAbility &ability,
                 value.contains(QLatin1Char('&'))) {
                 sets = value.split(QLatin1Char('&'), Qt::SkipEmptyParts);
             }
+            // Only DestroyAll's resolve gives its facts the effect's targets (`blockedByValidThisTurn ParentTarget`).
+            const bool targetRefs = ability.api == QLatin1String("DestroyAll") && key == QLatin1String("ValidCards");
             for (const QString &raw : sets) {
                 const QString set = raw.trimmed();
                 if (set.isEmpty()) {
@@ -3477,7 +3479,7 @@ void checkParams(const ScriptAbility &ability,
                 }
                 const QStringList badParts =
                     nameFilter ? QStringList()
-                    : bindsX   ? ValidSelector::unsupportedWithSVars(set, svars, combatRefs)
+                    : bindsX   ? ValidSelector::unsupportedWithSVars(set, svars, combatRefs, false, targetRefs)
                                : ValidSelector::parse(set, {.allowCombatRefs = combatRefs}).unsupported;
                 for (const QString &part : badParts) {
                     reasons.append(QStringLiteral("valid:") + part);
@@ -9680,7 +9682,7 @@ static bool diagnoseEquipShape(KeywordLine &k)
         // equip itself is paid by hand for the non-mana parts. `X` is read when the line says what it is.
         const bool xAlternative = equip.extras.contains(QLatin1String("XAlternative$")) &&
                                   equip.extras.contains(QLatin1String("Number$ConvertedManaCost"));
-        if (!keywordCostReadable(equip.cost, face.svars, xAlternative)) {
+        if (!keywordCostReadable(equip.cost, face.svars, xAlternative) || (equip.alternate && !equip.costPayable())) {
             entry.reasons.append(QStringLiteral("keyword:Equip.cost"));
         }
         if (!equip.selector.isSupported()) {

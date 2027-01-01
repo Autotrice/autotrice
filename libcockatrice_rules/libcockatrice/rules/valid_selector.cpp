@@ -69,8 +69,8 @@ bool isTypeWord(const QString &word)
     // Card types, supertypes and subtypes are single capitalised words. Words that name players,
     // spells or other non-card things are not types.
     static const QRegularExpression shape(QStringLiteral("^[A-Z][A-Za-z]*$"));
-    static const QSet<QString> notTypes = {"Player", "Opponent", "You",     "Any",       "Spell",     "Ability",
-                                           "Emblem", "Targeted", "Defined", "Triggered", "Remembered"};
+    static const QSet<QString> notTypes = {"Player", "Opponent", "You",     "Any",       "Spell",      "Ability",
+                                           "Emblem", "Targeted", "Defined", "Triggered", "Remembered", "ParentTarget"};
     return shape.match(word).hasMatch() && !notTypes.contains(word);
 }
 
@@ -175,6 +175,20 @@ Match matchDamagedBy(const QString &nested, const CardFacts &card, const QList<P
     return matchAnyRelated(*nestedSelector(pre, damagedByNested(nested)), card.damagedBySources);
 }
 
+bool isTargetReference(const QString &nested)
+{
+    return nested == QLatin1String("ParentTarget") || nested == QLatin1String("Targeted");
+}
+
+/// A combat property's argument that names objects the ability refers to (Forge's Defined$ words), not a selector.
+bool isDefinedReference(const QString &nested)
+{
+    static const QSet<QString> words = {
+        "Targeted", "TargetedCard", "ThisTargetedCard",  "ParentTarget",     "Remembered",    "Imprinted", "Enchanted",
+        "Equipped", "ChosenCard",   "TriggeredAttacker", "TriggeredBlocker", "TriggeredCard", "Self",      "Defined"};
+    return words.contains(nested.section(QLatin1Char('.'), 0, 0));
+}
+
 /// BLOCK-PARTNERS: `blockingValid` / `blockedValidThisTurn` / `blockedByValidThisTurn <selector>` over the partners the
 /// facts carry. Where the blocks were not read, only a card not in that role at all is certain.
 Match matchBlockPartners(const QString &prop,
@@ -192,6 +206,18 @@ Match matchBlockPartners(const QString &prop,
                                                               : prop.startsWith(QLatin1String("blockedValidThisTurn"))
                                                                   ? card.blockedThisTurnPartners
                                                                   : card.blockedByThisTurnPartners;
+    if (isDefinedReference(nested)) {
+        const auto &refs = nested == QLatin1String("ParentTarget") ? card.parentTargetObjects : card.targetedObjects;
+        if (now || !isTargetReference(nested) || !refs) {
+            return Match::Unknown;
+        }
+        const QList<CardFacts::ObjectRef> &objects = prop.startsWith(QLatin1String("blockedValidThisTurn"))
+                                                         ? card.blockedThisTurnObjects
+                                                         : card.blockedByThisTurnObjects;
+        const bool any = std::any_of(objects.cbegin(), objects.cend(),
+                                     [&refs](const CardFacts::ObjectRef &object) { return refs->contains(object); });
+        return any ? Match::Yes : Match::No;
+    }
     return matchAnyRelated(*nestedSelector(pre, nested), partners);
 }
 
@@ -2874,18 +2900,22 @@ bool variableReads(const QString &name, const QMap<QString, QString> &svars)
 ValidSelector ValidSelector::parseWithSVars(const QString &text,
                                             const QMap<QString, QString> *svars,
                                             bool allowCombatRefs,
-                                            bool allowAttackingRefs)
+                                            bool allowAttackingRefs,
+                                            bool allowTargetRefs)
 {
     ValidSelector selector = parse(text, {.allowX = true,
                                           .allowY = true,
                                           .allowCombatRefs = allowCombatRefs,
                                           .allowNamedVar = true,
-                                          .allowAttackingRefs = allowAttackingRefs});
+                                          .allowAttackingRefs = allowAttackingRefs,
+                                          .allowTargetRefs = allowTargetRefs});
     // A built-in `Count$` value (`Count$ChosenNumber`) is read from the board or the event, not from a card SVar.
     if (selector.unsupported.isEmpty() && selector.usesX() && !builtinCountVar(selector.xVar) &&
         (!svars || !svars->contains(selector.xVar) || !variableReads(selector.xVar, *svars))) {
         // Name the stat tests themselves (`cmcLEX`), as without X; a selector with no named reason keeps its text.
-        selector = parse(text, {.allowCombatRefs = allowCombatRefs, .allowAttackingRefs = allowAttackingRefs});
+        selector = parse(text, {.allowCombatRefs = allowCombatRefs,
+                                .allowAttackingRefs = allowAttackingRefs,
+                                .allowTargetRefs = allowTargetRefs});
         if (selector.unsupported.isEmpty()) {
             selector.unsupported.append(text);
         }
@@ -2896,9 +2926,10 @@ ValidSelector ValidSelector::parseWithSVars(const QString &text,
 QStringList ValidSelector::unsupportedWithSVars(const QString &text,
                                                 const QMap<QString, QString> *svars,
                                                 bool allowCombatRefs,
-                                                bool allowAttackingRefs)
+                                                bool allowAttackingRefs,
+                                                bool allowTargetRefs)
 {
-    return parseWithSVars(text, svars, allowCombatRefs, allowAttackingRefs).unsupported;
+    return parseWithSVars(text, svars, allowCombatRefs, allowAttackingRefs, allowTargetRefs).unsupported;
 }
 
 /// `TopGraveyard<N>` (`TopGraveyard2`): one of the top N cards of its graveyard. True when @p prop is that shape.
@@ -3064,7 +3095,8 @@ ValidSelector ValidSelector::withoutPrecompiledNested() const
 
 ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &options)
 {
-    const auto [allowX, allowY, allowCombatRefs, allowNamedVar, allowStackAbilityBase, allowAttackingRefs] = options;
+    const auto [allowX, allowY, allowCombatRefs, allowNamedVar, allowStackAbilityBase, allowAttackingRefs,
+                allowTargetRefs] = options;
     static const QSet<QString> props = {
         "YouCtrl", "YourTeamCtrl", "OppCtrl", "YouDontCtrl", "OwnerDoesntControl", "greatestPower",
         "greatestPowerControlledByYou", "greatestPowerControlledByTargeted", "greatestPowerControlledByRemembered",
@@ -3465,8 +3497,13 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
                 continue;
             }
             if (allowCombatRefs && parseCombatValidProp(prop, combatValid)) {
-                // The nested card selector must itself be readable; it is judged against the combat entries.
-                if (!ValidSelector::parse(combatValid, {.allowCombatRefs = true}).isSupported()) {
+                // The argument is a card selector the partners are judged by, or a reference to the effect's targets.
+                // Any other Defined$ word would match as a selector nobody satisfies, so it is not supported.
+                const bool readable = isDefinedReference(combatValid)
+                                          ? allowTargetRefs && isTargetReference(combatValid) &&
+                                                !prop.startsWith(QLatin1String("blockingV"))
+                                          : ValidSelector::parse(combatValid, {.allowCombatRefs = true}).isSupported();
+                if (!readable) {
                     selector.unsupported.append(prop);
                 }
                 continue;

@@ -56,10 +56,17 @@ struct AttachSpec
         int activationLimit = 0;    ///< from `ActivationLimit$ N` in extras, 0 = none
         bool fortify = false;       ///< a `K:Fortify` line: the same ability aimed at a land you control
         bool hasReduceCost = false; ///< extras carry `ReduceCost$` / `RaiseCost$`
+        bool alternate = false;     ///< the second Equip synthesizeAlternateCosts makes from `AlternateCost$`
 
         [[nodiscard]] bool isSupported() const
         {
-            return cost.isSupported() && selector.isSupported() && !hasReduceCost;
+            return costPayable() && selector.isSupported() && !hasReduceCost;
+        }
+        /// An alternate cost may discard: offering it is the point of the second Equip.
+        [[nodiscard]] bool costPayable() const
+        {
+            const QStringList reasons = cost.unsupportedReasons();
+            return reasons.isEmpty() || (alternate && reasons == QStringList{QStringLiteral("cost:Discard")});
         }
     };
 
@@ -135,6 +142,10 @@ struct AttachSpec
     /// another creature you control (only while unattached), a sorcery-speed Unattach (only while attached) and, once
     /// per face, a static that removes the Creature type while attached. Called from the per-face synthesis step.
     static void synthesizeReconfigure(CardFace &face);
+    /// `AlternateCost$` (Forge offers it as a second ability): every `AB$` line and Equip keyword carrying one gets a
+    /// copy that costs the alternate cost, appended after the existing ones. Called once per face, like
+    /// synthesizeReconfigure; a cost the server can't pay then keeps the card manual with that cost's own reason.
+    static void synthesizeAlternateCosts(CardFace &face);
     /// An ability whose API is `Attach`; face may be null for a `DB$` SVar. False for other APIs.
     static bool parseAbility(const CardFace *face, const ScriptAbility &line, Ability &out);
 

@@ -287,6 +287,14 @@ template <class T> T reconcileTurnHistoryField(const T &before, const T &after, 
         return now;
     }
     if (!rsame(before, after)) {
+        if constexpr (std::is_same_v<T, std::shared_ptr<rules::TurnHistory>>) {
+            if (before && now) {
+                // Attacks and blocks declared since the resolve stay declared.
+                auto restored = std::make_shared<rules::TurnHistory>(*before);
+                restored->keepDeclarationsOf(*now);
+                return restored;
+            }
+        }
         return before; // the record changed the turn's history: undo puts that history back as takeResolveRecord did
     }
     if (rsame(base, after)) {

@@ -2471,8 +2471,7 @@ namespace
 void fillBlockPartnerFacts(rules::CardFacts &facts,
                            const Server_Card *card,
                            const Server_Card *source,
-                           const CombatState &combat,
-                           int youId);
+                           const CombatState &combat);
 } // namespace
 
 /// COMBAT-SELECTOR-PROPS: fills `blockingSource`, `blockedBySource` and `blockingTriggeredAttacker` on @p facts, the
@@ -2571,7 +2570,7 @@ void fillCombatRelations(rules::CardFacts &facts,
     if (!combat.getBlockersConfirmed() && !combat.getAttacks().isEmpty()) {
         return; // blockers are still being chosen
     }
-    fillBlockPartnerFacts(facts, card, source, combat, youPlayer ? youPlayer->getPlayerId() : -1);
+    fillBlockPartnerFacts(facts, card, source, combat);
     if (onBattlefield(source)) {
         const CombatAttack *sourceAttack = combat.findAttack(keyOf(source).first, keyOf(source).second);
         facts.blockingSourceKnown = true;
@@ -5362,8 +5361,7 @@ rules::CardFacts relatedFacts(const rules::CardScriptLibrary &library,
 void fillBlockPartnerFacts(rules::CardFacts &facts,
                            const Server_Card *card,
                            const Server_Card *source,
-                           const CombatState &combat,
-                           int youId)
+                           const CombatState &combat)
 {
     const auto *player = qobject_cast<const Server_Player *>(card->getZone()->getPlayer());
     Server_Game *game = player ? player->getGame() : nullptr;
@@ -5372,6 +5370,8 @@ void fillBlockPartnerFacts(rules::CardFacts &facts,
         return;
     }
     const rules::CardScriptLibrary &library = *game->getRoom()->getServer()->getCardScriptLibrary();
+    // A selector on a partner (`blockedValidThisTurn Creature.YouCtrl`) reads "you" as the card's controller.
+    const int youId = player->getPlayerId();
     using Key = QPair<quintptr, int>;
     auto onTable = [game](int playerId, int cardId) -> const Server_Card * {
         Server_AbstractPlayer *owner = game->getPlayers().value(playerId, nullptr);
@@ -5429,6 +5429,16 @@ void fillBlockPartnerFacts(rules::CardFacts &facts,
     facts.blockingNow = factsOfAll(blocking);
     facts.blockedThisTurnPartners = factsOfAll(blocked);
     facts.blockedByThisTurnPartners = factsOfAll(blockedBy);
+    auto objectsOf = [](const QSet<Key> &keys) {
+        QList<rules::CardFacts::ObjectRef> out;
+        for (const Key &key : keys) {
+            out.append({key.first, key.second});
+        }
+        return out;
+    };
+    facts.blockingNowObjects = objectsOf(blocking);
+    facts.blockedThisTurnObjects = objectsOf(blocked);
+    facts.blockedByThisTurnObjects = objectsOf(blockedBy);
 }
 
 /// Fills the nested attachment facts `AttachedTo <sel>` / `EnchantedBy <sel>` / ... and the source-relative ones

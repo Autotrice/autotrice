@@ -344,6 +344,8 @@ struct BoardView
     std::optional<QList<int>> rememberedHandOwnerIds;
     /// `PlayerCountRememberedController`: the controllers of the cards an earlier link remembered; unset when unread.
     std::optional<QList<int>> rememberedControllerIds;
+    /// `PlayerCountDefinedRememberedOwner`: the owners of the cards an earlier link remembered; unset when unread.
+    std::optional<QList<int>> rememberedOwnerIds;
     /// The player an earlier `ChoosePlayer` link picked (`ChosenCtrl` hand counts); unset when none did, so the
     /// amount stays manual.
     std::optional<int> chosenPlayerId;

@@ -176,11 +176,21 @@ TEST(SelectorScriptParams, IgnoredKeysAreSplit)
 
 TEST(SelectorScriptParams, AlternateCostAndForecastAreChecked)
 {
+    // A card's AB$ line is split into two abilities, one per cost; a link on its own (or a spell) keeps the reason.
+    const CardFace face = faceOf(QStringLiteral("AB$ GainLife | Cost$ T | LifeAmount$ 1 | AlternateCost$ U T"));
+    ASSERT_EQ(face.abilities.size(), 2);
+    EXPECT_EQ(face.abilities.first().param(QStringLiteral("Cost")), QStringLiteral("T"));
+    EXPECT_EQ(face.abilities.last().param(QStringLiteral("Cost")), QStringLiteral("U T"));
+    for (const auto &ability : checkSupport(face).abilities) {
+        EXPECT_TRUE(ability.reasons.isEmpty()) << ability.reasons.join(", ").toStdString();
+    }
     for (const char *line : {"AB$ GainLife | Cost$ T | LifeAmount$ 1 | AlternateCost$ U T",
                              "SP$ GainLife | LifeAmount$ 1 | AlternateCost$ U"}) {
-        EXPECT_TRUE(reasonsFor(line).contains(QStringLiteral("param:GainLife.AlternateCost")))
-            << line << ": " << reasonsFor(line).join(", ").toStdString();
+        EXPECT_TRUE(linkReasons(line).contains(QStringLiteral("param:GainLife.AlternateCost")))
+            << line << ": " << linkReasons(line).join(", ").toStdString();
     }
+    EXPECT_TRUE(reasonsFor("SP$ GainLife | LifeAmount$ 1 | AlternateCost$ U")
+                    .contains(QStringLiteral("param:GainLife.AlternateCost")));
     EXPECT_TRUE(reasonsFor("AB$ GainLife | Cost$ 1 | LifeAmount$ 1 | Forecast$ True").isEmpty());
     EXPECT_TRUE(reasonsFor("SP$ GainLife | LifeAmount$ 1 | Forecast$ True")
                     .contains(QStringLiteral("param:GainLife.Forecast")));

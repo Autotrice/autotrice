@@ -2870,8 +2870,10 @@ public:
         // Q2a: `Imprint$ True` on another player's pick (`DefinedPlayer$ Targeted / TargetedOwner /
         // TriggeredTarget`) is read: the picked cards are kept on the source once the pick is answered.
         const QString pickOwner = rules::ZoneLinkSpec(link).definedPlayer().trimmed();
-        const bool keepsPick = pickOwner == QLatin1String("Targeted") || pickOwner == QLatin1String("TargetedOwner") ||
-                               rules::PlayerSpec::parse(pickOwner).kind == rules::PlayerSpec::Kind::TriggeredTarget;
+        const bool keepsPick =
+            pickOwner == QLatin1String("Targeted") || pickOwner == QLatin1String("TargetedOwner") ||
+            rules::PlayerSpec::parse(pickOwner).kind == rules::PlayerSpec::Kind::TriggeredTarget ||
+            rules::PlayerSpec::parse(pickOwner).kind == rules::PlayerSpec::Kind::RememberedController;
         const bool remembersLibraryPick = keepsPick && spec.rememberChanged &&
                                           destination == QLatin1String(ZoneNames::DECK) && !spec.hasLibraryPosition &&
                                           !spec.tapped;
@@ -3175,11 +3177,19 @@ public:
             // Unmoored Ego) keeps the picked cards in this resolve's imprint memory for `Imprinted$Amount`.
             const bool sourceGoneHandPick = !sourceOk && !ctx.targeted && spec.defined.isEmpty() &&
                                             origin == ZoneNames::HAND && !spec.changeType.isEmpty();
+            // The same pick from a graveyard (Cemetery Illuminator, Dermotaxi, Shadow Kin): the picked card is kept
+            // on the source once the pick is answered.
+            const bool gravePickOk = !ctx.targeted && spec.hidden && !spec.changeType.isEmpty() &&
+                                     !rules::ZoneLinkSpec(link).hasValidTgts() &&
+                                     (spec.chooser.isEmpty() || spec.chooser == QLatin1String("You")) &&
+                                     !rules::ZoneLinkSpec(link).hasDefinedPlayer() && spec.defined.isEmpty() &&
+                                     origin == QLatin1String(ZoneNames::GRAVE);
             if (((!sourceOk && !spellOk && !targetedExileOk && !sourceGoneHandPick) && !exilePickOk) ||
                 !ctx.remembered ||
                 (!spec.defined.isEmpty() && spec.defined != QLatin1String("Targeted") &&
                  spec.defined != QLatin1String("Self") && spec.defined != QLatin1String("Remembered") && !spellOk) ||
-                (!ctx.targeted && spec.defined.isEmpty() && origin != QLatin1String(ZoneNames::HAND) && !exilePickOk)) {
+                (!ctx.targeted && spec.defined.isEmpty() && origin != QLatin1String(ZoneNames::HAND) && !exilePickOk &&
+                 !gravePickOk)) {
                 return QStringLiteral("this imprints on a permanent the server can't follow; resolve it by hand");
             }
             imprintOn = sourceOk ? source : nullptr;
@@ -3405,9 +3415,15 @@ public:
             return reason;
         }
         if (!useDefined && picking && origin == QLatin1String(ZoneNames::GRAVE)) {
-            return effecthandlers::planForChoosers(link, ctx, [&](Server_Player *who, const EffectPlanContext &inner) {
-                return planChosen(link, spec, inner, origin, destination, libraryX(spec), out, nullptr, who);
-            });
+            QList<Server_Card *> moved;
+            const QString reason =
+                effecthandlers::planForChoosers(link, ctx, [&](Server_Player *who, const EffectPlanContext &inner) {
+                    return planChosen(link, spec, inner, origin, destination, libraryX(spec), out, &moved, who);
+                });
+            if (reason.isEmpty() && imprintOn) {
+                imprint(ctx, imprintOn, moved, out, spec.imprintLast);
+            }
+            return reason;
         }
         // A wish: an untargeted pick out of the caster's sideboard ("outside the game"), to the hand, a library or
         // exile (planChosen reads it like a hand pick; the sideboard is a hidden zone addressed by position).

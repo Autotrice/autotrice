@@ -367,9 +367,9 @@ struct TurnHistory
 
     void addMove(const TurnMove &move);
     void addAttacker(const TurnAttacker &attacker);
-    /// Takes the declared attackers from @p now: undoing a resolve or a payment brings an earlier history back, but
-    /// doesn't declare or take back attackers.
-    void keepAttackersOf(const TurnHistory &now);
+    /// Takes the declared attackers and blockers from @p now: undoing a resolve or a payment brings an earlier history
+    /// back, but doesn't declare or take back either.
+    void keepDeclarationsOf(const TurnHistory &now);
     void addCast(const TurnCast &cast);
     void addActivation(const TurnActivation &activation);
     void addLandPlay(const TurnLandPlay &play);

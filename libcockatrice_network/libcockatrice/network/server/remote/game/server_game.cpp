@@ -11454,7 +11454,7 @@ ResolveRecord Server_Game::takeResolveRecord()
     // A record with its own delta already had the turn history put back by reconciling against it (#4364).
     if (!last.delta && last.turnHistoryBefore && last.turnHistoryEpoch == rules->turnHistoryEpoch) {
         auto restored = std::make_shared<rules::TurnHistory>(*last.turnHistoryBefore);
-        restored->keepAttackersOf(*rules->turnHistory);
+        restored->keepDeclarationsOf(*rules->turnHistory);
         rules->turnHistory = std::move(restored);
     }
     if (last.kind != ResolveRecord::Snapshot) {
@@ -11892,7 +11892,7 @@ void Server_Game::restoreTurnHistory(const std::shared_ptr<const rules::TurnHist
     if (snapshot && epoch == rules->turnHistoryEpoch) {
         auto restored = std::make_shared<rules::TurnHistory>(*snapshot);
         // A payment can be undone after a later combat began and its attackers were confirmed or unconfirmed.
-        restored->keepAttackersOf(*rules->turnHistory);
+        restored->keepDeclarationsOf(*rules->turnHistory);
         restored->combatsBegun = rules->turnHistory->combatsBegun;
         restored->combatLog = rules->turnHistory->combatLog;
         rules->turnHistory = std::move(restored);

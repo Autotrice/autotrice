@@ -233,12 +233,15 @@ void TurnHistory::addAttacker(const TurnAttacker &attacker)
     attackers.append(attacker);
 }
 
-void TurnHistory::keepAttackersOf(const TurnHistory &now)
+void TurnHistory::keepDeclarationsOf(const TurnHistory &now)
 {
     attackers = now.attackers;
     attackersTruncated = now.attackersTruncated;
     attackersDeclared = now.attackersDeclared;
     attackersByCombat = now.attackersByCombat;
+    blockersByCombat = now.blockersByCombat;
+    blockPairsByCombat = now.blockPairsByCombat;
+    blockedSinceUpkeep = now.blockedSinceUpkeep;
 }
 
 std::optional<int> TurnHistory::countAttackers(const ValidSelector &selector, int viewerId) const

@@ -33,6 +33,12 @@ int removeGeneric(ManaCost &mana, int n)
         removed += take;
         shard.text = QString::number(shard.generic);
     }
+    for (int i = mana.shards.size() - 1; i >= 0 && removed < n; --i) {
+        if (mana.shards[i].fromRestrictedX) {
+            mana.shards.removeAt(i);
+            ++removed;
+        }
+    }
     for (int i = mana.shards.size() - 1; i >= 0; --i) {
         if (mana.shards[i].kind == ManaShard::Generic && mana.shards[i].generic == 0) {
             mana.shards.removeAt(i);

@@ -514,6 +514,7 @@ Cost Cost::withX(int x) const
             s.generic = 0;
             s.colors = xColors;
             s.text = xColors;
+            s.fromRestrictedX = true;
             for (int i = 0; i < amount; ++i) {
                 shards.append(s);
             }
