@@ -5382,25 +5382,29 @@ void fillBlockPartnerFacts(rules::CardFacts &facts,
     };
     auto keyFor = [](const Server_Card *c) { return Key(c->getSerial(), c->getZoneChanges()); };
     const Key cardKey = keyFor(card);
+    const int cardId = card->getId();
     QSet<Key> blocking;
     QSet<Key> blocked;
     QSet<Key> blockedBy;
-    for (const CombatAttack &attack : combat.getAttacks()) {
-        const Server_Card *attacker = onTable(attack.attackerPlayerId, attack.attackerCardId);
-        if (!attacker) {
-            continue;
-        }
-        for (const QPair<int, int> &entry : attack.blockers) {
-            const Server_Card *blocker = onTable(entry.first, entry.second);
-            if (!blocker) {
-                continue;
+    if (onBattlefield(card)) {
+        // Compare (playerId, cardId) before calling onTable(), which scans the zone linearly.
+        for (const CombatAttack &attack : combat.getAttacks()) {
+            if (attack.attackerPlayerId == youId && attack.attackerCardId == cardId) {
+                for (const QPair<int, int> &entry : attack.blockers) {
+                    if (const Server_Card *blocker = onTable(entry.first, entry.second)) {
+                        blockedBy.insert(keyFor(blocker));
+                    }
+                }
             }
-            if (blocker == card) {
-                blocking.insert(keyFor(attacker));
-                blocked.insert(keyFor(attacker));
-            }
-            if (attacker == card) {
-                blockedBy.insert(keyFor(blocker));
+            for (const QPair<int, int> &entry : attack.blockers) {
+                if (entry.first != youId || entry.second != cardId) {
+                    continue;
+                }
+                if (const Server_Card *attacker = onTable(attack.attackerPlayerId, attack.attackerCardId)) {
+                    blocking.insert(keyFor(attacker));
+                    blocked.insert(keyFor(attacker));
+                }
+                break;
             }
         }
     }

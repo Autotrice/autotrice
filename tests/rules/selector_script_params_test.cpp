@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/cost.h>
+#include <libcockatrice/rules/cost_modifier.h>
 #include <libcockatrice/rules/script_support.h>
 #include <libcockatrice/rules/valid_selector.h>
 
@@ -168,6 +169,64 @@ TEST(SelectorScriptParams, XColorIsPaidWithItsColours)
                     .contains(QStringLiteral("param:ImmediateTrigger.XColor")));
     EXPECT_TRUE(linkReasons("DB$ DealDamage | ValidTgts$ Any | NumDmg$ 1 | XColor$ R")
                     .contains(QStringLiteral("param:DealDamage.XColor")));
+}
+
+// Generic reductions still reduce an `XColor$` X, and a MinMana$ floor keeps the removed shard's colour/restriction.
+TEST(SelectorScriptParams, RestrictedXReductionAndFloorKeepColor)
+{
+    Cost cryptRats = Cost::parse(QStringLiteral("X"));
+    cryptRats.xColors = QStringLiteral("B");
+    CostModifier trainingGrounds;
+    trainingGrounds.kind = CostModifier::Kind::Reduce;
+    trainingGrounds.amount = 2;
+    trainingGrounds.minMana = 1;
+
+    const Cost reduced = applyCostModifiers(cryptRats.withX(2), {trainingGrounds});
+    ASSERT_EQ(reduced.mana.shards.size(), 1);
+    EXPECT_EQ(reduced.mana.shards.first().kind, ManaShard::Colored);
+    EXPECT_EQ(reduced.mana.shards.first().colors, QStringLiteral("B"));
+    EXPECT_TRUE(reduced.mana.shards.first().fromRestrictedX);
+
+    const Cost reducedThree = applyCostModifiers(cryptRats.withX(3), {trainingGrounds});
+    ASSERT_EQ(reducedThree.mana.shards.size(), 1);
+    EXPECT_EQ(reducedThree.mana.shards.first().kind, ManaShard::Colored);
+    EXPECT_EQ(reducedThree.mana.shards.first().colors, QStringLiteral("B"));
+    EXPECT_TRUE(reducedThree.mana.shards.first().fromRestrictedX);
+
+    // Hybrid `XColor$` restores the hybrid shard rather than generic mana.
+    Cost soulBurn = Cost::parse(QStringLiteral("X"));
+    soulBurn.xColors = QStringLiteral("BR");
+    const Cost reducedHybrid = applyCostModifiers(soulBurn.withX(2), {trainingGrounds});
+    ASSERT_EQ(reducedHybrid.mana.shards.size(), 1);
+    EXPECT_EQ(reducedHybrid.mana.shards.first().kind, ManaShard::Hybrid);
+    EXPECT_EQ(reducedHybrid.mana.shards.first().colors, QStringLiteral("BR"));
+    EXPECT_TRUE(reducedHybrid.mana.shards.first().fromRestrictedX);
+
+    // A minimumTotal floor above MinMana$ (e.g. Trinisphere) adds generic mana only for the extra amount.
+    CostModifier trinisphere;
+    trinisphere.kind = CostModifier::Kind::Raise;
+    trinisphere.minimumTotal = true;
+    trinisphere.amount = 3;
+    const Cost floored = applyCostModifiers(cryptRats.withX(1), {trainingGrounds, trinisphere});
+    EXPECT_EQ(floored.mana.manaValue(), 3);
+    ASSERT_EQ(floored.mana.shards.size(), 2);
+    EXPECT_EQ(floored.mana.shards.first().kind, ManaShard::Generic);
+    EXPECT_EQ(floored.mana.shards.first().generic, 2);
+    EXPECT_EQ(floored.mana.shards.last().kind, ManaShard::Colored);
+    EXPECT_EQ(floored.mana.shards.last().colors, QStringLiteral("B"));
+    EXPECT_TRUE(floored.mana.shards.last().fromRestrictedX);
+
+    // A coloured reduction removing a restricted-X shard below MinMana$ also keeps its colour.
+    CostModifier reduceBlack;
+    reduceBlack.kind = CostModifier::Kind::Reduce;
+    reduceBlack.amount = 2;
+    reduceBlack.minMana = 1;
+    reduceBlack.colors = ManaCost::parse(QStringLiteral("B"));
+    const Cost reducedByBlack = applyCostModifiers(cryptRats.withX(2), {reduceBlack});
+    ASSERT_EQ(reducedByBlack.mana.shards.size(), 1);
+    EXPECT_EQ(reducedByBlack.mana.shards.first().kind, ManaShard::Colored);
+    EXPECT_EQ(reducedByBlack.mana.shards.first().colors, QStringLiteral("B"));
+    EXPECT_TRUE(reducedByBlack.mana.shards.first().fromRestrictedX);
 }
 
 // The effect readers skip activation keys, but they are not cosmetic: AlternateCost and Forecast are checked.
