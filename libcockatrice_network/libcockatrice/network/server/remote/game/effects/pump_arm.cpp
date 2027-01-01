@@ -1,5 +1,6 @@
 #include "../../server_response_containers.h"
 #include "../defined_resolver.h"
+#include "../effect_handler.h"
 #include "../effect_support_board_eval.h"
 #include "../effect_support_card_snapshot.h"
 #include "../effect_support_token_planner.h"
@@ -749,11 +750,7 @@ QString planPumpArm(PlanArmContext &arm,
 void executePumpStep(Server_Game *game, const Step &step, QList<ResolveUndoStep> &recordSteps, GameEventStorage &ges)
 {
     if (!step.buffs.isEmpty()) {
-        game->addEotBuffs(step.buffs);
-        ResolveUndoStep undoStep;
-        undoStep.kind = ResolveUndoStep::EotBuff;
-        undoStep.addedBuffs = step.buffs;
-        recordSteps.append(undoStep);
+        effecthandlers::addEotBuffsWithUndo(game, step.buffs, recordSteps);
         if (step.amount != 0) {
             // PUMP-TAIL: one duty per pumped permanent, kept by Server_Game (as TOKEN-ATEOT's are); undo drops it.
             QSet<std::pair<int, int>> seen;
@@ -765,26 +762,14 @@ void executePumpStep(Server_Game *game, const Step &step, QList<ResolveUndoStep>
                     continue;
                 }
                 seen.insert({buff.targetPlayerId, buff.targetCardId});
-                bool already = false;
-                for (const EndStepDuty &have : game->getEndStepDuties()) {
-                    already = already || (have.playerId == buff.targetPlayerId && have.cardId == buff.targetCardId);
-                }
-                if (already) {
-                    continue; // a second pump on the same permanent leaves the first duty (and its undo) alone
-                }
                 EndStepDuty duty;
                 duty.playerId = buff.targetPlayerId;
                 duty.cardId = buff.targetCardId;
                 duty.setCard(subject);
                 duty.action = step.amount;
                 duty.source = buff.sourceName;
-                game->addEndStepDuty(duty);
-                ResolveUndoStep dutyUndo;
-                dutyUndo.kind = ResolveUndoStep::EotBuff;
-                dutyUndo.playerId = buff.targetPlayerId;
-                dutyUndo.cardId = buff.targetCardId;
-                dutyUndo.data.insert(QStringLiteral("endStepDuty"), true);
-                recordSteps.append(dutyUndo);
+                // a second pump on the same permanent leaves the first duty (and its undo) alone
+                effecthandlers::addEndStepDutyWithUndo(game, duty, recordSteps);
             }
         }
     }

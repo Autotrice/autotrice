@@ -1590,25 +1590,13 @@ private:
                 continue; // the move did not happen, or the card left again
             }
             if (atEot != rules::TokenEffect::EndStep::None) {
-                bool already = false;
-                for (const EndStepDuty &have : game->getEndStepDuties()) {
-                    already = already || (have.playerId == controller->getPlayerId() && have.cardId == card->getId());
-                }
-                if (!already) {
-                    EndStepDuty duty;
-                    duty.playerId = controller->getPlayerId();
-                    duty.cardId = card->getId();
-                    duty.setCard(card);
-                    duty.action = static_cast<int>(atEot);
-                    duty.source = dutySource;
-                    game->addEndStepDuty(duty);
-                    ResolveUndoStep undo;
-                    undo.kind = ResolveUndoStep::EotBuff;
-                    undo.playerId = controller->getPlayerId();
-                    undo.cardId = card->getId();
-                    undo.data.insert(QStringLiteral("endStepDuty"), true);
-                    undoSteps.append(undo);
-                }
+                EndStepDuty duty;
+                duty.playerId = controller->getPlayerId();
+                duty.cardId = card->getId();
+                duty.setCard(card);
+                duty.action = static_cast<int>(atEot);
+                duty.source = dutySource;
+                effecthandlers::addEndStepDutyWithUndo(game, duty, undoSteps);
             }
             if (leaveExile) {
                 EndOfTurnBuff buff;

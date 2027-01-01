@@ -271,12 +271,7 @@ void applyEtbCounters(Server_Game *game,
     // beginning of the next cleanup step. A delayed trigger kept by the game; it follows the permanent and goes with
     // it.
     if (card->isMayFlashSacrificed() && !card->isOfferedTrigger()) {
-        bool already = false;
-        for (const EndStepDuty &have : game->getEndStepDuties()) {
-            already = already || (have.playerId == controller->getPlayerId() && have.cardId == card->getId() &&
-                                  have.source == card->getName());
-        }
-        if (!already) {
+        if (!effecthandlers::hasEndStepDuty(game, controller->getPlayerId(), card->getId(), card->getName())) {
             EndStepDuty duty;
             duty.playerId = controller->getPlayerId();
             duty.cardId = card->getId();

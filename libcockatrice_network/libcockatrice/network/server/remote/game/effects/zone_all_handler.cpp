@@ -175,26 +175,13 @@ private:
             if (!controller) {
                 continue; // it did not arrive, or left again
             }
-            bool already = false;
-            for (const EndStepDuty &have : game->getEndStepDuties()) {
-                already = already || (have.playerId == controller->getPlayerId() && have.cardId == m.card->getId());
-            }
-            if (already) {
-                continue;
-            }
             EndStepDuty duty;
             duty.playerId = controller->getPlayerId();
             duty.cardId = m.card->getId();
             duty.setCard(m.card);
             duty.action = static_cast<int>(atEot);
             duty.source = spellName;
-            game->addEndStepDuty(duty);
-            ResolveUndoStep undo;
-            undo.kind = ResolveUndoStep::EotBuff;
-            undo.playerId = controller->getPlayerId();
-            undo.cardId = m.card->getId();
-            undo.data.insert(QStringLiteral("endStepDuty"), true);
-            undoSteps.append(undo);
+            effecthandlers::addEndStepDutyWithUndo(game, duty, undoSteps);
         }
     }
 

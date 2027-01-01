@@ -1247,14 +1247,10 @@ void applyEnterAnimate(Server_Game *game,
         buff.grantProviderId = card->getProviderId();
     }
     buff.duration = serverrules::Duration::permanent();
-    game->addEotBuffs({buff});
     if (undoSteps) {
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::EotBuff;
-        step.playerId = controller->getPlayerId();
-        step.cardId = card->getId();
-        step.addedBuffs = {buff};
-        undoSteps->append(step);
+        effecthandlers::addEotBuffsWithUndo(game, {buff}, *undoSteps);
+    } else {
+        game->addEotBuffs({buff});
     }
     serverrules::invalidateActiveEvalCache(game);
 }
