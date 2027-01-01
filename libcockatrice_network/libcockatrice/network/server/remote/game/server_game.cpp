@@ -6565,8 +6565,7 @@ void Server_Game::holdUntapRestricted()
             if (stunRemovalBlocked(this, *library, card, active)) {
                 continue; // the stun counter can't be removed: the permanent stays tapped and keeps it
             }
-            (void)mutators::setCardCounterByType(ges, activePlayer, activeTable, card, QStringLiteral("stun"),
-                                                 stun - 1);
+            (void)effecthandlers::removeCounters(ges, active, activeTable, card, QStringLiteral("stun"), 1);
         }
     }
     for (const auto &[ownerId, cardId] : effectsupport::untapRestrictedCards(this, *library, activePlayer)) {
@@ -6653,8 +6652,7 @@ void Server_Game::holdUntapRestricted()
             const int have = counterId >= 0 ? card->getCounter(counterId) : 0;
             const int removed = take.amount == 0 ? have : qMin(have, take.amount);
             if (removed > 0) {
-                (void)mutators::setCardCounterByType(ges, activePlayer, activeTable, card, take.counterType,
-                                                     have - removed);
+                (void)effecthandlers::removeCounters(ges, active, activeTable, card, take.counterType, removed);
             }
             if (take.untapIfRemoved && removed > 0) {
                 continue;

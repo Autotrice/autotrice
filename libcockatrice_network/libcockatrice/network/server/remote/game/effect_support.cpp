@@ -457,4 +457,39 @@ void addCounters(GameEventStorage &ges,
         serverrules::invalidateActiveEvalCache(controller->getGame());
     }
 }
+
+int removeCounters(GameEventStorage &ges,
+                   Server_AbstractPlayer *controller,
+                   Server_CardZone *zone,
+                   Server_Card *card,
+                   const QString &counterType,
+                   int amount,
+                   QList<ResolveUndoStep> *undoSteps,
+                   bool raiseTrigger)
+{
+    if (amount <= 0 || !controller || !zone || !card) {
+        return 0;
+    }
+    const int counterId = card->counterIdForType(counterType);
+    if (counterId < 0) {
+        return 0;
+    }
+    const int before = card->getCounter(counterId);
+    const int take = qMin(before, amount);
+    if (take <= 0) {
+        return 0;
+    }
+    // mutators::setCardCounter drops the evaluation cache and notes the removal triggers for the change.
+    ResolveUndoStep step;
+    step.kind = ResolveUndoStep::CardCounter;
+    step.playerId = controller->getPlayerId();
+    if (!mutators::setCardCounterByType(ges, controller->getPlayerId(), zone, card, counterType, before - take,
+                                        undoSteps ? &step : nullptr, raiseTrigger)) {
+        return 0;
+    }
+    if (undoSteps) {
+        undoSteps->append(step);
+    }
+    return take;
+}
 } // namespace effecthandlers

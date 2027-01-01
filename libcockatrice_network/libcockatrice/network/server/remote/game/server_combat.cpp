@@ -4883,13 +4883,8 @@ QString CombatResolver::deal(Server_Player *dealer,
             continue;
         }
         if (it.value().removed > 0) {
-            ResolveUndoStep off;
-            off.kind = ResolveUndoStep::CardCounter;
-            off.playerId = holder->getPlayerId();
-            const int before = card->getCounter(card->counterIdForType(it.value().counterType));
-            if (mutators::setCardCounterByType(ges, holder->getPlayerId(), holder->getZones().value(ZoneNames::TABLE),
-                                               card, it.value().counterType, before - it.value().removed, &off)) {
-                record.steps.append(off);
+            if (effecthandlers::removeCounters(ges, holder, holder->getZones().value(ZoneNames::TABLE), card,
+                                               it.value().counterType, it.value().removed, &record.steps) > 0) {
                 countersWent = true;
                 summary += QStringLiteral("; %1 lost %2 %3 counter(s)")
                                .arg(nameOf(card), QString::number(it.value().removed), it.value().counterType);

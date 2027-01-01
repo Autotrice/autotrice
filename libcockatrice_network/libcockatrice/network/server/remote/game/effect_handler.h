@@ -33,6 +33,7 @@ struct ChainLibraryUse;
 class Server_Arrow;
 class Server_Card;
 class Server_Game;
+class Server_AbstractPlayer;
 class Server_Player;
 
 namespace rules
@@ -1021,6 +1022,22 @@ void addCounters(GameEventStorage &ges,
                  const Server_Player *source = nullptr,
                  bool asItEnters = true,
                  bool byGameRule = false);
+
+/// B7: takes @p amount counters of @p counterType off @p card, which is in @p zone (held by @p controller), the
+/// mirror of addCounters. At most what the card holds comes off; returns how many did (0 for @p amount <= 0, a kind
+/// the card has no id for, or none held). It is the one place a counter comes off by an effect, a cost or a rule of the
+/// game: it drops the active evaluation cache and raises the CounterRemoved / CounterRemovedOnce triggers (the last
+/// time counter of suspend and vanishing, CR 702.62 / 702.63) through mutators::setCardCounter, unless @p raiseTrigger
+/// is false (a copy, a state-based annihilation). A change is recorded as one CardCounter step in @p undoSteps when
+/// given; a caller with an undo record of its own passes none.
+int removeCounters(GameEventStorage &ges,
+                   Server_AbstractPlayer *controller,
+                   Server_CardZone *zone,
+                   Server_Card *card,
+                   const QString &counterType,
+                   int amount,
+                   QList<ResolveUndoStep> *undoSteps = nullptr,
+                   bool raiseTrigger = true);
 
 /// Why the late-bound token fight of a RepeatEach pass (`Defined$ Imprinted & Remembered`) cannot be resolved, or an
 /// empty string. Reads the board, checking only the statics that can reach the fighter or @p tokenFacts, and never

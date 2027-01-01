@@ -165,16 +165,8 @@ private:
                 const bool first = !removed.contains(key);
                 removed.insert(key);
                 const QString type = QStringLiteral("P1P1");
-                const int counterId = holder->counterIdForType(type);
-                const int before = holder->getCounter(counterId);
-                ResolveUndoStep step;
-                step.kind = ResolveUndoStep::CardCounter;
-                if (first && before > 0 &&
-                    mutators::setCardCounter(ges, owner->getPlayerId(), table, holder, counterId,
-                                             Server_Card::normalizeCounterType(type),
-                                             qMax(0, before - removals.value(key)), &step)) {
-                    step.playerId = owner->getPlayerId();
-                    undo.append(step);
+                if (first) {
+                    effecthandlers::removeCounters(ges, owner, table, holder, type, removals.value(key), &undo);
                 }
             } else {
                 mutators::changeLife(roller, ges, -1, &undo);

@@ -417,19 +417,8 @@ public:
         if (!controller || zone->getName() != QLatin1String(ZoneNames::TABLE)) {
             return;
         }
-        const QString kind = Server_Card::normalizeCounterType(counterType);
-        const int counterId = card->counterIdForType(kind);
-        const int before = counterId < 0 ? 0 : card->getCounter(counterId);
-        const int take = qMin(before, amount);
-        if (take <= 0) {
-            return;
-        }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::CardCounter;
-        step.playerId = controller->getPlayerId();
-        if (mutators::setCardCounterByType(ges, controller->getPlayerId(), zone, card, kind, before - take, &step)) {
-            undoSteps.append(step);
-        }
+        effecthandlers::removeCounters(ges, controller, zone, card, Server_Card::normalizeCounterType(counterType),
+                                       amount, &undoSteps);
     }
 
 private:

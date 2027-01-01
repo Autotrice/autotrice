@@ -24,17 +24,7 @@ public:
         if (!table || table->getCard(card->getId()) != card) {
             return;
         }
-        const QString type = QStringLiteral("shield");
-        const int before = card->getCounter(card->counterIdForType(type));
-        if (before <= 0) {
-            return;
-        }
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::CardCounter;
-        step.playerId = controller->getPlayerId();
-        if (mutators::setCardCounterByType(ges, controller->getPlayerId(), table, card, type, before - 1, &step)) {
-            undoSteps.append(step);
-        }
+        effecthandlers::removeCounters(ges, controller, table, card, QStringLiteral("shield"), 1, &undoSteps);
     }
 
 private:
