@@ -444,7 +444,7 @@ public:
                 Server_CardZone *table = p->getZones().value(spec.zoneHand ? ZoneNames::HAND : ZoneNames::TABLE);
                 for (Server_Card *permanent : table ? table->getCards() : QList<Server_Card *>()) {
                     if (permanent->getFaceDown() || !serverrules::exists(permanent) ||
-                        (ctx.isLeaving && ctx.isLeaving(permanent))) {
+                        (ctx.leaving(permanent))) {
                         continue;
                     }
                     rules::CardFacts facts =
@@ -558,7 +558,7 @@ public:
                 chosen.append({subject.controller, subject.card});
             }
             for (const auto &[controller, card] : chosen) {
-                if (!card || !controller || (ctx.isLeaving && ctx.isLeaving(card))) {
+                if (!card || !controller || (ctx.leaving(card))) {
                     return QStringLiteral("%1 is leaving the battlefield; animate it by hand")
                         .arg(card ? nameOf(card) : QString());
                 }

@@ -925,8 +925,7 @@ QString planCloneDefinedSource(const rules::CopySpec &spec,
         copied = source;
     } else if (spec.defined.startsWith(QLatin1String("TriggeredCard"))) {
         copied = ctx.triggeredCard;
-        if (!copied || !copied->getZone() || copied->getZone()->getName() != ZoneNames::TABLE ||
-            (ctx.isLeaving && ctx.isLeaving(copied))) {
+        if (!ctx.staysOnBattlefield(copied)) {
             if (const QString reason = lkiSource(*ctx.library, ctx, read); !reason.isEmpty()) {
                 return refuse(reason);
             }
@@ -1334,7 +1333,7 @@ QString planPopulate(const rules::CopySpec &spec, const EffectPlanContext &ctx, 
         }
         const rules::CardFacts facts = serverrules::factsOf(*ctx.library, card, true);
         const bool token = !card->getTokenScript().isEmpty() || (facts.tokenKnown && facts.isToken);
-        if (!token || (ctx.isLeaving && ctx.isLeaving(card))) {
+        if (!token || (ctx.leaving(card))) {
             continue;
         }
         if (!facts.types.isEmpty() && !facts.types.contains(QStringLiteral("Creature"))) {
@@ -1920,7 +1919,7 @@ QString planFramedBecomer(const rules::CopySpec &spec, const EffectPlanContext &
     if (!origin) {
         return {};
     }
-    if (ctx.isLeaving && ctx.isLeaving(becomer)) {
+    if (ctx.leaving(becomer)) {
         return QStringLiteral("%1 is leaving the battlefield; copy by hand").arg(nameOf(becomer));
     }
     return makeCloneEffect(becomer, *origin, spec, ctx.caster, out);
@@ -2020,7 +2019,7 @@ QString planCloneTarget(const rules::CopySpec &spec, const EffectPlanContext &ct
         if (!origin) {
             return {}; // nothing named, or an optional "you may" declined: nothing is copied
         }
-        if (ctx.isLeaving && ctx.isLeaving(becomer)) {
+        if (ctx.leaving(becomer)) {
             return QStringLiteral("%1 is leaving the battlefield; copy by hand").arg(nameOf(becomer));
         }
         return makeCloneEffect(becomer, *origin, spec, ctx.caster, out);
@@ -2082,7 +2081,7 @@ QString planCloneTarget(const rules::CopySpec &spec, const EffectPlanContext &ct
             return QStringLiteral("the chosen permanent can no longer be copied; copy by hand");
         }
     }
-    if (ctx.isLeaving && ctx.isLeaving(becomer)) {
+    if (ctx.leaving(becomer)) {
         return QStringLiteral("%1 is leaving the battlefield; copy by hand").arg(nameOf(becomer));
     }
     if (copied == becomer) {
@@ -2162,7 +2161,7 @@ QString planCloneOfTarget(const rules::CopySpec &spec, const EffectPlanContext &
         if (const QString reason = becomeCopyBlock(becomer, spec, ctx.caster); !reason.isEmpty()) {
             return reason;
         }
-        if (ctx.isLeaving && ctx.isLeaving(becomer)) {
+        if (ctx.leaving(becomer)) {
             return QStringLiteral("%1 is leaving the battlefield; copy by hand").arg(nameOf(becomer));
         }
     }
@@ -2263,7 +2262,7 @@ QString planChosenCloneOntoAll(const rules::CopySpec &spec, const EffectPlanCont
         if (const QString reason = becomeCopyBlock(becomer, spec, ctx.caster); !reason.isEmpty()) {
             return reason;
         }
-        if (ctx.isLeaving && ctx.isLeaving(becomer)) {
+        if (ctx.leaving(becomer)) {
             return QStringLiteral("%1 is leaving the battlefield; copy by hand").arg(nameOf(becomer));
         }
     }
@@ -2323,7 +2322,7 @@ QString planCloneOntoNamed(const rules::CopySpec &spec, const EffectPlanContext 
         if (const QString reason = becomeCopyBlock(becomer, spec, ctx.caster); !reason.isEmpty()) {
             return refuse(reason);
         }
-        if (ctx.isLeaving && ctx.isLeaving(becomer)) {
+        if (ctx.leaving(becomer)) {
             return refuse(QStringLiteral("%1 is leaving the battlefield; copy by hand").arg(nameOf(becomer)));
         }
     }
@@ -2780,8 +2779,7 @@ public:
                    spec.defined.startsWith(QLatin1String("TriggeredCard"))) {
             // Still the same permanent: its current copiable values (CR 707.2). Otherwise last-known information.
             copied = ctx.triggeredCard;
-            if (!copied || !copied->getZone() || copied->getZone()->getName() != ZoneNames::TABLE ||
-                (ctx.isLeaving && ctx.isLeaving(copied))) {
+            if (!ctx.staysOnBattlefield(copied)) {
                 if (const QString reason = lkiSource(*ctx.library, ctx, origin.emplace()); !reason.isEmpty()) {
                     return reason;
                 }
@@ -2793,8 +2791,7 @@ public:
             // offer's event record. Still on the battlefield, it is copied as it is now (CR 707.2); once it has gone
             // its last-known copiable values are not kept for an attacker, so the copy stays manual.
             copied = ctx.spell && ctx.spell->isOfferedTrigger() ? ctx.spell->getOfferedEvent().attackerPtr() : nullptr;
-            if (!copied || !copied->getZone() || copied->getZone()->getName() != ZoneNames::TABLE ||
-                (ctx.isLeaving && ctx.isLeaving(copied))) {
+            if (!ctx.staysOnBattlefield(copied)) {
                 return QStringLiteral("the attacker to copy has left the battlefield; copy it by hand");
             }
         } else if (spec.clonesDefinedCard()) {

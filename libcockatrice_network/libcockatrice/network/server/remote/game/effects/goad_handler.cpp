@@ -199,7 +199,7 @@ public:
                         return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
                             .arg(nameOf(card), defined.form);
                     }
-                    if (m == rules::Match::Yes && !(ctx.isLeaving && ctx.isLeaving(card))) {
+                    if (m == rules::Match::Yes && !(ctx.leaving(card))) {
                         subjects.append({nullptr, card, ctx.targetPlayer});
                     }
                 }

@@ -3,6 +3,7 @@
 
 #include "effects/resolve_step.h"
 #include "server_card_effects.h"
+#include "server_cardzone.h"
 #include "server_prompt.h"
 
 #include <QHash>
@@ -15,6 +16,7 @@
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
 #include <libcockatrice/rules/choose_spec.h>
 #include <libcockatrice/rules/valid_selector.h>
+#include <libcockatrice/utility/zone_names.h>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -310,6 +312,11 @@ struct EffectPlanContext
     bool leaving(const Server_Card *c) const
     {
         return isLeaving && isLeaving(c);
+    }
+    /// A card that is on the battlefield now and no earlier link of this resolve sends away (null-safe).
+    bool staysOnBattlefield(const Server_Card *c) const
+    {
+        return c && c->getZone() && c->getZone()->getName() == QLatin1String(ZoneNames::TABLE) && !leaving(c);
     }
     /// Where a leaving card goes (ZoneNames), or empty when no link planned a zone move for it. A card matched by
     /// several modes of one spell leaves once: a later link with the same destination plans nothing.

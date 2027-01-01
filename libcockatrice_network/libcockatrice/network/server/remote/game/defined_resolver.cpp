@@ -229,7 +229,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             if (!enterer) {
                 return QStringLiteral("%1 is not on the %2; resolve it by hand").arg(nameOf(card), where);
             }
-            if (ctx.isLeaving && ctx.isLeaving(card)) {
+            if (ctx.leaving(card)) {
                 return QStringLiteral("%1 would leave the %2 before this effect; resolve it by hand")
                     .arg(nameOf(card), where);
             }
@@ -244,7 +244,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
             return QStringLiteral("%1 is not in the %2; resolve it by hand")
                 .arg(card ? nameOf(card) : spec.form, where);
         }
-        if (ctx.isLeaving && ctx.isLeaving(card)) {
+        if (ctx.leaving(card)) {
             return QStringLiteral("%1 would leave the %2 before this effect; resolve it by hand")
                 .arg(nameOf(card), where);
         }
@@ -1058,7 +1058,7 @@ QString resolveCardsIn(const rules::DefinedSpec &spec,
                     return QStringLiteral("can't tell whether %1 is %2; resolve it by hand")
                         .arg(nameOf(card), spec.form);
                 }
-                if (m == rules::Match::Yes && !(ctx.isLeaving && ctx.isLeaving(card))) {
+                if (m == rules::Match::Yes && !(ctx.leaving(card))) {
                     out.append({nullptr, card, player});
                 }
                 return std::nullopt;

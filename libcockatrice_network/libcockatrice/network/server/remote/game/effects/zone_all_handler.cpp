@@ -1148,20 +1148,11 @@ public:
                                destinationName)) {
                     return QStringLiteral("%1 changes where cards go; resolve it by hand").arg(nameOf(replacer));
                 }
-                if (fromBattlefield && ctx.isLeaving && ctx.isLeaving(card)) {
-                    // A card can match several modes of one spell (Farewell exiles creatures and enchantments, so an
-                    // enchantment creature matches both): it leaves once to that destination.
-                    if (ctx.leavingDestination && ctx.leavingDestination(card) == cardDestination) {
-                        continue;
-                    }
-                    // A ChangeZoneAll only moves cards still in its origin zone, so one an earlier link of the same
-                    // resolve already sends away (Teferi, Temporal Pilgrim's ultimate returns one permanent to hand,
-                    // then shuffles the rest of that player's nonland permanents) plans nothing here. Another API
-                    // naming a second destination (SacrificeAll after an exile) stays manual.
-                    if (link.api == QLatin1String("ChangeZoneAll")) {
-                        continue;
-                    }
-                    return QStringLiteral("%1 would leave the battlefield twice; resolve it by hand").arg(nameOf(card));
+                if (fromBattlefield && ctx.leaving(card)) {
+                    // Already leaving: the modes of one instruction apply together (Farewell's enchantment creature
+                    // matches both modes and leaves once), and an earlier instruction's move takes the card away
+                    // before a later one looks at it (CR 608.2c, 400.7), so this link plans nothing for it.
+                    continue;
                 }
                 Server_Player *owner = p;
                 if (fromBattlefield) {

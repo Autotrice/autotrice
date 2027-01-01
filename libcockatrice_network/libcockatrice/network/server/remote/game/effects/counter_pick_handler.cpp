@@ -486,7 +486,7 @@ public:
                 if (!serverrules::exists(permanent)) {
                     continue;
                 }
-                if (!inExile && ctx.isLeaving && ctx.isLeaving(permanent)) {
+                if (!inExile && ctx.leaving(permanent)) {
                     continue;
                 }
                 if (anyKind ? namedCounters(permanent).isEmpty()
@@ -874,7 +874,7 @@ public:
                 }
                 return QStringLiteral("this move needs its own permanent on the battlefield; do it by hand");
             }
-            if (ctx.isLeaving && ctx.isLeaving(self.card)) {
+            if (ctx.leaving(self.card)) {
                 return QStringLiteral("%1 is leaving the battlefield; move its counters by hand")
                     .arg(nameOf(self.card));
             }
@@ -979,7 +979,7 @@ public:
                 }
                 return QStringLiteral("this move needs its own permanent on the battlefield; do it by hand");
             }
-            if (ctx.isLeaving && ctx.isLeaving(self.card)) {
+            if (ctx.leaving(self.card)) {
                 return QStringLiteral("%1 is leaving the battlefield; move its counters by hand")
                     .arg(nameOf(self.card));
             }
@@ -1121,7 +1121,7 @@ public:
             }
         }
         for (const Permanent &p : {from, to}) {
-            if (p.card && ctx.isLeaving && ctx.isLeaving(p.card)) {
+            if (p.card && ctx.leaving(p.card)) {
                 return QStringLiteral("%1 is leaving the battlefield; move its counters by hand").arg(nameOf(p.card));
             }
         }

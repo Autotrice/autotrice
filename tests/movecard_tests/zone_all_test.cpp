@@ -591,16 +591,19 @@ TEST_F(ZoneAllTest, ModesMatchingTheSameCardExileItOnceAndUndo)
     EXPECT_EQ(count(players[1], ZoneNames::EXILE), 0);
 }
 
-// The same card twice with different destinations stays manual: the plan can't pick one.
-TEST_F(ZoneAllTest, ModesSendingOneCardToDifferentZonesStillRefuse)
+// An earlier instruction's move takes the card away before a later one looks at it (CR 608.2c, 400.7): exile
+// then SacrificeAll resolves, exiles the card, and does not also sacrifice it.
+TEST_F(ZoneAllTest, ExileThenSacrificeAllMovesTheCardOnceWithoutRefusing)
 {
     startGame();
     put(players[1], "Test Enchantment Bear", ZoneNames::TABLE);
-    EXPECT_EQ(resolve(players[0], put(players[0], "Test Exile Then Sacrifice", ZoneNames::STACK)),
-              Response::RespContextError);
-    EXPECT_EQ(count(players[1], ZoneNames::TABLE), 1);
-    EXPECT_EQ(count(players[1], ZoneNames::EXILE), 0);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Exile Then Sacrifice", ZoneNames::STACK)), Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE), 0);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::EXILE, "Test Enchantment Bear"), 1);
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE), 0);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Enchantment Bear"), 1);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE), 0);
 }
 
 } // namespace

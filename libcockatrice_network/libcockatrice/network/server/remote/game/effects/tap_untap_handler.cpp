@@ -491,7 +491,7 @@ public:
         QList<Server_Card *> candidates;
         QMap<int, int> powerOf;
         for (Server_Card *c : table ? table->getCards() : QList<Server_Card *>()) {
-            if (c == spacecraft || c->getTapped() || c->getFaceDown() || (ctx.isLeaving && ctx.isLeaving(c)) ||
+            if (c == spacecraft || c->getTapped() || c->getFaceDown() || (ctx.leaving(c)) ||
                 !serverrules::exists(c)) {
                 continue;
             }
