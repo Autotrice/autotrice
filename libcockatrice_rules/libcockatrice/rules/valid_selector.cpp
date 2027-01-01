@@ -2999,6 +2999,19 @@ QList<QList<PrecompiledNested>> compileNestedProps(const QStringList &props)
 }
 } // namespace
 
+QStringList ValidSelector::precompiledNestedTexts() const
+{
+    QStringList out;
+    for (const Term &term : alternatives) {
+        for (const QList<PrecompiledNested> &list : term.nested) {
+            for (const PrecompiledNested &n : list) {
+                out.append(n.text);
+            }
+        }
+    }
+    return out;
+}
+
 ValidSelector ValidSelector::withoutPrecompiledNested() const
 {
     ValidSelector copy = *this;

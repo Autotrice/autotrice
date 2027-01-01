@@ -61,6 +61,7 @@ private:
     QMap<int, QMap<int, Server_Card *>> coordinateMap; // y -> (x -> card)
     QMap<int, QMultiMap<QString, int>> freePilesMap;   // y -> (cardName -> x)
     QMap<int, int> freeSpaceMap;                       // y -> x
+    void invalidateStaticsIndexIfTable();
     void removeCardFromCoordMap(Server_Card *card, int oldX, int oldY);
     void insertCardIntoCoordMap(Server_Card *card, int x, int y);
 
