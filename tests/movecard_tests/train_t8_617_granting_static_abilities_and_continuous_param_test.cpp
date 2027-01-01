@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -248,7 +249,7 @@ TEST_F(T8617Test, TargetOnlyMustAttackIsEnforcedAndUndone)
     later.sourceName = QStringLiteral("later play");
     later.duration = serverrules::Duration::permanent();
     later.addTypes = {QStringLiteral("Zombie")};
-    game->buffs().addEotBuffs({later});
+    effecthandlers::addBuffsRecordedByCaller(game, {later});
     ASSERT_EQ(undoResolve(players[0], ges), Response::RespOk);
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     EXPECT_EQ(game->buffs().getEotBuffs().first().sourceName, QStringLiteral("later play"));

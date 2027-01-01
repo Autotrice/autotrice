@@ -377,7 +377,7 @@ TEST_F(ExchangeLifeTest, ExchangeLifeVariantSwapsLifeAndToughnessAndUndoRestores
     later.sourceName = QStringLiteral("later play");
     later.duration = serverrules::Duration::permanent();
     later.addTypes = {QStringLiteral("Zombie")};
-    game->buffs().addEotBuffs({later});
+    effecthandlers::addBuffsRecordedByCaller(game, {later});
     ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
     ASSERT_EQ(game->buffs().getEotBuffs().size(), 1);
     EXPECT_EQ(game->buffs().getEotBuffs().first().sourceName, QStringLiteral("later play"));

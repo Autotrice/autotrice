@@ -3,6 +3,7 @@
  *  exactly those buffs back, also when later play added one.
  */
 
+#include "game/effect_handler.h"
 #include "game/game_state_snapshot.h"
 #include "game/server_buff_store.h"
 #include "game/server_card.h"
@@ -164,7 +165,7 @@ protected:
         later.sourceName = QStringLiteral("later play");
         later.duration = serverrules::Duration::permanent();
         later.addTypes = {QStringLiteral("Zombie")};
-        game->buffs().addEotBuffs({later});
+        effecthandlers::addBuffsRecordedByCaller(game, {later});
     }
 };
 
@@ -237,7 +238,7 @@ TEST_F(UndoUsedShieldDeltaTest, UndoRestoresAnOlderShieldTheResolveUsedAndKeepsA
     shield.targetCardId = mine->getId();
     shield.sourceName = QStringLiteral("older shield");
     shield.preventAmount = 5;
-    game->buffs().addEotBuffs({shield});
+    effecthandlers::addBuffsRecordedByCaller(game, {shield});
     target(spell, mine);
     target(spell, theirs);
 

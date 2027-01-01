@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effect_handler.h"
 #include "game/game_config.h"
 #include "game/server_buff_store.h"
 #include "game/server_card.h"
@@ -298,7 +299,7 @@ TEST_F(ManaRidersTest, UndoTakesBackTheBuffARiderAddedAndKeepsALaterOne)
     later.targetCardId = lantern->getId();
     later.sourceName = QStringLiteral("later play");
     later.addTypes = {QStringLiteral("Zombie")};
-    game->buffs().addEotBuffs({later});
+    effecthandlers::addBuffsRecordedByCaller(game, {later});
 
     GameEventStorage undone;
     ASSERT_EQ(undoMana(players[0], undone), Response::RespOk);
