@@ -180,12 +180,8 @@ public:
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
-        if (subject.recorded) {
-            // An earlier step may have changed its controller; one that left is a new object (CR 400.7).
-            controller = battlefieldHolder(subject);
-            if (!controller) {
-                return;
-            }
+        if (!followSubject(subject, controller)) {
+            return;
         }
         if (card->getTapped() == tap) {
             return; // already as asked: nothing to change or undo

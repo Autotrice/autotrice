@@ -588,6 +588,11 @@ QString CardEffectResolver::checkUndo(Server_Game *game, const ResolveRecord &re
                 withoutTakenFromLibrary(step, record.steps, stepIndex);
                 markTapDrainedLater(step, record.steps, stepIndex);
                 settleChooseAfterLater(step, record.steps, stepIndex);
+                if (step.handler == QLatin1String("GainControl") &&
+                    restoredAfter.at(stepIndex).contains(
+                        cardKey(step.playerId, QString::fromLatin1(ZoneNames::TABLE), step.cardId))) {
+                    step.data.insert(QStringLiteral("putBackFirst"), true);
+                }
                 if (const QString reason = handler->checkUndo(game, step); !reason.isEmpty()) {
                     return reason;
                 }

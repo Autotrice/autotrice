@@ -201,6 +201,9 @@ void DamageOp::execute(Step &step, StepRun &run) const
     auto &record = run.record;
     auto &dealt = run.dealt;
     auto &noteDamage = run.noteDamage;
+    if (!followSubject(step.subject, step.controller)) {
+        return;
+    }
     const int before = step.card->getDamage();
     mutators::setCardDamage(step.controller, ges, step.card->getId(), before + step.amount);
     const int delta = step.card->getDamage() - before;
@@ -224,6 +227,9 @@ void CardCounterOp::execute(Step &step, StepRun &run) const
     auto &record = run.record;
     auto &notices = run.notices;
     auto &noteDamage = run.noteDamage;
+    if (!followSubject(step.subject, step.controller)) {
+        return;
+    }
     const int before = step.card->getCounter(step.counterId);
     if (serverrules::onBattlefield(step.card)) {
         effecthandlers::removeCounters(ges, step.controller, step.card->getZone(), step.card, step.counterId,
@@ -289,13 +295,8 @@ void NamedCounterOp::execute(Step &step, StepRun &run) const
         }
         return;
     }
-    if (step.subject.recorded) {
-        // An earlier step may have changed the permanent's controller: the counters follow it. One that left the
-        // battlefield gets nothing, even if it came back (CR 400.7).
-        step.controller = battlefieldHolder(step.subject);
-        if (!step.controller) {
-            return;
-        }
+    if (!followSubject(step.subject, step.controller)) {
+        return;
     }
     const int counterId = step.card->counterIdForType(step.counterType);
     const int before = step.card->getCounter(counterId);
