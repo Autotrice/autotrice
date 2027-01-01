@@ -2375,7 +2375,7 @@ EnterLookahead evaluateEnterLookahead(Server_Game *game,
                 return;
             }
             addCond = rules::StaticCondition::parse(ability);
-            if (addCond.conditional && (!addCond.isSupported() || !addCond.unmeasurable(sFace->svars).isEmpty())) {
+            if (addCond.conditional && !addCond.measurable(sFace->svars)) {
                 noteColorUnknown(timestamp);
                 return;
             }
