@@ -300,6 +300,7 @@ TEST_F(ValidTargetsMetaTest, GrantedWardAndFaceDownDisguiseWard)
     put(players[1], "Ward Granter", ZoneNames::TABLE);
     Server_Card *grantedBear = put(players[1], "Plain Bear", ZoneNames::TABLE);
     Server_Card *disguised = put(players[1], "Secret Disguised Name", ZoneNames::TABLE, true);
+    disguised->setFaceDownBy(FaceDownBy::Disguise);
     Server_Card *spell = put(players[0], "Single Creature Removal", ZoneNames::STACK);
 
     const Response_ValidTargets res = query(players[0], spell);
@@ -411,7 +412,7 @@ TEST_F(ValidTargetsMetaTest, EvalCacheParity)
     put(players[1], "Ward Granter", ZoneNames::TABLE);
     put(players[1], "Ward Mana Bear", ZoneNames::TABLE);
     put(players[1], "Plain Bear", ZoneNames::TABLE);
-    put(players[1], "Secret Disguised Name", ZoneNames::TABLE, true);
+    put(players[1], "Secret Disguised Name", ZoneNames::TABLE, true)->setFaceDownBy(FaceDownBy::Disguise);
     Server_Card *spell = put(players[0], "Single Creature Removal", ZoneNames::STACK);
 
     serverrules::setEvalCacheEnabledForTest(true);

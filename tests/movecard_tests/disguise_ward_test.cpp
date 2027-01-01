@@ -229,6 +229,29 @@ protected:
         ASSERT_TRUE(card->getFaceDown());
     }
 
+    /// Casts @p name face down and lets it enter the battlefield face down.
+    Server_Card *castFaceDown(Server_Player *player, const QString &name)
+    {
+        Server_Card *card = place(player, name, ZoneNames::HAND);
+        for (const auto &[from, to] :
+             {std::pair{ZoneNames::HAND, ZoneNames::STACK}, {ZoneNames::STACK, ZoneNames::TABLE}}) {
+            GameCommand command;
+            auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+            cmd->set_start_player_id(player->getPlayerId());
+            cmd->set_start_zone(from);
+            auto *moved = cmd->mutable_cards_to_move()->add_card();
+            moved->set_card_id(card->getId());
+            moved->set_face_down(true);
+            cmd->set_target_player_id(player->getPlayerId());
+            cmd->set_target_zone(to);
+            cmd->set_x(0);
+            cmd->set_y(0);
+            EXPECT_EQ(send(player, command), Response::RespOk);
+        }
+        EXPECT_TRUE(card->getFaceDown());
+        return card;
+    }
+
     static QList<Server_Card *> offers(Server_Player *player)
     {
         QList<Server_Card *> result;
@@ -250,9 +273,8 @@ protected:
 TEST_F(DisguiseWardTest, FaceDownDisguiseOffersAnonymousWard)
 {
     startGame();
-    Server_Card *card = place(players[1], "Test Disguiser", ZoneNames::TABLE);
+    Server_Card *card = castFaceDown(players[1], "Test Disguiser");
     ASSERT_NE(card, nullptr);
-    faceDown(players[1], card);
     CAST_AT(players[0], card, bolt);
     ASSERT_EQ(offers(players[1]).size(), 1) << "the Ward {2} of the face-down Disguise permanent is offered";
     Server_Card *offer = offers(players[1])[0];
@@ -300,7 +322,7 @@ TEST_F(DisguiseWardTest, ACloakedPermanentHasAnonymousWard)
     Server_Card *card = place(players[1], "Test Plain", ZoneNames::TABLE);
     ASSERT_NE(card, nullptr);
     faceDown(players[1], card);
-    card->setCloaked(true);
+    card->setFaceDownBy(FaceDownBy::Cloak);
     CAST_AT(players[0], card, bolt);
     ASSERT_EQ(offers(players[1]).size(), 1) << "the cloaked permanent's Ward {2} is offered";
     EXPECT_NE(offers(players[1])[0]->getName(), QString("Test Plain")) << "the hidden name must not leak";
@@ -313,7 +335,7 @@ TEST_F(DisguiseWardTest, TurningACloakedPermanentFaceDownByHandAgainGivesNoWard)
     Server_Card *card = place(players[1], "Test Plain", ZoneNames::TABLE);
     ASSERT_NE(card, nullptr);
     faceDown(players[1], card);
-    card->setCloaked(true);
+    card->setFaceDownBy(FaceDownBy::Cloak);
     {
         GameCommand command;
         auto *cmd = command.MutableExtension(Command_FlipCard::ext);
@@ -331,9 +353,8 @@ TEST_F(DisguiseWardTest, TurningACloakedPermanentFaceDownByHandAgainGivesNoWard)
 TEST_F(DisguiseWardTest, AnonymousWardStillAsksWhenItsSourceLeftBeforeResolve)
 {
     startGame();
-    Server_Card *first = place(players[1], "Test Disguiser", ZoneNames::TABLE);
+    Server_Card *first = castFaceDown(players[1], "Test Disguiser");
     ASSERT_NE(first, nullptr);
-    faceDown(players[1], first);
     CAST_AT(players[0], first, bolt1);
     ASSERT_EQ(offers(players[1]).size(), 1);
     Server_Card *offer1 = offers(players[1])[0];
@@ -350,9 +371,8 @@ TEST_F(DisguiseWardTest, AnonymousWardStillAsksWhenItsSourceLeftBeforeResolve)
 TEST_F(DisguiseWardTest, AnonymousWardStillAsksWhenItsSourceTurnedFaceUpBeforeResolve)
 {
     startGame();
-    Server_Card *second = place(players[1], "Test Disguiser", ZoneNames::TABLE);
+    Server_Card *second = castFaceDown(players[1], "Test Disguiser");
     ASSERT_NE(second, nullptr);
-    faceDown(players[1], second);
     CAST_AT(players[0], second, bolt2);
     ASSERT_EQ(offers(players[1]).size(), 1);
     Server_Card *offer2 = offers(players[1])[0];
