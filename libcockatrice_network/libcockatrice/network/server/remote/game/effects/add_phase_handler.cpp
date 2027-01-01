@@ -20,6 +20,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/effects/add_phase.h>
+#include <libcockatrice/rules/link_specs/add_phase_link_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/script_support.h>
 
@@ -68,7 +69,7 @@ void runDelayedExecute(Server_Game *game,
         for (const auto &effect : plan.effects) {
             effect->execute(ges, undoSteps);
         }
-        next = link.param(QStringLiteral("SubAbility")).trimmed();
+        next = rules::AddPhaseLinkSpec(link).subAbility().trimmed();
     }
     ges.sendToGame(game);
 }
@@ -102,9 +103,7 @@ public:
     void execute(GameEventStorage &, QList<ResolveUndoStep> &undoSteps) override
     {
         const int id = game->addExtraPhase(afterPhase, startPhase, exitPhase, followedByPhase, count, onStart);
-        ResolveUndoStep step;
-        step.kind = ResolveUndoStep::Handler;
-        step.handler = kFamily;
+        ResolveUndoStep step = effecthandlers::handlerStep(kFamily, -1, -1);
         step.data.insert(QStringLiteral("id"), id);
         undoSteps.append(step);
     }
@@ -134,17 +133,17 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        if (link.has(QStringLiteral("ConditionPlayerTurn"))) {
+        if (rules::AddPhaseLinkSpec(link).hasConditionPlayerTurn()) {
             const bool wantsOwnTurn =
-                link.param(QStringLiteral("ConditionPlayerTurn")).trimmed() == QLatin1String("True");
+                rules::AddPhaseLinkSpec(link).conditionPlayerTurn().trimmed() == QLatin1String("True");
             const bool isOwnTurn = ctx.caster && ctx.game->getActivePlayer() == ctx.caster->getPlayerId();
             if (wantsOwnTurn != isOwnTurn) {
                 return {}; // the condition failed: this link does nothing, like any other Condition*.
             }
         }
-        if (link.has(QStringLiteral("ConditionPhases"))) {
+        if (rules::AddPhaseLinkSpec(link).hasConditionPhases()) {
             QList<int> phases;
-            if (!rules::addphase::parseConditionPhases(link.param(QStringLiteral("ConditionPhases")), &phases)) {
+            if (!rules::addphase::parseConditionPhases(rules::AddPhaseLinkSpec(link).conditionPhases(), &phases)) {
                 return QStringLiteral("%1 has a ConditionPhases$ the server does not know; resolve it by hand")
                     .arg(link.api);
             }
@@ -154,26 +153,26 @@ public:
         }
         // BeforeFirstPostCombatMainEnd$ True: past the second main phase (end step) it is too late to add the phase
         // after it, so the link does nothing.
-        if (link.param(QStringLiteral("BeforeFirstPostCombatMainEnd")).trimmed() == QLatin1String("True") &&
+        if (rules::AddPhaseLinkSpec(link).beforeFirstPostCombatMainEnd().trimmed() == QLatin1String("True") &&
             (ctx.game->hasMainTwoEndedThisTurn() || ctx.game->getActivePhase() > 9)) {
             return {};
         }
         int startPhase = -1;
-        if (!rules::addphase::phaseNumber(link.param(QStringLiteral("ExtraPhase")), &startPhase)) {
+        if (!rules::addphase::phaseNumber(rules::AddPhaseLinkSpec(link).extraPhase(), &startPhase)) {
             return QStringLiteral("%1 has no ExtraPhase$ the server knows; resolve it by hand").arg(link.api);
         }
-        const QString extraPhaseName = link.param(QStringLiteral("ExtraPhase"));
+        const QString extraPhaseName = rules::AddPhaseLinkSpec(link).extraPhase();
         const int exitPhase = rules::addphase::extraPhaseExit(extraPhaseName, startPhase);
         int afterPhase = ctx.game->getActivePhase();
-        if (link.has(QStringLiteral("AfterPhase"))) {
-            afterPhase = afterPhaseNumber(link.param(QStringLiteral("AfterPhase")), ctx.game->getActivePhase());
+        if (rules::AddPhaseLinkSpec(link).hasAfterPhase()) {
+            afterPhase = afterPhaseNumber(rules::AddPhaseLinkSpec(link).afterPhase(), ctx.game->getActivePhase());
             if (afterPhase == -1) {
                 return QStringLiteral("%1 has no AfterPhase$ the server knows; resolve it by hand").arg(link.api);
             }
         }
         int followedByPhase = -1;
-        if (link.has(QStringLiteral("FollowedBy")) &&
-            !rules::addphase::phaseNumber(link.param(QStringLiteral("FollowedBy")), &followedByPhase)) {
+        if (rules::AddPhaseLinkSpec(link).hasFollowedBy() &&
+            !rules::addphase::phaseNumber(rules::AddPhaseLinkSpec(link).followedBy(), &followedByPhase)) {
             return QStringLiteral("%1 has no FollowedBy$ the server knows; resolve it by hand").arg(link.api);
         }
         int count = 1;
@@ -207,7 +206,7 @@ public:
             }
         }
         std::function<void()> onStart;
-        if (link.has(QStringLiteral("ExtraPhaseDelayedTrigger"))) {
+        if (rules::AddPhaseLinkSpec(link).hasExtraPhaseDelayedTrigger()) {
             const rules::CardFace *spellFace = ctx.spell ? serverrules::faceOf(*ctx.library, ctx.spell) : nullptr;
             const QMap<QString, QString> *svars = ctx.svars ? ctx.svars : spellFace ? &spellFace->svars : nullptr;
             const Server_Card *source = ctx.spell && !ctx.spell->isOfferedTrigger() ? ctx.spell : ctx.sourcePermanent;
@@ -216,10 +215,10 @@ public:
                     .arg(link.api);
             }
             const rules::ScriptAbility trigger = rules::ScriptAbility::parse(
-                svars->value(link.param(QStringLiteral("ExtraPhaseDelayedTrigger")).trimmed()));
-            const bool ownCombatOnly = trigger.param(QStringLiteral("ValidPlayer")).trimmed() == QLatin1String("You");
+                svars->value(rules::AddPhaseLinkSpec(link).extraPhaseDelayedTrigger().trimmed()));
+            const bool ownCombatOnly = rules::AddPhaseLinkSpec(trigger).validPlayer().trimmed() == QLatin1String("You");
             onStart = [game = ctx.game, library = ctx.library, controllerId = ctx.caster->getPlayerId(), source,
-                       vars = *svars, next = link.param(QStringLiteral("ExtraPhaseDelayedTriggerExecute")).trimmed(),
+                       vars = *svars, next = rules::AddPhaseLinkSpec(link).extraPhaseDelayedTriggerExecute().trimmed(),
                        ownCombatOnly] {
                 if (ownCombatOnly && game->getActivePlayer() != controllerId) {
                     return;

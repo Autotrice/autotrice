@@ -27,6 +27,7 @@
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/link_specs/each_damage_link_spec.h>
 #include <libcockatrice/rules/player_spec.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/target_spec.h>
@@ -59,8 +60,8 @@ public:
 
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
-        const bool toItself = link.has(QStringLiteral("EachToItself"));
-        const bool toEachOther = link.has(QStringLiteral("ToEachOther"));
+        const bool toItself = rules::EachDamageLinkSpec(link).hasEachToItself();
+        const bool toEachOther = rules::EachDamageLinkSpec(link).hasToEachOther();
         const auto refuse = [&](const QString &reason) {
             gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
                                    QStringLiteral("resolve"));
@@ -69,9 +70,10 @@ public:
 
         // The damagers.
         QList<EffectTarget> damagers;
-        const QString damagerSpec = link.has(QStringLiteral("DefinedDamagers"))
-                                        ? link.param(QStringLiteral("DefinedDamagers")).trimmed()
-                                        : QStringLiteral("Valid ") + link.param(QStringLiteral("ValidCards")).trimmed();
+        const QString damagerSpec =
+            rules::EachDamageLinkSpec(link).hasDefinedDamagers()
+                ? rules::EachDamageLinkSpec(link).definedDamagers().trimmed()
+                : QStringLiteral("Valid ") + rules::EachDamageLinkSpec(link).validCards().trimmed();
         if (toEachOther) {
             // Two targeted creatures (an earlier link's target and this link's, or both of this link's) each damage
             // the other.
@@ -111,27 +113,28 @@ public:
         QList<EffectTarget> recipients;
         QList<Server_Player *> playerRecipients;
         const bool playerTargets =
-            !toItself && !toEachOther && link.has(QStringLiteral("ValidTgts")) &&
-            rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts"))).players != rules::TargetSpec::None;
+            !toItself && !toEachOther && rules::EachDamageLinkSpec(link).hasValidTgts() &&
+            rules::TargetSpec::parse(rules::EachDamageLinkSpec(link).validTgts()).players != rules::TargetSpec::None;
         // #2454: beside ValidTgts$, Defined$ (only `Targeted`, checkEachDamage) restates the link's own target: the
         // recipients are ctx.targets (Forge's getTargetEntities reads the targets first), not a player Defined$ names.
-        const bool definedRecipients =
-            !toItself && !toEachOther && !link.has(QStringLiteral("ValidTgts")) && link.has(QStringLiteral("Defined"));
+        const bool definedRecipients = !toItself && !toEachOther && !rules::EachDamageLinkSpec(link).hasValidTgts() &&
+                                       rules::EachDamageLinkSpec(link).hasDefined();
         const rules::PlayerSpec definedPlayer =
-            definedRecipients ? rules::PlayerSpec::parse(link.param(QStringLiteral("Defined"))) : rules::PlayerSpec();
+            definedRecipients ? rules::PlayerSpec::parse(rules::EachDamageLinkSpec(link).defined())
+                              : rules::PlayerSpec();
         const bool definedPlayers = definedPlayer.kind == rules::PlayerSpec::Kind::You ||
                                     definedPlayer.kind == rules::PlayerSpec::Kind::Opponents ||
                                     definedPlayer.kind == rules::PlayerSpec::Kind::TargetedPlayer;
         if (playerTargets) {
             if (!ctx.targeted) {
-                if (link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
+                if (rules::EachDamageLinkSpec(link).targetMin().trimmed() == QLatin1String("0")) {
                     return {};
                 }
                 return refuse(QStringLiteral("this effect needs a player as its target"));
             }
             // t8-844: "target player or planeswalker": a card target (the spec admits only planeswalkers and
             // battles) is a permanent recipient, a player target a life recipient.
-            const bool cardsAllowed = rules::TargetSpec::parse(link.param(QStringLiteral("ValidTgts"))).hasCards;
+            const bool cardsAllowed = rules::TargetSpec::parse(rules::EachDamageLinkSpec(link).validTgts()).hasCards;
             for (const EffectTarget &each : ctx.targets) {
                 if (each.card && cardsAllowed) {
                     recipients.append(each);
@@ -154,16 +157,16 @@ public:
                 return {};
             }
         } else if (!toItself && !toEachOther) {
-            if (link.has(QStringLiteral("ValidTgts"))) {
+            if (rules::EachDamageLinkSpec(link).hasValidTgts()) {
                 if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
-                    if (link.param(QStringLiteral("TargetMin")).trimmed() == QLatin1String("0")) {
+                    if (rules::EachDamageLinkSpec(link).targetMin().trimmed() == QLatin1String("0")) {
                         return {};
                     }
                     return QStringLiteral("this effect needs a creature on the battlefield as its target");
                 }
                 recipients.append(ctx.targets);
             } else if (const QString reason = definedresolver::resolveCards(
-                           rules::DefinedSpec::parse(link.param(QStringLiteral("Defined")).trimmed()), ctx,
+                           rules::DefinedSpec::parse(rules::EachDamageLinkSpec(link).defined().trimmed()), ctx,
                            ZoneNames::TABLE, recipients);
                        !reason.isEmpty()) {
                 return reason;
@@ -173,7 +176,7 @@ public:
             }
         }
 
-        const QString amountText = link.param(QStringLiteral("NumDmg")).trimmed();
+        const QString amountText = rules::EachDamageLinkSpec(link).numDmg().trimmed();
         if (!ctx.dealDamage) {
             return QStringLiteral("this damage can't be planned here; do it by hand");
         }

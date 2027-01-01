@@ -5454,7 +5454,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword.startsWith(QLatin1String("EachSpentToCast.")) && arg.isEmpty()) {
         // CS3: Count$EachSpentToCast.<W|U|B|R|G|C>: how much mana of that type was spent to cast it
-        const int color = QStringLiteral("WUBRGC").indexOf(keyword.mid(16));
+        const int color = rules::wubrgColorlessLetters().indexOf(keyword.mid(16));
         if (keyword.mid(16).size() != 1 || color < 0) {
             reasons.append(QStringLiteral("count:EachSpentToCast"));
             return nullptr;
@@ -5557,7 +5557,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         // Count$Adamant.<Color|Any>.<if adamant>.<if not>
         const QStringList words = keyword.mid(8).split(QLatin1Char('.'));
         const bool anyColor = words[0] == QLatin1String("Any");
-        const int color = anyColor ? -1 : static_cast<int>(wubrgAndColorlessNames().indexOf(words[0]));
+        const int color = anyColor ? -1 : static_cast<int>(wubrgColorlessNames().indexOf(words[0]));
         if ((!anyColor && color < 0) || !parseResults(words.mid(1), "Adamant", svars, depth, reasons, *node)) {
             if (!anyColor && color < 0) {
                 reasons.append(QStringLiteral("count:Adamant"));
@@ -5574,7 +5574,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         const QStringList words = keyword.mid(8).split(QLatin1Char('.'));
         bool okMin = false;
         const int minimum = words.value(0).toInt(&okMin);
-        const int color = words.size() > 1 ? static_cast<int>(wubrgAndColorlessNames().indexOf(words[1])) : -1;
+        const int color = words.size() > 1 ? static_cast<int>(wubrgColorlessNames().indexOf(words[1])) : -1;
         if (!okMin || minimum < 1 || color < 0 ||
             !parseResults(words.mid(2), "Adamant", svars, depth, reasons, *node)) {
             if (reasons.isEmpty()) {
@@ -5589,7 +5589,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
     }
     if (keyword == QLatin1String("xColorPaid")) {
         // Count$xColorPaid <C>: the share of X paid with one colour; unknown unless the server could settle it.
-        const int color = QStringLiteral("WUBRGC").indexOf(arg.trimmed());
+        const int color = rules::wubrgColorlessLetters().indexOf(arg.trimmed());
         if (arg.trimmed().size() != 1 || color < 0) {
             reasons.append(QStringLiteral("count:xColorPaid"));
             return nullptr;

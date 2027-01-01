@@ -46,14 +46,9 @@ const QStringList &gateKeys()
 /// Drops the `trigger-param:<Mode>.<key>` reasons a mode listed for parameters that are judged centrally.
 void removeUnsupported(TriggerSpec &spec, const QStringList &keys)
 {
-    const QString prefix = QStringLiteral("trigger-param:");
     for (const QString &key : keys) {
-        const QString suffix = QLatin1Char('.') + key;
-        for (int i = spec.unsupported.size() - 1; i >= 0; --i) {
-            if (spec.unsupported[i].startsWith(prefix) && spec.unsupported[i].endsWith(suffix)) {
-                spec.unsupported.removeAt(i);
-            }
-        }
+        settle(spec.unsupported,
+               RefusalReason::fromLegacy(QStringLiteral("trigger-param:") + spec.mode + QLatin1Char('.') + key));
     }
 }
 

@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <libcockatrice/rules/card_script.h>
+#include <libcockatrice/rules/link_specs/time_travel_link_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -151,12 +152,12 @@ public:
         // (rules/effects/time_travel.cpp).
         constexpr int kMaxPasses = 10;
         int passes = 1;
-        if (link.has(QStringLiteral("Amount"))) {
+        if (rules::TimeTravelLinkSpec(link).hasAmount()) {
             bool ok = false;
-            passes = link.param(QStringLiteral("Amount")).trimmed().toInt(&ok);
+            passes = rules::TimeTravelLinkSpec(link).amount().trimmed().toInt(&ok);
             if (!ok || passes < 1 || passes > kMaxPasses) {
                 return refuse(QStringLiteral("time traveling %1 times can't be planned; resolve it by hand")
-                                  .arg(link.param(QStringLiteral("Amount"))));
+                                  .arg(rules::TimeTravelLinkSpec(link).amount()));
             }
         }
         struct Object

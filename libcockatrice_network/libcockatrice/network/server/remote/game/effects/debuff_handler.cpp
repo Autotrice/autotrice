@@ -16,6 +16,8 @@
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/link_specs/debuff_link_spec.h>
+#include <libcockatrice/rules/rules_primitives.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -188,8 +190,8 @@ public:
     QString plan(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const override
     {
         QList<EffectTarget> subjects;
-        const QString defined = link.param(QStringLiteral("Defined")).trimmed();
-        if (link.has(QStringLiteral("ValidTgts"))) {
+        const QString defined = rules::DebuffLinkSpec(link).defined().trimmed();
+        if (rules::DebuffLinkSpec(link).hasValidTgts()) {
             if (!ctx.targeted || !ctx.targetCard || ctx.targetZone != ZoneNames::TABLE) {
                 return QStringLiteral("this effect needs a permanent as its target");
             }
@@ -220,22 +222,19 @@ public:
         }
         subjects = live;
         QStringList keywords;
-        for (const QString &part :
-             link.param(QStringLiteral("Keywords")).split(QStringLiteral(" & "), Qt::SkipEmptyParts)) {
-            keywords.append(part.trimmed());
-        }
+        keywords.append(rules::splitTrimmed(rules::DebuffLinkSpec(link).keywords(), QStringLiteral(" & ")));
         // AllSuffixKeywords$ walk: the shared removal matcher takes every keyword ending with the suffix, so the
         // family is stored as one marker and stays dynamic for keywords granted later.
-        for (const QString &part :
-             link.param(QStringLiteral("AllSuffixKeywords")).split(QLatin1Char('&'), Qt::SkipEmptyParts)) {
-            if (const QString suffix = part.trimmed(); !suffix.isEmpty()) {
+        for (const QString &suffix :
+             rules::splitTrimmed(rules::DebuffLinkSpec(link).allSuffixKeywords(), QLatin1Char('&'))) {
+            if (!suffix.isEmpty()) {
                 keywords.append(QStringLiteral("AllSuffixKeywords:") + suffix);
             }
         }
         if (keywords.isEmpty()) {
             return QStringLiteral("this effect names no keyword to remove");
         }
-        const QString duration = link.param(QStringLiteral("Duration")).trimmed();
+        const QString duration = rules::DebuffLinkSpec(link).duration().trimmed();
         const bool untilNextTurn = duration == QLatin1String("UntilYourNextTurn");
         const bool permanent = duration == QLatin1String("Permanent");
         const QString source = ctx.sourceLabel();

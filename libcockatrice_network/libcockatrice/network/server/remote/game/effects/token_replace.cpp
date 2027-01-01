@@ -16,6 +16,7 @@
 #include <QSet>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/count_expr.h>
+#include <libcockatrice/rules/link_specs/token_replace_link_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/utility/zone_names.h>
@@ -31,8 +32,8 @@ namespace
 /// parses and answers No for every token of @p tokens. Anything unreadable counts as applying.
 bool unreadTokenLineMayApply(const rules::ScriptAbility &r, bool holderIsOwner, const QList<rules::CardFacts> &tokens)
 {
-    if (r.has(QStringLiteral("ValidPlayer"))) {
-        const QString who = r.param(QStringLiteral("ValidPlayer")).trimmed();
+    if (rules::TokenReplaceLinkSpec(r).hasValidPlayer()) {
+        const QString who = rules::TokenReplaceLinkSpec(r).validPlayer().trimmed();
         if (who == QLatin1String("You") && !holderIsOwner) {
             return false;
         }
@@ -43,8 +44,9 @@ bool unreadTokenLineMayApply(const rules::ScriptAbility &r, bool holderIsOwner, 
             return true;
         }
     }
-    const QString subject =
-        r.has(QStringLiteral("ValidToken")) ? r.param(QStringLiteral("ValidToken")).trimmed() : QStringLiteral("Card");
+    const QString subject = rules::TokenReplaceLinkSpec(r).hasValidToken()
+                                ? rules::TokenReplaceLinkSpec(r).validToken().trimmed()
+                                : QStringLiteral("Card");
     if (subject.isEmpty() || subject.contains(QLatin1String("Remembered")) ||
         subject.contains(QLatin1String("Chosen"))) {
         return true;
