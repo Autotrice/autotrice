@@ -1584,7 +1584,7 @@ void Server_Player::onCardBeingMoved(GameEventStorage &ges,
                     TriggerEvent event;
                     event.kind = rules::TriggerSpec::Event::SpellCast;
                     event.subject = card;
-                    event.originZone = origin; // F3-10: where the spell was cast from
+                    event.originZone = origin; // Where the spell was cast from
                     // A face-down spell has no name, text or face to show (CR 708.2): nothing is named.
                     serverrules::applyPublicIdentity(event, card);
                     event.controllerId = getPlayerId();
@@ -3069,7 +3069,7 @@ Server_Player::cmdSetDesignation(const Command_SetDesignation &cmd, ResponseCont
     const int previous = game->getDesignationHolder(cmd.designation());
     game->setDesignationHolder(cmd.designation(), target, ges);
     if (cmd.designation() == Command_SetDesignation::MONARCH && target >= 0 && target != previous) {
-        // P5d: Mode$ BecomeMonarch triggers see the new monarch.
+        // Mode$ BecomeMonarch triggers see the new monarch.
         game->notePlayerEvent(rules::TriggerSpec::Event::BecomeMonarch, target);
     }
     return Response::RespOk;
@@ -3332,7 +3332,7 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
     }
     if (const PendingResolve *pending = game->getPendingResolve()) {
         if (pending->paused) {
-            // F1-6: part of that spell has happened; nothing else resolves until its last pick is made or given up.
+            // Part of that spell has happened; nothing else resolves until its last pick is made or given up.
             gaplog::noteResolveGap(game, QStringLiteral("pick:resolve-busy"), card->getName(), {}, {}, {},
                                    QStringLiteral("resolve"));
             const Event_GameLogNotice event = gaplog::resolveRefusedNotice(
@@ -3408,7 +3408,7 @@ Server_Player::cmdResolveCard(const Command_ResolveCard &cmd, ResponseContainer 
         return advanceResolve(card, stack, {}, ges, faceName, pressedBy);
     }
 
-    // G1b: resolve N (or every) member of a grouped trigger offer in this one command.
+    // Resolve N (or every) member of a grouped trigger offer in this one command.
     if (!card->isOfferedTrigger()) {
         const QString reason = QStringLiteral("only a trigger offer resolves more than once in one command");
         gaplog::noteResolveGap(game, QStringLiteral("refused:resolve-count"), card->getName(), {}, {}, reason,
@@ -3970,7 +3970,7 @@ Server_Player::answerCastChoice(const PendingResolve &pending, const QStringList
         spell->setExtraCostChoice(index);
         if (const serverrules::FaceChoice chosenFace =
                 serverrules::chooseFace(*game->getRoom()->getServer()->getCardScriptLibrary(), spell)) {
-            // KW-BARGAIN / KW-TEAMWORK / CASUALTY / CONSPIRE: "Don't pay" is final. "Pay" is only the plan: CostPayer
+            // Bargain / teamwork / casualty / conspire: "Don't pay" is final. "Pay" is only the plan: CostPayer
             // records it once the sacrifice or the tap is made. Without that it stays unknown, never paid.
             const rules::ExtraCostChoice answered =
                 rules::ExtraCostChoice::forFace(chosenFace.script->faces[chosenFace.face]);
@@ -4140,7 +4140,7 @@ void recordPersistentManaFromResolve(Server_Game *game, ResolveRecord &record, C
 
 void Server_Player::drawThenManual(const PendingResolve &pending, const QString &why, GameEventStorage &ges)
 {
-    if (pending.paused) { // F1-6: the first part has run already; there is nothing to plan again
+    if (pending.paused) { // The first part has run already; there is nothing to plan again
         resolvepause::finishPausedResolve(game, pending, Event_PromptClosed::CANCELLED, why, ges);
         return;
     }
@@ -4221,7 +4221,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
     const auto beforeCapture = undoentries::recordBeforeForCapture(game);
     PromptCursor cursor(answers);
     cursor.canPause = true;
-    const auto historyBefore = game->getTurnHistory(); // F1-6: a paused record is pushed by a later command
+    const auto historyBefore = game->getTurnHistory(); // A paused record is pushed by a later command
     const int historyEpoch = game->getTurnHistoryEpoch();
     QString partialWarning;
     const int promptBefore = game->getPendingResolve() ? game->getPendingResolve()->promptId : -1;
@@ -4249,7 +4249,7 @@ Response::ResponseCode Server_Player::advanceResolve(Server_Card *card,
     const PendingResolve *opened = game->getPendingResolve();
     if (opened && opened->promptId == promptBefore) {
         game->closePrompt(Event_PromptClosed::ANSWERED, QString(), ges);
-        // F2-5: a discard the owner just picked a madness result for was queued while this answer was still open
+        // A discard the owner just picked a madness result for was queued while this answer was still open
         if (!cursor.needed.valid && !cursor.paused) { // a paused resolve asks its own question first
             askNextMadness(ges);
         }
@@ -4400,7 +4400,7 @@ Server_Player::cmdPromptResponse(const Command_PromptResponse &cmd, ResponseCont
             return Response::RespContextError;
         }
     } else if (pending.spec.kind == PromptSpec::PickText) {
-        // N1: one typed card name. It is looked up in the library and stored as that card's own name; an unknown or
+        // One typed card name. It is looked up in the library and stored as that card's own name; an unknown or
         // disallowed name changes nothing and leaves the prompt open.
         const rules::CardScriptLibrary *library = game->getRoom()->getServer()->getCardScriptLibrary();
         if (!library || !cmd.has_text() || cmd.option_size() != 0 || cmd.amount_size() != 0) {
@@ -4520,7 +4520,7 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         game->enqueueRefusal(event, playerId, nullptr, ges, Server_Game::RefusalAbout::Resolve,
                              record.spellNameHidden && maySeeName ? QStringLiteral("a face-down spell") : QString());
     };
-    // F1-6: a resolve waiting for its last pick is not in the history yet; undo takes back what it did so far.
+    // A resolve waiting for its last pick is not in the history yet; undo takes back what it did so far.
     const bool paused = resolvepause::isPaused(game);
     if (!paused && !game->hasUndoEntries()) {
         fail({}, QStringLiteral("there is no resolved spell to undo"));
@@ -4668,7 +4668,7 @@ Server_Player::cmdUndoResolve(const Command_UndoResolve &cmd, ResponseContainer 
         if (reason.isEmpty() && reconcileMain) {
             reason = undoentries::reconcileRecord(game, record, &stepKept->before(), &reconciledChange);
         }
-        // G1b: a resolve-N or resolve-all is one unit; the earlier members come back newest first.
+        // A resolve-N or resolve-all is one unit; the earlier members come back newest first.
         for (auto member = record.members.rbegin(); reason.isEmpty() && member != record.members.rend(); ++member) {
             std::optional<gamestate::GameStateSnapshot> memberBefore;
             if (member->delta) {
@@ -5727,7 +5727,7 @@ Server_Player::cmdPayCost(const Command_PayCost &cmd, ResponseContainer &rc, Gam
     if (!spell) {
         return Response::RespNameNotFound;
     }
-    // MODES-AT-CAST / SPLICE: the cast's questions come before its payment; paying early would miss a cost the
+    // The cast's questions come before its payment; paying early would miss a cost the
     // answer adds (a splice, an extra mode). A preview is still answered with what is known.
     if (!cmd.preview()) {
         if (game->spliceOfferFor(playerId, spell->getId())) {
@@ -6312,7 +6312,7 @@ Server_Player::answerCrewCost(const PendingResolve &pending, const QStringList &
         record.tappedIds.append(member->getId());
         record.tappedNames.append(member->getName());
         names << member->getName();
-        // P5d: each creature that crews sets off Crewed triggers (one event each), or Saddled triggers when it
+        // Each creature that crews sets off Crewed triggers (one event each), or Saddled triggers when it
         // saddled a Mount instead. The Mount or Vehicle is the event's subject (so Defined$ TriggeredCard* names
         // it); ValidCrew$ judges the creature.
         TriggerEvent action;
@@ -6464,7 +6464,7 @@ void Server_Player::recordPayment(Server_Card *spell, const CostPayResult &resul
         alt.set_reason(result.altCostText.left(MAX_TEXT_LENGTH).toStdString());
         ges.enqueueGameEvent(alt, playerId);
     }
-    askNextMadness(ges); // B6: a card with madness discarded to pay the cost waits in exile for its owner's answer
+    askNextMadness(ges); // A card with madness discarded to pay the cost waits in exile for its owner's answer
 }
 
 Response::ResponseCode
@@ -6645,7 +6645,7 @@ Server_Player::cmdDealCombatDamage(const Command_DealCombatDamage &cmd, Response
         rc.setResponseExtension(plan);
         return Response::RespOk;
     }
-    // G14: the choice that deal opened is still waiting; asking again changes nothing and is no refusal.
+    // The choice that deal opened is still waiting; asking again changes nothing and is no refusal.
     if (const PendingResolve *open = game->getPendingResolve(); open && open->paused && open->paused->combatDeal) {
         return Response::RespOk;
     }

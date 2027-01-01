@@ -1,4 +1,4 @@
-// T6u Bookkeeping notes and StoreSVar: the memory links a static chain runs and the StoreSVar expression shapes.
+// Bookkeeping notes and StoreSVar: the memory links a static chain runs and the StoreSVar expression shapes.
 // Scripts are made-up cards.
 
 #include "test_helpers.h"
@@ -94,7 +94,7 @@ TEST(BookkeepingStoresvar, BookkeepingFormsThatStayManual)
           "DB$ Bookkeeping | ClearNotedCardsFor$ "}) {
         EXPECT_FALSE(supported(line)) << line;
     }
-    // #2404 made ForgetObjects$ supported, ChosenCard and Imprinted included (the server drops them from the resolve's
+    // ForgetObjects$ is supported, ChosenCard and Imprinted included (the server drops them from the resolve's
     // memory and the source's); a memory form the server can't read still stays manual.
     EXPECT_TRUE(supported("DB$ Bookkeeping | ForgetObjects$ ChosenCard"));
     EXPECT_FALSE(supported("DB$ Bookkeeping | ForgetObjects$ Foobar"));

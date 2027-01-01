@@ -234,7 +234,7 @@ private:
     std::unique_ptr<SubmissionQueue> submissionQueue; ///< thread-safe; created by initServer()
     ExternalDeckFetcher *deckFetcher = nullptr;       ///< lives in the main thread; created by initServer()
     QByteArray gapSalt; ///< Random per-server salt, kept in a file beside the gaps folder
-    std::unique_ptr<gaplog::GapSink> gapSink; ///< (after submissionQueue, which it uses) GAP-LOG: a queue item (and
+    std::unique_ptr<gaplog::GapSink> gapSink; ///< (after submissionQueue, which it uses) Gap log: a queue item (and
                                               ///< optionally a file) per finished game, null when off
 
     mutable QMutex serverListMutex;

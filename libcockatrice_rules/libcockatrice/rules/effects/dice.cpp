@@ -82,7 +82,7 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
         if (shared.contains(key) || (spec.isCoin ? coin : dice).contains(key)) {
             continue;
         }
-        // PER-API routing: a coin's target (read by its win/lose branches) is picked in the zones the shared reader
+        // Per-API routing: a coin's target (read by its win/lose branches) is picked in the zones the shared reader
         // routes for FlipCoin; anything else stays manual.
         if (spec.isCoin && key == QLatin1String("TgtZone") && targetZonesSupported(ability)) {
             continue;
@@ -91,7 +91,7 @@ DiceSpec DiceSpec::parse(const ScriptAbility &ability, const QMap<QString, QStri
         veto(key);
     }
     if (spec.isCoin && ability.has(QStringLiteral("ValidTgts"))) {
-        // L6a: the flip's own target, read by the win/lose sub-abilities (Defined$ Targeted). A target the server
+        // The flip's own target, read by the win/lose sub-abilities (Defined$ Targeted). A target the server
         // can't evaluate stays manual.
         // The arrow is checked with the same legality test as any target, which fills the combat
         // relations ("creature blocking equipped creature").

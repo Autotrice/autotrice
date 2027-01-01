@@ -54,7 +54,7 @@ namespace
 
 const QString kFamily = QStringLiteral("Choose");
 
-/// Autotrice/autotrice-web#410: the creature types on offer, with those on @p player's own cards (deck, hand,
+/// The creature types on offer, with those on @p player's own cards (deck, hand,
 /// battlefield, every zone) first, most common first; the rest keep their order. A type only one card has still
 /// comes first, so Bird is easy to find for a deck with one Bird.
 QStringList
@@ -130,14 +130,14 @@ void store(Server_Player *player,
     }
 }
 
-/// E6: stores a NameCard answer on @p card and appends the undo step (defined below).
+/// Stores a NameCard answer on @p card and appends the undo step (defined below).
 void applyNameChoice(Server_Card *card,
                      Server_Player *controller,
                      const QString &value,
                      GameEventStorage &ges,
                      QList<ResolveUndoStep> &undoSteps);
 
-/// Q3c: tells every player the name the game picked at random (a plain table line; nothing to undo).
+/// Tells every player the name the game picked at random (a plain table line; nothing to undo).
 void announceRandomName(GameEventStorage &ges, Server_Player *controller, Server_Card *source, const QString &name)
 {
     Event_GameSay event;
@@ -324,7 +324,7 @@ public:
         const bool isName = spec.kind == rules::ChooseSpec::Name;
         // An instant or sorcery has no permanent to keep the choice on. The type lasts for this
         // resolve (RememberedCards::spellChosenType) and the later links read it as they are planned.
-        // N2: a spell that names a card keeps the name the same way (plannedChosenName).
+        // A spell that names a card keeps the name the same way (plannedChosenName).
         const bool spellChoice = !ctx.sourcePermanent && ctx.spell && ctx.remembered && ctx.caster &&
                                  !ctx.spell->isOfferedTrigger() && ctx.spell->getZone() &&
                                  ctx.spell->getZone()->getName() == ZoneNames::STACK;
@@ -457,7 +457,7 @@ public:
         QString value;
         const bool randomName = isName && spec.random;
         if (randomName) {
-            // Q3c: `AtRandom$ True`: one name from the list, or from the card scripts whose face passes `ValidCards$`
+            // `AtRandom$ True`: one name from the list, or from the card scripts whose face passes `ValidCards$`
             // (a mana value test reads its SVar now). The draw is kept on the spell, so planning this link again
             // after a prompt answer elsewhere gives the same name.
             const auto refuse = [&](const QString &reason) {
@@ -512,7 +512,7 @@ public:
             const int key = -(8000000 + int(qHash(shape) % 900000)); // negative: dice rolls count from 0
             value = spec.options.value(effectsupport::keptRandomPick(ctx.spell, key, int(spec.options.size())));
         } else if (spec.open) {
-            // N1: the player types the name; the server checked it against the library and the filter when it
+            // The player types the name; the server checked it against the library and the filter when it
             // took the answer (Server_Player::cmdPromptResponse) and kept the card's own name.
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickText;
@@ -599,7 +599,7 @@ public:
             return QStringLiteral("the name chosen is not on offer; choose by hand");
         }
         if (isName && ctx.remembered) {
-            ctx.remembered->plannedChosenName = value; // E7: later links of this resolve read it as `NamedCard`
+            ctx.remembered->plannedChosenName = value; // Later links of this resolve read it as `NamedCard`
         }
         if (isName && (sourceGoneName || (ctx.remembered && ctx.sourcePermanent && ctx.leaving(ctx.sourcePermanent)))) {
             // An earlier link of this chain sacrifices the source, or its cost already moved it off the battlefield,
@@ -620,7 +620,7 @@ public:
             return {};
         }
         if (!isName && ctx.remembered && ctx.sourcePermanent && ctx.spell && ctx.spell->isOfferedTrigger()) {
-            // G11: an offered trigger plans its later links before the choice is stored on the source, so they read
+            // An offered trigger plans its later links before the choice is stored on the source, so they read
             // the planned type or colour the way a spell's links do. The source still keeps it (ChooseEffect below).
             (isColor ? ctx.remembered->spellChosenColor : ctx.remembered->spellChosenType) = value;
         }
@@ -661,7 +661,7 @@ public:
             return QStringLiteral("choose a number by hand");
         }
         rules::ChooseNumberSpec spec = rules::ChooseNumberSpec::parse(link, svars);
-        // J3: a bound that is an SVar, a count or X is read now, when the choice is made.
+        // A bound that is an SVar, a count or X is read now, when the choice is made.
         const auto refuseBounds = [&](const QString &why) {
             const QString reason = QStringLiteral("choose a number by hand (%1)").arg(why);
             gaplog::noteResolveGap(ctx.game, QStringLiteral("refused:resolve"), nameOf(ctx.spell), {}, link.api, reason,
@@ -745,7 +745,7 @@ public:
         }
         int value = spec.min;
         if (spec.unbounded) {
-            // Q3b2: no bounds: any non-negative whole number, asked as one free amount (a whole number only: the
+            // No bounds: any non-negative whole number, asked as one free amount (a whole number only: the
             // answer is a protocol integer, and anything outside 0..kMaxFree changes nothing).
             PromptSpec prompt;
             prompt.kind = PromptSpec::PickAmounts;
@@ -968,13 +968,13 @@ public:
 };
 
 const QString kStateFamily = QStringLiteral("ChosenState");
-const QString kKind = QStringLiteral("kind"); // F3-3: a CardStateEffect::Kind
+const QString kKind = QStringLiteral("kind"); // A CardStateEffect::Kind
 const QString kBefore = QStringLiteral("before");
 const QString kBeforePlayers = QStringLiteral("beforePlayers");
 const QString kBeforeKnown = QStringLiteral("beforeKnown");
 const QString kOnStack = QStringLiteral("onStack"); // the source is a spell keeping players
 
-/// Records the chosen (replacing the old ones), imprinted (added) or remembered (F3-3: per
+/// Records the chosen (replacing the old ones), imprinted (added) or remembered (per
 /// RememberMode) cards on @p source, a permanent still on the battlefield when the plan runs. Undo puts the previous
 /// cards (and, for remembered, players and the known flag) back.
 class CardStateEffect : public PlannedEffect
@@ -1161,7 +1161,7 @@ public:
         return {QStringLiteral("ChooseCard")};
     }
 
-    /// Q3b2: `DefinedCards$ Targeted` on a link with several card targets ("choose two target creatures") reads all of
+    /// `DefinedCards$ Targeted` on a link with several card targets ("choose two target creatures") reads all of
     /// them; a player-chooser form with several arrows is refused in plan().
     bool multipleTargets() const override
     {
@@ -1188,13 +1188,13 @@ public:
             !ctx.remembered) {
             return QStringLiteral("this ChooseCard can't be done by the server; choose by hand");
         }
-        // Q1a: `cmcEQX` style tests read X from the ability's SVar when the choice resolves.
+        // `cmcEQX` style tests read X from the ability's SVar when the choice resolves.
         if (!fromDefined) {
             if (const QString bad = effectsupport::bindSelectorX(selector, spec.choices, ctx); !bad.isEmpty()) {
                 return bad;
             }
         }
-        // Q3b2: the cards a link targeted: its own arrows, or the parent link's.
+        // The cards a link targeted: its own arrows, or the parent link's.
         const QList<EffectTarget> &definedFrom = spec.ownTargets ? ctx.targets : ctx.parentTargets;
         if (fromDefined && definedFrom.isEmpty() && !triggerPool) {
             if (!rules::ChooseLinkSpec(link).hasTargetMin() ||
@@ -1245,7 +1245,7 @@ public:
                 return QStringLiteral("this ChooseCard can't be done by the server; choose by hand");
             }
             if (spec.chooserDefined == QLatin1String("ParentTarget")) {
-                // H10a: the chain's targeted player, from the parent link's arrows.
+                // The chain's targeted player, from the parent link's arrows.
                 for (const EffectTarget &each : ctx.parentTargets) {
                     Server_Player *who = each.card ? each.controller : each.player;
                     if (who && !who->getConceded() && !choosers.contains(who)) {
@@ -1257,7 +1257,7 @@ public:
             }
             const rules::PlayerSpec::Kind chooserKind = rules::PlayerSpec::parse(spec.chooserDefined).kind;
             if (choosers.isEmpty() && chooserKind == rules::PlayerSpec::Kind::TargetedController) {
-                // Q3b2: several targets of one controller ("two target creatures controlled by the same player")
+                // Several targets of one controller ("two target creatures controlled by the same player")
                 // have no single targeted controller in the context; their common controller chooses.
                 Server_Player *only = nullptr;
                 bool same = !definedFrom.isEmpty();
@@ -1442,7 +1442,7 @@ public:
                 // such as `Hand,Graveyard` or `Command,Battlefield`.
                 for (const QString &zoneName : spec.zones) {
                     if (zoneName == QLatin1String("Library")) {
-                        // Q3b1: the cards of a library: the ones this resolve remembered that are still there, or
+                        // The cards of a library: the ones this resolve remembered that are still there, or
                         // every card. A random pick is drawn by the server, so nobody is shown the library: it may
                         // read the library of the player a controller word names (the chooser's own, a neighbour's,
                         // the remembered one) or every library when the selector's controller words decide
@@ -1508,7 +1508,7 @@ public:
                         continue;
                     }
                     if (zoneName == QLatin1String("Sideboard")) {
-                        // OUTSIDE-THE-GAME: the chooser's own sideboard, shown only to the chooser.
+                        // The chooser's own sideboard, shown only to the chooser.
                         Server_CardZone *zone =
                             passChooser ? passChooser->getZones().value(ZoneNames::SIDEBOARD) : nullptr;
                         if (!zone) {
@@ -2089,7 +2089,7 @@ void applyValue(Server_Card *card,
 }
 
 /// `Cleanup | ClearNamedCard$ True`: forgets the name this permanent chose (the "Chosen:" line goes with it) and keeps
-/// the names it has already chosen for EXCLUDE-CHOSEN. One undo step restores the name and the annotation.
+/// the chosen names, which later choices exclude. One undo step restores the name and the annotation.
 class ClearNameEffect : public PlannedEffect
 {
 public:

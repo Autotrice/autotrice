@@ -1,4 +1,4 @@
-// T5B-REPL-MOVED-CHAINS: `Event$ Moved` lines whose ReplaceWith$ body is a ChangeZone plus a follow-up link
+// `Event$ Moved` lines whose ReplaceWith$ body is a ChangeZone plus a follow-up link
 // (Effect, DelayedTrigger, GainLife, PutCounter, self-exile) and stack-origin redirects. Made-up cards only
 // (Forge's syntax, no real card scripts).
 

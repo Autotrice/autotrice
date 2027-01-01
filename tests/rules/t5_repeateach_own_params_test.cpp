@@ -1,4 +1,4 @@
-// t5a-repeateach-own-params: the RepeatEach header parameters that don't change what the repeat runs are read,
+// The RepeatEach header parameters that don't change what the repeat runs are read,
 // and the ones that pick a different loop set stay manual with their reason. Scripts are made-up cards unless
 // they are the real shapes quoted from Forge.
 
@@ -254,7 +254,7 @@ TEST(RepeatEachOwnParams, NestedRepeatEachStaysManual)
 
 TEST(RepeatEachOwnParams, DefinedCardsFormsTheIterationCanNotNameStayManual)
 {
-    // #2173 plans DefinedCards$ ChosenCard over the cards an earlier ChooseCard of the chain chose.
+    // DefinedCards$ ChosenCard is planned over the cards an earlier ChooseCard of the chain chose.
     const RepeatEachPlan chosen = planFor(QStringLiteral("DefinedCards$ ChosenCard"));
     EXPECT_TRUE(chosen.isSupported()) << chosen.reasons.join(",").toStdString();
     EXPECT_TRUE(chosen.fromChosen);

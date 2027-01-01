@@ -920,7 +920,7 @@ QString reflectedOptions(const rules::ManaAbility &ability,
         // A `Valid$ Defined.Self` selector is read as `Card.Self`, which matches the source card only.
         facts.isSource = card == self;
         if (!ability.reflectSacrificed && !ability.reflectUntapped) {
-            // MANA-REFLECT-PICK reads the card the cost picked: there is no Valid$ selector to match.
+            // The reflected-mana pick reads the card the cost picked: there is no Valid$ selector to match.
             const rules::Match match = ability.reflectValid.matches(facts);
             if (match == rules::Match::Unknown) {
                 known = false;
@@ -1727,7 +1727,7 @@ struct TapManaOutcome
 /// `Event$ ProduceMana` replacements, then the readable TapsForMana bonuses (CR 106.12a). One that needs a choice or
 /// can't be read stops with the matching status instead of guessing. @p bonusBase and @p bonusBaseExact are what the
 /// bonuses match their `Produced$` filters against; @p bonusPicks answers the replacement-colour and bonus questions
-/// (consumed as answered), and @p bonusRiders receives the T8-445 bonus riders (reset when a replacement changes the
+/// (consumed as answered), and @p bonusRiders receives the bonus riders (reset when a replacement changes the
 /// mana the bonus reads). @p plainPick: the ability has no pick of its own, so a replacement colour is a plain pick.
 TapManaOutcome resolveTapMana(Server_Game *game,
                               const rules::CardScriptLibrary &library,
@@ -2348,7 +2348,7 @@ void ManaTapper::apply(ManaTapResult &checked, GameEventStorage &ges) const
         Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
         if (Server_Card *card = table ? table->getCard(checked.record.cardId) : nullptr) {
             card->setExerted(true);
-            game->noteCardEvent(rules::TriggerSpec::Event::Exerted, card); // P5d: Mode$ Exerted
+            game->noteCardEvent(rules::TriggerSpec::Event::Exerted, card); // Mode$ Exerted
         }
     }
     if (checked.record.limitIndex >= 0) {
@@ -5029,7 +5029,7 @@ QString ManaTapper::undo(Server_Game *game,
         for (auto it = record.altExiled.crbegin(); it != record.altExiled.crend(); ++it) {
             Server_CardZone *fromZone = it->discarded && !it->redirected ? graveZoneBack : exileZone;
             if (it->discarded && it->redirected && exileZone) {
-                // B6: a madness card still waiting in exile: withdraw its question; the graveyard move is then undone.
+                // A madness card still waiting in exile: withdraw its question; the graveyard move is then undone.
                 const Server_Card *waiting = exileZone->getCard(it->cardId);
                 if (waiting && waiting->getMadness() == Server_Card::MadnessPending) {
                     player->withdrawMadness(it->cardId, ges);
@@ -6624,7 +6624,7 @@ bool discardCostBlocked(Server_Game *game,
             if (!madness || !verdict.madness) {
                 return true;
             }
-            *madness = true; // B6: the discarded card has madness; it waits in exile for its owner's answer
+            *madness = true; // The discarded card has madness; it waits in exile for its owner's answer
         }
         toExile = true;
     }
@@ -6733,7 +6733,7 @@ bool canImprovise(Server_Player *player, const rules::CardScriptLibrary &library
     return facts.typesKnown && facts.types.contains(QStringLiteral("Artifact"));
 }
 
-/// KW-CONVOKE (CR 702.51) / KW-IMPROVISE (CR 702.126) / KW-DELVE (CR 702.66) / HAND-EXILE-DISCOUNT: which
+/// Convoke (CR 702.51) / Improvise (CR 702.126) / Delve (CR 702.66) / hand-exile discount: which
 /// object-picking payment keywords a spell has. Built once per payment by altPayKeywordsOf; the pick prompt and the
 /// answer check both read it, so they can't disagree about what the spell offers.
 struct AltPayKeywords
@@ -6749,7 +6749,7 @@ struct AltPayKeywords
     }
 };
 
-/// The keywords of @p spell (printed, plus any a battlefield static grants it on the stack: STACK-CONVOKE, Hogaak).
+/// The keywords of @p spell (printed, plus any a battlefield static grants it on the stack: Hogaak).
 /// @p handExilePick receives the hand-exile discount's card filter when that keyword is present.
 AltPayKeywords altPayKeywordsOf(Server_Game *game,
                                 const rules::CardScriptLibrary *library,
@@ -7022,7 +7022,7 @@ void applyAltPicks(Server_Game *game,
             }
             if (discard) { // exiled instead, it was still discarded
                 if (Server_Card *gone = exile->getCard(id)) {
-                    if (madness) { // B6: asked once the payment is recorded (Server_Player::recordPayment)
+                    if (madness) { // Asked once the payment is recorded (Server_Player::recordPayment)
                         gone->setMadness(Server_Card::MadnessPending);
                         player->queueMadness(id);
                     }
@@ -9141,7 +9141,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
         }
     }
-    // 20: the extra cost per mode or target (W22-15's neighbour). Entwine charges once when the caster chose all modes
+    // The extra cost per mode or target. Entwine charges once when the caster chose all modes
     // through the entwine option, Escalate once per mode beyond the first, Strive once per target beyond the first
     // (CR 702.41, 702.119, 702.38). Added before the pick part below, so a non-mana extra cost (Escalate's discard) is
     // asked as one pick of the whole count.
@@ -9243,7 +9243,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     for (int i = 0; i < cost.parts.size(); ++i) {
         const rules::CostPart &part = cost.parts.at(i);
         if (!part.amountIsX || part.isLoyaltyX() || !paidX) {
-            continue; // LOYALTY-X is paid and recorded by the loyalty path below
+            continue; // Loyalty X is paid and recorded by the loyalty path below
         }
         hasXPart = true;
         xPartIndices.append(i);
@@ -9447,7 +9447,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
                     }
                     altChosen << source->getId();
                 } else if (pick.self || pick.originalHost) {
-                    // Sacrificed from the battlefield, or discarded from the hand it was activated from. R6a: an
+                    // Sacrificed from the battlefield, or discarded from the hand it was activated from. An
                     // `OriginalHost` part is paid with the card that granted the ability, not the receiver.
                     const bool discard = pick.kind == rules::AltCostPick::Discard;
                     Server_Card *source =
@@ -9589,7 +9589,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             }
         }
     }
-    // EXILE-COST (AddTriggersFrom): `Exile<1/CARDNAME>` / `Exile<1/Valid>` battlefield parts of an ability that reads
+    // AddTriggersFrom: `Exile<1/CARDNAME>` / `Exile<1/Valid>` battlefield parts of an ability that reads
     // the exiled cards' triggers. Paid only when every part has exactly one card to pay with; a token is not one of
     // them (it ceases to exist, leaving no card to read).
     QList<int> exileCostIds;
@@ -9809,7 +9809,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
         !request.hasCost) {
         // Each additional cost as often as the caster announced while casting.
         const QList<rules::AnnouncedCost> announced =
-            rules::announcedCostsWith(*spellFace, player->chorusApplies(spell)); // KW-CHORUS adds the {1} count
+            rules::announcedCostsWith(*spellFace, player->chorusApplies(spell)); // Chorus adds the {1} count
         const QList<int> counts = spell->getAnnouncedCounts();
         if (counts.size() == announced.size()) {
             for (int i = 0; i < announced.size(); ++i) {
@@ -9845,11 +9845,11 @@ CostPayResult CostPayer::pay(Server_Card *spell,
     QList<ManaTapResult> taps;
     QSet<int> tapIds;
     Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
-    // KW-CONVOKE (CR 702.51) / KW-IMPROVISE (CR 702.126) / KW-DELVE (CR 702.66): each object picked pays part of the
+    // Convoke (CR 702.51) / Improvise (CR 702.126) / Delve (CR 702.66): each object picked pays part of the
     // cost. Convoke taps a creature and adds {1} or one mana of its colour to the pool; Improvise taps an artifact and
     // Delve exiles a graveyard card, each paying exactly {1} generic (never a coloured or {C} pip). All three arrive
     // as picks in convokePicks, through the convoke-shaped optional prompt.
-    // HAND-EXILE-DISCOUNT (the March cycle): `K:HandExileDiscount:<valid>`, any number of matching cards exiled from
+    // Hand-exile discount (the March cycle): `K:HandExileDiscount:<valid>`, any number of matching cards exiled from
     // the hand, each covering {2} of the generic cost.
     AltPayKeywords alt;
     rules::AltCostPick handExilePick;
@@ -11098,7 +11098,7 @@ CostPayResult CostPayer::pay(Server_Card *spell,
             spent << result.spend.spend.at(i) + assistSpend.at(i);
         }
         spell->setManaSpent(spent);
-        // Count: `Convoked$Amount`. HAND-EXILE-DISCOUNT reads the number of cards exiled from the hand the same way.
+        // Count: `Convoked$Amount`. The hand-exile discount reads the count of cards exiled from hand the same way.
         spell->setConvoked(hasHandExile ? int(handExileIds.size()) : convokeCount, convokedObjects);
         spell->setSpentFrom(spentFrom);
         record.manaSpentRecorded = true;

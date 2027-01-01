@@ -1,5 +1,5 @@
 /** @file generic_choice_test.cpp
- *  @brief Tests for GENERIC-CHOICE: a GenericChoice ability asks its chooser (the controller, or the player Defined$
+ *  @brief Tests for generic choices: a GenericChoice ability asks its chooser (the controller, or the player Defined$
  *         names) to pick one Choices$ SVar through the PICK_MODE prompt, then runs only that sub-ability chain. Real
  *         card scripts are read from FORGE_CARDSFOLDER; the opponent-chooser card is a made-up script.
  *  @ingroup Tests

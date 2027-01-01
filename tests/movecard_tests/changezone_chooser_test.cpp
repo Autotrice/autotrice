@@ -399,7 +399,7 @@ TEST_F(ChangeZoneChooserTest, SupportCheck)
                       "DefinedPlayer$ TargetedController"),
               QStringList{});
     // The caster may take the found card (GainControl$ True, Mimeofacture); without it the card enters under
-    // its owner's control (B2 #1402). An opponent choosing a card the caster takes stays manual.
+    // its owner's control. An opponent choosing a card the caster takes stays manual.
     EXPECT_EQ(reasons("DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Card | Chooser$ You | "
                       "DefinedPlayer$ TargetedController | GainControl$ True"),
               QStringList{});

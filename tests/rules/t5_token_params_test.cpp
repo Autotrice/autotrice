@@ -1,4 +1,4 @@
-// T5A-TOKEN-PARAMS: the Token params left in the long tail. A Token that remembers the tokens it makes
+// The Token params left in the long tail. A Token that remembers the tokens it makes
 // (RememberTokens$ / RememberOriginalTokens$) is read when every later link that reads them is one the resolve can
 // plan on the real tokens after the pause, a reflexive trigger included. Scripts are made-up cards.
 

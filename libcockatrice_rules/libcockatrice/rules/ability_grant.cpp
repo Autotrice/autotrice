@@ -92,7 +92,7 @@ bool isGrantedCombatMode(const QString &mode)
     static const QSet<QString> modes = {"MustAttack", "CantBlockBy", "CantBlock", "CantAttack", "CantAttackUnless",
                                         "CantBlockUnless", "MinMaxBlocker", "CanAttackDefender",
                                         "AssignCombatDamageAsUnblocked",
-                                        // R6a: a granted AttackRestrict (Tomik: "no more than one creature can
+                                        // A granted AttackRestrict (Tomik: "no more than one creature can
                                         // attack this planeswalker") is read by the combat restriction holders.
                                         "AttackRestrict"};
     return modes.contains(mode);
@@ -122,7 +122,7 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         // presence).
         "PresentPlayer", "PresentDefined", "CheckSecondSVar", "SecondSVarCompare", "IsPresent2", "PresentCompare2",
         "PresentZone2", "PresentPlayer2",
-        // J2d: layers 4 to 6 of the same line (the grant is applied after its own line's removal): their readers judge
+        // Layers 4 to 6 of the same line (the grant is applied after its own line's removal): their readers judge
         // these
         "RemoveAllAbilities", "RemoveCardTypes", "RemoveArtifactTypes", "RemoveCreatureTypes", "RemoveLandTypes",
         "RemoveType"}; // the Add* / Set* of other grants are judged by theirs
@@ -185,7 +185,7 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
         bool bad = !line.isValid();
         QStringList inner;
         if (!bad) {
-            // T5b-CONT-ADDABILITY: a granted mana ability is run by the mana path, so that reader judges it: the
+            // A granted mana ability is run by the mana path, so that reader judges it: the
             // generic chain check refuses forms only the mana path reads (and misses the ones it refuses).
             if (line.kind == QLatin1String("AB") && isManaAbility(grantorFace, line)) {
                 inner = parseGrantedMana(grantorFace, line, name).unsupported;
@@ -207,7 +207,7 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     // AddTrigger$: each name is an SVar holding a `Mode$ ...` trigger line whose Execute$ is on the grantor's face.
     result.triggers = namesOf(ability, QStringLiteral("AddTrigger"));
     for (const QString &name : result.triggers) {
-        // R6b: the same marker strip and `#<n>` form as the other grants read.
+        // The same marker strip and `#<n>` form as the other grants read.
         const ScriptAbility line = grantedAbilityLine(grantorFace, name);
         const QStringList inner = line.isValid() ? checkTriggerLine(grantorFace, line) : QStringList();
         if (!line.isValid() || !inner.isEmpty()) {
@@ -229,12 +229,12 @@ AbilityGrant AbilityGrant::parse(const ScriptAbility &ability, const CardFace &g
     result.otherStatics = !result.statics.isEmpty() && !hasStation && grantorWalked;
     result.costStatics = result.otherStatics;
     result.combatStatics = result.otherStatics;
-    // R6a: the categories with their own server reader. Each line has to be one of them; a mixed grant stays manual.
+    // The categories with their own server reader. Each line has to be one of them; a mixed grant stays manual.
     result.playStatics = !result.statics.isEmpty() && !hasStation && grantorWalked;
     result.panharmoniconStatics =
         !result.statics.isEmpty() && !hasStation && grantorZone == QLatin1String("Battlefield");
     for (const QString &name : result.statics) {
-        // J2c: a `Secondary$ True` marker on the granted line only says its text is printed elsewhere.
+        // A `Secondary$ True` marker on the granted line only says its text is printed elsewhere.
         const ScriptAbility line = grantedAbilityLine(grantorFace, name);
         result.costStatics = result.costStatics && line.isValid() && CostModifier::isCostModifier(line);
         // CantSacrifice: the sacrifice check reads a granted line for the receiver alone (as an Animate's buff line),
@@ -380,12 +380,12 @@ bool grantedActivationRuns(const CardFace &grantor, const ScriptAbility &line, b
     if (gate.conditional && !gate.measurable(grantor.svars)) {
         return false;
     }
-    // D2: `PlayerTurn$` / `OpponentTurn$` are part of the activation gate, which the grant is offered under
+    // `PlayerTurn$` / `OpponentTurn$` are part of the activation gate, which the grant is offered under
     // (activationGateHolds), so a gate that parses and measures answers them. Every other reason stays a refusal.
     for (const QString &reason : restriction.reasons) {
         const bool turnGate =
             reason.endsWith(QLatin1String(".PlayerTurn")) || reason.endsWith(QLatin1String(".OpponentTurn"));
-        // ONCE-PER-GAME: a `GameActivationLimit$ 1` is counted on the receiving permanent by the activate path.
+        // A `GameActivationLimit$ 1` is counted on the receiving permanent by the activate path.
         if (reason.endsWith(QLatin1String(".GameActivationLimit")) && restriction.oncePerGame) {
             continue;
         }
@@ -393,7 +393,7 @@ bool grantedActivationRuns(const CardFace &grantor, const ScriptAbility &line, b
             return false;
         }
     }
-    // D2: a whole-number `ActivationLimit$ N` is counted on the receiving permanent per grant (server_abilities.cpp).
+    // A whole-number `ActivationLimit$ N` is counted on the receiving permanent per grant (server_abilities.cpp).
     return grantedCostPayable(line.param(QStringLiteral("Cost")));
 }
 

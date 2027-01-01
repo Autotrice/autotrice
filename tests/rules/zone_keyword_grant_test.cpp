@@ -80,9 +80,8 @@ TEST(ZoneKeywordGrant, GatesAndOtherZonesStayManual)
                      .vetoReasons.isEmpty());
 }
 
-// GRANTED-INFO is gone: a zone grant of a keyword the server does not read in that zone used to pass as
-// informational and silently did nothing. It is now refused by family so the support badge tells the player to apply
-// it by hand.
+// A zone grant of a keyword the server does not read in that zone is refused by family, so the support badge tells
+// the player to apply it by hand.
 TEST(ZoneKeywordGrant, UnreadInfoKeywordsRefuseInEveryZone)
 {
     for (const char *zone : {"Stack", "Graveyard", "Hand"}) {

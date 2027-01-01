@@ -1,8 +1,7 @@
-// KEY-VALID-PARAM-ACROSS-1-EFFECTS: the `Valid$` pool of a Play effect, one case per
+// The `Valid$` pool of a Play effect, one case per
 // example card's exact Valid$ / ValidZone$ / ValidSA$ line. A failure prints the reasons the
 // card still gets, so it names what is missing.
-// Forms that stay manual are asserted as such: they are carried in the PR's `## Next` /
-// `## Still manual` sections.
+// Forms that stay manual are asserted as such.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -67,7 +66,7 @@ TEST(T8KeyValidParam, NotedForAPlayerPoolStaysManual)
     EXPECT_TRUE(has(reasons, "param:Play.Valid")) << reasons.join(',').toStdString();
 }
 
-// Kuroki, Thief of Talents: the hand of the player this effect targeted. t8-077 reads `Player.targetedBy`
+// Kuroki, Thief of Talents: the hand of the player this effect targeted. `Player.targetedBy` is read
 // as the link's targeted player, so the pool is one the server can name.
 TEST(T8KeyValidParam, ControlledByTargetedByPoolIsRead)
 {

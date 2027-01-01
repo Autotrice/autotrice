@@ -236,7 +236,7 @@ TEST(CloneSpec, TriggeredGainThisAbilityReadsAddSVarsThatNameThemselves)
     // An activated line with AddSVars$ stays manual.
     EXPECT_FALSE(parseLine("AB$ Clone | Cost$ T | ValidTgts$ Creature | GainThisAbility$ True | AddSVars$ X", svars)
                      .isSupported());
-    // Q5a: a temporary clone that keeps the triggered line is read: the revert drops the grant with the copy.
+    // A temporary clone that keeps the triggered line is read: the revert drops the grant with the copy.
     const QMap<QString, QString> temp{
         {"T", "DB$ Clone | ValidTgts$ Creature | GainThisAbility$ True | Duration$ UntilEndOfTurn | AddSVars$ T"}};
     EXPECT_TRUE(parseLine(temp.value("T"), temp).isSupported());
@@ -286,7 +286,7 @@ TEST(CloneSpec, TheEntersAsACopyFormWithAConditionStaysManual)
 
 TEST(CloneSpec, GainThisAbilityOnAnSvarLineWithoutAddSVars)
 {
-    // Q5a: a line held by an SVar is run by a trigger (`Execute$`) or an ability (`SubAbility$`) of the host, even
+    // A line held by an SVar is run by a trigger (`Execute$`) or an ability (`SubAbility$`) of the host, even
     // when it says `AB$`: the copy keeps what runs it, never an activated ability of its own.
     const QMap<QString, QString> svars{
         {"MimicCopy", "AB$ Clone | Cost$ 1 | Defined$ TriggeredCardLKICopy | GainThisAbility$ True"},
@@ -367,7 +367,7 @@ TEST(CopySpec, BareAddSVarsPathsAreUnchanged)
 
 TEST(CloneSpec, DefinedCardWithoutTargetOrChoices)
 {
-    // Q5a: Clone of a card the ability names (Self, trigger card, remembered, imprinted, chosen).
+    // Clone of a card the ability names (Self, trigger card, remembered, imprinted, chosen).
     for (const char *defined :
          {"Self", "TriggeredCard", "TriggeredCardLKICopy", "Remembered", "RememberedLKI", "Imprinted", "ChosenCard"}) {
         const CopySpec s = parseLine(QStringLiteral("DB$ Clone | Defined$ %1 | Duration$ UntilEndOfTurn").arg(defined));
@@ -377,8 +377,7 @@ TEST(CloneSpec, DefinedCardWithoutTargetOrChoices)
     const CopySpec withSelf = parseLine("DB$ Clone | Defined$ Imprinted | CloneTarget$ Self | Optional$ True");
     EXPECT_TRUE(withSelf.isSupported()) << withSelf.unsupported.join(",").toStdString();
     EXPECT_TRUE(withSelf.optional);
-    // Forms outside the slice stay manual (Exiled / ExiledWith are subject forms read by the shared reader since
-    // T5A-COPY-SUBJECT).
+    // Other forms stay manual (Exiled / ExiledWith are subject forms read by the shared reader).
     EXPECT_TRUE(parseLine("DB$ Clone | Defined$ Exiled").isSupported());
     EXPECT_TRUE(parseLine("DB$ Clone | Defined$ ExiledWith").isSupported());
     EXPECT_FALSE(parseLine("DB$ Clone | Defined$ TriggeredCards").isSupported());
@@ -600,7 +599,7 @@ TEST(EtbReplacementCopyKeyword, RealCards)
     }
 }
 
-// Q5b: CopyPermanent RememberTokens$ with a later link that puts counters on the tokens.
+// CopyPermanent RememberTokens$ with a later link that puts counters on the tokens.
 TEST(CopyPermanentRememberTokens, CountersOnTheTokensAreReadAndFlagged)
 {
     const QMap<QString, QString> svars = {

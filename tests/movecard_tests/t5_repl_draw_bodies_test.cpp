@@ -638,7 +638,7 @@ TEST_F(DrawBodyTest, ChainDrawReplacedByAnotherBodyRefuses)
     EXPECT_NE(refusalText(ges).indexOf(QLatin1String("Test Hullbreacher")), -1) << refusalText(ges).toStdString();
 }
 
-// #2054, CR 616.1: a skip that waits for the empty library beside an amount line leaves the order to the player.
+// CR 616.1: a skip that waits for the empty library beside an amount line leaves the order to the player.
 TEST_F(DrawBodyTest, DeferredPreventBesideAnAmountLineRefuses)
 {
     startGame();
@@ -655,7 +655,7 @@ TEST_F(DrawBodyTest, DeferredPreventBesideAnAmountLineRefuses)
     EXPECT_NE(refusalText(ges).indexOf(QLatin1String("Test Conundrum")), -1) << refusalText(ges).toStdString();
 }
 
-// #2054, CR 616.1: the same skip beside an empty-library line (Laboratory Maniac) leaves the order to the player.
+// CR 616.1: the same skip beside an empty-library line (Laboratory Maniac) leaves the order to the player.
 TEST_F(DrawBodyTest, DeferredPreventBesideAnEmptyLibraryLineRefuses)
 {
     startGame();

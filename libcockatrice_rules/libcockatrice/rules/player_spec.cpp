@@ -560,7 +560,7 @@ PlayerSpec PlayerSpec::parse(const QString &value)
     } else if (f == QLatin1String("RememberedController")) {
         spec.kind = K::RememberedController;
     } else if (f == QLatin1String("DelayTriggerRememberedController")) {
-        // A delayed trigger's carried cards are this resolve's remembered set (card_script.cpp DELAY-S1).
+        // A delayed trigger's carried cards are this resolve's remembered set (card_script.cpp).
         spec.kind = K::RememberedController;
     } else if (f == QLatin1String("NonRememberedOwner") || f == QLatin1String("NonRememberedController")) {
         // The players who are not the owner (controller) of a remembered card: each player who did not sacrifice,
@@ -756,7 +756,7 @@ bool PlayerSpec::namesOwner() const
             // Only the plain `Player.NotedFor<name>` form is judged (matchesOwner); a negated or narrowed one is not.
             return !negated && base == Kind::Each;
         case Kind::Unsupported:
-            // H10a: ParentTarget is read as the chain's targeted player.
+            // ParentTarget is read as the chain's targeted player.
             return form == QLatin1String("ParentTarget");
         default:
             return false;

@@ -83,7 +83,7 @@ struct AnimateSpec
     bool toughnessIsExpr = false;
     CountExpr powerExpr;
     CountExpr toughnessExpr;
-    /// D2: a `staticAbilities$` line's plain `AddPower$` / `AddToughness$` on the permanent itself (a layer 7c bonus
+    /// A `staticAbilities$` line's plain `AddPower$` / `AddToughness$` on the permanent itself (a layer 7c bonus
     /// beside the set P/T). Needs both `Power$` and `Toughness$` to add to.
     int addPower = 0;
     int addToughness = 0;
@@ -94,7 +94,7 @@ struct AnimateSpec
     bool liveAddToughness = false;
     CountExpr addPowerExpr;
     CountExpr addToughnessExpr;
-    /// A6: the power / toughness came from a `staticAbilities$` line's `SetPower$ X` count, so the server keeps the
+    /// The power / toughness came from a `staticAbilities$` line's `SetPower$ X` count, so the server keeps the
     /// expression and re-reads it on every recompute instead of storing the number (powerExpr / toughnessExpr).
     bool livePt = false;
     bool livePower = false;
@@ -140,16 +140,16 @@ struct AnimateSpec
     /// activated-ability grant on the same line is applied after the removal (the buff is one effect), so it survives;
     /// a trigger or static grant stays manual.
     bool removeAllAbilities = false;
-    /// M5c: `RemoveThisAbility$ True`: the activated ability that made this animation is removed while it stands (a
+    /// `RemoveThisAbility$ True`: the activated ability that made this animation is removed while it stands (a
     /// Licid stops being a creature and cannot turn itself into a second Aura).
     bool removeThisAbility = false;
-    /// M5c: `RevertCost$ <cost>`: what the controller may pay to end the animation early. Recorded on the buff; the
+    /// `RevertCost$ <cost>`: what the controller may pay to end the animation early. Recorded on the buff; the
     /// payment itself is offered by hand.
     QString revertCost;
-    /// M5c: `RemoveEnchantmentTypes$ True`: the enchantment subtypes go (layer 4); read as RemoveSubTypes, as the only
+    /// `RemoveEnchantmentTypes$ True`: the enchantment subtypes go (layer 4); read as RemoveSubTypes, as the only
     /// cards using it animate a creature into an Aura whose added subtypes come back.
     bool removeEnchantmentTypes = false;
-    /// M5c: `Keywords$ Enchant:<selector>`: the Aura's enchant restriction, kept beside `keywords` (the keyword walk
+    /// `Keywords$ Enchant:<selector>`: the Aura's enchant restriction, kept beside `keywords` (the keyword walk
     /// does not read it; attach legality does).
     QStringList enchantKeywords;
     /// `RemoveKeywords$ Enchant:<selector>`: a printed enchant restriction the animated Aura loses (Animate Dead swaps
@@ -178,7 +178,7 @@ struct AnimateSpec
     bool optional = false;
     /// `Triggers$`: the SVars of the trigger lines the permanent gets for the duration (offered like printed ones).
     QStringList triggers;
-    /// CONT-GRANTS-5, `Abilities$`: the SVars of the activated `AB$` lines the permanent gets for the duration (the
+    /// `Abilities$`: the SVars of the activated `AB$` lines the permanent gets for the duration (the
     /// server derives them like a static's AddAbility$: each must be one the activate path pays and runs).
     QStringList abilities;
     /// AG2, `staticAbilities$`: the SVars of the combat-mode (or CantRegenerate) lines the permanent has for the

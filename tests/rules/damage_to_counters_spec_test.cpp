@@ -36,7 +36,7 @@ TEST(DamageToCounters, PlusAndMinusCounters)
 
 TEST(DamageToCounters, AFixedCountAndASourceFilterAreRead)
 {
-    // Since #2823 (Ironscale Hydra puts one counter, only for damage from a creature).
+    // Ironscale Hydra puts one counter, only for damage from a creature.
     const ReplacementSpec one = parse("DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1");
     ASSERT_EQ(one.kind, ReplacementSpec::DamageAmountLine);
     EXPECT_EQ(one.damageAmount.mode, ReplacementSpec::DamageAmount::ToCounters);
@@ -73,7 +73,7 @@ TEST(DamageToCounters, CountersOnTheHolderForOtherDamageAreABody)
 
 TEST(DamageToCounters, ARemovalFromTheVictimIsABody)
 {
-    // Read since #3069 (Underdark Beholder).
+    // Underdark Beholder.
     EXPECT_EQ(parse("DB$ RemoveCounter | Defined$ ReplacedTarget | CounterType$ P1P1 | CounterNum$ X").kind,
               ReplacementSpec::DamageBodyLine);
 }
@@ -103,7 +103,7 @@ ReplacementSpec parseRemoval(const QString &target,
 }
 } // namespace
 
-// F2-7: "prevent that damage and remove a / that many +1/+1 counter(s)".
+// "prevent that damage and remove a / that many +1/+1 counter(s)".
 TEST(DamageToCounters, RemovalInsteadOfDamage)
 {
     const ReplacementSpec one =

@@ -185,7 +185,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
         return verdict;
     }
     const bool toGraveyard = destination == QLatin1String("Graveyard");
-    // C1-1: with a scope active, no replacement line anywhere in these events means neither scan below can find one.
+    // With a scope active, no replacement line anywhere in these events means neither scan below can find one.
     bool noReplacementForEvents = false;
     if (!players.isEmpty() && players.first()->getGame()) {
         if (serverrules::BoardEvalCache *cache = serverrules::activeEvalCache(players.first()->getGame(), library)) {
@@ -193,7 +193,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             noReplacementForEvents = (rules::ReplacementSpec::MoveEvent & cache->replacementEventsMask) == 0;
         }
     }
-    // F2-5: every line that would send the card somewhere (CR 616.1: all in class 5, each applies to the move and
+    // Every line that would send the card somewhere (CR 616.1: all in class 5, each applies to the move and
     // replaces it, so each gives one result); equal results count once. A Moved body (S2a1) applies to any move its
     // line matches, a graveyard redirect only to a move to a graveyard.
     QList<MoveChoice> results;
@@ -455,7 +455,7 @@ MoveVerdict moveVerdict(const rules::CardScriptLibrary &library,
             }
         }
     }
-    // DISCARD-BATTLEFIELD (Dodecapod): "if a spell or ability an opponent controls causes you to discard CARDNAME, put
+    // Dodecapod: "if a spell or ability an opponent controls causes you to discard CARDNAME, put
     // it onto the battlefield instead". Only an effect discard by the card's opponent replaces; a cost, a cleanup or
     // cycling discard, or the owner's own effect, does not. The server can't enter the card from a discard step yet,
     // so a discard that does match is refused (by hand) rather than sent to the graveyard.

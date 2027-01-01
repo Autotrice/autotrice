@@ -276,8 +276,8 @@ TEST_F(ServerLivenessTest, ASupersededSessionLeavesWithoutAnnouncingTheUserLeft)
     delete newSession;
 }
 
-// #2006 over ISL: a peer no longer sends a user-left for a superseded session, so a second join of the same user
-// retires the old remote user instead of leaking it and its session id.
+// Over ISL a peer does not send a user-left for a superseded session, so a second join of the same user
+// retires the old remote user, so it does not leak it and its session id.
 TEST_F(ServerLivenessTest, APeersSecondJoinOfAUserReplacesTheOldRemoteUser)
 {
     server->peerUserJoined(QStringLiteral("alice"), 201);

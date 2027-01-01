@@ -336,7 +336,7 @@ TEST(T8077ActingPlayerReaderPayer, ShelteringAncientAndAborothAreAutomated)
     EXPECT_TRUE(upkeep("AddCounter<1/M1M1>:Put a -1/-1 counter on CARDNAME."));
 }
 
-// The cards of #2783 and #2772, from their real scripts. Skipped unless FORGE_CARDSFOLDER is set.
+// The cards, from their real scripts. Skipped unless FORGE_CARDSFOLDER is set.
 TEST(T8077ActingPlayerReaderPayer, RealTapCostCardsAndShelteringAncientAreAutomated)
 {
     const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");

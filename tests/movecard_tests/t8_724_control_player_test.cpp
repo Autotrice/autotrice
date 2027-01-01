@@ -1332,8 +1332,8 @@ TEST_F(SearchControlTest, TheControllersOwnSearchIsNotControlled)
     EXPECT_EQ(prompt->responderId, players[0]->getPlayerId());
 }
 
-/// The Agent's `FoundSearchingLibrary$` line (body without the Effect follow-up, which stays refused until
-/// t8-985) exiles the card an opponent's own-library search found, and only that.
+/// The Agent's `FoundSearchingLibrary$` line (body without the Effect follow-up, which stays refused) exiles the card
+/// an opponent's own-library search found, and only that.
 static const char *kFoundLines =
     "Name:Test Agent\nManaCost:1\nTypes:Creature Human\nPT:1/1\n"
     "S:Mode$ Continuous | Affected$ Opponent | ControlOpponentsSearchingLibrary$ You\n"

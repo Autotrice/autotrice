@@ -47,7 +47,7 @@ namespace
 {
 
 using movecard_test::LowestRng;
-/// Rolls 4 (or the top of a smaller range). Since #2083 a random colour is a 0..1000000 roll taken modulo the five
+/// Rolls 4 (or the top of a smaller range). A random colour is a 0..1000000 roll taken modulo the five
 /// colours (kept on the spell so a replan picks the same one), so 4 picks the last colour, Green.
 class FourRng : public RNG_Abstract
 {

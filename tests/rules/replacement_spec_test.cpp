@@ -205,7 +205,7 @@ TEST(ReplacementRedirect, OtherLinesHaveNoRedirect)
     EXPECT_EQ(t.kind, ReplacementSpec::SelfEntersTapped);
     EXPECT_TRUE(t.isApplied());
 
-    // A battlefield-destination ChangeZone is not a graveyard redirect. #1972 reads the plain exile body as a
+    // A battlefield-destination ChangeZone is not a graveyard redirect. The plain exile body is read as a
     // MoveBodyLine (Containment Priest), but not about the entering card itself (nothing applies that one); a body
     // payload the move verdict does not model (face-down) stays manual too.
     const ReplacementSpec bfExile =
@@ -345,7 +345,7 @@ TEST(ReplacementEnterTapped, ConditionalAndPayLifeModes)
     {
         CardFace reveal;
         reveal.replacements.append(ScriptAbility::parse(rLine));
-        // #2230 made Behold<1/Type> the reveal-or-control question; beholding more than one card is not read.
+        // Behold<1/Type> is the reveal-or-control question; beholding more than one card is not read.
         reveal.svars.insert("LandTapped",
                             "DB$ Tap | ETB$ True | Defined$ Self | UnlessCost$ Behold<2/Island> | UnlessPayer$ You");
         EXPECT_EQ(parse(reveal).kind, ReplacementSpec::Unsupported);
@@ -483,7 +483,7 @@ TEST(ReplacementCounterAmount, SourceYouAndPlayerYouLines)
     EXPECT_FALSE(s.filters.cards);
     EXPECT_EQ(s.counterAmount.apply(1), 2);
 
-    // #1811 reads ValidSource$ Opponent too (Vorinclex, Halving Season): the server passes who puts the counters.
+    // ValidSource$ Opponent is read too (Vorinclex, Halving Season): the server passes who puts the counters.
     s = oneMoreLine("Event$ AddCounter | ActiveZones$ Battlefield | ValidSource$ Opponent | "
                     "ValidCard$ Permanent.YouCtrl+inZoneBattlefield | ReplaceWith$ AddOneMoreCounters");
     EXPECT_EQ(s.kind, ReplacementSpec::CounterAmountLine);
@@ -581,7 +581,7 @@ TEST(ReplacementUntapPrevent, DamagePreventionOnPermanents)
         const ReplacementSpec s = parse(face(line));
         EXPECT_EQ(s.kind, ReplacementSpec::Unsupported) << line;
     }
-    // automated (Command-zone holders; kept by #2096).
+    // automated (Command-zone holders).
     EXPECT_EQ(
         parse(face("Event$ DamageDone | ActiveZones$ Command | Prevent$ True | ValidTarget$ Creature.YouCtrl")).kind,
         ReplacementSpec::DamagePrevention);
@@ -693,7 +693,7 @@ TEST(ReplacementDamageDoublers, EnchantedPlayerAndChosenPlayerLinesAreRead)
     EXPECT_TRUE(chosen.damageAmount.filter.targetChosenCtrl);
 }
 
-// C1-2: RunChain side field on Draw lines with a `ReplaceWith$ <DB$>` body.
+// RunChain side field on Draw lines with a `ReplaceWith$ <DB$>` body.
 namespace
 {
 CardFace drawFace(const QString &line, const QString &body = QStringLiteral("DB$ MadeUpApi | Defined$ You"))
@@ -734,7 +734,7 @@ TEST(ReplacementRunChain, OptionalAndDrawCardsAndEmptyLibraryTriple)
 
 TEST(ReplacementRunChain, UnlistedParameterLeavesFieldEmpty)
 {
-    // #2512 lists Secondary$ (a text marker), so it no longer belongs here.
+    // Secondary$ is a listed text marker, so it does not belong here.
     for (const char *extra :
          {"NotFirstCardInDrawStep$ False", "CheckSVar$ X", "ValidCard$ Card.Self", "ReplacementResult$ Updated"}) {
         const ReplacementSpec s = parse(drawFace(
@@ -899,7 +899,7 @@ bool abilityVetoed(const CardFace &f)
 }
 } // namespace
 
-// C1-5: "draw seven, then if your library has no cards in it, you win" reads its gate when the step runs.
+// "draw seven, then if your library has no cards in it, you win" reads its gate when the step runs.
 TEST(ReplacementRunChain, GatedWinsGameAfterADrawIsSupported)
 {
     const CardFace f = gatedWinFace("DB$ WinsGame | Defined$ You | ConditionCheckSVar$ X | ConditionSVarCompare$ EQ0");
@@ -936,7 +936,7 @@ CardFace highestLifeWinFace(const QString &winLine,
 }
 } // namespace
 
-// C1-5: "the player with the highest life total wins; a tie wins nothing" reads both life counts from the board.
+// "the player with the highest life total wins; a tie wins nothing" reads both life counts from the board.
 TEST(ReplacementRunChain, HighestLifeWinnerGatedByTieCountIsSupported)
 {
     const CardFace f = highestLifeWinFace("unused");
@@ -985,7 +985,7 @@ TEST(ReplacementPreventChosen, EmblemWithExtraPropertiesIsRefused)
     EXPECT_FALSE(narrowed.prevention.supported());
 }
 
-// C1-6: Dig bodies on a draw line.
+// Dig bodies on a draw line.
 TEST(ReplacementRunChain, DigBodiesAreSupportedAndNotVetoed)
 {
     for (const char *body :
@@ -1019,7 +1019,7 @@ TEST(ReplacementRunChain, UnreadableDigBodiesStayRefused)
     EXPECT_TRUE(parse(bf).bodySupported(bf));
 }
 
-// C1-7: `Optional$ True` on a body line, and who decides.
+// `Optional$ True` on a body line, and who decides.
 TEST(ReplacementRunChain, OptionalDigBodyIsSupportedWithTheControllerAsDecider)
 {
     const char *body = "DB$ Dig | DigNum$ 3 | ChangeNum$ All | ChangeValid$ Creature";
@@ -1066,7 +1066,7 @@ TEST(ReplacementRunChain, OptionalBodiesWithoutAHandlerStayRefused)
     EXPECT_TRUE(parse(counter).bodySupported(counter));
 }
 
-// C1-8: GenericChoice between supported branches (Abundance), DigUntil in the forms the server runs.
+// GenericChoice between supported branches (Abundance), DigUntil in the forms the server runs.
 namespace
 {
 CardFace choiceFace(const QString &choice, const QString &a, const QString &b)
@@ -1140,7 +1140,7 @@ TEST(ReplacementRunChain, ChoicesWithAnUnsupportedBranchOrShapeStayRefused)
     EXPECT_FALSE(parse(f).bodySupported(f));
 }
 
-// C1-9: a body that draws, by the replacing permanent's controller and/or the replaced player.
+// A body that draws, by the replacing permanent's controller and/or the replaced player.
 TEST(ReplacementRunChain, DrawBodiesForAnotherPlayerAreSupported)
 {
     for (const char *body :
@@ -1240,7 +1240,7 @@ TEST(ReplacementEnterTappedStructural, EffectHeldAndCommandZoneLines)
     EXPECT_EQ(command.kind, ReplacementSpec::EntersTappedLine);
     EXPECT_EQ(command.activeZones, QStringList{"Command"});
 
-    // #2230 reads ValidCause$ on a self enters-tapped line and judges it from the move; a cause the server does not
+    // ValidCause$ on a self enters-tapped line is read and judged from the move; a cause the server does not
     // track (MayPlaySource) is Unknown there, which keeps that move manual.
     const ReplacementSpec cause =
         parse(face("Event$ Moved | ValidCard$ Card.Self | ValidCause$ LandAbility.YouCtrl | Origin$ Hand | "

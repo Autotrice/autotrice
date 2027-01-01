@@ -1,5 +1,5 @@
 /** @file train_t5b_repl_etb_tapped_counters_test.cpp
- *  @brief T5B-REPL-ETB-TAPPED-COUNTERS: enters-tapped bodies with count-expression gates, reveal-or-control lines
+ *  @brief Enters-tapped bodies with count-expression gates, reveal-or-control lines
  *         and enter-with-counters chains that keep a permanent Animate. Scripts are made-up cards in Forge syntax.
  *         (RNG_Abstract *rng is provided by movecard_rng.cpp)
  *  @ingroup Tests

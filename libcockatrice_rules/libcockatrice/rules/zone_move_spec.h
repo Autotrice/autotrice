@@ -61,11 +61,11 @@ struct ZoneMoveSpec
     /// `AttachAfter$ <selector>` (ChangeZone from a library onto the battlefield only): the found card enters, then
     /// the searcher chooses a host matching the selector and it is attached there. Empty when not given.
     QString attachAfter;
-    /// B5 `AttachedToPlayer$ <player>` (ChangeZone only): the Curse enters attached to this player; unparsed. Empty
+    /// `AttachedToPlayer$ <player>` (ChangeZone only): the Curse enters attached to this player; unparsed. Empty
     /// when not given.
     QString attachedToPlayer;
     QString changeType; ///< `ChangeType$` selector, unparsed (see valid_selector.h).
-    QString chooser;    ///< W13 `Chooser$` (ChangeZone only): who picks; empty is the zone's own player.
+    QString chooser;    ///< `Chooser$` (ChangeZone only): who picks; empty is the zone's own player.
     int changeNum = 1;  ///< `ChangeNum$` when an integer, else 1.
     bool hasChangeNum = false;
     QString defined;          ///< `Defined$` reference (`Self`, `Enchanted`, `Targeted`...), unparsed.
@@ -162,8 +162,8 @@ struct ZoneMoveSpec
     /// bottom of their library").
     QString alternativeDecider;
     bool hasAlternative =
-        false; ///< `DestinationAlternative$ Library` (with `LibraryPositionAlternative$`) or `Graveyard` (Q6c).
-    /// Q6c `DestinationAlternative$ Graveyard` (with `Destination$ Hand`): the card goes to the hand or the graveyard.
+        false; ///< `DestinationAlternative$ Library` (with `LibraryPositionAlternative$`) or `Graveyard`.
+    /// `DestinationAlternative$ Graveyard` (with `Destination$ Hand`): the card goes to the hand or the graveyard.
     bool alternativeGraveyard = false;
     int libraryPositionAlternative = 0;
     /// `DestinationAlternative$ <zone>`: the second destination (set for the legacy Library/Graveyard forms
@@ -242,7 +242,7 @@ QStringList gainControlReasons(const ScriptAbility &ability,
                                const QString &api = QStringLiteral("ChangeZone"),
                                GainControlForms forms = GainControlForms::Caster);
 
-/// T5A-REVEAL-VISIBILITY: why the visibility parameters of a `ChangeZone` / `ChangeZoneAll` can't be honoured, as
+/// Why the visibility parameters of a `ChangeZone` / `ChangeZoneAll` can't be honoured, as
 /// `param:<api>.<key>` reasons. They change who is shown the moved cards, never which cards move:
 /// - `Reveal$ True` shows the moved cards, `Reveal$ False` keeps them private (`All` and other values are not read);
 /// - `NoReveal$ True` keeps them private (it can't say so beside `Reveal$ True`);

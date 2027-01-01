@@ -126,7 +126,7 @@ inline bool changeZoneModeAsks(const ScriptAbility &link)
     return false;
 }
 
-/// F1-6 / F1-7: links that may appear around a Level 3 pause: each runs straight through without branching, voting,
+/// Links that may appear around a Level 3 pause: each runs straight through without branching, voting,
 /// dice, repeat or splicing. The parser and the resolver both read this list.
 inline bool plainBeforePause(const QString &api)
 {
@@ -289,7 +289,7 @@ inline bool optionalHandDiscardEach(const ScriptAbility &link)
 
 /// A fixed-count `Repeat` (no stop param, no own targets) whose pass holds an optional discard pick: what the next pass
 /// asks depends on the hands the last pass left, so the resolver plans one pass, runs it, and pauses silently at the
-/// marker before planning the next (the #2900 machinery, with no yes/no question). Every link of the pass must run
+/// marker before planning the next (the repeat pause, with no yes/no question). Every link of the pass must run
 /// straight through. The parser (effects/repeat.cpp) and the resolver (repeat_expand.cpp, server_card_effects.cpp)
 /// read this one predicate.
 inline bool passAsks(const ScriptAbility &repeat, const QMap<QString, QString> &svars)
@@ -344,7 +344,7 @@ inline bool randomSacrificeAsksNobody(const ScriptAbility &ability)
     return ability.has(QStringLiteral("SacValid"));
 }
 
-/// F1-4: a pick that asks nobody, so it may follow an earlier effect (the server collects the cards when the step
+/// A pick that asks nobody, so it may follow an earlier effect (the server collects the cards when the step
 /// runs): "sacrifice this", "discard your hand" and "discard N at random" with a literal N, for a fixed player group.
 /// Any other parameter keeps the pick manual (the server reads the same list; keep the two in step). The Discard
 /// modes come from DiscardModeRule (the shared Mode$ table); QuietWithLiteralParams carries the literal-parameter
@@ -368,7 +368,7 @@ inline bool unpromptedPick(const ScriptAbility &ability)
         }
         const QString value = pair.second.trimmed();
         if (sacrifice) {
-            // T6: a gate is read by the resolver when the step runs (LinkGate), and wording or display
+            // A gate is read by the resolver when the step runs (LinkGate), and wording or display
             // parameters ask nothing: only the sacrificed cards matter here.
             if (pair.first.startsWith(QLatin1String("Condition")) ||
                 pair.first.endsWith(QLatin1String("Description")) ||
@@ -397,7 +397,7 @@ inline bool unpromptedPick(const ScriptAbility &ability)
         if (pair.first == QLatin1String("Defined") &&
             (value == QLatin1String("You") || value == QLatin1String("Player") ||
              PlayerSpec::parse(value).isOpponentsOnly() || isRememberedPlayer(value))) {
-            // Q8a: a RepeatEach iteration's player is fixed, like the plain player groups.
+            // A RepeatEach iteration's player is fixed, like the plain player groups.
             continue;
         }
         bool literal = false;
@@ -414,13 +414,13 @@ inline bool unpromptedPick(const ScriptAbility &ability)
     return true;
 }
 
-/// G6-L1: an `Optional$` ("may") or an `UnlessCost$` asks its question when the step runs, whatever the link's API.
+/// An `Optional$` ("may") or an `UnlessCost$` asks its question when the step runs, whatever the link's API.
 inline bool asksByModifier(const ScriptAbility &link)
 {
     return link.has(QStringLiteral("Optional")) || link.has(QStringLiteral("UnlessCost"));
 }
 
-/// G6-L1: whether a Discard's `Mode$` leaves the cards to someone's choice when it resolves (Forge's DiscardEffect).
+/// Whether a Discard's `Mode$` leaves the cards to someone's choice when it resolves (Forge's DiscardEffect).
 /// The shared table's `Hand`, `Defined`, `RevealDiscardAll` and `Random` rows choose nothing; `TgtChoose`,
 /// `RevealYouChoose`, `RevealTgtChoose`, `YouChoose`, `LookYouChoose` and any other or missing mode ask.
 inline bool discardModeAsks(const ScriptAbility &link)
@@ -429,7 +429,7 @@ inline bool discardModeAsks(const ScriptAbility &link)
     return !rule || rule->rule == PickRule::Asks;
 }
 
-/// G6-L1 (CR 608.2c): a Discard, Sacrifice or ChangeZone whose cards are chosen while it resolves: a Discard whose
+/// CR 608.2c: a Discard, Sacrifice or ChangeZone whose cards are chosen while it resolves: a Discard whose
 /// `Mode$` asks (discardModeAsks), a Sacrifice that is not unpromptedPick (the source itself) nor a
 /// randomSacrificeAsksNobody draw, or a ChangeZone pick (changeZoneModeAsks reads the shared key table: `ChangeType$`,
 /// `Chooser$` or `ChooseFromDefined$`; `Hidden$` alone only says the move is not announced, so a `Defined$` card moved
@@ -445,7 +445,7 @@ inline bool chosenPickAtResolve(const ScriptAbility &link)
     return changeZoneModeAsks(link);
 }
 
-/// review-G6-L4: whether an API's own effect asks nothing while it resolves, apart from its modifiers (asksByModifier)
+/// Whether an API's own effect asks nothing while it resolves, apart from its modifiers (asksByModifier)
 /// and the chosen Discard / Sacrifice / ChangeZone picks (chosenPickAtResolve). Only an API audited against Forge's
 /// effect is quiet (BlankLine, GainLife, LoseLife, Draw, Planeswalk, ChaosEnsues, Cleanup); every other API, a pick
 /// such as Dig, Scry, Surveil, ChooseCard or Draft and any API not audited yet, counts as asking, the safe default.
@@ -459,7 +459,7 @@ inline bool apiQuietAtResolve(const QString &api)
     return quiet.contains(api);
 }
 
-/// G6-L1 / review-G6-L4: the one "asks at resolve" fact. Whether @p link may ask a pick (or a "may" / unless question)
+/// The one "asks at resolve" fact. Whether @p link may ask a pick (or a "may" / unless question)
 /// when its step runs: a modifier (asksByModifier), a chosen Discard / Sacrifice / ChangeZone pick
 /// (chosenPickAtResolve), or an API that is not audited quiet (apiQuietAtResolve). It does not read plainBeforePause.
 inline bool asksPickAtResolve(const ScriptAbility &link)
@@ -469,7 +469,7 @@ inline bool asksPickAtResolve(const ScriptAbility &link)
 
 /// CR 608.2c: whether a plain Choices$ vote later in the chain must wait for @p earlier, because @p earlier
 /// may ask its question when the chain runs (asksPickAtResolve). The vote waits for every link but one whose API is
-/// audited quiet (apiQuietAtResolve) with no modifier and no chosen pick. review-G6-L4: this replaced L1's hard-coded
+/// audited quiet (apiQuietAtResolve) with no modifier and no chosen pick. This replaced L1's hard-coded
 /// seven-API list with the same answers. asks_at_resolve_test (DifferencesFromPlainBeforePauseArePinned) pins the list
 /// of 39 exceptions to plainBeforePause, and asks_pick_test's table pins each one's vote answer, bare and with each
 /// modifier; a new API is decided in apiQuietAtResolve, not here.
@@ -478,7 +478,7 @@ inline bool voteWaitsFor(const ScriptAbility &earlier)
     return asksPickAtResolve(earlier);
 }
 
-/// F1-6 / F1-7: a chosen Discard or Sacrifice pick that may pause after an earlier link ran (CR 608.2c): optional /
+/// A chosen Discard or Sacrifice pick that may pause after an earlier link ran (CR 608.2c): optional /
 /// any-number / remembered-discard / self-sacrifice / other non-TgtChoose discards stay manual behind earlier
 /// hand/board changes; single- and multi-player Mode$ TgtChoose, RevealYouChoose, RevealTgtChoose or Random Discard
 /// and non-Self Sacrifice (with literal integer or supported CountExpr amounts, including SubAbility$,
@@ -569,7 +569,7 @@ inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString
             }
             continue;
         }
-        // P1b: the caster picks from the player's revealed hand (the resolver asks the caster, with the hand shown).
+        // The caster picks from the player's revealed hand (the resolver asks the caster, with the hand shown).
         // RevealTgtChoose asks the link's target instead, still one prompt. A random discard asks nobody: the resolver
         // takes it when the step runs, against the live hand. The shared Mode$ table says which rows pause cleanly.
         if (discard && pair.first == QLatin1String("Mode")) {
@@ -584,7 +584,7 @@ inline bool pausedPick(const ScriptAbility &ability, const QMap<QString, QString
     // A Discard with no Defined$ or ValidTgts$ is the effect's controller's (the resolver defaults it to You).
     const DiscardModeRule *discardRule = discard ? discardModeRule(clean.param(QStringLiteral("Mode"))) : nullptr;
     return discard ? (discardRule && discardRule->paused)
-                   // P6b: a Sacrifice with no SacValid$ takes the source (Forge's default Self), so it asks nobody
+                   // A Sacrifice with no SacValid$ takes the source (Forge's default Self), so it asks nobody
                    // either; the arm reads the same default.
                    : (clean.has(validKey) || !clean.has(QStringLiteral("SacValid")));
 }

@@ -70,7 +70,7 @@ const char *kCircle =
     "ConditionSVarCompare$ EQ0\n";
 
 // A two-choice vote, then the three real Vote-trigger cards (Erestor of the Council, Grudge Keeper, Model of Unity),
-// as written in Forge (T8-681 Vote trigger).
+// as written in Forge.
 const char *kCouncil =
     "Name:Test Council\nManaCost:B\nTypes:Sorcery\n"
     "A:SP$ Vote | Defined$ Player | Choices$ DBLeft,DBRight | SpellDescription$ Will of the council\n"

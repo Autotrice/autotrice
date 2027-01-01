@@ -1,4 +1,4 @@
-// T5A-PUMP-KW-SIMPLE: a Pump's `KW$` may be a plain keyword nothing reads, a parameterised family the server reads
+// A Pump's `KW$` may be a plain keyword nothing reads, a parameterised family the server reads
 // (Protection, landwalk, Ward, can't attack/block) or a numbered family shown on the card whose trigger stays with the
 // players. Scripts are made-up cards.
 

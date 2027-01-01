@@ -348,7 +348,7 @@ struct CombatPlace
     int serial = 0;                        ///< which combat it was (Server_Game::getCombatSerial)
 };
 
-/// One pending step/phase skip, as COMBAT-UNDO snapshots it (Server_Game::phaseSkipsSnapshot). Kept
+/// One pending step/phase skip, as the combat undo snapshots it (Server_Game::phaseSkipsSnapshot). Kept
 /// plain so a combat snapshot can hold it without the game's private rules state.
 struct PhaseSkipState
 {
@@ -530,7 +530,7 @@ QString attackRequirementWarning(Server_Game *game,
 void discard(Server_Game *game);
 } // namespace combat
 
-/// Combat damage (Combat S3 players, S4 creatures): one plan builder used by both the preview and the deal,
+/// Combat damage (players and creatures): one plan builder used by both the preview and the deal,
 /// the deal itself as one undo unit, and its undo. Blocked attackers divide their damage among their
 /// blockers (by default lethal damage to each in declaration order, the rest to the last or, with trample, to
 /// the player), blockers damage the attacker they block (one blocking several divides its damage), and creatures with
@@ -550,7 +550,7 @@ public:
     /// Deals the combat damage as one undo unit and pushes it on the resolve history. Returns the reason
     /// nothing happened, or an empty string; @p summary then says who took what.
     ///
-    /// F2-7: when a player has to choose what prevents damage to one of their creatures, nothing is dealt: the question
+    /// When a player has to choose what prevents damage to one of their creatures, nothing is dealt: the question
     /// is opened and the reason says who it waits for. The answer runs the same command again with @p answers.
     QString deal(Server_Player *dealer,
                  const Command_DealCombatDamage &cmd,
@@ -563,7 +563,7 @@ public:
     static Response::ResponseCode
     answerDeal(Server_Game *game, const PendingResolve &pending, const QStringList &keys, GameEventStorage &ges);
 
-    /// I4: asks each blocked attacker's controller whether it assigns its combat damage as though unblocked (an
+    /// Asks each blocked attacker's controller whether it assigns its combat damage as though unblocked (an
     /// `Optional$ True` AssignCombatDamageAsUnblocked static), recording the yes answers in `unblockedChosen` for
     /// plan(). Returns a refusal when a stored answer is stale; with cursor.needed.valid there is a question to ask
     /// first.

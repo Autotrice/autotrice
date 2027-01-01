@@ -1,5 +1,5 @@
 /** @file damage_source_test.cpp
- *  @brief Tests for DAMAGE-SOURCE: DealDamage's DamageSource$ names the permanent that set an Entered trigger off
+ *  @brief Tests for the damage source: DealDamage's DamageSource$ names the permanent that set an Entered trigger off
  *         (TriggeredCard / TriggeredCardLKICopy); its power and keywords, not the trigger source's, decide the damage.
  *  @ingroup Tests
  */

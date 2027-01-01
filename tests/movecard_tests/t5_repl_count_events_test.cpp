@@ -1,5 +1,5 @@
 /** @file t5_repl_count_events_test.cpp
- *  @brief T5b-REPL-COUNT-EVENTS: amount-modifier replacement lines applied by the server: opponents' tokens
+ *  @brief Amount-modifier replacement lines applied by the server: opponents' tokens
  *         (ValidPlayer$ Opponent), a prevented life gain, a life-total gate, and a LifeReduced IsPresent gate.
  *         Uses made-up scripts only.
  *  @ingroup Tests

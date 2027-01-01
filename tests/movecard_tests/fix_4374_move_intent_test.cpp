@@ -183,7 +183,7 @@ protected:
 
 } // namespace
 
-// #3606 / Tevesh Szat: ChangeZoneAll moves every commander from the command zone onto the battlefield without casting
+// Tevesh Szat: ChangeZoneAll moves every commander from the command zone onto the battlefield without casting
 // them, so neither commander's tax moves. Undoing it still leaves the tax at 0.
 TEST_F(MoveIntentTest, ChangeZoneAllFromCommandZoneChargesNoTax)
 {

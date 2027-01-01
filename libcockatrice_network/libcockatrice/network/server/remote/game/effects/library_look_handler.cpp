@@ -298,7 +298,7 @@ public:
                 continue;
             }
             if (result.faceDown || enterer != player) {
-                // DIG-FACEDOWN / GainControl$: the card keeps its object but may get a new id on the other
+                // GainControl$: the card keeps its object but may get a new id on the other
                 // battlefield, so it is followed by pointer.
                 const int libPos = positionOf(deck, id);
                 Server_Card *card = libPos >= 0 ? deck->getCards().value(libPos, nullptr) : nullptr;
@@ -854,7 +854,7 @@ public:
             if (chooserPending) {
                 return {};
             }
-            // M374: "each opponent / each player may scry N" - the "may" is each scrying player's own, so the
+            // "each opponent / each player may scry N" - the "may" is each scrying player's own, so the
             // generic caster prompt is skipped for this link (library_look::asksEachPlayer) and asked of p here.
             if (optional && !isDig && !ctx.targeted && rules::scryAsksEachPlayer(link)) {
                 const PromptSpec may =
@@ -1047,7 +1047,7 @@ public:
                     facts.youOwn = mine;
                     facts.xValue = selectorX;
                     facts.selectorRefs = selectorRefs.selectorRefs;
-                    effectsupport::applySpellChosenType(facts, ctx.remembered); // Q3a: spell's chosen type/colour/name
+                    effectsupport::applySpellChosenType(facts, ctx.remembered); // spell's chosen type/colour/name
                     // the resolve's remembered set, as every other zone reader hands it to a
                     // selector (`IsRemembered`).
                     if (ctx.remembered && ctx.remembered->produced) {

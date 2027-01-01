@@ -1,4 +1,4 @@
-// T5A-ZONE-ORIGIN-DESTINATION-B: ChangeZone(All) destination combos and Counter destinations. Scripts are made-up
+// ChangeZone(All) destination combos and Counter destinations. Scripts are made-up
 // cards; the support check (checkSupport) is what the coverage report ranks.
 
 #include <gtest/gtest.h>

@@ -260,7 +260,7 @@ TEST_F(PhasingTest, SupportCheckNamesTheRefusedParameters)
     // RememberAffected$ is read (the phased permanents become the resolve's remembered cards).
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Phases | Defined$ Self | RememberAffected$ True")),
               QStringList{});
-    // t8-691 v2: "phases out until ..." is run now.
+    // "Phases out until ..." is run.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Phases | Defined$ Self | WontPhaseInNormal$ True")),
               QStringList{});
     for (const char *param : {"AllValid$ Creature", "PhaseInOrOut$ True"}) {

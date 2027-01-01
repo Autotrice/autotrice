@@ -1,4 +1,4 @@
-// t8-280 static abilities, small single-effect pieces (part 2): ManaRestriction (a spell's own spend rule), SetCost
+// ManaRestriction (a spell's own spend rule), SetCost
 // RaiseTo, Devotion. Scripts are made-up cards in Forge syntax.
 
 #include <gtest/gtest.h>

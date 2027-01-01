@@ -735,7 +735,7 @@ TEST_F(LudevicCostExileTest, ACopyOfItsOwnCardStillHasTheLine)
     EXPECT_EQ(noticed(kLeftToThePlayers), 1) << notices.join('\n').toStdString();
 }
 
-/// #4809, CR 707.2: Olag as a copy of Delver of Secrets has Delver's text, not its own. Delver's ability turns it to
+/// CR 707.2: Olag as a copy of Delver of Secrets has Delver's text, not its own. Delver's ability turns it to
 /// the other side and back; coming back asks for no new copy and adds no counters.
 TEST_F(LudevicCostExileTest, OlagAsACopyOfDelverDoesntCopyAgainWhenItTurnsBack)
 {

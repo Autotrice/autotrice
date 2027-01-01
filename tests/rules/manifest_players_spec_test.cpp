@@ -80,8 +80,8 @@ TEST(ManifestPlayersSpecTest, OtherDefinedFormsAndShuffleStayManual)
     EXPECT_FALSE(supported("Manifest | Defined$ Self"));
     EXPECT_FALSE(supported("Manifest | RememberManifested$ True | SubAbility$ DBMan",
                            "SVar:DBMan:DB$ Manifest | Defined$ Remembered.Creature\n"));
-    // #2236 made Shuffle$ True on a remembered pile a no-op (supported); shuffling the library after taking its top
-    // card still needs the shuffle-undo slice, and Choices$ is a card pick.
+    // Shuffle$ True on a remembered pile is a no-op (supported); shuffling the library after taking its top
+    // card still needs shuffle undo, and Choices$ is a card pick.
     EXPECT_TRUE(supported("Manifest | RememberManifested$ True | SubAbility$ DBMan",
                           "SVar:DBMan:DB$ Manifest | Defined$ Remembered | Shuffle$ True\n"));
     EXPECT_FALSE(supported("Manifest | Shuffle$ True"));

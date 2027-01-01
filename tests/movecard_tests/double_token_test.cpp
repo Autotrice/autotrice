@@ -340,7 +340,7 @@ TEST_F(DoubleTokenTest, TheRealScriptsOfTheNamedCardsAreApplied)
                 seen = true;
                 EXPECT_EQ(spec.kind, rules::ReplacementSpec::TokenAmountLine) << name;
             } else if (r.api == QLatin1String("AddCounter")) {
-                // COUNTER-REPLACE already reads Doubling Season's counter half.
+                // The counter replacement reads Doubling Season's counter half.
                 EXPECT_EQ(spec.kind, rules::ReplacementSpec::CounterAmountLine) << name;
             }
         }

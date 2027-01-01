@@ -651,7 +651,7 @@ TEST_F(OpponentResolvesTest, AControllerResolvesTheirOwnTriggersInEitherOrder)
     EXPECT_EQ(run(players[0], resolveCommand(players[0], below)), Response::RespOk);
 }
 
-// CR 405.5, #4680: a trigger that came later resolves first, also when both are the same player's.
+// CR 405.5: a trigger that came later resolves first, also when both are the same player's.
 TEST_F(OpponentResolvesTest, AnEarlierOwnTriggerIsNotResolvedFromUnderALaterOne)
 {
     startGame();

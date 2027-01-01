@@ -33,7 +33,7 @@ TEST(ZoneAllRestSpecTest, HurkylsRecallTargetedPlayerOwnIsSupported)
     EXPECT_TRUE(supported("ChangeZoneAll | ValidTgts$ Opponent | ChangeType$ Artifact.TargetedPlayerOwn | "
                           "Origin$ Battlefield | Destination$ Hand"));
     // TargetedPlayerOwn without a player target stays manual.
-    // TargetedPlayerOwn is read relative to the target since J5a.
+    // TargetedPlayerOwn is read relative to the target.
     EXPECT_TRUE(supported("ChangeZoneAll | ChangeType$ Artifact.TargetedPlayerOwn | "
                           "Origin$ Battlefield | Destination$ Hand"));
 }
@@ -118,7 +118,7 @@ TEST(ZoneAllRestSpecTest, ShuffleAndMultiOriginVariants)
 
     // Shuffle$ True on non-Library origin/destination stays manual.
     EXPECT_FALSE(supported("ChangeZoneAll | ChangeType$ Card | Origin$ Graveyard | Destination$ Hand | Shuffle$ True"));
-    // Several origins shuffled into the library are read without UseAllOriginZones$ True since #4049 (Midnight Clock);
+    // Several origins shuffled into the library are read without UseAllOriginZones$ True (Midnight Clock);
     // in a random order they stay manual.
     EXPECT_TRUE(supported("ChangeZoneAll | ChangeType$ Card | Origin$ Hand,Graveyard | Destination$ Library | "
                           "Shuffle$ True"));

@@ -1,5 +1,5 @@
 /** @file copy_exceptions_test.cpp
- *  @brief COPY-EXCEPTIONS on the server: CopyPermanent RememberTokens$ (read only when nothing later reads the
+ *  @brief Copy exceptions on the server: CopyPermanent RememberTokens$ (read only when nothing later reads the
  *         tokens), Clone NewName$ (handler and enters-as-a-copy), a copy of the copy, 3 players, undo, and the near
  *         misses that stay manual (a reader of the tokens, GainThisAbility$, a Clone Duration$). Made-up cards.
  *         Grouped test: the shared `RNG_Abstract *rng = nullptr;` comes from the group.

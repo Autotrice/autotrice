@@ -73,7 +73,7 @@ const char *kScripts[][2] = {
                   "True\nSVar:Go:DB$ Animate | Defined$ Remembered | staticAbilities$ Must | Duration$ "
                   "UntilEndOfCombat | SubAbility$ Gone\nSVar:Must:Mode$ MustAttack | ValidCreature$ Card.Self\n"
                   "SVar:Gone:DB$ ChangeZone | Origin$ Command | Destination$ Exile | Defined$ Self\n"},
-    // t8-934, Ugin, the Ineffable's +1: a face-down exile, a Spirit, and an Effect that returns the card when the
+    // Ugin, the Ineffable's +1: a face-down exile, a Spirit, and an Effect that returns the card when the
     // Spirit leaves and lets the controller look at the card meanwhile.
     {"test ugin",
      "Name:Test Ugin\nManaCost:1 U\nTypes:Artifact\nA:AB$ Dig | Cost$ 0 | Defined$ You | DigNum$ 1 | ChangeNum$ All | "

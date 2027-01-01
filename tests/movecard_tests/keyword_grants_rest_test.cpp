@@ -630,7 +630,7 @@ TEST_F(KeywordGrantsRestTest, GrantedToxicMatchesCombatPoison)
     GameEventStorage blkGes;
     ASSERT_EQ(players[1]->cmdConfirmCombat(confirmBlock, rc, blkGes), Response::RespOk);
 
-    // #1295 automated Toxic on combat damage: a granted Toxic:1 is read like a printed one, so the damage is dealt and
+    // Toxic on combat damage is automated: a granted Toxic:1 is read like a printed one, so the damage is dealt and
     // the defender also gets a poison counter.
     Command_DealCombatDamage dmg;
     ResponseContainer dmgRc(0);

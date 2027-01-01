@@ -1,4 +1,4 @@
-// T8-013-REPLACEMENT-BODIES-DAMAGEDONE-PART-2: the replacement body allowlist is one event-keyed table, and a
+// The replacement body allowlist is one event-keyed table, and a
 // refused body is labelled by the first body API the event's reader does not plan. Made-up cards only (Forge's
 // syntax, no real card scripts).
 

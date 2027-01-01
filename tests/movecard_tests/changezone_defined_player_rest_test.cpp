@@ -69,7 +69,7 @@ const char *kScripts[][2] = {
                      "A:SP$ TargetOnly | ValidTgts$ Player | SubAbility$ DBMove\n"
                      "SVar:DBMove:DB$ ChangeZoneAll | Defined$ ParentTarget | Origin$ Graveyard | "
                      "Destination$ Exile | ChangeType$ Card\n"},
-    // #2217 made ChangeZoneAll read Defined$ TargetedOwner; Player.NotedForExileDraw is still not read.
+    // ChangeZoneAll reads Defined$ TargetedOwner; Player.NotedForExileDraw is still not read.
     {"sweep_noted", "Name:Test Sweep Noted\nManaCost:1 B\nTypes:Sorcery\n"
                     "A:SP$ TargetOnly | ValidTgts$ Creature | SubAbility$ DBMove\n"
                     "SVar:DBMove:DB$ ChangeZoneAll | Defined$ Player.NotedForExileDraw | Origin$ Graveyard | "
@@ -348,7 +348,7 @@ TEST_F(ChangezoneDefinedPlayerRestTest, ChangeZoneAllTriggeredCardOwnerExilesThe
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE), 1);
 }
 
-// Q2a 1): a form the slice does not read stays manual and moves nothing.
+// A form that is not read stays manual and moves nothing.
 TEST_F(ChangezoneDefinedPlayerRestTest, ChangeZoneAllUnsupportedPlayerFormMovesNothing)
 {
     startGame();

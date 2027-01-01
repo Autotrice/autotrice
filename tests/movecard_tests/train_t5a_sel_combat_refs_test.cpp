@@ -204,7 +204,7 @@ TEST(CombatRefsParse, GatedByTheCallSite)
 }
 
 // A player form the facts cannot name is refused even with the opt-in: it would answer Unknown forever.
-// #2147 made EnchantedPlayer nameable (the source's enchanted player), so RememberedController stands in for it.
+// EnchantedPlayer is nameable (the source's enchanted player), so RememberedController stands in for it.
 TEST(CombatRefsParse, UnnameablePlayerFormStaysUnsupported)
 {
     EXPECT_TRUE(combatSelector("Creature.attacking EnchantedPlayer").isSupported());

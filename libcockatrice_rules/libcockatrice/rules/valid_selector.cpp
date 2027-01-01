@@ -29,20 +29,20 @@ Match boardReadMiss()
     return Match::Unknown;
 }
 
-/// J5a: `Targeted` / `TargetedCard` as a base word names the effect's target card itself.
+/// `Targeted` / `TargetedCard` as a base word names the effect's target card itself.
 bool isTargetedBase(const QString &word)
 {
     return word == QLatin1String("Targeted") || word == QLatin1String("TargetedCard");
 }
 
-/// J5e: `Any` as a card base matches every card (the `Count$Valid Any` of an "any number of targets" bound counts the
+/// `Any` as a card base matches every card (the `Count$Valid Any` of an "any number of targets" bound counts the
 /// battlefield). As a `ValidTgts$` word it also names players; TargetSpec reads that side, not this.
 bool isAnyBase(const QString &word)
 {
     return word == QLatin1String("Any");
 }
 
-/// J5e: `Spell` as a base is a card spell on the stack (not an ability token on it): `ConditionPresent$ Spell.Blue`.
+/// `Spell` as a base is a card spell on the stack (not an ability token on it): `ConditionPresent$ Spell.Blue`.
 bool isSpellBase(const QString &word)
 {
     return word == QLatin1String("Spell");
@@ -171,7 +171,7 @@ Match matchDamagedBy(const QString &nested, const CardFacts &card, const QList<P
 }
 
 /// The creature types (CR 205.3d): the words a changeling is and a creature filter may name as a subtype
-/// (`Permanent.Sliver`). T5A-SEL-SUBTYPE-TABLE: the long tail names many more than a hand-picked few, so the
+/// (`Permanent.Sliver`). The long tail names many more than a hand-picked few, so the
 /// whole official list lives here.
 const QSet<QString> &creatureTypeWords()
 {
@@ -1073,7 +1073,7 @@ bool parseKeywordProp(const QString &prop, QString &keyword, bool &negated)
     static const QRegularExpression shape(
         QStringLiteral("^(?:with(out)?|hasKeyword)([A-Z][A-Za-z]*(?: [A-Za-z']+)*(?:'s(?: [A-Za-z]+)*)?)$"));
     const QRegularExpressionMatch m = shape.match(prop);
-    // J5d: the name may have more words (`withFirst Strike`, `withStart your engines`). Player and card-set tests
+    // The name may have more words (`withFirst Strike`, `withStart your engines`). Player and card-set tests
     // that share the `with` prefix (`withMostLife`, `withSharedCardType`) are not keywords. `withTypeCycling` is one
     // after all: a type cycling ability is a keyword (`K:TypeCycling:Basic:2`), like `withCycling`.
     static const QStringList notKeywords = {"Counter", "Total", "Lethal", "Most", "More",
@@ -1129,7 +1129,7 @@ bool parseHasAbilityProp(const QString &prop, QString &spec)
            spec == QLatin1String("Activated.Exhaust");
 }
 
-/// T6U-CAST-FLAGS: Forge's indexed kicker test `kicked <n>` (the n-th kicker was paid). The server records only how
+/// Forge's indexed kicker test `kicked <n>` (the n-th kicker was paid). The server records only how
 /// many kickers were paid, so the count is the most it can read. False when @p prop is not that shape.
 bool parseKickedCountProp(const QString &prop, int &count)
 {
@@ -1457,7 +1457,7 @@ bool parseSharesProp(const QString &rawProp, SharesKind &kind, QString &ref)
     return false;
 }
 
-/// Q1b: `TriggeredCard`, `TriggeredAttacker`, `TriggeredNewCard`, `TriggeredTarget` as selector words: the card is
+/// `TriggeredCard`, `TriggeredAttacker`, `TriggeredNewCard`, `TriggeredTarget` as selector words: the card is
 /// that object of the offered trigger being resolved. Each answers Unknown unless the resolve supplied the object.
 enum class TriggerObject
 {
@@ -1514,7 +1514,7 @@ bool isSourceProp(const QString &prop)
            prop == QLatin1String("EffectSource");
 }
 
-/// E3: `ChosenMode<Name>`: the source's chosen mode (a GenericChoice with `SetChosenMode$ True`) is `<Name>`.
+/// `ChosenMode<Name>`: the source's chosen mode (a GenericChoice with `SetChosenMode$ True`) is `<Name>`.
 bool parseChosenModeProp(const QString &prop, QString &mode)
 {
     if (!prop.startsWith(QLatin1String("ChosenMode"))) {
@@ -2750,7 +2750,7 @@ bool answersAttacking(const PlayerSpec &spec)
         case PlayerSpec::Kind::EnchantedPlayer:
             return true;
         default:
-            // H10a: ParentTarget is read as the chain's targeted player.
+            // ParentTarget is read as the chain's targeted player.
             return spec.form == QLatin1String("ParentTarget");
     }
 }
@@ -3052,7 +3052,7 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
         "ThisTurnEnteredYourHand", "suspended", "AdventureCard", "CrewedThisTurn", "inZoneBattlefield", "inZoneHand",
         "inZoneGraveyard", "inZoneExile", "inZoneLibrary", "IsImprinted", "!IsImprinted", "ExiledWithSource",
         "!ExiledWithSource", "ExiledByYou", "surveilledThisTurn",
-        // T6U-VALID-B: the LKI and effect-source spellings name the same exile record.
+        // The LKI and effect-source spellings name the same exile record.
         "ExiledWithSourceLKI", "!ExiledWithSourceLKI", "ExiledWithEffectSource", "!ExiledWithEffectSource",
         // The card is haunted by the selector's source.
         "HauntedBy", "!HauntedBy", "StrictlyOther", "inZoneStack", "hasABasicLandType", "hasANonBasicLandType",
@@ -3074,7 +3074,7 @@ ValidSelector ValidSelector::parse(const QString &text, const ParseOptions &opti
         "prepared", "IsPrepared", "TopLibrary", "TopGraveyard", "TopGraveyardCreature", "BottomLibrary",
         "BottomGraveyard", "DiscardedThisTurn", "inRealZoneBattlefield", "inRealZoneGraveyard", "inRealZoneHand",
         "inRealZoneExile",
-        // T6U-CAST-FLAGS: how the spell was cast, as the cast record keeps it.
+        // How the spell was cast, as the cast record keeps it.
         "Teamwork", "bargained", "escaped", "surged", "IsSolved",
         // The exert mark, read by Combat Celebrant's `IsPresent$ Creature.Self+notExertedThisTurn`.
         "exertedThisTurn", "notExertedThisTurn"};
@@ -3902,7 +3902,7 @@ Match attackingPlayerMatch(const QString &who, const CardFacts &card)
         case PlayerSpec::Kind::EnchantedPlayer:
             return single(card.sourceEnchantedPlayerId);
         default:
-            // H10a: ParentTarget is read as the chain's targeted player.
+            // ParentTarget is read as the chain's targeted player.
             return spec.form == QLatin1String("ParentTarget") ? single(card.ownedBy.parentTarget) : Match::Unknown;
     }
 }
@@ -3940,10 +3940,10 @@ Match ValidSelector::matchTerm(const Term &term, const CardFacts &card, const st
                  : term.base == QLatin1String("Triggered") ? (card.activatedAbilityOnStack ? Match::No : Match::Yes)
                                                            : Match::Yes; // Ability
     } else if (const TriggerObject object = triggerObjectOf(term.base); object != TriggerObject::None) {
-        // Q1b: `TriggeredAttacker.Creature`: the card is the trigger's attacker, then the other props apply.
+        // `TriggeredAttacker.Creature`: the card is the trigger's attacker, then the other props apply.
         result = matchTriggerObject(card, object);
     } else if (term.base == QLatin1String("TriggeredCards")) {
-        // Q7a: `TriggeredCards.Artifact`: the card is one of the ChangesZoneAll trigger's batch cards, then the other
+        // `TriggeredCards.Artifact`: the card is one of the ChangesZoneAll trigger's batch cards, then the other
         // props apply (isTypeWord would otherwise read it as a type name).
         result = !card.triggeredCardsKnown ? Match::Unknown : card.isTriggeredCardsMember ? Match::Yes : Match::No;
     } else if (term.base == QLatin1String("AdventureCard")) {
@@ -4230,7 +4230,7 @@ static Match matchProp(const QString &rawProp,
                                                     : Match::Yes;
             }
         } else if (prop == QLatin1String("CastSaSource") || prop == QLatin1String("CastSaSource$CardManaCost")) {
-            // Q1b: the card is the resolving source itself, or (the `$CardManaCost` form) costs what it costs. Only
+            // The card is the resolving source itself, or (the `$CardManaCost` form) costs what it costs. Only
             // a caller that compared the card with the source can answer; elsewhere it is Unknown, never "every".
             const bool byCost = prop.endsWith(QLatin1String("$CardManaCost"));
             const bool known = byCost ? card.castSaSourceManaCostKnown : card.castSaSourceKnown;
@@ -4367,10 +4367,10 @@ static Match matchProp(const QString &rawProp,
                 : card.countersKnown ? (want ? Match::No : Match::Yes)
                                      : Match::Unknown;
         } else if (prop == QLatin1String("Paired")) {
-            // E3: Soulbond: the card is paired with another creature. Only a recorded pair is certain.
+            // Soulbond: the card is paired with another creature. Only a recorded pair is certain.
             m = card.paired ? Match::Yes : Match::Unknown;
         } else if (prop == QLatin1String("PairedWith")) {
-            // E3: the card is paired with the selector's source (its partner).
+            // The card is paired with the selector's source (its partner).
             m = card.pairedWithSource ? Match::Yes : Match::Unknown;
         } else if (parseChosenModeProp(prop, chosenMode)) {
             m = !card.sourceChosenModeKnown           ? Match::Unknown
@@ -4596,7 +4596,7 @@ static Match matchProp(const QString &rawProp,
                 : card.colors.contains(card.sourceChosenColor, Qt::CaseInsensitive) ? Match::Yes
                                                                                     : Match::No;
         } else if (prop == QLatin1String("NamedCard")) {
-            // E7: the card bears the name its source stored; with nothing named it matches nothing, and with no source
+            // The card bears the name its source stored; with nothing named it matches nothing, and with no source
             // to read it stays Unknown (never "every card").
             if (!card.sourceChosenKnown) {
                 m = Match::Unknown;
@@ -4621,7 +4621,7 @@ static Match matchProp(const QString &rawProp,
         } else if (prop == QLatin1String("!ChosenCard") || prop == QLatin1String("nonChosenCard")) {
             m = !card.chosenCardKnown ? Match::Unknown : card.isChosenCard ? Match::No : Match::Yes;
         } else if (prop == QLatin1String("ChosenCtrl")) {
-            // J5d: controlled by the player an earlier ChoosePlayer picked (the same fact as `ControlledBy
+            // Controlled by the player an earlier ChoosePlayer picked (the same fact as `ControlledBy
             // ChosenPlayer`).
             m = !card.chosenPlayerKnown ? Match::Unknown : card.controlledByChosenPlayer ? Match::Yes : Match::No;
         } else if (prop == QLatin1String("DrawnThisTurn")) {
@@ -4682,7 +4682,7 @@ static Match matchPropRest(const QString &prop,
                                                                 : QStringLiteral("Spectacle"),
                              card);
     } else if (prop == QLatin1String("Teamwork")) {
-        // T6U-CAST-FLAGS: whether the teamwork additional cost was paid. The server never offers it, so a cast it
+        // Whether the teamwork additional cost was paid. The server never offers it, so a cast it
         // saw was not cast that way; a manual cast leaves no record.
         m = flagMatch(card.teamworkKnown, card.teamwork);
     } else if (prop == QLatin1String("bargained")) {
@@ -4776,7 +4776,7 @@ static Match matchPropRest(const QString &prop,
                // `inRealZoneHand` / `inRealZoneExile`: the same zone tests (the "real zone" wording only tells a
                // spell on the stack from the card it becomes, which neither hand nor exile has here).
                prop == QLatin1String("inRealZoneHand") || prop == QLatin1String("inRealZoneExile")) {
-        // Q1c: the zone the caller read for the card (`hand`, `grave`, `rfg`, `deck`); unknown where it was not read.
+        // The zone the caller read for the card (`hand`, `grave`, `rfg`, `deck`); unknown where it was not read.
         const QString want = prop == QLatin1String("inZoneHand") || prop == QLatin1String("inRealZoneHand")
                                  ? QStringLiteral("hand")
                              : prop == QLatin1String("inZoneGraveyard") ? QStringLiteral("grave")
@@ -4807,7 +4807,7 @@ static Match matchPropRest(const QString &prop,
         m = !card.imprintedKnown ? Match::Unknown : card.isImprinted ? Match::No : Match::Yes;
     } else if (prop == QLatin1String("ExiledWithSource") || prop == QLatin1String("ExiledWithSourceLKI") ||
                prop == QLatin1String("ExiledWithEffectSource")) {
-        // T6U-VALID-B: the LKI and effect-source spellings read the same record as the plain form.
+        // The LKI and effect-source spellings read the same record as the plain form.
         m = !card.exiledWithSourceKnown ? Match::Unknown : card.exiledWithSource ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("!ExiledWithSource") || prop == QLatin1String("!ExiledWithSourceLKI") ||
                prop == QLatin1String("!ExiledWithEffectSource")) {
@@ -4853,7 +4853,7 @@ static Match matchPropRest(const QString &prop,
         // Forge spells the same cast flag `Card.kicked` and `Spell.Kicked`.
         m = !card.kickedKnown ? Match::Unknown : card.kicked ? Match::Yes : Match::No;
     } else if (int kickCount = 0; parseKickedCountProp(prop, kickCount)) {
-        // T6U-CAST-FLAGS: Forge's `kicked <n>` asks whether the n-th kicker was paid; the server records only how
+        // Forge's `kicked <n>` asks whether the n-th kicker was paid; the server records only how
         // many were, so it reads the count as "at least n" (what multikicker means) and says No below that.
         m = !card.kickedKnown ? Match::Unknown : card.timesKicked >= kickCount ? Match::Yes : Match::No;
     } else if (prop == QLatin1String("madness")) {
@@ -5013,7 +5013,7 @@ static Match matchPropRest(const QString &prop,
             m = colorPropMatch(prop, card);
         } else if (parseNumeric(prop, stat, numOp, number, isX, true, true, true, nullptr, &rhsStat)) {
             const std::optional<int> xValue = card.xValue ? card.xValue : boundX;
-            // Q1a: `basePower` / `baseToughness` are the printed P/T (no counters or pumps); `numColors` counts the
+            // `basePower` / `baseToughness` are the printed P/T (no counters or pumps); `numColors` counts the
             // card's colours; `totalPT` is power plus toughness and `numTypes` the card types of the type line.
             bool statKnown = card.powerKnown;
             int have = card.toughness;
@@ -5117,7 +5117,7 @@ static Match matchPropRest(const QString &prop,
         } else if (QString name; parseNamedProp(prop, name)) {
             m = namedMatch(card, name);
         } else if (const TriggerObject object = triggerObjectOf(prop); object != TriggerObject::None) {
-            // Q1b: the card is that object of the offered trigger; `!` negates it generically below.
+            // The card is that object of the offered trigger; `!` negates it generically below.
             m = matchTriggerObject(card, object);
         } else if (SharesKind sk = SharesKind::None; true) {
             if (QString sref; parseSharesProp(prop, sk, sref)) {

@@ -513,7 +513,7 @@ rules::Match sharedKeywordAmong(Server_Game *game,
                     facts.ownerKnown = true; // a card off the battlefield is in its owner's zone
                     facts.youOwn = mine;
                     facts.offBattlefield = true;
-                    // MYR-WELDER link: a card the source imprinted and that is in exile was exiled with it
+                    // Imprint link: a card the source imprinted and that is in exile was exiled with it
                     // (Death-Mask Duplicant's `Card.IsImprinted+ExiledWithSource`).
                     if (zoneName == ZoneNames::EXILE && facts.imprintedKnown && facts.isImprinted) {
                         facts.exiledWithSourceKnown = true;
@@ -959,7 +959,7 @@ GrantedKeywords grantedKeywordsOf(Server_Game *game, const rules::CardScriptLibr
             }
             grant.keywords = kept;
         }
-        // R2c2: a keyword on a `RemoveAllAbilities$` line is granted after that line's own removal.
+        // A keyword on a `RemoveAllAbilities$` line is granted after that line's own removal.
         const bool sameLine =
             !line.effect && line.ability && rules::KeywordStaticsLinkSpec(*line.ability).hasRemoveAllAbilities();
         const GrantedSurvival survival = grantedSurvives(loss, line.timestamp, sameLine);
@@ -1426,7 +1426,7 @@ grantedStackKeywordsOf(Server_Game *game, const rules::CardScriptLibrary &librar
     ContinuousWalk walk(game, library, card);
     walk.forEach([&](const ContinuousStatic &line) {
         const rules::ZoneKeywordGrant grant = rules::ZoneKeywordGrant::parse(*line.ability, line.face->svars);
-        // R5a: an Effect-hosted stack grant carries every keyword (the cast cost, payment and trigger readers below
+        // An Effect-hosted stack grant carries every keyword (the cast cost, payment and trigger readers below
         // run the ones they know); a printed static keeps the shared reader's verdict.
         if (line.effect ? !rules::effectStackKeywordGrantSupported(grant) : (!grant.supported() || !grant.stack)) {
             return;

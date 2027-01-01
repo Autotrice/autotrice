@@ -1,4 +1,4 @@
-// Triggered players in piles and bookkeeping (a follow-up to t8-049's Still manual list).
+// Triggered players in piles and bookkeeping.
 // TwoPiles reads its Defined$ / Separator$ / Chooser$ player words through the same reader as every other
 // effect (definedPlayerSupported), so a trigger's own player is accepted wherever the trigger's record fills
 // it. The Bookkeeping and Draw forms below name a record field their trigger does not fill, so they stay

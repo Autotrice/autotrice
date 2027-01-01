@@ -1,5 +1,5 @@
 /** @file pump_params_test.cpp
- *  @brief Tests for PUMP-PARAMS: a granted Shroud, `KWChoice$` (the controller picks the keyword) and the
+ *  @brief Tests for pump parameters: a granted Shroud, `KWChoice$` (the controller picks the keyword) and the
  *         end-of-turn spellings of `Duration$`. Made-up cards, plus real Forge scripts when FORGE_CARDSFOLDER is set.
  *  @ingroup Tests
  */

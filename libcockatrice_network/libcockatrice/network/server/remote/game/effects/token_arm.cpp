@@ -221,11 +221,11 @@ QString planTokenArm(PlanArmContext &arm,
             outcome = ArmOutcome::Return;
             return askingToken ? prompts.refusal : reason; // empty when the cursor holds the question
         }
-        // t8-438a (Crafty Cutpurse): the tokens are created under another player's control instead.
+        // Crafty Cutpurse: the tokens are created under another player's control instead.
         Server_Player *tokenOwner = movedTo ? movedTo : plannedOwner;
         runningTotal = perOwnerPlan.total;
         if (copiedPermanent) {
-            // t8-438b (Mirrormind Crown, Moonlit Meditation): the player chose to create copies of the
+            // Mirrormind Crown, Moonlit Meditation: the player chose to create copies of the
             // permanent the replacement's holder is attached to, as many as the tokens would have been.
             int copies = 0;
             for (const auto &made : perOwnerPlan.tokens) {
@@ -307,7 +307,7 @@ QString planTokenArm(PlanArmContext &arm,
             perOwnerPlan.total > 0 && game->getActivePlayer() == tokenOwner->getPlayerId() &&
             game->getActivePhase() >= combat::FIRST_PHASE && game->getActivePhase() <= combat::LAST_PHASE &&
             game->getCombat().isActive()) {
-            // TOKEN-ATTACKING (rule 508.4): made during combat, the tokens join it attacking, never declared.
+            // Rule 508.4: made during combat, the tokens join it attacking, never declared.
             using Attacking = rules::TokenEffect::Attacking;
             const CombatState &combatNow = game->getCombat();
             auto attackOf = [&](const Server_Card *attacker) -> const CombatAttack * {
@@ -404,7 +404,7 @@ QString planTokenArm(PlanArmContext &arm,
             }
         }
         if (perOwnerPlan.blockingTriggeredAttacker && perOwnerPlan.total > 0) {
-            // TOKEN-BLOCKING (Brimaz): made during combat, the tokens block the attacker the trigger named.
+            // Brimaz: made during combat, the tokens block the attacker the trigger named.
             const Server_Card *attacker = card->getOfferedEvent().attackerPtr();
             auto *attackerZone = attacker ? attacker->getZone() : nullptr;
             auto *attackerCtrl = attackerZone ? qobject_cast<Server_Player *>(attackerZone->getPlayer()) : nullptr;

@@ -1,7 +1,8 @@
 /** @file kicker_test.cpp
- *  @brief Tests for ALT-S3: the payer says in Command_PayCost how many times a spell is kicked and whether to
- *         pay Buyback; CostPayer adds those costs, the spell records the count, `Count$Kicked` / `Count$TimesKicked` and
- *         `Condition$ Kicked` read it, and a bought-back spell returns to hand. A payment without the field leaves it manual. Scripts are made-up cards in Forge syntax.
+ *  @brief Tests for kicker and buyback: the payer says in Command_PayCost how many times a spell is kicked and whether
+ *         to pay Buyback; CostPayer adds those costs, the spell records the count, `Count$Kicked` / `Count$TimesKicked`
+ *         and `Condition$ Kicked` read it, and a bought-back spell returns to hand. A payment without the field leaves
+ *         it manual. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
 

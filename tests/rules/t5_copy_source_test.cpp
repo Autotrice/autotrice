@@ -1,4 +1,4 @@
-// T5B-COPY-SOURCE: a copy names what it copies through the link that ran before it (`Defined$ Targeted`), and a
+// A copy names what it copies through the link that ran before it (`Defined$ Targeted`), and a
 // parameterized keyword the keyword machinery grants is a readable copy exception. Scripts are made-up cards.
 
 #include <gtest/gtest.h>

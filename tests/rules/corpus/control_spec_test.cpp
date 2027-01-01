@@ -128,7 +128,7 @@ TEST(ControlSpecGain, UnsupportedParamsGetReasons)
     // The plain mass take is read now; a target beside AllValid$ is not.
     EXPECT_TRUE(
         ability(QStringLiteral("SP$ GainControl | AllValid$ Creature.OppCtrl | NewController$ You")).isSupported());
-    // AllValid with a targeted player is read since M2-2.
+    // AllValid with a targeted player is read.
     EXPECT_FALSE(ability(QStringLiteral("SP$ GainControl | AllValid$ Creature.OppCtrl | ValidTgts$ Player"))
                      .reasons.contains("param:GainControl.AllValid"));
     // RememberControlled$ is read by the GainControl family (the permanents whose control changed).
@@ -138,7 +138,7 @@ TEST(ControlSpecGain, UnsupportedParamsGetReasons)
     EXPECT_TRUE(remember.rememberControlled);
     EXPECT_TRUE(ability(QStringLiteral("DB$ GainControl | ValidTgts$ Creature | UnlessCost$ 2 | UnlessPayer$ You"))
                     .reasons.contains("param:GainControl.UnlessCost"));
-    // The resolver's generic gate reads ConditionCheckSVar$ on the link (t5a-gate-svar-compare-a), so the spec does
+    // The resolver's generic gate reads ConditionCheckSVar$ on the link, so the spec does
     // not refuse it.
     EXPECT_FALSE(ability(QStringLiteral("DB$ GainControl | ValidTgts$ Creature | ConditionCheckSVar$ X"))
                      .reasons.contains("param:GainControl.ConditionCheckSVar"));
@@ -150,7 +150,7 @@ TEST(ControlSpecGain, UnsupportedParamsGetReasons)
 
 TEST(ControlSpecGain, UnsupportedValuesGetReasons)
 {
-    // Read on a single permanent since #3465 (gain_control_test gives it back), but not on a mass take.
+    // Read on a single permanent (gain_control_test gives it back), but not on a mass take.
     const ControlSpec combat =
         ability(QStringLiteral("SP$ GainControl | ValidTgts$ Creature | LoseControl$ EndOfCombat"));
     EXPECT_TRUE(combat.isSupported());

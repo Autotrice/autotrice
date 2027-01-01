@@ -262,7 +262,7 @@ struct LinkGate
     bool stateDependent = false;
     /// The selector reads control (`YouCtrl` ...): only a board change (GainControl counts as one) can alter it.
     bool controlDependent = false;
-    /// What the gate reads (F1-2). An earlier link that writes none of it can't change the gate's answer.
+    /// What the gate reads. An earlier link that writes none of it can't change the gate's answer.
     linkfacts::Reads reads;
     /// Why it can't be measured: `valid:<part>`, `defined:<form>`, or `param:<api>.Condition*` for the keys' own shape.
     QStringList reasons;
@@ -468,7 +468,7 @@ struct LinkGate
         return definedForm(DefinedSpec::parse(form));
     }
 
-    /// Effects that read these keys themselves (RAMP-SEARCH Untap/ChangeZone from the library, DelayedTrigger's
+    /// Effects that read these keys themselves (Untap/ChangeZone from the library, DelayedTrigger's
     /// remembered objects, ImmediateTrigger, Tap/Untap), so the generic gate stays out of their way.
     static bool readsItself(const ScriptAbility &link)
     {
@@ -476,20 +476,20 @@ struct LinkGate
         if (api == QLatin1String("ImmediateTrigger") || api == QLatin1String("DelayedTrigger")) {
             return true;
         }
-        // H8: only the untap of the remembered cards counts its own gate (UntapRememberedEffect). Every other Tap and
+        // Only the untap of the remembered cards counts its own gate (UntapRememberedEffect). Every other Tap and
         // Untap ("untap it if the land was nonbasic", "tap it if it is untapped") is gated by the generic reader.
         if (api == QLatin1String("Untap")) {
             return !link.has(QStringLiteral("ValidTgts")) &&
                    link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered");
         }
-        // J4d: only the move of the remembered cards reads its own gate; a plain search ("if you control four or fewer
+        // Only the move of the remembered cards reads its own gate; a plain search ("if you control four or fewer
         // lands, search your library...") is gated by the generic reader like any other link.
         return api == QLatin1String("ChangeZone") &&
                link.param(QStringLiteral("Origin")).trimmed() == QLatin1String("Library") &&
                link.param(QStringLiteral("Defined")).trimmed() == QLatin1String("Remembered");
     }
 
-    /// F3-11: whether a `ConditionDefined$ RememberedLKI` selector reads only what a card keeps after it left the
+    /// Whether a `ConditionDefined$ RememberedLKI` selector reads only what a card keeps after it left the
     /// battlefield. Control, counters, P/T, combat and attachment state, and tokens (which no longer exist) are the
     /// last-known state the server does not keep, so those stay manual.
     static bool lkiSelectorReadable(const QString &present)
@@ -756,7 +756,7 @@ struct LinkGate
             if (link.has(QStringLiteral("ConditionPresent2"))) {
                 out.reasons.append(prefix + QStringLiteral("ConditionPresent2"));
             }
-            // H8: Forge only tests the defined cards against ConditionPresent$; `ConditionDefined$ Targeted` alone
+            // Forge only tests the defined cards against ConditionPresent$; `ConditionDefined$ Targeted` alone
             // ("untap it") names what the link acts on and gates nothing.
             if (link.has(QStringLiteral("ConditionDefined")) && !link.has(QStringLiteral("ConditionCompare")) &&
                 !link.has(QStringLiteral("ConditionZone"))) {
@@ -924,7 +924,7 @@ struct LinkGate
     static bool xStableAfter(const QString &svar, bool onlyMovesEarlier, const linkfacts::Writes &writes)
     {
         const QString expr = svar.trimmed();
-        return linkfacts::castFixedCount(expr) ||  // P6a: counts fixed at cast read no board fact
+        return linkfacts::castFixedCount(expr) ||  // Counts fixed at cast read no board fact
                linkfacts::eventFixedCount(expr) || // the trigger event's record is not changed by a link
                linkfacts::svarStableAfter(expr, writes) || sourceStatStable(expr, writes) ||
                (onlyMovesEarlier && expr.startsWith(QLatin1String("Count$YourCounters")));

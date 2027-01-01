@@ -76,7 +76,7 @@ bool isAura(const rules::CardFace *face)
     return face && face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(QStringLiteral("Aura"));
 }
 
-/// Moves @p card from @p from to @p to at position @p x (table row @p row). ZONE-MOVE-OPTIONS `ExileFaceDown$ True`
+/// Moves @p card from @p from to @p to at position @p x (table row @p row). `ExileFaceDown$ True`
 /// sends the cards to exile face down: moveCards() has no way to set face_down, so that move goes through the move
 /// primitive directly, as every other face-down move does (zone_handler.cpp, library_look_handler.cpp).
 void moveOneCard(GameEventStorage &ges,
@@ -815,7 +815,7 @@ public:
             }
             valid = spec.changeType;
         }
-        // Q2a: Forge's `<reference>.sameName` compares a candidate with the reference card, not with the candidate's
+        // Forge's `<reference>.sameName` compares a candidate with the reference card, not with the candidate's
         // own base: rewrite it to the shares-name test that names that reference.
         QString selectorText = valid.isEmpty() ? QStringLiteral("Card") : valid;
         // `Self` on a Targeted base is the target itself, not the source: the plain base says so.
@@ -894,7 +894,7 @@ public:
                 ? (fromBattlefield && anyTargetedPlayerOwn ? ctx.players : QList<Server_Player *>{ctx.targetPlayer})
                 : ctx.players;
         // Defined$ You / Opponent / Player: only those players' zones are looked at.
-        // Q2a: the player an earlier link targeted (Targeted / TargetedController / ParentTarget) and the trigger's
+        // The player an earlier link targeted (Targeted / TargetedController / ParentTarget) and the trigger's
         // players (TriggeredCardOwner / TriggeredCardController / TriggeredDefendingPlayer) are resolved from the
         // chain's target or the offered trigger's record.
         const QString definedWho =
@@ -1031,7 +1031,7 @@ public:
                 facts.chosenCardKnown = true;
                 facts.isChosenCard = ctx.remembered->chosen.contains(card);
             }
-            // Q2a: the card an earlier link targeted (`TargetedCard`, `NotDefinedTargeted`, `sharesNameWith Targeted`).
+            // The card an earlier link targeted (`TargetedCard`, `NotDefinedTargeted`, `sharesNameWith Targeted`).
             effectsupport::applyEffectTargetFacts(facts, ctx, card);
             if (facts.targetedNames.known == false && targetedNames.known) {
                 facts.targetedNames = targetedNames;
@@ -1336,7 +1336,7 @@ public:
             }
         }
         const bool isSacrifice = link.api == QLatin1String("SacrificeAll");
-        // R1b: `Duration$ UntilHostLeavesPlay` into exile: the cards come back when the source leaves the battlefield.
+        // `Duration$ UntilHostLeavesPlay` into exile: the cards come back when the source leaves the battlefield.
         const bool untilHost = linkSpec.duration().trimmed() == QLatin1String("UntilHostLeavesPlay");
         Server_Card *host = ctx.sourcePermanent;
         if (untilHost) {

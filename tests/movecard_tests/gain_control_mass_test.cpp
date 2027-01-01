@@ -1,6 +1,6 @@
 /** @file choose_direction_test.cpp
  *  @brief The support checks, the left/right pick, each player gaining
- *         the next player's matching permanents (attachments stay attached), and undo. GAINCONTROL-OWNER:
+ *         the next player's matching permanents (attachments stay attached), and undo. Owners:
  *         `ChangeController$ CardOwner` gives them back. Made-up cards.
  *  @ingroup Tests
  */

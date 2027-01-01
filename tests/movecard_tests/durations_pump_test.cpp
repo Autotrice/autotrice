@@ -1,5 +1,5 @@
 /** @file durations_pump_test.cpp
- *  @brief Tests for DURATIONS-PUMP: Pump and PumpAll with Duration$ Permanent and UntilYourNextTurn. Made-up cards.
+ *  @brief Tests for pump durations: Pump and PumpAll with Duration$ Permanent and UntilYourNextTurn. Made-up cards.
  *  @ingroup Tests
  */
 

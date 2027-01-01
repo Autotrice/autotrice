@@ -311,7 +311,7 @@ QString evasionReason(Server_Game *game,
     }
     const Server_Player *defender =
         blocker->getZone() ? qobject_cast<const Server_Player *>(blocker->getZone()->getPlayer()) : nullptr;
-    // ILLEGAL-BLOCKS refuses only a certainly illegal block. A type-changing static the server doesn't model (Blood
+    // Only a certainly illegal block is refused. A type-changing static the server doesn't model (Blood
     // Moon) can take land types away from the attacker's lands (Landwalk:YourBasic) and from the defender's, so the
     // printed types prove no landwalk then; grantedKeywordsFor() leaves Landwalk:YourBasic raw for the same reason.
     if (defender && !serverrules::anyTypeChangingStatic(serverrules::livePlayers(defender->getGame()), library)) {
@@ -1335,7 +1335,7 @@ static QList<CombatIssue> restrictionPass(Context &ctx, const QList<CombatAttack
         return false;
     };
 
-    // Keywords granted by statics the server couldn't fully evaluate (KW-S2b's `unknown`): the creature's
+    // Keywords granted by statics the server couldn't fully evaluate (`unknown`): the creature's
     // combat abilities may be incomplete, so say so once per creature.
     QSet<QPair<int, int>> reportedUnknown;
     const auto checkUnknown = [&](int playerId, int cardId) {

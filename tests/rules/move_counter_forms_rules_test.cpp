@@ -81,7 +81,7 @@ TEST(MoveCounterForms, TargetsWithSameControllerOnlyOnTheTwoTargetForm)
 
 TEST(MoveCounterForms, ManyGiversOrReceiversStayManual)
 {
-    // #2651 reads ValidSource$ with Defined$ Self, one fixed kind and CounterNum$ All (t8_420 covers it; with several
+    // ValidSource$ is read with Defined$ Self, one fixed kind and CounterNum$ All (with several
     // givers its replacement effects are wrong). A number per giver, several kinds or another receiver stays
     // manual.
     for (const char *line :

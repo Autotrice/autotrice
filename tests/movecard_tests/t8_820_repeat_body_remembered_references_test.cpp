@@ -262,7 +262,7 @@ TEST(RepeatBodyRememberedT8820, EyeOfSingularity)
     EXPECT_EQ(r.join(",").toStdString(), std::string());
 }
 
-// Supported since #3081 (the per-pass Fight partner).
+// The per-pass Fight partner is supported.
 TEST(RepeatBodyRememberedT8820, EzurisPredationIsSupported)
 {
     EXPECT_FALSE(reasonsOfCard(kEzurisPredation).contains(QStringLiteral("repeat:Fight.Defined")));

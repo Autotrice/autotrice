@@ -130,7 +130,7 @@ bool playNamedRandom(const ScriptAbility &ability)
 
 QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {
-    // T5A-VALIDTGTS-CARRIED: a targeted Play draws one arrow for the card it casts, so its count is the link's
+    // A targeted Play draws one arrow for the card it casts, so its count is the link's
     // own ("target card in a graveyard" is TargetMin$ 1 / TargetMax$ 1 by default).
     QSet<QString> allowed = {"WithoutManaCost",
                              "Controller",
@@ -194,7 +194,7 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
     if (ability.param(QStringLiteral("Amount")).trimmed() == QLatin1String("All")) {
         settle(reasons, RefusalReason::expr(QStringLiteral("Play"), QStringLiteral("Amount")));
     }
-    // Z6: `Mandatory$ True` is Play's default (no may question); it can't sit beside Optional$.
+    // `Mandatory$ True` is Play's default (no may question); it can't sit beside Optional$.
     if (ability.has(QStringLiteral("Mandatory")) &&
         (ability.param(QStringLiteral("Mandatory")).trimmed() != QLatin1String("True") ||
          ability.has(QStringLiteral("Optional")))) {
@@ -424,7 +424,7 @@ QStringList checkPlay(const ScriptAbility &ability, bool playerChosen, const QMa
         }
     } else if (hasDefined) {
         const QString defined = ability.param(QStringLiteral("Defined")).trimmed();
-        // The source card, wherever it sits. PLAY-EXILE: the cards kept on the source or chosen earlier.
+        // The source card, wherever it sits. The cards kept on the source or chosen earlier.
         // The top of the library, the trigger's card, the source's attachments and an earlier target are
         // named by the context (the shared Defined resolver reads them).
         static const QSet<QString> stored = {"Self",          "ChosenCard", "Imprinted", "ExiledWith", "TopOfLibrary",

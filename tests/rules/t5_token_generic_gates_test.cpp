@@ -1,4 +1,4 @@
-// T5A-TOKEN-GENERIC-GATES: a Token link is judged on the shared gate, activation, target and X-bound keys
+// A Token link is judged on the shared gate, activation, target and X-bound keys
 // (Condition, IsPresent, CheckSVar, PresentCompare, XMin/XMax, ActivationZone, ValidTgts, TargetMax) by the
 // generic link reader, instead of the Token reader refusing them before it runs.
 // Scripts are made-up cards.

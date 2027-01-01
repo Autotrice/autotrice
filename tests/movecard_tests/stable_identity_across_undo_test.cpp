@@ -390,7 +390,7 @@ TEST_F(StableIdentityUndoTest, StolenTokenDestroyedAndBothUndoneFollowsTheObject
     EXPECT_EQ(zone(players[0], ZoneNames::TABLE)->getCards().first()->getSerial(), serial);
 }
 
-// #3685 case 2 with its old id taken: the token comes back under a new id, and the older theft entry still finds it.
+// A stolen token with its old id taken: the token comes back under a new id, and the older theft entry still finds it.
 TEST_F(StableIdentityUndoTest, StolenTokenWithOldIdTakenComesBackUnderANewOne)
 {
     startGame();

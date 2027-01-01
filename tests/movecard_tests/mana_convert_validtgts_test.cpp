@@ -1,6 +1,5 @@
 /** @file mana_convert_validtgts_test.cpp
- *  @brief ManaConvert server enforcement, Mana.ValidTgts, and remaining mana-x: W23-3: ManaConvert server
- * enforcement, Mana.ValidTgts, and remaining mana-x Uses made-up scripts only.
+ *  @brief ManaConvert server enforcement, Mana.ValidTgts, and remaining mana-x. Uses made-up scripts only.
  *  @ingroup Tests
  */
 

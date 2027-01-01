@@ -1,5 +1,5 @@
 /** @file crime_trigger_test.cpp
- *  @brief CRIME-UNLOCK: Mode$ CommitCrime is offered once per spell when its controller targets an opponent,
+ *  @brief Mode$ CommitCrime is offered once per spell when its controller targets an opponent,
  * something an opponent controls or a card in an opponent's graveyard. Made-up cards in Forge syntax.
  *  @ingroup Tests
  */

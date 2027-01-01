@@ -244,7 +244,7 @@ class Server_Game : public QObject
 public:
     /// The most players a game may be created for (the client's spin box stops there too).
     static constexpr int kMaxPlayers = 100;
-    /// S2a2: the game's day/night state (CR 730). Only a `DayTime$ Neither` enter line changes it so far; it is kept
+    /// The game's day/night state (CR 730). Only a `DayTime$ Neither` enter line changes it so far; it is kept
     /// for the game and taken back with the resolve that set it.
     enum class DayTime
     {
@@ -338,7 +338,7 @@ private:
     std::unique_ptr<RulesState> rules;
     struct HeldMembers;
     std::unique_ptr<HeldMembers> held;
-    ServerJournal &journal; ///< L1: this turn's gated commands (in HeldMembers)
+    ServerJournal &journal; ///< This turn's gated commands (in HeldMembers)
     Server_Room *room;
     int nextPlayerId;
     std::atomic<qint64> nextArrowId = 1;
@@ -369,16 +369,16 @@ private:
     int serverUntapTurn = -1;        ///< The turn whose untap step the server ran
     QSet<int> serverUntapKeptTapped; ///< Ids of the active player's permanents it left tapped
     int turnNumber = 0;              ///< turns the current game has had, the current one included (0 before the first)
-    /// S2a2: day or night (CR 730), set by a `DayTime$ Neither` enter line; neither before the first such card.
+    /// Day or night (CR 730), set by a `DayTime$ Neither` enter line; neither before the first such card.
     DayTime dayTime = DayTime::Neither;
     /// Storied: the players who ever controlled three or more artifacts, legendaries and/or Sagas (their enduring
     /// story, kept for the rest of the game). Only meaningful while enduringStoryTracked.
     QSet<int> enduringStory;
     bool combatDamageStep = false;     ///< set while the combat damage deal runs (CombatDamage$ True shields count)
     bool enduringStoryTracked = false; ///< set at game start; a game without it answers Unknown
-    int startingPlayerId = -1;         ///< S2a2: the starting player, fixed when every player has kept
+    int startingPlayerId = -1;         ///< The starting player, fixed when every player has kept
     int pregameStartingPlayerId = -1;  ///< the first turn's player, kept while pregame actions may move activePlayer
-    QHash<int, int> turnsTaken;        ///< S2a2: turns each player has taken (Forge `Count$YourTurns`)
+    QHash<int, int> turnsTaken;        ///< Turns each player has taken (Forge `Count$YourTurns`)
     /// Winner of the start-of-game d20 roll-off; the first nextTurn() starts with them, then it is cleared.
     int rolledFirstPlayer = -1;
     bool onlyBuddies, onlyRegistered;
@@ -422,7 +422,7 @@ private:
     /// Events of the command being processed that may trigger cards; offerTriggers() turns them into trigger
     /// offers once the command is finished. Kept on Server_Game for friend class EnterBatch.
     QList<TriggerEvent> &pendingTriggerEvents; ///< in HeldMembers
-    /// M1-2: offers of `Static$ True` triggers (player id, stack card id) made by the command being processed; the
+    /// Offers of `Static$ True` triggers (player id, stack card id) made by the command being processed; the
     /// runner resolves each at the end of it. Cleared with the trigger events at the start of a command.
     QList<QPair<int, int>> staticOfferQueue;
     friend class EnterBatch;
@@ -430,7 +430,7 @@ private:
     static constexpr int MAX_TURN_CAST_HISTORY = 200;
     void recordTurnHistory(const TriggerEvent &event);
     void registerTurnHooks();
-    /// D4: runs the EndStepDuty entries due at @p moment, in one undoable record. @p begins: the step begins now
+    /// Runs the EndStepDuty entries due at @p moment, in one undoable record. @p begins: the step begins now
     /// (false: the phase was set to it once more). @p again: right after another such step (an extra end step).
     void runDuties(DutyMoment moment, bool begins = true, bool again = false);
     int dutyMomentPlayer(DutyMoment moment) const; ///< whose end step, combat or upkeep it is
@@ -456,7 +456,7 @@ private:
     /// Sends a PHASE_STOP notice for every stopped phase from @p fromPhase (exclusive) to @p toPhase (inclusive) not
     /// sent yet this turn (backward reaches only @p toPhase), to each stopper and the active player. Nothing waits.
     void notifyPhaseStops(int fromPhase, int toPhase);
-    /// M1-3: the cleanup step has no Cockatrice phase; Phase$ Cleanup lines use this number.
+    /// The cleanup step has no Cockatrice phase; Phase$ Cleanup lines use this number.
     static constexpr int CLEANUP_PHASE = 11;
     static constexpr int MAXIMUM_HAND_SIZE = 7;
     /// Cleanup step: the Phase$ Cleanup hooks, then the hand-size check (Commander rules). True when the active
@@ -846,12 +846,12 @@ public:
     int getResolvesRecorded() const;
     /// Adds stack offers (player id, stack card id) made right after a resolve to its record, so undo withdraws them.
     void addOffersToLastResolve(const QList<QPair<int, int>> &offers);
-    /// M1-2: joins what a resolve recorded (steps, offers, resolve-limit uses, city's blessing) to the last record, so
+    /// Joins what a resolve recorded (steps, offers, resolve-limit uses, city's blessing) to the last record, so
     /// one undo takes back both. Does nothing when there is no record.
     void joinToLastResolve(const ResolveRecord &extra);
-    /// M1-2: queues the offer of a `Static$ True` trigger for runStaticOffers.
+    /// Queues the offer of a `Static$ True` trigger for runStaticOffers.
     void queueStaticOffer(int playerId, int cardId);
-    /// M1-2: resolves the queued `Static$ True` offers with no stack and no questions (at most 8 passes), at the end
+    /// Resolves the queued `Static$ True` offers with no stack and no questions (at most 8 passes), at the end
     /// of a command. A resolve that needs an answer or is refused leaves its offer as an ordinary one. @p joinCause:
     /// the command made a spell or ability resolve record, which the static steps join; otherwise they get a record of
     /// their own (noSpell). Offers made outside a command pass false.
@@ -910,7 +910,7 @@ public:
     [[nodiscard]] std::shared_ptr<const KeptUndoHistory> keepUndoHistory() const;
     /// No entry may have been released since.
     void putBackUndoHistory(const KeptUndoHistory &kept);
-    /// G1b: folds the last @p count records into one (the earlier ones become members of the newest) so one undo takes
+    /// Folds the last @p count records into one (the earlier ones become members of the newest) so one undo takes
     /// them all back.
     void foldResolveRecords(int count);
     void stackCardAdded(int playerId, int cardId);
@@ -1048,7 +1048,7 @@ public:
     {
         resolvingTriggered = triggered;
     }
-    /// L1: this turn's command journal and the state of a shortcut run (server_journal.h, server_shortcut.h).
+    /// This turn's command journal and the state of a shortcut run (server_journal.h, server_shortcut.h).
     ServerJournal &getJournal()
     {
         return journal;
@@ -1065,7 +1065,7 @@ public:
     /// Life @p playerId gained where no LifeGained event is noted (an effect's gain); the history counts it.
     void noteLifeGained(int playerId, int amount);
     void noteCardsDrawn(int playerId, int count, bool undo = false);
-    /// J5d: @p card was drawn this turn (@p undo: the draw was taken back). Read by the `DrawnThisTurn` selector.
+    /// @p card was drawn this turn (@p undo: the draw was taken back). Read by the `DrawnThisTurn` selector.
     void noteCardDrawn(const QObject *card, bool undo = false);
     /// Automated sacrifice of a permanent by @p playerId (with last-known @p facts and @p ownerId).
     void noteSacrificed(int playerId, int ownerId, const rules::CardFacts &facts, const Server_Card *card);
@@ -1105,7 +1105,7 @@ public:
     /// Werewolf conditions, read at an upkeep: no spell was cast last turn / some player cast two or more.
     bool noSpellsCastLastTurn() const;
     bool aPlayerCastTwoSpellsLastTurn() const;
-    /// G1b: events this command has recorded that will become trigger offers once it finishes.
+    /// Events this command has recorded that will become trigger offers once it finishes.
     bool hasPendingTriggerEvents() const;
     void clearTriggerEvents();
     /// Hands over the events of the command being processed noted so far (for a command that offers some of them
@@ -1721,7 +1721,7 @@ public:
     {
         return turnNumber;
     }
-    /// S2a2: the starting player, fixed when every player has kept (Forge `Count$StartingPlayer`), -1 before then.
+    /// The starting player, fixed when every player has kept (Forge `Count$StartingPlayer`), -1 before then.
     int getStartingPlayer() const
     {
         return startingPlayerId;
@@ -1754,7 +1754,7 @@ public:
     /// Fixes the starting player when every seated, non-conceded player has kept. Returns whether
     /// the pregame ended on this call.
     bool finishPregameIfReady();
-    /// S2a2: how many turns @p playerId has taken (Forge `Count$YourTurns`), extra turns included.
+    /// How many turns @p playerId has taken (Forge `Count$YourTurns`), extra turns included.
     int getTurnsTaken(int playerId) const
     {
         return turnsTaken.value(playerId);
@@ -1782,7 +1782,7 @@ public:
     {
         dayTime = value;
     }
-    /// D5 DURATION-SWEEP: ends every timed effect that is over at @p moment: until-end-of-turn buffs, effect statics
+    /// Ends every timed effect that is over at @p moment: until-end-of-turn buffs, effect statics
     /// and delayed triggers, and (after a TurnStart sweep) control gained for a turn. Each group that ends is announced
     /// in one notice and sent before the next ends, so @p ges comes back empty. TurnEnd and TurnStart are swept from
     /// the turn hooks, in that order, and include the seats of departed players the change passed over
@@ -1793,7 +1793,7 @@ public:
     QList<serverrules::DurationMoment> turnEndMoments() const;
     /// The turns that began in the change, in order: each departed seat passed over, then the new active player's.
     QList<serverrules::DurationMoment> turnStartMoments() const;
-    /// Bumped when each turn begins (PW-LOYALTY reads it for "once per turn").
+    /// Bumped when each turn begins (loyalty activation reads it for "once per turn").
     int getTurnEpoch() const;
     /// ActivationLimit$ of an Effect's trigger (no permanent to count on): offers made this turn under @p key.
     int effectOfferCount(const QString &key, int epoch) const;
@@ -1841,7 +1841,7 @@ public:
     bool turnHistoryChangedSince(const std::shared_ptr<const rules::TurnHistory> &snapshot) const;
     int getOfferedPhasesThisTurn() const;
     int getStopsNotifiedThisTurn() const;
-    /// The pending skips, and putting them back (COMBAT-UNDO takes a hop that used one back). The game's
+    /// The pending skips, and putting them back (combat undo takes a hop that used one back). The game's
     /// lock is held by the caller.
     QList<PhaseSkipState> phaseSkipsSnapshot() const;
     void restorePhaseSkips(const QList<PhaseSkipState> &entries);

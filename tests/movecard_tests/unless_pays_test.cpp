@@ -256,7 +256,7 @@ const char *kScripts[][2] = {
                    "SVar:DBPay:DB$ GainLife | LifeAmount$ 2 | UnlessCost$ DefinedCost_Remembered_Minus2 | "
                    "UnlessPayer$ You | SubAbility$ DBCleanup\n"
                    "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
-    // t8-321 (Flash): a creature put onto the battlefield from hand, sacrificed unless its cost less {2} is paid.
+    // Flash: a creature put onto the battlefield from hand, sacrificed unless its cost less {2} is paid.
     {"flashhand", "Name:Test Flashhand\nManaCost:R\nTypes:Instant\n"
                   "A:SP$ ChangeZone | Origin$ Hand | Destination$ Battlefield | ChangeType$ Creature | "
                   "ChangeNum$ 1 | RememberChanged$ True | SubAbility$ DBSac\n"
@@ -322,7 +322,7 @@ protected:
         for (const auto &[path, text] : kScripts) {
             server.library.addScript(path, text);
         }
-        for (const char *rel : {"a/abandon_attachments.txt", "c/crypt_lurker.txt"}) { // UNLESS-COSTS real cards
+        for (const char *rel : {"a/abandon_attachments.txt", "c/crypt_lurker.txt"}) { // unless-cost real cards
             QFile file(cardsFolder() + QStringLiteral("/") + QString::fromLatin1(rel));
             if (!cardsFolder().isEmpty() && file.open(QIODevice::ReadOnly)) {
                 server.library.addScript(rel, QString::fromUtf8(file.readAll()));
@@ -608,7 +608,7 @@ TEST(UnlessSpecTest, ParsesWhatTheServerCanAsk)
     EXPECT_TRUE(parse("DB$ GainLife | UnlessCost$ 2").manaOnly());
     EXPECT_EQ(parse("DB$ GainLife | UnlessCost$ PayEnergy<X>").unsupported,
               QStringList{QStringLiteral("unless:cost:PayEnergy<X>")});
-    // G9b: PayEnergy<N> and the source's own Sac<1/CARDNAME> are parts now; only the source's controller sacrifices it.
+    // PayEnergy<N> and the source's own Sac<1/CARDNAME> are parts now; only the source's controller sacrifices it.
     EXPECT_TRUE(parse("DB$ GainLife | UnlessCost$ PayEnergy<2>").hasPart);
     EXPECT_TRUE(parse("DB$ GainLife | UnlessCost$ Sac<1/CARDNAME> | UnlessPayer$ You").isSupported());
     // The trigger's own player controls the permanent the trigger is on, and the server pays the sacrifice
@@ -864,7 +864,7 @@ TEST_F(UnlessPaysTest, VariableUnlessForTheCasterAsksTheCasterForX)
 
 TEST_F(UnlessPaysTest, CostPricedFromTheRememberedCardIsPlannedAfterTheLinkThatRemembersIt)
 {
-    // t8-321 (Flash): the remembered creature costs {3}{G}, so the caster owes {1}{G}; declining lets the effect
+    // Flash: the remembered creature costs {3}{G}, so the caster owes {1}{G}; declining lets the effect
     // happen.
     startGame();
     Server_Card *bear = place(players[0], "Test Bigbear", ZoneNames::GRAVE);
@@ -884,7 +884,7 @@ TEST_F(UnlessPaysTest, CostPricedFromTheRememberedCardIsPlannedAfterTheLinkThatR
 
 TEST_F(UnlessPaysTest, CostPricedFromAHandCardPutOntoTheBattlefieldSacrificesItWhenDeclined)
 {
-    // t8-321 (Flash): the creature put onto the battlefield from hand is the remembered card the sacrifice reads,
+    // Flash: the creature put onto the battlefield from hand is the remembered card the sacrifice reads,
     // so declining the {1}{G} sacrifices it instead of refusing as "not on the battlefield".
     startGame();
     Server_Card *bear = place(players[0], "Test Bigbear", ZoneNames::HAND);

@@ -1,5 +1,5 @@
 /** @file combat_test.cpp
- *  @brief Tests for combat slices S1 and S2: Command_DeclareAttacker, Command_DeclareBlocker, Command_ConfirmCombat,
+ *  @brief Tests for combat: Command_DeclareAttacker, Command_DeclareBlocker, Command_ConfirmCombat,
  * the combat state's pruning hooks and its snapshot on reconnect. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -72,7 +72,7 @@ const char *kScripts[][2] = {
     {"forestwalker", "Name:Test Forestwalker\nManaCost:2 G\nTypes:Creature Elf\nPT:2/2\nK:Landwalk:Forest\n"},
     {"ignoreforest", "Name:Test Ignore Forest\nManaCost:2\nTypes:Enchantment\nS:Mode$ IgnoreLandWalk | ValidKeyword$ "
                      "Landwalk:Forest\n"},
-    // Forge-syntax scripts: Saga Creatures (webatrice #133).
+    // Forge-syntax scripts: Saga Creatures.
     {"summon_bahamut",
      "Name:Test Saga Alpha\n"
      "ManaCost:9\n"
@@ -282,7 +282,7 @@ protected:
     }
 };
 
-/// webatrice #133: a Saga Creature (Enchantment Creature Saga) is a creature for attacking and blocking, and the
+/// A Saga Creature (Enchantment Creature Saga) is a creature for attacking and blocking, and the
 /// server records its script P/T when it enters the battlefield.
 TEST_F(CombatTest, SagaCreaturesAttackAndBlock)
 {

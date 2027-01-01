@@ -1,5 +1,5 @@
 /** @file condition_gate_test.cpp
- *  @brief Tests for CONDITION-GATE: the generic ConditionPresent$ / ConditionDefined$ / ConditionCompare$ gate on a
+ *  @brief Tests for condition gates: the generic ConditionPresent$ / ConditionDefined$ / ConditionCompare$ gate on a
  *         chain link (rules::LinkGate, linkgate::check), measured when the resolver plans the link. The spells are
  *         real Forge scripts (FORGE_CARDSFOLDER; skipped when unset); the permanents are made up.
  *  @ingroup Tests
@@ -150,7 +150,7 @@ const char *kScripts[][2] = {
              "SubAbility$ DBGain\n"
              "SVar:DBGain:DB$ GainLife | LifeAmount$ 3 | ConditionDefined$ Self | "
              "ConditionPresent$ Card.Self+counters_LE1_PHYRESIS\n"},
-    // H8: a count of the other spells on the stack; the resolving spell does not count itself.
+    // A count of the other spells on the stack; the resolving spell does not count itself.
     {"rider", "Name:Test Rider\nManaCost:1 U\nTypes:Sorcery\n"
               "A:SP$ GainLife | Defined$ You | LifeAmount$ 2 | ConditionPresent$ Card | ConditionZone$ Stack\n"},
     // IsPresent$ on a spell line is the cast restriction, not a resolve gate: a creature that leaves after the

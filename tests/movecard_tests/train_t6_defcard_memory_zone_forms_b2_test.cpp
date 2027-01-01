@@ -273,7 +273,7 @@ TEST(DefcardMemoryZoneFormsB2SpecTest, SelfKeepsItsSelector)
     const rules::DefinedSpec filtered = rules::DefinedSpec::parse("Self.nonCreature");
     EXPECT_EQ(filtered.kind, Kind::Self);
     EXPECT_TRUE(filtered.isSupported());
-    // A filter that names only properties is read as if written after `Card`. Since #2197 the selector itself reads a
+    // A filter that names only properties is read as if written after `Card`. The selector itself reads a
     // bare property as `Card.<prop>`, so the source keeps the text as written.
     EXPECT_EQ(filtered.selector.source, QStringLiteral("nonCreature"));
     EXPECT_TRUE(filtered.selector.unsupported.isEmpty());

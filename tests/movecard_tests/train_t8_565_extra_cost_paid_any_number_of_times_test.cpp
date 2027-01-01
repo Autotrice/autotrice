@@ -1,5 +1,5 @@
 /** @file train_t8_565_extra_cost_paid_any_number_of_times_test.cpp
- *  @brief T8-565 (block 19b): `K:Squad:<cost>` and `K:Offspring:<cost>` are optional additional costs paid with the
+ *  @brief `K:Squad:<cost>` and `K:Offspring:<cost>` are optional additional costs paid with the
  *         cast; the count stays on the permanent, and "when this creature enters, if the cost was paid" the ETB
  *         trigger makes token copies (Squad: one per payment; Offspring: one 1/1). A token copy and a blinked object
  *         carry no payment, so they do not trigger again. A non-mana Squad cost stays manual (needs counted picks).

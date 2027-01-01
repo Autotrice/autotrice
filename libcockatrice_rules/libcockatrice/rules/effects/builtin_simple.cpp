@@ -108,7 +108,7 @@ void registerBuiltinSimpleChecks(EffectRegistry &registry)
                       "RandomCompareSVar", "RandomCompare"});
     // The chooser picks one Choices$ SVar; Defined$ names the chooser (You, Opponent, Player).
     // AtRandom$ True makes that pick with the server's RNG.
-    // T6u: TargetMin$ / TargetMax$ are the link's own arrow range (up to one target artifact), read by the shared
+    // TargetMin$ / TargetMax$ are the link's own arrow range (up to one target artifact), read by the shared
     // target prompt (server_card_effects targetRange) like on every other link with ValidTgts$.
     builtin("GenericChoice", {"Choices", "Defined", "ShowChoice", "ChoicePrompt", "SetChosenMode", "ValidTgts",
                               "TempRemember", "FallbackAbility", "Secretly", "AtRandom", "TargetMin", "TargetMax",
@@ -142,7 +142,7 @@ void registerBuiltinSimpleChecks(EffectRegistry &registry)
     // names that opponent directly (e.g. `Defined$ TriggeredDefendingPlayer`) instead of the default ask; TwoPiles
     // separates the cards an earlier link remembered (`DefinedCards$ Remembered`) and runs ChosenPile$ /
     // UnchosenPile$ on each pile.
-    // T5A-VALIDTGTS-CARRIED: a Clash may also take an arrow the win/lose branches read ("that creature"), so
+    // A Clash may also take an arrow the win/lose branches read ("that creature"), so
     // ValidTgts$ is judged by the shared target reader and handed to the branches as `Targeted` (checkChain).
     // RememberClasher$ True keeps the opposing clasher for the later links
     // (`Defined$ Remembered` / `NewController$ Remembered`, Captivating Glance).
@@ -153,7 +153,7 @@ void registerBuiltinSimpleChecks(EffectRegistry &registry)
                          "DefinedPiles", "KeepRemembered", "ValidTgts", "TgtPrompt"});
     // PayerIsYou$ True (on Discard and Sacrifice): an unless-cost payment link, where "you" in the card filter is
     // the affected player paying it (CR 118.3), not the link's controller. RememberSacrificed: the
-    // sacrificed cards stay remembered for the later links of the resolve. T6u: ValidCard$ is Forge's other name
+    // sacrificed cards stay remembered for the later links of the resolve. ValidCard$ is Forge's other name
     // for the sacrificed card set (read as SacValid$ when that is absent), ChangeNum$ is its generic amount (read
     // as Amount$ when that is absent), and Mode$ TgtChoose is the default pick the arm already asks (the affected
     // player chooses).

@@ -1,5 +1,5 @@
 /** @file t5_effect_remember_objects_a_test.cpp
- *  @brief `RememberObjects$` on an Effect is read as a Defined subject (T5A-EFFECT-REMEMBER-OBJECTS-A): every form
+ *  @brief `RememberObjects$` on an Effect is read as a Defined subject: every form
  *         the shared reader names is remembered, a form it can't name stays manual with its own reason, and the
  *         player forms keep their own path. Made-up SVars.
  *  @ingroup Tests

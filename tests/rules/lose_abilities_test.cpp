@@ -1,5 +1,5 @@
 /** @file lose_abilities_test.cpp
- *  @brief F3 PR 5: LOSE-ABILITIES (`RemoveAllAbilities$ True` on Mode$ Continuous statics).
+ *  @brief `RemoveAllAbilities$ True` on Mode$ Continuous statics.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */

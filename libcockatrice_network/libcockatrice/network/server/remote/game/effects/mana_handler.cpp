@@ -285,7 +285,7 @@ private:
     Server_Card *chooser = nullptr;  ///< `Produced$ Chosen`: the permanent whose chosen colour is the mana's colour
     int chosenAmount = 0;
     std::function<std::optional<int>(const QString &)> deferredAmount; ///< counts for the colour read at execute
-    KeywordRider keywordRider;                                         ///< MANA-ADDKEYWORDS rider carried in the pool
+    KeywordRider keywordRider;                                         ///< Keyword rider carried in the pool
     Server_Game *game = nullptr;                                       ///< where a ManaAdded event is noted
     Server_Card *source = nullptr; ///< the permanent whose non-mana ability resolves
 };

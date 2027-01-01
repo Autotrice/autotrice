@@ -48,7 +48,7 @@ struct EffectStatic
     int emblemCardId = -1; ///< the command-zone card carrying @ref abilities, -1 when there is none
     QString emblemName;    ///< that card's name and text, kept so an undo can make it again after it ended
     QString emblemText;
-    /// How long it lasts (D2 DURATION-EFFECTS). EndOfTurn (the default) lapses with the turn; untilTurnOf(controller)
+    /// How long it lasts. EndOfTurn (the default) lapses with the turn; untilTurnOf(controller)
     /// (`UntilYourNextTurn`) when its controller's next turn begins; permanent() (an emblem) is kept past the
     /// end of the turn; endOfCombat() (`UntilEndOfCombat`) see serverrules::expireEndOfCombatEffects. A delayed trigger
     /// made for this turn only is EndOfTurn, any other one permanent().
@@ -93,9 +93,9 @@ struct EffectStatic
     bool forgetUntapped = false; ///< `Duration$ UntilTargetedUntaps`: a remembered card is dropped once untapped
     QString forgetCounter;       ///< `ForgetCounter$`: a remembered card with none of this counter type left is dropped
     bool remembers = false;      ///< the effect has a remembered set (it may have emptied)
-    /// F3-9: `ImprintCards$`: the effect keeps an imprinted set (@ref imprinted), read as `IsImprinted`.
+    /// `ImprintCards$`: the effect keeps an imprinted set (@ref imprinted), read as `IsImprinted`.
     bool imprints = false;
-    /// CE5: `ImprintCards$`, kept apart from @ref remembered so one effect can hold both
+    /// `ImprintCards$`, kept apart from @ref remembered so one effect can hold both
     /// (`Card.IsImprinted+IsRemembered` reads the cards in both). ForgetOnMoved$/ExileOnMoved$ watch @ref remembered
     /// only.
     QList<RememberedObject> imprinted;
@@ -152,7 +152,7 @@ struct EffectStatic
     QStringList oneOffTriggers;
     /// The one-off triggers already offered: skipped at their original ordinal, so a pending offer keeps its place.
     QSet<QString> spentTriggers;
-    /// S5-1: every entry has it: recordObjects fills it in from the ids when the maker didn't.
+    /// Every entry has it: recordObjects fills it in from the ids when the maker didn't.
     const Server_Card *sourceCard = nullptr;
     QPointer<QObject> sourceObject = {}; ///< the same card, null once it is deleted (see RememberedObject::object)
     bool sourceRecorded = false;         ///< whether sourceObject was set
@@ -274,8 +274,8 @@ struct EffectStaticSource
     std::optional<int> chosenPlayerId; ///< the player a `ChoosePlayer` link picked, read as `ChosenPlayer`
     /// CS6: a `ForgetOnCast$` effect bound to a spell: its statics apply to that card only (null for any other effect).
     const Server_Card *scopedTo = nullptr;
-    bool imprints = false;                     ///< F3-9/CE5: the static reads `IsImprinted` from @ref imprinted
-    QList<const Server_Card *> imprinted = {}; ///< CE5: the imprinted cards still in their zones
+    bool imprints = false;                     ///< The static reads `IsImprinted` from @ref imprinted
+    QList<const Server_Card *> imprinted = {}; ///< The imprinted cards still in their zones
     /// Remembered cards now on the stack as a spell cast from their remembered zone (see rememberedObjectCast).
     QList<const Server_Card *> rememberedCast = {};
     /// Remembered battlefield cards that left it since (one zone change on): their dies / leaves-the-battlefield triggers
@@ -418,13 +418,13 @@ struct EffectReplacementSource
     QList<QPair<bool, bool>> needsRemembered;
     QList<const Server_Card *> remembered; ///< the remembered cards still where they were
     CopyOriginPtr leftCopyOrigin;          ///< EffectStatic::leftCopyOrigin
-    /// CE5: parallel to @ref lines: whether the damage source / damaged card must be one of @ref imprinted.
+    /// Parallel to @ref lines: whether the damage source / damaged card must be one of @ref imprinted.
     QList<QPair<bool, bool>> needsImprinted;
     QList<const Server_Card *> imprinted; ///< the imprinted cards still where they were
-    /// F3-12: parallel to @ref lines: a `Moved` line whose `ValidCard$` is `.IsRemembered` (the moving card is judged
+    /// Parallel to @ref lines: a `Moved` line whose `ValidCard$` is `.IsRemembered` (the moving card is judged
     /// against @ref remembered).
     QList<bool> needsRememberedCard;
-    QList<int> rememberedPlayers; ///< F3-12: the remembered players still in the game, as EffectStaticSource has them
+    QList<int> rememberedPlayers; ///< The remembered players still in the game, as EffectStaticSource has them
     std::optional<int> chosenNumber; ///< `SetChosenNumber$`: read by a line as `Count$ChosenNumber`
     QString chosenColor;             ///< the spell's chosen colour, read by a line as `ChosenColor`
     QString chosenName;              ///< the spell's chosen name, read by a line as `NamedCard`
@@ -446,7 +446,7 @@ struct EffectReplacementSource
     int rememberedCount = 0;
 };
 
-/// F3-12: what a permanent's own replacement line reads as remembered: the cards it stored that are still the objects
+/// What a permanent's own replacement line reads as remembered: the cards it stored that are still the objects
 /// stored, its stored players, and whether the memory is known. Unknown (@ref known false) means nothing automated
 /// wrote it or a write was missed, which a reader must refuse on, never read as an empty set.
 struct PermanentMemory

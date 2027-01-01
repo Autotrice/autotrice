@@ -1,5 +1,5 @@
 /** @file t8_561_required_extra_cost_reveal_and_behold_options_test.cpp
- *  @brief T8-561 (block 17c): `Reveal<...>` and `Behold<...>` are picks of a required extra cost the server can
+ *  @brief `Reveal<...>` and `Behold<...>` are picks of a required extra cost the server can
  *         read. The payer picks matching cards; nothing moves, a card shown from hand is revealed to the table, and
  *         the mana cost is still charged and undone as one unit.
  *         Uses made-up scripts only.

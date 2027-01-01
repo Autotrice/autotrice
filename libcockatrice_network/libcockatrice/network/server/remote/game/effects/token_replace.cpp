@@ -272,7 +272,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                 .arg(unread->getName());
         }
     }
-    // t8-438a (Crafty Cutpurse): a controller line moves the whole creation event to another player. It is applied
+    // Crafty Cutpurse: a controller line moves the whole creation event to another player. It is applied
     // first, and every other line is then read as that player's tokens (the new controller is known).
     const Server_Player *requestedOwner = owner;
     {

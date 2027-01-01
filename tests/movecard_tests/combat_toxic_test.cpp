@@ -313,7 +313,7 @@ TEST_F(CombatToxicTest, ExplicitAssignmentsAddThePoisonToo)
     GameEventStorage ges;
     ASSERT_EQ(players[0]->cmdDealCombatDamage(cmd, rc, ges), Response::RespOk);
     EXPECT_EQ(players[1]->getLifeTotal(), 38);
-    EXPECT_EQ(poisonOf(players[1]), 1); // CR 702.164, #4679
+    EXPECT_EQ(poisonOf(players[1]), 1); // CR 702.164
 }
 
 TEST_F(CombatToxicTest, ToxicPoisonsOutsideCommanderToo)

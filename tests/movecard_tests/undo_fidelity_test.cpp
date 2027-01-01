@@ -145,7 +145,7 @@ protected:
         server.library.addScript("search",
                                  "Name:Test Search\nManaCost:1 G\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Library | "
                                  "Destination$ Hand | ChangeType$ Creature | ChangeNum$ 1 | Shuffle$ True\n");
-        // review-G6: a search, then a vote that waits for it (a late-expanded choice: the plan pauses at the vote and
+        // A search, then a vote that waits for it (a late-expanded choice: the plan pauses at the vote and
         // the resume expands it).
         server.library.addScript("searchvote",
                                  "Name:Test Search Vote\nManaCost:1 B\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ "
@@ -154,7 +154,7 @@ protected:
                                  "SVar:DBVote:DB$ Vote | Defined$ Player | Choices$ DBUp,DBDown\n"
                                  "SVar:DBUp:DB$ GainLife | Defined$ You | LifeAmount$ 3 | SpellDescription$ Up\n"
                                  "SVar:DBDown:DB$ LoseLife | Defined$ You | LifeAmount$ 2 | SpellDescription$ Down\n");
-        // review-G6-L4: a scry that pauses before a late unless (it prices the creature the first link put onto the
+        // A scry that pauses before a late unless (it prices the creature the first link put onto the
         // battlefield): the resume carries the late unless and asks it after the scry.
         server.library.addScript(
             "scryflash", "Name:Test Scry Flash\nManaCost:U\nTypes:Sorcery\nA:SP$ ChangeZone | Origin$ Hand | "
@@ -645,7 +645,7 @@ TEST_F(UndoFidelityTest, TwoShufflesUndoInReverseOrder)
     EXPECT_EQ(libraryIds(p), expected);
 }
 
-/// review-G6: undo of a resolve whose vote was expanded late (after the search it waits for, across a pause) puts the
+/// Undo of a resolve whose vote was expanded late (after the search it waits for, across a pause) puts the
 /// library back in its exact order (the search's shuffle), takes the found card out of the hand, gives back the life
 /// the vote's choice moved, and puts the spell back on the stack, once, for both segments.
 TEST_F(UndoFidelityTest, UndoOfALateExpandedVoteUndoesTheSearchAndTheVote)
@@ -697,7 +697,7 @@ QList<int> idsIn(Server_Player *player, const char *zone)
     return ids;
 }
 
-/// review-G6-L4: undo of a resolve that paused at a scry and then asked a late unless in the resumed segment puts the
+/// Undo of a resolve that paused at a scry and then asked a late unless in the resumed segment puts the
 /// creature back in the hand, the drawn card and the scried card back in their library slots, takes back the life the
 /// declined unless gave, and puts the spell back on the stack, once, for both segments.
 TEST_F(UndoFidelityTest, UndoOfAPauseBeforeALateUnlessUndoesBothSegments)
@@ -804,7 +804,7 @@ TEST_F(UndoFidelityTest, UndoAndRedoOfAResolveMatchTheCapturedStates)
     EXPECT_TRUE(gamestate::GameStateSnapshot::capture(game).sameAs(after));
 }
 
-/// #3695 case 1 with a paused prompt: a hand move made while the resolve waits joins the record the answer makes, so
+/// With a paused prompt, a hand move made while the resolve waits joins the record the answer makes, so
 /// undoing that record takes both the answer and the hand move back.
 TEST_F(UndoFidelityTest, UndoOfAHandMoveDuringAPausedPromptTakesBothBack)
 {
@@ -961,7 +961,7 @@ TEST_F(UndoFidelityTest, UndoOfPersistentManaKeepsALaterTapAndIsNotTakenBackTwic
     EXPECT_FALSE(swamp->getTapped());
 }
 
-/// #4364 review should-fix: undoing the second of two resolved persistent-mana spells leaves the first spell's kept
+/// Undoing the second of two resolved persistent-mana spells leaves the first spell's kept
 /// mana (reconcile restores 6; takeBackPersistentMana must not subtract it a second time).
 TEST_F(UndoFidelityTest, UndoingTheSecondPersistentManaKeepsTheFirst)
 {
@@ -1010,7 +1010,7 @@ TEST_F(UndoFidelityTest, UndoOfRestrictedManaKeepsALaterTap)
     EXPECT_FALSE(forest->getTapped());
 }
 
-/// #4364 review nit: releasing a folded record releases the holds of its members too.
+/// Releasing a folded record releases the holds of its members too.
 TEST_F(UndoFidelityTest, ReleasingAFoldedRecordReleasesItsMembersHolds)
 {
     startGame();
@@ -1030,7 +1030,7 @@ TEST_F(UndoFidelityTest, ReleasingAFoldedRecordReleasesItsMembersHolds)
     EXPECT_FALSE(game->snapshotRegistry().isReferenced(key)) << "the member's hold is released with the outer entry";
 }
 
-/// #4364 review nit: two records of one command each change life, then the server advances a step. Undoing the second
+/// Two records of one command each change life, then the server advances a step. Undoing the second
 /// record leaves the first's loss to undo once, not the second record's loss a second time.
 TEST_F(UndoFidelityTest, UndoingTwoLifeRecordsOfOneCommandBeforeAStepAdvanceRestoresLife)
 {

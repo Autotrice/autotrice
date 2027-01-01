@@ -1,4 +1,4 @@
-// A ChangeZone link carries the resolver's generic ConditionCheckSVar$ gate (REG-COND-SVAR rules).
+// A ChangeZone link carries the resolver's generic ConditionCheckSVar$ gate.
 // Scripts below are made up in Forge's shapes.
 
 #include <gtest/gtest.h>

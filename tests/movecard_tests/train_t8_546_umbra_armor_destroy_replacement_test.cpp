@@ -340,7 +340,7 @@ TEST_F(UmbraArmorTest, ASacrificeIsNotDestructionSoTheAuraDoesNotSave)
     EXPECT_EQ(count(players[0], ZoneNames::GRAVE, "Test Bear"), 1);
 }
 
-// --- #2836: sweeps ---
+// --- Sweeps ---
 
 class UmbraSweepTest : public UmbraArmorTest
 {

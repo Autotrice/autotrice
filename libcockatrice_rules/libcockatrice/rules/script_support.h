@@ -106,7 +106,7 @@ struct TriggerScope
         false; ///< Defined$ TriggeredCard / TriggeredCardLKICopy: the permanent that entered, still on a battlefield
     bool hasTriggeredNewCard =
         false; ///< Defined$ TriggeredNewCard(LKICopy): the event card in the zone it moved to
-    /// P3d1: the event card now sits in a graveyard (a dies trigger, or a zone change to a graveyard): a trigger's own
+    /// The event card now sits in a graveyard (a dies trigger, or a zone change to a graveyard): a trigger's own
     /// `Cost$ ExileAnyGrave<1/Card.TriggeredNewCard>` can exile it.
     bool newCardInGraveyard = false;
     bool hasTriggeredAttacker = false; ///< Defined$ TriggeredAttacker(LKICopy): the attacking creature
@@ -152,7 +152,7 @@ struct TriggerScope
     bool triggeredCardDied = false; ///< Dies or Sacrificed: the triggering card is in the graveyard by then
     bool hasTriggeredCards =
         false; ///< Defined$ TriggeredCards: the ChangesZoneAll batch's cards that matched this trigger's ValidCards$
-    /// LKI-TRIGGERED plural spellings: the event keeps the whole list, not the one object, so each has its own flag.
+    /// Plural spellings: the event keeps the whole list, not the one object, so each has its own flag.
     bool hasTriggeredAttackers = false;   ///< Defined$ TriggeredAttackers: every attacker of a declaration
     bool hasTriggeredBlockers = false;    ///< Defined$ TriggeredBlockers: every blocker of a blocked attacker
     bool hasTriggeredSources = false;     ///< Defined$ TriggeredSources: every source of a damage batch
@@ -173,7 +173,7 @@ struct TriggerScope
     /// The chain belongs to a delayed or reflexive trigger, whose offer keeps the record of the trigger
     /// that made it: `Defined$ Spawner>Triggered...` has something to read.
     bool hasSpawner = false;
-    bool replacementBody = false; ///< C1-5: a `ReplaceWith$ <DB$>` body is being checked: Defined$ ReplacedPlayer names
+    bool replacementBody = false; ///< A `ReplaceWith$ <DB$>` body is being checked: Defined$ ReplacedPlayer names
                                   ///< the replaced player
 };
 
@@ -186,7 +186,7 @@ class CountExpr;
 /// Every trigger value @p expr reads is one the trigger's event fills (@p scope).
 bool triggerValuesReadable(const CountExpr &expr, const TriggerScope &scope);
 
-/// review-G6-L3: how the resolver plans a link's UnlessCost$ (the late markers are its own records, not params).
+/// How the resolver plans a link's UnlessCost$ (the late markers are its own records, not params).
 enum class LateUnless
 {
     No,       // judged as written
@@ -335,7 +335,7 @@ bool isPlayerProtectionPump(const ScriptAbility &ability);
 /// that keyword for the duration. A separate helper, so protection (which also stops damage) is not widened.
 bool isPlayerKeywordPump(const ScriptAbility &ability);
 
-/// DR2c: the effects whose resolver reads `Defined$ Targeted` / `ParentTarget` as the player an earlier targeting link
+/// The effects whose resolver reads `Defined$ Targeted` / `ParentTarget` as the player an earlier targeting link
 /// of the chain chose (and `TargetedController` as the controller of the card it chose). The rules check and the
 /// server resolver both read this one table, so a form is never supported on one side only.
 const QSet<QString> &playerDefinedApis();
@@ -362,7 +362,7 @@ namespace detail
 /// Whether @p ability carries only @p keys and ignored parameters.
 bool onlyKeys(const ScriptAbility &ability, const QSet<QString> &keys);
 
-/// RX1/D3: whether @p svarValue is exactly `DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile`,
+/// Whether @p svarValue is exactly `DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile`,
 /// the tail that exiles a once-only Effect itself.
 bool isSelfExileTail(const QString &svarValue);
 
@@ -409,7 +409,7 @@ struct ActivationRestriction
     /// `ActivationAfterBlockers$ True`: only during combat after blockers are declared, so only in a combat that has
     /// attackers, from the declare blockers step to the end of combat (the server's phaseRefusal checks it).
     bool afterBlockers = false;
-    /// I6: who may activate it, from `Activator$`. Effects read "you" as the player who activated, so the form only
+    /// Who may activate it, from `Activator$`. Effects read "you" as the player who activated, so the form only
     /// decides permission; the cost and the effect are the activator's.
     enum class Activator
     {

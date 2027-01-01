@@ -514,7 +514,7 @@ TEST_F(CounterDefinedTest, SupportCheck)
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ Equipped | CounterType$ P1P1")), QStringList{});
     // What stays manual, and why.
-    // CHOSEN-STATE made Defined$ ChosenCard readable; #1989 read DelayTriggerRemembered as the remembered set.
+    // Defined$ ChosenCard is readable, and DelayTriggerRemembered reads as the remembered set.
     EXPECT_FALSE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Defined$ DelayTriggerRemembered | CounterType$ P1P1"))
                      .contains(QStringLiteral("defined:PutCounter.DelayTriggerRemembered")));
     // A Defined$ form the resolver doesn't know still stays manual.
@@ -528,7 +528,7 @@ TEST_F(CounterDefinedTest, SupportCheck)
                     .contains(QStringLiteral("counter:PutCounter.type")));
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ PutCounter | Choices$ Creature.YouCtrl | Defined$ Self | CounterType$ P1P1"))
                     .contains(QStringLiteral("param:PutCounter.Choices-with-subject")));
-    // H8: a ConditionDefined$ with no ConditionPresent$ / ConditionCompare$ / ConditionZone$ gates nothing in Forge,
+    // A ConditionDefined$ with no ConditionPresent$ / ConditionCompare$ / ConditionZone$ gates nothing in Forge,
     // so it no longer refuses the link.
     EXPECT_FALSE(checkAbilityLink(
                      ScriptAbility::parse(
@@ -862,7 +862,7 @@ TEST_F(CounterDefinedTest, RealScriptsAreSupportedWhenTheCardsFolderIsSet)
         ASSERT_TRUE(file.open(QIODevice::ReadOnly)) << path;
         server.library.addScript(QString::fromLatin1(path), QString::fromUtf8(file.readAll()));
     }
-    // Adapt: the activated ability is supported (the counter-added trigger is another slice's mode).
+    // Adapt: the activated ability is supported (the counter-added trigger is a different mode).
     const auto shark = server.library.find(QStringLiteral("Sharktocrab")).script;
     ASSERT_NE(shark, nullptr);
     const rules::FaceSupport sharkSupport = rules::checkSupport(shark->faces.first());

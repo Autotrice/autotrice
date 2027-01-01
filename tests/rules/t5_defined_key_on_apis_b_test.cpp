@@ -1,4 +1,4 @@
-// t5a-defined-key-on-apis-b: the player-, card- and source-valued parameters that were missing from an API's
+// The player-, card- and source-valued parameters beyond an API's
 // parameter set (DefinedPlayer, DefinedKW, RememberedOwner/Controller, ...) are read where the server resolves them,
 // and stay manual where it does not. Scripts are made-up cards (Forge's own scripts are never copied here).
 
@@ -104,7 +104,7 @@ TEST(T5DefinedKeyOnApisB, DefinedPlayerYouRestatesTheMoverOnDefinedMoves)
               QStringList{"param:ChangeZone.DefinedPlayer"});
 }
 
-// The forms the server does not read stay manual with their reason, so a later slice can pick them up.
+// The forms the server does not read stay manual with their reason.
 TEST(T5DefinedKeyOnApisB, FormsTheServerDoesNotReadStayManual)
 {
     // DamageSource$: the event's source needs a damage trigger, and the imprinted card needs a link that imprints one.
@@ -134,8 +134,8 @@ TEST(T5DefinedKeyOnApisB, FormsTheServerDoesNotReadStayManual)
     EXPECT_TRUE(spell("ChangeZone | ChooseFromDefined$ TopHalfOfLibrary | Shuffle$ True | Origin$ Library | "
                       "ChangeNum$ 1 | Destination$ Hand | ChangeType$ Card")
                     .contains("param:ChangeZone.ChooseFromDefined"));
-    // Manifest's DefinedPlayer$ is the caster, the opponents/every player, an earlier target's controller or (since
-    // #3795) the players holding a card the source exiled, but not those holding two or more.
+    // Manifest's DefinedPlayer$ is the caster, the opponents/every player, an earlier target's controller or
+    // the players holding a card the source exiled, but not those holding two or more.
     EXPECT_TRUE(spell("ManifestDread | DefinedPlayer$ Player.HasCardsInExile_Card.ExiledWithSource_GE2")
                     .contains("param:ManifestDread.DefinedPlayer"));
     // Or this link's own player targets, but not on ManifestDread, and not some other player beside them.

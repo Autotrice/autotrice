@@ -30,7 +30,7 @@ struct UnlessSpec
         Triggering, ///< the player the trigger event is about (TriggeredCardController, TriggeredPlayer)
         Targeted,   ///< the controller of the link's own target (UnlessPayer$ TargetedController; Counter's default)
         Any,        ///< UnlessPayer$ Player: any player may pay, asked in turn order; mana costs only
-        /// L1a: any other player form `Defined$` reads (PlayerSpec): Remembered, Opponent, ChosenPlayer, Enchanted*,
+        /// Any other player form `Defined$` reads (PlayerSpec): Remembered, Opponent, ChosenPlayer, Enchanted*,
         /// Triggered* ... The server resolves it with definedresolver::resolvePlayers; several players are asked in
         /// turn order until one pays.
         Defined
@@ -56,10 +56,10 @@ struct UnlessSpec
     Payer payer = Payer::You;
     bool activator = false; ///< UnlessPayer$ TriggeredActivator: only a SpellCast trigger knows the caster
     bool switched = false;  ///< UnlessSwitched$ True: the effect happens only when the payer pays
-    /// G9a: the link came from fromTriggerCost(): a trigger's or chapter's own `Cost$`. Declining stops the whole
+    /// The link came from fromTriggerCost(): a trigger's or chapter's own `Cost$`. Declining stops the whole
     /// chain, SubAbility links included.
     bool stopsChain = false;
-    /// S3a2: `UnlessResolveSubs$ WhenPaid|WhenNotPaid`: the SubAbility$ chain runs only after the payer paid (or
+    /// `UnlessResolveSubs$ WhenPaid|WhenNotPaid`: the SubAbility$ chain runs only after the payer paid (or
     /// declined). `Always` (the default) runs it either way.
     enum class SubsRun
     {
@@ -78,21 +78,21 @@ struct UnlessSpec
     /// UnlessPayer$ as written (`You` when none), the Defined$ of paymentLink().
     QString payerText;
     /// The cost is one non-mana part (`Discard<N/V>`, `Sac<N/V>`, `PayLife<N>`, `DamageYou<N>`, and for
-    /// UNLESS-W24-6 `SubCounter<N/T>`, `AddCounter<N/T[/where]>`, `Return<N/V>`, `ExileFromGrave<N/V>`) with a
+    /// `SubCounter<N/T>`, `AddCounter<N/T[/where]>`, `Return<N/V>`, `ExileFromGrave<N/V>`) with a
     /// literal amount (or an SVar one) and no mana, plus `Reveal<N/V>` and `tapXType<N/V>`. The payer pays it through
     /// paymentLink(), which the resolver runs before the effect.
     bool hasPart = false;
     CostPart part;
-    /// G9b: a trigger's `Mandatory <part>`: the payer is not asked when they can pay, and pays.
+    /// A trigger's `Mandatory <part>`: the payer is not asked when they can pay, and pays.
     bool mandatory = false;
-    /// G9c: a cost of several parts. `part` is the first non-mana part, `extraParts` the rest in cost order; `cost`
+    /// A cost of several parts. `part` is the first non-mana part, `extraParts` the rest in cost order; `cost`
     /// then holds only the mana (`hasMana`), so one question covers the whole cost and every piece is paid or none.
     QList<CostPart> extraParts;
     bool hasMana = false;
-    /// G9c: the SVar of a free X (`SVar:X:Count$xPaid`) in the cost: the payer picks it when asked, up to what they
+    /// The SVar of a free X (`SVar:X:Count$xPaid`) in the cost: the payer picks it when asked, up to what they
     /// can pay, and the effect then reads it as the paid X. Empty when the cost has none.
     QString xText;
-    /// t6-cost-trigger: the trigger root cost has an X mana shard (`Cost$ X R`) that is the paid X the payer announces
+    /// The trigger root cost has an X mana shard (`Cost$ X R`) that is the paid X the payer announces
     /// (`SVar:X:Count$xPaid`). The mana is priced with that X once the payer has chosen it.
     bool manaX = false;
     /// The trigger root cost repeats a mana part `Mana<..\NumTimes>` and the link says `Announce$ NumTimes`:
@@ -105,13 +105,13 @@ struct UnlessSpec
     /// the {N} mana alone; the server lowers it by the permanents the payer taps. Zero for every other cost.
     int waterbend = 0;
 
-    /// G9c: every non-mana part, `part` first. Empty without hasPart.
+    /// Every non-mana part, `part` first. Empty without hasPart.
     [[nodiscard]] QList<CostPart> allParts() const;
 
-    /// G9c: the part's amount is an SVar (`X`, `Y`), worked out when the unless is planned, not a literal number.
+    /// The part's amount is an SVar (`X`, `Y`), worked out when the unless is planned, not a literal number.
     [[nodiscard]] static bool isVariableAmount(const CostPart &part);
 
-    /// S3a2: whether the SubAbility$ chain after this link runs once the payer @p paid or declined.
+    /// Whether the SubAbility$ chain after this link runs once the payer @p paid or declined.
     [[nodiscard]] bool subsRunWhen(bool paid) const
     {
         return resolveSubs == SubsRun::Always || (resolveSubs == SubsRun::WhenPaid) == paid;
@@ -132,7 +132,7 @@ struct UnlessSpec
     /// Defined$ payerText), so its picks, moves and undo are the effect handlers' own. Invalid without hasPart.
     [[nodiscard]] ScriptAbility paymentLink() const;
 
-    /// G9c: one link per part, in cost order (see paymentLink()). A part whose amount is below one pays nothing.
+    /// One link per part, in cost order (see paymentLink()). A part whose amount is below one pays nothing.
     /// With @p payerId >= 0 (a Defined payer), every link names that one player (`RepeatEachPlayer:<id>`) instead of
     /// payerText, so a payer who is one of several only pays and picks their own cards.
     /// Which of a Forage part's two payments the links make (the payer's pick; the default is the Food).
@@ -146,7 +146,7 @@ struct UnlessSpec
     /// The cost has a Forage part (the payer picks one of two payments).
     [[nodiscard]] bool hasForage() const;
 
-    /// How a prompt names part (`discard a card`, `sacrifice 2 Creature`, `pay 3 life`). G9c: every
+    /// How a prompt names part (`discard a card`, `sacrifice 2 Creature`, `pay 3 life`). Every
     /// part, joined with `, `.
     [[nodiscard]] QString partText() const;
 
@@ -158,7 +158,7 @@ struct UnlessSpec
     /// @p link without UnlessCost$, UnlessPayer$, UnlessSwitched$ and UnlessResolveSubs$.
     static ScriptAbility stripped(const ScriptAbility &link);
 
-    /// G9a: Forge's "you may pay <cost>. If you do, <the whole chain>" for the root link of a trigger or Saga chapter
+    /// Forge's "you may pay <cost>. If you do, <the whole chain>" for the root link of a trigger or Saga chapter
     /// (`AB$ <api> | Cost$ <cost> | ...`). Returns the link without Cost$ and with `UnlessCost$ <cost> | UnlessPayer$
     /// You | UnlessSwitched$ True | UnlessTriggerCost$ <cost>`, so the Unless prompt, pool payment, paymentLink() and
     /// undo charge it. A link that is not `AB$`, or has no cost (or `0`), comes back unchanged apart from a dropped
@@ -166,7 +166,7 @@ struct UnlessSpec
     static ScriptAbility fromTriggerCost(const ScriptAbility &link);
 };
 
-/// t5b-cost-trigger: a cost selector naming the trigger event's source object(s) (`Card.TriggeredSource`). The payment
+/// A cost selector naming the trigger event's source object(s) (`Card.TriggeredSource`). The payment
 /// link hands them to the handler, which resolves them from the offer's record; the server makes such a cost payable
 /// only while the source is still the same object, on the battlefield and controlled by the payer
 /// (server_unless_cost.h).

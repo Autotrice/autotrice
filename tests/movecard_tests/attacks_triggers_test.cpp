@@ -579,7 +579,7 @@ TEST_F(AttackerPumpTest, TriggeredAttackerThatLeftBeforeResolveIsNotPumped)
     EXPECT_EQ(game->eotSummaryOf(players[0]->getPlayerId(), samurai->getId()), "") << "nothing was pumped";
 }
 
-// S2 / MINIGAMES-2 (param:Clash.Defined): Clash's Defined$ TriggeredDefendingPlayer clashes with the
+// param:Clash.Defined: Clash's Defined$ TriggeredDefendingPlayer clashes with the
 // attacked player, not the bystander third player.
 TEST_F(AttacksTriggersTest, DefinedTriggeredDefendingPlayerClashesWithTheAttackedPlayerOnly)
 {

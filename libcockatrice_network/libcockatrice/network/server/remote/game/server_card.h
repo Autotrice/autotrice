@@ -428,7 +428,7 @@ struct CardRulesState
     /// The player a ChoosePlayer link (an ETB `Cursed Rack` choice) picked for this permanent; statics read it as
     /// `Player.Chosen`. -1 = none. Z: any reset (resetPermanent); R: no; U: yes (whole struct).
     int chosenPlayerId = -1;
-    /// E6: the card name a NameCard effect chose for this permanent. Z: any reset except onto the stack; R: chosen
+    /// The card name a NameCard effect chose for this permanent. Z: any reset except onto the stack; R: chosen
     /// (summary); U: yes.
     QString chosenName;
     /// Hidden agenda: the chosen name is kept from the card's summary sent to the players. Z: with chosenName.
@@ -453,11 +453,11 @@ struct CardRulesState
     /// re-plan reuses the draw; cleared when the choice is committed. Z: any zone change and any reset; R: no; U: not
     /// needed (not state).
     std::optional<int> pendingEnterDraw;
-    /// E3: the mode a GenericChoice with `SetChosenMode$ True` recorded, as it entered or by a resolving ability
+    /// The mode a GenericChoice with `SetChosenMode$ True` recorded, as it entered or by a resolving ability
     /// (statics and triggers read `ChosenMode<Name>`).
     /// Z: any reset except onto the stack; R: no; U: yes (the ChosenModeRecord step restores it).
     QString chosenMode;
-    /// E3: Soulbond pair state: the creature this one is paired with (identity record, so a partner that left is
+    /// Soulbond pair state: the creature this one is paired with (identity record, so a partner that left is
     /// no longer paired). Z: any reset; R: no; U: yes (whole-struct snapshot; the pairing step undoes it).
     RememberedObject pairedWith;
     /// The modes this permanent's `Charm` abilities with `ChoiceRestriction$` chose ("choose one
@@ -481,20 +481,20 @@ struct CardRulesState
     QList<CharmPick> charmPicks;
     /// The cards a ChooseCard of this permanent chose and the cards imprinted on it. Objects, not ids.
     /// Z: any reset; R: no; U: yes.
-    /// F3-1: identity records (RememberedObject), taken when the card was chosen / imprinted. An imprinted card that
+    /// Identity records (RememberedObject), taken when the card was chosen / imprinted. An imprinted card that
     /// changed zone since is a new object and no longer imprinted; a chosen one is still read after its own move.
     QList<RememberedObject> chosenCards;
     QList<RememberedObject> imprintedCards;
-    /// F3-3: cards and players this permanent remembers between resolves. Z: any reset (resetPermanent); R: no;
+    /// Cards and players this permanent remembers between resolves. Z: any reset (resetPermanent); R: no;
     /// U: yes (whole struct). Phasing keeps them. rememberedKnown is false when nothing automated wrote the memory
     /// or a write was missed: "nothing remembered" and "unknown" are different answers, and the second must refuse.
     QList<RememberedObject> rememberedCards;
     QList<int> rememberedPlayers;
     bool rememberedKnown = false;
-    /// F3-4: a chain that remembers was refused (a player resolved it by hand) since this permanent entered, so what it
+    /// A chain that remembers was refused (a player resolved it by hand) since this permanent entered, so what it
     /// remembers can never be known again. Z: any reset; R: no; U: yes (whole struct).
     bool rememberedMissed = false;
-    /// F3-6: what this permanent remembered and imprinted when it left the battlefield, one record per leaving (the
+    /// What this permanent remembered and imprinted when it left the battlefield, one record per leaving (the
     /// zoneChanges the leaving event ran at), newest last, so a leaves-the-battlefield trigger reads the memory of
     /// its own leaving even after the card returned and left again. Only a leaving with something to read, or a known
     /// empty memory, is kept. Z: appended by the reset, never cleared by it; R: no; U: yes (whole struct).
@@ -533,7 +533,7 @@ struct CardRulesState
     /// castFromZone (cleared on any move off the stack, reset on a new cast); R: no (server-only); U: yes
     /// (whole-struct snapshot).
     int castInOwnMainPhase = -1;
-    /// CAST-OPTION, server-only: the cast option chosen for this spell (the key `castOptionsFor` listed: "normal",
+    /// Server-only: the cast option chosen for this spell (the key `castOptionsFor` listed: "normal",
     /// "alt:0", "granted-alt:0", "kw:Flashback:0", "perm:...", "cleave"). Set when a cast route puts the spell on the
     /// stack and replaced by the option CostPayer actually prices. `castOptionExilesOnLeave` and
     /// `castOptionLeaveReason` are the stack-leave decision of that option (Flashback, Harmonize, Jump-start,
@@ -543,47 +543,47 @@ struct CardRulesState
     QString castOption;
     bool castOptionExilesOnLeave = false;
     QString castOptionLeaveReason;
-    /// KW-MADNESS (CR 702.35), server-only: 1 while the card sits in exile after a discard waiting for its owner to
+    /// CR 702.35, server-only: 1 while the card sits in exile after a discard waiting for its owner to
     /// choose whether to cast it for its madness cost; 2 while it is on the stack cast that way (priced at the madness
     /// cost). Z: Pending on any zone change, Cast on any move off the stack; R: no (server-only, the open prompt is the
     /// client-visible part); U: yes (whole-struct snapshot; the discard undo also closes the prompt).
     int madness = 0;
-    /// KW-FORETELL, server-only: the game's turn epoch in which this card was foretold (CR 702.143: put face down in
+    /// Server-only: the game's turn epoch in which this card was foretold (CR 702.143: put face down in
     /// exile from its owner's hand), -1 when it was not. Read when the card is cast from exile, which prices it with
     /// its foretell cost on a later turn. Z: cleared on any zone change except exile -> stack (the spell stays foretold
     /// while it is cast); R: no (server-only; the face-down card is all a client sees); U: yes (whole-struct snapshot).
     int foretoldEpoch = -1;
-    /// KW-FORETELL, server-only: the foretell cost a hand grant gave the card when it was foretold (Dream Devourer:
+    /// Server-only: the foretell cost a hand grant gave the card when it was foretold (Dream Devourer:
     /// its mana cost reduced by {2}), empty when the printed face carries the keyword. Stored because the granting
     /// permanent may be gone when the card is cast. Z: cleared with foretoldEpoch; R: no; U: yes (whole-struct
     /// snapshot).
     QString foretoldGrantedCost;
-    /// KW-PLOT, server-only: the game's turn epoch in which this card was plotted (CR 702.170: exiled face up from its
+    /// Server-only: the game's turn epoch in which this card was plotted (CR 702.170: exiled face up from its
     /// owner's hand by the plot special action, or given Plotted), -1 when it was not. Read when the card is cast from
     /// exile: on a later turn it is cast without paying its mana cost. Z: cleared on any zone change except exile ->
     /// stack (the spell stays plotted while it is cast); R: no; U: yes (whole-struct snapshot).
     int plottedEpoch = -1;
-    /// KW-CLOAK (CR 701.58), server-only: this card was put onto the battlefield face down by `DB$ Cloak`, so it is a
+    /// CR 701.58, server-only: this card was put onto the battlefield face down by `DB$ Cloak`, so it is a
     /// 2/2 creature and its controller may turn it face up for its mana cost if it is a creature card. Its ward {2}
     /// is read where a face-down permanent's keywords are. A manual face-down flip clears it. Read only while
     /// the card is face down; a turn-face-up leaves it set so undoing that flip brings the state back. Z: any reset (a
     /// new object is not cloaked); R: no (the face-down card is all a client sees); U: yes (whole-struct snapshot).
     bool cloaked = false;
-    /// KW-SUSPEND, server-only: the id of the player who cast this card with suspend (CR 702.62e: the creature has
+    /// Server-only: the id of the player who cast this card with suspend (CR 702.62e: the creature has
     /// haste while that player controls it), -1 otherwise. Set by the suspend Play once the card is on the stack. Z:
     /// cleared on any zone change except stack -> battlefield; R: no (server-only; grantedKeywordsOf recomputes haste
     /// for the client from the board); U: yes (whole-struct snapshot; the Play undo moves the card back, which clears
     /// it).
     int suspendCastBy = -1;
-    /// EXILED-BY-YOU, server-only: the controller of the effect that put this card into exile (`Card.ExiledByYou`),
+    /// Server-only: the controller of the effect that put this card into exile (`Card.ExiledByYou`),
     /// -1 when none is known. Z: cleared on any zone change, then set by the move when it lands in exile; R: no; U:
     /// yes (whole-struct snapshot; the move's undo puts the card back, which clears it).
     int exiledByPlayerId = -1;
-    /// SURVEILLED-THIS-TURN, server-only: the turn-history epoch in which a Surveil put this card into the graveyard
+    /// Server-only: the turn-history epoch in which a Surveil put this card into the graveyard
     /// (`Card.surveilledThisTurn`), -1 when none. Z: cleared on any zone change, then set by the Surveil; R: no; U:
     /// yes.
     int surveilledEpoch = -1;
-    /// PLAY-REPLACE-GRAVEYARD, server-only: a Play with `ReplaceGraveyard$ Exile` cast this card, so it is exiled
+    /// Server-only: a Play with `ReplaceGraveyard$ Exile` cast this card, so it is exiled
     /// instead of going to the graveyard when it leaves the stack. Set once the card is on the stack. Z: cleared on any
     /// zone change (the resolve reads it before moving); R: no (server-only); U: yes (whole-struct snapshot; the Play
     /// undo moves the card back, which clears it).
@@ -591,15 +591,15 @@ struct CardRulesState
     /// Server-only: the spell was paid with its Escape cost, so a Harmonize or Jump-start given to the card doesn't
     /// exile it. Z: cleared on any zone change; R: no (server-only); U: yes (whole-struct snapshot).
     bool escapeCast = false;
-    /// KW-CIPHER, server-only: the spell resolved off the stack (not countered or fizzled), set just before the move
+    /// Server-only: the spell resolved off the stack (not countered or fizzled), set just before the move
     /// off the stack so the ZoneChanged event records it. Z: cleared on any zone change; R: no (server-only); U: yes
     /// (whole-struct snapshot; undoing the resolve restores the pre-resolve false).
     bool spellResolved = false;
-    /// KW-ETBCOUNTER, server-only: the zone the permanent was cast from, kept while it is on the battlefield after
+    /// Server-only: the zone the permanent was cast from, kept while it is on the battlefield after
     /// resolving from the stack (empty: it was not cast, e.g. put onto the battlefield). Z: set on stack -> battlefield
     /// from castFromZone, cleared on any other zone change; R: no (server-only); U: yes (whole-struct snapshot).
     QString enteredCastFrom;
-    /// KW-CHORUS, server-only: the counts announced while casting, kept while the permanent is on the battlefield after
+    /// Server-only: the counts announced while casting, kept while the permanent is on the battlefield after
     /// resolving (the "additional +1/+1 counters" paid for with Chorus of the Conclave's extra cost sit past the face's
     /// own announced costs). Z: set on stack -> battlefield, cleared on any other zone change; R: no; U: yes.
     QList<int> enteredAnnouncedCounts;
@@ -625,19 +625,19 @@ struct CardRulesState
     /// (CR 702.47). Z, R, U as splicedCardIds.
     QStringList splicedCardNames;
     bool spliceChosen = false;
-    /// ALT-S2, server-only: the permanent came back with Unearth. Z: on any move off the battlefield; R: no; U: yes.
+    /// Server-only: the permanent came back with Unearth. Z: on any move off the battlefield; R: no; U: yes.
     bool unearthed = false;
-    /// X-PAID, server-only: the X CostPayer charged (-1: none). Z: on a move onto a stack from elsewhere and on a move
+    /// Server-only: the X CostPayer charged (-1: none). Z: on a move onto a stack from elsewhere and on a move
     /// to any zone other than the stack and the battlefield; R: no; U: yes.
     int xPaid = -1;
-    /// COST-COUNTERS-REMOVED, server-only: the counters a `SubCounter<All/TYPE>` activation cost took off the source
+    /// Server-only: the counters a `SubCounter<All/TYPE>` activation cost took off the source
     /// (-1: none or paid by hand). Z, R, U as xPaid.
     int costCountersRemoved = -1;
-    /// COST-ROLL-X, server-only: the die a `RollDice<1/SIDES/NAME>` activation cost rolled, stored as the ability's
+    /// Server-only: the die a `RollDice<1/SIDES/NAME>` activation cost rolled, stored as the ability's
     /// SVar `costRollName` (-1: none or paid by hand, so the amount that reads it stays manual). Z, R, U as xPaid.
     int costRollResult = -1;
     QString costRollName;
-    /// K-TAIL, server-only: the mana CostPayer spent to cast it, one count per type in `WUBRGC` order (empty: unknown,
+    /// Server-only: the mana CostPayer spent to cast it, one count per type in `WUBRGC` order (empty: unknown,
     /// a manual cast or no cast). Read by Converge, CastTotalManaSpent and Adamant. Z, R as xPaid; U: yes (whole-struct
     /// snapshot, and undoing the PayCost clears it).
     QList<int> manaSpent;
@@ -663,40 +663,40 @@ struct CardRulesState
     /// The alternative-cost kind CostPayer charged (`Prowl`, `Sneak`, `Spectacle`, `Mayhem`, ...), empty for the
     /// printed cost or when no payment was recorded. Z, R, U as altCostPaid.
     QString altCostKind;
-    /// ALT-S3, server-only: times CostPayer charged the kicker (-1: unknown) and whether it charged Buyback. Z, R, U
+    /// Server-only: times CostPayer charged the kicker (-1: unknown) and whether it charged Buyback. Z, R, U
     /// as xPaid.
     int timesKicked = -1;
     /// REPLICATE, server-only: times CostPayer charged the replicate cost (-1: unknown). Kept apart from timesKicked so
     /// a replicated spell is never "kicked". Z, R, U as timesKicked.
     int timesReplicated = -1;
-    /// PSEUDO-KICKER, server-only: times CostPayer charged the repeated additional cost (-1: unknown). Kept apart from
+    /// Server-only: times CostPayer charged the repeated additional cost (-1: unknown). Kept apart from
     /// timesKicked so such a spell is never "kicked". Z, R, U as timesKicked; copied by a copied spell (707.10).
     int timesCostRepeated = -1;
-    /// STATIC-OPTIONAL-COST, server-only: the caster's answer, asked as the spell resolves, to whether its optional
+    /// Server-only: the caster's answer, asked as the spell resolves, to whether its optional
     /// additional cost was paid (-1: not asked, 0: no, 1: yes). Z, R as timesKicked; U: whole-struct snapshot.
     int optionalCostPaid = -1;
-    /// KW-BARGAIN / CASUALTY / CONSPIRE, server-only: whether the optional sacrifice (Conspire: the tap) was paid (-1:
+    /// Server-only: whether the optional sacrifice (Conspire: the tap) was paid (-1:
     /// not known, 0: no, 1: yes). Yes only once CostPayer made it, or the caster said so as the spell resolved; an
     /// answer "pay" that isn't paid yet is only in extraCostChoice. Z, R as timesKicked; U: whole-struct snapshot, and
     /// the payment's undo.
     int bargained = -1;
-    /// KW-TEAMWORK, server-only: whether the teamwork additional cost (tap creatures) was paid (-1: not known, 0: no,
+    /// Server-only: whether the teamwork additional cost (tap creatures) was paid (-1: not known, 0: no,
     /// 1: yes), recorded as bargained is. Z, R, U as bargained.
     int teamwork = -1;
     /// GIFT, server-only: who the caster promised the gift to when CostPayer asked (-2: unknown, a manual cast; -1: no
     /// gift; otherwise the opponent's player id). Z, R, U as timesKicked; copied by a copied spell (707.10).
     int giftPromisedTo = -2;
-    /// DICE-AND-COINS, server-only, on the resolving spell or ability: the results the planner already rolled for it,
+    /// Server-only, on the resolving spell or ability: the results the planner already rolled for it,
     /// by roll number, so planning again after a prompt answer keeps them instead of re-rolling. Z: any zone change; R:
     /// no (server-only, the roll is announced when the effect runs); U: nothing to undo (undo never rolls, and the
     /// spell has left the stack).
     QMap<int, int> rolledResults;
-    /// DICE-AND-COINS (`RollDice | StoreResults$ True`, Centaur of Attention): the dice results stored on this
+    /// `RollDice | StoreResults$ True` (Centaur of Attention): the dice results stored on this
     /// permanent, in roll order; `Count$MaxSameStoredRolls` reads them. Z: any zone change (a card that leaves, or
     /// flickers, keeps nothing); R: no (read by the static P/T it feeds); U: the dice handler's undo step restores the
     /// list the roll replaced.
     QList<int> storedDice;
-    /// RANDOM-PICKS, server-only, on the resolving spell or ability: the options each `NumRandomChoices$` offer showed,
+    /// Server-only, on the resolving spell or ability: the options each `NumRandomChoices$` offer showed,
     /// by offer number, so planning again after a prompt answer offers the same subset (the answer still fits). Z: any
     /// zone change; R: no (server-only, the offer is shown when the effect runs); U: nothing to undo.
     QList<QStringList> randomChoiceOffers;
@@ -707,50 +707,50 @@ struct CardRulesState
     /// `known` false). Z: any zone change; R: no; U: yes (the resolve record keeps it beside the count).
     QList<VanishedTarget> vanishedFacts;
     bool buybackPaid = false;
-    /// KW-EVOKE, server-only: CostPayer charged the card's evoke cost (CR 702.74), so its enters trigger sacrifices it.
+    /// Server-only: CostPayer charged the card's evoke cost (CR 702.74), so its enters trigger sacrifices it.
     /// Z, R, U as buybackPaid (set by the payment, cleared by its undo); read while the card is on the stack or
     /// battlefield.
     bool evoked = false;
-    /// KW-SURGE, server-only: CostPayer charged the card's surge cost (CR 702.117), so `Condition$ Surge` links run.
+    /// Server-only: CostPayer charged the card's surge cost (CR 702.117), so `Condition$ Surge` links run.
     /// Z, R, U as evoked.
     bool surged = false;
-    /// KW-BLITZ, server-only: CostPayer charged the card's blitz cost (CR 702.152), so its haste, dies-draw and
+    /// Server-only: CostPayer charged the card's blitz cost (CR 702.152), so its haste, dies-draw and
     /// end-step sacrifice riders run. Z, R, U as evoked.
     bool blitzed = false;
-    /// KW-MAYFLASHSAC, server-only: the cast used `K:MayFlashSac` for its flash (it needed flash and nothing else gave
+    /// Server-only: the cast used `K:MayFlashSac` for its flash (it needed flash and nothing else gave
     /// it), so the permanent it becomes is sacrificed at the next end step. Z, R, U as evoked.
     bool mayFlashSacrificed = false;
-    /// KW-PROTOTYPE, server-only: CostPayer charged the card's prototype cost (CR 702.160), so on the stack and the
+    /// Server-only: CostPayer charged the card's prototype cost (CR 702.160), so on the stack and the
     /// battlefield its mana cost, colour and P/T are the prototype's (CR 718.3b). Z, R, U as evoked.
     bool prototyped = false;
-    /// KW-DASH, server-only: CostPayer charged the card's dash cost (CR 702.109), so its haste and return to hand
+    /// Server-only: CostPayer charged the card's dash cost (CR 702.109), so its haste and return to hand
     /// apply. Z, R, U as evoked.
     bool dashed = false;
-    /// KW-IMPENDING, server-only: CostPayer charged the card's impending cost (CR 702.176), so it enters with time
+    /// Server-only: CostPayer charged the card's impending cost (CR 702.176), so it enters with time
     /// counters and is not a creature while it has one. Z, R, U as evoked; kept on the battlefield.
     bool impended = false;
-    /// KW-BESTOW, server-only: CostPayer charged the card's bestow cost (CR 702.103), so it is an Aura spell with
+    /// Server-only: CostPayer charged the card's bestow cost (CR 702.103), so it is an Aura spell with
     /// enchant creature and, once attached, an Aura permanent. Cleared when it is unattached (it is a creature again)
     /// and when it leaves the stack or battlefield. Z, R, U as evoked.
     bool bestowed = false;
-    /// KW-WARP, server-only: CostPayer charged the card's warp cost (CR 702.185), so it is exiled at the next end step.
+    /// Server-only: CostPayer charged the card's warp cost (CR 702.185), so it is exiled at the next end step.
     /// Z, R, U as evoked.
     bool warped = false;
-    /// KW-WEBSLINGING, server-only: CostPayer charged the card's web-slinging cost. Z, R, U as evoked.
+    /// Server-only: CostPayer charged the card's web-slinging cost. Z, R, U as evoked.
     bool webSlinged = false;
-    /// KW-OVERLOAD, server-only: CostPayer charged the card's overload cost (CR 702.96), so it resolves its "each"
+    /// Server-only: CostPayer charged the card's overload cost (CR 702.96), so it resolves its "each"
     /// text. Z, R, U as evoked.
     bool overloaded = false;
-    /// KW-MUTATE, server-only: CostPayer charged the card's mutate cost (CR 702.140), so it merges with its target
+    /// Server-only: CostPayer charged the card's mutate cost (CR 702.140), so it merges with its target
     /// as it resolves. Z, R, U as evoked.
     bool mutateCast = false;
-    /// COST-PAID-LKI, server-only, on an ability token: the permanents its cost sacrificed and the cards it discarded,
+    /// Server-only, on an ability token: the permanents its cost sacrificed and the cards it discarded,
     /// as they were when the cost was paid (`Sacrificed$CardPower`, `Discarded$CardManaCost`). Empty/unset: the server
     /// did not pay that part. Z: same as xPaid (a new stack entry, or a move to any zone but the stack and the
     /// battlefield); R: no (server-only, nothing the client shows); U: yes (undoing the PayCost clears them).
     std::optional<QList<rules::CardFacts>> paidSacrificed;
     std::optional<QList<rules::CardFacts>> paidDiscarded;
-    /// COMBAT-SAC-SOURCE, server-only, on an ability token: the source's block relations copied before a cost
+    /// Server-only, on an ability token: the source's block relations copied before a cost
     /// sacrificed it, so a target check after it left the battlefield reads them like a live combat entry. Z:
     /// cleared when the token leaves the stack; R: no (server-only); U: yes (whole-struct snapshot).
     std::optional<CombatBlockSnapshot> combatBlockSnapshot;
@@ -779,19 +779,19 @@ struct CardRulesState
     /// The cards an ExileFromGrave / Exile cost exiled, as objects, so `Defined$ Exiled` names them (Forge's
     /// spelling of the cost-exiled card). Z, R, U: as paidSacrificed.
     QList<RememberedObject> paidExiledObjects;
-    /// PW-LOYALTY, server-only: the game's turn epoch when a loyalty cost was last paid (-1: never). Z: when the
+    /// Server-only: the game's turn epoch when a loyalty cost was last paid (-1: never). Z: when the
     /// permanent enters the battlefield (resetOnEnterBattlefield, automated games only); R: no; U: yes.
     int loyaltyPaidEpoch = -1;
     /// NumLoyaltyAct: loyalty abilities activated from this permanent in turn loyaltyPaidEpoch (a card may
     /// activate more than one with a `Twice$` / `Additional$` static). Z, R, U: as loyaltyPaidEpoch.
     int loyaltyPaidCount = 0;
-    /// ACTIVATION-LIMIT, server-only: activations of each activated ability (by `A:` index) in the turn whose epoch is
+    /// Server-only: activations of each activated ability (by `A:` index) in the turn whose epoch is
     /// activationEpoch. Z: when the permanent enters the battlefield (automated games only); R: no; U: yes.
     int activationEpoch = -1;
     QMap<int, int> activationCounts;
     /// The epoch a count that no turn change clears is kept under (a trigger's `GameActivationLimit$`).
     static constexpr int kGameEpoch = -2;
-    /// ACTIVATION-LIMIT, server-only: the game-long counts (GameActivationLimit$), keyed like activationCounts but
+    /// Server-only: the game-long counts (GameActivationLimit$), keyed like activationCounts but
     /// kept for the whole game. Z: when the permanent enters the battlefield; R: no; U: yes.
     QMap<int, int> gameActivationCounts;
     /// On an ability token: its activation was counted against its source and not taken back yet; `resolving` is set
@@ -811,7 +811,7 @@ struct CardRulesState
     /// PHASING: "phases out until ..." (`WontPhaseInNormal$`): the untap step leaves it phased out. Z: phasing in, any
     /// move off the battlefield; R: no, the clients only see phased_out; U: no, kept live with phasedOut.
     bool phasedOutHeld = false;
-    /// PUMP-HIDDEN-KW, server-only: the card's `doesntUntap` mark was put there by "doesn't untap during its
+    /// Server-only: the card's `doesntUntap` mark was put there by "doesn't untap during its
     /// controller's next untap step", so the controller's next untap-all clears it instead of keeping it. A manual
     /// doesn't-untap toggle leaves this false. Z: any reset (resetState also clears doesntUntap itself); R: through the
     /// doesnt_untap attribute (the mark is on the card, this only says it is one-shot); U: yes (restore() with the
@@ -868,15 +868,15 @@ struct CardRulesState
     /// the battlefield; a change of control keeps it. Z: any reset and any move off the battlefield; R: no (server-only
     /// until ServerInfo_Card has a field for it); U: yes (restore() with the snapshot; the AlterAttribute step's undo).
     bool prepared = false;
-    /// t5b-attribute-flags: a Case's solved designation. It lasts while the permanent stays on the battlefield; a
+    /// A Case's solved designation. It lasts while the permanent stays on the battlefield; a
     /// change of control keeps it. Z: any reset and any move off the battlefield; R: no (server-only until
     /// ServerInfo_Card has a field for it); U: yes (restore() with the snapshot; the AlterAttribute step's undo).
     bool solved = false;
-    /// t5b-attribute-flags: the plotted designation of a card in exile. It ends when the card leaves exile (a plot
+    /// The plotted designation of a card in exile. It ends when the card leaves exile (a plot
     /// cast included). Z: any move; R: no (server-only); U: yes (restore() with the snapshot; the AlterAttribute
     /// step's undo).
     bool plotted = false;
-    /// t5b-attribute-flags: the harnessed designation of a permanent. It lasts while the permanent stays on the
+    /// The harnessed designation of a permanent. It lasts while the permanent stays on the
     /// battlefield. Z: any reset and any move off the battlefield; R: no (server-only); U: yes (restore() with the
     /// snapshot; the AlterAttribute step's undo).
     bool harnessed = false;
@@ -959,7 +959,7 @@ struct CardRulesState
     [[nodiscard]] QString chosenSummary() const;
 };
 
-/// G1a: one member of a grouped trigger offer: what the offer token shows for it while it is the current member (its
+/// One member of a grouped trigger offer: what the offer token shows for it while it is the current member (its
 /// event record, the watcher permanent that set it off, and that permanent's paid X).
 struct OfferedMember
 {
@@ -999,7 +999,7 @@ struct CardOfferState
     /// the bare `Triggered*` names read. Empty for every offer that was not spawned by one.
     TriggerEventRecord spawnerEvent;
     bool spawnerEventSet = false;
-    /// G1a: the members of a grouped trigger offer after the current one (offeredEvent and offeredTriggerSource), in
+    /// The members of a grouped trigger offer after the current one (offeredEvent and offeredTriggerSource), in
     /// the order they resolve. Empty for every other token. Z: the token (gone with it, so declining declines the
     /// group); R: no (the count is offer_count in the card info); U: yes (the resolve record names the member it took).
     QList<OfferedMember> offeredQueue;
@@ -1016,7 +1016,7 @@ struct CardOfferState
     /// chosen) tells watchers the same.
     QStringList offeredActivationKinds;
     bool offeredCantCopy = false; ///< see getOfferedCantCopy
-    /// R6a: the card that granted this ability token (a Continuous `AddAbility$`), read by `Defined$ OriginalHost`
+    /// The card that granted this ability token (a Continuous `AddAbility$`), read by `Defined$ OriginalHost`
     /// and an `OriginalHost` cost part. Null for a printed ability. Z: none (an ability token only exists on a
     /// stack); R: no; U: yes (kept with the token, like offeredTriggerSource).
     QPointer<Server_ArrowTarget> originalHost;
@@ -1102,7 +1102,7 @@ private:
     int mergedTop = 0;
 
 public:
-    /// KW-MUTATE leaving (CR 730.3): when a merged permanent leaves the battlefield every component goes to the same
+    /// Mutate leaving (CR 730.3): when a merged permanent leaves the battlefield every component goes to the same
     /// zone as its own card; this remembers them so the undo of that leave merges them back. Object state (not
     /// CardRulesState): it must survive resetOnZoneChange. Valid only while the host's zoneChanges is hostChanges + 1.
     struct DepartedMerge
@@ -1410,7 +1410,7 @@ public:
     {
         rules.prepared = value;
     }
-    /// t5b-attribute-flags: the Case is solved, the exiled card is plotted, the permanent is harnessed.
+    /// The Case is solved, the exiled card is plotted, the permanent is harnessed.
     bool isSolved() const
     {
         return rules.solved;
@@ -2455,7 +2455,7 @@ public:
     {
         rules.chosenMode = value;
     }
-    /// E3: the partner this card is paired with, or nullptr (never paired, or the partner is a new object now).
+    /// The partner this card is paired with, or nullptr (never paired, or the partner is a new object now).
     Server_Card *getPairedWith() const
     {
         return sameObject(rules.pairedWith);
@@ -2554,10 +2554,10 @@ public:
     QList<Server_Card *> getImprintedCards() const;
     void setChosenCards(const QList<Server_Card *> &cards);
     void setImprintedCards(const QList<Server_Card *> &cards);
-    /// F3-1: takes a fresh record of each of @p cards already imprinted, after a later link of the same resolve moved
+    /// Takes a fresh record of each of @p cards already imprinted, after a later link of the same resolve moved
     /// it.
     void rerecordImprintedCards(const QList<Server_Card *> &cards);
-    /// F3-3: the cards this permanent remembers that are still the objects remembered (a moved card is a new object).
+    /// The cards this permanent remembers that are still the objects remembered (a moved card is a new object).
     QList<Server_Card *> getRememberedCards() const;
     /// Every remembered object that still exists, including those that have since moved (a new object by CR 400.7).
     /// A reader that asks about the old object's history (it was cast this turn) needs them; the rest use
@@ -2572,13 +2572,13 @@ public:
     {
         return rules.rememberedPlayers;
     }
-    /// F3-3: false when the memory is unknown (never written by an automated effect, or a write was missed).
+    /// False when the memory is unknown (never written by an automated effect, or a write was missed).
     bool isRememberedKnown() const
     {
         return rules.rememberedKnown;
     }
     void setRemembered(const QList<Server_Card *> &cards, const QList<int> &players, bool known);
-    /// F3-6: what this card remembered and imprinted when it left the battlefield at zone-change count
+    /// What this card remembered and imprinted when it left the battlefield at zone-change count
     /// @p zoneChangesThen (the count its leaving event recorded); nullopt when that leaving kept nothing.
     struct DepartedView
     {
@@ -2591,12 +2591,12 @@ public:
     /// CR 608.2h: the last known power, toughness and counters this permanent had when it left the battlefield at
     /// @p zoneChangesThen (the count its leaving event recorded), or null when nothing was recorded for that leaving.
     [[nodiscard]] const CardRulesState::DepartedStats *departedStatsAt(int zoneChangesThen) const;
-    /// F3-4: true once a chain that remembers was refused since this permanent entered.
+    /// True once a chain that remembers was refused since this permanent entered.
     bool isRememberedMissed() const
     {
         return rules.rememberedMissed;
     }
-    /// F3-4: a chain that remembers was refused: the memory is unknown from now on. Changes no visible state.
+    /// A chain that remembers was refused: the memory is unknown from now on. Changes no visible state.
     void markRememberedMissed()
     {
         rules.rememberedMissed = true;
@@ -2822,7 +2822,7 @@ public:
     /// Whether anyone may be told which card this ability came from. False once the source has become a new object that
     /// is face down or in a hidden zone: its id would say which card that is.
     [[nodiscard]] bool isOfferedSourcePublic() const;
-    /// R6a: the grantor of this ability token, or nullptr (a printed ability, or one activated from an Effect).
+    /// The grantor of this ability token, or nullptr (a printed ability, or one activated from an Effect).
     Server_Card *getOriginalHost() const
     {
         return static_cast<Server_Card *>(offer().originalHost.data());
@@ -2853,7 +2853,7 @@ public:
         offerMut().spawnerEvent = event;
         offerMut().spawnerEventSet = true;
     }
-    /// G1a: how many members a trigger offer stands for (1 for an ungrouped offer).
+    /// How many members a trigger offer stands for (1 for an ungrouped offer).
     int getOfferCount() const
     {
         return 1 + int(offer().offeredQueue.size());

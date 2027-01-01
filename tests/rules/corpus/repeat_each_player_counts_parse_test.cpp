@@ -39,7 +39,7 @@ QString countOf(const QString &x, const QString &sub = kLose)
 TEST(RepeatEachPlayerCounts, TheIterationPlayerBecomesTheTargetedPlayer)
 {
     EXPECT_EQ(countOf("Count$Valid Creature.RememberedPlayerCtrl"), "Count$Valid Creature.TargetedPlayerCtrl");
-    // #2200 rewrites the words in place instead of moving the player word last.
+    // The words are rewritten in place; the player word is not moved last.
     EXPECT_EQ(countOf("Count$Valid Creature.RememberedPlayerCtrl+tapped/Times.2"),
               "Count$Valid Creature.TargetedPlayerCtrl+tapped/Times.2");
     EXPECT_EQ(countOf("Count$Valid Land.RememberedPlayerCtrl,Creature.nonGod+RememberedPlayerCtrl"),
@@ -110,7 +110,7 @@ TEST(RepeatEachPlayerCounts, OtherCountsAreRefused)
     // one; the count's board carries the targeted player's id, so the resolver can judge the attack.
     EXPECT_EQ(countOf("Count$Valid Creature.attacking RememberedPlayer"),
               "Count$Valid Creature.attacking TargetedPlayer");
-    // #2200 measures a ConditionCheckSVar$ count per iteration too; a key outside the amount table is still refused.
+    // A ConditionCheckSVar$ count is measured per iteration too; a key outside the amount table is still refused.
     EXPECT_EQ(countOf("Count$Valid Creature.RememberedPlayerCtrl",
                       "DB$ LoseLife | Defined$ Remembered | LifeAmount$ 1 | ConditionCheckSVar$ X"),
               "Count$Valid Creature.TargetedPlayerCtrl");
@@ -140,8 +140,8 @@ TEST(RepeatEachPlayerCounts, AnEarlierIterationMayNotChangeTheCount)
     EXPECT_FALSE(planFor("DB$ Sacrifice | Defined$ Remembered | Amount$ 1 | SacValid$ Creature | SubAbility$ DBB",
                          creatures, {{"DBB", kLose}})
                      .isSupported());
-    // Life may feed a static that grants flying, unless all the damage is dealt at once after the loop. (#2239 lets a
-    // pass write its own player's board, so the damage goes to a player the iteration doesn't name.)
+    // Life may feed a static that grants flying, unless all the damage is dealt at once after the loop. (A
+    // pass may write its own player's board, so the damage goes to a player the iteration doesn't name.)
     const QString burn = "DB$ DealDamage | Defined$ You | NumDmg$ X";
     const QString flyers = "Count$Valid Creature.withFlying+RememberedPlayerCtrl";
     EXPECT_FALSE(planFor(burn, flyers).isSupported());
@@ -209,7 +209,7 @@ TEST(RepeatEachImprinted, UseImprintedOverRepeatCardsReadsTheCardsController)
 
 TEST(RepeatEachImprinted, ImprintedSelectorOverCardsAndImprintedOverPlayersStayRefused)
 {
-    // #2415 reads `Defined$ Imprinted` as the iteration card (the Draw link's own check still refuses a card there,
+    // `Defined$ Imprinted` is read as the iteration card (the Draw link's own check still refuses a card there,
     // defined:Draw.Imprinted). A selector is not read that way: the handlers match IsImprinted against the
     // cards stored on the source, not the iteration card. Over players there is no iteration card to name.
     const QMap<QString, QString> card{{"DBA", "DB$ DestroyAll | ValidCards$ Creature.IsImprinted"}};
@@ -231,7 +231,7 @@ TEST(RepeatEachImprinted, MissingRepeatPlayersStaysRefusedWithAReason)
     const auto plan = rules::RepeatEachPlan::parse(
         rules::ScriptAbility::parse("DB$ RepeatEach | RepeatTypesFrom$ Card | RepeatSubAbility$ DBA"), svars);
     EXPECT_FALSE(plan.isSupported());
-    // #2514 reads RepeatTypesFrom$ as a loop source; a pool it cannot read names itself.
+    // RepeatTypesFrom$ is read as a loop source; a pool it cannot read names itself.
     EXPECT_TRUE(plan.reasons.contains("param:RepeatEach.RepeatTypesFrom:Card")) << plan.reasons.join(",").toStdString();
 }
 

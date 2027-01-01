@@ -1,4 +1,4 @@
-// t8-103 zone-move options: AtEOT.
+// AtEOT.
 // One shared end-step reader for every ChangeZone-family option: TokenEffect::endStepFromName names the action
 // (return to hand, sacrifice at the next upkeep, ...) and the server's EndStepDuty runs it. Scripts are made-up cards.
 

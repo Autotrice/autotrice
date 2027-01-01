@@ -96,7 +96,7 @@ EventGateResult counterGate(Server_Game *game,
 /// of the affected permanent orders the replacements, so the server tries every order. For counters that help
 /// (+1/+1, loyalty, energy, experience) it takes the most, for counters that hurt (-1/-1, stun, poison) the fewest;
 /// for any other kind it keeps the fixed order (plus one, doubling, minus one). @p count <= 0 comes back unchanged.
-/// Manual counter changes never pass through here. REPLACE-QW-2: @p sourceController is the player putting the counters
+/// Manual counter changes never pass through here. @p sourceController is the player putting the counters
 /// (the resolving ability's controller; for a permanent entering with counters, or one of its own keywords, its
 /// controller). `ValidSource$ You` lines apply only when that is the line's controller. @p entering: for counters a
 /// permanent enters with, the permanents entering together (enteringWith): their lines do not apply yet (CR 614.12),

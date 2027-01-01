@@ -89,7 +89,7 @@ const char *kScripts[][2] = {
              "SVar:DBLose:DB$ LoseLife | LifeAmount$ X | Defined$ Player.IsRemembered | SubAbility$ DBSac\n"
              "SVar:DBSac:DB$ Sacrifice | SacValid$ Creature | Defined$ Player.IsRemembered\n"
              "SVar:X:Count$Valid Creature.RememberedPlayerCtrl\n"},
-    // #2451, Pox's end: the same player sacrifices twice in one pass.
+    // Pox's end: the same player sacrifices twice in one pass.
     {"twice", "Name:Test Twice\nManaCost:B\nTypes:Sorcery\n"
               "A:SP$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBCreature\n"
               "SVar:DBCreature:DB$ Sacrifice | SacValid$ Creature | Defined$ Player.IsRemembered | "
@@ -236,8 +236,8 @@ protected:
     }
 };
 
-// Fraying's shape: pass 1 discards and sacrifices; pass 2 asks the same of a different player. Before T8-513 the
-// second pass was refused because pass 1 had changed another player's hand/board.
+// Fraying's shape: pass 1 discards and sacrifices; pass 2 asks the same of a different player. The
+// second pass is not refused just because pass 1 changed another player's hand/board.
 TEST_F(T8_513LoopsTest, DiscardThenSacrificeRunsForEveryPlayer)
 {
     startGame();

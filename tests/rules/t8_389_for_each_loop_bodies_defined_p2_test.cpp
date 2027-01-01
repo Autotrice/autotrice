@@ -41,8 +41,8 @@ TEST(T8_389ForEachLoopBodiesDefinedP2, PlayDefinedImprintedIsTheIterationCard)
 
 TEST(T8_389ForEachLoopBodiesDefinedP2, FightOfRememberedTokenNeedsThePassesTokenLink)
 {
-    // The shape of Ezuri's Predation: the iteration creature fights the token the previous link remembered. Since
-    // t8-607 the Fight step binds that token when it runs; without a Token link that remembers one token in the same
+    // The shape of Ezuri's Predation: the iteration creature fights the token the previous link remembered. The
+    // Fight step binds that token when it runs; without a Token link that remembers one token in the same
     // pass the form stays manual.
     const FaceSupport ok =
         check(QStringLiteral("RepeatEach | RepeatCards$ Creature.OppCtrl | ChooseOrder$ True | UseImprinted$ True | "

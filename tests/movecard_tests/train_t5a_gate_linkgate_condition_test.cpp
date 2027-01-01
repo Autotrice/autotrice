@@ -1,5 +1,5 @@
 /** @file train_t5a_gate_linkgate_condition_test.cpp
- *  @brief T5A-GATE-LINKGATE-CONDITION: the shared Condition* family on a chain link is measured by the resolver
+ *  @brief The shared Condition* family on a chain link is measured by the resolver
  *         (rules::LinkGate + linkgate::check): a named condition, phases, a second presence, a negated presence,
  *         a life comparison and a player condition. A false condition does nothing and the rest of the chain runs.
  *  @ingroup Tests
@@ -76,7 +76,7 @@ const char *kScripts[][2] = {
      "2 | ConditionPlayerDefined$ You | ConditionPlayerContains$ You | SubAbility$ DBDraw\n"
      "SVar:DBDraw:DB$ Draw | NumCards$ 1\n"},
     // A Self presence count over a zone list that includes the stack: the resolving spell is skipped.
-    // #2142 made a spell line's IsPresent$ its cast restriction, so the resolve gate sits on the DB link.
+    // A spell line's IsPresent$ is its cast restriction, so the resolve gate sits on the DB link.
     {"Test Stack Self Gate",
      "Name:Test Stack Self Gate\nManaCost:1\nTypes:Sorcery\nA:SP$ Draw | NumCards$ 1 | SubAbility$ DBGain\n"
      "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 2 | IsPresent$ Card.Self | PresentZone$ "

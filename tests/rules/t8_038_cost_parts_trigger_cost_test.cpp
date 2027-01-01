@@ -148,7 +148,7 @@ TEST(T8CostPartsTriggerCost, ACounterSelectorStaysManualAndTheTriggeredAttackerI
 
 TEST(T8CostPartsTriggerCost, DrawAmountFromTriggeredPlayersNeedsADamageTrigger)
 {
-    // Read since #3475 (Hordewing Skaab): the players the trigger's damage batch hit.
+    // Hordewing Skaab: the players the trigger's damage batch hit.
     const char *count = "SVar:X:TriggeredPlayersTargets$Amount\n";
     const char *execute = "AB$ Discard | Cost$ Draw<X/You> | Defined$ You | Mode$ TgtChoose | NumCards$ X";
     const char *damage = "T:Mode$ DamageAll | ValidSource$ Creature.Zombie+YouCtrl | ValidTarget$ Opponent | "

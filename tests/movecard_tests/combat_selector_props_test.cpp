@@ -1,5 +1,5 @@
 /** @file combat_selector_props_test.cpp
- *  @brief Tests for COMBAT-SELECTOR-PROPS: ValidSelector `blocked`, `blockingSource`, `blockedBySource` and
+ *  @brief Tests for combat selector properties: ValidSelector `blocked`, `blockingSource`, `blockedBySource` and
  *         `blockingTriggeredAttacker` read from the combat state; unknown references stay unknown.
  *  @ingroup Tests
  */

@@ -1,5 +1,5 @@
 /** @file replace_qw_test.cpp
- *  @brief REPLACE-QW scenarios: Game Trail (reveal or enter tapped), Hardened Scales and Pir (one more
+ *  @brief Replacement scenarios: Game Trail (reveal or enter tapped), Hardened Scales and Pir (one more
  *         counter, every kind), with undo.
  *  @ingroup Tests
  */

@@ -1,4 +1,4 @@
-// T5A-LIBPOS-SHUFFLE: `Shuffle` / `NoShuffle` / `LibraryPosition` / `DestAltSVar` combinations on ChangeZone.
+// `Shuffle` / `NoShuffle` / `LibraryPosition` / `DestAltSVar` combinations on ChangeZone.
 // Scripts are made-up cards.
 
 #include "test_helpers.h"
@@ -43,7 +43,7 @@ TEST(T5LibposShuffle, NoShuffleAfterALaterChangeZoneAllShuffleIsSupported)
 
 TEST(T5LibposShuffle, NoShuffleWithoutALaterShuffleIsSupported)
 {
-    // T6: the search handler honours NoShuffle itself; no later link has to shuffle.
+    // The search handler honours NoShuffle itself; no later link has to shuffle.
     EXPECT_TRUE(supported("ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Card | NoShuffle$ True"));
 }
 
@@ -74,7 +74,7 @@ TEST(T5LibposShuffle, ShuffleFalseIsSupportedWhenBothBranchPathsShuffle)
 
 TEST(T5LibposShuffle, ShuffleFalseWithAOneSidedBranchIsSupported)
 {
-    // T6: a search that says Shuffle$ False does not shuffle, whichever branch follows.
+    // A search that says Shuffle$ False does not shuffle, whichever branch follows.
     EXPECT_TRUE(supported(
         "ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Card | Shuffle$ False | SubAbility$ DBBranch",
         "SVar:Y:Count$Valid Creature.YouCtrl\n"

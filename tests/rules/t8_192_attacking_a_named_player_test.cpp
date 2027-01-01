@@ -1,4 +1,4 @@
-// T8-192 selector terms follow-up: attacking a named player. The attacking forms read the attack's recorded
+// Attacking a named player. The attacking forms read the attack's recorded
 // defender: against the resolving player when one is passed, else against the source's controller (a static's
 // keyword walk). A cost that sacrifices the source keeps the forms that do not need the source's own combat entry.
 // Scripts are made-up cards.

@@ -1,5 +1,5 @@
 /** @file train_t5a_defplayer_remembered_test.cpp
- *  @brief T5A-DEFPLAYER-REMEMBERED: RememberedController/Owner, Player.IsRemembered, Opponent.IsRemembered and the
+ *  @brief Remembered defined players: RememberedController/Owner, Player.IsRemembered, Opponent.IsRemembered and the
  *         negated NonRemembered forms resolve players from the resolve's remembered set, and the
  *         -without-producer chain checks require a producer before they are automated. Made-up Forge scripts.
  *  @ingroup Tests

@@ -1,5 +1,5 @@
 /** @file t8_480_pause_after_a_library_shuffle_test.cpp
- *  @brief t8-480-pause-after-a-library-shuffle: a link that reads a library is planned after an earlier link of the
+ *  @brief A link that reads a library is planned after an earlier link of the
  *         same resolve shuffled one (the ChangeZoneAll "shuffle your graveyard into your library, then mill" shape).
  *         Uses made-up scripts only.
  *  @ingroup Tests

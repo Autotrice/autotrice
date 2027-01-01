@@ -1134,7 +1134,7 @@ TEST_F(SbaTest, APromptAnswerThatFinishesAResolveGivesTheStateBasedActionToTheCa
 namespace
 {
 
-// Player report: #1226. CR 704.5i: a planeswalker with 0 loyalty goes to its owner's graveyard.
+// CR 704.5i: a planeswalker with 0 loyalty goes to its owner's graveyard.
 class LoyaltyZeroTest : public SbaTest
 {
 protected:

@@ -44,7 +44,7 @@ struct PromptSpec
         PickPlayer = 1,
         PickCards = 2,
         PickMode = 3,
-        PickText = 4,   ///< N1: answer is one typed card name (no options); nameFilter says which cards may be named
+        PickText = 4,   ///< Answer is one typed card name (no options); nameFilter says which cards may be named
         Divide = 5,     ///< answer is one amount per option, in order: each >= min, together exactly total
         OrderCards = 6, ///< answer lists every option once, in the order wanted
         UnlessPay =
@@ -63,7 +63,7 @@ struct PromptSpec
     int max = 1;
     int total = 0;           ///< Divide: the amount to divide
     int step = 0;            ///< how many questions were answered before this one
-    bool charmMode = false;  ///< the question is a Charm spell's mode pick (MODES-AT-CAST asks it at cast time)
+    bool charmMode = false;  ///< the question is a Charm spell's mode pick (asked at cast time)
     bool repeatable = false; ///< PickMode: an option may be answered more than once (Charm CanRepeatModes$)
     int budget = 0; ///< PickMode: when above 0 the answered options' weights may not add up to more (Charm Pawprint$)
     /// A budget of zero still binds (WithTotalCMC$ 0 takes only cards of mana value 0): PickCards sets this with it.
@@ -104,7 +104,7 @@ struct PromptSpec
     bool operator==(const PromptSpec &) const = default;
 };
 
-/// B1: a two-option prompt of @p kind (PickMode, UnlessPay, ...) answered by @p responderId. Labels default to the
+/// A two-option prompt of @p kind (PickMode, UnlessPay, ...) answered by @p responderId. Labels default to the
 /// keys.
 inline PromptSpec twoOptionPrompt(PromptSpec::Kind kind,
                                   int responderId,
@@ -123,7 +123,7 @@ inline PromptSpec twoOptionPrompt(PromptSpec::Kind kind,
     return spec;
 }
 
-/// B1: a yes/no Confirm prompt (option keys `yes` and `no`).
+/// A yes/no Confirm prompt (option keys `yes` and `no`).
 inline PromptSpec confirmPrompt(int responderId, const QString &question)
 {
     return twoOptionPrompt(PromptSpec::Confirm, responderId, question, QStringLiteral("yes"), QStringLiteral("no"),
@@ -168,7 +168,7 @@ public:
             return true;
         }
         if (next < answers.size() && spec.kind == PromptSpec::PickText) {
-            // N1: exactly one stored, non-empty key: the canonical face name.
+            // Exactly one stored, non-empty key: the canonical face name.
             const QStringList &stored = answers[next];
             if (stored.size() != 1 || stored.first().trimmed().isEmpty()) {
                 refusal = QStringLiteral("an earlier answer no longer fits the board; resolve it by hand");
@@ -264,9 +264,9 @@ public:
     bool truncated = false;
     /// in: plan only, stop once the questions are known (nothing is applied even when none is needed).
     bool castProbe = false;
-    /// F1-6: in: the resolve may run its first part and stop before its last Discard or Sacrifice (resolve_pause.h).
+    /// In: the resolve may run its first part and stop before its last Discard or Sacrifice (resolve_pause.h).
     bool canPause = false;
-    /// F1-6: out: it did. The first part has happened, the spell is still on the stack and the pick is to be asked.
+    /// Out: it did. The first part has happened, the spell is still on the stack and the pick is to be asked.
     std::shared_ptr<resolvepause::PausedResolve> paused;
 
 private:
@@ -291,7 +291,7 @@ struct PendingResolve
     /// the question lists cards an earlier Draw link will draw. If it is cancelled, times out, goes
     /// stale or its players leave, the draw still happens and the rest of the spell is left for manual resolution.
     bool revealsDraw = false;
-    /// F1-6: set when the resolve ran its first part and waits for its last pick: the board has changed, so closing the
+    /// Set when the resolve ran its first part and waits for its last pick: the board has changed, so closing the
     /// question unanswered must go through resolvepause::finishPausedResolve (revealsDraw is set to get it there).
     std::shared_ptr<resolvepause::PausedResolve> paused;
     /// The game as it was before the resolve command that opened this question: the record pushed on the answer keeps
@@ -314,7 +314,7 @@ struct PendingResolve
     /// With enterCopy, the question is a card's "as it enters, choose a type / color" (PICK_MODE) and the
     /// answer is stored on the card (server_enter_copy.cpp).
     bool enterChoice = false;
-    /// With enterCopy, the question is a permanent's "as it is turned face up" choice (or, #4783, "as this
+    /// With enterCopy, the question is a permanent's "as it is turned face up" choice (or "as this
     /// transforms", asked again through effecthandlers::planTransformLines with each answer): a morph form, an
     /// Aura's attach, a copy. The card is face up on the battlefield; the answer applies it and the TurnFaceUp
     /// event is offered after it (server_enter_copy.cpp).
@@ -345,7 +345,7 @@ struct PendingResolve
     /// CR 702.122, 602.2b: non-negative when the question is the crew a Vehicle's Crew ability taps as
     /// its cost: the power N the chosen creatures must total. casterId is the activator, cardId the ability token on
     /// the stack and crewVehicleId the Vehicle. Cancelling, timing out or going stale takes the token off the stack
-    /// again. KW-MADNESS (CR 702.35): the question is whether to cast a discarded card with madness from exile for its
+    /// again. CR 702.35: the question is whether to cast a discarded card with madness from exile for its
     /// madness cost (UNLESS_PAY, options `pay` and `decline`). casterId is the owner and cardId the card in their
     /// exile. Declining, cancelling, timing out or going stale puts the card into the graveyard; paying puts it on the
     /// stack to be paid.

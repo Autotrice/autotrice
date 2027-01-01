@@ -1,5 +1,5 @@
 /** @file phase_triggers_test.cpp
- *  @brief Phase triggers offered when the turn reaches a phase (trigger-types slice 3).
+ *  @brief Phase triggers offered when the turn reaches a phase.
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
@@ -458,7 +458,7 @@ TEST_F(PhaseTriggersTest, NextTurnOffersTheSkippedPhasesOfTheOutgoingPlayer)
     put(players[0], "Test Herald");
     put(players[1], "Test Watchman");
     ASSERT_EQ(phase(players[0], 3), Response::RespOk);
-    // G3 (player report #1222): the pass halts at the beginning of combat, where its trigger went on the stack.
+    // The pass halts at the beginning of combat, where its trigger went on the stack.
     ASSERT_EQ(nextTurn(players[0]), Response::RespOk);
     EXPECT_EQ(game->getActivePlayer(), players[0]->getPlayerId()) << "the pass stopped, the turn did not change";
     EXPECT_EQ(game->getActivePhase(), 4);

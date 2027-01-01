@@ -549,8 +549,8 @@ TEST(T8134Support, PiperAndTheRealMusicianParseFully)
     EXPECT_EQ(cardReasons(QString::fromUtf8(file.readAll())), QStringList{});
 }
 
-// The slice's other two cards (`valid:Artifact & Land`, `valid:Artifact & Creature.nonArtifact`) use a per-part
-// `SacEachValid$`, which t8-472 runs; this only checks their real scripts.
+// The other two cards (`valid:Artifact & Land`, `valid:Artifact & Creature.nonArtifact`) use a per-part
+// `SacEachValid$`, which the server runs; this only checks their real scripts.
 TEST(T8134Support, TheSacrificeEachCardsParseFully)
 {
     const QString folder = qEnvironmentVariable("FORGE_CARDSFOLDER");

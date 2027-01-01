@@ -336,7 +336,7 @@ TEST_F(OriginAlternativeTest, TakesFromSideboardAndReveals)
     EXPECT_NE(notices[0].reason().find("Test Zap"), std::string::npos);
 }
 
-// t8-800 (Auditore Ambush): the targeted player is the one asked, and takes a card from their own graveyard.
+// Auditore Ambush: the targeted player is the one asked, and takes a card from their own graveyard.
 TEST_F(OriginAlternativeTest, TargetedPlayerSearchesOwnLibraryAndGraveyard)
 {
     startGame();

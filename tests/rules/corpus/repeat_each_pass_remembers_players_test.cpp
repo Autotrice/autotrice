@@ -43,7 +43,7 @@ TEST(RepeatEachPassRemembersPlayers, OtherRememberedPlayerReadsStayRefused)
 
 TEST(RepeatEachPassRemembersPlayers, ChooserAndPickerKeysReadingRememberedStayRefused)
 {
-    // The CHOICES-PLAYER and ChooseCard branches accept `Remembered` for a pass that names one player; here it names
+    // The player-choice and ChooseCard branches accept `Remembered` for a pass that names one player; here it names
     // the pass player and the caster, so each stays refused.
     EXPECT_FALSE(planFor(kNotedHead, kNote, "DB$ ChoosePlayer | Choices$ Player.OpponentOf Remembered").isSupported());
     EXPECT_FALSE(planFor(kNotedHead, kNote, "DB$ ChoosePlayer | Choices$ Player.IsRemembered").isSupported());

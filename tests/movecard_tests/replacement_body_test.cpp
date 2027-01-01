@@ -359,7 +359,7 @@ protected:
             rules::ReplacementSpec::RunChain{QStringLiteral("Body"), rules::ScriptAbility::parse(first), false};
     }
 
-    /// The request is filled by name: #2054 put lineIndex and more before enforceAllowList, so a positional bool
+    /// The request is filled by name: lineIndex and more come before enforceAllowList, so a positional bool
     /// would set lineIndex and leave the allow list on.
     QString plan(QList<std::shared_ptr<PlannedEffect>> &out, bool enforce = false)
     {

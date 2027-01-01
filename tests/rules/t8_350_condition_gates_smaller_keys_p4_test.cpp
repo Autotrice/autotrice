@@ -1,5 +1,5 @@
 /** @file t8_350_condition_gates_smaller_keys_p4_test.cpp
- *  @brief T8-350 condition gates, smaller keys (part 4): `ConditionActivationLimit$` on an EndOfTurn link (Dragon
+ *  @brief `ConditionActivationLimit$` on an EndOfTurn link (Dragon
  *         Whelp, Nalathni Dragon). Made-up scripts only.
  *  @ingroup Tests
  */

@@ -72,7 +72,7 @@ TEST(T8_070CombatRefs, AttackTriggersKeepUnfilledCombatPropsManual)
 }
 
 // A damage trigger's ValidSource$ is the card that dealt the damage: enlisted and had-to-attack have no fact there
-// either (goaded is filled: t8-670), so they keep their reason.
+// either (goaded is filled), so they keep their reason.
 TEST(T8_070CombatRefs, DamageTriggerSourceKeepsUnfilledCombatPropsManual)
 {
     for (const char *prop : {"enlisted", "hadToAttackThisCombat"}) {

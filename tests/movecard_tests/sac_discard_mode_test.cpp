@@ -290,7 +290,7 @@ TEST(SacDiscardModeSupportTest, TheNewShapesAreSupported)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse(
                   "DB$ Discard | Mode$ RevealDiscardAll | DiscardValid$ Card.nonLand | ValidTgts$ Player")),
               QStringList{});
-    // #2413 made Mode$ RevealTgtChoose supported: the link's target picks from the Defined player's revealed hand.
+    // Mode$ RevealTgtChoose is supported: the link's target picks from the Defined player's revealed hand.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("DB$ Discard | Mode$ RevealTgtChoose | Defined$ You")),
               QStringList{});
     // A mode the discard arm does not know stays manual.

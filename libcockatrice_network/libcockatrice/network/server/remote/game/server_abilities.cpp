@@ -426,7 +426,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                                       GameEventStorage &ges,
                                       bool payCost);
 
-/// TAP-POWER-VALUE reader, defined in libcockatrice_rules statics/combat.cpp (the support check uses the same one).
+/// Tap power value reader, defined in libcockatrice_rules statics/combat.cpp (the support check uses the same one).
 namespace rules
 {
 namespace statics
@@ -707,7 +707,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
     if (!refusal.reason.isEmpty()) {
         return refused(result, refusal.reason, refusal.unsupported);
     }
-    // M5c: an Animate's `RemoveThisAbility$ True` hides the ability that made it while its buff stands.
+    // An Animate's `RemoveThisAbility$ True` hides the ability that made it while its buff stands.
     {
         const Server_Player *holder =
             source->getZone() ? qobject_cast<Server_Player *>(source->getZone()->getPlayer()) : nullptr;
@@ -727,7 +727,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
                        false);
     }
     {
-        // I6: `Activator$` says who may activate (any player, only opponents, the controller off their own turn);
+        // `Activator$` says who may activate (any player, only opponents, the controller off their own turn);
         // without it only the controller does. Effects read "you" as the activator.
         const auto *controller = source->getZone() ? source->getZone()->getPlayer() : player;
         // `Player.EnchantedController`: the controller of the permanent this one is attached to.
@@ -861,7 +861,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         return refused(result, QStringLiteral("%1 already used that power-up ability").arg(source->getName()), false);
     }
     if (restriction.oncePerGame && source->isExhausted(exhaustKey)) {
-        // ONCE-PER-GAME: "Activate only once" is once per object, like Exhaust; play by hand still works.
+        // "Activate only once" is once per object, like Exhaust; play by hand still works.
         return refused(result, QStringLiteral("%1 can only activate this ability once").arg(source->getName()), false);
     }
     if (restriction.boast) {
@@ -903,7 +903,7 @@ AbilityActivation activateAbilityImpl(Server_Player *player,
         }
     }
     if (ability.api == QLatin1String("Crew") || ability.api == QLatin1String("Saddle")) {
-        // KW-SADDLE shares this cost: the same tap-creatures-of-total-power-N payment (CR 702.171a).
+        // Saddle shares this cost: the same tap-creatures-of-total-power-N payment (CR 702.171a).
         // CR 702.122, 602.2b: tapping the crew is the cost, so it is chosen as the ability is activated
         // and an activation that cannot be paid never reaches the stack. Manual play (tapping by hand) is untouched.
         bool numeric = false;
@@ -1016,14 +1016,14 @@ QString grantedAbilityRefusal(Server_Game *game,
         return QStringLiteral("%1 already used that exhaust ability").arg(source->getName());
     }
     if (restriction.oncePerGame && source->isExhausted(QStringLiteral("G:%1").arg(granted.key))) {
-        // ONCE-PER-GAME: "Activate only once" on a granted ability is once per receiving permanent, like Exhaust.
+        // "Activate only once" on a granted ability is once per receiving permanent, like Exhaust.
         return QStringLiteral("%1 can only activate this ability once").arg(source->getName());
     }
     if (restriction.blessing && !game->hasCitysBlessing(activatorId)) {
         return QStringLiteral("%1 can only be activated if you have the city's blessing").arg(source->getName());
     }
     const int epoch = game->getTurnEpoch();
-    // D2: ActivationLimit$ on the granted ability, or the granting static's GainsAbilitiesLimitPerTurn$, counted per
+    // ActivationLimit$ on the granted ability, or the granting static's GainsAbilitiesLimitPerTurn$, counted per
     // receiving permanent and grant; play by hand still works. The tighter cap holds when both are given.
     const int limit = rules::grantedActivationLimit(restriction.limit, granted.limitPerTurn);
     if (limit > 0 && source->getActivationCount(
@@ -1032,7 +1032,7 @@ QString grantedAbilityRefusal(Server_Game *game,
             .arg(source->getName())
             .arg(limit);
     }
-    // R2c1: a planeswalker given a loyalty ability counts it against its one-per-turn limit like a printed one, and
+    // A planeswalker given a loyalty ability counts it against its one-per-turn limit like a printed one, and
     // may not pay more loyalty than it has (CR 606.6).
     if (rules::isLoyaltyAbility(granted.line)) {
         if (source->getLoyaltyActCount(epoch) >= serverrules::loyaltyActivationLimit(game, library, source)) {
@@ -1108,7 +1108,7 @@ AbilityActivation activateGrantedAbility(Server_Player *player,
     const int epoch = game->getTurnEpoch();
     // The tighter of the granted line's ActivationLimit$ and the granting static's GainsAbilitiesLimitPerTurn$.
     const int limit = rules::grantedActivationLimit(restriction.limit, granted.limitPerTurn);
-    // R2c1: a planeswalker's loyalty cost has nothing to choose, so the server pays it (CR 606.4).
+    // A planeswalker's loyalty cost has nothing to choose, so the server pays it (CR 606.4).
     const bool loyaltyAbility = rules::isLoyaltyAbility(granted.line);
     const rules::Cost loyaltyCost = rules::Cost::parse(rules::AbilitiesLinkSpec(granted.line).cost());
     // A `SubCounter<X/LOYALTY>` cost is paid here too, with the X sent with the activation.

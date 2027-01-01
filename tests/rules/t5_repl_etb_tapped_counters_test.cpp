@@ -1,4 +1,4 @@
-// T5B-REPL-ETB-TAPPED-COUNTERS: ETB modifier bodies on ReplacedCard. A Moved replacement whose body is a Tap or a
+// ETB modifier bodies on ReplacedCard. A Moved replacement whose body is a Tap or a
 // PutCounter may chain a conditional tap, a permanent Animate and the once-only self-exile tail; a Tap may be gated by
 // a count expression, and a reveal may keep the card untapped when the revealed type is already controlled. Scripts
 // are made-up cards.

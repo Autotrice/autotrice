@@ -1,4 +1,4 @@
-// T5B-TRIG-SPELL-PARAMS: the spell-shape parameters SpellCast, SpellAbilityCast and BecomesTarget read, and the ones
+// The spell-shape parameters SpellCast, SpellAbilityCast and BecomesTarget read, and the ones
 // they leave manual. `HasXManaCost$` is the printed {X}; `NoColoredMana$` / `SnowSpentForCardsColor$` read the mana
 // paid; `ActivatorThisTurnCastEach$` counts every ValidCard$ alternative on its own; a BecomesTarget `ValidSource$
 // Ability[.YouCtrl|.OppCtrl]` is judged by what the offer knows of the targeting stack object. Scripts are made-up

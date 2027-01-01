@@ -229,7 +229,7 @@ void addImplicitSelf(ScriptAbility &ability)
 
 /// `Radiation` puts radiation counters on players (`Num$` is the amount, `Defined$` defaults to You), which
 /// is a player-counter PutCounter. Rewritten here so support checks and resolution read the one form.
-/// T5B-API-VILLAINOUS-CHOICE: `VillainousChoice` asks each `Defined$` player (or the player `ValidTgts$` targeted) to
+/// `VillainousChoice` asks each `Defined$` player (or the player `ValidTgts$` targeted) to
 /// pick one `Choices$` SVar; the picked chain runs for the spell's controller, and `Remembered` names the chooser.
 /// That is a GenericChoice whose chooser is remembered, so it is rewritten to that one form (Forge's VillainousChoice
 /// remembers the chooser itself; GenericChoice needs `TempRemember$ Chooser` to do the same).
@@ -946,7 +946,7 @@ void rewriteAnnouncedCosts(CardFace &face)
     face = rewritten;
 }
 
-/// HAND-EXILE-DISCOUNT (the March cycle): "as an additional cost to cast this spell, you may exile any number of
+/// Hand-exile discount (the March cycle): "as an additional cost to cast this spell, you may exile any number of
 /// <valid> cards from your hand. This spell costs {2} less to cast for each card exiled this way." Forge writes it as
 /// `Announce$ N` on the one spell line (`SVar:N:Number$0`), a self `RaiseCost` of `ExileFromHand<Y/<valid>/...>` with
 /// `SVar:Y:SVar$N`, and a self `Relative$ True` `ReduceCost` whose amount is `SVar:Z:SVar$Y/Times.2`. It becomes
@@ -1601,7 +1601,7 @@ static void expandEvolve(CardScript &script, const QString & /*text*/)
 }
 
 // CR 702.92a: on entering, make a 0/0 black Phyrexian Germ token and attach this Equipment to
-// it. KW-JOB-SELECT and KW-FOR-MIRRODIN are the same shape with their own token (a 1/1 Hero, a 2/2 red Rebel).
+// it. Job select and For Mirrodin! are the same shape with their own token (a 1/1 Hero, a 2/2 red Rebel).
 // The token's stats and abilities come from the token script, not from here.
 static void expandLivingWeapon(CardScript &script, const QString & /*text*/)
 {
@@ -1662,7 +1662,7 @@ static void expandExploit(CardScript &script, const QString & /*text*/)
     }
 }
 
-// E5 KW-SOULBOND (CR 702.95): a bare `K:Soulbond` is two "you may pair" triggers: this creature enters (pick an
+// Soulbond (CR 702.95): a bare `K:Soulbond` is two "you may pair" triggers: this creature enters (pick an
 // unpaired creature you control), and another creature you control enters (pair with it). The resolve checks the
 // pair is still legal. Any parameter is another shape and stays manual (checkKeywords).
 static void expandSoulbond(CardScript &script, const QString & /*text*/)
@@ -1865,7 +1865,7 @@ static void expandHandSelfCost(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-SPECIALIZE (Alchemy): `Specialize:<cost>` is a sorcery-speed ability of the base face: pay the cost, discard a
+// Specialize (Alchemy): `Specialize:<cost>` is a sorcery-speed ability of the base face: pay the cost, discard a
 // card of a specialized face's colour and become the face of the discarded card's colour. Written as the SetState
 // it stands for; the face is chosen where it resolves. The cost can only say "a coloured card", which is exact
 // when the card has a face for each of the five colours; any other set of faces stays manual.
@@ -1904,8 +1904,8 @@ static void expandSpecialize(CardScript &script, const QString & /*text*/)
 
 // CR 702.97: `Scavenge` is a sorcery-speed ability activated from the graveyard whose cost
 // exiles this card. Written as the ability it stands for; the exiled card's printed power is read back through the
-// cost-paid record. Embalm (CR 702.128a) is written through graveyardTokenCopyAbility, which t8-553a2 (Eternalize)
-// and t8-553b (granted Embalm) reuse; Eternalize (CR 702.129a) goes through the same helper.
+// cost-paid record. Embalm (CR 702.128a) is written through graveyardTokenCopyAbility, which
+// granted Embalm reuses; Eternalize (CR 702.129a) goes through the same helper.
 static void expandScavenge(CardScript &script, const QString & /*text*/)
 {
     for (CardFace &face : script.faces) {
@@ -2190,7 +2190,7 @@ static void expandEcho(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-VANISHING (CR 702.62) / KW-FADING (CR 702.31): `K:Vanishing:N` is "enters with N time counters", "at the
+// Vanishing (CR 702.62) / Fading (CR 702.31): `K:Vanishing:N` is "enters with N time counters", "at the
 // beginning of your upkeep remove a time counter" and "when the last time counter is removed, sacrifice it";
 // `K:Fading:N` is the same with fade counters, except that the upkeep checks first and sacrifices when there is
 // none left to remove. The counters are the `etbCounter` keyword the server already applies as the permanent
@@ -2254,7 +2254,7 @@ static void expandVanishingFading(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-PERSIST (CR 702.79) / KW-UNDYING (CR 702.92): a creature with no -1/-1 (persist) or +1/+1 (undying) counter
+// Persist (CR 702.79) / Undying (CR 702.92): a creature with no -1/-1 (persist) or +1/+1 (undying) counter
 // that dies returns to the battlefield with one counter of that kind. Written as the dies trigger and the
 // ChangeZone that brings the last-known copy back, so a second death (the counter is there now) does not trigger.
 static void expandPersistUndying(CardScript &script, const QString &text)
@@ -2424,7 +2424,7 @@ static void expandRecover(CardScript &script, const QString & /*text*/)
 }
 
 // CR 702.40a: `K:Storm` is "when you cast this spell, copy it for each other spell cast before it this
-// turn", by any player. A SpellCast trigger the spell has while on the stack (the same shape SPELLCAST-SELF
+// turn", by any player. A SpellCast trigger the spell has while on the stack (the same shape a self-cast trigger
 // offers). The count is taken when the spell is cast (TriggerCount$CurrentStormCount), so spells cast in response
 // to the trigger don't add copies.
 static void expandStorm(CardScript &script, const QString & /*text*/)
@@ -3489,7 +3489,7 @@ static void expandFirebending(CardScript &script, const QString & /*text*/)
     }
 }
 
-// ROLL-ADJUST keyword form: `K:After you roll a die, you may <pay>. If you do, increase or decrease the result
+// Roll-adjust keyword form: `K:After you roll a die, you may <pay>. If you do, increase or decrease the result
 // by 1.` with RollModifyCost / RollModificationsLimit / ModsThisTurn SVars is the `S:Mode$ RollDiceIncrement` line
 // (rollAdjustKeywordStaticText), so the static check and the roll resolver read both forms the same way.
 static void expandRollAdjust(CardScript &script, const QString & /*text*/)
@@ -3503,7 +3503,7 @@ static void expandRollAdjust(CardScript &script, const QString & /*text*/)
     }
 }
 
-// KW-ATTACK-TRIGGERS (CR 702.86 Annihilator, 702.91 Battle cry, 702.105 Dethrone, 702.121 Melee, 702.130 Afflict,
+// Attack triggers (CR 702.86 Annihilator, 702.91 Battle cry, 702.105 Dethrone, 702.121 Melee, 702.130 Afflict,
 // 702.133 Mentor, 702.149 Training): each `K:` line is the triggered ability it stands for, written the way Forge
 // scripts it, so the generic Attacks / AttackerBlocked trigger paths and the effects they run play it. Only the
 // exact keyword or a plain positive integer amount is expanded; anything else stays a bare keyword (checkKeywords
@@ -3996,7 +3996,7 @@ static void expandDelayedAbilityLine(CardScript &script, const QString &text)
     }
 }
 
-// Q3c: a spell's NameCard line is the face's own ability, not an SVar, yet a `MakeCard | Name$ ChosenName` link of
+// A spell's NameCard line is the face's own ability, not an SVar, yet a `MakeCard | Name$ ChosenName` link of
 // its chain conjures the name it chose. The SVar checks look for the link among the SVars, so the line is shown
 // there.
 static void expandNameCardLine(CardScript &script, const QString & /*text*/)

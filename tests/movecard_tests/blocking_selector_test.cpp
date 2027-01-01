@@ -264,7 +264,7 @@ TEST(BlockingSourceSupport, TargetsAndDestroyAllOfTheSourcesBlockersAreAutomated
     // is still readable.
     EXPECT_TRUE(reasons("AB$ Destroy | Cost$ B Sac<1/CARDNAME> | ValidTgts$ Creature.blockingSource").isEmpty());
     // An activation gate on the source's blockers: the activation command measures it on a board that carries the
-    // source's combat relations (automated; the combat IsPresent parse is #1701).
+    // source's combat relations (automated through the combat IsPresent parse).
     EXPECT_TRUE(
         reasons("AB$ Pump | Cost$ R | Defined$ Self | NumAtt$ +2 | IsPresent$ Creature.blockingSource").isEmpty());
     // Q1c: the group APIs that fill combat relations now accept them (a source that sacrifices itself still refuses).

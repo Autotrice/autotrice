@@ -1,6 +1,6 @@
 /** @file t8_978_pass_clear_gate_test.cpp
  *  @brief Only the noted splice clears the remembered set around each pass. A plain player pass with
- *         `ClearRememberedBeforeLoop$ True` (the t8-640 shape) still writes what its body remembers to its source.
+ *         `ClearRememberedBeforeLoop$ True` still writes what its body remembers to its source.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -48,7 +48,7 @@ using movecard_test::ScriptedServer;
 
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
-    // The t8-640 shape: a plain player loop that clears the set before it; each pass remembers its own source.
+    // A plain player loop that clears the set before it; each pass remembers its own source.
     {"plain", "Name:Test Plain\nManaCost:B\nTypes:Enchantment\n"
               "A:AB$ RepeatEach | Cost$ 0 | RepeatPlayers$ Player | RepeatSubAbility$ DBKeep | "
               "ClearRememberedBeforeLoop$ True\n"

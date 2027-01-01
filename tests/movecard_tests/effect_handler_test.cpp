@@ -480,7 +480,7 @@ TEST_F(EffectHandlerTest, TapAndUntapAreRegisteredBuiltIns)
     EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse("SP$ Tap | ValidTgts$ Creature")), QStringList{});
     // Defined$ Self is read now; a form the resolver does not read keeps a reason naming it.
     EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse("SP$ Tap | Defined$ Self")), QStringList{});
-    // CHOSEN-STATE made ChosenCard a read form; ChosenPlayer is still not read.
+    // ChosenCard is a read form; ChosenPlayer is still not read.
     EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse("SP$ Tap | Defined$ ChosenCard")), QStringList{});
     EXPECT_EQ(rules::checkAbilityLink(rules::ScriptAbility::parse("SP$ Tap | Defined$ ChosenPlayer")),
               QStringList{QStringLiteral("defined:Tap.ChosenPlayer")});

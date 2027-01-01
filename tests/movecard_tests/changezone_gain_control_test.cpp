@@ -170,8 +170,8 @@ TEST_F(ChangeZoneGainControlTest, SupportCheck)
     EXPECT_TRUE(reasons("DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Creature | "
                         "GainControl$ True | Hidden$ True")
                     .contains(QStringLiteral("param:ChangeZone.GainControl")));
-    // #2403 reads a single named taker (ChosenPlayer, ...) on a targeted card leaving a graveyard; a word that names
-    // several players still names no one taker.
+    // The server reads a single named taker (ChosenPlayer, ...) on a targeted card leaving a graveyard; a word that
+    // names several players still names no one taker.
     EXPECT_EQ(reasons("DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature | "
                       "GainControl$ ChosenPlayer"),
               QStringList{});

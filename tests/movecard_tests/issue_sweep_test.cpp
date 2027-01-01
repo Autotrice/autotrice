@@ -378,7 +378,7 @@ TEST_F(IssueSweepScenario, HerdHeirloomGrantsTrampleOrRefusesWholeAbility)
     NEED_SCRIPTS();
     Server_Card *heirloom = put(players[0], "Herd Heirloom");
     put(players[0], "Test Bear");
-    // ANIMATE-TRIGGERS runs the Animate Triggers$ link, so the whole ability (trample and the granted
+    // The server runs the Animate Triggers$ link, so the whole ability (trample and the granted
     // combat-damage trigger) is automated and the activation goes on the stack instead of being refused.
     EXPECT_EQ(activate(players[0], heirloom, 1), Response::RespOk) << refusalText().toStdString();
     EXPECT_EQ(offersOf(players[0]).size(), 1);
@@ -407,7 +407,7 @@ TEST_F(IssueSweepScenario, AeridActivationMakesAHeartwoodAndIsNotAManaAbility)
     EXPECT_EQ(resolveOffer(players[0], offersOf(players[0])[0]), Response::RespOk) << refusalText().toStdString();
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Heartwood"), before + 1);
     EXPECT_EQ(countNamed(players[0], ZoneNames::TABLE, "Aerid Konstrari"), 1) << "no copy of Aerid";
-    // "Then Aerid gets +X/+0, X the artifacts you control": X counts the Heartwood just made (webatrice #120).
+    // "Then Aerid gets +X/+0, X the artifacts you control": X counts the Heartwood just made.
     int artifacts = 0;
     for (Server_Card *each : players[0]->getZones().value(ZoneNames::TABLE)->getCards()) {
         artifacts += each->getName() == QLatin1String("Heartwood") ? 1 : 0;
@@ -422,7 +422,7 @@ TEST_F(IssueSweepScenario, AeridActivationMakesAHeartwoodAndIsNotAManaAbility)
     }
 }
 
-/// Live report (webatrice #120): the client puts an activated ability on the stack with Command_ActivateAbility and
+/// The client puts an activated ability on the stack with Command_ActivateAbility and
 /// then either resolves it (Command_ResolveCard) or, as the shared stack's Resolve did for a token named after a
 /// permanent, plays it with Command_MoveCard stack -> table. Either way the ability runs: a Heartwood is made, the
 /// source gets +X/+0 counting it, and nothing treats the ability as a permanent entering the battlefield.

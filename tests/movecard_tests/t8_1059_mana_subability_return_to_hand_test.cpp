@@ -1,7 +1,6 @@
 /** @file t8_1059_mana_subability_return_to_hand_test.cpp
- *  @brief Mana ability with a SubAbility Pump KW HIDDEN return-to-hand (Undiscovered Paradise): t8-1059: Mana
- * ability with a SubAbility Pump KW HIDDEN return-to-hand (Undiscovered Paradise) Loads the real Undiscovered Paradise
- * script text.
+ *  @brief Mana ability with a SubAbility Pump KW HIDDEN return-to-hand (Undiscovered Paradise). Loads the real
+ *         Undiscovered Paradise script text.
  *  @ingroup Tests
  */
 

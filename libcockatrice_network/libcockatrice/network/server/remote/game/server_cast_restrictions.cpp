@@ -182,7 +182,7 @@ bool eachProvider(Server_Game *game,
             }
         }
     }
-    // R3a1 CAST-RESTRICT-EFFECT: a running `DB$ Effect` hosting `Mode$ CantBeCast` ("players can't cast noncreature
+    // A running `DB$ Effect` hosting `Mode$ CantBeCast` ("players can't cast noncreature
     // spells this turn"), `CantBeActivated` ("that creature's activated abilities can't be activated") or
     // `NumLoyaltyAct` (a planeswalker may activate loyalty abilities twice).
     if (kind == rules::CastRestrictionStatic::CantBeCast || kind == rules::CastRestrictionStatic::CantBeActivated ||
@@ -609,7 +609,7 @@ QString castRestriction(Server_Game *game,
             }
         }
         if (p.spec.casterAttackedThisTurn) {
-            // I1: only a caster who declared an attack with a creature this turn (a record is kept per attacking
+            // Only a caster who declared an attack with a creature this turn (a record is kept per attacking
             // player).
             const auto history = game->getTurnHistory();
             if (!history || history->attackedOpponentsByPlayer.value(casterId).isEmpty()) {

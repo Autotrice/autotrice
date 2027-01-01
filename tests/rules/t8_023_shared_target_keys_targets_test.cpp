@@ -1,4 +1,4 @@
-// t8-023-shared-target-keys-targets: the shared target reader judges a link's target shape once for every API.
+// The shared target reader judges a link's target shape once for every API.
 // The player terms a mass effect may target are the ones the shared picker enforces (whose turn it is, more lands),
 // an effect whose handler acts on each arrow may take several targets, and `Defined$ Targeted` beside `ValidTgts$`
 // names the same arrow. Scripts are made-up cards.

@@ -16,7 +16,7 @@ namespace
 {
 
 /// `Regenerate` on the ability's own permanent (no target), on one targeted permanent, or on the permanents a
-/// card-valued `Defined$` names (Self, Enchanted, Equipped, ParentTarget, Remembered, `Valid <selector>`: COMBAT-REQS).
+/// card-valued `Defined$` names (Self, Enchanted, Equipped, ParentTarget, Remembered, `Valid <selector>`).
 /// The resolve side reads Defined$ through the shared resolver (defined_resolver.h), one shield per permanent.
 /// `RegenerationAbility$` is a follow-up the shield carries and runs when it is used: it is judged here as
 /// its chain will run, with the regenerated card as `ReplacedCard` (read as `Remembered`).

@@ -196,7 +196,7 @@ TEST(ReducecostFormsSpecTest, SpellTargetsAreReadOnTheStack)
         EXPECT_TRUE(m.validTargetSpellOnly) << line;
         EXPECT_TRUE(m.validTarget.isSupported()) << line;
     }
-    // A mixed list is not half-applied as spell-only. #2170 reads the Spell base in every selector, so the whole list
+    // A mixed list is not half-applied as spell-only. The Spell base is read in every selector, so the whole list
     // is matched alternative by alternative; an unreadable alternative still keeps it manual.
     const char *mixed =
         "Mode$ ReduceCost | ValidCard$ Card.Self | Type$ Spell | Amount$ 1 | ValidTarget$Spell.Instant,Creature";

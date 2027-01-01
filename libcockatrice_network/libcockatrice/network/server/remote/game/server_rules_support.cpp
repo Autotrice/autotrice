@@ -2577,7 +2577,7 @@ void fillCombatRelations(rules::CardFacts &facts,
             facts.blockedBySource = facts.blockedBySource || matchesRef(ref, card);
         }
     }
-    // Q1c: `blockedThisTurn` reads the turn history's block record (buildFacts) and, while the combat is live, its
+    // `blockedThisTurn` reads the turn history's block record (buildFacts) and, while the combat is live, its
     // blockers. OR into the value: a record already made stays.
     for (const CombatAttack &attack : combat.getAttacks()) {
         if (attack.blockers.contains(keyOf(card))) {
@@ -2606,7 +2606,7 @@ void fillCombatRelations(rules::CardFacts &facts,
             facts.combat.blockingAttachedSource = hostAttack && hostAttack->blockers.contains(keyOf(card));
         }
     }
-    // Q1c: the combat forms that name the cards an Effect remembered. A match is settled at once; a "no" needs every
+    // The combat forms that name the cards an Effect remembered. A match is settled at once; a "no" needs every
     // remembered card to be on a battlefield so its combat entry can be read.
     if (remembered && !remembered->isEmpty()) {
         bool allReadable = true;
@@ -2750,7 +2750,7 @@ void fillTypeRefFromFacts(const rules::CardFacts &src, bool cardMutable, rules::
     out.types = src.types;
 }
 
-/// Q7a: the reference's colours for `SharesColorWith <ref>`; a card whose colours can't be read leaves it unknown.
+/// The reference's colours for `SharesColorWith <ref>`; a card whose colours can't be read leaves it unknown.
 void fillColorRefFromFacts(const rules::CardFacts &src, rules::CardFacts::ColorRef &out)
 {
     out.known = src.colorsKnown;
@@ -2822,7 +2822,7 @@ bool cardMayHaveCounterKeywords(const Server_Card *card)
     return false;
 }
 
-/// Q1b: `TriggeredCard` / `TriggeredAttacker` / `TriggeredNewCard` / `TriggeredTarget` say whether @p card IS the
+/// `TriggeredCard` / `TriggeredAttacker` / `TriggeredNewCard` / `TriggeredTarget` say whether @p card IS the
 /// offered trigger's object. Overlaid after the caches (which know nothing of the resolving trigger), on every
 /// facts a selector can read, the BoardView's included.
 void overlayTriggeredObjects(rules::CardFacts &facts, const Server_Card *card)
@@ -3594,7 +3594,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
         }
         facts.tapped = card->getTapped();
         facts.onStackZone = card->getZone() && card->getZone()->getName() == QLatin1String(ZoneNames::STACK); // I-009
-        facts.abilityOnStack = facts.onStackZone && card->isOfferedTrigger(); // J5e: an ability token, not a spell
+        facts.abilityOnStack = facts.onStackZone && card->isOfferedTrigger(); // An ability token, not a spell
         facts.activatedAbilityOnStack = facts.abilityOnStack && card->isOfferedAbility();
         for (const Server_Card *attached : card->getAttachedCards()) {
             facts.attachedBy.append(attached->getSerial()); // identity only, safe after the card is gone
@@ -3677,7 +3677,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
         }
         if (card->getZone()) {
-            facts.zoneName = card->getZone()->getName(); // Q1c: `inZoneHand` / `inZoneGraveyard` / `inZoneExile`
+            facts.zoneName = card->getZone()->getName(); // `inZoneHand` / `inZoneGraveyard` / `inZoneExile`
             // `TopLibrary` / `TopGraveyardCreature`: the server keeps the top card first in both a library and a
             // graveyard (a card moved into a graveyard is inserted at the front), so the top of either is its first
             // card.
@@ -3843,7 +3843,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             card->getZone()->getPlayer()->getGame()->getAutomateCardEffects()) {
             const auto history = card->getZone()->getPlayer()->getGame()->getTurnHistory();
             facts.enteredKnown = true;
-            facts.drawnKnown = true; // J5d
+            facts.drawnKnown = true;
             facts.drawnThisTurn = history && history->drawnCards.contains(card->getSerial());
             facts.discardedThisTurnKnown = true;
             facts.discardedThisTurn = history && history->wasDiscarded(card->getSerial());
@@ -4171,7 +4171,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 }
             }
             if (int bp = 0, bt = 0; basePtOf(library, card, bp, bt)) {
-                facts.basePowerKnown = true; // Q1a: the printed P/T, for `basePowerEQ1`
+                facts.basePowerKnown = true; // The printed P/T, for `basePowerEQ1`
                 facts.basePower = bp;
                 facts.baseToughness = bt;
             }
@@ -4368,7 +4368,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             } else if (zone->getName() == ZoneNames::STACK && !card->getCastFromZone().isEmpty()) {
                 facts.keywords.append(rules::TriggerSelfState::castMarker());
             }
-            // T6U-CAST-FLAGS: what the cast record says about how the spell was cast. The server never offers the
+            // What the cast record says about how the spell was cast. The server never offers the
             // teamwork additional cost, so a cast it saw was not cast that way; an escape is a graveyard cast of a
             // card with the Escape ability (CR 702.138b). A manual cast records neither and stays unknown.
             const QString &castFrom =
@@ -4494,7 +4494,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             }
         }
     }
-    // E3: only a recorded pair is read; a pair made by hand is invisible, so the selectors answer Unknown, not No.
+    // Only a recorded pair is read; a pair made by hand is invisible, so the selectors answer Unknown, not No.
     if (const Server_Card *partner = card->getPairedWith() ? livePartnerOf(library, card) : nullptr) {
         facts.paired = true;
         facts.pairedWithSource = source && partner == source;
@@ -4649,7 +4649,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
             return *tableMutable;
         };
         auto onTable = [](const Server_Card *c) { return serverrules::onBattlefield(c); };
-        // E3: `sharesNameWith ChosenCard|Imprinted` and `sharesCreatureTypeWith ChosenCard|Imprinted`.
+        // `sharesNameWith ChosenCard|Imprinted` and `sharesCreatureTypeWith ChosenCard|Imprinted`.
         auto fillCardSetRefs = [&](const QList<Server_Card *> &cards, rules::CardFacts::NameRef &names,
                                    rules::CardFacts::CreatureTypeRef &typeRef, rules::CardFacts::ColorRef &colorRef) {
             bool namesKnown = true;
@@ -4716,7 +4716,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 }
             }
         }
-        // E3: `sharesNameWith|sharesCreatureTypeWith|sharesCardTypeWith Targeted|TriggeredCard`, only when the
+        // `sharesNameWith|sharesCreatureTypeWith|sharesCardTypeWith Targeted|TriggeredCard`, only when the
         // resolving caller opened a RefCardsScope; otherwise the references stay unknown and the ability stays manual.
         // The nested buildFacts calls of the fill below must not fill again (targeted <-> triggered would recurse
         // without end), so only the outermost call does.
@@ -4736,7 +4736,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 triggeredCardFilled = true;
                 facts.triggeredCardOwnerId = ownerIdOfCard(refs->triggered);
             }
-            // Q1b: the resolve's memory, as live lists the resolver keeps while it plans. The memory lists have no
+            // The resolve's memory, as live lists the resolver keeps while it plans. The memory lists have no
             // shares-<colour> reference, so their colours are filled into a scratch ref that nobody reads.
             rules::CardFacts::ColorRef unusedColorRef;
             if (refs->rememberedCards) {
@@ -4808,7 +4808,7 @@ rules::CardFacts buildFacts(const rules::CardScriptLibrary &library,
                 fillFactsSetRef(*refs->discardedFacts, facts.discardedRef);
             }
         }
-        // Q1b: the offered trigger's objects, built once per resolve (the same for every judged card) so
+        // The offered trigger's objects, built once per resolve (the same for every judged card) so
         // `shares...With TriggeredCards|TriggeredAttacker` and the card-type/name forms read them in a real trigger.
         if (const TriggeredObjectsScope *objects = TriggeredObjectsScope::current()) {
             auto &mutableObjects = const_cast<TriggeredObjectsScope &>(*objects);
@@ -6788,7 +6788,7 @@ rules::Match gateConditionHolds(Server_Game *game,
         board.xPaid = source->getXPaid();
     }
     if (source) {
-        board.sourceIdentity = source->getSerial(); // Q1b: `CastSaSource` in cast-history counts
+        board.sourceIdentity = source->getSerial(); // `CastSaSource` in cast-history counts
     }
     if (source) {
         const rules::CardFacts own = factsOf(library, source, true, true);
@@ -7103,7 +7103,7 @@ bool anyTypeChangingStatic(const QList<Server_Player *> &players, const rules::C
                 if (subtypesOnly) {
                     return false;
                 }
-                // J2d: typeGrantsOf applies a supported, ungated line whose selector reads no type exactly, in
+                // typeGrantsOf applies a supported, ungated line whose selector reads no type exactly, in
                 // layer order, so factsOf already holds the changed types and the type tests stay answerable.
                 if (grant.decidedInLayerOrder(ability)) {
                     return false;

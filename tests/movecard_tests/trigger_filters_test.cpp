@@ -1,6 +1,6 @@
 /** @file trigger_filters_test.cpp
- *  @brief F2: SpellCast ValidSA and trigger Static, IsPresent, CheckSVar: F2: SpellCast ValidSA and trigger Static,
- * IsPresent, CheckSVar Uses made-up scripts only.
+ *  @brief SpellCast ValidSA and trigger Static, IsPresent, CheckSVar.
+ *         Uses made-up scripts only.
  *  @ingroup Tests
  */
 
@@ -370,7 +370,7 @@ TEST(TriggerFiltersParse, AbilityCastControllerPropsNarrowTheActivator)
 
 TEST(TriggerFiltersParse, AbilityCastWithoutAKindOrManaExclusionStaysManual)
 {
-    // #2172 reads the bare forms: `Activated[.OppCtrl]` is any activated ability, mana abilities included (as with no
+    // The bare forms are read: `Activated[.OppCtrl]` is any activated ability, mana abilities included (as with no
     // ValidSA$), and `SpellAbility` never names a mana ability.
     for (const char *sa : {"Activated.OppCtrl", "Activated", "SpellAbility"}) {
         const rules::TriggerSpec spec =
@@ -406,7 +406,7 @@ TEST_F(TriggerFiltersTest, LifeGainedFirstTimeOffersOnlyTheFirstGainOfTheTurn)
     const int life = players[0]->getLifeTotal();
     ASSERT_EQ(gain(1), Response::RespOk);
     EXPECT_TRUE(offers(players[0]).isEmpty()) << "a second gain the same turn is not the first time";
-    // #2131 made a manual life change its own undo entry: the first undo takes back the second gain.
+    // A manual life change is its own undo entry: the first undo takes back the second gain.
     ASSERT_EQ(undoCmd(players[0]), Response::RespOk);
     EXPECT_EQ(players[0]->getLifeTotal(), life);
     EXPECT_EQ(handSize(players[0]), hand + 1);

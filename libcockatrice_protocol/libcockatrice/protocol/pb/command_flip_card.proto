@@ -8,7 +8,7 @@ message Command_FlipCard {
     optional sint32 card_id = 2 [default = -1];
     optional bool face_down = 3;
     optional string pt = 4;
-    // KW-MORPH (automated card effects): turn a face-down permanent on the sender's battlefield face up as the special
+    // Morph (automated card effects): turn a face-down permanent on the sender's battlefield face up as the special
     // action of Morph or Disguise (CR 702.37e, 702.168d): the server pays the card's `Morph`/`Disguise` cost from the
     // pool first (as Command_PayCost does; undone with Command_UndoMana, which turns it face down again) and refuses
     // the flip with a RESOLVE_REFUSED notice when it can't be paid. Needs face_down = false. Without it, a flip is free.

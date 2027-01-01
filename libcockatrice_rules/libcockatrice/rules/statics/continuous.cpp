@@ -346,7 +346,7 @@ void checkContinuous(const CardFace &face,
     const bool blockOk = block.supported() && (pt.kind == PtStatic::None || (ptOnOthers && pt.reasons.isEmpty())) &&
                          (!grant.present || grantOk);
     // AddAbility$ / AddTrigger$ / AddStaticAbility$ / AddSVar$ are parsed. The server runs the
-    // grants below (mana, triggers, activated abilities, AI hints, and statics for keywords and P/T: GRANT-STATIC);
+    // grants below (mana, triggers, activated abilities, AI hints, and statics for keywords and P/T);
     // every other grant keeps reporting its legacy reason.
     const AbilityGrant abilityGrant = AbilityGrant::parse(ability, face);
     // A grant of AI-hint SVars only changes nothing; a mixed grant runs when each reader runs its part.
@@ -484,7 +484,7 @@ void checkContinuous(const CardFace &face,
             continue; // PlayerUntapAdjust has read these
         }
         // AG1: `Secondary$ True` on the outer line is a text marker; AddSVar$ is an AI hint that never refuses a line.
-        // R6b: `LockInText$ True` is the same kind of marker for a modal line's text.
+        // `LockInText$ True` is the same kind of marker for a modal line's text.
         if (((key == QLatin1String("Secondary") || key == QLatin1String("LockInText")) &&
              value.trimmed() == QLatin1String("True")) ||
             key == QLatin1String("AddSVar")) {
@@ -676,7 +676,7 @@ void checkContinuous(const CardFace &face,
             continue; // AbilityGrant has checked these
         } else if (key == QLatin1String("AddAbility")) {
             if (abilityGrant.abilitiesRun) {
-                continue; // T5b-CONT-ADDABILITY: each granted line is run; the reasons above are the other keys'
+                continue; // each granted line is run; the reasons above are the other keys'
             }
             // The server does not run abilities a static grants: name the granted ability's kind.
             const QString name = ability.param(QStringLiteral("AddAbility")).trimmed();
@@ -827,7 +827,7 @@ void checkContinuous(const CardFace &face,
             reasons.append(why);
         }
     }
-    // R2a2: a keyword the server cannot run already names itself (`keyword:<text>` or `zone-keyword:<text>`); the
+    // A keyword the server cannot run already names itself (`keyword:<text>` or `zone-keyword:<text>`); the
     // generic AffectedDefined / AddKeyword reasons would only repeat that refusal, so the card's sole blocker stays
     // the specific keyword.
     const bool keywordNamed = std::any_of(reasons.cbegin(), reasons.cend(), [](const QString &why) {

@@ -134,7 +134,7 @@ TEST(CasterQualifierParser, ReadsPlayerWordQualifiersAndRefusesComplexOnes)
     EXPECT_TRUE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Opponent.withMoreCreaturesThanYou").isEmpty());
     EXPECT_FALSE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | Caster$ You.withMoreCreaturesThanYou").isEmpty());
     EXPECT_FALSE(reasonsOf("S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Player.Active.Active").isEmpty());
-    // The active filter is read for activations too, and since #3031 the enchanted player; other qualifiers stay
+    // The active filter is read for activations too, as is the enchanted player; other qualifiers stay
     // manual.
     EXPECT_TRUE(reasonsOf("S:Mode$ CantBeActivated | AffectedZone$ Battlefield | Activator$ Player.Active").isEmpty());
     EXPECT_TRUE(

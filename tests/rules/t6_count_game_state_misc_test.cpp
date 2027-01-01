@@ -1,4 +1,4 @@
-// T6 second pass over the game-state Count$ operands: the shapes the first pass left manual. Facts are made up; no
+// Further shapes of the game-state Count$ operands. Facts are made up; no
 // card names from any set are branched on.
 
 #include <gtest/gtest.h>
@@ -237,7 +237,7 @@ TEST(T6CountGameStateMisc, ReasonsThatNeedAnotherSeamStayManual)
     // filter stays manual (a capitalised word is read as a card type, see valid_selector.cpp).
     for (const char *text : {"Count$CastSinceBeginningOfYourLastTurn_Card.nonCreature+YouCtrl",
                              "Count$ThisTurnActivated_Activated.Cycling+YouCtrl",
-                             // The server records equip activations since #4054 (Forge Anew).
+                             // The server records equip activations (Forge Anew).
                              "Count$ThisTurnActivated_Activated.Equip"}) {
         EXPECT_TRUE(CountExpr::parseAmount(QString::fromLatin1(text), {}).isSupported()) << text;
     }
@@ -253,7 +253,7 @@ TEST(T6CountGameStateMisc, ReasonsThatNeedAnotherSeamStayManual)
     }
     // The scry tally now comes from the turn history.
     EXPECT_TRUE(CountExpr::parseAmount(QStringLiteral("Count$YouScryThisTurn"), {}).isSupported());
-    // So do the damage counts since #2799 (Impact Resonance, Reverse Polarity), but not with no damaged side.
+    // So do the damage counts (Impact Resonance, Reverse Polarity), but not with no damaged side.
     EXPECT_TRUE(CountExpr::parseAmount(QStringLiteral("Count$SingleMaxDamageThisTurn"), {}).isSupported());
     EXPECT_TRUE(CountExpr::parseAmount(QStringLiteral("Count$DamageThisTurn Artifact You"), {}).isSupported());
     EXPECT_FALSE(CountExpr::parseAmount(QStringLiteral("Count$DamageThisTurn Artifact"), {}).isSupported());

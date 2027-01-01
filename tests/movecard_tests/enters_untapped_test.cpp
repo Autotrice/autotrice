@@ -1,5 +1,5 @@
 /** @file enters_untapped_test.cpp
- *  @brief F2-6 ENTERS-UNTAPPED: "enter untapped" lines win over every "enter tapped" line (MTG 616.1: the affected
+ *  @brief Entering untapped: "enter untapped" lines win over every "enter tapped" line (MTG 616.1: the affected
  * permanent's controller orders them, tapped first). Made-up cards in Forge syntax.
  *  @ingroup Tests
  */

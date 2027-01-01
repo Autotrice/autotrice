@@ -531,7 +531,7 @@ TEST(SetPtAmount, CdaReadsAffectedCountForPowerAndToughness)
     EXPECT_TRUE(cda.toughness.perAffected);
 }
 
-/// A Command-zone line that also changes types (Karn's vanguard) is read: #2435 made the type-grant walk read
+/// A Command-zone line that also changes types (Karn's vanguard) is read: the type-grant walk reads
 /// command-zone hosts beside the P/T reader. A host zone neither reader walks (the hand) still stays manual.
 TEST(SetPtAmount, CommandZoneTypeLineStaysManual)
 {

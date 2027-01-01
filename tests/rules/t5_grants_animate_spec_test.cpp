@@ -1,4 +1,4 @@
-// T5B-GRANTS-ANIMATE: what an Animate's grant parameters may hand the animated permanent.
+// What an Animate's grant parameters may hand the animated permanent.
 // Abilities$ mana lines are read by the mana path, a per-turn limit / loyalty cost / turn gate is
 // enforced by the activate path, sVars$ only names SVars of the animating face, and the forms no
 // reader takes (Replacements$, triggers from exile, cost statics) stay manual with their reason.
@@ -120,7 +120,7 @@ TEST(T5GrantsAnimateSpec, ReplacementGrantStaysManual)
 
 TEST(T5GrantsAnimateSpec, TriggerZonesOtherThanBattlefieldAndExileStayManual)
 {
-    // A granted trigger is offered from the battlefield, and since #2964 from exile, but from no other zone.
+    // A granted trigger is offered from the battlefield, and from exile, but from no other zone.
     const QString grant = "Animate | Defined$ Remembered | Duration$ Permanent | Triggers$ T";
     const QString trigger = "SVar:T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ %1 | Execute$ D\n"
                             "SVar:D:DB$ GainLife | LifeAmount$ 1";

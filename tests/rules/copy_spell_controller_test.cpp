@@ -65,7 +65,7 @@ TEST(CopySpellController, SharedPlayerWordsAreReadAndUnknownFormsStayManual)
         const FaceSupport s = judge(QString("SP$ CopySpellAbility | Defined$ TriggeredSpellAbility | Controller$ %1").arg(who));
         EXPECT_TRUE(mentions(s, "CopySpellAbility.Controller")) << who;
     }
-    // #2652 reads RememberNewCard$ as a plain boolean; what a later link does with the copy is #2660.
+    // RememberNewCard$ is read as a plain boolean; what a later link does with the copy is not covered here.
     const FaceSupport r = judge("SP$ CopySpellAbility | ValidTgts$ Instant | TargetType$ Spell | RememberNewCard$ True");
     EXPECT_FALSE(mentions(r, "CopySpellAbility.RememberNewCard")) << r.abilities.value(0).reasons.join(",").toStdString();
     const FaceSupport odd = judge("SP$ CopySpellAbility | ValidTgts$ Instant | TargetType$ Spell | RememberNewCard$ X");

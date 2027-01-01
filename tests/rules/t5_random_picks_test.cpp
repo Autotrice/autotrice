@@ -114,7 +114,7 @@ TEST(RandomPicks, SacrificePicksItsPermanentsAtRandom)
 
 TEST(RandomPicks, ZoneMoveRandomFormsStillManual)
 {
-    // #2763 reads a random pick out of a library, but not one with different names, which a player would shape.
+    // A random pick out of a library is read, but not one with different names, which a player would shape.
     EXPECT_FALSE(
         reasonsOf(QStringLiteral("SP$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature | "
                                  "AtRandom$ True"))

@@ -2403,7 +2403,7 @@ std::optional<int> evaluateNode(const Node &node, const BoardView &board)
                     value = listProp(QList<CardFacts>{*board.attachedHostCard}, node);
                 }
             } else if (node.listName == QLatin1String("OriginalHost")) {
-                // R6a: the card that granted the resolving ability; unset when it is gone, so the count stays manual.
+                // The card that granted the resolving ability; unset when it is gone, so the count stays manual.
                 if (board.originalHostCard) {
                     value = listProp(QList<CardFacts>{*board.originalHostCard}, node);
                 }
@@ -3888,7 +3888,7 @@ QString countListName(const QString &word)
         case DefinedSpec::DiscardedCards:
             return QStringLiteral("Discarded");
         case DefinedSpec::OriginalHost:
-            // R6a: the card a granted ability was printed on (`OriginalHost$CardCounters.ALL`).
+            // The card a granted ability was printed on (`OriginalHost$CardCounters.ALL`).
             return QStringLiteral("OriginalHost");
         default:
             return {};
@@ -4529,7 +4529,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         return node;
     }
     if (head.startsWith(QLatin1String("TriggerObjectsAttackers$Valid "))) {
-        // P2b: `TriggerObjectsAttackers$Valid Creature.!token`: the declaration's attackers matching a selector.
+        // `TriggerObjectsAttackers$Valid Creature.!token`: the declaration's attackers matching a selector.
         node->kind = Node::ListProp;
         node->listName = QStringLiteral("TriggerObjectsAttackers");
         node->listProp = QStringLiteral("Valid");
@@ -5161,7 +5161,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         }
         if (object == QLatin1String("TriggeredTarget") &&
             (prop == QLatin1String("CardsInHand") || prop == QLatin1String("LifeTotal"))) {
-            // H11: the player a DamageDone trigger's damage went to (script_support gates it on TriggerScope).
+            // The player a DamageDone trigger's damage went to (script_support gates it on TriggerScope).
             node->kind = Node::TriggeredTargetStat;
             node->listProp = prop == QLatin1String("LifeTotal") ? QStringLiteral("Life") : QStringLiteral("Hand");
             return node;
@@ -6432,7 +6432,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         return nullptr;
     }
     if (keyword == QLatin1String("ValidExile") && !arg.isEmpty()) {
-        // P2a `Count$ValidExile Card.YouOwn$CardManaCost`: the total mana value (power, toughness) of the matching
+        // `Count$ValidExile Card.YouOwn$CardManaCost`: the total mana value (power, toughness) of the matching
         // cards in exile. Every other suffix (`$CardTypes`, `$GreatestCardPower`, `$DifferentCardManaCost`, a plain
         // count) is read by the zone handling below, which knows the exile zone too.
         for (const char *prop : {"CardPower", "CardToughness", "CardManaCost"}) {
@@ -6556,7 +6556,7 @@ NodePtr parseHead(const QString &head, const QMap<QString, QString> &svars, int 
         static const QStringList stats = {"CardPower", "CardToughness", "CardManaCost"};
         // The greatest value is read over any zone the board lists (battlefield, graveyard, exile, command and
         // the stack together); the caster's hand and library only for a selector kept to the caster's own cards
-        // (VALID-ALL lists them too), so another player's cards there can't be missed.
+        // (the all-zones list has them too), so another player's cards there can't be missed.
         const bool unlistedZone = (handZone || libraryZone) && !selectorLimitedToCaster(selectorText);
         if (!stats.contains(node->greatest) || selectorText.isEmpty() || unlistedZone) {
             reasons.append(QStringLiteral("valid:") + arg.mid(greatestAt));

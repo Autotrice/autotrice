@@ -1,6 +1,6 @@
 /** @file t8_1012_cost_sacrifice_cant_sacrifice_test.cpp
- *  @brief Sacrifice costs respect "can't be sacrificed" (Angel of Jubilation, Assault Suit, Yasharn) at the
- *         pick filter, the pick refusal, the SAC-X-SELF refusal, the mana-ability candidate list and a self-sacrifice.
+ *  @brief Sacrifice costs respect "can't be sacrificed" (Angel of Jubilation, Assault Suit, Yasharn) at the pick
+ *         filter, the pick refusal, the sacrifice-X-self refusal, the mana-ability candidate list and a self-sacrifice.
  *  @ingroup Tests
  */
 

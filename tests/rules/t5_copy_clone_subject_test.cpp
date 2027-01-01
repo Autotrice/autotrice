@@ -1,4 +1,4 @@
-// T5A-COPY-SUBJECT: CopyPermanent and Clone read their subject (Defined$ / CloneTarget$) through the shared
+// CopyPermanent and Clone read their subject (Defined$ / CloneTarget$) through the shared
 // DefinedSpec vocabulary: Enchanted, Exiled / ExiledWith, Valid <selector> and Triggered*LKICopy. Scripts are
 // made-up cards.
 
@@ -93,13 +93,12 @@ TEST(CopyCloneSubject, TriggeredLKICopyIsASubject)
     EXPECT_TRUE(clone.isSupported()) << clone.unsupported.join(",").toStdString();
 }
 
-// Forms outside this slice keep their own reasons.
+// Other forms keep their own reasons.
 TEST(CopyCloneSubject, OtherSubjectFormsStayManual)
 {
-    // T6-COPY-SUBJECT widened the subject list: RememberedLKI, the triggering spell's targets, zone forms and a
-    // ChosenCard CloneTarget are read now.
-    // #2348 narrowed CopyPermanent to the subjects its handler plans; Clone keeps the widened list.
-    // taught the CopyPermanent handler RememberedLKI and the zone-scoped Valid forms.
+    // The widened subject list: RememberedLKI, the triggering spell's targets, zone forms and a ChosenCard CloneTarget
+    // are read. CopyPermanent is narrowed to the subjects its handler plans (RememberedLKI and the zone-scoped Valid
+    // forms included); Clone keeps the widened list.
     EXPECT_TRUE(supported("CopyPermanent | Defined$ RememberedLKI"));
     EXPECT_TRUE(supported("Clone | Defined$ RememberedLKI"));
     EXPECT_TRUE(supported("Clone | Defined$ TopOfLibrary")); // The top card of the library
@@ -108,6 +107,6 @@ TEST(CopyCloneSubject, OtherSubjectFormsStayManual)
     EXPECT_TRUE(supported("CopyPermanent | Defined$ ValidExile Card"));
     EXPECT_TRUE(supported("Clone | Defined$ ValidExile Card"));
     EXPECT_TRUE(supported("Clone | ValidTgts$ Creature | CloneTarget$ ChosenCard"));
-    // Triggered* without LKICopy is another slice's form.
+    // Triggered* without LKICopy is not read here.
     EXPECT_FALSE(supported("CopyPermanent | Defined$ TriggeredTarget"));
 }

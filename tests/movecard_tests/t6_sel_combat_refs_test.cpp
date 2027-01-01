@@ -233,7 +233,7 @@ TEST(CombatRefsScriptSupport, ValidTgtsReadsCombatForEveryTargetingApi)
             .isEmpty());
     EXPECT_TRUE(reasons("SP$ GainControl | ValidTgts$ Creature.attackedYouThisTurn").isEmpty());
     EXPECT_TRUE(reasons("SP$ DealDamage | Cost$ Sac<1/CARDNAME> | ValidTgts$ Creature.blockingSource")
-                    .contains("valid:ValidTgts.blockingSource")); // #2170 names the target parameter
+                    .contains("valid:ValidTgts.blockingSource")); // names the target parameter
 }
 
 // The server fills the block facts the new forms read from the combat state and the source's attachment.

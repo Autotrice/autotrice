@@ -145,7 +145,7 @@ std::optional<QString> planMarker(Context &ctx, int linkIndex, bool *paused)
             return prompts.refusal; // a question is open (needed is set), or the pass can't be worked out
         }
         // A nested RepeatEach's tables are carried over below; a branch or an unless range in a
-        // late pass is still not modelled (payments are: t8-818c).
+        // late pass is still not modelled (payments are modelled).
         if (!lateState.branchTags.isEmpty() || !lateState.unlessSubRanges.isEmpty()) {
             gaplog::noteResolveGap(game, QStringLiteral("refused:resolve"), card->getName(), {},
                                    QStringLiteral("Repeat"), QStringLiteral("repeat:late-pass:tables"),
@@ -202,7 +202,7 @@ std::optional<QString> planMarker(Context &ctx, int linkIndex, bool *paused)
     }
     spliceAt(linkIndex, spliced, nullptr, 0);
     if (lateExpansion) {
-        // review-G6-L3: the pass's own late links move up by the marker's index, and the marker again stays late.
+        // The pass's own late links move up by the marker's index, and the marker again stays late.
         resolvesegment::addLateLinks(seg.lateLinks, lateExpansion->lateLinks, linkIndex);
         resolvesegment::setLateLink(seg.lateLinks, linkIndex + int(spliced.size()) - 1,
                                     resolvesegment::LateLink::Why::RepeatPass);

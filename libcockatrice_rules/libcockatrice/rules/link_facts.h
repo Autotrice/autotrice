@@ -17,7 +17,7 @@
 #include <QtGlobal>
 
 /**
- * F1-2: what an earlier link of a chain writes and what a later link's condition reads. The condition is measured
+ * What an earlier link of a chain writes and what a later link's condition reads. The condition is measured
  * when the link is planned, before the earlier links have run, so it stands only when no earlier link writes a fact
  * it reads. One table, used by the support check (script_support.cpp) and by the resolver (link_condition_gate.cpp),
  * so a card is never offered and then refused, or the reverse.
@@ -214,11 +214,11 @@ struct Writes
         return true;
     }
 
-    /// T8-605 (rule a): true when @p link, which runs ungated after a guarded step, takes
+    /// True when @p link, which runs ungated after a guarded step, takes
     /// nothing from the chain: no remembered, imprinted, chosen, targeted or parent card, no gate, target or question
     /// of its own, no producer of remembered cards, only literal amounts and no selector or value that names an SVar
     /// (`cmcEQX`, `Defined$ X`). A step that reads no result of the guarded link works the same whether that link ran
-    /// or was skipped (rule 4 cannot be broken). Used by guardedWhenReached and guardedeffect::laterLinksAgree, so
+    /// or was skipped. Used by guardedWhenReached and guardedeffect::laterLinksAgree, so
     /// parser and server agree. When @p reads is given, it receives the facts the link's selectors read.
     static bool readsNothingFromChain(const ScriptAbility &link, Facts *reads = nullptr)
     {
@@ -270,7 +270,7 @@ struct Writes
         return true;
     }
 
-    /// T8-605 (rule a): true when @p tail, running ungated after the guarded link @p guarded,
+    /// True when @p tail, running ungated after the guarded link @p guarded,
     /// reads nothing @p guarded wrote: it takes nothing from the chain (readsNothingFromChain) and the facts its
     /// selectors read, and the facts it works on, are not among the facts @p guarded writes. Skipping @p guarded then
     /// leaves @p tail working the same.
@@ -446,16 +446,16 @@ struct Writes
             newArmy.bits = Members | Control | Other;
             others.add(newArmy);
         } else if (api == QLatin1String("Sacrifice")) {
-            // P1a: the sacrificed permanents leave the battlefield, and with them what a static ability gave others.
+            // The sacrificed permanents leave the battlefield, and with them what a static ability gave others.
             // A replacement may send one to hand, library or exile instead. Nothing else changes life during the
             // resolve (a dies trigger waits on the stack).
             written.bits = AllFacts & ~static_cast<quint32>(Life);
         } else if (api == QLatin1String("Counter")) {
-            // P1a: a countered spell leaves the stack for a graveyard, or where the spell or a replacement sends it
+            // A countered spell leaves the stack for a graveyard, or where the spell or a replacement sends it
             // (hand, library, exile). The battlefield, life and counters stay.
             written.bits = Hand | Library | Other;
         } else if (api == QLatin1String("Dig") && !digsOntoBattlefield(link)) {
-            // P1a: looks at the top of the library and moves cards to hand, graveyard or the library. A Dig that
+            // Looks at the top of the library and moves cards to hand, graveyard or the library. A Dig that
             // looks at one card and puts it back on top changes nothing.
             if (!digsNothing(link)) {
                 written.bits = Hand | Library | Other;
@@ -466,7 +466,7 @@ struct Writes
                    api == QLatin1String("UntapAll")) {
             written.bits = Tapped;
         } else if (movesOffBattlefield(link)) {
-            // H6: a move between hidden zones and the graveyard or exile ("return target creature card from your
+            // A move between hidden zones and the graveyard or exile ("return target creature card from your
             // graveyard to your hand") leaves the battlefield as it was: who is on it, who controls it, tapped state.
             written.bits = Hand | Library | Other;
         } else if (movesOwnTargets(link)) {
@@ -694,7 +694,7 @@ inline bool selectorSurvivesMove(const QString &selector)
     return !lost.match(selector).hasMatch();
 }
 
-/// P6a: a count fixed when the spell was cast (or the ability activated): the paid X, an optional additional cost's
+/// A count fixed when the spell was cast (or the ability activated): the paid X, an optional additional cost's
 /// answer, an alternative cost, how often it was kicked or foretold, how much mana of a colour was spent on it
 /// (Adamant), and where it was cast from. No link of the resolve can change it.
 inline bool castFixedCount(const QString &text)
@@ -713,7 +713,7 @@ inline bool eventFixedCount(const QString &text)
            text.trimmed().startsWith(QLatin1String("TriggerCountMax$"));
 }
 
-/// P1a: what a `ConditionCheckSVar$` count reads, for the forms whose reads are known: the battlefield (`Count$Valid`,
+/// What a `ConditionCheckSVar$` count reads, for the forms whose reads are known: the battlefield (`Count$Valid`,
 /// the most one opponent has, `PlayerCountOpponents$HighestValid`, and a player property such as
 /// `PlayerCountOpponents$HasPropertywithMoreLandsThanYou`), the counters on the source
 /// (`Count$CardCounters.<KIND>`), life totals, the hand and library sizes, a literal `Number$`, and counts fixed at

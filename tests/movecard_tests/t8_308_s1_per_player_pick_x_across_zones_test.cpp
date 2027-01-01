@@ -1,5 +1,5 @@
 /** @file t8_308_s1_per_player_pick_x_across_zones_test.cpp
- *  @brief t8-308 s1: each acting player picks X cards of their own across the battlefield, hand and graveyard and
+ *  @brief Each acting player picks X cards of their own across the battlefield, hand and graveyard and
  *         exiles them together (Descent into Madness, Lich's Mastery). Real Forge scripts are read from
  *         FORGE_CARDSFOLDER.
  *  @ingroup Tests
@@ -246,7 +246,7 @@ TEST(T8308S1Support, OtherShapesStayManual)
                               " | Tapped$ True", " | Shuffle$ True", " | Hidden$ False", " | RememberChanged$ True"}) {
         EXPECT_FALSE(linkReasons(kPickLine + extra).isEmpty()) << extra;
     }
-    // review-G1: every opponent acting is read (Nicol Bolas, Dragon-God); see
+    // Every opponent acting is read (Nicol Bolas, Dragon-God); see
     // zone_opponent_word_gate_test.
     EXPECT_EQ(linkReasons(kPickLine + QStringLiteral(" | DefinedPlayer$ Opponent")), QStringList());
     QString optional = kPickLine;

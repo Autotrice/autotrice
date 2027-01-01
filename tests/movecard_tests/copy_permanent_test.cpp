@@ -227,8 +227,8 @@ TEST_F(CopyTest, SupportCheck)
     EXPECT_FALSE(reasons("SP$ CopyPermanent | Defined$ Valid Creature.YouCtrl | Controller$ Opponent").isEmpty());
     EXPECT_TRUE(reasons("SP$ CopyPermanent | Defined$ ValidExile Card.YouOwn").isEmpty());
     // The shared subject reader knows more forms than this handler copies (ChosenCard). They stay manual with
-    // a defined:CopyPermanent reason. t8-183 made Enchanted and Exiled / ExiledWith planned subjects; t8-184 made
-    // Sacrificed, RememberedLKI, Equipped and the zone-scoped Valid forms planned subjects too.
+    // a defined:CopyPermanent reason. Enchanted, Exiled / ExiledWith, Sacrificed, RememberedLKI, Equipped and the
+    // zone-scoped Valid forms are planned subjects.
     for (const char *line : {"SP$ CopyPermanent | Defined$ ChosenCard"}) {
         const QStringList why = reasons(line);
         EXPECT_FALSE(why.isEmpty()) << line;
@@ -236,7 +236,7 @@ TEST_F(CopyTest, SupportCheck)
     }
     // The subjects the handler does plan stay supported.
     EXPECT_TRUE(reasons("SP$ CopyPermanent | Defined$ Remembered").isEmpty());
-    // #2415 made the handler plan Defined$ Imprinted (token copies of the imprinted cards).
+    // The handler plans Defined$ Imprinted (token copies of the imprinted cards).
     EXPECT_TRUE(reasons("SP$ CopyPermanent | Defined$ Imprinted").isEmpty());
     // A Clone's exceptions are applied as copy mods.
     EXPECT_TRUE(reasons("DB$ Clone | Choices$ Creature.Other | AddTypes$ Illusion | AddKeywords$ Haste | SetPower$ 4 | "
@@ -262,8 +262,8 @@ TEST_F(CopyTest, UncopyableSubjectIsRefusedWithAReason)
     ctx.caster = players[0];
     ctx.library = &server.library;
     ctx.players = {players[0], players[1]};
-    // #2415 made Defined$ Imprinted a planned subject (copies of the imprinted cards), so it is no longer listed here.
-    // t8-184 made Sacrificed, Equipped and the zone-scoped Valid forms planned subjects too.
+    // Defined$ Imprinted is a planned subject (copies of the imprinted cards), as are Sacrificed, Equipped and the
+    // zone-scoped Valid forms, so none of them is listed here.
     for (const char *defined : {"ChosenCard"}) {
         EffectPlan plan;
         const QString line = QStringLiteral("SP$ CopyPermanent | Defined$ %1").arg(QString::fromLatin1(defined));
@@ -664,7 +664,7 @@ TEST_F(CopyTest, CloneTargetFormsSupportCheck)
     // Q5a: a Defined card with no target is the plain form; with a target the Defined$ is not what is copied.
     EXPECT_TRUE(reasons("DB$ Clone | CloneTarget$ Self | Defined$ Remembered").isEmpty());
     EXPECT_FALSE(reasons("DB$ Clone | CloneTarget$ Self | Defined$ Remembered | ValidTgts$ Creature").isEmpty());
-    // T5A-COPY-SUBJECT: Exiled is a subject form now; a card form outside the copy vocabulary still stays manual.
+    // Exiled is a subject form; a card form outside the copy vocabulary still stays manual.
     EXPECT_TRUE(reasons("DB$ Clone | Defined$ Exiled").isEmpty());
     EXPECT_FALSE(reasons("DB$ Clone | Defined$ ReplacedCard").isEmpty());
 }
@@ -878,7 +878,7 @@ TEST_F(CloneTargetTest, ChoicesReadsTheChosenType)
     EXPECT_TRUE(shell->getCopyOf().isEmpty());
 }
 
-// T5B-COPY-SOURCE: `Defined$ Targeted` with no target of its own copies what the earlier link targeted.
+// `Defined$ Targeted` with no target of its own copies what the earlier link targeted.
 TEST_F(CloneTargetTest, DefinedTargetedInheritsTheEarlierLinksTarget)
 {
     startGame();
@@ -897,7 +897,7 @@ TEST_F(CloneTargetTest, DefinedTargetedInheritsTheEarlierLinksTarget)
     EXPECT_TRUE(shell->getCopyOf().isEmpty());
 }
 
-// T5B-COPY-SOURCE: an optional inherited-target Clone asks before changing the permanent.
+// An optional inherited-target Clone asks before changing the permanent.
 TEST_F(CloneTargetTest, OptionalDefinedTargetedAsksBeforeBecomingTheCopy)
 {
     startGame();

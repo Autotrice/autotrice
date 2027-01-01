@@ -19,7 +19,7 @@ class Server_Player;
 struct ResolveUndoStep;
 
 /**
- * S4-2: the questions permanents ask as they enter the battlefield (what to copy, what to devour, which color or type,
+ * The questions permanents ask as they enter the battlefield (what to copy, what to devour, which color or type,
  * pay life or reveal a card or enter tapped), one queue for the game.
  *
  * - The card has already moved. Its Entered event is held here until the question is settled, so its enters triggers
@@ -250,7 +250,7 @@ std::optional<PendingResolve> evaluateEtbDevourPrompt(Server_Game *game,
                                                       GameEventStorage &ges,
                                                       bool &settled,
                                                       bool &refused);
-/// T6: the sacrifice-or-graveyard question (Lotus Vale family): pick up to N permanents to sacrifice; the card stays
+/// The sacrifice-or-graveyard question (Lotus Vale family): pick up to N permanents to sacrifice; the card stays
 /// only if N were sacrificed, else it goes to its owner's graveyard.
 std::optional<PendingResolve> evaluateEtbPayBeforePrompt(Server_Game *game,
                                                          const rules::CardScriptLibrary &library,
@@ -274,8 +274,8 @@ std::optional<PendingResolve> evaluateEtbBackupPrompt(Server_Game *game,
  * After a command that moved cards onto a battlefield (a hand move, or a resolve that put one there) the controller of
  * each such card, tokens included, is asked, with a PICK_CARDS prompt (min 0 when the replacement is optional), which
  * permanent to copy. Several questions wait in the EnterPromptQueue.
- * The answer makes the card a copy (Server_Card::copyOf, the COPY-S1b code), with the exceptions the replacement lists
- * (AddTypes, AddKeywords, SetPower/SetToughness: ETB-CLONE-MODS, CR 707.9), before its enters triggers are offered and
+ * The answer makes the card a copy (Server_Card::copyOf, the copy code), with the exceptions the replacement lists
+ * (AddTypes, AddKeywords, SetPower/SetToughness, CR 707.9), before its enters triggers are offered and
  * before the state-based pass trusts its power and toughness, so a printed 0/0 shows the copied P/T. The copy is one
  * undo unit (a ResolveRecord with no spell). After becoming a copy or entering back-face-up, EnterBatch /
  * EnterPromptQueue re-evaluates CR 616.1e replacements (Choice, Devour, ETB tapped/untapped, ETB counters, prepared,

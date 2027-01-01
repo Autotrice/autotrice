@@ -369,7 +369,7 @@ void applyEffectTargetFacts(rules::CardFacts &facts, const EffectPlanContext &ct
     if (ctx.library && !targetCards.isEmpty()) {
         facts.targetedNames = nameRefOf(*ctx.library, targetCards, true);
     }
-    // E1: `ControlledBy TargetedController` reads the targeted card's controller (a lone targeted player counts
+    // `ControlledBy TargetedController` reads the targeted card's controller (a lone targeted player counts
     // too); `ControlledBy TargetedOrController` reads the targeted player when there is one, else that controller.
     const Server_Player *targetedPlayer = ctx.targetPlayer;
     if (!targetedPlayer && ctx.targets.isEmpty() && ctx.parentTargets.size() == 1 && !ctx.parentTargets.first().card) {
@@ -536,7 +536,7 @@ std::optional<int> resolutionNumberOf(const EffectPlanContext &ctx)
     return source->getActivationCount(key, ctx.game->getTurnEpoch()) + 1;
 }
 
-/// The cards recorded as exiled with @p host (EXILED-WITH EffectStatic entries), as facts, for `ExiledWith$...`
+/// The cards recorded as exiled with @p host (EffectStatic entries), as facts, for `ExiledWith$...`
 /// counts. Unset when nothing is recorded: "none" and "not recorded" can't be told apart, so the count stays manual.
 static std::optional<QList<rules::CardFacts>> exiledWithFacts(const EffectPlanContext &ctx, const Server_Card *host)
 {
@@ -755,7 +755,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
             }
         }
     }
-    // C1-5: the highest life total among players still in the game, and how many share it.
+    // The highest life total among players still in the game, and how many share it.
     {
         int highest = 0;
         int tied = 0;
@@ -784,7 +784,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
             board.battlefieldControllers.append(facts.controllerId);
         }
     }
-    // E1: `ControlledBy TargetedController` with one targeted player counts that player's permanents. Only
+    // `ControlledBy TargetedController` with one targeted player counts that player's permanents. Only
     // this selector reads the player; Defined$ TargetedController names a targeted card's controller alone.
     const Server_Player *controlledByTargeted = ctx.targetedController;
     // `Count$ValidExile Card.ExiledWithSource`: looked up once, when there is an exiled card to judge.
@@ -836,7 +836,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
             facts.controlledByChosenPlayer = ctx.chosenPlayer == player;
             facts.parentTargetKnown = ctx.parentTargetController != nullptr;
             facts.controlledByParentTarget = ctx.parentTargetController == player;
-            // J5a: selectors relative to the effect's target. A target player wins for `TargetedOrController`;
+            // Selectors relative to the effect's target. A target player wins for `TargetedOrController`;
             // otherwise the targeted card's controller. Card ownership is not tracked on the battlefield, so
             // `TargetedPlayerOwn` stays unknown there.
             applyEffectTargetFacts(facts, ctx, card);
@@ -1057,7 +1057,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
         board.sourceKey = qMakePair(source->getSerial(), source->getZoneChanges());
     }
     if (source) {
-        board.sourceIdentity = source->getSerial(); // Q1b: `CastSaSource` in cast-history counts
+        board.sourceIdentity = source->getSerial(); // `CastSaSource` in cast-history counts
     }
     if (source) {
         const rules::CardFacts own = serverrules::factsOf(library, source, true, true);
@@ -1515,7 +1515,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
     if (source) {
         board.attachedHostCard = liveFacts(source->getParentCard());
     }
-    // R6a: `Count$OriginalHost$...` reads the card that granted the resolving ability; a printed ability's host is
+    // `Count$OriginalHost$...` reads the card that granted the resolving ability; a printed ability's host is
     // its own source (or the spell itself), as definedresolver reads `Defined$ OriginalHost`.
     if (ctx.spell) {
         Server_Card *host = ctx.spell->getOriginalHost();
@@ -1815,7 +1815,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
             ctx.remembered->playersProduced ? static_cast<int>(ctx.remembered->players.size()) : 0;
     } else if (ctx.sourcePermanent && source == ctx.sourcePermanent && source->isRememberedKnown() &&
                source->getZone() && source->getZone()->getName() == QLatin1String(ZoneNames::TABLE)) {
-        // F3-5: no earlier link of this resolve remembered: the source permanent's stored cards stand for them,
+        // No earlier link of this resolve remembered: the source permanent's stored cards stand for them,
         // the same fallback the ConditionPresent gate reads (link_condition_gate.cpp, Kind::Remembered). Without
         // known stored memory the list stays unset, so a count over it is manual, never zero.
         QList<rules::CardFacts> list;
@@ -2059,7 +2059,7 @@ QString bindSelectorX(rules::ValidSelector &selector,
         return {};
     }
     int value = 0;
-    // D4: the SVar the selector names (`cmcLEFoo` reads Foo); a selector parsed without allowNamedVar only names X.
+    // The SVar the selector names (`cmcLEFoo` reads Foo); a selector parsed without allowNamedVar only names X.
     const QString var = selector.xVar.isEmpty() ? QStringLiteral("X") : selector.xVar;
     if (!evalAmount(var, ctx, &value, readableHand)) {
         return QStringLiteral("can't work out %1 for %2; resolve it by hand").arg(var, valid);
@@ -2097,7 +2097,7 @@ bool amountOf(const rules::ScriptAbility &link,
               const QString &fallback)
 {
     const rules::EffectSupportBoardEvalLinkSpec linkSpec{link};
-    // SELF-COUNT-CAP: `ChangeZone | ChangeNum$ All` takes every card the pick offers. The zone handlers cap
+    // `ChangeZone | ChangeNum$ All` takes every card the pick offers. The zone handlers cap
     // the pick at this number, so a count larger than any pool means "no cap".
     if (link.api == QLatin1String("ChangeZone") && key == QLatin1String("ChangeNum") &&
         linkSpec.named(key).trimmed() == QLatin1String("All")) {

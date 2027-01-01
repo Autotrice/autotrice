@@ -596,7 +596,7 @@ TEST_F(PlayPermissionTest, FlashPermissionIsMarkedAndOrdinaryOnesAreNot)
     EXPECT_FALSE(perms[0].withFlash);
 }
 
-// MAYLOOKAT-TOPLIB + MAYPLAY: a private look at the player's own top card is enough to play from it; nobody else is
+// A private look at the player's own top card is enough to play from it; nobody else is
 // told about the card.
 TEST_F(PlayPermissionTest, PrivateTopLookLetsOnlyTheLookerPlayIt)
 {

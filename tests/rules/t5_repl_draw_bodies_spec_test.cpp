@@ -1,4 +1,4 @@
-// T5b-REPL-DRAW-BODIES: the Draw run-chain allow-list and the `Defined$` player words a replacement body names.
+// The Draw run-chain allow-list and the `Defined$` player words a replacement body names.
 // Scripts are made-up cards unless a real card's line and body are quoted.
 
 #include <gtest/gtest.h>

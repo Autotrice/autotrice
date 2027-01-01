@@ -1622,7 +1622,7 @@ TEST_F(SagaChaptersTest, AnUrzaStyleChapterThreeSearchesForAZeroOrOneCostArtifac
     EXPECT_EQ(countNamed(players[0], ZoneNames::DECK, picked), 1);
 }
 
-// OFFER-TARGET (webatrice #129): Binding the Old Gods, automation on.
+// Binding the Old Gods, automation on.
 class OfferTargetTest : public SagaChaptersTest
 {
 protected:

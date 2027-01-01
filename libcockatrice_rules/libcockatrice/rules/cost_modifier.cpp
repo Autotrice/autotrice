@@ -360,7 +360,7 @@ CostModifier CostModifier::parse(const ScriptAbility &ability, const QMap<QStrin
         if (activatedOnly && mod.applies == Applies::Ability) {
             // An activated-ability filter: the pricing seam reads it, and vetoes when it can't.
         } else if (spellOnly && mod.validSpellSelector.isSupported() && !xCost) {
-            // (`Spell.XCost<op><n>` stays manual, #2533: the X isn't known where a cost is priced.)
+            // (`Spell.XCost<op><n>` stays manual: the X isn't known where a cost is priced.)
             // A `Spell.<prop>` filter prices spells; the pricing seam matches it against the spell being priced.
             mod.applies = Applies::Spell;
         } else if (specialOnly && mod.validSpellSelector.isSupported()) {

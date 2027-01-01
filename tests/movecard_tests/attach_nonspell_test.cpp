@@ -430,7 +430,7 @@ TEST_F(AttachNonSpellTest, SupportCheck)
           "DB$ Attach | ValidTgts$ Creature | Move$ True | Choices$ Creature | Chooser$ Defined",
           "DB$ Attach | Choices$ Creature | PlayerChoices$ Player", "DB$ Attach | Defined$ Self & Remembered",
           "DB$ Attach | ValidTgts$ Creature | Defined$ Self",
-          // #2145 made a lone `Defined$ Valid <sel>` host supported (asserted below); combined with another host it
+          // A lone `Defined$ Valid <sel>` host is supported (asserted below); combined with another host it
           // is still more than one host.
           "DB$ Attach | Defined$ Valid Creature & Self", "DB$ Attach",
           "DB$ Attach | ValidTgts$ Creature | TargetMin$ 0 | TargetMax$ MaxTargets",

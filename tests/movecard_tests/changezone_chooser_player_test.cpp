@@ -63,7 +63,7 @@ const char *kScripts[][2] = {
     {"askopp", "Name:Test Askopp\nManaCost:1 B\nTypes:Sorcery\n"
                "A:SP$ ChangeZone | Origin$ Library | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | "
                "DefinedPlayer$ You | Chooser$ Opponent | Shuffle$ True\n"},
-    // review-G1: `Chooser$ Player.Other` is the same "an opponent chooses" word as `Opponent`.
+    // `Chooser$ Player.Other` is the same "an opponent chooses" word as `Opponent`.
     {"askother", "Name:Test Askother\nManaCost:1 B\nTypes:Sorcery\n"
                  "A:SP$ ChangeZone | Origin$ Library | Destination$ Exile | ChangeType$ Card | ChangeNum$ 1 | "
                  "DefinedPlayer$ You | Chooser$ Player.Other | Shuffle$ True\n"},
@@ -370,7 +370,7 @@ TEST_F(ChangezoneChooserPlayerTest, CasterPicksWhichOpponentSearchesTheCastersLi
     EXPECT_EQ(libraryIds(players[0]), beforeA) << "the order the shuffle replaced is back";
 }
 
-// review-G1: `Chooser$ Player.Other` reads like `Chooser$ Opponent`: the caster picks which opponent
+// `Chooser$ Player.Other` reads like `Chooser$ Opponent`: the caster picks which opponent
 // searches the caster's library, and only that opponent answers the search.
 TEST_F(ChangezoneChooserPlayerTest, PlayerOtherChooserIsReadLikeOpponent)
 {
@@ -594,7 +594,7 @@ static Server_Card *toTop(Server_Player *player, const QString &name)
     return deck->getCards().first();
 }
 
-// t8-941 (Omen Machine): at another player's draw step the exiled top card is a land: that player puts it onto the
+// Omen Machine: at another player's draw step the exiled top card is a land: that player puts it onto the
 // battlefield.
 TEST_F(ChangezoneChooserPlayerTest, TriggeredPlayerPutsTheExiledLandOntoTheirBattlefield)
 {
@@ -658,7 +658,7 @@ TEST_F(ChangezoneChooserPlayerTest, TriggeredPlayerExilePickShapesAreChecked)
                      .isEmpty());
 }
 
-// t8-941 (Dimensional Breach): the exiled permanents come back one at a time, each at its owner's upkeep, and only that
+// Dimensional Breach: the exiled permanents come back one at a time, each at its owner's upkeep, and only that
 // player is asked.
 TEST_F(ChangezoneChooserPlayerTest, BreachReturnsOneOwnedCardAtEachPlayersUpkeep)
 {

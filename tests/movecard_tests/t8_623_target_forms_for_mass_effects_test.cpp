@@ -1,5 +1,5 @@
 /** @file t8_623_target_forms_for_mass_effects_test.cpp
- *  @brief t8-623 target forms of mass effects: ChangeZoneAll naming the targeted permanent (Hubris, Scarab of the
+ *  @brief Target forms of mass effects: ChangeZoneAll naming the targeted permanent (Hubris, Scarab of the
  *         Unseen) and Token counting over several targeted players (Call the Coppercoats). The ability lines are the
  *         Forge scripts' own, under made-up names.
  *  @ingroup Tests

@@ -1,5 +1,5 @@
 /** @file lose_abilities_server_test.cpp
- *  @brief F3 PR 5: LOSE-ABILITIES (`RemoveAllAbilities$ True` on Mode$ Continuous statics).
+ *  @brief Losing abilities (`RemoveAllAbilities$ True` on Mode$ Continuous statics).
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -687,7 +687,7 @@ TEST_F(LoseAbilitiesServerTest, PanharmoniconDoublerAndDisablerRespectRemoveAllA
     put(players[0], QStringLiteral("Test Bear"));
     GameEventStorage gesBase;
     game->offerTriggers(gesBase);
-    int baseMembers = 0; // G1a: identical offers share a token; count the triggers it stands for
+    int baseMembers = 0; // Identical offers share a token; count the triggers it stands for
     for (const Server_Card *card : zone(players[0], ZoneNames::STACK)->getCards()) {
         baseMembers += card->isOfferedTrigger() ? card->getOfferCount() : 1;
     }

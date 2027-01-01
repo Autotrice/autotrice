@@ -117,7 +117,7 @@ struct Candidate
     /// AttackersDeclared: only the declaration's attackers this trigger's ValidAttackers$ matched (as well as
     /// AttackedTarget$), for TriggerObjectsAttackers$CardPower and $GreatestCardPower; unset outside that event.
     std::optional<QList<rules::CardFacts>> matchedAttackers;
-    /// LKI-TRIGGERED plural forms: the objects of the further events folded into this offer (the base record keeps
+    /// Plural forms: the objects of the further events folded into this offer (the base record keeps
     /// the first event's). Filled where an offer merges several events (DamageDoneOnce, DamageAll, AttackerBlocked)
     /// and for an AttackersDeclared offer, whose record names no single attacker.
     TriggerEventRecord extraObjects;
@@ -962,7 +962,7 @@ void offerTriggers(Server_Game *game,
                         }
                     }
                     rules::TriggerSpec spec = rules::cachedTriggerSpec(face, face.triggers[i]);
-                    // M1-2: a `Static$ True` line whose chain asks nothing is offered, then run at the end of the
+                    // A `Static$ True` line whose chain asks nothing is offered, then run at the end of the
                     // command (runStaticOffers). The refusal stays on every other static line.
                     if (spec.staticRuns) {
                         if (supported && rules::staticTriggerRuns(face, face.triggers[i])) {
@@ -971,7 +971,7 @@ void offerTriggers(Server_Game *game,
                             spec.staticRuns = false;
                         }
                     }
-                    // M1-3: Untap has no priority, so a line there that the runner cannot run is never an
+                    // Untap has no priority, so a line there that the runner cannot run is never an
                     // ordinary offer either.
                     if (spec.event == rules::TriggerSpec::Event::Phase && spec.phase == 0 && !spec.staticRuns) {
                         spec.unsupported.append(QStringLiteral("chain"));
@@ -1168,7 +1168,7 @@ void offerTriggers(Server_Game *game,
             rules::TriggerSpec spec = rules::TriggerSpec::parse(line);
             const bool remembers = !source.extraTurnDelayed && rules::effectTriggerRemembers(svarValue);
             if (!endsEffect) {
-                // P3b: an Effect's `Static$ True` line whose chain asks nothing is offered, then run at the end of the
+                // An Effect's `Static$ True` line whose chain asks nothing is offered, then run at the end of the
                 // command (runStaticOffers), as a printed one is.
                 if (!rules::checkEffectTriggerLine(*source.face, line, remembers, source.delayed).isEmpty()) {
                     spec.unsupported.append(QStringLiteral("chain")); // never matches
@@ -1288,7 +1288,7 @@ void offerTriggers(Server_Game *game,
     // DisableTriggers statics (the inverse): a trigger they cover is not offered at all. Same source rules as a
     // doubler.
     QList<Doubler> disablers;
-    // R6a: Panharmonicon statics granted by another permanent (`AddStaticAbility$`, e.g. Windcrag Siege's chosen mode).
+    // Panharmonicon statics granted by another permanent (`AddStaticAbility$`, e.g. Windcrag Siege's chosen mode).
     const StaticGrants panharmoniconGrants(game, *library, false, false, false, true);
     for (int w = 0; w < tableWatchers; ++w) {
         const Watcher &watcher = watchers[w];
@@ -1299,7 +1299,7 @@ void offerTriggers(Server_Game *game,
         if (!watcher.card) {
             continue;
         }
-        // R6a: @p svarFace holds the line's SVars: the watcher's own face, or the grantor's for a granted line.
+        // @p svarFace holds the line's SVars: the watcher's own face, or the grantor's for a granted line.
         auto readStatic = [&](const rules::CardFace &svarFace, const rules::ScriptAbility &ability) {
             const rules::PanharmoniconStatic st = rules::PanharmoniconStatic::parse(ability);
             if (!st.isSupported()) {
@@ -1350,7 +1350,7 @@ void offerTriggers(Server_Game *game,
                         effect.rememberedLeft};
         doublers.append(doubler);
     }
-    // S4-2: a card that left while its question was open did enter, and it is judged as it was when it did. The same
+    // A card that left while its question was open did enter, and it is judged as it was when it did. The same
     // card back on the battlefield is another object.
     const auto leftWhileHeld = [](const TriggerEvent &event) {
         const auto *card = qobject_cast<const Server_Card *>(event.subject.data());
@@ -1871,7 +1871,7 @@ void offerTriggers(Server_Game *game,
             context.damageExcess = event.excessDamage;
             context.damageAmount = event.eventAmount;
         }
-        // M1-4: the permanents whose permission the spell was cast through (noted before it moved).
+        // The permanents whose permission the spell was cast through (noted before it moved).
         QList<const Server_Card *> castSources;
         if ((rule->subjectIsSpell || event.kind == rules::TriggerSpec::Event::LandPlayed) && subject) {
             castSources = game->getPlayBook().castSourcesOf(subject);
@@ -1996,11 +1996,11 @@ void offerTriggers(Server_Game *game,
                 if (watcher.card && !watcher.card->getChosenParity().isEmpty()) {
                     context.spell.card.chosenEvenOdd = watcher.card->getChosenParity() == QLatin1String("Even");
                 }
-                // M1-4: `MayPlaySource` asks whether this watcher's own permission let the spell be cast.
+                // `MayPlaySource` asks whether this watcher's own permission let the spell be cast.
                 // CS7: two permissions covering the cast leave the answer Unknown for each of them (CR 601.2: the
                 // player picks); `castSources` lists them, so a watcher not in it is a plain No.
                 setThroughSource(context.spell, subject, castSources, watcher.card.data());
-                // Q1b: `CastSaSource`: the cast card is the watcher itself (an Otter spell that is Alania), or costs
+                // `CastSaSource`: the cast card is the watcher itself (an Otter spell that is Alania), or costs
                 // what the watcher costs (`$CardManaCost`). Only a watcher card can be compared; else it is Unknown.
                 context.spell.card.castSaSourceKnown = subject != nullptr && watcher.card != nullptr;
                 context.spell.card.castSaSource =
@@ -2013,7 +2013,7 @@ void offerTriggers(Server_Game *game,
                 context.spell.hostKnown = watcher.card && watcher.effectId < 0;
                 context.spell.hostId = watcher.card ? watcher.card->getId() : -1;
                 context.spell.hostZoneChanges = watcher.card ? watcher.card->getZoneChanges() : 0;
-                // F3-10: "whenever you cast one of those cards": only an effect's own watcher knows the set.
+                // "whenever you cast one of those cards": only an effect's own watcher knows the set.
                 context.spell.card.rememberedKnown = context.spell.card.imprintedKnown = false;
                 context.spell.card.isRemembered = context.spell.card.isImprinted = false;
                 if (watcher.effectId >= 0) {
@@ -2107,7 +2107,7 @@ void offerTriggers(Server_Game *game,
                     game->getTurnHistory() &&
                     game->getTurnHistory()->monarchAtTurnStart == watcher.controller->getPlayerId();
                 // `Player.IsRemembered` / `Player.controlsCard.IsRemembered`: the player an effect remembered, read
-                // only for an effect's own watcher (F3-10), the same set a Phase trigger judges.
+                // only for an effect's own watcher, the same set a Phase trigger judges.
                 context.subjectIsRemembered = false;
                 context.subjectControlsRemembered = false;
                 if (watcher.effectId >= 0 && event.controllerId >= 0) {
@@ -2197,7 +2197,7 @@ void offerTriggers(Server_Game *game,
                     source && event.turnPlayerId >= 0 && source->getChosenPlayerId() == event.turnPlayerId;
                 context.turnPlayerControlsEnchanted = host && host->getZone() && host->getZone()->getPlayer() &&
                                                       host->getZone()->getPlayer()->getPlayerId() == event.turnPlayerId;
-                // F3-10: "at the beginning of that player's untap step": the player an effect remembered. A card's
+                // "at the beginning of that player's untap step": the player an effect remembered. A card's
                 // own bookkeeping remembers players too (Hold the Perimeter), and `Player.CardOwner` reads whose
                 // card this is (a delayed trigger's carried card, or the source itself).
                 context.turnPlayerIsRemembered = false;
@@ -2466,7 +2466,7 @@ void offerTriggers(Server_Game *game,
                     context.damageTarget.youControl = context.damageTargetYours;
                     context.damageTarget.sourceAttachedTo = attachedToWatcher(event.damagedFacts);
                     context.damageTarget.isSource = watcher.card && watcher.card.data() == event.damagedCard.data();
-                    // F3-10: "whenever that creature is dealt damage": an effect's own watcher knows the set.
+                    // "whenever that creature is dealt damage": an effect's own watcher knows the set.
                     context.damageTarget.rememberedKnown = context.damageTarget.imprintedKnown = false;
                     context.damageTarget.isRemembered = context.damageTarget.isImprinted = false;
                     if (watcher.effectId >= 0) {
@@ -3678,7 +3678,7 @@ void offerTriggers(Server_Game *game,
     Server_Player *firstCapped = nullptr;
     QHash<QString, int> limitedOffers; // ActivationLimit$ of a watcher with no card left to count on: this command only
     const int turnEpoch = game->getTurnEpoch();
-    // G1a: candidates that share a controller, watcher script (name, printing, face up, trigger line) and event kind
+    // Candidates that share a controller, watcher script (name, printing, face up, trigger line) and event kind
     // become one offer token that stands for all of them. The token's current member is its own event record; the
     // others wait in its queue and take its place one resolve at a time. One script's group may span another's
     // candidates within the same player's block (a reordering that player may make anyway); rank changes close all
@@ -3697,7 +3697,7 @@ void offerTriggers(Server_Game *game,
         bool granted = false;
         QString grantName, grantProviderId, grantSvar;
     };
-    // G1a: a player orders their own simultaneous triggers (CR 603.3b), so triggers of one script may group even
+    // A player orders their own simultaneous triggers (CR 603.3b), so triggers of one script may group even
     // when another script's triggers sit between them in the sorted list. Never across a player boundary: the
     // open groups are cleared when the seat rank changes.
     QList<OpenGroup> openGroups;
@@ -3745,7 +3745,7 @@ void offerTriggers(Server_Game *game,
         int limit = 0, limitKey = 0, resolvedLimit = 0;
         int limitEpoch = turnEpoch; // GameActivationLimit counts under Server_Card::kGameEpoch instead
         QString grantSvar;
-        bool staticRun = false; // M1-2: a `Static$ True` line the runner resolves at the end of the command
+        bool staticRun = false; // A `Static$ True` line the runner resolves at the end of the command
         // A gate counted for the card that left is rechecked for that card, so its offer never shares a token.
         bool departedGate = false;
         if (c.ward < 0) {
@@ -3763,7 +3763,7 @@ void offerTriggers(Server_Game *game,
             }
             grantSvar = granted ? watcher.grantSvars.value(c.trigger) : QString();
             staticRun = !granted && spec.staticRuns && !spec.staticCleanup;
-            // M1-4: a spell cast through several permissions gets an ordinary offer from each; the player keeps the
+            // A spell cast through several permissions gets an ordinary offer from each; the player keeps the
             // right one, so none of them runs by itself.
             if (staticRun && event.kind == rules::TriggerSpec::Event::SpellCast &&
                 (spec.spellFilter.usesSource() || spec.spellAbilityFilter.usesSource())) {
@@ -4199,22 +4199,22 @@ bool offeredByAutomation(const TriggerEvent &event)
         Event::TokenCreated, Event::TokenCreatedOnce,
         // Attached: a card an effect (Attach, Equip, a token entering attached, an ETB attached) attached to a host.
         Event::Attached,
-        // P5d trigger modes: crewed (cost paid and resolve), exerted, explores, proliferate, spell copy, monarch,
+        // Trigger modes: crewed (cost paid and resolve), exerted, explores, proliferate, spell copy, monarch,
         // adapt and renowned, each noted by the handler that performs the action.
         Event::Crewed, Event::BecomesCrewed, Event::Exerted, Event::Explores, Event::Proliferate, Event::SpellCopy,
         Event::BecomeMonarch, Event::Adapt, Event::BecomeRenowned,
-        // T5b keyword actions: a creature saddles or crews, a Mount becomes saddled, a creature stations a
+        // Keyword actions: a creature saddles or crews, a Mount becomes saddled, a creature stations a
         // Spacecraft and permanents are devoured, each noted by the handler that performs the action.
         Event::Saddled, Event::BecomesSaddled, Event::Stationed, Event::Devoured,
         // BecomesPlotted: the plot special action or an AlterAttribute marked a card plotted.
         Event::BecomesPlotted,
         // GiveGift: the gift a spell promised at cast time is given during its resolve.
         Event::GiveGift,
-        // P5e trigger modes: a permanent changed controller during a resolve, a prompt answer chose a mode (a
+        // Trigger modes: a permanent changed controller during a resolve, a prompt answer chose a mode (a
         // dilemma), an enter made it day or night, and an effect shuffled a library (`DB$ Shuffle`, a search, a
         // fetchland), which cmdShuffle notes like a hand-made SHUFFLE.
         Event::ChangesController, Event::FacesDilemma, Event::DayTimeChanges, Event::Vote, Event::Shuffled,
-        // T5b handler events: phasing, a detach, a fight, an investigate, a connive and a discover are all
+        // Handler events: phasing, a detach, a fight, an investigate, a connive and a discover are all
         // performed by their handler during a resolve.
         Event::PhaseIn, Event::PhaseOut, Event::PhaseOutAll, Event::Unattached, Event::Fight, Event::FightOnce,
         Event::Investigated, Event::Connives, Event::Discover,

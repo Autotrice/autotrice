@@ -280,7 +280,7 @@ TEST(ScriptSupport, PicksThatFollowAChangeStayManual)
     // A pick after a Draw is asked against the hand as the draw leaves it; only other hand changes stay manual.
     EXPECT_TRUE(spellReasons("SP$ Draw | NumCards$ 2 | SubAbility$ DB", "DB$ Discard | Defined$ You | Mode$ TgtChoose")
                     .isEmpty());
-    // F1-6: a plain last pick by one player is asked once the first part has happened; other picks stay manual.
+    // A plain last pick by one player is asked once the first part has happened; other picks stay manual.
     EXPECT_FALSE(
         spellReasons("SP$ ChangeZone | Origin$ Battlefield | Destination$ Hand | Defined$ Self | SubAbility$ DB",
                      "DB$ Discard | Defined$ You | Mode$ TgtChoose")
@@ -468,7 +468,7 @@ TEST(ReplacementSpec, InertEventsDoNotVetoAndOthersDo)
     FaceSupport s = checkSupport(face);
     EXPECT_FALSE(s.vetoed);
     EXPECT_FALSE(s.vetoedByReplacement);
-    // S5c: the can't-lose layer of GameLoss and the can't-win layer of GameWin are applied by the life-end handler.
+    // The can't-lose layer of GameLoss and the can't-win layer of GameWin are applied by the life-end handler.
     EXPECT_EQ(ReplacementSpec::parse(face, face.replacements[0]).kind, ReplacementSpec::GameLossShieldLine);
     EXPECT_TRUE(ReplacementSpec::parse(face, face.replacements[0]).isApplied());
     EXPECT_EQ(ReplacementSpec::parse(face, face.replacements[1]).kind, ReplacementSpec::GameWinShieldLine);
@@ -592,7 +592,7 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
     EXPECT_EQ(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Creature.Unreadable | "
                       "Execute$ TrigDraw"),
               QStringList{"valid:Unreadable"});
-    // The indexed kicker is read from the recorded kick count (T6U-CAST-FLAGS), so it names no reason.
+    // The indexed kicker is read from the recorded kick count, so it names no reason.
     EXPECT_TRUE(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self+kicked 2 | "
                         "Execute$ TrigDraw")
                     .isEmpty());
@@ -617,7 +617,7 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
     EXPECT_EQ(reasons("Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | "
                       "ValidCard$ Creature.Unreadable | Execute$ TrigDraw"),
               QStringList{"valid:Unreadable"});
-    // M1-2: `Static$ True` with a chain that asks nothing runs at the end of the command; anything but True stays
+    // `Static$ True` with a chain that asks nothing runs at the end of the command; anything but True stays
     // manual.
     EXPECT_TRUE(reasons("Mode$ ChangesZone | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigDraw | "
                         "Static$ True")
@@ -682,7 +682,7 @@ TEST(ScriptSupport, UnsupportedTriggerShapesNameTheirReason)
               QStringList{"svar-missing:TrigDraw2"});
 }
 
-// P5e: trigger modes batch B (LosesGame, FacesDilemma, ChangesController, TurnBegin, Shuffled, DayTimeChanges) and
+// Trigger modes batch B (LosesGame, FacesDilemma, ChangesController, TurnBegin, Shuffled, DayTimeChanges) and
 // the parameters they share (OptionalDecider$, TriggerController$, FirstCombat$, FirstTime$).
 TEST(ScriptSupport, TriggerModesBatchBAndTheirParams)
 {
@@ -737,7 +737,7 @@ TEST(ScriptSupport, TriggerModesBatchBAndTheirParams)
     EXPECT_TRUE(first.firstCombat);
 }
 
-// P5e: Discarded ValidCause$ SpellAbility.OppCtrl reads the controller of the spell or ability that discarded.
+// Discarded ValidCause$ SpellAbility.OppCtrl reads the controller of the spell or ability that discarded.
 TEST(ScriptSupport, DiscardedValidCauseReadsTheDiscardingSpellController)
 {
     const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(
@@ -1918,7 +1918,7 @@ TEST(CountExpr, ReportsWhatItCannotCount)
     EXPECT_TRUE(reasonsFor("Count$CardCounters.").contains("count:CardCounters"));
     EXPECT_TRUE(reasonsFor("Count$BogusCount").contains("count:BogusCount"));
     EXPECT_TRUE(reasonsFor("Count$ValidExile Card.YouOwn").isEmpty());
-    // P2a: a total of the exiled cards' mana value (power, toughness) is a plain sum; the other suffixes are read
+    // A total of the exiled cards' mana value (power, toughness) is a plain sum; the other suffixes are read
     // by the zone handling (an unknown statistic stays refused).
     EXPECT_TRUE(reasonsFor("Count$ValidExile Card.YouOwn$CardManaCost").isEmpty());
     EXPECT_TRUE(reasonsFor("Count$ValidExile Card.YouOwn$GreatestCardManaCost").isEmpty());
@@ -2158,7 +2158,7 @@ TEST(ValidSelector, NegatedWordsMustBeTypesNotColoursOrTokens)
     EXPECT_TRUE(ValidSelector::parse("Creature.nonLand").isSupported());
     EXPECT_EQ(ValidSelector::parse("Creature.nonPurple").unsupported, QStringList{"nonPurple"});
     EXPECT_TRUE(ValidSelector::parse("Permanent.nonBlack").isSupported());
-    EXPECT_TRUE(ValidSelector::parse("Permanent.nonColorless").isSupported()); // J5d
+    EXPECT_TRUE(ValidSelector::parse("Permanent.nonColorless").isSupported());
     EXPECT_EQ(ValidSelector::parse("Permanent.nonPurple").unsupported, QStringList{"nonPurple"});
     EXPECT_TRUE(ValidSelector::parse("Card.nonToken").isSupported());
 }
@@ -3133,7 +3133,7 @@ TEST(CountExprTail, YourTurnsReadsTheTurnCount)
     EXPECT_EQ(CountExpr::parseAmount("Count$YourTurns/Twice", {}).evaluate(board), 12);
 }
 
-// T5A-COUNT-GAME-STATE-MISC: the operands that read the running game's cast record and RNG.
+// The operands that read the running game's cast record and RNG.
 TEST(CountExprGameState, RandomRollsBetweenItsTwoOperands)
 {
     BoardView board;
@@ -3210,7 +3210,7 @@ CardFacts triggeredCard(int power, int toughness, int cmc, const QStringList &ty
 }
 } // namespace
 
-// T5A-COUNT-TRIGGERED: the card objects a trigger carries (blocker, damage source, last-known card, spell) read
+// The card objects a trigger carries (blocker, damage source, last-known card, spell) read
 // the same card properties.
 TEST(CountExprTriggeredOperands, BlockerAndSourceReadTheirEventCard)
 {
@@ -3396,7 +3396,7 @@ TEST(CountExprTriggeredOperands, ControllerSelectorIsJudgedFromThatPlayersSide)
     EXPECT_EQ(creatures.evaluate(board), std::nullopt);
 }
 
-// T5A-EXPR-BUILTIN-AMOUNTS: the built-in APIs whose amounts the server reads through effectsupport::amountOf. A
+// The built-in APIs whose amounts the server reads through effectsupport::amountOf. A
 // supported count is accepted; one the server can't read is attributed to the count or selector it really names,
 // not to the API that happened to ask for it.
 namespace
@@ -3416,7 +3416,7 @@ QStringList faceReasons(const QString &spell, const QStringList &svarLines = {})
 
 TEST(ScriptSupport, BuiltinAmountsFromSupportedCountsAreAccepted)
 {
-    // The reasons of this slice's report entries no longer block these: each amount reads a Count$ the server
+    // The reasons below do not block these: each amount reads a Count$ the server
     // evaluates (the same X is used everywhere so one SVar serves every link).
     for (const char *spell : {"SP$ Draw | NumCards$ X", "SP$ GainLife | LifeAmount$ X", "SP$ LoseLife | LifeAmount$ X",
                               "SP$ Discard | Mode$ TgtChoose | Defined$ You | NumCards$ X",
@@ -3427,7 +3427,7 @@ TEST(ScriptSupport, BuiltinAmountsFromSupportedCountsAreAccepted)
     }
     // Monstrosity's amount is an SVar the counter family can read.
     EXPECT_TRUE(faceReasons("SP$ PutCounter | Monstrosity$ X", {"X:Count$xPaid"}).isEmpty());
-    // T5A-COUNT-GAME-STATE-MISC: turn-history and game-state operands are counts the server evaluates.
+    // Turn-history and game-state operands are counts the server evaluates.
     EXPECT_TRUE(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ X", {"X:Count$Madness.1.3"}).isEmpty());
     EXPECT_TRUE(faceReasons("SP$ Token | TokenScript$ a | TokenAmount$ X", {"X:Count$Random.0.4"}).isEmpty());
 }
@@ -3496,7 +3496,7 @@ TEST(ScriptSupport, StoredSVarFeedsALaterAmount)
     EXPECT_EQ(checkSupport(missing).abilities[0].reasons, QStringList{"expr:Draw.NumCards"});
 }
 
-// T5b handler events: Mode$ Exiled rides the zone-change event the server already notes for every move.
+// Mode$ Exiled rides the zone-change event the server already notes for every move.
 TEST(ScriptSupport, ExiledModeReadsTheZoneChangeEvent)
 {
     auto spec = [](const QString &line) { return TriggerSpec::parse(ScriptAbility::parse(line)); };
@@ -3529,7 +3529,7 @@ TEST(ScriptSupport, ExiledModeReadsTheZoneChangeEvent)
               QStringList{"trigger-zone:Origin.Ante"});
 }
 
-// T5b handler events: the phasing modes read the phasing handler's events; `phasedOutSelf/Other` become the ordinary
+// The phasing modes read the phasing handler's events; `phasedOutSelf/Other` become the ordinary
 // Self/Other selector words.
 TEST(ScriptSupport, PhasingModesReadPhaseInOutEvents)
 {
@@ -3577,7 +3577,7 @@ TEST(ScriptSupport, PhasingModesReadPhaseInOutEvents)
               QStringList{"trigger-param:PhaseIn.Origin"});
 }
 
-// T5b handler events: Fight/FightOnce, Connives, Investigated and Discover are noted by the handler that already
+// Fight/FightOnce, Connives, Investigated and Discover are noted by the handler that already
 // performs the action; the mode reads its parameters.
 TEST(ScriptSupport, HandlerEventModesReadTheirEvents)
 {
@@ -3617,7 +3617,7 @@ TEST(ScriptSupport, HandlerEventModesReadTheirEvents)
     EXPECT_EQ(flippedRule->once, TriggerEventRule::Once::Never); // FlippedCoin itself is per flip
 }
 
-// T5b handler events: Countered judges the countering cause, the countered object (ValidSA$) and card (ValidCard$).
+// Countered judges the countering cause, the countered object (ValidSA$) and card (ValidCard$).
 TEST(ScriptSupport, CounteredModeReadsCauseAndCounteredSpell)
 {
     const QString line = "Mode$ Countered | ValidCause$ SpellAbility.YouCtrl | ValidSA$ Spell | "
@@ -3658,7 +3658,7 @@ TEST(ScriptSupport, CounteredModeReadsCauseAndCounteredSpell)
               QStringList{"trigger-param:Countered.ValidCause"});
 }
 
-// T5b handler events: Unattached judges the attachment (subject) and the permanent it left (ValidObject$).
+// Unattached judges the attachment (subject) and the permanent it left (ValidObject$).
 TEST(ScriptSupport, UnattachedModeReadsAttachmentAndObject)
 {
     const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(
@@ -3689,7 +3689,7 @@ TEST(ScriptSupport, UnattachedModeReadsAttachmentAndObject)
               QStringList{"trigger-param:Unattached.Origin"});
 }
 
-// T6 handler events: AttackerUnblockedOnce is the batch form of AttackerUnblocked; ValidDefenders$ is the plural
+// AttackerUnblockedOnce is the batch form of AttackerUnblocked; ValidDefenders$ is the plural
 // spelling of ValidDefender$ and ValidAttackingPlayer$ judges whose attacker it was.
 TEST(ScriptSupport, AttackerUnblockedOnceReadsTheBatchAndAttackingPlayer)
 {
@@ -3725,7 +3725,7 @@ TEST(ScriptSupport, AttackerUnblockedOnceReadsTheBatchAndAttackingPlayer)
               QStringList{"trigger-param:AttackerUnblockedOnce.ValidAttackingPlayer"});
 }
 
-// T6 handler events: BlockersDeclared rides the blocked-attacker event as a batch, one offer per watcher.
+// BlockersDeclared rides the blocked-attacker event as a batch, one offer per watcher.
 TEST(ScriptSupport, BlockersDeclaredRidesTheBlockedAttackerEvent)
 {
     const TriggerSpec spec = TriggerSpec::parse(
@@ -3756,7 +3756,7 @@ TEST(ScriptSupport, BlockersDeclaredRidesTheBlockedAttackerEvent)
               QStringList{"trigger-param:BlockersDeclared.Origin"});
 }
 
-// T6 handler events: SpellAbilityCopy is SpellCopy's other spelling; IsSingleTarget$ asks for a one-target copy.
+// SpellAbilityCopy is SpellCopy's other spelling; IsSingleTarget$ asks for a one-target copy.
 TEST(ScriptSupport, SpellAbilityCopyReadsSingleTargetCopies)
 {
     const TriggerSpec spec = TriggerSpec::parse(ScriptAbility::parse(
@@ -3782,7 +3782,7 @@ TEST(ScriptSupport, SpellAbilityCopyReadsSingleTargetCopies)
               QStringList{"trigger-param:SpellAbilityCopy.IsSingleTarget"});
 }
 
-// T6 handler events: Destroyed rides the Dies event the server already notes for every card leaving a battlefield.
+// Destroyed rides the Dies event the server already notes for every card leaving a battlefield.
 TEST(ScriptSupport, DestroyedModeRidesTheDiesEvent)
 {
     const QString line = "Mode$ Destroyed | ValidCard$ Permanent.nonCreature+YouCtrl | Execute$ TrigDraw";
@@ -3827,7 +3827,7 @@ TEST(ScriptSupport, DestroyedModeRidesTheDiesEvent)
     EXPECT_FALSE(rule->matches(byOpponent, context));
 }
 
-// T6 handler events: ManifestDread and SearchedLibrary are noted by the handler that performs the action.
+// ManifestDread and SearchedLibrary are noted by the handler that performs the action.
 TEST(ScriptSupport, ManifestDreadAndSearchedLibraryReadTheirEvents)
 {
     auto spec = [](const QString &line) { return TriggerSpec::parse(ScriptAbility::parse(line)); };
@@ -3845,7 +3845,7 @@ TEST(ScriptSupport, ManifestDreadAndSearchedLibraryReadTheirEvents)
               QStringList{"trigger-param:SearchedLibrary.SearchOwnLibrary"});
 }
 
-// T6 handler events: ManaAdded is TapsForMana's other spelling, with Forge's names for the same parts.
+// ManaAdded is TapsForMana's other spelling, with Forge's names for the same parts.
 TEST(ScriptSupport, ManaAddedReadsTheTapForManaEvent)
 {
     const TriggerSpec added = TriggerSpec::parse(ScriptAbility::parse(

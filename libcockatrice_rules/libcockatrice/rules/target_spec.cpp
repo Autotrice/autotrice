@@ -181,7 +181,7 @@ TargetSpec parseTargets(const QString &text,
             spec.cardTerms.append(part);
             cardParts << QStringLiteral("Creature") << QStringLiteral("Planeswalker") << QStringLiteral("Battle");
         } else if (part.startsWith(QLatin1String("Any."))) {
-            // J5e: `Any.!Dinosaur`: players plus a creature, planeswalker or battle that has the properties. A property
+            // `Any.!Dinosaur`: players plus a creature, planeswalker or battle that has the properties. A property
             // only a card can answer (`wasDealtDamageThisTurn`) would silently drop the players, so it is refused.
             const QStringList props = part.mid(4).split(QLatin1Char('+'));
             bool playersToo = true;
@@ -244,7 +244,7 @@ TargetSpec parseTargets(const QString &text,
     spec.dealtDamageBySourceCombat = spec.dealtDamageBySourceCombat && spec.dealtDamageBySource;
     if (!cardParts.isEmpty()) {
         spec.hasCards = true;
-        // T5A-SEL-SPELL-BASE: a `ValidTgts$` names what a link may target, and a link's target may be a spell or
+        // A `ValidTgts$` names what a link may target, and a link's target may be a spell or
         // an ability on the stack (a counterspell, a copy effect, a ChangeZone from the stack): read the stack
         // bases here, where the API's own target list says the stack is what it targets.
         const QString cardText = cardParts.join(QLatin1Char(','));
@@ -581,7 +581,7 @@ TargetZones TargetZones::parse(const ScriptAbility &ability)
 
 QStringList targetZoneRoute(const QString &api)
 {
-    // PER-API routing list: the zones a link of @p api may pick its target in, from what the resolve side reads.
+    // Per-API routing list: the zones a link of @p api may pick its target in, from what the resolve side reads.
     // Server targets are battlefield-only unless the effect family widens them (EffectHandler::targetZonesFor), so an
     // API is listed here only when its family (or the shared picker) reads TgtZone$ for those zones.
     static const QHash<QString, QStringList> routes = {

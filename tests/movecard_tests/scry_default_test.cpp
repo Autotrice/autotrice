@@ -180,7 +180,7 @@ TEST_F(ScryDefaultTest, SupportCheck)
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Scry | ScryNum$ 0")), unreadable);
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Scry | ScryNum$ 21")),
               QStringList{QStringLiteral("cap:Scry.ScryNum")});
-    // #2231 gave Surveil the same default (surveil 1); Dig still has none.
+    // Surveil has the same default (surveil 1); Dig still has none.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Surveil")), QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("SP$ Dig | ChangeNum$ 1")),
               QStringList{QStringLiteral("expr:Dig.DigNum")});

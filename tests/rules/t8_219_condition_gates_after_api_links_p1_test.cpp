@@ -245,7 +245,7 @@ TEST(T8_219ConditionGates, ACastFromExileCountIsFixedAtCast)
 }
 
 // A count of the damage this turn is not fixed: the earlier DealDamage changes it. The guard reads it with the damage
-// the resolve has dealt so far added (T8-679-s3), so the gated ChangeZone passes.
+// the resolve has dealt so far added, so the gated ChangeZone passes.
 TEST(T8_219ConditionGates, ADamageCountAfterAnEarlierDamageIsReadWithTheDamageSoFar)
 {
     EXPECT_FALSE(has(reasonsFor(card("Chandra, Fire of Kaladesh")), QStringLiteral("condition:after-dealdamage")))
@@ -288,7 +288,7 @@ TEST(T8_219ConditionGates, DiggingOneCardBackWritesNothing)
 TEST(T8_219ConditionGates, RemainingInScopeShapesStayManualForTheirReason)
 {
     // A gate on the target after damage or a destroy, where the link that would have to be guarded isn't guardable.
-    // (T8-679-s3: Impossible Inferno's Delirium gate reads graveyard types, which the damage doesn't change.)
+    // (Impossible Inferno's Delirium gate reads graveyard types, which the damage doesn't change.)
     EXPECT_FALSE(has(reasonsFor(card("Impossible Inferno")), QStringLiteral("condition:after-dealdamage")));
     // (Prophesied End and Faller's Faithful read the target as it was before the Destroy, so they pass.)
     EXPECT_FALSE(has(reasonsFor(card("Prophesied End")), QStringLiteral("condition:after-destroy")));

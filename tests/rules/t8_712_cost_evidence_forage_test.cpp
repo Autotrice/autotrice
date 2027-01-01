@@ -71,7 +71,7 @@ TEST(T8CostEvidenceForage, AnXAmountStaysManual)
 
 TEST(T8CostEvidenceForage, ForageIsReadAsATriggersOwnCost)
 {
-    // Since #3896 the payer picks one of forage's two payments.
+    // The payer picks one of forage's two payments.
     const UnlessSpec spec = specOf("Forage");
     EXPECT_TRUE(spec.isSupported()) << spec.unsupported.join(',').toStdString();
     EXPECT_TRUE(spec.hasForage());

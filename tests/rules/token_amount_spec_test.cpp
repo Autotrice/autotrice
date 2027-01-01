@@ -1,7 +1,6 @@
-// A3: Token.TokenAmount and Mana.Amount. Scripts are made-up cards.
-// Already working before this slice (pinned below): inline and SVar counts for Token and Mana, and the Mana Drain shape
-// (pinned in remember_counter_cmc_spec_test).
-// New: PlayerCountPropertyYou$OpponentsAttackedThisTurn as an amount.
+// Token.TokenAmount and Mana.Amount. Scripts are made-up cards.
+// Pinned below: inline and SVar counts for Token and Mana, the Mana Drain shape (pinned in
+// remember_counter_cmc_spec_test), and PlayerCountPropertyYou$OpponentsAttackedThisTurn as an amount.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -56,7 +55,7 @@ TEST(TokenAmountSpecTest, OpponentsAttackedCountsDistinctOtherPlayers)
 TEST(TokenAmountSpecTest, UnreadableAmountsStayRefused)
 {
     EXPECT_EQ(reasonsOf("Token | TokenScript$ a | TokenAmount$ X", "SVar:X:Count$CastTotalManaSpent Cave"),
-              QStringList{}); // typed mana-spent totals are read since CS9
+              QStringList{}); // typed mana-spent totals are read
     EXPECT_EQ(reasonsOf("Mana | Produced$ C | Amount$ X", "SVar:X:Count$NoSuchCount"),
               QStringList{QStringLiteral("expr:Mana.Amount")});
 }
@@ -97,8 +96,8 @@ TEST(TokenAmountSpecTest, RememberedTokensAreReadWhenASweepCountsThemIn)
 
 TEST(TokenAmountSpecTest, RememberedTokensStayRefusedWhenALinkThatCannotPauseReadsThem)
 {
-    // DealDamage is not among the links planned after the tokens are made, so it can't read them (#1878 names the
-    // API in the tag).
+    // DealDamage is not among the links planned after the tokens are made, so it can't read them (the tag names the
+    // API).
     const char *tail = "SVar:S:DB$ DealDamage | Defined$ Remembered | NumDmg$ 1";
     EXPECT_TRUE(reasonsOf("Token | TokenScript$ a | RememberTokens$ True | SubAbility$ S", tail)
                     .contains(QStringLiteral("token-param:Token.RememberTokens")));

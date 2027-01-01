@@ -95,7 +95,7 @@ TEST(T8ZoneMoveOptionsGainControl, OffTheBattlefieldStaysManual)
 
 TEST(T8ZoneMoveOptionsGainControl, DelayTriggerRememberedIsReadForAGraveyardReturn)
 {
-    // t8-684, Plague Reaver: the delayed trigger carries the returned card and the player it returns under; the server
+    // Plague Reaver: the delayed trigger carries the returned card and the player it returns under; the server
     // reads that player from the trigger's remembered objects (zone_handler.cpp `delayedTaker`).
     const QStringList reasons = linkReasons("ChangeZone | Defined$ DelayTriggerRememberedLKI | Origin$ Graveyard | "
                                             "Destination$ Battlefield | GainControl$ DelayTriggerRemembered");

@@ -1,5 +1,5 @@
 /** @file condition_gate_test.cpp
- *  @brief Tests for CONDITION-GATE: the generic ConditionPresent$ / ConditionDefined$ / ConditionCompare$ gate on a
+ *  @brief Tests for condition gates: the generic ConditionPresent$ / ConditionDefined$ / ConditionCompare$ gate on a
  *         chain link (rules::LinkGate, linkgate::check), measured when the resolver plans the link. The spells are
  *         real Forge scripts (FORGE_CARDSFOLDER; skipped when unset); the permanents are made up.
  *  @ingroup Tests

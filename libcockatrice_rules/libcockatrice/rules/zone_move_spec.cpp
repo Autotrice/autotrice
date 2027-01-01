@@ -226,11 +226,11 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         QStringLiteral("AdditionalActivationZone"), // Read beside ActivationZone by the activation command
         QStringLiteral("SelectPrompt"),
         QStringLiteral("TgtZone"),            // checked against Origin by the support check
-        QStringLiteral("ConditionCheckSVar"), // H4a: the resolver gate measures it before the move
+        QStringLiteral("ConditionCheckSVar"), // The resolver gate measures it before the move
         QStringLiteral("ConditionSVarCompare"),
         QStringLiteral("OrOtherConditionSVarCompare"),
         QStringLiteral("ActivationZone"), // where an activated ability may be activated; read by the activation command
-        // T5A-REVEAL-VISIBILITY: the visibility parameters say who is shown the moved cards, never which cards
+        // The visibility parameters say who is shown the moved cards, never which cards
         // move. The support side judges their values (checkVisibilityParams); a library search's handler reads
         // Reveal / NoReveal / NoLooking itself.
         QStringLiteral("Reveal"),
@@ -290,7 +290,7 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         } else if (key == QLatin1String("RememberChanged")) {
             isTrue(key, value, spec.rememberChanged);
         } else if (key == QLatin1String("RememberSearcher")) {
-            // T6: a search's RememberSearcher$ keeps the found cards for the later links, as RememberChanged$ does.
+            // A search's RememberSearcher$ keeps the found cards for the later links, as RememberChanged$ does.
             isTrue(key, value, spec.rememberChanged);
         } else if (key == QLatin1String("ForgetChanged")) {
             isTrue(key, value, spec.forgetChanged); // the moved cards are dropped from the remembered set
@@ -394,7 +394,7 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
                 refuse(QStringLiteral("zone-param:") + key);
             }
         } else if (key == QLatin1String("StaticEffect")) {
-            spec.staticEffect = value; // CHANGEZONE-STATIC (ChangeZone and ChangeZoneAll)
+            spec.staticEffect = value; // ChangeZone and ChangeZoneAll
         } else if (key == QLatin1String("StaticEffectCheckSVar") && !spec.all) {
             spec.staticEffectCheck = value;
         } else if (key == QLatin1String("StaticEffectSVarCompare") && !spec.all) {
@@ -541,7 +541,7 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
             refuse(QStringLiteral("zone-param:") + key);
         }
     }
-    // T8-308-S3: a pick out of the caster's sideboard that only reveals and remembers the cards (`Exactly$ True`, no
+    // A pick out of the caster's sideboard that only reveals and remembers the cards (`Exactly$ True`, no
     // Destination$): a later link moves one of them. Only that shape may leave the destination out.
     const bool sideboardRevealPick = spec.exactly && !spec.all && spec.origins.size() == 1 &&
                                      spec.origins.first() == Zone::Sideboard && spec.rememberChanged;
@@ -594,7 +594,7 @@ ZoneMoveSpec ZoneMoveSpec::parse(const ScriptAbility &ability)
         spec.withCountersAmountExpr.isEmpty()) {
         spec.withCountersAmount = 1; // Forge's default amount
     }
-    // Q6c: a decider is optional (without one the player making the move chooses), but it needs a destination to
+    // A decider is optional (without one the player making the move chooses), but it needs a destination to
     // choose between.
     if (!spec.alternativeDecider.isEmpty() && !spec.hasAlternative) {
         refuse(QStringLiteral("zone-param:AlternativeDecider"));

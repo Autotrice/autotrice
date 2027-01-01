@@ -1,5 +1,5 @@
 /** @file ninjutsu_test.cpp
- *  @brief Tests for KW-NINJUTSU: `K:Ninjutsu:<cost>` is an ability from the hand that returns an unblocked attacker
+ *  @brief Tests for ninjutsu: `K:Ninjutsu:<cost>` is an ability from the hand that returns an unblocked attacker
  *         and puts the card onto the battlefield tapped and attacking the same defender.
  *  @ingroup Tests
  */

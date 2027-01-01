@@ -529,7 +529,7 @@ TEST_F(BeholdExileTest, UndoOfThePaymentDropsTheExiledWithRecord)
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
-/// #4594, CR 607.2a: Fear of Abduction's own printed cost exiles one of its controller's creatures; with the
+/// CR 607.2a: Fear of Abduction's own printed cost exiles one of its controller's creatures; with the
 /// creature it exiles on entering, both return to their owners' hands when it leaves.
 TEST_F(BeholdExileTest, FearOfAbductionReturnsBothExiledCreaturesWhenItLeaves)
 {
@@ -678,7 +678,7 @@ TEST_F(BeholdExileTest, AGrantedDelveExilesNothingWithTheSpell)
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
-/// #4594, CR 607.2a: the cards Murktide Regent's own Delve exiles are exiled with it, so it enters with a counter for
+/// CR 607.2a: the cards Murktide Regent's own Delve exiles are exiled with it, so it enters with a counter for
 /// each instant and sorcery among them (and none for the creature card).
 TEST_F(BeholdExileTest, MurktideRegentCountsTheInstantsAndSorceriesItDelved)
 {

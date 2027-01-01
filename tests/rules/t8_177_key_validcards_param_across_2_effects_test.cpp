@@ -1,6 +1,6 @@
-// KEY-VALIDCARDS-PARAM-ACROSS-2-EFFECTS: `ValidCards$` on the effects that read it as a card set, one case per
+// `ValidCards$` on the effects that read it as a card set, one case per
 // form the coverage dump named. A failure prints the reasons the script still gets, so it names what is missing.
-// Forms that stay manual are asserted as such: they are carried in the PR's `## Next` / `## Still manual` sections.
+// Forms that stay manual are asserted as such.
 // Scripts are made-up cards.
 
 #include "test_helpers.h"

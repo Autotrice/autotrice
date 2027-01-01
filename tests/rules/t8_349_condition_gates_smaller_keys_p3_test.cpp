@@ -1,5 +1,5 @@
 /** @file t8_349_condition_gates_smaller_keys_p3_test.cpp
- *  @brief T8-349 condition gates, smaller keys (part 3 of 4): the smaller condition keys read through the shared
+ *  @brief The smaller condition keys read through the shared
  *         readers. `ConditionPresent$ You` beside `ConditionDefined$ Remembered` and `ConditionZone$` on an
  *         ImmediateTrigger, Forge's `IsPresent$` / `PresentZone$` spelling on the same link, `Activation$ Metalcraft`
  *         on a mana ability, and `Player.isMonarch` in `ConditionPlayerContains$`. Made-up cards and SVars.

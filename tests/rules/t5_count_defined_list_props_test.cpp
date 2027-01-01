@@ -1,4 +1,4 @@
-// T5A-COUNT-DEFINED-LIST-PROPS: the card lists a Defined-style word names (Remembered, Targeted, Sacrificed,
+// The card lists a Defined-style word names (Remembered, Targeted, Sacrificed,
 // Discarded, Revealed, ChosenCard, ...) resolve through DefinedSpec and share one card-property reader; the
 // Valid<Zone> heads count the zone lists the board carries. Facts are made up; no card names from any set.
 
@@ -82,7 +82,7 @@ TEST(T5CountDefinedListProps, RevealedReadsTheRevealedCards)
 
 TEST(T5CountDefinedListProps, OriginalHostReadsTheGrantor)
 {
-    // R6a: the card a granted ability was printed on; unset when the ability was printed itself.
+    // The card a granted ability was printed on; unset when the ability was printed itself.
     EXPECT_EQ(eval("OriginalHost$CardPower", BoardView()), std::nullopt);
     BoardView board;
     CardFacts aura = card("Aura", 0, 2, {QStringLiteral("Enchantment")});
@@ -280,7 +280,7 @@ TEST(T5CountDefinedListProps, CountDevouredReadsTheDevouredCards)
 
 TEST(T5CountDefinedListProps, HeadsWithADifferentSeamStayManual)
 {
-    // Owned by other slices or needing records the count context has not: the reason names the form. Bare list
+    // Forms that need records the count context has not, or are read elsewhere: the reason names the form. Bare list
     // heads reach the parser as SVar values, the way Forge scripts write them (`SVar:X:Tapped$CardPower`).
     const QList<QPair<QString, QString>> forms = {
         {QStringLiteral("Collected$Amount"), QStringLiteral("count:Collected")},

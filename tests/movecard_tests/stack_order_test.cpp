@@ -308,7 +308,7 @@ TEST_F(StackOrderTest, CommandProcessingFlushesAfterTheCommandsOwnEvents)
     const Event_StackChanged *event = stackChangedIn(ges);
     ASSERT_NE(event, nullptr);
     EXPECT_EQ(event->stack_order_size(), 1);
-    // The stack event comes after the command's own events. #2310 publishes the command's undo history entry once
+    // The stack event comes after the command's own events. The server publishes the command's undo history entry once
     // its undo scope finishes, so only Event_ResolveHistoryChanged may follow it.
     const auto &events = ges.getGameEventList();
     int stackAt = -1;

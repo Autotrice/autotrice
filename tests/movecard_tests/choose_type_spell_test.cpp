@@ -1,7 +1,8 @@
 /** @file choose_type_spell_test.cpp
- *  @brief Tests for CHOOSE-TYPE-SPELLS: `ChooseType` in an instant or sorcery. The type lasts for that one resolve and
- *         is read by its later links (a mass move, a mass pump, a count); a link the server can't give it to is refused
- *         before anything is asked. Made-up cards; the last tests read the real scripts (FORGE_CARDSFOLDER).
+ *  @brief Tests for choosing a type in spells: `ChooseType` in an instant or sorcery. The type lasts for that one
+ *         resolve and is read by its later links (a mass move, a mass pump, a count); a link the server can't give it
+ *         to is refused before anything is asked. Made-up cards; the last tests read the real scripts
+ *         (FORGE_CARDSFOLDER).
  *  @ingroup Tests
  */
 

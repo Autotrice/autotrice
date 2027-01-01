@@ -400,7 +400,7 @@ struct ManaChoiceOption
     int lifeCost = 0;
     bool sacrificesSelf = false;
     int triggerDamage = 0;
-    /// The cost also sacrifices another permanent matching this (empty: no). MANA-TAPX: or taps one; the text
+    /// The cost also sacrifices another permanent matching this (empty: no). Or taps one; the text
     /// then starts with "untapped".
     QString sacrificeCost;
     QString manaCost;    ///< the mana the ability itself costs (`1`, `U B`), empty when it costs none
@@ -426,10 +426,10 @@ struct ManaTapResult
     QString reason;
     QStringList options;                     ///< letters to choose each mana from
     QList<ManaChoiceOption> detailedOptions; ///< per-option ability index and secondary effects (NeedsChoice)
-    /// MANA-SAC (NeedsChoice): the permanents the ability's `Sac<1/Valid>` cost may sacrifice (that
+    /// NeedsChoice: the permanents the ability's `Sac<1/Valid>` cost may sacrifice (that
     /// its `tapXType<1/Valid>` cost may tap); send one back.
     QList<int> sacrificeCandidates;
-    /// cockatrice-commander#1164 (NeedsChoice): the different ways the pool can pay the ability's own mana cost; send
+    /// NeedsChoice: the different ways the pool can pay the ability's own mana cost; send
     /// one back as the spend.
     QList<rules::ManaPool> spendOptions;
     int amount = 0;
@@ -612,7 +612,7 @@ struct CostPayRequest
     };
 
     bool preview = false;
-    bool hasPayment = false; ///< the caster picked `payment` (paid as given; refused only by F4-S4, below)
+    bool hasPayment = false; ///< the caster picked `payment` (paid as given; refused only for restricted mana, below)
     /// The client can show a restriction refusal. Without it a chosen payment is never refused for its
     /// restriction (it is paid with a warning). With it, a chosen spend (or requested tap) of restricted mana its
     /// restriction forbids changes nothing and is answered with the reasons, unless `force` is set. `force` counts only
@@ -759,7 +759,7 @@ struct CostPayResult
 /**
  * Pays the cost of a spell on the player's own stack from their pool (docs/forge-rules.md, "Mana and costs"),
  * using rules::planPayment. Advisory: a payment the caster picked is made even when it doesn't
- * match the cost, and the mismatch becomes an issue; the one exception is F4-S4 (CostPayRequest::understandsRefusal):
+ * match the cost, and the mismatch becomes an issue; the one exception (CostPayRequest::understandsRefusal):
  * restricted mana its restriction forbids is refused unless the request is forced. Recomputes everything from the
  * board on each call; the only remembered state is the undo record, kept in the player's mana history. Knows nothing
  * about commands.

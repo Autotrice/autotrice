@@ -181,7 +181,7 @@ const char *kScripts[][2] = {
      "SVar:TrigChooseType:DB$ ChooseType | Defined$ You | Type$ Creature | SubAbility$ DBDraw\n"
      "SVar:DBDraw:DB$ Draw | NumCards$ X\nSVar:X:Count$Valid Creature.ChosenType+YouCtrl\n"},
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\n"},
-    // G10: untargeted ChangeZone picks of `Permanent` from the hand and the graveyard.
+    // Untargeted ChangeZone picks of `Permanent` from the hand and the graveyard.
     {"handputter", "Name:Test Handputter\nManaCost:2\nTypes:Artifact\n"
                    "A:AB$ ChangeZone | Cost$ T | Origin$ Hand | Destination$ Battlefield | ChangeType$ Permanent | "
                    "ChangeNum$ 1 | Mandatory$ True\n"},
@@ -619,7 +619,7 @@ TEST_F(ChooseTest, AnUnboundedRandomNumberIsRefused)
         << reasonOf(ges, Event_GameLogNotice::RESOLVE_REFUSED).toStdString();
 }
 
-/// Autotrice/autotrice-web#410: the creature types on the chooser's own cards come first, most common first (Elf: Test
+/// The creature types on the chooser's own cards come first, most common first (Elf: Test
 /// Elf and Test Pol), then the types one card has, then any other type, each group in the library's order.
 TEST_F(ChooseTest, TheChoosersOwnCreatureTypesAreOfferedFirst)
 {
@@ -998,7 +998,7 @@ TEST_F(ChooseTest, CreatureTypesComeFromTheCardScripts)
         rules::ChooseSpec::parse(rules::ScriptAbility::parse("DB$ ChooseType | Type$ Card"), &none).options.isEmpty());
 }
 
-// --- CHOSEN-STATE -----------------------------------------------------------------------------------------------
+// --- Chosen state -----------------------------------------------------------------------------------------------
 
 class ChosenStateTest : public ChooseTest
 {
@@ -1504,7 +1504,7 @@ TEST_F(ChosenStateTest, PermanentChoiceInHandExcludesNonPermanents)
     EXPECT_EQ(picker->getChosenCards().first(), elf);
 }
 
-// G10 (player report #1215): `ChangeType$ Permanent` outside the battlefield must not offer an instant.
+// `ChangeType$ Permanent` outside the battlefield must not offer an instant.
 TEST_F(ChosenStateTest, ChangeZonePermanentFromHandSkipsInstants)
 {
     startGame();

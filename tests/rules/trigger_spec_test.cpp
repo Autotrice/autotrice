@@ -333,10 +333,6 @@ TEST(TriggerModeTable, ListsEachModeAndEventOnce)
             }
         }
     }
-    // #4282 added Championed, #4297 the ExcessDamage spelling of DamageDone.
-    // #4136 added DamagePreventedOnce. #3436 added Vote. #3460 added BecomesPlotted. #2793 added PayCumulativeUpkeep.
-    // #2496 added Foretell and PayLife. #2138 added Destroyed, ManifestDread and SearchedLibrary, and the
-    // AttackerUnblockedOnce, BlockersDeclared, ManaAdded and SpellAbilityCopy spellings of existing modes.
     EXPECT_EQ(lines(names), lines(QSet<QString>{"AbilityCast",
                                                 "Adapt",
                                                 "Always",
@@ -824,10 +820,10 @@ TEST(TriggerModeTable, BecomesTargetValiantTrueIsOncePerTurnOtherValuesStayManua
     EXPECT_TRUE(odd.unsupported.contains("trigger-param:BecomesTarget.Valiant"));
     EXPECT_EQ(odd.activationLimit, 0);
     const TriggerSpec first = specOf("Mode$ BecomesTarget | ValidTarget$ Card.Self | FirstTime$ True | Execute$ X");
-    EXPECT_FALSE(first.unsupported.contains("trigger-param:BecomesTarget.FirstTime")); // supported since H9b
+    EXPECT_FALSE(first.unsupported.contains("trigger-param:BecomesTarget.FirstTime")); // supported
 }
 
-// M1-3 / t8-500: Phase$ Untap is read only on `Static$ True` lines (and an Effect's own ending line); Phase$
+// Phase$ Untap is read only on `Static$ True` lines (and an Effect's own ending line); Phase$
 // Cleanup is read for ordinary lines too, since the server waits there for the step's triggers.
 TEST(TriggerSpec, UntapNeedsStaticTrue)
 {

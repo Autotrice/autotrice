@@ -260,7 +260,7 @@ void parseAbilities(AnimateSpec &spec, const QString &value, const QMap<QString,
         for (const QString &reason : ar.reasons) {
             const bool turnGate =
                 reason.endsWith(QLatin1String(".PlayerTurn")) || reason.endsWith(QLatin1String(".OpponentTurn"));
-            // ONCE-PER-GAME: a `GameActivationLimit$ 1` is counted on the receiving permanent by the activate path.
+            // A `GameActivationLimit$ 1` is counted on the receiving permanent by the activate path.
             const bool oncePerGame = reason.endsWith(QLatin1String(".GameActivationLimit")) && ar.oncePerGame;
             if (oncePerGame) {
                 continue;
@@ -545,7 +545,7 @@ void parseStaticAbilities(AnimateSpec &spec, const QString &value, const QMap<QS
             }
             if (key == QLatin1String("SetPower") || key == QLatin1String("SetToughness") ||
                 key == QLatin1String("AddPower") || key == QLatin1String("AddToughness")) {
-                // D2: a base P/T the static sets on the permanent itself is what Power$ / Toughness$ say; a plain
+                // A base P/T the static sets on the permanent itself is what Power$ / Toughness$ say; a plain
                 // bonus is the buff's addPower / addToughness (layer 7c).
                 continue;
             }
@@ -1100,7 +1100,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 if (keyword.isEmpty()) {
                     continue;
                 }
-                // M5c: `Enchant:Creature` is the Aura's enchant restriction, not a keyword the keyword walk grants.
+                // `Enchant:Creature` is the Aura's enchant restriction, not a keyword the keyword walk grants.
                 AttachSpec::Enchant enchant;
                 if (AttachSpec::parseEnchant(keyword, enchant)) {
                     if (!enchant.isSupported() || enchant.playerTarget) {
@@ -1149,21 +1149,21 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 }
             }
         } else if (key == QLatin1String("RemoveThisAbility")) {
-            // M5c: the ability that made this animation is removed while it stands (a Licid's aura animation).
+            // The ability that made this animation is removed while it stands (a Licid's aura animation).
             if (isTrue(value)) {
                 spec.removeThisAbility = true;
             } else {
                 refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
             }
         } else if (key == QLatin1String("RevertCost")) {
-            // M5c: what may be paid to end the animation early. Read and kept on the buff; the payment is by hand.
+            // What may be paid to end the animation early. Read and kept on the buff; the payment is by hand.
             if (value.isEmpty()) {
                 refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
             } else {
                 spec.revertCost = value;
             }
         } else if (key == QLatin1String("RemoveEnchantmentTypes")) {
-            // M5c: the enchantment subtypes go (layer 4), like RemoveSubTypes: the added ones come after.
+            // The enchantment subtypes go (layer 4), like RemoveSubTypes: the added ones come after.
             if (isTrue(value)) {
                 spec.removeEnchantmentTypes = true;
             } else {
@@ -1212,7 +1212,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
             }
         } else if (key == QLatin1String("TgtZone")) {
-            // L6c: the shared TgtZone$ reader and the server's target pick (target_spec.cpp). Animate may pick a
+            // The shared TgtZone$ reader and the server's target pick (target_spec.cpp). Animate may pick a
             // spell on the stack ("target spell or permanent becomes red") as well as a permanent.
             if (!targetZonesSupported(ability)) {
                 refuse(spec, attributedParamReason(ability.api, QStringLiteral("param:") + key));
@@ -1253,7 +1253,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
                 spec.removeKeywords.append(name);
             }
         } else if (key == QLatin1String("CantHaveKeyword") && isAnimateAll) {
-            // CANT-HAVE-KEYWORD on an Animate: the server takes removeKeywords off after every grant (static or end
+            // "Can't have" a keyword on an Animate: the server applies removeKeywords after every grant (static or end
             // of turn), so "lose X and can't have X" is exactly the removal as long as the same line names each
             // keyword in RemoveKeywords$ (checked after the walk). Anything else stays manual.
             for (const QString &raw : value.split(QLatin1Char('&'))) {
@@ -1341,7 +1341,7 @@ AnimateSpec AnimateSpec::parse(const ScriptAbility &ability, const QMap<QString,
             plain = plain && line.isValid() && CostModifier::isCostModifier(line) &&
                     CostModifier::parse(line, svars).applies == CostModifier::Applies::Spell;
         }
-        // PERPETUAL-KEYWORD-LOSS (Double team): one card perpetually loses named keywords, and the line grants nothing.
+        // Double team: one card perpetually loses named keywords, and the line grants nothing.
         const bool keywordLoss =
             !isAnimateAll && spec.defineRemembered && !spec.zoneHand && spec.perpetual &&
             !spec.removeKeywords.isEmpty() && spec.triggers.isEmpty() && spec.abilities.isEmpty() &&

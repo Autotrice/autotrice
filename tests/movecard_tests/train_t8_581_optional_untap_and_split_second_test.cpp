@@ -1,5 +1,5 @@
 /** @file train_t8_581_optional_untap_and_split_second_test.cpp
- *  @brief SPLIT-SECOND and OPTIONAL-UNTAP keyword slices.
+ *  @brief Split second and optional untap keywords.
  *  @ingroup Tests
  */
 

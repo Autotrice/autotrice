@@ -1,5 +1,5 @@
 /** @file repeat_each_test.cpp
- *  @brief Tests for REPEAT-EACH: a RepeatEach over players runs its sub-ability chain once per player with that
+ *  @brief Tests for RepeatEach: a RepeatEach over players runs its sub-ability chain once per player with that
  *         player standing in for Player.IsRemembered / Remembered, and PlayerCountRemembered amounts read that player.
  *         Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests

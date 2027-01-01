@@ -1,6 +1,5 @@
 /** @file copy_foretell_rest_test.cpp
- *  @brief Temporary clones, GainThisAbility, and remaining foretell shapes: W22-12 + W23-12: Temporary
- * clones, GainThisAbility, and remaining foretell shapes Uses made-up scripts only.
+ *  @brief Temporary clones, GainThisAbility, and remaining foretell shapes. Uses made-up scripts only.
  *  @ingroup Tests
  */
 

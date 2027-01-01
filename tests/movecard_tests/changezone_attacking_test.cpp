@@ -1,7 +1,7 @@
 /** @file changezone_attacking_test.cpp
- *  @brief param:ChangeZone.Attacking (non-KW-NINJUTSU): a ChangeZone move onto the battlefield with `Attacking$
+ *  @brief param:ChangeZone.Attacking (not ninjutsu): a ChangeZone move onto the battlefield with `Attacking$
  *         True` from the hand or a Remembered$ move (rule 508.4). The defender is the only opponent, or asked when
- *         there is more than one (as fixed_tokens_handler's TOKEN-ATTACKING picks).
+ *         there is more than one (as fixed_tokens_handler picks for attacking tokens).
  *  @ingroup Tests
  */
 

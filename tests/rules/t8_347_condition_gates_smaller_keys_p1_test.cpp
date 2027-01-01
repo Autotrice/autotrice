@@ -1,5 +1,5 @@
 /** @file t8_347_condition_gates_smaller_keys_p1_test.cpp
- *  @brief T8-347 condition gates, smaller keys (part 1 of 4): the shared condition keys read registry-wide instead of
+ *  @brief The shared condition keys read registry-wide instead of
  *         per effect. `ConditionZone$` on an untap of the remembered cards, `IsPresent$` selector forms on an
  *         activation, `Activation$ Solved`, `ConditionPlayerDefined$ Remembered` and `ConditionChosenColor$`.
  *         Made-up cards and SVars.

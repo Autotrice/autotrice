@@ -354,7 +354,7 @@ TEST_F(ChosenPlayerRealCardsTest, TheOtherOpponentCanBeChosen)
     EXPECT_EQ(pt(enter("Lost Order of Jarkeld", players[2])), "2/2");
 }
 
-/// The other cards #3135 names: tapped lands, nonbasic lands, green creature cards in a graveyard, a hand, a graveyard.
+/// The other cards: tapped lands, nonbasic lands, green creature cards in a graveyard, a hand, a graveyard.
 TEST_F(ChosenPlayerRealCardsTest, TheOtherCardsWithSuchALine)
 {
     for (int p : {1, 2}) {

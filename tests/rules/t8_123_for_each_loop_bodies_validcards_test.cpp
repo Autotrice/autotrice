@@ -75,7 +75,7 @@ TEST(T8_123ForEachLoopBodiesValidCards, PlayerPassReadsValidCardsOfTheIterationP
 
 TEST(T8_123ForEachLoopBodiesValidCards, PlayerPassReadsTheSeparatorAsTheIterationPlayer)
 {
-    // The carried rule from T8-011: `Separator$ Remembered` is the player the pass is on.
+    // `Separator$ Remembered` is the player the pass is on.
     const auto plan = planFor(
         QStringLiteral("DB$ RepeatEach | RepeatPlayers$ Player | RepeatSubAbility$ DBA"),
         {{QStringLiteral("DBA"), QStringLiteral("DB$ TwoPiles | Defined$ Remembered | Separator$ Remembered")}});

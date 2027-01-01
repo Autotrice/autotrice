@@ -232,7 +232,7 @@ TEST_F(T8475TargetedPlayerWordsAndCountOverAllTest, ValidAllCountsCommandersInEv
         << "the greatest mana value among the commanders you own in every zone";
 }
 
-// VALID-ALL trap: without a listed library the count is unknown, never a low count of the zones that are listed.
+// Count-over-all trap: without a listed library the count is unknown, never a low count of the zones that are listed.
 TEST_F(T8475TargetedPlayerWordsAndCountOverAllTest, ValidAllWithoutTheLibraryStaysUnknown)
 {
     const rules::CountExpr expr = rules::CountExpr::parseAmount(

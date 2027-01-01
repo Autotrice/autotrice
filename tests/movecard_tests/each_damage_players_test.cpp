@@ -399,7 +399,7 @@ TEST_F(EachDamagePlayersTest, PlaneswalkerRecipientLosesLoyaltyAndUndoes)
     EXPECT_EQ(counterOf(walker, "loyalty"), 6);
 }
 
-// t8-844 (Sarkhan the Mad): "target player or planeswalker" takes the damage whichever of the two was chosen.
+// Sarkhan the Mad: "target player or planeswalker" takes the damage whichever of the two was chosen.
 TEST_F(EachDamagePlayersTest, PlayerOrPlaneswalkerTargetTakesDamageAndUndoes)
 {
     startGame();

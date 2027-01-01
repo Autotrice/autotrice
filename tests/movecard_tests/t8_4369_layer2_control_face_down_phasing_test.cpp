@@ -334,7 +334,7 @@ TEST_F(T8_4369Layer2ControlTest, GarlandControlStaysWhenItsCreatureIsTurnedFaceD
     EXPECT_FALSE(game->getControlEffects().isEmpty());
 
     // When the remembered player stops being the monarch, the face-down creature still returns to its owner.
-    setMonarch(players[2], players[0]); // CR 724, #4680: the active player moves the monarch
+    setMonarch(players[2], players[0]); // CR 724: the active player moves the monarch
     EXPECT_EQ(controllerOf(bear), players[1]->getPlayerId());
 }
 

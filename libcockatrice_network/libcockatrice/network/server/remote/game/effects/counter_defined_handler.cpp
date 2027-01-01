@@ -45,7 +45,7 @@
 
 namespace effecthandlers
 {
-/// L6c: the zones (ZoneNames) a counter link's target is chosen in, from its `TgtZone$` (rules::TargetZones). A link
+/// The zones (ZoneNames) a counter link's target is chosen in, from its `TgtZone$` (rules::TargetZones). A link
 /// that doesn't write one keeps @p fallback (the battlefield). Declared where the counter families use it, not in a
 /// shared header.
 QStringList counterTargetZones(const rules::ScriptAbility &link, const QStringList &fallback)
@@ -157,7 +157,7 @@ public:
                 undoSteps.append(undoStep);
             }
             if (adapt) {
-                // P5d: Mode$ Adapt triggers see the permanent that adapted (the check above says it had no +1/+1
+                // Mode$ Adapt triggers see the permanent that adapted (the check above says it had no +1/+1
                 // counter). TriggerCount$Amount is the N of Adapt$ N.
                 if (!subject.card->getFaceDown() && !subject.card->isOfferedTrigger()) {
                     subject.controller->getGame()->noteCardEvent(rules::TriggerSpec::Event::Adapt, subject.card, -1,
@@ -391,11 +391,11 @@ bool putsOnPlayers(const rules::ScriptAbility &link)
         return false;
     }
     if (linkSpec.hasValidTgts()) {
-        // E4: `ValidTgts$ Player` puts them on the targeted player (the support check accepts only player-only specs).
+        // `ValidTgts$ Player` puts them on the targeted player (the support check accepts only player-only specs).
         return rules::TargetSpec::parse(linkSpec.validTgts()).players != rules::TargetSpec::None;
     }
     const QString defined = linkSpec.defined().trimmed();
-    // G9b: `Subtract$ True` is the payment of PayEnergy<N>; its Defined$ is a player form (You, ...).
+    // `Subtract$ True` is the payment of PayEnergy<N>; its Defined$ is a player form (You, ...).
     if (linkSpec.subtract().trimmed() == QLatin1String("True")) {
         return !defined.isEmpty();
     }
@@ -459,7 +459,7 @@ public:
         return true;
     }
 
-    /// L6c: `TgtZone$ Graveyard|Exile` puts the counters on a card chosen in that zone.
+    /// `TgtZone$ Graveyard|Exile` puts the counters on a card chosen in that zone.
     QStringList targetZonesFor(const rules::ScriptAbility &link) const override
     {
         return effecthandlers::counterTargetZones(link, targetZones());
@@ -532,7 +532,7 @@ public:
             return {};
         }
         if (linkSpec.subtract().trimmed() == QLatin1String("True")) {
-            // G9b: paying `PayEnergy<N>`: the counters come off (never below zero), no replacement line applies.
+            // Paying `PayEnergy<N>`: the counters come off (never below zero), no replacement line applies.
             for (const Server_Player *p : who) {
                 const int id = serverrules::playerCounterIdByName(p, kind);
                 const Server_Counter *have = id >= 0 ? p->getCounters().value(id, nullptr) : nullptr;
@@ -1642,7 +1642,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
         return QString();
     };
     QString reason;
-    // SPECIFY-COUNTER (Exotic Pets): `CounterTypes$ EachType_<valid> | Choices$ Creature.IsRemembered |
+    // Exotic Pets: `CounterTypes$ EachType_<valid> | Choices$ Creature.IsRemembered |
     // SpecifyCounter$ True`: for each kind of counter on the permanents <valid> names, the caster picks one of
     // the remembered creatures (the tokens an earlier link made) and puts a counter of that kind on it. The
     // support check lets only that form through. Tokens that are not made yet are not read.
@@ -1797,7 +1797,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
                         factsOf(library, permanent, p == caster, sourcePermanent && permanent == sourcePermanent);
                     effectsupport::applyRememberedPlayers(facts, &remembered, p);
                     if (caster && caster->getGame()) {
-                        // Q1c: `blockingSource` / `blockedBySource` read the source's combat entry.
+                        // `blockingSource` / `blockedBySource` read the source's combat entry.
                         serverrules::fillCombatRelations(facts, permanent, sourcePermanent, nullptr,
                                                          caster->getGame()->getCombat(), caster, &remembered.cards);
                     }
@@ -1994,7 +1994,7 @@ std::optional<QString> planCounterArm(const rules::ScriptAbility &link,
                                       "resolve it by hand");
             }
             if (perDefinedKind) {
-                // PER-DEFINED-KIND (Invoke the Ancients): the caster picks a kind of the list for each token
+                // Invoke the Ancients: the caster picks a kind of the list for each token
                 // of the group, in the order the tokens are made. One step per token; its x is -1 - the
                 // token's index in the group (0: every token of it, as the other NamedCounter steps).
                 QStringList kinds;

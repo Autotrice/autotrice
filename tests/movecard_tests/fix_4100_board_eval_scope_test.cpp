@@ -356,7 +356,7 @@ TEST_F(BoardEvalScopeTest, CombatDamagePlanningAndKeywordDivisionBuildOneScopedI
 
 } // namespace
 
-// #4657 D.4: a preview, and putting it back, both drop what an open scope had read.
+// A preview, and putting it back, both drop what an open scope had read.
 TEST_F(BoardEvalScopeTest, CastPreviewOverlayInvalidatesOnPreviewAndRestore)
 {
     Server_Card spell(CardRef{QStringLiteral("Test Bear"), QString()}, 1000, 0, 0);

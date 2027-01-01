@@ -1,7 +1,7 @@
 /** @file morph_test.cpp
- *  @brief Tests for KW-MORPH: `K:Morph:<cost>` and `K:Disguise:<cost>`. A face-down spell of such a card costs {3}, a
- *         face-down permanent is a 2/2, and Command_FlipCard pay_cost turns it face up for its cost (undone with
- *         Command_UndoMana). Real Forge scripts are read from FORGE_CARDSFOLDER.
+ *  @brief Tests for morph and disguise: `K:Morph:<cost>` and `K:Disguise:<cost>`. A face-down spell of such a card
+ *         costs {3}, a face-down permanent is a 2/2, and Command_FlipCard pay_cost turns it face up for its cost
+ *         (undone with Command_UndoMana). Real Forge scripts are read from FORGE_CARDSFOLDER.
  *  @ingroup Tests
  *  Grouped test: the shared `RNG_Abstract *rng = nullptr;` comes from the group.
  */

@@ -1,5 +1,5 @@
 /** @file damage_amount_forms_test.cpp
- *  @brief DAMAGE-AMOUNTS (F2-3): tripling, "minus N", "prevent half, rounded up" and "prevent all but N" lines, and
+ *  @brief Damage amounts: tripling, "minus N", "prevent half, rounded up" and "prevent all but N" lines, and
  *         the order they apply in (CR 616.1: the damaged side picks, the server takes the order that deals least).
  *  @ingroup Tests
  */

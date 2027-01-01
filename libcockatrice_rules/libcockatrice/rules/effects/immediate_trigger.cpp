@@ -136,7 +136,7 @@ ImmediateTriggerCheck checkImmediateTriggerInContextImpl(const ScriptAbility &ab
                                           // server has its own X prompt).
                                           "Secondary", "XAnnounceTitle"};
     QSet<QString> keys = allowed;
-    // T5A-VALIDTGTS-CARRIED: RememberObjects$ names the link's own target, so ValidTgts$ and its count are
+    // RememberObjects$ names the link's own target, so ValidTgts$ and its count are
     // the ability's, gathered into the reflexive offer like any other remembered subject (the handler reads
     // ctx.targetCard / parentTargets). Only then are they not the trigger's own unread keys.
     bool carriesTarget = false;
@@ -284,7 +284,7 @@ ImmediateTriggerCheck checkImmediateTriggerInContextImpl(const ScriptAbility &ab
     const bool hasCondZone = ability.has(QStringLiteral("ConditionZone"));
     if (hasCondDef || hasCondPres || hasCondCmp || hasCondZone) {
         const QString defined = ability.param(QStringLiteral("ConditionDefined")).trimmed();
-        // F3-11: RememberedLKI reads the same cards, when the selector reads nothing a departed card loses.
+        // RememberedLKI reads the same cards, when the selector reads nothing a departed card loses.
         const bool lki = defined == QLatin1String("RememberedLKI") &&
                          LinkGate::lkiSelectorReadable(ability.param(QStringLiteral("ConditionPresent")).trimmed());
         // No ConditionDefined$: the count is over the battlefield (Forge's default), which the handler reads.

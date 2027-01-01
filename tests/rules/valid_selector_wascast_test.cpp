@@ -28,7 +28,7 @@ TEST(ValidSelectorWasCast, Supported)
     }
 }
 
-// CS4: the cast origin readers added on top of the WASCAST-SELECTORS ones.
+// The further cast origin readers beside the wasCast selectors.
 TEST(ValidSelectorWasCast, CastOriginReadersAreSupported)
 {
     for (const char *text :

@@ -128,7 +128,7 @@ TEST(T8199StaticsLandPlayAttackRulesDoubledTriggerTest, CantPlayLandOriginMatche
 
 TEST(T8199StaticsLandPlayAttackRulesDoubledTriggerTest, CantPlayLandNamedCardStaysManual)
 {
-    // Conjurer's Ban: the chosen name is not read, so the line stays manual. Since #2825 a ValidCard$ that every land
+    // Conjurer's Ban: the chosen name is not read, so the line stays manual. A ValidCard$ that every land
     // fits is read, and the reason names the selector that doesn't.
     const LandPlayStatic named =
         LandPlayStatic::parse(ScriptAbility::parse(QStringLiteral("Mode$ CantPlayLand | ValidCard$ Card.NamedCard")));

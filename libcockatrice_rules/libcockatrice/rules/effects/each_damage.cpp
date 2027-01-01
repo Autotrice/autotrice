@@ -24,7 +24,7 @@ namespace rules
 namespace
 {
 
-/// t8-844 (Sarkhan the Mad): `ValidTgts$ Player,Planeswalker` (or Battle): a player or one of those permanents, which
+/// Sarkhan the Mad: `ValidTgts$ Player,Planeswalker` (or Battle): a player or one of those permanents, which
 /// the handler splits into a life loss and a counter loss. Any other mix of players and cards stays manual.
 bool playerOrWalkerTargets(const TargetSpec &spec)
 {

@@ -508,7 +508,7 @@ KeywordGrant KeywordGrant::parse(const ScriptAbility &ability,
         // AddAllCreatureTypes$ (layer 4) is TypeGrant's; the keyword half still applies.
         const bool allCreatureTypes =
             param.first == QLatin1String("AddAllCreatureTypes") && TypeGrant::parse(ability, svars).supported();
-        // R2c2: RemoveAllAbilities$ True beside the grant is LoseAbilitiesStatic's; the keyword outlives it.
+        // RemoveAllAbilities$ True beside the grant is LoseAbilitiesStatic's; the keyword outlives it.
         const bool loseAbilities = param.first == QLatin1String("RemoveAllAbilities") &&
                                    LoseAbilitiesStatic::parse(ability, svars).supported();
         if (!isIgnoredParam(param.first) && !allowed.contains(param.first) &&
@@ -786,9 +786,9 @@ ZoneKeywordGrant ZoneKeywordGrant::parse(const ScriptAbility &ability, const QMa
         result.keywords.append(keyword);
         const QString family = keyword.section(QLatin1Char(':'), 0, 0).trimmed();
         if (result.stack) {
-            // STACK readers: Convoke, Improvise and Delve are read by the cast payment; Affinity:<Valid> and Undaunted
-            // by the cast cost; a plain Cascade and Storm are the spell's own cast triggers (STACK-CASCADE /
-            // STACK-STORM); Lifelink and Deathtouch by the stack damage planner (which leaves a damaging spell to the
+            // Stack readers: Convoke, Improvise and Delve are read by the cast payment; Affinity:<Valid> and Undaunted
+            // by the cast cost; a plain Cascade and Storm are the spell's own cast triggers;
+            // Lifelink and Deathtouch by the stack damage planner (which leaves a damaging spell to the
             // players); Blitz is left to the player with a notice at cast. Every other keyword used to be carried as
             // informational and silently did nothing: it is now refused with `zone-keyword:<family>`.
             bool affinity = false;

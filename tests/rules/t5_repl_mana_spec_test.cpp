@@ -1,4 +1,4 @@
-// T5b-REPL-MANA: the ProduceMana `ReplaceMana` reader (ReplaceMana/ReplaceType/ReplaceColor/ReplaceAmount/ReplaceOnly,
+// The ProduceMana `ReplaceMana` reader (ReplaceMana/ReplaceType/ReplaceColor/ReplaceAmount/ReplaceOnly,
 // ValidCard/ValidSA filters) and the LoseMana `ReplaceMana` leftovers (`ReplacementResult$ Replaced`). Scripts are
 // made-up cards except where a real line and body are quoted.
 

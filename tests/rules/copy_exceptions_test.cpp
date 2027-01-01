@@ -1,4 +1,4 @@
-// COPY-EXCEPTIONS: Clone NewName$ (also on an enters-as-a-copy line) and CopyPermanent RememberTokens$.
+// Clone NewName$ (also on an enters-as-a-copy line) and CopyPermanent RememberTokens$.
 // GainThisAbility$ and a Clone Duration$ stay manual. Made-up lines.
 
 #include <gtest/gtest.h>

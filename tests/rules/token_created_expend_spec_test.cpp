@@ -71,7 +71,7 @@ TEST(TokenCreatedExpendSpecTest, TokenCreatedOddFormsKeepReasons)
     EXPECT_FALSE(other.unsupported.contains("trigger-param:TokenCreated.ValidPlayer"));
     EXPECT_TRUE(specOf("Mode$ TokenCreated | ValidToken$ Card.bogusFilter | Execute$ X")
                     .unsupported.contains("valid:bogusFilter"));
-    // #2721 watches the hand; the ante zone has no watcher.
+    // The hand is watched; the ante zone has no watcher.
     EXPECT_TRUE(specOf("Mode$ TokenCreated | TriggerZones$ Hand | Execute$ X").supported());
     EXPECT_TRUE(specOf("Mode$ TokenCreated | TriggerZones$ Ante | Execute$ X")
                     .unsupported.contains("trigger-param:TokenCreated.TriggerZones"));

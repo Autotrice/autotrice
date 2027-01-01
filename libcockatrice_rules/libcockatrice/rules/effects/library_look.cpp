@@ -460,7 +460,7 @@ QStringList checkDig(const ScriptAbility &ability, bool playerChosen, const QMap
             reasons.append(QStringLiteral("param:Dig.") + key);
         }
     }
-    // T5A-REVEAL-VISIBILITY: NoLooking$ True says the digger already knows the cards and is not shown them again;
+    // NoLooking$ True says the digger already knows the cards and is not shown them again;
     // RevealOptional$ True makes the reveal a choice. The Dig prompt is private to the digger either way.
     flag(QStringLiteral("NoLooking"), true);
     flag(QStringLiteral("RevealOptional"), true);
@@ -603,7 +603,7 @@ namespace
 void digInContext(const CheckContext &context, CheckResult &out)
 {
     const ScriptAbility &ability = context.ability;
-    // DIG-PLAYER: Dig and DigUntil resolve Defined$ player forms through definedresolver::resolvePlayers /
+    // Dig and DigUntil resolve Defined$ player forms through definedresolver::resolvePlayers /
     // definedChoosers when the trigger's event, the link's own player target or an earlier targeted link supplies
     // the named player(s).
     detail::settleLibraryPlayer(context, out);

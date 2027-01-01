@@ -62,7 +62,7 @@ const char *kScripts[][2] = {
                "A:SP$ CopyPermanent | ValidTgts$ Creature | RememberTokens$ True | SubAbility$ DBTap\n"
                "SVar:DBTap:DB$ Tap | Defined$ Remembered | SubAbility$ DBCleanup\n"
                "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"},
-    // T5B-COPY-SOURCE: the copy names what the earlier link targeted, having no target of its own.
+    // The copy names what the earlier link targeted, having no target of its own.
     {"mirror", "Name:Test Mirror\nManaCost:U U\nTypes:Instant\n"
                "A:SP$ TargetOnly | TargetType$ Spell | TgtZone$ Stack | ValidTgts$ Instant | SubAbility$ DBCopy\n"
                "SVar:DBCopy:DB$ CopySpellAbility | Defined$ Targeted | MayChooseTarget$ True\n"},

@@ -1,5 +1,5 @@
 /** @file evoke_test.cpp
- *  @brief Tests for KW-EVOKE: `K:Evoke:<cost>` is an alternative cost the payer picks with alt_cost; the card
+ *  @brief Tests for evoke: `K:Evoke:<cost>` is an alternative cost the payer picks with alt_cost; the card
  *         remembers it was evoked and its enters trigger sacrifices it. Real Forge scripts are read from
  * FORGE_CARDSFOLDER.
  *  @ingroup Tests

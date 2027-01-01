@@ -1,4 +1,4 @@
-// t5a-defcard-triggered-lki-b: the plain (non-LKICopy) Triggered* Defined forms and the plural spellings
+// The plain (non-LKICopy) Triggered* Defined forms and the plural spellings
 // (TriggeredAttackers / TriggeredBlockers / TriggeredSources / TriggeredTargets / TriggeredSpellAbilityTargets)
 // name the trigger's objects for every reader, not only the APIs on an allow list: each form is gated by the
 // event that fills its record field instead.
@@ -185,8 +185,8 @@ bool hasReason(const QStringList &reasons, const QString &reason)
     return false;
 }
 
-// Every blocking reason of the slice, one made-up script each, in the trigger context that fills the record
-// field the form reads: the form must no longer be refused. The pairs are the coverage report's list.
+// Every listed reason, one made-up script each, in the trigger context that fills the record
+// field the form reads: the form must no longer be refused. The pairs list the reasons.
 TEST(T5DefcardTriggeredLkiB, EveryListedReasonIsCleared)
 {
     struct Case
@@ -266,7 +266,7 @@ TEST(T5DefcardTriggeredLkiB, ConditionDefinedReadsTheSpellTargets)
         << reasons.join(QStringLiteral("; ")).toStdString();
 }
 
-// #2414 reads GainControl of the triggering spell's targets (Dack Fayden's emblem) through the shared Defined reader
+// GainControl of the triggering spell's targets (Dack Fayden's emblem) is read through the shared Defined reader
 // when the link takes no target of its own; a trigger whose event has no spell, or a link with its own target, stays
 // manual.
 TEST(T5DefcardTriggeredLkiB, GainControlReadsTheTriggeringSpellsTargets)

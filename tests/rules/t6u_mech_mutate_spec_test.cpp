@@ -50,7 +50,7 @@ TEST(T6uMechMutateSpecTest, WatchedCreatureAndZonesAreRead)
 
 TEST(T6uMechMutateSpecTest, AnUnreadableZoneKeepsItsReason)
 {
-    // #2721 watches the library; the ante zone has no watcher.
+    // The library is watched; the ante zone has no watcher.
     const TriggerSpec library =
         triggerOf("Mode$ Mutates | ValidCard$ Card.Self | TriggerZones$ Library | Execute$ TrigGain");
     EXPECT_TRUE(library.supported()) << library.unsupported.join(QLatin1Char(',')).toStdString();

@@ -155,7 +155,7 @@ protected:
     }
 };
 
-// #1927 (2): a gated link may be skipped, so its own shuffle does not count, but its SubAbility still runs: keep
+// A gated link may be skipped, so its own shuffle does not count, but its SubAbility still runs: keep
 // walking instead of stopping at the gate.
 TEST_F(Fix1927ShuffleWalkTest, GatedLinkFollowedByARealShuffleIsSupported)
 {
@@ -192,7 +192,7 @@ TEST_F(Fix1927ShuffleWalkTest, AGatedLinksOwnShuffleIsNotCounted)
     EXPECT_TRUE(reasons.contains(QStringLiteral("zone:ChangeZone.Shuffle"))) << reasons.join(',').toStdString();
 }
 
-// #1927 (3): only a shuffle of the searched library settles the search's shuffle.
+// Only a shuffle of the searched library settles the search's shuffle.
 TEST_F(Fix1927ShuffleWalkTest, LaterShuffleOfAnotherPlayersLibraryIsRefused)
 {
     const QMap<QString, QString> svars = {
@@ -215,7 +215,7 @@ TEST_F(Fix1927ShuffleWalkTest, LaterShuffleOfTheSearchedPlayersLibraryIsSupporte
     EXPECT_FALSE(reasons.contains(QStringLiteral("zone:ChangeZone.Shuffle"))) << reasons.join(',').toStdString();
 }
 
-// #1927 (1): planCards shuffles a remembered permanent from the battlefield into a library since #2810 (Weeping
+// planCards shuffles a remembered permanent from the battlefield into a library (Weeping
 // Angel). A move to any other zone has nothing to shuffle, so the support check refuses it.
 TEST_F(Fix1927ShuffleWalkTest, RememberedPermanentLeavingTheBattlefieldShufflesOnlyIntoALibrary)
 {

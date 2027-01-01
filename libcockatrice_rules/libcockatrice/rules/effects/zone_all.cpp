@@ -175,7 +175,7 @@ bool changeTypeNamesTargetedCard(const QString &changeType)
 /// on the bottom in a random order (LibraryPosition$ -1 with RandomOrder$ True), or ordered at top (0) / bottom (-1).
 /// `UseAllOriginZones$ True` with 2-3 origins among Hand/Graveyard/Battlefield shuffles all into the library. Library
 /// origins may also shuffle afterward (Shuffle$ True). Other library positions, Defined$ (beyond You/Opponent/Player)
-/// and ChangeNum$ keep the link manual. STAPLES-1 / W24-8: `ValidTgts$ Player` / `Opponent` acts on the targeted
+/// and ChangeNum$ keep the link manual. `ValidTgts$ Player` / `Opponent` acts on the targeted
 /// player's graveyard/hand/library, or on permanents controlled (or owned, with `TargetedPlayerOwn`) by that player on
 /// the battlefield. A `ValidTgts$` naming one permanent moves that permanent and/or what is attached to it, from the
 /// battlefield to a hand, graveyard or exile (changeTypeNamesTargetedCard).
@@ -233,20 +233,20 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
         allowedHere.insert(QStringLiteral("ChangeNum"));
     }
     QStringList reasons = checkLinkParams(ability, allowedHere, playerChosen);
-    // T5A-REVEAL-VISIBILITY: Hidden$ True keeps the moved cards quiet; a mass move announces nothing, so it changes
+    // Hidden$ True keeps the moved cards quiet; a mass move announces nothing, so it changes
     // nothing. Any other value would name them to the table.
     if (ability.has(QStringLiteral("Hidden")) &&
         ability.param(QStringLiteral("Hidden")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZoneAll.Hidden"));
     }
     // Defined$ You / Opponent / Player: whose zone is acted on (the caster's, each opponent's, every player's).
-    // Q2a: the player an earlier link targeted (Targeted / TargetedController / ParentTarget) and the trigger's
+    // The player an earlier link targeted (Targeted / TargetedController / ParentTarget) and the trigger's
     // players (TriggeredCardOwner / TriggeredCardController / TriggeredDefendingPlayer) are read at resolve;
     // checkChain keeps them to chains that supply them. A link with its own ValidTgts keeps the form manual.
     if (ability.has(QStringLiteral("Defined"))) {
         const QString who = ability.param(QStringLiteral("Defined")).trimmed();
         const PlayerSpec spec = PlayerSpec::parse(who);
-        // Q8a: a RepeatEach iteration's player is a resolved player form, like You/Opponent/Player.
+        // A RepeatEach iteration's player is a resolved player form, like You/Opponent/Player.
         const bool namedPlayer = who == QLatin1String("You") || spec.kind == PlayerSpec::Kind::Each ||
                                  spec.kind == PlayerSpec::Kind::Opponents || isRememberedPlayer(who);
         // The other target player forms definedresolver::resolvePlayers reads (the owner of the
@@ -301,7 +301,7 @@ QStringList checkChangeZoneAll(const ScriptAbility &ability, bool playerChosen, 
             reasons.append(reason);
         }
     }
-    // R1b: `Duration$ UntilHostLeavesPlay` on an exile from the battlefield or a graveyard: the cards return when the
+    // `Duration$ UntilHostLeavesPlay` on an exile from the battlefield or a graveyard: the cards return when the
     // source leaves the battlefield. Any other duration or move stays manual.
     if (ability.has(QStringLiteral("Duration"))) {
         const QString origin = ability.param(QStringLiteral("Origin")).trimmed();
@@ -565,7 +565,7 @@ QStringList checkSacrificeAll(const ScriptAbility &ability, bool playerChosen)
         const bool readable = spec.kind == DefinedSpec::Self || spec.kind == DefinedSpec::Enchanted ||
                               spec.kind == DefinedSpec::Equipped || spec.kind == DefinedSpec::Remembered ||
                               spec.kind == DefinedSpec::Targeted || spec.kind == DefinedSpec::ChosenCard ||
-                              // R6a: a granted ability's OriginalHost is the card that granted it (Hold for
+                              // A granted ability's OriginalHost is the card that granted it (Hold for
                               // Ransom's Aura), which the server's Defined reader resolves.
                               spec.kind == DefinedSpec::OriginalHost || spec.kind == DefinedSpec::AttachedBy ||
                               spec.kind == DefinedSpec::TriggeredAttacker || spec.kind == DefinedSpec::TriggeredBlocker;

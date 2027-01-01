@@ -56,7 +56,7 @@ const char *kLandAura = "Name:Test Land Aura\nManaCost:R\nTypes:Enchantment Aura
                         "SVar:TrigReturn:DB$ ChangeZone | Defined$ Self | Origin$ Graveyard | "
                         "Destination$ Battlefield | AttachedTo$ TriggeredCardLKICopy\n";
 
-// t8-933 (Mantle of the Ancients): returns any number of Auras/Equipment that can enchant the creature this Aura
+// Mantle of the Ancients: returns any number of Auras/Equipment that can enchant the creature this Aura
 // enchants.
 const char *kMantle =
     "Name:Test Mantle\nManaCost:3\nTypes:Enchantment Aura\nK:Enchant:Creature\n"

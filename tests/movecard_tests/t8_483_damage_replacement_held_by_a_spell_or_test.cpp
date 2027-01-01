@@ -78,7 +78,7 @@ const char *kScripts[][2] = {
              "SVar:DBTurn:DB$ DealDamage | CombatDamage$ True | NumDmg$ TurnX | Defined$ Remembered | "
              "DamageSource$ Imprinted\n"
              "SVar:TurnX:ReplaceCount$DamageAmount\n"},
-    // t8-919 (Zhalfirin Crusader): the next 1 damage to this creature is dealt to the chosen target instead.
+    // Zhalfirin Crusader: the next 1 damage to this creature is dealt to the chosen target instead.
     {"crusader", "Name:Test Crusader\nManaCost:1 W\nTypes:Creature Knight\nPT:1/4\n"
                  "A:AB$ Effect | Cost$ 0 | ValidTgts$ Any | ReplacementEffects$ Zhal | RememberObjects$ Targeted | "
                  "Duration$ UntilHostLeavesPlayOrEOT | ExileOnMoved$ Battlefield\n"

@@ -91,7 +91,7 @@ const char *kScripts[][2] = {
     {"moon", "Name:Test Moon\nManaCost:2 R\nTypes:Enchantment\n"
              "S:Mode$ CantStormCast | ValidCard$ Creature | Description$ Creatures can't be cast.\n"
              "A:AB$ Draw | Cost$ 1 | NumCards$ 1\n"},
-    // Forge's own script text for the legendary creature of webatrice #120 (token script rg_a_heartwood below).
+    // Forge's own script text for the legendary creature (token script rg_a_heartwood below).
     {"elder", "Name:Test Elder\nManaCost:1 R G G\nTypes:Legendary Creature Elder Sphinx\nPT:5/4\nK:Flying\n"
               "A:AB$ Token | Cost$ 6 | TokenScript$ rg_a_heartwood | TokenOwner$ You | SubAbility$ DBPump | "
               "SpellDescription$ Create a Heartwood token. Then CARDNAME gets +X/+0 until end of turn, where X is "
@@ -385,7 +385,7 @@ TEST_F(ActivateTest, AnAbilityTokenIsMarkedAsAnAbilityNotACopyOfItsSource)
 TEST_F(ActivateTest, TokenThenCountedPumpCountsTheNewToken)
 {
     // The +X is counted over the board as the earlier link will leave it: the new Heartwood is an artifact you
-    // control, so X is 1 (webatrice #120: the ability "did nothing").
+    // control, so X is 1.
     startGame();
     Server_Card *elder = put(players[0], QStringLiteral("Test Elder"));
     ASSERT_NE(elder, nullptr);

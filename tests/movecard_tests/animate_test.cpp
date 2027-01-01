@@ -936,7 +936,7 @@ TEST_F(AnimateTest, StaticSetColorAppliesInFactsOf)
     Q_UNUSED(bleach);
 }
 
-// T8-761 / CR 113.6b: a non-defining `EffectZone$ All` SetColor on the card itself holds in every zone.
+// CR 113.6b: a non-defining `EffectZone$ All` SetColor on the card itself holds in every zone.
 TEST_F(AnimateTest, SelfSetColorHostedFromAllZonesAppliesOffTheBattlefield)
 {
     startGame();

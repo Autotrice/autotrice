@@ -186,7 +186,7 @@ QStringList zoneReasons(const char *ability)
 const QString kDefinedPlayer = QStringLiteral("param:ChangeZone.DefinedPlayer");
 } // namespace
 
-// J4c: "search target player's library for a card and exile it" already worked (J4a); kept as a positive control.
+// "search target player's library for a card and exile it" is a positive control.
 TEST(ZoneMoveSupport, TargetPlayerLibrarySearchToExileStaysAutomated)
 {
     EXPECT_TRUE(zoneReasons("Origin$ Library | Destination$ Exile | ValidTgts$ Player | ChangeType$ Card | "
@@ -194,7 +194,7 @@ TEST(ZoneMoveSupport, TargetPlayerLibrarySearchToExileStaysAutomated)
                     .isEmpty());
 }
 
-// J4c: `DefinedPlayer$ Targeted`: each target player searches their own library and puts the card on top.
+// `DefinedPlayer$ Targeted`: each target player searches their own library and puts the card on top.
 TEST(ZoneMoveSupport, EachTargetedPlayerSearchesTheirOwnLibrary)
 {
     EXPECT_TRUE(zoneReasons("DefinedPlayer$ Targeted | ValidTgts$ Player | TargetMin$ 2 | TargetMax$ 2 | "
@@ -251,7 +251,7 @@ QStringList eachCard(const char *put)
 }
 } // namespace
 
-// J4c: inside a RepeatEach over players the remembered player is the iteration's player: each of them picks from their
+// Inside a RepeatEach over players the remembered player is the iteration's player: each of them picks from their
 // own hand or library.
 TEST(ZoneMoveSupport, EachPlayerPutsFromTheirOwnHand)
 {
@@ -290,7 +290,7 @@ TEST(ZoneMoveSupport, RememberedPlayerOutsideARepeatStaysManual)
                     .isEmpty());
 }
 
-// J4c: `DefinedPlayer$ ChosenPlayer` names the player an earlier ChoosePlayer link picked.
+// `DefinedPlayer$ ChosenPlayer` names the player an earlier ChoosePlayer link picked.
 TEST(ZoneMoveSupport, ChosenPlayerPicksFromTheirOwnGraveyard)
 {
     const char *choose = "A:SP$ ChoosePlayer | Defined$ You | Choices$ Player.Opponent | SubAbility$ Put\n";
@@ -302,7 +302,7 @@ TEST(ZoneMoveSupport, ChosenPlayerPicksFromTheirOwnGraveyard)
                     .contains(kDefinedPlayer));
 }
 
-// J4d: ChangeZone conditions on a library search, counters on an Origin$ All return, and what stays manual.
+// ChangeZone conditions on a library search, counters on an Origin$ All return, and what stays manual.
 namespace
 {
 struct J4dCase
@@ -339,7 +339,7 @@ TEST(ZoneMoveJ4d, ConditionedSearchAndAllOriginCountersAreAutomated)
         {"A:SP$ TargetOnly | ValidTgts$ Player | SubAbility$ D\nSVar:D:DB$ ChangeZone | Origin$ Library | "
          "Destination$ Battlefield | ChangeType$ Forest | ChangeNum$ 1 | GainControl$ Targeted | Tapped$ True\n",
          ""},
-        // already worked before J4d: the other condition readers and the commander moves
+        // handled elsewhere: the other condition readers and the commander moves
         {"A:SP$ ChangeZone | ValidTgts$ Permanent | Origin$ Battlefield | Destination$ Hand | ConditionDefined$ "
          "Targeted | ConditionPresent$ Card.Green,Card.Red | ConditionCompare$ EQ0\n",
          ""},
@@ -393,7 +393,7 @@ TEST(ZoneMoveJ4d, HandPickNoRevealAndExiledWithGainControlAreAutomated)
         {"A:SP$ ChangeZone | Origin$ Exile | Destination$ Battlefield | Hidden$ True | ChangeType$ "
          "Creature.ExiledWithSource | GainControl$ True | Mandatory$ True | ChangeNum$ 1\n",
          ""},
-        // T5A-REVEAL-VISIBILITY: a pick from a graveyard shows nothing to the table either, so NoReveal$ True is
+        // A pick from a graveyard shows nothing to the table either, so NoReveal$ True is
         // already what happens.
         {"A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ChangeType$ Card | NoReveal$ True\n", ""},
         // automated: a creature from the targeted opponent's hand onto the battlefield under your control
@@ -421,7 +421,7 @@ TEST(ZoneMoveJ4d, HandPickNoRevealAndExiledWithGainControlAreAutomated)
     }
 }
 
-// R1b: `Duration$ UntilHostLeavesPlay` beyond the targeted battlefield-to-exile move. Faces below are made up.
+// `Duration$ UntilHostLeavesPlay` beyond the targeted battlefield-to-exile move. Faces below are made up.
 namespace
 {
 QStringList linkReasons(const char *text)

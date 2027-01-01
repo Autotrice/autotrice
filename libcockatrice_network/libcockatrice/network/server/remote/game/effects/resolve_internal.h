@@ -181,7 +181,7 @@ enum class Legality
     Unknown, ///< the server can't tell; resolve refuses and the query leaves the card unmarked
 };
 
-/// One targeted link of a spell, as MUST-TARGET reads it.
+/// One targeted link of a spell, as the must-target check reads it.
 struct MustTargetLink
 {
     const rules::ScriptAbility *link = nullptr;
@@ -563,7 +563,7 @@ private:
     rules::ManaPool spend;
 };
 
-/// F1-4: a pick that asks nobody ("sacrifice this", "discard your hand", "discard N at random") behind an earlier
+/// A pick that asks nobody ("sacrifice this", "discard your hand", "discard N at random") behind an earlier
 /// effect of the same resolve. Nothing is chosen, shown or removed while planning: the cards are collected when the
 /// step runs, so a card an earlier step drew or fetched counts. A change of mind at run time (a replacement effect, a
 /// source that is gone) skips the step with the notice guarded steps use, and changes nothing.
@@ -708,7 +708,7 @@ private:
     std::shared_ptr<std::function<void(const Step &)>> leaveStep;
 };
 
-/// F3-4: writes the cards a chain remembered together with the tokens its Token links make, which exist only once the
+/// Writes the cards a chain remembered together with the tokens its Token links make, which exist only once the
 /// plan runs. The resolver binds the groups of tokens made so far just before it runs this step.
 class RememberWithTokensEffect : public PlannedEffect
 {

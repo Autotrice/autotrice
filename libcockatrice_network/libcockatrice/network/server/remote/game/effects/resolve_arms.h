@@ -87,7 +87,7 @@ void noteExploited(Server_Game *game,
 /// effects/deal_damage_handler.cpp: reads `ReplaceDyingDefined$` of a DealDamage / DamageAll link after
 /// its damage is planned and plans the "exile instead of dying this turn" marks. Returns the refusal, or empty.
 QString planDyingExile(PlanArmContext &arm, const rules::ScriptAbility &link);
-/// DAMAGE-SOURCE input: the resolver's per-link state the source choice reads.
+/// Damage source input: the resolver's per-link state the source choice reads.
 struct DamageSourceInput
 {
     Server_Card *defaultSource; ///< the ability's own source
@@ -97,7 +97,7 @@ struct DamageSourceInput
     bool skippedBefore; ///< an earlier targeted link was skipped
     const QSet<const Server_Card *> &leaving;
 };
-/// DAMAGE-SOURCE result: who deals the damage and how it is named.
+/// Damage source result: who deals the damage and how it is named.
 struct DamageSourcePlan
 {
     Server_Card *source = nullptr;

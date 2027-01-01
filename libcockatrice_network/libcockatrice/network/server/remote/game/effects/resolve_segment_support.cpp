@@ -99,7 +99,7 @@ bool basicLandMoveTouches(Server_Game *game,
     return false;
 }
 
-/// C1-6/C1-10: whether a link reads, draws from or changes a library (a Dig body then can't trust the real top cards).
+/// Whether a link reads, draws from or changes a library (a Dig body then can't trust the real top cards).
 bool linkTouchesLibrary(const rules::ScriptAbility &other)
 {
     static const QSet<QString> libraryApis = {"Draw",          "Mill",          "Dig",
@@ -176,7 +176,7 @@ bool linkShufflesLibrary(const rules::ScriptAbility &link)
            (destination == QLatin1String("Library") || origin == QLatin1String("Library"));
 }
 
-/// PER-API routing (target_spec.cpp): the zones a link's target may be in. The shared routing list wins when the
+/// Per-API routing (target_spec.cpp): the zones a link's target may be in. The shared routing list wins when the
 /// link writes a `TgtZone$` it supports, so the support check and this pick agree; otherwise the effect family's own
 /// answer stands (the battlefield by default).
 QStringList targetZonesOf(const rules::ScriptAbility &link)
@@ -315,7 +315,7 @@ bool isTypesMarker(const rules::ScriptAbility &link)
 namespace resolveinternal
 {
 
-/// F1-6: whether @p links are the chain from @p first read straight down, every link before the last one that runs
+/// Whether @p links are the chain from @p first read straight down, every link before the last one that runs
 /// through (nothing spliced in by a choice, a vote or a Branch). @p lateLinks: which of @p allLinks the plan expands
 /// late.
 bool pausableChain(const rules::CardFace &face,
@@ -335,7 +335,7 @@ bool pausableChain(const rules::CardFace &face,
                 resolvesegment::lateLinkIs(lateLinks, at, resolvesegment::LateLink::Why::VoteAfterQuestion));
         }
     }
-    // t8-707-s1b: a Token link that remembers the cards its own cost exiled (`TokenRemembered$ ExiledCards`) comes
+    // A Token link that remembers the cards its own cost exiled (`TokenRemembered$ ExiledCards`) comes
     // after that payment's ChangeZone link, which runs straight through ahead of it, so it is not part of the chain
     // read here.
     if (first.api == QLatin1String("Token") &&
@@ -514,7 +514,7 @@ bool pausableChain(const rules::CardFace &face,
 
 } // namespace resolveinternal
 
-// The LeaveBattlefield step of a resolve, also run by the last pick of a paused one (F1-6).
+// The LeaveBattlefield step of a resolve, also run by the last pick of a paused one.
 void resolvearms::runLeaveStep(Server_Game *game,
                                const rules::CardScriptLibrary &library,
                                const Step &step,
@@ -656,7 +656,7 @@ void resolvearms::runLeaveStep(Server_Game *game,
                 undoSteps.append(shuffleStep);
             }
         }
-        // S2a1: the links after the move (they undo before the move, which is the step before them in the record).
+        // The links after the move (they undo before the move, which is the step before them in the record).
         for (const auto &followUp : step.followUps) {
             followUp->execute(ges, undoSteps);
             followUp->finish();
@@ -746,7 +746,7 @@ resolvepause::SavedCardRef resolveMovedSnap(Server_Game *game,
                 }
             }
         } else if (undoStep.kind == ResolveUndoStep::Draw) {
-            // S4c2: a remembered drawn card, noted in the library when the draw was planned, is in the hand now.
+            // A remembered drawn card, noted in the library when the draw was planned, is in the hand now.
             if (undoStep.playerId == cur.playerId && cur.zone == ZoneNames::DECK &&
                 undoStep.drawnCardIds.contains(cur.cardId)) {
                 cur.zone = ZoneNames::HAND;
@@ -880,7 +880,7 @@ void moveSpellOffStack(Server_Game *game,
     const QString armedName = !card->getCopyOf().isEmpty() ? card->getCopyOf() : card->getName();
     const QString armedProviderId = card->getProviderId();
     const QString armedFace = card->getActiveFace();
-    // G1a: a grouped trigger offer resolved one member: the token stays for the next one, where it already is in the
+    // A grouped trigger offer resolved one member: the token stays for the next one, where it already is in the
     // stack order.
     if (card->isOfferedTrigger() && !card->isOfferedAbility() && !card->getOfferedQueue().isEmpty()) {
         record.groupMember = card->currentOfferedMember();
@@ -1040,7 +1040,7 @@ void moveSpellOffStack(Server_Game *game,
             record.steps.append(undoStep);
         }
     }
-    // S2a1: the links after the move (their undo steps follow the move's, so undo takes them back first).
+    // The links after the move (their undo steps follow the move's, so undo takes them back first).
     for (const auto &followUp : followUps) {
         followUp->execute(ges, record.steps);
         followUp->finish();
@@ -1055,7 +1055,7 @@ void moveSpellOffStack(Server_Game *game,
 namespace
 {
 
-/// F3-4: the first link of the chain an offered token @p card stands for, or an invalid link. Reads the face the
+/// The first link of the chain an offered token @p card stands for, or an invalid link. Reads the face the
 /// resolver reads: the grantor's face for a granted ability, the source's face for every other offer.
 rules::ScriptAbility offeredRoot(Server_Game *game,
                                  const rules::CardScriptLibrary &library,
@@ -1130,7 +1130,7 @@ rules::ScriptAbility offeredRoot(Server_Game *game,
 namespace resolveinternal
 {
 
-/// F3-4: the offered trigger or ability @p card was refused. When it is a chain that remembers on a permanent that
+/// The offered trigger or ability @p card was refused. When it is a chain that remembers on a permanent that
 /// keeps its memory for another ability, a player resolves it by hand and the server cannot know what was remembered:
 /// the permanent's memory is unknown from now on. Changes no visible state.
 void noteRefusedRemember(Server_Game *game,
@@ -1632,7 +1632,7 @@ void finishSpellOffStack(Server_Game *game, const PendingResolve &pending, GameE
                 spellVerdict.zone = ZoneNames::EXILE;
             }
         }
-        // KW-REBOUND on a resume: same exile as the first-pass branch; anything it cannot place goes to the graveyard.
+        // Rebound on a resume: same exile as the first-pass branch; anything it cannot place goes to the graveyard.
         paradigmArm = st && !fizzled && !adventureExile && !omenToLibrary && !spell->getFaceDown() &&
                       st->face.keywords.contains(QStringLiteral("Paradigm"));
         if (st && !fizzled && !flashbackExile && !adventureExile && !omenToLibrary && !buybackToHand && !spellToExile &&

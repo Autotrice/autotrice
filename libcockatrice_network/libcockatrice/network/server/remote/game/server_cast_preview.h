@@ -9,7 +9,7 @@ class Server_Card;
 class Server_Game;
 
 /**
- * The marks a spell carries while its cast is still being priced or checked (#4657 D.4): cast zone and commander tax,
+ * The marks a spell carries while its cast is still being priced or checked: cast zone and commander tax,
  * active face, bestowed and prototyped (CR 601.2b). Leaving the scope puts back what was not kept and drops the open
  * evaluation cache, which would otherwise still hold the previewed facts.
  */

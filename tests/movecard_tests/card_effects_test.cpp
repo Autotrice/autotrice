@@ -169,7 +169,7 @@ const char *kScripts[][2] = {
      "Name:Test Cull\nManaCost:B\nTypes:Sorcery\n"
      "A:SP$ Discard | Defined$ Player.Opponent | NumCards$ 1 | Mode$ TgtChoose | DiscardValid$ Card.Creature\n"},
     {"churner", "Name:Test Churner\nManaCost:B\nTypes:Sorcery\n"
-                // #2413 made Mode$ RevealTgtChoose supported; NotRemembered still has no reader.
+                // Mode$ RevealTgtChoose is supported; NotRemembered still has no reader.
                 "A:SP$ Discard | Defined$ You | NumCards$ 1 | Mode$ NotRemembered\n"},
     {"edict", "Name:Test Edict\nManaCost:1 B\nTypes:Sorcery\n"
               "A:SP$ Sacrifice | Defined$ Player.Opponent | SacValid$ Creature\n"},
@@ -3736,7 +3736,7 @@ TEST_F(TokenEffectsTest, TokenAmountCountsYourCreaturesWhenItResolves)
 
 TEST_F(TokenEffectsTest, TokenAmountXIsTheXTheSpellWasCastWith)
 {
-    // #743 (Grand Crescendo): "create X tokens" with X from the mana paid, then a PumpAll over them.
+    // Grand Crescendo: "create X tokens" with X from the mana paid, then a PumpAll over them.
     addTokens();
     startGame();
     Server_Card *spell = put(players[0], "Test Crescendo", ZoneNames::STACK);
@@ -4284,7 +4284,7 @@ protected:
         return offers(player).size();
     }
 
-    /// G1a: triggers the offers on @p player's stack stand for (identical ones from one move share a token).
+    /// Triggers the offers on @p player's stack stand for (identical ones from one move share a token).
     static int memberCount(Server_Player *player)
     {
         int members = 0;
@@ -4334,7 +4334,7 @@ TEST_F(OfferedTriggersTest, HandToBattlefieldOffersOneTokenAndRunsNothing)
     EXPECT_EQ(notices[0].card_name(), "Test Chime");
 }
 
-/// Replacement S1: a card's own "enters tapped" and "doesn't untap" apply when it is moved onto the battlefield by
+/// Replacement: a card's own "enters tapped" and "doesn't untap" apply when it is moved onto the battlefield by
 /// hand.
 TEST_F(OfferedTriggersTest, TaplandEntersTappedOnAManualMove)
 {
@@ -4350,7 +4350,7 @@ TEST_F(OfferedTriggersTest, TaplandEntersTappedOnAManualMove)
     EXPECT_EQ(notices[0].card_name(), "Test Tapland");
 }
 
-/// Webatrice #110: the back face of a double-faced land enters tapped when it is played as that face by hand.
+/// The back face of a double-faced land enters tapped when it is played as that face by hand.
 TEST_F(OfferedTriggersTest, BackFaceLandEntersTappedWhenPlayedAsThatFace)
 {
     startGame();
@@ -4905,7 +4905,7 @@ TEST_F(OfferedTriggersTest, MovingTheTokenAnywhereDestroysItAndRunsNothing)
 {
     startGame();
     // Moving an offer token away (grave, hand, exile) declines it and runs nothing.
-    // Playing a single offer token onto the battlefield resolves it instead (webatrice #120) without
+    // Playing a single offer token onto the battlefield resolves it instead without
     // creating a permanent.
     for (const char *to : {ZoneNames::TABLE, ZoneNames::GRAVE, ZoneNames::HAND, ZoneNames::EXILE}) {
         GameEventStorage ges;
@@ -5041,7 +5041,7 @@ TEST_F(OfferedTriggersTest, TwoTriggersOnOneCardAndTwoCardsInOneMoveGetAnOfferEa
     GameEventStorage ges2;
     ASSERT_EQ(move(players[0], players[0], ZoneNames::HAND, chimes, players[0], ZoneNames::TABLE, ges2),
               Response::RespOk);
-    // G1a: the two chimes' identical triggers share one offer token that stands for both (one member per resolve).
+    // The two chimes' identical triggers share one offer token that stands for both (one member per resolve).
     ASSERT_EQ(offerCount(players[0]), 2) << "the twin's leftover, and one grouped token for the chimes";
     EXPECT_EQ(memberCount(players[0]), 3) << "one left from the twin, one per chime";
     const auto notices = noticesOf(ges2, Event_GameLogNotice::TRIGGER_OFFERED);
@@ -5130,7 +5130,7 @@ static std::string swarmlingScript()
     return text + "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n";
 }
 
-/// Self dies triggers (trigger-types slice 1). Has its own scripts and deck so the shared fixture stays as it was.
+/// Self dies triggers. Has its own scripts and deck so the shared fixture stays as it was.
 class DiesTriggersTest : public OfferedTriggersTest
 {
 protected:
@@ -5162,7 +5162,7 @@ protected:
                                  "ValidCard$ Creature.Other+YouCtrl | TriggerZones$ Battlefield | Execute$ TrigDraw | "
                                  "TriggerDescription$ Whenever another creature you control leaves, draw.\n"
                                  "SVar:TrigDraw:DB$ Draw | NumCards$ 1\n");
-        // Watchers (trigger-types slice 2).
+        // Watchers.
         server.library.addScript("artist",
                                  "Name:Test Artist\nManaCost:B\nTypes:Creature Vampire\nPT:0/1\n"
                                  "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | "
@@ -5427,7 +5427,7 @@ TEST_F(DiesTriggersTest, SimultaneousDeathsOfferOnceEachAndOnlyForThoseWithTrigg
     QList<Server_Card *> all = zone(players[0], ZoneNames::TABLE)->getCards();
     GameEventStorage ges;
     ASSERT_EQ(move(players[0], players[0], ZoneNames::TABLE, all, players[0], ZoneNames::GRAVE, ges), Response::RespOk);
-    // G1a: the two dirges' identical dies triggers share one token with two members; the bear adds none.
+    // The two dirges' identical dies triggers share one token with two members; the bear adds none.
     const QList<Server_Card *> now = offers(players[0]);
     ASSERT_EQ(now.size(), 1);
     EXPECT_EQ(now[0]->getOfferCount(), 2);
@@ -5513,7 +5513,7 @@ TEST_F(DiesTriggersTest, FloodCapsLimitOffersPerCommandAndPerPlayerAndSaySo)
     EXPECT_EQ(offerCount(players[0]), 49);
 }
 
-/// Watchers for entering and dying permanents (trigger-types slice 2).
+/// Watchers for entering and dying permanents.
 class WatcherTriggersTest : public DiesTriggersTest
 {
 protected:

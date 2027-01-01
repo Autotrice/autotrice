@@ -88,7 +88,7 @@ TEST(PumpKwCostBearing, UnrunCostFamiliesReportTheirManualReason)
 
 TEST(PumpKwCostBearing, EquipAndGraveyardPermissionsAreAutomatedAndFlashStaysManual)
 {
-    // GRANTED-EQUIP reads a battlefield Pump's Equip from the until-end-of-turn buff. A Pump's Flash is not read by the
+    // A battlefield Pump's Equip is read from the until-end-of-turn buff. A Pump's Flash is not read by the
     // cast-timing check (flashPermission reads statics), so it stays a manual reason.
     EXPECT_TRUE(linkReasons("Pump | ValidTgts$ Creature | KW$ Equip:1").isEmpty());
     EXPECT_TRUE(manualReasonsOf("Pump | ValidTgts$ Creature | KW$ Equip:1").isEmpty());

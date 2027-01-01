@@ -130,7 +130,7 @@ struct CopySpec
     /// has it too.
     QString newName;
     /// CopyPermanent `RememberTokens$ True`. Accepted when no later link of the chain reads the tokens, or when the
-    /// only links that do put counters on them (`tokensReadLater`; Q5b: the server files the new tokens under a token
+    /// only links that do put counters on them (`tokensReadLater`; the server files the new tokens under a token
     /// group those links find). Any other reader stays manual (`param:CopyPermanent.RememberTokens`).
     bool rememberTokens = false;
     /// CopyPermanent `ImprintTokens$ True` (Shredder, Shadow Master): the new tokens are imprinted on the source
@@ -191,7 +191,7 @@ struct CopySpec
     bool rememberCopies = false;
 
     // Clone.
-    /// Q5a: a Clone whose `Defined$` names the card to copy (`Self`, `Remembered`, `Imprinted`, `ChosenCard`,
+    /// A Clone whose `Defined$` names the card to copy (`Self`, `Remembered`, `Imprinted`, `ChosenCard`,
     /// `TriggeredCard[LKICopy]`), with no target and no `Choices$` pick. The ability's own permanent becomes the
     /// copy; `CloneTarget$ Self` says the same.
     [[nodiscard]] bool clonesDefinedCard() const
@@ -307,7 +307,7 @@ struct CopySpec
     /// True for the three API names.
     static bool isCopyApi(const QString &api);
 
-    /// T5A-COPY-SUBJECT / T6-COPY-SUBJECT: true for a `Defined$` / `CloneTarget$` value that names the copy's
+    /// True for a `Defined$` / `CloneTarget$` value that names the copy's
     /// subject with a form the shared DefinedSpec reader knows and a copy can act on: the host of the source's
     /// attachment (`Enchanted`, `Equipped`), the cards it exiled (`Exiled` / `ExiledWith`), a card an earlier link
     /// chose, imprinted, remembered or sacrificed (`ChosenCard`, `Imprinted`, `Remembered[.<filter>]`,

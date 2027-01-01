@@ -272,7 +272,8 @@ TEST(ActivationRestrictionSupport, SpellsTriggersAndGrantedLinesStayManual)
     // ActivationPhases$ on a spell is judged at the cast step (H4c); the once-per-game and boast words are not.
     EXPECT_FALSE(supportOf("A:SP$ GainLife | LifeAmount$ 1 | Boast$ True\n").abilities[0].supported);
     EXPECT_FALSE(supportOf("A:SP$ GainLife | LifeAmount$ 1 | GameActivationLimit$ 1\n").abilities[0].supported);
-    // #2513 reads a trigger's whole-number GameActivationLimit$ (offered N times a game); other values stay manual.
+    // The server reads a trigger's whole-number GameActivationLimit$ (offered N times a game); other values stay
+    // manual.
     const auto trigger = [](const char *limit) {
         return supportOf(QStringLiteral("T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | "
                                         "ValidCard$ Card.Self | Execute$ Trig | GameActivationLimit$ %1\n"
@@ -296,7 +297,7 @@ TEST(ActivationRestrictionSupport, SpellsTriggersAndGrantedLinesStayManual)
         return rules::AbilityGrant::parse(face.statics.first(), face).activatedAbilities.size();
     };
     EXPECT_EQ(granted(QString()), 1);
-    // #2469 offers a granted once-per-game ability and marks its key when it is activated.
+    // The server offers a granted once-per-game ability and marks its key when it is activated.
     EXPECT_EQ(granted(QStringLiteral(" | GameActivationLimit$ 1")), 1);
     for (const char *param : {" | Boast$ True", " | ActivationPhases$ Upkeep",
                               " | ActivationPhases$ Upkeep | ActivationFirstCombat$ True"}) {

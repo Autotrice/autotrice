@@ -54,7 +54,7 @@ TEST(DiceCoinsUpkeepSpecTest, SupportedRollDiceAndFlipCoinForms)
 
 TEST(DiceCoinsUpkeepSpecTest, UnsupportedDiceAndCoinParametersStayManual)
 {
-    // RollDice Modifier$ and FlipCoin Amount$ / FlipUntilYouLose$ run since #1231 (dice_modifiers_spec_test).
+    // RollDice Modifier$ and FlipCoin Amount$ / FlipUntilYouLose$ run (dice_modifiers_spec_test).
     EXPECT_TRUE(abilityReasons("A:SP$ RollDice | Sides$ 6 | ToVisitYourAttractions$ True\n")
                     .contains(QStringLiteral("param:RollDice.ToVisitYourAttractions")));
     EXPECT_TRUE(abilityReasons("A:SP$ RollDice | Amount$ X | Sides$ 6\nSVar:X:Count$YouCtrl\n")

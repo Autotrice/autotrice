@@ -638,7 +638,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
                                     PromptCursor *cursor,
                                     const QString &faceName)
 {
-    // Q1b: the offered trigger's objects, so `TriggeredCard` / `TriggeredAttacker` / `TriggeredNewCard` /
+    // The offered trigger's objects, so `TriggeredCard` / `TriggeredAttacker` / `TriggeredNewCard` /
     // `TriggeredTarget` in any selector this resolve reads name the trigger's own card. The scope is a copy of the
     // pointers: the offer may move while it resolves.
     std::optional<serverrules::TriggeredObjectsScope> triggeredObjects;
@@ -646,7 +646,7 @@ QString CardEffectResolver::resolve(Server_Card *card,
         const TriggerEventRecord &event = card->getOfferedEvent();
         // The target is known when the event aimed at a player or at a card: a DamageDone trigger that hit a
         // permanent carries damagedCard and leaves damagedPlayer at -1.
-        // Q7a: the trigger's count value (X for `cmcEQX`-style tests) and its ChangesZoneAll batch (`TriggeredCards`).
+        // The trigger's count value (X for `cmcEQX`-style tests) and its ChangesZoneAll batch (`TriggeredCards`).
         const QList<Server_Card *> batch = event.batchPtrs();
         std::optional<int> xValue = event.amount >= 0 ? std::optional<int>(event.amount) : std::nullopt;
         if (!xValue && !batch.isEmpty()) {
@@ -1045,7 +1045,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 delayedRemembers = true; // RememberNumber$: the number the setting-up resolve recorded
                 delayedAmount = *entry->rememberedNumber;
             }
-            // P3c: a resolved Effect's own trigger reads the cards the Effect remembers the same way.
+            // A resolved Effect's own trigger reads the cards the Effect remembers the same way.
             if (entry->remembers) {
                 delayedRemembers = true;
                 for (const RememberedObject &object : entry->remembered) {
@@ -1377,13 +1377,13 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     expansion.canAsk = cursor != nullptr;
     expansion.face = &face;
     QList<rules::ScriptAbility> &chain = expansion.chain;
-    // S3a2: `UnlessResolveSubs$` on a link whose payer answers after the targets are read (UnlessPayer$
+    // `UnlessResolveSubs$` on a link whose payer answers after the targets are read (UnlessPayer$
     // TargetedController): the chain indexes {link, first sub, sub count} of its SubAbility$ links, which the answer
     // then keeps or drops.
     QList<std::tuple<int, int, int>> &unlessSubRanges = expansion.unlessSubRanges;
     bool &halted = expansion.halted;
     bool &retireOfferedEffect =
-        expansion.retireOfferedEffect; // P3b: the Effect's static chain exiles the Effect itself
+        expansion.retireOfferedEffect; // The Effect's static chain exiles the Effect itself
     expansion.playerWasChosen = chosenPlayerIdAtStack >= 0;
     bool &playerWasChosen = expansion.playerWasChosen;   // the permanent's own entering choice counts
     bool &playerPickedHere = expansion.playerPickedHere; // a ChoosePlayer link of this chain picked one
@@ -1407,7 +1407,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     const rules::CardFace *&expandFace = expansion.expandFace;
     bool &charmModeChosen =
         expansion.charmModeChosen; // a Charm answer spliced its mode chain in (its targets can't have had arrows yet)
-    // F1-5: a Branch whose condition an earlier link may change is planned in both arms and measured once, when the
+    // A Branch whose condition an earlier link may change is planned in both arms and measured once, when the
     // first of its steps is reached. Each chain link of an arm is tagged with its gate and arm.
     QHash<int, resolvesegment::BranchTag> &branchTags =
         expansion.branchTags; // chain index -> the Branch gate it belongs to
@@ -1462,7 +1462,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                         .param("CounterNum", readAheadChapter)
                         .build();
     }
-    // G9a: a trigger's or chapter's own `Cost$` is "you may pay it; if you do, the whole chain": charged through the
+    // A trigger's or chapter's own `Cost$` is "you may pay it; if you do, the whole chain": charged through the
     // Unless prompt and payment. An activated ability offer was charged when it was activated, so it is left alone.
     if (card->isOfferedTrigger() && !card->isOfferedAbility() && !grantedLine.face && !wardOffer) {
         firstLink = rules::UnlessSpec::fromTriggerCost(firstLink);
@@ -1612,7 +1612,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // Remembered/ParentTarget dependencies, and target legality cannot desync.
     QList<rules::ScriptAbility> supportedLinks;
     QList<rules::ScriptAbility> linkGates;         // Each supported link as written, with its gate
-    QList<resolvesegment::LateLink> supportedLate; // review-G6-L3: the supported links the plan expands late
+    QList<resolvesegment::LateLink> supportedLate; // The supported links the plan expands late
     QList<int> targetedIdx;                        // indexes into supportedLinks of the links with ValidTgts$
     // Kept for TargetDamageSource planning; always false under prefix-stop.
     QList<bool> skippedTargetedBefore;
@@ -1832,7 +1832,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             for (const int index : targetedIdx) {
                 hasStackTargetLink = hasStackTargetLink || supportedLinks.at(index).api == QLatin1String("Counter");
             }
-            // S1a2: `TargetingPlayer$` links are picked by that player through the pick prompt, never from arrows.
+            // `TargetingPlayer$` links are picked by that player through the pick prompt, never from arrows.
             bool anyChosen = false;
             bool allChosen = true;
             for (const int index : targetedIdx) {
@@ -1867,7 +1867,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             const bool targetsVanishedCantFizzle = cantFizzle && allTargetsVanished(card, arrows.size());
             if (allTargetsVanished(card, arrows.size()) && !card->isOfferedTrigger() && !charmModeChosen &&
                 !anyChosen && !allRandom && !cantFizzle) {
-                // FIZZLE-SINGLE-TARGET (608.2b): every target the spell had was legal when it was drawn and has since
+                // 608.2b: every target the spell had was legal when it was drawn and has since
                 // left (bounced, killed, taken by another player), which deleted its arrow. Nothing is left to act on.
                 fizzled = true;
             } else if (((pickContext && arrows.isEmpty() && !targetsVanishedCantFizzle) || anyChosen ||
@@ -1912,7 +1912,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                             }
                         }
                     }
-                    Server_Player *picker = nullptr; // S1a2: who answers the pick; null is the caster
+                    Server_Player *picker = nullptr; // Who answers the pick; null is the caster
                     if (rules::CardEffectsLinkSpec(link).hasTargetingPlayer()) {
                         // The latest earlier targeted link's targets, for `ParentTargetedController`.
                         expansion.parentTargets.clear();
@@ -2484,8 +2484,8 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     // Judge every link's minimum on the targets left after dropIllegal (CR 601.2c, 608.2b): a shortfall
                     // is excused 1-to-1 by distinct targets the link lost: those that left, and arrows drawn for it (or
                     // unjudged) that are illegal for it now. When the split kept lost targets on their own links, only
-                    // the link's own count. A link left short by an arrow that never fitted it (the fallback split,
-                    // #4418), by a target that was illegal when drawn, or by counting one lost arrow for two short
+                    // the link's own count. A link left short by an arrow that never fitted it (the fallback split),
+                    // by a target that was illegal when drawn, or by counting one lost arrow for two short
                     // links stays refused.
                     QList<LinkCount> unmet;
                     int shortBy = 0;
@@ -2550,7 +2550,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                     fizzled = true;
                 }
             }
-            // MUST-TARGET (601.2c): judged once on every target the spell took, however they were chosen. A target
+            // Must-target (601.2c) is judged once on every target the spell took, however they were chosen. A target
             // that was dropped as illegal since leaves the question open (608.2b), so nothing is refused then.
             if (!fizzled && droppedTargets.isEmpty()) {
                 QList<MustTargetLink> mustLinks;
@@ -2895,7 +2895,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
         }
         targetedIdx = newTargeted;
         for (auto &range : unlessSubRanges) {
-            // S3a2: a splice at the marker grows the sub range it sits in and moves the ones after it.
+            // A splice at the marker grows the sub range it sits in and moves the ones after it.
             auto &[owner, first, count] = range;
             const int last = first + count - 1;
             owner = owner == marker ? -1 : moved(owner);
@@ -3043,7 +3043,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
     // Paying drops the link (UnlessSwitched$: declining does); the rest of the spell still happens. A payer who has
     // left the game never pays. A link that takes no target of its own pays for the chain's latest target (the check
     // accepted it only when the parent took a lone one), so the walk tracks that latest set.
-    QList<int> droppedSubIdx; // S3a2: UnlessResolveSubs$ links dropped; leave targetedIdx once its loop is done
+    QList<int> droppedSubIdx; // UnlessResolveSubs$ links dropped; leave targetedIdx once its loop is done
     const int plannedLinks = int(supportedLinks.size());
     QList<Target> latestTargets;
     for (int index = 0; index < plannedLinks; ++index) {
@@ -3099,7 +3099,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             unlessContext.targetCard = paidFor.card;
             unlessContext.targetController = paidFor.controller;
             if (unless.hasPart) {
-                // L1d: an amount named by an SVar (`DamageYou<X>`) is worked out now, from the read targets.
+                // An amount named by an SVar (`DamageYou<X>`) is worked out now, from the read targets.
                 const auto resolveAmount = [&](rules::CostPart &each) {
                     int amount = 0;
                     if (!rules::UnlessSpec::isVariableAmount(each)) {
@@ -3157,7 +3157,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             } else if (unless.hasPart &&
                        !unlessPartPayable(unless, library, payer, caster, sourcePermanent, offerEvent)) {
                 recordTriggeredSourceGap(unless, payer);
-                keys = QStringList{QStringLiteral("decline")}; // L1c: they can't pay it (rule 118.3): nothing asked
+                keys = QStringList{QStringLiteral("decline")}; // They can't pay it (rule 118.3): nothing asked
             } else if (!ask(spec, keys)) {
                 return prompts.refusal; // empty when cursor->needed holds the question to ask
             }
@@ -3167,7 +3167,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
                 return prompts.refusal;
             }
             if (paid && unless.hasPart) {
-                // L1c: the targeted payer's own sacrifices, picked by them, run as links after the planned ones so
+                // The targeted payer's own sacrifices, picked by them, run as links after the planned ones so
                 // the whole cost undoes with the effect.
                 for (const rules::ScriptAbility &payment : unless.paymentLinks(payer->getPlayerId())) {
                     skippedTargetedBefore.append(false);
@@ -3198,7 +3198,7 @@ QString CardEffectResolver::resolveImpl(Server_Card *card,
             choiceResolvedToNoOp = true;
         }
         if (!unless.subsRunWhen(paid)) {
-            // S3a2: UnlessResolveSubs$: the SubAbility$ links planned behind this link do not happen after this answer.
+            // UnlessResolveSubs$: the SubAbility$ links planned behind this link do not happen after this answer.
             for (const auto &[owner, first, count] : std::as_const(unlessSubRanges)) {
                 for (int sub = first; owner == index && sub < first + count && sub < int(supportedLinks.size());
                      ++sub) {

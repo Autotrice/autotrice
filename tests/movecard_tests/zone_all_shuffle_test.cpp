@@ -409,7 +409,7 @@ TEST_F(ZoneAllShuffleTest, ShuffleNonMandatorySupportCheck)
             .isEmpty());
 }
 
-// #2181 made `ShuffleNonMandatory$` on a library search a mark of a conditional shuffle, never a question: the
+// `ShuffleNonMandatory$` on a library search is a mark of a conditional shuffle, never a question: the
 // search goes straight to the pick and the library is shuffled afterwards.
 TEST_F(ZoneAllShuffleTest, SearchAsksNoShuffleQuestionAndShuffles)
 {

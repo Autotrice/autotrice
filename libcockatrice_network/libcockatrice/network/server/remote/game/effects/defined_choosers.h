@@ -66,13 +66,13 @@ chooserFor(const rules::ScriptAbility &link, const EffectPlanContext &ctx, Serve
         const QList<Server_Player *> named = targetedPlayers(ctx);
         out = named.size() == 1 ? named.first() : nullptr;
     } else {
-        // ZONE-CHOOSER: one player the link already names (a trigger's player, the player the source is attached
+        // One player the link already names (a trigger's player, the player the source is attached
         // to). `DefendingPlayer` is Forge's spelling of TriggeredDefendingPlayer. Several players (every opponent) or
         // none can't choose as one.
         const rules::PlayerSpec spec = rules::PlayerSpec::parse(
             who == QLatin1String("DefendingPlayer") ? QStringLiteral("TriggeredDefendingPlayer") : who);
         out = nullptr;
-        // review-G1: a property on an opponent base (`Opponent.withMoreLandsThanYou`) names some opponents,
+        // A property on an opponent base (`Opponent.withMoreLandsThanYou`) names some opponents,
         // not one chooser; the rules gates refuse it and it is decided by PlayerSpec here too.
         if (spec.kind != rules::PlayerSpec::Kind::Unsupported && spec.kind != rules::PlayerSpec::Kind::Each &&
             spec.kind != rules::PlayerSpec::Kind::Opponents &&
@@ -93,7 +93,7 @@ chooserFor(const rules::ScriptAbility &link, const EffectPlanContext &ctx, Serve
     return out ? QString() : QStringLiteral("can't tell who chooses (%1); resolve it by hand").arg(who);
 }
 
-/// B2: like chooserFor, but `Chooser$ Opponent` (any PlayerSpec::isOpponentsOnly word) names one opponent of the
+/// Like chooserFor, but `Chooser$ Opponent` (any PlayerSpec::isOpponentsOnly word) names one opponent of the
 /// caster: the only live one, or the one the caster picks when there are several. @p pending is set when that question
 /// is still unanswered: the caller must stop at once and return an empty string (the resolver reports the question).
 inline QString chooserOrAsk(const rules::ScriptAbility &link,
@@ -171,7 +171,7 @@ definedChoosers(const rules::ScriptAbility &link, const EffectPlanContext &ctx, 
     } else if ((who == QLatin1String("ReplacedPlayer") || who == QLatin1String("ReplacedTarget") ||
                 who == QLatin1String("ReplacedSourceController")) &&
                ctx.definedPlayers) {
-        // t5b: a replacement body names the players of the event it replaces; its context resolves them.
+        // A replacement body names the players of the event it replaces; its context resolves them.
         named = ctx.definedPlayers(who);
     } else if (const QString reason = definedresolver::resolvePlayers(rules::PlayerSpec::parse(who), ctx, named);
                !reason.isEmpty()) {

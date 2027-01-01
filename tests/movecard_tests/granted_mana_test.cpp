@@ -1166,7 +1166,7 @@ TEST_F(GrantedManaTest, ManaConvertOnlyAsColorlessBoundsThePayment)
     EXPECT_EQ(pool(players[0], "w"), 0);
 }
 
-// #4497 Chromatic Lantern: the static grants every land you control an any-colour ability; the land's own mana
+// Chromatic Lantern: the static grants every land you control an any-colour ability; the land's own mana
 // ability still works, and the granted one is offered too. A land the static does not affect is untouched.
 TEST_F(GrantedManaTest, AChromaticLanternDoesNotStopALandsOwnManaAbility)
 {
@@ -1199,7 +1199,7 @@ TEST_F(GrantedManaTest, AChromaticLanternDoesNotStopALandsOwnManaAbility)
     EXPECT_EQ(pool(players[1], "g"), 1);
 }
 
-// #4497 Bootleggers' Stash grants lands a non-mana {T} ability: the land's printed mana ability still works.
+// Bootleggers' Stash grants lands a non-mana {T} ability: the land's printed mana ability still works.
 TEST_F(GrantedManaTest, ANonManaGrantDoesNotStopALandsManaAbility)
 {
     startGame();
@@ -1213,7 +1213,7 @@ TEST_F(GrantedManaTest, ANonManaGrantDoesNotStopALandsManaAbility)
     EXPECT_TRUE(plains->getTapped());
 }
 
-// #4497 an AddAbility static the server can't read still refuses the affected land with its reason.
+// An AddAbility static the server can't read still refuses the affected land with its reason.
 TEST_F(GrantedManaTest, AnUnreadableAddAbilityStaticStillRefusesTheAffectedLand)
 {
     startGame();
@@ -1235,7 +1235,7 @@ TEST_F(GrantedManaTest, AnUnreadableAddAbilityStaticStillRefusesTheAffectedLand)
     EXPECT_EQ(pool(players[1], "g"), 1);
 }
 
-// #4497 an unreadable AddAbility$ affecting creatures never takes away a creature's own printed mana ability.
+// An unreadable AddAbility$ affecting creatures never takes away a creature's own printed mana ability.
 TEST_F(GrantedManaTest, AnUnreadableCreatureAbilityGrantDoesNotStopAManaCreaturesOwnAbility)
 {
     startGame();
@@ -1250,7 +1250,7 @@ TEST_F(GrantedManaTest, AnUnreadableCreatureAbilityGrantDoesNotStopAManaCreature
     EXPECT_TRUE(mule->getTapped());
 }
 
-// #4497 payment planning lists a land whose only changing static is a readable grant.
+// Payment planning lists a land whose only changing static is a readable grant.
 TEST_F(GrantedManaTest, PaymentPlanningListsLandsWithAReadableGrantOut)
 {
     startGame();

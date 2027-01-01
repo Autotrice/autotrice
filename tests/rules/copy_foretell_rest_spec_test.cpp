@@ -1,5 +1,4 @@
-// Temporary clones, GainThisAbility, and remaining foretell shapes: W22-12 + W23-12: Temporary clones,
-// GainThisAbility, and remaining foretell shapes Scripts are made-up cards.
+// Temporary clones, GainThisAbility, and remaining foretell shapes. Scripts are made-up cards.
 
 #include "test_helpers.h"
 
@@ -32,7 +31,7 @@ TEST(CopyForetellRestSpecTest, UnreadCloneDurationsStayManual)
     EXPECT_FALSE(supported("Clone | Choices$ Creature.Other | Duration$ UntilTargetedUntaps"));
     // UntilHostLeavesPlay is supported: the copy is tied to its source.
     EXPECT_TRUE(supported("Clone | Choices$ Creature.Other | Duration$ UntilHostLeavesPlay"));
-    // Clone Duration$ UntilYourNextTurn is supported since J7.
+    // Clone Duration$ UntilYourNextTurn is supported.
     EXPECT_TRUE(supported("Clone | Choices$ Creature.Other | Duration$ UntilYourNextTurn"));
 }
 

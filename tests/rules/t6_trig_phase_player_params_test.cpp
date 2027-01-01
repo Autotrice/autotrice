@@ -35,7 +35,7 @@ TEST(T6TrigPhasePlayerParams, TapAndCounterModesReadWhoDidIt)
     const TriggerSpec removed =
         specOf("Mode$ CounterRemoved | ValidCard$ Card | CounterType$ TIME | ValidPlayer$ You | Execute$ X");
     EXPECT_TRUE(removed.unsupported.isEmpty());
-    // Counters put on a player (energy) raise an event since #2814 (Fabrication Module), so ValidPlayer$ is read
+    // Counters put on a player (energy) raise an event (Fabrication Module), so ValidPlayer$ is read
     // there. A player nobody can be is not.
     const TriggerSpec energy = specOf("Mode$ CounterAddedOnce | CounterType$ ENERGY | ValidPlayer$ You | Execute$ X");
     EXPECT_TRUE(energy.unsupported.isEmpty()) << energy.unsupported.join(',').toStdString();
@@ -146,8 +146,8 @@ TEST(T6TrigPhasePlayerParams, PhaseFirstUpkeepThisGameMatchesOnlyThatUpkeep)
 TEST(T6TrigPhasePlayerParams, CheckDefinedPlayerConditionsTheGateCannotJudgeStayManual)
 {
     // Remembered players' counters are not designations the server holds: the reason stays until the gate
-    // (server_rules_support.cpp) can measure them. The most life is read, the crime history since
-    // #2541 (the turn history's per-player crime count), the most-of-type gate since the player-filter slice.
+    // (server_rules_support.cpp) can measure them. The most life is read, the crime history
+    // (the turn history's per-player crime count), and the most-of-type gate.
     for (const char *word : {"Player.IsRemembered+counters_EQ0_Contract"}) {
         EXPECT_TRUE(specOf(QStringLiteral("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | CheckDefinedPlayer$ %1 | "
                                           "Execute$ X")

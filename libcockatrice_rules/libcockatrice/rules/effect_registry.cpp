@@ -89,7 +89,7 @@ QStringList checkChangeSpeed(const ScriptAbility &ability, bool playerChosen)
 QStringList checkStoreSvar(const ScriptAbility &ability, bool, const QMap<QString, QString> *svars)
 {
     QStringList reasons;
-    // T5A-VALIDTGTS-CARRIED: a `Type$ Targeted` store reads the link's target (the resolve handler refuses one
+    // A `Type$ Targeted` store reads the link's target (the resolve handler refuses one
     // that is not chosen), so ValidTgts$ and its count are the link's own and judged by the shared target reader.
     const QString type = ability.param(QStringLiteral("Type")).trimmed();
     // The arrow may instead be read only by the link's `UnlessPayer$ Targeted...` gate or by the sub-ability that
@@ -282,7 +282,7 @@ void registerAddPhaseChecks(EffectRegistry &registry);
 void registerStoreSvarChecks(EffectRegistry &registry);
 void registerBuiltinSimpleChecks(EffectRegistry &registry);
 void registerPutStickerChecks(EffectRegistry &registry);  // STICKERSHEET
-void registerCombatBlockChecks(EffectRegistry &registry); // t5b-api-combat-small
+void registerCombatBlockChecks(EffectRegistry &registry);
 
 EffectRegistry::EffectRegistry()
 {
@@ -372,7 +372,7 @@ EffectRegistry::EffectRegistry()
     registerDayTimeChecks(*this);
     registerVoteDoneChecks(*this);
     registerRestartGameChecks(*this);
-    registerCombatBlockChecks(*this); // t5b-api-combat-small
+    registerCombatBlockChecks(*this);
     registeringBuiltIns = false;
 }
 

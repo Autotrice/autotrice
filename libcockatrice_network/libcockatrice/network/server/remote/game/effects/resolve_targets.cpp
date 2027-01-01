@@ -295,7 +295,7 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
         reason = QStringLiteral("%1 is phased out").arg(nameOf(card)); // PHASING: it can't be targeted
         return Legality::Illegal;
     }
-    // S1a1: a `TgtZone$ Stack` target is another spell: not the spell itself, and not an ability token. A
+    // A `TgtZone$ Stack` target is another spell: not the spell itself, and not an ability token. A
     // CopySpellAbility may target an ability token (TargetType$ Triggered/Activated), so it allows them.
     if (zone->getName() == QLatin1String(ZoneNames::STACK)) {
         if (card == targeting) {
@@ -333,7 +333,7 @@ Legality cardTargetLegality(const rules::CardScriptLibrary &library,
         facts.controlledByTargetedOrController = controller == parentTargetController;
     }
     if (onBattlefield && caster && caster->getGame()) {
-        // J5c: `blockingSource` / `blockedBySource` read the source's combat entry; unknown until blocks are settled.
+        // `blockingSource` / `blockedBySource` read the source's combat entry; unknown until blocks are settled.
         // The attacking forms read the caster, so they stay answerable after a cost sacrificed the
         // source (fillCombatRelations leaves the source-relative facts unknown without it).
         // The block relations copied onto the ability before its cost was paid stand in for the
@@ -407,7 +407,7 @@ bool cantBeCountered(const rules::CardScriptLibrary &library, const Server_Card 
 namespace
 {
 
-/// A2: whether one of the TargetType$ terms in @p kinds takes a stack object of @p kind, which is the counterspell
+/// Whether one of the TargetType$ terms in @p kinds takes a stack object of @p kind, which is the counterspell
 /// caster's own when @p youCtrl. A spell is also judged against the term's card words with @p facts. Legal when a term
 /// takes it, Illegal when none does, Unknown when only an unreadable card word stood in the way.
 Legality counterKindLegality(const rules::CounterKinds &kinds,
@@ -528,7 +528,7 @@ Legality stackTargetLegality(const rules::CardScriptLibrary &library,
     rules::CardFacts facts = factsOf(library, card, controller == caster, false);
     facts.xValue = xValue;
     if (kinds) {
-        // A2: Spell.nonCreature, Spell.OppCtrl, ... narrow which spells a term takes.
+        // Spell.nonCreature, Spell.OppCtrl, ... narrow which spells a term takes.
         const Legality kindLegality =
             counterKindLegality(*kinds, rules::CounterKinds::Kind::Spell, controller == caster, &facts);
         if (kindLegality == Legality::Illegal) {
@@ -1777,7 +1777,7 @@ QString readLinkTargets(const rules::CardScriptLibrary &library,
             return reason;
         }
         if (legality == Legality::Illegal) {
-            // FIZZLE-SINGLE-TARGET (608.2b): an arrow that was legal when drawn and is illegal now (hexproof, left the
+            // 608.2b: an arrow that was legal when drawn and is illegal now (hexproof, left the
             // zone, changed controller...) is dropped like any other illegal target; a spell left with none fizzles.
             if (!dropIllegal && arrow->getDrawnLegality() != Server_Arrow::DrawnLegality::Legal) {
                 return reason;
@@ -2473,12 +2473,12 @@ static void populateValidTargetsMetadata(Server_Game *game,
 void CardEffectResolver::validTargets(const Server_Card *spell, Response_ValidTargets &out) const
 {
     serverrules::BoardEvalScope evalScope(game, library);
-    // Q1b: the offered trigger's objects, so a `ValidTgts$ Creature.!TriggeredTarget` style filter can name them
+    // The offered trigger's objects, so a `ValidTgts$ Creature.!TriggeredTarget` style filter can name them
     // while the client picks targets (the same scope the resolve opens).
     std::optional<serverrules::TriggeredObjectsScope> triggeredObjects;
     if (spell->isOfferedTrigger()) {
         const TriggerEventRecord &event = spell->getOfferedEvent();
-        // See resolve(): a target card counts as known too, not only a damaged player; Q7a adds the trigger's count
+        // See resolve(): a target card counts as known too, not only a damaged player; also adds the trigger's count
         // value and ChangesZoneAll batch.
         const QList<Server_Card *> batch = event.batchPtrs();
         std::optional<int> xValue = event.amount >= 0 ? std::optional<int>(event.amount) : std::nullopt;

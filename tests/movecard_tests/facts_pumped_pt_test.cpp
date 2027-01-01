@@ -1,7 +1,7 @@
 /** @file facts_pumped_pt_test.cpp
- *  @brief Tests for FACTS-PUMPED-PT: serverrules::factsOf reads a creature's current power and toughness (until-end-of-
- *         turn pumps, +1/+1 and -1/-1 counters, until-end-of-turn set P/T) when the card has no computed P/T string,
- *         without counting them twice when it has one. The cards are made up.
+ *  @brief Tests for pumped power and toughness facts: serverrules::factsOf reads a creature's current power and
+ *         toughness (until-end-of- turn pumps, +1/+1 and -1/-1 counters, until-end-of-turn set P/T) when the card has
+ *         no computed P/T string, without counting them twice when it has one. The cards are made up.
  *  @ingroup Tests
  */
 

@@ -1,4 +1,4 @@
-// J4b: ChangeZone Chooser$ Targeted on "target player searches their library". Scripts are made-up cards.
+// ChangeZone Chooser$ Targeted on "target player searches their library". Scripts are made-up cards.
 
 #include <gtest/gtest.h>
 #include <libcockatrice/rules/card_script.h>
@@ -78,7 +78,7 @@ TEST(ChangezoneChooserRestSpecTest, OtherFormsStayManual)
                      .isEmpty());
 }
 
-// Q2a 1): ChangeZoneAll `Defined$ TargetedController | Targeted | ParentTarget` names the player an earlier link
+// ChangeZoneAll `Defined$ TargetedController | Targeted | ParentTarget` names the player an earlier link
 // targeted.
 TEST(ChangezoneChooserRestSpecTest, ChangeZoneAllReadsTheEarlierTargetsPlayer)
 {
@@ -99,16 +99,16 @@ TEST(ChangezoneChooserRestSpecTest, ChangeZoneAllReadsTheEarlierTargetsPlayer)
     // A link that has its own target keeps the form manual.
     EXPECT_FALSE(faceReasons(face(QStringLiteral("SP$ ChangeZoneAll | Defined$ Targeted | ValidTgts$ Player") + tail))
                      .isEmpty());
-    // #2217 reads TargetedOwner (the target card's owner) after a target too.
+    // TargetedOwner (the target card's owner) is read after a target too.
     EXPECT_TRUE(faceReasons(parent + QStringLiteral("SVar:DBMove:DB$ ChangeZoneAll | Defined$ TargetedOwner") + tail)
                     .isEmpty());
-    // Forms the slice does not cover stay manual even after a target.
+    // Other forms stay manual even after a target.
     EXPECT_FALSE(
         faceReasons(parent + QStringLiteral("SVar:DBMove:DB$ ChangeZoneAll | Defined$ EnchantedController") + tail)
             .isEmpty());
 }
 
-// Q2a 1): ChangeZoneAll `Defined$ TriggeredCardOwner | TriggeredCardController | TriggeredDefendingPlayer` reads the
+// ChangeZoneAll `Defined$ TriggeredCardOwner | TriggeredCardController | TriggeredDefendingPlayer` reads the
 // trigger's record, only where the event fills that field.
 TEST(ChangezoneChooserRestSpecTest, ChangeZoneAllReadsTheTriggersPlayer)
 {
@@ -130,7 +130,7 @@ TEST(ChangezoneChooserRestSpecTest, ChangeZoneAllReadsTheTriggersPlayer)
     EXPECT_FALSE(faceReasons(triggerFace(taps, QStringLiteral("TriggeredCardOwner"))).isEmpty());
 }
 
-// Q2a 2): ChangeZone `DefinedPlayer$ Targeted` with `Imprint$ True` on another player's hand pick.
+// ChangeZone `DefinedPlayer$ Targeted` with `Imprint$ True` on another player's hand pick.
 TEST(ChangezoneChooserRestSpecTest, ImprintOnAnotherPlayersHandPick)
 {
     const QString parent = QStringLiteral("A:SP$ Draw | ValidTgts$ Player | SubAbility$ DBExile\n");
@@ -148,7 +148,7 @@ TEST(ChangezoneChooserRestSpecTest, ImprintOnAnotherPlayersHandPick)
                     .isEmpty());
 }
 
-// Q2a 2): ChangeZone `DefinedPlayer$ Targeted` with `RememberChanged$ True` on another player's library pick.
+// ChangeZone `DefinedPlayer$ Targeted` with `RememberChanged$ True` on another player's library pick.
 TEST(ChangezoneChooserRestSpecTest, RemembersAnotherPlayersLibraryPick)
 {
     const QString search = QStringLiteral(
@@ -168,7 +168,7 @@ TEST(ChangezoneChooserRestSpecTest, RemembersAnotherPlayersLibraryPick)
     EXPECT_TRUE(reasonsOfOwner.isEmpty()) << reasonsOfOwner.join(",").toStdString();
 }
 
-// Q2a 2): a triggered damage link remembers a card it picked from the damaged player's library.
+// A triggered damage link remembers a card it picked from the damaged player's library.
 TEST(ChangezoneChooserRestSpecTest, TriggeredTargetRemembersItsLibraryPick)
 {
     const QString text =
@@ -180,7 +180,7 @@ TEST(ChangezoneChooserRestSpecTest, TriggeredTargetRemembersItsLibraryPick)
     EXPECT_TRUE(faceReasons(text).isEmpty());
 }
 
-// Q2a 3): a pick across a hand and a graveyard (already read) and across a graveyard, hand and library.
+// A pick across a hand and a graveyard (already read) and across a graveyard, hand and library.
 TEST(ChangezoneChooserRestSpecTest, MultiZoneTargetedPicks)
 {
     EXPECT_TRUE(

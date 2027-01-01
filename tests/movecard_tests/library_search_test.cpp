@@ -1313,7 +1313,7 @@ TEST_F(LibrarySearchTest, SearchToBattlefieldManualCardEntersAndEmitsPartialNoti
     EXPECT_TRUE(table->getCards().isEmpty());
 }
 
-// #1249 (Trinket Mage): "search your library for ..., reveal it" shows the found card though the script has no Reveal$.
+// Trinket Mage: "search your library for ..., reveal it" shows the found card though the script has no Reveal$.
 TEST_F(LibrarySearchTest, RevealItInTheDescriptionNamesTheFoundCard)
 {
     startGame();

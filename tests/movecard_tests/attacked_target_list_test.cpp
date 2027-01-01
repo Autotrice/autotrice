@@ -385,7 +385,7 @@ TEST_F(AttackedTargetListTest, DoublerCauseReadsOnlyTheTriggersAttackers)
     EXPECT_EQ(offers(players[1]).first()->getOfferCount(), 1) << "the Bear is not one of the attackers the trigger saw";
 }
 
-// #2901 (Witch-king, Sky Scourge): TriggerObjectsAttackers$CardPower sums only the attacking Wraiths, not a
+// Witch-king, Sky Scourge: TriggerObjectsAttackers$CardPower sums only the attacking Wraiths, not a
 // non-Wraith attacking alongside them.
 TEST_F(AttackedTargetListTest, MixedAttackCardPowerCountsOnlyMatchedAttackers)
 {
@@ -425,7 +425,7 @@ TEST_F(AttackedTargetListTest, MixedAttackCardPowerDoublerKeepsMatchedAttackers)
         << "each copy exiles 5 (the Wraith only), not 9";
 }
 
-// #2901 (Aloy, Savior of Meridian): TriggerObjectsAttackers$GreatestCardPower takes the greatest power among
+// Aloy, Savior of Meridian: TriggerObjectsAttackers$GreatestCardPower takes the greatest power among
 // matching artifact creatures only, skipping a bigger non-artifact creature attacking alongside them.
 TEST_F(AttackedTargetListTest, MixedAttackGreatestCardPowerCountsOnlyMatchedAttackers)
 {

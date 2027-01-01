@@ -194,7 +194,7 @@ TEST_F(AmassProtectTest, SupportChecks)
                   "SP$ Protection | ValidTgts$ Creature.YouCtrl | Gains$ Choice | Choices$ AnyColor")),
               QStringList{});
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ Protection | Defined$ Self | Gains$ red")), QStringList{});
-    // #2236 reads a card type as a fixed quality (`Protection:Card.Artifact`); a creature type is still not read.
+    // The server reads a card type as a fixed quality (`Protection:Card.Artifact`); a creature type is still not read.
     EXPECT_EQ(checkAbilityLink(ScriptAbility::parse("AB$ Protection | Defined$ Self | Gains$ Artifact")),
               QStringList{});
     EXPECT_EQ(

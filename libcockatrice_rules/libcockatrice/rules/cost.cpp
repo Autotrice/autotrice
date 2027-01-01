@@ -561,7 +561,7 @@ QStringList Cost::unsupportedReasons(bool allowRollDice) const
         } else if (p.kind == QLatin1String("PayLife") && !p.amountIsX && p.amountText.toInt() > 0) {
             continue; // v1
         } else if (p.loyaltyDelta().has_value() || p.isLoyaltyX()) {
-            continue; // PW-LOYALTY (and LOYALTY-X): CostPayer moves the loyalty counters itself
+            continue; // Loyalty (and loyalty X): CostPayer moves the loyalty counters itself
         } else if (p.isCountersAll()) {
             continue; // CostPayer removes every counter of the type from the source and records how many
         } else if (allowRollDice && p.isRollDice()) {

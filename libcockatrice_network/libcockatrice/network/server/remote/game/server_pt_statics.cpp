@@ -449,7 +449,7 @@ void recomputePtStatics(Server_Game *game,
                     // A static that sets base P/T (Set) is gated and counted like one that adds.
                     const bool onOthers = resolved.ptStatic.kind == rules::PtStatic::Additive ||
                                           resolved.ptStatic.kind == rules::PtStatic::Set;
-                    // TOP-CARD-GATE is read whether or not the line also has a StaticCondition gate.
+                    // The top-card gate is read whether or not the line also has a StaticCondition gate.
                     if (onOthers && resolved.ptStatic.hasTopCard) {
                         const rules::Match top = topCardOf(resolved.ptStatic, player);
                         if (top == rules::Match::No) {
@@ -765,7 +765,7 @@ void recomputePtStatics(Server_Game *game,
                                         resolved.ptStatic.setsToughness, setToughness});
                     }
                 }
-                // A6: a live count (an Animate's `staticAbilities$` SetPower$ X) is read off the board, with this card
+                // A live count (an Animate's `staticAbilities$` SetPower$ X) is read off the board, with this card
                 // as its source, on every pass. A characteristic-defining one is layer 7a and applied under the setters
                 // below.
                 std::optional<int> ctrlPower;

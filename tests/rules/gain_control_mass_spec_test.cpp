@@ -1,5 +1,5 @@
 /** @file gain_control_mass_spec_test.cpp
- *  @brief GAINCONTROL-MASS: `GainControl | AllValid$` with no target or Defined$ is "gain control of all
+ *  @brief `GainControl | AllValid$` with no target or Defined$ is "gain control of all
  * <selector>", for good or until end of turn, optionally untapped and with haste. Anything else beside it stays manual.
  *  @ingroup Tests
  */
@@ -67,7 +67,7 @@ TEST(GainControlMass, OtherShapesStayManual)
     EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature | LoseControl$ EOT,LeavesPlay").isEmpty());
     // RememberControlled$ is read: the permanent taken is the chain's Remembered card.
     EXPECT_TRUE(reasons("SP$ GainControl | AllValid$ Creature | RememberControlled$ True").isEmpty());
-    // AllValid with a targeted player is supported since M2-2.
+    // AllValid with a targeted player is supported.
     EXPECT_TRUE(reasons("SP$ GainControl | AllValid$ Creature | ValidTgts$ Opponent").isEmpty());
     EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature | Defined$ Self").isEmpty());
     EXPECT_FALSE(reasons("SP$ GainControl | AllValid$ Creature.TargetedPlayerCtrl").isEmpty());
@@ -77,6 +77,6 @@ TEST(GainControlMass, OtherShapesStayManual)
     // Keywords only apply until end of turn, so an indefinite take with AddKWs is refused.
     EXPECT_TRUE(
         control("SP$ GainControl | AllValid$ Creature | AddKWs$ Haste").reasons.contains("param:GainControl.AddKWs"));
-    // No subject at all reads Defined$ Self (A1), so it is not a mass take.
+    // No subject at all reads Defined$ Self, so it is not a mass take.
     EXPECT_EQ(control("SP$ GainControl | NewController$ You").defined, "Self");
 }

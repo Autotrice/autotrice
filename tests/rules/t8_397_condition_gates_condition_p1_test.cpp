@@ -1,4 +1,4 @@
-// Condition gates (part 1): the shared LinkGate reads `Condition$` cast flags (`Kicked <n>`) and
+// Condition gates: the shared LinkGate reads `Condition$` cast flags (`Kicked <n>`) and
 // named conditions from the count table (`Revolt`) on any chain link. Scripts are made-up Forge syntax,
 // except the two card shapes the coverage dump listed (Illuminate, Decommission).
 
@@ -111,8 +111,8 @@ TEST(T8_397ConditionGatesConditionP1, DecommissionIsSupported)
 
 TEST(T8_397ConditionGatesConditionP1, BargainIsReadByTheSharedGate)
 {
-    // Rowan's Grim Search: `Condition$ Bargain` reads whether the bargain cost was paid. t8-398 (part 2) records
-    // the caster's answer on the spell and reads it here, so the gate is supported and owns the key.
+    // Rowan's Grim Search: `Condition$ Bargain` reads whether the bargain cost was paid. The server records
+    // the caster's answer on the spell and it is read here, so the gate is supported and owns the key.
     const LinkGate g = gate("DB$ Dig | DigNum$ 4 | Condition$ Bargain");
     EXPECT_TRUE(g.present);
     EXPECT_TRUE(g.isSupported()) << g.reasons.join(' ').toStdString();

@@ -476,7 +476,7 @@ private:
     Server_Card *source;
 };
 
-/// M5c: what an earlier Animate link of this resolve plans @p card to become (see RememberedCards).
+/// What an earlier Animate link of this resolve plans @p card to become (see RememberedCards).
 QStringList plannedTypesOf(const EffectPlanContext &ctx, const Server_Card *card)
 {
     return ctx.remembered ? ctx.remembered->plannedTypes.value(card) : QStringList{};
@@ -552,7 +552,7 @@ private:
 
 /// Why @p attacher can't be attached to @p host, or empty. An Equipment goes on a creature, a
 /// Fortification on a land, an Aura on what its Enchant keyword allows; anything else is attached by hand. @p game is
-/// read for the Enchant an animation gives the Aura (M5c).
+/// read for the Enchant an animation gives the Aura.
 QString attachRefusal(const Server_Game *game,
                       const rules::CardScriptLibrary &library,
                       const Server_Card *attacher,
@@ -585,7 +585,7 @@ QString attachRefusal(const Server_Game *game,
         if (face) {
             spec = rules::AttachSpec::parse(*face);
         }
-        // M5c: an animated Aura's `Enchant:<selector>` rides on its buff (or the plan of one), and an Animate may
+        // An animated Aura's `Enchant:<selector>` rides on its buff (or the plan of one), and an Animate may
         // take a printed one away: judge the effective list, not the printed keywords.
         spec.enchants.clear();
         for (const QString &keyword : serverrules::effectiveEnchantKeywords(game, attacher, face, plannedEnchant)) {
@@ -1945,7 +1945,7 @@ public:
     }
 };
 
-/// TOKEN-TAIL (rule 303.7): a Role token that stops being the newest Role one player controls on a permanent goes to
+/// Rule 303.7: a Role token that stops being the newest Role one player controls on a permanent goes to
 /// the graveyard (a token ceases to exist). Undone by the resolver's LeaveBattlefield undo, which makes the token again
 /// and attaches it back.
 class OlderRoleLeavesEffect : public PlannedEffect

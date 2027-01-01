@@ -1,5 +1,5 @@
 /** @file t6_tgt_validtgts_on_untargeted_apis_a_test.cpp
- *  @brief TGT-VALIDTGTS-ON-UNTARGETED second pass: a `Defined$` that names exactly the link's own target restates its
+ *  @brief ValidTgts$ on untargeted APIs: a `Defined$` that names exactly the link's own target restates its
  *         `ValidTgts$` for Goad and Regenerate, and the shapes that stay manual.
  *         Scripts are made-up cards.
  *  @ingroup Tests

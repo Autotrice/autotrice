@@ -613,9 +613,9 @@ public:
         if (!ctx.library || !ctx.caster) {
             return QStringLiteral("this change of control is done by hand");
         }
-        // GAINCONTROL-MASS: `GainControl | AllValid$` (not the Variant): one player takes every match.
+        // `GainControl | AllValid$` (not the Variant): one player takes every match.
         const bool massTake = spec.api == rules::ControlSpec::Api::GainControl;
-        // M2-2: `ValidTgts$ Player|Opponent | AllValid$ ...TargetedPlayerCtrl`: the selector reads the targeted player.
+        // `ValidTgts$ Player|Opponent | AllValid$ ...TargetedPlayerCtrl`: the selector reads the targeted player.
         Server_Player *targetedPlayer = nullptr;
         if (massTake && spec.targetsPlayer) {
             targetedPlayer = ctx.targeted && ctx.targets.size() <= 1 ? ctx.targetPlayer : nullptr;

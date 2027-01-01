@@ -1,5 +1,5 @@
 /** @file t8_461_remembered_cards_and_references_test.cpp
- *  @brief t8-461 remembered cards and references: a Dig that remembers what it revealed, and the
+ *  @brief Remembered cards and references: a Dig that remembers what it revealed, and the
  *         `IsRemembered` read of that set.
  *         Uses made-up scripts only.
  *  @ingroup Tests

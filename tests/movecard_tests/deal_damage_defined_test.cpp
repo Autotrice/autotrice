@@ -278,7 +278,7 @@ TEST_F(DealDamageDefinedTest, EnchantedDamagesTheHostAndRefusesWhenUnattached)
         const int entryBefore = game->nextUndoEntryId();
         GameEventStorage againGes;
         EXPECT_EQ(resolve(players[0], token, againGes), Response::RespContextError);
-        // #2131 made every command an undo entry, so an undo here would take back an earlier command (or open a
+        // Every command is an undo entry, so an undo here would take back an earlier command (or open a
         // rewind vote) rather than be refused. Pin instead that the refused resolve recorded nothing to undo.
         EXPECT_EQ(game->nextUndoEntryId(), entryBefore);
     }

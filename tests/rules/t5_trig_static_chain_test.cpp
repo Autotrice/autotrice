@@ -1,4 +1,4 @@
-// T5B-TRIG-STATIC-CHAIN: Static$ True trigger lines with a non-Cleanup chain. The runner now decides by the chain,
+// Static$ True trigger lines with a non-Cleanup chain. The runner decides by the chain,
 // not by a hardcoded event list, for the modes the automation notes while a command runs (a drawn card, an
 // attachment), a Bookkeeping memory line runs and keeps its result, and a memory line that only forgets the card
 // that moved is a no-op whatever zone it left. Scripts are made-up cards.

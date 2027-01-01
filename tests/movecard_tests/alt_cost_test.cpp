@@ -1,5 +1,5 @@
 /** @file alt_cost_test.cpp
- *  @brief Tests for ALT-COST: the payer says in Command_PayCost (alt_cost) that a spell is cast for its
+ *  @brief Tests for alternative costs: the payer says in Command_PayCost (alt_cost) that a spell is cast for its
  *         `Mode$ AlternativeCost` static; CostPayer checks the condition, then charges that cost instead of the mana
  * cost. The commander-gated free spells are read from real Forge scripts (FORGE_CARDSFOLDER; skipped when unset).
  *  @ingroup Tests
@@ -130,7 +130,7 @@ const char *kScripts[][2] = {
               "Creature.Bear | ValidPlayer$ You | Cost$ 0 | Description$ x\n"},
     {"reprieve", "Name:Test Reprieve\nManaCost:1 W\nTypes:Instant\nA:SP$ ChangeZone | ValidTgts$ Card.inZoneStack | "
                  "TgtZone$ Stack | Origin$ Stack | Destination$ Hand\n"},
-    // CAST-OPTION tests: a breach-style Escape grant, a Yawgmoth's Will-style MayPlay permission, an Omniscience-style
+    // Cast option tests: a breach-style Escape grant, a Yawgmoth's Will-style MayPlay permission, an Omniscience-style
     // hand waiver, a Flashback card, a Jump-start card and an own-alternative-cost Bear beside Test Storm's granted
     // cost.
     {"breach", "Name:Test Breach\nManaCost:1 R\nTypes:Enchantment\nS:Mode$ Continuous | Affected$ "
@@ -175,7 +175,7 @@ const char *kScripts[][2] = {
                "You | LifeAmount$ 2\n"},
     {"ownaltbear", "Name:Test Own Alt Bear\nManaCost:2 G\nTypes:Creature Bear\nPT:2/2\nS:Mode$ AlternativeCost | "
                    "ValidSA$ Spell.Self | EffectZone$ All | Cost$ G\n"},
-    // CAST-OPTION permissions from the graveyard/exile: a plain MayPlay, a free cast and a {2} cast (Dauthi
+    // Cast option permissions from the graveyard/exile: a plain MayPlay, a free cast and a {2} cast (Dauthi
     // Voidwalker, Omniscience, airbend-style grants).
     {"voidwalker",
      "Name:Test Voidwalker\nManaCost:1 B\nTypes:Creature Spirit\nPT:2/2\n"
@@ -309,7 +309,7 @@ struct Pay
     int kicks = -1; ///< times kicked; negative sends none
     bool alt = false;
     bool altFalse = false; ///< send alt_cost = false explicitly
-    QString castOption;    ///< CAST-OPTION key; empty sends none
+    QString castOption;    ///< cast option key; empty sends none
     bool buyback = false;
     int x = -1; ///< announced X; negative sends none
     bool hasPayment = false;
@@ -2131,7 +2131,7 @@ TEST_F(AltCostTest, BreachEscapeOfAFlashbackCardIsChosenAndGoesToTheGraveyard)
     EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCard(card->getId()), nullptr);
 }
 
-/// #4594, CR 607.2a: the cards Underworld Breach's granted Escape exiles are not exiled with the escaped Oblivion Ring.
+/// CR 607.2a: the cards Underworld Breach's granted Escape exiles are not exiled with the escaped Oblivion Ring.
 /// When the Ring leaves, only the permanent it exiled returns; the escape cards stay in exile.
 TEST_F(AltCostTest, GrantedEscapeExileIsNotExiledWithTheEscapedOblivionRing)
 {

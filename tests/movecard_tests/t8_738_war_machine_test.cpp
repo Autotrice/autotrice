@@ -1,4 +1,4 @@
-// t8-738-p2 (Vodalian War Machine shape): a `Static$ True` AbilityCast line on the permanent itself remembers the
+// Vodalian War Machine shape: a `Static$ True` AbilityCast line on the permanent itself remembers the
 // cards tapped to pay for the ability (`TriggeredSpellAbility>TappedCards`), read later as `IsRemembered`.
 
 #include "game/game_config.h"

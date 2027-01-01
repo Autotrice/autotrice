@@ -1364,8 +1364,8 @@ TEST_F(RulesRecomputePerfTest, MassTokenCreationLatency)
               << " grouped offers (" << totalMembers << " triggers)): resolve50=" << floodMs << " ms, postTap=" << tapMs
               << " ms, validTargets=" << targetsMs << " ms\n";
     EXPECT_GE(totalPerms, 130);
-    // #1562 groups one watcher's offers into one token (the cap counts groups): one token per player's Test Watcher,
-    // standing for every token that entered.
+    // The server groups one watcher's offers into one token (the cap counts groups): one token per player's Test
+    // Watcher, standing for every token that entered.
     EXPECT_EQ(totalTriggers, 4);
     EXPECT_GE(totalMembers, 25) << totalMembers;
     if (kTimeAndSizeHold) {
@@ -2996,10 +2996,10 @@ TEST_F(RulesRecomputePerfTest, CombatDamageShieldsKeywordsAndTriggersCacheParity
 
 } // namespace
 
-/// #4651 (Principle 11): what a read inside a BoardEvalScope answers must not depend on whether the scope caches. With
-/// the cache off the scope used to keep nothing at all, so greatestPower (which reads the board through the open scope)
-/// saw no board: the power extremes stayed unknown and Test Mightiest Crown's grant was never judged (CR 613.1d: the
-/// grant is a layer 4 type change, judged from the battlefield as it is).
+/// What a read inside a BoardEvalScope answers must not depend on whether the scope caches. With the cache off, a scope
+/// that kept nothing at all would make greatestPower (which reads the board through the open scope) see no board: the
+/// power extremes would stay unknown and Test Mightiest Crown's grant unjudged (CR 613.1d: the grant is a layer 4 type
+/// change, judged from the battlefield as it is).
 TEST_F(RulesRecomputePerfTest, GreatestPowerReadsTheSameBoardWithTheCacheOff)
 {
     struct ResetGuard

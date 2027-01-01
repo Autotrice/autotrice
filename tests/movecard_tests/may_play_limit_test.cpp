@@ -523,7 +523,7 @@ TEST_F(MayPlayLimitTest, AnEffectsLimitOfTwoAllowsTwoCasts)
     EXPECT_TRUE(permissions(me).isEmpty()) << "both plays spent: the rest is hidden";
 }
 
-// MAYPLAY-FREE from an Effect: its own static waives the mana cost of what it lets the player cast.
+// Free casting from an Effect: its own static waives the mana cost of what it lets the player cast.
 TEST_F(MayPlayLimitTest, AnEffectsFreePermissionWaivesTheManaCost)
 {
     startGameWith(makeLimitDeck());

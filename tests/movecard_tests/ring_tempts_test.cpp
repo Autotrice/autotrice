@@ -542,7 +542,7 @@ TEST_F(RingTemptsTest, NoCreatureStillTemptsButChoosesNoBearer)
     EXPECT_EQ(offers(a), 1);
 }
 
-// #4733 (In the Darkness Bind Them): a creature made earlier in the same resolve can be the Ring-bearer.
+// In the Darkness Bind Them: a creature made earlier in the same resolve can be the Ring-bearer.
 TEST_F(RingTemptsTest, ACreatureMadeJustBeforeBecomesTheOnlyBearer)
 {
     startGame();

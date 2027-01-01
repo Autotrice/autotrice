@@ -149,8 +149,8 @@ TEST(GapGuardTest, ManualPlayNotesRouteThroughTheRecorder)
         {QStringLiteral("server_trigger_offers.cpp|notice.set_reason(warning.toStdString());"),
          QStringLiteral("partial resolve of a static offer; refusals are recorded by the resolve wrapper")},
         // Refusals of a player command (cast, pay, undo, unearth...). The activate/resolve wrappers and the cast checks
-        // record the unsupported-shape cases; the rest are rules or permission refusals. GAP-LOG-3 hooked the generic
-        // ones with reason codes.
+        // record the unsupported-shape cases; the rest are rules or permission refusals. The generic
+        // ones are hooked with reason codes.
         {QStringLiteral("server_player.cpp|event.set_reason(partialWarning.toStdString());"),
          QStringLiteral("partial resolve warning already recorded by resolve wrapper codes")},
         {QStringLiteral("server_player.cpp|event.set_reason(reason.toStdString());"),

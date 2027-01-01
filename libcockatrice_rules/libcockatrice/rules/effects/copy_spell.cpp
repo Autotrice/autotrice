@@ -17,7 +17,7 @@
 //
 // `CantCopy$ True` on a line (Gogo): a copy effect leaves that ability out (server_cant_actions canBeCopied).
 //
-// COPY-FOR-EACH (`CopyForEachCanTarget$ <selector>`): of the triggering spell (`Defined$ TriggeredSpellAbility`), one
+// `CopyForEachCanTarget$ <selector>`): of the triggering spell (`Defined$ TriggeredSpellAbility`), one
 // copy for each other battlefield object the selector names that the spell could target, each copy aimed at that one
 // object. Read for a plain card selector (`Creature`, `Creature.YouCtrl`); a selector that reads a remembered set,
 // a trigger reference or a player stays manual.

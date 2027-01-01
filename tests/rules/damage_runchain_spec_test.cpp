@@ -1,4 +1,4 @@
-// C3b: DamageDone RunChain: `Event$ DamageDone | ReplaceWith$ <Mill/GainLife>` bodies that read the damage amount.
+// DamageDone RunChain: `Event$ DamageDone | ReplaceWith$ <Mill/GainLife>` bodies that read the damage amount.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -66,7 +66,7 @@ TEST(DamageRunchainSpecTest, UnsupportedBodiesStayUnsupported)
         parseLine(kMill, QStringLiteral("SVar:Hit:DB$ Mill | Defined$ Opponent | NumCards$ 3"));
     EXPECT_EQ(fixed.kind, ReplacementSpec::DamageBodyLine);
     EXPECT_EQ(fixed.damageBody.api, ReplacementSpec::DamageBody::Chain);
-    // A body with a further link is a run chain now (t5b): both links are planned in order.
+    // A body with a further link is a run chain: both links are planned in order.
     const ReplacementSpec chained = parseLine(kMill, QStringLiteral("SVar:Hit:DB$ Mill | Defined$ Opponent | "
                                                                     "NumCards$ X | SubAbility$ Next\n"
                                                                     "SVar:X:ReplaceCount$DamageAmount\n"
@@ -83,7 +83,7 @@ TEST(DamageRunchainSpecTest, UnsupportedBodiesStayUnsupported)
                                               "SVar:X:ReplaceCount$DamageAmount"))
                   .kind,
               ReplacementSpec::Unsupported);
-    // Damage to a creature runs its body as a chain since #2810 (Weeping Angel). A filter nobody can read stays
+    // Damage to a creature runs its body as a chain (Weeping Angel). A filter nobody can read stays
     // manual.
     const ReplacementSpec creature =
         parseLine(QStringLiteral("Event$ DamageDone | ValidTarget$ Creature | ReplaceWith$ Hit"), kMillSvars);
@@ -131,7 +131,7 @@ TEST(DamageRunchainSpecTest, PutCounterUnsupportedForms)
                                              "CounterNum$ 1"))
                   .kind,
               ReplacementSpec::Unsupported);
-    // A further link is a run chain now (t5b).
+    // A further link is a run chain.
     EXPECT_EQ(parseLine(line, QStringLiteral("SVar:Hit:DB$ PutCounter | Defined$ Self | CounterType$ OIL | "
                                              "CounterNum$ 1 | SubAbility$ Next\nSVar:Next:DB$ Draw"))
                   .kind,
@@ -208,7 +208,7 @@ TEST(DamageRunchainSpecTest, GainsLifeOnAPermanentsOwnLineIsRefused)
     EXPECT_FALSE(spec.prevention.permanentSupported());
 }
 
-// S2b: `ReplaceEffect | VarName$ Affected` sends the damage elsewhere; the destination is read from VarValue$.
+// `ReplaceEffect | VarName$ Affected` sends the damage elsewhere; the destination is read from VarValue$.
 namespace
 {
 ReplacementSpec redirect(const QString &line, const QString &body)
@@ -257,7 +257,7 @@ TEST(DamageRunchainSpecTest, SplitDamageRedirectsAtMostOne)
 
 TEST(DamageRunchainSpecTest, PlainRedirectToTheHolderStaysWithTheOlderRedirectLine)
 {
-    // C3a already reads this shape; parseDamageBody leaves it alone so nothing changes for it.
+    // Another reader covers this shape; parseDamageBody leaves it alone.
     const ReplacementSpec spec =
         redirect(QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ Send | "
                                 "DamageTarget$ Self"),
@@ -302,7 +302,7 @@ TEST(DamageRunchainSpecTest, UnsupportedRedirectBodiesStayUnsupported)
 
 TEST(DamageRunchainSpecTest, DoublingBodyIsAlreadyADamageAmountLine)
 {
-    // F2-3 reads `ReplaceEffect | VarName$ DamageAmount | VarValue$ X` with X = ReplaceCount$DamageAmount/Twice.
+    // The parser reads `ReplaceEffect | VarName$ DamageAmount | VarValue$ X` with X = ReplaceCount$DamageAmount/Twice.
     const ReplacementSpec spec =
         parseLine(QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ValidSource$ Card.YouCtrl | "
                                  "ValidTarget$ Permanent,Player | ReplaceWith$ DmgTwice"),
@@ -312,7 +312,7 @@ TEST(DamageRunchainSpecTest, DoublingBodyIsAlreadyADamageAmountLine)
     EXPECT_EQ(spec.damageAmount.mode, ReplacementSpec::DamageAmount::Double);
 }
 
-// S2b: DmgTwice is one body with many filters. The shapes below are the real cards' filters, split into what the
+// DmgTwice is one body with many filters. The shapes below are the real cards' filters, split into what the
 // damage check reads and what it doesn't (the rest stays manual).
 namespace
 {

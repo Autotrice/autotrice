@@ -1627,7 +1627,7 @@ void Server_Game::resetRulesForNewGame()
     // the published resolve ids. Of the players: the once-per-game companion action. Match-scoped and kept on purpose:
     // the id counters (nextEffectId, nextTimestamp, nextPromptId, nextResolveRecordId), the gap recorder and the replay
     // bookkeeping.
-    // #4649, also reset: the last turn's history, the command-start copy of the history and the extra-phase dirty flag.
+    // Also reset: the last turn's history, the command-start copy of the history and the extra-phase dirty flag.
     for (Server_AbstractPlayer *participant : getPlayers()) {
         if (auto *player = qobject_cast<Server_Player *>(participant)) {
             player->setCompanionActionUsed(false);
@@ -2692,7 +2692,7 @@ void Server_Game::noteSpellCostPaid(Server_Card *spell, GameEventStorage *freeCa
     const rules::CardScriptLibrary *library = room ? room->getServer()->getCardScriptLibrary() : nullptr;
     const Server_CardZone *stack = spell ? spell->getZone() : nullptr;
     auto *caster = stack ? qobject_cast<Server_Player *>(stack->getPlayer()) : nullptr;
-    // MANA-SPENT-TRIGGER (`Mode$ SpellAbilityCast`): the cost of an activated ability on the stack was paid. Only the
+    // `Mode$ SpellAbilityCast`: the cost of an activated ability on the stack was paid. Only the
     // spent-mana triggers read this event; never for a mana ability (CR 605.3b).
     if (spell && spell->isOfferedAbility()) {
         if (!automateCardEffects || !library || !caster || stack->getName() != ZoneNames::STACK ||
@@ -2966,7 +2966,7 @@ void Server_Game::noteCardEntered(const QObject *card, const QString &from)
         const quintptr key = objectSerial(card);
         rules::TurnHistory &history = editTurnHistory();
         history.entered.insert(key, from);
-        history.drawnCards.remove(key); // J5d: a card that changed zone is no longer "drawn this turn"
+        history.drawnCards.remove(key); // A card that changed zone is no longer "drawn this turn"
     }
 }
 
@@ -3084,7 +3084,7 @@ void Server_Game::recordTurnHistory(const TriggerEvent &event)
             rules::TurnCast cast;
             cast.casterId = event.controllerId;
             cast.spell = event.spell;
-            // Q1b: the cast card's identity, so `CastSaSource` can tell it from the resolving source in this turn's
+            // The cast card's identity, so `CastSaSource` can tell it from the resolving source in this turn's
             // cast history (the card keeps its identity across the stack).
             cast.card = objectSerial(event.subject.data());
             if (const auto *spell = qobject_cast<const Server_Card *>(event.subject.data())) {
@@ -3657,7 +3657,7 @@ void Server_Game::removeEotBuffs(const QList<EndOfTurnBuff> &buffs)
 
 void Server_Game::pruneEotBuffsOf(int playerId, int cardId, Server_Card *card)
 {
-    // S5-1: the card is between zones: still the old object, with its old id and zone-change count. Where it ends up
+    // The card is between zones: still the old object, with its old id and zone-change count. Where it ends up
     // (on another player's battlefield it is the same object, CR 400.7) is looked up by followBuffTargets.
     const quintptr cardKey = card ? card->getSerial() : 0;
     const auto moves = [&](int onPlayer, int withId, const QPointer<QObject> &object, int zoneChanges) {
@@ -3833,7 +3833,7 @@ void Server_Game::pruneEffectStatics(GameEventStorage &ges)
     const rules::CardScriptLibrary *library =
         room && room->getServer() ? room->getServer()->getCardScriptLibrary() : nullptr;
     for (EffectStatic &entry : rules->effectStatics) {
-        serverrules::recordObjects(this, entry); // S5-1: at the end of the command that made it
+        serverrules::recordObjects(this, entry); // At the end of the command that made it
         if (entry.delayed && library) {
             serverrules::refreshSourceLki(this, *library, entry);
         }
@@ -4059,7 +4059,7 @@ bool Server_Game::eotSetPtOf(int playerId, int cardId, int &power, int &toughnes
     quint64 toughnessTs = 0;
     for (const EndOfTurnBuff &buff : getEotBuffs()) {
         if (buff.setsPT && buff.targetPlayerId == playerId && buff.targetCardId == cardId) {
-            // A6: a live count has no stored number; recomputePtStatics reads it off the board.
+            // A live count has no stored number; recomputePtStatics reads it off the board.
             if (buff.setsPower && !buff.livePower &&
                 (!sawPower || (buff.timestamp == 0 ? powerTs == 0 : buff.timestamp >= powerTs))) {
                 power = buff.setPower;
@@ -5304,7 +5304,7 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
         }
         ++testPlayerCascade;
         for (Server_AbstractParticipant *testPlayer : controlled) {
-            resolvepause::playerLeaving(this, testPlayer); // F1-6, as for any leaving seat
+            resolvepause::playerLeaving(this, testPlayer); // As for any leaving seat
             removeParticipant(testPlayer, Event_Leave::USER_LEFT);
         }
         --testPlayerCascade;
@@ -5762,10 +5762,10 @@ void emptyManaPools(Server_Game *game)
 void Server_Game::registerTurnHooks()
 {
     // Order matters: phase triggers are offered before phase stops are announced, as before the hook list existed.
-    // D4: an end step that never came (the turn went straight on) still does what it was due to do, once. Before
+    // An end step that never came (the turn went straight on) still does what it was due to do, once. Before
     // the sweep lets what was made during the end step wait for the next one.
     rules->turnHooks.addTurnEnded([](Server_Game &game) { game.runDuties(DutyMoment::TurnEnded); });
-    // D5: what lasted until the end of the turn that is over, then what lasted until the turn that begins.
+    // What lasted until the end of the turn that is over, then what lasted until the turn that begins.
     rules->turnHooks.addTurnEnded([](Server_Game &game) {
         GameEventStorage ges;
         game.sweepDurations({serverrules::DurationMoment::TurnEnd, game.rules->turnChange.outgoingPlayer,
@@ -6021,7 +6021,7 @@ void Server_Game::sweepDurations(const serverrules::DurationMoment &moment, Game
         }
         case DurationMoment::UpkeepStart:
         case DurationMoment::UpkeepEnd: {
-            // R1: `UntilYourNextUpkeep` ends as its owner's upkeep begins. That hop (untap to upkeep) has no undo of
+            // `UntilYourNextUpkeep` ends as its owner's upkeep begins. That hop (untap to upkeep) has no undo of
             // its own, like the turn change before it.
             if (sweepTempCopies({moment}) > 0) {
                 recomputeStatics(ges);
@@ -6120,7 +6120,7 @@ void Server_Game::setActivePlayer(int _activePlayer)
     rules->pendingSkippedSeats.clear();
     activePlayer = _activePlayer;
     ++turnNumber;
-    ++turnsTaken[_activePlayer]; // S2a2: Count$YourTurns
+    ++turnsTaken[_activePlayer]; // Count$YourTurns
     // CR 722: control of a turn ends with it; what waits for the new active player starts. A skipped turn never gets
     // here, so the effect waits for the turn that is actually taken.
     const bool wasControlled = rules->turnControlledId >= 0;
@@ -7613,7 +7613,7 @@ void Server_Game::setActivePhase(int newPhase, bool turnChange)
     }
     if (gameStarted && previousPhase < UPKEEP_PHASE && newPhase >= UPKEEP_PHASE) {
         GameEventStorage upkeepGes;
-        sweepDurations({serverrules::DurationMoment::UpkeepStart, activePlayer, turnNumber}, upkeepGes); // R1
+        sweepDurations({serverrules::DurationMoment::UpkeepStart, activePlayer, turnNumber}, upkeepGes);
         upkeepGes.sendToGame(this);
     }
     if (gameStarted && previousPhase == UPKEEP_PHASE && newPhase > UPKEEP_PHASE) {
@@ -7885,7 +7885,7 @@ void Server_Game::offerPhaseTriggers(int fromPhase, int toPhase, int turnPlayerI
         return;
     }
     // The phases a Forge Phase$ can name. Untap (0) and Cleanup (CLEANUP_PHASE) have no priority, so only a `Static$
-    // True` line or an Effect that ends itself reads them (M1-3). A judge can send any number, so the list is walked
+    // True` line or an Effect that ends itself reads them. A judge can send any number, so the list is walked
     // rather than shifting by it.
     static constexpr int phases[] = {0, 1, 2, 3, 4, 8, 9, END_PHASE, CLEANUP_PHASE};
     QList<TriggerEvent> events;
@@ -7918,7 +7918,7 @@ void Server_Game::offerPhaseTriggers(int fromPhase, int toPhase, int turnPlayerI
     }
     GameEventStorage ges;
     ::offerTriggers(this, events, ges);
-    runStaticOffers(ges, false); // M1-2: phase offers are made outside any command's own resolve
+    runStaticOffers(ges, false); // Phase offers are made outside any command's own resolve
     for (const TriggerEvent &event : events) {
         if (event.phase == 1 && rules->initiativeId == turnPlayerId) {
             if (auto *holder = qobject_cast<Server_Player *>(getPlayers().value(turnPlayerId, nullptr));
@@ -8843,7 +8843,7 @@ bool Server_Game::runCleanupHooks(GameEventStorage &ges)
     if (!player || player->getConceded()) {
         return false;
     }
-    // M1-3: the cleanup step began; `Static$ True` lines of Phase$ Cleanup run (their own undo record) before it acts.
+    // The cleanup step began; `Static$ True` lines of Phase$ Cleanup run (their own undo record) before it acts.
     // CR 514.3a: an ordinary cleanup trigger is offered too, and nextTurn holds the turn for it.
     // An offered trigger waits on its controller's stack for an answer; a `Static$ True` line has already run (its
     // token is gone), and an offer from another step was not made here and does not hold the cleanup.
@@ -9120,7 +9120,7 @@ bool Server_Game::passTurn(bool force)
             }
             return false;
         };
-        // G3: a phase trigger due in a phase the pass would skip stops it there too, so the offer is dealt with in that
+        // A phase trigger due in a phase the pass would skip stops it there too, so the offer is dealt with in that
         // phase. Only phases a Forge Phase$ can name, and only while automation offers them.
         const auto offeredTriggers = [&players]() {
             int count = 0;
@@ -12038,7 +12038,7 @@ const QList<EndStepDuty> &Server_Game::getEndStepDuties() const
 
 const QList<EndOfTurnBuff> &Server_Game::getEotBuffs() const
 {
-    followBuffTargets(rules->eotBuffs); // S5-1: a card may have moved earlier in this command
+    followBuffTargets(rules->eotBuffs); // A card may have moved earlier in this command
     return rules->eotBuffs;
 }
 

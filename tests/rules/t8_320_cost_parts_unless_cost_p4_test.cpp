@@ -1,4 +1,4 @@
-// t8-320 cost parts: unless cost (part 4): Sac<1/CARDNAME>, Sac+PayLife+Draw targetedBy, Waterbend, X for any
+// Unless cost: Sac<1/CARDNAME>, Sac+PayLife+Draw targetedBy, Waterbend, X for any
 // player, tapXType for an opponent. Scripts are made-up cards in Forge syntax shaped like the real ones.
 
 #include <gtest/gtest.h>

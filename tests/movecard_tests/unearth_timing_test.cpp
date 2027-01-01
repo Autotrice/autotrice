@@ -1,5 +1,5 @@
 /** @file unearth_timing_test.cpp
- *  @brief D4 UNEARTH-TIMING: the exile of an unearthed permanent is a delayed trigger of the next end step (CR
+ *  @brief The exile of an unearthed permanent is a delayed trigger of the next end step (CR
  *         702.84a): it can be undone, offers leaves triggers and follows the permanent.
  *  @ingroup Tests
  */

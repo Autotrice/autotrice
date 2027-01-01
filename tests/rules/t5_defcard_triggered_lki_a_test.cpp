@@ -1,4 +1,4 @@
-// t5a-defcard-triggered-lki-a: the Triggered<Card/Attacker/Blocker/Source/Target>[LKICopy] forms name the
+// The Triggered<Card/Attacker/Blocker/Source/Target>[LKICopy] forms name the
 // event's object; the LKICopy spelling is the same object as the plain one (the live card when it is still
 // there, its last-known information otherwise), so no API's own live-object reader is required for it.
 // Scripts are made-up cards.
@@ -78,7 +78,7 @@ TEST(T5DefcardTriggeredLkiA, ParseKeepsTheBaseKind)
     EXPECT_TRUE(spider.selectorErrors.isEmpty());
 }
 
-// The LKI spelling reads the offer's record, so no per-API allow list applies to either spelling (LKI-TRIGGERED:
+// The LKI spelling reads the offer's record, so no per-API allow list applies to either spelling (
 // the plain and the LKICopy form name the same object).
 TEST(T5DefcardTriggeredLkiA, ReasonsDoNotRestrictTheLkiCopySpelling)
 {
@@ -122,7 +122,7 @@ TEST(T5DefcardTriggeredLkiA, CombatObjectsReadable)
                    "GainControl target");
 }
 
-// One script per shape of this slice: each must be supportable on the trigger that supplies its object.
+// One script per shape: each must be supportable on the trigger that supplies its object.
 TEST(T5DefcardTriggeredLkiA, EveryTriggeredLkiShape)
 {
     struct Case
@@ -192,7 +192,7 @@ TEST(T5DefcardTriggeredLkiA, TriggerScopeGate)
                      .isEmpty());
 }
 
-// Forms of this slice that still need another seam (spawner objects of the LKI card): pinned here so a later change
+// Forms that need another seam (spawner objects of the LKI card): pinned here so a later change
 // makes them deliberate.
 TEST(T5DefcardTriggeredLkiA, StillManualForms)
 {
@@ -201,7 +201,7 @@ TEST(T5DefcardTriggeredLkiA, StillManualForms)
                      "ChangeZone | Defined$ Self & Spawner>TriggeredAttackerLKICopy | Origin$ Battlefield | "
                      "Destination$ Hand"),
            "no trigger made this one, so there is no spawner to read");
-    // #2189 read TriggeredObject[LKICopy] as the event card, which a counter event records (the permanent the
+    // TriggeredObject[LKICopy] is read as the event card, which a counter event records (the permanent the
     // counters went on); an object the counter event has no record of stays manual.
     EXPECT_TRUE(triggeredWith("CounterPlayerAddedAll", "ValidObject$ Creature | ValidSource$ You",
                               "Tap | Defined$ TriggeredObjectLKICopy")

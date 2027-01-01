@@ -1,5 +1,5 @@
 /** @file t8_520_combat_bonuses_exalted_bushido_rampage_flankin_test.cpp
- *  @brief t8-520 combat bonuses: Exalted, Bushido, Rampage and Flanking keyword slices.
+ *  @brief Combat bonuses: Exalted, Bushido, Rampage and Flanking keywords.
  *         Uses made-up scripts only.
  *  @ingroup Tests
  */
@@ -48,7 +48,7 @@ using movecard_test::QuietUserInterface;
 
 using movecard_test::ScriptedServer;
 
-// Made-up cards in Forge syntax: the keyword lines are exactly what the slice expands.
+// Made-up cards in Forge syntax: the keyword lines are exactly what the server expands.
 const char *kScripts[][2] = {
     {"bear", "Name:Test Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"},
     {"exalted", "Name:Test Exalted Squire\nManaCost:W\nTypes:Creature Human Soldier\nPT:1/1\nK:Exalted\n"},

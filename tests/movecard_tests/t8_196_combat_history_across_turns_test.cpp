@@ -198,7 +198,7 @@ TEST(CombatHistoryDamageDone, AttackedYouTheirLastTurnParsesOnTheTargetOnly)
                      "Execute$ X")
                   .unsupported,
               QStringList{"trigger-valid:ValidSource.Player.attackedYouTheirLastTurn"});
-    // A player property the event can't judge is still unread (#2520 reads Player.EnchantedBy here now).
+    // A player property the event can't judge is still unread (Player.EnchantedBy is read here).
     EXPECT_EQ(specOf("Mode$ DamageDone | ValidSource$ Card.Self | ValidTarget$ Player.SomeUnreadProp | Execute$ X")
                   .unsupported,
               QStringList{"trigger-valid:ValidTarget.Player.SomeUnreadProp"});

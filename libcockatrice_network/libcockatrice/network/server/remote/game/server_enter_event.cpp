@@ -1,4 +1,4 @@
-// S4-3: EnterPlan & EnterBatch CR 616.1a-g evaluation and replacement execution (see server_enter_event.h).
+// EnterPlan & EnterBatch CR 616.1a-g evaluation and replacement execution (see server_enter_event.h).
 
 #include "server_enter_event.h"
 
@@ -640,7 +640,7 @@ ExistingLossResult existingCardLoss(Server_Game *game,
     return res;
 }
 
-/// C2b (Archelos shape): `IsPresent$ Card.Self+tapped|untapped` gates a global enters-(un)tapped line on its holder.
+/// Archelos shape: `IsPresent$ Card.Self+tapped|untapped` gates a global enters-(un)tapped line on its holder.
 bool holderStateHolds(const rules::ReplacementSpec &spec, const Server_Card *holder)
 {
     switch (spec.entersTappedHolder) {
@@ -724,7 +724,7 @@ rules::Match originMatches(const rules::ReplacementSpec &spec,
     return spec.origins.contains(forge) ? rules::Match::Yes : rules::Match::No;
 }
 
-/// `ValidCause$` on an enters-(un)tapped line (T6), judged from the origin zone and who controlled the cause.
+/// `ValidCause$` on an enters-(un)tapped line, judged from the origin zone and who controlled the cause.
 rules::Match enterCauseMatches(const rules::ReplacementSpec &spec,
                                const Server_Card *card,
                                const rules::CardFacts &facts,
@@ -739,7 +739,7 @@ rules::Match enterCauseMatches(const rules::ReplacementSpec &spec,
                                                    causeControllerIsHolder);
 }
 
-/// T6: the `Origin$`/`ValidCause$` gate on a self enters-tapped line: No when it cannot apply to this entry,
+/// The `Origin$`/`ValidCause$` gate on a self enters-tapped line: No when it cannot apply to this entry,
 /// Unknown when the move's cause is not tracked (the caller keeps the line manual).
 enum class EnterLineGate
 {
@@ -1202,7 +1202,7 @@ effectsupport::OrderResult<TapOrderState> runTapOrder(const TapOrderState &start
         [](const TapOrderLine &line) { return line.key; });
 }
 
-/// S2a2: the amount a `PutCounter | ETB$ True` enter line puts, read from the count expressions against what the
+/// The amount a `PutCounter | ETB$ True` enter line puts, read from the count expressions against what the
 /// Effect knows: the cards it remembers and the number it was given (`SetChosenNumber$`).
 std::optional<int> enterCounterAmount(const serverrules::EffectReplacementSource &source,
                                       const QString &raw,
@@ -1482,7 +1482,7 @@ rules::CardFacts projectedFactsOf(const rules::CardScriptLibrary &library,
         facts.extraCostRepeated = item.card->getTimesCostRepeated() > 0;
         facts.solvedKnown = true;
         facts.solved = item.card->isSolved();
-        // T6U-CAST-FLAGS: the server never offers the teamwork additional cost, so a cast it saw was not cast
+        // The server never offers the teamwork additional cost, so a cast it saw was not cast
         // that way; an escape is a graveyard cast of a card with the Escape ability (CR 702.138b).
         const QString castFrom =
             !item.card->getEnteredCastFrom().isEmpty() ? item.card->getEnteredCastFrom() : item.card->getCastFromZone();
@@ -1649,7 +1649,7 @@ baseBattlefieldFactsOf(const rules::CardScriptLibrary &library, const Server_Car
     facts.castFromKnown = !castZone.isEmpty();
     facts.castFromZone = castZone;
     if (!castZone.isEmpty()) {
-        // T6U-CAST-FLAGS: the server never offers the teamwork additional cost, so a cast it saw was not cast
+        // The server never offers the teamwork additional cost, so a cast it saw was not cast
         // that way; an escape is a graveyard cast of a card with the Escape ability (CR 702.138b).
         const std::optional<bool> teamwork = rules::teamworkPaid(facts.keywords, card->getTeamwork());
         facts.teamworkKnown = teamwork.has_value();
@@ -3892,7 +3892,7 @@ std::optional<PendingResolve> EnterBatch::evaluateTapAndUntap(Server_Game *game,
         }
     }
 
-    // F2-6: unreadable EntersUntappedLine keeps tapping manual (never taps or asks Shock/Snarl).
+    // Unreadable EntersUntappedLine keeps tapping manual (never taps or asks Shock/Snarl).
     if (!extUntapped && extUntappedUnreadable) {
         if (plan.effectTapped || extTapped || selfTapped || tapUnlessLife > 0 || tapUnlessReveal.has_value()) {
             TapOrderLine unknownLine{1, TapOrderLine::Kind::ExtUntappedUnreadable, QStringLiteral("extUntapUnknown"), 0,
@@ -4087,7 +4087,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
     const QString prof = profileKey(*face, plan);
     const int playerId = controller->getPlayerId();
 
-    // Commit F2-6 tap/untap result silently when overriding effectTapped (EntersUntappedLine vs
+    // Commit the tap/untap result silently when overriding effectTapped (EntersUntappedLine vs
     // Tapped$/IntoPlayTapped).
     if (plan.finalTapped) {
         if (!card->getTapped()) {
@@ -4099,7 +4099,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
         serverrules::invalidateActiveEvalCache(game);
     }
 
-    // S2a2: a once-only enter line that applied retires its Effect (the body's self-exile tail).
+    // A once-only enter line that applied retires its Effect (the body's self-exile tail).
     if (!plan.retireEffectIds.isEmpty()) {
         for (int effectId : plan.retireEffectIds) {
             ResolveUndoStep step;
@@ -4112,7 +4112,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
 
     // Planeswalker starting loyalty adds onto any arrival/WithCounters loyalty (CR 614.5 usedLines).
     const QString loyaltyKey = QStringLiteral("pwLoyalty:%1").arg(prof);
-    // T1b: a battle's `Defense:` is read into the same field and enters as defense counters.
+    // A battle's `Defense:` is read into the same field and enters as defense counters.
     const QStringList enteringTypes = face->types.split(QLatin1Char(' '), Qt::SkipEmptyParts);
     const bool enteringBattle = enteringTypes.contains(QStringLiteral("Battle"));
     if (!plan.usedLines.contains(loyaltyKey) && !face->loyalty.isEmpty() &&
@@ -4567,7 +4567,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
             }
         }
 
-        // S2a2: a `DayTime$ Neither` enter line makes it day (or night) as the card enters (CR 730). `K:Daybound` is
+        // A `DayTime$ Neither` enter line makes it day (or night) as the card enters (CR 730). `K:Daybound` is
         // the same line written as a keyword (CR 702.145a), so it is read as one more line at the end.
         rules::ReplacementSpec::EnterDayTime keywordEnter;
         const bool keywordDay = rules::ReplacementSpec::parseDayNightKeywordEnter(*face, keywordEnter);
@@ -5897,7 +5897,7 @@ void EnterBatch::commitPreMove(Server_Game *game,
                 if (move.moved) {
                     ++devoured;
                     devouredFacts.append(devouredCards[i].second);
-                    // T5b keyword actions: each card really was sacrificed to the devour question.
+                    // Keyword actions: each card really was sacrificed to the devour question.
                     Server_Card *moved = devouredCards[i].first.data();
                     TriggerEvent event;
                     event.kind = rules::TriggerSpec::Event::Devoured;

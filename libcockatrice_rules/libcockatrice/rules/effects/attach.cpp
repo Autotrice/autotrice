@@ -9,9 +9,9 @@
 // is automated; a `Choices$` the server can't judge ("same controller", "shares a type") or an object an earlier link
 // moves stays manual.
 // A `DB$ Attach` step (a trigger's or an ability's sub-step) attaches what `Object$` names (default:
-// the source permanent) to its one target or to the one card `Defined$` names. ATTACH-PARAMS: `TargetMin$ 0` /
+// the source permanent) to its one target or to the one card `Defined$` names. `TargetMin$ 0` /
 // `TargetMax$ 1` ("up to one target": none chosen does nothing) and `Object$ Targeted` with a `Defined$` host ("attach
-// up to one target Equipment to CARDNAME") are read too. ATTACH-CHOICES: `Choices$` (with ChoiceTitle$, Optional$,
+// up to one target Equipment to CARDNAME") are read too. `Choices$` (with ChoiceTitle$, Optional$,
 // Move$) lets the caster pick the host, or the Aura / Equipment, from a battlefield selector. A
 // `Chooser$` naming one player (Kudzu's TriggeredCardController) has that player answer the pick instead. Several
 // targets and a player host for `DB$ Attach`/`Choices$` stay manual. A step's

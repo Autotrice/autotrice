@@ -1,6 +1,6 @@
 /** @file server_test_players_test.cpp
  *  @brief Admin-only test players: gating, adding and removing, acting as a test player, routing its private
- *  events to the controlling admin, and a 3-player game with two test players reaching turn 2. Also the #4662 checks on
+ *  events to the controlling admin, and a 3-player game with two test players reaching turn 2. Also the checks on
  *  what a client sends: who may pass the turn, commands sent with a leave, and the size of a container.
  *  @ingroup Tests
  */
@@ -997,7 +997,7 @@ TEST(ServerStringLimits, ByteCapsDoNotSplitACharacter)
     EXPECT_EQ(textFromStdString(std::string(MAX_TEXT_LENGTH - 2, 'a') + accent).size(), MAX_TEXT_LENGTH - 1);
 }
 
-// #4682 follow-up: a view of the whole zone (-1) counts every card in it as looked at.
+// A view of the whole zone (-1) counts every card in it as looked at.
 TEST_F(ServerInputValidationTest, AWholeZoneViewCountsAsLookedAt)
 {
     Server_Game *game = startThreeSeatGame();
@@ -1217,7 +1217,7 @@ TEST_F(ServerInputValidationTest, AHugeMulliganIsRefused)
     EXPECT_EQ(gameCommand(plain, game, mulligan), Response::RespContextError);
 }
 
-// CR 704.5a, #4683: the life counter cannot be deleted.
+// CR 704.5a: the life counter cannot be deleted.
 TEST_F(ServerInputValidationTest, TheLifeCounterCannotBeDeleted)
 {
     Server_Game *game = startThreeSeatGame();
@@ -1296,7 +1296,7 @@ TEST_F(ServerInputValidationTest, ARevealGivesNoWritePermissionToASpectator)
     EXPECT_FALSE(hand->getPlayersWithWritePermission().contains(spectator));
 }
 
-// CR 724, CR 725, CR 702.131, #4680: designations are not for any seat to hand out.
+// CR 724, CR 725, CR 702.131: designations are not for any seat to hand out.
 TEST_F(ServerInputValidationTest, AnotherSeatCannotHandOutDesignations)
 {
     Server_Game *game = startThreeSeatGame(false, true);
@@ -1400,7 +1400,7 @@ TEST_F(ServerInputValidationTest, AnotherSeatCannotReverseTheTurnOrder)
     EXPECT_EQ(gameCommand(handlerFor(game, active), game, reverse), Response::RespOk);
 }
 
-// CR 405.5, CR 608.1, #4680: the top of the stack resolves first.
+// CR 405.5, CR 608.1: the top of the stack resolves first.
 TEST_F(ServerInputValidationTest, OnlyTheTopOfTheStackResolves)
 {
     server.hasLibrary = true;

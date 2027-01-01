@@ -1,4 +1,4 @@
-// T5B-TRIG-COMBAT-PARAMS (attackers_declared.cpp part): the AttackedTarget$ and AttackingPlayer$ forms the batch
+// The AttackedTarget$ and AttackingPlayer$ forms the batch
 // modes read, and the server facts they judge. Scripts are made-up cards.
 
 #include <gtest/gtest.h>

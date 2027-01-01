@@ -47,7 +47,7 @@ bool AttackTargets::accepts(const Facts &facts) const
 bool AttackTargets::isLifeProp(const QString &prop)
 {
     // The shared reader, narrowed to the forms the server's attacked-player answer is proven on: an ordering against an
-    // SVar name. EQ / NE and a numeric or inline operand stay manual (t8-947 pins the refusal).
+    // SVar name. EQ / NE and a numeric or inline operand stay manual.
     static const QRegularExpression svarName(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
     const std::optional<LifeComparison> life = LifeComparison::parse(prop);
     return life && life->op != QLatin1String("EQ") && life->op != QLatin1String("NE") &&

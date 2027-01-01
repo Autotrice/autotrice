@@ -233,10 +233,10 @@ QStringList reorderReasons(const ScriptAbility &ability)
     return {};
 }
 
-/// B3: `AttachedTo$ Self | ParentTarget` on a search of the caster's library onto the battlefield: the one card found
+/// `AttachedTo$ Self | ParentTarget` on a search of the caster's library onto the battlefield: the one card found
 /// enters attached to the source or to the parent link's target ("search your library for an Aura card and put it onto
 /// the battlefield attached to ..."). The server checks that the card can be attached to that host once it is picked.
-/// T6: an `OriginAlternative$` (search the library and/or the graveyard) rides along: the host is fixed before the
+/// An `OriginAlternative$` (search the library and/or the graveyard) rides along: the host is fixed before the
 /// search, so where the found card came from changes nothing. Another host or several cards stay manual.
 QStringList attachedToSearchReasons(const ScriptAbility &ability)
 {
@@ -255,7 +255,7 @@ QStringList attachedToSearchReasons(const ScriptAbility &ability)
     return ok ? QStringList() : QStringList{QStringLiteral("param:ChangeZone.AttachedTo")};
 }
 
-/// B5: `AttachedToPlayer$ Targeted` on a search of the caster's library onto the battlefield: the one Curse found
+/// `AttachedToPlayer$ Targeted` on a search of the caster's library onto the battlefield: the one Curse found
 /// enters attached to the player the parent link targeted ("put it onto the battlefield attached to target player").
 /// `AttachedToPlayer$ EnchantedPlayer` is the same move for a Curse whose own enchanted player is the host (Curse of
 /// Misfortunes): the handler reads it from the source when the search runs.
@@ -368,7 +368,7 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
     // "search your library and/or graveyard". `Optional$` is covered by picking nothing.
     const bool alternatives = ability.has(QStringLiteral("OriginAlternative"));
     QSet<QString> allowed = base;
-    // T6: RememberSearcher$ remembers the found cards, like RememberChanged$ (the handler reads the spec flag).
+    // RememberSearcher$ remembers the found cards, like RememberChanged$ (the handler reads the spec flag).
     allowed.insert(QStringLiteral("RememberSearcher"));
     if (ability.has(QStringLiteral("ValidTgts"))) {
         allowed.unite({QStringLiteral("ValidTgts"), QStringLiteral("TargetMin"), QStringLiteral("TargetMax")});
@@ -389,7 +389,7 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
     }
     reasons.append(reorderReasons(ability));
     reasons.append(atRandomSearchReasons(ability));
-    // Z6: a search may always be declined (failing to find is allowed), so Optional$ True/You adds nothing; another
+    // A search may always be declined (failing to find is allowed), so Optional$ True/You adds nothing; another
     // value would name a decider the search doesn't ask.
     if (ability.has(QStringLiteral("Optional"))) {
         const QString optional = ability.param(QStringLiteral("Optional")).trimmed();
@@ -398,7 +398,7 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
             reasons.append(QStringLiteral("param:ChangeZone.Optional"));
         }
     }
-    // Q2d: "search target opponent's library ... put that card onto the battlefield under your control" (Acquire,
+    // "search target opponent's library ... put that card onto the battlefield under your control" (Acquire,
     // Bribery). Only the caster taking the found card onto the battlefield is read.
     if (ability.has(QStringLiteral("GainControl"))) {
         // A named single player (`Targeted`, `ParentTarget`...) takes the card too (Yavimaya Dryad): the server
@@ -428,7 +428,7 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
     if (ability.has(QStringLiteral("RememberChanged")) && !remember) {
         reasons.append(QStringLiteral("param:ChangeZone.RememberChanged"));
     }
-    // Q6b: `ForgetChanged$ True` drops the found cards from the remembered set; `Imprint$ True` keeps them on the
+    // `ForgetChanged$ True` drops the found cards from the remembered set; `Imprint$ True` keeps them on the
     // source permanent. Both are read by planSearchBy after the pick.
     for (const char *key : {"ForgetChanged", "Imprint"}) {
         const QString name = QLatin1String(key);
@@ -436,8 +436,8 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
             reasons.append(QStringLiteral("param:ChangeZone.") + name);
         }
     }
-    // Q6b: only the caster's own search imprints the found cards on the source (distant_memories); a search of
-    // another player's library by their choice keeps its pick on their side. T6: `Chooser$ You` means the caster
+    // Only the caster's own search imprints the found cards on the source (distant_memories); a search of
+    // another player's library by their choice keeps its pick on their side. `Chooser$ You` means the caster
     // picks even when `DefinedPlayer$` names the library's owner (Jace, Architect of Thought), so it imprints.
     const bool casterChooses = ability.param(QStringLiteral("Chooser")).trimmed() == QLatin1String("You");
     if (ability.has(QStringLiteral("Imprint")) && (ability.has(QStringLiteral("ValidTgts")) ||
@@ -450,8 +450,8 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
           ability.param(QStringLiteral("DefinedPlayer")).trimmed() != QLatin1String("You")))) {
         reasons.append(QStringLiteral("param:ChangeZone.ForgetOtherRemembered"));
     }
-    // B1: `NoReveal$ True` keeps the found cards private (no implicit "reveal them"); it can't say so beside Reveal$
-    // True. T5A-REVEAL-VISIBILITY: NoReveal / AlreadyRevealed / NoLooking are read the same way for every move.
+    // `NoReveal$ True` keeps the found cards private (no implicit "reveal them"); it can't say so beside Reveal$
+    // True. NoReveal / AlreadyRevealed / NoLooking are read the same way for every move.
     reasons.append(checkVisibilityParams(ability));
     // A search picks privately: Hidden$ False would name the found card to the table, and planLibrarySearch never
     // reads Hidden.
@@ -532,7 +532,7 @@ checkChangeZoneFromLibrary(const ScriptAbility &ability, bool playerChosen, cons
         }
     }
     const QString destination = ability.param(QStringLiteral("Destination"), QStringLiteral("(none)")).trimmed();
-    // Q2c: the found cards go face down into exile (known to their owner alone). Only exile reads it.
+    // The found cards go face down into exile (known to their owner alone). Only exile reads it.
     if (ability.has(QStringLiteral("ExileFaceDown")) &&
         (destination != QLatin1String("Exile") ||
          ability.param(QStringLiteral("ExileFaceDown")).trimmed() != QLatin1String("True"))) {
@@ -645,7 +645,7 @@ QStringList checkChangeZoneRememberedFromLibrary(const ScriptAbility &ability, b
             settle(reasons, RefusalReason::param(QStringLiteral("ChangeZone"), QLatin1String(key)));
         }
     }
-    // Z6: `Mandatory$ True` is the default for a move of known cards (nothing is asked); False would ask.
+    // `Mandatory$ True` is the default for a move of known cards (nothing is asked); False would ask.
     if (ability.has(QStringLiteral("Mandatory")) &&
         ability.param(QStringLiteral("Mandatory")).trimmed() != QLatin1String("True")) {
         reasons.append(QStringLiteral("param:ChangeZone.Mandatory"));

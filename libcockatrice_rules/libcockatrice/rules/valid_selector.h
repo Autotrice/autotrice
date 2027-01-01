@@ -162,15 +162,15 @@ struct CardFacts
     /// ChangesZoneAll: the card moved because a player played it as a land (`ValidCause$ LandAbility`), not because
     /// an effect put it onto the battlefield. Read off the batch the move was part of.
     bool landPlayCause = false;
-    bool onStackZone = false; ///< I-009: the object is on a stack (`inZoneStack`); a spell or an ability token alike
-    /// J5e: with onStackZone, the object is an ability token (activated or triggered), not a spell: the `Spell` base.
+    bool onStackZone = false; ///< The object is on a stack (`inZoneStack`); a spell or an ability token alike
+    /// With onStackZone, the object is an ability token (activated or triggered), not a spell: the `Spell` base.
     bool abilityOnStack = false;
     /// With abilityOnStack, the token is an activated ability (not a triggered one): the `Activated`
     /// and `Triggered` bases of a `ValidStack$` selector.
     bool activatedAbilityOnStack = false;
     bool targetPlayerKnown = false;  ///< controlledByTarget is meaningful (the effect has a player target)
     bool controlledByTarget = false; ///< controlled by the effect's targeted player (`TargetedPlayerCtrl`)
-    /// E1: `ControlledBy TargetedController` / `ChosenPlayer` / `ParentTarget`. Each Known flag is true when the
+    /// `ControlledBy TargetedController` / `ChosenPlayer` / `ParentTarget`. Each Known flag is true when the
     /// effect has that player (a single target's zone owner, an earlier ChoosePlayer, an earlier targeted link);
     /// the matching controlledBy flag is then whether this card's controller is that player.
     bool targetedControllerKnown = false;
@@ -179,14 +179,14 @@ struct CardFacts
     bool controlledByChosenPlayer = false;
     bool parentTargetKnown = false;
     bool controlledByParentTarget = false;
-    /// J5a: the card the effect targets. `NotDefinedTargeted` / `targetedBy` / a `Targeted` base read isTargetedCard;
+    /// The card the effect targets. `NotDefinedTargeted` / `targetedBy` / a `Targeted` base read isTargetedCard;
     /// unknown unless the caller that resolves the effect supplies it.
     bool targetedCardKnown = false;
     bool isTargetedCard = false;
-    /// J5a: `ControlledBy TargetedOrController`: the targeted player, or else the targeted card's controller.
+    /// `ControlledBy TargetedOrController`: the targeted player, or else the targeted card's controller.
     bool targetedOrControllerKnown = false;
     bool controlledByTargetedOrController = false;
-    /// J5a: `TargetedPlayerOwn`: owned by the effect's targeted player (a card's owner, unlike its controller).
+    /// `TargetedPlayerOwn`: owned by the effect's targeted player (a card's owner, unlike its controller).
     bool ownedByTargetKnown = false;
     bool ownedByTarget = false;
     bool triggeredTargetKnown =
@@ -237,7 +237,7 @@ struct CardFacts
     bool powerKnown = false;   ///< power and toughness are meaningful (not `*`, and the card has a P/T)
     int power = 0;
     int toughness = 0;
-    /// Q1a: the printed P/T (`basePowerEQ1`), ignoring counters and pumps; false when the card has none readable.
+    /// The printed P/T (`basePowerEQ1`), ignoring counters and pumps; false when the card has none readable.
     bool basePowerKnown = false;
     int basePower = 0;
     int baseToughness = 0;
@@ -273,7 +273,7 @@ struct CardFacts
     bool blockedBySource = false;
     bool blockingTriggeredAttackerKnown = false;
     bool blockingTriggeredAttacker = false;
-    /// Q1c: `blockedThisTurn`: the card is among the blockers of the current combat (the server keeps no block record
+    /// `blockedThisTurn`: the card is among the blockers of the current combat (the server keeps no block record
     /// past the combat, so it is unknown outside one). `blockingRemembered`: the card blocks a card the effect
     /// remembered; `blockedRemembered`: it blocked one this combat; `blockedByRemembered`: a remembered card blocked
     /// it. Each Known flag is set only by a caller that has the remembered cards and can read the combat state.
@@ -292,7 +292,7 @@ struct CardFacts
     bool blockedRemembered = false;
     bool blockedByRememberedKnown = false;
     bool blockedByRemembered = false;
-    /// Q1c: `inZoneHand`, `inZoneGraveyard`, `inZoneExile`: the zone the card is in (`hand`, `grave`, `rfg`, ...);
+    /// `inZoneHand`, `inZoneGraveyard`, `inZoneExile`: the zone the card is in (`hand`, `grave`, `rfg`, ...);
     /// empty (unknown) where the caller did not read it.
     QString zoneName;
     /// `TopLibrary` / `TopGraveyardCreature`: the card is the top card of its zone (first in a library and in a
@@ -390,12 +390,12 @@ struct CardFacts
     /// did not see paid (manual play), which makes the property unanswerable.
     bool kickedKnown = false;
     bool kicked = false;
-    /// T6U-CAST-FLAGS: how many kickers were paid, for Forge's indexed `kicked <n>` (read with kickedKnown).
+    /// How many kickers were paid, for Forge's indexed `kicked <n>` (read with kickedKnown).
     int timesKicked = 0;
     /// `extraCostRepeated`: an optional additional cost that is no kicker was paid (Squad, Offspring; CR 702.33d).
     bool extraCostRepeatedKnown = false;
     bool extraCostRepeated = false;
-    /// T6U-CAST-FLAGS: the other how-it-was-cast flags a selector can name. Each Known flag is set only where the
+    /// The other how-it-was-cast flags a selector can name. Each Known flag is set only where the
     /// server recorded that part of the cast; a manual cast leaves it unknown and the property unanswerable.
     bool teamworkKnown = false; ///< `Teamwork`: the teamwork additional cost was paid (CR 702.194b)
     bool teamwork = false;
@@ -481,16 +481,16 @@ struct CardFacts
     bool sourceChosenKnown = false;
     QString sourceChosenType;
     QString sourceChosenColor;
-    /// E7: the card name the source stored (NameCard, `Server_Card::chosenName`), for `NamedCard`. Read with
+    /// The card name the source stored (NameCard, `Server_Card::chosenName`), for `NamedCard`. Read with
     /// sourceChosenKnown; an empty name (nothing named yet) matches nothing.
     QString sourceChosenName;
     /// Double agenda: every name the source stored; `NamedCard` matches any of them. Empty: only sourceChosenName.
     QStringList sourceChosenNames;
-    /// E3: `ChosenMode<Name>`: the mode the source recorded (GenericChoice `SetChosenMode$ True`);
+    /// `ChosenMode<Name>`: the mode the source recorded (GenericChoice `SetChosenMode$ True`);
     /// sourceChosenModeKnown is false when the facts were built without a source.
     bool sourceChosenModeKnown = false;
     QString sourceChosenMode;
-    /// E3: Soulbond pair state. `paired`: the card has a recorded partner; `pairedWithSource`: that partner is the
+    /// Soulbond pair state. `paired`: the card has a recorded partner; `pairedWithSource`: that partner is the
     /// selector's source. Both stay false (the selectors answer Unknown) when no pair was recorded, since a pair made
     /// by hand is invisible to the server.
     bool paired = false;
@@ -646,7 +646,7 @@ struct CardFacts
     /// upkeep began. cameUnderControlKnown is false where the server has no stamp (never answer "no echo due").
     bool cameUnderControlKnown = false;
     bool cameUnderControlSinceUpkeep = false;
-    /// Q1b: `CastSaSource` / `CastSaSource$CardManaCost`: the card is the source of the resolving spell or ability
+    /// `CastSaSource` / `CastSaSource$CardManaCost`: the card is the source of the resolving spell or ability
     /// (the plain form), or its mana cost is the source's (the `$CardManaCost` form). Each Known flag is set only where
     /// the caller could compare the card with the source; else the property is unanswerable.
     bool castSaSourceKnown = false;
@@ -677,7 +677,7 @@ struct CardFacts
     /// the server doesn't read it.
     bool faceDownKnown = false;
     bool faceDown = false;
-    /// J5d: `DrawnThisTurn`: the card was drawn this turn and has not changed zone since. drawnKnown is false where the
+    /// `DrawnThisTurn`: the card was drawn this turn and has not changed zone since. drawnKnown is false where the
     /// server doesn't read the turn history (automation off).
     bool drawnKnown = false;
     bool drawnThisTurn = false;
@@ -862,7 +862,7 @@ struct CardFacts
     /// `sharesCreatureTypeWith Commander` (CR 205.3m, 903.3): the creature types of the creature cards that are the
     /// judging player's commanders, any shared subtype counting. Unknown unless a SpellCast event supplies it.
     CreatureTypeRef commanderTypeRef;
-    /// Q1b: one reference set for the shares-<Attr> properties (`sharesCardTypeWith Remembered`, ...): the names
+    /// One reference set for the shares-<Attr> properties (`sharesCardTypeWith Remembered`, ...): the names
     /// and types of the cards the reference holds. Both stay unknown when the resolve did not supply it, so the
     /// property answers Unknown rather than matching everything.
     struct CardSetRef
@@ -904,7 +904,7 @@ struct CardFacts
     /// true only while such a trigger resolves; outside one the property is unanswerable, never "every card".
     bool triggeredCardsKnown = false;
     bool isTriggeredCardsMember = false;
-    /// Q1b: `TriggeredCard` / `TriggeredAttacker` / `TriggeredNewCard` / `TriggeredTarget` as selector properties: the
+    /// `TriggeredCard` / `TriggeredAttacker` / `TriggeredNewCard` / `TriggeredTarget` as selector properties: the
     /// card is that object of the offered trigger being resolved. known is true only while that trigger's event
     /// supplied the object (a damage trigger that hit a player supplies no target card: it is known and matches no
     /// card); outside a trigger's resolve it is false, so the property is unanswerable rather than "every card".
@@ -1150,7 +1150,7 @@ public:
     /// The keyword names the selector tests with `withX` / `withoutX` (each once).
     [[nodiscard]] QStringList keywordsRead() const;
 
-    /// J5e: a property that holds for a player as it does for any card of the other kind (`!Dinosaur`, `nonCreature`,
+    /// A property that holds for a player as it does for any card of the other kind (`!Dinosaur`, `nonCreature`,
     /// `!EnchantedBy`): the one `Any.<props>` of a `ValidTgts$` may keep the players for.
     [[nodiscard]] static bool isPlayerNeutralProp(const QString &prop);
 

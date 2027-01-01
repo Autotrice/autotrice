@@ -367,7 +367,7 @@ TEST_F(PumpKeywordsTest, SupportCheckRefusesWhatCombatDoesNotUnderstand)
 
 TEST_F(PumpKeywordsTest, SupportCheckAcceptsGrantedPersistUndyingMyriad)
 {
-    // S4a: shown on the card like the static grants; their triggers stay manual.
+    // Shown on the card like the static grants; their triggers stay manual.
     for (const char *kw : {"Persist", "Undying", "Myriad", "Flying & Persist"}) {
         EXPECT_TRUE(kwReasons(kw).isEmpty()) << kw;
     }
@@ -515,7 +515,7 @@ TEST_F(PumpKeywordsTest, ToxicGrantPoisonsLikeThePrintedKeyword)
     EXPECT_TRUE(game->eotKeywordsOf(0, bear->getId()).contains(QStringLiteral("Toxic:1")));
     attack(bear);
     GameEventStorage ges;
-    // #2317 gave every format a poison counter, so the granted Toxic is dealt like the printed keyword (no longer
+    // Every format has a poison counter, so the granted Toxic is dealt like the printed keyword (not
     // manual): the damage and one poison counter.
     ASSERT_EQ(players[0]->cmdDealCombatDamage(Command_DealCombatDamage(), rc, ges), Response::RespOk);
     EXPECT_EQ(players[1]->getLifeTotal(), 38);
@@ -554,7 +554,7 @@ TEST_F(PumpKeywordsTest, WitherGrantIsNeverOrdinaryCreatureDamage)
         confirm.set_step(Command_ConfirmCombat::BLOCKERS);
         ASSERT_EQ(players[1]->cmdConfirmCombat(confirm, rc, a), Response::RespOk);
     }
-    // Since #2908 the server deals it: as -1/-1 counters (CR 120.3d), never as marked damage.
+    // The server deals it: as -1/-1 counters (CR 120.3d), never as marked damage.
     const auto minusCounters = [](const Server_Card *card) {
         return card->getCounter(card->counterIdForType(QStringLiteral("M1M1")));
     };

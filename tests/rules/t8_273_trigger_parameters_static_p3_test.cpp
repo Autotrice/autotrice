@@ -106,7 +106,7 @@ TEST(T8_273TriggerParametersStaticP3, AbilityCastBookkeepingRuns)
 TEST(T8_273TriggerParametersStaticP3, AbilityCastTappedSpellAbilityRuns)
 {
     // Vodalian War Machine: `TriggeredSpellAbility>TappedCards` is read from the activation's paid cost
-    // (t8-738 war machine), so the Bookkeeping link remembers them and nothing is refused.
+    // so the Bookkeeping link remembers them and nothing is refused.
     EXPECT_TRUE(runsStatic(kAbilityCast));
     const QStringList reasons = reasonsFor(kAbilityCast, kStoreTappedSpellAbility);
     EXPECT_FALSE(reasons.contains(staticReason(QStringLiteral("AbilityCast")))) << reasons.join(",").toStdString();
@@ -153,7 +153,7 @@ TEST(T8_273TriggerParametersStaticP3, AttachedBookkeepingRuns)
 
 TEST(T8_273TriggerParametersStaticP3, AttachedCloneUntilUnattachedIsReadNow)
 {
-    // Metamorphic Alteration: a Clone lasting UntilUnattached is a duration the copy handler reverts now (T8-506,
+    // Metamorphic Alteration: a Clone lasting UntilUnattached is a duration the copy handler reverts (
     // Server_Game::endSourceTempCopies); the card still waits for its ChooseCard replacement.
     EXPECT_TRUE(runsStatic(kAttached));
     const QStringList reasons = reasonsFor(kAttached, kCloneEnchanted);

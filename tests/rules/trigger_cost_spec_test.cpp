@@ -93,8 +93,8 @@ TEST(TriggerCostSpec, ExiledMoveToGraveOtherShapesStayRefused)
     EXPECT_FALSE(triggerSupported(kEnters, "AB$ Draw | NumCards$ 1 | Cost$ ExiledMoveToGrave<1/Card/card>"));
     EXPECT_FALSE(triggerSupported(kEnters, "AB$ Draw | NumCards$ 1 | Cost$ ExiledMoveToGrave<X/Card.OppOwn/card>",
                                   "SVar:X:Count$Valid Artifact.YouCtrl\n"));
-    // The pick itself stays refused when it keeps the cards exiled or takes them for itself. #2215 reads any exile
-    // pick into its owner's graveyard (Binding Negotiation), so a pick that isn't opponent-only is read as a link now;
+    // The pick itself stays refused when it keeps the cards exiled or takes them for itself. Any exile
+    // pick into its owner's graveyard is read (Binding Negotiation), so a pick that isn't opponent-only is a link;
     // the cost above still needs the OppOwn form, and a pick that also taps stays refused.
     EXPECT_TRUE(checkAbilityLink(ScriptAbility::parse("DB$ ChangeZone | Origin$ Exile | Destination$ Graveyard | "
                                                       "Hidden$ True | ChangeType$ Card | ChangeNum$ 1"))
@@ -133,7 +133,7 @@ TEST(TriggerCostSpec, ForageIsReadAsATriggersOwnCost)
 
 TEST(TriggerCostSpec, StaysRefused)
 {
-    // The forms outside this slice keep their reason.
+    // Other forms keep their reason.
     const QStringList reasons = reasonsOf(kEnters, "AB$ Draw | NumCards$ 1 | Cost$ CollectEvidence<X>");
     EXPECT_TRUE(reasons.join(QLatin1Char(' ')).contains(QStringLiteral("trigger-cost:CollectEvidence<X>")));
     // A literal amount is paid with a graveyard pick.

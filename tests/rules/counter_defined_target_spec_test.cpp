@@ -1,4 +1,4 @@
-// A2: Counter.Defined and Counter.TargetType: `Defined$ TriggeredSpellAbility` and the dotted TargetType forms.
+// Counter.Defined and Counter.TargetType: `Defined$ TriggeredSpellAbility` and the dotted TargetType forms.
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -115,7 +115,7 @@ TEST(CounterDefinedTargetSpecTest, DottedTargetTypeForms)
 
 TEST(CounterDefinedTargetSpecTest, UnreadableDottedFormsStayManual)
 {
-    // #2170 reads a bare card word as a spell of that type (`TargetType$ Instant,Sorcery,Triggered`); one with a
+    // A bare card word is read as a spell of that type (`TargetType$ Instant,Sorcery,Triggered`); one with a
     // word the selector can't read stays manual.
     EXPECT_TRUE(CounterKinds::parse(QStringLiteral("Instant")).isSupported());
     for (const char *type : {"Spell.bogusWord", "Activated.nonCreature", "Triggered.YouCtrl.YouDontCtrl",

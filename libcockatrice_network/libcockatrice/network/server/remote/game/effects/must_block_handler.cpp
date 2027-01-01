@@ -142,7 +142,7 @@ public:
         return {};
     }
 
-    /// MUSTBLOCK-CHOICES: `Choices$ <selector> | Chooser$ TriggeredDefendingPlayer`: the defending player picks
+    /// `Choices$ <selector> | Chooser$ TriggeredDefendingPlayer`: the defending player picks
     /// one of the permanents the selector lists (`DefenderCtrl` means that player's own), who must block. One
     /// candidate is taken without asking, none does nothing. With a question open @p blockers stays empty.
     QString planChoice(const rules::ScriptAbility &link,

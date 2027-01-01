@@ -1,5 +1,5 @@
 /** @file alter_repeat_test.cpp
- *  @brief Tests for ALTER-REPEAT: a Repeat with a fixed MaxRepeat$ (a literal, X paid, or a server-computed count)
+ *  @brief Tests for repeats: a Repeat with a fixed MaxRepeat$ (a literal, X paid, or a server-computed count)
  *         runs its RepeatSubAbility$ chain that many times in a row, then the Repeat link's own SubAbility$. The
  *         conditional forms stay manual. Scripts are made-up cards in Forge syntax plus real cards.
  *  @ingroup Tests

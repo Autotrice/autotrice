@@ -233,7 +233,7 @@ TEST_F(DrawParamsTest, SupportCoversCountReadersOnly)
     EXPECT_EQ(reasonsFor(server.library, "Test Remember Loot"), QStringList());
     EXPECT_EQ(reasonsFor(server.library, "Test Sift Drawn"), QStringList());
     EXPECT_EQ(reasonsFor(server.library, "Test Excavate"), QStringList());
-    // #2232 reads any Remembered$ property from the planned remembered list; the gate after the draw is measured
+    // The server reads any Remembered$ property from the planned remembered list; the gate after the draw is measured
     // again when its step runs, so a zone-filtered count of the drawn cards is supported too.
     EXPECT_FALSE(reasonsFor(server.library, "Test Remember Zone").contains("param:Draw.RememberDrawn"));
     // Two remembered draws in a row are each read past the cards the plan has already taken.

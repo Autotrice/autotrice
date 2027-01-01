@@ -69,7 +69,7 @@ QStringList checkDigUntil(const ScriptAbility &ability, bool playerChosen, const
     // The generic check doesn't know DigUntil reads a computed Amount$; the amount check below decides.
     settle(reasons, RefusalReason::expr(QStringLiteral("DigUntil"), QStringLiteral("Amount")));
     // `ValidTgts$ Player|Opponent` names the player whose library is dug (instead of Defined$); it
-    // can't also name cards or sit beside a Defined$. DIG-SHUFFLE: `Shuffle$ True` shuffles that library afterwards.
+    // can't also name cards or sit beside a Defined$. `Shuffle$ True` shuffles that library afterwards.
     if (ability.has(QStringLiteral("ValidTgts"))) {
         const TargetSpec tgts = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
         if (tgts.players == TargetSpec::None || tgts.hasCards || tgts.activeOnly) {

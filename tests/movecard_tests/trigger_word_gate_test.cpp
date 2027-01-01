@@ -395,7 +395,7 @@ TEST_F(TriggerWordGateTest, SpecsMapOnlyTheTrueFormAndOneCondition)
     EXPECT_TRUE(revolt.supported());
     EXPECT_TRUE(revolt.revolt);
 
-    // #2164 read Revolt$ None as the inverse count gate (not the revolt flag); beside another gate it stays manual.
+    // Revolt$ None reads as the inverse count gate (not the revolt flag); beside another gate it stays manual.
     EXPECT_TRUE(specOf(zone + " | Revolt$ None").supported());
     EXPECT_FALSE(specOf(zone + " | Revolt$ None").revolt);
     EXPECT_FALSE(specOf(zone + " | Revolt$ None | IsPresent$ Creature.YouCtrl").supported());

@@ -544,7 +544,7 @@ public:
         QList<Candidate> candidates;
         QList<Server_Card *> sources;
         bool exiledWithPool = false;
-        // PLAY-SELF without a Defined$: nothing else names a card, so the source casts itself (Thunderblade Charge,
+        // Without a Defined$, nothing else names a card, so the source casts itself (Thunderblade Charge,
         // Syrix) unless an earlier link of this chain remembered something.
         const bool bareSelf = defined.isEmpty() && !rules::PlayLinkSpec(link).hasValid() &&
                               !rules::PlayLinkSpec(link).hasValidZone() && !rules::PlayLinkSpec(link).hasValidTgts() &&
@@ -740,7 +740,7 @@ public:
             sources = ctx.remembered->cards;
             allowedZones = castableZones();
         }
-        // E3: `sharesCardTypeWith Targeted` in a pool reads the card an earlier link targeted.
+        // `sharesCardTypeWith Targeted` in a pool reads the card an earlier link targeted.
         const Server_Card *refTargeted = ctx.targetCard ? ctx.targetCard : ctx.parentTargetCard;
         const serverrules::RefCardsScope refCards(refTargeted, refTargeted != nullptr, ctx.triggeredCard,
                                                   ctx.triggeredCard != nullptr);
@@ -768,7 +768,7 @@ public:
                 facts.ownedByTarget = holder == ctx.targetPlayer;
                 facts.ownedBy.targeted = ctx.targetPlayer->getPlayerId();
             }
-            // E1: `ControlledBy TargetedController` with one targeted player counts that player's cards, as in
+            // `ControlledBy TargetedController` with one targeted player counts that player's cards, as in
             // boardFor; only Defined$ TargetedController is limited to a targeted card's controller.
             const Server_Player *controlledByTargeted = ctx.targetedController;
             if (!controlledByTargeted && ctx.targetPlayer && !ctx.targetCard && ctx.targets.size() == 1) {

@@ -1,4 +1,4 @@
-// T5B-TRIG-GATES-NONPHASE: the shared intervening-if gate (CR 603.4) on every trigger mode, not only Phase:
+// The shared intervening-if gate (CR 603.4) on every trigger mode, not only Phase:
 // IsPresent$ with PresentCompare$ / PresentZone$ / PresentPlayer$ / PresentDefined$, IsPresent2$ with
 // PresentCompare2$, CheckSVar$ / SVarCompare$, the life gate and the turn words. Scripts are made-up cards.
 

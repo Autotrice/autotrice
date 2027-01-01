@@ -1,5 +1,5 @@
 /** @file t8_432_mana_ability_costs_with_fixed_parts_test.cpp
- *  @brief t8-432 mana ability costs with fixed parts: `CollectEvidence<N>` and multi-card graveyard picks as a mana
+ *  @brief Mana ability costs with fixed parts: `CollectEvidence<N>` and multi-card graveyard picks as a mana
  *  ability's cost need more than the one picked card the tap command can carry, so they stay manual with the cost part
  *  named. Also covers the Jeweled Amulet and `TriggersWhenSpent$` mana lines. Scripts are made up cards in
  *  Forge syntax.

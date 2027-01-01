@@ -72,7 +72,7 @@ bool chosenFromListReadable(const ScriptAbility &ability)
     return true;
 }
 
-/// E4: `ValidTgts$ Player` (players only) with a player-counter kind: the counters go on the targeted player.
+/// `ValidTgts$ Player` (players only) with a player-counter kind: the counters go on the targeted player.
 bool targetsPlayerForCounters(const ScriptAbility &ability)
 {
     if (playerCounterName(ability.param(QStringLiteral("CounterType"))).isEmpty() ||
@@ -224,7 +224,7 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
             reasons.append(QStringLiteral("param:PutCounter.CounterTypePerDefined"));
         }
     }
-    // FOR-COLOR / SPECIFY-COUNTER (Call the Spirit Dragons, Exotic Pets): each form is one exact shape, anything
+    // For-color and specify-counter forms (Call the Spirit Dragons, Exotic Pets): each is one exact shape, anything
     // else beside it stays manual.
     if (ability.has(QStringLiteral("ForColor")) || ability.has(QStringLiteral("SpecifyCounter"))) {
         static const QStringList otherKeys = {"ValidTgts",
@@ -437,7 +437,7 @@ QStringList checkCounterDefined(const ScriptAbility &ability, bool playerChosen,
     }
     if (targeted && !picksForTarget) {
         const TargetSpec spec = TargetSpec::parse(ability.param(QStringLiteral("ValidTgts")));
-        // E4: a player-counter kind goes on the targeted player; a card kind or a card-or-player target stays manual.
+        // A player-counter kind goes on the targeted player; a card kind or a card-or-player target stays manual.
         // `EachExistingCounter$ True` with a permanent-or-player target gives the targeted player
         // one more of each player counter kind they hold (the handler reads the player's own counters).
         const bool existingOnEither =

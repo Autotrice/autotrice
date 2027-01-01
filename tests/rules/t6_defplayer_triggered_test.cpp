@@ -1,4 +1,4 @@
-// T6-DEFPLAYER-TRIGGERED (second pass): the ActivatedAbility event supplies the activator and the
+// The ActivatedAbility event supplies the activator and the
 // source card's controller, combat damage supplies the attacking player, a GainControl's
 // NewController reads the recorded source controller, and a reflexive trigger's chain keeps the
 // spawner's record. Scripts are made-up cards.

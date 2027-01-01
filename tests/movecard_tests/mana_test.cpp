@@ -129,7 +129,7 @@ const char *kScripts[][2] = {
     {"gate", "Name:Test Gate\nTypes:Land\nA:AB$ Mana | Cost$ T | Produced$ Combo ColorIdentity\n"},
     {"leader", "Name:Test Leader\nManaCost:1 W U\nTypes:Legendary Creature Human\nPT:2/2\n"},
     {"moon", "Name:Test Moon\nManaCost:2 R\nTypes:Enchantment\n"
-             // Losing abilities on top of the Blood Moon shape stays unsupported (#1193 made the plain pair supported).
+             // Losing abilities on top of the Blood Moon shape stays unsupported (the plain pair is supported).
              "S:Mode$ Continuous | Affected$ Land.nonBasic | RemoveAllAbilities$ True | AddType$ Mountain | "
              "RemoveLandTypes$ True\n"},
     {"blood", "Name:Test Blood\nManaCost:2 R\nTypes:Enchantment\n"
@@ -1438,9 +1438,9 @@ TEST_F(ManaTest, PainlandSelfDamageIsOfferedToDamageWatchers)
     EXPECT_EQ(players[0]->getLifeTotal(), lifeBefore);
 }
 
-/// DanFLewis/cockatrice-commander#1154 (Underground River): with a damage replacement on the battlefield the painful
-/// ability is left to the player, and a plain "tap for mana" (no ability chosen) used to quietly add {C}: the coloured
-/// half was never offered and nothing said why. It now steps aside the same way, naming the permanent.
+/// Underground River: with a damage replacement on the battlefield the painful
+/// ability is left to the player, and a plain "tap for mana" (no ability chosen) must not quietly add {C}: the coloured
+/// half would never be offered and nothing would say why. It steps aside the same way, naming the permanent.
 TEST_F(ManaTest, PainlandTappedWithoutAnAbilityStepsAsideWhenDamageIsReplaced)
 {
     startGame();
@@ -2103,7 +2103,7 @@ TEST_F(ManaTest, AddCounterCostPutsACounterOnTheSourceAndUndoRemovesIt)
     EXPECT_EQ(pool(players[0], "x"), 0);
 }
 
-// #4647 CR 302.6: summoning sickness blocks plain {T} mana creatures consistently across check, sources, and autoTap.
+// CR 302.6: summoning sickness blocks plain {T} mana creatures consistently across check, sources, and autoTap.
 TEST_F(ManaTest, SummoningSickPlainTapCreatureRefusedAcrossCheckSourcesAndAutoTap)
 {
     startGame();

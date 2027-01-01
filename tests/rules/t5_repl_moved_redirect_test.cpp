@@ -1,4 +1,4 @@
-// T5B-REPL-MOVED-REDIRECT: `Event$ Moved` lines whose ReplaceWith$ body is a single
+// `Event$ Moved` lines whose ReplaceWith$ body is a single
 // `DB$ ChangeZone | Defined$ ReplacedCard` redirect, plus the `Layer$ CantHappen` move restriction.
 // Made-up cards only (Forge's syntax, no real card scripts).
 

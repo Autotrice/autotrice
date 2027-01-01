@@ -906,7 +906,7 @@ TEST_F(ReplacementGateRetireTest, ACounterWriteIsJudgedByItsOwnFunction)
 
 TEST_F(ReplacementGateRetireTest, HandlersThatApplyReplacementsMustNotSkipGate)
 {
-    // S1-I source guard, #4372: one function answers which counter lines touch a placement. Every call that works out
+    // Source guard: one function answers which counter lines touch a placement. Every call that works out
     // how many counters land has a gate in its own function, or is listed here with the place that asks for it. Nothing
     // but the counter and gate parts of effect_support (effect_support_counter_mill.cpp,
     // effect_support_replacement_gates.cpp) ask the general gate about counters or read a counter line themselves.

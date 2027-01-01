@@ -1,5 +1,5 @@
 /** @file train_t5b_grants_animate_test.cpp
- *  @brief T5B-GRANTS-ANIMATE: an Animate's Abilities$ mana line is offered by the mana path (and not as an activated
+ *  @brief An Animate's Abilities$ mana line is offered by the mana path (and not as an activated
  *         ability), and a per-turn ActivationLimit$ on a granted ability is counted on the animated permanent.
  *         Has its own scripts and deck; scripts are made-up cards in Forge syntax.
  *  @ingroup Tests

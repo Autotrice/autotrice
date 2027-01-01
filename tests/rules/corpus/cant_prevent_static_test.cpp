@@ -131,7 +131,7 @@ TEST(CantPreventStaticTest, PreventionStopper)
     face.abilities = {ScriptAbility::parse("SP$ Effect | StaticAbilities$ ST | SubAbility$ Dmg")};
     EXPECT_EQ(rules::preventionStopper(face), &face.abilities.first());
     // Every condition of the shared Condition* family is left to the caller (stopsPreventionItself), which measures
-    // it with the resolver's LinkGate. Since #1921 that includes any named Condition$ on a spell; one the gate
+    // it with the resolver's LinkGate. That includes any named Condition$ on a spell; one the gate
     // can't read carries a reason, so the caller's check fails and the spell stops nothing.
     face.abilities = {ScriptAbility::parse(
         "SP$ Effect | StaticAbilities$ ST | SubAbility$ Dmg | ConditionPresent$ Creature.YouCtrl+powerGE4")};

@@ -1,4 +1,4 @@
-// T5A-GATE-LINKGATE-CONDITION: the shared Condition* family on a chain link is the generic LinkGate's
+// The shared Condition* family on a chain link is the generic LinkGate's
 // (link_condition.h), so every API that can carry it is judged once. Lines are made-up Forge syntax.
 
 #include <gtest/gtest.h>
@@ -206,8 +206,8 @@ TEST(LinkGateConditionTest, ForgePresenceAloneIsMeasuredAndStripped)
     EXPECT_FALSE(rest.has(QStringLiteral("PresentCompare")));
 }
 
-// A second compare with no second count used to be dropped at the early return (and stripped by without()),
-// so the link ran as if the compare were not there.
+// A second compare with no second count must not be dropped at an early return (or stripped by without()),
+// or the link would run as if the compare were not there.
 TEST(LinkGateConditionTest, Compare2AloneStaysManualWithItsKeyNamed)
 {
     const ScriptAbility link = ScriptAbility::parse(QStringLiteral("DB$ Draw | NumCards$ 1 | ConditionCompare2$ GE1"));

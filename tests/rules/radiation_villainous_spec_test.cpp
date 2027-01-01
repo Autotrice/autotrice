@@ -44,7 +44,7 @@ TEST(RadiationVillainousSpecTest, RadiationUnreadableFormsStayManual)
 TEST(RadiationVillainousSpecTest, VillainousChoiceIsAChoiceBetweenSVars)
 {
     // Each Defined$ player picks one Choices$ SVar; the picked chain runs for the caster with the chooser as
-    // Remembered (T5B-API-VILLAINOUS-CHOICE).
+    // Remembered.
     const char *svars = "SVar:One:DB$ LoseLife | Defined$ You | LifeAmount$ 3\n"
                         "SVar:Two:DB$ Mill | Defined$ You | NumCards$ 3\n";
     EXPECT_TRUE(supported("VillainousChoice | Defined$ Opponent | Choices$ One,Two", svars));
@@ -59,7 +59,7 @@ TEST(RadiationVillainousSpecTest, VillainousChoiceIsAChoiceBetweenSVars)
 
 TEST(RadiationVillainousSpecTest, BookkeepingReadsRememberObjectsOnly)
 {
-    // RememberObjects$ is read by the bookkeeping memory links. #2251 made ImprintCards$ one of them too; the
+    // RememberObjects$ is read by the bookkeeping memory links. ImprintCards$ is one of them too; the
     // NoteCards$ note store is still not kept by the server.
     EXPECT_TRUE(supported("Bookkeeping | RememberObjects$ You"));
     EXPECT_TRUE(supported("Bookkeeping | ImprintCards$ Self"));

@@ -1281,7 +1281,7 @@ TEST_F(ChangeTargetsTest, TargetRestrictionCardSelectorNarrowsTheNewTarget)
     EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), bear);
 }
 
-// #2906, CR 115.1: another player's pointer on the spell is not one of its targets: it is not changed, and what it
+// CR 115.1: another player's pointer on the spell is not one of its targets: it is not changed, and what it
 // points at is still a legal new target.
 TEST_F(ChangeTargetsTest, AnotherPlayersPointerIsNotAChangedTargetOrTaken)
 {

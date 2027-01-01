@@ -31,7 +31,7 @@ struct AbilityRefusal
 /// Response_CardSupport so both always agree on indices.
 AbilityRefusal checkAbility(const rules::CardFace &face, int abilityIndex);
 
-/// ACTIVATION-PHASES on a spell: why the spell face @p face (named @p cardName) may not be cast in the game's current
+/// ActivationPhases$ on a spell: why the spell face @p face (named @p cardName) may not be cast in the game's current
 /// phase (its `SP$` line says `ActivationPhases$`, and `ActivationFirstCombat$` once an earlier combat has happened);
 /// empty when it may. Shares the phase check of activateAbility.
 QString spellPhaseRefusal(const Server_Game *game, const rules::CardFace &face, const QString &cardName);

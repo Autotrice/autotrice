@@ -1,5 +1,5 @@
 /** @file t8_256_spell_and_ability_property_selector_selector_p6_test.cpp
- *  @brief Spell and ability property selector (part 6): the last forms the shared reader takes
+ *  @brief Spell and ability property selector: further forms the shared reader takes
  *         (`Static.isTurnFaceUp`, `Activated.!Loyalty`), the alternative costs that name the spell they are for
  *         (Rooftop Storm, Runeforge Champion) and the compound activation filter. Uses made-up lines only.
  *  @ingroup Tests
@@ -150,7 +150,7 @@ TEST(T8256SpellAndAbilityPropertySelectorSelectorP6ReaderTest, CompoundActivated
 TEST(T8256SpellAndAbilityPropertySelectorSelectorP6ReaderTest, ActivationKindsTheCheckCannotReadStayManual)
 {
     using rules::CastRestrictionStatic;
-    // Cycling is read and enforced since #3469 (cycling_test refuses it under a Stabilizer line).
+    // Cycling is read and enforced (cycling_test refuses it under a Stabilizer line).
     const CastRestrictionStatic cycling =
         CastRestrictionStatic::parse(line("Mode$ CantBeActivated | ValidSA$ Activated.Cycling"));
     EXPECT_TRUE(cycling.isSupported()) << cycling.reasons.join(',').toStdString();

@@ -93,9 +93,9 @@ void parsePhase(const ScriptAbility &trigger, TriggerSpec &spec)
     if (step.isEmpty() && (firstUpkeep || firstUpkeepThisGame)) {
         step = QStringLiteral("Upkeep");
     }
-    // M1-3: no player gets priority in Untap (0), so only a `Static$ True` line has a number there. Cleanup (11)
+    // No player gets priority in Untap (0), so only a `Static$ True` line has a number there. Cleanup (11)
     // is read for an ordinary line too: the server waits there for the step's triggers before the turn ends
-    // (CLEANUP-WAIT in nextTurn).
+    // (the cleanup wait in nextTurn).
     const bool staticStep = trigger.param(QStringLiteral("Static")).trimmed() == QLatin1String("True") ||
                             trigger.param(QStringLiteral("Execute")).trimmed() == QLatin1String(kEndsEffectNoopSvar);
     if (!eventparams::parsePhaseSteps(step, !staticStep, spec.eventPhases, /*cleanupRuns=*/true)) {

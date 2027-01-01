@@ -221,7 +221,7 @@ TEST(T8438bTokenCopyParse, ChosenCopyLinesParseOnlyForTheAttachedPermanentSelect
     EXPECT_TRUE(equipped.tokenAmount.copyOfAttached);
     EXPECT_TRUE(equipped.tokenAmount.oncePerTurn);
     EXPECT_EQ(parse("Card.EnchantedBy").kind, ReplacementSpec::TokenAmountLine);
-    // Esix's pick among creatures is t8-438c; any other gate stays manual.
+    // Esix's pick among creatures is tested elsewhere; any other gate stays manual.
     EXPECT_EQ(parse("Card.EquippedBy", "EQ1").kind, ReplacementSpec::Unsupported);
 }
 

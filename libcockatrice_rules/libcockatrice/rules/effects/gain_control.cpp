@@ -7,11 +7,11 @@
 // end of turn, is resolved (`Untap$` and, for until-end-of-turn, `AddKWs$` included), as is a `Defined$` card given to
 // a targeted player. Other player-target shapes, other new controllers, other durations, ExchangeControl
 // and control statics stay manual. `ControlPlayer | ValidTgts$` (a player controls another's next turn) also
-// reads here, but stays manual until a client can play the controlled turn. GAINCONTROL-DURATION adds `LoseControl$
+// reads here, but stays manual until a client can play the controlled turn. Also read: `LoseControl$
 // LeavesPlay / LoseControl / Untap` (until the source leaves, changes controller or untaps) and a new controller named
-// by an earlier link (`NewController$ ParentTarget`). GAINCONTROL-NEXTTURN adds `LoseControl$
-// UntilTheEndOfYourNextTurn`. GAINCONTROL-DIRECTION adds GainControlVariant's `AllValid$ | ChangeController$
-// NextPlayerInChosenDirection` and GAINCONTROL-OWNER its `ChangeController$ CardOwner` form.
+// by an earlier link (`NewController$ ParentTarget`). Also `LoseControl$
+// UntilTheEndOfYourNextTurn`. GainControlVariant's `AllValid$ | ChangeController$
+// NextPlayerInChosenDirection` and its `ChangeController$ CardOwner` form are read too.
 
 #include "../chain_reads.h"
 #include "../check_context.h"

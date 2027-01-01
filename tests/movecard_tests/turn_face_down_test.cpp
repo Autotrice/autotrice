@@ -402,7 +402,7 @@ TEST_F(TurnFaceDownTest, AlreadyFaceDownIsLeftAlone)
     EXPECT_FALSE(wall->getFaceDown());
 }
 
-// Since #2131 every command is its own undo entry, so the turn-up is taken back before the Slide can be: the first
+// Every command is its own undo entry, so the turn-up is taken back before the Slide can be: the first
 // undo turns the Brute face down again and the second undoes the Slide. Undo never skips past the turn-up.
 TEST_F(TurnFaceDownTest, UndoTakesBackTheTurnUpBeforeTheSlide)
 {

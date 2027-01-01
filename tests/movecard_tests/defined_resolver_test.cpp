@@ -171,7 +171,7 @@ const char *kScripts[][2] = {
                  "SVar:DBDraw:DB$ Draw | Defined$ Player.LostLifeThisTurn | NumCards$ 1\n"},
     {"lifeloser", "Name:Test Life Loser\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                   "A:AB$ LoseLife | Cost$ 0 | Defined$ You | LifeAmount$ 2\n"},
-    // H10a: `Defined$ Targeted` / `ParentTarget` naming the player an earlier link targeted.
+    // `Defined$ Targeted` / `ParentTarget` naming the player an earlier link targeted.
     {"playerdraw", "Name:Test Player Drawer\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                    "A:AB$ GainLife | Cost$ 0 | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ DBDraw\n"
                    "SVar:DBDraw:DB$ Draw | Defined$ Targeted | NumCards$ 2\n"},
@@ -184,7 +184,7 @@ const char *kScripts[][2] = {
     {"parentbolt", "Name:Test Parent Bolt\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                    "A:AB$ GainLife | Cost$ 0 | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ DBHit\n"
                    "SVar:DBHit:DB$ DealDamage | Defined$ ParentTarget | NumDmg$ 3\n"},
-    // H10b DRAW-UPTO: each drawer picks how many of the cards to draw.
+    // Draw up to: each drawer picks how many of the cards to draw.
     {"uptome", "Name:Test Upto Drawer\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
                "A:AB$ Draw | Cost$ 0 | Defined$ You | NumCards$ 3 | Upto$ True | AILogic$ OptionalDraw\n"},
     {"uptoopp", "Name:Test Upto Opp Drawer\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n"
@@ -253,7 +253,7 @@ const char *kScripts[][2] = {
                   "SVar:DBPick:DB$ ChooseCard | DefinedCards$ ParentTarget | Mandatory$ True | Amount$ 1 | "
                   "SubAbility$ DBSac\n"
                   "SVar:DBSac:DB$ SacrificeAll | Defined$ ChosenCard\n"},
-    // The player property filters #2511 added, exercised in a game.
+    // The player property filters, exercised in a game.
     {"crown", "Name:Test Crown\nManaCost:3\nTypes:Artifact\n"
               "A:AB$ GainControl | Cost$ 0 | Defined$ Self | ValidTgts$ Player.!CardOwner\n"},
     {"surveillance", "Name:Test Surveillance\nManaCost:B\nTypes:Enchantment Aura Curse\nK:Enchant:Player\n"
@@ -801,7 +801,7 @@ TEST_F(DefinedResolverTest, EnchantedPumpsTheHostAndRefusesWhenUnattached)
         const int entryBefore = game->nextUndoEntryId();
         GameEventStorage againGes;
         EXPECT_EQ(resolve(players[0], token, againGes), Response::RespContextError);
-        // #2131 keeps every command in the undo history (the manual plays above included), so an undo here is no
+        // The undo history keeps every command (the manual plays above included), so an undo here is no
         // longer refused. Pin instead that the refused resolve recorded nothing to undo and left the ability.
         EXPECT_EQ(game->nextUndoEntryId(), entryBefore);
         EXPECT_TRUE(zone(players[0], ZoneNames::STACK)->getCards().contains(token));
@@ -925,7 +925,7 @@ TEST_F(DefinedResolverTest, ValidPutCounterCountersEveryMatchingPermanentAndUndo
     EXPECT_EQ(countOf(mine, "P1P1"), 0);
 }
 
-// COMBAT-SELECTOR-PROPS through a plain `Valid`: blockedBySource names the creature the source blocked.
+// Combat selector properties through a plain `Valid`: blockedBySource names the creature the source blocked.
 TEST_F(DefinedResolverTest, ValidBlockedBySourceCountersTheBlockedAttackerOnly)
 {
     startGame();
@@ -1189,7 +1189,7 @@ TEST_F(DefinedResolverTest, ACardThatLeavesInAnEarlierLinkIsNotPumpedAfterwards)
     EXPECT_TRUE(game->getEotBuffs().isEmpty());
 }
 
-// H10a: `Defined$ Targeted` on Draw reads the player an earlier link targeted; undo gives the cards back.
+// `Defined$ Targeted` on Draw reads the player an earlier link targeted; undo gives the cards back.
 TEST_F(DefinedResolverTest, DrawTargetedDrawsForTheEarlierPlayerTargetAndUndoRestores)
 {
     startGame();
@@ -1252,7 +1252,7 @@ TEST_F(DefinedResolverTest, LostLifeThisTurnDrawsForTheCasterAndUndoRestores)
     EXPECT_EQ(zone(players[0], ZoneNames::HAND)->getCards().size(), handBefore);
 }
 
-// H10a: `Defined$ ParentTarget` is the parent link's target player.
+// `Defined$ ParentTarget` is the parent link's target player.
 TEST_F(DefinedResolverTest, ParentTargetLosesLifeForThePlayerTheParentTargetedAndUndoRestores)
 {
     startGame();
@@ -1267,7 +1267,7 @@ TEST_F(DefinedResolverTest, ParentTargetLosesLifeForThePlayerTheParentTargetedAn
     EXPECT_EQ(lifeOf(players[1]), before);
 }
 
-// H10a: DealDamage `ParentTarget` hurts the parent's target player.
+// DealDamage `ParentTarget` hurts the parent's target player.
 TEST_F(DefinedResolverTest, ParentTargetDamagesThePlayerTheParentTargetedAndUndoRestores)
 {
     startGame();
@@ -1867,7 +1867,7 @@ TEST(DefinedSpecSupport, TriggeredTargetNeedsAPlayerOnlyDamageTarget)
     EXPECT_FALSE(damageOk("Mode$ DamageDealtOnce | ValidSource$ Card.Self | ValidTarget$ Player | Execute$ T"));
 }
 
-// H10b DRAW-UPTO: the drawer picks 0..NumCards; the pick is the draw, and one undo puts the cards back.
+// Draw up to: the drawer picks 0..NumCards; the pick is the draw, and one undo puts the cards back.
 TEST_F(DefinedResolverTest, DrawUptoDrawsTheNumberTheDrawerPicksAndUndoRestores)
 {
     startGame();

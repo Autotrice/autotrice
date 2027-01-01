@@ -1,7 +1,7 @@
 /** @file evasion_block_test.cpp
- *  @brief Tests for fear, intimidate, skulk and horsemanship on blocks (on top of ILLEGAL-BLOCKS): declareBlocker
- *         refuses a block the server is certain is illegal; force still declares it and it is listed; uncertain
- *         cases only advise. Scripts are made-up cards in Forge syntax.
+ *  @brief Tests for fear, intimidate, skulk and horsemanship on blocks (on top of the illegal-block checks):
+ *         declareBlocker refuses a block the server is certain is illegal; force still declares it and it is listed;
+ *         uncertain cases only advise. Scripts are made-up cards in Forge syntax.
  *  @ingroup Tests
  */
 

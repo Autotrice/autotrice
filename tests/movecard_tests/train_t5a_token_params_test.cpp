@@ -1,5 +1,5 @@
 /** @file train_t5a_token_params_test.cpp
- *  @brief T5A-TOKEN-PARAMS: a Token link that hands the tokens it made to a reflexive trigger.
+ *  @brief A Token link that hands the tokens it made to a reflexive trigger.
  *  @ingroup Tests
  */
 

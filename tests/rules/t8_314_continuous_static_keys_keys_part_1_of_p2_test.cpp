@@ -1,5 +1,5 @@
 // Made-up Forge-syntax cards (no card names are special-cased); the shapes are the ones the
-// continuous AddAbility$ lines of the slice use.
+// continuous AddAbility$ lines use.
 //
 // A reason that is still raised is asserted as such: the parser must not accept a line the server
 // cannot run yet (the activation path pays the cost). Each such test names what is missing.
@@ -60,7 +60,7 @@ bool hasReason(const QStringList &reasons, const QString &reason)
 } // namespace
 
 // A granted Pump that unattaches the granting card and grants a prevention keyword (Blinding Powder):
-// t8-313 taught the grant to run an `Unattach<OriginalHost/...>` cost.
+// the grant runs an `Unattach<OriginalHost/...>` cost.
 TEST(ContinuousGrantedCosts, PumpWithUnattachCostAndPreventionKeyword)
 {
     const CardFace f =

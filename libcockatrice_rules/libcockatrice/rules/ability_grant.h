@@ -49,7 +49,7 @@ struct AbilityGrant
     /// The AddAbility$ names split by the reader that runs them (mana path, activate path).
     QStringList manaAbilities;
     QStringList activatedAbilities;
-    /// T5b-CONT-ADDABILITY: every AddAbility$ line is run by one of those readers and none of them is refused (the
+    /// Every AddAbility$ line is run by one of those readers and none of them is refused (the
     /// granted line's own reasons are empty). The outer line's other keys may still be unsupported: they are the
     /// line's blockers then, not the grant.
     bool abilitiesRun = false;
@@ -71,14 +71,14 @@ struct AbilityGrant
     /// the battlefield. The combat readers see it as the receiver's own static ("Self" is the receiver). Never set
     /// together with otherStatics or costStatics: the keyword, P/T and cost readers do not see these lines.
     bool combatStatics = false;
-    /// R6a: every AddStaticAbility$ line is a `MayPlay$` permission static on a line without `Station$`, from the
+    /// Every AddStaticAbility$ line is a `MayPlay$` permission static on a line without `Station$`, from the
     /// battlefield or command zone. The play-permission reader sees it as the receiver's own static ("Self", "You" and
     /// "Equipped" are the receiver's).
     bool playStatics = false;
-    /// R6a: every AddStaticAbility$ line is a `Panharmonicon` static on a line without `Station$`, from the
+    /// Every AddStaticAbility$ line is a `Panharmonicon` static on a line without `Station$`, from the
     /// battlefield. The trigger-offer reader counts it as the receiver's own static.
     bool panharmoniconStatics = false;
-    /// R6a: every AddReplacementEffect$ line names an `Event$ ...` replacement the server applies, on a line without
+    /// Every AddReplacementEffect$ line names an `Event$ ...` replacement the server applies, on a line without
     /// `Station$`, from the battlefield. The replacement readers see it as the receiver's own replacement.
     bool replacementStatics = false;
     /// The server runs every part of the grant: each AddAbility$ line is a mana or activated line its
@@ -100,17 +100,17 @@ struct AbilityGrant
 /// have, each read by the combat restriction holders for the receiver.
 bool isGrantedCombatMode(const QString &mode);
 
-/// The switch that lets `checkContinuous` stop reporting a supported grant as manual. Off in S1: the server cannot
+/// The switch that lets `checkContinuous` stop reporting a supported grant as manual. Off would mean the server cannot
 /// run granted lines yet, so every grant still reports its legacy reason.
 constexpr bool kAbilityGrantsRun = false;
 
-/// S2 turns on the one case the server runs: a grant whose lines are all mana abilities (`AbilityGrant::manaOnly`).
+/// The one case the server runs: a grant whose lines are all mana abilities (`AbilityGrant::manaOnly`).
 constexpr bool kManaGrantsRun = true;
 
-/// CONT-ADDTRIGGER turns on the second case: a grant whose lines are all triggers (`AbilityGrant::triggerOnly`).
+/// The second case: a grant whose lines are all triggers (`AbilityGrant::triggerOnly`).
 constexpr bool kTriggerGrantsRun = true;
 
-/// CONT-ADDABILITY turns on the third case: a grant whose lines are all activated abilities
+/// The third case: a grant whose lines are all activated abilities
 /// (`AbilityGrant::activatedOnly`).
 constexpr bool kActivatedGrantsRun = true;
 

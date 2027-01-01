@@ -35,7 +35,7 @@ public:
 
     void execute(GameEventStorage &ges, QList<ResolveUndoStep> &undoSteps) override
     {
-        // A game-log line only: no client banner and no state field (Dan's decision for t8-809).
+        // A game-log line only: no client banner and no state field.
         Event_GameLogNotice notice;
         notice.set_notice_type(Event_GameLogNotice::GAME_END_EFFECT);
         notice.set_card_name(source.toStdString());

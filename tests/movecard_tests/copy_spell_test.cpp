@@ -868,7 +868,7 @@ TEST_F(CopySpellTest, ACopyKeepsOverloadedEvokedAndSurgedFlags)
     EXPECT_FALSE(normalBolt->isSurged());
 }
 
-// #2906, CR 115.1 / 707.10: an arrow another player draws from the spell is only a pointer, so the copy takes only the
+// CR 115.1 / 707.10: an arrow another player draws from the spell is only a pointer, so the copy takes only the
 // controller's own targets.
 TEST_F(CopySpellTest, AnotherPlayersPointerIsNotCopiedAsATarget)
 {

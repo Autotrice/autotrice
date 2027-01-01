@@ -352,7 +352,7 @@ TEST(EffectStaticContinuousAbilityGrants, GrantedStaticAndSourceRelativeGrantsSt
 
 TEST(EffectStaticContinuousLookGrants, MayLookAtAndLiveHandPlayStayManual)
 {
-    // #2412 made an Effect-hosted look at exiled remembered cards supported (Gustha's Scepter).
+    // An Effect-hosted look at exiled remembered cards is supported (Gustha's Scepter).
     expectSupported("DB$ Effect | RememberObjects$ Remembered | StaticAbilities$ Look | Duration$ Permanent",
                     kGrantSvars);
     // No reader yet for a look permission on hand cards, or a live hand play permission on another player's hand.

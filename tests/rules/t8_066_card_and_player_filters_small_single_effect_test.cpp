@@ -1,5 +1,5 @@
-// Card and player filters, small single-effect pieces 1 of 2 (a filter passed to an effect,
-// combat relationships, history this turn). One test per coverage reason this slice is measured on: the
+// Card and player filters (a filter passed to an effect,
+// combat relationships, history this turn). One test per coverage reason: the
 // form the server reads, or the exact reason that keeps it manual. Scripts are made-up cards in Forge's
 // syntax; no card names are branched on.
 
@@ -108,7 +108,7 @@ TEST(T8_066Filters, MoveCounterWithASelectorSourceStaysManual)
     EXPECT_TRUE(reasons.contains(QStringLiteral("targets:MoveCounter"))) << reasons.join(",").toStdString();
 }
 
-// Filter passed to an effect: Play casts a card chosen by ValidSA$, where the mana-value limit is an SVar. Since T8-600
+// Filter passed to an effect: Play casts a card chosen by ValidSA$, where the mana-value limit is an SVar. In addition,
 // the sum of a targeted spell's and a targeted permanent's mana value (Press the Enemy) is a computable limit.
 TEST(T8_066Filters, PlayValidSAWithASVarLimitOverTargetedValuesIsSupported)
 {

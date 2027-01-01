@@ -827,7 +827,7 @@ bool takesCountAmount(const QString &api, const QString &key)
            (api == QLatin1String("DealDamage") && key == QLatin1String("NumDmg")) ||
            (api == QLatin1String("Sacrifice") && key == QLatin1String("Amount")) ||
            (api == QLatin1String("Token") && key == QLatin1String("TokenAmount")) ||
-           // T5A-REPEATEACH-AMOUNTS: the same per-iteration count, read as a plain whole number by these links too
+           // The same per-iteration count, read as a plain whole number by these links too
            (api == QLatin1String("Draw") && key == QLatin1String("NumCards")) ||
            (api == QLatin1String("Mill") && key == QLatin1String("NumCards")) ||
            (api == QLatin1String("Discard") && key == QLatin1String("NumCards")) ||
@@ -844,7 +844,7 @@ bool takesCountAmount(const QString &api, const QString &key)
            (api == QLatin1String("Tap") && key == QLatin1String("ChoiceAmount"));
 }
 
-/// SELF-COUNT-CAP: `ChangeNum$ X` where X counts exactly the cards the link itself picks from: the count's
+/// `ChangeNum$ X` where X counts exactly the cards the link itself picks from: the count's
 /// zone is the link's `Origin$`, every type word is one of its `ChangeType$` alternatives, and the counted player is
 /// the link's `DefinedPlayer$ Remembered` (the pass player). The number is only a cap ("any number" is the rule
 /// text), and the chooser sees their own hand or graveyard, so the link is planned with no cap (`ChangeNum$ All`)
@@ -1516,7 +1516,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         "ClearRememberedBeforeLoop",
         // `NextTurnForEachPlayer$ True`: each pass's Effect starts on that player's next turn (checked below).
         "NextTurnForEachPlayer",
-        // M374: `Optional$ True` is the caster's one "may" before the passes (the resolver's generic prompt).
+        // `Optional$ True` is the caster's one "may" before the passes (the resolver's generic prompt).
         "Optional",
         // Forge's RepeatEachEffect reads neither: IsCurse is a marker on the card, PrecostDesc the cost's display text.
         "IsCurse", "PrecostDesc",
@@ -1534,7 +1534,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
         if (key == QLatin1String("OptionPrompt")) {
             continue; // the text of the optional question; the question itself is Optional/RepeatOptionalForEachPlayer
         }
-        // PER-API routing: the link's own target is picked in the zones the shared reader routes for RepeatEach.
+        // Per-API routing: the link's own target is picked in the zones the shared reader routes for RepeatEach.
         if (key == QLatin1String("TgtZone") && targetZonesSupported(link)) {
             continue;
         }
@@ -1952,7 +1952,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 // The caster joins the pass's remembered players; the pass forgets them at its end.
             } else if (overCards) {
                 // The remembered thing is a card: only its controller and "it deals the damage" are read.
-                // L1a: `UnlessPayer$ RememberedController` is the same player: the card's controller pays.
+                // `UnlessPayer$ RememberedController` is the same player: the card's controller pays.
                 const QString trimmed = value.trimmed();
                 const bool controllerForm = trimmed == QLatin1String("RememberedController") ||
                                             (plan.useImprinted && trimmed == QLatin1String("ImprintedController"));
@@ -2151,11 +2151,11 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 // A player pass frames a player, not a card set, so `ConditionDefined$ Remembered`
                 // counts the chain's own remembered cards (Rootweaver Druid gates its pick on the search's cards).
             } else if (passPlayerKey(sub, key) && isRememberedPlayerForm(value)) {
-                // J4c: a ChangeZone's `DefinedPlayer$ Remembered` / `Chooser$ Player.IsRemembered` is the iteration's
+                // A ChangeZone's `DefinedPlayer$ Remembered` / `Chooser$ Player.IsRemembered` is the iteration's
                 // player too: that player's zone, picked by them
                 // (a Token's TokenOwner$ is the iteration's player: the tokens are owned by that player)
-                // Q8a: and a body's `UnlessPayer$ Remembered` is the iteration's player: they pay or decline.
-                // T6u: `ChooseCard | Defined$ RememberedPlayer` is the iteration's player choosing (Noble Heritage).
+                // and a body's `UnlessPayer$ Remembered` is the iteration's player: they pay or decline.
+                // `ChooseCard | Defined$ RememberedPlayer` is the iteration's player choosing (Noble Heritage).
                 value = QString::fromLatin1(kRememberedPlayer);
             } else if (passPlayerKey(sub, key) && PlayerSpec::parse(value).kind == PlayerSpec::Kind::IsRemembered) {
                 // A remembered player kept to a base (`Player.Opponent+IsRemembered`): the pass frames its player
@@ -2203,7 +2203,7 @@ RepeatEachPlan RepeatEachPlan::parse(const ScriptAbility &link, const QMap<QStri
                 // planned, before an earlier link (`Poison`) gives them, and no check here sees that link.
                 r << QStringLiteral("repeat:%1.%2.expr").arg(sub.api, key);
             } else if (countsOwnCandidates(sub, key, value, svars)) {
-                // SELF-COUNT-CAP: the count is the size of this link's own candidate pool, so it only caps
+                // The count is the size of this link's own candidate pool, so it only caps
                 // the pick. The chooser sees their own zone: plan the link with no cap instead of baking a count of
                 // a hidden hand or graveyard.
                 value = QStringLiteral("All");

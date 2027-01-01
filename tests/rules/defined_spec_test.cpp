@@ -90,7 +90,7 @@ bool supported(const char *ability, const char *extra = "")
 }
 } // namespace
 
-// H10a: a Draw naming the chain's targeted player reads the same target the life links do.
+// A Draw naming the chain's targeted player reads the same target the life links do.
 TEST(DefinedSpecTest, TargetedPlayerDrawFollowsAnEarlierTarget)
 {
     EXPECT_TRUE(supported("GainLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ D",
@@ -119,7 +119,7 @@ TEST(DefinedSpecTest, ParentTargetPlayerNeedsALoneTargetingParent)
                     .contains(QStringLiteral("defined:LoseLife.ParentTarget")));
 }
 
-// H10a: DealDamage, Discard and Sacrifice read `ParentTarget` the same way, behind a lone targeting parent.
+// DealDamage, Discard and Sacrifice read `ParentTarget` the same way, behind a lone targeting parent.
 TEST(DefinedSpecTest, ParentTargetOnDealDamageDiscardSacrifice)
 {
     for (const char *api :
@@ -138,7 +138,7 @@ TEST(DefinedSpecTest, ParentTargetOnDealDamageDiscardSacrifice)
     }
 }
 
-// H10b DRAW-UPTO: `Upto$ True` on a Draw is read (the drawer picks 0..NumCards), also when it remembers the cards.
+// `Upto$ True` on a Draw is read (the drawer picks 0..NumCards), also when it remembers the cards.
 TEST(DefinedSpecTest, DrawUptoIsSupported)
 {
     EXPECT_TRUE(supported("Draw | Defined$ Player | NumCards$ 7 | Upto$ True | AILogic$ OptionalDraw"));
@@ -169,7 +169,7 @@ TEST(DefinedSpecTest, DiscardedTriggerNamesTheCardInTheGraveyard)
     EXPECT_TRUE(triggerReasons("Mode$ Discarded | ValidCard$ Card.YouCtrl",
                                "DB$ ChangeZone | Defined$ TriggeredCard | Origin$ Graveyard | Destination$ Hand")
                     .isEmpty());
-    // Origin$ Hand is not where the discarded card is: since #2547 a named card's origin list is read, and the move
+    // Origin$ Hand is not where the discarded card is: a named card's origin list is read, and the move
     // finds nothing in the hand and does nothing (as in Forge), so the line runs.
     EXPECT_EQ(triggerReasons("Mode$ Discarded | ValidCard$ Card.YouCtrl",
                              "DB$ ChangeZone | Defined$ TriggeredCard | Origin$ Hand | Destination$ Exile"),
@@ -600,7 +600,7 @@ TEST(DefinedSpecTest, ReflexiveTriggerCarriesTheParentTargetOnlyAfterATargetingL
     EXPECT_FALSE(card("Pump | Defined$ Self | NumAtt$ 1")); // nothing was targeted: the chain reads nothing
 }
 
-// P4a: a branch spliced in after a link (GenericChoice choice, RollDice result, Clash arm) reads `Defined$ Targeted`
+// A branch spliced in after a link (GenericChoice choice, RollDice result, Clash arm) reads `Defined$ Targeted`
 // from the targeted link before the branching link. Made-up scripts.
 TEST(DefinedSpecTest, GenericChoiceBranchReadsTheEarlierTarget)
 {
@@ -636,7 +636,7 @@ TEST(DefinedSpecTest, ClashArmReadsTheEarlierTarget)
     EXPECT_FALSE(supported("Draw | NumCards$ 1 | SubAbility$ Clash", arms));
 }
 
-// P4b: `Defined$ ValidGraveyard <selector>` names every matching graveyard card; only ChangeZone from a graveyard reads
+// `Defined$ ValidGraveyard <selector>` names every matching graveyard card; only ChangeZone from a graveyard reads
 // it.
 TEST(DefinedSpecTest, ValidGraveyardParsesAndIsReadByChangeZoneOnly)
 {
@@ -667,7 +667,7 @@ TEST(DefinedSpecTest, ChangeZoneValidGraveyardSupportCheck)
     EXPECT_FALSE(supported("Destroy | Defined$ ValidGraveyard Creature"));
 }
 
-// P4b: CopyPermanent `Defined$ Valid <selector>` copies every battlefield permanent the selector names.
+// CopyPermanent `Defined$ Valid <selector>` copies every battlefield permanent the selector names.
 TEST(DefinedSpecTest, CopyPermanentValidSelectorSupportCheck)
 {
     EXPECT_TRUE(supported("CopyPermanent | Defined$ Valid Creature.YouCtrl+token+ThisTurnEntered"));
@@ -679,13 +679,13 @@ TEST(DefinedSpecTest, CopyPermanentValidSelectorSupportCheck)
         reasonsOf("CopyPermanent | Defined$ Valid Creature.YouCtrl | TokenAttacking$ True | Controller$ Opponent")
             .contains("param:CopyPermanent.TokenAttacking"));
     EXPECT_FALSE(supported("CopyPermanent | Defined$ Valid Creature.YouCtrl | Controller$ Opponent"));
-    // The CopyPermanent handler copies the zone-scoped subjects too. Clone's Valid subject is read since #2222.
+    // The CopyPermanent handler copies the zone-scoped subjects too. Clone's Valid subject is read.
     EXPECT_TRUE(supported("CopyPermanent | Defined$ ValidExile Card.YouOwn"));
     EXPECT_TRUE(supported("CopyPermanent | Defined$ ValidGraveyard Creature"));
     EXPECT_FALSE(supported("CopyPermanent | Defined$ ValidSideboard Creature"));
     // The handler plans the host of the source's attachment.
     EXPECT_TRUE(supported("CopyPermanent | Defined$ Enchanted"));
-    // #2415 made Defined$ Imprinted supported (the handler copies the imprinted cards), and #2508 Sacrificed.
+    // Defined$ Imprinted is supported (the handler copies the imprinted cards), and so is Sacrificed.
     EXPECT_TRUE(supported("CopyPermanent | Defined$ Imprinted"));
     EXPECT_TRUE(supported("CopyPermanent | Defined$ Sacrificed"));
     EXPECT_TRUE(supported("Clone | Defined$ Valid Creature.YouCtrl"));

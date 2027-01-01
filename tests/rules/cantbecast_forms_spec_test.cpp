@@ -64,11 +64,11 @@ TEST(CantbecastFormsSpecTest, NotCastFromTheirHandIsRead)
 TEST(CantbecastFormsSpecTest, UnsupportedFormsStayManual)
 {
     // Only CantBeCast reads it, and only in a single clause.
-    // Card.!wasCastFromTheirHand reads under CantBeActivated and in multi-clause lists since CS4.
+    // Card.!wasCastFromTheirHand reads under CantBeActivated and in multi-clause lists.
     EXPECT_TRUE(reasonsOf("Mode$ CantBeActivated | ValidCard$ Card.!wasCastFromTheirHand").isEmpty());
     EXPECT_TRUE(reasonsOf("Mode$ CantBeCast | ValidCard$ Creature.!wasCastFromTheirHand,Artifact").isEmpty());
     EXPECT_FALSE(reasonsOf("Mode$ CantBeCast | ValidCard$ Card.NamedCardFoo | Caster$ Player.Opponent").isEmpty());
-    // Mana Maze reads since #2594 (played in cast_restrict_test); a reference nothing can answer is still manual.
+    // Mana Maze is read (played in cast_restrict_test); a reference nothing can answer is still manual.
     EXPECT_TRUE(reasonsOf("Mode$ CantBeCast | ValidCard$ Card.SharesColorWith LastCastThisTurn").isEmpty());
     EXPECT_FALSE(reasonsOf("Mode$ CantBeCast | ValidCard$ Card.SharesColorWith NoSuchReference").isEmpty());
     EXPECT_TRUE(reasonsOf("Mode$ CantBeCast | ValidCard$ Card | Caster$ Player.attackedBySourceThisCombat").isEmpty());

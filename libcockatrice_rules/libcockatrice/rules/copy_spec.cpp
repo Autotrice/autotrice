@@ -184,12 +184,12 @@ struct Parser
         static const QSet<QString> spell = {"TriggeredSpellAbility", "Targeted"};
         // Another spell or ability on a stack, a remembering, or the ability that spawned this link.
         static const QSet<QString> stack = {"TriggeredSourceSA", "Parent", "Remembered"};
-        // Q5a: a Clone names the card it copies from more places than a CopyPermanent does (cards an earlier link
+        // A Clone names the card it copies from more places than a CopyPermanent does (cards an earlier link
         // remembered, imprinted or chose), and never a batch (`TriggeredCards`).
         static const QSet<QString> clone = {"Self",        "Targeted",      "TriggeredCard", "TriggeredCardLKICopy",
                                             "Remembered",  "RememberedLKI", "Imprinted",     "ChosenCard",
                                             "TopOfLibrary"};
-        // T5A-COPY-SUBJECT: the subject forms the two APIs share (Enchanted, Exiled/ExiledWith, Valid <selector>
+        // The subject forms the two APIs share (Enchanted, Exiled/ExiledWith, Valid <selector>
         // and Triggered*LKICopy) are read through the shared DefinedSpec reader instead of one list per API. A
         // Valid selector's own unreadable parts are reported here for every API, the same reasons the support
         // check in effects/copy_permanent.cpp asks DefinedSpec for.
@@ -1156,7 +1156,7 @@ bool CopySpec::isSubjectForm(const QString &value)
     }
 }
 
-/// What the links after @p line (its `SubAbility$` chain) do with the cards it remembers. Q5b: counters put on the
+/// What the links after @p line (its `SubAbility$` chain) do with the cards it remembers. Counters put on the
 /// remembered tokens (`PutCounter | Defined$ Remembered`, the same shape a Token link's tail reads) are acted on by the
 /// server through a token group; the Cleanup that forgets is ignored; any other link naming them stays manual.
 enum class RememberedTail
@@ -1164,7 +1164,7 @@ enum class RememberedTail
     None,
     CountersOnly,
     /// A Goad / Animate link that names the tokens (`Defined$ Remembered`). The resolve pauses before it and
-    /// plans it in the resumed segment, once the tokens exist and are remembered (the Token link's TOKEN-MEMORY path).
+    /// plans it in the resumed segment, once the tokens exist and are remembered (the Token link's token memory path).
     Paused,
     Other
 };

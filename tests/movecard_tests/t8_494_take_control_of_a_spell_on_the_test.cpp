@@ -816,7 +816,7 @@ TEST_F(ControlSpellTest, ANewTargetOfAStolenSpellIsJudgedForTheNewController)
     EXPECT_EQ(arrowsFrom(players[0], bolt).first()->getTargetItem(), mine) << "the taker's own creature";
 }
 
-// #2906, CR 707.10 and 115.1: a copy of a spell stolen earlier in the same resolve is aimed for the new controller.
+// CR 707.10 and 115.1: a copy of a spell stolen earlier in the same resolve is aimed for the new controller.
 TEST_F(ControlSpellTest, ACopyOfAStolenSpellIsJudgedForTheNewController)
 {
     startGame();
@@ -871,7 +871,7 @@ TEST_F(ControlSpellTest, ASecondStealInTheSamePlanStartsFromTheFirst)
     EXPECT_TRUE(arrowsFrom(players[1], bolt).isEmpty());
 }
 
-// #2906, CR 115.1: a later link's "spell you control" is read after the steal, so the stolen spell is the taker's.
+// CR 115.1: a later link's "spell you control" is read after the steal, so the stolen spell is the taker's.
 TEST_F(ControlSpellTest, ACounterOfSpellsYouControlSeesTheSpellJustStolen)
 {
     startGame();

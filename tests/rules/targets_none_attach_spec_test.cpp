@@ -1,4 +1,4 @@
-// A1: targets:none in attach.cpp
+// Targets:none in attach.cpp
 // Scripts are made-up cards.
 
 #include <gtest/gtest.h>
@@ -33,7 +33,7 @@ TEST(TargetsNoneAttachSpecTest, AbilityNamingOnlyADefinedHostIsRead)
 
 TEST(TargetsNoneAttachSpecTest, PlayerHostIsReadWhenNoCardTargetCompetes)
 {
-    // `Defined$ You` names a player host: the attach handler puts the source on that player (ATTACH-PLAYER,
+    // `Defined$ You` names a player host: the attach handler puts the source on that player (
     // automated).
     EXPECT_TRUE(reasons("AB$ Attach | Cost$ 1 | Defined$ You").isEmpty());
     // A player host beside a card target that is not the object stays manual.

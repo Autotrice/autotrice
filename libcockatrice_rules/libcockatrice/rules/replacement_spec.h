@@ -136,9 +136,9 @@ struct ReplacementSpec
         /// the holder's roller may exchange one six-sided result with the holder's base power or base toughness. The
         /// server offers it where it rolls a RollDice link.
         RollDicePtExchangeLine,
-        DamageCounterRemovalLine, ///< F2-7: prevents damage to itself and loses +1/+1 counters (see
+        DamageCounterRemovalLine, ///< Prevents damage to itself and loses +1/+1 counters (see
                                   ///< DamageCounterRemoval)
-        /// F2-8: `Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ <SVar: DB$ Draw | NumCards$
+        /// `Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ <SVar: DB$ Draw | NumCards$
         /// N [| SubAbility$ DB$ LoseLife ...]>` (Thought Reflection, Teferi's Ageless Insight, Mr. Spock, Blood
         /// Scrivener, Bard style). Each draw is replaced individually (CR 121.6).
         DrawAmountLine,
@@ -165,19 +165,19 @@ struct ReplacementSpec
         /// until end of turn". The server reads it where Umbra armor is read (destructionSave): the Aura is sacrificed
         /// and the permanent gains the keyword, its damage stays marked.
         EnchantedDestroySacrificeLine,
-        /// C3a: `Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ <selector> | DamageTarget$ Self |
+        /// `Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ <selector> | DamageTarget$ Self |
         /// ReplaceWith$ <SVar: DB$ ReplaceEffect | VarName$ Affected | VarValue$ Self | VarType$ Card>` on a permanent
         /// (Empyrial Archangel, Palisade Giant, Ancient Adamantoise style "all damage that would be dealt to you
         /// [and other permanents you control] is dealt to CARDNAME instead"). The server redirects the damage it
         /// automates (combat and effect damage) to the holder; fights and mana-ability damage keep refusing.
         DamageRedirectLine,
-        /// C3b: `Event$ DamageDone | ValidTarget$ <player selector> | ReplaceWith$ <SVar: DB$ Mill | DB$ GainLife>`
+        /// `Event$ DamageDone | ValidTarget$ <player selector> | ReplaceWith$ <SVar: DB$ Mill | DB$ GainLife>`
         /// whose amount is `ReplaceCount$DamageAmount` ("prevent that damage and each opponent mills that many cards",
         /// Mindskinner, Angel of Suffering, Undead Alchemist, Purity style). `damageBody` says what it does. The
         /// server applies it to combat damage dealt to a player; effect damage and fights keep refusing while one is
         /// on the battlefield.
         DamageBodyLine,
-        /// S2a1: `Event$ Moved | [Origin$ ... |] [Destination$ ... |] ReplaceWith$ <SVar: DB$ ChangeZone | Defined$
+        /// `Event$ Moved | [Origin$ ... |] [Destination$ ... |] ReplaceWith$ <SVar: DB$ ChangeZone | Defined$
         /// ReplacedCard | Destination$ Exile/Library>` with only understood extras (`Hidden$`, `Origin$`, `Reveal$`,
         /// `Shuffle$`, `NoShuffle$`, `LibraryPosition$`) whose `moveBody` is supported. The card goes to that zone
         /// instead; moveVerdict applies it to automated and manual moves alike (a library destination says where).
@@ -186,7 +186,7 @@ struct ReplacementSpec
         /// Earth style "cards can't enter the battlefield"): the move can't happen while the selector matches. The
         /// server refuses automated moves into it (manual moves stay the player's, principle 1).
         MovePreventionLine,
-        /// S2a2: `Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | DayTime$ Neither | ReplaceWith$
+        /// `Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | DayTime$ Neither | ReplaceWith$
         /// <SVar: DB$ DayTime | Value$ Day|Night>` (Brimstone Vandal, Firmament Sage, The Celestus style): as the card
         /// enters, it becomes day (or night) if it is neither. The server keeps the day/night state.
         EnterDayTimeLine,
@@ -214,16 +214,16 @@ struct ReplacementSpec
         /// mana ability makes (Contamination, Mana Reflection, Nyxbloom Ancient, Quarum Trench Gnomes style). A body
         /// that needs a colour choice (`Any`, `Chosen`) or a filter the server can't judge stays Unsupported.
         ManaProduceLine,
-        /// S5c: `Event$ GameLoss | ActiveZones$ Battlefield | ValidPlayer$ <You|Opponent|Player> | Layer$ CantHappen`
+        /// `Event$ GameLoss | ActiveZones$ Battlefield | ValidPlayer$ <You|Opponent|Player> | Layer$ CantHappen`
         /// ("you can't lose the game", "your opponents can't lose the game"). The life-end handler leaves that player
         /// in the game when a `LosesGame` effect would make them lose. A `ValidLoseReason$` narrows it to one cause.
         GameLossShieldLine,
-        /// S5c: `Event$ GameWin | ActiveZones$ Battlefield | ValidPlayer$ <You|Opponent|Player> | Layer$ CantHappen`
+        /// `Event$ GameWin | ActiveZones$ Battlefield | ValidPlayer$ <You|Opponent|Player> | Layer$ CantHappen`
         /// ("you can't win the game", "your opponents can't win the game"). The life-end handler drops that player
         /// from the winners when a `WinsGame` effect would make them win, so the game does not end. A
         /// `ValidWinReason$` narrows it to one cause.
         GameWinShieldLine,
-        /// S5c: `Event$ LifeReduced | ActiveZones$ Battlefield | ValidPlayer$ You[.lifeGE<n>] | Result$ LT<m> |
+        /// `Event$ LifeReduced | ActiveZones$ Battlefield | ValidPlayer$ You[.lifeGE<n>] | Result$ LT<m> |
         /// IsDamage$ True | ReplaceWith$ ReduceLoss` where the body limits the loss to the player's life above a
         /// floor (Worship, Ali from Cairo, Elderscale Wurm, Angel of Grace). Applied by lifeReplace's loss path.
         LifeReducedLine,
@@ -359,7 +359,7 @@ struct ReplacementSpec
         QString checkSvar;          ///< ConditionSVar: the SVar whose expression is evaluated on entry
         QString counterType;        ///< Unconditional: it also enters with `counterCount` counters of this type
         int counterCount = 0;       ///< 0 when the line puts no counters
-        /// T6: `ValidCause$` alternatives of the Moved line (empty when it names none), judged by
+        /// `ValidCause$` alternatives of the Moved line (empty when it names none), judged by
         /// @ref ReplacementSpec::matchEnterCause. Set for a self enters-tapped line and for a global
         /// EntersTappedLine (parse stores it in the same field).
         QStringList causes;
@@ -401,7 +401,7 @@ struct ReplacementSpec
     } redirect;
 
     /**
-     * S2a1: a `Event$ Moved` line whose `ReplaceWith$` body sends the card to another zone instead:
+     * A `Event$ Moved` line whose `ReplaceWith$` body sends the card to another zone instead:
      * `DB$ ChangeZone | Defined$ ReplacedCard | Destination$ Exile|Library` with an optional `RememberChanged$`,
      * `Shuffle$`, `Reveal$`, `Hidden$`, `Origin$` and `LibraryPosition$`. The subject (`ValidCard$` / `ValidLKI$`) is
      * read like `redirect`'s. When supported() the kind is MoveBodyLine and moveVerdict sends the card to
@@ -465,7 +465,7 @@ struct ReplacementSpec
     /**
      * A "that many plus one / twice / half / one fewer counters are put on it instead" line for
      * counters placed on permanents or players. ValidCard$ (and an optional ValidCounterType$) is read, plus
-     * REPLACE-QW-2's `ValidPlayer$ You` (counters you get), `ValidSource$ You`/`Opponent` (counters you or an opponent
+     * `ValidPlayer$ You` (counters you get), `ValidSource$ You`/`Opponent` (counters you or an opponent
      * put) and `ValidObject$` (cards, a bare `You` for yourself, and `Player` for any player). Other players, other
      * sources, effect-zone Command lines and other amounts stay Unsupported. Which placements the line is about is in
      * @ref filters.
@@ -727,7 +727,7 @@ struct ReplacementSpec
         Prevention filter; ///< `filter.condition` holds an `IsPresent$` / `CheckSVar$` gate, measured by the server
     } damageAmount;
 
-    /// C3a: a `DamageRedirectLine`: the damage that matches `filter` is dealt to the holder instead. The filters
+    /// A `DamageRedirectLine`: the damage that matches `filter` is dealt to the holder instead. The filters
     /// (source, target, combat) are the Prevention ones read for a permanent's own line
     /// (`filter.permanentSupported()`).
     struct DamageRedirect
@@ -735,7 +735,7 @@ struct ReplacementSpec
         Prevention filter;
     } damageRedirect;
 
-    /// C3b: a `DamageBodyLine`. The body takes the damage that matches `filter` (a player victim) and replaces it.
+    /// A `DamageBodyLine`. The body takes the damage that matches `filter` (a player victim) and replaces it.
     struct DamageBody
     {
         enum Api
@@ -743,10 +743,10 @@ struct ReplacementSpec
             Mill,
             GainLife,
             PutCounter, ///< `DB$ PutCounter | Defined$ Self`: counters on the holder (Force Bubble, Nine Lives style)
-            /// S2b: `DB$ ReplaceEffect | VarName$ Affected | VarValue$ <where> | VarType$ Card|Player` or
+            /// `DB$ ReplaceEffect | VarName$ Affected | VarValue$ <where> | VarType$ Card|Player` or
             /// `DB$ ReplaceSplitDamage | DamageTarget$ <where>`: the damage is dealt to `redirectTo` instead.
             Redirect,
-            /// t5b: an ordinary handler chain (PutCounter/GainLife/Draw/Token/Dig/Mill links, followed through
+            /// An ordinary handler chain (PutCounter/GainLife/Draw/Token/Dig/Mill links, followed through
             /// `SubAbility$`) run by planReplacementBody. Its `ReplaceCount$DamageAmount` amounts are bound to the
             /// damage it replaces, and `Defined$ ReplacedTarget` / `ReplacedSourceController` name the damaged
             /// player / the controller of the damage's source.
@@ -758,7 +758,7 @@ struct ReplacementSpec
             You,       ///< `Defined$ You` (or omitted): the holder's controller
             Opponents, ///< `Defined$ Opponent`: each opponent of the holder's controller
         };
-        /// S2b: where a `Redirect` body sends the damage.
+        /// Where a `Redirect` body sends the damage.
         enum RedirectTo
         {
             Holder,           ///< `VarValue$ Self` / `EffectSource`: this permanent
@@ -771,7 +771,7 @@ struct ReplacementSpec
         Api api = Mill;
         Who who = Victim;
         RedirectTo redirectTo = Holder;
-        /// S2b: `ReplaceSplitDamage` sends at most this much (`Amount$`, default 1) and the rest is dealt normally;
+        /// `ReplaceSplitDamage` sends at most this much (`Amount$`, default 1) and the rest is dealt normally;
         /// 0 sends all of it.
         int split = 0;
         int multiplier = 1;  ///< `ReplaceCount$DamageAmount` (1) or `/Twice` (2)
@@ -785,7 +785,7 @@ struct ReplacementSpec
         Prevention filter;
     } damageBody;
 
-    /// F2-7: a `DamageCounterRemovalLine`: damage that would be dealt to the holder is prevented and it loses +1/+1
+    /// A `DamageCounterRemovalLine`: damage that would be dealt to the holder is prevented and it loses +1/+1
     /// counters, `count` of them or (`thatMany`) as many as the damage. Damage that can't be prevented is dealt and the
     /// counters go all the same (`AlwaysReplace$ True`). The line names no source and no other filter.
     struct DamageCounterRemoval
@@ -843,7 +843,7 @@ struct ReplacementSpec
     /// A `RepeatEventLine` makes its event happen this many times in a row (2: "twice instead").
     int repeatTimes = 1;
 
-    /// F2-8: a `DrawAmountLine` replaces a single draw of its controller with `numCards` draws (and `loseLife` life
+    /// A `DrawAmountLine` replaces a single draw of its controller with `numCards` draws (and `loseLife` life
     /// lost, for Blood Scrivener), gated by `notFirstInDrawStep` (Teferi's Ageless Insight, Bard, Archive) and
     /// `hellbent` (Blood Scrivener, Phial of Galadriel).
     struct DrawAmount
@@ -855,13 +855,13 @@ struct ReplacementSpec
         /// `FirstExtraCardDrawnThisTurn$ True`: only the first draw of the turn beyond the one its drawer's own draw
         /// step makes (Reed Richards, Smartest Man) is replaced.
         bool firstExtra = false;
-        /// t5b: `Prevent$ True`: the draw is skipped instead of drawn (numCards is then 0).
+        /// `Prevent$ True`: the draw is skipped instead of drawn (numCards is then 0).
         bool prevent = false;
         /// `Prevent$ True | Optional$ True`: the controller is asked whether to skip this draw.
         bool optional = false;
     } drawAmount;
 
-    /// C1-2: a `ReplaceWith$ <DB$ ...>` body on a Draw/DrawCards line that no other parser took. `kind` stays
+    /// A `ReplaceWith$ <DB$ ...>` body on a Draw/DrawCards line that no other parser took. `kind` stays
     /// `Unsupported` (everything that blocks on it keeps blocking); the planner reads this side field. Filled only when
     /// every parameter on the line is one the draw gate reads.
     struct RunChain
@@ -869,27 +869,27 @@ struct ReplacementSpec
         QString svar;          ///< the `ReplaceWith$` name
         ScriptAbility body;    ///< first link; `SubAbility$` is followed by the planner
         bool optional = false; ///< `Optional$ True`
-        /// C1-7: `OptionalDecider$` verbatim; empty is the replacing permanent's controller. Only `You` is automated.
+        /// `OptionalDecider$` verbatim; empty is the replacing permanent's controller. Only `You` is automated.
         QString optionalDecider;
-        /// C1-9: `NotFirstCardInDrawStep$ True`: the first card its drawer draws in their own draw step is not
+        /// `NotFirstCardInDrawStep$ True`: the first card its drawer draws in their own draw step is not
         /// replaced.
         bool notFirstInDrawStep = false;
-        /// C1-9: `CheckSVar$ X | SVarCompare$ LE<n>` with `X` = `Count$ValidHand Card.YouOwn`: the line applies only
+        /// `CheckSVar$ X | SVarCompare$ LE<n>` with `X` = `Count$ValidHand Card.YouOwn`: the line applies only
         /// while its controller has at most this many cards in hand (-1: no such check).
         int handMax = -1;
-        /// C1-9: `Number$` verbatim (`GE2` is the only value a draw body reads).
+        /// `Number$` verbatim (`GE2` is the only value a draw body reads).
         QString number;
-        /// T6: any other `IsPresent$` / `CheckSVar$` gate of the line (Archmage Ascension's "as long as CARDNAME has
+        /// Any other `IsPresent$` / `CheckSVar$` gate of the line (Archmage Ascension's "as long as CARDNAME has
         /// six or more quest counters"). The draw gate measures it against the holder's board before the line applies;
         /// an unmeasurable gate keeps the line manual.
         StaticCondition condition;
-        /// D3: the body ended with the self-exile tail (`ChangeZone | Defined$ Self | Origin$ Command | Destination$
+        /// The body ended with the self-exile tail (`ChangeZone | Defined$ Self | Origin$ Command | Destination$
         /// Exile`), which @ref body no longer follows: the Effect that holds the line is used up when the body runs.
         bool retiresEffect = false;
     };
     std::optional<RunChain> runChain;
 
-    /// C2a: an `Event$ Moved | Destination$ Battlefield | ReplaceWith$ <DB$ ChangeZone | Defined$ ReplacedCard |
+    /// An `Event$ Moved | Destination$ Battlefield | ReplaceWith$ <DB$ ChangeZone | Defined$ ReplacedCard |
     /// Destination$ Exile|Library>` line on a permanent (Containment Priest, "if a creature would enter and it wasn't
     /// cast, exile it instead"). `kind` stays `Unsupported`: the server does not apply the exile yet. It reads
     /// `validCard` only to tell a card the line certainly does not touch (the move then goes on) from one it might
@@ -1015,7 +1015,7 @@ struct ReplacementSpec
         bool anyPlayer = false; ///< no ValidPlayer$ (or Player): every player's pool, else only the holder's controller
     } loseManaConvert;
 
-    /// S5c: a `GameLossShieldLine`/`GameWinShieldLine`: who does not lose (or win) the game while the holder is
+    /// A `GameLossShieldLine`/`GameWinShieldLine`: who does not lose (or win) the game while the holder is
     /// active.
     struct GameEndShield
     {
@@ -1053,7 +1053,7 @@ struct ReplacementSpec
         }
     } gameLoss, gameWin;
 
-    /// S5c: a `LifeReducedLine`: a life loss is limited so the total does not drop below @ref floor.
+    /// A `LifeReducedLine`: a life loss is limited so the total does not drop below @ref floor.
     struct LifeReduced
     {
         bool present = false;
@@ -1080,7 +1080,7 @@ struct ReplacementSpec
         bool preventAll = false;
     } lifeReduced;
 
-    /// C1-9: a body that is itself `DB$ Draw | Defined$ <You / ReplacedPlayer / both> | NumCards$ <N or
+    /// A body that is itself `DB$ Draw | Defined$ <You / ReplacedPlayer / both> | NumCards$ <N or
     /// ReplaceCount$Number/Plus.N>`. The draw gate turns it into draws by other players instead of running a handler.
     struct DrawBody
     {
@@ -1094,7 +1094,7 @@ struct ReplacementSpec
 
     /// `EntersTappedLine`: which entering permanents enter tapped (read against the card carrying the line).
     ValidSelector entersTappedValid; ///< also the selector of an `EntersUntappedLine`
-    /// C2b (Archelos shape): `IsPresent$ Card.Self+tapped|untapped` on an `EntersTappedLine` / `EntersUntappedLine`:
+    /// Archelos shape: `IsPresent$ Card.Self+tapped|untapped` on an `EntersTappedLine` / `EntersUntappedLine`:
     /// the line applies only while the permanent carrying it is in that state.
     enum class HolderState
     {
@@ -1226,15 +1226,15 @@ struct ReplacementSpec
         /// True when the line names `ValidStepTurnToController$ You` (only the untap step is held). False for a bare
         /// `Layer$ CantHappen` line: the permanent also can't become untapped from an untap effect.
         bool stepOnly = true;
-        /// C4: the subject reads the Effect's remembered cards (`<selector>.IsRemembered`); only an Effect holds such a
+        /// The subject reads the Effect's remembered cards (`<selector>.IsRemembered`); only an Effect holds such a
         /// line (parseEffectUntapBlock), a permanent's own line never sets it.
         bool rememberedCards = false;
-        /// R1: an Effect's line whose subject names no remembered card holds every permanent its selector matches in
-        /// the Effect controller's own untap step (rememberedCards is false, activator true). C4:
+        /// An Effect's line whose subject names no remembered card holds every permanent its selector matches in
+        /// the Effect controller's own untap step (rememberedCards is false, activator true).
         /// `ValidStepTurnToController$ Player.Activator`: the step held is the one of the Effect's controller
         /// ("doesn't untap during your next untap step"), not of the card's controller.
         bool activator = false;
-        /// S5c: `ValidStepTurnToController$ Player.IsRemembered`: the step held is the one of the player the Effect
+        /// `ValidStepTurnToController$ Player.IsRemembered`: the step held is the one of the player the Effect
         /// remembers (Blinding Beam: "creatures don't untap during target player's next untap step").
         bool rememberedPlayer = false;
     } untapBlock;
@@ -1249,7 +1249,7 @@ struct ReplacementSpec
         bool untapIfRemoved = false; ///< it untaps when at least one counter came off
     } untapCounter;
 
-    /// C4: reads an `Event$ Untap` line held by an Effect: `ValidCard$ <selector>.IsRemembered |
+    /// Reads an `Event$ Untap` line held by an Effect: `ValidCard$ <selector>.IsRemembered |
     /// ValidStepTurnToController$ You|Player.Activator | Layer$ CantHappen`. False for any other shape (a permanent's
     /// own line goes through parse()).
     static bool parseEffectUntapBlock(const ScriptAbility &line, UntapBlock &out);
@@ -1322,7 +1322,7 @@ struct ReplacementSpec
     } counterGrant;
 
     /**
-     * S5a: the follow-up a `DB$ PreventDamage` shield runs once it actually prevented damage. `PreventionSubAbility$`
+     * The follow-up a `DB$ PreventDamage` shield runs once it actually prevented damage. `PreventionSubAbility$`
      * names a body read with `ShieldEffectTarget$` as its subject and `PreventedDamage` as its amount; only the
      * bodies the server can run are read here, so the shield is never automated with its follow-up dropped.
      */
@@ -1388,7 +1388,7 @@ struct ReplacementSpec
     /// GameWin must move it out of this set in the same change.
     static const QSet<QString> &inertEvents();
 
-    /// C1-2: true only if `runChain` is set, the server runs a body for the line's event (a draw or damage) and
+    /// True only if `runChain` is set, the server runs a body for the line's event (a draw or damage) and
     /// every link of the body (followed through `SubAbility$`) has an API on the allow-list. The allow-list is keyed by
     /// event (one row per event, not one reader per SVar name).
     [[nodiscard]] bool bodySupported(const CardFace &face) const;
@@ -1413,10 +1413,10 @@ struct ReplacementSpec
     /// True when @p face is an Aura carrying the applied @ref EnchantedDestroySacrificeLine: the server sacrifices it
     /// instead of destroying what it enchants, which gains indestructible until end of turn.
     static bool hasEnchantedDestroySacrifice(const CardFace &face);
-    /// F2-6: true for any `Event$ Moved` line into the battlefield whose body is `DB$ Untap`, whether or not `parse`
+    /// True for any `Event$ Moved` line into the battlefield whose body is `DB$ Untap`, whether or not `parse`
     /// supports it (an `IsPresent$` or `ValidCause$` form is not). The server leaves taps manual while one exists.
     static bool isEntersUntappedShape(const CardFace &face, const ScriptAbility &line);
-    /// T6: judges a Moved line's `ValidCause$` from what the server knows of the move: @p fromZone is the Forge
+    /// Judges a Moved line's `ValidCause$` from what the server knows of the move: @p fromZone is the Forge
     /// origin zone, @p cardIsLand whether the entering card is a land, and @p causeControllerIsHolder whether the
     /// spell or land play was controlled by the line holder's controller. Yes/No when the cause is readable; Unknown
     /// for causes the server does not track (`MayPlaySource`: played through a may-play effect, other cause nouns),

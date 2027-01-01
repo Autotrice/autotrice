@@ -94,7 +94,8 @@ TEST(DefplayerSelectorFormsTest, PlayerPropertyKeepsItsBase)
 
 TEST(DefplayerSelectorFormsTest, UnknownPropertiesStayUnsupported)
 {
-    // #2147 reads withMostType<Type> and a counted controls<Type>_EQ<n>; an _EQX count (an SVar) stays unsupported.
+    // The server reads withMostType<Type> and a counted controls<Type>_EQ<n>; an _EQX count (an SVar) stays
+    // unsupported.
     for (const char *form : {"Player.attackedBySourceThisCombat", "Player.Opponent+wasDealtDamageThisGameBy Self",
                              "Opponent.controlsElf_EQX"}) {
         EXPECT_EQ(kindOf(form), PlayerSpec::Kind::Unsupported) << form;

@@ -325,7 +325,7 @@ public:
             return QStringLiteral("%1 with a target is not resolved by the server yet").arg(link.api);
         }
         // The cards to manifest are chosen from a hand (`Choices$ ... | ChoiceZone$ Hand`).
-        // Only a plain Manifest of the caster's own hand is read (CHOICE-ZONE below); any other form is refused,
+        // Only a plain Manifest of the caster's own hand is read (ChoiceZone$ below); any other form is refused,
         // since taking the top of the library instead would manifest a different card.
         const bool fromHand =
             rules::ManifestLinkSpec(link).hasChoices() || rules::ManifestLinkSpec(link).hasChoiceZone();

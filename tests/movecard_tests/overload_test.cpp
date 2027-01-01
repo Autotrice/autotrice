@@ -1,5 +1,5 @@
 /** @file overload_test.cpp
- *  @brief Tests for KW-OVERLOAD (CR 702.96): `K:Overload:<cost>` is an alternative cost the payer picks with alt_cost;
+ *  @brief Tests for overload (CR 702.96): `K:Overload:<cost>` is an alternative cost the payer picks with alt_cost;
  *         the spell remembers it was overloaded and resolves its "each" text with no targets. Real Forge scripts are
  *         read from FORGE_CARDSFOLDER.
  *  @ingroup Tests

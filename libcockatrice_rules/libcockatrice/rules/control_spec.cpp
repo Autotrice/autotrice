@@ -67,7 +67,7 @@ bool isCardRef(const QString &v)
         QStringLiteral("ChosenCard"),
         QStringLiteral("CorrectedSelf"),
         QStringLiteral("Imprinted"),
-        // T6u: the card that granted a granted ability; the shared Defined reader names it on the ability token,
+        // The card that granted a granted ability; the shared Defined reader names it on the ability token,
         // and nobody on a printed ability (like Enchanted/Equipped when the source isn't attached).
         QStringLiteral("OriginalHost"),
     };
@@ -138,7 +138,7 @@ void readValidTgts(const ScriptAbility &line,
         s.opponentOnly = playerTargets.players == TargetSpec::OpponentsOnly;
         return;
     }
-    // J5c: a target is judged with the source's combat entry (cardTargetLegality fills the relations), so the
+    // A target is judged with the source's combat entry (cardTargetLegality fills the relations), so the
     // combat-reference forms are readable. An ability whose cost sacrifices its source has no entry to read at
     // resolve, so it keeps the old refusal (the same guard as script_support's ValidTgts check).
     const QString cost = line.param(QStringLiteral("Cost"));
@@ -244,7 +244,7 @@ ControlSpec parseGainControl(const ScriptAbility &line,
                        QStringLiteral("TargetingPlayerControls"), QStringLiteral("RememberControlled"),
                        // The arrow reader takes one target per player (readLinkTargets).
                        QStringLiteral("TargetsForEachPlayer"),
-                       // M374: the resolver's generic "may" asks the caster before the link runs (True only).
+                       // The resolver's generic "may" asks the caster before the link runs (True only).
                        QStringLiteral("Optional")},
                       s);
     if (line.has(QStringLiteral("Optional")) &&
@@ -253,7 +253,7 @@ ControlSpec parseGainControl(const ScriptAbility &line,
     }
     readValidTgts(line, s, allowX, svars);
     if (s.targetsPlayer && line.has(QStringLiteral("TargetingPlayer"))) {
-        // S1a2: another player picking a target player is a different choice; the server reads card targets only.
+        // Another player picking a target player is a different choice; the server reads card targets only.
         addReason(s, QStringLiteral("shape:playerTargetWithTargetingPlayer"));
     }
     readTargetCounts(line, s, svars);
@@ -289,7 +289,7 @@ ControlSpec parseGainControl(const ScriptAbility &line,
     if (s.targetsPlayer) {
         // `Defined$ Self | ValidTgts$ Opponent`: the target player is handed the card.
         if (s.defined.isEmpty()) {
-            // S1a2: with no Defined$, Forge acts on the effect's own permanent, as it does with no target at all.
+            // With no Defined$, Forge acts on the effect's own permanent, as it does with no target at all.
             s.defined = QStringLiteral("Self");
         }
         if (line.has(QStringLiteral("NewController"))) {
@@ -305,7 +305,7 @@ ControlSpec parseGainControl(const ScriptAbility &line,
             addReason(s, QStringLiteral("shape:targetAndDefined"));
         }
     } else if (s.validTgts.isEmpty() && s.defined.isEmpty()) {
-        // A1: with neither ValidTgts$ nor Defined$, Forge acts on the effect's own permanent (Defined$ Self).
+        // With neither ValidTgts$ nor Defined$, Forge acts on the effect's own permanent (Defined$ Self).
         s.defined = QStringLiteral("Self");
     }
     if (s.validTgts.isEmpty() && (s.targetMin >= 0 || s.targetMax >= 0)) {
@@ -314,7 +314,7 @@ ControlSpec parseGainControl(const ScriptAbility &line,
     return s;
 }
 
-/// GAINCONTROL-MASS: `GainControl | AllValid$ <selector>` with no target and no Defined$: the caster takes every
+/// `GainControl | AllValid$ <selector>` with no target and no Defined$: the caster takes every
 /// matching permanent on the battlefield now, for good, `LoseControl$ EOT`, or while its source stays (`LeavesPlay` /
 /// `LoseControl` / `Untap`), optionally untapped and with `AddKWs$` (Insurrection, Mob Rule). `NewController$` is one
 /// player (You by default; a player read from a target only beside this link's own player target); a condition, a
@@ -337,7 +337,7 @@ ControlSpec parseGainControlMassTake(const ScriptAbility &line)
     for (const QString &u : s.allSelector.unsupported) {
         addReason(s, QStringLiteral("valid:") + u);
     }
-    // M2-2: `ValidTgts$ Player|Opponent | AllValid$ Creature.TargetedPlayerCtrl`: the caster takes every match that the
+    // `ValidTgts$ Player|Opponent | AllValid$ Creature.TargetedPlayerCtrl`: the caster takes every match that the
     // targeted player controls. Only a plain player target can name that player; any other target stays manual.
     readValidTgts(line, s);
     if (line.has(QStringLiteral("ValidTgts")) && !s.targetsPlayer) {

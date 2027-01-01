@@ -1,5 +1,5 @@
 /** @file duration_effects_test.cpp
- *  @brief D2 DURATION-EFFECTS: effect statics and gained control record how long they last as one
+ *  @brief Duration effects: effect statics and gained control record how long they last as one
  * serverrules::Duration. Pins when each kind ends (turn end, a player's turn beginning, end of combat, the end of a
  * player's next turn), in a 3-player game, with an extra combat, for delayed triggers and emblems, through undo, and
  * when the player the effect is waiting for has left the game (CR 800.4m). Made-up cards.

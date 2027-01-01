@@ -83,7 +83,7 @@ TEST(RepeatTargeted, SmokeSpiritsAidTargetKeysOnTheLoop)
 TEST(RepeatTargeted, TargetedPlayerLoopsStayManual)
 {
     // Will of the Abzan: TargetedPlayer iterates players and stays refused. (Kaboom! and Soulfire Eruption, whose
-    // targets are players, planeswalkers and creatures in one list, are read as one pass per chosen target: t8-1033.)
+    // targets are players, planeswalkers and creatures in one list, are read as one pass per chosen target.)
     EXPECT_TRUE(reasonsOf("SP$ RepeatEach | ValidTgts$ Player,Planeswalker | TargetMin$ 0 | TargetMax$ 2 | "
                           "RepeatTargeted$ Targeted | RepeatSubAbility$ DBPump",
                           kPump)

@@ -1,5 +1,5 @@
 /** @file targets_many_test.cpp
- *  @brief Tests for TARGETS-MANY: TargetMin$/TargetMax$ that are amounts worked out when the spell resolves
+ *  @brief Tests for many targets: TargetMin$/TargetMax$ that are amounts worked out when the spell resolves
  *         (Count$Kicked, Count$TimesKicked, X), including a link that works out to no targets. The spells are real Forge
  *         scripts (FORGE_CARDSFOLDER; skipped when unset); the permanents are made up.
  *  @ingroup Tests

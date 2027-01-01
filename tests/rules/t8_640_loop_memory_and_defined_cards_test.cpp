@@ -1,4 +1,4 @@
-// t8-640 loop memory and defined cards: `ClearRememberedBeforeLoop$ True` on a RepeatEach over players. A pass over
+// `ClearRememberedBeforeLoop$ True` on a RepeatEach over players. A pass over
 // players frames its own player as the remembered one, so the cleared set is never read by the body. Scripts are
 // made-up Forge syntax.
 

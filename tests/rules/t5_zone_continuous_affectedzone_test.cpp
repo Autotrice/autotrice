@@ -1,4 +1,4 @@
-// t5a-zone-continuous-affectedzone: Continuous AffectedZone$ Stack / Graveyard / Hand / All. The zone reason names
+// Continuous AffectedZone$ Stack / Graveyard / Hand / All. The zone reason names
 // only zones that no reader on the line walks: a zone reader that owns the line reports its own refusal (an unread
 // keyword, a parameter it cannot take) instead of a second, generic zone tag. Scripts are made-up cards.
 
@@ -116,7 +116,7 @@ TEST(T5ZoneContinuousAffectedZoneTest, AllWithPtOutsideTheBattlefieldStaysManual
 
 TEST(T5ZoneContinuousAffectedZoneTest, EffectZoneAllColourStaticIsReadOnlyOnItsOwnCard)
 {
-    // Read since #3484 (Fallaji Wayfarer): the card has the colour in every zone.
+    // Fallaji Wayfarer: the card has the colour in every zone.
     const QStringList own = vetoOf(QStringLiteral(
         "Mode$ Continuous | Affected$ Card.Self | CharacteristicDefining$ False | EffectZone$ All | SetColor$ All"));
     EXPECT_TRUE(own.isEmpty()) << own.join(',').toStdString();

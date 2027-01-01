@@ -281,8 +281,7 @@ TEST_F(SetStateTest, SupportCheck)
     }
     EXPECT_FALSE(
         checkAbilityLink(ScriptAbility::parse("DB$ SetState | Defined$ TriggeredCard | Mode$ Transform")).isEmpty());
-    // CONDITION-GATE measures a battlefield ConditionPresent$; a gate on another zone stays manual.
-    // A ConditionPresent$ gate on another zone is measured since H8.
+    // A battlefield ConditionPresent$ is measured, and so is a ConditionPresent$ gate on another zone.
     EXPECT_TRUE(
         checkAbilityLink(
             ScriptAbility::parse("DB$ SetState | Mode$ Transform | ConditionPresent$ Card | ConditionZone$ Graveyard"))

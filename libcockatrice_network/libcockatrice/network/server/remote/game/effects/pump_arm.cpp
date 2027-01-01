@@ -206,7 +206,7 @@ QString planPumpArm(PlanArmContext &arm,
                                  ? serverrules::Duration{.kind = serverrules::Duration::Kind::Perpetual}
                                  : serverrules::Duration::permanent();
         } else if (duration == QLatin1String("UntilHostLeavesPlayOrEOT")) {
-            // W24: lapses at end of turn (not permanent), or sooner when the source leaves the battlefield.
+            // Lapses at end of turn (not permanent), or sooner when the source leaves the battlefield.
             if (!sourcePermanent || !handlerContext.game) {
                 return QStringLiteral("this pump lasts only while its source does; apply it by hand");
             }
@@ -273,7 +273,7 @@ QString planPumpArm(PlanArmContext &arm,
         } else if (zone == QLatin1String("Stack")) {
             pumpZones.append(QLatin1String(ZoneNames::STACK));
         } else if (zone == QLatin1String("All")) {
-            // M5c: every zone a card can be pumped in, each once.
+            // Every zone a card can be pumped in, each once.
             for (const char *every : {ZoneNames::TABLE, ZoneNames::HAND, ZoneNames::GRAVE, ZoneNames::EXILE,
                                       ZoneNames::DECK, ZoneNames::STACK, ZoneNames::COMMAND}) {
                 if (!pumpZones.contains(QLatin1String(every))) {
@@ -301,7 +301,7 @@ QString planPumpArm(PlanArmContext &arm,
         // A card the earlier link is putting onto the battlefield is still in its old zone while this plans.
         const bool offTable = zone && zone->getName() != QLatin1String(ZoneNames::TABLE) &&
                               !arm.remembered.enteringBattlefield.contains(subject);
-        // M5c: a card on the stack is followed like a perpetual one (it becomes a permanent), but the buff still
+        // A card on the stack is followed like a perpetual one (it becomes a permanent), but the buff still
         // lapses at end of turn unless the duration says otherwise.
         const bool onStack = offTable && zone->getName() == QLatin1String(ZoneNames::STACK) &&
                              proto.duration.kind == serverrules::Duration::Kind::EndOfTurn;
@@ -627,7 +627,7 @@ QString planPumpArm(PlanArmContext &arm,
                         facts.isRemembered = arm.remembered.cards.contains(each);
                     }
                     if (zoneName == QLatin1String(ZoneNames::TABLE) && caster && caster->getGame()) {
-                        // Q1c: `blockingSource` / `blockedBySource` read the source's combat entry.
+                        // `blockingSource` / `blockedBySource` read the source's combat entry.
                         serverrules::fillCombatRelations(facts, each, sourcePermanent, nullptr,
                                                          caster->getGame()->getCombat(), caster, &arm.remembered.cards);
                     }
@@ -752,7 +752,7 @@ void executePumpStep(Server_Game *game, const Step &step, QList<ResolveUndoStep>
     if (!step.buffs.isEmpty()) {
         effecthandlers::addEotBuffsWithUndo(game, step.buffs, recordSteps);
         if (step.amount != 0) {
-            // One duty per pumped permanent, kept by Server_Game (as TOKEN-ATEOT's are); undo drops it.
+            // One duty per pumped permanent, kept by Server_Game (as a token's end-step duties are); undo drops it.
             QSet<std::pair<int, int>> seen;
             for (const EndOfTurnBuff &buff : step.buffs) {
                 Server_Player *owner = findLivePlayer(game, buff.targetPlayerId);

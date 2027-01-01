@@ -670,7 +670,7 @@ TEST_F(DelayedTriggerTest, ChangesZoneSupportCheck)
     };
     EXPECT_TRUE(parse("Self").reasons.contains("delayed:ChangesZone.ValidCard"));
     EXPECT_TRUE(parse("FromGrave").supported()) << parse("FromGrave").reasons.join(",").toStdString();
-    // #2411 made `Origin$ Any` supported (the offer matches the remembered card at either end of the move); a zone the
+    // `Origin$ Any` is supported (the offer matches the remembered card at either end of the move); a zone the
     // server does not track the remembered card in stays manual.
     EXPECT_TRUE(parse("FromAny").supported()) << parse("FromAny").reasons.join(",").toStdString();
     EXPECT_TRUE(parse("FromLibrary").reasons.contains("delayed:ChangesZone.Origin"));
@@ -840,7 +840,7 @@ TEST_F(DelayedTriggerTest, ConditionOnTheChainsRememberedCardsRegistersOnlyWhenS
     GameEventStorage ges;
     ASSERT_EQ(resolve(players[0], spell, ges), Response::RespOk) << refusalOf(ges).toStdString();
     ASSERT_EQ(game->getEffectStatics().size(), 1) << "a card was put in hand: the trigger is registered";
-    // Since #2898 it carries what the chain remembered, for an Execute$ that reads it (Illusionist's Gambit). This one
+    // It carries what the chain remembered, for an Execute$ that reads it (Illusionist's Gambit). This one
     // doesn't, so it still works once the bear has left the hand, and leaves the bear alone.
     ASSERT_EQ(game->getEffectStatics()[0].remembered.size(), 1);
     EXPECT_EQ(game->getEffectStatics()[0].remembered[0].card, bear);

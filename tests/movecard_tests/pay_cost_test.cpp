@@ -778,7 +778,7 @@ TEST_F(PayCostTest, RefusedWithoutAutomation)
     EXPECT_EQ(pay(players[0], bolt, ges).code, Response::RespFunctionNotAllowed);
 }
 
-// MANA-COST-PICK on an activated ability: `ExileFromHand<1/Card>` asks which card, exiles it, and undo returns it.
+// A cost pick on an activated ability: `ExileFromHand<1/Card>` asks which card, exiles it, and undo returns it.
 TEST_F(PayCostTest, ExileFromHandAsAnAbilityCostAsksAndUndoReturnsTheCard)
 {
     startGame();
@@ -810,7 +810,7 @@ TEST_F(PayCostTest, ExileFromHandAsAnAbilityCostAsksAndUndoReturnsTheCard)
     EXPECT_EQ(zone(p, ZoneNames::EXILE)->getCard(giant->getId()), nullptr);
 }
 
-// MANA-COST-PICK on an activated ability: `tapXType<2/Creature>` asks for two permanents, taps them, and undo untaps.
+// A cost pick on an activated ability: `tapXType<2/Creature>` asks for two permanents, taps them, and undo untaps.
 TEST_F(PayCostTest, TapXTypeTwoAsAnAbilityCostAsksForTwoAndUndoUntapsThem)
 {
     startGame();
