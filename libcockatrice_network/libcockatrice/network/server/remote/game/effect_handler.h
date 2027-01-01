@@ -472,15 +472,17 @@ struct EffectPlanContext
     resolvearms::ArmLink *arm = nullptr; ///< set only while an arm handler plans a built-in link
 };
 
-/// One board change a handler planned. Runs after every link of the chain has been planned.
 /// Who puts counters and with what, as the counter lines read it. @p placer: the player who puts them (null: the
 /// permanent's controller). @p ability: the spell or ability on the stack that puts them (null: none does).
+/// @p trigger: a triggered ability that never goes on the stack puts them (renown, backup); its keyword.
 struct CounterCause
 {
     const Server_Player *placer = nullptr;
     const Server_Card *ability = nullptr;
+    std::optional<QString> trigger;
 };
 
+/// One board change a handler planned. Runs after every link of the chain has been planned.
 class PlannedEffect
 {
 public:
@@ -1121,6 +1123,15 @@ int addCounters(GameEventStorage &ges,
                 bool asItEnters = true,
                 bool byGameRule = false,
                 bool amountReplaced = false);
+
+/// addCounters() for the counter @p counterId @p card already has, for a counter with no name or a second one of a
+/// name: the same gate and replacements, put by its id. Returns how many landed.
+int addCountersById(GameEventStorage &ges,
+                    Server_Player *controller,
+                    Server_Card *card,
+                    int counterId,
+                    int delta,
+                    const CounterCause &cause);
 
 /// B7: takes @p amount counters of @p counterType off @p card, which is in @p zone (held by @p controller), the
 /// mirror of addCounters. At most what the card holds comes off; returns how many did (0 for @p amount <= 0, a kind

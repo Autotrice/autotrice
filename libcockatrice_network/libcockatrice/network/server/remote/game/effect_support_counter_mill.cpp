@@ -218,7 +218,12 @@ rules::Match placementMatch(const rules::CardScriptLibrary &library,
     if (placement.source) {
         event.sourceIsYou = yesOrNo(placement.source == p);
     }
-    fillCause(library, placement.ability, event);
+    if (placement.trigger) {
+        event.cause = rules::LineEvent::Cause::Trigger;
+        event.triggerKeyword = *placement.trigger;
+    } else {
+        fillCause(library, placement.ability, event);
+    }
     if (placement.player) {
         event.subject = rules::LineEvent::Subject::Player;
         event.subjectIsYours = yesOrNo(placement.player == p);

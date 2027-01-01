@@ -4817,9 +4817,12 @@ QString CombatResolver::deal(Server_Player *dealer,
             if (renown > 0 && heroTable) {
                 const QString kind = QStringLiteral("P1P1");
                 const QList<Server_Player *> livePlayers = serverrules::livePlayers(game);
-                if (const Server_Card *replacer = effectsupport::counterBlocker(
-                        library, livePlayers,
-                        effectsupport::CounterPlacement::onCard(hero, controller, kind, controller))) {
+                // Renown is a triggered ability (CR 702.112a), though it never goes on the stack here.
+                const CounterCause cause{controller, nullptr, QStringLiteral("Renown")};
+                effectsupport::CounterPlacement placement =
+                    effectsupport::CounterPlacement::onCard(hero, controller, kind, controller);
+                placement.trigger = cause.trigger;
+                if (const Server_Card *replacer = effectsupport::counterBlocker(library, livePlayers, placement)) {
                     const QString why = QStringLiteral("%1 changes how counters are put; renown is left to the players")
                                             .arg(nameOf(replacer));
                     gaplog::refuseResolve(game, nameOf(replacer), QStringLiteral("Renown"), why,
@@ -4828,8 +4831,8 @@ QString CombatResolver::deal(Server_Player *dealer,
                 } else {
                     // addCounters applies the counter replacements. The creature becomes renowned whether or not
                     // any counters land: both are the same ability's instructions (CR 702.112a).
-                    effecthandlers::addCounters(ges, controller, heroTable, hero, kind, renown, {controller},
-                                                &record.steps, false);
+                    effecthandlers::addCounters(ges, controller, heroTable, hero, kind, renown, cause, &record.steps,
+                                                false);
                     hero->setRenowned(true);
                     ResolveUndoStep renownStep;
                     renownStep.kind = ResolveUndoStep::Renowned;

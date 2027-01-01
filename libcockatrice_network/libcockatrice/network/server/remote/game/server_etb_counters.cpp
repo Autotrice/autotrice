@@ -530,7 +530,8 @@ void applyBackupCounters(Server_Game *game,
     // The counters are put as the creature enters, so the permanents entering with it do not change how many land
     // (CR 614.12), except the target's own lines.
     const QString type = QStringLiteral("+1/+1");
-    effecthandlers::addCounters(ges, targetController, table, target, type, count, {controller}, &record.steps);
+    effecthandlers::addCounters(ges, targetController, table, target, type, count,
+                                {controller, nullptr, QStringLiteral("Backup")}, &record.steps);
 }
 
 namespace effecthandlers

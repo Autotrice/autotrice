@@ -151,17 +151,8 @@ public:
                                                           {caster, cause.ability}, nullptr, false);
                     } else {
                         // A counter with no name, or a second one of a name, is put by its id.
-                        const int added = addedCounters(library, players, card, pick.controller, it.key(), caster);
-                        if (added <= 0) {
-                            continue;
-                        }
-                        Command_SetCardCounter cmd;
-                        cmd.set_zone(ZoneNames::TABLE);
-                        cmd.set_card_id(card->getId());
-                        cmd.set_counter_id(it.key());
-                        cmd.set_counter_value(before + added);
-                        ResponseContainer rc(0);
-                        pick.controller->cmdSetCardCounter(cmd, rc, ges);
+                        (void)effecthandlers::addCountersById(ges, pick.controller, card, it.key(), 1,
+                                                              {caster, cause.ability});
                     }
                     const int after = card->getCounter(it.key());
                     if (after != before) {
