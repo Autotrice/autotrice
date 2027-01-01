@@ -875,8 +875,8 @@ public:
         const QString originName = effectsupport::forgeZone(originZone);
         // A battlefield card an earlier link sends to this link's origin zone is still on the battlefield while the
         // chain is planned, so a scan of that zone can't see it. It comes back as a new object (CR 400.7) that later
-        // links would have to act on: that stays manual.
-        if (!fromBattlefield && ctx.leavingDestination) {
+        // links would have to act on: that stays manual. A remembered card is followed by the IsRemembered pool.
+        if (!fromBattlefield && ctx.leavingDestination && !valid.contains(QLatin1String("IsRemembered"))) {
             for (Server_Player *each : ctx.players) {
                 Server_CardZone *table = each ? each->getZones().value(ZoneNames::TABLE) : nullptr;
                 for (Server_Card *onBoard : table ? table->getCards() : QList<Server_Card *>()) {
@@ -1182,6 +1182,10 @@ public:
                 }
                 if (fromBattlefield && ctx.markLeaving) {
                     ctx.markLeaving(card, cardDestination);
+                }
+                if (!fromBattlefield && cardDestination == QLatin1String(ZoneNames::TABLE) && ctx.unmarkLeaving &&
+                    ctx.leaving(card)) {
+                    ctx.unmarkLeaving(card); // returned by this link: a new object the later links act on
                 }
                 moves.append(
                     {p, owner, card, card, cardDestination == destination ? QString() : cardDestination, cardX});

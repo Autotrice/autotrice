@@ -321,6 +321,8 @@ struct EffectPlanContext
     /// Where a leaving card goes (ZoneNames), or empty when no link planned a zone move for it. A card an earlier
     /// link sends away is skipped by a later link that would move it from the battlefield (CR 608.2c, 400.7).
     std::function<QString(const Server_Card *)> leavingDestination;
+    /// Forgets a leaving mark: an earlier link returned the card, so it is a new object (CR 400.7) later links may move.
+    std::function<void(const Server_Card *)> unmarkLeaving;
     std::function<void(const Server_Card *, const QString &destination)>
         markLeaving; ///< records that this link does so
     /// A card an earlier link of this resolve exiles from a graveyard. Kept apart from isLeaving: such a card may still

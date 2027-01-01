@@ -83,6 +83,12 @@ const char *kScripts[][2] = {
                     "SVar:DBBack:DB$ ChangeZoneAll | ChangeType$ Creature | Origin$ Exile | "
                     "Destination$ Battlefield | SubAbility$ DBSac\n"
                     "SVar:DBSac:DB$ SacrificeAll | ValidCards$ Creature\n"},
+    {"multiremember", "Name:Test Exile Remember Sacrifice\nManaCost:3 W B\nTypes:Sorcery\n"
+                      "A:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Battlefield | Destination$ Exile | "
+                      "RememberChanged$ True | SubAbility$ DBBack\n"
+                      "SVar:DBBack:DB$ ChangeZoneAll | ChangeType$ Card.IsRemembered | Origin$ Exile | "
+                      "Destination$ Battlefield | SubAbility$ DBSac\n"
+                      "SVar:DBSac:DB$ SacrificeAll | ValidCards$ Creature\n"},
     {"multisplit", "Name:Test Exile Then Sacrifice\nManaCost:3 W B\nTypes:Sorcery\n"
                    "A:SP$ ChangeZoneAll | ChangeType$ Creature | Origin$ Battlefield | Destination$ Exile | "
                    "SubAbility$ DBSecond\n"
@@ -108,7 +114,7 @@ std::string makeDeck(bool alternateTitles)
     for (const char *name :
          {"Test Replenish", "Test Exile Graves", "Test Bounce All", "Test Sacrifice All", "Test Sacrifice Yours",
           "Test Rise", "Test Aura", "Mystery Card", "Test Multi Exile", "Test Exile Then Sacrifice",
-          "Test Exile Then Bounce", "Test Exile Return Sacrifice", "Test Enchantment Bear"}) {
+          "Test Exile Then Bounce", "Test Exile Return Sacrifice", "Test Exile Remember Sacrifice", "Test Enchantment Bear"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 12; ++i) {
@@ -643,6 +649,21 @@ TEST_F(ZoneAllTest, ExileReturnThenSacrificeAllDoesNotHideTheReturnedCard)
               Response::RespContextError);
     EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Enchantment Bear"), 1);
     EXPECT_EQ(count(players[1], ZoneNames::EXILE), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::GRAVE), 0);
+}
+
+// The return follows the remembered card, so the returned object is a new one (CR 400.7) and the sacrifice takes it.
+TEST_F(ZoneAllTest, ExileRememberedReturnThenSacrificeAllSacrificesTheReturnedCard)
+{
+    startGame();
+    put(players[1], "Test Enchantment Bear", ZoneNames::TABLE);
+    ASSERT_EQ(resolve(players[0], put(players[0], "Test Exile Remember Sacrifice", ZoneNames::STACK)),
+              Response::RespOk);
+    EXPECT_EQ(count(players[1], ZoneNames::TABLE), 0);
+    EXPECT_EQ(count(players[1], ZoneNames::EXILE), 0);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::GRAVE, "Test Enchantment Bear"), 1);
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(countNamed(players[1], ZoneNames::TABLE, "Test Enchantment Bear"), 1);
     EXPECT_EQ(count(players[1], ZoneNames::GRAVE), 0);
 }
 

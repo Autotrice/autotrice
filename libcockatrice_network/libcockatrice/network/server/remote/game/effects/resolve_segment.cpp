@@ -305,6 +305,10 @@ QString runResolveSegment(SegmentContext &seg,
     };
     handlerContext.isLeaving = [&leaving](const Server_Card *c) { return leaving.contains(c); };
     handlerContext.leavingDestination = [&leavingTo](const Server_Card *c) { return leavingTo.value(c); };
+    handlerContext.unmarkLeaving = [&leaving, &leavingTo](const Server_Card *c) {
+        leaving.remove(c);
+        leavingTo.remove(c);
+    };
     handlerContext.markLeaving = [&leaving, &leavingTo](const Server_Card *c, const QString &destination) {
         leaving.insert(c);
         leavingTo.insert(c, destination);
