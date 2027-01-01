@@ -30,13 +30,11 @@ const QSet<QString> kUnsupportedApis = {
     "ExchangeControlVariant",
     "GainOwnership",
     "FlipOntoBattlefield",
-    "HealDamage",
     "Heist",
     "Intensify",
     "LosePerpetual",
     "MultiplePiles",
     "OpenAttraction",
-    "Regeneration",
     "RemoveFromGame",
     "RemoveFromMatch",
     "RunChaos",
@@ -44,10 +42,11 @@ const QSet<QString> kUnsupportedApis = {
     "Subgame",
 };
 
-/// The bodies of a replacement effect's `ReplaceWith$`. They aren't effects, so they have no registry entry:
-/// replacement_spec.cpp reads them.
-const QSet<QString> kReplacementBodyApis = {"ReplaceCounter", "ReplaceDamage",      "ReplaceEffect",
-                                            "ReplaceMana",    "ReplaceSplitDamage", "ReplaceToken"};
+/// APIs that appear only as the bodies of a replacement effect's `ReplaceWith$`. They aren't effects, so they
+/// have no registry entry: replacement_spec.cpp reads them (HealDamage and Regeneration as `DB` bodies).
+const QSet<QString> kReplacementBodyApis = {"HealDamage",   "Regeneration",       "ReplaceCounter", "ReplaceDamage",
+                                            "ReplaceEffect", "ReplaceMana",       "ReplaceSplitDamage",
+                                            "ReplaceToken"};
 
 class ForgeGuard : public ::testing::Test
 {

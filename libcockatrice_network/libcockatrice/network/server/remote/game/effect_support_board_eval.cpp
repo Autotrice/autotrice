@@ -626,7 +626,7 @@ rules::BoardView boardFor(const EffectPlanContext &ctx,
     if (ctx.isLeaving) {
         for (Server_Player *player : ctx.players) {
             for (const Server_Card *card : serverrules::permanentsOf(player)) {
-                if (!ctx.isLeaving(card)) {
+                if (!ctx.leaving(card)) {
                     continue;
                 }
                 const QString to = ctx.leavingDestination ? ctx.leavingDestination(card) : QString();

@@ -747,7 +747,7 @@ public:
                 effectsupport::turnFaceUpBlocked(ctx.game, *ctx.library, card, controller)) {
                 return QStringLiteral("%1 can't be turned face up right now").arg(nameOf(card));
             }
-            if (!controller || (ctx.isLeaving && ctx.isLeaving(card))) {
+            if (!controller || (ctx.leaving(card))) {
                 return QStringLiteral("%1 is leaving the battlefield; turn it over by hand").arg(nameOf(card));
             }
             // A `Mode$ ...CantTransform` static keeps the permanent on the face it shows.
@@ -1237,7 +1237,7 @@ private:
         if (!card || !table || table->getName() != ZoneNames::TABLE) {
             return QStringLiteral("UnlockDoor needs a permanent on the battlefield as its target");
         }
-        if (ctx.isLeaving && ctx.isLeaving(card)) {
+        if (ctx.leaving(card)) {
             return QStringLiteral("%1 is leaving the battlefield; change its doors by hand").arg(nameOf(card));
         }
         if (card->getFaceDown() || !card->getCopyOf().isEmpty() || !card->getTokenScript().isEmpty()) {

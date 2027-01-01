@@ -333,7 +333,7 @@ private:
                 return refuse(ctx, link.api,
                               QStringLiteral("the creature that blocks is not on the battlefield; do it by hand"));
             }
-            if (ctx.isLeaving && ctx.isLeaving(blocker.card)) {
+            if (ctx.leaving(blocker.card)) {
                 return refuse(ctx, link.api,
                               QStringLiteral("%1 is leaving the battlefield; do it by hand").arg(nameOf(blocker.card)));
             }

@@ -387,11 +387,8 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
     auto &dealExcessToPlayer = damage.dealExcessToPlayer;
     auto &damageUnpreventable = damage.damageUnpreventable;
     auto &retiredEffects = damage.retiredEffects;
-    auto &effectRefusal = damage.effectRefusal;
-    const bool bodyFirst = damage.bodyFirst;
     const bool planPreventionStopped = deps.planPreventionStopped;
     bool rememberRedirectedExcess = false;
-    auto linkRetired = [&damage]() { return damage.linkRetired(); };
     // Damage: creatures are marked (and, below, destroyed when it is lethal), planeswalkers and battles lose
     // their one loyalty or defense counter. Nothing in the chain moves the damaged cards before the end.
     // @p source: the permanent a link's DamageSource$ names, whose own keywords change the damage (null: the
@@ -404,29 +401,9 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
                              const rules::CardFacts *lastKnown = nullptr) {
         return damage.damageRefusal(source, sourceMine, damageApi, lastKnown);
     };
-    auto preventedByEffect = [&](Server_Player *victim, Server_Card *victimCard, int amount) {
-        return damage.preventedByEffect(victim, victimCard, amount);
-    };
-    auto replacedByPermanents = [&](Server_Player *victim, Server_Card *victimCard, int amount, bool keepShield = false,
-                                    const QList<int> *stepRetired = nullptr) {
-        return damage.replacedByPermanents(victim, victimCard, amount, keepShield, stepRetired);
-    };
     auto divideAmong = [&](const QList<Target> &hit, int total, const QString &what, QList<int> &split,
                            Server_Player *responder = nullptr,
                            int minEach = 1) { return damage.divideAmong(hit, total, what, split, responder, minEach); };
-    // T8-543: a player's share of the damage, as poison counters for Infect (CR 120.3a) or as life loss. Every step
-    // is its own undo entry.
-    auto applyPlayerDamage = [&](const QList<Server_Player *> &to, int hurt) -> QString {
-        return damage.applyPlayerDamage(to, hurt);
-    };
-    // C3a: "damage that would be dealt to you is dealt to CARDNAME instead" is applied before anything else on the
-    // victim; the holder then takes it like any other damage to a permanent.
-    // RX3: a once-only Effect line that sent the damage elsewhere is used up in these steps; the damage is dealt to
-    // the card or player it names (what else changes it there was ruled out by damageRedirect).
-    auto useUpEffect = [&](int effectId) { damage.useUpEffect(effectId); };
-    auto dealRedirected = [&](const effectsupport::DamageRedirect &redirect, int amount) {
-        return damage.dealRedirected(redirect, amount);
-    };
     auto damageCard = [&](Server_Card *permanent, Server_Player *battlefield, int amount) {
         return damage.damageCard(permanent, battlefield, amount);
     };
@@ -536,86 +513,7 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
     }
     amount += drawnThisPass;
     auto damagePlayers = [&](const QList<Server_Player *> &affected, int hurtAmount) {
-        for (const Server_Player *p : affected) {
-            if (!p->hasLifeCounter()) {
-                return QStringLiteral("%1 has no life counter").arg(QString::fromStdString(p->getUserInfo()->name()));
-            }
-        }
-        // T8-543: Infect deals damage to a player as poison counters instead of life loss (CR 120.3a);
-        // Wither leaves a player's damage alone.
-        QList<Server_Player *> hurtNow;
-        for (Server_Player *p : affected) {
-            if (const QString refused = damage.hitRefusal(p, nullptr, hurtAmount); !refused.isEmpty()) {
-                return refused;
-            }
-            if (bodyFirst) {
-                // S2b: the permanent-held redirect body replaces this damage (the gate was skipped for it).
-                effecthandlers::DamageRedirectBodyPlan body = effecthandlers::planDamageRedirectBody(
-                    game, library, players, handlerContext, effectDamageSource, effectDamageSourceController, p,
-                    nullptr, hurtAmount, false, effectDamageSource, linkRetired(), damageUnpreventable);
-                if (!body.refusal.isEmpty()) {
-                    return body.refusal;
-                }
-                if (body.applied && rememberAmountLink) {
-                    return QStringLiteral("a redirect body replaces this damage, so the damage dealt cannot be "
-                                          "remembered; resolve it by hand");
-                }
-                if (body.applied) {
-                    for (const std::shared_ptr<PlannedEffect> &effect : body.effects) {
-                        Step step{Step::Handler, {}, 0};
-                        step.effect = effect;
-                        steps.append(step);
-                    }
-                    useUpEffect(body.retireEffectId);
-                    if (const int rest = hurtAmount - body.redirected; rest > 0) {
-                        const QString reason = applyPlayerDamage({p}, rest);
-                        if (!reason.isEmpty()) {
-                            return reason;
-                        }
-                    }
-                    continue;
-                }
-                // No body matches this damage: it is dealt like any other. The gate stays skipped only
-                // because the board-wide body line it would block is not this event's replacer.
-            }
-            const effectsupport::DamageRedirect redirect =
-                effectsupport::damageRedirect(game, library, effectDamageSource, effectDamageSourceController, p,
-                                              nullptr, hurtAmount, false, linkRetired());
-            if (!redirect.refusal.isEmpty()) {
-                return redirect.refusal;
-            }
-            if (redirect.applies()) {
-                const QString reason = dealRedirected(redirect, hurtAmount);
-                if (!reason.isEmpty()) {
-                    return reason;
-                }
-                continue;
-            }
-            // FX-PREVENT: a resolved Effect that prevents all of this damage.
-            if (preventedByEffect(p, nullptr, hurtAmount)) {
-                if (!effectRefusal.isEmpty()) {
-                    return effectRefusal;
-                }
-                continue;
-            }
-            const int replaced = replacedByPermanents(p, nullptr, hurtAmount, false);
-            if (replaced <= 0) {
-                continue;
-            }
-            const int rest = replaced; // the player's shield was used with the other lines
-            if (rest == hurtAmount) {
-                hurtNow.append(p);
-            } else if (rest > 0) {
-                const QString reason = applyPlayerDamage({p}, rest);
-                if (!reason.isEmpty()) {
-                    return reason;
-                }
-            }
-        }
-        if (hurtNow.isEmpty()) {
-            return QString();
-        }
-        return applyPlayerDamage(hurtNow, hurtAmount);
+        return damage.damagePlayers(affected, hurtAmount, &handlerContext);
     };
     dealExcessToPlayer = [&](Server_Player *victim, int hurtAmount) { return damagePlayers({victim}, hurtAmount); };
     QString reason;
@@ -766,42 +664,9 @@ std::optional<QString> planDealDamageArm(PlanArmContext &arm,
                     return deps.halted() ? prompts.refusal : reason;
                 }
             } else if (split[i] > 0) {
-                if (!hit[i].player->hasLifeCounter()) {
-                    return QStringLiteral("%1 has no life counter").arg(hit[i].player->getPlayerName());
-                }
-                if (const QString refused = damage.hitRefusal(hit[i].player, nullptr, split[i]); !refused.isEmpty()) {
-                    return refused;
-                }
-                const effectsupport::DamageRedirect redirect =
-                    effectsupport::damageRedirect(game, library, effectDamageSource, effectDamageSourceController,
-                                                  hit[i].player, nullptr, split[i], false, linkRetired());
-                if (!redirect.refusal.isEmpty()) {
-                    return redirect.refusal;
-                }
-                if (redirect.applies()) {
-                    reason = dealRedirected(redirect, split[i]);
-                    if (!reason.isEmpty()) {
-                        return deps.halted() ? prompts.refusal : reason;
-                    }
-                    continue;
-                }
-                if (preventedByEffect(hit[i].player, nullptr, split[i])) {
-                    if (!effectRefusal.isEmpty()) {
-                        return effectRefusal;
-                    }
-                    continue;
-                }
-                const int replaced = replacedByPermanents(hit[i].player, nullptr, split[i], false);
-                if (replaced <= 0) {
-                    continue;
-                }
-                const int rest = replaced; // the player's shield was used with the other lines
-                if (rest <= 0) {
-                    continue;
-                }
-                const QString reason = applyPlayerDamage({hit[i].player}, rest);
+                reason = damagePlayers({hit[i].player}, split[i]);
                 if (!reason.isEmpty()) {
-                    return reason;
+                    return deps.halted() ? prompts.refusal : reason;
                 }
             }
         }

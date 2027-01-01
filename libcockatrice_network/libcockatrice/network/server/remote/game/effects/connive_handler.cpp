@@ -565,7 +565,7 @@ public:
                 if (named[i].controller != controller) {
                     return refuseMany(QStringLiteral("they have different controllers"));
                 }
-                if (ctx.isLeaving && ctx.isLeaving(named[i].card)) {
+                if (ctx.leaving(named[i].card)) {
                     return refuseMany(QStringLiteral("%1 is leaving the battlefield").arg(nameOf(named[i].card)));
                 }
                 rest.append(named[i].card->getId());
@@ -582,7 +582,7 @@ public:
         if (!controller || (!recruit && !subject)) {
             return QStringLiteral("the conniving creature is not on the battlefield; resolve it by hand");
         }
-        if (!recruit && ctx.isLeaving && ctx.isLeaving(subject)) {
+        if (!recruit && ctx.leaving(subject)) {
             return QStringLiteral("%1 is leaving the battlefield; connive by hand").arg(nameOf(subject));
         }
         if (!recruit && ctx.library) {

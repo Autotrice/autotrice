@@ -113,7 +113,7 @@ public:
         const bool lastsWithSource =
             rules::ExchangeTextBoxLinkSpec(link).duration().trimmed() == QLatin1String("AsLongAsInPlay");
         Server_Card *source = ctx.sourcePermanent;
-        if (lastsWithSource && (!serverrules::onBattlefield(source) || (ctx.isLeaving && ctx.isLeaving(source)))) {
+        if (lastsWithSource && (!serverrules::onBattlefield(source) || (ctx.leaving(source)))) {
             return {}; // the source left already: "for as long as" it remains is over
         }
         if (legal[0]->getFaceDown() || legal[1]->getFaceDown()) {

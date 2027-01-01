@@ -140,7 +140,7 @@ public:
         if (amount <= 0) {
             return {}; // endures 0: nothing happens
         }
-        const bool onTable = !(ctx.isLeaving && ctx.isLeaving(subject));
+        const bool onTable = !(ctx.leaving(subject));
         // The token side, planned the way Amass plans its Army.
         const rules::ScriptAbility tokenLink =
             rules::LinkBuilder::db("Token").param("TokenScript", kSpiritScript).param("TokenAmount", "1").build();
@@ -178,19 +178,12 @@ public:
         }
         bool token = false;
         if (counterWhy.isEmpty() && tokenWhy.isEmpty()) {
-            PromptSpec prompt;
-            prompt.kind = PromptSpec::PickMode;
-            prompt.responderId = controller->getPlayerId();
-            prompt.min = 1;
-            prompt.max = 1;
-            prompt.text = QStringLiteral("%1 endures %2").arg(nameOf(subject)).arg(amount);
-            PromptOption counter;
-            counter.key = QStringLiteral("counters");
-            counter.label = QStringLiteral("Put %1 +1/+1 counter(s) on %2").arg(amount).arg(nameOf(subject));
-            PromptOption spirit;
-            spirit.key = QStringLiteral("token");
-            spirit.label = QStringLiteral("Create a %1/%1 white Spirit creature token").arg(amount);
-            prompt.options = {counter, spirit};
+            const PromptSpec prompt =
+                twoOptionPrompt(PromptSpec::PickMode, controller->getPlayerId(),
+                                QStringLiteral("%1 endures %2").arg(nameOf(subject)).arg(amount),
+                                QStringLiteral("counters"), QStringLiteral("token"),
+                                QStringLiteral("Put %1 +1/+1 counter(s) on %2").arg(amount).arg(nameOf(subject)),
+                                QStringLiteral("Create a %1/%1 white Spirit creature token").arg(amount));
             QStringList keys;
             if (!ctx.ask(prompt, keys)) {
                 return {}; // the resolver reports the question

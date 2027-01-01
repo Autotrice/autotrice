@@ -10,6 +10,7 @@
 #include "../effect_support_replacement_gates.h"
 #include "resolve_internal.h"
 
+#include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/link_specs/fight_link_spec.h>
 #include <libcockatrice/rules/link_specs/resolve_segment_link_spec.h>
@@ -305,6 +306,10 @@ QString runResolveSegment(SegmentContext &seg,
     };
     handlerContext.isLeaving = [&leaving](const Server_Card *c) { return leaving.contains(c); };
     handlerContext.leavingDestination = [&leavingTo](const Server_Card *c) { return leavingTo.value(c); };
+    handlerContext.unmarkLeaving = [&leaving, &leavingTo](const Server_Card *c) {
+        leaving.remove(c);
+        leavingTo.remove(c);
+    };
     handlerContext.markLeaving = [&leaving, &leavingTo](const Server_Card *c, const QString &destination) {
         leaving.insert(c);
         leavingTo.insert(c, destination);
@@ -2371,12 +2376,8 @@ QString runResolveSegment(SegmentContext &seg,
             if (!caster) {
                 return QStringLiteral("no player can answer this \"you may\"; resolve it by hand");
             }
-            PromptSpec may;
-            may.kind = PromptSpec::Confirm;
-            may.responderId = caster->getPlayerId();
-            may.text = QStringLiteral("Do you want to %1?").arg(desc.isEmpty() ? api : desc);
-            may.options = {{QStringLiteral("yes"), QStringLiteral("Yes")},
-                           {QStringLiteral("no"), QStringLiteral("No")}};
+            const PromptSpec may = confirmPrompt(caster->getPlayerId(),
+                                                 QStringLiteral("Do you want to %1?").arg(desc.isEmpty() ? api : desc));
             QStringList mayKeys;
             if (!ask(may, mayKeys)) {
                 return prompts.refusal; // the question is open: the resolve is planned again with the answer
@@ -3770,9 +3771,8 @@ QString runResolveSegment(SegmentContext &seg,
             preMovedFromLib.append(snapPreCard(game, c));
         }
     }
-    const QSet<int> blessingBefore = game->getCitysBlessingHolders();
     if (spellAscends && !fizzled) {
-        game->setCitysBlessing(caster->getPlayerId(), true, ges);
+        game->grantDesignation(Command_SetDesignation::CITYS_BLESSING, caster->getPlayerId(), ges, &record.steps);
     }
     // The LeaveBattlefield step, also run by an unprompted sacrifice when its turn comes (F1-4).
     *leaveRunner = [&](const Step &plannedLeave) {
@@ -4674,12 +4674,7 @@ QString runResolveSegment(SegmentContext &seg,
     } else {
         record.offeredTokens = effectsupport::offerDamage(game, damageEvents, ges);
     }
-    serverrules::checkPermanentAscend(game, library, ges);
-    for (int pid : game->getCitysBlessingHolders()) {
-        if (!blessingBefore.contains(pid) && !record.citysBlessingGrantedTo.contains(pid)) {
-            record.citysBlessingGrantedTo.append(pid);
-        }
-    }
+    serverrules::checkPermanentAscend(game, library, ges); // records its grants in record.steps (UndoStepsScope)
 
     if (!seg.isResume && resolvedLimitCardId >= 0 && !fizzled) {
         Server_Player *holder = findLivePlayer(game, resolvedLimitPlayerId);

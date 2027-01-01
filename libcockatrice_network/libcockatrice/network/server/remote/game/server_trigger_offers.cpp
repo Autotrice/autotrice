@@ -4294,7 +4294,6 @@ void Server_Game::runStaticOffers(GameEventStorage &ges, bool joinCause)
             }
             all.offeredTokens.append(record.offeredTokens);
             all.resolvedLimitUses.append(record.resolvedLimitUses);
-            all.citysBlessingGrantedTo.append(record.citysBlessingGrantedTo);
             {
                 ResolveRecord own = record;
                 own.kind = ResolveRecord::Spell;

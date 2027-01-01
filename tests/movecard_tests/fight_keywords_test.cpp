@@ -34,6 +34,7 @@
 #include <libcockatrice/protocol/pb/serverinfo_user.pb.h>
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/turn_history.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -285,6 +286,17 @@ protected:
     static bool onTable(Server_Player *player, const Server_Card *card)
     {
         return zone(player, ZoneNames::TABLE)->getCards().contains(const_cast<Server_Card *>(card));
+    }
+
+    /// The controller the turn's damage record names for the damage @p source dealt; -1 without such a record.
+    int recordedController(const Server_Card *source)
+    {
+        for (const rules::TurnDamageEvent &event : game->getTurnHistory()->damageEvents) {
+            if (event.source.first == source->getSerial()) {
+                return event.sourceControllerId;
+            }
+        }
+        return -1;
     }
 
     /// Casts Test Duel (players[0]) at @p a and @p b and resolves it.
@@ -811,6 +823,23 @@ TEST_F(FightKeywordsTest, MixedEachDamageSpendsTheShieldOnThePreventableHitAndJu
     EXPECT_EQ(phantom->getDamage(), 3) << "the brute's damage can't be prevented";
     EXPECT_EQ(plusCounters(phantom), 8) << "the counter line applies to it";
     EXPECT_EQ(shields(), 0) << "the bear's damage was prevented by the shield counter";
+}
+
+// #4840: -1/-1 counters are damage the creature deals, not the spell that made it fight.
+TEST_F(FightKeywordsTest, WitherAndInfectDamageIsRecordedForTheFighterAndItsController)
+{
+    startGame();
+    Server_Card *golem = put(players[0], "Test Golem");
+    for (const char *name : {"Test Blight", "Test Phyrex"}) {
+        Server_Card *horror = put(players[1], name);
+        GameEventStorage ges;
+        ASSERT_EQ(duel(golem, horror, ges), Response::RespOk) << refusalOf(ges).toStdString();
+        EXPECT_GT(minusCounters(golem), 0);
+        EXPECT_EQ(recordedController(horror), players[1]->getPlayerId()) << name;
+        GameEventStorage undo;
+        ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+        EXPECT_EQ(minusCounters(golem), 0) << name;
+    }
 }
 
 } // namespace

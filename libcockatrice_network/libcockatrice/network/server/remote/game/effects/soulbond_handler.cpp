@@ -175,7 +175,7 @@ public:
             }
         }
         if (partner == source || !serverrules::onBattlefield(partner) || partner->getZone() != source->getZone() ||
-            (ctx.isLeaving && ctx.isLeaving(partner))) {
+            (ctx.leaving(partner))) {
             return {}; // the partner left or changed controller
         }
         const int partnerState = pairable(*ctx.library, partner);

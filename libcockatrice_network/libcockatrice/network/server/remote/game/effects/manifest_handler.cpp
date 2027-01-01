@@ -586,7 +586,7 @@ public:
             }
             // Already a permanent: nothing to manifest. A permanent an earlier link of this resolve exiles is not one
             // by the time this link runs (t8-954: exile it face down, then cloak it).
-            if (card->getZone()->getName() == QLatin1String(ZoneNames::TABLE) && !ctx.leaving(card)) {
+            if (ctx.staysOnBattlefield(card)) {
                 continue;
             }
             picked.append(card);
