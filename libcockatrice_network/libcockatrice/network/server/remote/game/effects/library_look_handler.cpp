@@ -38,6 +38,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effect_limits.h>
 #include <libcockatrice/rules/effect_registry.h>
 #include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/link_specs/library_look_link_spec.h>
@@ -66,7 +67,7 @@ namespace
 const QString kFamily = QStringLiteral("LibraryLook");
 
 /// The most cards one look covers (design approach, principle 8); the support check keeps larger ones manual.
-constexpr int kMaxLook = 20;
+using rules::kMaxLook;
 
 QString keyOf(const Server_Card *card)
 {

@@ -6,6 +6,7 @@
 #include "../effect_support_utils.h"
 #include "resolve_internal.h"
 
+#include <libcockatrice/rules/effect_limits.h>
 #include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/link_specs/guarded_effect_link_spec.h>
 #include <libcockatrice/rules/link_specs/link_expand_link_spec.h>
@@ -1444,7 +1445,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             guardedBranch = guardedBranch && guardedeffect::canGuardArm(sideLink, &linkSvars, memoryReadable);
         }
         QString nextName = rules::ExpandLinkSpec(link).subAbility().trimmed();
-        for (int hops = 0; hops < 16 && guardedBranch && !nextName.isEmpty(); ++hops) {
+        for (int hops = 0; hops < rules::kMaxSubAbilityHops && guardedBranch && !nextName.isEmpty(); ++hops) {
             const rules::ScriptAbility later = rules::ScriptAbility::parse(expandFace->svars.value(nextName));
             guardedBranch = later.isValid() && (rules::linkfacts::Writes::isNeutral(later.api) ||
                                                 rules::linkfacts::Writes::isImprintedRest(later));
@@ -1456,7 +1457,7 @@ void expandLink(ExpansionState &state, const rules::ScriptAbility &rawLink, int 
             if (!guardedBranch) {
                 QList<rules::ScriptAbility> after;
                 QString afterName = rules::ExpandLinkSpec(link).subAbility().trimmed();
-                for (int hops = 0; hops < 16 && !afterName.isEmpty(); ++hops) {
+                for (int hops = 0; hops < rules::kMaxSubAbilityHops && !afterName.isEmpty(); ++hops) {
                     const rules::ScriptAbility later = rules::ScriptAbility::parse(expandFace->svars.value(afterName));
                     if (!later.isValid()) {
                         break;

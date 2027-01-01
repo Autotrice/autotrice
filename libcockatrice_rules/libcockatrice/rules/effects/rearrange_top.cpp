@@ -20,6 +20,7 @@
 #include "../check_context.h"
 #include "../count_expr.h"
 #include "../defined_spec.h"
+#include "../effect_limits.h"
 #include "../effect_registry.h"
 #include "../refusal_reason.h"
 #include "../target_spec.h"
@@ -30,9 +31,6 @@ namespace rules
 
 namespace
 {
-
-/// The most cards one look may cover (design approach, principle 8); a larger N stays manual.
-constexpr int kMaxRearrange = 20;
 
 QStringList checkRearrange(const ScriptAbility &ability, bool playerChosen, const QMap<QString, QString> *svars)
 {

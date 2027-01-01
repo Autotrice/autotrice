@@ -34,6 +34,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
+#include <libcockatrice/rules/effect_limits.h>
 #include <libcockatrice/rules/gap_report.h>
 #include <libcockatrice/rules/link_specs/reveal_look_link_spec.h>
 #include <libcockatrice/rules/player_spec.h>
@@ -51,7 +52,7 @@ namespace
 {
 
 const QString kFamily = QStringLiteral("RevealLook");
-constexpr int kMaxRearrange = 20;
+using rules::kMaxRearrange;
 constexpr int kRankKeyStride = 100000; // card ids are per player
 constexpr int kMaxRank = 1000000;
 
