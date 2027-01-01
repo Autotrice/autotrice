@@ -4,6 +4,7 @@
  *  @ingroup Tests
  */
 
+#include "game/effects/damage_planner.h"
 #include "game/game_config.h"
 #include "game/server_arrow.h"
 #include "game/server_card.h"
@@ -140,6 +141,7 @@ const char *kScripts[][2] = {
               "| ActiveZones$ Battlefield | ValidTarget$ Card.Self | ReplaceWith$ Counters | PreventionEffect$ True "
               "| Description$ x\nSVar:Counters:DB$ PutCounter | Defined$ ReplacedTarget | CounterType$ P1P1 "
               "| CounterNum$ X\nSVar:X:ReplaceCount$DamageAmount\n"},
+    {"brute", "Name:Test Brute\nManaCost:2 R\nTypes:Creature Avatar\nPT:3/3\nS:Mode$ CantPreventDamage | ValidSource$ Card.Self\n"},
     {"torture", "Name:Test Torture\nManaCost:2 R\nTypes:Artifact\nS:Mode$ CantPreventDamage | Description$ No.\n"},
 };
 
@@ -150,7 +152,7 @@ std::string makeDeck()
          {"Test Duel",      "Test Bear",      "Test Golem",     "Test Leech",    "Test Snake",
           "Test Blight",    "Test Phyrex",    "Test Banner",    "Test Spark",    "Test Spill",
           "Test Clash",     "Test Phantom",   "Test Barrage",   "Test Trample",  "Test Stomp",
-          "Test Rampage",   "Test Magnet",    "Test Brancher",  "Test Torture",  "Test Boarding",
+          "Test Rampage",   "Test Magnet",    "Test Brancher",  "Test Torture",  "Test Brute",  "Test Boarding",
           "Test Headcount", "Test Lifecount", "Test Killcount", "Test Ward",     "Test Battleward",
           "Test Fury",      "Test Hydra",     "Test Spark Any", "Test Basilisk", "Test Sourced Spark",
           "Test Walker",    "Test Siege",     "Test Ogre"}) {
@@ -441,8 +443,7 @@ TEST_F(FightKeywordsTest, ExcessDamageFromADeathtouchSourceIsEverythingPastOnePo
     Server_Card *golem = put(players[2], "Test Golem");
     const int before = life(players[0]);
     GameEventStorage ges;
-    ASSERT_EQ(cast("Test Sourced Spark", {basilisk, golem}, ges), Response::RespOk)
-        << refusalOf(ges).toStdString();
+    ASSERT_EQ(cast("Test Sourced Spark", {basilisk, golem}, ges), Response::RespOk) << refusalOf(ges).toStdString();
     EXPECT_EQ(life(players[0]), before + 2); // 3 deathtouch damage to a 4/4: 1 lethal, 2 excess
     EXPECT_FALSE(onTable(players[2], golem));
     EXPECT_TRUE(onTable(players[0], basilisk));
@@ -552,6 +553,24 @@ TEST_F(FightKeywordsTest, OneShieldCounterPreventsAllOfAnEachDamageEvent)
     GameEventStorage undo;
     ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
     EXPECT_EQ(shields(), 2);
+}
+
+TEST_F(FightKeywordsTest, TheLastShieldCounterStopsAllOfAnEachDamageEventAndUndoRestoresIt)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[0], "Test Bear");
+    Server_Card *golem = put(players[2], "Test Golem");
+    const auto shields = [&] { return golem->getCounter(golem->counterIdForType(QStringLiteral("shield"))); };
+    ASSERT_TRUE(golem->setCounterByType(QStringLiteral("shield"), 1));
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Barrage", {golem}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(golem->getDamage(), 0) << "both damagers' damage is one event, and one counter prevents it all";
+    EXPECT_EQ(shields(), 0);
+    GameEventStorage undo;
+    ASSERT_EQ(undoResolve(players[0], undo), Response::RespOk);
+    EXPECT_EQ(golem->getDamage(), 0);
+    EXPECT_EQ(shields(), 1);
 }
 
 TEST_F(FightKeywordsTest, ExcessRedirectNeedsItsCondition)
@@ -723,6 +742,59 @@ TEST_F(FightKeywordsTest, UnpreventableEachDamageIsStillDealtToThePhantom)
     EXPECT_EQ(plusCounters(phantom), 5);
 }
 
+// CR 708.2a: a face-down permanent has no abilities, so its keywords are known (none) and it deals plain damage.
+TEST_F(FightKeywordsTest, AFaceDownFighterDealsItsDamageWithoutKeywords)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *golem = put(players[2], "Test Golem");
+    bear->setFaceDown(true);
+    bear->setPT(QStringLiteral("2/2"));
+    GameEventStorage ges;
+    ASSERT_EQ(duel(bear, golem, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(golem->getDamage(), 2);
+    EXPECT_FALSE(onTable(players[1], bear)) << "the golem dealt 4 to the face-down 2/2";
+}
+
+// CR 122.1c: a shield counter is prevention. Damage that can't be prevented goes through it, so the shield stays and
+// the "prevent that damage and remove a +1/+1 counter" line is still judged, once for the whole event.
+TEST_F(FightKeywordsTest, UnpreventableEachDamageOfSeveralSourcesIgnoresTheShieldCounterAndJudgesTheLine)
+{
+    startGame();
+    put(players[2], "Test Torture");
+    put(players[0], "Test Bear");
+    put(players[0], "Test Bear");
+    Server_Card *phantom = put(players[2], "Test Phantom");
+    phantom->setCounter(phantom->counterIdForType(QStringLiteral("P1P1")), 9);
+    phantom->setPT(QStringLiteral("9/9"));
+    ASSERT_TRUE(phantom->setCounterByType(QStringLiteral("shield"), 1));
+    const auto shields = [&] { return phantom->getCounter(phantom->counterIdForType(QStringLiteral("shield"))); };
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Barrage", {phantom}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(phantom->getDamage(), 6);
+    EXPECT_EQ(plusCounters(phantom), 8) << "the counter line was judged, one counter for the event";
+    EXPECT_EQ(shields(), 1) << "unpreventable damage doesn't use the shield counter";
+}
+
+// CR 122.1c, 615.12: in one event the shield counter prevents the hits that can be prevented (once), and the counter
+// line still applies to the hits that can't be: that damage is dealt and the counter comes off.
+TEST_F(FightKeywordsTest, MixedEachDamageSpendsTheShieldOnThePreventableHitAndJudgesTheLineForTheOther)
+{
+    startGame();
+    put(players[0], "Test Bear");
+    put(players[0], "Test Brute");
+    Server_Card *phantom = put(players[2], "Test Phantom");
+    phantom->setCounter(phantom->counterIdForType(QStringLiteral("P1P1")), 9);
+    phantom->setPT(QStringLiteral("9/9"));
+    ASSERT_TRUE(phantom->setCounterByType(QStringLiteral("shield"), 1));
+    const auto shields = [&] { return phantom->getCounter(phantom->counterIdForType(QStringLiteral("shield"))); };
+    GameEventStorage ges;
+    ASSERT_EQ(cast("Test Barrage", {phantom}, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(phantom->getDamage(), 3) << "the brute's damage can't be prevented";
+    EXPECT_EQ(plusCounters(phantom), 8) << "the counter line applies to it";
+    EXPECT_EQ(shields(), 0) << "the bear's damage was prevented by the shield counter";
+}
+
 } // namespace
 
 /// #4372: a line the server can't apply only stops the damage it may be about.
@@ -737,7 +809,9 @@ TEST_F(FightKeywordsTest, AFightAsksEachLineAboutTheDamageItDeals)
         {"Test Ward", 1, false},       // damage to its controller
         {"Test Battleward", 1, false}, // combat damage
         {"Test Fury", 0, false},       // damage by the sources of a player with no fighter
-        {"Test Fury", 1, true},        {"Test Fury", 2, true},
+        // The damage planner applies a doubling line (CR 614.1, 616) instead of leaving the fight to the players.
+        {"Test Fury", 1, false},
+        {"Test Fury", 2, false},
     };
     for (const auto &each : cases) {
         SCOPED_TRACE(std::string(each.line) + " of player " + std::to_string(each.holder));
@@ -750,7 +824,11 @@ TEST_F(FightKeywordsTest, AFightAsksEachLineAboutTheDamageItDeals)
         duel(bear, golem, ges);
         EXPECT_EQ(refusalOf(ges).contains(QStringLiteral("changes how damage is dealt")), each.stops)
             << refusalOf(ges).toStdString();
-        EXPECT_EQ(golem->getDamage(), each.stops ? 0 : 2);
+        if (std::string(each.line) != "Test Fury" || each.holder != 1) {
+            EXPECT_EQ(golem->getDamage(), 2); // the golem's own damage to the bear is the one Fury doubles
+        } else {
+            EXPECT_FALSE(onTable(players[2], golem)) << "the bear's 2 is doubled to the golem's 4 toughness";
+        }
     }
 }
 
@@ -762,9 +840,9 @@ TEST_F(FightKeywordsTest, AFighterThatGetsCountersInsteadStaysManual)
     Server_Card *bear = put(players[2], "Test Bear");
     GameEventStorage ges;
     duel(hydra, bear, ges);
-    EXPECT_FALSE(refusalOf(ges).isEmpty());
+    // The damage planner puts the counters the line asks for instead of leaving the fight to the players.
+    EXPECT_TRUE(refusalOf(ges).isEmpty()) << refusalOf(ges).toStdString();
     EXPECT_EQ(hydra->getDamage(), 0);
-    EXPECT_EQ(bear->getDamage(), 0);
 }
 
 TEST_F(FightKeywordsTest, EachDamageAsksEachLineAboutTheDamageItDeals)
@@ -779,8 +857,59 @@ TEST_F(FightKeywordsTest, EachDamageAsksEachLineAboutTheDamageItDeals)
         Server_Card *golem = put(players[2], "Test Golem");
         GameEventStorage ges;
         cast("Test Barrage", {golem}, ges);
-        EXPECT_EQ(refusalOf(ges).contains(QStringLiteral("changes how damage is dealt")), holder == 0)
-            << refusalOf(ges).toStdString();
-        EXPECT_EQ(golem->getDamage(), holder == 0 ? 0 : 3);
+        // The damage planner doubles the bear's damage when its controller holds the Fury, instead of refusing.
+        EXPECT_TRUE(refusalOf(ges).isEmpty()) << refusalOf(ges).toStdString();
+        if (holder == 1) {
+            EXPECT_EQ(golem->getDamage(), 3);
+        } else {
+            EXPECT_FALSE(onTable(players[2], golem)) << "3 doubled is 6 on a 4/4";
+        }
     }
+}
+
+TEST_F(FightKeywordsTest, OneShieldCounterCoversTwoNonCombatHitsOfOneEvent)
+{
+    // CR 122.1c, 120.2: the shield counter holds for every hit of the event, combat or not: the one rule is
+    // EventShieldCounters, used by applyDamageEvent and the planner alike.
+    startGame();
+    Server_Card *first = put(players[0], "Test Bear");
+    Server_Card *second = put(players[0], "Test Bear");
+    Server_Card *golem = put(players[2], "Test Golem");
+    const auto shields = [&] { return golem->getCounter(golem->counterIdForType(QStringLiteral("shield"))); };
+    ASSERT_TRUE(golem->setCounterByType(QStringLiteral("shield"), 2));
+    ASSERT_TRUE(damageplanner::EventShieldCounters::held(game, golem));
+    GameEventStorage ges;
+    QList<ResolveUndoStep> undoSteps;
+    damageplanner::DamageEventOptions options;
+    options.ges = &ges;
+    options.undoSteps = &undoSteps;
+    options.combat = false;
+    QList<damageplanner::DamageEventHit> hits;
+    for (const Server_Card *source : {first, second}) {
+        damageplanner::DamageEventHit hit;
+        hit.source = source;
+        hit.sourceController = players[0];
+        hit.victim = players[2];
+        hit.victimCard = golem;
+        hit.amount = 3;
+        hits.append(hit);
+    }
+    const QString refusal = damageplanner::applyDamageEvent(game, server.library, hits, options);
+    ASSERT_TRUE(refusal.isEmpty()) << refusal.toStdString();
+    EXPECT_EQ(golem->getDamage(), 0) << "both hits are prevented";
+    EXPECT_EQ(shields(), 1) << "two hits, one event, one counter";
+}
+
+TEST(EventShieldCountersTest, ACounterSpentForAnEventCoversOnlyPreventableHitsOnThatCard)
+{
+    damageplanner::EventShieldCounters counters;
+    Server_Card *dummy = nullptr;
+    EXPECT_FALSE(counters.covers(dummy, false));
+    const Server_Card *card = reinterpret_cast<const Server_Card *>(0x10);
+    EXPECT_FALSE(counters.covers(card, false));
+    counters.spend(card);
+    EXPECT_TRUE(counters.covers(card, false));
+    EXPECT_FALSE(counters.covers(card, true)) << "damage that can't be prevented is dealt (CR 615.12)";
+    counters.clear();
+    EXPECT_FALSE(counters.covers(card, false));
 }

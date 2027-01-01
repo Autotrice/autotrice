@@ -11,8 +11,10 @@
 #include "../effect_handler.h"
 #include "../effect_support_damage.h"
 #include "../server_prompt.h"
+#include "damage_counter_removal.h"
 #include "resolve_arms.h"
 
+#include <QHash>
 #include <QList>
 #include <QMap>
 #include <QSet>
@@ -219,6 +221,34 @@ planCombatCountersInstead(Server_Game *game, const rules::CardScriptLibrary &lib
 /// another prevention. Empty when the step can be planned.
 QString planCombatOnceOnly(Server_Game *game, const rules::CardScriptLibrary &library, const QList<CombatHit> &hits);
 
+/// CR 122.1c: a shield counter prevents all the damage that would be dealt to its permanent in one damage event, and
+/// one counter is removed for it. The one place that rule lives: applyDamageEvent (which changes the board as it
+/// goes) and DamagePlanner (which records steps that run later) both ask it.
+class EventShieldCounters
+{
+public:
+    /// The permanent holds a shield counter that applies (counter-based shields are an automated-game rule).
+    static bool held(const Server_Game *game, const Server_Card *card);
+    /// A later hit of this event on @p card is covered by the counter already spent for it, unless it can't be
+    /// prevented.
+    bool covers(const Server_Card *card, bool unpreventable) const
+    {
+        return card && !unpreventable && spentFor.contains(card);
+    }
+    /// The event's one shield counter for @p card is used.
+    void spend(const Server_Card *card)
+    {
+        spentFor.insert(card);
+    }
+    void clear()
+    {
+        spentFor.clear();
+    }
+
+private:
+    QSet<const Server_Card *> spentFor;
+};
+
 class DamagePlanner
 {
 public:
@@ -275,6 +305,17 @@ public:
     // the same once-only doublers and preventions. Empty outside a damage link.
     std::optional<QList<int>> damageLinkRetired;
     QString effectRefusal;
+    // One dealBatch is one simultaneous damage event (CR 120.2, 510.2): what a card takes from several sources of
+    // it is judged once. The "prevent that damage and remove a counter" outcome of each such card (F2-7), taken by its
+    // first hit; the cards a shield counter (CR 122.1c) covers once for the event and the Prevent step that counter's
+    // removal is merged into.
+    QHash<Server_Card *, damagecounters::Outcome> eventRemoval;
+    QSet<Server_Card *> eventShieldCards;
+    /// A shield-counter permanent's counter line, judged for the event's hits that can't be prevented (the shield does
+    /// not stop those, CR 615.12); the first such hit takes it.
+    QHash<Server_Card *, damagecounters::Outcome> eventLineAfterShield;
+    QHash<Server_Card *, qsizetype> eventShieldStep;
+    EventShieldCounters eventShields;
     // The current DealDamage / DamageAll link says `NoPrevention$ True`: its damage is dealt in full (CR 615.12),
     // whatever shields or prevention lines would stop it.
     bool damageUnpreventable = false;
@@ -300,6 +341,9 @@ public:
     int excessStored = 0;
     int excessRedirected = 0;
     std::function<QString(Server_Player *, int)> dealExcessToPlayer;
+    /// The P/T change earlier links of this resolve plan (EffectPlanContext::plannedPtDelta), read by the excess damage
+    /// of a handler's batch so a creature pumped earlier is measured at its planned toughness. Empty: none planned.
+    std::function<void(const Server_Card *, int &power, int &toughness, bool gainsOnly)> plannedPt;
 
     // --- planning ---
     QString damageRefusal(const Server_Card *source = nullptr,

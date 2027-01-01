@@ -403,7 +403,7 @@ TEST_F(EachDamagePlayersTest, BattleRecipientLosesDefenseAndUndoes)
     EXPECT_EQ(counterOf(siege, "defense"), 5);
 }
 
-TEST_F(EachDamagePlayersTest, PlaneswalkerRecipientWithAPreventionShieldStaysManual)
+TEST_F(EachDamagePlayersTest, PlaneswalkerRecipientWithAPreventionShieldTakesWhatTheShieldLeaves)
 {
     startGame();
     put(players[0], "Test Golem");
@@ -414,11 +414,12 @@ TEST_F(EachDamagePlayersTest, PlaneswalkerRecipientWithAPreventionShieldStaysMan
     ASSERT_EQ(arrow(players[0], spell, walker), Response::RespOk);
     GameEventStorage ges;
     resolve(players[0], spell, ges);
-    EXPECT_FALSE(refusalOf(ges).isEmpty());
-    EXPECT_EQ(counterOf(walker, "loyalty"), 6);
+    // CR 615: the shield stops 3 of the golem's 4 damage; the planner takes the rest off the loyalty.
+    EXPECT_TRUE(refusalOf(ges).isEmpty()) << refusalOf(ges).toStdString();
+    EXPECT_EQ(counterOf(walker, "loyalty"), 5);
 }
 
-TEST_F(EachDamagePlayersTest, PlaneswalkerRecipientWithADamageReplacementStaysManual)
+TEST_F(EachDamagePlayersTest, PlaneswalkerRecipientWithADamageDoublerTakesDoubleDamage)
 {
     startGame();
     put(players[0], "Test Golem");
@@ -429,8 +430,9 @@ TEST_F(EachDamagePlayersTest, PlaneswalkerRecipientWithADamageReplacementStaysMa
     ASSERT_EQ(arrow(players[0], spell, walker), Response::RespOk);
     GameEventStorage ges;
     resolve(players[0], spell, ges);
-    EXPECT_FALSE(refusalOf(ges).isEmpty());
-    EXPECT_EQ(counterOf(walker, "loyalty"), 6);
+    // CR 614, 616: the doubler makes the golem's 4 damage 8 (the planeswalker is gone).
+    EXPECT_TRUE(refusalOf(ges).isEmpty()) << refusalOf(ges).toStdString();
+    EXPECT_EQ(counterOf(walker, "loyalty"), 0);
 }
 
 } // namespace
