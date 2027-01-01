@@ -27,7 +27,8 @@ inline QList<Server_Card *> unlessTriggeredSourceObjects(const rules::CostPart &
     const QString form = part.selector.startsWith(QLatin1String("Card.")) ? part.selector.mid(5) : part.selector;
     if (rules::DefinedSpec::parse(form).plural) {
         // t8-763: a Sacrifice picks one of them, so one that left takes only itself out; Return takes all or none.
-        return part.kind == QLatin1String("Sac") ? event->remainingEventSources() : event->eventSourcePtrs();
+        return rules::classifyCostPart(part).kind == rules::CostPartKind::Sacrifice ? event->remainingEventSources()
+                                                                                    : event->eventSourcePtrs();
     }
     Server_Card *source = event->damageSourcePtr();
     return source ? QList<Server_Card *>{source} : QList<Server_Card *>();
@@ -40,7 +41,8 @@ inline QList<Server_Card *> unlessTriggeredSourceObjects(const rules::CostPart &
 inline QString
 unlessTriggeredSourceReason(const rules::CostPart &part, const Server_Player *payer, const TriggerEventRecord *event)
 {
-    if ((part.kind != QLatin1String("Sac") && part.kind != QLatin1String("Return")) ||
+    if ((rules::classifyCostPart(part).kind != rules::CostPartKind::Sacrifice &&
+         rules::classifyCostPart(part).kind != rules::CostPartKind::ReturnToHand) ||
         !rules::isTriggeredSourceSelector(part.selector)) {
         return {};
     }
@@ -55,7 +57,7 @@ unlessTriggeredSourceReason(const rules::CostPart &part, const Server_Player *pa
     const bool anyOne = rules::DefinedSpec::parse(
                             part.selector.startsWith(QLatin1String("Card.")) ? part.selector.mid(5) : part.selector)
                             .plural;
-    if (anyOne && part.kind == QLatin1String("Sac")) {
+    if (anyOne && rules::classifyCostPart(part).kind == rules::CostPartKind::Sacrifice) {
         for (Server_Card *source : sources) {
             const Server_CardZone *zone = source->getZone();
             if (zone && zone->getName() == QLatin1String(ZoneNames::TABLE) &&
@@ -117,7 +119,8 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
     if (part.kind == QLatin1String("DamageYou")) {
         return true;
     }
-    if ((part.kind == QLatin1String("Sac") || part.kind == QLatin1String("Return")) &&
+    if ((rules::classifyCostPart(part).kind == rules::CostPartKind::Sacrifice ||
+         rules::classifyCostPart(part).kind == rules::CostPartKind::ReturnToHand) &&
         rules::isTriggeredSourceSelector(part.selector)) {
         // #2092: the trigger event's source, paid only while it is still there, the same object, under the payer.
         return unlessTriggeredSourceReason(part, payer, triggerEvent).isEmpty();
@@ -207,13 +210,13 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         const Server_CardZone *deck = drawer->getZones().value(ZoneNames::DECK, nullptr);
         return deck && deck->getCards().size() >= part.amount; // can't draw from a short library: not paid
     }
-    if (part.kind == QLatin1String("Sac") &&
+    if (rules::classifyCostPart(part).kind == rules::CostPartKind::Sacrifice &&
         (part.selector == QLatin1String("CARDNAME") || part.selector == QLatin1String("NICKNAME"))) {
         // G9b: the source itself, still on the payer's battlefield.
         const Server_CardZone *table = payer->getZones().value(ZoneNames::TABLE, nullptr);
         return sourcePermanent && table && table->getCards().contains(const_cast<Server_Card *>(sourcePermanent));
     }
-    if (part.kind == QLatin1String("SubCounter")) {
+    if (rules::classifyCostPart(part).kind == rules::CostPartKind::SubCounter) {
         // UNLESS-W24-6: the source's own counters. Without the source the link refuses with its own reason.
         if (!sourcePermanent) {
             return true;
@@ -221,7 +224,7 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         const int id = sourcePermanent->counterIdForType(part.selector);
         return id >= 0 && sourcePermanent->getCounter(id) >= part.amount;
     }
-    if (part.kind == QLatin1String("AddCounter")) {
+    if (rules::classifyCostPart(part).kind == rules::CostPartKind::AddCounter) {
         const QString where = part.description.section(QLatin1Char('/'), 0, 0);
         if (where.isEmpty() || where == QLatin1String("CARDNAME")) {
             // On the source. Without it the link refuses with its own reason.
@@ -284,7 +287,7 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
     if (part.kind == QLatin1String("AddMana")) {
         return true; // t8-318: adding the mana is always possible; the payment link does it
     }
-    if (part.kind == QLatin1String("Behold")) {
+    if (rules::classifyCostPart(part).kind == rules::CostPartKind::Behold) {
         // t8-318: one matching card in the payer's hand or one matching permanent they control.
         const Server_CardZone *hand = payer->getZones().value(ZoneNames::HAND, nullptr);
         const Server_CardZone *table = payer->getZones().value(ZoneNames::TABLE, nullptr);
@@ -309,7 +312,7 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         return true; // t8-318 / t8-321: mana priced from a card (own, chosen, remembered, spell) is planned by the
                      // caller
     }
-    if (part.kind == QLatin1String("Reveal")) {
+    if (rules::classifyCostPart(part).kind == rules::CostPartKind::Reveal) {
         // N cards of the type in the payer's hand, shown through the Reveal link.
         const Server_CardZone *hand = payer->getZones().value(ZoneNames::HAND, nullptr);
         if (!hand) {
@@ -324,7 +327,7 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         }
         return matching >= part.amount;
     }
-    if (part.kind == QLatin1String("tapXType")) {
+    if (rules::classifyCostPart(part).kind == rules::CostPartKind::TapType) {
         // N untapped permanents of the type the payer controls, tapped through the Tap link.
         if (part.selector == QLatin1String("Card.TriggeredCard") && triggerEvent && !triggerEvent->cardPtr()) {
             return false; // the permanent the trigger is about has left, so it can't be tapped (Charismatic Conqueror)
@@ -347,7 +350,7 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         }
         return matching >= part.amount;
     }
-    if (part.kind == QLatin1String("ExileFromHand")) {
+    if (rules::classifyCostPart(part).kind == rules::CostPartKind::ExileFromHand) {
         // t5b-cost-trigger: N cards of the type in the payer's hand, exiled by the ChangeZone link.
         const Server_CardZone *hand = payer->getZones().value(ZoneNames::HAND, nullptr);
         if (!hand) {
@@ -437,11 +440,12 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         const int id = sourcePermanent->counterIdForType(part.selector);
         return id >= 0 && sourcePermanent->getCounter(id) >= part.amount;
     }
-    if (part.kind == QLatin1String("Return") || part.kind == QLatin1String("ExileFromGrave") ||
-        part.kind == QLatin1String("Exile")) {
+    if (rules::classifyCostPart(part).kind == rules::CostPartKind::ReturnToHand ||
+        rules::classifyCostPart(part).kind == rules::CostPartKind::ExileFromGrave ||
+        rules::classifyCostPart(part).kind == rules::CostPartKind::Exile) {
         // UNLESS-W24-6: the payer picks N of their OWN permanents or graveyard cards; a card the server can't judge
         // counts, and the ChangeZone link then refuses with its own reason.
-        const bool grave = part.kind == QLatin1String("ExileFromGrave");
+        const bool grave = rules::classifyCostPart(part).kind == rules::CostPartKind::ExileFromGrave;
         const Server_CardZone *own = payer->getZones().value(grave ? ZoneNames::GRAVE : ZoneNames::TABLE, nullptr);
         if (!own) {
             return false;
@@ -465,7 +469,7 @@ inline bool unlessOnePartPayable(const rules::CostPart &part,
         // graveCommitted: graveyard cards an earlier planned payment (an earlier Repeat pass) already exiles
         return ours - (grave ? graveCommitted : 0) >= part.amount;
     }
-    const bool discard = part.kind == QLatin1String("Discard");
+    const bool discard = rules::classifyCostPart(part).kind == rules::CostPartKind::Discard;
     const Server_CardZone *zone = payer->getZones().value(discard ? ZoneNames::HAND : ZoneNames::TABLE, nullptr);
     if (!zone) {
         return false;
