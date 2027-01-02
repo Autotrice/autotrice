@@ -92,6 +92,10 @@ int mergeOffers(Server_Player *owner,
                 GameEventStorage &ges,
                 const std::function<bool(const Server_Card *)> &keepApart = {});
 
+/// Card ref for an ability offer or stack copy of @p source: carries `tokenScript` when @p source is a script-made
+/// token (not a copy of another card) so chooseFace() finds its script during cost payment, target checks and resolve.
+TokenCardRef offerCardRef(const Server_Card *source);
+
 /// Puts an ability offer on @p stack as a token of @p ref marked with @p mark (the face and offered SVar are set
 /// by the caller, which differs per site). The token goes on top of the stack and is removed when it changes zone.
 Server_Card *createAbilityOffer(Server_AbstractPlayer *player,
