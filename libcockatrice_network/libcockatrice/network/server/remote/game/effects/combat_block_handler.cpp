@@ -30,7 +30,7 @@
 
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/defined_spec.h>
-#include <libcockatrice/rules/link_specs/combat_block_link_spec.h>
+#include <libcockatrice/rules/effects/combat_block_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 using effecthandlers::findLivePlayer;
@@ -253,10 +253,10 @@ private:
     QString
     subjectsOf(const rules::ScriptAbility &link, const EffectPlanContext &ctx, QList<EffectTarget> &subjects) const
     {
-        const rules::CombatBlockLinkSpec linkSpec{link};
-        if (linkSpec.hasValidTgts()) {
+        const auto linkSpec = rules::CombatBlockSpec::cached(link);
+        if (linkSpec->hasValidTgts) {
             if (!ctx.targeted || ctx.targets.isEmpty()) {
-                if (linkSpec.targetMin().trimmed() == QLatin1String("0")) {
+                if (linkSpec->targetMin == QLatin1String("0")) {
                     return {};
                 }
                 return refuse(ctx, link.api, QStringLiteral("this effect needs an attacking creature as its target"));
@@ -268,9 +268,9 @@ private:
             }
             return {};
         }
-        if (linkSpec.hasDefined()) {
-            return definedresolver::resolveCards(rules::DefinedSpec::parse(linkSpec.defined().trimmed()), ctx,
-                                                 ZoneNames::TABLE, subjects);
+        if (linkSpec->hasDefined) {
+            return definedresolver::resolveCards(rules::DefinedSpec::parse(linkSpec->defined), ctx, ZoneNames::TABLE,
+                                                 subjects);
         }
         if (!serverrules::onBattlefield(ctx.sourcePermanent)) {
             return refuse(ctx, link.api, QStringLiteral("the creature is not on the battlefield; do it by hand"));
@@ -282,7 +282,7 @@ private:
 
     QString planBecomesBlocked(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
-        const rules::CombatBlockLinkSpec linkSpec{link};
+        const auto linkSpec = rules::CombatBlockSpec::cached(link);
         QList<EffectTarget> subjects;
         if (const QString reason = subjectsOf(link, ctx, subjects); !reason.isEmpty()) {
             return reason;
@@ -299,7 +299,7 @@ private:
             }
         }
         out.effects.append(effect);
-        if (linkSpec.rememberTargets().trimmed() == QLatin1String("True") && ctx.remembered) {
+        if (linkSpec->rememberTargets && ctx.remembered) {
             for (const EffectTarget &each : subjects) {
                 if (each.card && !ctx.remembered->cards.contains(each.card)) {
                     ctx.remembered->cards.append(each.card);
@@ -312,22 +312,22 @@ private:
 
     QString planBlock(const rules::ScriptAbility &link, const EffectPlanContext &ctx, EffectPlan &out) const
     {
-        const rules::CombatBlockLinkSpec linkSpec{link};
+        const auto linkSpec = rules::CombatBlockSpec::cached(link);
         QList<EffectTarget> attackers;
-        if (!linkSpec.hasDefinedAttacker()) {
+        if (!linkSpec->hasDefinedAttacker) {
             return refuse(ctx, link.api, QStringLiteral("this effect does not say what blocks what; do it by hand"));
         }
-        if (const QString reason = definedresolver::resolveCards(
-                rules::DefinedSpec::parse(linkSpec.definedAttacker().trimmed()), ctx, ZoneNames::TABLE, attackers);
+        if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(linkSpec->definedAttacker),
+                                                                 ctx, ZoneNames::TABLE, attackers);
             !reason.isEmpty()) {
             return reason;
         }
         QList<EffectTarget> blockers;
-        if (!linkSpec.hasDefinedBlocker()) {
+        if (!linkSpec->hasDefinedBlocker) {
             return refuse(ctx, link.api, QStringLiteral("this effect does not say what blocks what; do it by hand"));
         }
-        if (const QString reason = definedresolver::resolveCards(
-                rules::DefinedSpec::parse(linkSpec.definedBlocker().trimmed()), ctx, ZoneNames::TABLE, blockers);
+        if (const QString reason = definedresolver::resolveCards(rules::DefinedSpec::parse(linkSpec->definedBlocker),
+                                                                 ctx, ZoneNames::TABLE, blockers);
             !reason.isEmpty()) {
             return reason;
         }

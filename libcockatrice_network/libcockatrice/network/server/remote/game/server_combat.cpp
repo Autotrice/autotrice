@@ -53,9 +53,9 @@
 #include <libcockatrice/rules/alt_cast_spec.h>
 #include <libcockatrice/rules/block_count_grant.h>
 #include <libcockatrice/rules/card_script_library.h>
+#include <libcockatrice/rules/effects/combat_line_spec.h>
 #include <libcockatrice/rules/keyword_grant.h>
 #include <libcockatrice/rules/link_builder.h>
-#include <libcockatrice/rules/link_specs/combat_link_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/replacement_spec.h>
 #include <libcockatrice/rules/scoped_value.h>
@@ -138,7 +138,7 @@ QList<RemovedKeyword> removedKeywordsOf(Server_Game *game,
     ContinuousWalk walk(game, library, card);
     walk.forEach(
         [&](const ContinuousStatic &line) {
-            if (!rules::CombatLinkSpec(*line.ability).hasRemoveKeyword()) {
+            if (!rules::CombatLineSpec::cached(*line.ability)->hasRemoveKeyword) {
                 return;
             }
             const rules::KeywordRemoval removal = line.face ? rules::cachedKeywordRemoval(*line.face, *line.ability)
@@ -805,7 +805,7 @@ bool attackDoesntTap(Server_Game *game, const rules::CardScriptLibrary &library,
             return;
         }
         const rules::ValidSelector affected =
-            rules::ValidSelector::parse(rules::CombatLinkSpec(*line.ability).validCard());
+            rules::ValidSelector::parse(rules::CombatLineSpec::cached(*line.ability)->validCardRaw);
         if (walk.affects(line, affected) != rules::Match::Yes) {
             return;
         }

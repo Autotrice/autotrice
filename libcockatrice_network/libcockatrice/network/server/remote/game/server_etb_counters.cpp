@@ -29,8 +29,8 @@
 #include <libcockatrice/rules/cost_payment.h>
 #include <libcockatrice/rules/dice_spec.h>
 #include <libcockatrice/rules/effects/alter_attribute.h>
+#include <libcockatrice/rules/effects/etb_counters_spec.h>
 #include <libcockatrice/rules/etb_counter.h>
-#include <libcockatrice/rules/link_specs/etb_counters_link_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/rules/token_effect.h>
 #include <libcockatrice/rules/valid_selector.h>
@@ -104,8 +104,7 @@ void applyEtbRollPt(Server_Game *game,
                     continue;
                 }
                 // `ValidPlayer$ You` only changes its own controller's rolls (CR 614.1).
-                if (holder != controller &&
-                    rules::EtbCountersLinkSpec(line).validPlayer().trimmed() == QLatin1String("You")) {
+                if (holder != controller && rules::EtbCountersSpec::cached(line)->validPlayer == QLatin1String("You")) {
                     continue;
                 }
                 gaplog::noteResolveGap(game, QStringLiteral("refused:etb-roll"), card->getName(), {}, {},

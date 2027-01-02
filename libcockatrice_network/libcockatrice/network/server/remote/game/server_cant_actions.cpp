@@ -15,7 +15,7 @@
 #include <libcockatrice/rules/attach_spec.h>
 #include <libcockatrice/rules/cant_action_static.h>
 #include <libcockatrice/rules/card_script_library.h>
-#include <libcockatrice/rules/link_specs/cant_actions_link_spec.h>
+#include <libcockatrice/rules/effects/cant_actions_spec.h>
 #include <libcockatrice/rules/parsed_specs.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -515,7 +515,7 @@ bool offeredLineCantCopy(const rules::CardScriptLibrary &library, const Server_C
         line = sourceFace->triggers[card->getOfferedTrigger()];
         found = true;
     }
-    return found && rules::CantActionsLinkSpec(line).cantCopy().trimmed() == QLatin1String("True");
+    return found && rules::CantActionsSpec::cached(line)->cantCopy;
 }
 
 } // namespace

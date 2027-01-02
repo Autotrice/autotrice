@@ -14,7 +14,7 @@
 
 #include <QVariantMap>
 #include <libcockatrice/rules/card_script.h>
-#include <libcockatrice/rules/link_specs/change_x_link_spec.h>
+#include <libcockatrice/rules/effects/change_x_spec.h>
 #include <libcockatrice/utility/zone_names.h>
 
 namespace
@@ -90,7 +90,7 @@ public:
         if (xPaid < 0) {
             return QStringLiteral("X of %1 is not known; resolve it by hand").arg(effecthandlers::nameOf(spell));
         }
-        const QString value = rules::ChangeXLinkSpec(link).value().trimmed();
+        const QString value = rules::ChangeXSpec::cached(link)->value;
         int newX = 0;
         bool ok = false;
         newX = value.toInt(&ok);
