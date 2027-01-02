@@ -333,7 +333,8 @@ struct GameStateDelta
     /// A copy without the entries naming cards, zones or players that @p game no longer has (a player who left or
     /// conceded while a resolve waited).
     [[nodiscard]] GameStateDelta withoutGone(const Server_Game *game) const;
-    /// Cards in this delta that changed zone, changed zoneChanges (CR 400.7), or vanished between before and after.
+    /// Cards in this delta that changed zoneChanges (CR 400.7) or vanished between before and after (a controller
+    /// change on the battlefield keeps the same object).
     [[nodiscard]] QSet<const Server_Card *> movedCards() const;
     /// A copy without entries, arrows, or link references naming any card in @p moved.
     [[nodiscard]] GameStateDelta withoutMoved(const QSet<const Server_Card *> &moved) const;

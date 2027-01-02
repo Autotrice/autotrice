@@ -2091,8 +2091,9 @@ QSet<const Server_Card *> GameStateDelta::movedCards() const
     QSet<const Server_Card *> moved;
     for (auto it = cards.constBegin(); it != cards.constEnd(); ++it) {
         const auto after = cardsAfter.constFind(it.key());
-        if (after == cardsAfter.constEnd() || !same(it.value().zone, after.value().zone) ||
-            !same(it.value().rules.zoneChanges, after.value().rules.zoneChanges)) {
+        // Check zoneChanges (CR 400.7), not the zone pointer, so a battlefield-to-battlefield controller change keeps
+        // the same object in the paused resolve's delta.
+        if (after == cardsAfter.constEnd() || !same(it.value().rules.zoneChanges, after.value().rules.zoneChanges)) {
             moved.insert(it.key());
         }
     }

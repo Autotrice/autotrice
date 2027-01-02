@@ -25,6 +25,7 @@
 #include <libcockatrice/protocol/pb/command_prompt_response.pb.h>
 #include <libcockatrice/protocol/pb/command_resolve_card.pb.h>
 #include <libcockatrice/protocol/pb/command_set_card_attr.pb.h>
+#include <libcockatrice/protocol/pb/command_tap_for_mana.pb.h>
 #include <libcockatrice/protocol/pb/command_undo_resolve.pb.h>
 #include <libcockatrice/protocol/pb/event_draw_cards.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>
@@ -136,6 +137,9 @@ const char *kScripts[][2] = {
     {"drown", "Name:Test Drown\nManaCost:1 B B\nTypes:Sorcery\n"
               "A:SP$ PumpAll | ValidCards$ Creature | NumAtt$ -2 | NumDef$ -2 | SubAbility$ DBScry\n"
               "SVar:DBScry:DB$ Scry | ScryNum$ 1\n"},
+    {"scorch", "Name:Test Scorch\nManaCost:2 R\nTypes:Sorcery\n"
+               "A:SP$ DamageAll | ValidCards$ Creature | NumDmg$ 2 | SubAbility$ DBScry\n"
+               "SVar:DBScry:DB$ Scry | ScryNum$ 1\n"},
     {"land", "Name:Test Land\nTypes:Land Forest\n"},
 };
 
@@ -147,7 +151,7 @@ std::string makeDeck()
           "Test Witness",  "Test Rock",    "Test Leaf",     "Test Bear",      "Test Snake",     "Test Ogre",
           "Test Piercing", "Test Husk",    "Test Herald",   "Test Raise",     "Test Chronicle", "Test Saga",
           "Test Ahead",    "Test Twofold", "Test Manifold", "Test Mind Aura", "Test Command",   "Test Crawler",
-          "Test Drown",    "Test Land"}) {
+          "Test Drown",    "Test Land",    "Test Scorch"}) {
         for (int i = 0; i < 8; ++i) {
             deck.addCard(name, "main");
         }
@@ -1667,6 +1671,91 @@ TEST_F(ResolvePauseTest, RecoilPauseOpponentMovesArrowTargetThenUndoWorks)
         EXPECT_NE(remaining->getStartCard(), bear);
         EXPECT_NE(remaining->getTargetItem(), static_cast<Server_ArrowTarget *>(bear));
     }
+}
+
+/// Control change on the battlefield keeps the same object (CR 400.7, zoneChanges unchanged), so attaching Control
+/// Magic during a paused resolve must not drop the creature from the resolve's delta: undoing clears its damage while
+/// keeping the control change intact.
+TEST_F(ResolvePauseTest, ScorchPauseOpponentAttachesControlMagicThenUndoClearsDamage)
+{
+    startGame();
+    Server_Card *ogre = put(players[0], "Test Ogre", ZoneNames::TABLE);
+    Server_Card *aura = put(players[1], "Test Mind Aura", ZoneNames::TABLE);
+    Server_Card *scorch = put(players[0], "Test Scorch", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], scorch, ges), Response::RespOk);
+    const PendingResolve *scry = game->getPendingResolve();
+    ASSERT_NE(scry, nullptr);
+    EXPECT_EQ(ogre->getDamage(), 2);
+
+    GameCommand attachCmd;
+    auto *attach = attachCmd.MutableExtension(Command_AttachCard::ext);
+    attach->set_start_zone(ZoneNames::TABLE);
+    attach->set_card_id(aura->getId());
+    attach->set_target_player_id(players[0]->getPlayerId());
+    attach->set_target_zone(ZoneNames::TABLE);
+    attach->set_target_card_id(ogre->getId());
+    GameEventStorage attachGes;
+    ASSERT_EQ(run(players[1], attachCmd, attachGes), Response::RespOk);
+    EXPECT_EQ(ogre->getZone(), players[1]->getZones().value(ZoneNames::TABLE));
+    EXPECT_EQ(aura->getParentCard(), ogre);
+
+    GameCommand keepTop;
+    auto *resp = keepTop.MutableExtension(Command_PromptResponse::ext);
+    resp->set_prompt_id(scry->promptId);
+    ASSERT_EQ(run(players[0], keepTop, ges), Response::RespOk);
+    ASSERT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(scorch->getZone(), players[0]->getZones().value(ZoneNames::GRAVE));
+
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(scorch->getZone(), players[0]->getZones().value(ZoneNames::STACK));
+    EXPECT_EQ(ogre->getDamage(), 0);
+    EXPECT_EQ(ogre->getZone(), players[1]->getZones().value(ZoneNames::TABLE));
+    EXPECT_EQ(aura->getParentCard(), ogre);
+}
+
+/// Drown in Sorrow shape with Command_TapForMana: tapping a Forest for mana while scry is paused must open an undo
+/// scope so SBAs and paused-resolve rebasing treat it as the opponent's command, letting both the spell and the death
+/// record undo cleanly.
+TEST_F(ResolvePauseTest, DrownPauseOpponentTapForManaTriggersSbaThenUndoBothWorks)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear", ZoneNames::TABLE);
+    Server_Card *ogre = put(players[1], "Test Ogre", ZoneNames::TABLE);
+    Server_Card *land = put(players[1], "Test Land", ZoneNames::TABLE);
+    Server_Card *drown = put(players[0], "Test Drown", ZoneNames::STACK);
+    GameEventStorage ges;
+    ASSERT_EQ(resolve(players[0], drown, ges), Response::RespOk);
+    const PendingResolve *scry = game->getPendingResolve();
+    ASSERT_NE(scry, nullptr);
+    EXPECT_EQ(ogre->getPT(), QStringLiteral("3/3"));
+    EXPECT_EQ(bear->getPT(), QStringLiteral("0/0"));
+
+    GameCommand tapCmd;
+    auto *tap = tapCmd.MutableExtension(Command_TapForMana::ext);
+    tap->set_zone(ZoneNames::TABLE);
+    tap->set_card_id(land->getId());
+    GameEventStorage tapGes;
+    ASSERT_EQ(run(players[1], tapCmd, tapGes), Response::RespOk);
+    EXPECT_TRUE(land->getTapped());
+    EXPECT_EQ(bear->getZone(), players[1]->getZones().value(ZoneNames::GRAVE));
+
+    GameCommand keepTop;
+    auto *resp = keepTop.MutableExtension(Command_PromptResponse::ext);
+    resp->set_prompt_id(scry->promptId);
+    ASSERT_EQ(run(players[0], keepTop, ges), Response::RespOk);
+    ASSERT_EQ(game->getPendingResolve(), nullptr);
+    EXPECT_EQ(drown->getZone(), players[0]->getZones().value(ZoneNames::GRAVE));
+
+    // First undo takes back Test Drown, leaving the bear in the graveyard.
+    ASSERT_EQ(undoResolve(players[0]), Response::RespOk);
+    EXPECT_EQ(drown->getZone(), players[0]->getZones().value(ZoneNames::STACK));
+    EXPECT_EQ(ogre->getPT(), QStringLiteral("5/5"));
+    EXPECT_EQ(bear->getZone(), players[1]->getZones().value(ZoneNames::GRAVE));
+
+    // Second undo takes back the death record created by SBAs after Command_TapForMana.
+    ASSERT_EQ(undoResolve(players[1]), Response::RespOk);
+    EXPECT_EQ(bear->getZone(), players[1]->getZones().value(ZoneNames::TABLE));
 }
 
 } // namespace
