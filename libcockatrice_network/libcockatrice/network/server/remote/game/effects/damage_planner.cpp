@@ -1189,10 +1189,29 @@ QString DamagePlanner::damageRefusal(const Server_Card *source,
         // T8-914: a creature that died deals its damage as it last was, so its departed keywords decide.
         const rules::CardFacts facts =
             lastKnown ? *lastKnown : serverrules::factsOf(library, source, sourceMine, false);
-        // CR 708.2a: a face-down permanent has no abilities, so its keywords are known: none.
-        if (!facts.keywordsKnown && !source->getFaceDown()) {
+        const auto cantTell = [&] {
             return QStringLiteral("can't tell what %1 does when it deals damage; resolve it by hand")
                 .arg(nameOf(source));
+        };
+        // CR 708.2a: a face-down permanent has no abilities of its own, but it still keeps keywords granted from
+        // outside, so an unreadable keyword state is refused for it too.
+        if (!facts.keywordsKnown) {
+            return cantTell();
+        }
+        // Only a doubt about a keyword that changes damage matters: one about flying doesn't stop the damage.
+        if (!lastKnown && facts.keywordsIncomplete) {
+            const Server_CardZone *zone = source->getZone();
+            if (!zone || zone->getName() != ZoneNames::TABLE) {
+                return cantTell();
+            }
+            bool unknown = false;
+            QStringList uncertain;
+            (void)combatKeywordsOf(library, source, &unknown, &uncertain);
+            const effectsupport::KeywordDamage doubtful = effectsupport::keywordDamageOf(uncertain);
+            if (unknown &&
+                (uncertain.isEmpty() || doubtful.lifelink || doubtful.deathtouch || doubtful.minusCounters)) {
+                return cantTell();
+            }
         }
         sourceKeywords = facts.keywords;
     } else {
