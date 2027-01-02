@@ -8370,9 +8370,7 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
         }
     }
     const EffectCheck *entry = EffectRegistry::instance().entry(ability.api);
-    // A family may cover only part of its API; the entry's linkParams judge the rest.
-    const EffectCheck *registered =
-        entry && entry->check && (!entry->coversLink || entry->coversLink(ability)) ? entry : nullptr;
+    const EffectCheck *registered = entry && entry->check ? entry : nullptr;
     if (registered) {
         QStringList registeredReasons;
         CheckResult result;
@@ -8475,16 +8473,10 @@ static QStringList checkAbilityLinkInChain(const ScriptAbility &withUnless,
     if (!entry || !entry->linkParams) {
         reasons.append(QStringLiteral("api:") + ability.api);
     } else {
-        checkParams(ability, *entry->linkParams, reasons, playerChosen, svars, triggerScope, hasTarget,
-                    loneParentTarget);
-        checkTargets(ability, reasons);
-        // `ValidTgts$ Player.!TriggeredActivator` (The Lord of Pain) drops the player
-        // who activated the trigger, which only a trigger event that names the activator supplies.
-        if (ability.has(QStringLiteral("ValidTgts")) &&
-            TargetSpec::parse(ability.param(QStringLiteral("ValidTgts"))).notTriggeredActivator &&
-            !triggerScope.hasTriggeredActivator) {
-            reasons.append(QStringLiteral("valid:ValidTgts.Player.!TriggeredActivator"));
-        }
+        CheckResult generic;
+        checkGenericLink({ability, svars, &triggerScope, playerChosen, hasTarget, loneParentTarget}, *entry->linkParams,
+                         generic);
+        reasons.append(generic.legacyStrings());
         reasons.append(triggeredReasons);
     }
     settleCostAnnounce(ability, reasons, svars, triggerScope, hasTarget);
@@ -8787,6 +8779,25 @@ QStringList checkLinkParams(const ScriptAbility &ability,
     QStringList reasons;
     checkParams(ability, allowed, reasons, playerChosen, svars);
     return attributedZoneReasons(reasons);
+}
+
+void checkGenericLink(const CheckContext &context, const QSet<QString> &allowed, CheckResult &out)
+{
+    QStringList reasons;
+    const TriggerScope triggerScope = context.trigger();
+    checkParams(context.ability, allowed, reasons, context.playerChosen, context.svars, triggerScope, context.hasTarget,
+                context.loneParentTarget);
+    checkTargets(context.ability, reasons);
+    // `ValidTgts$ Player.!TriggeredActivator` (The Lord of Pain) drops the player who activated the trigger, which
+    // only a trigger event that names the activator supplies.
+    if (context.ability.has(QStringLiteral("ValidTgts")) &&
+        TargetSpec::parse(context.ability.param(QStringLiteral("ValidTgts"))).notTriggeredActivator &&
+        !triggerScope.hasTriggeredActivator) {
+        reasons.append(QStringLiteral("valid:ValidTgts.Player.!TriggeredActivator"));
+    }
+    for (const QString &reason : reasons) {
+        out.raise(reason);
+    }
 }
 
 bool isPlayerProtectionPump(const ScriptAbility &ability)
