@@ -12,6 +12,7 @@
 #include "game/server_game.h"
 #include "game/server_phasing.h"
 #include "game/server_player.h"
+#include "game/server_restart.h"
 #include "game/server_rules_support.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
@@ -21,6 +22,7 @@
 
 #include <QList>
 #include <QString>
+#include <functional>
 #include <gtest/gtest.h>
 #include <libcockatrice/deck_list/deck_list.h>
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
@@ -47,6 +49,20 @@ using movecard_test::QuietUserInterface;
 
 using movecard_test::ScriptedServer;
 
+class ObservingUserInterface : public QuietUserInterface
+{
+public:
+    using QuietUserInterface::QuietUserInterface;
+    std::function<void()> onGameEvent;
+    void sendProtocolItem(const GameEventContainer &item) override
+    {
+        if (onGameEvent) {
+            onGameEvent();
+        }
+        QuietUserInterface::sendProtocolItem(item);
+    }
+};
+
 const char *kScripts[][2] = {
     {"cathar", "Name:Test Cathar\nManaCost:1 W\nTypes:Creature Human Soldier\nPT:2/2\nK:Daybound\n"
                "A:AB$ SetState | Cost$ 0 | Defined$ Self | Mode$ Transform\n"
@@ -59,13 +75,15 @@ const char *kScripts[][2] = {
     {"bolt", "Name:Test Bolt\nManaCost:R\nTypes:Instant\nA:SP$ DealDamage | ValidTgts$ Player | NumDmg$ 1\n"},
     {"night", "Name:Test Night\nManaCost:1 B\nTypes:Sorcery\nA:SP$ DayTime | Value$ Night\n"},
     {"day", "Name:Test Day\nManaCost:1 W\nTypes:Sorcery\nA:SP$ DayTime | Value$ Day\n"},
+    {"phaseswap", "Name:Test Phase Swap\nManaCost:1 U\nTypes:Sorcery\n"
+                  "A:SP$ Phases | AllValid$ Creature.hasKeywordPhasing,Card.phasedOutCreature | PhaseInOrOut$ True\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name : {"Test Cathar", "Test Cathar", "Test Howler", "Test Bear", "Test Bolt", "Test Bolt",
-                             "Test Night", "Test Day"}) {
+                             "Test Night", "Test Day", "Test Phase Swap"}) {
         deck.addCard(name, "main");
     }
     for (int i = 0; i < 24; ++i) {
@@ -74,7 +92,7 @@ std::string makeDeck()
     return deck.writeToString_Native().toStdString();
 }
 
-class DayAndNightTest : public movecard_test::MoveCardTestBase<2, LowestRng, QuietUserInterface, ScriptedServer>
+class DayAndNightTest : public movecard_test::MoveCardTestBase<2, LowestRng, ObservingUserInterface, ScriptedServer>
 {
 protected:
     ResponseContainer rc{0};
@@ -324,9 +342,36 @@ TEST_F(DayAndNightTest, APhasedOutDayboundPermanentTransformsWhenItPhasesIn)
     EXPECT_EQ(faceName(cathar), "Test Brute") << "it transforms as it phases in at night";
 }
 
-// A new game has no last turn. The turn history of the game before must not carry over, or the new game's
-// first turn reads the old game's casts (CR 730.2 reads the previous turn's spells). A guard: the first nextTurn()
-// also replaces the last turn, so this passes without resetRulesForNewGame clearing it too.
+// #4649: a PhaseInOrOut spell phasing in a Daybound permanent at night transforms it to its Nightbound face, and
+// undoing the resolve restores both phasedOut and the Daybound face.
+TEST_F(DayAndNightTest, PhasingInADayboundPermanentAtNightTransformsItAndUndoRestoresBoth)
+{
+    startGame();
+    Server_Card *cathar = enterCathar(players[0]);
+    ASSERT_NE(cathar, nullptr);
+    ASSERT_EQ(game->getDayTime(), Server_Game::DayTime::Day);
+    {
+        GameEventStorage ges;
+        ASSERT_FALSE(phasing::phaseOut(ges, cathar).isEmpty());
+    }
+    ASSERT_EQ(nextTurnCmd(players[0]), Response::RespOk); // quiet turn: night
+    ASSERT_EQ(game->getDayTime(), Server_Game::DayTime::Night);
+    ASSERT_TRUE(cathar->getPhasedOut());
+    EXPECT_NE(cathar->getActiveFace(), QStringLiteral("Test Brute"));
+
+    Server_Card *swap = place(players[1], "Test Phase Swap", ZoneNames::STACK);
+    ASSERT_NE(swap, nullptr);
+    ASSERT_EQ(resolveCmd(players[1], swap), Response::RespOk);
+    EXPECT_FALSE(cathar->getPhasedOut());
+    EXPECT_EQ(faceName(cathar), "Test Brute") << "it transforms as it phases in at night";
+
+    ASSERT_EQ(undoCmd(players[1]), Response::RespOk);
+    EXPECT_TRUE(cathar->getPhasedOut()) << "undo phases the permanent back out";
+    EXPECT_EQ(faceName(cathar), "Test Cathar") << "undo restores its Daybound face";
+}
+
+// #4649: a new game has no last turn. Observe during enterKeptCards (strictly after resetRulesForNewGame and before
+// turn().nextTurn() replaces lastTurnHistory), so this fails unless resetRulesForNewGame itself cleared it.
 TEST_F(DayAndNightTest, ANewGameForgetsTheLastTurnOfTheGameBefore)
 {
     startGame();
@@ -339,8 +384,26 @@ TEST_F(DayAndNightTest, ANewGameForgetsTheLastTurnOfTheGameBefore)
     ASSERT_TRUE(game->aPlayerCastTwoSpellsLastTurn());
     ASSERT_FALSE(game->noSpellsCastLastTurn());
 
-    game->beginNewGame(nullptr);
+    bool sawPreNextTurnWindow = false;
+    bool twoSpellsBeforeNextTurn = true;
+    bool noSpellsBeforeNextTurn = false;
+    uis[0]->onGameEvent = [&] {
+        if (!sawPreNextTurnWindow && game->turn().getTurnNumber() == 0 &&
+            !zone(players[0], ZoneNames::TABLE)->getCards().isEmpty()) {
+            sawPreNextTurnWindow = true;
+            twoSpellsBeforeNextTurn = game->aPlayerCastTwoSpellsLastTurn();
+            noSpellsBeforeNextTurn = game->noSpellsCastLastTurn();
+        }
+    };
+    RestartRequest request;
+    request.activatorId = players[0]->getPlayerId();
+    request.keep.append(RestartKeep{players[0]->getPlayerId(), CardRef{QStringLiteral("Test Bear"), QString()}});
+    game->beginNewGame(&request);
+    uis[0]->onGameEvent = {};
 
+    ASSERT_TRUE(sawPreNextTurnWindow) << "expected to observe enterKeptCards before nextTurn()";
+    EXPECT_FALSE(twoSpellsBeforeNextTurn) << "last turn carried into enterKeptCards before nextTurn()";
+    EXPECT_TRUE(noSpellsBeforeNextTurn) << "last turn carried into enterKeptCards before nextTurn()";
     EXPECT_FALSE(game->aPlayerCastTwoSpellsLastTurn());
     EXPECT_TRUE(game->noSpellsCastLastTurn());
 }

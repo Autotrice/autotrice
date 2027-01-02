@@ -25,7 +25,7 @@ TEST(TurnFaceUpReplacements, CantHappenLineBlocksTheFlip)
         "PlayerTurn$ True | Description$ Permanents your opponents control can't be turned face up during your turn.");
     EXPECT_EQ(s.kind, ReplacementSpec::TurnFaceUpPrevention);
     EXPECT_TRUE(s.isApplied());
-    EXPECT_TRUE(s.turnFaceUpBlock.condition.conditional);
+    EXPECT_TRUE(s.turnFaceUpBlock().condition.conditional);
 }
 
 TEST(TurnFaceUpReplacements, EnchantedFaceDownPermanentIsABlockedSubject)
@@ -33,7 +33,7 @@ TEST(TurnFaceUpReplacements, EnchantedFaceDownPermanentIsABlockedSubject)
     const ReplacementSpec s = parseLine(
         "R:Event$ TurnFaceUp | ValidCard$ Card.EnchantedBy+faceDown | Layer$ CantHappen | ActiveZones$ Battlefield");
     EXPECT_EQ(s.kind, ReplacementSpec::TurnFaceUpPrevention);
-    EXPECT_FALSE(s.turnFaceUpBlock.condition.conditional);
+    EXPECT_FALSE(s.turnFaceUpBlock().condition.conditional);
 }
 
 TEST(TurnFaceUpReplacements, OtherLayersAndZonesStayManual)
@@ -53,9 +53,9 @@ TEST(TurnFaceUpReplacements, SelfCounterBodyIsRead)
                   "SVar:AddCounters:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 4");
     EXPECT_EQ(s.kind, ReplacementSpec::TurnFaceUpCounterLine);
     EXPECT_TRUE(s.isApplied());
-    EXPECT_EQ(s.turnFaceUpCounters.counterTypes, QStringList{QStringLiteral("P1P1")});
-    EXPECT_EQ(s.turnFaceUpCounters.counterNum, 4);
-    EXPECT_TRUE(s.turnFaceUpCounters.counterExpr.isEmpty());
+    EXPECT_EQ(s.turnFaceUpCounters().counterTypes, QStringList{QStringLiteral("P1P1")});
+    EXPECT_EQ(s.turnFaceUpCounters().counterNum, 4);
+    EXPECT_TRUE(s.turnFaceUpCounters().counterExpr.isEmpty());
 }
 
 TEST(TurnFaceUpReplacements, ComputedCounterAmountIsRead)
@@ -66,7 +66,7 @@ TEST(TurnFaceUpReplacements, ComputedCounterAmountIsRead)
                   "SVar:AddCounters:DB$ PutCounter | Defined$ Self | CounterNum$ X | CounterType$ P1P1\n"
                   "SVar:X:Count$Valid Creature.YouCtrl+Other");
     EXPECT_EQ(s.kind, ReplacementSpec::TurnFaceUpCounterLine);
-    EXPECT_EQ(s.turnFaceUpCounters.counterExpr, QStringLiteral("X"));
+    EXPECT_EQ(s.turnFaceUpCounters().counterExpr, QStringLiteral("X"));
 }
 
 TEST(TurnFaceUpReplacements, OtherBodiesStayManual)

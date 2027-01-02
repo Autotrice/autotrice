@@ -37,7 +37,7 @@ TEST(ReplDmgAmountHosts, CommandZoneHolderIsAnAmountLine)
                               "Permanent,Player | ReplaceWith$ DmgTwice"),
                kTwice);
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageAmountLine) << spec.reason().toStdString();
-    EXPECT_EQ(spec.damageAmount.mode, ReplacementSpec::DamageAmount::Double);
+    EXPECT_EQ(spec.damageAmount().mode, ReplacementSpec::DamageAmount::Double);
 }
 
 TEST(ReplDmgAmountHosts, DeliriumGateIsRead)
@@ -49,9 +49,9 @@ TEST(ReplDmgAmountHosts, DeliriumGateIsRead)
         QStringLiteral("SVar:DamageReplace:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ "
                        "ReplaceCount$DamageAmount/Twice"));
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageAmountLine) << spec.reason().toStdString();
-    EXPECT_TRUE(spec.damageAmount.filter.condition.conditional);
-    EXPECT_EQ(spec.damageAmount.filter.condition.named, QStringLiteral("Delirium"));
-    EXPECT_TRUE(spec.damageAmount.filter.nonCombatOnly);
+    EXPECT_TRUE(spec.damageAmount().filter.condition.conditional);
+    EXPECT_EQ(spec.damageAmount().filter.condition.named, QStringLiteral("Delirium"));
+    EXPECT_TRUE(spec.damageAmount().filter.nonCombatOnly);
 }
 
 TEST(ReplDmgAmountHosts, PresenceGateIsRead)
@@ -61,7 +61,7 @@ TEST(ReplDmgAmountHosts, PresenceGateIsRead)
                               "ValidTarget$ Player | ReplaceWith$ DmgTwice"),
                kTwice);
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageAmountLine) << spec.reason().toStdString();
-    EXPECT_TRUE(spec.damageAmount.filter.condition.hasPresence);
+    EXPECT_TRUE(spec.damageAmount().filter.condition.hasPresence);
 }
 
 TEST(ReplDmgAmountHosts, RevoltGateStaysManual)
@@ -84,10 +84,10 @@ TEST(ReplDmgAmountHosts, LiteralAmountReplaces)
                               "DamageAmount$ GE4 | ReplaceWith$ Dmg3"),
                QStringLiteral("SVar:Dmg3:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ 3"));
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageAmountLine) << spec.reason().toStdString();
-    EXPECT_EQ(spec.damageAmount.mode, ReplacementSpec::DamageAmount::SetTo);
-    EXPECT_EQ(spec.damageAmount.amount, 3);
-    EXPECT_EQ(spec.damageAmount.filter.amountOp, QStringLiteral("GE"));
-    EXPECT_EQ(spec.damageAmount.filter.amountN, 4);
+    EXPECT_EQ(spec.damageAmount().mode, ReplacementSpec::DamageAmount::SetTo);
+    EXPECT_EQ(spec.damageAmount().amount, 3);
+    EXPECT_EQ(spec.damageAmount().filter.amountOp, QStringLiteral("GE"));
+    EXPECT_EQ(spec.damageAmount().filter.amountN, 4);
 }
 
 TEST(ReplDmgAmountHosts, HalfDownIsRead)
@@ -98,7 +98,7 @@ TEST(ReplDmgAmountHosts, HalfDownIsRead)
                QStringLiteral("SVar:DmgHalfDown:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
                               "SVar:X:ReplaceCount$DamageAmount/HalfDown"));
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageAmountLine) << spec.reason().toStdString();
-    EXPECT_EQ(spec.damageAmount.mode, ReplacementSpec::DamageAmount::HalfDown);
+    EXPECT_EQ(spec.damageAmount().mode, ReplacementSpec::DamageAmount::HalfDown);
 }
 
 TEST(ReplDmgAmountHosts, PlusCountSVarIsACount)
@@ -110,9 +110,9 @@ TEST(ReplDmgAmountHosts, PlusCountSVarIsACount)
         QStringLiteral("SVar:DmgPlus:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ "
                        "ReplaceCount$DamageAmount/Plus.Y\nSVar:Y:Count$CardPower"));
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageAmountLine) << spec.reason().toStdString();
-    EXPECT_EQ(spec.damageAmount.mode, ReplacementSpec::DamageAmount::Plus);
-    EXPECT_TRUE(spec.damageAmount.amountVar.isEmpty() == false);
-    EXPECT_EQ(spec.damageAmount.amountVar, QStringLiteral("Count$CardPower"));
+    EXPECT_EQ(spec.damageAmount().mode, ReplacementSpec::DamageAmount::Plus);
+    EXPECT_TRUE(spec.damageAmount().amountVar.isEmpty() == false);
+    EXPECT_EQ(spec.damageAmount().amountVar, QStringLiteral("Count$CardPower"));
 }
 
 TEST(ReplDmgAmountHosts, PlusChainedSVarIsACount)
@@ -124,8 +124,8 @@ TEST(ReplDmgAmountHosts, PlusChainedSVarIsACount)
                               "ReplaceCount$DamageAmount/Plus.Y\nSVar:Y:ReplaceCount$DamageAmount/Plus.Z\n"
                               "SVar:Z:Count$CardPower"));
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageAmountLine) << spec.reason().toStdString();
-    EXPECT_EQ(spec.damageAmount.mode, ReplacementSpec::DamageAmount::Plus);
-    EXPECT_EQ(spec.damageAmount.amountVar, QStringLiteral("Count$CardPower"));
+    EXPECT_EQ(spec.damageAmount().mode, ReplacementSpec::DamageAmount::Plus);
+    EXPECT_EQ(spec.damageAmount().amountVar, QStringLiteral("Count$CardPower"));
 }
 
 TEST(ReplDmgAmountHosts, PlusLiteralStaysLiteral)
@@ -136,9 +136,9 @@ TEST(ReplDmgAmountHosts, PlusLiteralStaysLiteral)
                QStringLiteral("SVar:DmgPlus:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ "
                               "ReplaceCount$DamageAmount/Plus.2"));
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageAmountLine) << spec.reason().toStdString();
-    EXPECT_EQ(spec.damageAmount.mode, ReplacementSpec::DamageAmount::Plus);
-    EXPECT_EQ(spec.damageAmount.amount, 2);
-    EXPECT_TRUE(spec.damageAmount.amountVar.isEmpty());
+    EXPECT_EQ(spec.damageAmount().mode, ReplacementSpec::DamageAmount::Plus);
+    EXPECT_EQ(spec.damageAmount().amount, 2);
+    EXPECT_TRUE(spec.damageAmount().amountVar.isEmpty());
 }
 
 TEST(ReplDmgAmountHosts, DoubleThroughNamedSVar)
@@ -149,7 +149,7 @@ TEST(ReplDmgAmountHosts, DoubleThroughNamedSVar)
         QStringLiteral("SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ Y\n"
                        "SVar:Y:ReplaceCount$DamageAmount/Twice"));
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageAmountLine) << spec.reason().toStdString();
-    EXPECT_EQ(spec.damageAmount.mode, ReplacementSpec::DamageAmount::Double);
+    EXPECT_EQ(spec.damageAmount().mode, ReplacementSpec::DamageAmount::Double);
 }
 
 TEST(ReplDmgAmountHosts, PermanentRememberedSourceStaysManual)

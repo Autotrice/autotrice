@@ -366,7 +366,7 @@ TEST_F(T8913dWebSlingingReturnedMvTest, WebSlingedSpiderLineIsReadAsAnEnterWithC
     const rules::CardFace &face = script.script->faces.first();
     const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(face, face.replacements.first());
     EXPECT_EQ(spec.kind, rules::ReplacementSpec::SelfEntersWithCounters);
-    EXPECT_TRUE(spec.rememberedCounters.counterReturnedMv);
+    EXPECT_TRUE(spec.rememberedCounters().counterReturnedMv);
 }
 
 } // namespace

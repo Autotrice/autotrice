@@ -35,6 +35,7 @@
 #include <libcockatrice/rng/rng_abstract.h>
 #include <libcockatrice/rules/card_script_library.h>
 #include <libcockatrice/rules/turn_history.h>
+#include <libcockatrice/rules/valid_selector.h>
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 
@@ -149,19 +150,32 @@ const char *kScripts[][2] = {
                "S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddKeyword$ Deathtouch & "
                "Lifelink\n"},
     {"torture", "Name:Test Torture\nManaCost:2 R\nTypes:Artifact\nS:Mode$ CantPreventDamage | Description$ No.\n"},
+    {"badlifelink", "Name:Test Bad Lifelink\nManaCost:2\nTypes:Enchantment\n"
+                    "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Lifelink | Bogus$ 1\n"},
+    {"baddeathtouch", "Name:Test Bad Deathtouch\nManaCost:2\nTypes:Enchantment\n"
+                      "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Deathtouch | Bogus$ 1\n"},
+    {"badflying", "Name:Test Bad Flying\nManaCost:2\nTypes:Enchantment\n"
+                  "S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Flying | Bogus$ 1\n"},
+    {"flylifelink", "Name:Test Fly Lifelink\nManaCost:2\nTypes:Enchantment\n"
+                    "S:Mode$ Continuous | Affected$ Creature.withFlying | AddKeyword$ Lifelink\n"},
+    {"pinger", "Name:Test Pinger\nManaCost:1 R\nTypes:Creature Goblin\nPT:1/1\n"
+               "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | "
+               "Execute$ TrigDmg | TriggerDescription$ When CARDNAME enters, it deals 1 damage to any target.\n"
+               "SVar:TrigDmg:DB$ DealDamage | ValidTgts$ Any | NumDmg$ 1\n"},
 };
 
 std::string makeDeck()
 {
     DeckList deck;
     for (const char *name :
-         {"Test Duel",          "Test Bear",      "Test Golem",     "Test Leech",     "Test Snake",
-          "Test Blight",        "Test Phyrex",    "Test Banner",    "Test Spark",     "Test Spill",
-          "Test Clash",         "Test Phantom",   "Test Barrage",   "Test Trample",   "Test Stomp",
-          "Test Rampage",       "Test Magnet",    "Test Brancher",  "Test Torture",   "Test Brute",
-          "Test Boarding",      "Test Headcount", "Test Lifecount", "Test Killcount", "Test Ward",
-          "Test Battleward",    "Test Fury",      "Test Hydra",     "Test Spark Any", "Test Basilisk",
-          "Test Sourced Spark", "Test Walker",    "Test Siege",     "Test Ogre",      "Test Collar"}) {
+         {"Test Duel",          "Test Bear",           "Test Golem",      "Test Leech",        "Test Snake",
+          "Test Blight",        "Test Phyrex",         "Test Banner",     "Test Spark",        "Test Spill",
+          "Test Clash",         "Test Phantom",        "Test Barrage",    "Test Trample",      "Test Stomp",
+          "Test Rampage",       "Test Magnet",         "Test Brancher",   "Test Torture",      "Test Brute",
+          "Test Boarding",      "Test Headcount",      "Test Lifecount",  "Test Killcount",    "Test Ward",
+          "Test Battleward",    "Test Fury",           "Test Hydra",      "Test Spark Any",    "Test Basilisk",
+          "Test Sourced Spark", "Test Walker",         "Test Siege",      "Test Ogre",         "Test Collar",
+          "Test Bad Lifelink",  "Test Bad Deathtouch", "Test Bad Flying", "Test Fly Lifelink", "Test Pinger"}) {
         for (int i = 0; i < 4; ++i) {
             deck.addCard(name, "main");
         }
@@ -981,4 +995,171 @@ TEST(EventShieldCountersTest, ACounterSpentForAnEventCoversOnlyPreventableHitsOn
     EXPECT_FALSE(counters.covers(card, true)) << "damage that can't be prevented is dealt (CR 615.12)";
     counters.clear();
     EXPECT_FALSE(counters.covers(card, false));
+}
+
+// #4862: a face-down permanent still keeps keywords granted from outside, so an unreadable grant that may give a
+// damage-changing keyword (Lifelink, Deathtouch) must be refused without leaking the hidden name.
+TEST_F(FightKeywordsTest, AFaceDownFighterWithUnreadableDamageKeywordGrantIsRefused)
+{
+    for (const char *grant : {"Test Bad Lifelink", "Test Bad Deathtouch"}) {
+        SCOPED_TRACE(grant);
+        delete game;
+        startGame();
+        put(players[1], grant);
+        Server_Card *bear = put(players[1], "Test Bear");
+        Server_Card *golem = put(players[2], "Test Golem");
+        bear->setFaceDown(true);
+        bear->setPT(QStringLiteral("2/2"));
+        const int before = life(players[1]);
+        GameEventStorage ges;
+        EXPECT_NE(duel(bear, golem, ges), Response::RespOk);
+        const QString reason = refusalOf(ges);
+        EXPECT_TRUE(reason.contains(QStringLiteral("a face-down card"))) << reason.toStdString();
+        EXPECT_FALSE(reason.contains(QStringLiteral("Test Bear"))) << reason.toStdString();
+        EXPECT_EQ(golem->getDamage(), 0);
+        EXPECT_EQ(bear->getDamage(), 0);
+        EXPECT_EQ(life(players[1]), before);
+        EXPECT_TRUE(onTable(players[1], bear));
+        EXPECT_TRUE(onTable(players[2], golem));
+    }
+}
+
+// #4862: an unreadable grant that only affects Flying does not change what damage does.
+TEST_F(FightKeywordsTest, AFaceDownFighterWithUnreadableFlyingGrantStillDealsDamage)
+{
+    startGame();
+    put(players[1], "Test Bad Flying");
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *golem = put(players[2], "Test Golem");
+    bear->setFaceDown(true);
+    bear->setPT(QStringLiteral("2/2"));
+    GameEventStorage ges;
+    ASSERT_EQ(duel(bear, golem, ges), Response::RespOk) << refusalOf(ges).toStdString();
+    EXPECT_EQ(golem->getDamage(), 2);
+    EXPECT_FALSE(onTable(players[1], bear));
+}
+
+// #4862: if an unreadable Flying grant feeds a static granting Lifelink to creatures with flying, Lifelink is in
+// doubt too and the fight is refused without leaking the hidden name.
+TEST_F(FightKeywordsTest, AFaceDownFighterWithUnreadableFlyingFeedingLifelinkIsRefused)
+{
+    startGame();
+    put(players[1], "Test Bad Flying");
+    put(players[1], "Test Fly Lifelink");
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *golem = put(players[2], "Test Golem");
+    bear->setFaceDown(true);
+    bear->setPT(QStringLiteral("2/2"));
+    GameEventStorage ges;
+    EXPECT_NE(duel(bear, golem, ges), Response::RespOk);
+    const QString reason = refusalOf(ges);
+    EXPECT_TRUE(reason.contains(QStringLiteral("a face-down card"))) << reason.toStdString();
+    EXPECT_FALSE(reason.contains(QStringLiteral("Test Bear"))) << reason.toStdString();
+    EXPECT_EQ(golem->getDamage(), 0);
+    EXPECT_EQ(bear->getDamage(), 0);
+    EXPECT_TRUE(onTable(players[1], bear));
+    EXPECT_TRUE(onTable(players[2], golem));
+}
+
+// #4862: the same rule applies to a face-up fighter.
+TEST_F(FightKeywordsTest, AFaceUpFighterRefusesUnreadableLifelinkAndDealsUnreadableFlying)
+{
+    startGame();
+    put(players[1], "Test Bad Lifelink");
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *golem = put(players[2], "Test Golem");
+    GameEventStorage refused;
+    EXPECT_NE(duel(bear, golem, refused), Response::RespOk);
+    EXPECT_TRUE(refusalOf(refused).contains(QStringLiteral("can't tell what Test Bear does")))
+        << refusalOf(refused).toStdString();
+    EXPECT_EQ(golem->getDamage(), 0);
+    EXPECT_EQ(bear->getDamage(), 0);
+
+    delete game;
+    startGame();
+    put(players[1], "Test Bad Flying");
+    bear = put(players[1], "Test Bear");
+    golem = put(players[2], "Test Golem");
+    GameEventStorage dealt;
+    ASSERT_EQ(duel(bear, golem, dealt), Response::RespOk) << refusalOf(dealt).toStdString();
+    EXPECT_EQ(golem->getDamage(), 2);
+    EXPECT_FALSE(onTable(players[1], bear));
+}
+
+// #4862: a face-down source whose last-known facts have keywordsKnown = false is refused, without leaking its name.
+TEST_F(FightKeywordsTest, DamageRefusalRefusesFaceDownSourceWithUnknownLastKnownKeywords)
+{
+    startGame();
+    Server_Card *bear = put(players[1], "Test Bear");
+    Server_Card *spell = put(players[0], "Test Duel", ZoneNames::STACK);
+    bear->setFaceDown(true);
+    rules::CardFace face;
+    QList<damageplanner::Step> steps;
+    QSet<const Server_Card *> leaving;
+    damageplanner::DamagePlanner planner(game, server.library, {players[0], players[1], players[2]}, players[0], spell,
+                                         nullptr, face, false, steps, leaving, {});
+    rules::CardFacts unknown;
+    unknown.keywordsKnown = false;
+    const QString reason = planner.damageRefusal(bear, false, {}, &unknown);
+    EXPECT_TRUE(reason.contains(QStringLiteral("a face-down card"))) << reason.toStdString();
+    EXPECT_FALSE(reason.contains(QStringLiteral("Test Bear"))) << reason.toStdString();
+}
+
+// #4862: a permanent's own triggered damage reads ownSourceKeywords and must also refuse an unreadable Lifelink grant,
+// while an unreadable Flying grant still deals its damage.
+TEST_F(FightKeywordsTest, OwnTriggeredDamageRefusesUnreadableLifelinkAndDealsUnreadableFlying)
+{
+    const auto enter = [this](Server_Player *player, const QString &name) {
+        Server_Card *card = put(player, name, ZoneNames::HAND);
+        EXPECT_NE(card, nullptr);
+        if (!card) {
+            return;
+        }
+        GameCommand command;
+        auto *cmd = command.MutableExtension(Command_MoveCard::ext);
+        cmd->set_start_player_id(player->getPlayerId());
+        cmd->set_start_zone(ZoneNames::HAND);
+        cmd->mutable_cards_to_move()->add_card()->set_card_id(card->getId());
+        cmd->set_target_player_id(player->getPlayerId());
+        cmd->set_target_zone(ZoneNames::TABLE);
+        cmd->set_x(0);
+        cmd->set_y(0);
+        ResponseContainer rc(0);
+        GameEventStorage ges;
+        ASSERT_EQ(player->processGameCommand(command, rc, ges), Response::RespOk);
+        ges.sendToGame(game);
+    };
+    const auto findTrigger = [](Server_Player *player) -> Server_Card * {
+        for (Server_Card *card : zone(player, ZoneNames::STACK)->getCards()) {
+            if (card->isOfferedTrigger() && !card->isOfferedAbility()) {
+                return card;
+            }
+        }
+        return nullptr;
+    };
+
+    startGame();
+    put(players[1], "Test Bad Lifelink");
+    Server_Card *golem = put(players[2], "Test Golem");
+    enter(players[1], "Test Pinger");
+    Server_Card *trigger = findTrigger(players[1]);
+    ASSERT_NE(trigger, nullptr);
+    ASSERT_EQ(arrow(players[1], trigger, golem), Response::RespOk);
+    GameEventStorage refused;
+    EXPECT_NE(resolve(players[1], trigger, refused), Response::RespOk);
+    EXPECT_TRUE(refusalOf(refused).contains(QStringLiteral("can't tell what Test Pinger does")))
+        << refusalOf(refused).toStdString();
+    EXPECT_EQ(golem->getDamage(), 0);
+
+    delete game;
+    startGame();
+    put(players[1], "Test Bad Flying");
+    golem = put(players[2], "Test Golem");
+    enter(players[1], "Test Pinger");
+    trigger = findTrigger(players[1]);
+    ASSERT_NE(trigger, nullptr);
+    ASSERT_EQ(arrow(players[1], trigger, golem), Response::RespOk);
+    GameEventStorage dealt;
+    ASSERT_EQ(resolve(players[1], trigger, dealt), Response::RespOk) << refusalOf(dealt).toStdString();
+    EXPECT_EQ(golem->getDamage(), 1);
 }

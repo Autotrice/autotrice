@@ -12,6 +12,7 @@
 #include "resolve_internal.h"
 #include "step_effects.h"
 
+#include <QScopeGuard>
 #include <libcockatrice/protocol/pb/command_set_designation.pb.h>
 #include <libcockatrice/rules/link_builder.h>
 #include <libcockatrice/rules/link_specs/fight_link_spec.h>
@@ -4738,6 +4739,7 @@ QString runResolveSegment(SegmentContext &seg,
         }
     } xPaidGuard{card, card ? card->getXPaid() : -1, planCommitted};
     RememberedCards remembered = seg.remembered; // planning-time / segment-local; serialized by ID across pauses
+    const auto clearPileState = qScopeGuard([&remembered] { minigames::TwoPilesHandler::clearPlanState(&remembered); });
     SegmentPlanner planner(seg, prompts, ges, remembered);
 
     if (const std::optional<QString> refusal = planner.planAllLinks()) {

@@ -9,6 +9,7 @@
 
 #include <QList>
 #include <QMap>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <optional>
@@ -250,6 +251,20 @@ QStringList gainControlReasons(const ScriptAbility &ability,
 /// `Hidden$` is judged by each shape: a pick needs `Hidden$ True`, a named move reads both values.
 /// Empty when every given value is one the server can read.
 QStringList checkVisibilityParams(const ScriptAbility &ability);
+
+/// Same as checkChangeZoneFromLibrary(), with @p extraAllowed naming shared ChangeZone parameters already judged by
+/// the caller and @p deferShuffle omitting the later-link shuffle refusal when the caller defers it to the handler.
+QStringList checkChangeZoneFromLibraryDeferred(const ScriptAbility &ability,
+                                               bool playerChosen,
+                                               const QMap<QString, QString> *svars,
+                                               const QSet<QString> &extraAllowed,
+                                               bool deferShuffle);
+
+/// Same as checkChangeZoneRememberedFromLibrary(), with @p extraAllowed naming shared ChangeZone parameters already
+/// judged by the caller.
+QStringList checkChangeZoneRememberedFromLibraryDeferred(const ScriptAbility &ability,
+                                                         bool playerChosen,
+                                                         const QSet<QString> &extraAllowed);
 
 } // namespace rules
 

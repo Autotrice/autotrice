@@ -44,14 +44,14 @@ TEST(T5ReplDrawBodies, PreventLineSkipsTheDraw)
                                           "IsPresent$ Card.YouOwn | PresentZone$ Library | PresentCompare$ EQ0 | "
                                           "Prevent$ True"));
     EXPECT_EQ(skip.spec.kind, ReplacementSpec::DrawAmountLine);
-    EXPECT_TRUE(skip.spec.drawAmount.prevent);
+    EXPECT_TRUE(skip.spec.drawAmount().prevent);
     EXPECT_TRUE(skip.spec.isApplied());
     EXPECT_FALSE(checkSupport(skip.face).vetoedByReplacement);
 
     // Possessed Portal: any player's draw is skipped.
     const Line any = line(QStringLiteral("R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ Player | "
                                          "Prevent$ True"));
-    EXPECT_TRUE(any.spec.drawAmount.prevent);
+    EXPECT_TRUE(any.spec.drawAmount().prevent);
     EXPECT_FALSE(checkSupport(any.face).vetoedByReplacement);
 }
 
@@ -60,14 +60,14 @@ TEST(T5ReplDrawBodies, OptionalPreventIsKeptForTheMayPrompt)
     // Obstinate Familiar: "you may skip that draw" is asked by the draw gate, so the line is read.
     const Line may = line(QStringLiteral("R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | "
                                          "Optional$ True | Prevent$ True"));
-    EXPECT_TRUE(may.spec.drawAmount.prevent);
-    EXPECT_TRUE(may.spec.drawAmount.optional);
+    EXPECT_TRUE(may.spec.drawAmount().prevent);
+    EXPECT_TRUE(may.spec.drawAmount().optional);
     EXPECT_FALSE(checkSupport(may.face).vetoedByReplacement);
 
     // A condition the draw gate cannot measure.
     const Line present = line(QStringLiteral("R:Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | "
                                              "IsPresent$ Creature.YouCtrl | Prevent$ True"));
-    EXPECT_FALSE(present.spec.drawAmount.prevent);
+    EXPECT_FALSE(present.spec.drawAmount().prevent);
     EXPECT_TRUE(checkSupport(present.face).vetoedByReplacement);
 }
 

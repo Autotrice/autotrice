@@ -5,7 +5,6 @@
 
 // Parameter handling the event trigger modes (Drawn, Taps, LifeGained, BecomesTarget) share.
 
-#include "../refusal_reason.h"
 #include "../rules_primitives.h"
 #include "../script_support.h"
 #include "../trigger_spec.h"
@@ -269,8 +268,8 @@ inline bool designationCondition(const QString &text,
     return false;
 }
 
-/// Reads `CheckDefinedPlayer$` when a mode's own loop kept the key: a designation the server judges goes to
-/// TriggerSpec::designation and the mode's reason is taken back; any other word keeps its reason.
+/// Reads `CheckDefinedPlayer$` when a mode's own loop skipped the key: a designation the server judges goes to
+/// TriggerSpec::designation; any other word records `trigger-param:<mode>.CheckDefinedPlayer`.
 inline void readDesignation(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     if (!trigger.has(QStringLiteral("CheckDefinedPlayer"))) {
@@ -282,7 +281,6 @@ inline void readDesignation(const ScriptAbility &trigger, TriggerSpec &spec)
     if (designationCondition(trigger.param(QStringLiteral("CheckDefinedPlayer")), designation, &type, spec.mode)) {
         spec.designation = designation;
         spec.designationType = type;
-        settle(spec.unsupported, RefusalReason::fromLegacy(reason));
     } else if (!spec.unsupported.contains(reason)) {
         spec.unsupported.append(reason);
     }
@@ -310,40 +308,47 @@ inline bool triggerPlayer(const QString &text, TriggerSpec::TriggerPlayer &out)
     return true;
 }
 
-/// Reads `OptionalDecider$` into spec.optionalDecider (who decides the may) and takes the mode's reason back when
-/// the word is one triggerPlayer judges for a decider. False when it names another player: the reason stays.
+/// Resolves `OptionalDecider$` for @p mode into @p decider; false when it names a player this reader can't judge.
+inline bool
+resolveOptionalDecider(const ScriptAbility &trigger, const QString &mode, TriggerSpec::TriggerPlayer &decider)
+{
+    // Combat words: the attacking player of an attack event, and the controller of the enchanted attacker an Aura
+    // watches (AttackerUnblocked's subject). Both are the controller of the card the event is about.
+    const QString word = trigger.param(QStringLiteral("OptionalDecider")).trimmed();
+    const bool attackWord = word == QLatin1String("TriggeredAttackingPlayer") &&
+                            (mode == QLatin1String("AttackersDeclared") ||
+                             mode == QLatin1String("AttackersDeclaredOneTarget") || mode == QLatin1String("Attacks"));
+    const bool enchantedWord =
+        word == QLatin1String("EnchantedController") && mode == QLatin1String("AttackerUnblocked");
+    if (attackWord || enchantedWord) {
+        decider = TriggerSpec::TriggerPlayer::TriggeredCardController;
+        return true;
+    }
+    // The original controller of a permanent is no decider of a may.
+    return triggerPlayer(word, decider) && decider != TriggerSpec::TriggerPlayer::TriggeredOriginalController;
+}
+
+/// Reads `OptionalDecider$` into spec.optionalDecider (who decides the may). Callers that use checkParams() pass
+/// `skipOptionalDecider = true` so the reason is only added when this returns false.
 inline bool readOptionalDecider(const ScriptAbility &trigger, TriggerSpec &spec)
 {
     if (!trigger.has(QStringLiteral("OptionalDecider"))) {
         return true;
     }
     TriggerSpec::TriggerPlayer decider = TriggerSpec::TriggerPlayer::Watcher;
-    // Combat words: the attacking player of an attack event, and the controller of the enchanted attacker an Aura
-    // watches (AttackerUnblocked's subject). Both are the controller of the card the event is about.
-    const QString word = trigger.param(QStringLiteral("OptionalDecider")).trimmed();
-    const bool attackWord =
-        word == QLatin1String("TriggeredAttackingPlayer") &&
-        (spec.mode == QLatin1String("AttackersDeclared") || spec.mode == QLatin1String("AttackersDeclaredOneTarget") ||
-         spec.mode == QLatin1String("Attacks"));
-    const bool enchantedWord =
-        word == QLatin1String("EnchantedController") && spec.mode == QLatin1String("AttackerUnblocked");
-    if (attackWord || enchantedWord) {
-        decider = TriggerSpec::TriggerPlayer::TriggeredCardController;
-    } else if (!triggerPlayer(word, decider) || decider == TriggerSpec::TriggerPlayer::TriggeredOriginalController) {
-        // The original controller of a permanent is no decider of a may.
+    if (!resolveOptionalDecider(trigger, spec.mode, decider)) {
         return false;
     }
     spec.optionalDecider = decider;
     spec.optional = true;
-    settle(spec.unsupported, RefusalReason::fromLegacy(QStringLiteral("trigger-param:") + spec.mode +
-                                                       QStringLiteral(".OptionalDecider")));
     return true;
 }
 
 /// Reads `TriggerController$` into spec.triggerController (whose the trigger is). Only the words in @p allowed are
 /// read: by default `TriggeredCardController`, the controller of the card the event is about. A mode whose event
 /// names another player passes the words it can judge (Phase: `TriggeredPlayer`; ChangesController:
-/// `TriggeredOriginalController`). Any other word keeps its reason.
+/// `TriggeredOriginalController`). Callers that use checkParams() pass `skipTriggerController = true` so the reason is
+/// only added when this returns false.
 inline bool readTriggerController(const ScriptAbility &trigger,
                                   TriggerSpec &spec,
                                   std::initializer_list<TriggerSpec::TriggerPlayer> allowed = {
@@ -364,8 +369,6 @@ inline bool readTriggerController(const ScriptAbility &trigger,
         return false;
     }
     spec.triggerController = controller;
-    settle(spec.unsupported, RefusalReason::fromLegacy(QStringLiteral("trigger-param:") + spec.mode +
-                                                       QStringLiteral(".TriggerController")));
     return true;
 }
 
@@ -448,15 +451,28 @@ inline bool watchZonesSupported(const QString &triggerZones)
 }
 
 /// Every parameter outside @p known keeps a `trigger-param:<mode>.<key>` reason; "Secondary" is bookkeeping.
-/// OptionalDecider$ You is declining the offered token, anything else needs a prompt. TriggerZones$ must name zones a
-/// watcher can sit in.
-inline void
-checkParams(const ScriptAbility &trigger, TriggerSpec &spec, const QString &mode, const QSet<QString> &known)
+/// OptionalDecider$ You is declining the offered token, anything else needs a prompt unless @p skipOptionalDecider is
+/// set (the caller validates it via readOptionalDecider). TriggerZones$ must name zones a watcher can sit in.
+inline void checkParams(const ScriptAbility &trigger,
+                        TriggerSpec &spec,
+                        const QString &mode,
+                        const QSet<QString> &known,
+                        bool skipOptionalDecider = false,
+                        bool skipTriggerController = false)
 {
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
         if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
             continue;
+        }
+        if (key == QLatin1String("CheckDefinedPlayer") && !known.contains(key)) {
+            continue; // readDesignation() validates and records it below.
+        }
+        if (skipOptionalDecider && key == QLatin1String("OptionalDecider")) {
+            continue; // Caller validates via readOptionalDecider().
+        }
+        if (skipTriggerController && key == QLatin1String("TriggerController")) {
+            continue; // Caller validates via readTriggerController().
         }
         const bool badDecider =
             key == QLatin1String("OptionalDecider") && param.second.trimmed() != QLatin1String("You");

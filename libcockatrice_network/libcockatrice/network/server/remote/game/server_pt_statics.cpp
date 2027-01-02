@@ -203,7 +203,7 @@ void populateSourceBoard(rules::BoardView &board,
 void recomputePtStatics(Server_Game *game,
                         const rules::CardScriptLibrary &library,
                         GameEventStorage &ges,
-                        QSet<const Server_Card *> *uncertain,
+                        QSet<quintptr> *uncertain,
                         bool controlSynced)
 {
     if (uncertain) {
@@ -551,7 +551,7 @@ void recomputePtStatics(Server_Game *game,
                 }
                 if (unknownCdaRemoval) {
                     if (uncertain) {
-                        uncertain->insert(card);
+                        uncertain->insert(card->getSerial());
                     }
                     const QString restore = card->hasManualPtDelta() ? QString() : printedPtToRestore(card, *printed);
                     if (!restore.isEmpty()) { // An adjusted card keeps the player's number
@@ -640,7 +640,7 @@ void recomputePtStatics(Server_Game *game,
                         }
                         if (manualCda || unknown) {
                             if (uncertain) {
-                                uncertain->insert(card);
+                                uncertain->insert(card->getSerial());
                             }
                             // Don't leave a stale number on a card the server can no longer work out, unless the player
                             // adjusted it by hand: then their number stands.
@@ -870,7 +870,7 @@ void recomputePtStatics(Server_Game *game,
                         continue;
                     }
                     if (uncertain) {
-                        uncertain->insert(card);
+                        uncertain->insert(card->getSerial());
                     }
                     continue;
                 }
@@ -956,7 +956,7 @@ void recomputePtStatics(Server_Game *game,
                 }
                 if (manual) {
                     if (uncertain) {
-                        uncertain->insert(card);
+                        uncertain->insert(card->getSerial());
                     }
                     if (card->hasManualPtDelta()) {
                         continue; // The player's number stands while the server can't work the card out

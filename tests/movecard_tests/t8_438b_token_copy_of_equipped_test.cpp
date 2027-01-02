@@ -218,8 +218,8 @@ TEST(T8438bTokenCopyParse, ChosenCopyLinesParseOnlyForTheAttachedPermanentSelect
     };
     const ReplacementSpec equipped = parse("Card.EquippedBy");
     EXPECT_EQ(equipped.kind, ReplacementSpec::TokenAmountLine);
-    EXPECT_TRUE(equipped.tokenAmount.copyOfAttached);
-    EXPECT_TRUE(equipped.tokenAmount.oncePerTurn);
+    EXPECT_TRUE(equipped.tokenAmount().copyOfAttached);
+    EXPECT_TRUE(equipped.tokenAmount().oncePerTurn);
     EXPECT_EQ(parse("Card.EnchantedBy").kind, ReplacementSpec::TokenAmountLine);
     // Esix's pick among creatures is tested elsewhere; any other gate stays manual.
     EXPECT_EQ(parse("Card.EquippedBy", "EQ1").kind, ReplacementSpec::Unsupported);

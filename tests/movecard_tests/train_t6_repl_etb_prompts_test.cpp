@@ -253,10 +253,10 @@ TEST(ReplEtbPromptsSpec, SacrificeOrGraveyardLineIsAnEnterPrompt)
     const rules::CardFace face = faceOf(scriptText("vale"));
     const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(face, face.replacements.first());
     ASSERT_EQ(spec.kind, rules::ReplacementSpec::EnterPromptLine);
-    EXPECT_EQ(spec.enterPrompt.kind, rules::ReplacementSpec::EnterPrompt::Kind::PayBefore);
-    EXPECT_TRUE(spec.enterPrompt.reasons.isEmpty()) << spec.enterPrompt.reasons.join(", ").toStdString();
-    EXPECT_EQ(spec.enterPrompt.paySelector, QString("Land.untapped"));
-    EXPECT_EQ(spec.enterPrompt.payAmount, 2);
+    EXPECT_EQ(spec.enterPrompt().kind, rules::ReplacementSpec::EnterPrompt::Kind::PayBefore);
+    EXPECT_TRUE(spec.enterPrompt().reasons.isEmpty()) << spec.enterPrompt().reasons.join(", ").toStdString();
+    EXPECT_EQ(spec.enterPrompt().paySelector, QString("Land.untapped"));
+    EXPECT_EQ(spec.enterPrompt().payAmount, 2);
     EXPECT_FALSE(rules::checkSupport(face).etbVetoed);
 }
 
@@ -265,9 +265,9 @@ TEST(ReplEtbPromptsSpec, OnePermanentWithoutAnAmountIsTheDefaultOne)
     const rules::CardFace face = faceOf(scriptText("outpost"));
     const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(face, face.replacements.first());
     ASSERT_EQ(spec.kind, rules::ReplacementSpec::EnterPromptLine);
-    EXPECT_EQ(spec.enterPrompt.kind, rules::ReplacementSpec::EnterPrompt::Kind::PayBefore);
-    EXPECT_EQ(spec.enterPrompt.paySelector, QString("Forest"));
-    EXPECT_EQ(spec.enterPrompt.payAmount, 1);
+    EXPECT_EQ(spec.enterPrompt().kind, rules::ReplacementSpec::EnterPrompt::Kind::PayBefore);
+    EXPECT_EQ(spec.enterPrompt().paySelector, QString("Forest"));
+    EXPECT_EQ(spec.enterPrompt().payAmount, 1);
 }
 
 TEST(ReplEtbPromptsSpec, AConditionThatDoesNotCountTheSacrificedCardsStaysVetoed)
@@ -275,7 +275,7 @@ TEST(ReplEtbPromptsSpec, AConditionThatDoesNotCountTheSacrificedCardsStaysVetoed
     const rules::CardFace face = faceOf(scriptText("odd"));
     const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(face, face.replacements.first());
     EXPECT_EQ(spec.kind, rules::ReplacementSpec::Unsupported);
-    EXPECT_FALSE(spec.enterPrompt.reasons.isEmpty());
+    EXPECT_FALSE(spec.enterPrompt().reasons.isEmpty());
     EXPECT_TRUE(rules::checkSupport(face).etbVetoed);
 }
 

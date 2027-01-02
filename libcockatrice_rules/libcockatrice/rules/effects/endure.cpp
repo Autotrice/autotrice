@@ -16,37 +16,28 @@ namespace rules
 namespace
 {
 
-QStringList checkEndure(const ScriptAbility &ability, bool playerChosen)
+void checkEndure(const CheckContext &context, CheckResult &out)
 {
+    const ScriptAbility &ability = context.ability;
     static const QSet<QString> allowed = {"Num", "Defined"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
+    // Endure reads `Defined$ TriggeredCard[LKICopy]` from the offer's record when this trigger's event fills it.
+    const bool triggeredCardOk =
+        context.scope && context.trigger().readsTriggeredCard() && !ability.has(QStringLiteral("ValidTgts")) &&
+        DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).kind == DefinedSpec::Triggered;
+    const ScriptAbility checked = triggeredCardOk ? withoutParams(ability, {"Defined"}) : ability;
+    QStringList reasons = checkLinkParams(checked, allowed, context.playerChosen);
     if (ability.has(QStringLiteral("ValidTgts"))) {
         reasons.append(QStringLiteral("targets:Endure"));
     }
-    return reasons;
+    out.refuse(reasons);
 }
 
-} // namespace
-
-namespace
-{
-/// The triggering card, which only the offer's record names.
-void triggeredCardInContext(const CheckContext &context, CheckResult &out)
-{
-    const ScriptAbility &ability = context.ability;
-    // Connive / Endure read `Defined$ TriggeredCard[LKICopy]` from the offer's record. The family check ran
-    // without the trigger, so it refused the form; it stands when this trigger's event fills the triggering card.
-    if (context.trigger().readsTriggeredCard() && !ability.has(QStringLiteral("ValidTgts")) &&
-        DefinedSpec::parse(ability.param(QStringLiteral("Defined"))).kind == DefinedSpec::Triggered) {
-        out.settle(RefusalReason::defined(ability.api, ability.param(QStringLiteral("Defined")).trimmed()));
-    }
-}
 } // namespace
 
 void registerEndureChecks(EffectRegistry &registry)
 {
     EffectCheck check;
-    check.check = inContext(listCheck(checkEndure), triggeredCardInContext);
+    check.check = checkEndure;
     check.changesBoard = true;
     registry.add(QStringLiteral("Endure"), check);
 }

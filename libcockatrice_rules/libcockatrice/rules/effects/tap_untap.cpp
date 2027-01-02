@@ -5,7 +5,6 @@
 #include "../check_context.h"
 #include "../effect_registry.h"
 #include "../link_condition.h"
-#include "../refusal_reason.h"
 #include "../repeat_each.h"
 #include "../target_spec.h"
 #include "../valid_selector.h"
@@ -22,8 +21,8 @@ QStringList checkUntapRemembered(const ScriptAbility &ability, bool playerChosen
 {
     static const QSet<QString> allowed = {"Defined", "ConditionPresent", "ConditionCompare", "ConditionDefined",
                                           "ConditionZone"};
-    QStringList reasons = checkLinkParams(ability, allowed, playerChosen);
-    settle(reasons, RefusalReason::defined(QStringLiteral("Untap"), QStringLiteral("Remembered"))); // read here
+    // `Defined$ Remembered` is read here; strip it so checkLinkParams doesn't refuse it as a player name.
+    QStringList reasons = checkLinkParams(withoutParams(ability, {"Defined"}), allowed, playerChosen);
     reasons.append(LinkCondition::parse(ability).reasons);
     return reasons;
 }

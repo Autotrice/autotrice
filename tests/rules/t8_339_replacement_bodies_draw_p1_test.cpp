@@ -34,8 +34,8 @@ TEST(T8_339ReplacementBodiesDrawP1, OptionalPreventIsRead)
     const Line may = line(kPrevent + QStringLiteral(" | Optional$ True | AICheckSVar$ AIHandling | "
                                                     "AISVarCompare$ EQ0"));
     EXPECT_EQ(may.spec.kind, ReplacementSpec::DrawAmountLine);
-    EXPECT_TRUE(may.spec.drawAmount.prevent);
-    EXPECT_TRUE(may.spec.drawAmount.optional);
+    EXPECT_TRUE(may.spec.drawAmount().prevent);
+    EXPECT_TRUE(may.spec.drawAmount().optional);
     EXPECT_TRUE(may.spec.isApplied());
     EXPECT_FALSE(checkSupport(may.face).vetoedByReplacement);
 }
@@ -45,36 +45,36 @@ TEST(T8_339ReplacementBodiesDrawP1, PlainPreventIsNotOptional)
     // Living Conundrum: once the library is empty, the draw is skipped instead (no question).
     const Line skip = line(kPrevent + QStringLiteral(" | IsPresent$ Card.YouOwn | PresentZone$ Library | "
                                                      "PresentCompare$ EQ0"));
-    EXPECT_TRUE(skip.spec.drawAmount.prevent);
-    EXPECT_FALSE(skip.spec.drawAmount.optional);
+    EXPECT_TRUE(skip.spec.drawAmount().prevent);
+    EXPECT_FALSE(skip.spec.drawAmount().optional);
     EXPECT_FALSE(checkSupport(skip.face).vetoedByReplacement);
 }
 
 TEST(T8_339ReplacementBodiesDrawP1, OptionalFalseIsAPlainPrevent)
 {
     const Line skip = line(kPrevent + QStringLiteral(" | Optional$ False"));
-    EXPECT_TRUE(skip.spec.drawAmount.prevent);
-    EXPECT_FALSE(skip.spec.drawAmount.optional);
+    EXPECT_TRUE(skip.spec.drawAmount().prevent);
+    EXPECT_FALSE(skip.spec.drawAmount().optional);
 }
 
 TEST(T8_339ReplacementBodiesDrawP1, OptionalPreventWithAnotherDeciderStaysManual)
 {
     // Only the replacing permanent's controller is asked; another decider keeps the line manual.
     const Line other = line(kPrevent + QStringLiteral(" | Optional$ True | OptionalDecider$ Opponent"));
-    EXPECT_FALSE(other.spec.drawAmount.prevent);
+    EXPECT_FALSE(other.spec.drawAmount().prevent);
     EXPECT_TRUE(checkSupport(other.face).vetoedByReplacement);
 }
 
 TEST(T8_339ReplacementBodiesDrawP1, OptionalValueOtherThanTrueOrFalseStaysManual)
 {
     const Line odd = line(kPrevent + QStringLiteral(" | Optional$ Maybe"));
-    EXPECT_FALSE(odd.spec.drawAmount.prevent);
+    EXPECT_FALSE(odd.spec.drawAmount().prevent);
     EXPECT_TRUE(checkSupport(odd.face).vetoedByReplacement);
 }
 
 TEST(T8_339ReplacementBodiesDrawP1, OptionalPreventWithAnUnreadConditionStaysManual)
 {
     const Line present = line(kPrevent + QStringLiteral(" | Optional$ True | IsPresent$ Creature.YouCtrl"));
-    EXPECT_FALSE(present.spec.drawAmount.prevent);
+    EXPECT_FALSE(present.spec.drawAmount().prevent);
     EXPECT_TRUE(checkSupport(present.face).vetoedByReplacement);
 }

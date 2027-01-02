@@ -251,10 +251,10 @@ protected:
         return serverrules::factsOf(server.library, card, youControl);
     }
 
-    QSet<const Server_Card *> recompute()
+    QSet<quintptr> recompute()
     {
         GameEventStorage ges;
-        QSet<const Server_Card *> unsure;
+        QSet<quintptr> unsure;
         recomputePtStatics(game, server.library, ges, &unsure);
         return unsure;
     }
@@ -343,7 +343,8 @@ TEST_F(StaticsSetPtColorTest, TiedSetColorStaticsStayManualOnlyWhenResultsDiffer
     ASSERT_EQ(players[0]->moveCard(ges, deck, {&m1, &m2}, table, 0, 0), Response::RespOk);
 
     EXPECT_FALSE(facts(bear).colorsKnown);
-    EXPECT_TRUE(recompute().contains(bear)) << "color-gated P/T static must stay manual when color is tied";
+    EXPECT_TRUE(recompute().contains(bear->getSerial()))
+        << "color-gated P/T static must stay manual when color is tied";
 
     // A later Animate that overwrites color resolves the tie; undoing Animate restores the tie.
     Server_Card *anim = put(players[0], "Test Color Anim", ZoneNames::STACK);
@@ -354,7 +355,7 @@ TEST_F(StaticsSetPtColorTest, TiedSetColorStaticsStayManualOnlyWhenResultsDiffer
     const rules::CardFacts resolved = facts(bear);
     EXPECT_TRUE(resolved.colorsKnown);
     EXPECT_EQ(resolved.colors, QStringList{"Red"});
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
 
     GameEventStorage undoGes;
     ASSERT_EQ(undoResolve(players[0], undoGes), Response::RespOk);
@@ -530,7 +531,7 @@ TEST_F(StaticsSetPtColorTest, TypeRemovingLineWithSetColorKeywordAndPtRunsAndUnd
     Server_Card *mantle = put(players[0], "Test Dark Mantle");
     ASSERT_TRUE(bear && mantle);
     attach(players[0], mantle, bear);
-    EXPECT_FALSE(recompute().contains(bear));
+    EXPECT_FALSE(recompute().contains(bear->getSerial()));
     EXPECT_EQ(bear->getPT(), QString("4/4"));
     const rules::CardFacts on = facts(bear);
     EXPECT_EQ(on.types, (QStringList{"Creature", "Zombie"}));

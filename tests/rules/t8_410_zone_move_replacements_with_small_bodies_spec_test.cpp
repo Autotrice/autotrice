@@ -33,10 +33,10 @@ TEST(T8410ZoneMoveReplacements, CastViaMayPlaySubjectIsRead)
     const ReplacementSpec s = parseLine(kMayPlayExileLine, kMayPlayExileBody);
     EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine);
     EXPECT_TRUE(s.isApplied());
-    EXPECT_TRUE(s.moveBody.present);
-    EXPECT_TRUE(s.moveBody.supported());
-    EXPECT_TRUE(s.moveBody.castMayPlay);
-    EXPECT_EQ(s.moveBody.newDestination, QLatin1String("Exile"));
+    EXPECT_TRUE(s.moveBody().present);
+    EXPECT_TRUE(s.moveBody().supported());
+    EXPECT_TRUE(s.moveBody().castMayPlay);
+    EXPECT_EQ(s.moveBody().newDestination, QLatin1String("Exile"));
 }
 
 TEST(T8410ZoneMoveReplacements, CastViaMayPlaySubjectReadsALibraryDestination)
@@ -49,9 +49,9 @@ TEST(T8410ZoneMoveReplacements, CastViaMayPlaySubjectReadsALibraryDestination)
                   "LibraryPosition$ -1");
     EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine);
     EXPECT_TRUE(s.isApplied());
-    EXPECT_TRUE(s.moveBody.castMayPlay);
-    EXPECT_EQ(s.moveBody.newDestination, QLatin1String("Library"));
-    EXPECT_EQ(s.moveBody.libraryPosition, -1);
+    EXPECT_TRUE(s.moveBody().castMayPlay);
+    EXPECT_EQ(s.moveBody().newDestination, QLatin1String("Library"));
+    EXPECT_EQ(s.moveBody().libraryPosition, -1);
 }
 
 TEST(T8410ZoneMoveReplacements, CastViaMayPlaySubjectStaysManualForOtherEventShapes)
@@ -78,7 +78,7 @@ TEST(T8410ZoneMoveReplacements, CastViaMayPlaySubjectReadsOtherCardPropertiesBes
                   "SVar:JayaMoveExile:DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Exile");
     EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine);
     EXPECT_TRUE(s.isApplied());
-    EXPECT_TRUE(s.moveBody.castMayPlay);
+    EXPECT_TRUE(s.moveBody().castMayPlay);
 }
 
 TEST(T8410ZoneMoveReplacements, DamagedBySubjectsStayManual)
@@ -118,11 +118,11 @@ TEST(T8410ZoneMoveReplacements, DiscardOrGraveyardLineIsAnEnterPrompt)
                   "SVar:DBCleanup:DB$ Cleanup | ClearRemembered$ True\n"
                   "SVar:X:Remembered$Amount");
     ASSERT_EQ(s.kind, ReplacementSpec::EnterPromptLine);
-    EXPECT_EQ(s.enterPrompt.kind, ReplacementSpec::EnterPrompt::Kind::PayBefore);
-    EXPECT_TRUE(s.enterPrompt.reasons.isEmpty());
-    EXPECT_TRUE(s.enterPrompt.payDiscard);
-    EXPECT_EQ(s.enterPrompt.paySelector, QString("Land"));
-    EXPECT_EQ(s.enterPrompt.payAmount, 1);
+    EXPECT_EQ(s.enterPrompt().kind, ReplacementSpec::EnterPrompt::Kind::PayBefore);
+    EXPECT_TRUE(s.enterPrompt().reasons.isEmpty());
+    EXPECT_TRUE(s.enterPrompt().payDiscard);
+    EXPECT_EQ(s.enterPrompt().paySelector, QString("Land"));
+    EXPECT_EQ(s.enterPrompt().payAmount, 1);
 }
 
 TEST(T8410ZoneMoveReplacements, AnyNumberDiscardIsNotAPayBeforePrompt)
@@ -132,7 +132,7 @@ TEST(T8410ZoneMoveReplacements, AnyNumberDiscardIsNotAPayBeforePrompt)
         "SVar:D:DB$ Discard | DiscardValid$ Creature | AnyNumber$ True | Optional$ True | Mode$ TgtChoose | "
         "RememberDiscarded$ True | SubAbility$ ToGrave\nSVar:ToGrave:DB$ ChangeZone | Origin$ All | Destination$ "
         "Graveyard | Defined$ ReplacedCard");
-    EXPECT_NE(s.enterPrompt.kind, ReplacementSpec::EnterPrompt::Kind::PayBefore);
+    EXPECT_NE(s.enterPrompt().kind, ReplacementSpec::EnterPrompt::Kind::PayBefore);
 }
 
 TEST(T8410ZoneMoveReplacements, EnterLoseLifeLineIsRead)
@@ -143,7 +143,7 @@ TEST(T8410ZoneMoveReplacements, EnterLoseLifeLineIsRead)
                   "SVar:LoseLife:DB$ LoseLife | LifeAmount$ LifeTotal\nSVar:LifeTotal:Count$YourLifeTotal");
     EXPECT_EQ(s.kind, ReplacementSpec::EnterLoseLifeLine);
     EXPECT_TRUE(s.isApplied());
-    EXPECT_TRUE(s.enterLoseLife.allLife);
+    EXPECT_TRUE(s.enterLoseLife().allLife);
     // A target other than the controller, or an unreadable amount, stays manual.
     EXPECT_EQ(parseLine("R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ L",
                         "SVar:L:DB$ LoseLife | LifeAmount$ X | Defined$ Opponent\nSVar:X:Count$YourLifeTotal")

@@ -142,9 +142,9 @@ protected:
     bool uncertain(const Server_Card *card)
     {
         GameEventStorage ges;
-        QSet<const Server_Card *> unsure;
+        QSet<quintptr> unsure;
         recomputePtStatics(game, server.library, ges, &unsure);
-        return unsure.contains(card);
+        return unsure.contains(card->getSerial());
     }
 };
 
@@ -246,11 +246,11 @@ TEST(AffectedXParse, SupportedShapesArePerAffected)
                                                 "AddToughness$ AffectedX")),
             {{"AffectedX", QString::fromLatin1(svar)}});
     };
-    for (const char *svar : {"Count$CardCounters.P1P1", "Count$CardNumColors", "Count$ChromaSource.White",
-                             "Count$Valid Creature.Legendary+Other+YouCtrl", "Count$Valid Creature.YouCtrl/Times.2",
-                             "Count$Valid Creature.sharesCreatureTypeWith+Other",
-                             "Count$ValidSelf Card$CreatureType/LimitMax.10", "Count$CardNumAttacksThisTurn",
-                             "Count$TotalValue Bushido"}) {
+    for (const char *svar :
+         {"Count$CardCounters.P1P1", "Count$CardNumColors", "Count$ChromaSource.White",
+          "Count$Valid Creature.Legendary+Other+YouCtrl", "Count$Valid Creature.YouCtrl/Times.2",
+          "Count$Valid Creature.sharesCreatureTypeWith+Other", "Count$ValidSelf Card$CreatureType/LimitMax.10",
+          "Count$CardNumAttacksThisTurn", "Count$TotalValue Bushido"}) {
         const PtStatic s = parse(svar);
         EXPECT_EQ(s.kind, PtStatic::Additive) << svar;
         EXPECT_TRUE(s.power.perAffected) << svar;

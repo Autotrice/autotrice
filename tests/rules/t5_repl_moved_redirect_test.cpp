@@ -29,14 +29,14 @@ QString why(const ReplacementSpec &s)
 {
     QStringList parts;
     parts << QStringLiteral("kind=%1").arg(int(s.kind)) << QStringLiteral("label=%1").arg(s.label);
-    if (!s.moveBody.reasons.isEmpty()) {
-        parts << QStringLiteral("moveBody=%1").arg(s.moveBody.reasons.join(QLatin1Char(',')));
+    if (!s.moveBody().reasons.isEmpty()) {
+        parts << QStringLiteral("moveBody=%1").arg(s.moveBody().reasons.join(QLatin1Char(',')));
     }
-    if (!s.redirect.reasons.isEmpty()) {
-        parts << QStringLiteral("redirect=%1").arg(s.redirect.reasons.join(QLatin1Char(',')));
+    if (!s.redirect().reasons.isEmpty()) {
+        parts << QStringLiteral("redirect=%1").arg(s.redirect().reasons.join(QLatin1Char(',')));
     }
-    if (!s.prevention.reasons.isEmpty()) {
-        parts << QStringLiteral("prevention=%1").arg(s.prevention.reasons.join(QLatin1Char(',')));
+    if (!s.prevention().reasons.isEmpty()) {
+        parts << QStringLiteral("prevention=%1").arg(s.prevention().reasons.join(QLatin1Char(',')));
     }
     return parts.join(QLatin1Char(' '));
 }
@@ -50,9 +50,9 @@ TEST(T5ReplMovedRedirect, DamagedByDyingCreatureIsExiled)
                   "ReplaceWith$ DBExile",
                   "DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Battlefield | Destination$ Exile");
     EXPECT_EQ(s.kind, ReplacementSpec::GraveyardRedirect) << why(s).toStdString();
-    EXPECT_TRUE(s.redirect.validCard.isSupported());
-    EXPECT_TRUE(s.redirect.validCard.readsDamagedBy());
-    EXPECT_EQ(s.redirect.newDestination, "Exile");
+    EXPECT_TRUE(s.redirect().validCard.isSupported());
+    EXPECT_TRUE(s.redirect().validCard.readsDamagedBy());
+    EXPECT_EQ(s.redirect().newDestination, "Exile");
 }
 
 TEST(T5ReplMovedRedirect, DamagedByRememberedSource)
@@ -63,8 +63,8 @@ TEST(T5ReplMovedRedirect, DamagedByRememberedSource)
                   "RuneswordExile",
                   "DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Battlefield | Destination$ Exile");
     EXPECT_EQ(s.kind, ReplacementSpec::GraveyardRedirect) << why(s).toStdString();
-    EXPECT_TRUE(s.redirect.validCard.isSupported());
-    EXPECT_TRUE(s.redirect.validCard.readsDamagedBy());
+    EXPECT_TRUE(s.redirect().validCard.isSupported());
+    EXPECT_TRUE(s.redirect().validCard.readsDamagedBy());
 }
 
 TEST(T5ReplMovedRedirect, EnteringCreatureIsExiledInstead)
@@ -75,7 +75,7 @@ TEST(T5ReplMovedRedirect, EnteringCreatureIsExiledInstead)
         "ReplaceWith$ Exile",
         "DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard");
     EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << why(s).toStdString();
-    EXPECT_EQ(s.moveBody.newDestination, "Exile");
+    EXPECT_EQ(s.moveBody().newDestination, "Exile");
 }
 
 TEST(T5ReplMovedRedirect, EffectHeldEnteringExileLineIsRead)
@@ -96,9 +96,9 @@ TEST(T5ReplMovedRedirect, DiscardedToLibraryIsAnOptionalRedirect)
         "ReplaceWith$ DiscardToLibrary | Optional$ True",
         "DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Library | NoShuffle$ True | Defined$ ReplacedCard");
     EXPECT_EQ(s.kind, ReplacementSpec::GraveyardRedirect) << why(s).toStdString();
-    EXPECT_TRUE(s.redirect.optional);
-    EXPECT_TRUE(s.redirect.effectDiscardOnly);
-    EXPECT_EQ(s.redirect.newDestination, "Library");
+    EXPECT_TRUE(s.redirect().optional);
+    EXPECT_TRUE(s.redirect().effectDiscardOnly);
+    EXPECT_EQ(s.redirect().newDestination, "Library");
     // It is a discard replacement only: another move of a card you control is untouched.
     EXPECT_TRUE(s.matchesMove("Hand", "Graveyard"));
     EXPECT_FALSE(s.matchesMove("Battlefield", "Graveyard"));
@@ -112,8 +112,8 @@ TEST(T5ReplMovedRedirect, CantHappenMovePrevention)
         parseLine("Event$ Moved | ActiveZones$ Battlefield | Origin$ Graveyard | Destination$ Battlefield | ValidLKI$ "
                   "Creature.Other | Prevent$ True | Layer$ CantHappen");
     EXPECT_EQ(s.kind, ReplacementSpec::MovePreventionLine) << why(s).toStdString();
-    EXPECT_TRUE(s.movePrevention.present);
-    EXPECT_TRUE(s.movePrevention.excludeHolder);
+    EXPECT_TRUE(s.movePrevention().present);
+    EXPECT_TRUE(s.movePrevention().excludeHolder);
     EXPECT_TRUE(s.matchesMove("Graveyard", "Battlefield"));
     EXPECT_FALSE(s.matchesMove("Hand", "Battlefield"));
 }
@@ -135,8 +135,8 @@ TEST(T5ReplMovedRedirect, ExiledWithCountersIsRead)
         "DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | Defined$ ReplacedCard | WithCountersType$ EGG | "
         "WithCountersAmount$ 3");
     EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << why(s).toStdString();
-    EXPECT_EQ(s.moveBody.counterType, "EGG");
-    EXPECT_EQ(s.moveBody.counterAmount, 3);
+    EXPECT_EQ(s.moveBody().counterType, "EGG");
+    EXPECT_EQ(s.moveBody().counterAmount, 3);
 }
 
 TEST(T5ReplMovedRedirect, DiscardedToBattlefieldIsRead)
@@ -148,10 +148,10 @@ TEST(T5ReplMovedRedirect, DiscardedToBattlefieldIsRead)
         "EffectOnly$ True | ReplaceWith$ SurpriseETB",
         "DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Hand | Destination$ Battlefield");
     EXPECT_EQ(s.kind, ReplacementSpec::GraveyardRedirect) << why(s).toStdString();
-    EXPECT_TRUE(s.redirect.enterBattlefield);
-    EXPECT_TRUE(s.redirect.activeInHand);
-    EXPECT_TRUE(s.redirect.opponentCauseOnly);
-    EXPECT_TRUE(s.redirect.counterType.isEmpty());
+    EXPECT_TRUE(s.redirect().enterBattlefield);
+    EXPECT_TRUE(s.redirect().activeInHand);
+    EXPECT_TRUE(s.redirect().opponentCauseOnly);
+    EXPECT_TRUE(s.redirect().counterType.isEmpty());
     // Only a discard into the graveyard: a hand-to-exile move is untouched.
     EXPECT_TRUE(s.matchesMove("Hand", "Graveyard"));
     EXPECT_FALSE(s.matchesMove("Hand", "Exile"));
@@ -166,8 +166,8 @@ TEST(T5ReplMovedRedirect, DodecapodEntersWithTwoCounters)
         "DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Hand | Destination$ Battlefield | WithCountersType$ P1P1 | "
         "WithCountersAmount$ 2");
     EXPECT_EQ(s.kind, ReplacementSpec::GraveyardRedirect) << why(s).toStdString();
-    EXPECT_EQ(s.redirect.counterType, "P1P1");
-    EXPECT_EQ(s.redirect.counterAmount, 2);
+    EXPECT_EQ(s.redirect().counterType, "P1P1");
+    EXPECT_EQ(s.redirect().counterAmount, 2);
 }
 
 TEST(T5ReplMovedRedirect, DiscardedToBattlefieldStaysManualOutsideTheOwnHandLine)
@@ -201,7 +201,7 @@ TEST(T5ReplMovedRedirect, GraveyardToLibraryReadsTheEnchantedOwnersCards)
         "DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Library | Defined$ ReplacedCard | LibraryPosition$ "
         "-1 | Reveal$ True | Shuffle$ False");
     EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << why(s).toStdString();
-    EXPECT_TRUE(s.moveBody.validCard.isSupported());
+    EXPECT_TRUE(s.moveBody().validCard.isSupported());
 }
 
 TEST(T5ReplMovedRedirect, StackSpellExiledWithSourceStaysManual)

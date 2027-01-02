@@ -41,9 +41,9 @@ TEST(DamageRedirectSpec, EffectRememberedDestinationIsPlanned)
         {"GideonSac", "DB$ ReplaceEffect | VarName$ Affected | VarValue$ Remembered | VarType$ Card"}};
     const ReplacementSpec spec = specOf(svars, svars.value("DamageEvent"));
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
-    EXPECT_EQ(spec.damageBody.api, ReplacementSpec::DamageBody::Redirect);
-    EXPECT_EQ(spec.damageBody.redirectTo, ReplacementSpec::DamageBody::Remembered);
-    EXPECT_TRUE(spec.damageBody.filter.targetYou);
+    EXPECT_EQ(spec.damageBody().api, ReplacementSpec::DamageBody::Redirect);
+    EXPECT_EQ(spec.damageBody().redirectTo, ReplacementSpec::DamageBody::Remembered);
+    EXPECT_TRUE(spec.damageBody().filter.targetYou);
     const EffectStaticSpec effect = effectOf(svars, "DB$ Effect | ReplacementEffects$ DamageEvent | "
                                                     "RememberObjects$ ChosenCard");
     EXPECT_TRUE(effect.supported()) << effect.reasons.join(",").toStdString();
@@ -59,7 +59,7 @@ TEST(DamageRedirectSpec, EffectRememberedDestinationWithoutActiveZonesIsPlanned)
         {"SavingGraceDmg", "DB$ ReplaceEffect | VarName$ Affected | VarValue$ Remembered | VarType$ Card"}};
     const ReplacementSpec spec = specOf(svars, svars.value("SavingGraceDamage"));
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
-    EXPECT_EQ(spec.damageBody.redirectTo, ReplacementSpec::DamageBody::Remembered);
+    EXPECT_EQ(spec.damageBody().redirectTo, ReplacementSpec::DamageBody::Remembered);
     const EffectStaticSpec effect =
         effectOf(svars, "DB$ Effect | ReplacementEffects$ SavingGraceDamage | RememberObjects$ Enchanted");
     EXPECT_TRUE(effect.supported()) << effect.reasons.join(",").toStdString();
@@ -86,8 +86,8 @@ TEST(DamageRedirectSpec, EffectSelfDestinationIsSupported)
                         "DamageTarget$ EffectSource"},
         {"Send", "DB$ ReplaceEffect | VarName$ Affected | VarValue$ EffectSource | VarType$ Card"}};
     const ReplacementSpec spec = specOf(svars, svars.value("DamageEvent"));
-    EXPECT_EQ(spec.damageBody.api, ReplacementSpec::DamageBody::Redirect);
-    EXPECT_EQ(spec.damageBody.redirectTo, ReplacementSpec::DamageBody::Holder);
+    EXPECT_EQ(spec.damageBody().api, ReplacementSpec::DamageBody::Redirect);
+    EXPECT_EQ(spec.damageBody().redirectTo, ReplacementSpec::DamageBody::Holder);
     const EffectStaticSpec effect = effectOf(svars, "DB$ Effect | ReplacementEffects$ DamageEvent");
     EXPECT_TRUE(effect.supported()) << effect.reasons.join(",").toStdString();
 }
@@ -123,5 +123,5 @@ TEST(DamageRedirectSpec, PermanentEnchantedDestinationIsPlanned)
         specOf(svars, QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ "
                                      "DmgEnchanted | DamageTarget$ Enchanted"));
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
-    EXPECT_EQ(spec.damageBody.redirectTo, ReplacementSpec::DamageBody::AttachedTo);
+    EXPECT_EQ(spec.damageBody().redirectTo, ReplacementSpec::DamageBody::AttachedTo);
 }

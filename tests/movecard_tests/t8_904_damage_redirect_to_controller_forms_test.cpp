@@ -51,7 +51,7 @@ TEST(T8_904DamageRedirectToControllerForms, VictimlessRedirectOnAPermanentStaysM
     const ReplacementSpec spec = parseAura(QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | "
                                                           "ReplaceWith$ Body | DamageTarget$ ReplacedSourceController"),
                                            kSourceBody);
-    EXPECT_NE(spec.damageBody.api, ReplacementSpec::DamageBody::Redirect);
+    EXPECT_NE(spec.damageBody().api, ReplacementSpec::DamageBody::Redirect);
 }
 
 // Treacherous Link: damage to the enchanted creature goes to the creature's controller.
@@ -62,8 +62,8 @@ TEST(T8_904DamageRedirectToControllerForms, RedirectToTheDamagedCardsControllerI
                                  "ReplaceWith$ Body | DamageTarget$ ReplacedTargetController"),
                   kTargetBody);
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageBodyLine) << spec.reason().toStdString();
-    EXPECT_EQ(spec.damageBody.api, ReplacementSpec::DamageBody::Redirect);
-    EXPECT_EQ(spec.damageBody.redirectTo, ReplacementSpec::DamageBody::VictimController);
+    EXPECT_EQ(spec.damageBody().api, ReplacementSpec::DamageBody::Redirect);
+    EXPECT_EQ(spec.damageBody().redirectTo, ReplacementSpec::DamageBody::VictimController);
     EXPECT_TRUE(spec.isApplied());
 }
 
@@ -73,5 +73,5 @@ TEST(T8_904DamageRedirectToControllerForms, TargetControllerRedirectWithoutVicti
     const ReplacementSpec spec = parseAura(QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | "
                                                           "ReplaceWith$ Body | DamageTarget$ ReplacedTargetController"),
                                            kTargetBody);
-    EXPECT_NE(spec.damageBody.api, ReplacementSpec::DamageBody::Redirect);
+    EXPECT_NE(spec.damageBody().api, ReplacementSpec::DamageBody::Redirect);
 }

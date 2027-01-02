@@ -1629,133 +1629,32 @@ void Server_Game::enterKeptCards(int activatorId, const QList<Server_Card *> &ke
 void Server_Game::resetRulesForNewGame()
 {
     noticeState.clearAll();
-    // Audit of RulesState and the Server_Game members against a new game. Reset here: the turn, extra-turn, phase-skip
-    // and turn-control state, the designations, noted players, ignored effects, the resolve history, spell counts, the
-    // turn history, combat, and (leaks a second start used to keep) the open resolve and splice offers, the stack
-    // order, the cast choices, the per-turn spell lists and cast offers, the effect statics and their kept spell
-    // copies, control effects, end-of-turn buffs, end-step duties, extra phases and the offered trigger events.
-    // Also reset: the enter prompts and manual-tap marks, the play permission book (grants, cast keywords, allowances
-    // and per-turn budgets), turn direction, static offer queue, sent effect lines, SBA state, state-trigger latches,
-    // untap and held-hop holds, the optional untaps still to be asked, the command-zone emblems and exchanged text
-    // boxes (both name cards by ids the new game gives out again), a started extra phase, combat advance, stack
-    // bookkeeping, resolve depths, effect offers, saga bookkeeping, the token batch and the command journal. Also
-    // reset: the active phase and the hand-size / cleanup-trigger holds, the auto-draw turn, passed moments and their
-    // sweep marks, upkeep marks, sent splice offers, extra-turn flags, per-turn step flags, the server untap record and
-    // the published resolve ids. Of the players: the once-per-game companion action. Match-scoped and kept on purpose:
-    // the id counters (nextEffectId, nextTimestamp, nextPromptId, nextResolveRecordId), the gap recorder and the replay
-    // bookkeeping.
-    // Also reset: the last turn's history, the command-start copy of the history and the extra-phase dirty flag.
+    // #4649: rebuild RulesState fresh and carry over only match-scoped members (id counters, diagnostics, hooks and
+    // player phase stops), so any new game-scoped RulesState field resets automatically.
     for (Server_AbstractPlayer *participant : getPlayers()) {
         if (auto *player = qobject_cast<Server_Player *>(participant)) {
             player->setCompanionActionUsed(false);
         }
     }
-    rules->enterPrompts.clear();
-    rules->manualTappedOnMove.clear();
-    rules->playBook = serverrules::PlayPermissionBook();
+    clearResolveHistory();
+    combat::discard(this);
+    RulesState fresh;
+    fresh.preserveMatchScoped(*rules);
+    *rules = std::move(fresh);
     turnOrderReversed = false;
     staticOfferQueue.clear();
-    rules->sentEffectLines.clear();
-    rules->sbaState = SbaState();
-    rules->stateTriggerLatches.clear();
-    rules->stateTriggerResolvesSeen = 0;
-    rules->untapHolds.clear();
-    rules->optionalUntapAsk.clear();
-    rules->abilityEmblems.clear();
-    rules->textBoxSwaps.clear();
-    rules->startingExtraPhase = {};
-    rules->heldHopPhase = -1;
-    rules->heldHopEpoch = -1;
-    rules->combatAdvance.reset();
-    rules->stackDirty = false;
-    rules->hasLastRemovedStack = false;
-    rules->resolveDepth = 0;
-    rules->commandResolveDepth = 0;
-    rules->resolvesRecorded = 0;
-    rules->resolveEntered = false;
-    rules->effectOffers.clear();
-    rules->sagaReadAhead.clear();
-    rules->sagaLoreWatchOpen = false;
-    rules->tokenBatch = 1;
     journal.clear();
     activePlayer = -1;
     activePhase = -1;
     turnNumber = 0;
-    rules->handSizeHold = -1;
-    rules->handSizeHoldLimit = -1;
-    rules->cleanupTriggerHold = -1;
-    rules->autoDrawTurn = -1;
-    rules->passedMoments.clear();
-    rules->effectsNextMoment = 0;
-    rules->controlNextMoment = 0;
-    rules->upkeepMarks.clear();
-    rules->sentSpliceOffers.clear();
-    rules->spliceOfferSent = false;
-    rules->spliceOfferHidden = false;
-    rules->currentTurnIsExtra = false;
-    rules->startingExtraTurn = false;
-    rules->startingExtraTurnSkipUntap = false;
-    rules->startingExtraTurnDelayed.reset();
-    rules->endStepHandled = false;
-    rules->offeredPhasesThisTurn = 0;
-    rules->stopsNotifiedThisTurn = 0;
-    rules->mainTwoEndedThisTurn = false;
-    rules->beginChainHeld = false;
-    rules->openingHandOffered = false;
-    rules->keptPlayers.clear();
-    rules->keptHandCardIds.clear();
-    rules->openingHandAsk.clear();
-    rules->turnStartPending = false;
     serverUntapTurn = -1;
     serverUntapKeptTapped.clear();
-    rules->publishedResolveIds.clear();
     dayTime = DayTime::Neither;
     startingPlayerId = -1;
     pregameStartingPlayerId = -1;
     turnsTaken.clear();
     rolledFirstPlayer = -1;
-    rules->extraTurnQueue.clear();
-    rules->turnsToSkip.clear();
-    rules->pendingTurnControls.clear();
-    rules->turnControlledId = -1;
-    rules->turnControllerId = -1;
-    rules->turnControlCombatOnly = false;
-    rules->phaseSkips.clear();
-    rules->lastRegularTurnPlayer = -1;
-    rules->monarchId = -1;
-    rules->initiativeId = -1;
-    rules->pendingDesignations.clear();
-    rules->citysBlessingHolders.clear();
-    rules->notedPlayers.clear();
-    rules->ignoredEffects.clear();
-    clearResolveHistory();
-    rules->spellsCastThisGame.clear();
-    rules->turnHistory = std::make_shared<rules::TurnHistory>(); // nothing carries over from the game before
-    // nor does the last turn of the game before (CR 730.2: the first turn's day/night check reads it), nor the
-    // command-start copy undo compares with.
-    rules->lastTurnHistory = std::make_shared<rules::TurnHistory>();
-    rules->historyAtCommandStart = rules->turnHistory;
-    combat::discard(this);
     pendingTriggerEvents.clear();
-    rules->pendingResolve.reset();
-    rules->pendingRestart.reset();
-    rules->spliceOffers.clear();
-    rules->stackOrder.clear();
-    rules->leftStackBatches.clear();
-    rules->publishedStackResolvers.clear();
-    rules->pendingCastChoices.clear();
-    rules->spellsCastThisTurn.clear();
-    rules->castOffers.clear();
-    rules->effectStatics.clear();
-    rules->keptSpellCopies.clear();
-    rules->controlEffects.clear();
-    rules->eotBuffs.clear();
-    rules->departedTriggerBuffs.clear();
-    rules->endStepDuties.clear();
-    rules->departedUnearths.clear();
-    rules->extraPhaseQueue.clear();
-    rules->extraPhasesDirty = false; // the game-start state carries the (empty) extra phases
-    rules->pendingSkippedSeats.clear();
 }
 
 void Server_Game::startGameIfReady(bool forceStartGame)
@@ -5210,17 +5109,17 @@ int loseManaConvertFor(Server_Game *game,
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
             if (spec.kind != rules::ReplacementSpec::LoseManaConvertLine ||
                 !(spec.events & rules::ReplacementSpec::LoseManaEvent) ||
-                (!spec.loseManaConvert.anyPlayer && controller != target)) {
+                (!spec.loseManaConvert().anyPlayer && controller != target)) {
                 continue;
             }
-            if (type >= 0 && type != spec.loseManaConvert.type) {
+            if (type >= 0 && type != spec.loseManaConvert().type) {
                 ambiguous = true;
                 if (ambiguousCard) {
                     *ambiguousCard = card->getName();
                 }
                 return -1;
             }
-            type = spec.loseManaConvert.type;
+            type = spec.loseManaConvert().type;
         }
     }
     return type;
@@ -5663,15 +5562,15 @@ static bool stunRemovalBlocked(Server_Game *game,
                 if (spec.kind != rules::ReplacementSpec::StunRemovalPrevention) {
                     continue;
                 }
-                if (spec.stunRemovalBlock.condition.conditional &&
-                    serverrules::gateConditionHolds(game, library, spec.stunRemovalBlock.condition, *face, holderPlayer,
-                                                    holder) != rules::Match::Yes) {
+                if (spec.stunRemovalBlock().condition.conditional &&
+                    serverrules::gateConditionHolds(game, library, spec.stunRemovalBlock().condition, *face,
+                                                    holderPlayer, holder) != rules::Match::Yes) {
                     continue;
                 }
                 const rules::CardFacts facts =
                     serverrules::factsOf(library, card, holderPlayer == cardController, card == holder,
                                          holder->getParentCard() == card, holder);
-                if (spec.stunRemovalBlock.validCard.matches(facts) == rules::Match::Yes) {
+                if (spec.stunRemovalBlock().validCard.matches(facts) == rules::Match::Yes) {
                     return true;
                 }
             }
@@ -7283,7 +7182,7 @@ Server_Game::checkGameEndShield(const Server_Player *player, const QString &reas
             for (const rules::ScriptAbility &line : face->replacements) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
                 if (spec.kind == shieldKind) {
-                    if (shieldMatches(win ? spec.gameWin : spec.gameLoss, *face, holder, permanent)) {
+                    if (shieldMatches(win ? spec.gameWin() : spec.gameLoss(), *face, holder, permanent)) {
                         return result;
                     }
                 } else if (!win && spec.kind != rules::ReplacementSpec::GameLossShieldLine &&
@@ -7327,8 +7226,8 @@ Server_Game::checkGameEndShield(const Server_Player *player, const QString &reas
         for (const rules::ScriptAbility &line : source.lines) {
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, line);
             if (spec.kind == shieldKind) {
-                if (source.controller &&
-                    shieldMatches(win ? spec.gameWin : spec.gameLoss, *source.face, source.controller, source.card)) {
+                if (source.controller && shieldMatches(win ? spec.gameWin() : spec.gameLoss(), *source.face,
+                                                       source.controller, source.card)) {
                     return result;
                 }
             } else if (!win && spec.kind != rules::ReplacementSpec::GameLossShieldLine && source.controller &&
@@ -7419,7 +7318,7 @@ Server_Game::LossPlan Server_Game::planPlayerWouldLose(Server_Player *player,
             if (!heldShape || held.controller != player) {
                 continue;
             }
-            const bool runnable = spec.runChain.has_value() && (spec.events & rules::ReplacementSpec::GameLossEvent) &&
+            const bool runnable = spec.runChain() != nullptr && (spec.events & rules::ReplacementSpec::GameLossEvent) &&
                                   held.retiresEffect.value(i) && spec.bodySupported(*held.face);
             if (!runnable) {
                 if (!unknown) {
@@ -8400,12 +8299,13 @@ bool standingSkipsExtraTurn(const Server_Game &game, const rules::CardScriptLibr
                 continue;
             }
             const auto skips = [&](const rules::CardFace *face) {
-                return face && std::any_of(face->replacements.cbegin(), face->replacements.cend(),
-                                           [&](const rules::ScriptAbility &r) {
-                                               const auto spec = rules::cachedReplacementSpec(*face, r);
-                                               return spec.kind == rules::ReplacementSpec::ExtraTurnSkipLine &&
-                                                      spec.extraTurnSkip.appliesTo(turnPlayerId, player->getPlayerId());
-                                           });
+                return face &&
+                       std::any_of(face->replacements.cbegin(), face->replacements.cend(),
+                                   [&](const rules::ScriptAbility &r) {
+                                       const auto spec = rules::cachedReplacementSpec(*face, r);
+                                       return spec.kind == rules::ReplacementSpec::ExtraTurnSkipLine &&
+                                              spec.extraTurnSkip().appliesTo(turnPlayerId, player->getPlayerId());
+                                   });
             };
             // faceOf also looks for ability loss, which reads the whole board: only a card with such a line asks.
             if (skips(serverrules::textBoxFaceOf(*library, permanent)) &&

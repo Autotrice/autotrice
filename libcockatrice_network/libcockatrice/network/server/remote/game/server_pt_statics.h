@@ -21,14 +21,14 @@ class CardScriptLibrary;
  * A card stays manual, with its P/T untouched, when a player has edited its P/T, it is face down, it has
  * no integer base, or a static the server can't evaluate might affect it.
  *
- * When @p uncertain is given it is filled with the cards whose P/T the server could not fully work out: those left
- * with a stale or printed number because a static or characteristic-defining ability could not be evaluated.
- * Cards a player set by hand are not in it (they are the player's statement).
+ * When @p uncertain is given it is filled with the serials (Server_Card::getSerial()) of cards whose P/T the server
+ * could not fully work out: those left with a stale or printed number because a static or characteristic-defining
+ * ability could not be evaluated. Cards a player set by hand are not in it (they are the player's statement).
  */
 void recomputePtStatics(Server_Game *game,
                         const rules::CardScriptLibrary &library,
                         GameEventStorage &ges,
-                        QSet<const Server_Card *> *uncertain = nullptr,
+                        QSet<quintptr> *uncertain = nullptr,
                         bool controlSynced = false);
 
 #endif

@@ -531,8 +531,8 @@ ValidSelector counterShieldSelector(const ScriptAbility &line)
     if (spec.kind != ReplacementSpec::GrantedCantBeCountered) {
         return {};
     }
-    return spec.counterGrant.spells.isEmpty() ? ValidSelector::parse(QStringLiteral("Card"))
-                                              : spec.counterGrant.spells.first();
+    const ReplacementSpec::CounterGrant &grant = spec.counterGrant();
+    return grant.spells.isEmpty() ? ValidSelector::parse(QStringLiteral("Card")) : grant.spells.first();
 }
 
 /// The remembered pair `Card.IsRemembered,Player.IsRemembered`: the one card or player the Effect remembered.
@@ -2531,25 +2531,25 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                                                   : ReplacementSpec();
             const bool redirectsToRemembered =
                 line.param(QStringLiteral("DamageTarget")).trimmed() == QLatin1String("Remembered");
+            const ReplacementSpec::DamageBody &preDamageBody = preParsed.damageBody();
             const bool rememberedRedirect = preParsed.kind == ReplacementSpec::DamageBodyLine &&
-                                            preParsed.damageBody.api == ReplacementSpec::DamageBody::Redirect &&
-                                            preParsed.damageBody.redirectTo == ReplacementSpec::DamageBody::Remembered;
+                                            preDamageBody.api == ReplacementSpec::DamageBody::Redirect &&
+                                            preDamageBody.redirectTo == ReplacementSpec::DamageBody::Remembered;
             // A redirect to the damage source's controller (Mirror Strike, Reverberation) is planned when
             // the source is the set the Effect remembers: the server reads that player from the damage itself.
             const bool sourceControllerRedirect =
                 preParsed.kind == ReplacementSpec::DamageBodyLine &&
-                preParsed.damageBody.api == ReplacementSpec::DamageBody::Redirect &&
-                preParsed.damageBody.redirectTo == ReplacementSpec::DamageBody::SourceController &&
-                read.sourceRemembered;
+                preDamageBody.api == ReplacementSpec::DamageBody::Redirect &&
+                preDamageBody.redirectTo == ReplacementSpec::DamageBody::SourceController && read.sourceRemembered;
             // A redirect to the Effect's own card (`DamageTarget$ EffectSource`) or to its controller
             // (`DamageTarget$ You`): Daughter of Autumn, Vassal's Duty, Sivvi's Valor, Kjeldoran Royal Guard. The
             // server plans the body with the Effect's card as the holder; the line's own filters judge the damage.
             const QString redirectWhere = line.param(QStringLiteral("DamageTarget")).trimmed();
             const bool ownerRedirect = preParsed.kind == ReplacementSpec::DamageBodyLine &&
-                                       preParsed.damageBody.api == ReplacementSpec::DamageBody::Redirect &&
-                                       ((preParsed.damageBody.redirectTo == ReplacementSpec::DamageBody::Holder &&
+                                       preDamageBody.api == ReplacementSpec::DamageBody::Redirect &&
+                                       ((preDamageBody.redirectTo == ReplacementSpec::DamageBody::Holder &&
                                          redirectWhere == QLatin1String("EffectSource")) ||
-                                        (preParsed.damageBody.redirectTo == ReplacementSpec::DamageBody::Controller &&
+                                        (preDamageBody.redirectTo == ReplacementSpec::DamageBody::Controller &&
                                          redirectWhere == QLatin1String("You")));
             // An Untap line may hold the remembered player's step (`Player.IsRemembered`, Blinding Beam); the
             // step is the only place that names the set.
@@ -2591,7 +2591,7 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
             // players the Effect remembered, so the link has to remember some.
             const bool rememberedGainPrevention = read.playerRemembered &&
                                                   preParsed.kind == ReplacementSpec::LifeGainAmountLine &&
-                                                  preParsed.lifeGain.prevent && spec.remembersPlayer;
+                                                  preParsed.lifeGain().prevent && spec.remembersPlayer;
             // A remembered player is a held set too (`RememberObjects$ Targeted` on a player target).
             const bool hasCards = linkSpec.hasRememberObjects();
             // A set the link keeps may serve its trigger, static, lifetime (`ExileOnMoved` / `ForgetOnMoved`) or an
@@ -2618,15 +2618,17 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 continue;
             }
             const ReplacementSpec parsed = ReplacementSpec::parse(scratch, line);
+            const ReplacementSpec::Prevention &prevention = parsed.prevention();
+            const ReplacementSpec::DamageBody &damageBody = parsed.damageBody();
             // A once-only Draw body (self-exile tail) whose links the draw gate can run is kept: the gate plans
             // the body and retires the Effect after it.
-            const bool onceOnlyDrawBody = read.retiresEffect && parsed.runChain &&
+            const bool onceOnlyDrawBody = read.retiresEffect && parsed.runChain() &&
                                           (parsed.events & ReplacementSpec::DrawEvent) && parsed.bodySupported(scratch);
             // An Effect-held DamageDone chain body the damage chain planner can run (Soul Echo's
             // "remove an echo counter instead"). bodySupported() is true for every redirect, so only a chain counts
             // here; the redirects the server applies are the two forms checked below.
             const bool heldDamageBody = parsed.kind == ReplacementSpec::DamageBodyLine &&
-                                        parsed.damageBody.api == ReplacementSpec::DamageBody::Chain &&
+                                        damageBody.api == ReplacementSpec::DamageBody::Chain &&
                                         parsed.bodySupported(scratch);
             // A once-only move body ends its whole Effect, after one card: it must be the only thing the Effect holds
             // and its subject the remembered card.
@@ -2637,14 +2639,14 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 continue;
             }
             // A once-only GameLoss body the loss planner can run (Nira, Stunning Reversal).
-            const bool onceOnlyGameLossBody = read.retiresEffect && parsed.runChain &&
+            const bool onceOnlyGameLossBody = read.retiresEffect && parsed.runChain() &&
                                               (parsed.events & ReplacementSpec::GameLossEvent) &&
                                               parsed.bodySupported(scratch);
             if (onceOnlyDrawBody || heldDamageBody || onceOnlyGameLossBody) {
                 // kept below
-            } else if (parsed.prevention.present) {
-                if (!parsed.prevention.supported()) {
-                    spec.reasons.append(QStringLiteral("replacement:") + parsed.prevention.reasons.first());
+            } else if (prevention.present) {
+                if (!prevention.supported()) {
+                    spec.reasons.append(QStringLiteral("replacement:") + prevention.reasons.first());
                     continue;
                 }
                 // A chosen-source shield on a card victim reads only the cards the link imprinted. Or
@@ -2652,14 +2654,13 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                 const bool onTarget = read.targetRemembered && !read.targetImprinted &&
                                       linkSpec.rememberObjects().trimmed() == QLatin1String("Targeted") &&
                                       linkSpec.hasValidTgts();
-                targetShield =
-                    targetShield || (parsed.prevention.chosenSource && parsed.prevention.hasTargetCard && onTarget);
-                if (parsed.prevention.chosenSource && parsed.prevention.hasTargetCard && !onTarget &&
+                targetShield = targetShield || (prevention.chosenSource && prevention.hasTargetCard && onTarget);
+                if (prevention.chosenSource && prevention.hasTargetCard && !onTarget &&
                     (!read.targetImprinted || read.targetRemembered)) {
                     spec.reasons.append(QStringLiteral("replacement:prevent:ValidTarget"));
                     continue;
                 }
-            } else if (parsed.kind == ReplacementSpec::ManaProduceLine && parsed.manaProduce.replacesMana()) {
+            } else if (parsed.kind == ReplacementSpec::ManaProduceLine && parsed.manaProduce().replacesMana()) {
                 // The mana path gathers Effect-held ProduceMana lines and applies the body
                 // (server_mana.cpp manareplace::gather). A line that needs a colour choice stays manual below.
             } else if ((parsed.kind != ReplacementSpec::GraveyardRedirect &&
@@ -2673,17 +2674,17 @@ EffectStaticSpec EffectStaticSpec::parse(const ScriptAbility &link, const QMap<Q
                         parsed.kind != ReplacementSpec::TokenAmountLine &&
                         parsed.kind != ReplacementSpec::DamageAmountLine && !rememberedGainPrevention &&
                         !rememberedRedirect && !sourceControllerRedirect && !ownerRedirect) ||
-                       (parsed.kind == ReplacementSpec::GraveyardRedirect && parsed.redirect.selfOnly) ||
-                       (parsed.kind == ReplacementSpec::MoveBodyLine && parsed.moveBody.selfOnly)) {
+                       (parsed.kind == ReplacementSpec::GraveyardRedirect && parsed.redirect().selfOnly) ||
+                       (parsed.kind == ReplacementSpec::MoveBodyLine && parsed.moveBody().selfOnly)) {
                 spec.reasons.append(parsed.reason());
                 continue;
             }
             spec.replacements.append(name);
             splitToRemembered =
-                splitToRemembered || (parsed.kind == ReplacementSpec::DamageBodyLine && parsed.damageBody.split > 0 &&
-                                      parsed.damageBody.redirectTo == ReplacementSpec::DamageBody::Remembered);
-            chosenShield = chosenShield || parsed.prevention.chosenSource;
-            amountShield = amountShield || parsed.prevention.shieldAmount > 0;
+                splitToRemembered || (parsed.kind == ReplacementSpec::DamageBodyLine && damageBody.split > 0 &&
+                                      damageBody.redirectTo == ReplacementSpec::DamageBody::Remembered);
+            chosenShield = chosenShield || prevention.chosenSource;
+            amountShield = amountShield || prevention.shieldAmount > 0;
         }
         // Such a line becomes a shield, not a stored replacement: it can't share the link with
         // anything else, and it lasts the turn (the shield is an end-of-turn buff).

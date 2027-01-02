@@ -22,15 +22,15 @@ TEST(ReplacementMovedExile, OtherCreatureIsAHolderExcludingRedirect)
     const ReplacementSpec s = parseLine("Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | Destination$ "
                                         "Graveyard | ValidLKI$ Creature.Other | "
                                         "ReplaceWith$ Exile");
-    EXPECT_EQ(s.kind, ReplacementSpec::GraveyardRedirect) << s.redirect.reasons.join(",").toStdString();
-    EXPECT_TRUE(s.redirect.excludeHolder);
-    EXPECT_FALSE(s.redirect.selfOnly);
-    EXPECT_EQ(s.redirect.newDestination, "Exile");
+    EXPECT_EQ(s.kind, ReplacementSpec::GraveyardRedirect) << s.redirect().reasons.join(",").toStdString();
+    EXPECT_TRUE(s.redirect().excludeHolder);
+    EXPECT_FALSE(s.redirect().selfOnly);
+    EXPECT_EQ(s.redirect().newDestination, "Exile");
 
     const ReplacementSpec withProps = parseLine("Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | "
                                                 "ValidCard$ Creature.Other+OppCtrl | ReplaceWith$ Exile");
     EXPECT_EQ(withProps.kind, ReplacementSpec::GraveyardRedirect);
-    EXPECT_TRUE(withProps.redirect.excludeHolder);
+    EXPECT_TRUE(withProps.redirect().excludeHolder);
 
     // Alternatives that mention Other, and lines without it, stay as before.
     const ReplacementSpec alts = parseLine("Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | "
@@ -39,7 +39,7 @@ TEST(ReplacementMovedExile, OtherCreatureIsAHolderExcludingRedirect)
     const ReplacementSpec plain = parseLine(
         "Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | ReplaceWith$ Exile");
     EXPECT_EQ(plain.kind, ReplacementSpec::GraveyardRedirect);
-    EXPECT_FALSE(plain.redirect.excludeHolder);
+    EXPECT_FALSE(plain.redirect().excludeHolder);
 }
 
 TEST(ReplacementMovedExile, StillManualForms)
@@ -67,11 +67,11 @@ TEST(ReplacementMovedExile, RevealedShuffleIntoLibraryIsAMoveBody)
         parseLine("Event$ Moved | Destination$ Graveyard | ValidCard$ Card.Self | ReplaceWith$ DBShuffle",
                   "DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Library | Defined$ ReplacedCard | "
                   "Reveal$ True | Shuffle$ True");
-    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << s.moveBody.reasons.join(",").toStdString();
-    EXPECT_TRUE(s.moveBody.selfOnly);
-    EXPECT_TRUE(s.moveBody.shuffle);
-    EXPECT_EQ(s.moveBody.newDestination, "Library");
-    EXPECT_TRUE(s.moveBody.fromZone.isEmpty());
+    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << s.moveBody().reasons.join(",").toStdString();
+    EXPECT_TRUE(s.moveBody().selfOnly);
+    EXPECT_TRUE(s.moveBody().shuffle);
+    EXPECT_EQ(s.moveBody().newDestination, "Library");
+    EXPECT_TRUE(s.moveBody().fromZone.isEmpty());
 }
 
 TEST(ReplacementMovedExile, LibraryPositionIsReadForAnUnshuffledMove)
@@ -82,16 +82,16 @@ TEST(ReplacementMovedExile, LibraryPositionIsReadForAnUnshuffledMove)
                   "ReplaceWith$ MoveLibrary",
                   "DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Library | Reveal$ True | "
                   "LibraryPosition$ -1");
-    EXPECT_EQ(bottom.kind, ReplacementSpec::MoveBodyLine) << bottom.moveBody.reasons.join(",").toStdString();
-    EXPECT_EQ(bottom.moveBody.libraryPosition, -1);
-    EXPECT_FALSE(bottom.moveBody.shuffle);
-    EXPECT_EQ(bottom.moveBody.fromZone, "Stack");
+    EXPECT_EQ(bottom.kind, ReplacementSpec::MoveBodyLine) << bottom.moveBody().reasons.join(",").toStdString();
+    EXPECT_EQ(bottom.moveBody().libraryPosition, -1);
+    EXPECT_FALSE(bottom.moveBody().shuffle);
+    EXPECT_EQ(bottom.moveBody().fromZone, "Stack");
 
     const ReplacementSpec top =
         parseLine("Event$ Moved | Destination$ Graveyard | ValidCard$ Card.Self | ReplaceWith$ MoveLibrary",
                   "DB$ ChangeZone | Defined$ ReplacedCard | Destination$ Library | Reveal$ True");
-    EXPECT_EQ(top.kind, ReplacementSpec::MoveBodyLine) << top.moveBody.reasons.join(",").toStdString();
-    EXPECT_EQ(top.moveBody.libraryPosition, 0);
+    EXPECT_EQ(top.kind, ReplacementSpec::MoveBodyLine) << top.moveBody().reasons.join(",").toStdString();
+    EXPECT_EQ(top.moveBody().libraryPosition, 0);
 
     // A position other than top or bottom is not read.
     EXPECT_NE(parseLine("Event$ Moved | Destination$ Graveyard | ValidCard$ Card.Self | ReplaceWith$ MoveLibrary",
@@ -111,10 +111,10 @@ TEST(ReplacementMovedExile, StackSpellExiledInsteadOfGraveyardIsAMoveBody)
     const ReplacementSpec s = parseLine(
         "Event$ Moved | ValidLKI$ Card.Creature | Origin$ Stack | Destination$ Graveyard | ReplaceWith$ MoveExile",
         "DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Exile | Reveal$ True");
-    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << s.moveBody.reasons.join(",").toStdString();
-    EXPECT_EQ(s.moveBody.newDestination, "Exile");
-    EXPECT_EQ(s.moveBody.fromZone, "Stack");
-    EXPECT_FALSE(s.moveBody.selfOnly);
+    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << s.moveBody().reasons.join(",").toStdString();
+    EXPECT_EQ(s.moveBody().newDestination, "Exile");
+    EXPECT_EQ(s.moveBody().fromZone, "Stack");
+    EXPECT_FALSE(s.moveBody().selfOnly);
     EXPECT_EQ(s.origins, QStringList{"Stack"});
 }
 
@@ -125,7 +125,7 @@ TEST(ReplacementMovedExile, TheBodyOriginFiltersWhenTheLineNamesNoZone)
         parseLine("Event$ Moved | Destination$ Graveyard | ValidCard$ Card.Self | ReplaceWith$ Exile",
                   "DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | Defined$ ReplacedCard | "
                   "Reveal$ True");
-    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << s.moveBody.reasons.join(",").toStdString();
+    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << s.moveBody().reasons.join(",").toStdString();
     EXPECT_EQ(s.origins, QStringList{"Battlefield"});
     EXPECT_TRUE(s.matchesMove("Battlefield", "Graveyard"));
     EXPECT_FALSE(s.matchesMove("Hand", "Stack"));
@@ -137,16 +137,16 @@ TEST(ReplacementMovedExile, GlobalSelectorAndOpponentOwnershipAreRead)
         "Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | ValidCard$ Card.!token+OppOwn | "
         "ReplaceWith$ Exile",
         "DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard | Reveal$ True");
-    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << s.moveBody.reasons.join(",").toStdString();
-    EXPECT_FALSE(s.moveBody.selfOnly);
-    EXPECT_TRUE(s.moveBody.ownerFilterOpponent);
+    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << s.moveBody().reasons.join(",").toStdString();
+    EXPECT_FALSE(s.moveBody().selfOnly);
+    EXPECT_TRUE(s.moveBody().ownerFilterOpponent);
 
     const ReplacementSpec other =
         parseLine("Event$ Moved | ActiveZones$ Battlefield | Origin$ Battlefield | Destination$ Graveyard | "
                   "ValidLKI$ Creature.Other | ReplaceWith$ Exile",
                   "DB$ ChangeZone | Origin$ All | Destination$ Exile | Defined$ ReplacedCard | Reveal$ True");
-    EXPECT_EQ(other.kind, ReplacementSpec::MoveBodyLine) << other.moveBody.reasons.join(",").toStdString();
-    EXPECT_TRUE(other.moveBody.excludeHolder);
+    EXPECT_EQ(other.kind, ReplacementSpec::MoveBodyLine) << other.moveBody().reasons.join(",").toStdString();
+    EXPECT_TRUE(other.moveBody().excludeHolder);
 }
 
 TEST(ReplacementMovedExile, CyclingGateIsRead)
@@ -154,8 +154,8 @@ TEST(ReplacementMovedExile, CyclingGateIsRead)
     // Abandoned Sarcophagus: the line skips the card a cycling ability discarded.
     const ReplacementSpec s = parseLine(
         "Event$ Moved | Destination$ Graveyard | Cycling$ False | ValidCard$ Card.Creature | ReplaceWith$ Exile");
-    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << s.moveBody.reasons.join(",").toStdString();
-    EXPECT_TRUE(s.moveBody.notCycled);
+    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << s.moveBody().reasons.join(",").toStdString();
+    EXPECT_TRUE(s.moveBody().notCycled);
 
     // Cycling$ True (or any other value) is not the "wasn't cycled" gate.
     EXPECT_NE(parseLine("Event$ Moved | Destination$ Graveyard | Cycling$ True | ValidCard$ Card.Creature | "
@@ -170,7 +170,7 @@ TEST(ReplacementMovedExile, AnEffectHeldLineFromTheCommandZoneIsRead)
     const ReplacementSpec s =
         parseLine("Event$ Moved | ActiveZones$ Command | Destination$ Graveyard | ValidCard$ Card.!token+YouOwn | "
                   "ReplaceWith$ Exile");
-    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << s.moveBody.reasons.join(",").toStdString();
+    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << s.moveBody().reasons.join(",").toStdString();
 }
 
 TEST(ReplacementMovedExile, AFollowUpLinkIsReadWithTheMovedCardAsRemembered)
@@ -185,10 +185,10 @@ TEST(ReplacementMovedExile, AFollowUpLinkIsReadWithTheMovedCardAsRemembered)
                             "RememberObjects$ ReplacedCard");
     f.svars.insert("Back", "DB$ ChangeZone | Defined$ Remembered | Origin$ Exile | Destination$ Battlefield");
     const ReplacementSpec s = ReplacementSpec::parse(f, f.replacements[0]);
-    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << s.moveBody.reasons.join(",").toStdString();
-    EXPECT_TRUE(s.moveBody.rememberChanged);
-    EXPECT_TRUE(s.moveBody.hasFollowUp());
-    EXPECT_EQ(s.moveBody.followUpSvar, QStringLiteral("Delay"));
+    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << s.moveBody().reasons.join(",").toStdString();
+    EXPECT_TRUE(s.moveBody().rememberChanged);
+    EXPECT_TRUE(s.moveBody().hasFollowUp());
+    EXPECT_EQ(s.moveBody().followUpSvar, QStringLiteral("Delay"));
 }
 
 TEST(ReplacementMovedExile, FollowUpsTheBodyPlannerCannotRunStayRefused)

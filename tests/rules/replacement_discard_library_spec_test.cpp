@@ -31,13 +31,13 @@ const char *kLine = "Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card.Y
 TEST(ReplacementDiscardLibrarySpecTest, OptionalEffectDiscardToTopIsARedirect)
 {
     const ReplacementSpec s = parse(face(QString::fromLatin1(kLine)));
-    EXPECT_EQ(s.kind, ReplacementSpec::GraveyardRedirect) << s.redirect.reasons.join(",").toStdString();
-    EXPECT_TRUE(s.redirect.supported());
-    EXPECT_TRUE(s.redirect.optional);
-    EXPECT_TRUE(s.redirect.effectDiscardOnly);
-    EXPECT_EQ(s.redirect.newDestination, QStringLiteral("Library"));
-    EXPECT_EQ(s.redirect.libraryPosition, 0);
-    EXPECT_FALSE(s.redirect.selfOnly);
+    EXPECT_EQ(s.kind, ReplacementSpec::GraveyardRedirect) << s.redirect().reasons.join(",").toStdString();
+    EXPECT_TRUE(s.redirect().supported());
+    EXPECT_TRUE(s.redirect().optional);
+    EXPECT_TRUE(s.redirect().effectDiscardOnly);
+    EXPECT_EQ(s.redirect().newDestination, QStringLiteral("Library"));
+    EXPECT_EQ(s.redirect().libraryPosition, 0);
+    EXPECT_FALSE(s.redirect().selfOnly);
 }
 
 TEST(ReplacementDiscardLibrarySpecTest, OrdinaryRedirectsAreNotOptionalOrDiscardOnly)
@@ -45,8 +45,8 @@ TEST(ReplacementDiscardLibrarySpecTest, OrdinaryRedirectsAreNotOptionalOrDiscard
     const ReplacementSpec s = parse(face("Event$ Moved | ActiveZones$ Battlefield | ValidCard$ Card.YouCtrl | "
                                          "Destination$ Graveyard | ReplaceWith$ Top"));
     EXPECT_EQ(s.kind, ReplacementSpec::GraveyardRedirect);
-    EXPECT_FALSE(s.redirect.optional);
-    EXPECT_FALSE(s.redirect.effectDiscardOnly);
+    EXPECT_FALSE(s.redirect().optional);
+    EXPECT_FALSE(s.redirect().effectDiscardOnly);
 }
 
 TEST(ReplacementDiscardLibrarySpecTest, OtherShapesStayManual)

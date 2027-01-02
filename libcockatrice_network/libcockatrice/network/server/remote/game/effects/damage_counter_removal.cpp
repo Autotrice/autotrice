@@ -43,8 +43,8 @@ std::optional<Active> activeLine(const rules::CardScriptLibrary &library, const 
     for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
         const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
         if (spec.kind == rules::ReplacementSpec::DamageCounterRemovalLine &&
-            (!spec.damageRemoval.needsCounter ||
-             countersOn(card, spec.damageRemoval.counterType) - alreadyRemoved > 0)) {
+            (!spec.damageRemoval().needsCounter ||
+             countersOn(card, spec.damageRemoval().counterType) - alreadyRemoved > 0)) {
             return Active{spec, face};
         }
     }
@@ -135,7 +135,7 @@ Outcome decide(Server_Game *game,
             return out;
         }
     }
-    const Removal &line = active->spec.damageRemoval;
+    const Removal &line = active->spec.damageRemoval();
     int preventable = 0;   // what the other lines leave for this one to prevent
     int unpreventable = 0; // what is dealt whatever it says
     int afterShield = 0;   // the preventable part when the shield goes first
@@ -194,7 +194,7 @@ Outcome decide(Server_Game *game,
         outer.players = serverrules::livePlayers(game);
         outer.ask = ask;
         rules::ReplacementSpec tailSpec;
-        tailSpec.runChain = rules::ReplacementSpec::RunChain{QStringLiteral("SubAbility"), line.tail, false};
+        tailSpec.setRunChain(rules::ReplacementSpec::RunChain{QStringLiteral("SubAbility"), line.tail, false});
         effecthandlers::ReplacementBodyRequest request{outer,
                                                        const_cast<Server_Card *>(card),
                                                        const_cast<Server_Player *>(victim),

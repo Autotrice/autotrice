@@ -77,7 +77,7 @@ void parseChangesZone(const ScriptAbility &trigger, TriggerSpec &spec)
         "ManaNotSpent", "ExcludedOrigins",   "ValidCards", "SpellResolved"};
     for (const auto &param : trigger.params) {
         const QString &key = param.first;
-        if (isIgnoredParam(key) || key == QLatin1String("Secondary")) {
+        if (isIgnoredParam(key) || key == QLatin1String("Secondary") || key == QLatin1String("CheckDefinedPlayer")) {
             continue;
         }
         if (!known.contains(key)) {

@@ -32,9 +32,9 @@ TEST(T6ReplDmgRedirect, EnchantedDestinationIsPlanned)
         specOf(kAttachedSvars, QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You"
                                               " | ReplaceWith$ DmgEnchanted | DamageTarget$ Enchanted"));
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
-    EXPECT_EQ(spec.damageBody.api, ReplacementSpec::DamageBody::Redirect);
-    EXPECT_EQ(spec.damageBody.redirectTo, ReplacementSpec::DamageBody::AttachedTo);
-    EXPECT_TRUE(spec.damageBody.filter.targetYou);
+    EXPECT_EQ(spec.damageBody().api, ReplacementSpec::DamageBody::Redirect);
+    EXPECT_EQ(spec.damageBody().redirectTo, ReplacementSpec::DamageBody::AttachedTo);
+    EXPECT_TRUE(spec.damageBody().filter.targetYou);
 }
 
 // With Great Power: the same line beside unrelated SVars (its X count).
@@ -46,7 +46,7 @@ TEST(T6ReplDmgRedirect, EnchantedDestinationIsPlannedBesideOtherSvars)
         specOf(svars, QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You"
                                      " | ReplaceWith$ DmgEnchanted | DamageTarget$ Enchanted"));
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
-    EXPECT_EQ(spec.damageBody.redirectTo, ReplacementSpec::DamageBody::AttachedTo);
+    EXPECT_EQ(spec.damageBody().redirectTo, ReplacementSpec::DamageBody::AttachedTo);
 }
 
 // Martyrs of Korlis: as long as it is untapped, damage to you from artifacts is dealt to it instead. The
@@ -60,10 +60,10 @@ TEST(T6ReplDmgRedirect, SelfRedirectWithUntappedGateIsPlanned)
                                      "ValidTarget$ You | ReplaceWith$ DmgMe | IsPresent$ Card.Self+untapped | "
                                      "DamageTarget$ Self"));
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageRedirectLine);
-    EXPECT_TRUE(spec.damageRedirect.filter.condition.conditional);
-    EXPECT_TRUE(spec.damageRedirect.filter.condition.isSupported());
-    EXPECT_FALSE(spec.damageRedirect.filter.anySource);
-    EXPECT_TRUE(spec.damageRedirect.filter.targetYou);
+    EXPECT_TRUE(spec.damageRedirect().filter.condition.conditional);
+    EXPECT_TRUE(spec.damageRedirect().filter.condition.isSupported());
+    EXPECT_FALSE(spec.damageRedirect().filter.anySource);
+    EXPECT_TRUE(spec.damageRedirect().filter.targetYou);
 }
 
 // Veteran Bodyguard / Weathered Bodyguards: the same gate, with and without `IsCombat$ True`.
@@ -76,8 +76,8 @@ TEST(T6ReplDmgRedirect, CombatSelfRedirectWithUntappedGateIsPlanned)
                                      "ValidTarget$ You | ReplaceWith$ DmgSelf | IsCombat$ True | "
                                      "IsPresent$ Card.Self+untapped | DamageTarget$ Self"));
     EXPECT_EQ(combat.kind, ReplacementSpec::DamageRedirectLine);
-    EXPECT_TRUE(combat.damageRedirect.filter.combatOnly);
-    EXPECT_TRUE(combat.damageRedirect.filter.condition.conditional);
+    EXPECT_TRUE(combat.damageRedirect().filter.combatOnly);
+    EXPECT_TRUE(combat.damageRedirect().filter.condition.conditional);
 }
 
 // A gate the server can't measure keeps the line manual.
