@@ -63,6 +63,8 @@ struct ParsedSpecs
     QList<IgnoreLegendRuleStatic> ignoreLegendRules;
     QList<CantModeCardStatic> cantCrews;
     QList<CantModeCardStatic> cantTransforms;
+    QList<Cost> abilityCosts;
+    bool hasNonManaTapAbility = false;
     AbilityFacts abilityFacts; ///< AbilityFacts::ofFace
     CardFace source;           ///< the face these specs were read from (shares its data while the face is not edited)
     quint64 registryGeneration = 0; ///< EffectRegistry::generation() when they were read
@@ -105,6 +107,10 @@ CantDiscardStatic cachedCantDiscardStatic(const CardFace &face, const ScriptAbil
 IgnoreLegendRuleStatic cachedIgnoreLegendRuleStatic(const CardFace &face, const ScriptAbility &line);
 CantModeCardStatic cachedCantCrewStatic(const CardFace &face, const ScriptAbility &line);
 CantModeCardStatic cachedCantTransformStatic(const CardFace &face, const ScriptAbility &line);
+/// True when @p face has an `AB$` ability other than `Mana` / `ManaReflected` whose `Cost$` contains `T`.
+bool cachedHasNonManaTapAbility(const CardFace &face);
+/// Cost::parse(@p line.param("Cost")) for an `AB$` element of face.abilities, served from the cache.
+Cost cachedAbilityCost(const CardFace &face, const ScriptAbility &line);
 
 /// AbilityFacts::ofFace(@p face), served from the cache.
 AbilityFacts cachedAbilityFacts(const CardFace &face);

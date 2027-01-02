@@ -72,6 +72,23 @@ std::shared_ptr<const ParsedSpecs> build(const CardFace &face)
     for (const ScriptAbility &r : face.replacements) {
         fresh->replacements.append(ReplacementSpec::parse(face, r));
     }
+    const auto storeSparse = [](qsizetype size, auto &list, qsizetype index, auto &&value) {
+        if (list.isEmpty()) {
+            list.resize(size);
+        }
+        list[index] = std::forward<decltype(value)>(value);
+    };
+    const qsizetype abilityCount = face.abilities.size();
+    for (qsizetype i = 0; i < abilityCount; ++i) {
+        const ScriptAbility &ab = face.abilities.at(i);
+        if (ab.kind == QLatin1String("AB") && ab.has(QStringLiteral("Cost"))) {
+            Cost cost = Cost::parse(ab.param(QStringLiteral("Cost")));
+            if (ab.api != QLatin1String("Mana") && ab.api != QLatin1String("ManaReflected") && cost.tap) {
+                fresh->hasNonManaTapAbility = true;
+            }
+            storeSparse(abilityCount, fresh->abilityCosts, i, std::move(cost));
+        }
+    }
     const qsizetype staticCount = face.statics.size();
     if (staticCount > 0) {
         fresh->typeGrants.reserve(staticCount);
@@ -83,11 +100,8 @@ std::shared_ptr<const ParsedSpecs> build(const CardFace &face)
         fresh->loseAbilities.reserve(staticCount);
         fresh->abilityGrants.reserve(staticCount);
         fresh->abilityChanges.reserve(staticCount);
-        const auto storeSparse = [staticCount](auto &list, qsizetype index, auto &&value) {
-            if (list.isEmpty()) {
-                list.resize(staticCount);
-            }
-            list[index] = std::forward<decltype(value)>(value);
+        const auto storeStatic = [staticCount, &storeSparse](auto &list, qsizetype index, auto &&value) {
+            storeSparse(staticCount, list, index, std::forward<decltype(value)>(value));
         };
         for (qsizetype i = 0; i < staticCount; ++i) {
             const ScriptAbility &s = face.statics.at(i);
@@ -105,17 +119,17 @@ std::shared_ptr<const ParsedSpecs> build(const CardFace &face)
                 fresh->loseAbilities.append(LoseAbilitiesStatic::parse(s, face.svars));
                 if (s.has(QStringLiteral("RemoveKeyword")) || s.has(QStringLiteral("CantHaveKeyword"))) {
                     if (KeywordRemoval spec = KeywordRemoval::parse(s); spec.present) {
-                        storeSparse(fresh->keywordRemovals, i, std::move(spec));
+                        storeStatic(fresh->keywordRemovals, i, std::move(spec));
                     }
                 }
                 if (s.has(QStringLiteral("SetName"))) {
                     if (NameStatic spec = NameStatic::parse(s); spec.present) {
-                        storeSparse(fresh->nameStatics, i, std::move(spec));
+                        storeStatic(fresh->nameStatics, i, std::move(spec));
                     }
                 }
                 if (s.has(QStringLiteral("Goad"))) {
                     if (GoadStatic spec = GoadStatic::parse(s, face.svars); spec.present) {
-                        storeSparse(fresh->goadStatics, i, std::move(spec));
+                        storeStatic(fresh->goadStatics, i, std::move(spec));
                     }
                 }
             } else {
@@ -128,65 +142,65 @@ std::shared_ptr<const ParsedSpecs> build(const CardFace &face)
             }
             if (s.api == QLatin1String("Continuous") && s.has(QStringLiteral("AddColor"))) {
                 if (AddColorStatic spec = AddColorStatic::parse(s, face.svars); spec.present) {
-                    storeSparse(fresh->addColorStatics, i, std::move(spec));
+                    storeStatic(fresh->addColorStatics, i, std::move(spec));
                 }
             }
             if (isMode && (s.api != QLatin1String("Continuous") || s.has(QStringLiteral("AddHiddenKeyword")) ||
                            s.has(QStringLiteral("DeclaresAttackers")) || s.has(QStringLiteral("DeclaresBlockers")))) {
                 CombatRestriction noSvars = CombatRestriction::parse(s);
                 if (noSvars.kind != CombatRestriction::None || !noSvars.reasons.isEmpty()) {
-                    storeSparse(fresh->combatRestrictionsNoSvars, i, std::move(noSvars));
-                    storeSparse(fresh->combatRestrictions, i, CombatRestriction::parse(s, face.svars));
+                    storeStatic(fresh->combatRestrictionsNoSvars, i, std::move(noSvars));
+                    storeStatic(fresh->combatRestrictions, i, CombatRestriction::parse(s, face.svars));
                 }
             }
             if (isMode) {
                 if (s.api == QLatin1String("CantDraw")) {
                     if (CantDrawStatic spec = CantDrawStatic::parse(s); spec.present) {
-                        storeSparse(fresh->cantDraws, i, std::move(spec));
+                        storeStatic(fresh->cantDraws, i, std::move(spec));
                     }
                 } else if (s.api == QLatin1String("DrawFromBottom")) {
                     if (DrawFromBottomStatic spec = DrawFromBottomStatic::parse(s); spec.present) {
-                        storeSparse(fresh->drawFromBottoms, i, std::move(spec));
+                        storeStatic(fresh->drawFromBottoms, i, std::move(spec));
                     }
                 } else if (s.api == QLatin1String("CantSacrifice") || s.api == QLatin1String("CantExile")) {
                     if (CantSacrificeStatic spec = CantSacrificeStatic::parse(s); spec.present) {
-                        storeSparse(fresh->cantSacrifices, i, std::move(spec));
+                        storeStatic(fresh->cantSacrifices, i, std::move(spec));
                     }
                 } else if (s.api == QLatin1String("CantPhaseIn") || s.api == QLatin1String("CantPhaseOut")) {
                     if (CantPhaseStatic spec = CantPhaseStatic::parse(s); spec.present) {
-                        storeSparse(fresh->cantPhases, i, std::move(spec));
+                        storeStatic(fresh->cantPhases, i, std::move(spec));
                     }
                 } else if (s.api == QLatin1String("CantPutCounter")) {
                     if (CantPutCounterStatic spec = CantPutCounterStatic::parse(s); spec.present) {
-                        storeSparse(fresh->cantPutCounters, i, std::move(spec));
+                        storeStatic(fresh->cantPutCounters, i, std::move(spec));
                     }
                 } else if (s.api == QLatin1String("CantBecomeMonarch")) {
                     if (CantBecomeMonarchStatic spec = CantBecomeMonarchStatic::parse(s); spec.present) {
-                        storeSparse(fresh->cantBecomeMonarchs, i, std::move(spec));
+                        storeStatic(fresh->cantBecomeMonarchs, i, std::move(spec));
                     }
                 } else if (s.api == QLatin1String("CantBeCopied")) {
                     if (CantBeCopiedStatic spec = CantBeCopiedStatic::parse(s); spec.present) {
-                        storeSparse(fresh->cantBeCopieds, i, std::move(spec));
+                        storeStatic(fresh->cantBeCopieds, i, std::move(spec));
                     }
                 } else if (s.api == QLatin1String("CantDiscard")) {
                     if (CantDiscardStatic spec = CantDiscardStatic::parse(s); spec.present) {
-                        storeSparse(fresh->cantDiscards, i, std::move(spec));
+                        storeStatic(fresh->cantDiscards, i, std::move(spec));
                     }
                 } else if (s.api == QLatin1String("IgnoreLegendRule")) {
                     if (IgnoreLegendRuleStatic spec = IgnoreLegendRuleStatic::parse(s); spec.present) {
-                        storeSparse(fresh->ignoreLegendRules, i, std::move(spec));
+                        storeStatic(fresh->ignoreLegendRules, i, std::move(spec));
                     }
                 }
             }
             if (s.api.contains(QLatin1String("CantCrew"))) {
                 if (CantModeCardStatic spec = CantModeCardStatic::parse(s, QLatin1String("CantCrew")); spec.present) {
-                    storeSparse(fresh->cantCrews, i, std::move(spec));
+                    storeStatic(fresh->cantCrews, i, std::move(spec));
                 }
             }
             if (s.api.contains(QLatin1String("CantTransform"))) {
                 if (CantModeCardStatic spec = CantModeCardStatic::parse(s, QLatin1String("CantTransform"));
                     spec.present) {
-                    storeSparse(fresh->cantTransforms, i, std::move(spec));
+                    storeStatic(fresh->cantTransforms, i, std::move(spec));
                 }
             }
         }
@@ -402,6 +416,21 @@ CantModeCardStatic cachedCantTransformStatic(const CardFace &face, const ScriptA
 AbilityFacts cachedAbilityFacts(const CardFace &face)
 {
     return parsedSpecsPtr(face)->abilityFacts;
+}
+
+bool cachedHasNonManaTapAbility(const CardFace &face)
+{
+    return parsedSpecsPtr(face)->hasNonManaTapAbility;
+}
+
+Cost cachedAbilityCost(const CardFace &face, const ScriptAbility &line)
+{
+    const int index = indexInOrEqual(face.abilities, line);
+    if (index < 0 || line.kind != QLatin1String("AB")) {
+        return Cost::parse(line.param(QStringLiteral("Cost")));
+    }
+    const std::shared_ptr<const ParsedSpecs> specs = parsedSpecsPtr(face);
+    return specs->abilityCosts.isEmpty() ? Cost{} : specs->abilityCosts.at(index);
 }
 
 } // namespace rules
