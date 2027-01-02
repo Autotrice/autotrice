@@ -10,6 +10,7 @@
 #include "game/effect_support_move_verdict.h"
 #include "game/effects/replacement_body.h"
 #include "game/game_config.h"
+#include "game/game_state_snapshot.h"
 #include "game/server_card.h"
 #include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
@@ -390,6 +391,7 @@ TEST_F(ReplacementBodyPlanTest, DigBodyMovesCardsAndUndoPutsThemBack)
     EXPECT_EQ(librarySize(players[0]), lib);
     EXPECT_EQ(graveSize(players[0]), 0);
 
+    const gamestate::GameStateSnapshot before = gamestate::GameStateSnapshot::capture(game);
     GameEventStorage ges;
     QList<ResolveUndoStep> undoSteps;
     for (const auto &effect : effects) {
@@ -405,9 +407,10 @@ TEST_F(ReplacementBodyPlanTest, DigBodyMovesCardsAndUndoPutsThemBack)
         ASSERT_NE(handler, nullptr);
         ASSERT_EQ(handler->checkUndo(game, step), QString());
     }
-    for (int i = int(undoSteps.size()) - 1; i >= 0; --i) {
-        EffectHandlerRegistry::instance().findFamily(undoSteps[i].handler)->undo(game, undoSteps[i], ges);
-    }
+    const gamestate::GameStateDelta delta =
+        gamestate::GameStateDelta::diff(before, gamestate::GameStateSnapshot::capture(game));
+    QString undoReason;
+    ASSERT_TRUE(delta.reconcile(game, &undoReason)) << undoReason.toStdString();
     EXPECT_EQ(librarySize(players[0]), lib);
     EXPECT_EQ(graveSize(players[0]), 0);
 }
@@ -479,6 +482,7 @@ protected:
     }
     void runAndUndo(const QList<std::shared_ptr<PlannedEffect>> &effects, const std::function<void()> &afterRun)
     {
+        const gamestate::GameStateSnapshot before = gamestate::GameStateSnapshot::capture(game);
         GameEventStorage ges;
         QList<ResolveUndoStep> undoSteps;
         for (const auto &effect : effects) {
@@ -489,8 +493,11 @@ protected:
             const EffectHandler *handler = EffectHandlerRegistry::instance().findFamily(undoSteps[i].handler);
             ASSERT_NE(handler, nullptr);
             ASSERT_EQ(handler->checkUndo(game, undoSteps[i]), QString());
-            handler->undo(game, undoSteps[i], ges);
         }
+        const gamestate::GameStateDelta delta =
+            gamestate::GameStateDelta::diff(before, gamestate::GameStateSnapshot::capture(game));
+        QString reason;
+        ASSERT_TRUE(delta.reconcile(game, &reason)) << reason.toStdString();
     }
 };
 
@@ -754,17 +761,17 @@ TEST_F(ReplacementBodyPlanTest, MovedFollowUpRunsASecondLinkAndItsUndoRemovesIt)
     ASSERT_TRUE(reason.isEmpty()) << reason.toStdString();
     ASSERT_EQ(effects.size(), 1);
 
+    const gamestate::GameStateSnapshot before = gamestate::GameStateSnapshot::capture(game);
     GameEventStorage ges;
     QList<ResolveUndoStep> undoSteps;
     effects.first()->execute(ges, undoSteps);
     ASSERT_EQ(game->getEffectStatics().size(), 1);
     EXPECT_TRUE(game->getEffectStatics().first().delayed);
     EXPECT_EQ(game->getEffectStatics().first().remembered.size(), 1);
-    ASSERT_EQ(undoSteps.size(), 1);
-    const EffectHandler *handler = EffectHandlerRegistry::instance().findFamily(undoSteps.first().handler);
-    ASSERT_NE(handler, nullptr);
-    ASSERT_EQ(handler->checkUndo(game, undoSteps.first()), QString());
-    handler->undo(game, undoSteps.first(), ges);
+    const gamestate::GameStateDelta delta =
+        gamestate::GameStateDelta::diff(before, gamestate::GameStateSnapshot::capture(game));
+    QString undoReason;
+    ASSERT_TRUE(delta.reconcile(game, &undoReason)) << undoReason.toStdString();
     EXPECT_TRUE(game->getEffectStatics().isEmpty());
 }
 
