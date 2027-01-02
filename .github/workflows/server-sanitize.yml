@@ -3,12 +3,13 @@ name: Server Sanitizers
 # The headless server tests again, built with AddressSanitizer and UndefinedBehaviorSanitizer. A use-after-free or
 # undefined behaviour often passes a normal build; here it aborts the test that runs into it, and the check fails.
 #
-# It runs once a day on develop, once on a pull request into develop or main when it is marked ready for review and
-# touches what the headless build compiles, and by hand on any branch. PRs opened non-draft do not trigger
-# ready_for_review. Not on every push to a PR: even after #4823 grouped the movecard tests, one run takes 50 to 63 min
-# per shard (~5.9 machine hours across 6 runners, down from ~9 hours; measured on develop run 53169307145), so per-push
-# runs saturated the pool (#4786). Marking a PR back to draft or closing/merging it cancels its running sanitizer check.
-# Pushes after a PR's ready_for_review run are covered by the daily develop run or by starting the workflow by hand:
+# It runs once a day on develop, once on a pull request into develop or main when it is opened non-draft or marked
+# ready for review and touches what the headless build compiles, and by hand on any branch. Not on every push to a PR:
+# even after #4823 grouped the movecard tests, one run takes 50 to 63 min per shard (~5.9 machine hours across 6
+# runners, down from ~9 hours; measured on develop run 53169307145), so per-push runs saturated the pool (#4786).
+# Opening a PR as a draft skips all jobs until it is marked ready for review. Marking a PR back to draft or
+# closing/merging it cancels its running sanitizer check. Pushes after that initial PR run are covered by the daily
+# develop run or by starting the workflow by hand:
 #
 #   gh workflow run server-sanitize.yml --ref <branch>
 #
@@ -30,9 +31,11 @@ permissions:
 
 on:
   # Because of the path filter, this check cannot be required in branch protection: a PR it does not run on would wait
-  # for it forever. Closing a PR or marking it back to draft cancels an active run while skipping all jobs.
+  # for it forever. Draft opens, marking a PR back to draft, and closing/merging skip all jobs (the latter two cancel
+  # an active run). `labeled` is intentionally omitted: it fires on every label, so an unrelated label would post a
+  # newer skipped "Server tests under ASan and UBSan" check on the same commit and mask a failure.
   pull_request:
-    types: [ready_for_review, converted_to_draft, closed]
+    types: [opened, ready_for_review, converted_to_draft, closed]
     branches:
       - develop
       - main
@@ -72,7 +75,7 @@ jobs:
     name: Sanitized shard ${{ matrix.shard }}
     if: >-
       ${{ github.event_name != 'pull_request' || (!github.event.pull_request.draft
-      && github.event.action == 'ready_for_review') }}
+      && (github.event.action == 'opened' || github.event.action == 'ready_for_review')) }}
     runs-on: ubuntu-latest
     # A branch that changes a widely used header misses the cache and compiles nearly everything.
     timeout-minutes: 180
@@ -167,7 +170,7 @@ jobs:
     needs: shards
     if: >-
       ${{ always() && (github.event_name != 'pull_request' || (!github.event.pull_request.draft
-      && github.event.action == 'ready_for_review')) }}
+      && (github.event.action == 'opened' || github.event.action == 'ready_for_review'))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
