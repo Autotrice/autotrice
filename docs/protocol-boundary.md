@@ -42,6 +42,8 @@ no longer supports it.
 | `ServerInfo_Card` 60 `annotation_text` | The annotation without the "Owner:" line and the " xN" offer count; set when it differs. | `annotationDisplayText` |
 | `CardEffects` 8 `goaded_by_player_ids`, 9 `eot_summary` | As above, on `Event_CardEffectsChanged`. | `server_keyword_statics.cpp` |
 | `Event_SetCardAttr` 5-7 `exiled_by_player_id`, `exiled_by_card_id`, `exiled_until_leaves` | Sent with `AttrExiledBy`; -1, -1, false when the link is gone. | `exileby::sync` |
+| `Event_EffectsChanged` 2 `effect_static_details` | The typed form of each `effects` line, same order, as on `Event_GameStateChanged`. | `effectStaticLines` |
+| `Event_CreateToken` 17 `offer_count`, 18 `owner_player_id` | On an offered trigger token (`offer_count`) and when the annotation's "Owner:" note names a player (`owner_player_id`; -1 when none). | `makeCreateTokenEvent` |
 | `Event_SetCardAttr` 8 `offer_count` | Sent with every `AttrAnnotation` on a stack trigger. | `setAnnotationFields` |
 | `Event_SetCardAttr` 9 `owner_player_id`, 10 `annotation_text` | Sent with every `AttrAnnotation` on one card; `annotation_text` only when it differs. | `setAnnotationFields` |
 | `Event_GameLogNotice` 12 `move_notice` | A `RESOLVE_REFUSED` that reports a move (plot, foretell, companion, manual move), not a refusal. | `GameEventStorage::enqueueGameEvent` |
@@ -50,7 +52,7 @@ no longer supports it.
 
 | Field | Meaning | Filled by |
 | --- | --- | --- |
-| `ServerInfo_CostPart` | One part of a cost: `kind`, `amount`, `amount_is_x`, `mana_shards`, `selector`, `description`, `raw`, `text` (English) | `costinfo::fillCostParts` (script-only markers with no words, such as `Mandatory`, get no part) |
+| `ServerInfo_CostPart` | One part of a cost: `kind`, `amount`, `amount_is_x`, `mana_shards`, `selector`, `description`, `raw`, `text` (English), `selector_text` (noun phrase for card/permanent selector parts) | `costinfo::fillCostParts` (script-only markers with no words, such as `Mandatory`, get no part) |
 | `ServerInfo_Prose` | `code`, `args` (the template's %1, %2, ...), `text` | `costinfo::fillProse` |
 | `Response_CardSupport.Ability.cost_parts` (10), `has_sacrifice_cost` (11), `has_x_cost` (12) | The ability's `cost`, typed | `costinfo::finishCardSupport` |
 | `Response_CardSupport.AltCost.cost_parts` (9) | The alternative cost, typed | `costinfo::finishCardSupport` |

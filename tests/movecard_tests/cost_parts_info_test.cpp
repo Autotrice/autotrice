@@ -58,6 +58,23 @@ TEST(CostPartsInfoTest, SacrificeNamesItsSelector)
     EXPECT_EQ(parts.Get(0).selector(), "Creature.Other");
     EXPECT_EQ(parts.Get(0).raw(), "Sac<1/Creature.Other>");
     EXPECT_EQ(parts.Get(0).text(), "Sacrifice another creature");
+    EXPECT_EQ(parts.Get(0).selector_text(), "another creature");
+}
+
+TEST(CostPartsInfoTest, SelectorTextSkipsNonCardSelectorsAndSpecialDiscardForms)
+{
+    const Parts nonCard = partsOf("PayLife<2> SubCounter<1/P1P1>");
+    ASSERT_EQ(nonCard.size(), 2);
+    EXPECT_FALSE(nonCard.Get(0).has_selector_text());
+    EXPECT_FALSE(nonCard.Get(1).has_selector_text());
+
+    const Parts discardSpecial =
+        partsOf("Discard<1/Random> Discard<1/Hand> Discard<1/Card> ExileFromGrave<1/Creature>");
+    ASSERT_EQ(discardSpecial.size(), 4);
+    EXPECT_FALSE(discardSpecial.Get(0).has_selector_text());
+    EXPECT_FALSE(discardSpecial.Get(1).has_selector_text());
+    EXPECT_EQ(discardSpecial.Get(2).selector_text(), "card");
+    EXPECT_EQ(discardSpecial.Get(3).selector_text(), "creature card");
 }
 
 TEST(CostPartsInfoTest, PartsKeepTheirOrderAndAmounts)
@@ -88,6 +105,7 @@ TEST(CostPartsInfoTest, XAmountIsFlagged)
     EXPECT_EQ(parts.Get(0).kind(), ServerInfo_CostPart::SUB_COUNTER);
     EXPECT_TRUE(parts.Get(0).amount_is_x());
     EXPECT_EQ(parts.Get(0).amount(), 0);
+    EXPECT_FALSE(parts.Get(0).has_selector_text());
     EXPECT_EQ(parts.Get(0).text().find('<'), std::string::npos) << parts.Get(0).text();
 }
 
