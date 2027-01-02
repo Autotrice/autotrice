@@ -955,7 +955,7 @@ public:
             }
         }
         const rules::ScriptAbility token =
-            rules::LinkBuilder::db("Token").param("TokenScript", kIncubatorScript).param("TokenAmount", "1").build();
+            rules::TokenLink{.tokenScript = kIncubatorScript, .tokenAmount = 1}.toAbility();
         const rules::TokenAppearance look = rules::tokenAppearance(ctx.library->findToken(kIncubatorScript)->faces[0]);
         effectsupport::TokenPlan tokenPlan;
         tokenPlan.total = ctx.tokensPlanned ? *ctx.tokensPlanned : 0;

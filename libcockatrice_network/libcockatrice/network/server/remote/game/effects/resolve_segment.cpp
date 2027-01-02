@@ -1579,9 +1579,11 @@ QString runResolveSegment(SegmentContext &seg,
                 written.add(before);
             }
             if (!armsBefore && written.any) {
-                rules::ScriptAbility probe = rules::LinkBuilder::db("Branch").build();
-                probe.params.append({QStringLiteral("BranchConditionSVar"),
-                                     rules::ResolveSegmentLinkSpec(link).conditionCheckSVar().trimmed()});
+                const rules::ScriptAbility probe =
+                    rules::BranchProbeLink{
+                        .branchConditionSVar = rules::ResolveSegmentLinkSpec(link).conditionCheckSVar().trimmed(),
+                    }
+                        .toAbility();
                 // liveSvars, not face.svars: a value an earlier link stored (ExcessSVar$, StoreSVar$) is worked out
                 // when that link is planned, so it already holds the result (the excess of the planned damage) and no
                 // step changes it. The card's own SVars don't name it, so it would read as unknown.
@@ -2475,7 +2477,7 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
             if (spliced.isEmpty()) {
-                spliced.append(rules::LinkBuilder::db("Nothing").build());
+                spliced.append(rules::NothingLink{}.toAbility());
             }
             spliceAt(linkIndex, spliced, nullptr, 0);
             --linkIndex; // the loop's ++ lands on the first spliced link

@@ -303,10 +303,10 @@ bool effecthandlers::auraSpellLink(const rules::CardFace &face, rules::ScriptAbi
     const QString valid = spec.enchants.first().valid;
     // CR 303.4a: an Aura spell targets what its enchant ability says, so a graveyard restriction picks a card there.
     const bool inGraveyard = valid.contains(QLatin1String("inZoneGraveyard"));
-    rules::LinkBuilder attach = rules::LinkBuilder("SP", "Attach").param("ValidTgts", valid);
+    rules::AttachLink attach{.validTgts = valid};
     if (inGraveyard) {
-        attach.param("TgtZone", "Graveyard");
+        attach.tgtZone = QStringLiteral("Graveyard");
     }
-    link = attach.build();
+    link = attach.toAbility();
     return link.isValid();
 }

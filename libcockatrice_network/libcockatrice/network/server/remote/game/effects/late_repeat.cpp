@@ -908,7 +908,7 @@ std::optional<QString> planEachRemembered(Context &ctx, int linkIndex, bool *sto
             }
         }
         const bool runs = unless.switched ? paid : !paid;
-        replacement.append(runs ? rules::UnlessSpec::stripped(withUnless) : rules::LinkBuilder::db("Nothing").build());
+        replacement.append(runs ? rules::UnlessSpec::stripped(withUnless) : rules::NothingLink{}.toAbility());
         spliced.removeAt(at);
         passOf.removeAt(at);
         for (int k = 0; k < replacement.size(); ++k) {

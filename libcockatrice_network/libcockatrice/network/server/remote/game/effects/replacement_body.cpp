@@ -1849,11 +1849,13 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                                                        "resolve it by hand"));
                 }
             }
-            const rules::ScriptAbility move = rules::LinkBuilder::db("ChangeZone")
-                                                  .param("Defined", defined)
-                                                  .param("Origin", "Battlefield")
-                                                  .param("Destination", "Graveyard")
-                                                  .build();
+            const rules::ScriptAbility move =
+                rules::ChangeZoneLink{
+                    .defined = defined,
+                    .origin = QStringLiteral("Battlefield"),
+                    .destination = QStringLiteral("Graveyard"),
+                }
+                    .toAbility();
             const EffectHandler *handler = EffectHandlerRegistry::instance().find(move.api);
             if (!handler || !handler->handles(move)) {
                 return refuse(request, link.api,
@@ -1931,11 +1933,13 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                     }
                 }
                 if (!picked.isEmpty()) {
-                    const rules::ScriptAbility move = rules::LinkBuilder::db("ChangeZone")
-                                                          .param("Defined", "Remembered")
-                                                          .param("Origin", "Battlefield")
-                                                          .param("Destination", "Graveyard")
-                                                          .build();
+                    const rules::ScriptAbility move =
+                        rules::ChangeZoneLink{
+                            .defined = QStringLiteral("Remembered"),
+                            .origin = QStringLiteral("Battlefield"),
+                            .destination = QStringLiteral("Graveyard"),
+                        }
+                            .toAbility();
                     const EffectHandler *handler = EffectHandlerRegistry::instance().find(move.api);
                     if (!handler || !handler->handles(move)) {
                         return refuse(request, link.api,
@@ -1972,11 +1976,13 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
                 sacrifice = chainUse.removedBefore < chainUse.removedWanted;
             }
             if (sacrifice) {
-                const rules::ScriptAbility move = rules::LinkBuilder::db("ChangeZone")
-                                                      .param("Defined", "Self")
-                                                      .param("Origin", "Battlefield")
-                                                      .param("Destination", "Graveyard")
-                                                      .build();
+                const rules::ScriptAbility move =
+                    rules::ChangeZoneLink{
+                        .defined = QStringLiteral("Self"),
+                        .origin = QStringLiteral("Battlefield"),
+                        .destination = QStringLiteral("Graveyard"),
+                    }
+                        .toAbility();
                 const EffectHandler *handler = EffectHandlerRegistry::instance().find(move.api);
                 if (!handler || !handler->handles(move)) {
                     return refuse(request, link.api,

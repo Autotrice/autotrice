@@ -2207,7 +2207,7 @@ static QString formatWardCost(const QString &rawCost)
         return {};
     }
     const rules::UnlessSpec wardSpec =
-        rules::UnlessSpec::parse(rules::LinkBuilder::db("GainLife").param("UnlessCost", trimmed).build());
+        rules::UnlessSpec::parse(rules::UnlessCostProbeLink{.unlessCost = trimmed}.toAbility());
     if (!wardSpec.isSupported()) {
         return trimmed;
     }
