@@ -1544,12 +1544,16 @@ QString runResolveSegment(SegmentContext &seg,
         const bool isNoOpLink = api == QLatin1String("Nothing") || api == QLatin1String("DamageResolve") ||
                                 api == QLatin1String("Cleanup") || link.isSpellSelfExile();
         // A count of remembered cards in a zone is wrong while an earlier link's move of them is only planned. The
-        // planning board follows permanents that leave, nothing else.
+        // planning board follows permanents that leave, nothing else. A link that picks from a graveyard needs the
+        // destroyed cards to be in it (Glyph of Reincarnation), so a destroy is a move for it too.
         handlerContext.rememberedMoved = false;
         if (!steps.isEmpty()) {
+            const bool picksFromGraveyard = rules::ResolveSegmentLinkSpec(link).choosesFromGraveyard();
             bool moves = false;
             for (int earlier = seg.startLinkIndex; earlier < linkIndex; ++earlier) {
-                moves = moves || rules::linkfacts::movesCardsOffBoard(supportedLinks.at(earlier));
+                const rules::ScriptAbility &before = supportedLinks.at(earlier);
+                moves = moves || rules::linkfacts::movesCardsOffBoard(before) ||
+                        (picksFromGraveyard && before.api.startsWith(QLatin1String("Destroy")));
             }
             for (const Server_Card *each : std::as_const(remembered.cards)) {
                 handlerContext.rememberedMoved =
@@ -1578,9 +1582,11 @@ QString runResolveSegment(SegmentContext &seg,
                 written.add(before);
             }
             if (!armsBefore && written.any) {
-                rules::ScriptAbility probe = rules::LinkBuilder::db("Branch").build();
-                probe.params.append({QStringLiteral("BranchConditionSVar"),
-                                     rules::ResolveSegmentLinkSpec(link).conditionCheckSVar().trimmed()});
+                const rules::ScriptAbility probe =
+                    rules::BranchProbeLink{
+                        .branchConditionSVar = rules::ResolveSegmentLinkSpec(link).conditionCheckSVar().trimmed(),
+                    }
+                        .toAbility();
                 // liveSvars, not face.svars: a value an earlier link stored (ExcessSVar$, StoreSVar$) is worked out
                 // when that link is planned, so it already holds the result (the excess of the planned damage) and no
                 // step changes it. The card's own SVars don't name it, so it would read as unknown.
@@ -2473,7 +2479,7 @@ QString runResolveSegment(SegmentContext &seg,
                 }
             }
             if (spliced.isEmpty()) {
-                spliced.append(rules::LinkBuilder::db("Nothing").build());
+                spliced.append(rules::NothingLink{}.toAbility());
             }
             spliceAt(linkIndex, spliced, nullptr, 0);
             --linkIndex; // the loop's ++ lands on the first spliced link

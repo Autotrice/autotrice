@@ -3559,8 +3559,7 @@ void makeOwedTokens(Server_Game *game,
     const QList<Server_Player *> players = serverrules::livePlayers(game);
     effectsupport::TokenPlan plan;
     QString reason = effectsupport::planTokens(
-        library, rules::LinkBuilder::db("Token").param("TokenScript", script).param("TokenAmount", amount).build(),
-        plan);
+        library, rules::TokenLink{.tokenScript = script, .tokenAmount = amount}.toAbility(), plan);
     if (reason.isEmpty()) {
         reason = effectsupport::applyTokenReplacements(library, players, owner, plan);
     }

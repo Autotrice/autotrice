@@ -20,6 +20,16 @@ public:
         return link.param(QStringLiteral("Cost"), fallback);
     }
 
+    [[nodiscard]] QString opponentTurn(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("OpponentTurn"), fallback);
+    }
+
+    [[nodiscard]] QString playerTurn(const QString &fallback = {}) const
+    {
+        return link.param(QStringLiteral("PlayerTurn"), fallback);
+    }
+
     [[nodiscard]] QString powerUp(const QString &fallback = {}) const
     {
         return link.param(QStringLiteral("PowerUp"), fallback);

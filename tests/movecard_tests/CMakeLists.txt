@@ -45,7 +45,8 @@ endif()
 # These tests read the sources; give them the tree root so they work from any working directory (a relative __FILE__
 # would resolve against ctest's cwd, build/tests/movecard_tests).
 set_source_files_properties(
-  automated_move_guard_test.cpp direction_seat_order_test.cpp facedown_identity_test.cpp gap_guard_test.cpp
+  automated_move_guard_test.cpp block_guard_test.cpp direction_seat_order_test.cpp facedown_identity_test.cpp
+  gap_guard_test.cpp
   keyword_damage_guard_test.cpp loss_point_test.cpp object_gone_resolution_test.cpp one_draw_path_test.cpp
   phasing_gate_test.cpp board_shared_guard_test.cpp eval_cache_key_guard_test.cpp
   serial_identity_guard_test.cpp

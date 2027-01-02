@@ -19,8 +19,9 @@ QString key(const char *name)
     return QString::fromLatin1(name);
 }
 
-/// Removes up to @p n generic mana from the Generic shards. Returns how many were removed.
-int removeGeneric(ManaCost &mana, int n)
+/// Removes up to @p n generic mana from the Generic shards (then `fromRestrictedX` shards). Returns how many were
+/// removed; any removed `fromRestrictedX` shard is appended to @p removedRestricted when non-null.
+int removeGeneric(ManaCost &mana, int n, QList<ManaShard> *removedRestricted = nullptr)
 {
     int removed = 0;
     for (int i = 0; i < mana.shards.size() && removed < n; ++i) {
@@ -33,6 +34,15 @@ int removeGeneric(ManaCost &mana, int n)
         removed += take;
         shard.text = QString::number(shard.generic);
     }
+    for (int i = mana.shards.size() - 1; i >= 0 && removed < n; --i) {
+        if (mana.shards[i].fromRestrictedX) {
+            if (removedRestricted) {
+                removedRestricted->append(mana.shards[i]);
+            }
+            mana.shards.removeAt(i);
+            ++removed;
+        }
+    }
     for (int i = mana.shards.size() - 1; i >= 0; --i) {
         if (mana.shards[i].kind == ManaShard::Generic && mana.shards[i].generic == 0) {
             mana.shards.removeAt(i);
@@ -42,10 +52,13 @@ int removeGeneric(ManaCost &mana, int n)
 }
 
 /// Removes one coloured shard of exactly colour @p color. False when there is none.
-bool removeColored(ManaCost &mana, const QString &color)
+bool removeColored(ManaCost &mana, const QString &color, QList<ManaShard> *removedRestricted = nullptr)
 {
     for (int i = 0; i < mana.shards.size(); ++i) {
         if (mana.shards[i].kind == ManaShard::Colored && mana.shards[i].colors == color) {
+            if (removedRestricted && mana.shards[i].fromRestrictedX) {
+                removedRestricted->append(mana.shards[i]);
+            }
             mana.shards.removeAt(i);
             return true;
         }
@@ -64,22 +77,22 @@ void addShards(ManaCost &mana, const ManaCost &add)
     }
 }
 
-void reduce(ManaCost &mana, const CostModifier &mod)
+void reduce(ManaCost &mana, const CostModifier &mod, QList<ManaShard> *removedRestricted = nullptr)
 {
     if (mod.colors.isEmpty()) {
-        removeGeneric(mana, mod.amount);
+        removeGeneric(mana, mod.amount, removedRestricted);
         return;
     }
     for (int times = 0; times < mod.amount; ++times) {
         for (const ManaShard &shard : mod.colors.shards) {
             if (shard.kind == ManaShard::Generic) {
-                removeGeneric(mana, shard.generic);
+                removeGeneric(mana, shard.generic, removedRestricted);
             } else if (shard.kind == ManaShard::Colored || shard.kind == ManaShard::Colorless) {
-                if (shard.kind == ManaShard::Colored && removeColored(mana, shard.colors)) {
+                if (shard.kind == ManaShard::Colored && removeColored(mana, shard.colors, removedRestricted)) {
                     continue;
                 }
                 if (!mod.ignoreGeneric) {
-                    removeGeneric(mana, 1); // "This can reduce generic costs."
+                    removeGeneric(mana, 1, removedRestricted); // "This can reduce generic costs."
                 }
             }
         }
@@ -757,16 +770,18 @@ Cost applyCostModifiers(const Cost &cost, const QList<CostModifier> &modifiers)
             result.parts.append(part);
         }
     }
+    QList<ManaShard> removedRestricted;
     for (const CostModifier &mod : modifiers) {
         if (mod.kind != CostModifier::Kind::Reduce || mod.paysGeneric) {
             continue;
         }
         changed = true;
-        reduce(result.mana, mod);
+        reduce(result.mana, mod, &removedRestricted);
         minMana = qMax(minMana, mod.minMana);
     }
     // MinMana$: a reduction may not take the total below this (never above what the cost started at).
-    int floor = qMin(minMana, startValue);
+    const int minFloor = qMin(minMana, startValue);
+    int floor = minFloor;
     for (const CostModifier &mod : modifiers) {
         if (mod.minimumTotal) {
             floor = qMax(floor, mod.amount);
@@ -776,6 +791,10 @@ Cost applyCostModifiers(const Cost &cost, const QList<CostModifier> &modifiers)
         if (mod.minimumTotal) {
             result.minimumMana = qMax(result.minimumMana, mod.amount);
         }
+    }
+    // Restore restricted-X shards removed below MinMana$ before filling any remaining floor with generic mana.
+    while (!removedRestricted.isEmpty() && result.mana.manaValue() < minFloor) {
+        result.mana.shards.append(removedRestricted.takeLast());
     }
     if (result.mana.manaValue() < floor) {
         result.mana.addGeneric(floor - result.mana.manaValue());

@@ -4776,7 +4776,7 @@ Response::ResponseCode Server_Player::cycleFromHand(const Command_ActivateAbilit
     }
     // Cycling is an activated ability, so CantBeActivated (split second) reaches it in the hand.
     {
-        static const rules::ScriptAbility cyclingAbility = rules::LinkBuilder("AB", "Cycling").build();
+        static const rules::ScriptAbility cyclingAbility = rules::CyclingAbilityLink{}.toAbility();
         if (const QString forbidden = serverrules::activationRefusal(game, *library, playerId, card, &cyclingAbility);
             !forbidden.isEmpty()) {
             gaplog::noteResolveGap(game, QStringLiteral("refused:cycling"), cardName, {},
@@ -5009,7 +5009,7 @@ Response::ResponseCode Server_Player::unearthFromGrave(const Command_ActivateAbi
     }
     // Unearth is an activated ability, so CantBeActivated (split second) reaches it in the graveyard.
     {
-        static const rules::ScriptAbility unearthAbility = rules::LinkBuilder("AB", "Unearth").build();
+        static const rules::ScriptAbility unearthAbility = rules::UnearthAbilityLink{}.toAbility();
         if (const QString forbidden = serverrules::activationRefusal(game, *library, playerId, card, &unearthAbility);
             !forbidden.isEmpty()) {
             gaplog::noteResolveGap(game, QStringLiteral("refused:unearth"), cardName, {},
