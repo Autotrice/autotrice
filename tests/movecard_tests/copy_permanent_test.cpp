@@ -953,4 +953,33 @@ TEST_F(CloneTargetTest, OptionalDefinedTargetedAsksBeforeBecomingTheCopy)
     EXPECT_TRUE(shell->getCopyOf().isEmpty());
 }
 
+TEST_F(CloneTargetTest, CloneAndDamageInOneResolveUndoRestoresBoth)
+{
+    startGame();
+    Server_Card *king = put(players[0], "Test King", ZoneNames::TABLE);
+    Server_Card *shell = put(players[0], "Test Shell", ZoneNames::TABLE);
+    begin(shell, nullptr);
+    ctx.parentTargets = {EffectTarget{nullptr, king, players[0]}};
+    EffectPlan plan;
+    ASSERT_EQ(planOf("DB$ Clone | Defined$ Targeted", plan).toStdString(), std::string());
+    ASSERT_EQ(plan.effects.size(), 1);
+    const gamestate::GameStateSnapshot before = gamestate::GameStateSnapshot::capture(game);
+    GameEventStorage ges;
+    const QList<ResolveUndoStep> steps = run(plan, ges);
+    ASSERT_EQ(steps.size(), 1);
+    shell->setDamage(2);
+    ASSERT_EQ(shell->getCopyOf(), QString("Test King"));
+    ASSERT_EQ(shell->getDamage(), 2);
+    const gamestate::GameStateDelta delta =
+        gamestate::GameStateDelta::diff(before, gamestate::GameStateSnapshot::capture(game));
+    // Damage undo runs before state-delta reconcile, mutating CardRulesState; per-field reconcile still reverts copyOf.
+    shell->setDamage(0);
+    EXPECT_TRUE(handler->checkUndo(game, steps.first()).isEmpty());
+    QString reason;
+    ASSERT_TRUE(delta.reconcile(game, &reason)) << reason.toStdString();
+    EXPECT_TRUE(shell->getCopyOf().isEmpty());
+    EXPECT_EQ(shell->getDamage(), 0);
+    EXPECT_FALSE(shell->getAnnotation().contains("Copy of"));
+}
+
 } // namespace

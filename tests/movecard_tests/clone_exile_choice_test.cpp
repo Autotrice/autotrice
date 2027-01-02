@@ -625,10 +625,12 @@ TEST_F(CloneExileChoiceTest, ACardExiledAsACopyIsReadByTheCopyAndNotByTheCardIts
     Server_Card *giant = put(players[0], "Test Giant", ZoneNames::GRAVE);
     Server_Card *beast = put(players[0], "Test Beast", ZoneNames::STACK);
     const std::string full = costOf(beast);
+    const gamestate::GameStateSnapshot copyBefore = gamestate::GameStateSnapshot::capture(game);
     QList<ResolveUndoStep> copySteps;
     becomeCopy(lazav, kProwler, copySteps);
     ASSERT_EQ(copySteps.size(), 1);
-    lazav->setTempCopy(QString(), {}, QString(), serverrules::Duration{});
+    const gamestate::GameStateDelta copyDelta =
+        gamestate::GameStateDelta::diff(copyBefore, gamestate::GameStateSnapshot::capture(game));
     ASSERT_NO_FATAL_FAILURE(resolveFully(offer(lazav, kProwler, 1)));
     ASSERT_EQ(giant->getZone()->getName(), QString(ZoneNames::EXILE));
     EXPECT_EQ(exiledByCards(lazav), QStringList{kProwler});
@@ -645,11 +647,8 @@ TEST_F(CloneExileChoiceTest, ACardExiledAsACopyIsReadByTheCopyAndNotByTheCardIts
     EXPECT_EQ(exiledByCards(lazav), QStringList{kProwler});
 
     EXPECT_TRUE(EffectHandlerRegistry::instance().find("Clone")->checkUndo(game, copySteps.first()).isEmpty());
-    serverrules::DurationMoment turnEnd;
-    turnEnd.kind = serverrules::DurationMoment::TurnEnd;
-    turnEnd.activePlayer = game->turn().getActivePlayer();
-    GameEventStorage ended;
-    game->sweepDurations(turnEnd, ended);
+    QString undoReason;
+    ASSERT_TRUE(copyDelta.reconcile(game, &undoReason)) << undoReason.toStdString();
     ASSERT_TRUE(lazav->getCopyOf().isEmpty());
     PlanFixture f;
     f.spell = offer(lazav, kLazav, 1);

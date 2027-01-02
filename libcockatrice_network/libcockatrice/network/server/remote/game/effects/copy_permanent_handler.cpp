@@ -757,7 +757,8 @@ private:
 
 /// Applies a copy (CR 707.2) to @p card: @p copyOf is stored as its copyOf, @p noteName is the base face name shown in
 /// the "Copy of:" annotation (with @p mods' exceptions), and @p mods is the copy's full copiable state (base token
-/// script reference and exceptions). The resolve's state delta restores the previous copyOf, mods and annotation on undo.
+/// script reference and exceptions). The resolve's state delta restores the previous copyOf, mods and annotation on
+/// undo.
 void applyCopyToCard(Server_Card *card,
                      Server_Player *controller,
                      const QString &copyOf,
@@ -1082,8 +1083,8 @@ QString becomeCopyBlock(const Server_Card *card, const rules::CopySpec &spec, co
         return QStringLiteral("the permanent that becomes a copy is not on the battlefield; copy it by hand");
     }
     // A copy may become a copy again: the later copy effect applies over the earlier one (CR 707.2, 613.2a), and
-    // applyCopyToCard replaces copyOf, the copy mods and the "Copy of:" note, with the state delta restoring all three on undo.
-    // A token (a For Mirrodin! Rebel) may become a copy: its copyOf then wins over its token script.
+    // applyCopyToCard replaces copyOf, the copy mods and the "Copy of:" note, with the state delta restoring all three
+    // on undo. A token (a For Mirrodin! Rebel) may become a copy: its copyOf then wins over its token script.
     if (card->getFaceDown()) {
         return QStringLiteral("%1 can't become a copy by the server; copy by hand").arg(nameOf(card));
     }
