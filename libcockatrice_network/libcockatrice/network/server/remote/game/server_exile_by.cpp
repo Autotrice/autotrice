@@ -66,11 +66,15 @@ void sync(Server_Game *game, GameEventStorage &ges)
                 continue;
             }
             card->setExiledByReported(value);
+            const std::optional<Link> link = linkOf(game, card);
             Event_SetCardAttr event;
             event.set_zone_name(ZoneNames::EXILE);
             event.set_card_id(card->getId());
             event.set_attribute(AttrExiledBy);
             event.set_attr_value(value.toStdString());
+            event.set_exiled_by_player_id(link ? link->playerId : -1);
+            event.set_exiled_by_card_id(link ? link->cardId : -1);
+            event.set_exiled_until_leaves(link && link->untilLeaves);
             ges.enqueueGameEvent(event, player->getPlayerId());
         }
     }

@@ -648,7 +648,9 @@ HiddenNames findHiddenNames(const QString &text,
         bool inPublic = false;
         bool inLibrary = false;
         bool elsewhere = false;
-        bool ofActor = false;
+        bool ofActor = false; ///< the actor has a hidden copy they are sure to see
+        bool inActorLibrary = false;
+        bool hiddenFromActor = false; ///< another player has one hidden outside their library
     };
     QHash<QString, Copies> named;
     if (text.isEmpty()) {
@@ -667,7 +669,23 @@ HiddenNames findHiddenNames(const QString &text,
                     continue;
                 }
                 (zone->getName() == QLatin1String(ZoneNames::DECK) ? copies.inLibrary : copies.elsewhere) = true;
-                copies.ofActor |= player->getPlayerId() == actorId;
+                const bool inDeck = zone->getName() == QLatin1String(ZoneNames::DECK);
+                if (player->getPlayerId() != actorId) {
+                    if (!inDeck && card->getFaceDown() && card->mayLookFaceDown(actorId)) {
+                        copies.ofActor = true;
+                    } else {
+                        copies.hiddenFromActor |= !inDeck;
+                    }
+                } else if (inDeck) {
+                    copies.inActorLibrary = true;
+                } else if (!card->getFaceDown() || zone->getName() == QLatin1String(ZoneNames::TABLE) ||
+                           card->mayLookFaceDown(actorId)) {
+                    // CR 708.5: a player may look at their own face-down permanents at any time.
+                    copies.ofActor = true;
+                } else {
+                    // A face-down card in exile or another zone the actor may not look at stays hidden from them.
+                    copies.hiddenFromActor = true;
+                }
             }
         }
     }
@@ -679,7 +697,10 @@ HiddenNames findHiddenNames(const QString &text,
         const Copies &copies = it.value();
         if ((copies.inLibrary || copies.elsewhere) && (!copies.inPublic || (strict && copies.elsewhere))) {
             found.any = true;
-            found.unknownToActor |= !copies.inPublic && !copies.ofActor && !landTypes.contains(it.key());
+            // A copy in the actor's library lets them read the name, which may be no more than a word of the reason
+            // ("Clone"). Not while another player hides one in a hand or face down: the reason may be about that one.
+            const bool known = copies.ofActor || (copies.inActorLibrary && !copies.hiddenFromActor);
+            found.unknownToActor |= !copies.inPublic && !known && !landTypes.contains(it.key());
         }
     }
     return found;
@@ -748,6 +769,7 @@ void Server_Game::closePrompt(int reason, const QString &why, GameEventStorage &
         markRewindResync(); // CR 722.2: an ended search control no longer shows the searcher's hidden cards
     }
     const GameEventStorage::ResolvedByScope resolvedBy(ges, pending.casterId, pending.resolvedById);
+    ges.setResolvingCard(pending.cardId);
     Event_PromptClosed closed;
     closed.set_prompt_id(pending.promptId);
     closed.set_reason(static_cast<Event_PromptClosed::Reason>(reason));
@@ -857,6 +879,8 @@ void Server_Game::closeSpliceOffer(int promptId, int reason, const QString &why,
     closed.set_reason(static_cast<Event_PromptClosed::Reason>(reason));
     ges.enqueuePrivateAside(closed, offer.casterId, offer.responderId);
     if (!why.isEmpty()) {
+        const GameEventStorage::ResolvedByScope aboutSpell(ges, -1, -1);
+        ges.setResolvingCard(offer.cardId);
         const Event_GameLogNotice offerNotice = gaplog::resolveRefusedNotice(-1, offer.cardName, {}, why, true);
         ges.enqueuePrivateAside(offerNotice, offer.casterId, offer.responderId);
     }
@@ -1206,12 +1230,14 @@ void Server_Game::fillRulesGameState(Event_GameStateChanged &event,
     if (automateCardEffects &&
         (!rules->effectStatics.isEmpty() || !rules->endStepDuties.isEmpty() || !buffs().getEotBuffs().isEmpty())) {
         if (const rules::CardScriptLibrary *library = room->getServer()->getCardScriptLibrary()) {
-            for (const QString &effectText :
-                 serverrules::effectDescriptions(const_cast<Server_Game *>(this), *library)) {
-                event.add_effect_statics(effectText.toStdString());
+            for (const serverrules::EffectStaticLine &line :
+                 serverrules::effectStaticLines(const_cast<Server_Game *>(this), *library)) {
+                event.add_effect_statics(line.text.toStdString());
+                *event.add_effect_static_details() = line.info;
             }
         }
     }
+    noticeState.fill(event, *this, recipient, omniscient);
 }
 
 Server_Player *Server_Game::searchControllerOf(const Server_Player *searcher) const
@@ -1274,6 +1300,7 @@ Event_GameStateChanged Server_Game::createGameStateChangedEvent(Server_AbstractP
         }
     }
     Event_GameStateChanged event;
+    event.set_is_full_state(true); // web#856: the whole picture, not a partial refresh
 
     event.set_seconds_elapsed(secondsElapsed);
     if (gameStarted) {
@@ -1601,6 +1628,7 @@ void Server_Game::enterKeptCards(int activatorId, const QList<Server_Card *> &ke
 
 void Server_Game::resetRulesForNewGame()
 {
+    noticeState.clearAll();
     // Audit of RulesState and the Server_Game members against a new game. Reset here: the turn, extra-turn, phase-skip
     // and turn-control state, the designations, noted players, ignored effects, the resolve history, spell counts, the
     // turn history, combat, and (leaks a second start used to keep) the open resolve and splice offers, the stack
@@ -1860,6 +1888,7 @@ void Server_Game::reseatPlayers(const QList<Server_AbstractParticipant *> &order
     for (auto *participant : orderedParticipants) {
         if (!participant->isSpectator()) {
             event.add_player_names(QString::fromStdString(participant->getUserInfo()->name()).toStdString());
+            event.add_player_ids(participant->getPlayerId());
         }
     }
     event.set_randomized(randomized);
@@ -1901,6 +1930,7 @@ void Server_Game::stopGameIfFinished()
     drawOfferedBy = -1;
     flushGaps(QStringLiteral("ended"));
     gameStarted = false;
+    noticeState.clearAll();
     rules->handSizeHold = -1; // a game that ended holds no cleanup
     rules->handSizeHoldLimit = -1;
     rules->cleanupTriggerHold = -1;
@@ -4851,6 +4881,9 @@ void Server_Game::removeParticipant(Server_AbstractParticipant *participant, Eve
         openDeferredEnterPrompt(ges); // what they were still asked is settled; the others' questions go on
     }
 
+    if (!participant->isSpectator()) {
+        noticeState.clearPlayer(participant->getPlayerId());
+    }
     Event_Leave event;
     event.set_reason(reason);
     ges.enqueueGameEvent(event, participant->getPlayerId());
@@ -7492,6 +7525,22 @@ void Server_Game::flushPendingLossReasons(GameEventStorage &ges)
     }
 }
 
+std::optional<LethalAlert::Reason> lethalAlertOf(Event_GameLogNotice::NoticeType type)
+{
+    switch (type) {
+        case Event_GameLogNotice::EMPTY_LIBRARY_DRAW:
+            return LethalAlert::EMPTY_LIBRARY;
+        case Event_GameLogNotice::LIFE_LETHAL:
+            return LethalAlert::LIFE;
+        case Event_GameLogNotice::POISON_LETHAL:
+            return LethalAlert::POISON;
+        case Event_GameLogNotice::COMMANDER_DAMAGE_LETHAL:
+            return LethalAlert::COMMANDER_DAMAGE;
+        default:
+            return std::nullopt;
+    }
+}
+
 Server_Game::LossOutcome
 Server_Game::playerWouldLose(Server_Player *player, GameLossReason reason, GameEventStorage &ges)
 {
@@ -7600,7 +7649,7 @@ Server_Game::resolveLossNow(Server_Player *player, const QList<GameLossReason> &
                 notice.set_reason("loses");
                 break;
         }
-        ges.enqueueGameEvent(notice, player->getPlayerId());
+        ges.enqueueNoticeEvent(notice, player->getPlayerId(), nextUndoEntryId());
     }
     return LossOutcome::Lost;
 }
@@ -8890,6 +8939,7 @@ void Server_Game::createGameJoinedEvent(Server_AbstractParticipant *joiningParti
     rc.enqueuePostResponseItem(ServerMessage::SESSION_EVENT, Server_AbstractUserInterface::prepareSessionEvent(event1));
 
     Event_GameStateChanged event2;
+    event2.set_is_full_state(true); // web#856: the whole picture, not a partial refresh
     event2.set_seconds_elapsed(secondsElapsed);
     event2.set_game_started(gameStarted);
     event2.set_active_player_id(activePlayer);

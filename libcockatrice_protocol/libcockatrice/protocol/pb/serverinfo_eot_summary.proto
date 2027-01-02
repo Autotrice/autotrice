@@ -1,0 +1,29 @@
+syntax = "proto2";
+
+// web#856: ServerInfo_Card.eot_buffs, part by part: what a card has until end of turn.
+message ServerInfo_EotSummary {
+    optional sint32 power_delta = 1;
+    optional sint32 toughness_delta = 2;
+    optional bool sets_power = 3;
+    optional bool sets_toughness = 4;
+    optional sint32 set_power = 5;
+    optional sint32 set_toughness = 6;
+    optional bool every_creature_type = 7;
+    optional bool loses_card_types = 8;
+    optional bool loses_subtypes = 9;
+    repeated string removed_types = 10;
+    // "becomes" these when loses_card_types, else "is also" these
+    repeated string added_types = 11;
+    message ColorChange {
+        // empty: colorless
+        repeated string colors = 1;
+        optional bool overwrite = 2;
+    }
+    repeated ColorChange color_changes = 12;
+    repeated string keywords = 13;
+    optional bool regeneration_shield = 14;
+    // 0: none; prevent_all_threshold or more: all
+    optional sint32 prevent_damage = 15;
+    optional sint32 prevent_combat_damage = 16;
+    optional sint32 prevent_all_threshold = 17;
+}

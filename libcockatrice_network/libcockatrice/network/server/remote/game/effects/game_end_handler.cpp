@@ -87,7 +87,7 @@ public:
         for (int id : affected) {
             Event_GameLogNotice notice =
                 effecthandlers::makeNotice(Event_GameLogNotice::GAME_END_EFFECT, source, reason);
-            ges.enqueueGameEvent(notice, id);
+            ges.enqueueNoticeEvent(notice, id, game ? game->nextUndoEntryId() : -1);
         }
         if (concede.isEmpty()) {
             return;

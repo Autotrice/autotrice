@@ -12,6 +12,7 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <libcockatrice/protocol/pb/event_game_state_changed.pb.h>
 #include <libcockatrice/rules/card_script.h>
 #include <libcockatrice/rules/valid_selector.h>
 #include <memory>
@@ -460,6 +461,15 @@ PermanentMemory permanentMemoryOf(const Server_Card *permanent);
 /// The effects with replacement lines whose controller and source card are still there and whose script still has
 /// every SVar. Read by the move verdict beside the permanents' own replacement lines.
 QList<EffectReplacementSource> effectReplacementSources(Server_Game *game, const rules::CardScriptLibrary &library);
+
+/// web#856: one active effect of the game state, as typed fields and as the text stock clients show.
+struct EffectStaticLine
+{
+    EffectStaticInfo info;
+    QString text;
+};
+/// The lines of effectDescriptions with their typed form (Event_GameStateChanged.effect_static_details), same order.
+QList<EffectStaticLine> effectStaticLines(Server_Game *game, const rules::CardScriptLibrary &library);
 
 /// The text shown for each active effect in the game state: statics and triggers alike.
 QStringList effectDescriptions(Server_Game *game, const rules::CardScriptLibrary &library);

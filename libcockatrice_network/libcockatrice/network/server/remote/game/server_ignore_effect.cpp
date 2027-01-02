@@ -55,7 +55,8 @@ Response::ResponseCode Server_Player::payToIgnoreEffect(const Command_ActivateAb
     const int cost = face ? serverrules::ignoreEffectCostOf(*face) : 0;
 
     const auto refuse = [&](const QString &why) {
-        game->enqueueRefusal(gaplog::resolveRefusedNotice(card->getId(), {}, {}, why), playerId, card, ges);
+        game->enqueueRefusal(gaplog::resolveRefusedNotice(card->getId(), {}, ZoneNames::TABLE, why), playerId, card,
+                             ges);
         return Response::RespContextError;
     };
     if (cost <= 0) {

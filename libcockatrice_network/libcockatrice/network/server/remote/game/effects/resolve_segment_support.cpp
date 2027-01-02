@@ -3,6 +3,7 @@
 #include "../effect_support_damage.h"
 #include "../effect_support_move_verdict.h"
 #include "../effect_support_offer_lifecycle.h"
+#include "../server_annotation.h"
 #include "../server_exiled_with.h"
 #include "resolve_internal.h"
 
@@ -946,6 +947,7 @@ void moveSpellOffStack(Server_Game *game,
             annotated.set_card_id(spellId);
             annotated.set_attribute(AttrAnnotation);
             annotated.set_attr_value("On an adventure");
+            setAnnotationFields(annotated, caster->getGame(), *exiled, QStringLiteral("On an adventure"));
             ges.enqueueGameEvent(annotated, caster->getPlayerId());
         }
         Event_GameLogNotice exiledNotice =
