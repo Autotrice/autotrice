@@ -887,8 +887,8 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                     continue;
                 }
                 auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(finding.playerId, nullptr));
-                Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-                Server_Card *card = table ? table->getCard(finding.cardIds.value(0)) : nullptr;
+                Server_Card *card =
+                    player ? serverrules::tableCard(game, finding.playerId, finding.cardIds.value(0)) : nullptr;
                 if (!card) {
                     continue;
                 }
@@ -962,8 +962,8 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
                     continue;
                 }
                 auto *player = qobject_cast<Server_Player *>(game->getPlayers().value(finding.playerId, nullptr));
-                Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-                Server_Card *card = table ? table->getCard(finding.cardIds.value(0)) : nullptr;
+                Server_Card *card =
+                    player ? serverrules::tableCard(game, finding.playerId, finding.cardIds.value(0)) : nullptr;
                 const rules::CardFace *face = card ? serverrules::faceOf(library, card) : nullptr;
                 const QString local = QStringLiteral("%1:%2").arg(finding.playerId).arg(finding.cardIds.value(0));
                 // CR 702.103f: a bestowed Aura that isn't attached stops being bestowed: it is a creature
@@ -1179,8 +1179,7 @@ void runAdvisorySbas(Server_Game *game, const rules::CardScriptLibrary &library,
     // Which cards the next pass may treat as a planeswalker that lost its loyalty.
     state.loyaltySeen.clear();
     for (Server_Player *player : serverrules::livePlayers(game)) {
-        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE, nullptr);
-        for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+        for (const Server_Card *card : serverrules::permanentsOf(player)) {
             if (!card->getCounters().isEmpty() && serverrules::loyaltyCountersOn(card) > 0) {
                 state.loyaltySeen.insert(card->getSerial(), card->getZoneChanges());
             }

@@ -130,8 +130,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
     // Living Lore: the graveyard card picked to be exiled as the permanent enters.
     if (spec.exileChoice) {
         const auto candidates = enterExileCandidates(*library, spec, controller);
-        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
-        if (!candidates || !table || table->getCard(card->getId()) != card) {
+        if (!candidates || !serverrules::onBattlefield(card) || card->getZone()->getPlayer() != controller) {
             game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the choice is no longer on offer"), ges);
             return Response::RespContextError;
         }
@@ -156,8 +155,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
         if (keys.isEmpty() || (keys.first() != first && keys.first() != second)) {
             return Response::RespContextError;
         }
-        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
-        if (!table || table->getCard(card->getId()) != card) {
+        if (!serverrules::onBattlefield(card) || card->getZone()->getPlayer() != controller) {
             game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the choice is no longer on offer"), ges);
             return Response::RespContextError;
         }
@@ -177,8 +175,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
         if (!spec.modeSvars.contains(keys.first())) {
             return Response::RespContextError;
         }
-        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
-        if (!table || table->getCard(card->getId()) != card) {
+        if (!serverrules::onBattlefield(card) || card->getZone()->getPlayer() != controller) {
             game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the choice is no longer on offer"), ges);
             return Response::RespContextError;
         }
@@ -207,8 +204,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
                 return Response::RespContextError;
             }
         }
-        Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
-        if (!table || table->getCard(card->getId()) != card) {
+        if (!serverrules::onBattlefield(card) || card->getZone()->getPlayer() != controller) {
             game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the choice is no longer on offer"), ges);
             return Response::RespContextError;
         }
@@ -272,8 +268,7 @@ Response::ResponseCode answerEnterChoice(Server_Game *game,
             return Response::RespContextError;
         }
         if (grantsCounter || grantsHaste || grantsNothing) {
-            Server_CardZone *table = controller->getZones().value(ZoneNames::TABLE);
-            if (!table || table->getCard(card->getId()) != card) {
+            if (!serverrules::onBattlefield(card) || card->getZone()->getPlayer() != controller) {
                 game->closePrompt(Event_PromptClosed::STALE, QStringLiteral("the choice is no longer on offer"), ges);
                 return Response::RespContextError;
             }
@@ -1891,8 +1886,7 @@ static void applySneakEnter(Server_Game *game, GameEventStorage &ges)
     const QMap<QPair<int, int>, QPair<int, int>> pending = combatState.getNinjutsuDefenders();
     for (auto it = pending.cbegin(); it != pending.cend(); ++it) {
         auto *owner = qobject_cast<Server_Player *>(game->getPlayers().value(it.key().first, nullptr));
-        Server_CardZone *table = owner ? owner->getZones().value(ZoneNames::TABLE, nullptr) : nullptr;
-        Server_Card *card = table ? table->getCard(it.key().second) : nullptr;
+        Server_Card *card = owner ? serverrules::tableCard(game, it.key().first, it.key().second) : nullptr;
         if (!card) {
             continue; // still on the stack (or gone): not a permanent that entered
         }

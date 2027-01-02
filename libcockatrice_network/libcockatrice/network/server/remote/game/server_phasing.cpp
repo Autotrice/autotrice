@@ -213,12 +213,12 @@ QList<Server_Card *> setByHand(GameEventStorage &ges, Server_Card *card, bool ph
 
 int phaseInForPlayer(Server_Game *game, Server_Player *player, GameEventStorage &ges)
 {
-    Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
-    if (!table) {
+    // Phasing itself needs the phased-out cards in order to phase them back in.
+    const QList<Server_Card *> cards = serverrules::tableCardsOf(player);
+    if (cards.isEmpty()) {
         return 0;
     }
     QList<Server_Card *> changed;
-    const QList<Server_Card *> cards = table->getCards();
     for (Server_Card *card : cards) {
         if (!card->getPhasedOut() || card->getPhasedOutHeld()) {
             continue; // held: "phases out until ...", only the effect that ends it phases it in
@@ -252,19 +252,18 @@ int phaseInForPlayer(Server_Game *game, Server_Player *player, GameEventStorage 
 
 QList<Server_Card *> keywordPhasingOut(Server_Game *game, Server_Player *player)
 {
-    Server_CardZone *table = player ? player->getZones().value(ZoneNames::TABLE) : nullptr;
     const rules::CardScriptLibrary *library =
         game && game->getRoom() ? game->getRoom()->getServer()->getCardScriptLibrary() : nullptr;
     QList<Server_Card *> found;
-    if (!table || !library) {
+    if (!player || !library) {
         return found;
     }
     // Nothing changes while the keywords are read, so the cards share one view of the board. Without it, every card
     // works through the whole board again, which takes most of a minute on a large one.
     serverrules::BoardEvalScope evalScope(game, *library);
-    for (Server_Card *card : table->getCards()) {
+    for (Server_Card *card : serverrules::permanentsOf(player)) {
         bool unknown = false;
-        if (!card->getPhasedOut() && serverrules::canPhaseOut(card) &&
+        if (serverrules::canPhaseOut(card) &&
             combatKeywordsOf(*library, card, &unknown).contains(QStringLiteral("Phasing"))) {
             found.append(card);
         }

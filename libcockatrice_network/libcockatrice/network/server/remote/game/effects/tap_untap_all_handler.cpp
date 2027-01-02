@@ -56,10 +56,10 @@ public:
     {
         QVariantList changed;
         for (const Entry &entry : entries) {
-            Server_CardZone *table = entry.controller->getZones().value(ZoneNames::TABLE);
-            Server_Card *card = table ? table->getCard(entry.cardId) : nullptr;
+            Server_Card *card =
+                serverrules::tableCard(entry.controller->getGame(), entry.controller->getPlayerId(), entry.cardId);
             if (!card || card->getTapped() == tap) {
-                continue; // it left, or something earlier in the chain already did this: skip, never refuse
+                continue; // it left, phased out, or something earlier in the chain already did this: skip
             }
             mutators::setCardTapped(entry.controller, ges, card, tap, false);
             if (card->getTapped() == tap && !card->getFaceDown() && !card->isOfferedTrigger()) {
@@ -249,14 +249,24 @@ public:
         return {};
     }
 
+    static Server_Card *findPhysicalCard(Server_Player *player, int cardId)
+    {
+        // Undo restores the physical card even if it phased out.
+        for (Server_Card *card : serverrules::tableCardsOf(player)) {
+            if (card->getId() == cardId) {
+                return card;
+            }
+        }
+        return nullptr;
+    }
+
     QString checkUndo(Server_Game *game, const ResolveUndoStep &step) const override
     {
         const QVariantList cards = step.data.value(QStringLiteral("cards")).toList();
         const bool tapped = step.data.value(QStringLiteral("tapped")).toBool();
         for (int i = 0; i + 1 < cards.size(); i += 2) {
             Server_Player *p = findLivePlayer(game, cards[i].toInt());
-            Server_CardZone *table = p ? p->getZones().value(ZoneNames::TABLE) : nullptr;
-            const Server_Card *permanent = table ? table->getCard(cards[i + 1].toInt()) : nullptr;
+            const Server_Card *permanent = findPhysicalCard(p, cards[i + 1].toInt());
             if (!permanent) {
                 return QStringLiteral("a tapped or untapped permanent is no longer on the battlefield");
             }

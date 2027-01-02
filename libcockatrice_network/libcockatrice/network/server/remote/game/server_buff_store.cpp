@@ -639,8 +639,7 @@ int BuffStore::regenShieldsOf(int playerId, int cardId) const
 bool BuffStore::buffSourceHolds(const EndOfTurnBuff &buff) const
 {
     for (Server_Player *player : serverrules::livePlayers(&game)) {
-        Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *source : table ? table->getCards() : QList<Server_Card *>()) {
+        for (const Server_Card *source : serverrules::tableCardsOf(player)) {
             if (source->getSerial() == buff.duration.sourceKey) {
                 return source->getZoneChanges() == buff.duration.sourceZoneChanges &&
                        (buff.duration.sourceController < 0 ||
@@ -679,9 +678,12 @@ void BuffStore::addEotBuffs(const QList<EndOfTurnBuff> &buffs)
                 buff.targetSerial = held->getSerial();
             } else if (buff.targetCardId >= 0) {
                 auto *holder = qobject_cast<Server_Player *>(game.getPlayers().value(buff.targetPlayerId, nullptr));
-                Server_CardZone *table = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
-                if (const Server_Card *card = table ? table->getCard(buff.targetCardId) : nullptr) {
-                    buff.targetSerial = card->getSerial();
+                // Buffs stay bound to the physical permanent across phasing.
+                for (const Server_Card *card : serverrules::tableCardsOf(holder)) {
+                    if (card->getId() == buff.targetCardId) {
+                        buff.targetSerial = card->getSerial();
+                        break;
+                    }
                 }
             }
         }
@@ -691,9 +693,11 @@ void BuffStore::addEotBuffs(const QList<EndOfTurnBuff> &buffs)
             } else if (buff.mustBlockAttackerCardId >= 0) {
                 auto *holder =
                     qobject_cast<Server_Player *>(game.getPlayers().value(buff.mustBlockAttackerPlayerId, nullptr));
-                Server_CardZone *table = holder ? holder->getZones().value(ZoneNames::TABLE) : nullptr;
-                if (const Server_Card *card = table ? table->getCard(buff.mustBlockAttackerCardId) : nullptr) {
-                    buff.mustBlockAttackerSerial = card->getSerial();
+                for (const Server_Card *card : serverrules::tableCardsOf(holder)) {
+                    if (card->getId() == buff.mustBlockAttackerCardId) {
+                        buff.mustBlockAttackerSerial = card->getSerial();
+                        break;
+                    }
                 }
             }
         }
@@ -709,8 +713,7 @@ void BuffStore::rebindEndOfTurnBuffs() const
     // One pass over the live zones per recompute, not one scan per buff.
     QHash<quintptr, const Server_Card *> onTable;
     for (Server_Player *player : serverrules::livePlayers(&game)) {
-        const Server_CardZone *table = player->getZones().value(ZoneNames::TABLE);
-        for (const Server_Card *card : table ? table->getCards() : QList<Server_Card *>()) {
+        for (const Server_Card *card : serverrules::tableCardsOf(player)) {
             onTable.insert(card->getSerial(), card);
         }
     }

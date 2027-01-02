@@ -305,9 +305,11 @@ void TurnService::setActivePlayer(int _activePlayer)
     }
     // Rule 302.6: what the new active player controls now has been under their control since their turn began.
     if (Server_AbstractPlayer *active = game.getPlayers().value(game.activePlayer, nullptr)) {
-        if (Server_CardZone *table = active->getZones().value(ZoneNames::TABLE)) {
+        // Physical table cards: summoning sickness clears across the board at turn start.
+        const QList<Server_Card *> cards = serverrules::tableCardsOf(qobject_cast<Server_Player *>(active));
+        if (!cards.isEmpty()) {
             GameEventStorage sickGes;
-            for (Server_Card *c : table->getCards()) {
+            for (Server_Card *c : cards) {
                 if (c->getSummoningSick()) {
                     active->setCardAttrHelper(sickGes, game.activePlayer, ZoneNames::TABLE, c->getId(),
                                               AttrSummoningSick, QStringLiteral("0"));
@@ -434,8 +436,7 @@ void TurnService::setActivePlayer(int _activePlayer)
     if (game.automateCardEffects) {
         GameEventStorage damageGes;
         for (Server_AbstractPlayer *p : game.getPlayers()) {
-            Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
-            for (Server_Card *c : table ? table->getCards() : QList<Server_Card *>()) {
+            for (Server_Card *c : serverrules::tableCardsOf(qobject_cast<Server_Player *>(p))) {
                 if (c->getDamage() > 0) {
                     mutators::setCardDamage(p, damageGes, c->getId(), 0);
                 }
@@ -559,7 +560,7 @@ void TurnService::untapActivePlayer()
     }
     // Each permanent this untaps "becomes untapped" (Mode$ Untaps), as with a player's own untap-all.
     QList<Server_Card *> candidates;
-    for (Server_Card *card : player->getZones().value(ZoneNames::TABLE)->getCards()) {
+    for (Server_Card *card : serverrules::tableCardsOf(player)) {
         if (card->getTapped() && !card->getFaceDown() && !card->isOfferedTrigger()) {
             candidates.append(card);
         }
@@ -587,7 +588,7 @@ void TurnService::untapActivePlayer()
         }
     }
     // What stayed tapped stays tapped against an old client's untap-all echo (keptTappedByServerUntap).
-    for (Server_Card *card : player->getZones().value(ZoneNames::TABLE)->getCards()) {
+    for (Server_Card *card : serverrules::tableCardsOf(player)) {
         if (card->getTapped()) {
             game.serverUntapKeptTapped.insert(card->getId());
         }
