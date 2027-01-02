@@ -17,6 +17,7 @@
 #include "server_prepared.h"
 #include "server_rules_support.h"
 #include "server_trigger_offers.h"
+#include "server_turn_service.h"
 
 #include <libcockatrice/protocol/pb/command_set_card_counter.pb.h>
 #include <libcockatrice/protocol/pb/event_game_log_notice.pb.h>

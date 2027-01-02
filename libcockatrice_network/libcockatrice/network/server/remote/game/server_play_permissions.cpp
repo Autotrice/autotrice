@@ -4,6 +4,7 @@
 #include "../server_room.h"
 #include "effect_handler.h"
 #include "server_abstract_player.h"
+#include "server_buff_store.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_cast_options.h"
@@ -17,6 +18,8 @@
 #include "server_lost_abilities.h"
 #include "server_player.h"
 #include "server_rules_support.h"
+#include "server_stack_service.h"
+#include "server_turn_service.h"
 
 #include <algorithm>
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>

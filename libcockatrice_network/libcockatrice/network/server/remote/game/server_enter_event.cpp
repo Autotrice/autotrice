@@ -13,6 +13,7 @@
 #include "effect_support_utils.h"
 #include "effects/replacement_body.h"
 #include "effects/replacement_order.h"
+#include "server_buff_store.h"
 #include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_card_effects.h"
@@ -33,6 +34,7 @@
 #include "server_prepared.h"
 #include "server_rules_support.h"
 #include "server_text_box_swap.h"
+#include "server_turn_service.h"
 
 #include <QHash>
 #include <QRegularExpression>

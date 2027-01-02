@@ -8,6 +8,7 @@
 #include "effect_support_board_eval.h"
 #include "effect_support_counter_mill.h"
 #include "server_arrow.h"
+#include "server_buff_store.h"
 #include "server_cant_actions.h"
 #include "server_cant_target.h"
 #include "server_card.h"

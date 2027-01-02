@@ -6,6 +6,7 @@
 
 #include "game/effect_handler.h"
 #include "game/game_config.h"
+#include "game/server_buff_store.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"

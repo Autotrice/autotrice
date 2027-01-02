@@ -4,6 +4,7 @@
 #include "server_card_effects.h"
 #include "server_cardzone.h"
 #include "server_player.h"
+#include "server_stack_service.h"
 
 #include <libcockatrice/utility/zone_names.h>
 

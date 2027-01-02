@@ -19,6 +19,8 @@
 #include "game/server_gap_recorder.h"
 #include "game/server_player.h"
 #include "game/server_rules_support.h"
+#include "game/server_stack_service.h"
+#include "game/server_turn_service.h"
 #include "libcockatrice/server/dev/servatrice_in_memory_database_interface.h"
 #include "server.h"
 #include "server_abstractuserinterface.h"

@@ -6,6 +6,7 @@
 
 #include "game/game_config.h"
 #include "game/server_arrow.h"
+#include "game/server_buff_store.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_counter.h"
@@ -54,6 +55,7 @@
 #include <libcockatrice/utility/game_role_info.h>
 #include <libcockatrice/utility/zone_names.h>
 #include "game/server_card_effects.h"
+#include "game/server_turn_service.h"
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include <libcockatrice/rules/script_support.h>
 

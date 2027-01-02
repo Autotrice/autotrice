@@ -3,6 +3,7 @@
 #include "effect_handler.h"
 #include "effect_support_board_eval.h"
 #include "effect_support_card_snapshot.h"
+#include "server_buff_store.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_counter.h"
@@ -15,6 +16,7 @@
 #include "server_player.h"
 #include "server_rules_support.h"
 #include "server_text_box_swap.h"
+#include "server_turn_service.h"
 
 #include <QSet>
 #include <algorithm>

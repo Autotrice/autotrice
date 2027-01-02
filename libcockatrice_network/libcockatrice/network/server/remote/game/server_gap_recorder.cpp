@@ -4,6 +4,7 @@
 #include "server_abstract_player.h"
 #include "server_game.h"
 #include "server_room.h"
+#include "server_turn_service.h"
 
 #include <QCryptographicHash>
 #include <QDir>

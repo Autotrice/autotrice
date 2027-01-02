@@ -15,6 +15,7 @@
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "../server_turn_service.h"
 #include "link_condition_gate.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>

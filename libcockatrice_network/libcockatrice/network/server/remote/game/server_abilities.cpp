@@ -1,6 +1,7 @@
 #include "server_abilities.h"
 
 #include "effect_support_offer_lifecycle.h"
+#include "server_buff_store.h"
 #include "server_cant_actions.h"
 #include "server_card.h"
 #include "server_card_effects.h"
@@ -17,6 +18,8 @@
 #include "server_mill_cost.h"
 #include "server_player.h"
 #include "server_rules_support.h"
+#include "server_stack_service.h"
+#include "server_turn_service.h"
 
 #include <QRegularExpression>
 #include <libcockatrice/rules/ability_facts.h>

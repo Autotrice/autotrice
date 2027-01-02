@@ -6,10 +6,12 @@
 
 #include "game/effect_support_card_snapshot.h"
 #include "game/game_config.h"
+#include "game/server_buff_store.h"
 #include "game/server_card.h"
 #include "game/server_cardzone.h"
 #include "game/server_game.h"
 #include "game/server_player.h"
+#include "game/server_turn_service.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"

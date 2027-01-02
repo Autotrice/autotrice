@@ -11,6 +11,7 @@
 #include "game/server_game.h"
 #include "game/server_player.h"
 #include "game/server_prompt.h"
+#include "game/server_turn_service.h"
 #include "game/undo_entries.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"

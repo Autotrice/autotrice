@@ -1,3 +1,4 @@
+#include "game/server_turn_service.h"
 /** @file board_shared_guard_test.cpp
  *  @brief Source guards: by-value buildBoard() / uncached static parses only shrink,
  *         mana-source paths route face lookups through effectiveManaFaceOf() rather than chooseFace(),

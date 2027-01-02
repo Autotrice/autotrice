@@ -10,6 +10,7 @@
 #include "../effect_support_repeat.h"
 #include "../effect_support_replacement_gates.h"
 #include "../server_rules_support.h"
+#include "../server_stack_service.h"
 #include "../server_trigger_event.h"
 #include "resolve_internal.h"
 #include "step_effects.h"

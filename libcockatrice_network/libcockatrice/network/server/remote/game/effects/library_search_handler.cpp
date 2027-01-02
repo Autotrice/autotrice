@@ -27,6 +27,7 @@
 #include "../server_player.h"
 #include "../server_rules_support.h"
 #include "../server_trigger_offers.h"
+#include "../server_turn_service.h"
 #include "defined_choosers.h"
 #include "library_moves.h"
 #include "replacement_body.h"

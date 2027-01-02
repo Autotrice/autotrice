@@ -55,6 +55,7 @@
 #include <libcockatrice/utility/zone_names.h>
 #include <libcockatrice/protocol/pb/serverinfo_card.pb.h>
 #include "game/server_cast_restrictions.h"
+#include "game/server_turn_service.h"
 #include <libcockatrice/protocol/pb/command_activate_ability.pb.h>
 #include <libcockatrice/protocol/pb/command_pay_cost.pb.h>
 #include <libcockatrice/protocol/pb/response_pay_cost.pb.h>

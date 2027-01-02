@@ -1,5 +1,6 @@
 #include "server_eval_cache.h"
 
+#include "server_buff_store.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"

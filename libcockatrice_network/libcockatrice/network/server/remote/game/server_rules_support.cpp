@@ -5,6 +5,7 @@
 #include "copy_origin.h"
 #include "effect_support_card_snapshot.h"
 #include "server_arrow.h"
+#include "server_buff_store.h"
 #include "server_card.h"
 #include "server_cardzone.h"
 #include "server_cast_preview.h"
@@ -21,6 +22,7 @@
 #include "server_text_box_swap.h"
 #include "server_trigger_event.h"
 #include "server_trigger_offers.h"
+#include "server_turn_service.h"
 
 #include <QHash>
 #include <QPointer>

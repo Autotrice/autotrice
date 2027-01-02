@@ -8,6 +8,7 @@
 #include "../effect_handler.h"
 #include "../server_game.h"
 #include "../server_player.h"
+#include "../server_turn_service.h"
 
 #include <QStringList>
 #include <libcockatrice/rules/effects/control_player_spec.h>

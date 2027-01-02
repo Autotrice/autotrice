@@ -1,4 +1,6 @@
 #include "../effect_support_offer_lifecycle.h"
+#include "../server_buff_store.h"
+#include "../server_stack_service.h"
 #include "../server_trigger_event.h"
 #include "resolve_internal.h"
 

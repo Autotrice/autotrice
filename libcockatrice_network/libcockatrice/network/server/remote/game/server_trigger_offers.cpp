@@ -5,6 +5,7 @@
 #include "effect_handler.h"
 #include "effect_support_card_snapshot.h"
 #include "effect_support_offer_lifecycle.h"
+#include "server_buff_store.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
@@ -22,6 +23,7 @@
 #include "server_prompt.h"
 #include "server_rules_support.h"
 #include "server_trigger_event.h"
+#include "server_turn_service.h"
 #include "undo_entries.h"
 
 #include <QHash>

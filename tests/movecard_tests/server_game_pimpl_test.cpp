@@ -22,6 +22,8 @@ constexpr bool kServerGameExposedInternalHeaders = false;
 #include "game/server_player.h"
 #include "game/server_prompt.h"
 #include "game/server_sba.h"
+#include "game/server_stack_service.h"
+#include "game/server_turn_service.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"
 #include "server_room.h"

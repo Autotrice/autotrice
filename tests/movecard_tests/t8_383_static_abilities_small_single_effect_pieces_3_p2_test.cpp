@@ -13,6 +13,7 @@
 #include "game/server_life_statics.h"
 #include "game/server_phasing.h"
 #include "game/server_player.h"
+#include "game/server_turn_service.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"

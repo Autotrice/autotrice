@@ -14,6 +14,7 @@
 #include "../server_game.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "../server_turn_service.h"
 #include "leave_planner.h"
 #include "resolve_arms.h"
 

@@ -10,6 +10,7 @@ static constexpr qint64 kAuthNonceLifetimeSeconds = 60;
 #include "game/server_abstract_participant.h"
 #include "game/server_game.h"
 #include "game/server_rules_capabilities.h"
+#include "game/server_turn_service.h"
 #include "libcockatrice/protocol/pb/admin_commands.pb.h"
 #include "libcockatrice/protocol/pb/developer_commands.pb.h"
 #include "libcockatrice/protocol/pb/game_commands.pb.h"

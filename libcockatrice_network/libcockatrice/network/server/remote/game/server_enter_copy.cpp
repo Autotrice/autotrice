@@ -31,6 +31,7 @@
 #include "server_prompt.h"
 #include "server_rules_support.h"
 #include "server_saga.h"
+#include "server_turn_service.h"
 #include "undo_entries.h"
 
 #include <libcockatrice/protocol/pb/card_attributes.pb.h>

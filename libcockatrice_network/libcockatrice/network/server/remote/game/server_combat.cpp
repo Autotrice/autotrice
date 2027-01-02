@@ -11,6 +11,7 @@
 #include "effects/resolve_arms.h"
 #include "effects/token_replace.h"
 #include "resolve_pause.h"
+#include "server_buff_store.h"
 #include "server_card.h"
 #include "server_card_effects.h"
 #include "server_cardzone.h"
@@ -33,6 +34,7 @@
 #include "server_sba.h"
 #include "server_trigger_offers.h"
 #include "server_turn_hooks.h"
+#include "server_turn_service.h"
 #include "undo_entries.h"
 
 #include <QMap>

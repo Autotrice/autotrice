@@ -9,6 +9,7 @@
 #include "effect_support_internal.h"
 #include "effect_support_utils.h"
 #include "server_arrow.h"
+#include "server_buff_store.h"
 #include "server_cant_actions.h"
 #include "server_cant_target.h"
 #include "server_card.h"

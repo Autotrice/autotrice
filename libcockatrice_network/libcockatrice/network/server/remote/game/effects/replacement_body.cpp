@@ -10,6 +10,7 @@
 #include "../effect_support_move_verdict.h"
 #include "../effect_support_replacement_gates.h"
 #include "../effect_support_token_planner.h"
+#include "../server_buff_store.h"
 #include "../server_cant_actions.h"
 #include "../server_card.h"
 #include "../server_cardzone.h"

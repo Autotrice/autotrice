@@ -19,6 +19,7 @@
  ***************************************************************************/
 
 #include "serversocketinterface.h"
+#include "game/server_turn_service.h"
 
 #include "account_listing.h"
 #include "deck_tag_serialization.h"

@@ -13,6 +13,7 @@
 #include "game/server_prompt.h"
 #include "game/server_rules_capabilities.h"
 #include "game/server_rules_support.h"
+#include "game/server_turn_service.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"

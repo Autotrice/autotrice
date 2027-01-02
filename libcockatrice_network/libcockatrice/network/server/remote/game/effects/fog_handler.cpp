@@ -7,6 +7,7 @@
 // stopped.
 
 #include "../effect_handler.h"
+#include "../server_buff_store.h"
 #include "../server_card.h"
 #include "../server_game.h"
 #include "../server_player.h"

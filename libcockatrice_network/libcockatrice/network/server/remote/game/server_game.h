@@ -25,10 +25,7 @@
 #include "effect_duration.h"
 #include "libcockatrice/protocol/pb/game_event_context.pb.h"
 #include "libcockatrice/rules/trigger_spec.h"
-#include "server_buff_store.h"
 #include "server_notice_state.h"
-#include "server_stack_service.h"
-#include "server_turn_service.h"
 
 #include <QDateTime>
 #include <QHash>
@@ -54,9 +51,13 @@
 #include <qtmetamacros.h>
 #include <utility>
 
+class BuffStore;
 class CombatState;
 class Server_CommanderParty;
 class ServerJournal;
+class StackService;
+class TurnService;
+enum class PhaseSkipSpan;
 struct DepartedEventCard;
 struct DepartedGrant;
 struct OfferedMember;
@@ -334,11 +335,8 @@ private:
     /// against the board instead).
     NoticeState noticeState;
     friend class NoticeState;
-    StackService stackService{*this};
     friend class StackService;
-    TurnService turnService{*this};
     friend class TurnService;
-    BuffStore buffsService{*this};
     friend class BuffStore;
     ServerJournal &journal; ///< This turn's gated commands (in HeldMembers)
     Server_Room *room;
@@ -563,30 +561,12 @@ private:
 
 public:
     mutable QRecursiveMutex gameMutex;
-    StackService &stack()
-    {
-        return stackService;
-    }
-    const StackService &stack() const
-    {
-        return stackService;
-    }
-    TurnService &turn()
-    {
-        return turnService;
-    }
-    const TurnService &turn() const
-    {
-        return turnService;
-    }
-    BuffStore &buffs()
-    {
-        return buffsService;
-    }
-    const BuffStore &buffs() const
-    {
-        return buffsService;
-    }
+    StackService &stack();
+    const StackService &stack() const;
+    TurnService &turn();
+    const TurnService &turn() const;
+    BuffStore &buffs();
+    const BuffStore &buffs() const;
     Server_Game(const GameConfig &config, Server_Room *parent);
     ~Server_Game() override;
     Server_Room *getRoom() const

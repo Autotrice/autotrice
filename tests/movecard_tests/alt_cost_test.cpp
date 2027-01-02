@@ -8,6 +8,7 @@
 // RNG_Abstract *rng is provided by movecard_rng.cpp (every grouped movecard test links it).
 #include "game/effect_handler.h"
 #include "game/game_config.h"
+#include "game/server_buff_store.h"
 #include "game/server_card.h"
 #include "game/server_card_effects.h"
 #include "game/server_cardzone.h"
@@ -20,6 +21,7 @@
 #include "game/server_player.h"
 #include "game/server_prompt.h"
 #include "game/server_rules_capabilities.h"
+#include "game/server_turn_service.h"
 #include "movecard_test_fixture.h"
 #include "server_abstractuserinterface.h"
 #include "server_response_containers.h"

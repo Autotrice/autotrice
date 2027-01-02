@@ -24,6 +24,7 @@
 #include "server_test_helpers.h"
 
 #include "game/server_cast_restrictions.h"
+#include "game/server_turn_service.h"
 #include <libcockatrice/protocol/pb/command_set_active_phase.pb.h>
 #include <QDir>
 #include <QFile>

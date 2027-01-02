@@ -31,7 +31,9 @@
 #include "server_rules_support.h"
 #include "server_saga.h"
 #include "server_shortcut.h"
+#include "server_stack_service.h"
 #include "server_top_card_statics.h"
+#include "server_turn_service.h"
 #include "serverinfo_user_container.h"
 #include "undo_entries.h"
 

@@ -12,6 +12,7 @@
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "../server_stack_service.h"
 #include "server_response_containers.h"
 
 #include <libcockatrice/protocol/pb/command_move_card.pb.h>
