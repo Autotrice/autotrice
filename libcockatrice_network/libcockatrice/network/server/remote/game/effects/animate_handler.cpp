@@ -389,7 +389,7 @@ public:
         static const QString kForgeStackZone = QStringLiteral("Stack"); // a Forge zone name, not a key
         const rules::TargetZones read = rules::TargetZones::parse(link);
         if (read.written && read.unsupported.isEmpty() && read.has(kForgeStackZone)) {
-            zones.append(ZoneNames::STACK);
+            zones.append(rules::forgeZoneToServerZone(kForgeStackZone));
         }
         return zones;
     }

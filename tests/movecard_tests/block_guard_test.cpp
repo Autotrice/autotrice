@@ -267,6 +267,8 @@ int countRawZoneWordPairs(const QStringList &codeLines)
     static const QRegularExpression zoneWord(
         QStringLiteral(R"rx("(Battlefield|Graveyard|Exile|Hand|Library|Stack|Command|Sideboard)")rx"));
     static const QRegularExpression zoneName(QStringLiteral(R"(\bZoneNames::[A-Z]+\b)"));
+    // A zone list built by hand, with one statement between the word and its zone.
+    static const QRegularExpression appendsName(QStringLiteral(R"(\bappend\s*\(.*\bZoneNames::[A-Z]+\b)"));
     int total = 0;
     for (int i = 0; i < codeLines.size(); ++i) {
         const QString &line = codeLines[i];
@@ -284,7 +286,10 @@ int countRawZoneWordPairs(const QStringList &codeLines)
             const bool pairReverse = hasName && zoneWord.match(next).hasMatch() &&
                                      (next.contains(QLatin1String("return")) || line.contains(QLatin1Char('?')) ||
                                       line.contains(QLatin1Char(':')));
-            if (pairForward || pairReverse) {
+            const bool pairAppend =
+                hasWord && (appendsName.match(next).hasMatch() ||
+                            (i + 2 < codeLines.size() && appendsName.match(codeLines[i + 2]).hasMatch()));
+            if (pairForward || pairReverse || pairAppend) {
                 ++total;
             }
         }
@@ -540,6 +545,9 @@ TEST(BlockGuardTest, ZoneWordsReadTheSharedTableAndNoRawTableLiteral)
     EXPECT_EQ(countRawZoneWordPairs(
                   {QStringLiteral(R"(if (z == "Graveyard"))"), QStringLiteral("    return ZoneNames::GRAVE;")}),
               1);
+    EXPECT_EQ(countRawZoneWordPairs({QStringLiteral(R"(if (z == "Stack") {)"), QStringLiteral("    saw = true;"),
+                                     QStringLiteral("    zones.append(ZoneNames::STACK);")}),
+              1);
     EXPECT_EQ(countRawZoneWordPairs(
                   {QStringLiteral(R"(const QString z = rules::forgeZoneToServerZoneIn(w, {"Graveyard"});)")}),
               0);
@@ -566,16 +574,8 @@ TEST(BlockGuardTest, ZoneWordsReadTheSharedTableAndNoRawTableLiteral)
     const QMap<QString, AllowEntry> allowedPairs = {
         {QStringLiteral("effect_support_move_verdict.cpp"),
          {2, "destination argument may be either Forge word Exile or ZoneNames::EXILE"}},
-        {QStringLiteral("effects/attach_handler.cpp"),
-         {1, "TgtZone$ Graveyard check; deferred while PR #4878 edits this file"}},
-        {QStringLiteral("effects/effect_static_handler.cpp"),
-         {1, "TgtZone$ Graveyard check; deferred while PR #4878 edits this file"}},
         {QStringLiteral("effects/link_condition_gate.cpp"),
          {1, "allowed zone-word list passed directly to rules::serverZoneOfForgeWordOr"}},
-        {QStringLiteral("effects/link_expand.cpp"),
-         {1, "empty zoneWord defaults to ZoneNames::TABLE before rules::forgeZoneToServerZoneIn"}},
-        {QStringLiteral("effects/resolve_segment.cpp"),
-         {1, "empty/Battlefield maps to ZoneNames::TABLE before rules::forgeZoneToServerZoneIn"}},
         {QStringLiteral("server_abilities.cpp"),
          {1, "checks sourceZone == ZoneNames::GRAVE alongside activationZone().contains(\"Graveyard\")"}},
         {QStringLiteral("server_mana.cpp"),

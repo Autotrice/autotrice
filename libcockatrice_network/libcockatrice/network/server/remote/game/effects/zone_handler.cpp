@@ -1417,14 +1417,11 @@ QStringList stackLinkZones(const rules::ScriptAbility &link)
     QStringList zones;
     bool sawStack = false;
     for (const QString &name : rules::splitTrimmed(written, QLatin1Char(','))) {
-        if (name == QLatin1String("Stack")) {
-            sawStack = true;
-            zones.append(ZoneNames::STACK);
-        } else {
-            const QString zone = rules::forgeZoneToServerZoneIn(name, {"Battlefield", "Graveyard"});
-            if (!zone.isEmpty()) {
-                zones.append(zone);
-            }
+        // Only the zones a link names beside the stack; any other word adds no zone to pick in.
+        const QString zone = rules::forgeZoneToServerZoneIn(name, {"Stack", "Battlefield", "Graveyard"});
+        if (!zone.isEmpty()) {
+            sawStack = sawStack || zone == QLatin1String(ZoneNames::STACK);
+            zones.append(zone);
         }
     }
     return sawStack ? zones : QStringList();
