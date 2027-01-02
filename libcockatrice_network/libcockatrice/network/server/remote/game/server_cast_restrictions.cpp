@@ -14,6 +14,7 @@
 #include "server_play_permissions.h"
 #include "server_player.h"
 #include "server_rules_support.h"
+#include "server_trigger_event.h"
 
 #include <functional>
 #include <libcockatrice/rules/ability_facts.h>

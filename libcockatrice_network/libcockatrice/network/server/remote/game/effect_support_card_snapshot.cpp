@@ -26,6 +26,7 @@
 #include "server_player.h"
 #include "server_response_containers.h"
 #include "server_rules_support.h"
+#include "server_trigger_event.h"
 
 #include <QRegularExpression>
 #include <QScopeGuard>
@@ -178,9 +179,11 @@ snapshotCard(const Server_Card *card, int controllerId, int ownerId, const QStri
     if (card->isOfferedTrigger()) {
         snap.offeredTrigger = card->getOfferedTrigger();
         snap.offeredTriggerSvar = card->getOfferedTriggerSvar();
-        snap.offeredEvent = card->getOfferedEvent();
-        snap.spawnerEvent = card->getSpawnerEvent();
+        snap.offeredEvent = std::make_shared<TriggerEventRecord>(card->getOfferedEvent());
         snap.spawnerEventSet = card->hasSpawnerEvent();
+        if (snap.spawnerEventSet) {
+            snap.spawnerEvent = std::make_shared<TriggerEventRecord>(card->getSpawnerEvent());
+        }
         snap.offeredAbility = card->getOfferedAbility();
         snap.offeredCantCopy = card->getOfferedCantCopy();
         if (const Server_Card *source = card->getOfferedTriggerSource()) {
@@ -437,9 +440,11 @@ recreateToken(Server_Player *owner, const QString &zoneName, const ResolveSnapsh
                 } else {
                     c->setOfferedTrigger(snap.offeredTrigger, source, true);
                     c->setOfferedTriggerSvar(snap.offeredTriggerSvar);
-                    c->setOfferedEvent(snap.offeredEvent);
-                    if (snap.spawnerEventSet) {
-                        c->setSpawnerEvent(snap.spawnerEvent);
+                    if (snap.offeredEvent) {
+                        c->setOfferedEvent(*snap.offeredEvent);
+                    }
+                    if (snap.spawnerEventSet && snap.spawnerEvent) {
+                        c->setSpawnerEvent(*snap.spawnerEvent);
                     }
                 }
             }

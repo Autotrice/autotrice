@@ -36,6 +36,7 @@
 #include "../server_play_permissions.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "../server_trigger_event.h"
 #include "defined_choosers.h"
 #include "exiled_with.h"
 #include "library_moves.h"

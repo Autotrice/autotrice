@@ -49,6 +49,7 @@
 #include "../server_mutators.h"
 #include "../server_player.h"
 #include "../server_rules_support.h"
+#include "../server_trigger_event.h"
 #include "gain_control_duration.h"
 #include "notice_only_effect.h"
 #include "server_response_containers.h"

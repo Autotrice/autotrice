@@ -6,6 +6,7 @@
 #include "server_counter.h"
 #include "server_eval_cache.h"
 #include "server_game.h"
+#include "server_trigger_event.h"
 
 #include <QDebug>
 #include <algorithm>
@@ -43,8 +44,7 @@ Server_CardState Server_Card::captureAll() const
     return state;
 }
 
-void Server_Card::restoreAll(const Server_CardState &state)
-{
+void Server_Card::restoreAll(const Server_CardState &state){
 #define SERVER_CARD_STATE_RESTORE(type, name) restoreField(name, state.name);
     SERVER_CARD_STATE_FIELDS(SERVER_CARD_STATE_RESTORE)
 #undef SERVER_CARD_STATE_RESTORE
