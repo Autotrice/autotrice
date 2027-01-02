@@ -1140,8 +1140,8 @@ TapModifierLines collectTapModifierLines(Server_Game *game, const rules::CardScr
                     continue;
                 }
                 for (const rules::ScriptAbility &r : face->replacements) {
-                    const rules::ReplacementSpec::ManaProduce &line =
-                        rules::cachedReplacementSpec(*face, r).manaProduce;
+                    const rules::ReplacementSpec::ManaProduce line =
+                        rules::cachedReplacementSpec(*face, r).manaProduce();
                     if (line.present && activeIn(line, QStringLiteral("Battlefield"))) {
                         out.replacements.append({holder, held, false, line});
                     }
@@ -1168,7 +1168,8 @@ TapModifierLines collectTapModifierLines(Server_Game *game, const rules::CardScr
     }
     for (const serverrules::EffectReplacementSource &effect : serverrules::effectReplacementSources(game, library)) {
         for (const rules::ScriptAbility &r : effect.lines) {
-            const rules::ReplacementSpec::ManaProduce &line = rules::cachedReplacementSpec(*effect.face, r).manaProduce;
+            const rules::ReplacementSpec::ManaProduce line =
+                rules::cachedReplacementSpec(*effect.face, r).manaProduce();
             if (line.present && activeIn(line, QStringLiteral("Command"))) {
                 out.replacements.append({effect.controller, effect.card, true, line});
             }

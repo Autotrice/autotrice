@@ -71,8 +71,8 @@ untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library,
                 if (spec.kind != rules::ReplacementSpec::UntapPrevention) {
                     continue;
                 }
-                if (spec.untapBlock.condition.conditional &&
-                    serverrules::gateConditionHolds(game, library, spec.untapBlock.condition, *face, holderPlayer,
+                if (spec.untapBlock().condition.conditional &&
+                    serverrules::gateConditionHolds(game, library, spec.untapBlock().condition, *face, holderPlayer,
                                                     holder) != rules::Match::Yes) {
                     continue;
                 }
@@ -83,7 +83,7 @@ untapRestrictedCards(Server_Game *game, const rules::CardScriptLibrary &library,
                     const rules::CardFacts facts = serverrules::factsOf(
                         library, card, holderPlayer == active, card == holder, holder->getParentCard() == card, holder);
                     const std::pair<int, int> entry{activePlayerId, card->getId()};
-                    if (spec.untapBlock.validCard.matches(facts) == rules::Match::Yes && !out.contains(entry)) {
+                    if (spec.untapBlock().validCard.matches(facts) == rules::Match::Yes && !out.contains(entry)) {
                         out.append(entry);
                     }
                 }
@@ -165,8 +165,8 @@ untapCounterTakes(Server_Game *game, const rules::CardScriptLibrary &library, in
         if (spec.kind != rules::ReplacementSpec::UntapCounterRemoval) {
             return;
         }
-        if (spec.untapCounter.condition.conditional &&
-            serverrules::gateConditionHolds(game, library, spec.untapCounter.condition, face, holderPlayer, holder) !=
+        if (spec.untapCounter().condition.conditional &&
+            serverrules::gateConditionHolds(game, library, spec.untapCounter().condition, face, holderPlayer, holder) !=
                 rules::Match::Yes) {
             return;
         }
@@ -178,9 +178,9 @@ untapCounterTakes(Server_Game *game, const rules::CardScriptLibrary &library, in
             }
             const rules::CardFacts facts = serverrules::factsOf(library, card, holderPlayer == active, card == holder,
                                                                 holder->getParentCard() == card, holder);
-            if (spec.untapCounter.validCard.matches(facts) == rules::Match::Yes) {
-                out.append({card->getId(), spec.untapCounter.counterType, spec.untapCounter.amount,
-                            spec.untapCounter.untapIfRemoved});
+            if (spec.untapCounter().validCard.matches(facts) == rules::Match::Yes) {
+                out.append({card->getId(), spec.untapCounter().counterType, spec.untapCounter().amount,
+                            spec.untapCounter().untapIfRemoved});
             }
         }
     };
@@ -245,8 +245,8 @@ std::optional<QList<std::pair<QString, int>>> turnFaceUpCounters(Server_Game *ga
         if (spec.kind != rules::ReplacementSpec::TurnFaceUpCounterLine) {
             continue;
         }
-        int base = spec.turnFaceUpCounters.counterNum;
-        if (!spec.turnFaceUpCounters.counterExpr.isEmpty()) {
+        int base = spec.turnFaceUpCounters().counterNum;
+        if (!spec.turnFaceUpCounters().counterExpr.isEmpty()) {
             // The permanent is face up by now, so its own board entry and SVars answer the amount (X and the like).
             EffectPlanContext ctx;
             ctx.game = game;
@@ -256,14 +256,14 @@ std::optional<QList<std::pair<QString, int>>> turnFaceUpCounters(Server_Game *ga
             ctx.sourcePermanent = card;
             ctx.svars = &face->svars;
             ctx.players = live;
-            if (!evalAmount(spec.turnFaceUpCounters.counterExpr, ctx, &base)) {
+            if (!evalAmount(spec.turnFaceUpCounters().counterExpr, ctx, &base)) {
                 return std::nullopt; // unreadable: the turn-up is refused, never run with the counters dropped
             }
             if (base <= 0) {
                 continue; // a readable zero puts no counters; the permanent still turns face up
             }
         }
-        for (const QString &type : spec.turnFaceUpCounters.counterTypes) {
+        for (const QString &type : spec.turnFaceUpCounters().counterTypes) {
             out.append({type, base}); // the counter replacements apply as they are put (applyTurnFaceUpCounters)
         }
     }

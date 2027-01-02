@@ -33,7 +33,7 @@ TEST(T8_041ReplacementBodiesSmallerKeys, AddCounterAmountWithDescriptionIsRead)
                   QStringLiteral("SVar:AddOneMoreCounters:DB$ ReplaceCounter | ChooseCounter$ True | Amount$ X\n"
                                  "SVar:X:ReplaceCount$CounterNum/Plus.1"));
     EXPECT_EQ(spec.kind, ReplacementSpec::CounterAmountLine);
-    EXPECT_EQ(spec.counterAmount.mode, ReplacementSpec::CounterAmount::PlusOne);
+    EXPECT_EQ(spec.counterAmount().mode, ReplacementSpec::CounterAmount::PlusOne);
 }
 
 TEST(T8_041ReplacementBodiesSmallerKeys, AddCounterAmountKeepsItsCounterType)
@@ -45,7 +45,7 @@ TEST(T8_041ReplacementBodiesSmallerKeys, AddCounterAmountKeepsItsCounterType)
         QStringLiteral("SVar:AddOneMoreCounters:DB$ ReplaceCounter | ValidCounterType$ P1P1 | ChooseCounter$ True | "
                        "Amount$ Y\nSVar:Y:ReplaceCount$CounterNum/Plus.1"));
     EXPECT_EQ(spec.kind, ReplacementSpec::CounterAmountLine);
-    EXPECT_EQ(spec.filters.counterType, QStringLiteral("P1P1"));
+    EXPECT_EQ(spec.filters().counterType, QStringLiteral("P1P1"));
 }
 
 TEST(T8_041ReplacementBodiesSmallerKeys, BeginTurnExtraTurnSkipIsRead)
@@ -54,9 +54,9 @@ TEST(T8_041ReplacementBodiesSmallerKeys, BeginTurnExtraTurnSkipIsRead)
     const ReplacementSpec spec = parseLine(
         QStringLiteral("Event$ BeginTurn | ActiveZones$ Battlefield | ExtraTurn$ True | Skip$ True | Description$ x"));
     EXPECT_EQ(spec.kind, ReplacementSpec::ExtraTurnSkipLine);
-    EXPECT_TRUE(spec.extraTurnSkip.present);
-    EXPECT_EQ(spec.extraTurnSkip.who, ReplacementSpec::ExtraTurnSkip::Who::EveryPlayer);
-    EXPECT_TRUE(spec.extraTurnSkip.appliesTo(1, 2));
+    EXPECT_TRUE(spec.extraTurnSkip().present);
+    EXPECT_EQ(spec.extraTurnSkip().who, ReplacementSpec::ExtraTurnSkip::Who::EveryPlayer);
+    EXPECT_TRUE(spec.extraTurnSkip().appliesTo(1, 2));
 }
 
 TEST(T8_041ReplacementBodiesSmallerKeys, BeginTurnExtraTurnSkipOnlyOpponents)
@@ -66,8 +66,8 @@ TEST(T8_041ReplacementBodiesSmallerKeys, BeginTurnExtraTurnSkipOnlyOpponents)
         QStringLiteral("Event$ BeginTurn | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ExtraTurn$ True | "
                        "Skip$ True"));
     EXPECT_EQ(spec.kind, ReplacementSpec::ExtraTurnSkipLine);
-    EXPECT_TRUE(spec.extraTurnSkip.appliesTo(2, 1));
-    EXPECT_FALSE(spec.extraTurnSkip.appliesTo(1, 1));
+    EXPECT_TRUE(spec.extraTurnSkip().appliesTo(2, 1));
+    EXPECT_FALSE(spec.extraTurnSkip().appliesTo(1, 1));
 }
 
 TEST(T8_041ReplacementBodiesSmallerKeys, BeginTurnSkipWithABodyStaysManual)

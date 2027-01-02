@@ -28,10 +28,10 @@ TEST(DamageAmountChosenPlayerVictim, SawhornNemesisLineIsSupportedAsDouble)
 {
     const ReplacementSpec spec = parseLine(kSawhorn);
     ASSERT_EQ(spec.kind, ReplacementSpec::DamageAmountLine);
-    EXPECT_EQ(spec.damageAmount.mode, ReplacementSpec::DamageAmount::Double);
-    EXPECT_TRUE(spec.damageAmount.filter.targetChosenPlayer);
-    EXPECT_TRUE(spec.damageAmount.filter.targetChosenCtrl);
-    EXPECT_FALSE(spec.damageAmount.filter.anyTarget);
+    EXPECT_EQ(spec.damageAmount().mode, ReplacementSpec::DamageAmount::Double);
+    EXPECT_TRUE(spec.damageAmount().filter.targetChosenPlayer);
+    EXPECT_TRUE(spec.damageAmount().filter.targetChosenCtrl);
+    EXPECT_FALSE(spec.damageAmount().filter.anyTarget);
 }
 
 TEST(DamageAmountChosenPlayerVictim, EitherHalfAloneIsSupported)
@@ -40,12 +40,12 @@ TEST(DamageAmountChosenPlayerVictim, EitherHalfAloneIsSupported)
         parseLine("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ Player.Chosen | "
                   "ReplaceWith$ DmgTwice");
     ASSERT_EQ(player.kind, ReplacementSpec::DamageAmountLine);
-    EXPECT_TRUE(player.damageAmount.filter.targetChosenPlayer);
-    EXPECT_FALSE(player.damageAmount.filter.targetChosenCtrl);
+    EXPECT_TRUE(player.damageAmount().filter.targetChosenPlayer);
+    EXPECT_FALSE(player.damageAmount().filter.targetChosenCtrl);
     const ReplacementSpec perm = parseLine("Event$ DamageDone | ActiveZones$ Battlefield | "
                                            "ValidTarget$ Permanent.ChosenCtrl | ReplaceWith$ DmgTwice");
     ASSERT_EQ(perm.kind, ReplacementSpec::DamageAmountLine);
-    EXPECT_TRUE(perm.damageAmount.filter.targetChosenCtrl);
+    EXPECT_TRUE(perm.damageAmount().filter.targetChosenCtrl);
 }
 
 TEST(DamageAmountChosenPlayerVictim, OtherChosenVictimFormsStayUnsupported)

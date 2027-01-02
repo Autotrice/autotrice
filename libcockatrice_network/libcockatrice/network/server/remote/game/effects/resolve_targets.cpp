@@ -395,7 +395,7 @@ bool cantBeCountered(const rules::CardScriptLibrary &library, const Server_Card 
         // picked (CR 101.2): counterShieldMatch reads it there.
         if (r.api == QLatin1String("Counter") &&
             rules::ResolveTargetsLinkSpec(r).validCard().trimmed() == QLatin1String("Card.Self") &&
-            !rules::cachedReplacementSpec(*face, r).counterGrant.condition.conditional) {
+            !rules::cachedReplacementSpec(*face, r).counterGrant().condition.conditional) {
             return true;
         }
     }

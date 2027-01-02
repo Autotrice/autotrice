@@ -1382,7 +1382,8 @@ EtbCopySpec EtbCopySpec::parse(const CardFace &face)
     // enters-as-a-copy question as the keyword (Protean Raider).
     for (const ScriptAbility &r : face.replacements) {
         const ReplacementSpec spec = ReplacementSpec::parse(face, r);
-        if (spec.enterPrompt.kind != ReplacementSpec::EnterPrompt::Kind::Copy) {
+        const ReplacementSpec::EnterPrompt &prompt = spec.enterPrompt();
+        if (prompt.kind != ReplacementSpec::EnterPrompt::Kind::Copy) {
             continue;
         }
         if (out.present) {
@@ -1390,10 +1391,10 @@ EtbCopySpec EtbCopySpec::parse(const CardFace &face)
             return out;
         }
         out.present = true;
-        out.svar = spec.enterPrompt.svar;
-        out.optional = spec.enterPrompt.optional;
-        out.checkSvar = spec.enterPrompt.checkSvar;
-        out.unsupported.append(spec.enterPrompt.reasons);
+        out.svar = prompt.svar;
+        out.optional = prompt.optional;
+        out.checkSvar = prompt.checkSvar;
+        out.unsupported.append(prompt.reasons);
     }
     if (!out.present) {
         return out;

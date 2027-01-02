@@ -252,11 +252,11 @@ TEST_F(ReplaceMoved2Test, ACauseFilteredLineIsRead)
     const rules::CardFace &face = lookup.script->faces.at(0);
     const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(face, face.replacements.first());
     EXPECT_EQ(spec.kind, rules::ReplacementSpec::EntersTappedLine);
-    EXPECT_EQ(spec.enterTapped.causes, QStringList{"LandAbility.OppCtrl"});
+    EXPECT_EQ(spec.enterCauses(), QStringList{"LandAbility.OppCtrl"});
     // The cause is judged from the move: an opponent's land play matches, the holder's own does not.
-    EXPECT_EQ(rules::ReplacementSpec::matchEnterCause(spec.enterTapped.causes, QStringLiteral("Hand"), true, false),
+    EXPECT_EQ(rules::ReplacementSpec::matchEnterCause(spec.enterCauses(), QStringLiteral("Hand"), true, false),
               rules::Match::Yes);
-    EXPECT_EQ(rules::ReplacementSpec::matchEnterCause(spec.enterTapped.causes, QStringLiteral("Hand"), true, true),
+    EXPECT_EQ(rules::ReplacementSpec::matchEnterCause(spec.enterCauses(), QStringLiteral("Hand"), true, true),
               rules::Match::No);
     // A cause the server does not track keeps the line manual.
     EXPECT_EQ(rules::ReplacementSpec::matchEnterCause({QStringLiteral("LandAbility.MayPlaySource")},
@@ -271,8 +271,8 @@ TEST_F(ReplaceMoved2Test, AnEntersTappedWithStunCountersLineIsAppliedNotRefused)
     const rules::CardFace &face = lookup.script->faces.at(0);
     const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(face, face.replacements.first());
     EXPECT_EQ(spec.kind, rules::ReplacementSpec::SelfEntersTapped);
-    EXPECT_EQ(spec.enterTapped.counterType, QStringLiteral("STUN"));
-    EXPECT_EQ(spec.enterTapped.counterCount, 2);
+    EXPECT_EQ(spec.enterTapped().counterType, QStringLiteral("STUN"));
+    EXPECT_EQ(spec.enterTapped().counterCount, 2);
 }
 
 TEST_F(ReplaceMoved2Test, StunCountersEnterTappedAndHoldThePermanentThroughOneUntapStepEach)

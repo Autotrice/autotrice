@@ -30,8 +30,8 @@ TEST(LifeGainReplaceSpec, PlusN)
     const ReplacementSpec spec =
         parse(kLine + " | AILogic$ DoubleLife | Description$ x", kBody, "ReplaceCount$LifeGained/Plus.3");
     ASSERT_EQ(spec.kind, ReplacementSpec::LifeGainAmountLine);
-    EXPECT_EQ(spec.lifeGain.add, 3);
-    EXPECT_EQ(spec.lifeGain.multiplier, 1);
+    EXPECT_EQ(spec.lifeGain().add, 3);
+    EXPECT_EQ(spec.lifeGain().multiplier, 1);
     EXPECT_TRUE(spec.isApplied());
     EXPECT_TRUE(spec.events & ReplacementSpec::LifeGainEvent);
 }
@@ -40,8 +40,8 @@ TEST(LifeGainReplaceSpec, Twice)
 {
     const ReplacementSpec spec = parse(kLine, kBody, "ReplaceCount$LifeGained/Twice");
     ASSERT_EQ(spec.kind, ReplacementSpec::LifeGainAmountLine);
-    EXPECT_EQ(spec.lifeGain.add, 0);
-    EXPECT_EQ(spec.lifeGain.multiplier, 2);
+    EXPECT_EQ(spec.lifeGain().add, 0);
+    EXPECT_EQ(spec.lifeGain().multiplier, 2);
 }
 
 TEST(LifeGainReplaceSpec, NearShapesStayUnsupported)

@@ -79,7 +79,7 @@ TEST(DestroyAndCounterReplacements, EffectHeldAddCounterAmountLineParses)
                   "SVar:X:ReplaceCount$CounterNum/Plus.1");
     EXPECT_EQ(s.kind, ReplacementSpec::CounterAmountLine);
     EXPECT_TRUE(s.isApplied());
-    EXPECT_EQ(s.counterAmount.mode, ReplacementSpec::CounterAmount::PlusOne);
+    EXPECT_EQ(s.counterAmount().mode, ReplacementSpec::CounterAmount::PlusOne);
 }
 
 TEST(DestroyAndCounterReplacements, CounterGrantReadsAbilitySubjectsOnlyAsPlainWords)

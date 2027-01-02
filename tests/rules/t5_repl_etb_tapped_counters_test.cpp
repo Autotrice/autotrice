@@ -47,9 +47,9 @@ TEST(T5ReplEtbTappedCounters, CounterThenPermanentKeywordAnimateIsApplied)
     const ReplacementSpec s = parse(f);
     EXPECT_EQ(s.kind, ReplacementSpec::SelfEntersWithCounters);
     EXPECT_TRUE(s.isApplied());
-    EXPECT_EQ(s.rememberedCounters.counterTypes, QStringList{"P1P1"});
-    EXPECT_EQ(s.rememberedCounters.counterNum, 3);
-    EXPECT_EQ(s.rememberedCounters.animateKeywords, QStringList{"Haste"});
+    EXPECT_EQ(s.rememberedCounters().counterTypes, QStringList{"P1P1"});
+    EXPECT_EQ(s.rememberedCounters().counterNum, 3);
+    EXPECT_EQ(s.rememberedCounters().animateKeywords, QStringList{"Haste"});
     EXPECT_FALSE(checkSupport(f).vetoed);
 }
 
@@ -64,7 +64,7 @@ TEST(T5ReplEtbTappedCounters, CounterThenPermanentStaticAnimateIsApplied)
                                            "attack"}});
     const ReplacementSpec s = parse(f);
     EXPECT_EQ(s.kind, ReplacementSpec::SelfEntersWithCounters);
-    EXPECT_EQ(s.rememberedCounters.animateStatics, QStringList{"CanAttack"});
+    EXPECT_EQ(s.rememberedCounters().animateStatics, QStringList{"CanAttack"});
     EXPECT_FALSE(checkSupport(f).vetoed);
 }
 
@@ -80,11 +80,11 @@ TEST(T5ReplEtbTappedCounters, CounterThenConditionalTapKeepsTheGate)
                             {"Y", "Number$3/Minus.X"}});
     const ReplacementSpec s = parse(f);
     EXPECT_EQ(s.kind, ReplacementSpec::SelfEntersWithCounters);
-    EXPECT_EQ(s.rememberedCounters.counterExpr, "Y");
-    EXPECT_TRUE(s.rememberedCounters.tapAfter);
-    EXPECT_EQ(s.rememberedCounters.tapCheckSvar, "X");
-    EXPECT_EQ(s.rememberedCounters.tapCompare.value, 2);
-    EXPECT_EQ(s.rememberedCounters.tapCompare.op, ConditionCompare::LE);
+    EXPECT_EQ(s.rememberedCounters().counterExpr, "Y");
+    EXPECT_TRUE(s.rememberedCounters().tapAfter);
+    EXPECT_EQ(s.rememberedCounters().tapCheckSvar, "X");
+    EXPECT_EQ(s.rememberedCounters().tapCompare.value, 2);
+    EXPECT_EQ(s.rememberedCounters().tapCompare.op, ConditionCompare::LE);
     EXPECT_FALSE(checkSupport(f).vetoed);
 }
 
@@ -100,8 +100,8 @@ TEST(T5ReplEtbTappedCounters, RememberedCounterChainTapsAndRetiresTheEffect)
               {"Cleanup", "DB$ ChangeZone | Origin$ Command | Destination$ Exile | Defined$ Self"}});
     const ReplacementSpec s = parse(f);
     EXPECT_EQ(s.kind, ReplacementSpec::RememberedEntersWithCounters);
-    EXPECT_TRUE(s.rememberedCounters.tapAfter);
-    EXPECT_TRUE(s.rememberedCounters.afterSelfExile);
+    EXPECT_TRUE(s.rememberedCounters().tapAfter);
+    EXPECT_TRUE(s.rememberedCounters().afterSelfExile);
     EXPECT_FALSE(checkSupport(f).vetoed);
 }
 
@@ -118,11 +118,11 @@ TEST(T5ReplEtbTappedCounters, RevealOrControlKeepsItUntapped)
          {"SoldierControlled", "Count$Valid Soldier.inZoneBattlefield+YouCtrl"}});
     const ReplacementSpec s = parse(f);
     EXPECT_EQ(s.kind, ReplacementSpec::SelfEntersTapped);
-    EXPECT_EQ(s.enterTapped.mode, ReplacementSpec::EnterTapped::UnlessRevealOrControl);
+    EXPECT_EQ(s.enterTapped().mode, ReplacementSpec::EnterTapped::UnlessRevealOrControl);
     CardFacts soldier;
     soldier.typesKnown = true;
     soldier.types = {"Creature", "Soldier"};
-    EXPECT_EQ(s.enterTapped.selector.matches(soldier), Match::Yes);
+    EXPECT_EQ(s.enterTapped().selector.matches(soldier), Match::Yes);
     EXPECT_FALSE(checkSupport(f).vetoed);
 }
 
@@ -136,10 +136,10 @@ TEST(T5ReplEtbTappedCounters, CountExpressionTapGateIsKept)
                                            {"Z", "Count$YourTurns"}});
     const ReplacementSpec s = parse(f);
     EXPECT_EQ(s.kind, ReplacementSpec::SelfEntersTapped);
-    EXPECT_EQ(s.enterTapped.mode, ReplacementSpec::EnterTapped::ConditionSVar);
-    EXPECT_EQ(s.enterTapped.checkSvar, "X");
-    EXPECT_EQ(s.enterTapped.compare.value, 3);
-    EXPECT_EQ(s.enterTapped.compare.op, ConditionCompare::GT);
+    EXPECT_EQ(s.enterTapped().mode, ReplacementSpec::EnterTapped::ConditionSVar);
+    EXPECT_EQ(s.enterTapped().checkSvar, "X");
+    EXPECT_EQ(s.enterTapped().compare.value, 3);
+    EXPECT_EQ(s.enterTapped().compare.op, ConditionCompare::GT);
     EXPECT_FALSE(checkSupport(f).vetoed);
 }
 
@@ -152,7 +152,7 @@ TEST(T5ReplEtbTappedCounters, GlobalLineWithOriginIsApplied)
                              {"Cleanup", "DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile"}});
     const ReplacementSpec s = parse(f);
     EXPECT_EQ(s.kind, ReplacementSpec::EntersTappedLine);
-    EXPECT_TRUE(s.entersTappedSelfExile);
+    EXPECT_TRUE(s.entersTappedSelfExile());
     EXPECT_EQ(s.origins, QStringList{"Stack"});
     EXPECT_FALSE(checkSupport(f).vetoed);
 }

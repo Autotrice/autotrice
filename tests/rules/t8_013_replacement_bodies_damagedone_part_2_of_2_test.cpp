@@ -35,7 +35,7 @@ TEST(T8_013ReplacementBodiesDamageDone, ADrawKeepsTheLinksItsGatePlans)
         parseCard(QStringLiteral("Event$ Draw | ActiveZones$ Battlefield | ValidPlayer$ You | "
                                  "ReplaceWith$ Body"),
                   {{QStringLiteral("Body"), QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ 1")}});
-    ASSERT_TRUE(p.spec.runChain.has_value());
+    ASSERT_TRUE(p.spec.runChain() != nullptr);
     EXPECT_TRUE(p.spec.bodySupported(p.face));
 }
 

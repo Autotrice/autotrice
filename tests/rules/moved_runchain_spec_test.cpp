@@ -30,10 +30,10 @@ const QString kLine = QStringLiteral(
 TEST(MovedRunchainSpecTest, EnterExileIsReadAsAMoveBody)
 {
     const ReplacementSpec s = parseLine(kLine, kExile);
-    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << s.moveBody.reasons.join(",").toStdString();
-    EXPECT_EQ(s.moveBody.newDestination, "Exile");
-    EXPECT_FALSE(s.moveBody.shuffle);
-    EXPECT_FALSE(s.enterRedirect.present);
+    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << s.moveBody().reasons.join(",").toStdString();
+    EXPECT_EQ(s.moveBody().newDestination, "Exile");
+    EXPECT_FALSE(s.moveBody().shuffle);
+    EXPECT_FALSE(s.enterRedirect().present);
 }
 
 TEST(MovedRunchainSpecTest, EnterShuffleIsParsed)
@@ -41,26 +41,30 @@ TEST(MovedRunchainSpecTest, EnterShuffleIsParsed)
     const ReplacementSpec s =
         parseLine(kLine, QStringLiteral("DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Library | Defined$ "
                                         "ReplacedCard | Reveal$ True | Shuffle$ True"));
-    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << s.moveBody.reasons.join(",").toStdString();
-    EXPECT_EQ(s.moveBody.newDestination, "Library");
-    EXPECT_TRUE(s.moveBody.shuffle);
-    EXPECT_FALSE(s.enterRedirect.present);
+    EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << s.moveBody().reasons.join(",").toStdString();
+    EXPECT_EQ(s.moveBody().newDestination, "Library");
+    EXPECT_TRUE(s.moveBody().shuffle);
+    EXPECT_FALSE(s.enterRedirect().present);
 }
 
 TEST(MovedRunchainSpecTest, OtherShapesAreNotParsed)
 {
     // Library without a shuffle, an extra body key, another defined card, a self line, an unknown line key.
     EXPECT_FALSE(parseLine(kLine, "DB$ ChangeZone | Origin$ All | Destination$ Library | Defined$ ReplacedCard")
-                     .enterRedirect.present);
-    EXPECT_FALSE(parseLine(kLine, kExile + " | ChangeNum$ 2").enterRedirect.present);
-    EXPECT_FALSE(parseLine(kLine, "DB$ ChangeZone | Destination$ Exile | Defined$ Self").enterRedirect.present);
-    EXPECT_FALSE(parseLine(kLine, "DB$ ChangeZone | Destination$ Hand | Defined$ ReplacedCard").enterRedirect.present);
+                     .enterRedirect()
+                     .present);
+    EXPECT_FALSE(parseLine(kLine, kExile + " | ChangeNum$ 2").enterRedirect().present);
+    EXPECT_FALSE(parseLine(kLine, "DB$ ChangeZone | Destination$ Exile | Defined$ Self").enterRedirect().present);
+    EXPECT_FALSE(
+        parseLine(kLine, "DB$ ChangeZone | Destination$ Hand | Defined$ ReplacedCard").enterRedirect().present);
     EXPECT_FALSE(
         parseLine(QString(kLine).replace("ValidCard$ Creature.!token+!wasCast", "ValidCard$ Card.Self"), kExile)
-            .enterRedirect.present);
-    EXPECT_FALSE(parseLine(kLine + " | ValidCause$ Spell", kExile).enterRedirect.present);
+            .enterRedirect()
+            .present);
+    EXPECT_FALSE(parseLine(kLine + " | ValidCause$ Spell", kExile).enterRedirect().present);
     EXPECT_FALSE(parseLine(QString(kLine).replace("Destination$ Battlefield |", "Destination$ Graveyard |"), kExile)
-                     .enterRedirect.present);
+                     .enterRedirect()
+                     .present);
 }
 
 TEST(MovedRunchainSpecTest, GraveyardRedirectKeepsItsKind)
@@ -69,5 +73,5 @@ TEST(MovedRunchainSpecTest, GraveyardRedirectKeepsItsKind)
     const ReplacementSpec s =
         parseLine("Event$ Moved | ValidCard$ Card.Self | Destination$ Graveyard | ReplaceWith$ Body", kExile);
     EXPECT_EQ(s.kind, ReplacementSpec::GraveyardRedirect);
-    EXPECT_FALSE(s.enterRedirect.present);
+    EXPECT_FALSE(s.enterRedirect().present);
 }

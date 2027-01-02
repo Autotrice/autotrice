@@ -596,7 +596,7 @@ TEST_F(ContGrants3R6aTest, AGrantedReplacementPreventsDamageToItsController)
     const rules::ScriptAbility wardLine = rules::ScriptAbility::parse(totemFace.svars.value("WardLine"));
     const rules::ReplacementSpec wardSpec = rules::ReplacementSpec::parse(totemFace, wardLine);
     EXPECT_EQ(wardSpec.kind, rules::ReplacementSpec::DamagePrevention);
-    EXPECT_TRUE(wardSpec.prevention.supported()) << wardSpec.prevention.reasons.join(',').toStdString();
+    EXPECT_TRUE(wardSpec.prevention().supported()) << wardSpec.prevention().reasons.join(',').toStdString();
     EXPECT_FALSE(serverrules::effectReplacementSources(game, server.library).isEmpty());
     const int before = lifeOf(players[0]);
     ASSERT_EQ(boltAt(players[1], "Test Bolt", players[0]), Response::RespOk);

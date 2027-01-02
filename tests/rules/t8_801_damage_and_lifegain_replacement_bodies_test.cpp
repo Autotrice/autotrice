@@ -35,22 +35,22 @@ const QString kReflect = QStringLiteral(
 TEST(T8801ReflectShield, PreventAndDealToTheSourcesControllerIsASupportedShield)
 {
     const ReplacementSpec spec = parse(kReflect);
-    EXPECT_TRUE(spec.prevention.present);
-    EXPECT_TRUE(spec.prevention.chosenSource);
-    EXPECT_TRUE(spec.prevention.nextOnly);
-    EXPECT_TRUE(spec.prevention.reflectsToSourceController);
-    EXPECT_TRUE(spec.prevention.supported());
+    EXPECT_TRUE(spec.prevention().present);
+    EXPECT_TRUE(spec.prevention().chosenSource);
+    EXPECT_TRUE(spec.prevention().nextOnly);
+    EXPECT_TRUE(spec.prevention().reflectsToSourceController);
+    EXPECT_TRUE(spec.prevention().supported());
 }
 
 TEST(T8801ReflectShield, AnotherRecipientAmountOrSourceStaysManual)
 {
     QString other = kReflect;
-    EXPECT_FALSE(parse(other.replace("ChosenCardController", "You")).prevention.reflectsToSourceController);
+    EXPECT_FALSE(parse(other.replace("ChosenCardController", "You")).prevention().reflectsToSourceController);
     other = kReflect;
-    EXPECT_FALSE(parse(other.replace("DamageSource$ EffectSource | ", "")).prevention.reflectsToSourceController);
-    EXPECT_FALSE(parse(kReflect, QStringLiteral("Count$Valid Card")).prevention.reflectsToSourceController);
+    EXPECT_FALSE(parse(other.replace("DamageSource$ EffectSource | ", "")).prevention().reflectsToSourceController);
+    EXPECT_FALSE(parse(kReflect, QStringLiteral("Count$Valid Card")).prevention().reflectsToSourceController);
     other = kReflect;
-    EXPECT_FALSE(parse(other.replace("| SubAbility$ Exile", "")).prevention.reflectsToSourceController);
+    EXPECT_FALSE(parse(other.replace("| SubAbility$ Exile", "")).prevention().reflectsToSourceController);
 }
 
 TEST(T8801ReflectShield, TheWholeCardLeavesTheCoverageDump)

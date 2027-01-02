@@ -67,9 +67,9 @@ bool choosesAsItEnters(const rules::CardFace &face)
     for (const rules::ScriptAbility &line : face.replacements) {
         const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(face, line);
         if (spec.kind == rules::ReplacementSpec::SelfEntersTapped &&
-            (spec.enterTapped.mode == rules::ReplacementSpec::EnterTapped::UnlessPayLife ||
-             spec.enterTapped.mode == rules::ReplacementSpec::EnterTapped::UnlessReveal ||
-             spec.enterTapped.mode == rules::ReplacementSpec::EnterTapped::UnlessRevealOrControl)) {
+            (spec.enterTapped().mode == rules::ReplacementSpec::EnterTapped::UnlessPayLife ||
+             spec.enterTapped().mode == rules::ReplacementSpec::EnterTapped::UnlessReveal ||
+             spec.enterTapped().mode == rules::ReplacementSpec::EnterTapped::UnlessRevealOrControl)) {
             return true;
         }
     }
@@ -400,13 +400,13 @@ void applyEtbCounters(Server_Game *game,
     // (Banner of Kinship): the type was chosen as the card entered, so the amount reads it now.
     for (const rules::ScriptAbility &line : face.replacements) {
         const rules::ReplacementSpec &repl = rules::cachedReplacementSpec(face, line);
-        if (repl.kind != rules::ReplacementSpec::EnterPromptLine || repl.enterPrompt.chooseCounterType.isEmpty()) {
+        if (repl.kind != rules::ReplacementSpec::EnterPromptLine || repl.enterPrompt().chooseCounterType.isEmpty()) {
             continue;
         }
         int amount = 0;
         RememberedCards chosen;
         EffectPlanContext counted = ctx;
-        if (repl.enterPrompt.choosePlayer) {
+        if (repl.enterPrompt().choosePlayer) {
             // `ChosenCtrl` reads the player the card kept as it entered (Canker Abomination).
             Server_Player *picked = nullptr;
             for (Server_Player *other : ctx.players) {
@@ -426,10 +426,10 @@ void applyEtbCounters(Server_Game *game,
             chosen.spellChosenType = card->getChosenType();
         }
         counted.remembered = &chosen;
-        if (!effectsupport::evalAmount(repl.enterPrompt.chooseCounterAmount, counted, &amount) || amount <= 0) {
+        if (!effectsupport::evalAmount(repl.enterPrompt().chooseCounterAmount, counted, &amount) || amount <= 0) {
             continue;
         }
-        const QString type = repl.enterPrompt.chooseCounterType;
+        const QString type = repl.enterPrompt().chooseCounterType;
         effecthandlers::addCounters(ges, controller, controller->getZones().value(ZoneNames::TABLE), card, type, amount,
                                     {});
     }

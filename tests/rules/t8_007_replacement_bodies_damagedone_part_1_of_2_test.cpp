@@ -66,8 +66,8 @@ TEST(T8_007ReplacementBodiesDamageDone, ImmediateTriggerCarriesTheReplacedAmount
                                       "SVar:X:ReplaceCount$DamageAmount"));
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
     EXPECT_TRUE(spec.isApplied());
-    ASSERT_TRUE(spec.runChain.has_value());
-    EXPECT_EQ(spec.runChain->body.api, QStringLiteral("ImmediateTrigger"));
+    ASSERT_TRUE(spec.runChain() != nullptr);
+    EXPECT_EQ(spec.runChain()->body.api, QStringLiteral("ImmediateTrigger"));
 }
 
 TEST(T8_007ReplacementBodiesDamageDone, ImmediateTriggerWithAnUnreadableAmountStaysManual)

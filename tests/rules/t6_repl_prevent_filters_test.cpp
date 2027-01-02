@@ -32,7 +32,7 @@ TEST(TrainT6ReplPreventFilters, ChosenColorSourceIsSupported)
 {
     const ReplacementSpec spec =
         parseLine("Event$ DamageDone | Prevent$ True | ValidTarget$ Card | ValidSource$ Card.ChosenColor");
-    EXPECT_TRUE(spec.prevention.supported()) << spec.prevention.reasons.join(",").toStdString();
+    EXPECT_TRUE(spec.prevention().supported()) << spec.prevention().reasons.join(",").toStdString();
 }
 
 // CIRCLE-1: `Card.ChosenType+inZoneBattlefield` reads the holder's chosen creature type and that the source is on
@@ -41,7 +41,7 @@ TEST(TrainT6ReplPreventFilters, ChosenTypeSourceIsSupported)
 {
     const ReplacementSpec spec = parseLine(
         "Event$ DamageDone | Prevent$ True | ValidSource$ Card.ChosenType+inZoneBattlefield | ValidTarget$ You");
-    EXPECT_TRUE(spec.prevention.supported()) << spec.prevention.reasons.join(",").toStdString();
+    EXPECT_TRUE(spec.prevention().supported()) << spec.prevention().reasons.join(",").toStdString();
 }
 
 // The reason is reported by the Effect path, which is where these lines live.
@@ -72,18 +72,18 @@ TEST(TrainT6ReplPreventFilters, ChosenCardOutsideTheShieldRouteStaysManual)
 {
     const ReplacementSpec spec =
         parseLine("Event$ DamageDone | Prevent$ True | ValidSource$ Card.ChosenCardStrict+RedSource,Creature");
-    EXPECT_FALSE(spec.prevention.supported());
-    EXPECT_TRUE(spec.prevention.reasons.contains(QStringLiteral("prevent:ValidSource")))
-        << spec.prevention.reasons.join(",").toStdString();
+    EXPECT_FALSE(spec.prevention().supported());
+    EXPECT_TRUE(spec.prevention().reasons.contains(QStringLiteral("prevent:ValidSource")))
+        << spec.prevention().reasons.join(",").toStdString();
 }
 
 // `ChosenCtrl` names the controller a ChoosePlayer link picked: not a property of the holder's own choice.
 TEST(TrainT6ReplPreventFilters, ChosenCtrlSourceStaysManual)
 {
     const ReplacementSpec spec = parseLine("Event$ DamageDone | Prevent$ True | ValidSource$ Creature.ChosenCtrl");
-    EXPECT_FALSE(spec.prevention.supported());
-    EXPECT_TRUE(spec.prevention.reasons.contains(QStringLiteral("prevent:ValidSource")))
-        << spec.prevention.reasons.join(",").toStdString();
+    EXPECT_FALSE(spec.prevention().supported());
+    EXPECT_TRUE(spec.prevention().reasons.contains(QStringLiteral("prevent:ValidSource")))
+        << spec.prevention().reasons.join(",").toStdString();
 }
 
 // The chosen-source shield route is unchanged: the source is the ChooseSource pick, not a filter.
@@ -91,7 +91,7 @@ TEST(TrainT6ReplPreventFilters, ChosenSourceShieldStillParses)
 {
     const ReplacementSpec spec = parseLine(
         "Event$ DamageDone | ValidSource$ Card.ChosenCardStrict,Emblem.ChosenCard | ValidTarget$ You | Prevent$ True");
-    EXPECT_TRUE(spec.prevention.present);
-    EXPECT_TRUE(spec.prevention.chosenSource);
-    EXPECT_TRUE(spec.prevention.supported()) << spec.prevention.reasons.join(",").toStdString();
+    EXPECT_TRUE(spec.prevention().present);
+    EXPECT_TRUE(spec.prevention().chosenSource);
+    EXPECT_TRUE(spec.prevention().supported()) << spec.prevention().reasons.join(",").toStdString();
 }

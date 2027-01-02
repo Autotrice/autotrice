@@ -127,7 +127,7 @@ struct ReplacementBodyRequest
     int heldEffectId = -1;
 };
 
-/// Plans every link of the body (`spec.runChain`, followed through `SubAbility$`) with a context built fresh from
+/// Plans every link of the body (`spec.runChain()`, followed through `SubAbility$`) with a context built fresh from
 /// @p request, changing nothing. Returns why the body is refused, or an empty string with @p out filled. A refusal
 /// leaves @p out empty. When a handler's question has not been answered yet it returns an empty string with the
 /// effects planned so far, like a handler's plan(), and the resolver reports the question.

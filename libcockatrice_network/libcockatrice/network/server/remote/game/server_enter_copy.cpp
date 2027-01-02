@@ -410,7 +410,7 @@ rules::ReplacementSpec::TurnFaceUpPrompt turnUpPromptOf(const rules::CardFace &f
     for (const rules::ScriptAbility &line : face.replacements) {
         const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(face, line);
         if (spec.kind == rules::ReplacementSpec::TurnFaceUpPromptLine) {
-            return spec.turnFaceUpPrompt;
+            return spec.turnFaceUpPrompt();
         }
     }
     return {};
@@ -574,18 +574,18 @@ rules::ReplacementSpec::EnterPrompt payBeforeOf(const rules::CardFace &face, QSt
     several = false;
     for (const rules::ScriptAbility &line : face.replacements) {
         const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(face, line);
-        if (spec.enterPrompt.kind != rules::ReplacementSpec::EnterPrompt::Kind::PayBefore) {
+        if (spec.enterPrompt().kind != rules::ReplacementSpec::EnterPrompt::Kind::PayBefore) {
             continue;
         }
-        if (!spec.enterPrompt.reasons.isEmpty()) {
-            unreadable.append(spec.enterPrompt.reasons);
+        if (!spec.enterPrompt().reasons.isEmpty()) {
+            unreadable.append(spec.enterPrompt().reasons);
             continue;
         }
         if (found.kind == rules::ReplacementSpec::EnterPrompt::Kind::PayBefore) {
             several = true;
             continue;
         }
-        found = spec.enterPrompt;
+        found = spec.enterPrompt();
     }
     return found;
 }

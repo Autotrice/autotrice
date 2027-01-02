@@ -210,10 +210,11 @@ TEST(DoubleTokenParse, TheForgeShapesAreApplied)
         twice);
     EXPECT_EQ(dbl.kind, ReplacementSpec::TokenAmountLine);
     EXPECT_TRUE(dbl.isApplied());
-    EXPECT_EQ(dbl.tokenAmount.factor, 2);
+    EXPECT_EQ(dbl.tokenAmount().factor, 2);
     EXPECT_EQ(parse("Event$ CreateToken | ActiveZones$ Battlefield | ValidToken$ Creature.YouCtrl | ReplaceWith$ R",
                     twice + " | Amount$ Thrice")
-                  .tokenAmount.factor,
+                  .tokenAmount()
+                  .factor,
               3);
     // No ValidToken$: every token.
     EXPECT_EQ(parse("Event$ CreateToken | ActiveZones$ Battlefield | ReplaceWith$ R", twice).kind,
@@ -227,10 +228,10 @@ TEST(DoubleTokenParse, TheForgeShapesAreApplied)
         parse("Event$ CreateToken | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ R",
               "DB$ ReplaceToken | Type$ AddToken | TokenScript$ c_a_food_sac");
     EXPECT_EQ(add.kind, ReplacementSpec::TokenAmountLine);
-    EXPECT_EQ(add.tokenAmount.factor, 1);
-    EXPECT_EQ(add.tokenAmount.addScript, QString("c_a_food_sac"));
-    EXPECT_EQ(add.tokenAmount.addAmount, 0); // no Amount$: "that many"
-    EXPECT_TRUE(add.tokenAmount.playerYou);
+    EXPECT_EQ(add.tokenAmount().factor, 1);
+    EXPECT_EQ(add.tokenAmount().addScript, QString("c_a_food_sac"));
+    EXPECT_EQ(add.tokenAmount().addAmount, 0); // no Amount$: "that many"
+    EXPECT_TRUE(add.tokenAmount().playerYou);
     EXPECT_EQ(
         parse("Event$ CreateToken | ActiveZones$ Battlefield | ReplaceWith$ R", "DB$ ReplaceToken | Type$ AddToken")
             .kind,
@@ -245,7 +246,7 @@ TEST(DoubleTokenParse, TheForgeShapesAreApplied)
               "ReplaceWith$ R",
               twice);
     EXPECT_EQ(opp.kind, ReplacementSpec::TokenAmountLine);
-    EXPECT_TRUE(opp.tokenAmount.playerOpponent);
+    EXPECT_TRUE(opp.tokenAmount().playerOpponent);
     EXPECT_EQ(
         parse("Event$ CreateToken | ActiveZones$ Battlefield | ValidPlayer$ Player.Opponent | ValidToken$ Treasure | "
               "ReplaceWith$ R",
@@ -275,14 +276,14 @@ TEST(DoubleTokenParse, HalvingAndReplacingTokenShapesAreApplied)
     const QString create = "Event$ CreateToken | ActiveZones$ Battlefield | ValidToken$ Card.OppCtrl | ReplaceWith$ R";
     const ReplacementSpec halve = parse(create, "DB$ ReplaceToken | Type$ Amount | Amount$ HalfDown");
     EXPECT_EQ(halve.kind, ReplacementSpec::TokenAmountLine);
-    EXPECT_EQ(halve.tokenAmount.mode, ReplacementSpec::TokenAmount::HalfDown);
-    EXPECT_EQ(halve.tokenAmount.apply(3), 1); // rounded down
-    EXPECT_EQ(halve.tokenAmount.apply(4), 2);
-    EXPECT_EQ(parse(create, "DB$ ReplaceToken | Type$ Amount | Amount$ HalfUp").tokenAmount.apply(3), 2);
+    EXPECT_EQ(halve.tokenAmount().mode, ReplacementSpec::TokenAmount::HalfDown);
+    EXPECT_EQ(halve.tokenAmount().apply(3), 1); // rounded down
+    EXPECT_EQ(halve.tokenAmount().apply(4), 2);
+    EXPECT_EQ(parse(create, "DB$ ReplaceToken | Type$ Amount | Amount$ HalfUp").tokenAmount().apply(3), 2);
     const ReplacementSpec replace =
         parse(create, "DB$ ReplaceToken | Type$ ReplaceToken | TokenScript$ w_4_4_angel, c_a_clue_draw");
     EXPECT_EQ(replace.kind, ReplacementSpec::TokenAmountLine);
-    EXPECT_EQ(replace.tokenAmount.replaceScripts, (QStringList{"w_4_4_angel", "c_a_clue_draw"}));
+    EXPECT_EQ(replace.tokenAmount().replaceScripts, (QStringList{"w_4_4_angel", "c_a_clue_draw"}));
     // A chosen token needs the player's choice, and a replacement needs a script.
     EXPECT_EQ(parse(create, "DB$ ReplaceToken | Type$ ReplaceToken | TokenScript$ Chosen").kind,
               ReplacementSpec::Unsupported);
@@ -309,11 +310,11 @@ TEST(DoubleTokenParse, HalfAndOpponentCounterShapesAreApplied)
     const ReplacementSpec half =
         parse(line, "DB$ ReplaceCounter | ValidSource$ Opponent | Amount$ Y", "Y", "ReplaceCount$CounterNum/HalfDown");
     EXPECT_EQ(half.kind, ReplacementSpec::CounterAmountLine);
-    EXPECT_EQ(half.counterAmount.mode, ReplacementSpec::CounterAmount::HalfDown);
-    EXPECT_EQ(half.filters.sources, QStringList{"Opponent"});
-    EXPECT_EQ(half.filters.players, QStringList{"Player"});
-    EXPECT_TRUE(half.filters.cards);
-    EXPECT_EQ(half.counterAmount.apply(5), 2); // rounded down
+    EXPECT_EQ(half.counterAmount().mode, ReplacementSpec::CounterAmount::HalfDown);
+    EXPECT_EQ(half.filters().sources, QStringList{"Opponent"});
+    EXPECT_EQ(half.filters().players, QStringList{"Player"});
+    EXPECT_TRUE(half.filters().cards);
+    EXPECT_EQ(half.counterAmount().apply(5), 2); // rounded down
     // A source filter the body repeats must be the line's.
     EXPECT_EQ(
         parse(line, "DB$ ReplaceCounter | ValidSource$ You | Amount$ Y", "Y", "ReplaceCount$CounterNum/HalfDown").kind,

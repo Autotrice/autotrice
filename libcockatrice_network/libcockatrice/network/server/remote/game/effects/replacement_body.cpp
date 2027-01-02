@@ -661,7 +661,7 @@ QString planRedirectDamage(const ReplacementBodyRequest &request, QList<std::sha
     if (amount <= 0) {
         return refuse(request, {}, QStringLiteral("this redirect has no damage amount the server can read"));
     }
-    const int send = request.spec.damageBody.split > 0 ? qMin(request.spec.damageBody.split, amount) : amount;
+    const int send = request.spec.damageBody().split > 0 ? qMin(request.spec.damageBody().split, amount) : amount;
     // T8-543: Infect and Wither change the redirected damage into counters; only commander damage (a counter the
     // redirect doesn't track) stays manual.
     effectsupport::KeywordDamage keywordDamage;
@@ -796,14 +796,14 @@ QString planRedirectDamage(const ReplacementBodyRequest &request, QList<std::sha
     };
     // t8-627: "the next N damage" sent on by an Effect uses the Effect up: the redirect retires it once N was sent.
     const auto retireWhenUsedUp = [&]() {
-        if (request.retireEffectId >= 0 && request.spec.damageBody.split > 0 &&
-            amount >= request.spec.damageBody.split) {
+        if (request.retireEffectId >= 0 && request.spec.damageBody().split > 0 &&
+            amount >= request.spec.damageBody().split) {
             out.append(std::make_shared<BodyEffect>(
                 request.outer.game,
                 std::make_shared<RetireEffectBodyEffect>(request.outer.game, request.retireEffectId)));
         }
     };
-    switch (request.spec.damageBody.redirectTo) {
+    switch (request.spec.damageBody().redirectTo) {
         case Body::Holder: {
             const QString reason = planForCard(request.source);
             if (reason.isEmpty()) {
@@ -891,13 +891,13 @@ std::optional<rules::ReplacementSpec> redirectSpecOf(const rules::CardFace &face
             continue;
         }
         if (body.api == rules::ReplacementSpec::DamageBody::Chain) {
-            if (spec.damageBody.api == rules::ReplacementSpec::DamageBody::Chain) {
+            if (spec.damageBody().api == rules::ReplacementSpec::DamageBody::Chain) {
                 return spec;
             }
             continue;
         }
-        if (spec.damageBody.api == rules::ReplacementSpec::DamageBody::Redirect &&
-            spec.damageBody.redirectTo == body.redirectTo && spec.damageBody.split == body.split) {
+        if (spec.damageBody().api == rules::ReplacementSpec::DamageBody::Redirect &&
+            spec.damageBody().redirectTo == body.redirectTo && spec.damageBody().split == body.split) {
             return spec;
         }
     }
@@ -1428,15 +1428,15 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
 {
     const EffectPlanContext &outer = request.outer;
     Server_Game::ReplacementScope replacementScope(outer.game); // CR 614.1: not a triggered ability's own effect
-    if (!request.spec.runChain || !request.source || !request.controller) {
+    if (!request.spec.runChain() || !request.source || !request.controller) {
         return refuse(request, {}, QStringLiteral("this replacement has no body the server can plan"));
     }
     if (request.enforceAllowList && !request.spec.bodySupported(request.face)) {
-        return refuse(request, request.spec.runChain->body.api,
+        return refuse(request, request.spec.runChain()->body.api,
                       QStringLiteral("this replacement's body is not automated; resolve it by hand"));
     }
     // S2b: a redirect body is not an ordinary handler chain: the damage goes to the named entity instead.
-    if (request.spec.damageBody.api == rules::ReplacementSpec::DamageBody::Redirect) {
+    if (request.spec.damageBody().api == rules::ReplacementSpec::DamageBody::Redirect) {
         QList<std::shared_ptr<PlannedEffect>> planned;
         if (const QString reason = planRedirectDamage(request, planned); !reason.isEmpty()) {
             return reason;
@@ -1590,7 +1590,7 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
     // t8-963: what a gated graveyard exile was asked for and managed, read by the loss link after it.
     int gatedExileWanted = 0;
     int gatedExiled = 0;
-    rules::ScriptAbility link = request.spec.runChain->body;
+    rules::ScriptAbility link = request.spec.runChain()->body;
     for (int count = 1; !pending; ++count) {
         if (!link.isValid() || link.kind != QLatin1String("DB")) {
             return refuse(request, link.api, QStringLiteral("this replacement's body is not a plain effect chain"));
@@ -2205,7 +2205,7 @@ QString planReplacementBody(const ReplacementBodyRequest &request, QList<std::sh
             break;
         }
         // t8-438d: an Effect's self-exile tail after the body's links: the caller retires the Effect once the body ran.
-        if (request.spec.runChain->retiresEffect && request.effectRetiredByCaller) {
+        if (request.spec.runChain()->retiresEffect && request.effectRetiredByCaller) {
             const rules::ScriptAbility tail = rules::ScriptAbility::parse(request.face.svars.value(next));
             if (tail.isValid() && tail.api == QLatin1String("ChangeZone") && tail.params.size() == 3 &&
                 rules::ReplacementBodyLinkSpec(tail).defined().trimmed() == QLatin1String("Self") &&
@@ -2392,7 +2392,7 @@ QString planMoveBodyFollowUp(Server_Game *game,
     face.svars = rules::replacementBodySvars(face.svars);
     const rules::ScriptAbility first = rules::ScriptAbility::parse(face.svars.value(followUp.svar));
     rules::ReplacementSpec spec;
-    spec.runChain = rules::ReplacementSpec::RunChain{QString(), first, false};
+    spec.setRunChain(rules::ReplacementSpec::RunChain{QString(), first, false});
     EffectPlanContext outer;
     outer.game = game;
     outer.library = &library;
@@ -2450,15 +2450,15 @@ bool hasDamageRedirectBody(Server_Game *game, const rules::CardScriptLibrary &li
                 continue;
             }
             const bool effectRead = spec.isInert() || (spec.kind == rules::ReplacementSpec::DamagePrevention &&
-                                                       spec.prevention.supported());
-            if (spec.damageBody.api == rules::ReplacementSpec::DamageBody::Redirect) {
+                                                       spec.prevention().supported());
+            if (spec.damageBody().api == rules::ReplacementSpec::DamageBody::Redirect) {
                 // S5b: a redirect to the remembered set is planned; T8-402: so is one to the damage source's
                 // controller when that source is the set the Effect remembers (Mirror Strike, Reverberation).
                 const bool sourceRemembered = entry.needsRemembered[i].first;
-                if (spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::Remembered ||
-                    spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::Holder ||
-                    spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::Controller ||
-                    (spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::SourceController &&
+                if (spec.damageBody().redirectTo == rules::ReplacementSpec::DamageBody::Remembered ||
+                    spec.damageBody().redirectTo == rules::ReplacementSpec::DamageBody::Holder ||
+                    spec.damageBody().redirectTo == rules::ReplacementSpec::DamageBody::Controller ||
+                    (spec.damageBody().redirectTo == rules::ReplacementSpec::DamageBody::SourceController &&
                      sourceRemembered)) {
                     effectRedirect = true;
                     continue;
@@ -2467,7 +2467,7 @@ bool hasDamageRedirectBody(Server_Game *game, const rules::CardScriptLibrary &li
             }
             // t8-483: an Effect-held run chain the damage chain planner can run is planned like a permanent's
             // (Soul Echo's "remove an echo counter instead").
-            if (spec.damageBody.api == rules::ReplacementSpec::DamageBody::Chain && spec.bodySupported(*entry.face)) {
+            if (spec.damageBody().api == rules::ReplacementSpec::DamageBody::Chain && spec.bodySupported(*entry.face)) {
                 effectRedirect = true;
                 continue;
             }
@@ -2489,8 +2489,8 @@ bool hasDamageRedirectBody(Server_Game *game, const rules::CardScriptLibrary &li
                 if (!(spec.events & rules::ReplacementSpec::DamageEvent)) {
                     continue;
                 }
-                if (spec.damageBody.api == rules::ReplacementSpec::DamageBody::Redirect ||
-                    spec.damageBody.api == rules::ReplacementSpec::DamageBody::Chain) {
+                if (spec.damageBody().api == rules::ReplacementSpec::DamageBody::Redirect ||
+                    spec.damageBody().api == rules::ReplacementSpec::DamageBody::Chain) {
                     found = true;
                 } else if (!sharesTheEvent(spec)) {
                     return false;
@@ -2588,10 +2588,10 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
     // the body reads as the damaged card's controller; a chain that does both is ambiguous and stays manual.
     rules::CardFace boundFace;
     const rules::CardFace *bodyFace = face;
-    if (victimCard && spec->runChain) {
+    if (victimCard && spec->runChain()) {
         bool cardTarget = false;
         bool playerTarget = false;
-        rules::ScriptAbility link = spec->runChain->body;
+        rules::ScriptAbility link = spec->runChain()->body;
         QSet<QString> seen;
         while (link.isValid()) {
             if (rules::ReplacementBodyLinkSpec(link).defined().trimmed() == QLatin1String("ReplacedTarget")) {
@@ -2618,7 +2618,9 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
             for (QString &value : boundFace.svars) {
                 value.replace(QLatin1String("Defined$ ReplacedTarget"), QLatin1String("Defined$ Remembered"));
             }
-            spec->runChain->body = rules::ScriptAbility::parse(boundFace.svars.value(spec->runChain->svar));
+            rules::ReplacementSpec::RunChain updated = *spec->runChain();
+            updated.body = rules::ScriptAbility::parse(boundFace.svars.value(updated.svar));
+            spec->setRunChain(std::move(updated));
             bodyFace = &boundFace;
         }
     }
@@ -2656,12 +2658,13 @@ DamageRedirectBodyPlan planDamageRedirectBody(Server_Game *game,
     }
     out.applied = true;
     out.updated = hit.body.updated;
-    out.chain = spec->damageBody.api == rules::ReplacementSpec::DamageBody::Chain;
+    const rules::ReplacementSpec::DamageBody &specDamageBody = spec->damageBody();
+    out.chain = specDamageBody.api == rules::ReplacementSpec::DamageBody::Chain;
     out.retireEffectId = hit.retiresEffect ? hit.effectId : -1;
-    if (spec->damageBody.api != rules::ReplacementSpec::DamageBody::Redirect || !captureRedirect) {
-        out.redirected = spec->damageBody.api == rules::ReplacementSpec::DamageBody::Chain ? amount
-                         : spec->damageBody.split > 0 ? qMin(spec->damageBody.split, amount)
-                                                      : amount;
+    if (specDamageBody.api != rules::ReplacementSpec::DamageBody::Redirect || !captureRedirect) {
+        out.redirected = specDamageBody.api == rules::ReplacementSpec::DamageBody::Chain ? amount
+                         : specDamageBody.split > 0 ? qMin(specDamageBody.split, amount)
+                                                    : amount;
     }
     return out;
 }

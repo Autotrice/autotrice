@@ -29,11 +29,11 @@ QString why(const ReplacementSpec &s)
 {
     QStringList parts;
     parts << QStringLiteral("kind=%1").arg(int(s.kind)) << QStringLiteral("label=%1").arg(s.label);
-    if (!s.moveBody.reasons.isEmpty()) {
-        parts << QStringLiteral("moveBody=%1").arg(s.moveBody.reasons.join(QLatin1Char(',')));
+    if (!s.moveBody().reasons.isEmpty()) {
+        parts << QStringLiteral("moveBody=%1").arg(s.moveBody().reasons.join(QLatin1Char(',')));
     }
-    if (!s.redirect.reasons.isEmpty()) {
-        parts << QStringLiteral("redirect=%1").arg(s.redirect.reasons.join(QLatin1Char(',')));
+    if (!s.redirect().reasons.isEmpty()) {
+        parts << QStringLiteral("redirect=%1").arg(s.redirect().reasons.join(QLatin1Char(',')));
     }
     return parts.join(QLatin1Char(' '));
 }
@@ -49,8 +49,8 @@ TEST(T5ReplMovedChains, ExileThenGainLifeRunsTheFollowUp)
                   "SubAbility$ DBGainLife",
                   {{"DBGainLife", "DB$ GainLife | LifeAmount$ 2"}});
     EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << why(s).toStdString();
-    EXPECT_TRUE(s.moveBody.supported()) << why(s).toStdString();
-    EXPECT_EQ(s.moveBody.followUpSvar, "DBGainLife");
+    EXPECT_TRUE(s.moveBody().supported()) << why(s).toStdString();
+    EXPECT_EQ(s.moveBody().followUpSvar, "DBGainLife");
 }
 
 TEST(T5ReplMovedChains, ExileThenPutCounterRunsTheFollowUp)
@@ -63,7 +63,7 @@ TEST(T5ReplMovedChains, ExileThenPutCounterRunsTheFollowUp)
                   "DBPutCounter",
                   {{"DBPutCounter", "DB$ PutCounter | Defined$ ReplacedCard | CounterType$ P1P1 | CounterNum$ 1"}});
     EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << why(s).toStdString();
-    EXPECT_EQ(s.moveBody.followUpSvar, "DBPutCounter");
+    EXPECT_EQ(s.moveBody().followUpSvar, "DBPutCounter");
 }
 
 TEST(T5ReplMovedChains, ExileThenEffectRunsTheFollowUp)
@@ -78,7 +78,7 @@ TEST(T5ReplMovedChains, ExileThenEffectRunsTheFollowUp)
          {"MayPlay", "Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile | "
                      "MayPlayIgnoreColor$ True"}});
     EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << why(s).toStdString();
-    EXPECT_EQ(s.moveBody.followUpSvar, "DBEffect");
+    EXPECT_EQ(s.moveBody().followUpSvar, "DBEffect");
 }
 
 TEST(T5ReplMovedChains, SearchOnlyLineIsReadAsAFoundCardLine)
@@ -95,8 +95,8 @@ TEST(T5ReplMovedChains, SearchOnlyLineIsReadAsAFoundCardLine)
          {"MayPlay", "Mode$ Continuous | MayPlay$ True | Affected$ Card.IsRemembered | AffectedZone$ Exile | "
                      "MayPlayIgnoreColor$ True"}});
     EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << why(s).toStdString();
-    EXPECT_TRUE(s.moveBody.foundSearching);
-    EXPECT_TRUE(s.moveBody.ownerFilterOpponent);
+    EXPECT_TRUE(s.moveBody().foundSearching);
+    EXPECT_TRUE(s.moveBody().ownerFilterOpponent);
 }
 
 TEST(T5ReplMovedChains, LineWithoutTheFlagIsNotAFoundCardLine)
@@ -105,7 +105,7 @@ TEST(T5ReplMovedChains, LineWithoutTheFlagIsNotAFoundCardLine)
         "Event$ Moved | ValidCard$ Card.OppOwn | Origin$ Library | ReplaceWith$ RepExile | ActiveZones$ Battlefield",
         "DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard");
     EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << why(s).toStdString();
-    EXPECT_FALSE(s.moveBody.foundSearching);
+    EXPECT_FALSE(s.moveBody().foundSearching);
 }
 
 TEST(T5ReplMovedChains, UnreadFoundFlagValuesStayManual)
@@ -138,8 +138,8 @@ TEST(T5ReplMovedChains, ExileThenDelayedTriggerRunsTheFollowUp)
          {"TrigReturn",
           "DB$ ChangeZone | Defined$ DelayTriggerRemembered | Origin$ Exile | Destination$ Battlefield"}});
     EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << why(s).toStdString();
-    EXPECT_TRUE(s.moveBody.supported()) << why(s).toStdString();
-    EXPECT_EQ(s.moveBody.followUpSvar, "DBDelayTrigger");
+    EXPECT_TRUE(s.moveBody().supported()) << why(s).toStdString();
+    EXPECT_EQ(s.moveBody().followUpSvar, "DBDelayTrigger");
 }
 
 TEST(T5ReplMovedChains, ExileThenSelfExileStaysManual)
@@ -174,7 +174,7 @@ TEST(T5ReplMovedChains, RememberedSpellFromTheStackIsARedirect)
         "Event$ Moved | ValidCard$ Card.IsRemembered | Origin$ Stack | Destination$ Graveyard | ReplaceWith$ DBExile",
         "DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Exile");
     EXPECT_EQ(s.kind, ReplacementSpec::GraveyardRedirect) << why(s).toStdString();
-    EXPECT_EQ(s.redirect.newDestination, "Exile");
+    EXPECT_EQ(s.redirect().newDestination, "Exile");
 }
 
 TEST(T5ReplMovedChains, DiesReturnsToHandThenEffectIsRead)
@@ -189,8 +189,8 @@ TEST(T5ReplMovedChains, DiesReturnsToHandThenEffectIsRead)
           "DB$ Effect | RememberObjects$ ReplacedCard | Duration$ UntilYourNextTurn | StaticAbilities$ CantBeCast"},
          {"CantBeCast", "Mode$ CantBeCast | ValidCard$ Card.IsRemembered | Caster$ You"}});
     EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << why(s).toStdString();
-    EXPECT_EQ(s.moveBody.newDestination, "Hand");
-    EXPECT_EQ(s.moveBody.followUpSvar, "DBEffect");
+    EXPECT_EQ(s.moveBody().newDestination, "Hand");
+    EXPECT_EQ(s.moveBody().followUpSvar, "DBEffect");
 }
 
 TEST(T5ReplMovedChains, GainLifeFollowUpWithAnUnreadAmountStaysManual)
@@ -215,7 +215,7 @@ TEST(T5ReplMovedChains, SpellCastThroughTheSourceIsRead)
                   "ReplaceWith$ MoveExile",
                   "DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Stack | Destination$ Exile");
     EXPECT_EQ(s.kind, ReplacementSpec::MoveBodyLine) << why(s).toStdString();
-    EXPECT_TRUE(s.moveBody.supported()) << why(s).toStdString();
-    EXPECT_TRUE(s.moveBody.castMayPlay);
-    EXPECT_EQ(s.moveBody.newDestination, QLatin1String("Exile"));
+    EXPECT_TRUE(s.moveBody().supported()) << why(s).toStdString();
+    EXPECT_TRUE(s.moveBody().castMayPlay);
+    EXPECT_EQ(s.moveBody().newDestination, QLatin1String("Exile"));
 }

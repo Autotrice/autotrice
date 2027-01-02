@@ -66,10 +66,10 @@ bool untapEffectBlocked(Server_Game *game,
             (holder->getFaceDown() || holder->isOfferedTrigger()) ? nullptr : serverrules::faceOf(library, holder);
         for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
-            if (spec.kind != rules::ReplacementSpec::UntapPrevention || spec.untapBlock.stepOnly) {
+            if (spec.kind != rules::ReplacementSpec::UntapPrevention || spec.untapBlock().stepOnly) {
                 continue;
             }
-            if (spec.untapBlock.hasPresent) {
+            if (spec.untapBlock().hasPresent) {
                 int present = 0;
                 for (const auto &[player, c] : serverrules::permanentsInPlay(game)) {
                     if (c->getFaceDown() || c->isOfferedTrigger()) {
@@ -77,15 +77,15 @@ bool untapEffectBlocked(Server_Game *game,
                     }
                     const rules::CardFacts facts = serverrules::factsOf(library, c, player == holderPlayer, c == holder,
                                                                         holder->getParentCard() == c, holder);
-                    present += spec.untapBlock.present.matches(facts) == rules::Match::Yes ? 1 : 0;
+                    present += spec.untapBlock().present.matches(facts) == rules::Match::Yes ? 1 : 0;
                 }
-                if (!valueInBound(spec.untapBlock.presentOp, present, spec.untapBlock.presentN)) {
+                if (!valueInBound(spec.untapBlock().presentOp, present, spec.untapBlock().presentN)) {
                     continue;
                 }
             }
             const rules::CardFacts facts = serverrules::factsOf(
                 library, card, holderPlayer == cardController, card == holder, holder->getParentCard() == card, holder);
-            if (spec.untapBlock.validCard.matches(facts) == rules::Match::Yes) {
+            if (spec.untapBlock().validCard.matches(facts) == rules::Match::Yes) {
                 return true;
             }
         }
@@ -146,14 +146,14 @@ bool turnFaceUpBlocked(Server_Game *game,
             if (spec.kind != rules::ReplacementSpec::TurnFaceUpPrevention) {
                 continue;
             }
-            if (spec.turnFaceUpBlock.condition.conditional &&
-                serverrules::gateConditionHolds(game, library, spec.turnFaceUpBlock.condition, *face, holderPlayer,
+            if (spec.turnFaceUpBlock().condition.conditional &&
+                serverrules::gateConditionHolds(game, library, spec.turnFaceUpBlock().condition, *face, holderPlayer,
                                                 holder) != rules::Match::Yes) {
                 continue;
             }
             const rules::CardFacts facts = serverrules::factsOf(
                 library, card, holderPlayer == cardController, card == holder, holder->getParentCard() == card, holder);
-            if (spec.turnFaceUpBlock.validCard.matches(facts) == rules::Match::Yes) {
+            if (spec.turnFaceUpBlock().validCard.matches(facts) == rules::Match::Yes) {
                 return true;
             }
         }

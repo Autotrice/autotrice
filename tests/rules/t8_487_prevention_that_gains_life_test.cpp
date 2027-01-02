@@ -55,9 +55,9 @@ TEST(PreventionThatGainsLife, GainLifeWithoutTailIsTurnLongPreventionThatGainsLi
     EXPECT_FALSE(read.line.has(QStringLiteral("RetiresEffect")));
     EXPECT_FALSE(read.line.has(QStringLiteral("ReplaceWith")));
     const ReplacementSpec spec = ReplacementSpec::parse(face, read.line);
-    EXPECT_TRUE(spec.prevention.supported()) << spec.prevention.reasons.join(QLatin1Char(',')).toStdString();
-    EXPECT_TRUE(spec.prevention.gainsLife);
-    EXPECT_FALSE(spec.prevention.retiresEffect);
+    EXPECT_TRUE(spec.prevention().supported()) << spec.prevention().reasons.join(QLatin1Char(',')).toStdString();
+    EXPECT_TRUE(spec.prevention().gainsLife);
+    EXPECT_FALSE(spec.prevention().retiresEffect);
 }
 
 // The once-only form (a tail) keeps retiring the Effect, as before.
@@ -74,9 +74,9 @@ TEST(PreventionThatGainsLife, GainLifeWithTailStillRetires)
     EXPECT_TRUE(read.gainsLife);
     EXPECT_TRUE(read.retiresEffect);
     const ReplacementSpec spec = ReplacementSpec::parse(face, read.line);
-    EXPECT_TRUE(spec.prevention.supported());
-    EXPECT_TRUE(spec.prevention.gainsLife);
-    EXPECT_TRUE(spec.prevention.retiresEffect);
+    EXPECT_TRUE(spec.prevention().supported());
+    EXPECT_TRUE(spec.prevention().gainsLife);
+    EXPECT_TRUE(spec.prevention().retiresEffect);
 }
 
 // Ria Ivor: the token body ends in the self-exile tail; the Effect is used up after the tokens are made.
@@ -89,9 +89,9 @@ TEST(PreventionThatGainsLife, TokenPreventionWithTailRetiresTheEffect)
                        "TokenOwner$ You | SubAbility$ ExileEffect\n"
                        "SVar:ExileEffect:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"
                        "SVar:X:ReplaceCount$DamageAmount\n"));
-    EXPECT_EQ(spec.prevention.tokenScript, QStringLiteral("c_1_1_mite"));
-    EXPECT_TRUE(spec.prevention.supported()) << spec.prevention.reasons.join(QLatin1Char(',')).toStdString();
-    EXPECT_TRUE(spec.prevention.retiresEffect);
+    EXPECT_EQ(spec.prevention().tokenScript, QStringLiteral("c_1_1_mite"));
+    EXPECT_TRUE(spec.prevention().supported()) << spec.prevention().reasons.join(QLatin1Char(',')).toStdString();
+    EXPECT_TRUE(spec.prevention().retiresEffect);
 }
 
 // A token body that does something else after making the tokens is still refused.
@@ -104,7 +104,7 @@ TEST(PreventionThatGainsLife, TokenPreventionWithAnotherSubAbilityStaysManual)
                        "TokenOwner$ You | SubAbility$ DrawOne\n"
                        "SVar:DrawOne:DB$ Draw | Defined$ You | NumCards$ 1\n"
                        "SVar:X:ReplaceCount$DamageAmount\n"));
-    EXPECT_TRUE(spec.prevention.tokenScript.isEmpty());
+    EXPECT_TRUE(spec.prevention().tokenScript.isEmpty());
 }
 
 // Soltari Guerrillas: the DealDamage body to the remembered card from the imprinted source is a redirect to it.
@@ -117,8 +117,8 @@ TEST(PreventionThatGainsLife, DealDamageToRememberedFromImprintedIsRedirect)
                        "Defined$ Remembered | DamageSource$ Imprinted\n"
                        "SVar:GuerrillasX:ReplaceCount$DamageAmount\n"));
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
-    EXPECT_EQ(spec.damageBody.api, ReplacementSpec::DamageBody::Redirect);
-    EXPECT_EQ(spec.damageBody.redirectTo, ReplacementSpec::DamageBody::Remembered);
+    EXPECT_EQ(spec.damageBody().api, ReplacementSpec::DamageBody::Redirect);
+    EXPECT_EQ(spec.damageBody().redirectTo, ReplacementSpec::DamageBody::Remembered);
 }
 
 // And only when the line filters on the imprinted card the body's damage comes from.
@@ -130,7 +130,7 @@ TEST(PreventionThatGainsLife, DealDamageToRememberedNeedsTheSameImprintedSource)
         QStringLiteral("SVar:DamageGuerrillasCreature:DB$ DealDamage | CombatDamage$ True | NumDmg$ GuerrillasX | "
                        "Defined$ Remembered | DamageSource$ Imprinted\n"
                        "SVar:GuerrillasX:ReplaceCount$DamageAmount\n"));
-    EXPECT_NE(spec.damageBody.api, ReplacementSpec::DamageBody::Redirect);
+    EXPECT_NE(spec.damageBody().api, ReplacementSpec::DamageBody::Redirect);
 }
 
 // Shadowbane: a chosen-source once-only shield that gains life only from a black source and covers two victims is
@@ -146,5 +146,5 @@ TEST(PreventionThatGainsLife, ChosenSourceGainLifeGatedOnBlackStaysManual)
                        "SVar:ExileEffect:DB$ ChangeZone | Defined$ Self | Origin$ Command | Destination$ Exile\n"
                        "SVar:X:ReplaceCount$DamageAmount\n"
                        "SVar:Y:ReplacedSource$Valid Card.BlackSource\n"));
-    EXPECT_FALSE(spec.prevention.supported());
+    EXPECT_FALSE(spec.prevention().supported());
 }

@@ -265,11 +265,11 @@ TEST_F(T6ReplEtbTappedCountersTest, LandCauseLineIsRead)
     const rules::CardFace &face = lookup.script->faces[lookup.face];
     const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(face, face.replacements.first());
     EXPECT_EQ(spec.kind, rules::ReplacementSpec::SelfEntersTapped);
-    EXPECT_EQ(spec.enterTapped.causes, QStringList{"LandAbility.YouCtrl"});
+    EXPECT_EQ(spec.enterCauses(), QStringList{"LandAbility.YouCtrl"});
     EXPECT_EQ(spec.origins, QStringList{"Hand"});
-    EXPECT_EQ(rules::ReplacementSpec::matchEnterCause(spec.enterTapped.causes, QStringLiteral("Hand"), true, true),
+    EXPECT_EQ(rules::ReplacementSpec::matchEnterCause(spec.enterCauses(), QStringLiteral("Hand"), true, true),
               rules::Match::Yes);
-    EXPECT_EQ(rules::ReplacementSpec::matchEnterCause(spec.enterTapped.causes, QStringLiteral("Graveyard"), true, true),
+    EXPECT_EQ(rules::ReplacementSpec::matchEnterCause(spec.enterCauses(), QStringLiteral("Graveyard"), true, true),
               rules::Match::No);
     const rules::FaceSupport support = rules::checkSupport(face);
     EXPECT_FALSE(support.vetoed) << support.vetoReasons.join(", ").toStdString();

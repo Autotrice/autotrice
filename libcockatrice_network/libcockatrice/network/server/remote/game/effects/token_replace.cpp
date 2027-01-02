@@ -136,37 +136,37 @@ bool replacedTokenCount(const rules::CardScriptLibrary &library,
         }
         rules::CardFacts seen = facts;
         seen.youControl = holderIsOwner;
-        if ((spec.tokenAmount.playerYou && !holderIsOwner) || (spec.tokenAmount.playerOpponent && holderIsOwner)) {
+        if ((spec.tokenAmount().playerYou && !holderIsOwner) || (spec.tokenAmount().playerOpponent && holderIsOwner)) {
             return true;
         }
-        switch (spec.tokenAmount.validToken.matches(seen)) {
+        switch (spec.tokenAmount().validToken.matches(seen)) {
             case rules::Match::Yes:
-                if (spec.tokenAmount.controllerYou) {
+                if (spec.tokenAmount().controllerYou) {
                     if (reason) {
                         *reason = QStringLiteral("%1 changes who controls these tokens; create them by hand").arg(name);
                     }
                     return false;
                 }
-                if (spec.tokenAmount.optional) {
+                if (spec.tokenAmount().optional) {
                     if (reason) {
                         *reason = QStringLiteral("%1 may replace these tokens; create them by hand").arg(name);
                     }
                     return false;
                 }
-                if (!spec.tokenAmount.addScript.isEmpty() && !allowAddToken) {
+                if (!spec.tokenAmount().addScript.isEmpty() && !allowAddToken) {
                     if (reason) {
                         *reason = QStringLiteral("%1 adds a token to this one; create them by hand").arg(name);
                     }
                     return false;
                 }
-                if (!spec.tokenAmount.replaceScripts.isEmpty()) {
+                if (!spec.tokenAmount().replaceScripts.isEmpty()) {
                     // The count alone can't say which token kinds result: the full plan does it.
                     if (reason) {
                         *reason = QStringLiteral("%1 changes the tokens themselves; create them by hand").arg(name);
                     }
                     return false;
                 }
-                *out = spec.tokenAmount.apply(*out);
+                *out = spec.tokenAmount().apply(*out);
                 break;
             case rules::Match::Unknown:
                 if (reason) {
@@ -184,7 +184,7 @@ bool replacedTokenCount(const rules::CardScriptLibrary &library,
             const rules::CardFace *face = holder->getFaceDown() ? nullptr : serverrules::faceOf(library, holder);
             for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
-                if (spec.kind == rules::ReplacementSpec::TokenAmountLine && spec.tokenAmount.holderSolved &&
+                if (spec.kind == rules::ReplacementSpec::TokenAmountLine && spec.tokenAmount().holderSolved &&
                     !holder->isSolved()) {
                     continue;
                 }
@@ -285,14 +285,14 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
         Server_Player *newController = nullptr;
         auto considerController = [&](const rules::ReplacementSpec &spec, const QString &name, Server_Player *holder,
                                       bool holderIsOwner) -> QString {
-            if (spec.kind != rules::ReplacementSpec::TokenAmountLine || !spec.tokenAmount.controllerYou) {
+            if (spec.kind != rules::ReplacementSpec::TokenAmountLine || !spec.tokenAmount().controllerYou) {
                 return {};
             }
             int yes = 0;
             for (const QString &script : scripts) {
                 rules::CardFacts seen = plannedTokenFacts(library, script, true, plan.tapped);
                 seen.youControl = holderIsOwner;
-                switch (spec.tokenAmount.validToken.matches(seen)) {
+                switch (spec.tokenAmount().validToken.matches(seen)) {
                     case rules::Match::Yes:
                         ++yes;
                         break;
@@ -352,15 +352,15 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
             // order, so the effect stays manual instead of silently dropping it.
             auto appliesTo = [&](const rules::ReplacementSpec &spec, const Server_Player *holder, bool solvedOk,
                                  const Server_Player *who) {
-                if (spec.kind != rules::ReplacementSpec::TokenAmountLine || spec.tokenAmount.controllerYou ||
-                    !solvedOk || (spec.tokenAmount.playerYou && who != holder) ||
-                    (spec.tokenAmount.playerOpponent && who == holder)) {
+                if (spec.kind != rules::ReplacementSpec::TokenAmountLine || spec.tokenAmount().controllerYou ||
+                    !solvedOk || (spec.tokenAmount().playerYou && who != holder) ||
+                    (spec.tokenAmount().playerOpponent && who == holder)) {
                     return false;
                 }
                 for (const QString &script : scripts) {
                     rules::CardFacts seen = plannedTokenFacts(library, script, true, plan.tapped);
                     seen.youControl = who == holder;
-                    if (spec.tokenAmount.validToken.matches(seen) != rules::Match::No) {
+                    if (spec.tokenAmount().validToken.matches(seen) != rules::Match::No) {
                         return true;
                     }
                 }
@@ -376,7 +376,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                         holder->getFaceDown() ? nullptr : serverrules::faceOf(library, holder);
                     for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                         const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
-                        if (competes(spec, p, !spec.tokenAmount.holderSolved || holder->isSolved())) {
+                        if (competes(spec, p, !spec.tokenAmount().holderSolved || holder->isSolved())) {
                             return QStringLiteral("%1 and another effect change these tokens; choose their order and "
                                                   "create the tokens by hand")
                                 .arg(holder->getName());
@@ -458,13 +458,13 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
             for (const rules::ScriptAbility &r : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 ++index;
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, r);
-                if (spec.kind != rules::ReplacementSpec::TokenAmountLine || spec.tokenAmount.controllerYou ||
-                    (spec.tokenAmount.playerYou && owner != p) || (spec.tokenAmount.playerOpponent && owner == p) ||
-                    (spec.tokenAmount.holderSolved && !holder->isSolved()) ||
-                    (spec.tokenAmount.playerTurn && p->getGame()->turn().getActivePlayer() != p->getPlayerId())) {
+                if (spec.kind != rules::ReplacementSpec::TokenAmountLine || spec.tokenAmount().controllerYou ||
+                    (spec.tokenAmount().playerYou && owner != p) || (spec.tokenAmount().playerOpponent && owner == p) ||
+                    (spec.tokenAmount().holderSolved && !holder->isSolved()) ||
+                    (spec.tokenAmount().playerTurn && p->getGame()->turn().getActivePlayer() != p->getPlayerId())) {
                     continue;
                 }
-                const auto &gated = spec.tokenAmount;
+                const auto &gated = spec.tokenAmount();
                 if ((gated.holderAttached || (gated.copyOfAttached && !gated.copyPicked)) && !holder->getParentCard()) {
                     continue;
                 }
@@ -510,9 +510,9 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
             for (const rules::ScriptAbility &r : source.lines) {
                 ++index;
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*source.face, r);
-                if (spec.kind != rules::ReplacementSpec::TokenAmountLine || spec.tokenAmount.controllerYou ||
-                    (spec.tokenAmount.playerYou && owner != source.controller) ||
-                    (spec.tokenAmount.playerOpponent && owner == source.controller)) {
+                if (spec.kind != rules::ReplacementSpec::TokenAmountLine || spec.tokenAmount().controllerYou ||
+                    (spec.tokenAmount().playerYou && owner != source.controller) ||
+                    (spec.tokenAmount().playerOpponent && owner == source.controller)) {
                     continue;
                 }
                 TokenLine line;
@@ -539,7 +539,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
     auto matchOf = [&](const TokenLine &line, const QString &script) {
         rules::CardFacts seen = factsFor(script);
         seen.youControl = line.holderIsOwner;
-        return line.spec.tokenAmount.validToken.matches(seen);
+        return line.spec.tokenAmount().validToken.matches(seen);
     };
 
     // "You may instead": the creating player answers once per creation event, before the lines are ordered.
@@ -549,7 +549,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
         // CR 616.1: with two copy replacements the player picks which applies; that choice stays manual.
         const TokenLine *firstCopy = nullptr;
         for (const TokenLine &line : lines) {
-            if (!line.spec.tokenAmount.copyOfAttached) {
+            if (!line.spec.tokenAmount().copyOfAttached) {
                 continue;
             }
             if (firstCopy) {
@@ -561,11 +561,11 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
         }
     }
     for (int i = 0; i < lines.size(); ++i) {
-        if (!lines[i].spec.tokenAmount.optional) {
+        if (!lines[i].spec.tokenAmount().optional) {
             continue;
         }
         const QString name = lines[i].holder->getName();
-        if (lines[i].spec.tokenAmount.copyOfAttached) {
+        if (lines[i].spec.tokenAmount().copyOfAttached) {
             if (!copyOut) {
                 return QStringLiteral("%1 may replace these tokens with copies; create them by hand").arg(name);
             }
@@ -581,7 +581,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
         if (!yes) {
             // Another line may turn the tokens into ones this line takes; that order isn't asked about.
             for (int other = 0; other < lines.size(); ++other) {
-                const auto &changes = lines[other].spec.tokenAmount;
+                const auto &changes = lines[other].spec.tokenAmount();
                 if (other != i &&
                     (!changes.replaceScripts.isEmpty() || !changes.addScript.isEmpty() || !changes.choices.isEmpty())) {
                     return QStringLiteral("%1 may replace these tokens; create them by hand").arg(name);
@@ -590,8 +590,8 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
             lines.removeAt(i--);
             continue;
         }
-        const auto choices = lines[i].spec.tokenAmount.choices;
-        QStringList scripts = lines[i].spec.tokenAmount.replaceScripts;
+        const auto choices = lines[i].spec.tokenAmount().choices;
+        QStringList scripts = lines[i].spec.tokenAmount().replaceScripts;
         for (const auto &choice : choices) {
             scripts += choice.second;
         }
@@ -603,7 +603,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
         if (!ask) {
             return QStringLiteral("%1 may replace these tokens; create them by hand").arg(name);
         }
-        const bool copyLine = lines[i].spec.tokenAmount.copyOfAttached;
+        const bool copyLine = lines[i].spec.tokenAmount().copyOfAttached;
         Server_Card *copyTarget = copyLine ? const_cast<Server_Card *>(lines[i].holder->getParentCard()) : nullptr;
         auto pickKey = [](const Server_Card *card) {
             return QStringLiteral("c%1:%2").arg(card->getZone()->getPlayer()->getPlayerId()).arg(card->getId());
@@ -611,7 +611,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
         // A face-down permanent's real name is hidden from the other players.
         auto shownName = [](const Server_Card *card) { return effecthandlers::nameOf(card); };
         QList<Server_Card *> pickable;
-        if (lines[i].spec.tokenAmount.copyPicked) {
+        if (lines[i].spec.tokenAmount().copyPicked) {
             // t8-438c: the permanents the selector allows; none means nothing to copy (the line doesn't apply).
             for (Server_Player *p : players) {
                 Server_CardZone *table = p->getZones().value(ZoneNames::TABLE);
@@ -619,7 +619,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                     if (card->isOfferedTrigger() || card->getPhasedOut()) {
                         continue; // a phased-out permanent is treated as though it doesn't exist (CR 702.26b)
                     }
-                    const rules::Match m = lines[i].spec.tokenAmount.copyPick.matches(
+                    const rules::Match m = lines[i].spec.tokenAmount().copyPick.matches(
                         serverrules::factsOf(library, card, p == owner, card == lines[i].holder));
                     if (m == rules::Match::Unknown) {
                         return QStringLiteral("%1 can't tell whether %2 can be copied; create the tokens by hand")
@@ -698,7 +698,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
                 .arg(name);
         }
         if (!choices.isEmpty()) {
-            lines[i].spec.tokenAmount.replaceScripts = choices.value(keys.value(0).toInt()).second;
+            lines[i].spec.mutableTokenAmount()->replaceScripts = choices.value(keys.value(0).toInt()).second;
             lines[i].kind += QLatin1Char('|') + keys.value(0);
         }
         if (copyLine) {
@@ -717,7 +717,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
             copy.youControl = line.holderIsOwner;
             copy.isToken = true;
             copy.tokenKnown = true;
-            const rules::Match asCopy = line.spec.tokenAmount.validToken.matches(copy);
+            const rules::Match asCopy = line.spec.tokenAmount().validToken.matches(copy);
             for (auto it = start.counts.begin(); it != start.counts.end(); ++it) {
                 if (it.value() > 0 && (asCopy == rules::Match::Unknown || asCopy != matchOf(line, it.key()))) {
                     return QStringLiteral("%1 and a copy replacement apply to these tokens; choose their order and "
@@ -728,7 +728,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
         }
         // The copies take their own values; a line that adds or swaps token kinds can't be told apart from them.
         for (const TokenLine &line : lines) {
-            const auto &changes = line.spec.tokenAmount;
+            const auto &changes = line.spec.tokenAmount();
             if (!changes.replaceScripts.isEmpty() || !changes.addScript.isEmpty() || !changes.choices.isEmpty()) {
                 return QStringLiteral("%1 and a copy replacement apply to these tokens; create them by hand")
                     .arg(line.holder->getName());
@@ -754,13 +754,14 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
             }
             any = any || m == rules::Match::Yes;
         }
-        if (any && !line.spec.tokenAmount.addScript.isEmpty() && !library.findToken(line.spec.tokenAmount.addScript)) {
+        if (any && !line.spec.tokenAmount().addScript.isEmpty() &&
+            !library.findToken(line.spec.tokenAmount().addScript)) {
             reason = QStringLiteral("%1 adds a token the server has no script for; create them by hand")
                          .arg(line.holder->getName());
             return Applicability::Unknown;
         }
         if (any) {
-            for (const QString &script : line.spec.tokenAmount.replaceScripts) {
+            for (const QString &script : line.spec.tokenAmount().replaceScripts) {
                 if (!library.findToken(script)) {
                     reason = QStringLiteral("%1 makes a token the server has no script for; create them by hand")
                                  .arg(line.holder->getName());
@@ -772,7 +773,7 @@ QString applyTokenReplacements(const rules::CardScriptLibrary &library,
     };
     auto apply = [&](const TokenEvent &event, const TokenLine &line) {
         TokenEvent next = event;
-        const auto &amount = line.spec.tokenAmount;
+        const auto &amount = line.spec.tokenAmount();
         qint64 matching = 0;
         QMap<QString, int> replaced;
         for (auto it = next.counts.begin(); it != next.counts.end(); ++it) {

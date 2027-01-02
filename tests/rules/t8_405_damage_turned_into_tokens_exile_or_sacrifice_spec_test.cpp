@@ -42,7 +42,7 @@ TEST(T8405DamageTurnedIntoTokensExileOrSacrifice, DigBodyExilesFromTheReplacedPl
     // Crumbling Sanctuary: any damage to a player exiles that many cards from that player's library.
     const Parsed p = parseCard(kLine, kSvars);
     EXPECT_EQ(p.spec.kind, ReplacementSpec::DamageBodyLine);
-    EXPECT_EQ(p.spec.damageBody.api, ReplacementSpec::DamageBody::Chain);
+    EXPECT_EQ(p.spec.damageBody().api, ReplacementSpec::DamageBody::Chain);
     EXPECT_TRUE(p.spec.bodySupported(p.face)) << p.spec.reason().toStdString();
     EXPECT_TRUE(p.spec.isApplied());
 }

@@ -25,9 +25,9 @@ TEST(T8637CounterShield, SpellsAndBothAbilityKindsAreReadFromValidSA)
                                         "ActiveZones$ Battlefield | Description$ x");
     EXPECT_EQ(spec.kind, ReplacementSpec::GrantedCantBeCountered);
     EXPECT_TRUE(spec.isApplied());
-    EXPECT_FALSE(spec.counterGrant.spells.isEmpty());
-    EXPECT_TRUE(spec.counterGrant.activated);
-    EXPECT_TRUE(spec.counterGrant.triggered);
+    EXPECT_FALSE(spec.counterGrant().spells.isEmpty());
+    EXPECT_TRUE(spec.counterGrant().activated);
+    EXPECT_TRUE(spec.counterGrant().triggered);
 }
 
 TEST(T8637CounterShield, OnlyTheNamedAbilityKindIsShielded)
@@ -35,9 +35,9 @@ TEST(T8637CounterShield, OnlyTheNamedAbilityKindIsShielded)
     const ReplacementSpec spec =
         specOf("R:Event$ Counter | ValidSA$ Triggered | Layer$ CantHappen | ActiveZones$ Battlefield");
     EXPECT_EQ(spec.kind, ReplacementSpec::GrantedCantBeCountered);
-    EXPECT_FALSE(spec.counterGrant.activated);
-    EXPECT_TRUE(spec.counterGrant.triggered);
-    EXPECT_TRUE(spec.counterGrant.spells.isEmpty());
+    EXPECT_FALSE(spec.counterGrant().activated);
+    EXPECT_TRUE(spec.counterGrant().triggered);
+    EXPECT_TRUE(spec.counterGrant().spells.isEmpty());
 }
 
 TEST(T8637CounterShield, AbilityWordsWithASpellSelectorOrUnknownWordStayManual)

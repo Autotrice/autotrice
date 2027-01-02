@@ -217,8 +217,8 @@ TEST_F(DamageRemovesCountersThenSomethingTest, AParsedRemovalCarriesItsTail)
     face.svars.insert("Y", "Count$RememberedNumber");
     const rules::ReplacementSpec spec = rules::ReplacementSpec::parse(face, face.replacements[0]);
     ASSERT_EQ(spec.kind, rules::ReplacementSpec::DamageCounterRemovalLine);
-    EXPECT_TRUE(spec.damageRemoval.tail.isValid());
-    EXPECT_EQ(spec.damageRemoval.tail.api, QStringLiteral("GainLife"));
+    EXPECT_TRUE(spec.damageRemoval().tail.isValid());
+    EXPECT_EQ(spec.damageRemoval().tail.api, QStringLiteral("GainLife"));
 }
 
 // Sekki: the tail reads the damage amount, not the counters removed (two counters, three damage).

@@ -41,10 +41,10 @@ TEST(DamageSplitSpec, CardVictimToRememberedIsSupported)
     const ReplacementSpec spec = specOfEffect(svars, "EnKor");
     ASSERT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
     EXPECT_TRUE(spec.isApplied());
-    EXPECT_EQ(spec.damageBody.api, ReplacementSpec::DamageBody::Redirect);
-    EXPECT_EQ(spec.damageBody.redirectTo, ReplacementSpec::DamageBody::Remembered);
-    EXPECT_EQ(spec.damageBody.split, 1);
-    EXPECT_TRUE(spec.damageBody.filter.hasTargetCard);
+    EXPECT_EQ(spec.damageBody().api, ReplacementSpec::DamageBody::Redirect);
+    EXPECT_EQ(spec.damageBody().redirectTo, ReplacementSpec::DamageBody::Remembered);
+    EXPECT_EQ(spec.damageBody().split, 1);
+    EXPECT_TRUE(spec.damageBody().filter.hasTargetCard);
     const EffectStaticSpec effect =
         effectOf(svars, "DB$ Effect | ReplacementEffects$ EnKor | RememberObjects$ Targeted | "
                         "Duration$ UntilHostLeavesPlayOrEOT");
@@ -62,8 +62,8 @@ TEST(DamageSplitSpec, CardVictimToYouIsSupported)
         {"DamageEventDmg", "DB$ ReplaceSplitDamage | DamageTarget$ You"}};
     const ReplacementSpec spec = specOfEffect(svars, "DamageEvent");
     ASSERT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
-    EXPECT_EQ(spec.damageBody.redirectTo, ReplacementSpec::DamageBody::Controller);
-    EXPECT_TRUE(spec.damageBody.filter.hasTargetCard);
+    EXPECT_EQ(spec.damageBody().redirectTo, ReplacementSpec::DamageBody::Controller);
+    EXPECT_TRUE(spec.damageBody().filter.hasTargetCard);
     const EffectStaticSpec effect =
         effectOf(svars, "DB$ Effect | ReplacementEffects$ DamageEvent | RememberObjects$ Targeted");
     EXPECT_TRUE(effect.supported()) << effect.reasons.join(",").toStdString();
@@ -78,7 +78,7 @@ TEST(DamageSplitSpec, EffectSourceVictimIsSupported)
         {"RedirectDmg", "DB$ ReplaceSplitDamage | DamageTarget$ You"}};
     const ReplacementSpec spec = specOfEffect(svars, "RedirectDamage");
     ASSERT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
-    EXPECT_EQ(spec.damageBody.redirectTo, ReplacementSpec::DamageBody::Controller);
+    EXPECT_EQ(spec.damageBody().redirectTo, ReplacementSpec::DamageBody::Controller);
     const EffectStaticSpec effect = effectOf(svars, "DB$ Effect | ReplacementEffects$ RedirectDamage | "
                                                     "Duration$ UntilHostLeavesPlayOrEOT");
     EXPECT_TRUE(effect.supported()) << effect.reasons.join(",").toStdString();
@@ -94,7 +94,7 @@ TEST(DamageSplitSpec, CardVictimToEffectSourceIsSupported)
         {"DamageEventDmg", "DB$ ReplaceSplitDamage | DamageTarget$ EffectSource"}};
     const ReplacementSpec spec = specOfEffect(svars, "DamageEvent");
     ASSERT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
-    EXPECT_EQ(spec.damageBody.redirectTo, ReplacementSpec::DamageBody::Holder);
+    EXPECT_EQ(spec.damageBody().redirectTo, ReplacementSpec::DamageBody::Holder);
     const EffectStaticSpec effect =
         effectOf(svars, "DB$ Effect | ReplacementEffects$ DamageEvent | RememberObjects$ Targeted");
     EXPECT_TRUE(effect.supported()) << effect.reasons.join(",").toStdString();
@@ -109,7 +109,7 @@ TEST(DamageSplitSpec, VarNameLiteralSetsTheSplit)
         {"X", "Number$3"}};
     const ReplacementSpec spec = specOfEffect(svars, "DamageEvent");
     ASSERT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
-    EXPECT_EQ(spec.damageBody.split, 3);
+    EXPECT_EQ(spec.damageBody().split, 3);
     const EffectStaticSpec effect =
         effectOf(svars, "DB$ Effect | ReplacementEffects$ DamageEvent | RememberObjects$ Targeted");
     EXPECT_TRUE(effect.supported()) << effect.reasons.join(",").toStdString();
@@ -137,7 +137,7 @@ TEST(DamageSplitSpec, DivideShieldIsRead)
         {"X", "Number$2"}};
     const ReplacementSpec spec = specOfEffect(svars, "DamageEvent");
     ASSERT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
-    EXPECT_EQ(spec.damageBody.split, 2);
+    EXPECT_EQ(spec.damageBody().split, 2);
     QMap<QString, QString> falseDivide = svars;
     falseDivide["Send"] = "DB$ ReplaceSplitDamage | DamageTarget$ Remembered | VarName$ X | DivideShield$ False";
     EXPECT_EQ(specOfEffect(falseDivide, "DamageEvent").kind, ReplacementSpec::Unsupported);

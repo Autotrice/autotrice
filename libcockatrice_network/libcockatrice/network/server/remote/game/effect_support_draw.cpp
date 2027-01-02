@@ -490,7 +490,7 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                     continue;
                 }
                 if (spec.kind == rules::ReplacementSpec::DrawAmountLine) {
-                    const auto &da = spec.drawAmount;
+                    const auto &da = spec.drawAmount();
                     // t5b: a prevent line may apply to a draw by another player (`ValidPlayer$ Player`), which the
                     // line filter judges; the amount lines only ever replace the drawer's own draw.
                     bool applies = holder == drawer;
@@ -546,26 +546,26 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
                     }
                 } else {
                     int conditionHolds = 1;
-                    if (spec.runChain && spec.runChain->condition.conditional) {
+                    if (spec.runChain() && spec.runChain()->condition.conditional) {
                         // T6: the line's board gate ("as long as CARDNAME has six or more quest counters") is measured
                         // against the holder's board before the line applies. An unmeasurable gate refuses the draw.
                         const QList<Server_Player *> live = serverrules::livePlayers(game);
                         const std::shared_ptr<const rules::BoardView> board = serverrules::buildBoardSharedForGame(
                             game, live, library, holder, permanent, serverrules::anyTypeChangingStatic(live, library));
-                        const rules::Match m =
-                            spec.runChain->condition.evaluate(spec.runChain->condition.measure(*board, face->svars));
+                        const rules::Match m = spec.runChain()->condition.evaluate(
+                            spec.runChain()->condition.measure(*board, face->svars));
                         conditionHolds = m == rules::Match::Yes ? 1 : (m == rules::Match::No ? 0 : -1);
                     }
-                    const bool bodyOk = bodies == DrawBodies::Allow && spec.runChain &&
+                    const bool bodyOk = bodies == DrawBodies::Allow && spec.runChain() &&
                                         (g_drawBodiesTrusted || spec.bodySupported(*face));
-                    Candidate cand{permanent, holder, r, lineIndex, bodyOk, bodyOk && spec.runChain->optional};
+                    Candidate cand{permanent, holder, r, lineIndex, bodyOk, bodyOk && spec.runChain()->optional};
                     cand.face = face;
                     cand.conditionHolds = conditionHolds;
                     if (bodyOk) {
-                        cand.chain = spec.runChain;
+                        cand.chain = *spec.runChain();
                         cand.wholeCount = r.api == QLatin1String("DrawCards");
-                        if (spec.runChain->body.api == QLatin1String("Draw")) {
-                            cand.drawBody = rules::ReplacementSpec::parseDrawBody(*face, spec.runChain->body);
+                        if (spec.runChain()->body.api == QLatin1String("Draw")) {
+                            cand.drawBody = rules::ReplacementSpec::parseDrawBody(*face, spec.runChain()->body);
                             // t5b: a Draw link with more to it (a SubAbility, another Defined) runs link by link.
                             cand.bodyOk = cand.drawBody.has_value() || bodyOk;
                         }
@@ -593,11 +593,11 @@ DrawReplacementPlan planDrawReplacement(Server_Game *game,
             cand.rememberedPlayers = source.rememberedPlayers;
             cand.face = source.face;
             cand.lineHeld = source.effectId < 0;
-            if (spec.runChain) {
-                cand.chain = spec.runChain;
+            if (spec.runChain()) {
+                cand.chain = *spec.runChain();
                 cand.bodyOk = bodies == DrawBodies::Allow && (g_drawBodiesTrusted || spec.bodySupported(*source.face));
-                cand.optional = cand.bodyOk && spec.runChain->optional;
-                if (spec.runChain->condition.conditional) {
+                cand.optional = cand.bodyOk && spec.runChain()->optional;
+                if (spec.runChain()->condition.conditional) {
                     // T6: an Effect line's board gate is not measured here; refuse rather than ignore it.
                     cand.conditionHolds = -1;
                 }

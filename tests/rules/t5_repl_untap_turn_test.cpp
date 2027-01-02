@@ -39,11 +39,11 @@ TEST(ReplUntapTurn, CheckSVarGateIsPlanned)
                                         "SVarCompare$ GE2");
     EXPECT_EQ(s.kind, ReplacementSpec::UntapPrevention);
     EXPECT_TRUE(s.isApplied());
-    EXPECT_TRUE(s.untapBlock.condition.conditional);
-    EXPECT_TRUE(s.untapBlock.condition.hasSVarCheck);
-    EXPECT_TRUE(s.untapBlock.condition.isSupported()) << s.untapBlock.condition.reasons.join(",").toStdString();
-    EXPECT_EQ(s.untapBlock.condition.svarName, QStringLiteral("X"));
-    EXPECT_EQ(s.untapBlock.condition.svarCompare.value, 2);
+    EXPECT_TRUE(s.untapBlock().condition.conditional);
+    EXPECT_TRUE(s.untapBlock().condition.hasSVarCheck);
+    EXPECT_TRUE(s.untapBlock().condition.isSupported()) << s.untapBlock().condition.reasons.join(",").toStdString();
+    EXPECT_EQ(s.untapBlock().condition.svarName, QStringLiteral("X"));
+    EXPECT_EQ(s.untapBlock().condition.svarCompare.value, 2);
 }
 
 // A named `Condition$` is a gate too (Fall from Favor's monarch form uses a selector, but the gate form is shared).
@@ -52,8 +52,8 @@ TEST(ReplUntapTurn, NamedConditionGateIsPlanned)
     const ReplacementSpec s = parseLine("Event$ Untap | ActiveZones$ Battlefield | ValidCard$ Creature.Bear | "
                                         "ValidStepTurnToController$ You | Layer$ CantHappen | Condition$ Monarch");
     EXPECT_EQ(s.kind, ReplacementSpec::UntapPrevention);
-    EXPECT_TRUE(s.untapBlock.condition.conditional);
-    EXPECT_EQ(s.untapBlock.condition.named, QStringLiteral("Monarch"));
+    EXPECT_TRUE(s.untapBlock().condition.conditional);
+    EXPECT_EQ(s.untapBlock().condition.named, QStringLiteral("Monarch"));
 }
 
 // A condition the shared reader can't measure keeps the line manual instead of holding wrongly.
@@ -74,11 +74,11 @@ TEST(ReplUntapTurn, AttackedLastTurnSelfIsPlanned)
     CardFacts facts = creatureFacts();
     facts.attackedLastTurnKnown = true;
     facts.attackedLastTurn = true;
-    EXPECT_EQ(s.untapBlock.validCard.matches(facts), Match::Yes);
+    EXPECT_EQ(s.untapBlock().validCard.matches(facts), Match::Yes);
     facts.attackedLastTurn = false;
-    EXPECT_EQ(s.untapBlock.validCard.matches(facts), Match::No);
+    EXPECT_EQ(s.untapBlock().validCard.matches(facts), Match::No);
     facts.attackedLastTurnKnown = false;
-    EXPECT_EQ(s.untapBlock.validCard.matches(facts), Match::Unknown);
+    EXPECT_EQ(s.untapBlock().validCard.matches(facts), Match::Unknown);
 }
 
 // Tangle Kelp: the enchanted creature doesn't untap if it attacked during its controller's last turn.
@@ -88,7 +88,7 @@ TEST(ReplUntapTurn, AttachedByAttackedLastTurnIsPlanned)
         parseLine("Event$ Untap | ActiveZones$ Battlefield | ValidCard$ Creature.AttachedBy+attackedLastTurn | "
                   "ValidStepTurnToController$ You | Layer$ CantHappen");
     EXPECT_EQ(s.kind, ReplacementSpec::UntapPrevention);
-    EXPECT_TRUE(s.untapBlock.validCard.isSupported());
+    EXPECT_TRUE(s.untapBlock().validCard.isSupported());
 }
 
 // An Effect's untap hold may carry the same gate; the server judges it from the Effect's side.

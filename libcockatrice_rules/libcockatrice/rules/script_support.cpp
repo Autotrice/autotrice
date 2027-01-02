@@ -10962,9 +10962,9 @@ static bool diagnoseRiot(KeywordLine &k)
         bool expanded = false;
         for (const ScriptAbility &r : face.replacements) {
             const ReplacementSpec spec = ReplacementSpec::parse(face, r);
-            expanded =
-                expanded || (spec.enterPrompt.kind == ReplacementSpec::EnterPrompt::Kind::Choice &&
-                             spec.enterPrompt.svar == keywordSVar(u"RiotChoice") && spec.enterPrompt.reasons.isEmpty());
+            const ReplacementSpec::EnterPrompt &prompt = spec.enterPrompt();
+            expanded = expanded || (prompt.kind == ReplacementSpec::EnterPrompt::Kind::Choice &&
+                                    prompt.svar == keywordSVar(u"RiotChoice") && prompt.reasons.isEmpty());
         }
         int riotLines = 0;
         for (const QString &k : face.keywords) {
@@ -10990,9 +10990,10 @@ static bool diagnoseTribute(KeywordLine &k)
         bool expanded = false;
         for (const ScriptAbility &r : face.replacements) {
             const ReplacementSpec spec = ReplacementSpec::parse(face, r);
-            expanded = expanded || (spec.enterPrompt.kind == ReplacementSpec::EnterPrompt::Kind::Choice &&
-                                    spec.enterPrompt.svar == keywordSVar(u"TributeChoice") &&
-                                    spec.enterPrompt.opponentChooses && spec.enterPrompt.reasons.isEmpty());
+            const ReplacementSpec::EnterPrompt &prompt = spec.enterPrompt();
+            expanded = expanded || (prompt.kind == ReplacementSpec::EnterPrompt::Kind::Choice &&
+                                    prompt.svar == keywordSVar(u"TributeChoice") && prompt.opponentChooses &&
+                                    prompt.reasons.isEmpty());
         }
         int tributeLines = 0;
         for (const QString &k : face.keywords) {
@@ -11019,9 +11020,9 @@ static bool diagnoseUnleash(KeywordLine &k)
         bool expanded = false;
         for (const ScriptAbility &r : face.replacements) {
             const ReplacementSpec spec = ReplacementSpec::parse(face, r);
-            expanded = expanded ||
-                       (spec.enterPrompt.kind == ReplacementSpec::EnterPrompt::Kind::Choice &&
-                        spec.enterPrompt.svar == keywordSVar(u"UnleashChoice") && spec.enterPrompt.reasons.isEmpty());
+            const ReplacementSpec::EnterPrompt &prompt = spec.enterPrompt();
+            expanded = expanded || (prompt.kind == ReplacementSpec::EnterPrompt::Kind::Choice &&
+                                    prompt.svar == keywordSVar(u"UnleashChoice") && prompt.reasons.isEmpty());
         }
         int unleashLines = 0;
         for (const QString &k : face.keywords) {

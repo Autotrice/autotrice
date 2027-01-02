@@ -974,9 +974,9 @@ TEST(EffectEnterCopyReader, ReadsTheEffectHeldCloneLine)
     const rules::ReplacementSpec spec = readEffectLine(QString::fromLatin1(kMystic), &retires);
     EXPECT_EQ(spec.kind, rules::ReplacementSpec::EffectEnterCopyLine);
     EXPECT_TRUE(retires);
-    EXPECT_TRUE(spec.effectEnterCopy.present);
-    EXPECT_TRUE(spec.effectEnterCopy.retiresEffect);
-    EXPECT_TRUE(spec.effectEnterCopy.validCard.isSupported());
+    EXPECT_TRUE(spec.effectEnterCopy().present);
+    EXPECT_TRUE(spec.effectEnterCopy().retiresEffect);
+    EXPECT_TRUE(spec.effectEnterCopy().validCard.isSupported());
     EXPECT_TRUE(spec.isApplied()); // the enter path applies it, so the card no longer counts as manual
 }
 

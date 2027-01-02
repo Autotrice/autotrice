@@ -480,5 +480,5 @@ TEST(T8410ParseTest, ExileWithDelayedReturnIsAMoveBody)
                      "Execute$ TrigReturn | TriggerDescription$ Return it."},
          {"TrigReturn", "DB$ ChangeZone | Defined$ Remembered | Destination$ Battlefield"}});
     EXPECT_EQ(s.kind, rules::ReplacementSpec::MoveBodyLine)
-        << s.label.toStdString() << " " << s.moveBody.reasons.join(",").toStdString();
+        << s.label.toStdString() << " " << s.moveBody().reasons.join(",").toStdString();
 }

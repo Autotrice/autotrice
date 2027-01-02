@@ -644,7 +644,7 @@ ExistingLossResult existingCardLoss(Server_Game *game,
 /// C2b (Archelos shape): `IsPresent$ Card.Self+tapped|untapped` gates a global enters-(un)tapped line on its holder.
 bool holderStateHolds(const rules::ReplacementSpec &spec, const Server_Card *holder)
 {
-    switch (spec.entersTappedHolder) {
+    switch (spec.entersTappedHolder()) {
         case rules::ReplacementSpec::HolderState::Tapped:
             return holder->getTapped();
         case rules::ReplacementSpec::HolderState::Untapped:
@@ -714,10 +714,10 @@ rules::Match enterCauseMatches(const rules::ReplacementSpec &spec,
                                bool causeControllerIsHolder,
                                const rules::TurnHistory *history = nullptr)
 {
-    if (spec.enterTapped.causes.isEmpty()) {
+    if (spec.enterCauses().isEmpty()) {
         return rules::Match::Yes;
     }
-    return rules::ReplacementSpec::matchEnterCause(spec.enterTapped.causes, forgeOriginOf(card, facts, history),
+    return rules::ReplacementSpec::matchEnterCause(spec.enterCauses(), forgeOriginOf(card, facts, history),
                                                    facts.typesKnown && facts.types.contains(QStringLiteral("Land")),
                                                    causeControllerIsHolder);
 }
@@ -827,7 +827,7 @@ bool entersTappedByLine(Server_Game *game,
                 if (cause == rules::Match::Unknown) {
                     gate = rules::Match::Unknown;
                 }
-                rules::Match m = spec.entersTappedValid.matches(facts);
+                rules::Match m = spec.entersTappedValid().matches(facts);
                 if (gate == rules::Match::Unknown && m != rules::Match::No) {
                     m = rules::Match::Unknown;
                 }
@@ -869,13 +869,13 @@ bool entersTappedByLine(Server_Game *game,
             if (cause == rules::Match::Unknown) {
                 gate = rules::Match::Unknown;
             }
-            rules::Match m = spec.entersTappedValid.matches(judged);
+            rules::Match m = spec.entersTappedValid().matches(judged);
             if (gate == rules::Match::Unknown && m != rules::Match::No) {
                 m = rules::Match::Unknown;
             }
             if (m == rules::Match::Yes) {
                 found = true;
-                if (selfExileIds && spec.entersTappedSelfExile) {
+                if (selfExileIds && spec.entersTappedSelfExile()) {
                     selfExileIds->append(source.effectId);
                 }
             } else if (m == rules::Match::Unknown && tappedUnknown) {
@@ -947,7 +947,7 @@ bool entersUntappedByLine(
                 const rules::CardFacts facts =
                     factsFn ? factsFn(holderPlayer, holder)
                             : serverrules::factsOf(library, card, controller == holderPlayer, card == holder);
-                const rules::Match m = spec.entersTappedValid.matches(facts);
+                const rules::Match m = spec.entersTappedValid().matches(facts);
                 if (holderLoss.kind == AbilityLossKind::Unknown || holderLoss.intrinsicUncertain) {
                     if (m != rules::Match::No) {
                         unreadable = true;
@@ -975,7 +975,7 @@ bool entersUntappedByLine(
             const rules::CardFacts facts =
                 factsFn ? factsFn(source.controller, source.card)
                         : serverrules::factsOf(library, card, controller == source.controller, card == source.card);
-            const rules::Match m = spec.entersTappedValid.matches(facts);
+            const rules::Match m = spec.entersTappedValid().matches(facts);
             if (m == rules::Match::Yes) {
                 found = true;
             } else if (m == rules::Match::Unknown) {
@@ -2844,21 +2844,21 @@ const rules::ReplacementSpec::EnterTapped *selfTapCondition(const rules::Replace
                                                             rules::ReplacementSpec::EnterTapped &scratch)
 {
     if (spec.kind == rules::ReplacementSpec::SelfEntersTapped) {
-        return &spec.enterTapped;
+        return &spec.enterTapped();
     }
     // "As it enters, choose a type. Then you may pay N life; if you don't, it enters tapped" (Multiversal Passage).
-    if (spec.kind == rules::ReplacementSpec::EnterPromptLine && spec.enterPrompt.tapUnlessPayLife > 0 &&
-        spec.enterPrompt.reasons.isEmpty()) {
+    if (spec.kind == rules::ReplacementSpec::EnterPromptLine && spec.enterPrompt().tapUnlessPayLife > 0 &&
+        spec.enterPrompt().reasons.isEmpty()) {
         scratch.mode = rules::ReplacementSpec::EnterTapped::UnlessPayLife;
-        scratch.payLife = spec.enterPrompt.tapUnlessPayLife;
+        scratch.payLife = spec.enterPrompt().tapUnlessPayLife;
         return &scratch;
     }
-    if (spec.kind == rules::ReplacementSpec::SelfEntersWithCounters && spec.rememberedCounters.tapAfter) {
-        scratch.mode = spec.rememberedCounters.tapCheckSvar.isEmpty()
+    if (spec.kind == rules::ReplacementSpec::SelfEntersWithCounters && spec.rememberedCounters().tapAfter) {
+        scratch.mode = spec.rememberedCounters().tapCheckSvar.isEmpty()
                            ? rules::ReplacementSpec::EnterTapped::Unconditional
                            : rules::ReplacementSpec::EnterTapped::ConditionSVar;
-        scratch.checkSvar = spec.rememberedCounters.tapCheckSvar;
-        scratch.compare = spec.rememberedCounters.tapCompare;
+        scratch.checkSvar = spec.rememberedCounters().tapCheckSvar;
+        scratch.compare = spec.rememberedCounters().tapCompare;
         return &scratch;
     }
     return nullptr;
@@ -2920,8 +2920,8 @@ bool hasSelfVividCounters(const rules::CardFace &face)
     for (const rules::ScriptAbility &r : face.replacements) {
         const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(face, r);
         if (spec.kind == rules::ReplacementSpec::SelfEntersTapped &&
-            spec.enterTapped.mode == rules::ReplacementSpec::EnterTapped::Unconditional &&
-            spec.enterTapped.counterCount > 0) {
+            spec.enterTapped().mode == rules::ReplacementSpec::EnterTapped::Unconditional &&
+            spec.enterTapped().counterCount > 0) {
             return true;
         }
     }
@@ -3439,7 +3439,7 @@ static EffectEnterCopyOutcome effectEnterCopyForSource(Server_Game *game,
         if (spec.kind != rules::ReplacementSpec::EffectEnterCopyLine) {
             continue;
         }
-        const rules::Match matched = matchQuietly(spec.effectEnterCopy.validCard, facts);
+        const rules::Match matched = matchQuietly(spec.effectEnterCopy().validCard, facts);
         if (matched == rules::Match::No) {
             continue;
         }
@@ -4157,7 +4157,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 for (const rules::ScriptAbility &r : holderFace->replacements) {
                     const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*holderFace, r);
                     holdsLine = holdsLine || (spec.kind == rules::ReplacementSpec::RememberedEntersWithCounters &&
-                                              spec.rememberedCounters.battlefieldHeld);
+                                              spec.rememberedCounters().battlefieldHeld);
                 }
                 if (!holdsLine) {
                     continue;
@@ -4205,14 +4205,14 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                             const rules::ReplacementSpec &grantedSpec =
                                 rules::cachedReplacementSpec(*granted.face, granted.ability);
                             if (grantedSpec.kind != rules::ReplacementSpec::RememberedEntersWithCounters ||
-                                !grantedSpec.rememberedCounters.battlefieldHeld) {
+                                !grantedSpec.rememberedCounters().battlefieldHeld) {
                                 continue;
                             }
-                            if (!grantedSpec.rememberedCounters.needsRemembered) {
+                            if (!grantedSpec.rememberedCounters().needsRemembered) {
                                 // A line that cannot apply to this card needs no ability-loss answer.
                                 const rules::CardFacts judged =
                                     holderFactsForLookahead(lookahead, library, controller, holderPlayer, card, holder);
-                                if (grantedSpec.rememberedCounters.validCard.matches(judged) == rules::Match::No) {
+                                if (grantedSpec.rememberedCounters().validCard.matches(judged) == rules::Match::No) {
                                     continue;
                                 }
                             }
@@ -4247,10 +4247,10 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 const rules::ScriptAbility &r = source.lines.at(rIdx);
                 const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*source.face, r);
                 if (spec.kind != rules::ReplacementSpec::RememberedEntersWithCounters ||
-                    spec.rememberedCounters.battlefieldHeld != heldByPermanent) {
+                    spec.rememberedCounters().battlefieldHeld != heldByPermanent) {
                     continue;
                 }
-                const rules::ReplacementSpec::RememberedCounters &read = spec.rememberedCounters;
+                const rules::ReplacementSpec::RememberedCounters &read = spec.rememberedCounters();
                 rules::CardFacts facts =
                     holderFactsForLookahead(lookahead, library, controller, source.controller, card, source.card);
                 if (read.needsRemembered) {
@@ -4365,8 +4365,8 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
         for (int rIdx = 0; rIdx < face->replacements.size(); ++rIdx) {
             const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*face, face->replacements.at(rIdx));
             if (spec.kind == rules::ReplacementSpec::SelfEntersTapped &&
-                spec.enterTapped.mode == rules::ReplacementSpec::EnterTapped::Unconditional &&
-                spec.enterTapped.counterCount > 0) {
+                spec.enterTapped().mode == rules::ReplacementSpec::EnterTapped::Unconditional &&
+                spec.enterTapped().counterCount > 0) {
                 const QString vividKey = QStringLiteral("vividCounters:%1:%2").arg(prof).arg(rIdx);
                 if (plan.usedLines.contains(vividKey)) {
                     continue;
@@ -4383,8 +4383,8 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                                        ges);
                     continue;
                 }
-                effecthandlers::addCounters(ges, controller, table, card, spec.enterTapped.counterType,
-                                            spec.enterTapped.counterCount, {}, undoSteps);
+                effecthandlers::addCounters(ges, controller, table, card, spec.enterTapped().counterType,
+                                            spec.enterTapped().counterCount, {}, undoSteps);
             }
         }
 
@@ -4393,7 +4393,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
         // One SelfEntersWithCounters line, read from @p lineFace's SVars: the entering card's own, or one a battlefield
         // static granted to it (CR 614.12: judged before the card is on the battlefield).
         const auto applySelfCounters = [&](const rules::ReplacementSpec &spec, const rules::CardFace &lineFace) {
-            const rules::ReplacementSpec::RememberedCounters &read = spec.rememberedCounters;
+            const rules::ReplacementSpec::RememberedCounters &read = spec.rememberedCounters();
             if (read.selfProps) {
                 // `Card.Self+kicked` and the like: the line only applies when the entering card has the property.
                 rules::CardFacts selfFacts = lookahead.facts;
@@ -4459,9 +4459,9 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                     effectsupport::makePlanContext(game, library, controller, card, card, &bodyFace.svars, live);
                 outer.ask = [](const PromptSpec &, QStringList &) { return false; };
                 rules::ReplacementSpec tailSpec;
-                tailSpec.runChain = rules::ReplacementSpec::RunChain{
+                tailSpec.setRunChain(rules::ReplacementSpec::RunChain{
                     QStringLiteral("SubAbility"), rules::ScriptAbility::parse(bodyFace.svars.value(read.followUpSvar)),
-                    false};
+                    false});
                 effecthandlers::ReplacementBodyRequest request{outer, card, controller, controller, bodyFace, tailSpec};
                 request.enforceAllowList = false;
                 request.seededRemembered = {card};
@@ -4551,10 +4551,10 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
             rules::ReplacementSpec::EnterDayTime enter;
             if (rIdx < face->replacements.size()) {
                 const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*face, face->replacements.at(rIdx));
-                if (spec.kind != rules::ReplacementSpec::EnterDayTimeLine || !spec.enterDayTime.present) {
+                if (spec.kind != rules::ReplacementSpec::EnterDayTimeLine || !spec.enterDayTime().present) {
                     continue;
                 }
-                enter = spec.enterDayTime;
+                enter = spec.enterDayTime();
             } else {
                 enter = keywordEnter;
             }
@@ -4586,7 +4586,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
         // An enter line that makes the controller lose life as the card enters (Lich: its whole life total).
         for (int rIdx = 0; rIdx < face->replacements.size(); ++rIdx) {
             const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*face, face->replacements.at(rIdx));
-            if (spec.kind != rules::ReplacementSpec::EnterLoseLifeLine || !spec.enterLoseLife.present) {
+            if (spec.kind != rules::ReplacementSpec::EnterLoseLifeLine || !spec.enterLoseLife().present) {
                 continue;
             }
             const QString loseKey = QStringLiteral("enterLoseLife:%1:%2").arg(prof).arg(rIdx);
@@ -4606,7 +4606,7 @@ void EnterBatch::applyNonInteractive(Server_Game *game,
                 continue;
             }
             const int loss =
-                spec.enterLoseLife.allLife ? qMax(0, controller->getLifeTotal()) : spec.enterLoseLife.amount;
+                spec.enterLoseLife().allLife ? qMax(0, controller->getLifeTotal()) : spec.enterLoseLife().amount;
             if (loss > 0 && controller->hasLifeCounter()) {
                 mutators::changeLife(controller, ges, -loss, undoSteps);
             }
@@ -4770,7 +4770,7 @@ std::optional<QString> EnterBatch::plannedManaCost(Server_Game *game,
         for (const rules::ScriptAbility &line : source.lines) {
             const rules::ReplacementSpec &spec = rules::cachedReplacementSpec(*source.face, line);
             if (spec.kind == rules::ReplacementSpec::EffectEnterCopyLine &&
-                matchQuietly(spec.effectEnterCopy.validCard,
+                matchQuietly(spec.effectEnterCopy().validCard,
                              serverrules::factsOf(library, item.card, item.controller == source.controller,
                                                   item.card == source.card)) != rules::Match::No) {
                 return std::nullopt;

@@ -2385,7 +2385,7 @@ TEST(ReplacementClassTest, SelfEnterStateLinesAreSupportedAndOthersAreNot)
     CardFace behold =
         face(moved, "DB$ Tap | Defined$ Self | ETB$ True | UnlessCost$ Behold<1/Jace> | UnlessPayer$ You");
     EXPECT_EQ(ReplacementSpec::parse(behold, behold.replacements[0]).kind, ReplacementSpec::SelfEntersTapped);
-    EXPECT_EQ(ReplacementSpec::parse(behold, behold.replacements[0]).enterTapped.mode,
+    EXPECT_EQ(ReplacementSpec::parse(behold, behold.replacements[0]).enterTapped().mode,
               ReplacementSpec::EnterTapped::UnlessRevealOrControl);
     EXPECT_FALSE(checkSupport(behold).vetoed);
     EXPECT_TRUE(ReplacementSpec::parse(tapped, tapped.replacements[0]).isApplied());

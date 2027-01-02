@@ -33,7 +33,7 @@ ReplacementSpec parse(const CardFace &f)
 
 QString reasonOf(const ReplacementSpec &s)
 {
-    return s.rememberedCounters.followUpReason;
+    return s.rememberedCounters().followUpReason;
 }
 
 bool readAsEnteringCounters(const ReplacementSpec &s)
@@ -66,9 +66,9 @@ TEST(G9EnterFollowUps, OwnLineReflexiveTriggerIsRead)
     const ReplacementSpec s = parse(f);
     EXPECT_EQ(s.kind, ReplacementSpec::SelfEntersWithCounters);
     EXPECT_TRUE(s.isApplied());
-    EXPECT_EQ(s.rememberedCounters.followUpSvar, QStringLiteral("DBTrigger"));
-    EXPECT_EQ(s.rememberedCounters.counterTypes, QStringList{"P1P1"});
-    EXPECT_EQ(s.rememberedCounters.counterNum, 2);
+    EXPECT_EQ(s.rememberedCounters().followUpSvar, QStringLiteral("DBTrigger"));
+    EXPECT_EQ(s.rememberedCounters().counterTypes, QStringList{"P1P1"});
+    EXPECT_EQ(s.rememberedCounters().counterNum, 2);
     EXPECT_EQ(reasonOf(s), QString());
     EXPECT_FALSE(checkSupport(f).vetoed);
 }
@@ -83,8 +83,8 @@ TEST(G9EnterFollowUps, TapThenReflexiveTriggerIsRead)
     svars.insert("DBTap", "DB$ Tap | Defined$ Self | ETB$ True | SubAbility$ DBTrigger");
     const ReplacementSpec s = parse(face(QString(kSelfMoved).replace("Card.Self+escaped", "Card.Self"), svars));
     EXPECT_TRUE(readAsEnteringCounters(s));
-    EXPECT_TRUE(s.rememberedCounters.tapAfter);
-    EXPECT_EQ(s.rememberedCounters.followUpSvar, QStringLiteral("DBTrigger"));
+    EXPECT_TRUE(s.rememberedCounters().tapAfter);
+    EXPECT_EQ(s.rememberedCounters().followUpSvar, QStringLiteral("DBTrigger"));
 }
 
 // A reflexive trigger whose Execute$ names no SVar is not read: the line stays manual.
@@ -92,7 +92,7 @@ TEST(G9EnterFollowUps, ReflexiveTriggerWithMissingExecuteIsRefused)
 {
     const ReplacementSpec s = parse(face(kSelfMoved, reflexBody("DB$ ImmediateTrigger | Execute$ DBNothing")));
     EXPECT_FALSE(readAsEnteringCounters(s));
-    EXPECT_TRUE(s.rememberedCounters.followUpSvar.isEmpty());
+    EXPECT_TRUE(s.rememberedCounters().followUpSvar.isEmpty());
     EXPECT_EQ(reasonOf(s), QStringLiteral("followUp.ImmediateTrigger(svar-missing:DBNothing)"));
 }
 
@@ -135,7 +135,7 @@ TEST(G9EnterFollowUps, OthersLineWithoutFollowUpIsRead)
     const ReplacementSpec s = parse(face(kOthersMoved, svars));
     EXPECT_EQ(s.kind, ReplacementSpec::RememberedEntersWithCounters);
     EXPECT_TRUE(s.isApplied());
-    EXPECT_TRUE(s.rememberedCounters.followUpSvar.isEmpty());
+    EXPECT_TRUE(s.rememberedCounters().followUpSvar.isEmpty());
 }
 
 // ---- The reflexive trigger's keys on the enter path. The enter batch seeds only the entering card as Remembered, so
@@ -270,7 +270,7 @@ TEST(G9EnterFollowUps, ExecuteReadingRememberedThroughAnSvarWithoutRememberObjec
     svars.insert("X", "Remembered$CardPower");
     const ReplacementSpec s = parse(face(kSelfMoved, svars));
     EXPECT_FALSE(readAsEnteringCounters(s));
-    EXPECT_TRUE(s.rememberedCounters.followUpSvar.isEmpty());
+    EXPECT_TRUE(s.rememberedCounters().followUpSvar.isEmpty());
     EXPECT_EQ(reasonOf(s), QStringLiteral("enterFollowUp.ImmediateTrigger.Remembered"));
     // The body's own name for the entering card (`ReplacedCard`) is read as Remembered too.
     svars.insert("DBDrain", "DB$ PutCounter | Defined$ ReplacedCard | CounterType$ CHARGE | CounterNum$ 1");
@@ -287,7 +287,7 @@ TEST(G9EnterFollowUps, ExecuteReadingTriggerCountAmountIsRefused)
     svars.insert("X", "TriggerCount$Amount");
     const ReplacementSpec s = parse(face(kSelfMoved, svars));
     EXPECT_FALSE(readAsEnteringCounters(s));
-    EXPECT_TRUE(s.rememberedCounters.followUpSvar.isEmpty());
+    EXPECT_TRUE(s.rememberedCounters().followUpSvar.isEmpty());
     EXPECT_EQ(reasonOf(s), QStringLiteral("enterFollowUp.ImmediateTrigger.TriggerCount"));
     // With RememberObjects$ Remembered the amount is still not there.
     svars.insert("DBTrigger", "DB$ ImmediateTrigger | Execute$ DBDrain | RememberObjects$ Remembered");
@@ -349,7 +349,7 @@ TEST(G9EnterFollowUps, RefusedLinkDeepInExecuteChainRefusesTheEnter)
     const CardFace f = face(kSelfMoved, svars);
     const ReplacementSpec s = parse(f);
     EXPECT_FALSE(readAsEnteringCounters(s));
-    EXPECT_TRUE(s.rememberedCounters.followUpSvar.isEmpty());
+    EXPECT_TRUE(s.rememberedCounters().followUpSvar.isEmpty());
     EXPECT_TRUE(reasonOf(s).startsWith(QStringLiteral("enterFollowUp.ImmediateTrigger.Execute.Draw(")))
         << reasonOf(s).toStdString();
     EXPECT_TRUE(reasonOf(s).contains(QStringLiteral("NotARealKey"))) << reasonOf(s).toStdString();
@@ -377,7 +377,7 @@ TEST(G9EnterFollowUps, AcceptedDeepExecuteChainIsRead)
     const CardFace f = face(kSelfMoved, svars);
     const ReplacementSpec s = parse(f);
     EXPECT_TRUE(readAsEnteringCounters(s)) << reasonOf(s).toStdString();
-    EXPECT_EQ(s.rememberedCounters.followUpSvar, QStringLiteral("DBTrigger"));
+    EXPECT_EQ(s.rememberedCounters().followUpSvar, QStringLiteral("DBTrigger"));
     EXPECT_EQ(reasonOf(s), QString());
     EXPECT_FALSE(checkSupport(f).vetoed) << checkSupport(f).vetoReasons.join(", ").toStdString();
 }
@@ -397,7 +397,7 @@ TEST(G9EnterFollowUps, CarriedCardPowerInExecuteChainIsRead)
     const ReplacementSpec s = parse(f);
     EXPECT_EQ(reasonOf(s), QString());
     EXPECT_TRUE(readAsEnteringCounters(s));
-    EXPECT_EQ(s.rememberedCounters.followUpSvar, QStringLiteral("DBTrigger"));
+    EXPECT_EQ(s.rememberedCounters().followUpSvar, QStringLiteral("DBTrigger"));
     EXPECT_FALSE(checkSupport(f).vetoed) << checkSupport(f).vetoReasons.join(", ").toStdString();
 }
 

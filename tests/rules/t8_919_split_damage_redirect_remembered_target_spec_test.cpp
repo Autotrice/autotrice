@@ -32,8 +32,8 @@ TEST(SplitDamageRememberedTargetSpec, LineIsAReadSplitRedirect)
     scratch.svars = kSvars;
     const ReplacementSpec spec = ReplacementSpec::parse(scratch, read.line);
     ASSERT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
-    EXPECT_EQ(spec.damageBody.redirectTo, ReplacementSpec::DamageBody::Remembered);
-    EXPECT_EQ(spec.damageBody.split, 1);
+    EXPECT_EQ(spec.damageBody().redirectTo, ReplacementSpec::DamageBody::Remembered);
+    EXPECT_EQ(spec.damageBody().split, 1);
 }
 
 TEST(SplitDamageRememberedTargetSpec, AnyTargetEffectIsSupported)

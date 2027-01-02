@@ -95,7 +95,7 @@ inline int replacedLifeGain(const rules::CardScriptLibrary &library,
         const rules::ScriptAbility &r = *held.line;
         const rules::ReplacementSpec &spec = held.spec;
         if (spec.kind == rules::ReplacementSpec::LifeGainAmountLine) {
-            const rules::ReplacementSpec::LifeGainAmount &gain = spec.lifeGain;
+            const rules::ReplacementSpec::LifeGainAmount &gain = spec.lifeGain();
             // A `You` line is about its holder's gain, an `Opponent` line about anyone else's, and a line
             // with no player filter about every gain.
             if ((gain.you && holder != gainer) || (gain.opponent && holder == gainer)) {
@@ -143,7 +143,7 @@ inline int replacedLifeGain(const rules::CardScriptLibrary &library,
                 // "That player gains no life instead" over the players the Effect remembered (Flames of the Blood
                 // Hand): it stops exactly their gain, and says nothing about anyone else's.
                 if (lineIndex < source.needsRememberedPlayer.size() && source.needsRememberedPlayer[lineIndex] &&
-                    spec.kind == rules::ReplacementSpec::LifeGainAmountLine && spec.lifeGain.prevent) {
+                    spec.kind == rules::ReplacementSpec::LifeGainAmountLine && spec.lifeGain().prevent) {
                     if (gainer && source.rememberedPlayers.contains(gainer->getPlayerId())) {
                         prevented = true;
                     }
@@ -228,16 +228,16 @@ inline int replacedLifeLoss(const rules::CardScriptLibrary &library,
         if (!(spec.events & rules::ReplacementSpec::LifeLossEvent) || spec.isInert()) {
             return;
         }
-        if (spec.kind == rules::ReplacementSpec::LifeReducedLine && spec.lifeReduced.preventAll) {
+        if (spec.kind == rules::ReplacementSpec::LifeReducedLine && spec.lifeReduced().preventAll) {
             const Server_Game *game = loser->getGame();
-            if (holder != loser || (spec.lifeReduced.damageOnly && !isDamage) ||
-                (spec.lifeReduced.monarchOnly &&
+            if (holder != loser || (spec.lifeReduced().damageOnly && !isDamage) ||
+                (spec.lifeReduced().monarchOnly &&
                  (!game || game->getDesignationHolder(Command_SetDesignation::MONARCH) != holder->getPlayerId()))) {
                 return;
             }
             // #1976: a gated line (IsPresent$, CheckSVar$ ...) applies only while its gate holds.
             const rules::Match condition =
-                lifeReplacementCondition(spec.lifeReduced.condition, face, players, holder, card, library);
+                lifeReplacementCondition(spec.lifeReduced().condition, face, players, holder, card, library);
             if (condition == rules::Match::Unknown) {
                 unknown = unknown ? unknown : card;
                 return;
@@ -248,15 +248,15 @@ inline int replacedLifeLoss(const rules::CardScriptLibrary &library,
             prevented = true;
             return;
         }
-        if (spec.kind == rules::ReplacementSpec::LifeReducedLine && spec.lifeReduced.doubles) {
+        if (spec.kind == rules::ReplacementSpec::LifeReducedLine && spec.lifeReduced().doubles) {
             // "If an opponent would lose life during your turn": the holder is not the loser and it is their turn.
             const Server_Game *game = loser->getGame();
             if (holder == loser ||
-                (spec.lifeReduced.yourTurn && (!game || game->turn().getActivePlayer() != holder->getPlayerId()))) {
+                (spec.lifeReduced().yourTurn && (!game || game->turn().getActivePlayer() != holder->getPlayerId()))) {
                 return;
             }
             const rules::Match condition =
-                lifeReplacementCondition(spec.lifeReduced.condition, face, players, holder, card, library);
+                lifeReplacementCondition(spec.lifeReduced().condition, face, players, holder, card, library);
             if (condition == rules::Match::Unknown) {
                 unknown = unknown ? unknown : card;
                 return;
@@ -268,13 +268,13 @@ inline int replacedLifeLoss(const rules::CardScriptLibrary &library,
             return;
         }
         if (spec.kind == rules::ReplacementSpec::LifeReducedLine) {
-            if (holder != loser || (spec.lifeReduced.damageOnly && !isDamage) ||
-                loser->getLifeTotal() < spec.lifeReduced.minLife) {
+            if (holder != loser || (spec.lifeReduced().damageOnly && !isDamage) ||
+                loser->getLifeTotal() < spec.lifeReduced().minLife) {
                 return;
             }
             // IsPresent$ and the like: judged from the line holder's side of the board.
             const rules::Match condition =
-                lifeReplacementCondition(spec.lifeReduced.condition, face, players, holder, card, library);
+                lifeReplacementCondition(spec.lifeReduced().condition, face, players, holder, card, library);
             if (condition == rules::Match::Unknown) {
                 unknown = unknown ? unknown : card;
                 return;
@@ -283,7 +283,7 @@ inline int replacedLifeLoss(const rules::CardScriptLibrary &library,
                 return;
             }
             any = true;
-            floor = qMax(floor, spec.lifeReduced.floor);
+            floor = qMax(floor, spec.lifeReduced().floor);
             return;
         }
         unknown = unknown ? unknown : card;

@@ -355,8 +355,8 @@ protected:
 
     void setBody(const QString &first)
     {
-        spec.runChain =
-            rules::ReplacementSpec::RunChain{QStringLiteral("Body"), rules::ScriptAbility::parse(first), false};
+        spec.setRunChain(
+            rules::ReplacementSpec::RunChain{QStringLiteral("Body"), rules::ScriptAbility::parse(first), false});
     }
 
     /// The request is filled by name: #2054 put lineIndex and more before enforceAllowList, so a positional bool
@@ -828,7 +828,7 @@ TEST_F(ReplacementBodyPlanTest, AnUnansweredQuestionStopsThePlan)
 
 TEST_F(ReplacementBodyPlanTest, ABodyWithoutAChainIsRefused)
 {
-    spec.runChain.reset();
+    spec = rules::ReplacementSpec();
     QList<std::shared_ptr<PlannedEffect>> effects;
     EXPECT_NE(plan(effects), QString());
 }

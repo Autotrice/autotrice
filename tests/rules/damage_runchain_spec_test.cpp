@@ -31,11 +31,11 @@ TEST(DamageRunchainSpecTest, MillEachOpponentIsAppliedAndReadsTheAmount)
     const ReplacementSpec spec = parseLine(kMill, kMillSvars);
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
     EXPECT_TRUE(spec.isApplied());
-    EXPECT_EQ(spec.damageBody.api, ReplacementSpec::DamageBody::Mill);
-    EXPECT_EQ(spec.damageBody.who, ReplacementSpec::DamageBody::Opponents);
-    EXPECT_EQ(spec.damageBody.multiplier, 1);
-    EXPECT_TRUE(spec.damageBody.prevention);
-    EXPECT_TRUE(spec.damageBody.alwaysReplace);
+    EXPECT_EQ(spec.damageBody().api, ReplacementSpec::DamageBody::Mill);
+    EXPECT_EQ(spec.damageBody().who, ReplacementSpec::DamageBody::Opponents);
+    EXPECT_EQ(spec.damageBody().multiplier, 1);
+    EXPECT_TRUE(spec.damageBody().prevention);
+    EXPECT_TRUE(spec.damageBody().alwaysReplace);
 }
 
 TEST(DamageRunchainSpecTest, TwiceTheAmountDoublesIt)
@@ -43,7 +43,7 @@ TEST(DamageRunchainSpecTest, TwiceTheAmountDoublesIt)
     const ReplacementSpec spec = parseLine(kMill, QStringLiteral("SVar:Hit:DB$ Mill | Defined$ Opponent | NumCards$ X\n"
                                                                  "SVar:X:ReplaceCount$DamageAmount/Twice"));
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
-    EXPECT_EQ(spec.damageBody.multiplier, 2);
+    EXPECT_EQ(spec.damageBody().multiplier, 2);
 }
 
 TEST(DamageRunchainSpecTest, GainLifeForTheVictimIsApplied)
@@ -54,9 +54,9 @@ TEST(DamageRunchainSpecTest, GainLifeForTheVictimIsApplied)
                   QStringLiteral("SVar:Hit:DB$ GainLife | Defined$ ReplacedTarget | LifeAmount$ X\n"
                                  "SVar:X:ReplaceCount$DamageAmount"));
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
-    EXPECT_EQ(spec.damageBody.api, ReplacementSpec::DamageBody::GainLife);
-    EXPECT_EQ(spec.damageBody.who, ReplacementSpec::DamageBody::Victim);
-    EXPECT_FALSE(spec.damageBody.alwaysReplace);
+    EXPECT_EQ(spec.damageBody().api, ReplacementSpec::DamageBody::GainLife);
+    EXPECT_EQ(spec.damageBody().who, ReplacementSpec::DamageBody::Victim);
+    EXPECT_FALSE(spec.damageBody().alwaysReplace);
 }
 
 TEST(DamageRunchainSpecTest, UnsupportedBodiesStayUnsupported)
@@ -65,14 +65,14 @@ TEST(DamageRunchainSpecTest, UnsupportedBodiesStayUnsupported)
     const ReplacementSpec fixed =
         parseLine(kMill, QStringLiteral("SVar:Hit:DB$ Mill | Defined$ Opponent | NumCards$ 3"));
     EXPECT_EQ(fixed.kind, ReplacementSpec::DamageBodyLine);
-    EXPECT_EQ(fixed.damageBody.api, ReplacementSpec::DamageBody::Chain);
+    EXPECT_EQ(fixed.damageBody().api, ReplacementSpec::DamageBody::Chain);
     // A body with a further link is a run chain now (t5b): both links are planned in order.
     const ReplacementSpec chained = parseLine(kMill, QStringLiteral("SVar:Hit:DB$ Mill | Defined$ Opponent | "
                                                                     "NumCards$ X | SubAbility$ Next\n"
                                                                     "SVar:X:ReplaceCount$DamageAmount\n"
                                                                     "SVar:Next:DB$ Draw | Defined$ You | NumCards$ 1"));
     EXPECT_EQ(chained.kind, ReplacementSpec::DamageBodyLine);
-    EXPECT_EQ(chained.damageBody.api, ReplacementSpec::DamageBody::Chain);
+    EXPECT_EQ(chained.damageBody().api, ReplacementSpec::DamageBody::Chain);
     // A reflected damage link that names no player the body can read.
     EXPECT_EQ(parseLine(kMill, QStringLiteral("SVar:Hit:DB$ DealDamage | Defined$ Targeted | NumDmg$ X\n"
                                               "SVar:X:ReplaceCount$DamageAmount"))
@@ -88,7 +88,7 @@ TEST(DamageRunchainSpecTest, UnsupportedBodiesStayUnsupported)
     const ReplacementSpec creature =
         parseLine(QStringLiteral("Event$ DamageDone | ValidTarget$ Creature | ReplaceWith$ Hit"), kMillSvars);
     EXPECT_EQ(creature.kind, ReplacementSpec::DamageBodyLine);
-    EXPECT_EQ(creature.damageBody.api, ReplacementSpec::DamageBody::Chain);
+    EXPECT_EQ(creature.damageBody().api, ReplacementSpec::DamageBody::Chain);
     EXPECT_EQ(parseLine(QStringLiteral("Event$ DamageDone | ValidTarget$ Creature.noSuchFilter | ReplaceWith$ Hit"),
                         kMillSvars)
                   .kind,
@@ -103,11 +103,11 @@ TEST(DamageRunchainSpecTest, PutCountersOnTheHolderForTheAmountIsApplied)
                                  "SVar:X:ReplaceCount$DamageAmount"));
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
     EXPECT_TRUE(spec.isApplied());
-    EXPECT_EQ(spec.damageBody.api, ReplacementSpec::DamageBody::PutCounter);
-    EXPECT_EQ(spec.damageBody.counterType, QStringLiteral("DEPLETION"));
-    EXPECT_EQ(spec.damageBody.fixedCount, 0);
-    EXPECT_EQ(spec.damageBody.multiplier, 1);
-    EXPECT_FALSE(spec.damageBody.prevention);
+    EXPECT_EQ(spec.damageBody().api, ReplacementSpec::DamageBody::PutCounter);
+    EXPECT_EQ(spec.damageBody().counterType, QStringLiteral("DEPLETION"));
+    EXPECT_EQ(spec.damageBody().fixedCount, 0);
+    EXPECT_EQ(spec.damageBody().multiplier, 1);
+    EXPECT_FALSE(spec.damageBody().prevention);
 }
 
 TEST(DamageRunchainSpecTest, PutOneCounterPerHitIsApplied)
@@ -117,9 +117,9 @@ TEST(DamageRunchainSpecTest, PutOneCounterPerHitIsApplied)
                                  "PreventionEffect$ True | AlwaysReplace$ True | ExecuteMode$ PerSource"),
                   QStringLiteral("SVar:Hit:DB$ PutCounter | Defined$ Self | CounterType$ INCARNATION | CounterNum$ 1"));
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
-    EXPECT_EQ(spec.damageBody.api, ReplacementSpec::DamageBody::PutCounter);
-    EXPECT_EQ(spec.damageBody.fixedCount, 1);
-    EXPECT_TRUE(spec.damageBody.prevention);
+    EXPECT_EQ(spec.damageBody().api, ReplacementSpec::DamageBody::PutCounter);
+    EXPECT_EQ(spec.damageBody().fixedCount, 1);
+    EXPECT_TRUE(spec.damageBody().prevention);
 }
 
 TEST(DamageRunchainSpecTest, PutCounterUnsupportedForms)
@@ -167,10 +167,10 @@ TEST(DamageRunchainSpecTest, OnceEffectLineWithGainLifeBodyRetiresAndGainsLife)
     EXPECT_TRUE(read.sourceRemembered);
     CardFace face;
     const ReplacementSpec spec = ReplacementSpec::parse(face, read.line);
-    ASSERT_TRUE(spec.prevention.present);
-    EXPECT_TRUE(spec.prevention.supported()) << spec.prevention.reasons.join(",").toStdString();
-    EXPECT_TRUE(spec.prevention.retiresEffect);
-    EXPECT_TRUE(spec.prevention.gainsLife);
+    ASSERT_TRUE(spec.prevention().present);
+    EXPECT_TRUE(spec.prevention().supported()) << spec.prevention().reasons.join(",").toStdString();
+    EXPECT_TRUE(spec.prevention().retiresEffect);
+    EXPECT_TRUE(spec.prevention().gainsLife);
 }
 
 TEST(DamageRunchainSpecTest, OnceEffectLineOtherBodiesStayUnread)
@@ -204,8 +204,8 @@ TEST(DamageRunchainSpecTest, GainsLifeOnAPermanentsOwnLineIsRefused)
 {
     const ReplacementSpec spec = parseLine(
         QStringLiteral("Event$ DamageDone | Prevent$ True | GainsLife$ True | RetiresEffect$ True"), QString());
-    ASSERT_TRUE(spec.prevention.present);
-    EXPECT_FALSE(spec.prevention.permanentSupported());
+    ASSERT_TRUE(spec.prevention().present);
+    EXPECT_FALSE(spec.prevention().permanentSupported());
 }
 
 // S2b: `ReplaceEffect | VarName$ Affected` sends the damage elsewhere; the destination is read from VarValue$.
@@ -236,10 +236,10 @@ TEST(DamageRunchainSpecTest, RedirectBodiesNameWhereTheDamageGoes)
                                .arg(QString::fromLatin1(value), QString::fromLatin1(type)));
         EXPECT_EQ(spec.kind, ReplacementSpec::DamageBodyLine) << value;
         EXPECT_TRUE(spec.isApplied()) << value;
-        ASSERT_TRUE(spec.runChain.has_value()) << value;
-        EXPECT_EQ(spec.damageBody.api, ReplacementSpec::DamageBody::Redirect) << value;
-        EXPECT_EQ(spec.damageBody.redirectTo, expected) << value;
-        EXPECT_EQ(spec.damageBody.split, 0) << value;
+        ASSERT_TRUE(spec.runChain() != nullptr) << value;
+        EXPECT_EQ(spec.damageBody().api, ReplacementSpec::DamageBody::Redirect) << value;
+        EXPECT_EQ(spec.damageBody().redirectTo, expected) << value;
+        EXPECT_EQ(spec.damageBody().split, 0) << value;
     }
 }
 
@@ -250,9 +250,9 @@ TEST(DamageRunchainSpecTest, SplitDamageRedirectsAtMostOne)
                                 "DamageTarget$ Remembered | Amount$ 1"),
                  QStringLiteral("DB$ ReplaceSplitDamage | DamageTarget$ Remembered"));
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageBodyLine);
-    EXPECT_EQ(spec.damageBody.api, ReplacementSpec::DamageBody::Redirect);
-    EXPECT_EQ(spec.damageBody.redirectTo, ReplacementSpec::DamageBody::Remembered);
-    EXPECT_EQ(spec.damageBody.split, 1);
+    EXPECT_EQ(spec.damageBody().api, ReplacementSpec::DamageBody::Redirect);
+    EXPECT_EQ(spec.damageBody().redirectTo, ReplacementSpec::DamageBody::Remembered);
+    EXPECT_EQ(spec.damageBody().split, 1);
 }
 
 TEST(DamageRunchainSpecTest, PlainRedirectToTheHolderStaysWithTheOlderRedirectLine)
@@ -309,7 +309,7 @@ TEST(DamageRunchainSpecTest, DoublingBodyIsAlreadyADamageAmountLine)
                   QStringLiteral("SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
                                  "SVar:X:ReplaceCount$DamageAmount/Twice"));
     EXPECT_EQ(spec.kind, ReplacementSpec::DamageAmountLine);
-    EXPECT_EQ(spec.damageAmount.mode, ReplacementSpec::DamageAmount::Double);
+    EXPECT_EQ(spec.damageAmount().mode, ReplacementSpec::DamageAmount::Double);
 }
 
 // S2b: DmgTwice is one body with many filters. The shapes below are the real cards' filters, split into what the
@@ -339,7 +339,7 @@ TEST(DamageRunchainSpecTest, DoublingBodyReadsEveryBodyForm)
             QStringLiteral("Event$ DamageDone | ActiveZones$ Battlefield | ValidTarget$ You | ReplaceWith$ DmgTwice"),
             svars);
         EXPECT_EQ(spec.kind, ReplacementSpec::DamageAmountLine) << svars.toStdString();
-        EXPECT_EQ(spec.damageAmount.mode, ReplacementSpec::DamageAmount::Double) << svars.toStdString();
+        EXPECT_EQ(spec.damageAmount().mode, ReplacementSpec::DamageAmount::Double) << svars.toStdString();
     }
 }
 
@@ -363,8 +363,8 @@ TEST(DamageRunchainSpecTest, DoublingBodyReadsTheFilterShapesTheServerEvaluates)
         const ReplacementSpec spec = twice(QString::fromLatin1(filters));
         EXPECT_EQ(spec.kind, ReplacementSpec::DamageAmountLine) << filters;
         EXPECT_TRUE(spec.isApplied()) << filters;
-        EXPECT_EQ(spec.damageAmount.mode, ReplacementSpec::DamageAmount::Double) << filters;
-        EXPECT_TRUE(spec.damageAmount.filter.permanentSupported()) << filters;
+        EXPECT_EQ(spec.damageAmount().mode, ReplacementSpec::DamageAmount::Double) << filters;
+        EXPECT_TRUE(spec.damageAmount().filter.permanentSupported()) << filters;
     }
 }
 
@@ -402,7 +402,7 @@ TEST(DamageRunchainSpecTest, DoublingBodyHeldInTheCommandZoneIsRead)
                       QStringLiteral("SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X\n"
                                      "SVar:X:ReplaceCount$DamageAmount/Twice"));
         EXPECT_EQ(spec.kind, ReplacementSpec::DamageAmountLine) << filters;
-        EXPECT_EQ(spec.damageAmount.mode, ReplacementSpec::DamageAmount::Double) << filters;
+        EXPECT_EQ(spec.damageAmount().mode, ReplacementSpec::DamageAmount::Double) << filters;
     }
     // Lines whose ActiveZones name another zone stay out of scope (manual).
     const ReplacementSpec elsewhere =

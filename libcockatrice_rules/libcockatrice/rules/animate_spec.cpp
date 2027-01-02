@@ -839,7 +839,7 @@ void parseReplacements(AnimateSpec &spec, const QString &value, const QMap<QStri
                 damage.value(QStringLiteral("IsCombat")) == QLatin1String("True") &&
                 damage.value(QStringLiteral("Prevent")) == QLatin1String("True") &&
                 read.kind == ReplacementSpec::DamageBodyLine &&
-                read.damageBody.api == ReplacementSpec::DamageBody::Chain && read.bodySupported(face)) {
+                read.damageBody().api == ReplacementSpec::DamageBody::Chain && read.bodySupported(face)) {
                 spec.damageDrawReplacements.append(name);
             } else {
                 refuse(spec, QStringLiteral("grants:Replacements"));

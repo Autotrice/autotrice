@@ -35,22 +35,22 @@ QString line(const QString &source, const QString &target = QStringLiteral("You"
 TEST(ChoosesourcePreventionSpec, ChosenSourceNextOnly)
 {
     const ReplacementSpec spec = parse(line("Card.ChosenCardStrict,Emblem.ChosenCard"), kBody);
-    EXPECT_TRUE(spec.prevention.present);
-    EXPECT_TRUE(spec.prevention.chosenSource);
-    EXPECT_TRUE(spec.prevention.nextOnly);
-    EXPECT_TRUE(spec.prevention.targetYou);
-    EXPECT_FALSE(spec.prevention.anySource);
-    EXPECT_TRUE(spec.prevention.supported()); // the server keeps it as a once-only shield on the chosen source
+    EXPECT_TRUE(spec.prevention().present);
+    EXPECT_TRUE(spec.prevention().chosenSource);
+    EXPECT_TRUE(spec.prevention().nextOnly);
+    EXPECT_TRUE(spec.prevention().targetYou);
+    EXPECT_FALSE(spec.prevention().anySource);
+    EXPECT_TRUE(spec.prevention().supported()); // the server keeps it as a once-only shield on the chosen source
 }
 
 TEST(ChoosesourcePreventionSpec, ColorNarrowing)
 {
     // The narrowing is judged by the server when the shield is made (the choice is restricted, CR 609.7).
     const ReplacementSpec spec = parse(line("Card.ChosenCardStrict+RedSource"), kBody);
-    EXPECT_TRUE(spec.prevention.chosenSource);
-    EXPECT_TRUE(spec.prevention.source.isSupported());
-    EXPECT_TRUE(spec.prevention.narrowsSource);
-    EXPECT_TRUE(spec.prevention.supported());
+    EXPECT_TRUE(spec.prevention().chosenSource);
+    EXPECT_TRUE(spec.prevention().source.isSupported());
+    EXPECT_TRUE(spec.prevention().narrowsSource);
+    EXPECT_TRUE(spec.prevention().supported());
 }
 
 TEST(ChoosesourcePreventionSpec, TypeAndColorWordsAndNonStrictChosenCard)
@@ -60,8 +60,8 @@ TEST(ChoosesourcePreventionSpec, TypeAndColorWordsAndNonStrictChosenCard)
           "Card.ChosenCard+BlueSource", "Card.ChosenCardStrict+BlackSource,Card.ChosenCardStrict+RedSource",
           "Card.ChosenCardStrict+withShadow"}) {
         const ReplacementSpec spec = parse(line(QString::fromLatin1(source)), kBody);
-        EXPECT_TRUE(spec.prevention.supported()) << source;
-        EXPECT_TRUE(spec.prevention.narrowsSource) << source;
+        EXPECT_TRUE(spec.prevention().supported()) << source;
+        EXPECT_TRUE(spec.prevention().narrowsSource) << source;
     }
 }
 
@@ -71,9 +71,9 @@ TEST(ChoosesourcePreventionSpec, UnreadNarrowingStaysManual)
     // source (#2288). They carry those of a sacrificed card only for an ability whose cost recorded it.
     for (const char *ref : {"Remembered", "Sacrificed", "Exiled", "Discarded", "TriggeredCards", "TriggeredAttacker"}) {
         const QString source = QStringLiteral("Card.ChosenCardStrict+SharesColorWith ") + QLatin1String(ref);
-        EXPECT_FALSE(parse(line(source), kBody).prevention.supported()) << ref;
+        EXPECT_FALSE(parse(line(source), kBody).prevention().supported()) << ref;
     }
-    EXPECT_FALSE(parse(line("Emblem.ChosenCard+Red"), kBody).prevention.supported());
+    EXPECT_FALSE(parse(line("Emblem.ChosenCard+Red"), kBody).prevention().supported());
 }
 
 TEST(ChoosesourcePreventionSpec, PlainPreventAllThisTurn)
@@ -82,34 +82,34 @@ TEST(ChoosesourcePreventionSpec, PlainPreventAllThisTurn)
     const QString plain = QStringLiteral(
         "Event$ DamageDone | ValidSource$ Card.ChosenCardStrict,Emblem.ChosenCard | ValidTarget$ You | Prevent$ True");
     const ReplacementSpec spec = parse(plain, QString());
-    EXPECT_TRUE(spec.prevention.chosenSource);
-    EXPECT_FALSE(spec.prevention.nextOnly);
-    EXPECT_TRUE(spec.prevention.supported());
+    EXPECT_TRUE(spec.prevention().chosenSource);
+    EXPECT_FALSE(spec.prevention().nextOnly);
+    EXPECT_TRUE(spec.prevention().supported());
     // No ValidTarget$: the shield is keyed on the source alone and covers any victim (t8-407).
     const QString anyTarget =
         QStringLiteral("Event$ DamageDone | ValidSource$ Card.ChosenCardStrict,Emblem.ChosenCard | Prevent$ True");
-    EXPECT_TRUE(parse(anyTarget, QString()).prevention.supported());
+    EXPECT_TRUE(parse(anyTarget, QString()).prevention().supported());
 }
 
 TEST(ChoosesourcePreventionSpec, OtherTargetStaysManual)
 {
     const ReplacementSpec spec = parse(line("Card.ChosenCardStrict", "Player"), kBody);
-    EXPECT_TRUE(spec.prevention.chosenSource);
-    EXPECT_FALSE(spec.prevention.supported());
+    EXPECT_TRUE(spec.prevention().chosenSource);
+    EXPECT_FALSE(spec.prevention().supported());
 }
 
 TEST(ChoosesourcePreventionSpec, OtherBodyIsNotRead)
 {
     const ReplacementSpec spec = parse(line("Card.ChosenCardStrict"), QStringLiteral("DB$ GainLife | LifeAmount$ 1"));
-    EXPECT_FALSE(spec.prevention.chosenSource);
-    EXPECT_FALSE(spec.prevention.nextOnly);
+    EXPECT_FALSE(spec.prevention().chosenSource);
+    EXPECT_FALSE(spec.prevention().nextOnly);
 }
 
 TEST(ChoosesourcePreventionSpec, OrdinarySourceIsNotChosen)
 {
     const ReplacementSpec spec = parse(line("Creature.Red"), kBody);
-    EXPECT_FALSE(spec.prevention.chosenSource);
-    EXPECT_FALSE(spec.prevention.nextOnly);
+    EXPECT_FALSE(spec.prevention().chosenSource);
+    EXPECT_FALSE(spec.prevention().nextOnly);
 }
 
 namespace
@@ -176,9 +176,9 @@ TEST(EffectOnceShieldSpec, ChosenSourceNoVictimIsRead)
     CardFace face;
     face.svars.insert("ExileEffect", kTail);
     const ReplacementSpec parsed = ReplacementSpec::parse(face, read.line);
-    EXPECT_TRUE(parsed.prevention.chosenSource);
-    EXPECT_TRUE(parsed.prevention.nextOnly) << "the rewritten line must still be a once-only shield";
-    EXPECT_TRUE(parsed.prevention.supported());
+    EXPECT_TRUE(parsed.prevention().chosenSource);
+    EXPECT_TRUE(parsed.prevention().nextOnly) << "the rewritten line must still be a once-only shield";
+    EXPECT_TRUE(parsed.prevention().supported());
 }
 
 TEST(EffectOnceShieldSpec, ChosenSourceImprintedCardVictim)
@@ -226,10 +226,10 @@ TEST(EffectOnceShieldSpec, NonChosenOncePreventionReadsHeldSets)
     CardFace face;
     face.svars.insert("ExileEffect", kTail);
     const ReplacementSpec parsed = ReplacementSpec::parse(face, read.line);
-    EXPECT_TRUE(parsed.prevention.supported());
-    EXPECT_FALSE(parsed.prevention.chosenSource);
-    EXPECT_TRUE(parsed.prevention.retiresEffect);
-    EXPECT_TRUE(parsed.prevention.targetYou);
+    EXPECT_TRUE(parsed.prevention().supported());
+    EXPECT_FALSE(parsed.prevention().chosenSource);
+    EXPECT_TRUE(parsed.prevention().retiresEffect);
+    EXPECT_TRUE(parsed.prevention().targetYou);
 }
 
 TEST(EffectOnceShieldSpec, ChosenTypeSourceStaysRefused)
@@ -276,6 +276,6 @@ TEST(ChoosesourcePreventionSpec, SelfExileOnlyChainIsRefusedAndSingleStepBodyIsA
         QStringLiteral("Event$ DamageDone | ValidTarget$ You | Prevent$ True | ReplaceWith$ Body | Description$ x"),
         QStringLiteral("DB$ GainLife | Defined$ You | LifeAmount$ 1"));
     EXPECT_TRUE(mixed.bodySupported(mixedFace));
-    EXPECT_EQ(mixed.damageBody.api, ReplacementSpec::DamageBody::Chain);
-    EXPECT_TRUE(mixed.damageBody.prevention);
+    EXPECT_EQ(mixed.damageBody().api, ReplacementSpec::DamageBody::Chain);
+    EXPECT_TRUE(mixed.damageBody().prevention);
 }

@@ -545,10 +545,10 @@ bool effectPreventsDamage(Server_Game *game,
         for (int i = 0; i < entry.lines.size(); ++i) {
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, entry.lines[i]);
             if (!heldSetsHold(entry, i, source, sourceControllerId, victimCard, victim) ||
-                !spec.prevention.supported() ||
-                !spec.prevention.redirectTo.isEmpty() || // RX3: sends the damage on (damageRedirect), prevents none
+                !spec.prevention().supported() ||
+                !spec.prevention().redirectTo.isEmpty() || // RX3: sends the damage on (damageRedirect), prevents none
                 // S5a: an Effect's line reads `Self` / `EffectSource` against its source card.
-                !lineHits(spec.prevention, entry.card, entry.controller->getPlayerId(), entry.chosenColor,
+                !lineHits(spec.prevention(), entry.card, entry.controller->getPlayerId(), entry.chosenColor,
                           entry.chosenName)) {
                 continue;
             }
@@ -583,17 +583,17 @@ bool effectPreventsDamage(Server_Game *game,
             for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
                 if (spec.kind != rules::ReplacementSpec::DamagePrevention ||
-                    !lineHits(spec.prevention, holder, holderPlayer->getPlayerId())) {
+                    !lineHits(spec.prevention(), holder, holderPlayer->getPlayerId())) {
                     continue;
                 }
                 // IsPresent$ / CheckSVar$ gate ("as long as you control another creature"): read from the holder's
                 // side, after the cheap filters. An undecidable gate does not prevent (the damage is dealt).
-                if (spec.prevention.condition.conditional) {
+                if (spec.prevention().condition.conditional) {
                     const QList<Server_Player *> live = serverrules::livePlayers(game);
                     const std::shared_ptr<const rules::BoardView> board = serverrules::buildBoardSharedForGame(
                         game, live, library, holderPlayer, holder, serverrules::anyTypeChangingStatic(live, library));
-                    if (spec.prevention.condition.evaluate(spec.prevention.condition.measure(*board, face->svars)) !=
-                        rules::Match::Yes) {
+                    if (spec.prevention().condition.evaluate(
+                            spec.prevention().condition.measure(*board, face->svars)) != rules::Match::Yes) {
                         continue;
                     }
                 }
@@ -657,10 +657,10 @@ DamageTokenPrevention tokenPreventionLine(Server_Game *game,
     for (const serverrules::EffectReplacementSource &entry : serverrules::effectReplacementSources(game, library)) {
         for (int i = 0; i < entry.lines.size(); ++i) {
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, entry.lines[i]);
-            if (spec.prevention.tokenScript.isEmpty() || !spec.prevention.supported() ||
+            if (spec.prevention().tokenScript.isEmpty() || !spec.prevention().supported() ||
                 !heldSetsHold(entry, i, source, sourceControllerId, victimCard, victim) ||
                 // S5a: an Effect's line reads `Self` / `EffectSource` against its source card.
-                !damageLineHits(library, spec.prevention, entry.card, entry.controller->getPlayerId(), source,
+                !damageLineHits(library, spec.prevention(), entry.card, entry.controller->getPlayerId(), source,
                                 sourceControllerId, victim, victimCard, true, amount, game->turn().getActivePlayer(),
                                 game->getCombat(), entry.chosenColor, entry.chosenName)) {
                 continue;
@@ -668,8 +668,8 @@ DamageTokenPrevention tokenPreventionLine(Server_Game *game,
             if (line) {
                 *line = entry.card;
             }
-            return {entry.controller, spec.prevention.tokenScript, entry.card->getName(),
-                    spec.prevention.retiresEffect ? entry.effectId : -1};
+            return {entry.controller, spec.prevention().tokenScript, entry.card->getName(),
+                    spec.prevention().retiresEffect ? entry.effectId : -1};
         }
     }
     return {};
@@ -714,8 +714,8 @@ const Server_Card *unreadPreventionExtra(Server_Game *game,
     for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
         const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
         if (!preventsIntoCounters(spec, line) || !countersEvenIfUnpreventable(line) ||
-            spec.damageAmount.counterType != QLatin1String("+1/+1") ||
-            !damageLineHits(library, spec.damageAmount.filter, victimCard, victim->getPlayerId(), source,
+            spec.damageAmount().counterType != QLatin1String("+1/+1") ||
+            !damageLineHits(library, spec.damageAmount().filter, victimCard, victim->getPlayerId(), source,
                             sourceControllerId, victim, victimCard, true, amount, game->turn().getActivePlayer(),
                             game->getCombat())) {
             continue;
@@ -834,28 +834,28 @@ int replacedDamageAmount(Server_Game *game,
     const auto applyLine = [&](const rules::CardFace &lineFace, const Server_Card *holder, Server_Player *holderPlayer,
                                const rules::ScriptAbility &line, const rules::ReplacementSpec &spec,
                                std::optional<int> chosenNumber = std::nullopt) {
-        int lineAmount = spec.damageAmount.amount;
-        if (spec.damageAmount.filter.condition.conditional || !spec.damageAmount.amountVar.isEmpty()) {
+        int lineAmount = spec.damageAmount().amount;
+        if (spec.damageAmount().filter.condition.conditional || !spec.damageAmount().amountVar.isEmpty()) {
             const QList<Server_Player *> live = serverrules::livePlayers(game);
             rules::BoardView board = serverrules::buildBoard(live, library, holderPlayer, holder,
                                                              serverrules::anyTypeChangingStatic(live, library));
             board.yourTurn = game->turn().getActivePlayer() == holderPlayer->getPlayerId();
             board.chosenNumber =
                 chosenNumber; // an Effect's `SetChosenNumber$`, read by `Plus.Y` with Y:Count$ChosenNumber
-            const rules::StaticCondition &gate = spec.damageAmount.filter.condition;
+            const rules::StaticCondition &gate = spec.damageAmount().filter.condition;
             if (gate.conditional && gate.evaluate(gate.measure(board, lineFace.svars)) != rules::Match::Yes) {
                 return;
             }
-            if (!spec.damageAmount.amountVar.isEmpty()) {
+            if (!spec.damageAmount().amountVar.isEmpty()) {
                 const std::optional<int> counted =
-                    rules::CountExpr::parseAmount(spec.damageAmount.amountVar, lineFace.svars).evaluate(board);
+                    rules::CountExpr::parseAmount(spec.damageAmount().amountVar, lineFace.svars).evaluate(board);
                 if (!counted) {
                     return;
                 }
                 lineAmount = qMax(0, *counted);
             }
         }
-        switch (spec.damageAmount.mode) {
+        switch (spec.damageAmount().mode) {
             case rules::ReplacementSpec::DamageAmount::PreventN:
                 preventN += lineAmount;
                 preventBy = holder->getName();
@@ -870,7 +870,7 @@ int replacedDamageAmount(Server_Game *game,
                 chain.append({PlusStep, lineAmount, {}});
                 break;
             case rules::ReplacementSpec::DamageAmount::Minus:
-                chain.append({MinusStep, spec.damageAmount.amount, {}});
+                chain.append({MinusStep, spec.damageAmount().amount, {}});
                 break;
             case rules::ReplacementSpec::DamageAmount::HalfUp:
                 chain.append({HalfStep, 0, holder->getName()});
@@ -886,19 +886,19 @@ int replacedDamageAmount(Server_Game *game,
                 chain.append({SetStep, lineAmount, {}});
                 break;
             case rules::ReplacementSpec::DamageAmount::PreventAllButN:
-                chain.append({AllButStep, spec.damageAmount.amount, holder->getName()});
+                chain.append({AllButStep, spec.damageAmount().amount, holder->getName()});
                 break;
             case rules::ReplacementSpec::DamageAmount::ToCounters: {
                 const bool keepsDamage = unpreventable && preventsIntoCounters(spec, line);
                 // A card's duplicate line is the same replacement effect (Test Twin Venom), so it applies once.
                 const bool duplicate =
                     std::any_of(counterLines.cbegin(), counterLines.cend(), [&](const CounterLine &line0) {
-                        return line0.holder == holder && line0.type == spec.damageAmount.counterType &&
-                               line0.fixed == spec.damageAmount.counterAmount && line0.keepsDamage == keepsDamage;
+                        return line0.holder == holder && line0.type == spec.damageAmount().counterType &&
+                               line0.fixed == spec.damageAmount().counterAmount && line0.keepsDamage == keepsDamage;
                     });
                 if (!duplicate) {
                     counterLines.append(
-                        {holder, spec.damageAmount.counterType, spec.damageAmount.counterAmount, keepsDamage});
+                        {holder, spec.damageAmount().counterType, spec.damageAmount().counterAmount, keepsDamage});
                 }
                 break;
             }
@@ -940,9 +940,9 @@ int replacedDamageAmount(Server_Game *game,
                     }
                     const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
                     if (spec.kind == rules::ReplacementSpec::DamageAmountLine &&
-                        spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::ToCounters &&
-                        (!counters || !victimCard || (spec.damageAmount.countersOnHolder && holder != victimCard) ||
-                         (spec.damageAmount.filter.anyTarget && holder != victimCard))) {
+                        spec.damageAmount().mode == rules::ReplacementSpec::DamageAmount::ToCounters &&
+                        (!counters || !victimCard || (spec.damageAmount().countersOnHolder && holder != victimCard) ||
+                         (spec.damageAmount().filter.anyTarget && holder != victimCard))) {
                         // The counters go on the damaged card (or on the holder when it is the damaged one); only a
                         // caller that puts them takes these lines.
                         continue;
@@ -950,17 +950,17 @@ int replacedDamageAmount(Server_Game *game,
                     if (unpreventable &&
                         ((preventsIntoCounters(spec, line) && !countersEvenIfUnpreventable(line)) ||
                          (spec.kind == rules::ReplacementSpec::DamageAmountLine &&
-                          (spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::PreventN ||
-                           spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::HalfUp ||
-                           spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::HalfDown ||
-                           spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::PreventAllButN)))) {
+                          (spec.damageAmount().mode == rules::ReplacementSpec::DamageAmount::PreventN ||
+                           spec.damageAmount().mode == rules::ReplacementSpec::DamageAmount::HalfUp ||
+                           spec.damageAmount().mode == rules::ReplacementSpec::DamageAmount::HalfDown ||
+                           spec.damageAmount().mode == rules::ReplacementSpec::DamageAmount::PreventAllButN)))) {
                         continue;
                     }
                     // t8-588: a once-only line belongs to an Effect (it retires it); a permanent's copy never applies.
                     if (spec.kind != rules::ReplacementSpec::DamageAmountLine ||
-                        spec.damageAmount.filter.retiresEffect ||
-                        !damageLineHits(library, spec.damageAmount.filter, holder, holderPlayer->getPlayerId(), source,
-                                        sourceControllerId, victim, victimCard, combat, amount,
+                        spec.damageAmount().filter.retiresEffect ||
+                        !damageLineHits(library, spec.damageAmount().filter, holder, holderPlayer->getPlayerId(),
+                                        source, sourceControllerId, victim, victimCard, combat, amount,
                                         game->turn().getActivePlayer(), game->getCombat())) {
                         continue;
                     }
@@ -975,24 +975,25 @@ int replacedDamageAmount(Server_Game *game,
         for (int i = 0; i < entry.lines.size(); ++i) {
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, entry.lines[i]);
             if (spec.kind != rules::ReplacementSpec::DamageAmountLine ||
-                (spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::ToCounters &&
-                 (!counters || !victimCard || (spec.damageAmount.countersOnHolder && entry.card != victimCard) ||
-                  (spec.damageAmount.filter.anyTarget && entry.card != victimCard))) ||
+                (spec.damageAmount().mode == rules::ReplacementSpec::DamageAmount::ToCounters &&
+                 (!counters || !victimCard || (spec.damageAmount().countersOnHolder && entry.card != victimCard) ||
+                  (spec.damageAmount().filter.anyTarget && entry.card != victimCard))) ||
                 (unpreventable &&
                  (preventsIntoCounters(spec, entry.lines[i]) && !countersEvenIfUnpreventable(entry.lines[i]))) ||
-                (unpreventable && (spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::PreventN ||
-                                   spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::HalfUp ||
-                                   spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::HalfDown ||
-                                   spec.damageAmount.mode == rules::ReplacementSpec::DamageAmount::PreventAllButN)) ||
+                (unpreventable && (spec.damageAmount().mode == rules::ReplacementSpec::DamageAmount::PreventN ||
+                                   spec.damageAmount().mode == rules::ReplacementSpec::DamageAmount::HalfUp ||
+                                   spec.damageAmount().mode == rules::ReplacementSpec::DamageAmount::HalfDown ||
+                                   spec.damageAmount().mode == rules::ReplacementSpec::DamageAmount::PreventAllButN)) ||
                 !heldSetsHold(entry, i, source, sourceControllerId, victimCard, victim) ||
-                !damageLineHits(library, spec.damageAmount.filter, entry.card, entry.controller->getPlayerId(), source,
-                                sourceControllerId, victim, victimCard, combat, amount, game->turn().getActivePlayer(),
-                                game->getCombat(), entry.chosenColor, entry.chosenName)) {
+                !damageLineHits(library, spec.damageAmount().filter, entry.card, entry.controller->getPlayerId(),
+                                source, sourceControllerId, victim, victimCard, combat, amount,
+                                game->turn().getActivePlayer(), game->getCombat(), entry.chosenColor,
+                                entry.chosenName)) {
                 continue;
             }
             // t8-588: a once-only amount line (Desperate Gambit) changes one damage event; the caller that passes
             // @p retire uses the Effect up, and an Effect already listed there is spent.
-            if (retire && spec.damageAmount.filter.retiresEffect) {
+            if (retire && spec.damageAmount().filter.retiresEffect) {
                 if (retire->contains(entry.effectId)) {
                     continue;
                 }
@@ -1305,13 +1306,13 @@ DamageRedirect damageRedirect(Server_Game *game,
         for (int i = 0; i < entry.lines.size(); ++i) {
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, entry.lines[i]);
             // t8-831: a chosen-source line is a shield (ChosenSourceShieldEffect), applied by usePreventShields.
-            if (spec.prevention.redirectTo.isEmpty() || spec.prevention.chosenSource || !spec.prevention.supported() ||
-                spent.contains(entry.effectId)) {
+            if (spec.prevention().redirectTo.isEmpty() || spec.prevention().chosenSource ||
+                !spec.prevention().supported() || spent.contains(entry.effectId)) {
                 continue;
             }
             if (!heldSetsHold(entry, i, source, sourceControllerId, victimCard, victim) ||
                 // S5a: an Effect's line reads `Self` / `EffectSource` against its source card.
-                !damageLineHits(library, spec.prevention, entry.card, entry.controller->getPlayerId(), source,
+                !damageLineHits(library, spec.prevention(), entry.card, entry.controller->getPlayerId(), source,
                                 sourceControllerId, victim, victimCard, combat, amount, game->turn().getActivePlayer(),
                                 game->getCombat(), entry.chosenColor, entry.chosenName)) {
                 continue;
@@ -1322,8 +1323,9 @@ DamageRedirect damageRedirect(Server_Game *game,
             out.name = effectName;
             out.holder = nullptr;
             out.holderController = nullptr;
-            out.player = spec.prevention.redirectTo == QLatin1String("You") ? entry.controller
-                                                                            : findLivePlayer(game, sourceControllerId);
+            out.player = spec.prevention().redirectTo == QLatin1String("You")
+                             ? entry.controller
+                             : findLivePlayer(game, sourceControllerId);
             if (!out.player) {
                 out = {};
                 refuse(nullptr, QStringLiteral("%1 redirects this damage and the server can't tell to whom; "
@@ -1343,13 +1345,13 @@ DamageRedirect damageRedirect(Server_Game *game,
             for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
                 // t6-repl-dmg-redirect: "as long as CARDNAME is untapped": the gate is measured from the holder.
-                const rules::StaticCondition &gate = spec.damageRedirect.filter.condition;
+                const rules::StaticCondition &gate = spec.damageRedirect().filter.condition;
                 if (gate.conditional && serverrules::gateConditionHolds(game, library, gate, *face, holderPlayer,
                                                                         holder) != rules::Match::Yes) {
                     continue;
                 }
                 if (spec.kind != rules::ReplacementSpec::DamageRedirectLine ||
-                    !damageLineHits(library, spec.damageRedirect.filter, holder, holderPlayer->getPlayerId(), source,
+                    !damageLineHits(library, spec.damageRedirect().filter, holder, holderPlayer->getPlayerId(), source,
                                     sourceControllerId, victim, victimCard, combat, amount,
                                     game->turn().getActivePlayer(), game->getCombat())) {
                     continue;
@@ -1465,13 +1467,13 @@ DamageBodyHit damageBody(Server_Game *game,
             for (const rules::ScriptAbility &line : face ? face->replacements : QList<rules::ScriptAbility>()) {
                 const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*face, line);
                 // t6-repl-dmg-redirect: a permanent's own line may be gated ("while equipped"): measure it here.
-                const rules::StaticCondition &gate = spec.damageBody.filter.condition;
+                const rules::StaticCondition &gate = spec.damageBody().filter.condition;
                 if (gate.conditional && serverrules::gateConditionHolds(game, library, gate, *face, holderPlayer,
                                                                         holder) != rules::Match::Yes) {
                     continue;
                 }
                 if (spec.kind != rules::ReplacementSpec::DamageBodyLine ||
-                    !damageLineHits(library, spec.damageBody.filter, holder, holderPlayer->getPlayerId(), source,
+                    !damageLineHits(library, spec.damageBody().filter, holder, holderPlayer->getPlayerId(), source,
                                     sourceControllerId, victim, victimCard, combat, amount,
                                     game->turn().getActivePlayer(), game->getCombat())) {
                     continue;
@@ -1479,7 +1481,7 @@ DamageBodyHit damageBody(Server_Game *game,
                 ++hits;
                 out.holder = holder;
                 out.holderController = holderPlayer;
-                out.body = spec.damageBody;
+                out.body = spec.damageBody();
                 out.spec = spec;
                 out.effectId = -1;
             }
@@ -1515,7 +1517,7 @@ DamageBodyHit damageBody(Server_Game *game,
                 const rules::ReplacementSpec spec =
                     rules::cachedReplacementSpec(grantor, rules::ScriptAbility::parse(grantor.svars.value(name)));
                 if (spec.kind != rules::ReplacementSpec::DamageBodyLine ||
-                    !damageLineHits(library, spec.damageBody.filter, holder, holderPlayer->getPlayerId(), source,
+                    !damageLineHits(library, spec.damageBody().filter, holder, holderPlayer->getPlayerId(), source,
                                     sourceControllerId, victim, victimCard, combat, amount,
                                     game->turn().getActivePlayer(), game->getCombat())) {
                     continue;
@@ -1529,7 +1531,7 @@ DamageBodyHit damageBody(Server_Game *game,
                 ++hits;
                 out.holder = holder;
                 out.holderController = holderPlayer;
-                out.body = spec.damageBody;
+                out.body = spec.damageBody();
                 out.spec = spec;
                 out.effectId = -1;
             }
@@ -1546,24 +1548,24 @@ DamageBodyHit damageBody(Server_Game *game,
             const rules::ReplacementSpec spec = rules::cachedReplacementSpec(*entry.face, entry.lines[i]);
             const auto &[bySource, byTarget] = entry.needsRemembered[i];
             const bool inSlice =
-                (spec.damageBody.api == rules::ReplacementSpec::DamageBody::Redirect &&
+                (spec.damageBody().api == rules::ReplacementSpec::DamageBody::Redirect &&
                  (bySource || byTarget ||
-                  spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::Remembered ||
+                  spec.damageBody().redirectTo == rules::ReplacementSpec::DamageBody::Remembered ||
                   // t8-627: a redirect to the Effect's card or its controller
-                  spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::Holder ||
-                  spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::Controller)) ||
+                  spec.damageBody().redirectTo == rules::ReplacementSpec::DamageBody::Holder ||
+                  spec.damageBody().redirectTo == rules::ReplacementSpec::DamageBody::Controller)) ||
                 // t8-483: an Effect-held run chain the damage chain planner can run (Soul Echo's "remove an echo
                 // counter instead") is planned like a permanent's, with the Effect's card as its source.
-                (spec.damageBody.api == rules::ReplacementSpec::DamageBody::Chain && spec.bodySupported(*entry.face));
+                (spec.damageBody().api == rules::ReplacementSpec::DamageBody::Chain && spec.bodySupported(*entry.face));
             // CR 614.9: a redirect to the Effect's own card has nowhere to send the damage once that permanent has
             // left the battlefield (Kjeldoran Royal Guard dies): the line is skipped and the damage is dealt normally.
-            const bool holderGone = spec.damageBody.api == rules::ReplacementSpec::DamageBody::Redirect &&
-                                    spec.damageBody.redirectTo == rules::ReplacementSpec::DamageBody::Holder &&
+            const bool holderGone = spec.damageBody().api == rules::ReplacementSpec::DamageBody::Redirect &&
+                                    spec.damageBody().redirectTo == rules::ReplacementSpec::DamageBody::Holder &&
                                     (!entry.card || !entry.card->getZone() ||
                                      entry.card->getZone()->getName() != QLatin1String(ZoneNames::TABLE));
             if (spec.kind != rules::ReplacementSpec::DamageBodyLine || !inSlice || holderGone ||
                 !heldSetsHold(entry, i, source, sourceControllerId, victimCard, victim) ||
-                !damageLineHits(library, spec.damageBody.filter, entry.card, entry.controller->getPlayerId(), source,
+                !damageLineHits(library, spec.damageBody().filter, entry.card, entry.controller->getPlayerId(), source,
                                 sourceControllerId, victim, victimCard, combat, amount, game->turn().getActivePlayer(),
                                 game->getCombat(), entry.chosenColor, entry.chosenName)) {
                 continue;
@@ -1571,7 +1573,7 @@ DamageBodyHit damageBody(Server_Game *game,
             ++hits;
             out.holder = const_cast<Server_Card *>(entry.card);
             out.holderController = entry.controller;
-            out.body = spec.damageBody;
+            out.body = spec.damageBody();
             out.spec = spec;
             for (const Server_Card *card : entry.remembered) {
                 out.rememberedCards.append(const_cast<Server_Card *>(card));

@@ -1163,8 +1163,9 @@ EtbChooseSpec EtbChooseSpec::parse(const CardFace &face)
     // T5B: an `R:Event$ Moved ... Layer$ Copy | ReplaceWith$ <GenericChoice of self-Clone forms>` line.
     for (const ScriptAbility &r : face.replacements) {
         const ReplacementSpec spec = ReplacementSpec::parse(face, r);
-        const bool payLife = spec.enterPrompt.kind == ReplacementSpec::EnterPrompt::Kind::PayLife;
-        if (!payLife && spec.enterPrompt.kind != ReplacementSpec::EnterPrompt::Kind::Choice) {
+        const ReplacementSpec::EnterPrompt &prompt = spec.enterPrompt();
+        const bool payLife = prompt.kind == ReplacementSpec::EnterPrompt::Kind::PayLife;
+        if (!payLife && prompt.kind != ReplacementSpec::EnterPrompt::Kind::Choice) {
             continue;
         }
         const QString text = r.param(QStringLiteral("Description")).trimmed();
@@ -1175,29 +1176,29 @@ EtbChooseSpec EtbChooseSpec::parse(const CardFace &face)
         out.description = text;
         if (payLife) {
             out.present = true;
-            out.svar = spec.enterPrompt.svar;
+            out.svar = prompt.svar;
             out.link = ScriptAbility::parse(face.svars.value(out.svar));
             out.numberChoice = true;
             out.payLife = true;
-            out.payLifeMax = spec.enterPrompt.payLifeMax;
+            out.payLifeMax = prompt.payLifeMax;
             out.number.min = 0;
             out.number.max = ChooseNumberSpec::kMaxFree; // the server lowers it to what may be paid
             out.number.unbounded = true;
-            out.unsupported.append(spec.enterPrompt.reasons);
+            out.unsupported.append(prompt.reasons);
             continue;
         }
         out.present = true;
-        out.svar = spec.enterPrompt.svar;
+        out.svar = prompt.svar;
         out.link = ScriptAbility::parse(face.svars.value(out.svar));
-        if (spec.enterPrompt.choosePlayer) {
+        if (prompt.choosePlayer) {
             // The same pick `K:ETBReplacement` asks: the opponents (or everyone) answer to the controller.
             out.playerChoice = true;
             out.opponentsOnly = PlayerSpec::parse(rules::ChooseLinkSpec(out.link).choices()).isOpponentsOnly();
         }
-        out.branchSvars = spec.enterPrompt.choices;
-        out.coinFlip = spec.enterPrompt.coinFlip;
-        out.sacrificeAll = spec.enterPrompt.sacrificeAll;
-        out.unsupported.append(spec.enterPrompt.reasons);
+        out.branchSvars = prompt.choices;
+        out.coinFlip = prompt.coinFlip;
+        out.sacrificeAll = prompt.sacrificeAll;
+        out.unsupported.append(prompt.reasons);
     }
     return out;
 }

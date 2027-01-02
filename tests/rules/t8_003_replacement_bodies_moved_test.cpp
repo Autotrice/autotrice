@@ -32,7 +32,7 @@ QString why(const ReplacementSpec &s)
 {
     return QStringLiteral("kind=%1 label=%2 moveBody=%3")
         .arg(int(s.kind))
-        .arg(s.label, s.moveBody.reasons.join(QLatin1Char(',')));
+        .arg(s.label, s.moveBody().reasons.join(QLatin1Char(',')));
 }
 } // namespace
 
@@ -45,11 +45,11 @@ TEST(T8_003ReplacementBodiesMoved, ExileWithCountersIsApplied)
                   "DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | Defined$ ReplacedCard | "
                   "WithCountersType$ EGG | WithCountersAmount$ 3");
     EXPECT_EQ(p.spec.kind, ReplacementSpec::MoveBodyLine) << why(p.spec).toStdString();
-    EXPECT_TRUE(p.spec.moveBody.supported()) << why(p.spec).toStdString();
-    EXPECT_EQ(p.spec.moveBody.newDestination, "Exile");
-    EXPECT_EQ(p.spec.moveBody.counterType, "EGG");
-    EXPECT_EQ(p.spec.moveBody.counterAmount, 3);
-    EXPECT_TRUE(p.spec.moveBody.hasFollowUp());
+    EXPECT_TRUE(p.spec.moveBody().supported()) << why(p.spec).toStdString();
+    EXPECT_EQ(p.spec.moveBody().newDestination, "Exile");
+    EXPECT_EQ(p.spec.moveBody().counterType, "EGG");
+    EXPECT_EQ(p.spec.moveBody().counterAmount, 3);
+    EXPECT_TRUE(p.spec.moveBody().hasFollowUp());
 }
 
 TEST(T8_003ReplacementBodiesMoved, ExileWithCountersDefaultsToOne)
@@ -61,8 +61,8 @@ TEST(T8_003ReplacementBodiesMoved, ExileWithCountersDefaultsToOne)
                   "DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard | "
                   "WithCountersType$ VOID");
     EXPECT_EQ(p.spec.kind, ReplacementSpec::MoveBodyLine) << why(p.spec).toStdString();
-    EXPECT_EQ(p.spec.moveBody.counterType, "VOID");
-    EXPECT_EQ(p.spec.moveBody.counterAmount, 1);
+    EXPECT_EQ(p.spec.moveBody().counterType, "VOID");
+    EXPECT_EQ(p.spec.moveBody().counterAmount, 1);
 }
 
 TEST(T8_003ReplacementBodiesMoved, CounterTypeFromTheSourceStaysManual)
@@ -85,7 +85,7 @@ TEST(T8_003ReplacementBodiesMoved, CounterAmountExpressionStaysManual)
                   "DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | Defined$ ReplacedCard | "
                   "WithCountersType$ P1P1 | WithCountersAmount$ X");
     EXPECT_NE(p.spec.kind, ReplacementSpec::MoveBodyLine) << why(p.spec).toStdString();
-    EXPECT_FALSE(p.spec.moveBody.reasons.isEmpty()) << why(p.spec).toStdString();
+    EXPECT_FALSE(p.spec.moveBody().reasons.isEmpty()) << why(p.spec).toStdString();
 }
 
 TEST(T8_003ReplacementBodiesMoved, CounterAmountWithoutTypeStaysManual)
@@ -97,5 +97,5 @@ TEST(T8_003ReplacementBodiesMoved, CounterAmountWithoutTypeStaysManual)
                   "DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | Defined$ ReplacedCard | "
                   "WithCountersAmount$ 2");
     EXPECT_NE(p.spec.kind, ReplacementSpec::MoveBodyLine) << why(p.spec).toStdString();
-    EXPECT_FALSE(p.spec.moveBody.reasons.isEmpty()) << why(p.spec).toStdString();
+    EXPECT_FALSE(p.spec.moveBody().reasons.isEmpty()) << why(p.spec).toStdString();
 }

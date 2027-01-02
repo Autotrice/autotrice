@@ -45,8 +45,8 @@ TEST(T6ReplDrawBodies, DrawLineWithABoardGateIsSupported)
     const Line tutor = line(kDrawLine + QStringLiteral("ReplaceWith$ Tutor | IsPresent$ Card.Self+counters_GE6_QUEST | "
                                                        "Optional$ True"),
                             {QStringLiteral("Tutor:DB$ ChangeZone | Origin$ Library | Destination$ Hand")});
-    ASSERT_TRUE(tutor.spec.runChain.has_value());
-    EXPECT_TRUE(tutor.spec.runChain->condition.conditional);
+    ASSERT_TRUE(tutor.spec.runChain() != nullptr);
+    EXPECT_TRUE(tutor.spec.runChain()->condition.conditional);
     EXPECT_TRUE(tutor.spec.bodySupported(tutor.face));
 }
 
@@ -65,7 +65,7 @@ TEST(T6ReplDrawBodies, BareOwnedCardPresenceStaysManual)
 {
     const Line bare = line(kDrawLine + QStringLiteral("IsPresent$ Card.YouOwn | ReplaceWith$ AddLife"),
                            {QStringLiteral("AddLife:DB$ GainLife | LifeAmount$ 3")});
-    EXPECT_FALSE(bare.spec.runChain.has_value());
+    EXPECT_FALSE(bare.spec.runChain() != nullptr);
     EXPECT_FALSE(bare.spec.bodySupported(bare.face));
 }
 
@@ -76,7 +76,7 @@ TEST(T6ReplDrawBodies, EmptyLibraryGateStillReadsTheDrawGateForm)
                                                        "PresentCompare$ EQ0 | ReplaceWith$ AddLife"),
                             {QStringLiteral("AddLife:DB$ GainLife | LifeAmount$ 3")});
     EXPECT_TRUE(empty.spec.bodySupported(empty.face));
-    EXPECT_FALSE(empty.spec.runChain->condition.conditional);
+    EXPECT_FALSE(empty.spec.runChain()->condition.conditional);
 }
 
 // Eruth, Tormented Prophet: the exile remembers the cards for the Effect that lets them be played.

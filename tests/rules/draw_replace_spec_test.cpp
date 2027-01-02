@@ -39,10 +39,10 @@ TEST(DrawReplaceSpecTest, ThoughtReflectionAndSpockShapeAreApplied)
     EXPECT_EQ(spec.kind, ReplacementSpec::DrawAmountLine);
     EXPECT_TRUE(spec.isApplied());
     EXPECT_EQ(spec.events, int(ReplacementSpec::DrawEvent));
-    EXPECT_EQ(spec.drawAmount.numCards, 2);
-    EXPECT_EQ(spec.drawAmount.loseLife, 0);
-    EXPECT_FALSE(spec.drawAmount.notFirstInDrawStep);
-    EXPECT_FALSE(spec.drawAmount.hellbent);
+    EXPECT_EQ(spec.drawAmount().numCards, 2);
+    EXPECT_EQ(spec.drawAmount().loseLife, 0);
+    EXPECT_FALSE(spec.drawAmount().notFirstInDrawStep);
+    EXPECT_FALSE(spec.drawAmount().hellbent);
     EXPECT_TRUE(faceSupported(line, svars));
 }
 
@@ -55,9 +55,9 @@ TEST(DrawReplaceSpecTest, TeferisInsightAndBardShapeAreApplied)
     const ReplacementSpec spec = parseDrawSpec(line, svars);
     EXPECT_EQ(spec.kind, ReplacementSpec::DrawAmountLine);
     EXPECT_TRUE(spec.isApplied());
-    EXPECT_EQ(spec.drawAmount.numCards, 2);
-    EXPECT_TRUE(spec.drawAmount.notFirstInDrawStep);
-    EXPECT_FALSE(spec.drawAmount.hellbent);
+    EXPECT_EQ(spec.drawAmount().numCards, 2);
+    EXPECT_TRUE(spec.drawAmount().notFirstInDrawStep);
+    EXPECT_FALSE(spec.drawAmount().hellbent);
     EXPECT_TRUE(faceSupported(line, svars));
 }
 
@@ -69,9 +69,9 @@ TEST(DrawReplaceSpecTest, BloodScrivenerAndPhialShapesAreApplied)
     const ReplacementSpec phial = parseDrawSpec(line, phialSvars);
     EXPECT_EQ(phial.kind, ReplacementSpec::DrawAmountLine);
     EXPECT_TRUE(phial.isApplied());
-    EXPECT_EQ(phial.drawAmount.numCards, 2);
-    EXPECT_EQ(phial.drawAmount.loseLife, 0);
-    EXPECT_TRUE(phial.drawAmount.hellbent);
+    EXPECT_EQ(phial.drawAmount().numCards, 2);
+    EXPECT_EQ(phial.drawAmount().loseLife, 0);
+    EXPECT_TRUE(phial.drawAmount().hellbent);
     EXPECT_TRUE(faceSupported(line, phialSvars));
 
     const QMap<QString, QString> scrivenerSvars = {
@@ -80,9 +80,9 @@ TEST(DrawReplaceSpecTest, BloodScrivenerAndPhialShapesAreApplied)
     const ReplacementSpec scrivener = parseDrawSpec(line, scrivenerSvars);
     EXPECT_EQ(scrivener.kind, ReplacementSpec::DrawAmountLine);
     EXPECT_TRUE(scrivener.isApplied());
-    EXPECT_EQ(scrivener.drawAmount.numCards, 2);
-    EXPECT_EQ(scrivener.drawAmount.loseLife, 1);
-    EXPECT_TRUE(scrivener.drawAmount.hellbent);
+    EXPECT_EQ(scrivener.drawAmount().numCards, 2);
+    EXPECT_EQ(scrivener.drawAmount().loseLife, 1);
+    EXPECT_TRUE(scrivener.drawAmount().hellbent);
     EXPECT_TRUE(faceSupported(line, scrivenerSvars));
 }
 

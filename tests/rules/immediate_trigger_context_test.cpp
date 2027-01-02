@@ -55,7 +55,7 @@ bool movedAccepts(const QString &params)
 {
     const CardFace face = faceWith(QString::fromLatin1(kMovedLine), params);
     const ReplacementSpec spec = ReplacementSpec::parse(face, face.replacements.first());
-    return spec.kind == ReplacementSpec::MoveBodyLine && spec.moveBody.supported();
+    return spec.kind == ReplacementSpec::MoveBodyLine && spec.moveBody().supported();
 }
 
 /// Whether the enter-with-counters follow-up accepts it.

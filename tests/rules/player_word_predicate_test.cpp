@@ -120,8 +120,8 @@ TEST(PlayerWordPredicate, EnterChoosePlayerTakesEveryOpponentSpelling)
         "SVar:X:Count$Valid Creature.ChosenCtrl\n");
     for (const QString &who : kOpponentWords) {
         const Line l = line(with(text, who));
-        EXPECT_TRUE(l.spec.enterPrompt.choosePlayer) << who.toStdString();
-        EXPECT_TRUE(l.spec.enterPrompt.reasons.isEmpty()) << who.toStdString();
+        EXPECT_TRUE(l.spec.enterPrompt().choosePlayer) << who.toStdString();
+        EXPECT_TRUE(l.spec.enterPrompt().reasons.isEmpty()) << who.toStdString();
         // The pick is offered to the opponents only (choose.cpp reads the same word the same way).
         const EtbChooseSpec etb = EtbChooseSpec::parse(l.face);
         EXPECT_TRUE(etb.playerChoice) << who.toStdString();
@@ -130,8 +130,8 @@ TEST(PlayerWordPredicate, EnterChoosePlayerTakesEveryOpponentSpelling)
     // Any player, or some opponents only, is not this prompt.
     for (const char *who : {"Player", "Opponent.withMoreLandsThanYou"}) {
         const Line l = line(with(text, QString::fromLatin1(who)));
-        EXPECT_FALSE(l.spec.enterPrompt.choosePlayer) << who;
-        EXPECT_TRUE(l.spec.enterPrompt.reasons.contains(QStringLiteral("etbchoose:player"))) << who;
+        EXPECT_FALSE(l.spec.enterPrompt().choosePlayer) << who;
+        EXPECT_TRUE(l.spec.enterPrompt().reasons.contains(QStringLiteral("etbchoose:player"))) << who;
     }
 }
 
@@ -142,10 +142,10 @@ TEST(PlayerWordPredicate, PreventionTargetTakesEveryOpponentSpelling)
                        "Description$ x\n");
     for (const QString &who : kOpponentWords) {
         const Line l = line(with(text, who));
-        EXPECT_TRUE(l.spec.prevention.targetOpponent) << who.toStdString();
-        EXPECT_TRUE(l.spec.prevention.permanentSupported()) << who.toStdString();
+        EXPECT_TRUE(l.spec.prevention().targetOpponent) << who.toStdString();
+        EXPECT_TRUE(l.spec.prevention().permanentSupported()) << who.toStdString();
     }
-    EXPECT_FALSE(line(with(text, QStringLiteral("Opponent.withMoreLandsThanYou"))).spec.prevention.targetOpponent);
+    EXPECT_FALSE(line(with(text, QStringLiteral("Opponent.withMoreLandsThanYou"))).spec.prevention().targetOpponent);
 }
 
 TEST(PlayerWordPredicate, MillAmountTakesEveryOpponentSpelling)
@@ -158,7 +158,7 @@ TEST(PlayerWordPredicate, MillAmountTakesEveryOpponentSpelling)
     for (const QString &who : kOpponentWords) {
         const Line l = line(with(text, who));
         EXPECT_EQ(l.spec.kind, ReplacementSpec::MillAmountLine) << who.toStdString();
-        EXPECT_TRUE(l.spec.millAmount.opponent) << who.toStdString();
+        EXPECT_TRUE(l.spec.millAmount().opponent) << who.toStdString();
     }
     EXPECT_NE(line(with(text, QStringLiteral("Opponent.withMoreLandsThanYou"))).spec.kind,
               ReplacementSpec::MillAmountLine);
@@ -401,10 +401,10 @@ TEST(PlayerWordPredicate, EnterChoiceOpponentChooserTakesEveryOpponentSpelling)
         const CardFace face = CardScript::parse(with(text, who)).faces[0];
         const ReplacementSpec spec = ReplacementSpec::parse(face, face.replacements.first());
         ASSERT_EQ(spec.kind, ReplacementSpec::EnterPromptLine) << who.toStdString();
-        EXPECT_EQ(spec.enterPrompt.kind, ReplacementSpec::EnterPrompt::Kind::Choice) << who.toStdString();
-        EXPECT_TRUE(spec.enterPrompt.opponentChooses) << who.toStdString();
-        EXPECT_TRUE(spec.enterPrompt.reasons.isEmpty())
-            << who.toStdString() << ": " << spec.enterPrompt.reasons.join(',').toStdString();
+        EXPECT_EQ(spec.enterPrompt().kind, ReplacementSpec::EnterPrompt::Kind::Choice) << who.toStdString();
+        EXPECT_TRUE(spec.enterPrompt().opponentChooses) << who.toStdString();
+        EXPECT_TRUE(spec.enterPrompt().reasons.isEmpty())
+            << who.toStdString() << ": " << spec.enterPrompt().reasons.join(',').toStdString();
         const EtbChooseSpec choose = EtbChooseSpec::parse(face);
         EXPECT_TRUE(choose.opponentChooses()) << who.toStdString();
         EXPECT_TRUE(choose.branchSvars == (QStringList{QStringLiteral("GroundMold"), QStringLiteral("AirMold")}))
@@ -412,8 +412,8 @@ TEST(PlayerWordPredicate, EnterChoiceOpponentChooserTakesEveryOpponentSpelling)
     }
     const CardFace property = CardScript::parse(with(text, QStringLiteral("Opponent.withMoreLandsThanYou"))).faces[0];
     const ReplacementSpec bad = ReplacementSpec::parse(property, property.replacements.first());
-    EXPECT_FALSE(bad.enterPrompt.opponentChooses);
-    EXPECT_TRUE(bad.enterPrompt.reasons.contains(QStringLiteral("etbchoice:shape")));
+    EXPECT_FALSE(bad.enterPrompt().opponentChooses);
+    EXPECT_TRUE(bad.enterPrompt().reasons.contains(QStringLiteral("etbchoice:shape")));
 }
 
 TEST(PlayerWordPredicate, ChooserNamesOnePlayerRefusesNarrowedOpponents)

@@ -58,10 +58,10 @@ TEST(ReplEtbPrompts, DevourLineIsAnEnterPromptTheDevourReaderTakes)
     const CardFace face = faceOf(QString::fromLatin1(kDevourHead));
     const ReplacementSpec spec = ReplacementSpec::parse(face, face.replacements.first());
     ASSERT_EQ(spec.kind, ReplacementSpec::EnterPromptLine);
-    EXPECT_EQ(spec.enterPrompt.kind, ReplacementSpec::EnterPrompt::Kind::Devour);
-    EXPECT_TRUE(spec.enterPrompt.reasons.isEmpty()) << spec.enterPrompt.reasons.join(", ").toStdString();
-    EXPECT_EQ(spec.enterPrompt.perSacrifice, 2);
-    EXPECT_EQ(spec.enterPrompt.sacrificeSelector, QString("Creature.Other,Planeswalker"));
+    EXPECT_EQ(spec.enterPrompt().kind, ReplacementSpec::EnterPrompt::Kind::Devour);
+    EXPECT_TRUE(spec.enterPrompt().reasons.isEmpty()) << spec.enterPrompt().reasons.join(", ").toStdString();
+    EXPECT_EQ(spec.enterPrompt().perSacrifice, 2);
+    EXPECT_EQ(spec.enterPrompt().sacrificeSelector, QString("Creature.Other,Planeswalker"));
     const EtbDevour devour = EtbDevour::parseFace(face);
     EXPECT_TRUE(devour.isValid());
     EXPECT_EQ(devour.perCreature, 2);
@@ -77,7 +77,7 @@ TEST(ReplEtbPrompts, DevourLineWithAnUnreadCounterAmountStaysVetoed)
     const CardFace face = faceOf(text);
     const ReplacementSpec spec = ReplacementSpec::parse(face, face.replacements.first());
     EXPECT_EQ(spec.kind, ReplacementSpec::Unsupported);
-    EXPECT_FALSE(spec.enterPrompt.reasons.isEmpty());
+    EXPECT_FALSE(spec.enterPrompt().reasons.isEmpty());
     EXPECT_TRUE(checkSupport(face).etbVetoed);
 }
 
@@ -107,10 +107,10 @@ TEST(ReplEtbPrompts, CopyLineIsAnEnterPromptTheCopyReaderTakes)
     const CardFace face = faceOf(QString::fromLatin1(kCopyHead));
     const ReplacementSpec spec = ReplacementSpec::parse(face, face.replacements.first());
     ASSERT_EQ(spec.kind, ReplacementSpec::EnterPromptLine);
-    EXPECT_EQ(spec.enterPrompt.kind, ReplacementSpec::EnterPrompt::Kind::Copy);
-    EXPECT_TRUE(spec.enterPrompt.reasons.isEmpty()) << spec.enterPrompt.reasons.join(", ").toStdString();
-    EXPECT_TRUE(spec.enterPrompt.optional);
-    EXPECT_EQ(spec.enterPrompt.checkSvar, QString("RaidTest"));
+    EXPECT_EQ(spec.enterPrompt().kind, ReplacementSpec::EnterPrompt::Kind::Copy);
+    EXPECT_TRUE(spec.enterPrompt().reasons.isEmpty()) << spec.enterPrompt().reasons.join(", ").toStdString();
+    EXPECT_TRUE(spec.enterPrompt().optional);
+    EXPECT_EQ(spec.enterPrompt().checkSvar, QString("RaidTest"));
     const EtbCopySpec copy = EtbCopySpec::parse(face);
     EXPECT_TRUE(copy.isReadable()) << copy.unsupported.join(", ").toStdString();
     EXPECT_TRUE(copy.optional);
@@ -127,7 +127,7 @@ TEST(ReplEtbPrompts, CopyLineWhoseGateIsNotAComputableCountStaysVetoed)
     const CardFace face = faceOf(text);
     const ReplacementSpec spec = ReplacementSpec::parse(face, face.replacements.first());
     EXPECT_EQ(spec.kind, ReplacementSpec::Unsupported);
-    EXPECT_FALSE(spec.enterPrompt.reasons.isEmpty());
+    EXPECT_FALSE(spec.enterPrompt().reasons.isEmpty());
     EXPECT_TRUE(checkSupport(face).etbVetoed);
 }
 
@@ -136,9 +136,9 @@ TEST(ReplEtbPrompts, ChoiceLineIsAnEnterPromptTheChooseReaderTakes)
     const CardFace face = faceOf(QString::fromLatin1(kChoiceHead));
     const ReplacementSpec spec = ReplacementSpec::parse(face, face.replacements.first());
     ASSERT_EQ(spec.kind, ReplacementSpec::EnterPromptLine);
-    EXPECT_EQ(spec.enterPrompt.kind, ReplacementSpec::EnterPrompt::Kind::Choice);
-    EXPECT_TRUE(spec.enterPrompt.reasons.isEmpty()) << spec.enterPrompt.reasons.join(", ").toStdString();
-    EXPECT_EQ(spec.enterPrompt.choices, (QStringList{"GroundMold", "AirMold"}));
+    EXPECT_EQ(spec.enterPrompt().kind, ReplacementSpec::EnterPrompt::Kind::Choice);
+    EXPECT_TRUE(spec.enterPrompt().reasons.isEmpty()) << spec.enterPrompt().reasons.join(", ").toStdString();
+    EXPECT_EQ(spec.enterPrompt().choices, (QStringList{"GroundMold", "AirMold"}));
     const EtbChooseSpec choose = EtbChooseSpec::parse(face);
     EXPECT_TRUE(choose.isReadable()) << choose.unsupported.join(", ").toStdString();
     EXPECT_EQ(choose.branchSvars, (QStringList{"GroundMold", "AirMold"}));

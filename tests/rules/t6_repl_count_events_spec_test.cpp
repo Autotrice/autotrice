@@ -29,10 +29,10 @@ TEST(T6ReplCountEvents, MillAmountReadsAnOpponentsMill)
         {{"MillTwice", "DB$ ReplaceEffect | VarName$ Number | VarValue$ X"}, {"X", "ReplaceCount$Number/Twice"}});
     EXPECT_EQ(twice.kind, ReplacementSpec::MillAmountLine);
     EXPECT_TRUE(twice.events & ReplacementSpec::MillEvent);
-    EXPECT_TRUE(twice.millAmount.opponent);
-    EXPECT_FALSE(twice.millAmount.you);
-    EXPECT_EQ(twice.millAmount.multiplier, 2);
-    EXPECT_EQ(twice.millAmount.add, 0);
+    EXPECT_TRUE(twice.millAmount().opponent);
+    EXPECT_FALSE(twice.millAmount().you);
+    EXPECT_EQ(twice.millAmount().multiplier, 2);
+    EXPECT_EQ(twice.millAmount().add, 0);
 
     // The Water Crystal: "If an opponent would mill one or more cards, they mill that many cards plus four instead."
     const ReplacementSpec plus = parseLine(
@@ -40,22 +40,22 @@ TEST(T6ReplCountEvents, MillAmountReadsAnOpponentsMill)
         "x",
         {{"MillPlus4", "DB$ ReplaceEffect | VarName$ Number | VarValue$ X"}, {"X", "ReplaceCount$Number/Plus.4"}});
     EXPECT_EQ(plus.kind, ReplacementSpec::MillAmountLine);
-    EXPECT_EQ(plus.millAmount.multiplier, 1);
-    EXPECT_EQ(plus.millAmount.add, 4);
+    EXPECT_EQ(plus.millAmount().multiplier, 1);
+    EXPECT_EQ(plus.millAmount().add, 4);
 
     // A `You` line is the holder's own mill, and no player filter is every mill.
     const ReplacementSpec you =
         parseLine("Event$ Mill | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ MillTwice",
                   {{"MillTwice", "DB$ ReplaceEffect | VarName$ Number | VarValue$ ReplaceCount$Number/Twice"}});
     EXPECT_EQ(you.kind, ReplacementSpec::MillAmountLine);
-    EXPECT_TRUE(you.millAmount.you);
-    EXPECT_FALSE(you.millAmount.opponent);
+    EXPECT_TRUE(you.millAmount().you);
+    EXPECT_FALSE(you.millAmount().opponent);
     const ReplacementSpec any =
         parseLine("Event$ Mill | ActiveZones$ Battlefield | ReplaceWith$ MillTwice",
                   {{"MillTwice", "DB$ ReplaceEffect | VarName$ Number | VarValue$ ReplaceCount$Number/Twice"}});
     EXPECT_EQ(any.kind, ReplacementSpec::MillAmountLine);
-    EXPECT_FALSE(any.millAmount.you);
-    EXPECT_FALSE(any.millAmount.opponent);
+    EXPECT_FALSE(any.millAmount().you);
+    EXPECT_FALSE(any.millAmount().opponent);
 }
 
 TEST(T6ReplCountEvents, GainLifeLosesInstead)
@@ -66,10 +66,10 @@ TEST(T6ReplCountEvents, GainLifeLosesInstead)
         "AILogic$ LoseLife | Description$ x",
         {{"RLoseLife", "DB$ LoseLife | LifeAmount$ X | Defined$ ReplacedPlayer"}, {"X", "ReplaceCount$LifeGained"}});
     EXPECT_EQ(s.kind, ReplacementSpec::LifeGainAmountLine);
-    EXPECT_TRUE(s.lifeGain.loseInstead);
-    EXPECT_TRUE(s.lifeGain.opponent);
-    EXPECT_FALSE(s.lifeGain.you);
-    EXPECT_FALSE(s.lifeGain.prevent);
+    EXPECT_TRUE(s.lifeGain().loseInstead);
+    EXPECT_TRUE(s.lifeGain().opponent);
+    EXPECT_FALSE(s.lifeGain().you);
+    EXPECT_FALSE(s.lifeGain().prevent);
 
     // A body that loses a different amount is not read.
     EXPECT_EQ(parseLine("Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ Opponent | ReplaceWith$ RLoseLife",

@@ -5653,6 +5653,366 @@ ReplacementSpec::ExtraTurnSkip ReplacementSpec::ExtraTurnSkip::parse(const Scrip
     return out;
 }
 
+namespace
+{
+template <class T> const T &emptyValue()
+{
+    static const T kEmpty{};
+    return kEmpty;
+}
+
+template <class T> const T &variantValue(const ReplacementSpec::Payload &payload)
+{
+    if (const auto *value = std::get_if<T>(&payload)) {
+        return *value;
+    }
+    return emptyValue<T>();
+}
+
+template <class T> const T &boxedValue(const ReplacementSpec::Payload &payload)
+{
+    if (const auto *value = std::get_if<std::shared_ptr<const T>>(&payload); value && *value) {
+        return **value;
+    }
+    return emptyValue<T>();
+}
+
+const ReplacementSpec::UnsupportedData *unsupportedOf(const ReplacementSpec::Payload &payload)
+{
+    if (const auto *data = std::get_if<std::shared_ptr<const ReplacementSpec::UnsupportedData>>(&payload);
+        data && *data) {
+        return data->get();
+    }
+    return nullptr;
+}
+} // namespace
+
+const ReplacementSpec::EnterTapped &ReplacementSpec::enterTapped() const
+{
+    return variantValue<EnterTapped>(payload);
+}
+
+const QStringList &ReplacementSpec::enterCauses() const
+{
+    if (const auto *self = std::get_if<EnterTapped>(&payload)) {
+        return self->causes;
+    }
+    if (const auto *global = std::get_if<EntersTappedGlobal>(&payload)) {
+        return global->causes;
+    }
+    return emptyValue<QStringList>();
+}
+
+const ValidSelector &ReplacementSpec::entersTappedValid() const
+{
+    if (const auto *global = std::get_if<EntersTappedGlobal>(&payload)) {
+        return global->validCard;
+    }
+    return emptyValue<ValidSelector>();
+}
+
+ReplacementSpec::HolderState ReplacementSpec::entersTappedHolder() const
+{
+    if (const auto *global = std::get_if<EntersTappedGlobal>(&payload)) {
+        return global->holder;
+    }
+    return HolderState::Any;
+}
+
+bool ReplacementSpec::entersTappedSelfExile() const
+{
+    if (const auto *global = std::get_if<EntersTappedGlobal>(&payload)) {
+        return global->selfExile;
+    }
+    return false;
+}
+
+const ReplacementSpec::Redirect &ReplacementSpec::redirect() const
+{
+    if (const auto *value = std::get_if<Redirect>(&payload)) {
+        return *value;
+    }
+    if (const auto *value = std::get_if<std::shared_ptr<const MoveBodyWithRedirect>>(&payload); value && *value) {
+        return (*value)->redirect;
+    }
+    if (const auto *data = unsupportedOf(payload); data && data->redirect) {
+        return *data->redirect;
+    }
+    return emptyValue<Redirect>();
+}
+
+const ReplacementSpec::MoveBody &ReplacementSpec::moveBody() const
+{
+    if (const auto *value = std::get_if<MoveBody>(&payload)) {
+        return *value;
+    }
+    if (const auto *value = std::get_if<std::shared_ptr<const MoveBodyWithRedirect>>(&payload); value && *value) {
+        return (*value)->body;
+    }
+    if (const auto *data = unsupportedOf(payload); data && data->moveBody) {
+        return *data->moveBody;
+    }
+    return emptyValue<MoveBody>();
+}
+
+const ReplacementSpec::MovePrevention &ReplacementSpec::movePrevention() const
+{
+    return variantValue<MovePrevention>(payload);
+}
+
+const ReplacementSpec::CounterAmount &ReplacementSpec::counterAmount() const
+{
+    if (const auto *value = std::get_if<CounterAmountPayload>(&payload)) {
+        return value->amount;
+    }
+    return emptyValue<CounterAmount>();
+}
+
+const LineFilters &ReplacementSpec::filters() const
+{
+    if (const auto *value = std::get_if<CounterAmountPayload>(&payload); value && value->filters) {
+        return *value->filters;
+    }
+    if (const auto *data = unsupportedOf(payload); data && data->filters) {
+        return *data->filters;
+    }
+    return emptyValue<LineFilters>();
+}
+
+const ReplacementSpec::TokenAmount &ReplacementSpec::tokenAmount() const
+{
+    return variantValue<TokenAmount>(payload);
+}
+
+ReplacementSpec::TokenAmount *ReplacementSpec::mutableTokenAmount()
+{
+    return std::get_if<TokenAmount>(&payload);
+}
+
+const ReplacementSpec::ExtraTurnSkip &ReplacementSpec::extraTurnSkip() const
+{
+    return variantValue<ExtraTurnSkip>(payload);
+}
+
+const ReplacementSpec::Prevention &ReplacementSpec::prevention() const
+{
+    if (const auto *value = std::get_if<std::shared_ptr<const Prevention>>(&payload); value && *value) {
+        return **value;
+    }
+    if (const auto *data = unsupportedOf(payload); data && data->prevention) {
+        return *data->prevention;
+    }
+    return emptyValue<Prevention>();
+}
+
+const ReplacementSpec::DamageAmount &ReplacementSpec::damageAmount() const
+{
+    if (const auto *value = std::get_if<std::shared_ptr<const DamageAmount>>(&payload); value && *value) {
+        return **value;
+    }
+    if (const auto *data = unsupportedOf(payload); data && data->damageAmount) {
+        return *data->damageAmount;
+    }
+    return emptyValue<DamageAmount>();
+}
+
+const ReplacementSpec::DamageRedirect &ReplacementSpec::damageRedirect() const
+{
+    return boxedValue<DamageRedirect>(payload);
+}
+
+const ReplacementSpec::DamageBody &ReplacementSpec::damageBody() const
+{
+    if (const auto *value = std::get_if<std::shared_ptr<const DamageBodyWithChain>>(&payload); value && *value) {
+        return (*value)->body;
+    }
+    return emptyValue<DamageBody>();
+}
+
+const ReplacementSpec::DamageCounterRemoval &ReplacementSpec::damageRemoval() const
+{
+    return variantValue<DamageCounterRemoval>(payload);
+}
+
+const ReplacementSpec::LifeGainAmount &ReplacementSpec::lifeGain() const
+{
+    return boxedValue<LifeGainAmount>(payload);
+}
+
+const ReplacementSpec::MillAmount &ReplacementSpec::millAmount() const
+{
+    return variantValue<MillAmount>(payload);
+}
+
+int ReplacementSpec::eventBonus() const
+{
+    if (kind == ConniveDrawLine || kind == CopySpellAmountLine || kind == ScryAmountLine) {
+        if (const int *value = std::get_if<int>(&payload)) {
+            return *value;
+        }
+    }
+    return 0;
+}
+
+int ReplacementSpec::repeatTimes() const
+{
+    if (kind == RepeatEventLine) {
+        if (const int *value = std::get_if<int>(&payload)) {
+            return *value;
+        }
+    }
+    return 1;
+}
+
+const ReplacementSpec::DrawAmount &ReplacementSpec::drawAmount() const
+{
+    return variantValue<DrawAmount>(payload);
+}
+
+const ReplacementSpec::RunChain *ReplacementSpec::runChain() const
+{
+    if (const auto *value = std::get_if<std::shared_ptr<const DamageBodyWithChain>>(&payload); value && *value) {
+        return &(*value)->runChain;
+    }
+    if (const auto *data = unsupportedOf(payload); data && data->runChain) {
+        return data->runChain.get();
+    }
+    return nullptr;
+}
+
+void ReplacementSpec::setRunChain(RunChain chain)
+{
+    if (const auto *value = std::get_if<std::shared_ptr<const DamageBodyWithChain>>(&payload); value && *value) {
+        auto copy = std::make_shared<DamageBodyWithChain>(**value);
+        copy->runChain = std::move(chain);
+        payload = std::move(copy);
+        return;
+    }
+    UnsupportedData data;
+    if (const auto *existing = unsupportedOf(payload)) {
+        data = *existing;
+    }
+    data.runChain = std::make_shared<const RunChain>(std::move(chain));
+    payload = std::make_shared<const UnsupportedData>(std::move(data));
+}
+
+const ReplacementSpec::EnterRedirect &ReplacementSpec::enterRedirect() const
+{
+    if (const auto *data = unsupportedOf(payload); data && data->enterRedirect) {
+        return *data->enterRedirect;
+    }
+    return emptyValue<EnterRedirect>();
+}
+
+const ReplacementSpec::EnterPrompt &ReplacementSpec::enterPrompt() const
+{
+    if (const auto *value = std::get_if<EnterPrompt>(&payload)) {
+        return *value;
+    }
+    if (const auto *data = unsupportedOf(payload); data && data->enterPrompt) {
+        return *data->enterPrompt;
+    }
+    return emptyValue<EnterPrompt>();
+}
+
+const ReplacementSpec::EffectEnterCopy &ReplacementSpec::effectEnterCopy() const
+{
+    return variantValue<EffectEnterCopy>(payload);
+}
+
+const ReplacementSpec::EnterLoseLife &ReplacementSpec::enterLoseLife() const
+{
+    return variantValue<EnterLoseLife>(payload);
+}
+
+const ReplacementSpec::EnterDayTime &ReplacementSpec::enterDayTime() const
+{
+    return variantValue<EnterDayTime>(payload);
+}
+
+const ReplacementSpec::LoseManaConvert &ReplacementSpec::loseManaConvert() const
+{
+    return variantValue<LoseManaConvert>(payload);
+}
+
+const ReplacementSpec::GameEndShield &ReplacementSpec::gameLoss() const
+{
+    if (kind == GameLossShieldLine) {
+        return boxedValue<GameEndShield>(payload);
+    }
+    return emptyValue<GameEndShield>();
+}
+
+const ReplacementSpec::GameEndShield &ReplacementSpec::gameWin() const
+{
+    if (kind == GameWinShieldLine) {
+        return boxedValue<GameEndShield>(payload);
+    }
+    return emptyValue<GameEndShield>();
+}
+
+const ReplacementSpec::LifeReduced &ReplacementSpec::lifeReduced() const
+{
+    return boxedValue<LifeReduced>(payload);
+}
+
+const ReplacementSpec::RememberedCounters &ReplacementSpec::rememberedCounters() const
+{
+    if (const auto *value = std::get_if<RememberedCounters>(&payload)) {
+        return *value;
+    }
+    if (const auto *data = unsupportedOf(payload); data && data->rememberedCounters) {
+        return *data->rememberedCounters;
+    }
+    return emptyValue<RememberedCounters>();
+}
+
+const ReplacementSpec::ManaProduce &ReplacementSpec::manaProduce() const
+{
+    if (const auto *value = std::get_if<ManaProduce>(&payload)) {
+        return *value;
+    }
+    if (const auto *data = unsupportedOf(payload); data && data->manaProduce) {
+        return *data->manaProduce;
+    }
+    return emptyValue<ManaProduce>();
+}
+
+const ReplacementSpec::UntapBlock &ReplacementSpec::untapBlock() const
+{
+    return boxedValue<UntapBlock>(payload);
+}
+
+const ReplacementSpec::UntapCounterBlock &ReplacementSpec::untapCounter() const
+{
+    return boxedValue<UntapCounterBlock>(payload);
+}
+
+const ReplacementSpec::TurnFaceUpBlock &ReplacementSpec::turnFaceUpBlock() const
+{
+    return boxedValue<TurnFaceUpBlock>(payload);
+}
+
+const ReplacementSpec::StunRemovalBlock &ReplacementSpec::stunRemovalBlock() const
+{
+    return boxedValue<StunRemovalBlock>(payload);
+}
+
+const ReplacementSpec::TurnFaceUpCounters &ReplacementSpec::turnFaceUpCounters() const
+{
+    return variantValue<TurnFaceUpCounters>(payload);
+}
+
+const ReplacementSpec::TurnFaceUpPrompt &ReplacementSpec::turnFaceUpPrompt() const
+{
+    return boxedValue<TurnFaceUpPrompt>(payload);
+}
+
+const ReplacementSpec::CounterGrant &ReplacementSpec::counterGrant() const
+{
+    return boxedValue<CounterGrant>(payload);
+}
+
 ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility &line)
 {
     ReplacementSpec spec;
@@ -5666,12 +6026,16 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
 
     // S5c: the can't-lose layer of GameLoss is applied; every other GameLoss line stays a notice (Inert below). The
     // same holds for the can't-win layer of GameWin.
-    if (parseGameEndShield(face, line, QStringLiteral("GameLoss"), QStringLiteral("ValidLoseReason"), spec.gameLoss)) {
+    GameEndShield gameLoss;
+    if (parseGameEndShield(face, line, QStringLiteral("GameLoss"), QStringLiteral("ValidLoseReason"), gameLoss)) {
         spec.kind = GameLossShieldLine;
+        spec.payload = std::make_shared<const GameEndShield>(std::move(gameLoss));
         return spec;
     }
-    if (parseGameEndShield(face, line, QStringLiteral("GameWin"), QStringLiteral("ValidWinReason"), spec.gameWin)) {
+    GameEndShield gameWin;
+    if (parseGameEndShield(face, line, QStringLiteral("GameWin"), QStringLiteral("ValidWinReason"), gameWin)) {
         spec.kind = GameWinShieldLine;
+        spec.payload = std::make_shared<const GameEndShield>(std::move(gameWin));
         return spec;
     }
 
@@ -5713,7 +6077,15 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         {"Transform", TransformEvent},
     };
     spec.events = eventBits.value(line.api, 0);
-    spec.filters = LineFilters::parse(line);
+    LineFilters filters = LineFilters::parse(line);
+    UnsupportedData unsupported;
+
+    auto commitUnsupported = [&]() {
+        if (spec.kind == Unsupported) {
+            unsupported.filters = std::make_shared<const LineFilters>(std::move(filters));
+            spec.payload = std::make_shared<const UnsupportedData>(std::move(unsupported));
+        }
+    };
 
     const QString subject = line.param(line.api == QLatin1String("DamageDone") ? QStringLiteral("ValidTarget")
                                                                                : QStringLiteral("ValidCard"))
@@ -5726,8 +6098,10 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         spec.origins = zones(QStringLiteral("Origin"));
         spec.destinations = zones(QStringLiteral("Destination"));
         spec.activeZones = zones(QStringLiteral("ActiveZones"));
-        if (parseMovePrevention(line, spec.movePrevention)) {
+        MovePrevention movePrevention;
+        if (parseMovePrevention(line, movePrevention)) {
             spec.kind = MovePreventionLine;
+            spec.payload = std::move(movePrevention);
             return spec;
         }
     }
@@ -5742,54 +6116,78 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
     }
 
     if (line.api == QLatin1String("ProduceMana")) {
-        spec.manaProduce = parseManaProduce(face, line);
-        if (spec.manaProduce.replacesMana()) {
+        ManaProduce manaProduce = parseManaProduce(face, line);
+        if (manaProduce.replacesMana()) {
             spec.kind = ManaProduceLine;
+            spec.payload = std::move(manaProduce);
             return spec;
+        }
+        if (manaProduce.present) {
+            unsupported.manaProduce = std::move(manaProduce);
         }
     }
 
-    if (parseCounterGrant(line, spec.counterGrant)) {
+    CounterGrant counterGrant;
+    if (parseCounterGrant(line, counterGrant)) {
         spec.kind = GrantedCantBeCountered;
+        spec.payload = std::make_shared<const CounterGrant>(std::move(counterGrant));
         return spec;
     }
-    spec.counterGrant = {};
+    counterGrant = {};
 
-    spec.kind = classifyApplied(face, line, spec.enterTapped, spec.counterGrant);
+    EnterTapped enterTapped;
+    spec.kind = classifyApplied(face, line, enterTapped, counterGrant);
     if (spec.isApplied()) {
+        if (spec.kind == SelfEntersTapped) {
+            spec.payload = std::move(enterTapped);
+        } else if (spec.kind == SelfCantBeCountered) {
+            spec.payload = std::make_shared<const CounterGrant>(std::move(counterGrant));
+        }
         return spec;
     }
 
+    EntersTappedGlobal entersTappedGlobal;
     bool untaps = false;
-    if (parseEntersTappedLine(face, line, spec.entersTappedValid, untaps, spec.entersTappedHolder,
-                              spec.entersTappedSelfExile, spec.enterTapped.causes)) {
+    if (parseEntersTappedLine(face, line, entersTappedGlobal.validCard, untaps, entersTappedGlobal.holder,
+                              entersTappedGlobal.selfExile, entersTappedGlobal.causes)) {
         spec.kind = untaps ? EntersUntappedLine : EntersTappedLine;
+        spec.payload = std::move(entersTappedGlobal);
         return spec;
     }
 
-    if (parseSelfEnterCounters(face, line, spec.rememberedCounters)) {
+    RememberedCounters rememberedCounters;
+    if (parseSelfEnterCounters(face, line, rememberedCounters)) {
         spec.kind = SelfEntersWithCounters;
+        spec.payload = std::move(rememberedCounters);
         return spec;
     }
 
-    if (parseRevealOrTapped(face, line, spec.enterTapped)) {
+    enterTapped = {};
+    if (parseRevealOrTapped(face, line, enterTapped)) {
         spec.kind = SelfEntersTapped;
+        spec.payload = std::move(enterTapped);
         return spec;
     }
 
-    if (parseEffectEnterCopy(line, spec.effectEnterCopy)) {
+    EffectEnterCopy effectEnterCopy;
+    if (parseEffectEnterCopy(line, effectEnterCopy)) {
         spec.kind = EffectEnterCopyLine;
+        spec.payload = std::move(effectEnterCopy);
         spec.label = QStringLiteral("Moved.EffectEnterCopy"); // read, not yet applied: the card stays manual
         return spec;
     }
 
-    if (parseEnterDayTime(face, line, spec.enterDayTime)) {
+    EnterDayTime enterDayTime;
+    if (parseEnterDayTime(face, line, enterDayTime)) {
         spec.kind = EnterDayTimeLine;
+        spec.payload = enterDayTime;
         return spec;
     }
 
-    if (parseEnterLoseLife(face, line, spec.enterLoseLife)) {
+    EnterLoseLife enterLoseLife;
+    if (parseEnterLoseLife(face, line, enterLoseLife)) {
         spec.kind = EnterLoseLifeLine;
+        spec.payload = enterLoseLife;
         return spec;
     }
 
@@ -5801,60 +6199,83 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
     // T5B: an entering permanent that asks something first (what to devour, copy or become). The detailed shape is
     // read by the Etb*Spec parsers; a recognized shape with reasons stays Unsupported so the ETB stays vetoed (and
     // falls through so the label keeps the ReplaceWith$ name).
-    if (parseEnterPrompt(face, line, spec.enterPrompt) && spec.enterPrompt.reasons.isEmpty()) {
-        spec.kind = EnterPromptLine;
-        return spec;
+    EnterPrompt enterPrompt;
+    if (parseEnterPrompt(face, line, enterPrompt)) {
+        if (enterPrompt.reasons.isEmpty()) {
+            spec.kind = EnterPromptLine;
+            spec.payload = std::move(enterPrompt);
+            return spec;
+        }
+        unsupported.enterPrompt = std::move(enterPrompt);
     }
 
-    if (parseLoseManaConvert(face, line, spec.loseManaConvert)) {
+    LoseManaConvert loseManaConvert;
+    if (parseLoseManaConvert(face, line, loseManaConvert)) {
         spec.kind = LoseManaConvertLine;
+        spec.payload = loseManaConvert;
         return spec;
     }
 
-    if (parseLifeReduced(face, line, spec.lifeReduced)) {
+    LifeReduced lifeReduced;
+    if (parseLifeReduced(face, line, lifeReduced)) {
         spec.kind = LifeReducedLine;
+        spec.payload = std::make_shared<const LifeReduced>(std::move(lifeReduced));
         return spec;
     }
 
-    if (parseCounterAmount(face, line, spec.filters, spec.counterAmount)) {
+    CounterAmount counterAmount;
+    if (parseCounterAmount(face, line, filters, counterAmount)) {
         spec.kind = CounterAmountLine;
+        spec.payload = CounterAmountPayload{counterAmount, std::make_shared<const LineFilters>(std::move(filters))};
         return spec;
     }
 
     if (const ExtraTurnSkip turnSkip = ExtraTurnSkip::parse(line); turnSkip.present) {
-        spec.extraTurnSkip = turnSkip;
         spec.kind = ExtraTurnSkipLine;
+        spec.payload = turnSkip;
         return spec;
     }
 
-    if (parseTokenAmount(face, line, spec.tokenAmount)) {
+    TokenAmount tokenAmount;
+    if (parseTokenAmount(face, line, tokenAmount)) {
         spec.kind = TokenAmountLine;
+        spec.payload = std::move(tokenAmount);
         return spec;
     }
 
-    if (parseUntapBlock(line, spec.untapBlock)) {
+    UntapBlock untapBlock;
+    if (parseUntapBlock(line, untapBlock)) {
         spec.kind = UntapPrevention;
+        spec.payload = std::make_shared<const UntapBlock>(std::move(untapBlock));
         return spec;
     }
 
-    if (parseUntapCounterRemoval(face, line, spec.untapCounter)) {
+    UntapCounterBlock untapCounter;
+    if (parseUntapCounterRemoval(face, line, untapCounter)) {
         spec.kind = UntapCounterRemoval;
+        spec.payload = std::make_shared<const UntapCounterBlock>(std::move(untapCounter));
         return spec;
     }
 
-    if (parseStunRemovalBlock(line, spec.stunRemovalBlock)) {
+    StunRemovalBlock stunRemovalBlock;
+    if (parseStunRemovalBlock(line, stunRemovalBlock)) {
         spec.kind = StunRemovalPrevention;
         spec.events = RemoveCounterEvent;
+        spec.payload = std::make_shared<const StunRemovalBlock>(std::move(stunRemovalBlock));
         return spec;
     }
 
-    if (parseTurnFaceUpBlock(line, spec.turnFaceUpBlock)) {
+    TurnFaceUpBlock turnFaceUpBlock;
+    if (parseTurnFaceUpBlock(line, turnFaceUpBlock)) {
         spec.kind = TurnFaceUpPrevention;
+        spec.payload = std::make_shared<const TurnFaceUpBlock>(std::move(turnFaceUpBlock));
         return spec;
     }
 
-    if (parseTurnFaceUpCounters(face, line, spec.turnFaceUpCounters)) {
+    TurnFaceUpCounters turnFaceUpCounters;
+    if (parseTurnFaceUpCounters(face, line, turnFaceUpCounters)) {
         spec.kind = TurnFaceUpCounterLine;
+        spec.payload = std::move(turnFaceUpCounters);
         return spec;
     }
 
@@ -5863,44 +6284,57 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         return spec;
     }
 
-    if (parseTurnFaceUpPrompt(face, line, spec.turnFaceUpPrompt)) {
+    TurnFaceUpPrompt turnFaceUpPrompt;
+    if (parseTurnFaceUpPrompt(face, line, turnFaceUpPrompt)) {
         spec.kind = TurnFaceUpPromptLine;
+        spec.payload = std::make_shared<const TurnFaceUpPrompt>(std::move(turnFaceUpPrompt));
         return spec;
     }
 
     // An amount shield from a chosen source ("prevent the next 3 damage") is used up as it prevents: the amount line
     // below would take the same amount off every damage event.
+    Prevention prevention;
+    DamageAmount damageAmount;
     if (const Prevention shield = parsePreventionNextFromChosen(face, line); shield.shieldAmount > 0) {
-        spec.prevention = shield;
-    } else if (parseDamageAmount(face, line, spec.damageAmount)) {
-        spec.damageAmount.present = true;
+        prevention = shield;
+    } else if (parseDamageAmount(face, line, damageAmount)) {
+        damageAmount.present = true;
         // The permanent's own line is applied only when its filters read against that permanent; an Effect's line may
         // still hold one the permanent path cannot read (effect_static reads `damageAmount`).
         // t8-588: a once-only Effect line (body ends in the self-exile tail) is read the same way; the
         // server retires the Effect after the damage event it changes.
-        if (spec.damageAmount.filter.permanentSupported() ||
-            (spec.damageAmount.filter.retiresEffect && spec.damageAmount.filter.supported())) {
+        if (damageAmount.filter.permanentSupported() ||
+            (damageAmount.filter.retiresEffect && damageAmount.filter.supported())) {
             spec.kind = DamageAmountLine;
+            spec.payload = std::make_shared<const DamageAmount>(std::move(damageAmount));
             return spec;
         }
+        unsupported.damageAmount = std::make_shared<const DamageAmount>(std::move(damageAmount));
     }
 
-    if (parseDamageBody(face, line, spec.damageBody)) {
+    DamageBody damageBody;
+    if (parseDamageBody(face, line, damageBody)) {
         spec.kind = DamageBodyLine;
         // S2b: the redirect bodies are planned by planReplacementBody itself from damageBody; the run chain keeps the
         // body's name and text so the allow-list and the planner can read it.
         const QString with = line.param(QStringLiteral("ReplaceWith")).trimmed();
-        spec.runChain = ReplacementSpec::RunChain{with, ScriptAbility::parse(face.svars.value(with)), false};
+        spec.payload = std::make_shared<const DamageBodyWithChain>(
+            DamageBodyWithChain{std::move(damageBody),
+                                ReplacementSpec::RunChain{with, ScriptAbility::parse(face.svars.value(with)), false}});
         return spec;
     }
 
-    if (parseDamageCounterRemoval(face, line, spec.damageRemoval)) {
+    DamageCounterRemoval damageRemoval;
+    if (parseDamageCounterRemoval(face, line, damageRemoval)) {
         spec.kind = DamageCounterRemovalLine;
+        spec.payload = std::move(damageRemoval);
         return spec;
     }
 
-    if (parseDamageRedirect(face, line, spec.damageRedirect)) {
+    DamageRedirect damageRedirect;
+    if (parseDamageRedirect(face, line, damageRedirect)) {
         spec.kind = DamageRedirectLine;
+        spec.payload = std::make_shared<const DamageRedirect>(std::move(damageRedirect));
         return spec;
     }
 
@@ -5911,21 +6345,27 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
                               line.param(QStringLiteral("ActiveZones")).trimmed() != QLatin1String("Battlefield");
 
     // t5b: an ordinary run chain on a DamageDone line (the specialized damage bodies above did not take it).
-    spec.damageBody = {};
-    if (!effectTokens && parseDamageChain(face, line, spec.damageBody)) {
+    damageBody = {};
+    if (!effectTokens && parseDamageChain(face, line, damageBody)) {
         spec.kind = DamageBodyLine;
         const QString with = line.param(QStringLiteral("ReplaceWith")).trimmed();
-        spec.runChain = ReplacementSpec::RunChain{with, ScriptAbility::parse(face.svars.value(with)), false};
+        spec.payload = std::make_shared<const DamageBodyWithChain>(
+            DamageBodyWithChain{std::move(damageBody),
+                                ReplacementSpec::RunChain{with, ScriptAbility::parse(face.svars.value(with)), false}});
         return spec;
     }
 
-    if (parseLifeGainAmount(face, line, spec.lifeGain)) {
+    LifeGainAmount lifeGain;
+    if (parseLifeGainAmount(face, line, lifeGain)) {
         spec.kind = LifeGainAmountLine;
+        spec.payload = std::make_shared<const LifeGainAmount>(std::move(lifeGain));
         return spec;
     }
 
-    if (parseRepeatEvent(face, line, spec.repeatTimes)) {
+    int repeatTimes = 1;
+    if (parseRepeatEvent(face, line, repeatTimes)) {
         spec.kind = RepeatEventLine;
+        spec.payload = repeatTimes;
         return spec;
     }
 
@@ -5939,13 +6379,17 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         return spec;
     }
 
-    if (parseMillAmount(face, line, spec.millAmount)) {
+    MillAmount millAmount;
+    if (parseMillAmount(face, line, millAmount)) {
         spec.kind = MillAmountLine;
+        spec.payload = millAmount;
         return spec;
     }
 
-    if (const Kind kind = parseEventBonus(face, line, spec.eventBonus); kind != Unsupported) {
+    int eventBonus = 0;
+    if (const Kind kind = parseEventBonus(face, line, eventBonus); kind != Unsupported) {
         spec.kind = kind;
+        spec.payload = eventBonus;
         return spec;
     }
 
@@ -5959,43 +6403,50 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
         return spec;
     }
 
-    if (parseDrawAmount(face, line, spec.drawAmount)) {
+    DrawAmount drawAmount;
+    if (parseDrawAmount(face, line, drawAmount)) {
         spec.kind = DrawAmountLine;
+        spec.payload = drawAmount;
         return spec;
     }
 
     // t5b: a bare `Prevent$ True` draw line skips that draw.
-    if (parseDrawPrevent(line, spec.drawAmount)) {
+    if (parseDrawPrevent(line, drawAmount)) {
         spec.kind = DrawAmountLine;
+        spec.payload = drawAmount;
         return spec;
     }
 
     // CHOOSESOURCE-PREVENT: a source naming the ChooseSource pick is an Effect's shield, never a permanent's own line
     // (the selector would otherwise read a bare `ChosenCard` itself).
     if (const Prevention chosen = parsePreventionNextFromChosen(face, line); chosen.present) {
-        spec.prevention = chosen;
+        prevention = chosen;
     } else {
-        spec.prevention = parsePrevention(line);
-        applyPreventionCondition(face, line, spec.prevention);
+        prevention = parsePrevention(line);
+        applyPreventionCondition(face, line, prevention);
     }
-    if (!spec.prevention.chosenSource && spec.prevention.permanentSupported()) {
+    if (!prevention.chosenSource && prevention.permanentSupported()) {
         spec.kind = DamagePrevention;
+        spec.payload = std::make_shared<const Prevention>(std::move(prevention));
         return spec;
     }
 
     // PREVENT-TOKEN: applied only when an Effect holds the line; the kind stays Unsupported for a permanent's own.
     if (preventionTokens.present) {
-        spec.prevention = preventionTokens;
+        prevention = preventionTokens;
+    }
+    if (prevention.present || !prevention.reasons.isEmpty() || !prevention.permanentReasons.isEmpty()) {
+        unsupported.prevention = std::make_shared<const Prevention>(std::move(prevention));
     }
 
     // A supported redirect is applied by the server's replacement layer; the others stay Unsupported.
-    spec.redirect = parseRedirect(face, line);
-    if (spec.redirect.supported()) {
+    Redirect redirect = parseRedirect(face, line);
+    if (redirect.supported()) {
         spec.kind = GraveyardRedirect;
+        spec.payload = std::move(redirect);
     } else {
-        ReplacementSpec::MoveBody body;
+        MoveBody body;
         if (parseMoveBody(face, line, body)) {
-            spec.moveBody = body;
             // The body's Origin$ says where the card comes from when the line itself does not.
             if (spec.origins.isEmpty() && !body.fromZone.isEmpty()) {
                 spec.origins = {body.fromZone};
@@ -6006,23 +6457,41 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
                 body.selfOnly && line.param(QStringLiteral("Destination")).trimmed() == QLatin1String("Battlefield");
             if (body.supported() && !ownEntering) {
                 spec.kind = MoveBodyLine;
+                if (redirect.present || !redirect.reasons.isEmpty()) {
+                    spec.payload = std::make_shared<const MoveBodyWithRedirect>(
+                        MoveBodyWithRedirect{std::move(body), std::move(redirect)});
+                } else {
+                    spec.payload = std::move(body);
+                }
+            } else {
+                unsupported.moveBody = std::move(body);
             }
-        } else if (parseRememberedCounters(face, line, spec.rememberedCounters)) {
+        } else if (parseRememberedCounters(face, line, rememberedCounters)) {
             spec.kind = RememberedEntersWithCounters;
+            spec.payload = std::move(rememberedCounters);
+        }
+        if (spec.kind == Unsupported && (redirect.present || !redirect.reasons.isEmpty())) {
+            unsupported.redirect = std::move(redirect);
         }
     }
 
     if (spec.kind == Unsupported) {
-        spec.runChain = parseRunChain(face, line);
-    }
-    if (spec.kind == Unsupported) {
-        spec.enterRedirect = parseEnterRedirect(face, line);
+        if (auto chain = parseRunChain(face, line)) {
+            unsupported.runChain = std::make_shared<const RunChain>(std::move(*chain));
+        }
+        if (EnterRedirect enterRedirect = parseEnterRedirect(face, line); enterRedirect.present) {
+            unsupported.enterRedirect = std::move(enterRedirect);
+        }
+        if (!rememberedCounters.followUpReason.isEmpty()) {
+            unsupported.rememberedCounters = rememberedCounters;
+        }
+        commitUnsupported();
     }
 
     // An enter-with-counters line refused only for its follow-up chain is labelled by that refusal
     // (`<Event>.<followUpReason>`): checkSupport vetoes the card with it, so a refused enter says why.
-    if (spec.kind == Unsupported && !spec.rememberedCounters.followUpReason.isEmpty()) {
-        spec.label = line.api + QLatin1Char('.') + spec.rememberedCounters.followUpReason;
+    if (spec.kind == Unsupported && !rememberedCounters.followUpReason.isEmpty()) {
+        spec.label = line.api + QLatin1Char('.') + rememberedCounters.followUpReason;
         return spec;
     }
 
@@ -6032,8 +6501,8 @@ ReplacementSpec ReplacementSpec::parse(const CardFace &face, const ScriptAbility
     const QString with = line.param(QStringLiteral("ReplaceWith")).trimmed();
     if (spec.kind == Unsupported && !with.isEmpty()) {
         ReplacementSpec labelSpec = spec;
-        if (!labelSpec.runChain) {
-            labelSpec.runChain = ReplacementSpec::RunChain{with, ScriptAbility::parse(face.svars.value(with)), false};
+        if (!labelSpec.runChain()) {
+            labelSpec.setRunChain(ReplacementSpec::RunChain{with, ScriptAbility::parse(face.svars.value(with)), false});
         }
         const QString failedApi = labelSpec.firstUnsupportedBodyApi(face);
         if (!failedApi.isEmpty()) {
@@ -6176,16 +6645,18 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
 {
     // S2b: a redirect body is planned by planReplacementBody from damageBody (it is not an ordinary handler chain).
     // The other bodies parseDamageBody read (C3b: mill, gain life, counters) are applied from damageBody too.
-    if (damageBody.api == DamageBody::Redirect || (kind == DamageBodyLine && damageBody.api != DamageBody::Chain)) {
+    const DamageBody &body = damageBody();
+    const RunChain *chain = runChain();
+    if (body.api == DamageBody::Redirect || (kind == DamageBodyLine && body.api != DamageBody::Chain)) {
         return true;
     }
     // t5b: a DamageDone run chain was already judged link by link when the line was parsed.
-    if (damageBody.api == DamageBody::Chain) {
-        return runChain && damageChainOk(face, runChain->body);
+    if (body.api == DamageBody::Chain) {
+        return chain && damageChainOk(face, chain->body);
     }
     // #2391: from here on only the draw gate runs a body. Any other event has nothing that would run it (a damage
     // chain was judged above), so the line stays manual.
-    if (!runChain || !(events & (DrawEvent | GameLossEvent | TransformEvent))) {
+    if (!chain || !(events & (DrawEvent | GameLossEvent | TransformEvent))) {
         return false;
     }
     // t8-1052: only the card's own line (`ValidCard$ Card.Self`) is run, by the transform that turns it to this face.
@@ -6194,19 +6665,19 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
     }
     // C1-9: a body that draws is turned into draws by other players (no handler, no prompt, no second link). It reads
     // `Number$` only as the whole-instruction minimum and is never asked as a "may".
-    if (runChain->body.api == QLatin1String("Draw") && !(events & (GameLossEvent | TransformEvent))) {
-        if (!runChain->optional && runChain->optionalDecider.isEmpty() && parseDrawBody(face, runChain->body) &&
-            (runChain->number.isEmpty() || runChain->number == QLatin1String("GE2"))) {
+    if (chain->body.api == QLatin1String("Draw") && !(events & (GameLossEvent | TransformEvent))) {
+        if (!chain->optional && chain->optionalDecider.isEmpty() && parseDrawBody(face, chain->body) &&
+            (chain->number.isEmpty() || chain->number == QLatin1String("GE2"))) {
             return true;
         }
         // t5b: a Draw link with more to it (a SubAbility, another Defined) runs link by link instead.
         // #2301: the draw planner reads `Number$` only as GE2, and a body that parseDrawBody reads is drawn without a
         // "may" prompt; a line that is optional or has another `Number$` stays manual on this path too.
-        if (runChain->optional || !runChain->optionalDecider.isEmpty() ||
-            !(runChain->number.isEmpty() || runChain->number == QLatin1String("GE2"))) {
+        if (chain->optional || !chain->optionalDecider.isEmpty() ||
+            !(chain->number.isEmpty() || chain->number == QLatin1String("GE2"))) {
             return false;
         }
-        return drawChainOk(face, runChain->body);
+        return drawChainOk(face, chain->body);
     }
     // C1-5: WinsGame. The handler never ends the game: it offers each other player a concede.
     // C1-6: Dig, in the forms below (the library top is read at plan time, so the planner guards the order).
@@ -6227,8 +6698,7 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
     static const QSet<QString> choiceKeys = {"Choices", "Defined", "ChoicePrompt", "SpellDescription",
                                              "StackDescription"};
     // C1-7: "may" is asked of the replacing permanent's controller; another decider stays manual.
-    if (!runChain->optionalDecider.isEmpty() &&
-        (!runChain->optional || runChain->optionalDecider != QLatin1String("You"))) {
+    if (!chain->optionalDecider.isEmpty() && (!chain->optional || chain->optionalDecider != QLatin1String("You"))) {
         return false;
     }
     TriggerScope scope;
@@ -6312,7 +6782,7 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
             static const QSet<QString> damageKeys = {"Defined", "DamageSource", "NumDmg", "SubAbility"};
             bool amountOk = false;
             const int amount = link.param(QStringLiteral("NumDmg")).trimmed().toInt(&amountOk);
-            if (!runChain->retiresEffect || !detail::onlyKeys(link, damageKeys) || !amountOk || amount <= 0 ||
+            if (!chain->retiresEffect || !detail::onlyKeys(link, damageKeys) || !amountOk || amount <= 0 ||
                 who != QLatin1String("Remembered") ||
                 link.param(QStringLiteral("DamageSource")).trimmed() != QLatin1String("Imprinted")) {
                 return false;
@@ -6342,7 +6812,7 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
         }
         return true;
     };
-    ScriptAbility link = runChain->body;
+    ScriptAbility link = chain->body;
     while (link.isValid()) {
         if (!linkOk(link, false)) {
             return false;
@@ -6352,7 +6822,7 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
             return true;
         }
         // t8-438d: the Effect's self-exile tail only ends the Effect; the caller retires it after the body.
-        if (runChain->retiresEffect && detail::isSelfExileTail(face.svars.value(next))) {
+        if (chain->retiresEffect && detail::isSelfExileTail(face.svars.value(next))) {
             return true;
         }
         if (seen.contains(next)) {
@@ -6366,12 +6836,13 @@ bool ReplacementSpec::bodySupported(const CardFace &face) const
 
 QString ReplacementSpec::firstUnsupportedBodyApi(const CardFace &face) const
 {
-    if (!runChain || damageBody.api == DamageBody::Redirect) {
+    const RunChain *chain = runChain();
+    if (!chain || damageBody().api == DamageBody::Redirect) {
         return {};
     }
     const QSet<QString> &allowed = bodyAllowFor(event);
     QSet<QString> seen;
-    ScriptAbility link = runChain->body;
+    ScriptAbility link = chain->body;
     while (link.isValid()) {
         if (!allowed.contains(link.api)) {
             return link.api;
@@ -6409,7 +6880,7 @@ bool ReplacementSpec::matchesMove(const QString &origin, const QString &destinat
     }
     // DISCARD-LIBRARY: a discard replacement names no Destination$; it only concerns a card discarded into the
     // graveyard (the only move its "instead of into your graveyard" can replace).
-    if (redirect.effectDiscardOnly && destinations.isEmpty()) {
+    if (redirect().effectDiscardOnly && destinations.isEmpty()) {
         return origin == QLatin1String("Hand") && destination == QLatin1String("Graveyard");
     }
     auto ok = [](const QStringList &wanted, const QString &actual) {
